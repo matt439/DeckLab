@@ -162,9 +162,23 @@ run('composition', async review => {
         await checkLibraryFilters(page, spec.width < 600);
         result.checkedLibraryFilters = true;
       }
+      if (spec.name === 'library-1470-light') {
+        const wrapped = await page.locator('.deck-row .deck-owned-words').first().evaluate(line => {
+          const facts = [...line.querySelectorAll('.fact')].map(fact => ({
+            top: fact.getBoundingClientRect().top,
+            separatorEnd: fact.querySelector('.fact-sep').getBoundingClientRect().right,
+          }));
+          return facts.slice(1).filter((fact, i) => fact.top > facts[i].top)
+            .map(fact => fact.separatorEnd <= line.getBoundingClientRect().left + 0.5);
+        });
+        assert(wrapped.length && wrapped.every(Boolean), 'Wrapped availability lines clip their leading separators');
+      }
       if(spec.name.startsWith('library-') && spec.width >= 1000 && !spec.case) {
-        await page.getByRole('button', {name:'Preview Synthetic home woodland deck', exact:true}).click();
+        const preview = page.getByRole('button', {name:'Preview Synthetic home woodland deck', exact:true});
+        await preview.click();
         await page.waitForFunction(() => document.querySelector('.lib-detail')?.dataset.id === 'casual/safari-fixture');
+        assert.equal(await preview.getAttribute('aria-pressed'), 'true');
+        assert(await preview.evaluate(node => node === document.activeElement), 'Preview keeps its keyboard focus');
         assert(new URLSearchParams((await page.evaluate(() => location.hash)).split('?')[1]).get('deck') === 'casual/safari-fixture');
         result.selection = { selected:'casual/safari-fixture', originalControls:true };
       }
@@ -178,6 +192,18 @@ run('composition', async review => {
         await edit.waitFor();
         assert.doesNotMatch(new URL(page.url()).hash, /filter=/);
         result.opensFullList = true;
+        if (spec.width >= 1000) {
+          await page.locator('.shell-crumb a').click();
+          await page.waitForFunction(() => document.querySelector('.lib-detail')?.dataset.id === 'casual/safari-fixture');
+          const first = page.locator('a.deck-row').first();
+          const firstId = await first.getAttribute('data-id');
+          await page.locator('.lib-preview').first().click();
+          await page.locator('#main').focus();
+          await page.keyboard.press('k');
+          assert(await first.evaluate(node => node === document.activeElement), 'K at the first deck focuses its open link');
+          assert.equal(await page.locator('.lib-detail').getAttribute('data-id'), firstId);
+          result.returnsToPreviewAndRestoresKeyboardFocus = true;
+        }
       }
       result.savedDeck = { before, after:digest(await review.readFixture(context,deckPath)) };
       assert.equal(result.savedDeck.before,result.savedDeck.after,'Read-only composition changed the saved deck');

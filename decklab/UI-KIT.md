@@ -850,10 +850,10 @@ Editor keyboard actions use the view-only `ed.dom.keyboardOwner` and
 `editorUndoFocus()`/`restoreEditorUndoFocus()` retain semantic row occurrence or
 stable bar-part addresses, with visible existing-control fallbacks and no stale
 focus reclamation. Main quantity callbacks require current mounted ownership,
-exact line/input, enabled control and no asking/leaving context. They deliberately
-retain typing during the pre-save check; post-request input retention remains
-a separate Save-state limit in HISTORY. No payload or save-path change is part
-of this reliability slice.
+the exact line and input, and an enabled control. Quantity input stays live
+during the pre-save check. A keyboard save finishes a typed zero as a removal.
+While the submitted list is saving, the editor and the save review wait for the
+response before accepting further edits or dismissal.
 
 `keyboard-help.js` owns current page command descriptors, `aria-keyshortcuts`
 and non-destructive hints. Registration requires the current mounted root and
@@ -863,8 +863,8 @@ focus only to its still-visible owned anchor. Help lists commands for after
 closing the sheet. Core menu Up/Down and overflow Home/End remain distinct.
 The browser-local per-profile character preference defaults on; storage failure
 keeps a session fallback with a notice. Turning it off leaves native controls,
-navigation and Ctrl/Cmd editing intact. Save entry/finally refresh metadata only;
-pre-save typing and the remaining post-request input limitation are unchanged.
+navigation and Ctrl/Cmd editing intact. Save entry and completion refresh the
+available commands.
 
 Current-page character routes use explicit descriptors: F focuses existing
 Editor/Collection search, M opens the exact eligible Editor row's retained More,

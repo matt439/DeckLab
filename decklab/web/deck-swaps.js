@@ -7,6 +7,12 @@ function deckSwapsOffered(data) {
   return data.version !== "owned" && !/^(product|pairing)\//.test(s.id) && Boolean(data.owned) && seesInventory(s.space || deckSpaceOf(s.id));
 }
 
+/** Availability covers the main deck before the sideboard, as the Cards filters do. */
+function swapSectionShortage(sections, section, name, missing) {
+  const sideboard = copies((sections.Sideboard || []).filter(line => resolvedLineName(line) === name));
+  return section === "Sideboard" ? Math.min(sideboard, missing) : Math.max(0, missing - sideboard);
+}
+
 /** Fill each displayed missing line in place. A single status line handles loading and retry. */
 function deckSwapFinder(screen, slots) {
   const data = screen.data, viewer = state.profile?.id;
@@ -38,10 +44,12 @@ function deckSwapFinder(screen, slots) {
     for (const {line, section, slot} of searchable) {
       const entry = byName.get(line.name);
       if (!entry) { slot.textContent = "No substitute result"; continue; }
+      const missing = swapSectionShortage(data.sections, section, entry.name, entry.missing);
+      if (!missing) { slot.textContent = "Enough copies for this section"; continue; }
       const count = entry.candidates.length + entry.more;
       if (count) slot.append(el("button", { type: "button", class: "btn btn-quiet", text: plural(count, "substitute"),
         "aria-label": `${plural(count, "substitute")} for ${line.name}`, "aria-haspopup": "dialog",
-        onclick: () => { if (current()) openDeckSwapSheet(data, entry, section, line.printings); } }));
+        onclick: () => { if (current()) openDeckSwapSheet(data, entry, section, line.printings, missing); } }));
       else slot.textContent = "No close substitute";
     }
     statusLine.hidden = true;
@@ -61,14 +69,14 @@ function swapLineKey(line) {
 }
 
 /** The stand-ins for one missing card, read-only, with the way into the editor for whoever may edit. */
-function openDeckSwapSheet(data, entry, section, printings) {
+function openDeckSwapSheet(data, entry, section, printings, missing) {
   const s = data.summary;
   const editable = canEditDeck(s);
   const canCheck = deckUpgradeChecklistOffered(data);
-  const sheet = openSheet({ title: `Substitute cards for ${entry.name}`, side: true });
+  const sheet = openSheet({ title: `Substitutes for ${entry.name}`, side: true });
   sheet.dialog.classList.add("swap-sheet");
   add(sheet.body, [
-    el("p", { class: "sub swap-head", text: `${plural(entry.missing, "copy", "copies")} missing · ${swapLooksFor(entry)}` }),
+    el("p", { class: "sub swap-head", text: `${plural(missing, "copy", "copies")} missing in ${section === "Deck" ? "the main deck" : "the sideboard"} · ${swapLooksFor(entry)}` }),
     el("ul", { class: "swap-list" }, entry.candidates.map((c) => el("li", { class: "swap-row" },
       cardRow(c.card, { name: c.name, meta: swapCandidateMeta(c), viewerGroup: "deck-swaps",
         chips: !c.basic && !c.here ? [status("info", "On the way")] : [], caption: `${c.name} for ${entry.name}` }),
@@ -85,9 +93,9 @@ function openDeckSwapSheet(data, entry, section, printings) {
     const links = [...choices].map(([key, p]) => {
       const params = new URLSearchParams({swap: entry.name, swapSection: section, swapLine: key});
       return el("a", { class: "btn", href: `${editHref(s.id, "target")}&${params}`,
-        text: choices.size === 1 ? "Propose a substitute" : [printingText(p), p.category].filter(Boolean).join(" · ") });
+        text: choices.size === 1 ? "Propose in editor" : [printingText(p), p.category].filter(Boolean).join(" · ") });
     });
-    if (choices.size === 1) sheet.foot.append(el("span", { class: "sub", text: "Opens the editor to review the list change." }), ...links);
+    if (choices.size === 1) sheet.foot.append(...links);
     else sheet.body.append(el("h3", { text: "Choose a line to replace" }),
       el("div", { class: "actions" }, links));
   }

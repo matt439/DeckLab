@@ -334,6 +334,30 @@ class DeckPageUiTests(unittest.TestCase):
           assert(!banner.textContent.includes('Ready'));
         """)
 
+    def test_direct_missing_list_labels_stale_and_provisional_counts(self):
+        self.run_js("""
+          location.hash = '#/deck?id=casual%2Ftest&filter=missing';
+          const data = makePage(), view = deckViewOf(parseHash().params);
+          data.summary.status = 'built';
+          data.inventory_stale = 'The database is unreachable.';
+          data.owned.availability_confirmed = false;
+          drawDeck(data, view);
+          const cards = main.querySelector('#deck-panel-cards');
+          assert(cards.querySelector('.deck-avail-fold').querySelector('summary').textContent.includes('Collection counts are out of date'));
+          const list = cards.querySelector('#sec-cards');
+          assert(list.querySelector('.deck-avail-note').textContent.includes('last recorded availability'));
+          assert(list.textContent.includes('Bolt'), 'Keep the last recorded missing cards inspectable');
+          clear(main);
+          delete data.inventory_stale;
+          data.owned.provisional_box = true;
+          drawDeck(data, view);
+          assert(main.querySelector('#sec-cards').querySelector('.deck-avail-note').textContent.includes('still need checking'));
+          clear(main);
+          delete data.owned;
+          drawDeck(data, view);
+          assert(!main.querySelector('.deck-avail-note'), 'A private collection has no availability note');
+        """)
+
     def test_empty_idea_directs_the_player_to_add_cards_for_the_selected_list(self):
         self.run_js("""
           state.may = null;
@@ -717,11 +741,15 @@ class DeckPageUiTests(unittest.TestCase):
           const rows = panel('cards').querySelectorAll('.card-row').filter((r) => r.textContent.includes('Bolt'));
           assert.equal(rows.length, 2);
           const [first, side] = rows;
-          assert(!first.textContent.includes('issing') && first.textContent.includes('1 held by Gruul Ramp'), first.textContent);
-          assert(side.textContent.includes('1 missing') && !side.textContent.includes('Gruul Ramp'), side.textContent);
+          assert(!first.textContent.includes('issing') && !first.textContent.includes('Gruul Ramp'), first.textContent);
+          assert(side.textContent.includes('1 missing') && side.textContent.includes('1 held by Gruul Ramp'), side.textContent);
           assert(side.classList.contains('is-missing')); assert(!first.classList.contains('is-missing'));
           same(panel('cards').querySelector('.deck-filter').querySelectorAll('button').map((b) => b.textContent),
                ['All', 'Missing1', 'Held elsewhere1']);
+          buttonText(panel('cards').querySelector('.deck-filter'), 'Held elsewhere1').click();
+          const held = panel('cards').querySelector('#sec-cards');
+          assert(held.textContent.includes('Sideboard') && held.textContent.includes('Gruul Ramp'));
+          assert.equal(held.querySelectorAll('.card-row').length, 1);
           // Some copies missing: "1 of 2 missing".
           const part = lineMarks([{lines: [{name: 'Bolt', qty: 2}]}], new Map([['Bolt', {need: 2, missing: 1, coming: 0, held: []}]]));
           const mark = [...part.values()][0];

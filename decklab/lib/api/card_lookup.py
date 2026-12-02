@@ -179,7 +179,9 @@ def _owned_json(result, p=None):
     as labels.on_the_way. Source identity comes from the pool's snapshot, never
     from parsing its human labels; products with equal names stay distinct. p is the
     compared pool: public readers get counts without home's source identities or hidden
-    deck titles (inventory_views.owned)."""
+    deck titles (inventory_views.owned). The confirmation flag uses the complete
+    comparison and the request snapshot's freshness before any warning is hidden."""
+    result["availability_confirmed"] = pool.availability_confirmed(result)
     for row in result["rows"]:
         row["labels"] = pool.row_labels(row)
         row["labels"]["incoming_sources"] = [

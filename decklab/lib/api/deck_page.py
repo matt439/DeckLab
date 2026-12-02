@@ -148,8 +148,7 @@ def _index_counts(summary, p, warnings):
             warnings.append(f"{inventory_paths.place(summary['source'])}: {_public(e)}")
             result = None
         missing[version] = result["totals"]["missing"] if result else None
-        confirmed[version] = bool(result is not None and not result["unresolved"] and not result["warnings"]
-                                  and not result.get("provisional_box"))
+        confirmed[version] = pool.availability_confirmed(result)
         waiting[version] = (sum(qty for r in result["rows"] for _, qty in pool.row_labels(r)["on_the_way"])
                             if result else None)
         if version == "target":
@@ -656,9 +655,7 @@ def deck_view(deck_id, version="target", omit=()):
         else:
             try:
                 result = pool.owned_vs_needed(deck_id, version, pool=p)
-                confirmed = not result["unresolved"] and not result["warnings"] and not result.get("provisional_box")
                 owned = _owned_json(result, p)
-                owned["availability_confirmed"] = confirmed
                 _saved_shop_prices(owned, space, requested_id)
             except (decks.DeckNotFound, decks.DeckFileError, OSError) as e:
                 warnings.append(f"Owned vs needed can't be worked out: {_public(e)}")

@@ -115,6 +115,7 @@ class LandAndManaValueTests(unittest.TestCase):
         self.assertFalse(swaps.fits(tower, passage, set("RG"), "commander"))
         self.assertTrue(swaps.fits(tower, CRAG, set("RG"), "commander"))
         self.assertEqual(swaps.basics_for(tower, set("RG"), "commander"), ["Mountain", "Forest"])
+        self.assertEqual(swaps.basics_for(tower, set(), "commander"), [])
         # The note counts only the deck's colours: a red-green land loses nothing there.
         self.assertEqual(swaps.swap_note(tower, CRAG, set("RG"))["words"], "Close to even")
         self.assertEqual(swaps.basic_note(tower, "Forest", set("RG"))["text"], "A little weaker: makes no red mana.")
@@ -153,6 +154,19 @@ class RankAndNoteTests(unittest.TestCase):
         self.assertEqual([c["name"] for c in names], ["Red Beast", "Cheap", "Dear"])
         # A copy here before one only on the way.
         self.assertLess(swaps.rank_key(GLORY, beast, 1), swaps.rank_key(GLORY, beast, 0))
+
+    def test_ranked_copies_follow_card_text_in_both_formats(self):
+        unlimited = card("Relentless Rats", "Creature — Rat", 3, "B",
+                         oracle_text="A deck can have any number of cards named Relentless Rats.")
+        limited = card("Nazgûl", "Creature — Wraith Knight", 3, "B",
+                       oracle_text="A deck can have up to nine cards named Nazgûl.")
+        slot = card("Missing Creature", "Creature", 3, "B")
+        spares = [(c["name"], 3, c) for c in (unlimited, limited)]
+        in_list = {unlimited["name"]: 6, limited["name"]: 8}
+        for kind in ("commander", "casual"):
+            with self.subTest(kind=kind):
+                result = swaps.ranked(slot, spares, {"B"}, kind, 3, in_list, {})
+                self.assertEqual({name: take for _, name, _, take in result}, {unlimited["name"]: 3, limited["name"]: 1})
 
     def test_the_note(self):
         note = swaps.swap_note(GLORY, VENTMAW)

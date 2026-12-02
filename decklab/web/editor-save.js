@@ -323,6 +323,7 @@ function drawCheck() {
   } else {
     const summary = empty ? "Nothing to check yet." : a.warnings.length || availability?.totals.missing
       ? "No blocking list problems." : availability
+        && availability.availability_confirmed !== false && !a.inventory_stale
         && !availability.provisional_box ? "Every card is here or on the way, and the list follows the deck-building rules."
         : "The list follows the deck-building rules.";
     host.append(el("p", { class: "check-summary", text: summary }));
@@ -332,7 +333,10 @@ function drawCheck() {
       el("h3", { text: `${plural(a.warnings.length, "advisory", "advisories")} about the list` }),
       warningList(a)));
   }
-  if (!empty && (availability?.provisional_box || availability?.totals.missing)) host.append(ownedPreview(availability, version));
+  if (!empty && availability && (a.inventory_stale || availability.availability_confirmed === false
+    || availability.provisional_box || availability.totals.missing)) {
+    host.append(ownedPreview(availability, version, a.inventory_stale));
+  }
   if (a.bracket) host.append(bracketBox(a.bracket));
   showRowAvailability(availability);
   drawSideTabs();
@@ -343,6 +347,9 @@ function drawCheck() {
 function showRowAvailability(availability) {
   const ed = editor;
   if (!ed || !ed.dom.lines) return;
+  if (ed.check?.inventory_stale || (availability?.availability_confirmed === false && !availability.provisional_box)) {
+    availability = null;
+  }
   for (const row of ed.dom.lines.querySelectorAll(".edit-row[data-uid]")) {
     const previous = row.querySelector(".edit-availability");
     if (previous) previous.remove();
@@ -478,16 +485,22 @@ function bracketBox(b) {
     reasons.map((r) => el("p", { class: "sub", text: r })));
 }
 
-function ownedPreview(o, version = "target") {
+function ownedPreview(o, version = "target", inventoryStale = false) {
   const t = o.totals;
   const missing = o.rows.filter((r) => r.missing > 0).sort((a, b) => b.missing - a.missing || a.name.localeCompare(b.name));
   const coming = o.rows.filter((r) => r.labels && r.labels.on_the_way && r.labels.on_the_way.length).length;
+  if (inventoryStale) return el("div", { class: "box box-warn" },
+    el("h3", { text: "Collection availability is out of date" }),
+    el("p", { text: `Last saved collection counts showed ${plural(t.missing, "missing copy", "missing copies")} for this draft.` }));
   if (o.provisional_box) return el("div", { class: "box box-warn" },
     el("h3", { text: "Provisional availability" }),
     el("p", { text: "Some copies are counted in a box that still needs a physical check." }),
     missing.length ? el("details", { class: "more" },
       el("summary", { text: `${plural(t.missing, "copy", "copies")} possibly missing` }),
       el("ul", { class: "sources-list" }, missing.map(r => el("li", { text: `${r.missing} × ${r.name}` })))) : null);
+  if (o.availability_confirmed === false) return el("div", { class: "box box-warn" },
+    el("h3", { text: "Collection availability needs checking" }),
+    el("p", { text: "Current collection coverage could not be confirmed for this draft." }));
   if (!o.rows.length) {
     return el("div", { class: "box" }, el("h3", { text: "Owned vs needed" }),
       el("p", { class: "sub", text: "Only basic lands so far: they aren't counted." }));
@@ -517,12 +530,21 @@ function editorPriceSign(o) { return ansSign(o); }
 
 // ------------------------------------------------------------------- saving
 
+/** Zero removes a row on leaving its quantity input. A keyboard save can leave that input focused. */
+function finishSaveQuantity(ed) {
+  const input = document.activeElement;
+  if (ed.dom.lines?.contains(input) && input.matches(".qty-input") && !input.editorComposing && typedQty(input.value) === 0) {
+    input.blur();
+  }
+}
+
 /** Save (the bar, Ctrl/Cmd+S): check the draft, then save at once and stay in the editor, unless something
  * blocks it, the deck changed since, or the check failed: the review sheet says so then. viewAfter: open
  * the deck once it's saved ("Save & view deck"). */
 async function saveNow({ viewAfter = false } = {}) {
   const ed = editor;
-  if (!ed || ed.readOnly || ed.saving || ed.promoting || ed.leaving || ed.profile !== state.profile?.id || ed.consideringUnavailable || ed.promotionUnavailable) return;
+  if (!ed || ed.readOnly || ed.saving || ed.committing || ed.promoting || ed.asking || ed.leaving || ed.profile !== state.profile?.id
+    || ed.consideringUnavailable || ed.promotionUnavailable) return;
   const current = editorWriteOwner(ed);
   ed.viewAfter = viewAfter;
   const button = ed.dom.barParts && ed.dom.barParts.save;
@@ -532,10 +554,15 @@ async function saveNow({ viewAfter = false } = {}) {
   if (button) busy(button, ed.mode === "new" ? "Creating…" : "Saving…");
   try {
     let answer = null;
+    finishSaveQuantity(ed);
     // A check replaced by a newer one (a quantity typed while it ran) isn't a failed check: check again.
     for (let tries = 0; tries < 3 && editor === ed; tries += 1) {
       const info = {};
       answer = await runCheck(ed, info);
+      if (!current() || ed.asking) return;
+      const seq = ed.checkSeq;
+      finishSaveQuantity(ed);
+      if (seq !== ed.checkSeq) { answer = null; info.superseded = true; }
       if (answer || !info.superseded) break;
     }
     if (!current()) return;
@@ -729,7 +756,7 @@ function drawReview(sheet, a) {
   sheetActions(sheet, [
     { text: isNew ? "Create" : "Save", kind: "primary", disabled: blocks.length > 0 || promotionAck, value: "save",
       onclick: (e) => doSave(sheet, e.currentTarget, { viewAfter: !!ed.viewAfter }) },
-    { text: "Keep editing", onclick: () => sheet.close() }]);
+    { text: "Keep editing", onclick: () => sheet.dismiss() }]);
 }
 
 /** Save the draft. sheet: the review sheet it was asked from, or null (saved straight from the bar). After a
@@ -737,17 +764,41 @@ function drawReview(sheet, a) {
 async function doSave(sheet, button, { viewAfter = false } = {}) {
   const ed = editor;
   const current = editorWriteOwner(ed, sheet);
-  if (!current() || ed.consideringUnavailable || ed.promotionUnavailable || ed.promoting || editorPromotionReviewNeeded(ed)) return;
-  if (button) busy(button, "Saving...");
-  let answer;
+  if (!current() || ed.committing || ed.asking || ed.consideringUnavailable || ed.promotionUnavailable
+    || ed.promoting || editorPromotionReviewNeeded(ed)) return;
+  const page = ed.dom.page, focus = document.activeElement, beforeDismiss = sheet?.beforeDismiss;
+  const body = ed.mode === "new" ? { title: norm("title", ed.fields.title), ...draftBody() } : draftBody();
+  // The pre-save check stays editable. Once the submitted list is frozen, keep edits out
+  // until the server replies with the list that will replace this editor.
+  ed.committing = true;
+  page?.setAttribute("inert", "");
+  if (sheet) {
+    sheet.beforeDismiss = () => false;
+    sheet.body.setAttribute("inert", "");
+  }
+  if (button) busy(button, "Saving…");
+  let answer, failure;
   try {
-    answer = ed.mode === "new"
-      ? await apiWrite("/api/decks", { title: norm("title", ed.fields.title), ...draftBody() })
-      : await apiWrite("/api/deck/save", draftBody());
+    answer = await apiWrite(ed.mode === "new" ? "/api/decks" : "/api/deck/save", body);
   } catch (e) {
     if (!(e instanceof ApiError)) throw e;
+    failure = e;
+  } finally {
+    if (ed.undo) await Promise.race([ed.undo.promise, sleep(1500)]);
+    ed.committing = false;
+    page?.removeAttribute("inert");
+    if (sheet) {
+      sheet.beforeDismiss = beforeDismiss;
+      sheet.body.removeAttribute("inert");
+    }
     if (button) unbusy(button);
+    if (!sheet && current() && document.activeElement === document.body && page?.contains(focus)) {
+      focus.focus({ preventScroll: true });
+    }
+  }
+  if (failure) {
     if (!current()) return;
+    const e = failure;
     if (!sheet) {
       // Saved from the bar: the review sheet says what went wrong.
       sheet = openSheet(ed.mode === "new" ? "Create this deck?" : `Save ${ed.title}?`, { wide: true });
@@ -770,10 +821,8 @@ async function doSave(sheet, button, { viewAfter = false } = {}) {
   // A stale save response belongs to the page and profile that requested it.
   if (!current()) {
     ed.confirmedSave = answer;
-    if (button) unbusy(button);
     return;
   }
-  if (button) unbusy(button);
   invalidateLibrary();               // the library's counts changed
   // The draft kept for later that this editor resumed or kept is published now: gone from every device.
   // Never waited for: the editor started below reads its kept draft once the discard has settled.

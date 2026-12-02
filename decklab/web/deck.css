@@ -101,6 +101,7 @@ details.more.deck-avail-fold { margin: 0 0 var(--s-2); scroll-margin-top: calc(v
 .deck-avail-head { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3); }
 .deck-avail-head b { font-size: var(--fs-md); font-weight: var(--fw-semibold); }
 .deck-avail-more { color: var(--ink-2); font-size: var(--fs-sm); margin: var(--s-1) 0; }
+.deck-avail-note { margin: var(--s-1) 0 var(--s-2); }
 .deck-avail-sources { margin: var(--s-2) 0 0; overflow-wrap: anywhere; }
 .deck-avail .btn { flex: none; max-inline-size: 100%; overflow-wrap: anywhere; }
 .deck-avail-plain { padding: 0; }
@@ -400,6 +401,11 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
 .deck-cards .card-row .name, .held-card-list .card-row .name { overflow-wrap: anywhere; }
 .deck-cards .card-row .status, .held-card-list .status { max-width: 100%; white-space: normal; }
 .deck-cards .card-row { grid-template-columns: 48px 1.3em minmax(0, 1fr) auto; column-gap: var(--s-2); }
+@media (max-width: 599px) {
+  .deck-cards .card-row { grid-template-columns: 48px 1.3em minmax(0, 1fr); row-gap: 2px; }
+  .deck-cards .card-row > .cost { grid-column: 3; justify-content: start; }
+  .deck-cards .card-row > :is(.thumb, .thumb-missing, .qty) { align-self: start; }
+}
 .held-card-list .card-row { grid-template-columns: 48px minmax(0, 1fr) auto; }
 :is(.deck-cards, .held-card-list) .card-row :is(.thumb, .thumb-missing) { width: 48px; height: 48px; }
 /* The name gets the full width beside the art, even at enlarged text. Put the quantity on the art,

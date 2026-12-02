@@ -1,5 +1,13 @@
 # Deck Lab: history
 
+## Review the saved deck workflow (2026-12-03)
+
+Decks keeps the desktop preview selection and keyboard focus in sync with the visible rows. Preview data follows the current viewer, and the availability bar counts a separate Companion section. On Cards, the availability filters and display controls keep keyboard focus. Narrow list rows give card names more room, and a card listed in several sections shows its holder next to the first shortage it causes.
+
+Saved decks label cached collection counts as out of date. The library and editor withhold a confirmed readiness result until the database is reachable, and Find substitutes asks for a fresh count. A proposed substitute fills only the selected section’s shortage and applies to the chosen line. Suggestions use the format’s card-specific copy limits and Commander restrictions.
+
+The editor keeps quantity controls available during the pre-save checks and pauses editing while the save is in flight. Reapplying changes after a concurrent save carries over a category change when it can identify the line and flags ambiguous matches for review. Older matchup results keep their tested list labels and use the current saved lists for card references. [Saved deck walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
 ## Give higher-ranked workflows the direct path (2026-12-02)
 
 Deck rows open the saved list directly. **Edit cards** takes the primary position, and checking missing cards offers substitutes on request. Collection opens the exact-printing form from **Add a card**, with scanning and imports under Collection tools. Packing puts available card work before equipment and groups box labels with printing. Shopping preserves the selected decks when checking deliveries and moves the private checklist under More when Deck Lab can count the collection. Analysis runs from core checks to Forge tests and then Commander disclosures. Global search can still find visible decks when card data is unavailable. The [feature ranking](design/feature-inventory.md#features-by-importance) sets the order where workflows compete.
@@ -5695,7 +5703,7 @@ Sixteen synthetic Chromium Editor interactions passed: List Plus/More/card and b
 
 The source audit still flags only pre-existing tokens.js at 1,516 lines among 798 owned files. editorGuard, draftBody, runCheck, saveNow and doSave remain byte-identical after newline normalization. No actual Save/conflict, live database, download, Forge, full-suite or Linux acceptance. Real IME, speech, touch, Safari and physical-device acceptance remain open. No new binding or global search was added; help and fast routes are separate stages.
 
-Known source-only Save limit: main input arriving after doSave captures draftBody can still be replaced by the successful answer. This pre-existing post-request race is not fixed by blocking Undo, and must not be hidden by dropping precheck text. An explicit freeze/flush or retain-dirty policy belongs to the remaining bar/Save-state work. No real save or lost household edit was exercised here.
+This review identified a post-request race where the successful save could replace newer input. The [saved deck workflow review](#review-the-saved-deck-workflow-2026-12-03) fixed it by pausing editing during the request.
 
 ## Page and menu keyboard reliability (2026-10-26; approved desktop shortcut plan, step 1)
 

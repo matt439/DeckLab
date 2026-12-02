@@ -257,6 +257,69 @@ class LibraryShelfTests(_Shelf):
           assert(main.querySelectorAll(".deck-card").length > 2);
         """)
 
+    def test_preview_navigation_skips_folded_collections_and_keeps_focus_and_address(self):
+        self.run_js("""
+          as("matt", MAY.admin);
+          location.hash = "#/library?all=1";
+          window.matchMedia(LIB_LAB_QUERY).matches = true;
+          local.set("library.folded.user2", "1");
+          const addresses = [];
+          history.replaceState = (s, t, url) => addresses.push(url);
+          const data = { ...DATA, decks: [DECKS[0], deck("user2/casual/blue", "Blue", {space: "user2"}),
+            deck("user4/casual/red", "Red", {space: "user4"})] };
+          const draw = () => {
+            clear(main);
+            drawLibrary(data, libraryFilters(new URLSearchParams(location.hash.split("?")[1])));
+          };
+          const selected = () => main.querySelector(".lib-detail").dataset.id;
+          const key = k => document.fire("keydown", {key: k, target: main});
+          draw();
+          assert.equal(main.querySelector('[data-space="user2"]').getAttribute("open"), null);
+          assert.equal(selected(), "casual/gruul");
+          key("j");
+          assert.equal(selected(), "user4/casual/red");
+          assert.equal(document.activeElement.dataset.id, "user4/casual/red");
+          assert.equal(button(document.activeElement.parentNode, "Preview").getAttribute("aria-pressed"), "true");
+          key("k");
+          assert.equal(selected(), "casual/gruul");
+          assert.equal(document.activeElement.dataset.id, "casual/gruul");
+          assert.match(addresses.at(-1), /deck=casual%2Fgruul$/);
+          main.focus();
+          key("k");
+          assert.equal(document.activeElement.dataset.id, "casual/gruul");
+        """)
+
+    def test_preview_cache_is_scoped_to_profile_and_library_epoch_during_pending_requests(self):
+        self.run_js("""
+          const pending = [];
+          api = path => new Promise((resolve, reject) => pending.push({path, profile: state.profile.id, resolve, reject}));
+          const d = DECKS[0];
+          as("matt", MAY.admin);
+          const previous = libGlanceData(d);
+          assert.equal(libGlanceData(d), previous);
+          as("user1", MAY.user1);
+          const current = libGlanceData(d);
+          same(pending.map(r => r.profile), ["matt", "user1"]);
+          pending[0].reject(new Error("older request failed"));
+          assert.equal(await previous, null);
+          assert.equal(libGlanceData(d), current);
+          invalidateLibrary();
+          const fresh = libGlanceData(d);
+          same(pending.map(r => r.profile), ["matt", "user1", "user1"]);
+          pending[1].resolve({sections: {}, archived_table: "Older snapshot"});
+          pending[2].resolve({sections: {}});
+          assert.equal(await current, null);
+          same(await fresh, {sections: {}});
+          assert.equal(libGlanceData(d), fresh);
+        """)
+
+    def test_preview_counts_companions_alongside_main_deck_and_sideboard(self):
+        self.run_js("""
+          const d = {...DECKS[0], companion_count: 1, sideboard_count: 4, ...counts(1, 1)};
+          same(libOwnedCounts(d), {owned: 63, waiting: 1, missing: 1, total: 65});
+          assert.equal(deckMeta(d).textContent, "60 + 4 sideboard · 1 companion");
+        """)
+
     def test_popular_decks_detail_distinguishes_played_without_a_figure_from_untested(self):
         self.run_js("""
           as("matt", MAY.admin);

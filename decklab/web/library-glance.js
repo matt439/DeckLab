@@ -6,7 +6,7 @@
    draws them at once. Each part links to the deck page's tab that has the rest. Nothing is shown while they
    load or when they can't be read: the summary above stands on its own. */
 
-const LIB_GLANCE = new Map();          // "<id>@<revision>" -> Promise of GET /api/deck's answer (null on failure)
+let libGlanceCache = null;           // one viewer and library epoch, with a promise per deck revision
 const LIB_GLANCE_KEEP = 24;            // decks remembered; the oldest go first
 
 /** The pane's two later parts, filled in when the deck has loaded: {facts, cards} (empty until then). */
@@ -14,8 +14,9 @@ function libGlance(d) {
   const facts = el("div", { class: "lib-glance-facts" });
   const cards = el("div", { class: "lib-glance-cards" });
   if (d.error || !d.id) return { facts, cards };
+  const profile = state.profile, epoch = state.libraryEpoch;
   libGlanceData(d).then((data) => {
-    if (!data || !data.sections || !facts.isConnected) return;
+    if (!data?.sections || !facts.isConnected || profile !== state.profile || epoch !== state.libraryEpoch) return;
     add(facts, [libGlanceStats(d, data), libGlancePlan(d, data)]);
     const keys = libGlanceKeys(d, data);
     if (keys) cards.append(keys);
@@ -23,16 +24,25 @@ function libGlance(d) {
   return { facts, cards };
 }
 
-/** The deck's GET /api/deck answer, from LIB_GLANCE or fetched (null when it can't be read). */
+/** The deck's GET /api/deck answer for the current viewer and library state. */
 function libGlanceData(d) {
-  const key = `${d.id}@${d.revision == null ? "" : d.revision}`;
-  if (!LIB_GLANCE.has(key)) {
-    LIB_GLANCE.set(key, api(`/api/deck?id=${encodeURIComponent(d.id)}&version=target&omit=matchups`)
-      .then((data) => (data && !data.error ? data : null))
-      .catch(() => { LIB_GLANCE.delete(key); return null; }));
-    while (LIB_GLANCE.size > LIB_GLANCE_KEEP) LIB_GLANCE.delete(LIB_GLANCE.keys().next().value);
+  const profile = state.profile, epoch = state.libraryEpoch;
+  if (!libGlanceCache || libGlanceCache.profile !== profile || libGlanceCache.epoch !== epoch) {
+    libGlanceCache = { profile, epoch, decks: new Map() };
   }
-  return LIB_GLANCE.get(key);
+  const cache = libGlanceCache.decks;
+  const key = `${d.id}@${d.revision == null ? "" : d.revision}`;
+  if (!cache.has(key)) {
+    const request = api(`/api/deck?id=${encodeURIComponent(d.id)}&version=target&omit=matchups`, { wakeHop: false })
+      .then(data => profile === state.profile && epoch === state.libraryEpoch && data && !data.error ? data : null)
+      .catch(() => {
+        if (cache.get(key) === request) cache.delete(key);
+        return null;
+      });
+    cache.set(key, request);
+    while (cache.size > LIB_GLANCE_KEEP) cache.delete(cache.keys().next().value);
+  }
+  return cache.get(key);
 }
 
 /** The stats in brief (the deck page's verdict strip) over a small mana curve; null without stats. */

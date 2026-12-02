@@ -565,7 +565,7 @@ function cardMarks(data) {
   return marks;
 }
 
-/** A shared row can cover multiple sections. Allocate copies here first, then arrivals. */
+/** Allocate copies here first, then arrivals. Put the holder explanation on the first row left short. */
 function lineMarks(groups, marks) {
   const byLine = new Map(), left = new Map();
   for (const group of groups) {
@@ -574,7 +574,7 @@ function lineMarks(groups, marks) {
       if (!mark) continue;
       const first = !left.has(line.name);
       if (first) left.set(line.name, { here: Math.max(0, mark.need - mark.missing - mark.coming), coming: mark.coming,
-        sources: (mark.sources || []).map(source => ({ ...source })) });
+        sources: (mark.sources || []).map(source => ({ ...source })), held: mark.held });
       const remaining = left.get(line.name);
       const here = Math.min(line.qty, remaining.here);
       const coming = Math.min(line.qty - here, remaining.coming);
@@ -590,8 +590,10 @@ function lineMarks(groups, marks) {
         source.quantity -= quantity;
         toPlace -= quantity;
       }
-      byLine.set(line, { missing: line.qty - here - coming, need: line.qty,
-        coming, sources, held: first ? mark.held : [],
+      const missing = line.qty - here - coming;
+      const held = missing ? remaining.held : [];
+      if (missing) remaining.held = [];
+      byLine.set(line, { missing, need: line.qty, coming, sources, held,
         printing: first ? mark.printing : null, printingFull: first ? mark.printingFull : null });
     }
   }
@@ -741,8 +743,9 @@ function cardsMode() {
 }
 
 /** Draw the Cards tab's toolbar and list again (a filter or the view changed). */
-function redrawCards(screen) {
+function redrawCards(screen, focusControl = null) {
   const { data, view } = screen;
+  const lastControl = focusControl || document.activeElement?.getAttribute("data-cards-control");
   const groups = deckGroups(data, cardsGrouping(data));
   const all = groups.flatMap((g) => g.lines);
   const marks = lineMarks(groups, screen.marks);
@@ -753,10 +756,10 @@ function redrawCards(screen) {
   if (view.filter !== "all" && !counts.get(view.filter)) view.filter = "all";
   if (view.filter !== "missing") view.findSubstitutes = false;
   const filters = CARD_FILTERS.filter(([name]) => name === "all" || counts.get(name) > 0);
-  const choose = (patch) => {
+  const choose = (patch, focus = null) => {
     delete view.part;
     Object.assign(view, patch);
-    redrawCards(screen);
+    redrawCards(screen, focus);
     deckAddress(screen);
   };
   // A list with no cards (a new idea with an empty decklist): no toolbar, one line and the editor to fill it.
@@ -767,12 +770,12 @@ function redrawCards(screen) {
   }
   add(clear(screen.cardsBar), [
     filters.length > 1 ? el("div", { class: "segmented deck-filter", role: "group", "aria-label": "Show" },
-      filters.map(([name, words]) => el("button", { type: "button", "aria-pressed": String(view.filter === name),
+      filters.map(([name, words]) => el("button", { type: "button", "aria-pressed": String(view.filter === name), "data-cards-control": name,
         onclick: () => choose({ filter: name }) }, words,
         name === "all" ? null : el("span", { class: "deck-filter-n", text: String(counts.get(name)) })))) : null,
     el("div", { class: "segmented deck-mode", role: "group", "aria-label": "Show the cards as" },
       [["list", "List"], ["pictures", "Pictures"]].map(([mode, words]) => el("button", { type: "button",
-        "aria-pressed": String(view.mode === mode), text: words,
+        "aria-pressed": String(view.mode === mode), "data-cards-control": mode, text: words,
         onclick: () => { local.set(CARDS_VIEW_KEY, mode); choose({ mode }); } }))),
     cardsGroupingToggle(data, () => redrawCards(screen))]);
   const shown = new Set(), parts = [], swapSlots = [];
@@ -801,9 +804,10 @@ function redrawCards(screen) {
       view.mode === "pictures" ? el("div", { class: "card-tiles deck-tiles" }, items) : el("ul", { class: "card-list" }, items)));
   }
   const names = new Set(all.map((l) => l.name)).size;
-  add(clear(screen.cardsHost), [view.filter === "all" ? null : el("p", { class: "result-count", role: "status" },
+  add(clear(screen.cardsHost), [view.filter !== "all" ? deckFilterAvailabilityNote(data) : null,
+    view.filter === "all" ? null : el("p", { class: "result-count", role: "status" },
     `${shown.size} of ${names} different cards. `,
-    el("button", { type: "button", class: "btn btn-quiet", text: "Show all", onclick: () => choose({ filter: "all" }) }),
+    el("button", { type: "button", class: "btn btn-quiet", text: "Show all", onclick: () => choose({ filter: "all" }, "all") }),
     offerSwaps ? el("button", { type: "button", class: "btn btn-quiet deck-swap-toggle",
       text: showSwaps ? "Hide substitutes" : "Find substitutes", onclick: () => {
         view.findSubstitutes = !showSwaps;
@@ -811,6 +815,8 @@ function redrawCards(screen) {
         screen.cardsHost.querySelector(".deck-swap-toggle")?.focus({ preventScroll: true });
       } }) : null),
   showSwaps ? deckSwapFinder(screen, swapSlots) : null, parts]);
+  if (lastControl) screen.cardsBar.querySelector(`[data-cards-control="${lastControl}"]`)
+    ?.focus({ preventScroll: !focusControl });
 }
 
 /** One decklist line as cards-ui.js's cardRow, in the "deck" viewer group (a tap opens the viewer, which

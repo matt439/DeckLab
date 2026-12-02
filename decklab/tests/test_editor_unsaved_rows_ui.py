@@ -236,3 +236,19 @@ class UnsavedEditorRowInteractionTests(unittest.TestCase):
           assert.equal(oldRow.editorChange.was.textContent,previous);
           assert(editor.dom.lines.querySelectorAll('.edit-unsaved-dot').every(dot=>dot.hidden));
         ''')
+
+    def test_reapplying_a_stale_draft_keeps_category_edits_on_the_same_printing(self):
+        self.run_js(r'''
+          const from={qty:4,name:elves.name,set:'fdn',number:'227',category:'Ramp'};
+          const before={Deck:[from]};
+          const mine={Deck:[{...from,category:'Mana'}]};
+          const latest={Deck:[{...from,qty:5,category:'Dorks'},{...from,number:'228',category:'Other'}]};
+          const rebased=reapplyList(before,mine,latest);
+          same(rebased.lists.Deck.map(row=>[row.qty,row.number,row.category]),[[5,'227','Mana'],[4,'228','Other']]);
+          assert(rebased.notes.some(note=>note.includes('Your draft keeps Mana')));
+          const cleared=reapplyList(before,{Deck:[{...from,category:null}]},latest);
+          assert.equal(cleared.lists.Deck[0].category,null);
+          const unmatched=reapplyList(before,mine,{Deck:[latest.Deck[1]]});
+          assert.equal(unmatched.lists.Deck[0].category,'Other');
+          assert(unmatched.notes.some(note=>note.includes('check your category edit (Mana)')));
+        ''')

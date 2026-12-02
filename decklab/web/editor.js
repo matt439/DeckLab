@@ -198,15 +198,17 @@ function sectionWords(section) {
   return section.toLowerCase();
 }
 
-/** {section: {key: {qty, line}}} summed over lines, for comparing lists printing by printing. */
+/** Sum copies by section and printing, keeping the original lines for draft conflict review. */
 function tally(sections) {
   const out = new Map();
   for (const [section, lines] of Object.entries(sections || {})) {
     for (const line of lines) {
       const key = `${section}\n${lineKey(line)}`;
       const had = out.get(key);
-      if (had) had.qty += line.qty;
-      else out.set(key, { section, qty: line.qty, line });
+      if (had) {
+        had.qty += line.qty;
+        had.lines.push(line);
+      } else out.set(key, { section, qty: line.qty, line, lines: [line] });
     }
   }
   return out;
@@ -765,6 +767,11 @@ function editorGuard(oldHash, newHash) {
     return true;
   }
   if (ed.leaving) return false;
+  if (ed.committing) {
+    if (!ed.undo) stepBack(ed, ed.entryHash || oldHash);
+    toast("Saving the deck. Try again when the save finishes.");
+    return true;
+  }
   if (!ed.asking && !editorDirty()) return false;
   const redo = stepBack(ed, oldHash);
   if (ed.asking) return true;          // already asking: the answer given there counts
@@ -805,6 +812,10 @@ function stepBack(ed, oldHash) {
 /** "Switch" and the like: true when it's all right to leave the editor (asking first if needed).
  * ask false keeps unsaved changes as a draft without asking. */
 async function leaveEditor(ask = true) {
+  if (ask && editor?.committing) {
+    toast("Saving the deck. Try again when the save finishes.");
+    return false;
+  }
   if (!editorDirty()) return true;
   if (!ask) {
     if (!saveDraft(editor)) {
@@ -837,6 +848,7 @@ async function confirmLeave() {
   { history: false });
   ed.asking = false;
   if (editor !== ed || ed.leaving) return false;     // the page moved on meanwhile: nothing more to do
+  drawBar();
   if (choice === "leave" && !saveDraft(ed)) {
     toast("This browser couldn't keep your latest changes. The editor is still open: save the deck before leaving.");
     return false;

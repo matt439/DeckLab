@@ -261,8 +261,6 @@ button.deck-row { cursor: pointer; }
 .deck-row-title > .deck-title { flex: 0 1 auto; min-width: 0; }
 .deck-row .deck-meta { color: var(--ink-3); }
 .deck-row-end { display: grid; gap: var(--s-1); justify-items: stretch; min-width: 0; }
-.deck-row-end .deck-owned-words { text-align: right; }
-.deck-row-end .deck-owned-words > .fact-line-in { justify-content: flex-end; }
 .deck-row-end .deck-missing { justify-content: flex-end; }
 /* The benchmark column shows the rate, range and freshness once the numbers load. */
 .deck-row-forge { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px var(--s-2); min-width: 0;
@@ -283,8 +281,7 @@ button.deck-row { cursor: pointer; }
   .deck-row-art { grid-row: 1 / span 2; }
   .deck-row-main { grid-column: 2 / -1; }
   .deck-row-end { grid-column: 2; grid-row: 2; }
-  .deck-row-end .deck-owned-words { text-align: left; }
-  .deck-row-end .deck-owned-words > .fact-line-in, .deck-row-end .deck-missing { justify-content: flex-start; }
+  .deck-row-end .deck-missing { justify-content: flex-start; }
   .deck-row-forge { grid-column: 3; grid-row: 2; }
   .lib-row-strength { grid-column: 2; grid-row: 2; }
   .lib-row-strength + .deck-row-end { grid-column: 3; }

@@ -85,7 +85,7 @@ function libBoxCutoff(id, filters, set, shown = false, current = () => true) {
 function libBoxSelectedNote(deck) {
   const record = libBoxCheckRecord(deck);
   if (!record) return null;
-  return el("p", { class: "sub lib-box-check-date" }, record.checked_on === null ? "No box check date is recorded. "
-    : ["Last box check recorded: ", el("time", { datetime: record.checked_on, text: record.checked_on }), ". "],
-  "Contents may have changed since.");
+  return el("p", { class: "sub lib-box-check-date" }, record.checked_on === null ? "No box check date is recorded."
+    : ["Last box check recorded: ", el("time", { datetime: record.checked_on, text: record.checked_on }),
+      ". Contents may have changed since."]);
 }

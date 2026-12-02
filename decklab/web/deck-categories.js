@@ -60,7 +60,8 @@ function cardsGroupingToggle(data, redraw) {
   const now = cardsGrouping(data);
   return el("div", { class: "segmented deck-group-by", role: "group", "aria-label": "Group the cards by" },
     [["type", "Type"], ["category", "Category"]].map(([by, words]) => el("button", { type: "button", text: words,
-      "aria-pressed": String(now === by), onclick: () => { local.set(CARDS_GROUP_KEY, by); redraw(); } })));
+      "aria-pressed": String(now === by), "data-cards-control": by,
+      onclick: () => { local.set(CARDS_GROUP_KEY, by); redraw(); } })));
 }
 
 /** A section's merged lines as deckGroups' groups, one per category, Uncategorised last. */

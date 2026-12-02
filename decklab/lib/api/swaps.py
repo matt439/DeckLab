@@ -11,7 +11,7 @@ The answers count the deck's space's inventory, so only a viewer who may see it 
 (a deck the viewer may not see is the missing deck's 404). They name no other deck: a
 candidate's copies are counted free, never by who holds the rest.
 """
-from decklab.lib import cards, currency, decks, pool, spaces
+from decklab.lib import cards, currency, decks, inventory, pool, spaces
 from decklab.lib.decks import dual_lands, swaps
 
 from . import drafts, guard
@@ -136,6 +136,8 @@ def _suggest(deck_id, deck, source, wanted=None):
     (a name) keeps only that card's entry: 400 when it isn't missing."""
     warnings = []
     p = _space_pool(deck.space, warnings)
+    if inventory.pinned_stale():
+        raise ApiError(503, "The collection can't be checked right now. Try again when Deck Lab reconnects.")
     mine = pool.self_ids(deck_id)
     result = pool.compare(source, p, mine)
     card_of = cards.card
@@ -151,7 +153,9 @@ def _suggest(deck_id, deck, source, wanted=None):
         rows = [r for r in rows if r["name"] == exact]
         if not rows:
             raise ApiError(400, f"{str(wanted)[:100]} isn't missing from the list")
-    spares = [(name, spare, card_of(name)) for name, spare in free.items() if spare > 0]
+    spares = [(name, spare, candidate) for name, spare in free.items()
+              if spare > 0 and (candidate := card_of(name)) is not None
+              and (kind != "commander" or candidate.get("commander_legality") != "banned")]
     out = []
     for row in rows:
         missing_card = card_of(row["name"])

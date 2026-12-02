@@ -785,6 +785,13 @@ def owned_vs_needed(deck_id, version="target", pool=None, prices=True):
     return result
 
 
+def availability_confirmed(result):
+    """Whether a comparison is usable as a confirmed count, before any redaction."""
+    return (result is not None and result.get("availability_confirmed") is not False
+            and not inventory.pinned_stale() and not result["unresolved"] and not result["warnings"]
+            and not result.get("provisional_box"))
+
+
 def row_labels(r):
     """Incoming copies the deck still needs and other decks holding copies it lacks."""
     on_the_way = []

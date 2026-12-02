@@ -8,9 +8,11 @@ function swapsAvailableFor(line) {
   if (!ed || ed.mode !== "edit" || ed.version !== "target" || !seesInventory(ed.space)) return false;
   const found = findLine(line.uid);
   if (!found || !SWAP_SECTIONS.includes(found.section)) return false;
+  const name = resolvedLineName(line);
+  if (["Commander", "Companion"].some(section => ed.lists[section]?.some(other => resolvedLineName(other) === name))) return false;
   const a = currentAvailability();
-  const row = a && (a.rows || []).find((r) => r.name === resolvedLineName(line));
-  return Boolean(row && row.missing > 0);
+  const row = a && (a.rows || []).find((r) => r.name === name);
+  return Boolean(row && swapSectionShortage(ed.lists, found.section, name, row.missing) > 0);
 }
 
 /** "Creature, red, mana value 3–5" (a land: "Land, red and green"). */
@@ -44,25 +46,32 @@ async function openSwapSheet(uid) {
   // Asked again in place by Try again, with the list as it is then.
   const ask = async () => {
     clear(sheet.body).append(loadingBox("Looking through your cards…"));
-    let answer;
+    let answer, entry;
     try {
       answer = await apiWrite("/api/deck/swaps", { id: ed.id, list: sendList(ed.lists), card: name });
+      entry = Array.isArray(answer?.cards) && answer.cards.find(row => row.name === name);
+      if (!entry || !Array.isArray(entry.candidates)) throw new ApiError(200, "No substitute results were returned for this card.");
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
       if (here() && !sheet.closed) clear(sheet.body).append(loadFailed("Substitute cards", e, () => { if (here() && !sheet.closed) ask(); }));
       return;
     }
     if (!here() || sheet.closed) return;          // a late answer: the editor, the page or the person changed
-    drawSwapSheet(sheet, found, answer.cards[0], answer, here);
+    const missing = swapSectionShortage(ed.lists, found.section, entry.name, entry.missing);
+    if (!missing) {
+      clear(sheet.body).append(emptyBox("This section has enough copies for the current edit.", null, { live: true }));
+      return;
+    }
+    drawSwapSheet(sheet, found, entry, answer, here, missing);
   };
   await ask();
 }
 
-function drawSwapSheet(sheet, {line, section}, entry, answer, current) {
+function drawSwapSheet(sheet, {line, section}, entry, answer, current, missing) {
   const price = entry.aud_each != null
     ? `Buying it: about ${ansMoney(entry.aud_each, answer)} each${answer.price_date ? ` (prices of ${answer.price_date})` : ""}.` : null;
   const rows = entry.candidates.map((c) => {
-    const n = Math.min(line.qty, c.max_qty);
+    const n = Math.min(line.qty, c.max_qty, missing);
     const chips = !c.basic && !c.here ? [status("info", "On the way")] : [];
     return el("li", { class: "swap-row" },
       cardRow(c.card, { name: c.name, meta: swapCandidateMeta(c), chips, viewerGroup: "editor-swaps",
@@ -72,7 +81,7 @@ function drawSwapSheet(sheet, {line, section}, entry, answer, current) {
         text: `Use ${n}`, onclick: () => { if (!sheet.closed && current()) { sheet.close(); applySwap(line.uid, entry, c, n); } } }));
   });
   add(clear(sheet.body), [
-    el("p", { class: "sub swap-head", text: `${plural(entry.missing, "copy", "copies")} missing · ${swapLooksFor(entry)}` }),
+    el("p", { class: "sub swap-head", text: `${plural(missing, "copy", "copies")} missing · ${swapLooksFor(entry)}` }),
     el("p", { class: "sub", text: lineCaption(line, section) }),
     rows.length ? el("p", { class: "sub", text: "Try a substitute in your proposed edit, then compare it with the saved list." }) : null,
     price ? el("p", { class: "sub", text: price }) : null,
@@ -107,7 +116,7 @@ function applySwap(uid, entry, c, n) {
   if (!found || ed.version !== "target" || !SWAP_SECTIONS.includes(found.section)
       || resolvedLineName(found.line) !== entry.name || !Number.isInteger(n) || n < 1) return;
   const { line, section, index } = found;
-  const qty = Math.min(n, line.qty, c.max_qty, entry.missing);
+  const qty = Math.min(n, line.qty, c.max_qty, swapSectionShortage(ed.lists, section, entry.name, entry.missing));
   if (!Number.isInteger(qty) || qty < 1) return;
   if (line.qty > qty) line.qty -= qty;
   else ed.lists[section].splice(index, 1);

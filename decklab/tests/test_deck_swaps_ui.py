@@ -70,7 +70,7 @@ class DeckSwapsUiTests(unittest.TestCase):
           const sheet = document.body.querySelectorAll('dialog').pop();
           assert(sheet.textContent.includes('Close to even: the same job.'));
           assert(sheet.textContent.includes('On the way'));
-          const link = sheet.querySelectorAll('a').find((a) => a.textContent === 'Propose a substitute');
+          const link = sheet.querySelectorAll('a').find((a) => a.textContent === 'Propose in editor');
           const href = link.getAttribute('href'), params = new URLSearchParams(href.split('?')[1]);
           assert(href.startsWith('#/edit?')); same([...params.keys()], ['id', 'v', 'swap', 'swapSection', 'swapLine']);
           same([...params.values()], ['casual/test', 'target', 'Bolt', 'Deck', JSON.stringify(['fdn','3','nonfoil',''])]);

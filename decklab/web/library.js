@@ -209,10 +209,12 @@ function drawLibrary(data, filters) {
   };
   // The lab's selection: kept in the address, so "← Decks" comes back to it; the rows and the detail pane follow.
   view.select = (id, focus) => {
-    if (!results.isConnected || filters.deck === id) return;
-    filters.deck = id;
-    syncAddress();
-    refresh();
+    if (!view.current?.()) return;
+    if (filters.deck !== id) {
+      filters.deck = id;
+      syncAddress();
+      refresh();
+    }
     if (focus) {
       const row = Array.from(results.querySelectorAll(focus)).find((r) => r.getAttribute("data-id") === id);
       if (row) row.focus();
@@ -528,6 +530,7 @@ function statusRows(decks, ctx) {
       sortDecks(group, ctx.sort).map((d) => el("li", { class: ctx.picking ? null : "lib-deck-row" }, deckRow(d, ctx),
         ctx.picking ? null : el("button", { type: "button", class: "btn btn-quiet btn-inline lib-preview", text: "Preview",
           "data-id": d.id, "aria-label": `Preview ${d.title}`, "aria-controls": "lib-selected-deck",
+          "aria-pressed": String(ctx.selected === d.id),
           onclick: () => ctx.select(d.id, ".lib-preview") }))))));
 }
 
@@ -733,7 +736,7 @@ function deckStatusPill(d, always = false) {
 function libOwnedCounts(d) {
   if (d.error || !("missing" in d)) return null;
   const counts = libCounts(d, "target");
-  const total = (d.card_count || 0) + (d.sideboard_count || 0);
+  const total = (d.card_count || 0) + (d.sideboard_count || 0) + (d.companion_count || 0);
   if (!counts.known || !total) return null;
   return { owned: Math.max(0, total - counts.missing - counts.waiting), waiting: counts.waiting, missing: counts.missing, total };
 }
@@ -755,6 +758,7 @@ function deckOwned(d, lab = false) {
 function deckMeta(d) {
   const parts = [];
   if (d.card_count) parts.push(d.sideboard_count ? `${num(d.card_count)} + ${num(d.sideboard_count)} sideboard` : plural(d.card_count, "card"));
+  if (d.companion_count) parts.push(plural(d.companion_count, "companion"));
   if (d.target_bracket) parts.push(`Bracket ${d.target_bracket}`);
   // Each fact stays on one line ("Bracket 2", "60 + 15 sideboard"), and a wrapped line never starts with a "·"
   // (core.js factLine).
@@ -928,10 +932,15 @@ function libKeys(results, view) {
     if ((key !== "j" && key !== "k") || !keyboardCharactersEnabled(profile)) return;
     const target = event.target;
     if ((target && target.isConnected === false) || keyboardEditing(target)) return;
-    const rows = Array.from(results.querySelectorAll(".deck-row"));
+    const rows = Array.from(results.querySelectorAll(".deck-row")).filter(row => {
+      if (!row.getAttribute("href")) return false;
+      const collection = row.closest(".space-person");
+      return !collection || collection.open || collection.getAttribute("open") !== null;
+    });
     if (!rows.length) return;
-    const at = rows.findIndex((r) => r.getAttribute("aria-current") === "true");
-    const next = rows[Math.max(0, Math.min(rows.length - 1, at + (key === "j" ? 1 : -1)))];
+    const current = rows.findIndex((r) => r.getAttribute("aria-current") === "true");
+    const next = current < 0 ? (key === "j" ? rows[0] : rows.at(-1))
+      : rows[Math.max(0, Math.min(rows.length - 1, current + (key === "j" ? 1 : -1)))];
     event.preventDefault();
     view.select(next.getAttribute("data-id"), ".deck-row");
   };

@@ -408,6 +408,8 @@ def _summary(deck, **extra):
         "sideboard_count": card_count(sections, ("Sideboard",)),
         "versions": [] if deck.get("error") else ["target"],
     }
+    if companions := card_count(sections, ("Companion",)):
+        summary["companion_count"] = companions
     if deck.get("error"):
         summary["error"] = deck["error"]
     summary.update(extra)
@@ -592,6 +594,8 @@ def _read_library(only_space):
                     card_count=card_count(deck.target),
                     sideboard_count=card_count(deck.target, ("Sideboard",)),
                     versions=["target"])
+                if companions := card_count(deck.target, ("Companion",)):
+                    summary["companion_count"] = companions
                 if deck.owned:
                     summary["legacy_alternative"] = True
             else:

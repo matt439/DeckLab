@@ -131,14 +131,32 @@ function foldedAvailability(content, verdict = "", kind = "") {
     }) : null)), content);
 }
 
+function staleDeckAvailabilityNote() {
+  return el("p", { class: "sub deck-avail-note", text: "The database is unreachable. The card list shows the last recorded availability." });
+}
+
+/** A link to a filter can skip the availability summary above the list. */
+function deckFilterAvailabilityNote(data) {
+  if (!data.owned) return null;
+  if (data.inventory_stale) return staleDeckAvailabilityNote();
+  if (!deckAvailabilityConfirmed(data.owned) || (data.assembled || data.summary.assembled)?.provisional) {
+    return el("p", { class: "sub deck-avail-note", text: "These collection counts still need checking." });
+  }
+  return null;
+}
+
 function availabilitySummary(data, buying, built = false) {
   const a = deckAvailability(data.owned);
   const needsMain = deckNeedsMainCards(data);
   const assembled = data.assembled || data.summary.assembled;
   const fromBox = data.summary.status === "built" || data.summary.read_only;
   const counts = [];
+  const stale = Boolean(data.inventory_stale && a);
   let kind, verdict, action = null;
-  if (assembled?.provisional || data.owned?.provisional_box) {
+  if (stale) {
+    kind = "warn";
+    verdict = "Collection counts are out of date";
+  } else if (assembled?.provisional || data.owned?.provisional_box) {
     kind = "warn";
     verdict = "Some box counts need checking";
     counts.push(assembled?.provisional
@@ -174,6 +192,7 @@ function availabilitySummary(data, buying, built = false) {
   const content = el("section", { class: `deck-avail box box-${kind}`, "aria-label": "Deck list availability" },
     el("div", { class: "deck-avail-text" },
       built ? null : el("p", { class: "deck-avail-head", role: "status" }, el("b", { text: verdict })),
+      stale ? staleDeckAvailabilityNote() : null,
       counts.length ? el("p", { class: "sub deck-avail-more", text: counts.join(" · ") }) : null,
       a?.confirmed && a.here + a.coming + a.missing > 0 ? el("p", { class: "sub", text: "Basic lands are outside this count." }) : null),
     action, buying, a?.confirmed && a.coming ? incomingBannerSources(data.owned) : null);

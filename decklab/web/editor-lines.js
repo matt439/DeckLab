@@ -417,7 +417,7 @@ function stepper(line, where) {
     enterkeyhint: "done" });
   // ed.saving also covers the editable pre-save check; it is not a main-input lock.
   const current = () => editor === ed && ed.profile === state.profile?.id && qty.isConnected
-    && editorKeyboardCurrent(ed) && !ed.asking && !ed.leaving && !qty.disabled && !qty.matches(":disabled")
+    && editorKeyboardCurrent(ed) && !ed.committing && !ed.asking && !ed.leaving && !qty.disabled && !qty.matches(":disabled")
     && findLine(uid)?.line === line;
   qty.addEventListener("focus", () => qty.select());
   // A number counts as it's typed (the count, the draft, the checks) and nothing is drawn again: the
@@ -456,6 +456,7 @@ function stepper(line, where) {
 }
 
 function stepQty(uid, by) {
+  if (!editor || editor.committing) return;
   const found = findLine(uid);
   if (!found) return;
   if (found.line.qty + by < 1) { removeLine(uid); return; }

@@ -51,6 +51,30 @@ class ProvisionalBoxTests(BoxCheckCase):
         self.assertTrue(self.availability()["availability_confirmed"])
         self.assertEqual(self.holdings(), {"casual/a": {MYSTIC: 2, POISON: 1}})
 
+    def test_cached_inventory_retains_counts_without_confirming_availability(self):
+        deck = self.parsed()
+        assembled.install(deck, "target", decks.parse_decklist(f"Deck\n2 {ELF}\n20 Forest\n"))
+        self.write_parsed(deck)
+        record = self.record()
+        draft = json.dumps({"id": record.id, "sha256": record.sha256, "profile": "matt"})
+
+        fresh = deck_page.deck_view(record.id, omit={"matchups"})
+        self.assertTrue(fresh["owned"]["availability_confirmed"])
+        self.assertEqual(fresh["assembled"]["remaining"][0]["missing"], 0)
+        with inventory.pinned(self.inventory.load().replace(stale="Fixture database unavailable")):
+            index = next(row for row in deck_page.decks_index()["decks"] if row["id"] == record.id)
+            view = deck_page.deck_view(record.id, omit={"matchups"})
+            check = editor.check_draft(draft)
+
+        self.assertEqual(index["missing"]["target"], 0)
+        self.assertFalse(index["availability_confirmed"]["target"])
+        self.assertEqual(view["owned"]["rows"], fresh["owned"]["rows"])
+        self.assertFalse(view["owned"]["availability_confirmed"])
+        self.assertIsNone(view["assembled"]["remaining"][0]["missing"])
+        self.assertIsNone(index["assembled"]["remaining"][0]["missing"])
+        self.assertEqual(check["availability"]["target"]["totals"]["missing"], 0)
+        self.assertFalse(check["availability"]["target"]["availability_confirmed"])
+
     def test_confirming_quantities_preserves_an_existing_unverified_printing_record(self):
         deck = self.parsed()
         old = [printings.PrintingLine(4, MYSTIC, "cmm", "648")]

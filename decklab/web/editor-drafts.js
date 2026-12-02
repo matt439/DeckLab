@@ -20,7 +20,11 @@ function reapplyList(base, mine, latest) {
     const b = before.get(key);
     const a = after.get(key);
     const delta = (a ? a.qty : 0) - (b ? b.qty : 0);
-    if (!delta) continue;
+    const categoryEdits = a && b ? a.lines.flatMap((line, i) => {
+      const previous = b.lines[i];
+      return previous && (previous.category || "") !== (line.category || "") ? [line.category || ""] : [];
+    }) : [];
+    if (!delta && !categoryEdits.length) continue;
     const { section, line } = a || b;
     const was = b ? b.qty : 0;
     const now = theirs.has(key) ? theirs.get(key).qty : 0;
@@ -31,7 +35,7 @@ function reapplyList(base, mine, latest) {
     if (delta > 0) {
       if (same.length) same[0].qty = Math.min(MAX_COPIES, same[0].qty + delta);
       else placeLine(lines, newLine({ ...line, qty: Math.min(MAX_COPIES, delta) }));
-    } else {
+    } else if (delta < 0) {
       take = -delta;
       for (const l of same) {
         const n = Math.min(take, l.qty);
@@ -44,7 +48,19 @@ function reapplyList(base, mine, latest) {
       }
       result[section] = lines.filter((l) => l.qty > 0);
     }
-    if (!take && now !== was) {
+    if (categoryEdits.length) {
+      const remaining = result[section].filter(l => lineKey(l) === lineKey(line));
+      if (a.lines.length === 1 && b.lines.length === 1 && theirs.get(key)?.lines.length === 1 && remaining.length === 1) {
+        const [category] = categoryEdits, [current] = remaining;
+        if ((current.category || "") !== (b.line.category || "") && (current.category || "") !== category) {
+          notes.push(`${where}: the category changed in the latest version too. Your draft keeps ${category || "no category"}.`);
+        }
+        current.category = category || null;
+      } else {
+        notes.push(`${where}: check your category edit (${[...new Set(categoryEdits)].map(category => category || "no category").join(", ")}). The original row could not be matched to one saved row.`);
+      }
+    }
+    if (delta && !take && now !== was) {
       // Both changed this printing: say what the sum came to, so it isn't a surprise in the review.
       const total = copies((result[section] || []).filter((l) => lineKey(l) === lineKey(line)));
       notes.push(`${where}: the latest version has ${now} (${was || "none"} when you opened it); with your ` +

@@ -46,7 +46,7 @@ async function loadPairExtras(page) {
   const sides = (page.data && page.data.sides) || [];
   const history = api("/api/matchups").then((answer) => answer.results || [], () => []);
   const decks = Promise.all(sides.map((side) => side.id
-    ? api(`/api/deck?id=${encodeURIComponent(side.id)}&version=${side.version || "target"}&omit=matchups`).catch(() => null)
+    ? api(`/api/deck?id=${encodeURIComponent(side.id)}&version=target&omit=matchups`).catch(() => null)
     : null));
   const [results, answers] = await Promise.all([history, decks]);
   if (page.token !== routeToken || page.closed) return;

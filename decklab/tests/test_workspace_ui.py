@@ -354,7 +354,7 @@ class WorkspaceInteractionTests(unittest.TestCase):
           draftBody = () => ({});
           scheduleCheck = () => {};
           drawEditor = () => { editor.dom = {banners: el("div")}; main.append(editor.dom.banners); drawBanners(); };
-          const sheet = {closed: false, close() { this.closed = true; }};
+          const sheet = openSheet("Save the deck?", {history: false});
           await doSave(sheet, el("button", {text: "Save"}));
           assert.equal(writes, 1);
           assert.equal(editor.mode, "edit");
@@ -371,7 +371,8 @@ class WorkspaceInteractionTests(unittest.TestCase):
           // Saving again before cleanup succeeds must retain the original new-deck draft key.
           view.sha256 = "saved-again-sha";
           view.lists.target.Deck[0].qty = 2;
-          await doSave({closed: false, close() {}}, el("button", {text: "Save again"}));
+          const retrySheet = openSheet("Save the deck again?", {history: false});
+          await doSave(retrySheet, el("button", {text: "Save again"}));
           assert.equal(editor.pendingDraftKey, oldKey);
           assert.equal(editor.lists.Deck[0].qty, 2);
           editor.lists.Deck[0].qty = 3;

@@ -217,6 +217,28 @@ class EditorKeyboardTests(unittest.TestCase):
           release();await saving;assert.equal(checks,2);assert.equal(sent.Deck[0].qty,6);assert(!ed.saving);
         ''')
 
+    def test_saving_finishes_a_typed_zero_even_while_waiting_for_the_precheck(self):
+        self.run_js(r'''
+          scheduleCheck=()=>{editor.checkSeq++;};
+          for (const during of [false,true]) {
+            const ed=full(),line=ed.lists.Deck[0],qty=ed.dom.lines.querySelector(`[data-uid="${line.uid}"]`).querySelector('.qty-input');
+            qty.focus();qty.blur=()=>{document.body.focus();qty.fire('change');};
+            let release,checks=0,sent;
+            runCheck=async()=>{
+              checks++;
+              if (during && checks===1) await new Promise(done=>{release=done;});
+              return {blocks:[],file_changed:false,changes:{decklist:true,fields:[],prose:[],marker:false}};
+            };
+            doSave=async()=>{sent=draftBody().lists.target;};
+            if (!during) {qty.value='0';qty.fire('input');}
+            const saving=saveNow();
+            if (during) {qty.value='0';qty.fire('input');release();}
+            await saving;
+            assert(sent.Deck.every(row=>row.name!==line.name));assert.equal(ed.removed.length,1);
+            assert.equal(checks,during?2:1);
+          }
+        ''')
+
     def test_queued_row_composition_input_and_change_refuse_stale_disabled_or_departing_context(self):
         self.run_js(r'''
           for(const flag of ['profile','route','frame','disabled','asking','leaving','line']) {

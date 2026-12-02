@@ -20,6 +20,42 @@ async function post(page, endpoint, action) {
   return answer;
 }
 
+async function saveWithDelayedReply(page) {
+  // Let the normal fixture network guard handle the actual POST. Hold its reply only
+  // inside the fixture page so the editor stays pending until the interaction is exercised.
+  await page.evaluate(() => {
+    const originalFetch = window.fetch;
+    const paused = new Promise(resolve => { window.releaseTestDeckSave = resolve; });
+    window.fetch = async (url, options) => {
+      const response = originalFetch(url, options);
+      if (url === '/api/deck/save' && options?.method === 'POST') {
+        window.fetch = originalFetch;
+        await paused;
+      }
+      return response;
+    };
+  });
+  const request = page.waitForRequest(r => new URL(r.url()).pathname === '/api/deck/save' && r.method() === 'POST');
+  return post(page, '/api/deck/save', async () => {
+    try {
+      await page.getByRole('button', {name: /^Save(?: \(unsaved changes\))?$/}).click();
+      const body = (await request).postDataJSON();
+      assert.equal(body.lists.target.Deck.find(row => row.name === 'Forest').qty, 93);
+      const editorPage = page.locator('.edit-page');
+      const step = editorPage.locator('button[aria-label="One more Forest"]');
+      await step.scrollIntoViewIfNeeded();
+      const bounds = await step.boundingBox();
+      assert(bounds);
+      await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      assert.equal(await editorPage.locator('input[aria-label="Copies of Forest"]').inputValue(), '93',
+        'Card controls accept changes after the save was submitted');
+      assert.equal(await editorPage.getAttribute('inert'), '');
+    } finally {
+      await page.evaluate(() => { window.releaseTestDeckSave(); delete window.releaseTestDeckSave; });
+    }
+  });
+}
+
 function open(review, page, route) {
   return page.goto(review.pageUrl(route), {waitUntil: 'domcontentloaded'});
 }
@@ -418,7 +454,8 @@ run('deck-evaluation', async review => {
     assert.equal(idea.sections.Deck.find(row => row.name === 'Forest').qty, 93);
     assert.equal(idea.sections.Deck.some(row => row.name === 'Harmonize'), false);
     assert.deepEqual(box(await readDeck(review, context, HOME)), packed);
-    await post(page, '/api/deck/save', () => page.getByRole('button', {name: /^Save(?: \(unsaved changes\))?$/}).click());
+    await saveWithDelayedReply(page);
+    await page.waitForFunction(() => editor && !editor.dirty && !editor.dom.page.inert);
     const changed = await readDeck(review, context, HOME);
     assert.equal(changed.sections.Deck.find(row => row.name === 'Forest').qty, 93);
     assert.equal(changed.sections.Deck.some(row => row.name === 'Harmonize'), false);
@@ -428,6 +465,7 @@ run('deck-evaluation', async review => {
     assert.equal(await archives(review, page, true), table);
     report.deck_records = await checkDeckRecords(review, page, listText(changed.sections));
     report.unchanged_box = packed;
+    report.pending_save = {submitted_quantity: 93, later_row_click_ignored: true, editor_unlocked: true};
     assert.deepEqual(report.page_errors, []);
     assert.deepEqual(report.http_errors, []);
   } catch (error) {

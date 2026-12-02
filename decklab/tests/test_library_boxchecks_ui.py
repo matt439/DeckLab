@@ -148,7 +148,8 @@ class LibraryBoxChecksUiTests(_Shelf):
           assert.equal(main.querySelector('.lib-detail').getAttribute('data-id'),'casual/early');assert.equal(filters.deck,'casual/recent');
           const note=main.querySelector('.lib-box-check-date');assert(note.textContent.includes('Last box check recorded: 2026-01-10'));
           assert(note.textContent.includes('Contents may have changed since'));assert.equal(note.querySelector('time').getAttribute('datetime'),'2026-01-10');
-          change('#filter-box_check','unrecorded');assert(main.querySelector('.lib-box-check-date').textContent.includes('No box check date is recorded'));
+          change('#filter-box_check','unrecorded');
+          assert.equal(main.querySelector('.lib-box-check-date').textContent,'No box check date is recorded.');
         ''')
 
     def test_stale_date_events_roll_back_without_rewriting_new_profile_route_or_controls(self):

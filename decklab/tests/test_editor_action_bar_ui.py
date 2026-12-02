@@ -126,6 +126,75 @@ class EditorActionBarTests(unittest.TestCase):
           }
         ''')
 
+    def test_pending_save_locks_card_inputs_and_review_until_failure_unlocks_the_draft(self):
+        self.run_js(r'''
+          for (const reviewed of [false,true]) {
+            const ed=full(),line=ed.lists.Deck[0];setQty(line.uid,5);
+            const row=ed.dom.lines.querySelector(`[data-uid="${line.uid}"]`);
+            const quantity=row.querySelector('.qty-input'),plus=row.querySelector('.step-plus');
+            const sheet=reviewed?openSheet('Save the draft?'):null;
+            if (sheet) drawReview(sheet,{blocks:[],warnings:[],changes:{decklist:true,fields:[],prose:[]}});
+            const save=sheet?sheet.foot.querySelector('[data-action="save"]'):ed.dom.barParts.save;
+            let reject, calls=0;
+            apiWrite=(path,body)=>{
+              assert.equal(path,'/api/deck/save');assert.equal(body.lists.target.Deck[0].qty,5);
+              calls++;return new Promise((_,fail)=>{reject=fail;});
+            };
+            const pending=doSave(sheet,save);
+            assert.equal(ed.dom.page.getAttribute('inert'),'');assert(ed.committing);
+            quantity.value='7';quantity.fire('input');plus.click();assert.equal(line.qty,5);
+            await doSave(sheet,save);assert.equal(calls,1);
+            if (sheet) {
+              assert.equal(sheet.body.getAttribute('inert'),'');
+              button(sheet.dialog,'Keep editing').click();sheet.dismiss();
+              assert.notEqual(sheet.dialog.getAttribute('open'),null);assert(!sheet.closed);
+            }
+            reject(new ApiError(503,'Fixture unavailable'));await pending;
+            assert(!ed.committing);assert.equal(ed.dom.page.getAttribute('inert'),null);
+            const error=document.querySelector('dialog[open]');assert(error.textContent.includes("It wasn't saved"));
+            button(error,'Keep editing').click();await settle();
+            plus.click();assert.equal(line.qty,6);assert(ed.dirty);
+          }
+        ''')
+
+    def test_stale_and_unconfirmed_counts_do_not_describe_a_draft_as_covered(self):
+        self.run_js(r'''
+          const ed=full();
+          function check(availabilityConfirmed, inventoryStale, missing) {
+            const owned={availability_confirmed:availabilityConfirmed,totals:{missing},rows:[{
+              name:elves.name,missing,in_use_elsewhere:[],on_the_way:0}]};
+            ed.check={blocks:[],warnings:[],owned,availability:{target:owned},inventory_stale:inventoryStale};
+            drawCheck();
+          }
+          check(false,'Cached collection',1);
+          assert(ed.dom.check.textContent.includes('Collection availability is out of date'));
+          assert(ed.dom.check.textContent.includes('1 missing copy'));
+          assert(!ed.dom.check.textContent.includes('Every card is here'));
+          drawLines();showRowAvailability(currentAvailability());
+          assert.equal(ed.dom.lines.querySelector('.edit-availability'),null);
+          check(false,null,0);
+          assert(ed.dom.check.textContent.includes('Collection availability needs checking'));
+          assert(!ed.dom.check.textContent.includes('Every card is here'));
+          check(true,null,0);
+          assert(ed.dom.check.textContent.includes('Every card is here or on the way'));
+        ''')
+
+    def test_precheck_does_not_start_a_save_while_the_leave_question_is_open(self):
+        self.run_js(r'''
+          const ed=full();setQty(ed.lists.Deck[0].uid,5);
+          let checked,stay;
+          runCheck=()=>new Promise(resolve=>{checked=resolve;});
+          ask=()=>new Promise(resolve=>{stay=resolve;});
+          apiWrite=()=>{assert.fail('A save ran behind the leave confirmation');};
+          const scheduled=saveNow(), leaving=leaveEditor();
+          assert(ed.asking);
+          checked({blocks:[],warnings:[],changes:{decklist:true,fields:[],prose:[]}});
+          await scheduled;
+          stay('stay');assert.equal(await leaving,false);
+          assert(!ed.saving&&!ed.asking);assert(ed.dirty);
+          assert(!ed.dom.barParts.save.disabled);assert(!ed.dom.barParts.undo.disabled);
+        ''')
+
     def test_discard_confirmation_cannot_act_after_same_editor_scope_or_page_changes(self):
         self.run_js(r'''
           let removed=0;removeDraft=()=>{removed++;return true;};route=()=>{};toast=()=>{};

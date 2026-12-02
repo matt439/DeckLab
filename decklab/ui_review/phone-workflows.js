@@ -54,6 +54,7 @@ async function deckCards(review, page, result) {
   const candidates = [line('Llanowar Visionary'), line('Beast Whisperer')];
   const commander = deck.sections.Commander[0];
   deck.sections = {Commander: [commander], Deck: [creature, spell], Sideboard: [{...spell, number: '99'}]};
+  creature.category = 'Utility';
   creature.card = {...creature.card, img: null, img_small: null};
   deck.owned.rows = [commander, creature, spell].map(row => ({
     name: row.name, need: row === spell ? 2 : 1, missing: row === spell ? 2 : 1,
@@ -77,11 +78,16 @@ async function deckCards(review, page, result) {
   const candidatesButton = first.getByRole('button', {name: '2 substitutes for Harmonize'});
   await first.waitFor();
   await page.waitForFunction(() => document.activeElement?.id === 'sec-cards');
-  const firstName = await rows.first().locator('.name').boundingBox();
+  const firstName = await rows.first().locator('.name').evaluate(name => {
+    const text = document.createRange();
+    text.selectNodeContents(name.firstChild);
+    return text.getBoundingClientRect().toJSON();
+  });
   const stickyTabs = await page.locator('.deck-tabs').boundingBox();
   const bottomBar = await page.locator('#tabbar').boundingBox();
   assert(firstName && stickyTabs && firstName.y >= stickyTabs.y + stickyTabs.height - 1 &&
-    firstName.y + firstName.height <= (bottomBar?.y ?? result.spec.height), 'The linked card list starts out of view');
+    firstName.y + firstName.height <= (bottomBar?.y ?? result.spec.height),
+    'The linked card list starts out of view: ' + JSON.stringify({firstName, stickyTabs, bottomBar}));
   assert.equal(lookups, 0, 'Opening missing cards should not request substitutions');
   await page.getByRole('button', {name: 'Find substitutes', exact: true}).click();
   await candidatesButton.waitFor();
@@ -117,11 +123,18 @@ async function deckCards(review, page, result) {
   await page.keyboard.press('Escape');
   await candidatesButton.click();
   const sheet = page.locator('dialog.swap-sheet[open]');
-  await sheet.getByRole('heading', {name: 'Substitute cards for Harmonize'}).waitFor();
+  await sheet.getByRole('heading', {name: 'Substitutes for Harmonize'}).waitFor();
   assert.match(await sheet.innerText(), /1 free/);
   assert.match(await sheet.innerText(), /1 on the way/);
-  const propose = sheet.getByRole('link', {name: 'Propose a substitute'});
+  const propose = sheet.getByRole('link', {name: 'Propose in editor'});
   assert.equal(new URLSearchParams((await propose.getAttribute('href')).split('?')[1]).get('v'), 'target');
+  const firstCandidate = await sheet.locator('.swap-row .name').first().evaluate(name => {
+    const text = document.createRange();
+    text.selectNodeContents(name.firstChild);
+    return text.getBoundingClientRect().top;
+  });
+  const footer = await propose.boundingBox();
+  assert(footer && firstCandidate < footer.y - 24, 'The substitute sheet hides its first candidate behind the footer');
   await capture(review, page, result, 'substitute-choice');
   await page.keyboard.press('Escape');
   await rows.filter({hasText: 'SFT 99'}).getByRole('button', {name: '2 substitutes for Harmonize'}).click();
@@ -129,6 +142,23 @@ async function deckCards(review, page, result) {
   assert.equal(new URLSearchParams(edit.split('?')[1]).get('swapSection'), 'Sideboard');
   await page.keyboard.press('Escape');
   assert.equal(lookups, 1);
+
+  const filters = page.getByRole('group', {name: 'Show', exact: true});
+  await page.getByRole('button', {name: 'Show all', exact: true}).press('Enter');
+  assert(await filters.getByRole('button', {name: 'All', exact: true}).evaluate(node => node === document.activeElement),
+    'Show all should return keyboard focus to the active filter');
+  const missing = filters.getByRole('button', {name: /^Missing/});
+  await missing.press('Space');
+  assert.equal(await missing.getAttribute('aria-pressed'), 'true');
+  assert(await missing.evaluate(node => node === document.activeElement), 'Changing a filter dropped keyboard focus');
+  const pictures = page.getByRole('button', {name: 'Pictures', exact: true});
+  await pictures.press('Enter');
+  assert.equal(await pictures.getAttribute('aria-pressed'), 'true');
+  assert(await pictures.evaluate(node => node === document.activeElement), 'Changing card display dropped keyboard focus');
+  const category = page.getByRole('button', {name: 'Category', exact: true});
+  await category.press('Enter');
+  assert.equal(await category.getAttribute('aria-pressed'), 'true');
+  assert(await category.evaluate(node => node === document.activeElement), 'Changing card grouping dropped keyboard focus');
 }
 
 async function packing(review, page, result) {
