@@ -94,7 +94,7 @@ class PreconTrialUiTests(unittest.TestCase):
                   await flush(); flushTimers(); await flush();
                   assert(!openDialog());
                   if (origin === 'device') assert.equal(editor.fields.title, 'My draft');
-                  else assert(button(main, 'Resume it'), main.textContent);
+                  else assert(button(main, 'Resume draft'), main.textContent);
                   assert(!reads.some(p => p.startsWith('/api/precons')));
                 """)
 

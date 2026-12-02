@@ -104,9 +104,11 @@ class TokensUiTests(unittest.TestCase):
           const view = drawTokens(tokensData, routeToken);
           const sections = Array.from(view.root.children);
           assert(sections.indexOf(view.tools) < sections.indexOf(view.lists));
-          assert(sections.indexOf(view.lists) < sections.indexOf(view.panels));
+          assert(sections.indexOf(view.panels) < sections.indexOf(view.lists));
+          assert.equal(view.panels.querySelector('.tok-missing').getAttribute('open'), null);
+          assert.equal(view.panels.querySelector('.tok-incoming').getAttribute('open'), null);
           const text = main.textContent;
-          for (const words of ['Tokens', 'Add a token card', "Tokens your decks make that you don't have",
+          for (const words of ['Tokens', 'Add a token card', 'Tokens still needed (2)',
                                'Missing (1)', 'On the way (1)',
                                'Raccoon', 'Finneas Rabbits', 'Axe', '5 on the way', '17 cards', 'order 2026-10-07-shop-a',
                                'Receive this order', '×8', 'Gandalf and the Valley', 'To check (2)',

@@ -4,7 +4,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const {run} = require('./common.js');
 
-const PRIMARY = ['shop-combined', 'shop-to-buy', 'shop-waiting'];
+const PRIMARY = ['shop-to-buy', 'shop-waiting'];
 const SECONDARY = ['shop-by-shop'];
 
 function payload() {
@@ -111,7 +111,7 @@ async function checkSelectedList(page, review, spec) {
 
 run('shopping-navigation', async review => {
   review.report.results = [];
-  review.report.scope = 'Invented Shopping sections only: grouped links, retained native disclosure and keyboard focus-to-section. All navigation is read-only. Root200 is CSS text stress, not browser zoom.';
+  review.report.scope = 'Invented Shopping sections only: primary buying action, filtered deck selection, folded purchase queue and keyboard focus-to-section. All navigation is read-only. Root200 is CSS text stress, not browser zoom.';
   const specs = [];
   for (const theme of ['light', 'dark']) {
     for (const width of (review.options.smoke ? [393, 1440] : [320, 393, 430, 600, 820, 1280, 1440]))
@@ -146,6 +146,28 @@ run('shopping-navigation', async review => {
       assert.equal(await page.locator('.shop-list-pane').isVisible(), false);
       await page.evaluate(() => document.fonts.ready);
       if (spec.root200) await page.evaluate(() => {document.documentElement.style.fontSize = '200%';});
+      const panel = page.locator('.shop-queue-panel'), queueSummary = panel.locator(':scope > summary');
+      assert.equal(await panel.evaluate(node => node.open), false, 'Queue starts folded on the buying page');
+      assert.equal(await nav.isVisible(), false);
+      assert.equal(await page.getByRole('button', {name: 'Add card to the purchase queue'}).isVisible(), false);
+      await page.getByRole('button', {name: 'Choose decks…'}).click();
+      const picker = page.getByRole('dialog', {name: 'Choose decks'});
+      const search = picker.getByRole('searchbox', {name: 'Search decks'});
+      await picker.getByRole('checkbox', {name: 'Synthetic deck 1', exact: true}).check();
+      await search.fill('does not exist');
+      await picker.getByText('No decks match that search.', {exact: true}).waitFor();
+      await search.fill('Deck 7');
+      await picker.getByRole('checkbox', {name: 'Synthetic deck 7', exact: true}).check();
+      assert.equal(await picker.getByRole('checkbox').count(), 1);
+      await search.fill('');
+      assert(await picker.getByRole('checkbox', {name: 'Synthetic deck 1', exact: true}).isChecked());
+      assert(await picker.getByRole('checkbox', {name: 'Synthetic deck 7', exact: true}).isChecked());
+      await picker.getByRole('button', {name: 'Cancel', exact: true}).click();
+      // The page menu is a second entrance when a selected purchase list is long.
+      await page.locator('.page-head').getByRole('button', {name: 'More', exact: true}).click();
+      await page.getByRole('menuitem', {name: 'Purchase queue', exact: true}).click();
+      assert.equal(await panel.evaluate(node => node.open), true);
+      assert(await queueSummary.evaluate(node => node === document.activeElement));
       await page.waitForTimeout(100);
       result.initial = await measure(page);
       result.document_overflow = result.initial.scrollWidth > result.initial.clientWidth;

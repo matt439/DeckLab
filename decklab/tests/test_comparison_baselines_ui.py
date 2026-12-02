@@ -32,6 +32,7 @@ class ComparisonBaselineUiTests(unittest.TestCase):
           const cells=delta.querySelector('tbody').children.map(row=>[row.querySelector('th').textContent,row.querySelector('td').textContent]);
           same(cells.find(row=>row[0]==='Average mana value'),['Average mana value','−0.3']);
           same(cells.find(row=>row[0]==='Green land sources'),['Green land sources','+2']);
+          assert(!cells.some(row=>row[1]==='0'), 'Unchanged figures stay in the full comparison');
           assert(compareAddress(compareSideOf(oldRevision()),compareSideOf(current)).includes('ar=3'));
         ''')
 

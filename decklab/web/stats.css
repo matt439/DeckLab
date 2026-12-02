@@ -31,10 +31,9 @@ details.explain > p, details.explain > .formula { max-width: 72ch; }
   .verdict-strip:has(> :last-child:nth-child(4)) { max-width: calc(4 * 280px + 3 * var(--s-2)); }
   .verdict-strip:has(> :last-child:nth-child(5)) { max-width: calc(5 * 280px + 4 * var(--s-2)); }
 }
-/* A laptop or wider: the mana curve's tiles, chart and bar details keep a chart's width rather than the whole
-   page's, so the panel's stretched bars don't fill a short window. */
+/* A laptop or wider: the mana curve and bar details keep a chart's width rather than the whole page's. */
 @media (min-width: 1000px) {
-  .panel[aria-labelledby="h-curve"] > :is(.tiles, .chart, .chart-detail) { max-width: 900px; }
+  .panel[aria-labelledby="h-curve"] > :is(.chart, .chart-detail) { max-width: 900px; }
 }
 /* Chance to draw (drawOddsPanel): the turn and play/draw, the answer, then the ticked cards' list. */
 .odds-settings { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-4); margin: var(--s-3) 0; }

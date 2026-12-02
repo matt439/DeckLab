@@ -55,12 +55,13 @@ function compareDeltaPart(sides, labels) {
   if (!sides.some(compareBaseline)) return null;
   const title = `Change from ${labels[1]} to ${labels[0]}`;
   if (sides.some(side => !side.stats || side.stats_unknown)) return comparePart("h-compare-deltas", "Stat changes",
-    el("p", { class: "sub", text: "Stat changes are unknown while either list's stats are unknown. The listed card differences remain below." }));
+    el("p", { class: "sub", text: "Stat changes are unknown while either list's stats are unavailable." }));
   const [a, b] = sides.map(side => side.stats), rows = [];
   const change = (name, first, second, digits = 0) => {
     const known = Number.isFinite(first) && Number.isFinite(second);
     const delta = known ? first - second : null;
-    rows.push([name, known ? `${delta > 0 ? "+" : delta < 0 ? "−" : ""}${num(Math.abs(delta), digits)}` : "Unknown"]);
+    const magnitude = known ? num(Math.abs(delta), digits) : null;
+    if (magnitude !== "0") rows.push([name, known ? `${delta > 0 ? "+" : "−"}${magnitude}` : "Unknown"]);
   };
   change("Cards", compareCounts(sides[0]).main, compareCounts(sides[1]).main);
   change("Average mana value", a.curve?.average_mv, b.curve?.average_mv, 2);
@@ -79,7 +80,11 @@ function compareDeltaPart(sides, labels) {
     Array.isArray(a.roles) ? a.roles.find(row => row.role === role)?.count || 0 : null,
     Array.isArray(b.roles) ? b.roles.find(row => row.role === role)?.count || 0 : null);
   const bracket = sides.map(side => side.stats?.commander?.bracket);
-  if (bracket.some(Boolean)) rows.push(["Bracket (today's lists)", `${bracket[1]?.label || "Unknown"} → ${bracket[0]?.label || "Unknown"}`]);
+  if (bracket.some(Boolean) && (!bracket[0]?.label || bracket[0]?.label !== bracket[1]?.label)) {
+    rows.push(["Bracket (today's lists)", `${bracket[1]?.label || "Unknown"} → ${bracket[0]?.label || "Unknown"}`]);
+  }
+  if (!rows.length) return comparePart("h-compare-deltas", "Stat changes",
+    el("p", { class: "sub", text: "The compared stats match." }));
   return comparePart("h-compare-deltas", "Stat changes", el("p", { class: "sub", text: title }),
     el("table", { class: "data compare-delta-table" }, el("caption", { class: "sr-only", text: title }),
       el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Figure" }), el("th", { scope: "col", text: "Change" }))),

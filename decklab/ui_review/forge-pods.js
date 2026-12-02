@@ -89,9 +89,10 @@ run('forge-pods', async review => {
         await page.getByRole('tab',{name:'Analysis',exact:true}).click();
         const tests = page.locator('.deck-tests');
         await tests.locator(':scope > summary').click();
-        for (const name of ['Test this deck','Test this change','Four-player Commander pod','XMage cross-check (1v1)']) {
-          await tests.getByRole('heading',{name,exact:true}).waitFor();
-        }
+        await tests.getByRole('heading',{name:'Test this deck',exact:true}).waitFor();
+        assert.equal(await tests.getByRole('button',{name:'Choose a pod',exact:true}).count(), 0);
+        await tests.getByText('Four-player and XMage tests',{exact:true}).click();
+        await tests.getByRole('heading',{name:'XMage cross-check (1v1)',exact:true}).waitFor();
         await tests.getByRole('button',{name:'Choose a pod',exact:true}).click();
       } else {
         await page.goto(review.pageUrl('/#/forge-pods'+(spec.mode==='partial'?'?key='+KEY:''),spec.theme),
@@ -101,6 +102,8 @@ run('forge-pods', async review => {
       if (fromDeck) {
         assert.equal(await page.locator('#fp-deck-0').inputValue(), SIDES[0].id+'|target');
         assert(await page.locator('#fp-deck-0').isDisabled());
+        assert.equal(await page.getByLabel('This deck', {exact:true}).count(), 1);
+        assert.equal(await page.getByLabel('Opponent 3', {exact:true}).count(), 1);
       }
       await page.evaluate(() => document.fonts.ready);
       if(spec.mode==='ready') {
@@ -130,7 +133,7 @@ run('forge-pods', async review => {
       } else {
         for(let index=1;index<4;index++) await page.locator('#fp-deck-'+index).selectOption(SIDES[index].id+'|target');
         const start=page.getByRole('button',{name:'Start',exact:true});
-        assert(await start.isDisabled());assert.equal(starts,0);
+        assert.equal(await start.count(),0);assert.equal(starts,0);
         await page.getByRole('button',{name:'Check this pod',exact:true}).click();
         await page.getByRole('heading',{name:'Ready to start',exact:true}).waitFor();
         assert.equal(checks,1);assert.equal(starts,0,'A plan never launches a run');

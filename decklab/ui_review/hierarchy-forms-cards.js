@@ -110,12 +110,38 @@ async function commanderCase(review,page,result) {
   await page.route('**/api/deck?*',route => route.fulfill({json:deck}));
   await page.goto(review.pageUrl(review.config.ready.routes.commander,result.theme));
   await page.getByRole('tab',{name:'Analysis',exact:true}).click();
+  await page.getByRole('button',{name:'At the Commander table',exact:true}).press('Enter');
   const section = page.locator('.commander-readiness');
+  await section.waitFor();
+  assert.equal(await section.count(),1);
+  assert(await section.locator('h2').evaluate(n => document.activeElement === n));
+  const effects = section.locator('#commander-effects');
+  const rules = section.locator('.commander-rules');
+  assert.equal(await rules.evaluate(n => n.open),false);
+  assert.match(await section.locator('.commander-brackets').innerText(),/Above the declared aim/);
+  assert.equal(await effects.locator('..').evaluate(n => n.open),false);
+  assert.match(await effects.innerText(),/1 Game Changer/);
   await capture(review,section,result,'readiness');
+  await effects.press('Enter');
+  await effects.locator('..').getByRole('button',{name:'Overrun',exact:true}).waitFor();
+  assert.equal(await effects.locator('..').locator('summary').filter({hasText:'Three-card combos'}).locator('..').evaluate(n => n.open),false);
+  await effects.press('Enter');
   const link = section.getByRole('link',{name:'Review rules',exact:true});
   await link.press('Enter');
-  await page.locator('#sec-stats').waitFor({state:'visible'});
+  assert.equal(await rules.evaluate(n => n.open),true);
   result.checkedList = await page.locator('#h-commander').evaluate(n => document.activeElement === n);
+
+  deck.stats.commander.ok=true;
+  deck.stats.commander.problems=[];
+  deck.stats.commander.bracket.game_changers=[];
+  deck.stats.commander.bracket.combos={checked:false};
+  await page.reload({waitUntil:'domcontentloaded'});
+  await section.getByRole('link',{name:'Review bracket findings',exact:true}).press('Enter');
+  assert.equal(await rules.evaluate(n => n.open),false);
+  assert.equal(await effects.locator('..').evaluate(n => n.open),true);
+  assert(await effects.evaluate(n => document.activeElement === n));
+  assert.equal(await effects.getAttribute('tabindex'),null);
+  await section.getByText('Two-card combos: not checked (combo list unavailable).',{exact:true}).waitFor();
 }
 
 async function collectionCase(review,page,result) {

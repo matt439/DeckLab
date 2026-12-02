@@ -4,10 +4,7 @@
 "use strict";
 
 const GT_POLL_MS = 1500;          // how often a gauntlet run's progress is asked for while it waits or plays
-const GT_BUDGETS = [["fixed:50", "Quick look"], ["fixed:100", "Settle it"], ["fixed:200", "Precise"]];
-const GT_BUDGET_SUB = { "fixed:50": "A first idea: 50 games against each deck.",
-  "fixed:100": "100 games against each deck: each one's rate to about ±10 points.",
-  "fixed:200": "200 games against each deck, so the groups are closer." };
+const GT_BUDGETS = [50, 100, 200];
 const GT_STYLES = { aggro: "Aggro", midrange: "Midrange", control: "Control", combo: "Combo", ramp: "Ramp" };
 const GT_TIERS = { core: "Core", upgraded: "Upgraded", precon: "Precons", easy: "Easy", medium: "Medium",
   hard: "Hard", "very hard": "Very hard" };
@@ -149,6 +146,7 @@ function gtDraw(ctx, a) {
   ctx.answer = a;
   gtAnnounce(ctx, a);
   gtAddress(ctx, a);
+  const showBreakdown = ctx.content.querySelector(".gt-breakdown")?.open;
   clear(ctx.content);
   if (!a.catalogue) {
     ctx.content.append(el("div", { class: "empty gt-empty" },
@@ -164,28 +162,32 @@ function gtDraw(ctx, a) {
   const stale = !played && (a.before || a.older);
   const canStart = a.is_standard === true;
   add(ctx.content, [
-    el("p", { class: "sub", text: "The result covers best-of-one games against these opponents using Forge's AI."
-      + (a.deck?.card_sha ? ` List ID ${a.deck.card_sha.slice(0, 8)}.` : "") }),
     gtStandardLine(ctx, a),
-    // Results first at every width (E3-S33); from 1,600 px the play box sits to their right.
+    // Keep the result and run controls above the optional opponent breakdown.
     played || gtPlaying(a)
       ? el("div", { class: "gt-layout" },
         played ? el("div", { class: "gt-main" }, gtHeadline(a), gtClock(a), gtBeforeLine(a),
-          gtOlderLine(a, { note: true }), gtGroups(ctx, a), gtRows(a)) : null,
+          gtOlderLine(a, { note: true })) : null,
         canStart || gtPlaying(a) || a.notice || a.error ? el("div", { class: "gt-side" },
           stale ? [gtBeforeLine(a), gtOlderLine(a)] : null, gtPlayBox(ctx, a)) : null)
       // E3-S34: the list changed, or its results are from an older Forge: the old figure muted, then Play as usual.
       : stale ? el("div", { class: "gt-empty gt-stale" }, gtBeforeLine(a), gtOlderLine(a),
         el("p", { class: "sub", text: `Play ${plural((a.sample || {}).decks || 0, "popular deck")} to test this list ` +
           "with today's Forge." }),
-        gtPlayBox(ctx, a, { inEmpty: true }))
+        gtPlayBox(ctx, a))
       : el("div", { class: "empty gt-empty" },
         el("p", { text: "No games against popular decks yet." }),
-        canStart ? el("p", { class: "sub", text: `Play ${plural((a.sample || {}).decks || 0, "popular deck")} to see how this ` +
-          "list does by colour and by style." }) : null,
-        gtPlayBox(ctx, a, { inEmpty: true })),
-    !played ? gtWaitingOpponents(a.opponents || []) : null,
-    gtHistory(ctx, a), gtCredit(a), gtBuiltLine(a.catalogue), gtScreening(a.catalogue?.screening)]);
+        gtPlayBox(ctx, a)),
+    played ? el("details", { class: "more gt-breakdown", open: showBreakdown },
+      el("summary", { text: "Results by group and opponent" }), gtGroups(ctx, a), gtRows(a))
+      : gtWaitingOpponents(a.opponents || []),
+    gtHistory(ctx, a),
+    el("details", { class: "more" }, el("summary", { text: "About these opponents" }),
+      el("p", { class: "gt-small", text: "Forge's AI plays best-of-one games."
+        + (a.deck?.card_sha ? ` List ID ${a.deck.card_sha.slice(0, 8)}.` : "") }),
+      a.is_standard ? el("p", { class: "gt-small", text: "Decks of this format use the same opponents so their results compare."
+        + (a.standard?.tiers?.length ? ` Opponent tiers are ${a.standard.tiers.map(tier => GT_TIERS[tier] || tier).join(", ")}.` : "") }) : null,
+      gtCredit(a), gtBuiltLine(a.catalogue), gtScreening(a.catalogue?.screening))]);
 }
 
 /** Whether this is the standard sample: a line saying so (after "That sample isn't saved on the PC." when the
@@ -195,10 +197,8 @@ function gtStandardLine(ctx, a) {
   const std = a.standard;
   if (!std) return null;
   if (a.is_standard) {
-    const tiers = (std.tiers || []).map((t) => (GT_TIERS[t] || t).toLowerCase()).join(" and ");
     return el("p", { class: "gt-small gt-standard", text: `${ctx.lost ? "That sample isn't saved on the PC. " : ""}` +
-      `The standard sample: the same ${std.size} ` +
-      `${tiers ? `${tiers} ` : ""}opponents for every ${GT_FORMATS[a.format] || ""} deck, so their results compare.` });
+      `Standard sample · ${plural(std.size, `${GT_FORMATS[a.format] || "Forge"} opponent`)}` });
   }
   if (gtPlaying(a)) {
     return el("p", { class: "gt-small gt-standard",
@@ -649,8 +649,7 @@ function gtBuiltLine(c, cls = "gt-built") {
 
 // ------------------------------------------------------------------ choices and play
 
-/** inEmpty: inside the empty state, whose lines already say what to do, so no heading. */
-function gtPlayBox(ctx, a, { inEmpty = false } = {}) {
+function gtPlayBox(ctx, a) {
   const box = el("div", { class: "gt-play" });
   if (a.notice) box.append(el("p", { class: "gt-small", text: a.notice }));
   if (a.error) box.append(el("div", { class: "box box-crit" }, el("p", { text: a.error })));
@@ -660,34 +659,22 @@ function gtPlayBox(ctx, a, { inEmpty = false } = {}) {
   }
   if (!a.is_standard) return a.notice || a.error ? box : null;
   const ready = !a.forge || a.forge.ready;
-  const options = GT_BUDGETS.map(([id, title]) => ({ id, title, sub: GT_BUDGET_SUB[id],
-    time: gtBudgetWords((a.budgets || {})[id]) || null }));
+  const options = GT_BUDGETS.map(n => ({ id: `fixed:${n}`, title: String(n) }));
   const time = el("div", { class: "gt-time-part", "aria-live": "polite" });
   const showTime = () => clear(time).append(...gtRunTime(a, ctx.budget).filter(Boolean));
   const choice = runChoiceControl(options, ctx.budget, (budget) => { ctx.budget = budget; showTime(); },
-    { label: "Games a deck" });
+    { label: "Games per opponent" });
   const allowed = runsAllowed();
   choice.node.hidden = !allowed;
   time.hidden = !allowed;
   const none = !((a.sample || {}).decks);
   showTime();
-  add(box, [inEmpty ? null : el("h3", { text: "Play popular decks" }),
-    choice.node,
+  add(box, [choice.node,
     none ? el("p", { class: "gt-small", text: "The standard sample has no playable opponents." }) : time,
     ready ? null : el("p", { class: "gt-small", text: (a.forge && a.forge.problem) || "Forge isn't ready on the PC." }),
-    el("div", { class: "actions" }, el("button", { type: "button", class: "btn", text: "Play them",
+    el("div", { class: "actions" }, el("button", { type: "button", class: "btn btn-primary", text: "Start benchmark",
       disabled: !ready || !state.profile || !a.deck?.card_sha || none, "data-run": true, onclick: () => gtPlay(ctx) }))]);
   return box;
-}
-
-/** "about 100 games a deck, about 25–40 minutes" for a budget (the answer's budgets). */
-function gtBudgetWords(b) {
-  if (!b) return "";
-  const parts = [`about ${thousands(b.games)} games a deck`];
-  if (b.new_games === 0) parts.push("nothing new to play");
-  else if (b.minutes) parts.push(gtMinutesWords(b.minutes));
-  else if (b.new_games) parts.push(`${thousands(b.new_games)} new games, time not yet measured`);
-  return parts.join(", ");
 }
 
 /** [low, high] minutes in words: "under a minute", "about 3–5 minutes", "about 4–7 hours" (hours from 90 minutes). */

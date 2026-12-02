@@ -9,6 +9,7 @@ class ScanSessionTests(unittest.TestCase):
     def run_js(self, scenario):
         scan_ui.CollectionScanUiTests.run_js(self, r'''
           const keep=(ctx,values,apply=true)=>{
+            showBatch(ctx);
             ctx.sheet.body.querySelector('.col-scan-defaults').setAttribute('open','');
             for(const [key,value] of Object.entries(values))ctx.defaultControls[key].value=value;
             if(apply)button(ctx.sheet.body,'Keep for the next cards').click();

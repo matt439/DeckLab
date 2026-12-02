@@ -192,7 +192,7 @@ class AssemblySectionsUiTests(unittest.TestCase):
             owned:{rows:[],totals:{missing:2,aud_missing:1,unpriced:[]}},
             assembled:{main_count:60,sideboard_count:0,sideboard_intended:3,remaining_count:3,changed:true,intended_version:'target'}};
           const node=availabilityBanner(data,{view:{tab:'cards'}});
-          assert.equal(node.querySelector('summary').textContent,'Collection availability');
+          assert.equal(node.querySelector('summary').textContent,'Collection availability · 2 missing from recorded copies');
           assert.equal(node.getAttribute('open'),null);
           assert(node.textContent.includes('2 missing from recorded copies'));
           assert(!node.textContent.includes('Packed in this box'));

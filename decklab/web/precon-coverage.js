@@ -15,8 +15,13 @@ const PCOV_FORMATS = [["", "All"], ["commander", "Commander"], ["casual", "60-ca
 /** Open the ranking for the calling page's readable inventory. */
 function openCoverageSheet(cv) {
   if (!colActive(cv) || cv.busy) return null;
-  const whose = colWhose(cv.space);
-  const ctx = { cv, whose, seq: 0, timer: null, detail: null, format: "", type: "", busy: false };
+  return coverageSheet(cv.space, () => colActive(cv));
+}
+
+function coverageSheet(space, here) {
+  if (!here()) return null;
+  const whose = colWhose(space);
+  const ctx = { space, here, whose, seq: 0, timer: null, detail: null, format: "", type: "", busy: false };
   const sheet = colOpenSheet("Precons we could build", { wide: true, onClose: () => clearTimeout(ctx.timer) });
   ctx.sheet = sheet;
   ctx.message = el("div", { class: "col-sheet-message", role: "status", "aria-live": "polite" });
@@ -49,16 +54,16 @@ function drawCoverageFormats(ctx) {
 
 function coverageParams(ctx, extra = {}) {
   const params = new URLSearchParams(extra);
-  if (ctx.cv.space !== HOME_SPACE) params.set("space", ctx.cv.space);
+  if (ctx.space !== HOME_SPACE) params.set("space", ctx.space);
   return params;
 }
 
 function coverageAlive(ctx, seq) {
-  return seq === ctx.seq && !ctx.sheet.closed && colActive(ctx.cv);
+  return seq === ctx.seq && !ctx.sheet.closed && ctx.here();
 }
 
 async function rankPrecons(ctx, { poll = false } = {}) {
-  if (ctx.sheet.closed || ctx.detail) return;
+  if (ctx.sheet.closed || ctx.detail || !ctx.here()) return;
   clearTimeout(ctx.timer);
   const seq = ++ctx.seq;
   if (!poll) clear(ctx.message).append(loadingBox("Ranking precons…"));
@@ -127,16 +132,21 @@ function backToRanking(ctx) {
   ctx.filters.hidden = false;
   ctx.sheet.heading.textContent = "Precons we could build";
   sheetActions(ctx.sheet, [{ text: "Close", value: "close", onclick: () => ctx.sheet.close() }]);
+  if (ctx.ranking) drawRanking(ctx, ctx.ranking);
+  ctx.sheet.body.scrollTop = ctx.rankingScroll || 0;
   rankPrecons(ctx);
 }
 
 async function openCoveragePrecon(ctx, deck) {
+  if (ctx.sheet.closed || !ctx.here()) return;
   clearTimeout(ctx.timer);
   const seq = ++ctx.seq;
+  if (!ctx.detail) ctx.rankingScroll = ctx.sheet.body.scrollTop;
   ctx.detail = { deck };
   ctx.filters.hidden = true;
   clear(ctx.area);
   ctx.sheet.heading.textContent = deck.name;
+  ctx.sheet.body.scrollTop = 0;
   clear(ctx.message).append(loadingBox(`Reading ${deck.name}…`));
   sheetActions(ctx.sheet, [ctx.back]);
   try {
@@ -179,24 +189,24 @@ function drawCoveragePrecon(ctx) {
       el("ul", {}, p.incoming_cards.map(row => el("li", {text: `${num(row.quantity)} × ${row.name}`})))) : null,
     missing.length ? el("p", { class: "sub pcov-rate", text: coverageRate(p) }) : null,
     p.problems && p.problems.length ? el("p", { class: "box box-warn", text: `${plural(p.problems.length, "card")} of MTGJSON's list can't be read and isn't counted.` }) : null,
-    missing.length ? el("section", { class: "precon-section" }, el("h3", { text: "Missing cards" }),
+    p.may_start ? el("label", { class: "field precon-title", for: titleInput.id }, el("span", { text: "New deck's title" }), titleInput) : null,
+    p.may_start ? ctx.titleNote : null,
+    p.may_start ? el("p", { class: "sub", text: "Save an idea to edit the list or test it in Analysis." })
+      : el("p", { class: "box box-info", text: "You can't start decks here." }),
+    missing.length ? el("details", { class: "more precon-section" }, el("summary", { text: "Missing cards" }),
       el("div", { class: "card-tiles precon-tiles" }, missing.map((c) => cardTile(c.card || null, { qty: c.missing, name: c.name,
         meta: [`${num(c.missing)} of ${num(c.need)} still to find`, c.aud_each != null ? `~${ansMoney(c.aud_each, p)} each` : "no price"],
         viewerGroup: "precon-coverage", caption: `${c.missing} ${c.name}${c.aud_missing != null ? ` · ~${ansMoney(c.aud_missing, p)}` : ""}` })))) : null,
-    p.may_start ? el("label", { class: "field precon-title", for: titleInput.id }, el("span", { text: "New deck's title" }), titleInput) : null,
-    p.may_start ? ctx.titleNote : null,
-    p.may_start ? el("p", { class: "sub", text: "Save this list as an idea to edit or test in Analysis. Packing is a separate step." })
-      : el("p", { class: "box box-info", text: "You can't start decks here." }),
-    canEditSpace(ctx.cv.space) ? el("a", {class: "btn btn-quiet", href: ownedPreconHref(ctx.cv.space, d.file),
-      text: "I own this precon"}) : null]);
+    canEditSpace(ctx.space) ? el("details", { class: "more" }, el("summary", { text: "Add the physical precon" }),
+      el("p", { class: "sub", text: "Review its copies to add them to your collection." }),
+      el("a", { class: "btn btn-quiet", href: ownedPreconHref(ctx.space, d.file), text: "I own this precon" })) : null]);
   sheetActions(ctx.sheet, [ctx.back,
     p.may_start ? { text: "Start a deck from it", kind: "primary", value: "start", onclick: () => startCoverageDeck(ctx) } : null]);
 }
 
 async function startCoverageDeck(ctx) {
-  const cv = ctx.cv;
   const detail = ctx.detail;
-  if (ctx.busy || ctx.sheet.closed || !detail || !detail.answer || !colActive(cv)) return;
+  if (ctx.busy || ctx.sheet.closed || !detail?.answer?.may_start || !ctx.here()) return;
   const title = ctx.titleInput.value.trim();
   if (!title) { ctx.titleNote.textContent = "The deck needs a title."; ctx.titleInput.focus(); return; }
   const requestHash = location.hash;
@@ -204,9 +214,9 @@ async function startCoverageDeck(ctx) {
   for (const button of ctx.sheet.foot.querySelectorAll("button")) button.disabled = true;
   clear(ctx.message).append(loadingBox(`Starting ${title}…`));
   try {
-    const answer = await apiWrite("/api/precons/start", { space: cv.space, file: detail.answer.deck.file, title });
+    const answer = await apiWrite("/api/precons/start", { space: ctx.space, file: detail.answer.deck.file, title });
     invalidateLibrary();
-    if (ctx.sheet.closed || !colActive(cv) || ctx.detail !== detail || requestHash !== location.hash) return;
+    if (ctx.sheet.closed || !ctx.here() || ctx.detail !== detail || requestHash !== location.hash) return;
     ctx.sheet.close();
     // The deck page's box about a new deck (editor-deckpage.js, savedBox), as the editor's Create leaves it.
     const hash = deckHref(answer.id, "target");
@@ -215,7 +225,7 @@ async function startCoverageDeck(ctx) {
     toast("");
     location.hash = hash;
   } catch (error) {
-    if (ctx.sheet.closed || !colActive(cv) || ctx.detail !== detail) return;
+    if (ctx.sheet.closed || !ctx.here() || ctx.detail !== detail) return;
     ctx.busy = false;
     for (const button of ctx.sheet.foot.querySelectorAll("button")) button.disabled = false;
     const data = error.data || {};

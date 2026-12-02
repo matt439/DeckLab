@@ -28,16 +28,18 @@ function shopCombinedSection(view) {
       if (!event.currentTarget.isConnected || !shopQueueActive(view)) return;
       shopCombinedChecklist(view);
     }});
+  const result = combined.result;
+  const hasShortages = result?.ready && result.totals?.copies > 0;
   const content = el("div", {class: "shop-combined-content"},
-    el("div", {class: "actions"}, choose, check));
+    el("div", {class: "actions"}, choose, hasShortages ? null : check));
   if (combined.busy) content.append(loadingBox("Working out what to buy…", {small: true}));
   else if (combined.error) content.append(loadFailed("What to buy for these decks", combined.error,
     () => shopCombinedLoad(view, combined.chosen)));
-  else if (combined.result) add(content, [shopCombinedResult(combined.result, view)]);
+  else if (result) add(content, [shopCombinedResult(result, view, hasShortages ? check : null)]);
   else if (!choices.length) content.append(emptyBox("Add a deck to calculate what it needs.",
     el("a", {class: "btn", href: "#/library", text: "Open Decks"})));
   return shopSection("shop-combined", "Cards to buy", 0,
-    choices.length ? "Choose one deck or several. Each recorded copy counts once." : null, content);
+    choices.length && !combined.chosen.length ? "Choose the decks you want to build together." : null, content);
 }
 
 /** Use the sheet's history entry for the chosen decks so Refresh and Back restore the right list. */
@@ -57,8 +59,19 @@ function shopCombinedSheet(view) {
   for (const id of chosen) if (!offered.has(id)) chosen.delete(id);
   const sheet = shopTrackQueueSheet(openSheet({title: "Choose decks"}), view);
   const list = el("div", {class: "shop-combined-choices"});
+  const filtered = el("p", {class: "sub", role: "status"});
+  const search = choices.length > 6 ? el("input", {type: "search", autocomplete: "off", oninput: () => {
+    const query = search.value.trim().toLocaleLowerCase();
+    let visible = 0;
+    for (const row of list.children) {
+      row.hidden = !row.textContent.toLocaleLowerCase().includes(query);
+      if (!row.hidden) visible++;
+    }
+    filtered.textContent = visible ? "" : "No decks match that search.";
+  }}) : null;
   const count = el("p", {class: "field-hint shop-combined-count", role: "status"});
-  sheet.body.append(el("p", {text: `Choose up to ${SHOP_COMBINED_MAX} decks to build together.`}), list, count);
+  add(sheet.body, [el("p", {text: `Each recorded copy counts once across the decks you choose (up to ${SHOP_COMBINED_MAX}).`}),
+    search ? el("label", {class: "field"}, el("span", {text: "Search decks"}), search) : null, filtered, list, count]);
   sheetActions(sheet, [{text: "Cancel", onclick: () => sheet.close()},
     {text: "Show what to buy", kind: "primary", onclick: event => {
       if (!event.currentTarget.isConnected || !shopQueueActive(view) || chosen.size < 1 || chosen.size > SHOP_COMBINED_MAX) return;
@@ -111,7 +124,7 @@ function shopCombinedDeckHref(deck) {
   return deckHref(deck.id) + "&tab=cards";
 }
 
-function shopCombinedResult(result, view) {
+function shopCombinedResult(result, view, check) {
   const decks = result.decks || [], rows = result.rows || [], totals = result.totals || {};
   const forDecks = el("p", {class: "shop-combined-decks"}, "For ",
     ...decks.flatMap((deck, i) => [i ? (i === decks.length - 1 ? " and " : ", ") : null,
@@ -123,24 +136,24 @@ function shopCombinedResult(result, view) {
       el("span", {text: (error.id ? " · " : "") + error.message}))))),
     warningsBox(result.warnings, "The collection needs review")];
   const needed = totals.copies || 0;
-  const summary = el("p", {class: "shop-combined-totals", role: "status"}, el("strong",
-    {text: needed ? `${plural(needed, "copy", "copies")} to buy.` : "Nothing to buy."}),
-    totals.on_the_way ? ` ${plural(totals.on_the_way, "copy is", "copies are")} on the way. Wait for delivery before packing those copies.` : null);
+  const summary = !needed || totals.on_the_way ? el("p", {class: "shop-combined-totals", role: "status"},
+    !needed ? el("strong", {text: "Nothing to buy."}) : null,
+    totals.on_the_way ? ` ${plural(totals.on_the_way, "copy is", "copies are")} on the way. Wait for delivery before packing those copies.` : null) : null;
   const pack = el("a", {class: "btn", href: "#/assembly?decks=" + encodeURIComponent(decks.map(deck => deck.id).join(",")),
     text: decks.length === 1 ? "Pack this deck" : "Pack these decks"});
   const canPack = canPackCollection();
-  const review = needed ? shopCombinedReview(view, result) : null;
+  const review = needed ? shopCombinedReview(view, result, check, canPack ? pack : null) : null;
   const estimate = rows.find(row => row.estimate)?.estimate;
   const estimateDetails = estimate?.rate && estimate.rate_date && estimate.price_date
     ? el("details", {class: "more"}, el("summary", {text: "How prices were estimated"}),
       el("p", {class: "sub", text: `Scryfall prices from ${estimate.price_date}. The cheapest nonfoil printing is used when priced, otherwise the cheapest foil or etched printing.`}),
       ansCurrency(estimate) === "USD" ? null : el("p", {class: "sub", text:
         `1 USD = ${num(estimate.rate, 4)} ${ansCurrency(estimate)} (ECB rate of ${estimate.rate_date}).`})) : null;
-  return [summary, warningsBox(result.warnings, "Check the physical copies"), forDecks,
-    needed ? el("p", {class: "sub", text: "Review the quantities below. Set a quantity to zero to leave that card out."}) : null,
+  return [summary, warningsBox(result.warnings, "Check the physical copies"), forDecks, review?.actions,
+    !needed && canPack ? pack : null,
     rows.length ? el("div", {class: "shop-missing-rows shop-combined-rows"},
       rows.map(row => shopCombinedRow(row, view, review?.update))) : null,
-    review?.actions, estimateDetails, canPack ? pack : null];
+    estimateDetails];
 }
 
 function shopCombinedRow(item, view, onChange) {
@@ -178,7 +191,7 @@ function shopCombinedRow(item, view, onChange) {
       shopQueuedList(queued)));
 }
 
-function shopCombinedReview(view, result) {
+function shopCombinedReview(view, result, check, pack) {
   const status = el("p", {class: "shop-combined-review-total", role: "status"});
   const chosen = () => {
     const rows = [];
@@ -219,10 +232,11 @@ function shopCombinedReview(view, result) {
       priced += quantity;
       currency = estimate;
     }
-    status.textContent = !rows ? "Enter a whole number from zero to the missing quantity for each card."
-      : `${plural(copies, "copy", "copies")} selected` + (priced
-        ? ` · About ${ansMoney(cost, currency)} for ${priced === copies ? "all selected copies" : plural(priced, "priced copy", "priced copies")}.`
-        : copies ? " · No cheapest-printing estimates available." : ".");
+    const selection = `${plural(copies, "copy", "copies")} ${copies === result.totals.copies ? "to buy" : "selected"}`;
+    const price = priced ? ` · About ${ansMoney(cost, currency)}`
+      + (priced === copies ? "" : ` for ${plural(priced, "priced copy", "priced copies")}`)
+      : copies ? " · Price estimates unavailable" : "";
+    status.textContent = rows ? `${selection}${price}.` : "Enter a whole number from zero to the missing quantity for each card.";
     copy.disabled = !copies;
     checklist.disabled = !copies || copies > UPGRADE_MAX_COPIES;
     checklistLimit.hidden = copies <= UPGRADE_MAX_COPIES;
@@ -230,7 +244,10 @@ function shopCombinedReview(view, result) {
   }
   view.syncPurchaseReview = update;
   update();
-  return {update, actions: el("div", {class: "shop-combined-review"}, status, el("div", {class: "actions"}, copy, queue, order, checklist), checklistLimit)};
+  const more = el("details", {class: "more shop-buying-actions"}, el("summary", {text: "More buying actions"}),
+    el("div", {class: "actions"}, checklist, queue, order, pack), checklistLimit);
+  return {update, actions: el("div", {class: "shop-combined-review"}, status,
+    el("div", {class: "actions"}, copy, check), more)};
 }
 
 async function shopCopyPurchaseList(view, rows, button) {

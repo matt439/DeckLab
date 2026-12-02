@@ -1,6 +1,6 @@
 # P1 Decks chooser drawing
 
-Open **Pack decks** from Collection to choose decks or resume the current profile’s checklist. **Build deck** or **Review box** opens the plan for a single deck in that collection. At home, combined shortages in Shopping can preselect its planned lists. Each deck's plan labels the list being packed separately from **Packed in this box**.
+Open **Pack decks** from Collection to choose decks or resume the current profile’s checklist. **Build deck** or **More → Pack or take apart** opens the plan for a single deck in that collection. **Review box** opens a built deck’s physical count. At home, combined shortages in Shopping can preselect its planned lists. Each deck's plan labels the list being packed separately from **Packed in this box**.
 
 `packing-chooser.svg` draws the chooser boundary before implementation, against `f9aa281`. All names and the **17 eligible choices** are illustrative. No real records, availability, deck colours or shortfall figures are represented. The self-contained SVG uses P1 light tokens and local font fallbacks. The drawing was reviewed before implementation; this does not claim Matt approval or device acceptance.
 

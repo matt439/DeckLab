@@ -17,14 +17,21 @@ class DeckExportUiTests(unittest.TestCase):
           const dialog=document.querySelector('dialog[open]');assert(dialog);assert.equal(dialog.querySelector('textarea').value,expected);
         ''')
 
-    def test_export_groups_and_a_stale_dialog_cannot_copy(self):
+    def test_plain_export_precedes_other_formats_and_a_stale_dialog_cannot_copy(self):
         self.run_js(r'''
           const data=makePage();location.hash=deckHref(data.summary.id);drawDeck(data);
           const item=deckMoreItems(data).find(item=>item?.label==='Export & print');assert(item);item.onclick();
           const dialog=document.querySelector('dialog[open]');
-          same(dialog.querySelectorAll('h3').map(h=>h.textContent),
-            ['Decklist','Play sheet','Missing cards']);
           const chosen=buttonText(dialog,'Copy with categories'), copies=buttonText(dialog,'Copy decklist');
+          assert.equal(copies.getAttribute('class'),'btn btn-primary');
+          assert(!copies.closest('details'));
+          assert(!buttonText(dialog,'Download decklist').closest('details'));
+          const more=chosen.closest('details');
+          assert.equal(more.getAttribute('open'),null);
+          assert.equal(more.querySelector('summary').textContent,'Printing and other formats');
+          for(const label of ['Print play sheet','Download play sheet','Print missing-card proxies'])
+            assert.equal(buttonText(dialog,label).closest('details'),more);
+          more.open=true;
           const calls=[];copyDeck=(...args)=>calls.push(args);chosen.click();assert.equal(calls.length,1);same(calls[0][1],{categories:true});
           state.profile={id:'user2',space:'user2'};chosen.click();assert.equal(calls.length,1);
           copies.click();assert.equal(calls.length,1);

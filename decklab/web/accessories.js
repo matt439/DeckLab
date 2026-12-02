@@ -269,9 +269,10 @@ function updateAccessories(view) {
   for (const button of view.filterButtons) button.setAttribute("aria-pressed", String(button.dataset.filter === view.filter));
   clear(view.notices);
   add(view.notices, [warningsBox(data.problems, "Some accessory rows can't be read")]);
-  const sleevesOpen = view.products.querySelector(".acc-unsleeved")?.open;
+  const missingOpen = view.products.querySelector(".acc-missing-kit")?.open;
+  const productsOpen = view.products.querySelector(".acc-products")?.open;
   clear(view.products);
-  add(view.products, [accUnsleevedPanel(view, sleevesOpen), accProductsPanel(view)]);
+  add(view.products, [accMissingKitPanel(view, missingOpen), accProductsPanel(view, productsOpen)]);
   clear(view.lists);
   const items = data.items || [];
   // The head's Add is the page's one primary button.
@@ -337,32 +338,36 @@ function accCard(view, item) {
     chips.length ? el("div", { class: "chips acc-chips" }, chips) : null);
 }
 
-/** Each built deck the viewer sees with no sleeves chosen, with Choose….
- * A deck being built is a holder too (holders_options' status "building"), but it may have no sleeves yet,
- * so it isn't listed; an option without a status is a built deck's (an older answer). */
-function accUnsleevedPanel(view, open) {
+/** Built decks missing sleeves or a box. Building decks can choose kit from their deck. */
+function accMissingKitPanel(view, open) {
   const decks = (view.data.holders_options || [])
-    .filter((o) => o.kind !== "product" && !o.sleeves && (o.status || "built") === "built");
+    .filter((o) => o.kind !== "product" && (!o.sleeves || !o.deck_box) && (o.status || "built") === "built");
   if (!decks.length) return null;
-  return el("details", { class: "panel acc-unsleeved", open: Boolean(open) },
-    el("summary", { "data-focus": "decks-needing-sleeves" }, el("h2", { text: `Decks needing sleeves (${decks.length})` })),
-    el("ul", { class: "acc-holder-list" }, decks.map((deck) => el("li", { class: "acc-holder" },
-      accessoryThumb(null, 48),
-      el("span", { class: "acc-holder-words" },
-        el("a", { href: deckHref(deck.id), text: deck.title }),
-        el("small", { text: [plural(deck.need, "sleeve") + " needed", deck.deck_box ? null : "no deck box either"].filter(Boolean).join(" · ") })),
-      view.canEdit && (deck.editable ?? canEditDeckId(deck.id)) ? el("button", { type: "button", class: "btn acc-mutate", text: "Choose…",
-        "aria-label": `Choose sleeves for ${deck.title}`, "data-focus": `sleeve-${deck.id}`,
-        onclick: () => accChoose(view, { holder: deck.id, title: deck.title, need: deck.need, holder_sha256: deck.holder_sha256 }, "sleeves", null) }) : null))));
+  return el("details", { class: "panel acc-missing-kit", open: Boolean(open) },
+    el("summary", { "data-focus": "decks-missing-kit" }, el("h2", { text: `Decks missing kit (${decks.length})` })),
+    el("ul", { class: "acc-holder-list" }, decks.map(deck => {
+      const fields = ["sleeves", "deck_box"].filter(field => !deck[field]);
+      const canChoose = view.canEdit && (deck.editable ?? canEditDeckId(deck.id));
+      return el("li", { class: "acc-holder" },
+        el("span", { class: "acc-holder-words" },
+          el("a", { href: deckHref(deck.id), text: deck.title }),
+          el("small", { text: fields.map(field => field === "sleeves" ? `${plural(deck.need, "sleeve")} needed` : "No deck box").join(" · ") })),
+        canChoose ? el("div", { class: "actions" }, fields.map(field => {
+          const label = `Choose ${field === "sleeves" ? "sleeves" : "a deck box"}`;
+          return el("button", { type: "button", class: "btn acc-mutate", text: label,
+            "aria-label": `${label} for ${deck.title}`, "data-focus": `${field}-${deck.id}`,
+            onclick: () => accChoose(view, { ...deck, holder: deck.id }, field, null) });
+        })) : null);
+    })));
 }
 
 /** The products kept intact: one sleeve design and one deck box each, chosen with Choose… (the kit picker,
  * which asks before moving a design from another deck). */
-function accProductsPanel(view) {
+function accProductsPanel(view, open) {
   const products = view.data.products || [];
   if (!products.length) return null;
-  return el("section", { class: "panel acc-products", "aria-labelledby": "acc-products-title" },
-    el("h2", { id: "acc-products-title", text: "Products kept intact" }),
+  return el("details", { class: "panel acc-products", open: Boolean(open) },
+    el("summary", { "data-focus": "products-kept-intact" }, el("h2", { text: `Products kept intact (${products.length})` })),
     el("ul", { class: "acc-product-list" }, products.map((product) => {
       const kit = accProductKit(product);
       return el("li", { class: "acc-product" },
@@ -916,22 +921,19 @@ function kitMoveSources(ctx, others) {
 function drawKitPicker(ctx) {
   const items = (ctx.data.items || []).filter((item) => item.editable !== false && item.kind === ctx.field);
   const linked = items.some((item) => item.id === ctx.current);
-  const tiles = [el("li", {}, el("button", { type: "button", class: "acc-pick-tile acc-pick-mutate",
-    "aria-pressed": String(!ctx.current), onclick: () => pickKit(ctx, null) },
-    accessoryThumb(null, 64),
-    el("span", { class: "acc-pick-text" }, el("strong", { text: "None" }))))];
+  const chosenTiles = [], available = [], other = [];
   for (const item of items) {
     const takenAs = accTaken(item, ctx.holder);
-    const taken = takenAs.taken;
     const chosen = item.id === ctx.current;
     const fit = kitPickerFit(item, ctx.need);
     let availability = null;
     if (takenAs.none) availability = "No boxes available";
-    else if (taken && !chosen) {
+    else if (takenAs.taken && !chosen) {
       availability = kitMoveSources(ctx, takenAs.others).length ? "Requires moving a box" : "No box available to move";
     }
-    tiles.push(el("li", {}, el("button", { type: "button", class: "acc-pick-tile acc-pick-mutate",
-      "aria-pressed": String(chosen), "data-taken": taken && !chosen ? "true" : null,
+    const target = chosen ? chosenTiles : fit.problem || availability ? other : available;
+    target.push(el("li", {}, el("button", { type: "button", class: "acc-pick-tile acc-pick-mutate",
+      "aria-pressed": String(chosen), "data-taken": takenAs.taken && !chosen ? "true" : null,
       onclick: () => pickKit(ctx, item) },
       accessoryThumb(item, 64),
       el("span", { class: "acc-pick-text" },
@@ -942,19 +944,24 @@ function drawKitPicker(ctx) {
         takenAs.others.length ? el("small", { text: accTakenWords({ ...takenAs, none: false }) }) : null,
         chosen ? el("small", { text: "Chosen" }) : null))));
   }
-  if (mayDo("accessories")) {
-    tiles.push(el("li", {}, el("button", { type: "button", class: "acc-pick-tile acc-pick-add acc-pick-mutate",
-      onclick: () => addFromPicker(ctx) }, el("span", { class: "acc-pick-text" }, el("strong", { text: ctx.words.add })))));
-  }
   clear(ctx.grid);
   if (!items.length) {
-    ctx.grid.append(noneSelected(`No ${ACC_KINDS[ctx.field].title.toLowerCase()} you can use here yet.`
-      + (mayDo("accessories") ? " Add one below." : "")));
-  }
+    ctx.grid.append(noneSelected(`No ${ctx.words.title.toLowerCase()} recorded for this collection.`));
+  } else if (!available.length && !chosenTiles.length) ctx.grid.append(note(`No ready-to-use ${ctx.what}.`));
   if (ctx.current && !linked) {
     add(ctx.grid, [note(`Now: “${ctx.current}” (not in the accessories list). Choose one below to link it.`)]);
   }
-  ctx.grid.append(el("ul", { class: "acc-pick", "aria-label": capitalise(ctx.what) }, tiles));
+  if (chosenTiles.length || available.length) {
+    ctx.grid.append(el("ul", { class: "acc-pick", "aria-label": capitalise(ctx.what) }, [...chosenTiles, ...available]));
+  }
+  ctx.grid.append(el("div", { class: "actions acc-pick-actions" },
+    mayDo("accessories") ? el("button", { type: "button", class: "btn btn-secondary acc-pick-add acc-pick-mutate",
+      text: ctx.words.add, onclick: () => addFromPicker(ctx) }) : null,
+    ctx.current ? el("button", { type: "button", class: "btn btn-quiet acc-pick-mutate",
+      text: `Clear ${ctx.what}`, onclick: () => pickKit(ctx, null) }) : null));
+  if (other.length) ctx.grid.append(el("details", { class: "acc-pick-other" },
+    el("summary", { text: `Other choices (${other.length})` }),
+    el("ul", { class: "acc-pick", "aria-label": "Other choices" }, other)));
 }
 
 function kitPickerBusy(ctx, busy) {

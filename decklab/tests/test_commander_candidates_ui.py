@@ -55,6 +55,10 @@ class CommanderCandidatesUiTests(unittest.TestCase):
           // Opening one: each category against its target.
           ctx.area.querySelectorAll('.pcov-pick')[1].click(); await flush();
           assert.equal(ctx.sheet.heading.textContent, "Kraum, Ludevic's Opus");
+          assert.equal(ctx.area.querySelector('.ccand-card-options').getAttribute('open'), null);
+          same(asked, ['/api/commanders/candidates?']);
+          const roles = ctx.area.querySelector('.ccand-card-options');
+          roles.open = true; roles.fire('toggle'); await flush();
           const words = ctx.area.textContent;
           assert(words.includes('Targeted disruption') && words.includes('Not counted') && words.includes('Basics fill the rest'), words);
           assert(words.includes('its pairs with free cards are rows of their own'), words);
@@ -66,13 +70,16 @@ class CommanderCandidatesUiTests(unittest.TestCase):
           assert(words.includes('0 of 6, 6 short') && words.includes('None free in its colours.'), words);
           assert(words.includes('Shivan Reef') && words.includes('basics fill the rest'), words);
           assert(words.includes('Other free cards') && words.includes('Grizzly Bears'), words);
+          roles.open = false; roles.fire('toggle');
+          roles.open = true; roles.fire('toggle'); await flush();
+          assert.equal(asked.length, 2, 'Reopening the same role list should use the answer already displayed');
           // New deck from it: the new-deck editor with it as the commander.
           const link = ctx.area.querySelector('.ccand-actions').querySelector('a');
           assert.equal(link.textContent, 'New deck from it');
           assert.equal(link.getAttribute('href'), "#/new?kind=commander&commander=Kraum%2C+Ludevic%27s+Opus");
           assert.equal(ctx.area.querySelector('.ccand-actions').querySelectorAll('a').length, 1);
           // See EDHREC ideas: deck-edhrec.js's sheet for this commander and space, no deck.
-          ctx.area.querySelector('.ccand-actions').querySelector('button').click(); await flush();
+          button(ctx.area, 'See EDHREC ideas…').click(); await flush();
           assert.equal(asked[2], "/api/deck/edhrec?commander=Kraum%2C%20Ludevic's%20Opus&space=home");
           // Back draws the ranking again without asking.
           ctx.sheet.foot.querySelector('[data-action="back"]').click(); await flush();
@@ -126,8 +133,7 @@ class CommanderCandidatesUiTests(unittest.TestCase):
           button(main, 'Explore collection').click();
           button(main, 'Find precons…').click(); await flush();
           assert(openDialog().textContent.includes('No precon lists have been read yet.'));
-          same(asked, ['/api/commanders/candidates?', '/api/commanders/candidate?name=Kraum%2C+Ludevic%27s+Opus',
-            '/api/precons/coverage?']);
+          same(asked, ['/api/commanders/candidates?', '/api/precons/coverage?']);
         """)
 
 
@@ -159,13 +165,15 @@ class CommanderPairsUiTests(unittest.TestCase):
           assert(list.includes("Kraum, Ludevic's Opus and Tymna the Weaver") && list.includes('together by partner'), list);
           assert(list.includes("20 more pairs of the 120 found aren't listed.") && list.includes("4 cards that may pair weren't tried"), list);
           ctx.area.querySelector('.ccand-pair').querySelector('.pcov-pick').click(); await flush();
+          const roles = ctx.area.querySelector('.ccand-card-options');
+          roles.open = true; roles.fire('toggle'); await flush();
           same(asked.slice(1), ["/api/commanders/candidate?name=Kraum%2C+Ludevic%27s+Opus&partner=Tymna+the+Weaver"]);
           assert.equal(ctx.area.querySelector('.ccand-tile').children.length, 2);
           const words = ctx.area.textContent;
           assert(words.includes('Two commanders together (partner)') && words.includes('2 free'), words);
           const link = ctx.area.querySelector('.ccand-actions').querySelector('a');
           assert.equal(link.getAttribute('href'), "#/new?kind=commander&commander=Kraum%2C+Ludevic%27s+Opus&partner=Tymna+the+Weaver");
-          ctx.area.querySelector('.ccand-actions').querySelector('button').click(); await flush();
+          button(ctx.area, 'See EDHREC ideas…').click(); await flush();
           assert.equal(asked[2], "/api/deck/edhrec?commander=Kraum%2C%20Ludevic's%20Opus&commander2=Tymna%20the%20Weaver&space=home");
         """)
 

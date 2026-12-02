@@ -71,7 +71,7 @@ function drawWishlist(data, profile, token) {
     if (input.value.trim().length >= 2) view.timer = setTimeout(() => searchWishlist(view), 180);
   });
   add(root, [
-    ...pageHead({ title: `${profile.name}'s wishlist`, description: "Cards you'd like. Only you see this list; changes save at once." }),
+    ...pageHead({ title: `${profile.name}'s wishlist`, description: "Only you can see this wishlist." }),
     view.warnings, search, view.message,
     el("section", { "aria-labelledby": "wishlist-cards-title" }, view.count, view.cards),
   ]);
@@ -152,11 +152,10 @@ function updateWishlist(view) {
   const short = warningsBox(view.data.short_warnings, "Some decks short of these cards may not be shown");
   if (short) view.warnings.append(short);
   const entries = view.data.entries || [];
-  view.count.textContent = entries.length ? `${plural(entries.length, "card")}` : "Your wishlist";
+  view.count.textContent = plural(entries.length, "card");
   clear(view.cards);
   if (!entries.length) {
-    view.cards.append(el("div", { class: "empty" }, el("p", { text: "Your wishlist is empty." }),
-      el("button", { type: "button", class: "btn btn-primary", text: "Find a card to add", onclick: () => view.input.focus() })));
+    view.cards.append(el("div", { class: "empty" }, el("p", { text: "Your wishlist is empty." })));
   } else {
     view.cards.append(el("div", { class: "card-tiles wishlist-grid" }, entries.map((entry) => wishlistTile(view, entry))));
   }
@@ -169,8 +168,6 @@ function updateWishlist(view) {
 function wishlistTile(view, entry) {
   const card = entry.card;
   const have = wishlistAvailability(entry.have);
-  const source = entry.source_deck ? el("a", { class: "chip chip-plain wishlist-deck-chip", href: deckHref(entry.source_deck.id),
-    title: `From ${entry.source_deck.title}`, text: entry.source_deck.title }) : null;
   const shortDecks = wishlistShortDecks(entry), shortText = wishlistShortText(entry);
   const short = shortDecks.length ? status("warn", `Short in ${plural(shortDecks.length, "deck")}`) : null;
   if (short) {
@@ -178,8 +175,8 @@ function wishlistTile(view, entry) {
     short.setAttribute("title", `${shortText}.`);
   }
   const tile = cardTile(card || null, { name: entry.name, meta: have,
-    chips: [card ? null : status("warn", "Card details unavailable"), short, source].filter(Boolean),
-    label: `${entry.name}${have ? `, ${have}` : ""}${shortText ? `. ${shortText}` : ""}. Notes, printing and remove`,
+    chips: [card ? null : status("warn", "Card details unavailable"), short].filter(Boolean),
+    label: `${entry.name}${have ? `, ${have}` : ""}${shortText ? `. ${shortText}` : ""}. Wishlist details`,
     onclick: () => openWishlistSheet(view, entry) });
   tile.setAttribute("data-name", entry.name);
   const open = tile.querySelector(".card-tile-open");
@@ -255,7 +252,8 @@ function openWishlistSheet(view, entry) {
           ctx.printing = picked.set ? { set: picked.set, number: picked.number, set_name: picked.set_name } : null;
           sayPrinting();
         } }))),
-    el("label", { class: "field", for: source.id }, el("span", { text: "Source" }), source))]);
+    el("details", { class: "more wishlist-source-edit" }, el("summary", { text: "Edit source link" }),
+      el("label", { class: "field", for: source.id }, el("span", { text: "Source" }), source)))]);
   const save = async () => {
     const body = { action: "set", name: entry.name };
     if (notes.value !== (entry.notes || "")) body.notes = notes.value;

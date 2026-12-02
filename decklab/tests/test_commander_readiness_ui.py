@@ -72,13 +72,14 @@ class CommanderReadinessUiTests(unittest.TestCase):
           assert(!node.textContent.includes('may be out of date'));
         """)
 
-    def test_named_raising_cards_and_effects_open_the_existing_viewer(self):
+    def test_named_raising_cards_and_effects_count_then_open_the_existing_viewer(self):
         self.run_js("""
           const node = showReadiness(readinessPage({minimum:4, game_changers:[{name:'Elf',qty:1}],
             mass_land_denial:[{name:'Bolt',qty:1}], extra_turns:[{name:'Elf',qty:1}]}));
           assert(summaryText(node).includes('Detected minimumBracket 4 or higher'));
           assert(!summaryText(node).includes('Elf'));
-          assert.equal(node.querySelector('details').open, true);
+          assert(!node.querySelector('details').open);
+          assert.equal(node.querySelector('.commander-effect-counts').textContent, '1 Game Changer · 1 mass land denial card · 1 extra-turn card');
           let opened;
           openCardViewer = (items, start) => { opened = [items.map(i => i.card.name), start]; };
           const link = node.querySelector('details').querySelector('button');
@@ -133,7 +134,8 @@ class CommanderReadinessUiTests(unittest.TestCase):
           assert(summaryText(node).includes('Detected minimumBracket 3 or higherAssumes the two-card combo is intended.'));
           assert(!summaryText(node).includes('Elf'));
           const effects = node.querySelector('details');
-          assert.equal(effects.open, true);
+          assert(!effects.open);
+          assert.equal(effects.querySelector('.commander-effect-counts').textContent, '1 two-card combo');
           assert(effects.textContent.includes('Two-card combos: the list holds both pieces of this combo ' +
             "(Commander Spellbook's two-card combos, list of 2026-10-14)."));
           const item = effects.querySelector('.commander-combos').children[0];
@@ -169,7 +171,8 @@ class CommanderReadinessUiTests(unittest.TestCase):
           same(items, ['Elf + Bolt: Infinite damage, Infinite lifegain, …. Needs a payoff. Commander Spellbook',
             'Wurm + Elf: Lock. Commander Spellbook']);
           assert(node.textContent.includes('the list holds both pieces of these 2 combos'));
-          assert.equal(node.querySelector('details').open, true);
+          assert(!node.querySelector('details').open);
+          assert.equal(node.querySelector('.commander-effect-counts').textContent, '2 two-card combos');
         """)
 
     def test_an_unreadable_combo_list_is_not_checked_and_incomplete(self):
@@ -177,6 +180,8 @@ class CommanderReadinessUiTests(unittest.TestCase):
           for (const combos of [{checked:false, reason:'no list'}, undefined]) {
             const node = showReadiness(readinessPage({combos}));
             assert(node.children[1].textContent.startsWith('Bracket checks are incomplete'));
+            assert.equal(node.children[1].querySelector('a').textContent, 'Review bracket findings');
+            assert(!node.querySelector('details').open);
             assert(node.textContent.includes('Two-card combos: not checked (combo list unavailable).'));
             assert(!node.textContent.includes('none found in Commander Spellbook'));
           }
@@ -308,9 +313,10 @@ class CommanderReadinessUiTests(unittest.TestCase):
           assert(!summaryText(node).includes('Tutors'));
           const effects = node.querySelector('details');
           assert(effects.textContent.includes('Tutors: Elf, Bolt.'), effects.textContent);
-          assert(effects.textContent.includes("searches for lands only aren't counted, and tutors don't change the bracket"));
+          assert(node.querySelector('.commander-about').textContent.includes("searches for lands only aren't counted, and tutors don't change the bracket"));
           assert(!effects.textContent.includes('Rampant Growth'));
-          assert(!effects.open, 'tutors alone inform; they do not open the disclosure');
+          assert(!effects.open);
+          assert.equal(effects.querySelector('.commander-effect-counts').textContent, '2 tutors');
           let opened;
           openCardViewer = (items, start) => { opened = items.map(i => i.card.name); };
           node.querySelector('[role=button]').click();
@@ -339,6 +345,8 @@ class CommanderReadinessUiTests(unittest.TestCase):
           const line = node.querySelector('.tutor-rules').textContent;
           assert.equal(line, `Wizards' bracket text sets no limit on tutors at Bracket 2. Its update of 2025-10-21 ` +
             `says: “${says}” (Wording read 2026-11-05.)`);
+          assert.equal(node.querySelector('details').querySelector('.tutor-rules'), null);
+          assert(node.querySelector('.commander-about').querySelector('.tutor-rules'));
           assert(!summaryText(node).includes('limit'), 'the lead sentence is unchanged');
           assert(!node.querySelector('details').open);
           const four = readinessPage({tutor_rules:rules}); four.summary.target_bracket = 4;

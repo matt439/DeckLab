@@ -49,8 +49,7 @@ function historyDraw(data, id, version, token) {
     }
   }
   add($("#main"), [
-    pageHead({ crumb: data.retired ? ["#/library", "Decks"] : [deckHref(id, version), data.title], title: routeH1("history"),
-      description: revisions.length ? `Every save of ${data.title}, newest first.` : null }),
+    pageHead({ crumb: data.retired ? ["#/library", "Decks"] : [deckHref(id, version), data.title], title: routeH1("history") }),
     data.retired ? el("div", { class: "box box-info" }, el("h2", { class: "box-head", text: "Retired deck" }),
       el("p", { text: `${data.title} is no longer in the library. Its saved revisions and matchup results are kept.` }),
       data.may_restore ? el("button", { type: "button", class: "btn btn-primary", text: "Restore deck", onclick: () => {
@@ -321,6 +320,19 @@ function historySheet(rev, data, id, version, token, trigger) {
       el("span", { text: `Revision ${rev.revision}${rev.commit ? ` (git ${rev.commit})` : ""}` })),
     subject ? el("p", { class: "history-subject", text: subject }) : null,
   ];
+  const saved = el("details", { class: "history-compare" }, el("summary", { text: "View saved list" }));
+  const answer = el("div", { "aria-live": "polite" });
+  saved.append(answer);
+  let asked = false;
+  saved.addEventListener("toggle", () => {
+    if (!saved.open || asked || token !== routeToken || profile !== state.profile?.id || !saved.isConnected) return;
+    asked = true;
+    historyCompare(answer, rev, id, version, token);
+  });
+  if (rev.op !== "D") body.push(saved);
+  if (rev.op !== "D" && !data.retired && change.kind !== "unreadable" && change.size?.target != null) body.push(el("a", { class: "btn",
+    href: compareRevisionHref(id, rev.revision, version),
+    text: "Compare stats with the deck now" }));
   if (change.kind === "created" && change.size) body.push(el("p", { text: historySizes(change.size) }));
   if (change.kind === "unreadable_before") {
     body.push(el("p", { class: "history-meta", text: "The save before this one can't be read, so its changes can't be shown." }));
@@ -345,19 +357,6 @@ function historySheet(rev, data, id, version, token, trigger) {
       change.fields.map((f) => el("li", {}, el("strong", { text: f.key }), " ",
         el("span", { text: `${f.before || "none"} → ${f.after || "none"}` })))));
   }
-  const compare = el("details", { class: "history-compare" }, el("summary", { text: data.retired ? "View saved list" : "View saved list and compare" }));
-  const answer = el("div", { "aria-live": "polite" });
-  compare.append(answer);
-  let asked = false;
-  compare.addEventListener("toggle", () => {
-    if (!compare.open || asked || token !== routeToken || profile !== state.profile?.id || !compare.isConnected) return;
-    asked = true;
-    historyCompare(answer, rev, id, version, token);
-  });
-  if (rev.op !== "D") body.push(compare);
-  if (rev.op !== "D" && !data.retired && change.kind !== "unreadable" && change.size?.target != null) body.push(el("a", { class: "btn",
-    href: compareRevisionHref(id, rev.revision, version),
-    text: "Compare stats with the deck now" }));
   // Restoring is offered only to someone who may save this deck (the server's may_save, as the editor's), and
   // only where the editor opens; anyone else gets neither the action nor a note about it.
   const restorable = !data.retired && data.may_save !== false && rev.op !== "D" && change.kind !== "unreadable"
@@ -378,7 +377,7 @@ function historySheet(rev, data, id, version, token, trigger) {
 async function historyCompare(box, rev, id, version, token) {
   if (token !== routeToken || !box.isConnected) return;
   const profile = state.profile?.id;
-  clear(box).append(loadingBox("Comparing…"));
+  clear(box).append(loadingBox("Loading saved list…"));
   try {
     const old = await api(`/api/deck/revision?id=${encodeURIComponent(id)}&version=${version}&revision=${rev.revision}`);
     if (token !== routeToken || profile !== state.profile?.id || !box.isConnected) return;
@@ -392,18 +391,19 @@ async function historyCompare(box, rev, id, version, token) {
       el("ul", {}, lines.map(line => el("li", {}, line.card ? cardRow(line.card, { qty: line.qty, meta: null, aside: null })
         : `${line.qty} × ${line.name}`)))));
     if (!old.current) {
-      add(clear(box), [el("p", { class: "history-meta", text: `This retired deck's saved ${listName(version, true)}. Restore the deck from History before opening a historical list as an editable draft.` }),
+      add(clear(box), [el("p", { class: "history-meta", text: "Restore the deck from History to open this list as an editable draft." }),
         warningsBox(old.warnings, "Revision warnings"),
         sections, ...archives]);
       return;
     }
     const changes = listChanges(old.current.lists[version] || {}, old.sections);
     add(clear(box), [
-      el("p", { class: "history-meta", text: `What this revision's ${listName(version, true)} has, against the deck now.` }),
       warningsBox(old.warnings, "Revision warnings"),
-      changes.length ? el("ul", { class: "history-field-list" }, changes.map((c) => el("li", { text: changeWords(c) })))
+      sections,
+      changes.length ? el("details", { class: "more" }, el("summary", { text: "Card differences from the current list" }),
+        el("ul", { class: "history-field-list" }, changes.map((c) => el("li", { text: changeWords(c) }))))
         : el("p", { text: "The cards match the deck now." }),
-      el("details", { class: "more" }, el("summary", { text: "Saved planned list" }), sections), ...archives]);
+      ...archives]);
   } catch (e) {
     if (token === routeToken && profile === state.profile?.id && box.isConnected) clear(box).append(errorBox("The revision couldn't be loaded", e,
       () => historyCompare(box, rev, id, version, token), null));
@@ -454,8 +454,8 @@ function showRevisionEditor(params, token) {
         el("h1", { text: "You already have a draft" }),
         el("p", { text: "Opening this revision replaces the unsaved draft for this list on this device." }),
         el("div", { class: "actions" },
-          el("button", { class: "btn btn-primary", type: "button", text: "Replace draft with this revision", onclick: open }),
-          el("a", { class: "btn", href: editHref(id, version), text: "Keep my existing draft" }))]);
+          el("a", { class: "btn btn-primary", href: editHref(id, version), text: "Keep my existing draft" }),
+          el("button", { class: "btn btn-discard", type: "button", text: "Replace draft with this revision", onclick: open }))]);
     } else open();
   });
 }

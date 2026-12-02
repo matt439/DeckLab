@@ -20,19 +20,17 @@ function openDeckExportSheet(data) {
   const sheet = openSheet({ title: "Export & print" });
   const current = () => !sheet.closed && sheet.dialog.isConnected && state.profile === profile
     && routeToken === token && location.hash === hash && deckScreen?.data === data;
-  const button = (label, action) => el("button", { type: "button", class: "btn", text: label,
+  const button = (label, action, kind = "") => el("button", { type: "button", class: `btn ${kind}`.trim(), text: label,
     onclick: event => { if (current() && sheet.dialog.contains(event.currentTarget)) action(event.currentTarget); } });
   add(sheet.body, [
-    el("h3", { text: "Decklist" }),
-    el("div", { class: "actions" }, button("Copy decklist", trigger => copyDeck(data, {}, trigger)),
-      button("Copy with categories", trigger => copyDeck(data, { categories: true }, trigger)),
+    el("div", { class: "actions" }, button("Copy decklist", trigger => copyDeck(data, {}, trigger), "btn-primary"),
       button("Download decklist", () => downloadDeck(data))),
-    el("h3", { text: "Play sheet" }),
-    el("div", { class: "actions" }, button("Print play sheet", () => printDeck(data)),
-      button("Download play sheet", () => downloadPlaySheet(data))),
-    offersProxies(data) ? el("div", {}, el("h3", { text: "Missing cards" }),
-      button("Print proxies for the Planned list", () => printProxies(data, current))) : null]);
-  sheetActions(sheet, [{ text: "Done", onclick: () => sheet.close() }]);
+    el("details", { class: "more" }, el("summary", { text: "Printing and other formats" }),
+      el("div", { class: "actions" },
+        button("Copy with categories", trigger => copyDeck(data, { categories: true }, trigger)),
+        button("Print play sheet", () => printDeck(data)),
+        button("Download play sheet", () => downloadPlaySheet(data)),
+        offersProxies(data) ? button("Print missing-card proxies", () => printProxies(data, current)) : null))]);
   return sheet;
 }
 

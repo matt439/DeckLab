@@ -18,6 +18,8 @@ run('card-viewer-details',async review=>{
         page.on('request',request=>{const url=new URL(request.url());if(url.pathname.startsWith('/api/'))result.reads.push(url.pathname);});
         await page.route('**/img/**',route=>route.fulfill({status:200,contentType:'image/svg+xml',
           body:'<svg xmlns="http://www.w3.org/2000/svg" width="488" height="680"><rect width="488" height="680" fill="#2d603e"/><text x="30" y="80" fill="white" font-size="30">Synthetic card image</text></svg>'}));
+        await page.route('**/api/cards/rulings?*',route=>route.fulfill({json:{available:true,
+          rulings:[{date:'2001-01-01',source:'wotc',text:'Synthetic ruling for this review.'}]}}));
         const q=new URLSearchParams({name:'Llanowar Elves',set:'sft',number:'1'});
         if(mode==='commander')q.set('commander','1');if(mode==='foreign')q.set('space','user2');
         const address=`#/card?${q}`;
@@ -27,12 +29,12 @@ run('card-viewer-details',async review=>{
           await page.evaluate(hash=>{location.hash=hash;},address);
         }else await page.goto(review.pageUrl('/'+address,theme),{waitUntil:'domcontentloaded'});
         const dialog=page.locator('dialog.viewer[open]');await dialog.waitFor({state:'visible'});
-        const text=dialog.getByRole('button',{name:'Text',exact:true});if(await text.isVisible())await text.click();
-        const scryfall=dialog.getByRole('link',{name:'Open on Scryfall',exact:true});await scryfall.waitFor({state:'visible'});
-        assert.equal(await scryfall.getAttribute('href'),'https://scryfall.com/card/sft/1');
-        assert.equal(await scryfall.getAttribute('target'),'_blank');assert.equal(await scryfall.getAttribute('rel'),'noopener noreferrer');
-        assert.equal(await dialog.getByRole('link',{name:'Open on EDHREC',exact:true}).count(),mode==='commander'?1:0);
-        assert((await dialog.getByRole('link',{name:'Card link',exact:true}).getAttribute('href')).includes('set=sft'));
+        const rules=dialog.getByRole('button',{name:'Rules',exact:true});if(await rules.isVisible())await rules.click();
+        const rulings=dialog.getByText('Rulings (1)',{exact:true});await rulings.waitFor();
+        const rule=dialog.getByText('Synthetic ruling for this review.',{exact:true});
+        assert(await rule.isHidden());
+        await rulings.click();await rule.waitFor();
+        await rulings.click();
         assert(!result.reads.includes('/api/cards/copies'),'Copies read before disclosure');
         const copies=dialog.locator('.viewer-copies');
         if(mode==='foreign')assert.equal(await copies.count(),0);
@@ -40,6 +42,13 @@ run('card-viewer-details',async review=>{
           await copies.locator('summary').click();await copies.getByText('Location not recorded',{exact:true}).first().waitFor();
           assert((await copies.innerText()).includes('SFT 1'));assert(result.reads.includes('/api/cards/copies'));
         }
+        const scryfall=dialog.getByRole('link',{name:'Open on Scryfall',exact:true});
+        assert(await scryfall.isHidden());
+        await dialog.getByText('Card links',{exact:true}).click();await scryfall.waitFor();
+        assert.equal(await scryfall.getAttribute('href'),'https://scryfall.com/card/sft/1');
+        assert.equal(await scryfall.getAttribute('target'),'_blank');assert.equal(await scryfall.getAttribute('rel'),'noopener noreferrer');
+        assert.equal(await dialog.getByRole('link',{name:'Open on EDHREC',exact:true}).count(),mode==='commander'?1:0);
+        assert((await dialog.getByRole('link',{name:'Card link',exact:true}).getAttribute('href')).includes('set=sft'));
         result.metrics=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth,
           copies:document.querySelector('.viewer-copies')?.innerText||null,underlay:document.querySelector('#main h1')?.innerText}));
         assert.equal(result.metrics.overflow,false);if(mode==='overpage')assert.equal(result.metrics.underlay,'Help');

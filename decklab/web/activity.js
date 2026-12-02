@@ -1,7 +1,7 @@
 /* The Activity page: who changed what in Deck Lab's database, newest first (GET /api/activity).
  * The server decides which changes and which of their rows each viewer may see (lib/api/activity.py) and words
  * each change as a plain headline ("User1 received the Example Games order: 16 cards") from those rows alone. The
- * page shows the first few rows of a change with "Show all", filter chips by kind and person (the server
+ * page folds multi-row details and offers filters by kind and person (the server
  * filters, so "Load older" keeps to them), and links to the decks, cards (the card viewer) and orders.
  * Candidate inventory edits can open a server-authorized Undo review; only its explicit save writes. */
 "use strict";
@@ -20,7 +20,6 @@ const ACTIVITY_KINDS = [
   { id: "games", label: "Games" },
   { id: "settings", label: "Settings" },
 ];
-const ACTIVITY_ROWS_SHOWN = 4;           // rows of a change shown before "Show all"
 // Sources whose message Deck Lab wrote from the rows themselves: the headline already says it.
 const ACTIVITY_OWN_WORDS = ["web", "receipt"];
 // A message that is only a command and an id ("receive 2026-01-05-examplegames", "deck tables casual/burn") says
@@ -78,12 +77,11 @@ function activityDraw(data, token, filter = { kind: null, actor: null }) {
   // The server scans only so far back per answer, so a first page can be empty with more beyond it.
   if (!view.shown) view.empty = activityEmpty(view);
   add($("#main"), [
-    pageHead({ title: routeH1("activity"), description: data.everything
-      ? "Every change saved in Deck Lab, newest first. Other people's wishlists stay theirs."
-      : "Changes to the decks, cards and settings you can see, newest first." }),
-    // The filters above the changes; from 1600px a rail beside them (activity.css).
+    pageHead({ title: routeH1("activity") }),
     el("div", { class: "activity-layout" },
-      el("div", { class: "activity-filters" }, activityKinds(filter), view.peopleRow),
+      el("details", { class: "activity-filters", open: activityFiltered(filter) || null },
+        el("summary", { text: "Filter changes" }),
+        el("div", { class: "activity-filter-options" }, activityKinds(filter), view.peopleRow)),
       el("div", { class: "activity-main" }, view.days, view.empty, el("div", { class: "activity-more" }, older, note)))]);
   return view;
 }
@@ -176,8 +174,7 @@ function activityLink(link) {
   return null;
 }
 
-/** One change: its headline (a link to what it's about), when and from where, a message written by hand and
- * its reason, and its rows: the first few, with "Show all" for the rest. */
+/** One change: its headline, time, recorded reason and links to the Undo review and affected records. */
 function activityCard(change, when, view) {
   const where = change.source === "web" ? ACTIVITY_VIA[change.via] : ACTIVITY_SOURCES[change.source];
   const system = change.actor === "system";
@@ -198,34 +195,19 @@ function activityCard(change, when, view) {
       where ? el("span", { class: "activity-where", text: where }) : null),
     message ? el("p", { class: "activity-message", text: `“${message}”` }) : null,
     change.reason ? el("p", { class: "activity-reason", text: `Why: ${change.reason}` }) : null,
-    rows, activityUndoButton(view, change));
+    activityUndoButton(view, change), rows);
 }
 
-/** A change's rows as a list, or null when its one row only repeats the headline. The rows past the first
- * few are hidden until "Show all"; the card viewer still swipes through every card of the change, folded or
- * not (cards: the change's {card, caption} in row order, which each card row opens at its own place). */
+/** Keep one linked row immediately available. Fold a larger set so its details don't obscure other changes. */
 function activityRows(change, view) {
   const rows = change.rows;
   if (!rows.length) return null;
   const cards = [];
   const parts = rows.map((row) => activityRow(row, change, view, cards));
   if (rows.length === 1 && !parts[0].matches("a") && !parts[0].matches("button")) return null;
-  const items = parts.map((part) => el("li", {}, part));
-  const list = el("ul", { class: "activity-rows" }, items);
-  const hidden = items.slice(ACTIVITY_ROWS_SHOWN);
-  if (hidden.length <= 1) return list;             // "Show all" for one more row would be as long as the row
-  for (const item of hidden) item.hidden = true;
-  // No count: the rows are printings (and past the server's cap one "and N more" line), so a number here would
-  // never match the headline's count of cards.
-  const toggle = el("button", { type: "button", class: "btn btn-quiet btn-inline activity-all", "aria-expanded": "false",
-    text: "Show all" });
-  toggle.addEventListener("click", () => {
-    const open = toggle.getAttribute("aria-expanded") !== "true";
-    for (const item of hidden) item.hidden = !open;
-    toggle.setAttribute("aria-expanded", String(open));
-    toggle.textContent = open ? "Show fewer" : "Show all";
-  });
-  return el("div", { class: "activity-detail" }, list, toggle);
+  const list = el("ul", { class: "activity-rows" }, parts.map((part) => el("li", {}, part)));
+  return rows.length === 1 ? list : el("details", { class: "activity-detail" },
+    el("summary", { text: "Affected records" }), list);
 }
 
 /** One row: a card it names opens the card viewer (swiping through the change's cards, those folded away

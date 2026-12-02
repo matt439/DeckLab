@@ -12,7 +12,7 @@ Missing cards, failed imports, unsupported formats, engine errors, timeouts, tur
 
 ## Initial workflow
 
-On a deck, open **Analysis → Deck tests → XMage cross-check (1v1)** and choose one visible saved opponent of the same format. The command line also accepts a bounded card swap. Freeze the baseline, optional changed list and opponent before queuing. Require both current saved-list fingerprints when starting from the page; changed lists need a fresh deliberate request. All engine work is local and starts only after an explicit action.
+On a deck, open **Analysis → Deck tests → Four-player and XMage tests** for Commander or **XMage cross-check** for a 60-card deck. Choose **Open simulator checks** and one visible saved opponent of the same format. The command line also accepts a bounded card swap. Freeze the baseline, optional changed list and opponent before queuing. The page requires both current saved-list fingerprints when starting. An updated list needs a fresh start. All engine work is local and begins after an explicit action.
 
 The existing deck visibility, simulations mode and stop permissions apply. Every participant must still be visible when reading a job or saved receipt. A private deck is answered exactly like a missing deck, before engine readiness or detailed run errors. No inventory, kit or other private-derived information belongs in a receipt's web answer. A public deck does not grant the right to save a change to it.
 

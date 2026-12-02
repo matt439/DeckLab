@@ -11,7 +11,7 @@ function crosscheckSection(data) {
   const content = el("div", { class: "cc-content", hidden: true });
   const section = el("section", { class: "deck-section", id: "sec-crosscheck", "aria-labelledby": "h-crosscheck" },
     el("h2", { id: "h-crosscheck", text: "XMage cross-check (1v1)" }),
-    el("p", { class: "sub", text: "Choose another saved deck of this format. Forge and XMage each play the same frozen lists and report separate scores." }));
+    el("p", { class: "sub", text: "Forge and XMage check the same saved lists and report separate scores." }));
   const ctx = { section, content, id: s.id, version: data.version, token: routeToken,
     profile: state.profile?.id, screen: deckScreen, asked: 0, timer: 0, busy: false, answer: null,
     opponent: null, opponentVersion: "target", games: 10, test: null, uncertain: false, reading: false };
@@ -129,16 +129,15 @@ function ccDraw(ctx, answer) {
   const start = el("button", { type: "button", class: "btn btn-primary", text: "Run both simulators",
     disabled: ctx.uncertain || playing || !answer.ready || !answer.may_start || !answer.opponent,
     onclick: () => { if (start.isConnected && ctx.content.contains(start)) ccStart(ctx); } });
-  const refresh = el("button", { type: "button", class: "btn", text: "Refresh check",
+  const refresh = el("button", { type: "button", class: ctx.uncertain ? "btn" : "btn btn-quiet", text: "Refresh check",
     onclick: () => { if (refresh.isConnected && ctx.content.contains(refresh)) ccRefresh(ctx); } });
-  const parts = [el("p", { class: "sub", text: answer.note || "These are 1v1 games. The two scores are kept separate." }),
-    choices.length ? el("div", { class: "cc-controls" },
+  const parts = [choices.length ? el("div", { class: "cc-controls" },
       el("label", { class: "cc-field", for: "cc-opponent" }, el("span", { text: "Opponent" }), select),
       el("label", { class: "cc-field", for: "cc-games" }, el("span", { text: "Games per simulator" }), games))
       : el("p", { class: "empty", text: "There is no other saved deck of this format you can choose." }),
     reasons.length ? el("div", { class: "box box-info", role: "status" }, reasons.map((text) => el("p", { text }))) : null,
-    ccProgress(ctx, answer), answer.result ? ccResult(answer.result) : null, ccHistory(ctx, answer),
-    el("div", { class: "actions" }, start, refresh)];
+    ccProgress(ctx, answer), el("div", { class: "actions" }, start, refresh),
+    answer.result ? ccResult(answer.result, answer.note) : null, ccHistory(ctx, answer)];
   clear(ctx.content);
   add(ctx.content, parts);
 }
@@ -190,7 +189,7 @@ function ccRange(counts) {
     ? `${interval.low.toFixed(1)}–${interval.high.toFixed(1)}%` : "—";
 }
 
-function ccResult(result) {
+function ccResult(result, note) {
   const changed = !!result.has_variant;
   const headings = ["Simulator", "Completed", "Win rate", "95% range", ...(changed ? ["Changed list", "Difference"] : []), "Unfinished"];
   const rows = ["forge", "xmage"].map((name) => {
@@ -200,10 +199,12 @@ function ccResult(result) {
     const completed = Number.isSafeInteger(counts.completed) ? counts.completed : 0;
     const delta = engine.delta_percentage_points;
     const difference = typeof delta === "number" && Number.isFinite(delta) ? `${delta > 0 ? "+" : ""}${delta.toFixed(1)} points` : "—";
-    return el("tr", {}, el("th", { scope: "row", text: name === "forge" ? "Forge" : "XMage" }),
-      el("td", { text: String(completed) }), el("td", { text: ccRate(counts.win_rate) }), el("td", { text: ccRange(counts) }),
-      ...(changed ? [el("td", { text: ccRate(engine.variant?.win_rate) }), el("td", { text: difference })] : []),
-      el("td", { text: String(unfinished) }));
+    const values = [String(completed), ccRate(counts.win_rate), ccRange(counts),
+      ...(changed ? [ccRate(engine.variant?.win_rate), difference] : []), String(unfinished)];
+    return el("tr", { role: "row" }, el("th", { scope: "row", role: "rowheader", text: name === "forge" ? "Forge" : "XMage" }),
+      values.map((value, index) => el("td", { role: "cell" },
+        el("span", { class: "cc-metric", "aria-hidden": "true", text: headings[index + 1] }),
+        el("span", { class: "cc-value", text: value }))));
   });
   const opponent = result.decks?.opponent?.title || "the chosen opponent";
   return el("div", { class: "box cc-result" }, el("h3", { text: `Saved check: ${result.decks?.baseline?.title || "Checked deck"} vs ${opponent}` }),
@@ -215,18 +216,18 @@ function ccResult(result) {
         return el("li", { text: `${title} · ${version}${reference}` });
       }))),
     result.current === false ? el("p", { class: "box box-warn", text: "A saved list has changed since this check. These results describe the earlier lists." }) : null,
-    el("div", { class: "table-wrap cc-table", tabindex: "0", role: "region",
-      "aria-label": "Simulator results, scroll horizontally for all columns" }, el("table", { class: "data" },
-      el("caption", { text: "Each simulator's score for the checked list; no combined win rate." }),
-      el("thead", {}, el("tr", {}, headings.map((text) => el("th", { scope: "col", text })))),
-      el("tbody", {}, rows))),
+    el("div", { class: "cc-table" }, el("table", { class: "data", role: "table" },
+      el("caption", { text: "Each simulator’s score" }),
+      el("thead", { role: "rowgroup" }, el("tr", { role: "row" },
+        headings.map((text) => el("th", { scope: "col", role: "columnheader", text })))),
+      el("tbody", { role: "rowgroup" }, rows))),
     ...["forge", "xmage"].map((name) => {
       const engine = result.engines?.[name], title = name === "forge" ? "Forge" : "XMage";
       return engine?.missing_cards?.length ? el("p", { class: "box box-warn", text: `${title} does not support: ${engine.missing_cards.join(", ")}.` })
         : engine?.problem ? el("p", { class: "box box-warn", text: `${title}: ${engine.problem}` }) : null;
     }),
     el("p", { class: "sub", text: result.agreement?.text || "Compare the two scores; agreement does not establish human playing strength." }),
-    el("p", { class: "sub", text: "Unfinished games are shown separately. A small sample leaves more uncertainty in each simulator’s score." }));
+    note ? el("p", { class: "sub", text: note }) : null);
 }
 
 function ccControls(ctx, disabled) {

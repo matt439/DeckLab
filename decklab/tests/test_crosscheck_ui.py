@@ -111,10 +111,10 @@ class CrosscheckUiTests(unittest.TestCase):
           const saved=result();saved.engines.xmage.missing_cards=['New Card'];
           const node=await load(chosen({result:saved,status:'partial'}));
           const rows=node.querySelector('tbody').children;
-          same(rows.map(row=>row.children.map(cell=>cell.textContent)),[
+          same(rows.map(row=>row.children.map(cell=>cell.querySelector('.cc-value')?.textContent || cell.textContent)),[
             ['Forge','8','50.0%','30.0–70.0%','2'],['XMage','8','25.0%','5.0–45.0%','2']]);
           assert(node.textContent.includes('XMage does not support: New Card.'));
-          assert(node.textContent.includes('no combined win rate'));
+          assert(node.textContent.includes('Compare the scores separately.'));
           assert(!node.textContent.includes('37.5%'));
         """)
 
@@ -123,7 +123,7 @@ class CrosscheckUiTests(unittest.TestCase):
           const saved=result({current:false});saved.engines.xmage.baseline.win_rate=null;
           const node=await load(chosen({result:saved,status:'partial'}));
           assert(node.textContent.includes('A saved list has changed since this check'));
-          assert.equal(node.querySelector('tbody').children[1].children[2].textContent,'—');
+          assert.equal(node.querySelector('tbody').children[1].children[2].querySelector('.cc-value').textContent,'—');
         """)
 
     def test_cancelled_games_are_not_counted_twice_as_unfinished(self):
@@ -131,7 +131,7 @@ class CrosscheckUiTests(unittest.TestCase):
           const saved=result();for(const engine of Object.values(saved.engines))
             Object.assign(engine.baseline,{asked:10,completed:3,failed:0,timeouts:0,cancelled:7,unplayed:7});
           const node=await load(chosen({result:saved,status:'cancelled'}));
-          for(const row of node.querySelector('tbody').children) assert.equal(row.children.at(-1).textContent,'7');
+          for(const row of node.querySelector('tbody').children) assert.equal(row.children.at(-1).querySelector('.cc-value').textContent,'7');
         """)
 
     def test_failed_loading_offers_retry_and_never_an_empty_success(self):

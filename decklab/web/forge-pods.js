@@ -78,8 +78,9 @@ function fpControls(ctx) {
   const problem = fpChoiceProblem(ctx);
   ctx.check.disabled = !!ctx.busy || !!problem || fpPlaying(ctx.answer) || ctx.uncertain;
   ctx.start.disabled = !!ctx.busy || !!fpStartProblem(ctx);
-  ctx.start.setAttribute("aria-describedby", "fp-start-reason");
-  ctx.reason.textContent = fpStartProblem(ctx) || "Seats rotate between batches. Start plays only this reviewed pod.";
+  ctx.startActions.hidden = !ctx.plan;
+  ctx.reason.textContent = ctx.plan || ctx.uncertain ? fpStartProblem(ctx) || "" : problem || "";
+  ctx.reason.hidden = !ctx.reason.textContent;
   if (!ctx.savedDetail) {
     ctx.selectedControls.forEach((control, i) => { control.disabled = !!ctx.busy || i === ctx.fixedSeat; });
     ctx.lineupControl.disabled = !!ctx.busy;
@@ -97,7 +98,11 @@ function fpInvalidate(ctx) {
 
 function fpPaintLineup(ctx) {
   const precons = !!ctx.lineup;
-  ctx.firstDeckLabel.textContent = precons ? "Saved Commander deck" : "Deck 1";
+  let opponent = 0;
+  ctx.deckLabels.forEach((label, index) => {
+    label.textContent = index === ctx.fixedSeat ? "This deck" : precons && index === 0 ? "Saved Commander deck"
+      : ctx.origin ? `Opponent ${++opponent}` : `Deck ${index + 1}`;
+  });
   ctx.deckFields.slice(1).forEach(field => { field.hidden = precons; });
   ctx.lineupHelp.textContent = precons
     ? `The saved deck and the precons must be within one target bracket. ${FP_PRECON_QUALIFICATION}`
@@ -107,13 +112,15 @@ function fpPaintLineup(ctx) {
 }
 
 function fpForm(ctx) {
-  ctx.check = el("button", { type: "button", class: "btn", text: "Check this pod", onclick: () => fpCheck(ctx) });
-  ctx.start = el("button", { type: "button", class: "btn btn-primary", text: "Start", onclick: () => fpStart(ctx) });
+  ctx.check = el("button", { type: "button", class: "btn", text: "Check this pod", "aria-describedby": "fp-start-reason",
+    onclick: () => fpCheck(ctx) });
+  ctx.start = el("button", { type: "button", class: "btn btn-primary", text: "Start", "aria-describedby": "fp-start-reason",
+    onclick: () => fpStart(ctx) });
   ctx.reason = el("p", { class: "sub run-blocked", id: "fp-start-reason" });
   ctx.review = el("div", { class: "fp-plan", "aria-live": "polite" });
   ctx.message = el("div", { class: "fp-message", role: "status" });
-  const actions = [el("div", { class: "actions" }, ctx.check), ctx.review,
-    el("div", { class: "actions" }, ctx.start), ctx.reason, ctx.message];
+  ctx.startActions = el("div", { class: "actions", hidden: true }, ctx.start);
+  const actions = [el("div", { class: "actions" }, ctx.check), ctx.review, ctx.startActions, ctx.reason, ctx.message];
   if (ctx.savedDetail) return el("section", { class: "box fp-chooser", "aria-labelledby": "fp-choose-heading" },
     el("h2", { id: "fp-choose-heading", text: "Resume this pod" }),
     el("p", { text: `Check the saved lists and remaining games in this ${ctx.games}-game sample before resuming.` }), actions);
@@ -124,9 +131,9 @@ function fpForm(ctx) {
       fpInvalidate(ctx);
     } });
     ctx.selectedControls.push(select);
-    const label = el("span", { text: `Deck ${index + 1}` });
-    if (index === 0) ctx.firstDeckLabel = label;
-    return el("label", { class: "fp-field", for: `fp-deck-${index}` }, label, select);
+    const label = el("label", { for: `fp-deck-${index}` });
+    ctx.deckLabels.push(label);
+    return el("div", { class: "fp-field" }, label, select);
   };
   ctx.lineupControl = el("select", { id: "fp-lineup", onchange: () => {
     if (!fpHere(ctx) || ctx.lineupControl.disabled) return;
@@ -144,6 +151,7 @@ function fpForm(ctx) {
   } });
   ctx.lineupHelp = el("p", { class: "sub" });
   ctx.lineupInfo = el("div", { class: "fp-lineup-info" });
+  ctx.deckLabels = [];
   ctx.deckFields = [0, 1, 2, 3].map(selectDeck);
   ctx.gamesControl = el("select", { class: "fp-games", id: "fp-games", onchange: () => {
     if (!fpHere(ctx) || ctx.busy) return;

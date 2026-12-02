@@ -44,6 +44,11 @@ function check(plan, selected, missing, incoming) {
   assert.deepEqual([plan.totals.copies, plan.totals.on_the_way], [missing, incoming]);
 }
 
+async function moreBuying(page) {
+  const more = page.locator('details.shop-buying-actions');
+  if (!(await more.evaluate(node => node.open))) await more.locator('summary').click();
+}
+
 async function inspectList(review, page, profile, incoming, afterArrival = false) {
   const [a, b] = ids(profile);
   await open(review, page, '#/deck?id=' + encodeURIComponent(a));
@@ -58,11 +63,16 @@ async function inspectList(review, page, profile, incoming, afterArrival = false
     assert.deepEqual(both.rows.map(row => [row.name, row.need, row.missing]), [[CARD, 2, 1]]);
     assert.equal(both.rows[0].estimate.collector_number, '12');
     const quantity = page.getByRole('spinbutton', {name: 'Copies to buy of ' + CARD});
+    const copy = page.getByRole('button', {name: 'Copy list', exact: true});
+    assert(await copy.evaluate(node => Boolean(node.compareDocumentPosition(document.querySelector('[data-combined-card]'))
+      & Node.DOCUMENT_POSITION_FOLLOWING)), 'Copy list should precede the card rows');
+    assert.equal(await page.getByRole('button', {name: 'Check selected copies…'}).isVisible(), false);
+    assert.equal(await page.getByRole('button', {name: 'Add card to the purchase queue'}).isVisible(), false);
     assert.equal(await quantity.inputValue(), '1');
     await quantity.fill('0');
-    assert(await page.getByRole('button', {name: 'Copy list', exact: true}).isDisabled());
+    assert(await copy.isDisabled());
     await quantity.fill('1');
-    await page.getByRole('button', {name: 'Copy list', exact: true}).click();
+    await copy.click();
     await page.waitForFunction(() => window.fixtureCopy);
     assert.equal(await page.evaluate(() => window.fixtureCopy.trim()), '1 ' + CARD);
     await page.screenshot({path: path.join(review.out, profile + '-buying-list.png')});
@@ -71,13 +81,17 @@ async function inspectList(review, page, profile, incoming, afterArrival = false
 }
 
 async function checklist(page, profile, save) {
+  if (save) await moreBuying(page);
   await page.getByRole('button', {name: save ? 'Check selected copies…' : 'Check copies at home…'}).click();
   const sheet = page.locator('dialog[open]');
   const lines = sheet.getByRole('list', {name: 'Cards to check'}).getByRole('listitem');
-  await sheet.getByLabel('Deck name (optional)').waitFor();
+  const add = sheet.locator('details.upgrade-checklist-add');
+  await add.waitFor();
   if (save) {
     assert.equal(await lines.count(), 1);
     assert((await lines.innerText()).includes(CARD));
+    assert.equal(await add.evaluate(node => node.open), false);
+    await add.locator('summary').click();
     await sheet.getByLabel('Deck name (optional)').fill('Check my loose copy');
     await request(page, '/api/profiles/' + profile + '/deck-checklist', 'POST', () =>
       sheet.getByRole('button', {name: 'Save checklist'}).click());
@@ -86,6 +100,19 @@ async function checklist(page, profile, save) {
     assert.equal(await lines.count(), 0);
   }
   await sheet.getByRole('button', {name: 'Close', exact: true}).last().click();
+  if (save) {
+    await page.getByRole('button', {name: 'Check copies at home…'}).click();
+    await sheet.getByText('Check my loose copy', {exact: true}).waitFor();
+    assert.equal(await lines.count(), 1, 'Resuming must leave the selected seed at its saved quantity');
+    assert.equal(await add.evaluate(node => node.open), false);
+    await lines.getByRole('combobox').selectOption('buy');
+    await sheet.getByRole('button', {name: 'Copy buy list', exact: true}).click();
+    await sheet.getByText('Buy list copied.', {exact: true}).waitFor();
+    assert.equal(await sheet.getByLabel('Buy list', {exact: true}).isVisible(), false);
+    await request(page, '/api/profiles/' + profile + '/deck-checklist', 'POST', () =>
+      sheet.getByRole('button', {name: 'Save checklist'}).click());
+    await sheet.getByRole('button', {name: 'Close', exact: true}).last().click();
+  }
 }
 
 async function pack(review, page, profile, owned) {
@@ -99,6 +126,7 @@ async function pack(review, page, profile, owned) {
 
 async function placeOrder(review, page, id, qty, fulfils) {
   if (fulfils) {
+    await moreBuying(page);
     await page.getByRole('button', {name: 'Record ordered cards…'}).click();
   } else {
     await open(review, page, '#/shopping?view=orders');
@@ -115,8 +143,12 @@ async function placeOrder(review, page, id, qty, fulfils) {
     await sheet.getByLabel('Cards to add', {exact: true}).fill(qty + ' ' + CARD + ' (SFT) 11');
     await sheet.getByRole('button', {name: 'Add pasted cards'}).click();
   }
+  await sheet.getByText('Arrival checks and extra copies', {exact: true}).click();
   await sheet.locator('[data-order-field="cards_extra"]').check();
-  if (fulfils) await sheet.getByRole('checkbox', {name: new RegExp('^' + CARD)}).check();
+  if (fulfils) {
+    await sheet.getByText('Apply this order to the purchase queue', {exact: true}).click();
+    await sheet.getByRole('checkbox', {name: new RegExp('^' + CARD)}).check();
+  }
   await request(page, '/api/shopping/order/preview', 'POST', () =>
     sheet.getByRole('button', {name: 'Preview order'}).click());
   await request(page, '/api/shopping/order/apply', 'POST', () =>
@@ -127,13 +159,13 @@ async function placeOrder(review, page, id, qty, fulfils) {
 
 async function receive(review, page, id, partial) {
   await open(review, page, '#/shopping?view=orders');
-  const delivery = page.locator('details.shop-delivery').filter({has: page.locator('a[href="#/receipt?order=' + id + '"]')});
-  if (!(await delivery.evaluate(node => node.open))) await delivery.locator('summary').click();
-  await delivery.getByRole('link', {name: 'Receive delivery'}).click();
+  const link = page.locator('a.shop-receive[href="#/receipt?order=' + id + '"]');
+  assert.equal(await link.evaluate(node => node.parentElement.querySelector('details').open), false);
+  await link.click();
   if (partial) {
     await page.locator('[data-layout="list"]').click();
     await page.getByRole('button', {name: new RegExp('^' + CARD + ': check and edit')}).click();
-    await page.getByRole('button', {name: 'Split into a new tile'}).click();
+    await page.getByRole('button', {name: 'Split copies'}).click();
     await page.getByRole('button', {name: 'Different printing…'}).click();
     await page.getByRole('button', {name: /^SFT 12/}).click();
     await page.getByRole('group', {name: 'Condition', exact: true}).getByRole('button', {name: 'LP', exact: true}).click();
@@ -143,7 +175,13 @@ async function receive(review, page, id, partial) {
   const ticks = page.getByRole('checkbox', {name: 'Check off 1 copy of ' + CARD});
   await ticks.first().waitFor();
   assert.equal(await ticks.count(), partial ? 2 : 1, 'One receipt check per split part');
-  await ticks.last().check();
+  if (partial) {
+    await ticks.last().check();
+  } else {
+    await page.getByRole('button', {name: 'Everything arrived as ordered', exact: true}).click();
+    await page.getByRole('dialog').getByRole('button', {name: 'Tick everything', exact: true}).click();
+    await page.getByRole('checkbox', {name: 'Check off 1 copy of ' + CARD, checked: true}).waitFor();
+  }
   const preview = await request(page, '/api/receipt/preview', 'POST', () =>
     page.getByRole('button', {name: 'Review arrival'}).click());
   assert(preview.ready, JSON.stringify(preview.blockers));
@@ -178,6 +216,7 @@ run('buying-list', async review => {
   try {
     result.home = (await inspectList(review, home.page, 'matt', 0)).totals;
     await checklist(home.page, 'matt', true);
+    await moreBuying(home.page);
     await home.page.getByRole('button', {name: 'Review queue…'}).click();
     await request(home.page, '/api/shopping/queue', 'POST', () =>
       home.page.locator('dialog[open]').getByRole('button', {name: /^Queue 1 copy/}).click());

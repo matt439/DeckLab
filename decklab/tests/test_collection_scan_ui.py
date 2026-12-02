@@ -27,6 +27,10 @@ FIXTURE = SETUP + """
   const pick = (ctx, label) => ctx.list.querySelector(`[aria-label="${label}"]`);
   const options = (select) => [...select.querySelectorAll('option')].map((o) => o.textContent);
   const shoot = async (ctx) => { ctx.input.files = [{name: 'photo.jpg'}]; ctx.input.fire('change'); await flush(); };
+  const showBatch = (ctx) => {
+    if (ctx.batchPanel.hidden) button(ctx.sheet.body, 'Batch tools').click();
+    assert.equal(ctx.batchToggle.getAttribute('aria-expanded'), 'true');
+  };
 """
 
 
@@ -143,7 +147,7 @@ class CollectionScanUiTests(unittest.TestCase):
           addScanCard(ctx, ELVES.proposals[0]);
           apiWrite = async () => { throw new ApiError(503, 'Try again'); };
           const importing = reviewScan(ctx); await flush();
-          foot(importing, 'cancel').click();
+          importing.sheet.dialog.querySelector('.sheet-close').click();
           assert(importing.sheet.dialog.textContent.includes('1 card'));
           button(importing.sheet.dialog, 'Keep scanning').click();
           foot(importing, 'back').click();

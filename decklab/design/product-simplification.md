@@ -4,6 +4,8 @@
 
 Deck Lab has two primary jobs. A player can manage a physical collection, including the decks and kit it is packed into. They can also find out how well a current or proposed deck works, even if they own none of its cards. Buying the missing cards and recording their arrival comes next. The [feature inventory](feature-inventory.md) ranks the current workflows.
 
+The [18 workflow walkthroughs](feature-inventory.md#walk-through-the-18-workflows) map the ordinary entry points after the 2 December pass to the fixture-browser checks.
+
 | Destination | What the player comes here to do |
 |---|---|
 | **Collection** | Find, add, import or correct cards. Find their printings and locations, manage tokens and accessories, pack decks together, and check what is in a box. |

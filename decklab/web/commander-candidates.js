@@ -2,9 +2,8 @@
  * the space's free legendary creatures (and other cards that may be a commander) ranked by how much of a
  * Commander deck the rest of the free pool covers in each one's colours, counted by the Command Zone
  * template's role targets (ramp, card advantage, targeted and mass disruption), best first. Opening one shows
- * each category's free cards against its target, then (E9-S28's second slice) asks for its free cards by
- * name (GET /api/commanders/candidate): each category's, the free non-basic lands and the other non-land
- * cards that fit. It also offers New deck from it (the new-deck editor with it as the commander, in this
+ * its coverage and the next step. Open Available cards by role to ask for card names and counts
+ * (GET /api/commanders/candidate). It also offers New deck from it (the new-deck editor with it as the commander, in this
  * space, for a viewer who may add decks there) and See EDHREC ideas (deck-edhrec.js's sheet, asked for
  * this commander and space only when opened). E9-S28's third slice: pairs of commanders (partners, a
  * commander and its Background, and the other pairings the Commander checks know) rank with the single
@@ -129,6 +128,7 @@ function candidatePairsNote(pairs) {
 function drawCandidates(ctx, answer) {
   const list = answer.candidates || [];
   const held = answer.held || [];
+  const rankingNotes = [candidatePairsNote(answer.pairs), candidateSource(answer.source)].filter(Boolean);
   add(clear(ctx.area), [
     answer.tags_available === false ? el("p", { class: "box box-warn", text: "Role tags are unavailable in the card data, so every role counts 0. Update the card data on the PC to rank them." }) : null,
     list.length ? el("ol", { class: "pcov-list" }, list.map((c) => candidatePick(ctx, c)))
@@ -136,13 +136,12 @@ function drawCandidates(ctx, answer) {
         : `No card that may be a commander has a copy free in ${ctx.whose}.`, null, { live: true }),
     answer.total > list.length ? el("p", { class: "result-count",
       text: ctx.query ? `Showing ${num(list.length)} of ${num(answer.total)} matches.` : `The best ${num(list.length)} of ${num(answer.total)}.` }) : null,
-    candidatePairsNote(answer.pairs),
     held.length ? el("section", { class: "ccand-held-list" },
       el("h3", { text: "Held in decks or products" }),
       el("p", { class: "sub", text: "To use one of these commanders, review where its copies are held." }),
       el("ol", { class: "pcov-list" }, held.map((c) => candidatePick(ctx, c))),
       answer.held_total > held.length ? el("p", { class: "result-count", text: `${num(held.length)} of ${num(answer.held_total)} held.` }) : null) : null,
-    candidateSource(answer.source)]);
+    rankingNotes.length ? el("details", { class: "more" }, el("summary", { text: "About this ranking" }), rankingNotes) : null]);
 }
 
 function backToCandidates(ctx) {
@@ -153,6 +152,7 @@ function backToCandidates(ctx) {
   ctx.sheet.heading.textContent = "Commanders we could build";
   sheetActions(ctx.sheet, [{ text: "Close", value: "close", onclick: () => ctx.sheet.close() }]);
   if (ctx.ranking) drawCandidates(ctx, ctx.ranking); else rankCandidates(ctx);
+  ctx.sheet.body.scrollTop = ctx.rankingScroll || 0;
 }
 
 /** "#/new?kind=commander&commander=…" in the candidate's space, or null when the viewer may not add decks there. */
@@ -174,18 +174,21 @@ function candidateStock(face) {
   return words.join(" · ") || "None free now";
 }
 
-/** New deck from it and See EDHREC ideas. */
-function candidateActions(ctx, c) {
+function candidateStart(ctx, c) {
   const href = candidateNewDeckHref(ctx, c);
-  let start = null;
-  if (href) {
-    start = ctx.onChoose ? el("button", { type: "button", class: "btn btn-primary", text: "Use as commander",
+  if (!href) return null;
+  return ctx.onChoose ? el("button", { type: "button", class: "btn btn-primary", text: "Use as commander",
       onclick: event => { if (ctx.here() && event.currentTarget.isConnected) ctx.onChoose(c); } })
-      : el("a", { class: "btn btn-primary", href, text: "New deck from it" });
-  }
-  return el("div", { class: "ccand-actions" }, start,
-    el("button", { type: "button", class: "btn", text: "See EDHREC ideas…",
-      onclick: () => openEdhrecSheet(null, { commander: (c.names || [c.name])[0], commander2: (c.names || [])[1] || null, space: ctx.space }) }));
+    : el("a", { class: "btn btn-primary", href, text: "New deck from it" });
+}
+
+function candidateIdeas(ctx, c) {
+  return el("button", { type: "button", class: "btn btn-quiet", text: "See EDHREC ideas…",
+    onclick: event => {
+      if (!event.currentTarget.isConnected || !ctx.here() || ctx.sheet.closed || ctx.detail !== c) return;
+      const [commander, commander2 = null] = c.names || [c.name];
+      openEdhrecSheet(null, { commander, commander2, space: ctx.space });
+    } });
 }
 
 /** The candidate's free cards by name, asked once it's opened. */
@@ -221,7 +224,6 @@ function drawCandidateCards(ctx, answer) {
       : `${plural(p.count, "free non-basic land")}; basics fill the rest`));
   const others = answer.others || { cards: [], more: 0, count: 0 };
   add(clear(ctx.cards), [
-    el("h2", { class: "ccand-cards-head", text: "Available cards by role" }),
     el("p", { class: "sub", text: "Counts include copies free now and on the way. A card in two categories appears in both." }),
     groups,
     candidateCardGroup("Other free cards", others.cards || [], others.more,
@@ -231,6 +233,8 @@ function drawCandidateCards(ctx, answer) {
 /** One candidate: its card, each template category's free cards beside its target, and what else fits. */
 function openCandidate(ctx, c) {
   if (!ctx.here() || ctx.sheet.closed) return;
+  ++ctx.seq;
+  ctx.rankingScroll = ctx.sheet.body.scrollTop;
   ctx.detail = c;
   ctx.intro.hidden = true;
   ctx.search.hidden = true;
@@ -241,11 +245,16 @@ function openCandidate(ctx, c) {
     el("td", { class: "num", text: `${p.about ? "about " : ""}${num(p.target)}` }),
     el("td", { class: "num", text: p.count == null ? "Not counted" : num(p.count) }),
     el("td", { text: p.count == null ? "" : p.short ? "Short" : p.in_coverage ? "At target" : "Basics fill the rest" })));
+  let asked = false;
+  ctx.cards = el("div", { class: "ccand-cards" });
+  const options = candidateStart(ctx, c);
+  const cards = el("details", { class: "more ccand-card-options", ontoggle: event => {
+    if (asked || !event.currentTarget.open || ctx.detail !== c || !ctx.here() || ctx.sheet.closed) return;
+    asked = true;
+    loadCandidateCards(ctx, c);
+  } }, el("summary", { text: "Available cards by role" }), ctx.cards);
   add(clear(ctx.area), [
     el("div", { class: "ccand-head" },
-      el("div", { class: "card-tiles ccand-tile" }, candidateFaces(c).map((f) =>
-        cardTile(f.card || null, { name: f.name, viewerGroup: "commander-candidates",
-          meta: [candidateStock(f)] }))),
       el("div", { class: "ccand-words" },
         el("p", { class: "precon-summary" }, candidateShare(c)),
         el("p", { text: candidateShort(c) + "." }),
@@ -253,14 +262,17 @@ function openCandidate(ctx, c) {
         c.kind === "pair" ? el("p", { class: "box box-info", text: `Two commanders together (${c.pairing}), counted over both their colours.` })
           : c.partner && c.partner.length ? el("p", { class: "box box-info", text: `It has ${c.partner.join(" and ")}: its pairs with free cards are rows of their own in the ranking.` }) : null,
         c.kind === "held" ? el("p", { class: "box box-warn", text: `Every copy is ${candidateHolders(c)}.` }) : null,
-        candidateActions(ctx, c))),
-    el("table", { class: "data ccand-table" },
-      el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Template category" }), el("th", { scope: "col", class: "num", text: "Target" }),
-        el("th", { scope: "col", class: "num", text: "Covered" }), el("th", { scope: "col", text: "" }))),
-      el("tbody", {}, rows)),
-    el("p", { class: "result-count", text: "Analysis counts roles using Scryfall’s oracle tags. Card advantage counts draw. Targeted disruption counts removal and counterspells, excluding board wipes." }),
-    ctx.cards = el("div", { class: "ccand-cards" }),
-    candidateSource(ctx.ranking && ctx.ranking.source)]);
+        options ? el("div", { class: "ccand-actions" }, options) : null),
+      el("div", { class: "card-tiles ccand-tile" }, candidateFaces(c).map((f) =>
+        cardTile(f.card || null, { name: f.name, viewerGroup: "commander-candidates", meta: [candidateStock(f)] })))),
+    cards,
+    el("details", { class: "more" }, el("summary", { text: "Role targets and ideas" }),
+      el("table", { class: "data ccand-table" },
+        el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Template category" }), el("th", { scope: "col", class: "num", text: "Target" }),
+          el("th", { scope: "col", class: "num", text: "Covered" }), el("th", { scope: "col", text: "" }))),
+        el("tbody", {}, rows)),
+      el("p", { class: "result-count", text: "Analysis counts roles using Scryfall’s oracle tags. Card advantage counts draw. Targeted disruption counts removal and counterspells, excluding board wipes." }),
+      candidateSource(ctx.ranking && ctx.ranking.source), candidateIdeas(ctx, c))]);
   sheetActions(ctx.sheet, [ctx.back]);
-  loadCandidateCards(ctx, c);
+  ctx.sheet.body.scrollTop = 0;
 }

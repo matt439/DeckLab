@@ -89,7 +89,7 @@ function drawAssembly(data, token, initialRecipe = null, returningFromProduct = 
   view.chooserEntry = el("div", { class: "pack-chooser-entry" }, view.chooserSummary, view.chooserLaunch);
   view.chooserRail = el("div", { class: "pack-chooser-rail" });
   view.chooserSlot = el("div", { class: "pack-chooser-slot" }, view.chooserRail);
-  view.planMain = el("div", { class: "pack-main" }, view.chooserEntry, view.chooserEmpty, view.messageSlot, view.progressNote, view.sortControl, view.results);
+  view.planMain = el("div", { class: "pack-main" }, view.chooserEntry, view.chooserEmpty, view.messageSlot, view.progressNote, view.results);
   add(view.root, [
     pageHead({ crumb: fromDeck ? [deckHref(fromDeck.id), fromDeck.title || "The deck"] : ["#/collection", "Collection"],
       title: fromDeck && data.decks[0]?.completion?.status !== "built" ? "Build deck" : routeH1("assembly"),
@@ -410,27 +410,31 @@ function packFilesBasics(view) {
 /** A browser preference for this person. Reordering the displayed plan needs no new preview. */
 function packOrderControls(view) {
   view.orderGroup = el("div", { class: "segmented", role: "group", "aria-label": "Card order" });
-  view.orderLabel = el("span", { text: "Card order" });
   view.orderHelp = el("p", { class: "sub pack-order-help" });
   packOrderSync(view);
-  return el("div", { class: "toolbar pack-sort" }, view.orderLabel, view.orderGroup, view.orderHelp);
+  return el("details", { class: "pack-sort" }, el("summary", { text: "Card order" }),
+    el("div", { class: "toolbar" }, view.orderGroup, view.orderHelp));
 }
 
 /** The order buttons for the storage the plan was read with; Name alone isn't offered as a choice. */
 function packOrderSync(view) {
   const options = packOrderOptions(view), shown = packOrder(view);
+  const plan = view.data;
   const name = view.storageRule.container;
   const where = view.storageRule.containers ? "By where the cards are filed, then as each container is ordered"
     : name ? `As the ${typeof colLowerName === "function" ? colLowerName(name) : name} is ordered` : null;
   clear(view.orderGroup).append(...options.map(([value, label]) => el("button", { type: "button", text: label,
     "aria-pressed": String(shown === value), title: value === "storage" ? where : null,
-    onclick: () => {
-      if (!view.data || packOrder(view) === value) return;
+    onclick: event => {
+      const button = event.currentTarget;
+      if (!plan || view.data !== plan || !assemblyActive(view) || view.hash !== location.hash || !button.isConnected
+          || !view.orderGroup.contains(button) || view.previewing || view.saving || view.reviewing || packOrder(view) === value) return;
       view.order = value;
       local.set(view.sortKey, value);
-      renderAssemblyPlan(view, view.data);
+      renderAssemblyPlan(view, plan);
+      view.orderGroup.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
     } })));
-  view.orderGroup.hidden = view.orderLabel.hidden = options.length < 2;
+  view.orderGroup.hidden = options.length < 2;
   view.orderHelp.hidden = options.length < 2 || shown !== "storage";
   view.orderHelp.textContent = view.storageRule.containers
     ? "Grouped by container, then by its filing order." : where || "Grouped by the storage filing order.";
@@ -665,11 +669,13 @@ function packCurrentBox(view, deck) {
   if (deck.completion?.status !== "built") return null;
   const info = packTakeApartContents(deck.take_apart);
   const checked = boxCheckDate(deck.box_check?.checked_on);
+  const takeApart = packTakeApartButton(view, deck);
   return el("div", { class: "pack-current-box" },
     el("h3", { text: "Packed in this box" }),
     info ? el("p", { text: plural(info.card_count, "recorded card") }) : null,
     checked ? el("p", { class: "sub" }, "Last checked ", el("time", { datetime: checked, text: checked })) : null,
-    el("div", { class: "actions" }, packBoxCheckButton(view, deck), packTakeApartButton(view, deck)),
+    el("div", { class: "actions" }, packBoxCheckButton(view, deck), takeApart ? el("details", { class: "pack-take-apart-options" },
+      el("summary", { text: "Take this deck apart" }), takeApart) : null),
     packBoxCheckDraftFor(deck) && !packBoxCheckCanResume(deck) ? el("p", { class: "sub",
       text: "The paused count could not be matched to this box. Start a fresh check." }) : null);
 }
@@ -698,7 +704,7 @@ function renderAssemblyPlan(view, data) {
   view.cards = data.cards || {};
   view.storageRule = packStorageRule(data);
   packOrderSync(view);
-  view.sortControl.hidden = !data.decks.length;
+  view.sortControl.hidden = !data.decks.length || packOrderOptions(view).length < 2;
   if (!data.decks.length) {
     packAttachSwitcher(view, data, []);
     wirePackTicks(view);
@@ -720,7 +726,8 @@ function renderAssemblyPlan(view, data) {
   if (data.unresolved.length) view.results.append(el("p", { class: "box box-warn",
     text: `Unresolved card names: ${data.unresolved.join(", ")}` }));
   const panels = data.decks.map(deck => ({ deck, node: packDeck(view, deck) }));
-  view.results.append(packAttachSwitcher(view, data, panels), el("div", { class: "pack-decks" }, panels.map(panel => panel.node)));
+  view.results.append(packAttachSwitcher(view, data, panels), view.sortControl,
+    el("div", { class: "pack-decks" }, panels.map(panel => panel.node)));
   const completion = packCompletion(view, data);
   if (completion) view.results.append(completion);
   const held = data.rows.filter(row => row.missing).map(row => ({ ...row,

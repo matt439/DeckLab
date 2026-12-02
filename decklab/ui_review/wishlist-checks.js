@@ -24,6 +24,9 @@ async function checkWishlist(review, page, { unknown = false, zoom = false } = {
   if (unknown) assert(!(await sheet.innerText()).includes('None in your collection yet'));
   if (zoom) {
     await sheet.locator('textarea').fill('Unsaved synthetic note retained after Zoom.');
+    const source = sheet.locator('.wishlist-source-edit');
+    assert.equal(await source.evaluate(node => node.open), false);
+    await source.locator('summary').click();
     await sheet.locator('input[id^="wish-source-"]').fill('magic/decks/casual/safari-fixture.md');
     await sheet.getByRole('button', { name: 'Choose…', exact: true }).click();
     const picker = page.getByRole('dialog', { name: "Llanowar Elves: the printing you'd like", exact: true });

@@ -151,7 +151,8 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
     ? (JSON.stringify(ctx.pending) === JSON.stringify(pending) ? "" : "Discarding returns to your previous choice of unlisted printings.")
     : scanBatchDescription(ctx.pending, "card", ctx.unsure.length)
       || (ctx.skipped ? `Discarding this audit clears ${plural(ctx.skipped, "skipped photo")}.` : audit?.manualDescription?.()));
-  ctx.input = el("input", { id: id("photo"), type: "file", accept: "image/*", capture: "environment", class: "col-file" });
+  ctx.input = el("input", { id: id("photo"), type: "file", accept: "image/*", capture: "environment",
+    class: audit ? "col-file" : "col-file col-scan-photo" });
   ctx.input.addEventListener("change", () => {
     const file = ctx.input.files && ctx.input.files[0];
     if (file && colScanControlHere(ctx, ctx.input)) scanPhoto(ctx, file);
@@ -173,7 +174,7 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
   ctx.checks = el("section", { class: "col-scan-unsure", tabindex: "-1", hidden: true }, ctx.checkTitle, ctx.checkCurrent, ctx.checkList);
   if (ctx.reads) {
     ctx.captureIntro = el("p", { text: audit ? "Scan each card once. Deck Lab reads the images on the server and discards them."
-      : "Scan a loose stack, photograph a page, or take a close-up of one card. Deck Lab reads the images on the server and discards them. Review the batch before adding it." });
+      : "Deck Lab discards photos after reading them." });
     ctx.photoField = el("label", { class: "field col-file-field", for: ctx.input.id },
       el("span", { text: "Take a photo of a card" }), ctx.input);
     ctx.captureHint = el("p", { class: "sub", hidden: true });
@@ -183,19 +184,19 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
     sheet.beforeDismiss = () => { ctx.live.stop(); return beforeDismiss(); };
     document.addEventListener("visibilitychange", refreshOnReturn);
   }
-  sheet.body.append(
-    ...(audit ? [el("p", {text: audit.instructions})] : []),
+  const typed = el("div", { class: "col-scan-typed" },
+    el("label", { class: "field", for: ctx.name.id }, el("span", { text: ctx.reads ? "Or type a card's name" : "Type a card's name" }), ctx.name),
+    el("button", { type: "button", class: "btn", text: ctx.nameOnly ? "Find card" : "Find its printings", onclick: () => findScanName(ctx) }));
+  add(sheet.body, [
+    audit ? el("p", {text: audit.instructions}) : null,
     audit?.unlisted ? null : ctx.reads ? ctx.captureIntro
       : el("p", { class: "box box-warn col-scan-off", text: COL_SCAN_OFF }),
-    ...(ctx.reads ? [ctx.photoField, ctx.live.element, ctx.grid.element, ctx.captureHint] : []),
-    ...(!audit ? [colScanDefaults(ctx, id)] : []), ctx.message, ctx.result,
-    el("div", { class: "col-scan-typed" },
-      el("label", { class: "field", for: ctx.name.id }, el("span", { text: ctx.reads ? "Or type a card's name" : "Type a card's name" }), ctx.name),
-      el("button", { type: "button", class: "btn", text: ctx.nameOnly ? "Find card" : "Find its printings", onclick: () => findScanName(ctx) })),
+    ctx.photoField,
+    audit ? [ctx.live?.element, ctx.grid?.element, ctx.captureHint, ctx.message, ctx.result, typed]
+      : [typed, ctx.message, ctx.result, colScanBatchTools(ctx, id), ctx.captureHint],
     ctx.checks, el("h3", { text: audit?.unlisted ? "Unlisted printings counted" : audit ? "Counted cards" : "To add" }),
-    el("p", {class: "sub", text: audit?.unlisted ? "Check the finish and number of copies for each printing."
-      : audit ? "Check the copies you counted before finishing the audit."
-      : "This pending batch is not saved when you close. Review and add small batches, or download this batch to import later. Do not import the download after adding the same cards here."}), ctx.list);
+    audit ? el("p", {class: "sub", text: audit.unlisted ? "Check the finish and number of copies for each printing."
+      : "Check the copies you counted before finishing the audit."}) : null, ctx.list]);
   drawScanPending(ctx);
   return ctx;
 
@@ -220,7 +221,7 @@ function colScanVisible(ctx) {
 
 /** Check the original page both before uploading a crop and before showing its answer. */
 function colScanCaptureOptions(ctx, other) {
-  const isCurrent = () => colScanVisible(ctx);
+  const isCurrent = () => colScanVisible(ctx) && !ctx.batchPanel?.hidden;
   const canScan = () => isCurrent() && !ctx.busy && !ctx.picking && !ctx[other]?.active && ctx.unsure.length < COL_SCAN_UNSURE_MAX;
   const onChange = () => {
     if (ctx.captureRead && !ctx.captureRead.current()) ctx.captureRead.controller.abort();
@@ -236,6 +237,7 @@ function colScanCaptureOptions(ctx, other) {
 function colScanPhotoDisabled(ctx) {
   const live = ctx.live?.active, grid = ctx.grid?.active;
   ctx.input.disabled = Boolean(ctx.busy || live || grid || ctx.unsure.length >= COL_SCAN_UNSURE_MAX);
+  if (ctx.batchToggle) ctx.batchToggle.disabled = Boolean(ctx.busy || ctx.picking || live || grid);
   if (!ctx.photoField) return;
   ctx.captureIntro.hidden = Boolean(live || grid);
   ctx.photoField.hidden = Boolean(live || grid);
@@ -243,6 +245,24 @@ function colScanPhotoDisabled(ctx) {
   ctx.grid.element.hidden = Boolean(live);
   ctx.live.refresh?.();
   ctx.grid.refresh?.();
+}
+
+/** Batch capture remains in view until the collector stops the camera or finishes the current image. */
+function colScanBatchTools(ctx, id) {
+  ctx.downloadBatch = el("button", {type: "button", class: "btn btn-quiet", text: "Download pending batch", hidden: true,
+    onclick: event => {
+      if (colScanControlHere(ctx, event.currentTarget)) downloadScanBatch(ctx);
+    }});
+  ctx.batchPanel = el("div", {id: id("batch"), class: "col-scan-batch-panel", hidden: true},
+    ctx.live?.element, ctx.grid?.element, colScanDefaults(ctx, id), ctx.downloadBatch);
+  ctx.batchToggle = el("button", {type: "button", class: "btn btn-quiet", text: "Batch tools",
+    "aria-expanded": "false", "aria-controls": ctx.batchPanel.id, onclick: event => {
+      if (!colScanControlHere(ctx, event.currentTarget) || ctx.live?.active || ctx.grid?.active) return;
+      ctx.batchPanel.hidden = !ctx.batchPanel.hidden;
+      ctx.batchToggle.setAttribute("aria-expanded", String(!ctx.batchPanel.hidden));
+      colScanPhotoDisabled(ctx);
+    }});
+  return el("div", {class: "col-scan-batch"}, ctx.batchToggle, ctx.batchPanel);
 }
 
 function colScanControlHere(ctx, node) {
@@ -806,6 +826,10 @@ function drawScanPending(ctx) {
 function updateScanCount(ctx) {
   const cards = ctx.pending.reduce((n, c) => n + c.quantity, 0);
   const capturing = ctx.live?.active || ctx.grid?.active;
+  if (ctx.downloadBatch) {
+    ctx.downloadBatch.hidden = !cards || Boolean(capturing);
+    ctx.downloadBatch.disabled = ctx.busy || ctx.picking || ctx.unsure.length > 0;
+  }
   if (ctx.captureHint) {
     ctx.captureHint.hidden = !capturing;
     if (capturing) {
@@ -823,8 +847,6 @@ function drawScanFoot(ctx) {
   const cards = updateScanCount(ctx);
   const capturing = ctx.live?.active || ctx.grid?.active;
   sheetActions(ctx.sheet, [{ text: "Cancel", value: "cancel", onclick: () => ctx.sheet.dismiss() },
-    !ctx.audit && !capturing && cards ? {text: "Download pending batch", value: "download", disabled: ctx.busy || ctx.picking || ctx.unsure.length > 0,
-      onclick: event => { if (colScanControlHere(ctx, event.currentTarget)) downloadScanBatch(ctx); }} : null,
     !capturing && (ctx.audit || cards || ctx.unsure.length) ? { text: ctx.audit?.unlisted ? "Use these printings"
       : ctx.audit ? "Finish audit" : cards ? `Review ${plural(cards, "card")}` : "Review",
       kind: "primary", value: ctx.audit ? "finish" : "review",
@@ -866,9 +888,8 @@ function reviewScan(ctx) {
   const d = new Date();
   const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   ctx.sheet.close();
-  const importing = openImportSheet(cv);
+  const importing = openImportSheet(cv, colScanCopy(ctx.pending));
   if (importing) {
-    importing.scanned = colScanCopy(ctx.pending);
     importing.scanStartedAt = ctx.scanStartedAt;
     guardScanBatch(importing.sheet, () => colActive(cv) && !importing.sheet.closed,
       () => scanBatchDescription(importing.scanned, "card"), () => importing.busy);

@@ -58,6 +58,33 @@ class _Shelf(unittest.TestCase):
 class LibraryShelfTests(_Shelf):
     """The tiles, readiness words, links, sorts, folded products and the phone's filter sheet."""
 
+    def test_discovery_uses_the_collectors_space_even_on_all_collections(self):
+        self.run_js("""
+          as('user2', {...MAY.user2, see_inventory: ['home', 'user2']});
+          location.hash = '#/library?all=1';
+          const asked = [];
+          api = async path => {
+            if (path === '/api/library/gauntlet') return {decks: {}, formats: {}};
+            if (path === '/api/official-changes') return {};
+            asked.push(path);
+            return path.startsWith('/api/commanders/') ? {candidates: []} : {decks: [], types: []};
+          };
+          const draw = () => drawLibrary(DATA, libraryFilters(new URLSearchParams('all=1')));
+          const discover = () => button(main, 'Find a deck to build…');
+          const choose = label => openDialog().querySelectorAll('button').find(node => node.textContent.startsWith(label)).click();
+          const close = () => openDialog().querySelector('.sheet-close').click();
+          draw(); discover().click(); choose('Find commanders'); await flush(); close();
+          choose('Find precons'); await flush(); close(); close();
+          same(asked, ['/api/commanders/candidates?space=user2', '/api/precons/coverage?space=user2']);
+          assert.equal(location.hash, '#/library?all=1');
+          const stale = discover();
+          as('user1', {...MAY.user1, see_inventory: ['home']}); draw();
+          assert.equal(discover(), null);
+          stale.click();
+          assert.equal(openDialog(), undefined);
+          assert.equal(asked.length, 2);
+        """)
+
     def test_a_tile_is_one_link_with_art_pips_status_and_one_readiness_chip(self):
         self.run_js("""
           as("matt", MAY.admin);
@@ -97,10 +124,10 @@ class LibraryShelfTests(_Shelf):
           same(gruul.querySelectorAll(".status").map(s => s.textContent), ["All counted cards here"]);
           assert.equal(main.querySelector(".deck-owned"), null);
           assert.equal(gruul.getAttribute("href"), deckHref("casual/gruul"));
-          // An actionable shortage comes before inbound copies and the alternate list.
+          // A shortage is called out without changing where opening a deck takes you.
           const otters = tile("Otters");
           same(otters.querySelectorAll(".status").map(s => s.textContent), ["8 missing from records"]);
-          assert.equal(otters.getAttribute("href"), deckHref("casual/otters") + "&tab=cards&filter=missing");
+          assert.equal(otters.getAttribute("href"), deckHref("casual/otters"));
           assert.equal(tile("Angels").querySelector(".status").textContent, "All counted cards here");
           assert.equal(tile("Angels").querySelector(".deck-meta").textContent, "60 cards");
           assert.equal(tile("Giada").querySelector(".status").textContent, "3 missing from records");
@@ -110,7 +137,7 @@ class LibraryShelfTests(_Shelf):
             missing: {target: 3, owned: 0}, on_the_way: {target: 0, owned: 1}};
           const packedCard = deckCard(packed);
           assert.equal(packedCard.querySelector(".status").textContent, "3 missing from records");
-          assert.equal(packedCard.getAttribute("href"), deckHref(packed.id) + "&tab=cards&filter=missing");
+          assert.equal(packedCard.getAttribute("href"), deckHref(packed.id));
           // A count that can't be trusted keeps its chip and gets no bar.
           clear(main);
           drawLibrary({ ...DATA, decks: [deck("casual/q", "Q", { ...counts(2, 0, { availability_confirmed: { target: false } }) })] },
@@ -181,8 +208,9 @@ class LibraryShelfTests(_Shelf):
           assert.equal(detail.getAttribute("data-id"), "commander/giada");
           assert.equal(detail.querySelector(".deck-status").textContent, "Building");
           assert.equal(detail.querySelector(".lib-detail-body").getAttribute("class"), "lib-detail-body");
-          same(detail.querySelectorAll(".btn").map((b) => b.textContent), ["Open deck", "Edit cards"]);
-          assert.equal(detail.querySelector(".btn-primary").getAttribute("href"), deckHref("commander/giada") + "&tab=cards&filter=missing");
+          same(detail.querySelectorAll(".btn").map((b) => b.textContent), ["Open deck", "Edit cards", "Missing cards"]);
+          assert.equal(detail.querySelector(".btn-primary").getAttribute("href"), deckHref("commander/giada"));
+          assert.equal(detail.querySelector(".btn-quiet").getAttribute("href"), deckHref("commander/giada") + "&tab=cards&filter=missing");
           // A click selects (the page stays) and keeps the choice in the address.
           const click = rows()[4].fire("click", { detail: 1, button: 0 });
           assert(click.defaultPrevented);

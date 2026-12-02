@@ -100,14 +100,13 @@ async function openFromCollection(review, context, result, checkStorage = false)
   page.setDefaultTimeout(8500);
   review.observe(page, result.page_errors, result.http_errors);
   await page.goto(review.pageUrl('/#/collection'), {waitUntil: 'domcontentloaded'});
-  const tools = page.getByRole('navigation', {name: 'Collection tools'});
-  for (const name of ['Storage map', 'Tokens', 'Sleeves & boxes']) {
-    await tools.getByRole('link', {name, exact: true}).waitFor();
-  }
+  const tools = page.getByRole('button', {name: 'Collection tools', exact: true});
+  const menu = page.getByRole('menu');
   if (checkStorage) {
     const home = result.profile === 'matt';
     const container = home ? 'Household box' : 'Personal box';
-    await tools.getByRole('link', {name: 'Sleeves & boxes', exact: true}).click();
+    await tools.click();
+    await menu.getByRole('menuitem', {name: 'Sleeves & boxes', exact: true}).click();
     const box = page.locator(`[data-id="${home ? 'home' : 'user2'}-packing-box"]`);
     await box.getByRole('button', {name: 'Edit Packing box'}).click();
     const sheet = page.locator('dialog[open]');
@@ -122,7 +121,8 @@ async function openFromCollection(review, context, result, checkStorage = false)
     await capacity.getByText('Storage capacity · Over capacity', {exact: true}).click();
     assert((await capacity.innerText()).toLowerCase().includes(container.toLowerCase()));
     assert((await capacity.innerText()).includes(`about ${home ? 3 : 4} cards for about 2 places`));
-    await tools.getByRole('link', {name: 'Storage map', exact: true}).click();
+    await tools.click();
+    await menu.getByRole('menuitem', {name: 'Storage map', exact: true}).click();
     const map = page.locator('.col-map-capacity.box-warn');
     await map.waitFor();
     result.storageCapacity = await map.innerText();
@@ -130,7 +130,7 @@ async function openFromCollection(review, context, result, checkStorage = false)
       ? 'Household box · About 6 of 2 places, including 3 loose token cards · 4 over capacity'
       : 'Personal box · About 4 of 2 places · 2 over capacity');
   }
-  await tools.getByRole('link', {name: 'Pack decks', exact: true}).click();
+  await page.getByRole('link', {name: 'Pack decks', exact: true}).click();
   await page.locator('.pack-choose').waitFor();
   await page.locator('[data-route="collection"][aria-current="page"]:visible').first().waitFor();
   return page;
@@ -158,10 +158,13 @@ async function reviewBuiltBox(review, result, deckId, packingSelections) {
       return ['.deck-assembly', '.deck-avail'].map(selector =>
         list.compareDocumentPosition(node.querySelector(selector)) & Node.DOCUMENT_POSITION_FOLLOWING);
     });
-    assert.deepEqual(order, [4, 4], 'The saved cards must appear before box details and availability');
+    assert.deepEqual(order, [4, 0], 'The saved cards follow compact availability and precede the full box details');
     assert.doesNotMatch(await cards.innerText(), /Planned list/);
     const availability = cards.locator('.deck-avail-fold');
     assert.equal(await availability.getAttribute('open'), null);
+    assert.match(await availability.locator('summary').textContent(), /^Collection availability\s+·\s+.+/);
+    await availability.locator('summary').click();
+    await availability.getByRole('link', {name: 'Find and buy cards', exact: true}).waitFor();
     await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
     await page.getByRole('button', {name: 'More for this deck', exact: true}).click();
     const repack = page.getByRole('menuitem', {name: 'Pack or take apart', exact: true});
@@ -184,25 +187,33 @@ async function reviewBuiltBox(review, result, deckId, packingSelections) {
     await found.waitFor();
     const visibleFirst = await found.evaluate(input => {
       const rect = input.getBoundingClientRect();
-      const tabBar = document.querySelector('#tabbar').getBoundingClientRect();
-      return rect.top >= 0 && rect.bottom <= tabBar.top && scrollY === 0
+      const actions = document.querySelector('.box-check-bar').getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= actions.top && scrollY === 0
         && document.documentElement.scrollWidth <= innerWidth;
     });
     assert(visibleFirst, 'The first count is available in the initial phone viewport');
+    const progress = box.locator('.box-check-bar').getByRole('status');
+    assert.equal(await progress.innerText(), '0 of 1 entry counted');
     await page.screenshot({path: path.join(review.out, result.profile + '-review-box.png'), animations: 'disabled'});
 
+    await found.fill('0');
+    assert.equal(await progress.innerText(), '1 of 1 entry counted');
+    await box.getByRole('button', {name: 'Pause count', exact: true}).click();
+    await openBox();
+    assert.equal(await found.inputValue(), '0', 'Pausing before review preserves the explicit count');
+    await box.getByText('Your paused count is ready to continue.', {exact: true}).waitFor();
     await found.fill('0');
     await box.getByRole('button', {name: 'Cancel', exact: true}).click();
     await openBox();
     await found.waitFor();
     assert.equal(await found.inputValue(), '', 'Cancelling discards an unfinished count');
     await box.getByRole('checkbox', {name: 'Deck: all 1 ' + CARD + ' found', exact: true}).check();
-    await box.getByRole('button', {name: 'Review differences', exact: true}).click();
-    await box.getByRole('button', {name: 'Keep count for later', exact: true}).click();
+    await box.getByRole('button', {name: 'Review count', exact: true}).click();
+    await box.getByRole('button', {name: 'Pause count', exact: true}).click();
     await openBox();
     await box.getByRole('button', {name: 'Back to counts', exact: true}).click();
     assert.equal(await found.inputValue(), '1', 'Keeping a count restores it on the next visit');
-    await box.getByRole('button', {name: 'Review differences', exact: true}).click();
+    await box.getByRole('button', {name: 'Review count', exact: true}).click();
     const saved = await submitted(page, '/api/deck/box-check', () =>
       box.getByRole('button', {name: 'Save check date', exact: true}).click());
     assert.equal(saved.id, deckId);
@@ -297,7 +308,10 @@ run('packing-checklist', async review => {
       await choose(page, b, false);
       await choose(page, a, true);
       await page.getByText('Packing checklist saved.', {exact: true}).waitFor();
-      await page.getByRole('button', {name: 'Packing deck A: review taking apart the packed cards'}).click();
+      const takeApart = page.getByRole('button', {name: 'Packing deck A: review taking apart the packed cards'});
+      assert.equal(await takeApart.isVisible(), false, 'The destructive action stays out of the packing steps');
+      await page.getByText('Take this deck apart', {exact: true}).click();
+      await takeApart.click();
       const dialog = page.locator('dialog[open]');
       for (const check of await dialog.getByRole('checkbox').all()) await check.check();
       const release = await submitted(page, '/api/deck/save', () =>

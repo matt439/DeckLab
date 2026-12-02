@@ -29,6 +29,32 @@ async function submit(page, endpoint, action) {
   return result;
 }
 
+async function discoverIdea(review, context, page, space) {
+  const initialStock = await readStock(review, context, space);
+  await open(review, page, '#/library');
+  await page.locator('.page-head').getByRole('button', {name: 'More', exact: true}).click();
+  await page.getByRole('menuitem', {name: 'Find a deck to build…', exact: true}).click();
+  const chooser = page.getByRole('dialog', {name: 'Find a deck to build'});
+  await chooser.getByRole('button', {name: /^Find commanders/}).click();
+  const commanders = page.getByRole('dialog', {name: 'Commanders we could build'});
+  await commanders.getByRole('searchbox', {name: 'Find a commander by name'}).waitFor();
+  await page.evaluate(() => history.back());
+  await commanders.waitFor({state: 'hidden'});
+  assert.equal(new URL(page.url()).hash, '#/library');
+  await chooser.getByRole('button', {name: /^Find precons/}).click();
+  const ranking = page.getByRole('dialog', {name: 'Precons we could build'});
+  await ranking.getByRole('button', {name: new RegExp(TITLE)}).click();
+  const detail = page.getByRole('dialog', {name: TITLE});
+  await detail.getByLabel("New deck's title").fill('Woodland idea from ranking');
+  const created = await submit(page, '/api/precons/start', () =>
+    detail.getByRole('button', {name: 'Start a deck from it', exact: true}).click());
+  const expectedId = (space === 'home' ? '' : space + '/') + 'casual/woodland-idea-from-ranking';
+  assert.equal(created.id, expectedId);
+  assert.equal((await readDeck(review, context, created.id)).summary.status, 'idea');
+  assert.deepEqual((await readStock(review, context, space)).rows, initialStock.rows);
+  return created.id;
+}
+
 async function startIdea(review, context, page, space) {
   const initialStock = await readStock(review, context, space);
   const bookmark = space === 'home' ? '#/matchups?open=precon' : '#/library?open=precon';
@@ -151,6 +177,7 @@ run('precon-ideas', async review => {
     try {
       report.spaces[space] = await startIdea(review, context, page, space);
       assert.deepEqual(precons, ['/api/precons/list', '/api/precons/preview', '/api/precons/add']);
+      report.spaces[space].discovery_idea = await discoverIdea(review, context, page, space);
       report.spaces[space].legacy_tested_list = await viewLegacy(review, context, page, space === 'home');
       assert.deepEqual(retired, []);
       assert.deepEqual(report.page_errors, []);

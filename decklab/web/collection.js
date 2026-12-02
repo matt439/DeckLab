@@ -328,16 +328,12 @@ function colHead(cv, query) {
       "aria-current": s.id === cv.space ? "page" : null }))) : null;
   cv.views = el("nav", { class: "segmented col-views", "aria-label": "Collection view" },
     el("a", { href: colHash(cv.space, "find", query), text: "Find cards", "aria-current": cv.kind === "find" ? "page" : null }),
-    el("a", { href: colHash(cv.space, "rows"), text: "Card list", "aria-current": cv.kind === "rows" ? "page" : null }));
+    el("a", { href: colHash(cv.space, "rows"), text: "Card list", "aria-current": cv.kind === "rows" ? "page" : null }),
+    cv.kind === "map" ? el("a", { href: colHash(cv.space, "map"), text: "Storage map", "aria-current": "page" }) : null);
   const owner = cv.space === HOME_SPACE ? "the people of the home collection" : spaceName(cv.space);
   const canAdd = cv.editable && !cv.unsupported;
-  const tools = el("nav", { class: "actions col-tools", "aria-label": "Collection tools" },
-    canAdd && canPackCollection(cv.space) ? el("a", { class: "btn", href: "#/assembly", text: routeH1("assembly") }) : null,
-    canAdd ? el("a", { class: "btn", href: colHash(cv.space, "map"), text: "Storage map",
-      "aria-current": cv.kind === "map" ? "page" : null }) : null,
-    !cv.unsupported && seesInventory(cv.space) ? el("a", { class: "btn", href: tokHash(cv.space), text: routeH1("tokens") }) : null,
-    cv.space === ownSpace() && mayDo("see_accessories")
-      ? el("a", { class: "btn", href: "#/accessories", text: routeH1("accessories") }) : null);
+  const pack = canAdd && canPackCollection(cv.space)
+    ? el("a", { class: "btn", href: "#/assembly", text: routeH1("assembly") }) : null;
   const canExplore = !cv.editable && cv.data.space === cv.space && seesInventory(cv.space);
   const action = (text, open) => el("button", { type: "button", class: "btn btn-primary col-mutate", text,
     "data-focus": "add", "aria-haspopup": "dialog", onclick: event => {
@@ -348,20 +344,28 @@ function colHead(cv, query) {
   const explore = open => event => {
     if (event.currentTarget.isConnected && colActive(cv) && seesInventory(cv.space)) open(cv);
   };
-  const manage = cv.kind === "map" || cv.unsupported ? null : menuButton(canExplore ? "Explore collection" : "Manage collection", [
-    canExplore ? { label: "Find commanders…", onclick: explore(openCommanderCandidates) } : null,
-    canExplore ? { label: "Find precons…", onclick: explore(openCoverageSheet) } : null,
-    canExplore ? "sep" : null,
+  const destinations = [
+    canAdd && cv.kind !== "map" ? { label: "Storage map", href: colHash(cv.space, "map") } : null,
+    seesInventory(cv.space) ? { label: routeH1("tokens"), href: tokHash(cv.space) } : null,
+    cv.space === ownSpace() && mayDo("see_accessories")
+      ? { label: routeH1("accessories"), href: "#/accessories" } : null,
+  ].filter(Boolean);
+  const exploreItems = canExplore && cv.kind !== "map" ? [
+    { label: "Find commanders…", onclick: explore(openCommanderCandidates) },
+    { label: "Find precons…", onclick: explore(openCoverageSheet) },
+  ] : [];
+  const downloads = cv.kind === "map" ? [] : [
     { label: "Download collection (CSV)", onclick: () => downloadCollection(cv) },
     typeof memberOwnSpace === "function" && memberOwnSpace() && cv.space === ownSpace()
       ? { label: "Download my space (zip)", onclick: () => openCollectionDownload(cv) } : null,
-  ], { buttonClass: "btn btn-quiet" });
+  ];
+  const tools = [...exploreItems, exploreItems.length && destinations.length ? "sep" : null, ...destinations,
+    (exploreItems.length || destinations.length) && downloads.length ? "sep" : null, ...downloads];
+  const manage = cv.unsupported || !tools.some(Boolean) ? null
+    : menuButton(canExplore && cv.kind !== "map" ? "Explore collection" : "Collection tools", tools, { buttonClass: "btn btn-quiet" });
   return [
-    ...pageHead({ title: colTitle(cv.space),
-      description: cv.kind === "rows" ? "Every recorded printing and finish." : null,
-      primary: primary || manage ? [primary, manage] : null }),
-    cv.switches = el("div", { class: "col-switches" }, picker, cv.views),
-    tools.children.length ? tools : null,
+    ...pageHead({ title: colTitle(cv.space), primary: primary || manage ? [primary, manage] : null }),
+    cv.switches = el("div", { class: "col-switches" }, picker, cv.views, pack),
     cv.unsupported ? el("p", { class: "box box-info",
       text: `${spaceName(cv.space)}'s collection can't be shown until Deck Lab's server is updated.` })
       : !cv.editable && cv.data.space !== undefined ? el("p", { class: "sub col-read-only",
@@ -543,18 +547,18 @@ function colFilters(cv) {
     (v) => colFilter(cv, "availability", v === "all" ? "" : v), "Show");
   availability.classList.add("col-availability");
   cv.filterControls = { q: search, mv };
-  // Casual widths keep the card filters folded; the button's count follows the current query. The colour
-  // filter matches colour identity, as the result pips show it (E11-S30 question 6, Matt 2026-10-31).
+  // Keep the card filters folded until requested. A saved query still shows its active filter count.
   const form = el("form", { class: "filters col-filters", role: "search", "aria-label": "Filter the collection",
     onsubmit: (event) => event.preventDefault() });
   cv.filterCount = el("span", { class: "col-filter-count", "aria-hidden": "true" });
   const toggle = el("button", { type: "button", class: "btn col-filter-toggle", "aria-expanded": "false",
     "aria-controls": "col-filter-extra col-filter-help", onclick: () => {
       if (colActive(cv)) toggle.setAttribute("aria-expanded", String(form.classList.toggle("is-open")));
-    } }, el("span", { class: "sr-only", text: "Filter cards" }),
+    } },
     svgEl("svg", { viewBox: "0 0 20 20", width: 20, height: 20, "aria-hidden": "true", focusable: "false" },
       svgEl("path", { d: "M3 4h14l-5.5 6.5V16l-3-1.5v-4L3 4Z", fill: "none", stroke: "currentColor",
-        "stroke-width": 1.6, "stroke-linejoin": "round" })), cv.filterCount);
+        "stroke-width": 1.6, "stroke-linejoin": "round" })),
+    el("span", { text: "Filter cards" }), cv.filterCount);
   cv.filterToggle = toggle;
   colFindFilterCount(cv);
   add(form, [
@@ -656,7 +660,7 @@ function drawCollectionResults(cv, data) {
   const filtered = COL_FILTER_KEYS.some((key) => key !== "page" && cv.query.get(key));
   const empty = !filtered && data.total === 0 && !cards.length;
   cv.filters.hidden = cv.views.hidden = empty;
-  cv.switches.hidden = empty && !cv.switches.querySelector(".col-spaces");
+  cv.switches.hidden = [...cv.switches.children].every(node => node.hidden);
   if (empty) {
     add(clear(cv.results), [warningsBox(data.warnings, "Collection counts need attention"), colFindEmpty(cv, false)]);
     return;
@@ -910,16 +914,21 @@ function readImportFile(file) {
   });
 }
 
-/** "Import cards": choose a .csv or .txt export, see what it adds (and its problems), then add it. */
-function openImportSheet(cv) {
+/** Review either an uploaded collection file or the rows just captured in the scan sheet. */
+function openImportSheet(cv, scanned = null) {
   if (!colActive(cv) || cv.busy || !cv.editable) return null;
-  const sheet = colOpenSheet(`Import cards into ${colWhose(cv.space)}`, { wide: true });
-  const ctx = { cv, sheet, preview: null, busy: false, seq: 0 };
+  const title = scanned ? "Review scanned cards" : `Import cards into ${colWhose(cv.space)}`;
+  const sheet = colOpenSheet(title, { wide: true });
+  const ctx = { cv, sheet, scanned, preview: null, busy: false, seq: 0 };
+  ctx.message = el("div", { class: "col-sheet-message", role: "status", "aria-live": "polite" });
+  ctx.area = el("div", { class: "col-import-preview" });
+  if (scanned) {
+    sheet.body.append(ctx.message, ctx.area);
+    return ctx;
+  }
   const input = el("input", { id: `col-file-${sheet.heading.id}`, type: "file", accept: ".csv,.txt,text/csv,text/plain",
     class: "col-file" });
   ctx.input = input;
-  ctx.message = el("div", { class: "col-sheet-message", role: "status", "aria-live": "polite" });
-  ctx.area = el("div", { class: "col-import-preview" });
   input.addEventListener("change", async () => {
     if (ctx.busy) return;
     const selection = ++ctx.seq;
@@ -962,8 +971,8 @@ async function previewImport(ctx, filename, text, scanStartedAt = null) {
   ctx.preview = null;
   ctx.groupReview = null;
   clear(ctx.area);
-  clear(ctx.message).append(loadingBox(`Reading ${filename}…`));
-  sheetActions(ctx.sheet, [{ text: "Cancel", value: "cancel", onclick: () => ctx.sheet.dismiss() }, colScanBack(ctx)]);
+  clear(ctx.message).append(loadingBox(ctx.scanned ? "Checking scanned cards…" : `Reading ${filename}…`));
+  sheetActions(ctx.sheet, [colImportBack(ctx)]);
   try {
     const preview = await apiWrite("/api/collection/import/preview", { space: cv.space, filename, text });
     if (seq !== ctx.seq || ctx.sheet.closed || !colActive(cv)) return;
@@ -973,8 +982,12 @@ async function previewImport(ctx, filename, text, scanStartedAt = null) {
   } catch (error) {
     if (seq !== ctx.seq || ctx.sheet.closed || !colActive(cv)) return;
     clear(ctx.message).append(el("div", { class: "box box-crit", role: "alert" }, el("p", { text: error.message })));
-    sheetActions(ctx.sheet, [{ text: "Cancel", value: "cancel", onclick: () => ctx.sheet.dismiss() }, colScanBack(ctx)]);
+    sheetActions(ctx.sheet, [colImportBack(ctx)]);
   }
+}
+
+function colImportBack(ctx) {
+  return colScanBack(ctx) || {text: "Cancel", value: "cancel", onclick: () => ctx.sheet.dismiss()};
 }
 
 function drawImportPreview(ctx) {
@@ -986,18 +999,20 @@ function drawImportPreview(ctx) {
   const rows = p.rows || [];
   const adds = p.adds || { rows: 0, cards: 0 };
   const skip = rows.filter((r) => bad.has(r.line)).length || problems.length;
+  const count = `${plural(adds.cards || 0, "card")} to add`;
   clear(ctx.area);
   add(ctx.area, [
     colRepeatImportWarning(p.repeat_imports),
-    el("p", { class: "col-import-summary" }, p.format ? `Read as ${p.format}. ` : "",
-      `${plural(adds.cards || 0, "card")} to add, in ${plural(adds.rows || 0, "row")}.`,
+    el("p", { class: "col-import-summary" }, ctx.scanned ? `${count} to ${colWhose(ctx.cv.space)}.`
+      : `${p.format ? `Read as ${p.format}. ` : ""}${count}, in ${plural(adds.rows || 0, "row")}.`,
       p.dropped_basics ? ` ${plural(p.dropped_basics, "plain basic land")} left out (they aren't recorded).` : ""),
     problems.length ? el("div", { class: "box box-warn col-import-problems" },
       el("h3", { text: `${plural(problems.length, "problem")}` }),
       el("ul", {}, problems.map((x) => el("li", { text: x.line ? `Line ${x.line}: ${x.message}` : x.message })))) : null,
-    rows.length ? colImportPreviewTable(rows.map(row => ({row, line: row.line, problem: bad.get(row.line) ?? null}))) : null]);
+    rows.length ? colImportPreviewTable(rows.map(row => ({row, line: row.line, problem: bad.get(row.line) ?? null})),
+      !ctx.scanned || problems.length > 0) : null]);
   const cards = adds.cards || 0;
-  const actions = [{ text: "Cancel", value: "cancel", onclick: () => ctx.sheet.dismiss() }, colScanBack(ctx)];
+  const actions = [colImportBack(ctx)];
   if (cards > 0 && !problems.length) {
     actions.push({ text: `Import ${plural(cards, "card")}`, kind: "primary", value: "import", onclick: () => applyImport(ctx, false) });
   } else if (cards > 0) {
@@ -1006,8 +1021,9 @@ function drawImportPreview(ctx) {
     ctx.area.append(el("p", { class: "sub", text: ctx.scanned ? "Or go back to the scanned list to fix them and import every card."
       : "Or fix the file and choose it again to import every row." }));
   } else {
-    ctx.area.append(emptyBox("There's nothing in this file to add.", el("button", { type: "button", class: "btn",
-      text: "Choose another file", onclick: () => { if (!ctx.busy && !ctx.sheet.closed) ctx.input.click(); } })));
+    ctx.area.append(emptyBox(ctx.scanned ? "There are no scanned cards to add." : "There's nothing in this file to add.",
+      ctx.input ? el("button", { type: "button", class: "btn", text: "Choose another file",
+        onclick: () => { if (!ctx.busy && !ctx.sheet.closed) ctx.input.click(); } }) : null));
   }
   sheetActions(ctx.sheet, actions);
 }
@@ -1031,7 +1047,7 @@ async function applyImport(ctx, skipProblems) {
   if (groups?.blocked) return;
   const reviewed = ctx.preview, selection = ctx.seq;
   ctx.busy = true;
-  ctx.input.disabled = true;
+  if (ctx.input) ctx.input.disabled = true;
   colImportGroupBusy(ctx, true, reviewed);
   for (const button of ctx.sheet.foot.querySelectorAll("button")) button.disabled = true;
   clear(ctx.message).append(loadingBox("Importing…"));
@@ -1039,7 +1055,9 @@ async function applyImport(ctx, skipProblems) {
     await colEnsureRows(cv);
     if (ctx.sheet.closed || !colActive(cv) || selection !== ctx.seq || ctx.preview !== reviewed
       || (groups && (!ctx.groupReview || !colImportGroupsHere(ctx, ctx.groupReview)))) {
-      ctx.busy = false; ctx.input.disabled = false; colImportGroupBusy(ctx, false, reviewed); return;
+      ctx.busy = false;
+      if (ctx.input) ctx.input.disabled = false;
+      colImportGroupBusy(ctx, false, reviewed); return;
     }
     const body = { space: cv.space, token: reviewed.token, sha256: cv.sha256 };
     if (groups) body.skip_groups = groups.ids;
@@ -1060,14 +1078,14 @@ async function applyImport(ctx, skipProblems) {
   } catch (error) {
     if (ctx.sheet.closed || !colActive(cv) || selection !== ctx.seq || ctx.preview !== reviewed) return;
     ctx.busy = false;
-    ctx.input.disabled = false;
+    if (ctx.input) ctx.input.disabled = false;
     colImportGroupBusy(ctx, false, reviewed);
     if (error.status === 409 && error.data?.repreview_required) {
       ctx.preview = null;
       ctx.groupReview = null;
       clear(ctx.area);
       clear(ctx.message).append(el("p", { class: "box box-warn", text: error.message }));
-      sheetActions(ctx.sheet, [{ text: "Cancel", onclick: () => ctx.sheet.dismiss() },
+      sheetActions(ctx.sheet, [colImportBack(ctx),
         { text: "Preview again", kind: "primary", onclick: () => previewImport(ctx, ctx.source.filename, ctx.source.text, ctx.source.scanStartedAt) }]);
       return;
     }
@@ -1077,7 +1095,7 @@ async function applyImport(ctx, skipProblems) {
       if (Array.isArray(error.data.rows)) colTakeRows(cv, error.data);
       clear(ctx.message).append(el("div", { class: "box box-warn", role: "alert" }, el("p", { text: error.message }),
         el("p", { text: "Nothing was imported yet. The import only adds cards, so it can go on top of the latest list." })));
-      sheetActions(ctx.sheet, [{ text: "Cancel", onclick: () => ctx.sheet.dismiss() }, { text: "Import into the latest list",
+      sheetActions(ctx.sheet, [colImportBack(ctx), { text: "Import into the latest list",
         kind: "primary", value: "import", onclick: () => applyImport(ctx, skipProblems) }]);
       return;
     }

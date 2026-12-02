@@ -66,6 +66,17 @@ class StorageMapUiTests(unittest.TestCase):
           };
           physicalRows()[0].setAttribute('open', '');
           chooseSection('white').click(); await flush();
+          const audit = openDialog().querySelector('.col-map-check');
+          assert.equal(audit.getAttribute('open'), null);
+          assert.equal(audit.querySelector('summary').textContent, 'Audit section');
+          const search = openDialog().querySelector('.col-map-contents').querySelector('input');
+          search.value = 'alpha non-foil'; search.fire('input');
+          assert(openDialog().querySelector('.col-map-contents').textContent.includes('Row 1 B'));
+          assert.equal(openDialog().querySelector('.col-map-contents').querySelectorAll('li').length, 1);
+          search.value = 'elsewhere'; search.fire('input');
+          assert(openDialog().querySelector('.col-map-contents').textContent.includes('No cards match that search.'));
+          search.value = ''; search.fire('input');
+          assert.equal(openDialog().querySelector('.col-map-contents').querySelectorAll('li').length, 2);
           assert(openDialog().textContent.includes('This section has never been audited.'));
           const count = action('Count by hand');
           assert.equal(document.getElementById(count.getAttribute('aria-describedby')).textContent,
@@ -161,7 +172,7 @@ class StorageMapUiTests(unittest.TestCase):
           assert(openDialog().textContent.includes('3 expected · 0 counted'));
           assert(chooseSection('white').textContent.includes('Needs review'));
           assert(physicalRows()[0].querySelector('summary').textContent.includes('Needs review · 1 section'));
-          assert(chooseSection('black').textContent.includes('Never audited'));
+          assert(!chooseSection('black').textContent.includes('Never audited'));
           assert.equal(physicalRows()[0].getAttribute('open'), '');
           action('Keep for later').click();
           assert.equal(document.activeElement, chooseSection('white'));

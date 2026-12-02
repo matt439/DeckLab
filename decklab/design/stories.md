@@ -3880,15 +3880,15 @@ Now: Built on the page 2026-10-15 ([HISTORY.md, Commander pregame summary and ca
 
 Evidence:
 - `decklab/web/commander-readiness.js`: commanderReadiness
-- `decklab/tests/test_commander_readiness_ui.py`: test_clean_summary_is_first_and_distinguishes_aim_from_certification, test_named_raising_cards_and_effects_open_the_existing_viewer, test_missing_tags_and_unknown_names_never_get_an_all_clear_sentence, test_no_target_and_cedh_aim_are_not_invented_classifications
+- `decklab/tests/test_commander_readiness_ui.py`: test_summary_distinguishes_the_declared_aim_and_detected_minimum, test_named_raising_cards_and_effects_count_then_open_the_existing_viewer, test_missing_tags_and_unknown_names_never_get_an_all_clear_sentence
 
 **E9-S06** · Commander table · should · M · built
 
 As a player at the pod facing a stranger's deck, I want to be told before the game about anything un-fun in their deck (Game Changers, mass land denial, extra turns), so that the game is the one I expected at a social bracket.
 
-- Given a Commander deck page, when it has Game Changers, mass land denial or extra-turn cards, then they are listed under 'What opponents will face' in plain words, and the section opens by itself.
+- Given a Commander deck page, when it has Game Changers, mass land denial or extra-turn cards, then 'What opponents will face' shows their counts and opens to the named cards.
 - Given none of these is found, when the section shows, then it says none was found among the checked cards; given the effect data couldn't be read, it says that effect wasn't checked.
-- Given the section, then it says what isn't checked (combos, speed, intent) and that community tags can miss or over-flag cards.
+- Given the section, open 'About these checks' for the limits of the data and what still depends on speed and intent.
 
 Two-card combos are E9-S23.
 

@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Simplify the 18 ranked workflows (2026-12-02)
+
+Decks leads with the list, Collection puts search and single-card intake first, and Shopping surfaces the combined list and exact receipts. Packing keeps the physical tasks ahead of display options and can pause an unfinished box count in the same tab. Analysis leads with the verdict, the curve and Commander readiness, with advanced diagnostics and secondary simulators in named disclosures. The card viewer puts rulings ahead of related links. Tokens exposes shortages and table kit, and Changes & undo makes reversals easier to find. The [workflow walkthroughs](design/feature-inventory.md#walk-through-the-18-workflows) cover entry points and the controls that open when needed.
+
 ## Resolve deck-box scan findings and save the check (2026-12-02, E7-S21)
 
 Open **Scan for differences** on a built deck and scan its physical sections separately. Each scan shows missing and extra cards and carries its count into **Review box**. If you put the cards right, **Physical box fixed — save check** records a matching check. If the counted contents are what you want to keep, preview and save **Correct the recorded box** to update the box and its reservations. [Box scan guide](README.md#scan-to-audit-a-deck-or-storage-section)

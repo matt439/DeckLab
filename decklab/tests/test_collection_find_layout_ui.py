@@ -436,7 +436,7 @@ class CollectionFindDensityTests(unittest.TestCase):
                 self.assertEqual(self.style(".col-filter-q input", width)["min-height"], "48px")
                 toggle = self.style(".col-filter-toggle", width)
                 self.assertNotEqual(toggle.get("display"), "none")
-                self.assertEqual((toggle["width"], toggle["height"]), ("50px", "50px"))
+                self.assertEqual((toggle["min-width"], toggle["min-height"]), ("50px", "48px"))
                 self.assertEqual(self.style(".col-filter-extra", width)["display"], "none")
                 self.assertEqual(self.style(".col-filters.is-open .col-filter-extra", width)["display"], "grid")
                 self.assertEqual(self.style(".col-filter-help", width)["display"], "none")
@@ -450,16 +450,18 @@ class CollectionFindDensityTests(unittest.TestCase):
                 for selector in (".col-filters", ".col-row-tools"):
                     self.assertEqual(self.style(selector, width, height)["position"], position)
 
-    def test_lab_widths_show_original_tiles_and_all_filters_at_normal_density(self):
+    def test_lab_widths_show_tiles_and_fold_detailed_filters(self):
         for width in [1000, 1180, 1470, 2560]:
             with self.subTest(width=width):
                 self.assertEqual(self.style(".col-find-lab", width)["display"], "block")
                 self.assertEqual(self.style(".col-find-casual", width)["display"], "none")
                 self.assertEqual(self.style(".col-filters", width)["position"], "static")
-                self.assertEqual(self.style(".col-filter-toggle", width)["display"], "none")
-                self.assertEqual(self.style(".col-filter-extra", width)["display"], "grid")
+                self.assertNotEqual(self.style(".col-filter-toggle", width).get("display"), "none")
+                self.assertEqual(self.style(".col-filter-extra", width)["display"], "none")
+                self.assertEqual(self.style(".col-filters.is-open .col-filter-extra", width)["display"], "grid")
                 self.assertEqual(self.style(".col-filter-q input", width)["min-height"], "var(--input-h)")
-                self.assertEqual(self.style(".col-filter-help", width)["display"], "grid")
+                self.assertEqual(self.style(".col-filter-help", width)["display"], "none")
+                self.assertEqual(self.style(".col-filters.is-open .col-filter-help", width)["display"], "grid")
 
     def test_row_geometry_keeps_56px_art_count_and_wrappable_names(self):
         row = self.style(".col-find-open", 393)

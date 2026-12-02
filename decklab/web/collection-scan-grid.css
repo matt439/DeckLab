@@ -1,3 +1,18 @@
+.col-file-field input.col-scan-photo { padding: 0; }
+.col-scan-photo::file-selector-button {
+  min-height: var(--tap); margin-inline-end: var(--s-2); padding-inline: var(--s-3);
+  border: 0; border-radius: var(--r-sm); background: var(--accent); color: var(--accent-ink);
+  font: inherit; font-weight: var(--fw-semibold); cursor: pointer;
+}
+.col-scan-photo:disabled::file-selector-button { cursor: default; }
+.col-scan-batch > button::after {
+  content: ""; width: .42em; height: .42em; margin-inline-start: var(--s-2);
+  border-block-end: 2px solid; border-inline-end: 2px solid; transform: rotate(45deg) translateY(-.13em);
+}
+.col-scan-batch > [aria-expanded="true"]::after { transform: rotate(225deg); }
+.col-scan-batch-panel { display: grid; justify-items: start; gap: var(--s-3); min-width: 0; }
+.col-scan-batch-panel > section, .col-scan-batch-panel > details { width: 100%; min-width: 0; }
+.col-scan-batch-panel summary { min-height: var(--tap); padding-block: var(--s-2); cursor: pointer; }
 .col-scan-grid, .col-grid-panel { display: grid; gap: var(--s-2); min-width: 0; }
 .col-scan-grid p { margin: 0; }
 .col-grid-margins { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); }

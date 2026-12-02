@@ -63,16 +63,21 @@ class WishlistInteractionTests(unittest.TestCase):
           assert.equal(main.querySelector(".desktop-handoff"), null);
         """)
 
-    def test_zero_counts_are_hidden_and_a_deck_source_shows_its_title(self):
+    def test_zero_counts_are_hidden_and_the_card_sheet_shows_the_source_deck(self):
         self.run_js("""
           const view = drawWishlist(saved([alpha], {entries: [entry(alpha, {source: "magic/decks/casual/gruul-ramp.md",
             source_deck: {id: "casual/gruul-ramp", title: "Gruul Ramp"}})]}), state.profile, routeToken);
           assert(!view.cards.textContent.includes("0 owned"));
           assert(!view.cards.textContent.includes("0 on the way"));
           assert(view.cards.textContent.includes("None in your collection yet"));
-          const link = view.cards.querySelectorAll("a").find((a) => a.textContent === "Gruul Ramp");
+          assert(!view.cards.textContent.includes("Gruul Ramp"));
+          view.cards.querySelector(".card-tile-open").click();
+          const sheet = openDialog();
+          const link = sheet.querySelectorAll("a").find((a) => a.textContent === "Gruul Ramp");
           assert(link); assert.equal(link.getAttribute("href"), deckHref("casual/gruul-ramp"));
-          assert(!view.cards.textContent.includes("gruul-ramp.md"));
+          const source = sheet.querySelector(".wishlist-source-edit");
+          assert.equal(source.getAttribute("open"), null);
+          assert.equal(source.querySelector("input").value, "magic/decks/casual/gruul-ramp.md");
         """)
 
     def test_unknown_zero_and_positive_availability_in_tiles_and_sheets_and_recovery(self):
@@ -309,12 +314,12 @@ class WishlistInteractionTests(unittest.TestCase):
           assert.equal(view.busy, false);
         """)
 
-    def test_loading_shows_saved_cards_and_says_changes_save(self):
+    def test_loading_shows_saved_cards_and_says_the_list_is_private(self):
         self.run_js("""
           api = async () => saved([alpha]);
           await showWishlist(routeToken);
           assert(main.textContent.includes("Alpha"));
-          assert(main.textContent.includes("changes save at once"));
+          assert(main.textContent.includes("Only you can see this wishlist."));
           assert(!main.textContent.includes("history"));
           assert.equal(main.querySelector(".box-warn"), null);
           assert.equal(main.querySelector(".wishlist-mutate").disabled, false);

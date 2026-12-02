@@ -42,8 +42,9 @@ function mountFixtures(spec) {
     const items = field === 'sleeves'
       ? [{id:'synthetic-sleeves', label:'Forest green sleeves', quantity:90}]
       : [{id:'synthetic-box', label:'Small box', capacity:85, quantity:1},
+        {id:'synthetic-ready', label:'Fitting box', capacity:100, quantity:1},
         {id:'synthetic-unknown', label:'Spare box', capacity:null, quantity:1}];
-    drawKitPicker({grid, field, holder:decks[0].id, what:ACC_KINDS[field].title, words:ACC_KINDS[field], current:'',
+    drawKitPicker({grid, field, holder:decks[0].id, what:field === 'sleeves' ? 'sleeves' : 'deck box', words:ACC_KINDS[field], current:'',
       need:100, data:{items:items.map((item,i) => ({...item, kind:field, used_by:i ? [] : [owner]})),
         holders_options:[{id:decks[1].id,editable:true}]}});
     block('kit-' + field, ACC_KINDS[field].title, grid);
@@ -74,6 +75,17 @@ async function verifyHierarchy(page) {
   assert.equal(simulated.match(/25%/g)?.length, 1);
   assert.match(simulated, /Range unavailable/);
   assert.match(simulated, /River Assembly\s+0%/);
+  for (const key of ['kit-sleeves','kit-deck_box']) {
+    const disclosure = page.locator(`[data-review="${key}"] .acc-pick-other`);
+    assert.equal(await disclosure.getAttribute('open'),null);
+    const summary = disclosure.locator('summary');
+    const before = await text(key);
+    assert.doesNotMatch(before,/10 sleeves short|Box too small|Requires moving a box/);
+    if (key === 'kit-deck_box') assert.match(before,/Fitting box/);
+    await summary.focus();
+    await page.keyboard.press('Enter');
+    assert(await disclosure.evaluate(node => node.open));
+  }
   const sleeves = await text('kit-sleeves');
   assert(sleeves.indexOf('10 sleeves short') >= 0 && sleeves.indexOf('10 sleeves short') < sleeves.indexOf('90 owned'));
   const boxes = await text('kit-deck_box');
@@ -99,7 +111,7 @@ run('hierarchy-secondary',async review => {
         page.setDefaultTimeout(8000);
         review.observe(page,result.page_errors,result.http_errors);
         await page.goto(review.pageUrl('/#/help',theme));
-        await page.getByText('Physical placeholder',{exact:true}).waitFor();
+        await page.getByRole('heading',{level:1,name:'Help',exact:true}).waitFor();
         await page.evaluate(mountFixtures,spec);
         await page.evaluate(() => document.fonts.ready);
         for (const target of await page.locator('[data-review]').all()) {

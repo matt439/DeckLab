@@ -741,17 +741,24 @@ function vtApplyChange(sections, changes, recipe = null) {
 
 // ------------------------------------------------------------------ the deck page's list
 
-/** Saved change tests and the editor entry for a deck the collector can change. */
-function variantTestsSection(data) {
+function variantTestsVisible(data) {
   const s = data && data.summary;
-  if (!s || s.read_only || !/^(?:[^/]+\/)?(?:casual|commander)\//.test(s.id)) return null;
+  return !!s && !s.read_only && /^(?:[^/]+\/)?(?:casual|commander)\//.test(s.id);
+}
+
+function variantEditLink(data) {
+  if (!variantTestsVisible(data) || !state.profile || !canEditDeck(data.summary)) return null;
+  return el("a", { class: "btn", href: editHref(data.summary.id, data.version), text: "Test a proposed change" });
+}
+
+/** Saved change tests, including paired results for earlier deck revisions. */
+function variantTestsSection(data) {
+  if (!variantTestsVisible(data)) return null;
+  const s = data.summary;
   const version = data.version === "owned" ? "owned" : "target";
   const body = el("div", { class: "vt-tests-body" }, loadingBox("Loading tests of changes…", { small: true }));
   const section = el("section", { id: "sec-tests", class: "vt-tests", "aria-labelledby": "h-tests" },
-    el("h2", { id: "h-tests", text: "Test this change" }),
-    el("p", { class: "sub", text: "Forge plays the saved list and your edit in paired 1v1 games against the standard outside opponents. Keep the same main deck size and number of commanders." }),
-    canEditDeck(s) && state.profile ? el("a", { class: "btn", href: editHref(s.id, version),
-      text: "Open proposed edit" }) : null, body);
+    el("h2", { id: "h-tests", class: "sr-only", text: "Saved change tests" }), body);
   const token = routeToken, viewer = state.profile?.id;
   const read = () => api(`/api/variants?id=${encodeURIComponent(s.id)}&version=${version}`).then((answer) => {
     clear(body);

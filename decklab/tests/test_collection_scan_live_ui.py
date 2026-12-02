@@ -71,6 +71,7 @@ CAMERA = r"""
     action.click();
   }
   async function start(ctx) {
+    if (!ctx.audit) showBatch(ctx);
     clickText(ctx.sheet.body, 'Start live camera');
     await flush();
     await frames(mat, 3);
@@ -153,7 +154,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
               assert(ctx.captureIntro.hidden && ctx.photoField.hidden && ctx.grid.element.hidden);
               assert(!ctx.captureHint.hidden && ctx.captureHint.textContent.includes('1 pending'));
               assert.equal(foot(ctx, 'review'), null);
-              assert.equal(foot(ctx, 'download'), null);
+              assert(ctx.downloadBatch.hidden && ctx.batchToggle.disabled);
             }
           }
           assert.deepEqual(calls, Array(3).fill('/api/collection/scan'));
@@ -169,7 +170,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert.equal(document.activeElement, button(ctx.sheet.body, 'Start live camera'));
           assert(!ctx.captureIntro.hidden && !ctx.photoField.hidden && !ctx.grid.element.hidden);
           assert(ctx.captureHint.hidden);
-          assert(foot(ctx, 'review') && foot(ctx, 'download'));
+          assert(foot(ctx, 'review') && !ctx.downloadBatch.hidden && !ctx.batchToggle.disabled);
           ctx.sheet.close();
           assert.equal(hardware.track.stops, 1);
         """)
@@ -218,6 +219,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           navigator.mediaDevices.getUserMedia = () => new Promise(resolve => { grant = resolve; });
           const ctx = openScanSheet(draw());
           apiWrite = () => assert.fail('A closed sheet cannot submit a frame');
+          showBatch(ctx);
           clickText(ctx.sheet.body, 'Start live camera');
           await flush();
           assert(grant);
@@ -294,6 +296,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
             throw Object.assign(new Error('PRIVATE OS DETAIL'), {name:'NotAllowedError'});
           };
           const ctx = openScanSheet(draw());
+          showBatch(ctx);
           clickText(ctx.sheet.body, 'Start live camera');
           await frames(card, 4);
           assert(!ctx.live.active);

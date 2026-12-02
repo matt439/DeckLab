@@ -118,6 +118,7 @@ class ThreeUiTests(FixtureStats):
           data.stats.commander.three_card_combos = {checked:true,total:31,list_date:'2026-11-11T00:00:00Z',
             matches:[{names:['Elf','Bolt','Wurm'],results:['Win the game'],class:'win',standalone:true,floor:4,raises_floor:true,url:'https://example.com/combo'}]};
           const before = JSON.stringify(data), overview = showReadiness(data), statsPanel3 = commanderPanel(data.stats,data.summary,data);
+          assert(!overview.querySelector('details').open, 'triples alone do not expand the disclosure');
           for (const part of [overview,statsPanel3]) {
             const triples = part.querySelector('.commander-three-combos');
             assert(triples.textContent.includes('Three-card combos'));

@@ -96,9 +96,11 @@ class StructureTests(unittest.TestCase):
     """Findings 2, 4 and 5: headings and names a screen reader can tell apart."""
 
     def test_the_cards_tab_has_an_h2_over_its_type_groups(self):
-        parts = _function(_text("deck.js"), "cardsParts")
-        self.assertIn('el("h2", { class: "sr-only", text: listName(data.version) })', parts)
-        self.assertIn("heading, screen.cardsBar, list", parts)
+        deck = _text("deck.js")
+        parts = _function(deck, "cardsParts")
+        self.assertIn('const heading = el("h2", { class: "sr-only", text: "Deck list" })', parts)
+        self.assertRegex(parts, r"return \[[^]]*\bheading\b[^]]*\blist\b")
+        self.assertIn('el("h3", {}, group.title,', _function(deck, "redrawCards"))
 
     def test_library_tiles_say_the_title_before_the_colours(self):
         card = _function(_text("library.js"), "deckCard")

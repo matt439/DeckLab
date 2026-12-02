@@ -64,7 +64,7 @@ class PageSourceTests(unittest.TestCase):
         self.assertIn("accChoose(view, product, field, ref)", _function(script, "accProductsPanel"))
         self.assertNotIn('el("select"', _function(script, "accProductsPanel"))
         self.assertIn("kitPicker(", _function(script, "accChoose"))
-        self.assertIn("Decks needing sleeves (", _function(script, "accUnsleevedPanel"))
+        self.assertIn("Decks missing kit (", _function(script, "accMissingKitPanel"))
         self.assertIn('"Remove…", kind: "danger btn-quiet"', _function(script, "accSheetFoot"))
         # The accessories page's field-by-field rebase is core.js's, which the Tokens page shares.
         self.assertIn("rebaseFields(mine, base, theirs, ACC_ROW_KEYS)", _function(script, "rebaseAccessory"))
@@ -123,7 +123,7 @@ class PageSourceTests(unittest.TestCase):
         self.assertIn('"Printing not recorded"', _function(script, "tokTileParts"))
         self.assertIn('"Remove…", kind: "danger btn-quiet"', _function(script, "openTokenSheet"))
         missing = _function(script, "tokMissingPanel")
-        for words in ("Tokens your decks make that you don't have", '"Missing"', '"On the way"'):
+        for words in ("Tokens still needed", '"Missing"', '"On the way"'):
             self.assertIn(words, missing)
         # 16 px inputs wherever there's no fine pointer, so iOS doesn't zoom (DensityTokenTests checks the token).
         self.assertIn("font-size: var(--fs-input)", _text("base.css"))
@@ -133,7 +133,7 @@ class PageSourceTests(unittest.TestCase):
         self.assertIn('id: "sec-tokens"', _function(_text("deck-tokens.js"), "tokensSection"))
         # The shell's navigation (core.js's routes table) and the packing plan link to it.
         self.assertIn('{ path: "tokens", label: "Tokens"', _text("core.js"))
-        self.assertIn('href: "#/tokens"', _text("assembly.js"))
+        self.assertIn('href: "#/tokens"', _text("assembly-tokens.js"))
 
     def test_the_activity_page(self):
         # The Activity page (activity.js, activity.css): its route and nav place for everyone, the endpoint,
@@ -154,8 +154,8 @@ class PageSourceTests(unittest.TestCase):
         self.assertEqual([n for n in names if n != "showActivity" and not n.lower().startswith("activity")], [])
         css = _text("activity.css")
         self.assertNotRegex(re.sub(r"/\*.*?\*/", "", css, flags=re.S), r"#[0-9a-fA-F]{3,8}\b|rgb|hsl")
-        for width in ("600px", "1600px"):
-            self.assertIn(f"@media (min-width: {width})", css)
+        self.assertIn('el("summary", { text: "Filter changes" })', _function(script, "activityDraw"))
+        self.assertIn('el("summary", { text: "Affected records" })', _function(script, "activityRows"))
         self.assertIn("@media (forced-colors: active)", css)
         self.assertIn("min-height: 44px", css)
         self.assertIn("overflow-wrap: anywhere", css)

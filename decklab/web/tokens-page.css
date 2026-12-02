@@ -3,10 +3,11 @@
    tiles are cards-ui.js's tokenTile in a .card-tiles grid; this file only lays them out. */
 .tok-message:empty, .tok-sheet-message:empty, .tok-suggest:empty { display: none; }
 .tok-message { margin: var(--s-3) 0; }
-.tok-panels { display: grid; gap: var(--s-4); margin: var(--s-4) 0; }
+.tok-panels { display: grid; gap: var(--s-2); margin: var(--s-2) 0; }
 .tok-panels:empty { display: none; }
-.tok-panels .panel { margin: 0; min-width: 0; }
-.tok-panels h2 { font-size: var(--fs-lg); }
+.tok-panels .panel { margin: 0; min-width: 0; padding: 0 var(--s-3); }
+.tok-panels .panel[open] { padding-bottom: var(--s-3); }
+.tok-panels > details > summary { min-height: 44px; padding-block: 10px; cursor: pointer; font-weight: var(--fw-semibold); }
 .tok-search { flex: 1 1 260px; }
 .tok-search input { width: 100%; }
 .tok-filter { max-width: 100%; overflow-x: auto; }
@@ -54,8 +55,6 @@
     overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: var(--s-2);
   }
 }
-.tok-incoming > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
-.tok-incoming > summary h2 { margin: 0; }
 .tok-incoming[open] > summary { margin-bottom: var(--s-3); }
 .tok-incoming-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s-3); }
 .tok-incoming-list > li { border-top: 1px solid var(--border); padding-top: var(--s-3); }

@@ -42,36 +42,40 @@ class AccessoriesUiTests(unittest.TestCase):
           const text = main.textContent;
           for (const words of ['60 sleeves', 'Izzet Otters', '15 sleeves short', '2 boxes',
                                'Products kept intact', 'Lightning Aggro', 'None chosen',
-                               'Decks needing sleeves (1)', 'Gruul']) {
+                               'Decks missing kit (2)', 'Gruul']) {
             assert(text.includes(words), words);
           }
-          const issues = main.querySelector('.acc-unsleeved');
+          const issues = main.querySelector('.acc-missing-kit');
+          const products = main.querySelector('.acc-products');
           assert(issues.matches('details'));
           assert.equal(issues.getAttribute('open'), null);
-          assert.equal(issues.querySelector('summary').textContent, 'Decks needing sleeves (1)');
+          assert.equal(products.getAttribute('open'), null);
+          assert.equal(issues.querySelector('summary').textContent, 'Decks missing kit (2)');
           const parts = Array.from(view.root.children);
           assert(parts.indexOf(main.querySelector('.acc-filter')) < parts.indexOf(view.lists));
           assert(parts.indexOf(view.lists) < parts.indexOf(view.products));
           issues.open = true;
           // A deck being built may have no sleeves yet, so it isn't nagged (Gruul's option has no status: a built deck's).
-          assert(!main.querySelector('.acc-unsleeved').textContent.includes('Slow Build'));
+          assert(!issues.textContent.includes('Slow Build'));
           // Unused is the usual case, so it has no chip.
           for (const words of ['Free', 'Not in use', '“red” (not in the list)']) assert(!text.includes(words), words);
           const labelled = (label) => main.querySelectorAll('button').find(b => b.getAttribute('aria-label') === label);
+          assert(labelled('Choose a deck box for Izzet Otters'));
+          assert(!labelled('Choose sleeves for Izzet Otters'));
           assert.equal(main.querySelectorAll('button').filter(b => b.textContent === 'Remove').length, 0);
           assert(labelled('Edit Dragon Shield Matte'));
           // The sleeves in use: the deck a chip linking to it.
           assert(main.querySelectorAll('a').find(a => a.textContent === 'Izzet Otters'));
           // No select saves on change any more.
           assert.equal(main.querySelectorAll('select').length, 0);
-          assert(main.querySelectorAll('.acc-slot-none').length >= 2);
+          assert(products.querySelector('.acc-slot-none'));
           setAccessoriesBusy(view, true);
           assert.equal(view.root.getAttribute('aria-busy'), 'true');
           assert(view.root.querySelectorAll('.acc-mutate').every(c => c.disabled));
           setAccessoriesBusy(view, false);
           // The filter shows one kind.
           button(main, 'Deck boxes').click();
-          assert.equal(main.querySelector('.acc-unsleeved').getAttribute('open'), '');
+          assert.equal(main.querySelector('.acc-missing-kit').getAttribute('open'), '');
           assert(!main.textContent.includes('60 sleeves · black')); assert(main.textContent.includes('2 boxes'));
           // Remove sits at the bottom of the sheet, disabled with the reason while a deck uses it.
           button(main, 'All').click();
@@ -121,7 +125,7 @@ class AccessoriesUiTests(unittest.TestCase):
           for (const editable of [true, false]) {
             clear(main);
             drawAccessories({...data, holders_options: [{...data.holders_options[1], editable}]}, routeToken);
-            const issues = main.querySelector('.acc-unsleeved');
+            const issues = main.querySelector('.acc-missing-kit');
             assert(issues.querySelector('a'));
             assert.equal(Boolean(issues.querySelector('button')), editable);
           }
@@ -180,6 +184,42 @@ class AccessoriesUiTests(unittest.TestCase):
           same(reads, ['/api/accessories', '/api/decks']);
           assert(sheet.dialog.querySelector('.acc-pick-tile'));
           sheet.close();
+        """)
+
+    def test_picker_prioritizes_boxes_that_fit_and_keeps_moves_and_clear_available(self):
+        self.run_js(self.ACCESSORIES + """
+          const chosen = {...box, id:'chosen', label:'Chosen box', capacity:75};
+          const fitting = {...box, id:'fitting', label:'Ready box', capacity:100};
+          const small = {...box, id:'small', label:'Small box', capacity:40};
+          const taken = {...box, id:'taken', label:'Taken box', capacity:100, quantity:1,
+            used_by:[{holder:'casual/izzet-otters',title:'Izzet Otters',kind:'deck',need:75}]};
+          data.holders_options[1].deck_box = chosen.id;
+          data.items = [small, fitting, taken, chosen];
+          api = async () => data;
+          let write;
+          apiWrite = async (path, body) => { write = {path, body}; return {data}; };
+          const sheet = kitPicker({holder:'casual/gruul', field:'deck_box'});
+          await settle();
+          const primary = sheet.dialog.querySelector('ul[aria-label="Deck box"]');
+          same(primary.querySelectorAll('.acc-pick-tile').map(tile => tile.querySelector('strong').textContent),
+            ['Chosen box', 'Ready box']);
+          const more = sheet.dialog.querySelector('.acc-pick-other');
+          assert.equal(more.getAttribute('open'), null);
+          assert(more.textContent.includes('Box too small'));
+          assert(more.textContent.includes('Requires moving a box'));
+          button(sheet.dialog, 'Clear deck box').click(); await settle();
+          same(write, {path:'/api/accessories/assign', body:{holder:'casual/gruul', field:'deck_box', id:null,
+            holder_sha256:'d'.repeat(64)}});
+          data.holders_options[1].deck_box = null;
+          const afterClear = kitPicker({holder:'casual/gruul', field:'deck_box'});
+          await settle();
+          const remaining = afterClear.dialog.querySelector('.acc-pick-other');
+          remaining.open = true;
+          remaining.querySelectorAll('.acc-pick-tile').find(tile => tile.textContent.includes('Taken box')).click();
+          await settle();
+          button(sheets()[1], 'Move it here').click(); await settle();
+          same(write, {path:'/api/accessories/assign', body:{holder:'casual/gruul', field:'deck_box', id:'taken',
+            holder_sha256:'d'.repeat(64), move_from:'casual/izzet-otters'}});
         """)
 
     def test_saved_accessory_with_unavailable_list_refreshes_without_resending(self):

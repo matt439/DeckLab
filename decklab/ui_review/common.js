@@ -247,7 +247,7 @@ class Review {
           '/api/shopping/order/apply', '/api/receipt/preview', '/api/receipt/apply',
           '/api/assembly/preview', '/api/assembly/checklist', '/api/profiles/matt/deck-checklist'].includes(url.pathname);
       const precon = this.suite === 'precon-ideas' && same && method === 'POST'
-        && ['/api/decks', '/api/precons/add', '/api/precons/trial/keep'].includes(url.pathname);
+        && ['/api/decks', '/api/precons/add', '/api/precons/start', '/api/precons/trial/keep'].includes(url.pathname);
       if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !evaluation && !buying && !precon)) {
         const telemetry = same && method === 'POST' && ['/api/visit', '/api/errors/report'].includes(url.pathname);
         this.report.network.blocked.push({ method, url: this.safeUrl(url.href),

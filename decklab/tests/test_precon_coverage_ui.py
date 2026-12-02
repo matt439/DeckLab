@@ -54,6 +54,9 @@ class PreconCoverageUiTests(unittest.TestCase):
           assert(words.includes('1 card to find') && words.includes('about A$3.22 to buy'), words);
           assert(words.includes('1 USD = 1.5 AUD (ECB rate of 2026-10-27), prices pulled 2026-10-26'), words);
           assert(words.includes('Sol Ring'), words);
+          const missing = ctx.area.querySelector('.precon-section');
+          assert.equal(missing.getAttribute('open'), null);
+          assert.equal(missing.querySelector('summary').textContent, 'Missing cards');
           assert(!button(ctx.sheet.foot, 'Try it in Forge'));
           const calls = [];
           apiWrite = async (path, body) => { calls.push([path, body]);

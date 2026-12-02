@@ -303,7 +303,7 @@ class DeckPageUiTests(unittest.TestCase):
           data.assembled = {version: 'owned', main_count: 29, sideboard_count: 0, changed: true, remaining_count: 1};
           const details = () => availabilityBanner(data, {view});
           const banner = () => details().textContent;
-          assert.equal(details().querySelector('summary').textContent, 'Collection availability');
+          assert.equal(details().querySelector('summary').textContent, 'Collection availability · 3 missing from recorded copies');
           assert.equal(details().getAttribute('open'), null);
           assert(banner().includes('3 missing from recorded copies'));
           assert(!banner().includes('Packed in this box'));

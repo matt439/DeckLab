@@ -130,7 +130,7 @@ class BoxCheckUiTests(unittest.TestCase):
           assert.equal(reads,1);assert.equal(assemblySheets.size,0);
           const page=main.querySelector('.box-check-page');
           assert.equal(page.querySelectorAll('.box-check-row').length,7);
-          assert(page.textContent.includes('Recorded Elf'));assert(button(page,'Review differences').disabled);
+          assert(page.textContent.includes('Recorded Elf'));assert(button(page,'Review count').disabled);
           assert(!main.querySelector('.pack-choose'));
           button(page,'Cancel').click();assert.equal(location.hash,deckHref('casual/a'));
 
@@ -157,6 +157,29 @@ class BoxCheckUiTests(unittest.TestCase):
               {section:'Sideboard',row:0,quantity:1}],extras:[]}]]);
           assert(page.textContent.includes('Last box check recorded: 2026-10-27'));
           assert(button(page,'Done'));
+        ''')
+
+    def test_focused_count_can_pause_with_explicit_zero_blank_rows_and_an_unfinished_extra(self):
+        self.run_js(r'''
+          const page=await openBoxScan(), calls=[];
+          apiWrite=async(path,body)=>{calls.push([path,body]);throw Error('Pausing must not write');};
+          const counts=root=>root.querySelectorAll('.box-check-row').map(row=>row.querySelector('input[type="number"]'));
+          const status=root=>root.querySelector('.action-bar-status');
+          assert.equal(status(page).textContent,'0 of 3 entries counted');
+          const [first]=counts(page); first.value='0';first.fire('input');
+          extraCard({body:page},'','1','Sideboard');
+          assert.equal(status(page).textContent,'1 of 3 entries counted');
+          assert(button(page,'Review count').disabled);
+          button(page,'Pause count').click();
+          main.replaceChildren();location.hash=boxCheckAddress('casual/a',true);showBoxReview('casual/a',routeToken);await settle();
+          const resumed=main.querySelector('.box-check-page');
+          same(counts(resumed).map(input=>input.value),['0','','']);
+          assert.equal(extraInput({body:resumed},'Extra physical quantity').value,'1');
+          assert.equal(resumed.querySelector('select').value,'Sideboard');
+          assert(resumed.textContent.includes('Your paused count is ready to continue.'));
+          assert.equal(status(resumed).textContent,'1 of 3 entries counted');
+          assert(button(resumed,'Review count').disabled);
+          assert.equal(calls.length,0);
         ''')
 
     def test_box_scan_can_keep_the_observed_sections_and_explicitly_correct_the_record(self):

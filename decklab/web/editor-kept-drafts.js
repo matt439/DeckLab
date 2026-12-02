@@ -4,7 +4,7 @@ editor's draft (draftRecord, the one this device keeps too) to /api/deck/draft, 
 a new deck's, which has no id yet, goes to /api/deck/new-draft, one per space and deck it copies.
 Opening the same deck and list (or starting a new deck there) on another device as the same profile
 offers it (keptDraftBanner): who kept it and when, which saved revision of the deck it started from,
-whether it or this device's unsaved changes are newer, and Resume it or Discard it. Every write sends
+whether it or this device's unsaved changes are newer, and Resume draft or Discard draft. Every write sends
 the draft's revision, so a device that read an older one is refused and asked again rather than
 overwriting it.
 Saving the deck clears a kept draft this editor resumed or kept (discardKeptAfterSave), and this
@@ -103,10 +103,9 @@ function keptDeviceName() {
   return "";
 }
 
-/** Which saved revision of the deck the kept draft started from, in words. */
-function keptStartedWords(started, now) {
-  const at = started && started.revision ? `revision ${started.revision}` : null;
-  if (started && started.current) return `It starts from the deck as it's saved now${at ? ` (${at})` : ""}.`;
+/** Explain a stale draft's starting revision before the user picks it up. */
+function keptOlderRevisionWords(started, now) {
+  const at = started?.revision ? `revision ${started.revision}` : null;
   return `It started from ${at || "an earlier save"} of the deck${now ? `, which is at revision ${now} now` : ""}: ` +
     "resuming puts its changes on top of the latest version, for you to check before saving.";
 }
@@ -130,7 +129,7 @@ function keptDraftBanner(ed) {
   const savedMs = Date.parse(d.saved_at);
   const kept = `Kept${d.device ? ` on ${d.device}` : ""} at ${timeWords(savedMs)}.`;
   const discard = el("button", { type: "button", class: "btn btn-discard", text: k.ours === k.revision
-    ? "Discard it on every device" : "Discard it", onclick: () => discardKeptDraft(ed) });
+    ? "Discard draft on every device" : "Discard draft", onclick: () => discardKeptDraft(ed) });
   if (k.ours === k.revision) {
     if (!k.resumed) return null;
     return el("div", { class: "box box-info banner", role: "status" },
@@ -141,10 +140,10 @@ function keptDraftBanner(ed) {
   const newer = keptNewerWords(ed, savedMs);
   return el("div", { class: "box box-info banner", role: "status" },
     el("h2", { text: ed.mode === "new" ? "A new deck kept for later" : "A draft kept for later" }),
-    el("p", { text: `${kept} ${ed.mode === "new" ? "It hasn't been created yet." : keptStartedWords(d.started, k.deckRevision)}` }),
+    el("p", { text: ed.mode === "edit" && !d.started?.current ? `${kept} ${keptOlderRevisionWords(d.started, k.deckRevision)}` : kept }),
     newer ? el("p", { text: newer }) : null,
     el("div", { class: "actions" },
-      el("button", { type: "button", class: "btn btn-primary", text: "Resume it", onclick: () => resumeKeptDraft(ed) }),
+      el("button", { type: "button", class: "btn btn-primary", text: "Resume draft", onclick: () => resumeKeptDraft(ed) }),
       discard));
 }
 

@@ -179,7 +179,7 @@ class CollectionScanGridTests(unittest.TestCase):
             return {token:'a'.repeat(32), format:'collection', rows:[], problems:[],
                     adds:{rows:2,cards:3}, dropped_basics:0, sha256:'s1', repeat_imports:[]};
           };
-          await loadGridImage(ctx.grid);
+          showBatch(ctx); await loadGridImage(ctx.grid);
           const absent = ctx.grid.element.querySelector('[data-slot="1"]').querySelector('input');
           absent.checked = false; absent.fire('change');
           gridAction(ctx.grid, 'Scan selected slots'); await flush(100);
@@ -211,7 +211,7 @@ class CollectionScanGridTests(unittest.TestCase):
               assert.equal(path, '/api/collection/scan'); calls++;
               return new Promise(resolve => { resolveRequest = resolve; });
             };
-            await loadGridImage(ctx.grid);
+            showBatch(ctx); await loadGridImage(ctx.grid);
             gridAction(ctx.grid, 'Scan selected slots'); await flush();
             assert.equal(calls, 1);
             if (departure === 'switch') as('user2', MAY.user2);
@@ -229,7 +229,7 @@ class CollectionScanGridTests(unittest.TestCase):
           const ctx = openScanSheet(draw());
           let calls = 0, finish;
           apiWrite = async () => ++calls === 2 ? new Promise(resolve => { finish = resolve; }) : ELVES;
-          await loadGridImage(ctx.grid);
+          showBatch(ctx); await loadGridImage(ctx.grid);
           gridAction(ctx.grid, 'Scan selected slots'); await flush();
           assert.equal(calls, 2);
           assert.equal(ctx.pending[0].quantity, 1);
@@ -302,7 +302,7 @@ class CollectionScanGridTests(unittest.TestCase):
             if (calls === 2) throw new ApiError(429, 'Scanner busy');
             return GHALTA;
           };
-          await loadGridImage(ctx.grid, files);
+          showBatch(ctx); await loadGridImage(ctx.grid, files);
           gridAction(ctx.grid, 'Scan selected files'); await flush();
           gridAction(ctx.grid, 'Stop after this file');
           release(ELVES); await flush(100);
@@ -327,7 +327,7 @@ class CollectionScanGridTests(unittest.TestCase):
           const ctx = openScanSheet(draw()), files = [file, {...file, name:'other.jpg'}];
           let calls = 0, finish;
           apiWrite = () => { calls++; return new Promise(resolve=>{ finish=resolve; }); };
-          await loadGridImage(ctx.grid, files);
+          showBatch(ctx); await loadGridImage(ctx.grid, files);
           gridAction(ctx.grid, 'Scan selected files'); await flush();
           assert.equal(calls, 1);
           ctx.sheet.close();

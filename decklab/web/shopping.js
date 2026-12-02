@@ -157,7 +157,7 @@ function shopComponentWords(component) {
   return what;
 }
 
-/** A compact delivery row opens its existing contents, checks and actions in place. */
+/** The receipt link and the order disclosure are separate controls. */
 function shopDelivery(order, checks, view = null) {
   const components = order.components || [];
   const pending = components.filter((c) => c.status === "pending");
@@ -174,11 +174,12 @@ function shopDelivery(order, checks, view = null) {
   const receive = pending.length && mayDo("receipts");
   const href = `#/receipt?order=${encodeURIComponent(order.id)}`;
   const keyHint = receive && view ? `shop-receive-key-${encodeURIComponent(order.id)}` : null;
+  const titleId = `shop-delivery-title-${encodeURIComponent(order.id)}`;
   const delivery = el("details", { class: "panel shop-delivery" },
     el("summary", { class: "shop-delivery-summary", "aria-keyshortcuts": null,
       "aria-describedby": keyHint, onkeydown: (event) => shopReceiveKey(view, order, event) }, el("h3", {},
       thumbnail, el("span", {class: "shop-delivery-identity"}, el("span", { class: "shop-delivery-head" },
-        el("span", { class: "shop-delivery-title", text: shopOrderTitle(order) }), shopOrderChip(order)),
+        el("span", { class: "shop-delivery-title", id: titleId, text: shopOrderTitle(order) }), shopOrderChip(order)),
       el("span", { class: "sub shop-delivery-meta", text: [order.ordered_on ? `Ordered ${shopDay(order.ordered_on)}` : "Order date not recorded", words]
         .join(" · ") })))),
     el("div", { class: "shop-delivery-body" },
@@ -189,15 +190,16 @@ function shopDelivery(order, checks, view = null) {
     order.notes ? el("p", { class: "shop-notes", text: order.notes, title: order.notes }) : null,
     checks.length ? shopChecks(checks) : null,
     el("div", { class: "actions" },
-      receive ? el("a", { class: "btn btn-secondary", href, text: "Receive delivery" })
-        : el("a", { class: "btn btn-quiet", href, text: "Delivery details" }),
+      receive ? null : el("a", { class: "btn btn-quiet", href, text: "Delivery details" }),
       receive && view ? el("span", { class: "shop-receive-hint", "aria-hidden": "true", hidden: true,
         title: "With this delivery row focused, press R to receive it." }, el("kbd", { text: "R" })) : null,
       shopOrderEditButton(order, view))));
   const summary = delivery.querySelector(".shop-delivery-summary");
   summary.keyboardDelivery = {view, order, hint: delivery.querySelector(".shop-receive-hint"),
     description: delivery.querySelector(".shop-receive-description")};
-  return delivery;
+  return el("div", {class: receive ? "shop-delivery-row has-receive" : "shop-delivery-row"}, delivery,
+    receive ? el("a", {class: "btn btn-secondary shop-receive", href, "aria-describedby": titleId},
+      "Receive", el("span", {class: "sr-only", text: " delivery"})) : null);
 }
 
 /** R opens only the focused live delivery row; native Enter/Space keep their disclosure behavior. */
@@ -798,29 +800,32 @@ function drawShopping(data, home = ownSpace() === HOME_SPACE && seesHomeInventor
     shopReturnQueueAdd(view);
     view.queueControls = view.queueAddSlot = null;
     view.queuePresentations = [];
-    const disclosures = buying.querySelector(".shop-research")?.open;
+    const queueOpen = buying.querySelector(".shop-queue-panel")?.open;
+    const referencesOpen = buying.querySelector(".shop-research")?.open;
     const ready = queue.filter(card => card.state === "ready");
     const later = queue.filter(card => card.state === "long_term");
     const waitingIntent = queue.filter(card => !["ready", "long_term"].includes(card.state));
     const combined = shopCombinedSection(view);
     const references = home ? shopByShop(view) : null;
-    clear(buying);
-    add(buying, [combined, view.matchSlot,
-      ready.length ? shopSection("shop-to-buy", "Ready to buy", ready.length, null,
-        shopQueueControls(view), shopQueueGroups(ready, view)) : null,
-      waitingIntent.length || later.length ? shopSection("shop-waiting", "Waiting / later", waitingIntent.length + later.length, null,
-        !ready.length && waitingIntent.length ? shopQueueControls(view) : null,
-        waitingIntent.length ? shopQueueGroups(waitingIntent, view) : null,
-        later.length ? el("div", {class: "shop-later"}, el("h3", {id: "shop-long-term", text: "Long-term plan"}),
-          shopLongTerm(later, view)) : null) : null,
-      references ? el("details", {class: "shop-research", open: disclosures || null},
-        el("summary", {text: "Shop references"}), references) : null]);
-    add(clear(jumps), [shopJumps([
-      {id: "shop-combined", label: "Cards to buy", count: 1},
+    const queueJumps = shopJumps([
       {id: "shop-to-buy", label: "Ready to buy", count: ready.length, number: ready.length},
       {id: "shop-waiting", label: "Waiting / later", count: waitingIntent.length + later.length},
       {id: "shop-by-shop", label: "By shop", count: references ? 1 : 0}
-    ])]);
+    ]);
+    const panel = home && (queue.length || view.addButton) ? el("details", {class: "more shop-queue-panel", open: queueOpen || null},
+      el("summary", {text: ready.length ? `Purchase queue · ${ready.length} ready` : "Purchase queue"}),
+      el("div", {class: "shop-queue-panel-body"}, view.addHome, queueJumps, view.matchSlot,
+        ready.length ? shopSection("shop-to-buy", "Ready to buy", ready.length, null,
+          shopQueueControls(view), shopQueueGroups(ready, view)) : null,
+        waitingIntent.length || later.length ? shopSection("shop-waiting", "Waiting / later", waitingIntent.length + later.length, null,
+          !ready.length && waitingIntent.length ? shopQueueControls(view) : null,
+          waitingIntent.length ? shopQueueGroups(waitingIntent, view) : null,
+          later.length ? el("div", {class: "shop-later"}, el("h3", {id: "shop-long-term", text: "Long-term plan"}),
+            shopLongTerm(later, view)) : null) : null,
+        references ? el("details", {class: "shop-research", open: referencesOpen || null},
+          el("summary", {text: "Shop references"}), references) : null)) : null;
+    clear(buying);
+    add(buying, [combined, panel]);
     if (home && view.root) {
       shopApplyMatches(view);
       shopSyncQueueControls(view);
@@ -848,9 +853,17 @@ function drawShopping(data, home = ownSpace() === HOME_SPACE && seesHomeInventor
   const record = home && isAdminProfile() && mayDo("orders") && data.queue_revision
     ? el("button", {type: "button", class: "btn btn-primary shop-order-add shop-queue-write",
       text: "Record an order", onclick: () => shopOrderSheet(view)}) : null;
+  const openQueue = task === "buy" && home && (queue.length || view.addButton) ? {label: "Purchase queue", onclick: () => {
+    const panel = buying.querySelector(".shop-queue-panel");
+    if (!panel?.isConnected || !shopQueueActive(view)) return;
+    panel.open = true;
+    const summary = panel.querySelector("summary");
+    summary.focus({preventScroll: true});
+    summary.scrollIntoView({block: "nearest"});
+  }} : null;
   view.root = el("div", {class: "shop-page"},
-    pageHead({title: routeH1("shopping"), primary: task === "orders" ? record : view.addHome,
-      more: [{label: routeFor("wishlist").label, href: "#/wishlist"}, {label: "Refresh", onclick: () => route()}]}),
+    pageHead({title: routeH1("shopping"), primary: task === "orders" ? record : null,
+      more: [openQueue, {label: routeFor("wishlist").label, href: "#/wishlist"}, {label: "Refresh", onclick: () => route()}]}),
     home ? shopTaskLinks(task, waiting.length) : null, warningsBox(data.warnings, "Some shopping records need attention"),
     jumps, el("div", {class: "shop-layout"}, pane));
   $("#main").append(view.root);

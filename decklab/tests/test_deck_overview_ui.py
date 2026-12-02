@@ -26,6 +26,14 @@ class DeckAnalysisEvidenceUiTests(unittest.TestCase):
           same(evidenceReads(), []);
           tab('analysis').click();
           same(evidenceReads(), []);
+          const details = panel('analysis').querySelector('.deck-tests');
+          details.open = true;
+          details.fire('toggle');
+          assert.equal(evidenceReads().filter(path => path.startsWith('/api/gauntlet?')).length, 1);
+          assert(!evidenceReads().some(path => path.startsWith('/api/variants?')));
+          assert(!reads.some(path => /^\/api\/(?:forge\/pods|crosscheck|deck\?)/.test(path)));
+          same(writes, []);
+          reads.length = 0;
           open('#/deck?id=casual%2Ftest&v=target&tab=analysis&part=tests');
           const variants = evidenceReads().filter(path => path.startsWith('/api/variants?'));
           assert.equal(variants.length, 1);

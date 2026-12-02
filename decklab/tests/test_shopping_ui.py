@@ -101,7 +101,7 @@ class ShoppingInteractionTests(unittest.TestCase):
           assert.equal(strip[0].querySelector(".shop-thumb-text").textContent, "Card 0");
           // One part only (nothing to buy, no follow-ups): no row of links.
           assert.equal(main.querySelector(".shop-jumps"), null);
-          const receive = cards[1].querySelectorAll("a").find((a) => a.textContent === "Receive delivery");
+          const receive = cards[1].parentNode.querySelector(".shop-receive");
           assert.equal(cards[1].querySelector(".btn-primary"), null);
           assert.equal(receive.textContent, "Receive delivery");
           assert.equal(receive.getAttribute("href"), "#/receipt?order=2026-10-08-examplegames");
@@ -248,11 +248,11 @@ class ShoppingInteractionTests(unittest.TestCase):
           groups[0].querySelector(".btn-quiet").click();
           assert.equal(groups[0].querySelectorAll(".card-row").length, 14);
           assert(groups[1].textContent.includes("Later"));
-          // A row of links to the parts at the top (a phone's way to what to buy without scrolling past every
-          // delivery): each part shown, with its count; the long-term plan without one.
+          // Queue shortcuts stay with the folded queue so they don't compete with the buying list.
           const jumps = main.querySelector(".shop-jumps");
+          assert(jumps.closest(".shop-queue-panel"));
           same(jumps.querySelectorAll("a").map((a) => [a.getAttribute("href"), a.textContent]),
-            [["#shop-combined", "Cards to buy"], ["#shop-waiting", "Waiting / later"], ["#shop-by-shop", "By shop"]]);
+            [["#shop-waiting", "Waiting / later"], ["#shop-by-shop", "By shop"]]);
         """)
 
     def test_done_marks_a_follow_up_after_its_undo_time(self):

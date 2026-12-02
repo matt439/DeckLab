@@ -39,6 +39,7 @@ function editorWriteOwner(ed, sheet = null) {
 async function compareEditorLists(ed) {
   const sheet = openSheet("Saved list and proposed edit", { wide: true });
   const frame = keyboardEditorFrame(ed), proposed = sendList(ed.lists);
+  const proposedStats = proposalManaStats(ed.lists);
   const current = () => editorKeyboardCurrent(ed) && !ed.leaving && keyboardEditorFrame(ed) === frame
     && !sheet.closed && keyboardDialog() === sheet.dialog;
   const back = { text: "Keep editing", onclick: () => sheet.close() };
@@ -58,6 +59,9 @@ async function compareEditorLists(ed) {
     clear(sheet.body);
     if (view.sha256 !== ed.sha256) sheet.body.append(el("p", { class: "box box-warn",
       text: "The deck changed since this draft started. The comparison uses the latest saved list. Reload the editor to reapply your draft before testing it." }));
+    if (cards.some(card => card.section === "Deck" && card.before !== card.after)) {
+      add(sheet.body, [proposalManaChanges(proposalManaStats(saved), proposedStats)]);
+    }
     if (cards.length) {
       const cell = (count, printing) => el("td", { class: "num" }, String(count),
         printing && printing !== "Any printing" ? el("small", { class: "compare-difference-printing", text: ` ${printing}` }) : null);
@@ -77,12 +81,29 @@ async function compareEditorLists(ed) {
     const canCreate = () => createTargets().some(t => t.space === ownSpace());
     const test = view.sha256 === ed.sha256 && vtTestState(ed);
     if (test?.why) sheet.body.append(el("p", { class: "sub", text: test.why }));
-    sheetActions(sheet, [back, test?.show ? { text: "Test this change", disabled: !test.ok,
+    sheetActions(sheet, [{ ...back, kind: "primary" }, test?.show ? { text: "Test this change", disabled: !test.ok,
       onclick: () => { if (current() && test.ok) { sheet.close(); vtOpenTestSheet(); } } } : null,
       canCreate() ? { text: "Keep as separate idea",
       onclick: () => { if (current() && canCreate()) nameProposedIdea(ed, proposed, sheet, current, canCreate); } } : null]);
   }
   await loadSaved();
+}
+
+/** Compare the cards in the library, and report when a list lacks card data. */
+function proposalManaStats(lists) {
+  const lines = lists.Deck || [];
+  if (lines.some(({ card }) => !card || typeof card.type_line !== "string" || !Number.isFinite(card.cmc) || card.cmc < 0)) {
+    return null;
+  }
+  const stats = listStats({ lists: { Deck: lines } });
+  return { lands: String(stats.lands), average: stats.spells ? num(stats.average) : "no spells" };
+}
+
+function proposalManaChanges(saved, proposed) {
+  if (!saved || !proposed) return el("p", { class: "sub", text: "Mana changes are unavailable while some main-deck cards have no card data." });
+  const changes = [saved.lands !== proposed.lands ? `Lands ${saved.lands} to ${proposed.lands}` : null,
+    saved.average !== proposed.average ? `average mana value ${saved.average} to ${proposed.average}` : null].filter(Boolean);
+  return changes.length ? el("p", { class: "note proposal-mana", text: capitalise(changes.join(" · ")) }) : null;
 }
 
 /** Reuse ordinary deck creation with the proposed cards and their format. A separate idea

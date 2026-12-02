@@ -9,7 +9,7 @@ from decklab.tests import test_receipts_ui as board
 class ReceiptLayoutTests(unittest.TestCase):
     run_js = board.ReceiptBoardTests.run_js
 
-    def test_context_and_help_disclosures_keep_required_state_and_original_controls_available(self):
+    def test_order_context_stays_folded_and_partial_guidance_is_visible_before_rows(self):
         self.run_js("""
           const d=delivery();d.notes='Keep this order note available while checking.';
           d.components[0].rows[1].condition='';d.components[0].rows[1].language='';
@@ -22,9 +22,9 @@ class ReceiptLayoutTests(unittest.TestCase):
           assert(context.textContent.includes('Order test'));assert(context.textContent.includes('1 Oct 2026'));
           assert(context.textContent.includes(d.notes));assert(context.contains(v.headProgress));
           assert.equal(comp.section.querySelector('h2').textContent,'3 cards');
-          const help=comp.section.querySelector('.rcpt-checking-help');
-          assert.equal(help.tag,'details');assert.equal(help.querySelector('summary').textContent,'Checking help');
-          assert(help.textContent.includes('the rest stay on the way'));assert(help.textContent.includes('Unknown details may stay blank'));
+          const help=comp.section.querySelector('.rcpt-check-guide');
+          assert.equal(help.tag,'p');assert(!help.closest('details'));
+          assert(help.textContent.includes('Tick the cards that arrived'));assert(help.textContent.includes('Split copies'));
           assert(!help.contains(comp.checkControls?.[0]));
           assert(comp.grid.querySelector('.rcpt-all-blank').textContent.includes('not recorded yet'));
           assert.equal(comp.section.querySelectorAll('.rcpt-tick').length,2);
@@ -35,7 +35,7 @@ class ReceiptLayoutTests(unittest.TestCase):
           assert.equal(v.bar.node.querySelectorAll('.rcpt-blanks').length,1);
           assert.equal(v.bar.node.querySelectorAll('.btn-primary').length,1);
           assert.equal(v.primary.getAttribute('aria-describedby'),v.recordReason.id);
-          context.setAttribute('open','');help.setAttribute('open','');
+          context.setAttribute('open','');
           assert.equal(rcptRequestKey(v),request);assert.equal(writes,0);assert(!v.preview);assert(!v.sheet);
         """, draw=False)
 

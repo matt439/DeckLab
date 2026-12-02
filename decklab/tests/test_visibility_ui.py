@@ -48,6 +48,7 @@ class VisibilityUiTests(unittest.TestCase):
     def test_page_explains_public_readonly_deck_text_and_defaults_private(self):
         self.run_js(r"""
           await openVisibility();
+          assert(main.textContent.includes('All categories private'));
           assert(main.textContent.includes('read-only access to everyone signed in to Deck Lab'));
           assert(main.textContent.includes('visitors on the home network, even without a chosen profile'));
           assert(main.textContent.includes('Away from home, sign-in is required'));
@@ -72,6 +73,8 @@ class VisibilityUiTests(unittest.TestCase):
           same(refreshes.sort(),['/api/me','/api/profiles']);
           assert.equal(state.library,null);
           assert.equal(row('home','decks').querySelector('[data-public=true]').getAttribute('aria-pressed'),'true');
+          assert.equal(document.activeElement, row('home','decks').querySelector('[data-public=true]'));
+          assert(main.textContent.includes('1 of 2 categories public'));
           assert.equal(row('home','accessories').querySelector('[data-public=false]').getAttribute('aria-pressed'),'true');
           assert.equal(state.may.visibility[0].public,true);
           row('home','decks').querySelector('[data-public=true]').fire('click'); await flush();

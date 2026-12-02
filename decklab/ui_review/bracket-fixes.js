@@ -49,7 +49,12 @@ run('bracket-fixes',async review=>{
           return route.fulfill({status:200,json:{against,available:false,opponents:0,problem:'No opponents in the fixture catalogue.'}});
         });
         await page.goto(review.pageUrl(`/#/deck?id=${ID}&tab=analysis`,theme),{waitUntil:'domcontentloaded'});
-        const root=page.locator(['choices','unknown'].includes(mode)?'#sec-stats .bracket-fixes':'.commander-readiness .bracket-fixes');await root.waitFor({state:'visible'});
+        const root=page.locator('.commander-readiness .bracket-fixes');
+        await root.waitFor({state:'attached'});
+        assert.equal(await root.count(),1);
+        assert.equal(await root.isVisible(),false);
+        await page.getByText('Review bracket cuts',{exact:true}).click();
+        await root.waitFor({state:'visible'});
         if(mode==='unknown'){
           assert((await root.innerText()).includes('cannot be checked'));assert.equal(await root.getByRole('button',{name:'Free replacements',exact:true}).count(),0);
         }else{

@@ -11,6 +11,7 @@ const PAGES = [
   {name:'tokens', route:'/#/tokens', endpoint:'/api/tokens', ready:'.tok-page'},
   {name:'accessories', route:'/#/accessories', endpoint:'/api/accessories', ready:'.acc-page'},
   {name:'activity', route:'/#/activity', endpoint:'/api/activity', ready:'.activity-layout'},
+  {name:'visibility', route:'/#/visibility', endpoint:'/api/visibility', ready:'[data-visibility-thing="collection"]'},
   {name:'settings', route:'/#/settings', endpoint:'/api/settings/maintenance', ready:'.settings-group:not([hidden]) .settings-part'},
   {name:'wishlist', route:'/#/wishlist', endpoint:'/api/profiles/matt/wishlist', ready:'.wishlist-page'},
 ];
@@ -127,7 +128,7 @@ run('families', async review => {
       specs.push({...p,theme,width,height:width<600?700:900,state:'populated',coarse:width<1000});
     if(p.name==='settings') for(const width of [320,393])
       specs.push({...p,theme,width,height:700,state:'populated',coarse:true,root200:true});
-    if(!review.options.smoke) for(const state of ['empty','failed','busy']) {
+    if(!review.options.smoke&&p.name!=='visibility') for(const state of ['empty','failed','busy']) {
       if(p.name==='settings' && state==='empty') continue;
       specs.push({...p,theme,width:393,height:700,coarse:true,state});
     }
@@ -157,6 +158,19 @@ run('families', async review => {
               {code:'HP',label:'Heavily Played'},{code:'DMG',label:'Damaged'}]};
           return route.fulfill({response,json:data});
         });
+      }
+      if(spec.name==='tokens'&&spec.state==='populated') {
+        await page.route('**/api/tokens',async route=>{
+          const response=await route.fetch({maxRedirects:0});
+          assert(response.ok());
+          const data=await response.json();
+          data.missing=[{name:'Synthetic Treasure',decks:[]}];
+          return route.fulfill({response,json:data});
+        });
+      }
+      if(spec.name==='visibility') {
+        await page.route('**/api/visibility/preview?*',route=>route.fulfill({json:{available:true,
+          counts:{collection_cards:2,collection_rows:1,token_cards:1,token_rows:1}}}));
       }
       if(spec.state!=='populated') {
         let reachedResolve;const reached=new Promise(resolve=>{reachedResolve=resolve;});
@@ -214,11 +228,32 @@ run('families', async review => {
         result.capacityDisclosure=true;
       }
       if(spec.name==='tokens'&&spec.state==='populated') {
+        const needed=page.getByText('Tokens still needed (1)',{exact:true});
+        const treasure=page.getByRole('button',{name:'Synthetic Treasure',exact:false});
+        assert(await treasure.isHidden());
+        await needed.click();await treasure.waitFor();
+        await needed.click();assert(await treasure.isHidden());
+        const tokens=page.locator('.tok-page');
+        await tokens.getByRole('button',{name:'More',exact:true}).click();
+        await tokens.getByRole('menuitem',{name:'Dice and counters',exact:true}).click();
+        await tokens.getByRole('heading',{name:'Dice and counters',exact:true}).waitFor();
+        assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Dice and counters');
         await page.locator('#tok-search').fill('Dog');
         await page.reload({waitUntil:'domcontentloaded'});
         await page.waitForSelector('#tok-search');
         assert.equal(await page.locator('#tok-search').inputValue(),'Dog','Token search preference was lost on reload');
         result.persistence={tokenSearchReload:true};
+      }
+      if(spec.name==='visibility') {
+        const group=page.getByRole('group',{name:'Collection and tokens',exact:true});
+        const makePublic=group.getByRole('button',{name:'Public',exact:true});
+        assert.equal(await group.getByRole('button',{name:'Private',exact:true}).getAttribute('aria-pressed'),'true');
+        await makePublic.click();
+        const preview=page.getByRole('dialog',{name:'Make collection and tokens Public?'});
+        await preview.getByText('1 collection row (2 cards) and 1 token card row (1 token card).',{exact:true}).waitFor();
+        await preview.getByRole('button',{name:'Keep private',exact:true}).click();
+        assert.equal(await makePublic.getAttribute('aria-pressed'),'false');
+        await page.waitForFunction(()=>document.activeElement?.matches('[data-visibility-thing="collection"] [data-public="true"]'));
       }
       if(spec.state==='failed') for(const e of result.http_errors) if(e.status===503 && new URL(e.url,review.origin).pathname===spec.endpoint) e.category='expected_failure_state';
       assert.equal(result.page_errors.length,0,'Uncaught page error');

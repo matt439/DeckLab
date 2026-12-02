@@ -170,7 +170,8 @@ function drawReceipt(data, token) {
     comp.selected = pending.length === 1;
     view.comps.push(comp);
   }
-  view.board = el("div", { class: "rcpt-board" });
+  view.parts = el("div", { class: "rcpt-parts" });
+  view.board = el("div", { class: "rcpt-board" }, view.everythingBar, view.parts);
   rcptBuildLayout(view);
   const done = data.components.filter((c) => c.status !== "pending");
   if (done.length) {
@@ -202,11 +203,8 @@ function rcptMakeComp(view, c, index) {
 
 function rcptDrawBoard(view) {
   const checkFocus = new Map(view.comps.map(comp => [comp, rcptParkCheckControls(comp)]));
-  clear(view.board);
-  // A single card/token part shares its tools with the delivery shortcut. Mixed orders and products
-  // keep the shortcut outside every part, including those not yet selected as arrived.
-  if (view.comps.length !== 1 || view.comps[0].kind === "product") view.board.append(view.everythingBar);
-  for (const comp of view.comps) view.board.append(rcptSection(view, comp));
+  clear(view.parts);
+  for (const comp of view.comps) view.parts.append(rcptSection(view, comp));
   for (const comp of view.comps) rcptPlaceCheckControls(view, comp, checkFocus.get(comp));
 }
 
@@ -241,9 +239,9 @@ function rcptSection(view, comp) {
     rcptProductGrid(view, comp, true);
     return comp.section;
   }
-  comp.body.append(el("details", { class: "rcpt-checking-help" }, el("summary", { text: "Checking help" }),
-    el("p", { class: "sub", text: "Tick the cards that arrived; the rest stay on the way. Split a tile if only some copies came." }),
-    comp.kind === "cards" ? el("p", { class: "sub", text: "Set condition and language on each card as you check it, or use Tools to fill in the blanks. Unknown details may stay blank." }) : null));
+  comp.body.append(el("p", {class: "sub rcpt-check-guide", text: comp.rows.some(row => rcptQty(row) > 1)
+    ? "Tick the cards that arrived. If only some copies of a card came, inspect it and choose Split copies."
+    : "Tick the cards that arrived. The rest stay on the way."}));
   comp.body.append(rcptPartActions(view, comp));
   if (comp.checks.length) comp.body.append(rcptChecksCard(view, comp));
   comp.body.append(rcptToolbar(view, comp));
@@ -287,8 +285,7 @@ function rcptChecksCard(view, comp) {
   return comp.checkPanel;
 }
 
-/** Filters get the board width; utilities stay together below them. A single card/token part also holds
- * the one delivery shortcut here. On a phone Tools opens layout and per-part bulk tools in a sheet. */
+/** Filters get the board width. On a phone Tools opens layout and per-part bulk tools in a sheet. */
 function rcptToolbar(view, comp) {
   const words = (wide, narrow) => [el("span", { class: "rcpt-wide", text: wide }), el("span", { class: "rcpt-narrow", text: narrow })];
   comp.filterButtons = [["all", "All", "All"], ["todo", "Not checked", "To do"],
@@ -303,7 +300,6 @@ function rcptToolbar(view, comp) {
       el("div", { class: "segmented segmented-quiet rcpt-filters", role: "group", "aria-label": "Show" }, comp.filterButtons),
       el("div", { class: "segmented rcpt-layout", role: "group", "aria-label": "Layout" }, comp.layoutButtons)),
     el("div", { class: "rcpt-toolbar-row rcpt-toolbar-utilities" },
-      view.comps.length === 1 ? view.everythingBar : null,
       el("button", { type: "button", class: "btn rcpt-tools-button", "aria-haspopup": "dialog", text: "Tools",
         onclick: () => rcptToolsSheet(view, comp) })),
     el("div", { class: "rcpt-toolbar-row rcpt-tools" }, tools.nodes));
@@ -703,8 +699,8 @@ function rcptFillSheet(view) {
   const body = clear(sheet.body);
   add(body, [rcptSheetPicture(view, comp, row),
     rcptRowCheckStrip(comp, row),
-    comp.kind === "tokens" ? rcptTokenFields(view, comp, row) : rcptCardFields(view, comp, row),
-    rcptCopies(view, comp, row)]);
+    rcptCopies(view, comp, row),
+    comp.kind === "tokens" ? rcptTokenFields(view, comp, row) : rcptCardFields(view, comp, row)]);
   const decks = rcptDecks(comp, row);
   if (decks.length) {
     body.append(el("h3", { text: "Decks with this card" }), el("ul", { class: "rcpt-decks" }, decks.map((d) =>
@@ -998,7 +994,8 @@ function rcptNameFix(view, comp, row, side, names) {
 function rcptCopies(view, comp, row) {
   const q = rcptQty(row);
   const parts = comp.rows.filter((r) => r.orig === row.orig);
-  const out = [el("h3", { text: "Copies" }), el("p", { text: `${plural(q, "copy", "copies")} in this tile. The order's total stays the same.` })];
+  if (q <= 1 && parts.length === 1) return [];
+  const out = [el("h3", { text: plural(q, "copy", "copies") })];
   if (q > 1) {
     let k = 1;
     const shown = el("output", { class: "rcpt-k", text: "1" });
@@ -1007,9 +1004,9 @@ function rcptCopies(view, comp, row) {
     const set = (n) => { k = Math.max(1, Math.min(q - 1, n)); shown.textContent = String(k);
       minus.disabled = k <= 1; plusB.disabled = k >= q - 1; };
     minus.addEventListener("click", () => set(k - 1)); plusB.addEventListener("click", () => set(k + 1));
-    out.push(el("div", { class: "rcpt-split" }, el("span", { text: "Move" }),
-      el("div", { class: "stepper", role: "group", "aria-label": "Copies to move" }, minus, shown, plusB),
-      el("button", { type: "button", class: "btn", text: "Split into a new tile", onclick: () => rcptSplit(view, comp, row, k) })));
+    out.push(el("div", { class: "rcpt-split" },
+      el("div", { class: "stepper", role: "group", "aria-label": "Copies to split off" }, minus, shown, plusB),
+      el("button", { type: "button", class: "btn", text: "Split copies", onclick: () => rcptSplit(view, comp, row, k) })));
   }
   if (parts.length > 1) {
     out.push(el("button", { type: "button", class: "btn btn-quiet", text: "Merge back", onclick: () => rcptMerge(view, comp, row) }));

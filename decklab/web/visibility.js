@@ -76,17 +76,20 @@ function showVisibility(params, token) {
 
 function drawVisibility(data, token) {
   const main = clear($("#main"));
-  add(main, [pageHead({ title: "Who sees what" }),
-    el("p", { class: "sub", id: "public-audience", text: PUBLIC_AUDIENCE }),
-    el("p", { class: "sub", text: "Each collection starts Private. Its collector chooses what to share." })]);
-  const switches = Array.isArray(data && data.switches) ? data.switches : [];
+  const switches = Array.isArray(data?.switches) ? data.switches.filter((row) => VISIBILITY_WORDS[row.thing]) : [];
+  main.append(...pageHead({ title: "Who sees what" }));
   if (!switches.length) {
     main.append(emptyBox("This profile has no sharing switches."));
     return;
   }
+  const shared = switches.filter((row) => row.public).length;
+  const categories = el("div", { class: "settings-parts" });
+  main.append(
+    el("p", { class: "sub" }, el("strong", { text: shared
+      ? `${num(shared)} of ${plural(switches.length, "category", "categories")} public` : "All categories private" })),
+    el("p", { class: "sub", id: "public-audience", text: PUBLIC_AUDIENCE }), categories);
   for (const row of switches) {
     const words = VISIBILITY_WORDS[row.thing];
-    if (!words) continue;
     const label = words[0];
     const id = `visibility-${row.owner}-${row.thing}`;
     const scope = `${id}-scope`;
@@ -110,7 +113,11 @@ function drawVisibility(data, token) {
               for (const button of buttons) button.disabled = false;
               status.textContent = "";
             }
-            if (!confirmed || !stillOnSwitch()) return;
+            if (!stillOnSwitch()) return;
+            if (!confirmed) {
+              buttons[1].focus({ preventScroll: true });
+              return;
+            }
           }
           for (const button of buttons) button.disabled = true;
           status.textContent = "Saving...";
@@ -119,6 +126,7 @@ function drawVisibility(data, token) {
               owner: row.owner, thing: row.thing, public: value }, "PUT");
             if (!stillOnPage()) return;
             drawVisibility(saved, token);
+            document.getElementById(id)?.parentNode?.querySelector(`[data-public="${value}"]`)?.focus({ preventScroll: true });
             toast(`Saved as ${value ? "Public" : "Private"}.`);
             invalidateLibrary();
             // Refresh permissions and the roster after the committed flip. A refresh failure
@@ -131,12 +139,15 @@ function drawVisibility(data, token) {
           } catch (error) {
             if (!stillOnSwitch()) return;
             status.textContent = `Couldn't save: ${error.message}`;
+            const button = buttons[value ? 1 : 0];
+            button.disabled = false;
+            button.focus({ preventScroll: true });
           } finally {
             for (const button of buttons) button.disabled = false;
           }
         } }));
     }
-    main.append(el("section", { class: "panel settings-part", "data-visibility-owner": row.owner,
+    categories.append(el("section", { class: "panel settings-part", "data-visibility-owner": row.owner,
       "data-visibility-thing": row.thing }, el("h2", { id, text: label }),
       el("p", { class: "sub", id: scope, text: words[1] }), group, status));
   }

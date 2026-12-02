@@ -123,19 +123,30 @@ async function deckBenchmark(review, context, id, profile) {
       const location = new URLSearchParams(new URL(page.url()).hash.split('?')[1]);
       assert.equal(location.get('id'), id);
       assert.equal(location.get('tab'), 'analysis');
-    } else {
-      await page.goto(review.pageUrl(link), {waitUntil: 'domcontentloaded'});
+      assert.equal(location.get('part'), 'matchups');
+      await page.locator('.deck-tests[open] #sec-matchups').waitFor();
     }
+    await page.goto(review.pageUrl(link), {waitUntil: 'domcontentloaded'});
     const tests = page.locator('.deck-tests[open]');
     const duel = tests.locator('#sec-gauntlet');
     await duel.getByRole('heading', {name: 'Test this deck'}).waitFor();
+    const edit = tests.getByRole('link', {name: 'Test a proposed change', exact: true});
+    const editURL = new URLSearchParams((await edit.getAttribute('href')).split('?')[1]);
+    assert.equal(editURL.get('id'), id);
+    for (const name of ['Saved change tests', 'Four-player and XMage tests', 'Saved one-on-one matchups']) {
+      await tests.getByText(name, {exact: true}).waitFor();
+    }
+    assert.equal(await tests.getByRole('heading', {name: 'Four-player Commander pod', exact: true}).count(), 0,
+      'The benchmark should not open the optional pod setup');
+    assert.equal(await tests.locator('#sec-matchups').count(), 0, 'Read saved duels only when opened');
+    assert.equal(await tests.locator('#sec-tests').count(), 0, 'Read saved change tests only when opened');
     assert.equal(await page.getByRole('link', {name: 'Simulate', exact: true}).count(), 0);
     await duel.getByText(/Opponents awaiting games/).click();
     for (const title of OPPONENTS) await duel.getByText(title, {exact: true}).waitFor();
     assert.match(await duel.innerText(), /Forge 1v1/);
     assert.match(await duel.innerText(), /200 new games/);
     assert.deepEqual(writes, []);
-    await duel.getByRole('button', {name: 'Play them', exact: true}).click();
+    await duel.getByRole('button', {name: 'Start benchmark', exact: true}).click();
     await duel.getByText(/24 of 200 games/).waitFor();
     const activity = tests.getByRole('button', {name: 'Active and unfinished runs'});
     await activity.click();
@@ -152,6 +163,7 @@ async function deckBenchmark(review, context, id, profile) {
     assert.match(await summary.innerText(), /50%/);
     assert.match(await summary.innerText(), /30.*70/);
     assert.match(await summary.innerText(), /24 games/);
+    await duel.getByText('Results by group and opponent', {exact: true}).click();
     for (const title of OPPONENTS) await duel.getByText(title, {exact: true}).waitFor();
     await summary.scrollIntoViewIfNeeded();
     await page.screenshot({path: path.join(review.out, profile + '-benchmark.png')});

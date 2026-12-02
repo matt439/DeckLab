@@ -110,6 +110,7 @@ class ShoppingLayoutUiTests(unittest.TestCase):
           state.may={admin:false,orders:false,receipts:false};drawShopping({...empty,queue_revision:'q1',orders:[order()]});
           const left=main.querySelector('.shop-list-pane'),right=main.querySelector('.shop-detail-pane');
           assert(left.querySelector('.shop-delivery'));assert.equal(right,null);
+          assert.equal(left.querySelector('.shop-receive'),null);
           const link=left.querySelector('.shop-delivery').querySelector('.actions').querySelector('a');
           assert.equal(link.textContent,'Delivery details');assert(link.getAttribute('href').startsWith('#/receipt?order='));
           assert.equal(main.querySelector('.shop-order-add'),null);assert.equal(main.querySelector('.shop-queue-add'),null);

@@ -196,7 +196,7 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
             path, query = split.path, parse_qs(split.query)
             if self.command not in {"GET", "HEAD"}:
                 if precon_ideas and self.command == "POST" and path in {
-                    "/api/decks", "/api/precons/add", "/api/precons/trial/keep",
+                    "/api/decks", "/api/precons/add", "/api/precons/start", "/api/precons/trial/keep",
                 }:
                     return super()._route()
                 if buying and self.command == "POST" and path in {

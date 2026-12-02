@@ -187,8 +187,8 @@ run('editor', async review => {
     const keptBefore = await review.readFixture(context, draftPath);
     assert(keptBefore.draft, 'Disposable fixture must provide a seeded kept draft');
     report.kept_before = { present: true, digest: digest(keptBefore) };
-    const resume = page.getByRole('button', { name: 'Resume it', exact: true });
-    assert.equal(await resume.count(), 1, 'Seeded kept draft Resume it control is missing');
+    const resume = page.getByRole('button', { name: 'Resume draft', exact: true });
+    assert.equal(await resume.count(), 1, 'Seeded kept draft Resume draft control is missing');
     await resume.click();
     await page.waitForFunction(() => [...document.querySelectorAll('h2')].some(node =>
       ['Use the draft kept for later?', 'You picked up the draft kept for later'].includes(node.textContent.trim())),
@@ -248,7 +248,8 @@ run('editor', async review => {
     await starter.getByRole('button', {name:'Find commanders', exact:true}).click();
     await starter.getByRole('searchbox', {name:'Find a commander by name'}).fill('Marwyn');
     await starter.locator('.pcov-pick').filter({hasText:name}).click();
-    await starter.getByRole('heading', {name:'Available cards by role'}).waitFor();
+    await starter.getByText('Available cards by role', {exact:true}).click();
+    await starter.locator('.ccand-cards .ccand-group').first().waitFor();
     assert.match(await starter.locator('.ccand-cards').innerText(), /Llanowar Elves/);
     assert.equal(await starter.getByRole('button', {name:'Build from cards free tonight'}).count(), 0);
     await starter.getByRole('button', {name:'Use as commander', exact:true}).click();

@@ -1,5 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
 const path = require('node:path');
 const {run} = require('./common.js');
 const {deckBenchmark} = require('./deck-benchmark.js');
@@ -63,6 +64,48 @@ async function archives(review, page, owner, editBookmark = false) {
   assert.equal(await page.locator('#sec-owned').count(), 0);
 }
 
+async function checkDeckRecords(review, page, currentList) {
+  await open(review, page, '#/deck?id=' + HOME);
+  const more = page.getByRole('button', {name: 'More for this deck', exact: true});
+  await more.click();
+  await page.getByRole('menuitem', {name: 'Export & print', exact: true}).click();
+  const sheet = page.getByRole('dialog', {name: 'Export & print'});
+  const copy = sheet.getByRole('button', {name: 'Copy decklist', exact: true});
+  assert.match(await copy.getAttribute('class'), /btn-primary/);
+  const extras = sheet.locator('details');
+  assert.equal(await extras.evaluate(node => node.open), false);
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async text => { window.testClipboard = text; };
+    window.print = () => {
+      window.testPrint = document.querySelector('.print-sheet pre').innerText;
+      window.dispatchEvent(new Event('afterprint'));
+    };
+  });
+  await copy.click();
+  assert.equal((await page.evaluate(() => window.testClipboard)).trimEnd(), currentList);
+  const [file] = await Promise.all([page.waitForEvent('download'),
+    sheet.getByRole('button', {name: 'Download decklist'}).click()]);
+  assert.equal(file.suggestedFilename(), 'commander-woodland-council-target.txt');
+  const saved = await fs.readFile(await file.path(), 'utf8');
+  assert.equal(saved.trimEnd(), currentList);
+  await extras.locator('summary').click();
+  await extras.getByRole('button', {name: 'Copy with categories', exact: true}).waitFor();
+  await extras.getByRole('button', {name: 'Print play sheet', exact: true}).click();
+  assert.equal((await page.evaluate(() => window.testPrint)).trimEnd(), currentList);
+  await sheet.getByRole('button', {name: 'Close', exact: true}).click();
+  await more.click();
+  await page.getByRole('menuitem', {name: 'History', exact: true}).click();
+  await page.locator('.history-open').first().click();
+  const revision = page.locator('dialog[open]');
+  const savedList = revision.locator('.history-compare');
+  assert.equal(await savedList.evaluate(node => node.open), false);
+  await savedList.locator('summary').click();
+  await savedList.getByRole('heading', {name: 'Commander', exact: true}).waitFor();
+  assert.match(await savedList.innerText(), /Forest/);
+  await revision.getByRole('button', {name: 'Open planned list as a draft'}).waitFor();
+  return {copied_and_downloaded_list: true, print_in_other_formats: true, saved_list_in_one_step: true};
+}
+
 async function addPersonalCopy(review, page, context, before) {
   const edit = () => review.readFixture(context, '/api/deck/edit?id=' + encodeURIComponent(PERSONAL));
   const revision = (await edit()).sha256;
@@ -75,11 +118,37 @@ async function addPersonalCopy(review, page, context, before) {
   const sheet = page.locator('dialog[open]');
   await sheet.getByLabel('Card name', {exact: true}).fill('Harmonize');
   await sheet.getByRole('button', {name: 'Find its printings'}).click();
+  assert.equal(await sheet.getByLabel('Language', {exact: true}).isVisible(), false);
   await post(page, '/api/collection/save', () => sheet.getByRole('button', {name: 'Add', exact: true}).click());
+  await open(review, page, '#/collection?space=user2');
+  const search = page.getByRole('searchbox', {name: 'Search', exact: true});
+  await search.fill('Harmonize');
+  await search.press('Enter');
+  await page.waitForFunction(() => new URLSearchParams(location.hash.split('?')[1]).get('q') === 'Harmonize');
+  const filters = page.getByRole('button', {name: 'Filter cards', exact: true});
+  const colour = page.locator('#collection-color');
+  assert.equal(await filters.getAttribute('aria-expanded'), 'false');
+  assert.equal(await colour.isVisible(), false, 'Detailed collection filters start folded');
+  await filters.click();
+  await colour.waitFor({state: 'visible'});
+  await filters.click();
+  await page.getByRole('link', {name: 'Card list', exact: true}).click();
+  await page.getByRole('searchbox', {name: 'Search the list', exact: true}).fill('Harmonize');
+  await page.getByRole('button', {name: /^View Harmonize/}).click();
+  await page.getByRole('button', {name: 'Edit copies', exact: true}).click();
+  assert.equal(await sheet.getByRole('spinbutton', {name: 'Copies', exact: true}).inputValue(), '1');
+  await sheet.getByRole('button', {name: 'One more', exact: true}).click();
+  await sheet.getByText('Condition, language, notes & location', {exact: true}).click();
+  await sheet.getByRole('combobox', {name: 'Language', exact: true}).selectOption('en');
+  await post(page, '/api/collection/save', () => sheet.getByRole('button', {name: 'Save', exact: true}).click());
+  const copies = (await review.readFixture(context, '/api/collection/rows?space=user2')).rows.filter(row => row.name === 'Harmonize');
+  assert.equal(copies.length, 1);
+  assert.equal(Number(copies[0].quantity), 2);
+  assert.equal(copies[0].language, 'en');
   await open(review, page, '#/deck?id=' + PERSONAL);
   const after = await readDeck(review, context, PERSONAL);
   const card = after.owned.rows.find(row => row.name === 'Harmonize');
-  assert.equal(card.owned, 1);
+  assert.equal(card.owned, 2);
   assert.equal(card.missing, 0);
   assert.equal(after.owned.totals.missing, before.owned.totals.missing - 1);
   assert((await banner.innerText()).includes(after.owned.totals.missing + ' missing from recorded copies'));
@@ -105,7 +174,7 @@ async function personalImport(review, page, text) {
 
 async function collectionAndVisits(review, page, space) {
   await open(review, page, '#/collection?space=' + space);
-  await page.getByRole('button', {name:'Manage collection', exact:true}).click();
+  await page.getByRole('button', {name:'Collection tools', exact:true}).click();
   const menu = page.getByRole('menu');
   await menu.getByRole('menuitem', {name:'Download collection (CSV)', exact:true}).waitFor();
   assert.equal(await menu.getByRole('menuitem', {name:/trade|loan/i}).count(), 0);
@@ -168,15 +237,34 @@ async function analysis(review, page, profile) {
   assert.match(verdicts, /Colour sources/);
   const readings = {verdicts};
   for (const id of ['h-curve', 'h-lands', 'h-colours', 'h-types']) {
-    readings[id] = await stats.locator('[aria-labelledby="' + id + '"]').innerText();
+    const panel = stats.locator('[aria-labelledby="' + id + '"]');
+    const fold = panel.locator('..').locator(':scope > summary');
+    if (id === 'h-curve') assert.equal(await panel.isVisible(), true);
+    else {
+      assert.equal(await panel.isVisible(), false);
+      await fold.click();
+    }
+    readings[id] = await panel.innerText();
     assert.match(readings[id], /\d/, 'Expected an actual measurement for ' + id);
+    if (id !== 'h-curve') await fold.click();
   }
-  const rules = stats.locator('[aria-labelledby="h-commander"]');
+  const commander = stats.locator('.commander-readiness');
+  const ruleDetails = commander.locator('.commander-rules');
+  assert.equal(await ruleDetails.evaluate(node => node.open), false);
+  assert.match(await commander.locator('.commander-brackets').innerText(), /Detected minimum/);
+  await ruleDetails.locator(':scope > summary').click();
+  const rules = ruleDetails.locator('[aria-labelledby="h-commander"]');
   readings.rules = await rules.locator('p').first().innerText();
   readings.bracket = await rules.locator('.formula').innerText();
   assert.match(readings.bracket, /Minimum bracket/);
+  await ruleDetails.locator(':scope > summary').click();
+  const lands = stats.locator('summary').filter({hasText: /^Land count$/});
+  await lands.click();
   readings.opening_lands = await stats.locator('.opening-lands').innerText();
   assert.match(readings.opening_lands, /%/);
+  await lands.click();
+  const more = stats.locator('summary').filter({hasText: /^More analysis$/});
+  await more.click();
   await stats.locator('summary').filter({hasText: /^Chance to draw$/}).click();
   const odds = stats.locator('[aria-labelledby="h-odds"]');
   await odds.getByRole('checkbox', {name: /Harmonize/}).check();
@@ -184,6 +272,9 @@ async function analysis(review, page, profile) {
   await odds.getByRole('spinbutton').fill('1');
   readings.opening_draw = await odds.locator('.odds-result').innerText();
   assert.match(readings.opening_draw, /7\.1%/);
+  await more.click();
+  const roles = stats.locator('summary').filter({hasText: /^Card types and roles$/});
+  await roles.click();
   const pool = stats.locator('.role-pool-part');
   await pool.locator('summary').click();
   await pool.getByRole('heading', {name: 'Ramp', exact: true}).waitFor();
@@ -195,6 +286,7 @@ async function analysis(review, page, profile) {
     assert.equal(await pool.getByText('Synthetic spare Elf').count(), 0);
   }
   await pool.locator('summary').click();
+  await roles.click();
   await stats.locator('.verdict-strip').scrollIntoViewIfNeeded();
   await page.screenshot({path: path.join(review.out, profile + '-analysis.png')});
   await cards.click();
@@ -204,8 +296,9 @@ async function analysis(review, page, profile) {
 async function compare(page, {keepIdea = false, testBaseline} = {}) {
   await page.getByRole('button', {name: 'Compare lists', exact: true}).click();
   const sheet = page.getByRole('dialog', {name: 'Saved list and proposed edit'});
-  const table = sheet.getByRole('table');
+  const table = sheet.getByRole('table', {name: 'Changes to cards and printings'});
   await table.waitFor();
+  assert.match(await sheet.locator('.proposal-mana').innerText(), /Lands 92 to 93 · average mana value/);
   assert.deepEqual(await table.getByRole('columnheader').allTextContents(), ['Section', 'Card', 'Saved list', 'Proposed edit']);
   const values = {};
   for (const name of ['Harmonize', 'Forest']) {
@@ -264,7 +357,7 @@ run('deck-evaluation', async review => {
   report.http_errors = [];
   const session = async profile => {
     review.select(profile);
-    const context = await review.context(SIZE);
+    const context = await review.context({...SIZE, acceptDownloads: true});
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
     review.observe(page, report.page_errors, report.http_errors);
@@ -318,7 +411,7 @@ run('deck-evaluation', async review => {
     ({context, page} = await session('matt'));
     await open(review, page, '#/deck?id=' + HOME);
     await page.getByRole('link', {name: 'Edit cards', exact: true}).click();
-    await page.getByRole('button', {name: 'Resume it', exact: true}).click();
+    await page.getByRole('button', {name: 'Resume draft', exact: true}).click();
     await page.getByRole('heading', {name: 'You picked up the draft kept for later'}).waitFor();
     assert.deepEqual(await compare(page, {keepIdea:true}), report.proposed);
     const idea = await readDeck(review, context, 'commander/woodland-variation');
@@ -334,12 +427,14 @@ run('deck-evaluation', async review => {
     assert.equal(changed.assembled.changed, true);
     assert.deepEqual(box(changed), packed);
     assert.equal(await archives(review, page, true), table);
+    report.deck_records = await checkDeckRecords(review, page, listText(changed.sections));
     report.unchanged_box = packed;
     assert.deepEqual(report.page_errors, []);
     assert.deepEqual(report.http_errors, []);
   } catch (error) {
     const sheet = page.locator('dialog[open]');
     report.stage = (await (await sheet.count() ? sheet : page.locator('#main')).innerText()).slice(-3000);
+    report.failure_line = error.stack?.match(/deck-evaluation\.js:(\d+:\d+)/)?.[1];
     throw error;
   } finally {
     await context.close();

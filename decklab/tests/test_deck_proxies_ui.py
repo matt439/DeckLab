@@ -19,9 +19,10 @@ SETUP = PAGE + """
   const sheet = () => document.querySelector('.proxy-sheet');
   const offersPrint = page => {
     const exports = openDeckExportSheet(page);
-    const offered = !!buttonText(exports.body, 'Print proxies for the Planned list');
+    const proxy = buttonText(exports.body, 'Print missing-card proxies');
+    if (proxy) assert.equal(proxy.closest('details').querySelector('summary').textContent, 'Printing and other formats');
     exports.close();
-    return offered;
+    return !!proxy;
   };
 """
 

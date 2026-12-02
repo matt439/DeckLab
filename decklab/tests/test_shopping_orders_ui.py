@@ -51,6 +51,9 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
           assert.equal(main.querySelector(".shop-order-add"), null);
           clear(main); const sheet = openOrder();
           assert.equal(field(sheet, "ordered_on").value, "", "Don't guess the date of an existing order");
+          assert(field(sheet, "notes").closest("details"));
+          assert(field(sheet, "cards_checks").closest("details").hidden, "Card options only apply after adding a card");
+          assert.equal(sheet.body.querySelector("[data-order-fulfils=1]").closest("details").getAttribute("open"), null);
           assert.equal(sheet.foot.querySelectorAll("button").some(button => button.textContent === "Save order"), false);
         """)
 
@@ -96,6 +99,7 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
           action(sheet, "Preview order").click(); await settle();
           assert.equal(writes.length, 0);
           assert(sheet.body.textContent.includes("Choose the ordered printing of Alpha"));
+          assert.equal(document.activeElement, button(sheet.body, "Printing…"));
           pickPrinting = async () => ({set: "tst", number: "3", finish: "foil"});
           button(sheet.body, "Printing…").click(); await settle();
           const copies = sheet.body.querySelector("[data-order-card-quantity=0]");

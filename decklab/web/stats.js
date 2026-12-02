@@ -66,7 +66,7 @@ function statsSection(data, disclosures = []) {
       el("h3", { class: "box-head", text: "Deck checks couldn't be worked out" }),
       el("p", { text: "The warnings at the top say why." }),
       el("div", { class: "actions" }, el("button", { type: "button", class: "btn", text: "Try again", onclick: () => route() }))));
-    add(section, disclosures);
+    add(section, [commanderReadiness(data), ...disclosures]);
     return section;
   }
   const notes = [];
@@ -74,26 +74,30 @@ function statsSection(data, disclosures = []) {
   if (st.unresolved && st.unresolved.length) {
     notes.push(`Left out of the stats (not Scryfall card names): ${st.unresolved.map((u) => `${u.qty} ${u.name}`).join(", ")}.`);
   }
-  add(section, [statsVerdict(st, data.summary), warningsBox([...notes, ...(st.warnings || [])], "About these checks"),
-    ...disclosures]);
-  const rules = st.commander ? commanderPanel(st, data.summary, data) : casualRulesPanel(st, data.summary);
+  const limitations = [...notes, ...(st.warnings || [])];
+  const limitationLabel = st.unresolved?.length ? "Some cards were left out of the checks" : "Check limitations";
+  const rules = casualRulesPanel(st, data.summary);
+  const casualProblems = casualRuleProblems(st, data.summary)?.length;
+  const table = commanderReadiness(data, st.commander ? commanderPanel(st, data.summary) : null);
+  const tableJump = table ? el("button", { type: "button", class: "btn btn-quiet", text: "At the Commander table",
+    onclick: () => jumpTo("h-commander-table") }) : null;
+  add(section, [statsVerdict(st, data.summary), limitations.length ? explain(limitationLabel, ...limitations) : null,
+    casualProblems ? rules : null, tableJump, ...disclosures, curvePanel(st), table]);
   const composition = compositionPanel(st, data);
-  section.append(el("div", { class: "panels" },
-    curvePanel(st),
-    rules,
-    landPanel(st, data),
-    colourPanel(st, data),
-    composition,
-    categoriesPanel(data),
-    st.sideboard && st.sideboard.count ? sideboardPanel(st) : null));
-  const details = [st.answers ? answersPanel(st.answers, composition.querySelector(".role-pool-part")) : null, drawOddsPanel(data),
-    tribesPanel(st), st.commander ? nearCombosPanel(data) : null, sourcesPanel(st)];
-  section.append(el("div", { class: "deck-check-detail" }, details.filter(Boolean).map(panel => {
-    const heading = panel.querySelector("h3");
-    heading.classList.add("sr-only");
-    return el("details", { class: "more" }, el("summary", { text: heading.textContent }), panel);
-  })));
+  const details = [landPanel(st, data), colourPanel(st, data), composition,
+    st.answers ? answersPanel(st.answers, composition.querySelector(".role-pool-part")) : null];
+  const other = [casualProblems ? null : rules, categoriesPanel(data),
+    st.sideboard?.count ? sideboardPanel(st) : null, drawOddsPanel(data), tribesPanel(st),
+    st.commander ? nearCombosPanel(data) : null, sourcesPanel(st)].filter(Boolean);
+  section.append(el("div", { class: "deck-check-detail" }, details.filter(Boolean).map(analysisDetail),
+    other.length ? el("details", { class: "more" }, el("summary", { text: "More analysis" }), other.map(analysisDetail)) : null));
   return section;
+}
+
+function analysisDetail(panel) {
+  const heading = panel.querySelector("h3");
+  heading.classList.add("sr-only");
+  return el("details", { class: "more analysis-detail" }, el("summary", { text: heading.textContent }), panel);
 }
 
 function casualRuleProblems(st, summary) {
@@ -196,12 +200,9 @@ function curvePanel(st) {
   const panel = el("section", { class: "panel wide", "aria-labelledby": "h-curve" },
     el("h3", { id: "h-curve", text: "Mana curve" }),
     // The average mana value is in the verdict strip above the panels (statsVerdict), so not here again.
-    el("div", { class: "tiles" },
-      tile("Creatures", num(curve.creatures), "copies"),
-      tile("Other spells", num(curve.noncreatures), "copies")),
     el("ul", { class: "legend", "aria-label": "Legend" },
-      el("li", {}, el("span", { class: "swatch", style: "background: var(--series-1)" }), "Creatures"),
-      el("li", {}, el("span", { class: "swatch", style: "background: var(--series-2)" }), "Other spells"),
+      el("li", {}, el("span", { class: "swatch", style: "background: var(--series-1)" }), plural(curve.creatures, "creature")),
+      el("li", {}, el("span", { class: "swatch", style: "background: var(--series-2)" }), plural(curve.noncreatures, "other spell")),
       curve.average_mv != null ? el("li", {}, el("span", { class: "swatch-line" }), "Average") : null),
     chart,
     detail);
@@ -501,6 +502,9 @@ function colourPanel(st, data) {
   for (const summary of rows) list.append(colourRow(summary, scaleMax));
   panel.append(list);
 
+  const lands = data ? shortColourLands(data) : null;        // deck-swaps.js: free dual lands for a short colour
+  if (lands) panel.append(lands);
+
   if (c.sources && c.sources.length) {
     // Each: what one copy is worth. An uncounted source is worth 0 (its note says why), and
     // cheap card draw has no one weight (it depends on the colour's share of the deck).
@@ -523,8 +527,6 @@ function colourPanel(st, data) {
       el("ul", { class: "sources-list" }, c.rules.map((r) => el("li", { text: r }))),
       c.definition ? el("p", { class: "sub", text: c.definition }) : null));
   }
-  const lands = data ? shortColourLands(data) : null;        // deck-swaps.js: free dual lands for a short colour
-  if (lands) panel.append(lands);
   const link = statsSourceCitation(st.sources, c.source);
   if (link) how.append(el("p", { class: "sub" }, "Source: ", link));
   panel.append(how);
@@ -989,7 +991,7 @@ function commanderRulesIncomplete(st) {
   return k.ok !== false && (k.ok !== true || k.identity?.checked === false || commanderUnknownCards(st).length > 0);
 }
 
-function commanderPanel(st, summary, data = null) {
+function commanderPanel(st, summary) {
   const k = st.commander;
   const br = k.bracket || {};
   const names = (list) => (list && list.length ? cardNames(list.map((x) => (typeof x === "string" ? { name: x } : x))) : null);
@@ -1042,9 +1044,7 @@ function commanderPanel(st, summary, data = null) {
       tutorFindings(br, target),
       target ? el("p", { class: "sub", text: `The deck aims for Bracket ${target}.` }) : null),
     commanderDataDisclosure(br));
-  const fixes = bracketFixesPart(data || { summary, stats: st }, 4);
   panel.append(threeComboFindings(k, "names"));
-  if (fixes) panel.append(fixes);
   panel.append(explain("What are the rules and brackets?", "A Commander deck has exactly 100 cards including the " +
     "commander, one copy of each card (basic lands excepted), and only cards within the commander's colours. Brackets " +
     "(1 to 5) describe how strong a deck is, so a table can match decks of similar power."));

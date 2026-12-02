@@ -86,7 +86,7 @@ function openCollectionSheet(cv, row = null, opts = {}) {
     ctx.inputs.quantity.setAttribute("aria-label", "Total owned copies of this printing");
     ctx.form.querySelector(".col-field-quantity").querySelector("label").textContent = "Total owned copies";
     if (editing) {
-      for (const key of ["condition", "language", "notes", "location"]) ctx.form.querySelector(`.col-field-${key}`).hidden = true;
+      ctx.details.hidden = true;
       ctx.location.input.disabled = true;
     }
     sheet.body.insertBefore(el("p", { class: "box box-info", text: editing
@@ -153,6 +153,13 @@ function colFields(ctx, row) {
   name.addEventListener("change", () => loadColPrintings(ctx, name.value));
   const field = (key, label, input, ...after) => el("label", { class: `field col-field-${key}`, for: input.id },
     el("span", { text: label }), input, ...after);
+  ctx.details = el("details", { class: "col-copy-details" },
+    el("summary", { text: "Condition, language, notes & location" }),
+    el("div", { class: "col-copy-fields" },
+      el("div", { class: "field col-field-condition" }, el("span", { text: "Condition" }), condition),
+      field("language", "Language", language),
+      field("notes", "Notes", ctx.inputs.notes),
+      colLocationField(ctx, ctx.row, id)));
   return el("div", { class: "col-fields" }, ctx.datalist, ctx.picture,
     el("div", { class: "col-field-name col-name-row" },
       field("name", "Card name", name),
@@ -166,10 +173,7 @@ function colFields(ctx, row) {
         el("button", { type: "button", class: "step", "aria-label": "One fewer", onclick: () => step(-1) }, "−"),
         quantity,
         el("button", { type: "button", class: "step", "aria-label": "One more", onclick: () => step(1) }, "+"))),
-    el("div", { class: "field col-field-condition" }, el("span", { text: "Condition" }), condition),
-    field("language", "Language", language),
-    field("notes", "Notes", ctx.inputs.notes),
-    colLocationField(ctx, ctx.row, id));
+    ctx.details);
 }
 
 /** Card names for the name box (the editor's search), a moment after typing stops. */

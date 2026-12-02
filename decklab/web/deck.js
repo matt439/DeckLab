@@ -28,7 +28,7 @@ let deckScreen = null;
 function showDeck(params, token) {
   const id = addressDeckId(params.get("id"));
   const view = deckViewOf(params);
-  const omit = DECK_TEST_PARTS.includes(view.part) ? "" : "&omit=matchups";
+  const omit = view.part === "matchups" ? "" : "&omit=matchups";
   load(`/api/deck?id=${encodeURIComponent(id)}&version=target${omit}`, token, (data) => {
     canonicalDeckAddress(data.summary.id);
     if (params.get("v") === "owned") history.replaceState(history.state, "", deckHref(data.summary.id) + "&part=legacy");
@@ -220,22 +220,34 @@ function revealTab(strip, button) {
 function deckTabParts(name, data, screen) {
   if (name === "cards") return cardsParts(data, screen);
   const checks = statsSection(data, [practiceSection(data), deckTestsDisclosure(data, screen)]);
-  return [checks, commanderReadiness(data), deckOpponentsSection(data)];
+  return [checks, deckOpponentsSection(data)];
 }
 
 function deckPartId(part) {
   return part === "opening" ? "sec-practice" : `sec-${part}`;
 }
 
-/** Reading saved results and engine capabilities can wait until the collector opens Deck tests. */
+/** Keep the two everyday actions together. Optional tests and older evidence open in place. */
 function deckTestsDisclosure(data, screen) {
   const details = el("details", { class: "more deck-tests" }, el("summary", { text: "Deck tests" }));
-  let loaded = false;
+  let loaded = false, advanced, changes, duels;
   screen.loadTests = () => {
-    if (loaded || !details.open || deckScreen !== screen || screen.view.tab !== "analysis" || !details.isConnected) return;
-    loaded = true;
-    add(details, [simulationPolicySummary(), runActivityButton(), gauntletSection(data), variantTestsSection(data), deckPodLink(data),
-      crosscheckSection(data), deckMatchupsPart(data)]);
+    if (!details.open || deckScreen !== screen || screen.view.tab !== "analysis" || !details.isConnected) return;
+    if (!loaded) {
+      loaded = true;
+      const edit = variantEditLink(data);
+      const pod = deckPodLink(data), crosscheck = crosscheckSection(data);
+      if (pod || crosscheck) advanced = el("details", { class: "more deck-other-tests" },
+        el("summary", { text: pod ? "Four-player and XMage tests" : "XMage cross-check" }), pod, crosscheck);
+      if (variantTestsVisible(data)) changes = deckTestHistory("Saved change tests", () => variantTestsSection(data));
+      const half = data.summary.id.startsWith(BOX_PREFIX);
+      if (!half) duels = deckTestHistory("Saved one-on-one matchups", () => deckMatchupsPart(data));
+      add(details, [el("div", { class: "actions" }, edit, runActivityButton()), gauntletSection(data),
+        changes?.node, advanced, duels?.node, half ? deckMatchupsPart(data) : null]);
+    }
+    if (screen.view.part === "tests") changes?.open();
+    if (screen.view.part === "matchups") duels?.open();
+    if (["pod", "crosscheck"].includes(screen.view.part) && advanced) advanced.open = true;
   };
   screen.tests = details;
   details.addEventListener("toggle", () => {
@@ -249,6 +261,19 @@ function deckTestsDisclosure(data, screen) {
     }
   });
   return details;
+}
+
+/** A bookmarked result opens its history immediately. Other visits defer the read. */
+function deckTestHistory(label, makeSection) {
+  const node = el("details", { class: "more" }, el("summary", { text: label }));
+  let loaded = false;
+  const load = () => {
+    if (!node.open || loaded || !node.isConnected) return;
+    loaded = true;
+    add(node, [makeSection()]);
+  };
+  node.addEventListener("toggle", load);
+  return { node, open() { node.open = true; load(); } };
 }
 
 /** Keep Back one step from the deck while maintaining links to the selected list and location. */
@@ -681,7 +706,7 @@ function printingWords(printings) {
   return printings.map((p) => `${one(p) || "any printing"} ×${p.qty}`).join(" · ");
 }
 
-/** The Cards tab leads with a built deck's list; a deck still being built shows its availability first. */
+/** Built decks show one availability line beside their list controls; other lists show the full build summary. */
 function cardsParts(data, screen) {
   screen.view.mode = cardsMode();
   const list = el("div", { class: "deck-cards", id: "sec-cards" });
@@ -697,7 +722,7 @@ function cardsParts(data, screen) {
   const built = data.summary.status === "built";
   const availability = availabilityBanner(data, screen);
   const box = deckAssemblySection(data);
-  return [built ? null : availability, heading, screen.cardsBar, list, built ? [box, availability] : null,
+  return [built ? null : availability, heading, screen.cardsBar, built ? availability : null, list, built ? box : null,
     guideSection(data),
     legacyAlternativeSection(data.legacy_alternative, { id: "sec-legacy", open: screen.view.part === "legacy", drafts: true }),
     keyCardsPart(data, total), data.summary.trial ? ptrDeckNotice(data) : null, built ? null : box,

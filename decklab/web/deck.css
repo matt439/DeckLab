@@ -89,8 +89,11 @@
   .deck-page-head > .deck-stripe { grid-row: 4; }
 }
 
-/* Availability stays below a built deck's list and the More menu can jump to it. */
-.deck-avail-fold { scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2)); }
+/* A built deck keeps its availability verdict with its list controls. */
+details.more.deck-avail-fold { margin: 0 0 var(--s-2); scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2)); }
+.deck-avail-fold > summary > span { min-width: 0; overflow-wrap: anywhere; }
+.deck-avail-result { font-weight: var(--fw-regular); color: var(--ink-2); }
+.deck-avail-result-warn { color: var(--warn-text); }
 .deck-avail { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); max-width: none; }
 .deck-avail.box { background: var(--surface); color: var(--ink); border-color: var(--border); border-radius: var(--r-control); box-shadow: none; }
 .deck-avail.box-warn .deck-avail-head b { color: var(--warn-text); }
@@ -120,10 +123,12 @@
   .deck-tabs > button { padding: 0 var(--s-2); }
 }
 .deck-section { padding-top: var(--s-5); scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2)); }
+#h-commander-table { scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2)); }
 .deck-section > h2 { margin-bottom: var(--s-3); }
-#sec-stats > .panel { margin-bottom: var(--s-4); }
+#sec-stats > .panel { margin-block: var(--s-4); }
 .deck-check-detail { margin-top: var(--s-4); }
-.deck-check-detail > details > .panel { margin-top: var(--s-2); }
+.analysis-detail > .panel { margin-top: var(--s-2); }
+.deck-check-detail > details > .analysis-detail { margin-inline-start: var(--s-3); }
 .deck-section .sub { color: var(--ink-2); font-size: var(--fs-sm); }
 .deck-section > h3 { margin-top: var(--s-4); }
 .deck-section-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--s-2); margin-bottom: var(--s-3); }
@@ -376,7 +381,9 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
 .commander-brackets dt { color: var(--ink-2); font-size: var(--fs-sm); }
 .commander-brackets dd { margin: 0; font-weight: var(--fw-semibold); }
 .commander-brackets dd p { margin: 0; font-weight: var(--fw-regular); }
-.commander-night h3 { margin-top: 0; }
+.commander-brackets dd .status { margin-top: var(--s-1); white-space: normal; }
+.commander-effect-counts { display: block; font-weight: var(--fw-regular); }
+.commander-readiness :is(#commander-effects, #h-commander) { scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2)); }
 .commander-night-rules { white-space: pre-wrap; overflow-wrap: anywhere; }
 .commander-night-comparison { font-weight: var(--fw-semibold); }
 

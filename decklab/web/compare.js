@@ -5,7 +5,7 @@
  * changes either deck. The way in is a deck page's More, "Compare with…" (openCompareChooser), which lists the
  * other decks the viewer sees (GET /api/decks), saved revisions and published precons.
  *
- * Below the stats, list differences count cards by name within each section and label listed printings separately.
+ * List differences count cards by name within each section and label listed printings separately.
  * Then the cards both lists use (compareShared: GET /api/compare/shared, whose copies the pool can
  * cover for both come only to a viewer who may see the space's collection) and the latest Forge simulation
  * between them (from the first deck's matchups), each fetched after the stats show, with its own Try again.
@@ -66,8 +66,7 @@ function compareDraw(sides) {
   const swap = compareAddress(compareSideOf(b), compareSideOf(a));
   add($("#main"), [
     pageHead({ crumb: anchor ? [deckHref(anchor.summary.id, anchor.version), anchor.summary.title] : null, title: routeH1("compare"),
-      description: baseline ? "Compare the lists and their stats using current card data."
-        : "Compare stats, list differences, shared cards and the latest Forge result between these lists.",
+      description: baseline ? "Stats use current card data for both lists." : null,
       primary: el("button", { type: "button", class: "btn", text: "List differences",
         "aria-controls": "h-compare-differences", onclick: () => jumpTo("h-compare-differences") }),
       more: [{ label: "Swap sides", href: swap },
@@ -75,11 +74,11 @@ function compareDraw(sides) {
     el("div", { class: "compare-heads" }, sides.map((d, i) => compareHead(d, labels[i], sides, i))),
     warningsBox(compareNotes(sides, labels), "About these stats"),
     compareBrief(sides, labels),
+    compareDifferences(sides, labels),
     compareDeltaPart(sides, labels),
     compareCurves(sides, labels),
     compareColours(sides, labels),
     compareTypes(sides, labels),
-    compareDifferences(sides, labels),
     baseline ? null : compareShared(sides, labels),
     baseline ? null : compareHeadToHead(sides)]);
   drawCharts();

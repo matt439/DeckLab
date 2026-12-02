@@ -24,8 +24,11 @@ function commanderNightPart(data) {
     ? `This deck's target Bracket ${target} is within the recorded venue range.`
     : `This deck's target Bracket ${target} is outside the recorded venue range.`;
   else if (!target) comparison = "This deck has no target bracket recorded.";
-  return el("div", { class: "commander-night" },
-    el("h3", { text: night.name }),
+  const outsideRange = target && low != null && (target < low || target > high);
+  if (aim && outsideRange) comparison += " The deck's target is outside the recorded venue range.";
+  const differs = outsideRange || (target && aim && target !== aim);
+  return el("details", { class: "more commander-night" },
+    el("summary", {}, night.name, differs ? el("span", { class: "sub", text: " · Check bracket aim" }) : null),
     night.venue ? el("p", { class: "sub", text: `Venue: ${night.venue}` }) : null,
     el("p", { text: aim ? `Household aim: Bracket ${aim}. ${range}` : `No household target recorded. ${range}` }),
     comparison ? el("p", { class: "commander-night-comparison", text: comparison }) : null,

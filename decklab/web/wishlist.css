@@ -10,9 +10,6 @@
 .wishlist-message:empty { display: none; }
 .wishlist-message { margin: var(--s-3) 0; color: var(--ink-2); font-size: var(--fs-sm); }
 .wishlist-count { font-size: var(--fs-lg); margin: var(--s-4) 0 var(--s-3); }
-.wishlist-deck-chip { text-decoration: none; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wishlist-deck-chip:hover { text-decoration: underline; }
-@media (pointer: coarse) { .wishlist-deck-chip { min-height: var(--tap); } }
 @media (max-width: 599px) { .wishlist-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* A card's sheet. */
@@ -29,6 +26,7 @@
 .wishlist-short a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .wishlist-sheet { display: grid; gap: var(--s-4); }
 .wishlist-sheet textarea { width: 100%; }
+.wishlist-sheet > .wishlist-source-edit { margin-top: 0; }
 .wishlist-printing-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); }
 .wishlist-printing-words { font-variant-numeric: tabular-nums; font-size: var(--fs-sm); }
 @media (min-width: 600px) { .wishlist-sheet-pic img { width: 146px; } }

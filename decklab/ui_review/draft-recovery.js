@@ -40,6 +40,9 @@ run('draft-recovery', async review => {
     const saved = await download('target', 'casual/safari-fixture');
     assert.equal(saved.kept.content.fields.player, 'wife');
     assert.equal(saved.kept.content.prose.notes, 'Private former player draft');
+    const olderNotes = page.getByText('Your original accessory notes', {exact:true});
+    assert.equal(await olderNotes.evaluate(node => node.parentElement.open), false);
+    await olderNotes.click();
     const oldNotes = await downloadFile('Download accessory notes (JSON)', 'decklab-accessory-notes.json');
     assert.deepEqual(oldNotes.notes, [{id:'fixture-box', name:'Box', notes:"Former owner's accessory note"}]);
 
@@ -55,6 +58,7 @@ run('draft-recovery', async review => {
     assert.equal(other.profile, 'matt');
     assert(!JSON.stringify(other).includes('Private former player draft'));
     assert(!JSON.stringify(other).includes('Browser-only test note'));
+    await olderNotes.click();
     const collectorNotes = await downloadFile('Download accessory notes (JSON)', 'decklab-accessory-notes.json');
     assert.deepEqual(collectorNotes.notes, [{id:'fixture-sleeves', name:'Sleeves', notes:"Collector's original note"}]);
     assert.deepEqual(errors, []);

@@ -64,7 +64,7 @@ function drawStorageMapContent(cv) {
     el("div", { class: "col-map-overview-head" },
       el("h2", { text: "Expected loose cards" }),
       el("strong", { class: "col-map-total", text: storageMapCount(total) })),
-    el("p", { class: "sub", text: "Open a section to count its cards or follow up on differences." }));
+    el("p", { class: "sub", text: "Open a section to see its cards." }));
   const unplaced = [];
   for (const { name, sections: places, capacity } of containers) {
     const items = groups.get(name) || [];
@@ -85,7 +85,7 @@ function drawStorageMapContent(cv) {
       item.quantity == null ? item.label : `${item.label} (${storageMapCount(item.quantity)})`).join(" · ") }));
   content.append(intro);
   if (!containers.length && !sections.length) {
-    content.append(el("p", { class: "box box-info", text: "There are no recorded sections to audit." }));
+    content.append(el("p", { class: "box box-info", text: "No storage sections are recorded." }));
   }
   for (const [container, items] of [...unplaced, ...groups]) {
     content.append(el("section", {},
@@ -151,9 +151,8 @@ function storageMapAuditStatus(audit) {
 function storageMapButton(cv, section, bar) {
   const name = el("span", { class: "col-map-section-name", text: section.label });
   const count = el("span", { class: "col-map-section-count", text: storageMapCount(section.quantity) });
-  const status = section.auditable === false && !storageAuditNeedsReview(section.audit)
-    ? ["Audit unavailable"] : storageMapAuditStatus(section.audit);
-  if (section.auditable === false && status[0] !== "Audit unavailable") status.push("Audit unavailable");
+  const status = section.audit ? storageMapAuditStatus(section.audit) : [];
+  if (section.auditable === false) status.push("Audit unavailable");
   return el("button", { type: "button", class: "col-map-section",
     "data-colour": section.colour, "data-section": section.id,
     "aria-label": [storageMapPlace(section), section.label, count.textContent, ...status].filter(Boolean).join(", "),
@@ -169,7 +168,7 @@ function storageMapSheetHere(ctx) {
   return storageMapHere(ctx.cv) && !ctx.sheet.closed && ctx.sheet.dialog.getAttribute("open") !== null && ctx.content.isConnected;
 }
 
-function openStorageMapSection(cv, section, trigger) {
+function openStorageMapSection(cv, section, trigger, { auditOpen = false } = {}) {
   if (!storageMapHere(cv) || cv.busy || cv.mapSheet || !trigger.isConnected ||
       !cv.mapContent.contains(trigger) || !cv.mapSections.includes(section)) return;
   const sheet = colOpenSheet(section.label, { wide: true, onClose: () => {
@@ -182,7 +181,7 @@ function openStorageMapSection(cv, section, trigger) {
     button?.focus();
   } });
   cv.mapSheet = sheet;
-  const ctx = { cv, sheet, id: section.id, busy: false,
+  const ctx = { cv, sheet, id: section.id, busy: false, auditOpen,
     status: el("div", { class: "col-sheet-message", "aria-live": "polite" }),
     content: el("div", { class: "col-map-detail" }) };
   sheet.body.append(ctx.status, ctx.content);
@@ -248,14 +247,40 @@ function drawStorageMapDetail(ctx) {
   ctx.sheet.heading.textContent = section.label;
   clear(ctx.content).append(
     el("p", { class: "sub", text: [storageMapPlace(section), `${storageMapCount(section.quantity)} expected`].filter(Boolean).join(" · ") }));
-  if (canAudit || canScan) ctx.content.append(storageMapCheckOptions(ctx, canAudit, canScan));
-  ctx.content.append(storageMapAuditHistory(ctx, section.audit));
+  if (canAudit || canScan || section.audit) {
+    const inspection = el("details", { class: "col-map-check", open: ctx.auditOpen || ctx.saved || false },
+      el("summary", {}, el("strong", { text: "Audit section" }),
+        section.audit ? el("span", { class: "sub", text: storageMapAuditStatus(section.audit).join(" · ") }) : null),
+      canAudit || canScan ? storageMapCheckOptions(ctx, canAudit, canScan) : null,
+      storageMapAuditHistory(ctx, section.audit));
+    ctx.content.append(inspection);
+  }
+  if (Array.isArray(rows)) ctx.content.append(storageMapContents(rows));
   if (message) storageMapReport(ctx, message, "info");
-  if (!canAudit && rows?.length && !ctx.saved) ctx.content.append(
-    el("h3", { text: "Expected cards" }),
-    el("ul", { class: "col-map-differences" }, rows.map(row => el("li", {}, storageMapRowIdentity(row),
-      el("span", { class: "sub", text: storageMapExpected(row) })))));
   storageMapSheetActions(ctx);
+}
+
+/** The expected locations and loose quantities are useful without starting a count. */
+function storageMapContents(rows) {
+  const list = el("ul", { class: "col-map-differences" });
+  const empty = el("p", { class: "sub", role: "status" });
+  const search = rows.length > 1 ? el("input", { type: "search", "aria-label": "Find in this section",
+    placeholder: "Card name, printing or location", oninput: event => draw(event.currentTarget.value) }) : null;
+  const entries = rows.map(row => ({
+    words: [row.name, storageMapRowPrinting(row), row.location].filter(Boolean).join(" ").toLocaleLowerCase(),
+    line: el("li", {}, storageMapRowIdentity(row), el("span", { class: "sub", text: storageMapExpected(row) })),
+  }));
+  function draw(query = "") {
+    const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    const matching = entries.filter(entry => words.every(word => entry.words.includes(word)));
+    clear(list).append(...matching.map(entry => entry.line));
+    list.hidden = !matching.length;
+    empty.textContent = matching.length ? "" : rows.length ? "No cards match that search." : "No cards are expected here.";
+  }
+  draw();
+  return el("section", { class: "col-map-contents" }, el("h3", { text: "Expected cards" }),
+    search ? el("label", { class: "field" }, el("span", { text: "Find in this section" }), search) : null,
+    list, empty);
 }
 
 function storageMapCheckHere(ctx, trigger) {
@@ -270,7 +295,10 @@ function storageMapCheckOptions(ctx, canAudit, canScan) {
     options.append(el("div", {}, el("button", { type: "button", class: "btn btn-secondary", text: label,
       "aria-describedby": describedBy, onclick: event => {
         const trigger = event.currentTarget;
-        if (storageMapCheckHere(ctx, trigger) && [...document.querySelectorAll("dialog[open]")].at(-1) === ctx.sheet.dialog) choose(trigger);
+        if (storageMapCheckHere(ctx, trigger) && [...document.querySelectorAll("dialog[open]")].at(-1) === ctx.sheet.dialog) {
+          ctx.auditOpen = true;
+          choose(trigger);
+        }
       } }), el("p", { id: describedBy, class: "sub", text: description })));
   };
   if (canAudit) addOption("manual", "Count by hand", "Review your counts and save a dated audit with any differences.",
@@ -280,7 +308,7 @@ function storageMapCheckOptions(ctx, canAudit, canScan) {
     canAudit ? "Review and save the count." : "Closing clears this temporary difference report.",
   ].join(" "),
     trigger => scanStorageMapSection(ctx, trigger));
-  return el("section", { class: "col-map-check" }, el("h3", { text: "Check this section" }), options);
+  return options;
 }
 
 function scanStorageMapSection(ctx, trigger) {

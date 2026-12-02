@@ -1,10 +1,11 @@
 """A cached published precon and a saved trial from before retirement."""
 import json
+import time
 from types import SimpleNamespace
 
 
 def seed(fixture):
-    from decklab.lib import sealed
+    from decklab.lib import precon_coverage, sealed
 
     cache = fixture.root / "decklab/data/mtgjson"
     name, code, file = "Woodland Study", "SFT", "WoodlandStudy_SFT"
@@ -14,10 +15,14 @@ def seed(fixture):
     board = [dict(name=card, setCode=code, number=number, count=count) for card, number, count in cards]
     deck = dict(name=name, code=code, type=kind, mainBoard=board, sealedProductUuids=[product])
     box = dict(name=name, fixed=[], random=[], other=[])
+    now = time.time()
+    coverage = {"version": precon_coverage.VERSION, "archive_at": now,
+                "decks": {file: precon_coverage._entry(deck, now)}}
     for path, contents in [
         ("SetList.json", {"data": [{"name": "Fixture Set", "code": code}]}),
         ("DeckList.json", {"meta": {"date": "2000-01-01"}, "data": [entry]}),
         (f"decks/{file}.json", {"data": deck}),
+        (precon_coverage.INDEX, coverage),
         (f"sealed/{code}.json", {"version": sealed.VERSION, "products": {product: box}, "decks": []}),
     ]:
         target = cache / path

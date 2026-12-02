@@ -19,7 +19,7 @@ Loaded after version.js and before app.js, whose route() calls showSettings(). N
 
 const SIM_MODE_WORDS = [["admins", "Only admins"], ["everyone", "Anyone"], ["paused", "Paused"]];
 
-/** Static help contains no account, inventory or saved-deck reads. */
+/** Help shows the available recovery tasks and a reference glossary. Reads start on demand. */
 function showTerminology() {
   setTitle(routeFor("help").title);
   const words = [
@@ -49,21 +49,20 @@ function showTerminology() {
   ];
   const main = clear($("#main"));
   add(main, [pageHead({ title: routeH1("help") }),
-    el("section", {class: "panel"}, el("dl", {}, words.map(([term, meaning]) =>
-      [el("dt", {}, el("strong", {text: term})), el("dd", {}, meaning)])),
-    el("p", {}, el("a", {href: "#/library", text: "Back to Decks"}))),
+    state.profile ? recoverDeckDrafts() : null,
     el("section", { class: "panel", "aria-labelledby": "help-game-history" },
       el("h2", { id: "help-game-history", text: "Game history" }),
       el("p", { text: "Save a copy of the recorded duels, Commander pods and sideboard plans you can see." }),
-      gameHistoryDownload()), state.profile ? recoverDeckDrafts() : null,
-    state.profile && ownSpace() === HOME_SPACE ? originalKitNotesDownload() : null]);
+      gameHistoryDownload()),
+    state.profile && ownSpace() === HOME_SPACE ? originalKitNotesDownload() : null,
+    el("details", { class: "panel more" }, el("summary", { text: "Deck Lab terms" }),
+      el("dl", {}, words.map(([term, meaning]) => [el("dt", {}, el("strong", { text: term })), el("dd", {}, meaning)])))]);
   afterRender();
 }
 
 function originalKitNotesDownload() {
   const profile = state.profile.id;
-  return el("section", { class: "panel", "aria-labelledby": "help-kit-notes" },
-    el("h2", { id: "help-kit-notes", text: "Your original accessory notes" }),
+  return el("details", { class: "panel more" }, el("summary", { text: "Your original accessory notes" }),
     el("p", { text: "Download notes on accessories that belonged to you before the household kit was combined." }),
     viewerDownload("Download accessory notes (JSON)", "Accessory notes",
       `/api/accessories/original-notes?profile=${encodeURIComponent(profile)}`, data => {
@@ -82,7 +81,7 @@ function recoverDeckDrafts() {
   const panel = el("section", { class: "panel", "aria-labelledby": "help-drafts" },
     el("h2", { id: "help-drafts", text: "Your deck drafts" }),
     el("p", { text: "Recover your unsaved card lists and notes, including drafts for decks you can no longer edit." }));
-  const open = el("button", { type: "button", class: "btn btn-quiet", text: "Recover a deck draft", onclick: choose });
+  const open = el("button", { type: "button", class: "btn btn-secondary", text: "Recover a deck draft", onclick: choose });
   panel.append(open);
   const current = () => state.profile === profile && routeToken === token && location.hash === hash && panel.isConnected;
   async function choose() {

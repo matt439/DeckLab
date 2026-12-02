@@ -120,13 +120,19 @@ function availabilityBanner(data, screen) {
   const buying = screen?.data === data
     ? [findAndBuyLink(data), checklistButton(() => deckScreen === screen, data)].filter(Boolean) : [];
   if (!sees && !buying.length) return null;
-  const content = sees ? availabilitySummary(data, buying)
-    : el("div", { class: "deck-avail deck-avail-plain" }, buying);
-  return built ? el("details", { class: "more deck-avail-fold", id: "sec-collection-availability" },
-    el("summary", { text: "Collection availability" }), content) : content;
+  if (sees) return availabilitySummary(data, buying, built);
+  const content = el("div", { class: "deck-avail deck-avail-plain" }, buying);
+  return built ? foldedAvailability(content) : content;
 }
 
-function availabilitySummary(data, buying) {
+function foldedAvailability(content, verdict = "", kind = "") {
+  return el("details", { class: "more deck-avail-fold", id: "sec-collection-availability" },
+    el("summary", {}, el("span", {}, "Collection availability", verdict ? el("span", {
+      class: `deck-avail-result deck-avail-result-${kind}`, text: ` · ${verdict}`,
+    }) : null)), content);
+}
+
+function availabilitySummary(data, buying, built = false) {
   const a = deckAvailability(data.owned);
   const needsMain = deckNeedsMainCards(data);
   const assembled = data.assembled || data.summary.assembled;
@@ -166,10 +172,11 @@ function availabilitySummary(data, buying) {
         onclick: () => openDeckTab("cards", { filter, to: "sec-cards" }) });
     }
   }
-  return el("section", { class: `deck-avail box box-${kind}`, "aria-label": "Deck list availability" },
+  const content = el("section", { class: `deck-avail box box-${kind}`, "aria-label": "Deck list availability" },
     el("div", { class: "deck-avail-text" },
-      el("p", { class: "deck-avail-head", role: "status" }, el("b", { text: verdict })),
+      built ? null : el("p", { class: "deck-avail-head", role: "status" }, el("b", { text: verdict })),
       counts.length ? el("p", { class: "sub deck-avail-more", text: counts.join(" · ") }) : null,
       a?.confirmed && a.here + a.coming + a.missing > 0 ? el("p", { class: "sub", text: "Basic lands are outside this count." }) : null),
     buying, action, a?.confirmed && a.coming ? incomingBannerSources(data.owned) : null);
+  return built ? foldedAvailability(content, verdict, kind) : content;
 }

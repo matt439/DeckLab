@@ -87,6 +87,7 @@ function drawUpgradeChecklist(view, saved, seed = []) {
   const here = () => current() && sheet.body.contains(root);
   const active = node => here() && !view.busy && !confirming && sheet.dialog.contains(node);
   let baseline = saved, rows = saved.rows.map(row => ({ ...row })), conflict = false, confirming = false;
+  let returnFocus;
   const title = el("input", { type: "text", value: saved.title, maxlength: 300, autocomplete: "off" });
   const names = el("textarea", { rows: 3, placeholder: "Arcane Signet", spellcheck: "false" });
   const list = el("ul", { class: "upgrade-checklist-rows", "aria-label": "Cards to check" });
@@ -96,10 +97,16 @@ function drawUpgradeChecklist(view, saved, seed = []) {
   const buyList = el("textarea", { readonly: true, rows: 3, spellcheck: "false" });
   const field = (label, control) => el("label", { class: "field" }, el("span", { text: label }), control);
   const buyField = field("Buy list", buyList);
+  buyField.hidden = true;
   const addButton = el("button", { type: "button", class: "btn", text: "Add cards", onclick: event => {
     if (active(event.currentTarget) && addNames()) names.focus();
   } });
   const deckPicker = deck ? upgradeDeckCards(deck, active, addCopies) : null;
+  const addSummary = el("summary", {text: deck ? "Add more copies" : "Add copies or edit name"});
+  const moreCopies = el("details", {class: "more upgrade-checklist-add", open: !rows.length && !seed.length}, addSummary,
+    deck && deckPicker ? el("p", {class: "sub", text: `Choose copies from the ${listName(deck.version, true)}.`}) : null,
+    deckPicker, deck ? null : field("Deck name (optional)", title), field("Card names, one copy per line", names),
+    el("div", {class: "actions"}, addButton));
   const reload = el("button", { type: "button", class: "btn", text: "Reload saved checklist", hidden: true,
     onclick: event => { if (active(event.currentTarget) && conflict) reloadSaved(); } });
   const copy = el("button", { type: "button", class: "btn", text: "Copy buy list", onclick: copyBuys });
@@ -116,10 +123,11 @@ function drawUpgradeChecklist(view, saved, seed = []) {
   function sync() {
     const counts = { check: 0, set_aside: 0, buy: 0 };
     for (const row of rows) counts[row.choice]++;
-    totals.textContent = rows.length
-      ? `${counts.check} to check · ${counts.set_aside} set aside · ${counts.buy} to buy` : "";
+    totals.textContent = [["check", "to check"], ["set_aside", "set aside"], ["buy", "to buy"]]
+      .filter(([choice]) => counts[choice]).map(([choice, text]) => `${counts[choice]} ${text}`).join(" · ");
     buyList.value = upgradeBuyText(rows);
-    buyField.hidden = copy.hidden = !counts.buy;
+    copy.hidden = !counts.buy;
+    if (!counts.buy) buyField.hidden = true;
     reload.hidden = !conflict;
     title.disabled = names.disabled = addButton.disabled = view.busy;
     if (deckPicker) deckPicker.disabled = view.busy;
@@ -144,7 +152,9 @@ function drawUpgradeChecklist(view, saved, seed = []) {
           if (!active(event.currentTarget)) return;
           rows.splice(index, 1);
           clear(message); drawRows(); sync();
-          (list.children[Math.min(index, rows.length - 1)]?.querySelector("button") || names).focus();
+          const next = list.children[Math.min(index, rows.length - 1)]?.querySelector("button");
+          if (!next) moreCopies.open = true;
+          (next || names).focus();
         } });
       list.append(el("li", {}, el("strong", { text: row.name }), select, remove));
     }
@@ -176,10 +186,15 @@ function drawUpgradeChecklist(view, saved, seed = []) {
     if (!active(event.currentTarget) || conflict || !dirty()) return;
     if (!upgradeSingleLine(title.value.trim())) {
       message.textContent = "Use a deck name of up to 150 characters. Remove any tabs or control characters.";
+      moreCopies.open = true;
       title.focus();
       return;
     }
-    if (names.value.trim() && !addNames()) return;
+    if (names.value.trim() && !addNames()) {
+      moreCopies.open = true;
+      names.focus();
+      return;
+    }
     view.busy = true;
     clear(message); sync();
     try {
@@ -187,6 +202,7 @@ function drawUpgradeChecklist(view, saved, seed = []) {
       if (!here()) return;
       baseline = result;
       title.value = result.title; rows = result.rows.map(row => ({ ...row }));
+      if (!deck) context.textContent = result.title;
       drawRows();
     } catch (error) {
       if (!here()) return;
@@ -218,9 +234,13 @@ function drawUpgradeChecklist(view, saved, seed = []) {
     const text = buyList.value;
     try {
       await navigator.clipboard.writeText(text);
-      if (here() && !confirming && buyList.value === text) message.textContent = "Buy list copied.";
+      if (here() && !confirming && buyList.value === text) {
+        buyField.hidden = true;
+        message.textContent = "Buy list copied.";
+      }
     } catch (_) {
       if (!here() || confirming || buyList.value !== text) return;
+      buyField.hidden = false;
       buyList.focus(); buyList.select();
       message.textContent = "Buy list selected. Use your device’s Copy action.";
     }
@@ -228,11 +248,10 @@ function drawUpgradeChecklist(view, saved, seed = []) {
   function edit() { if (here()) { clear(message); sync(); } }
   title.addEventListener("input", edit);
   names.addEventListener("input", edit);
-  add(root, [deck ? el("p", { text: deck.summary.title }) : null,
-    el("p", { class: "sub", text: "Save to your private checklist and resume on another device. Each row tracks one physical copy." }),
-    deck && deckPicker ? el("p", { class: "sub", text: `Choose copies from the ${listName(deck.version, true)}.` }) : null,
-    deckPicker, deck ? null : field("Deck name (optional)", title), field("Card names, one copy per line", names),
-    el("div", { class: "actions" }, addButton), progress, message, reload, totals, buyField, list]);
+  const context = el("p", {class: "upgrade-checklist-title", text: deck?.summary.title || saved.title});
+  title.addEventListener("input", () => { context.textContent = title.value.trim(); });
+  add(root, [context, el("p", {class: "sub", text: "Each row is one copy. Save to resume on another device."}),
+    totals, list, moreCopies, buyField, progress, message, reload]);
   clear(sheet.body).append(root);
   clear(sheet.foot).append(close, copy, save);
   const discardPanel = el("div", { class: "sheet-body", hidden: true },
@@ -240,7 +259,7 @@ function drawUpgradeChecklist(view, saved, seed = []) {
   const keep = el("button", { type: "button", class: "btn btn-primary", text: "Keep editing", onclick: () => {
     if (!here() || !confirming) return;
     confirming = false; discardPanel.hidden = true; root.hidden = sheet.foot.hidden = false;
-    (deck ? names : title).focus();
+    (returnFocus?.isConnected ? returnFocus : addSummary).focus();
   } });
   discardPanel.append(el("div", { class: "actions" }, keep,
     el("button", { type: "button", class: "btn btn-discard", text: "Discard changes", onclick: event => {
@@ -251,6 +270,7 @@ function drawUpgradeChecklist(view, saved, seed = []) {
     if (!here()) return true;
     if (view.busy) return false;
     if (!dirty()) return true;
+    returnFocus = document.activeElement;
     confirming = true; root.hidden = sheet.foot.hidden = true; discardPanel.hidden = false;
     keep.focus(); return false;
   };

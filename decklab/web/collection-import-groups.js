@@ -80,12 +80,13 @@ function colImportPrinting(row) {
 }
 
 /** Each source line keeps its exact printing and quantity together at phone widths. */
-function colImportPreviewTable(sources) {
+function colImportPreviewTable(sources, showLine = true) {
   return el("div", {class: "col-import-table", role: "region", "aria-label": "Card import preview", tabindex: 0},
     el("table", {class: "data"}, el("thead", {}, el("tr", {},
-      ["Line", "Card and printing", "Qty"].map(text => el("th", {scope: "col", text})))),
+      showLine ? el("th", {scope: "col", class: "col-import-line", text: "Line"}) : null,
+      el("th", {scope: "col", text: "Card and printing"}), el("th", {scope: "col", text: "Qty"}))),
     el("tbody", {}, sources.map(({row, line, problem}) => el("tr", {class: problem !== null ? "col-problem" : null},
-      el("td", {text: String(line ?? "–")}),
+      showLine ? el("td", {text: String(line ?? "–")}) : null,
       el("td", {}, el("strong", {text: row.name || "Name not recorded"}),
         el("span", {text: colImportPrinting(row)}), el("small", {text: colRowFacts(row)}),
         problem !== null ? el("span", {text: problem || "Problem row"}) : null),
@@ -108,8 +109,9 @@ function drawImportGroups(ctx) {
   clear(ctx.area);
   if (!plan) {
     ctx.groupReview = null;
-    ctx.area.append(el("p", {class: "box box-warn", text: "The source-set review is incomplete. Choose the file again before importing it."}));
-    sheetActions(ctx.sheet, [{text: "Cancel", onclick: () => ctx.sheet.dismiss()}]);
+    const retry = ctx.scanned ? "Go back to the scanned list and review it again." : "Choose the file again before importing it.";
+    ctx.area.append(el("p", {class: "box box-warn", text: `The source-set review is incomplete. ${retry}`}));
+    sheetActions(ctx.sheet, [colImportBack(ctx)]);
     return;
   }
   const review = ctx.groupReview = {preview, ids: new Set(previous), controls: new Map(),
@@ -160,14 +162,15 @@ function drawImportGroupOutcome(ctx, review) {
     el("ul", {class: "col-import-source-list", tabindex: 0, "aria-label": "Every excluded source row"},
       plan.excluded_rows.map(colImportSourceItem))));
   if (plan.problems.length) review.outcome.append(el("p", {class: "box box-warn", text:
-    `${plural(plan.problems.length, "remaining problem row")} must be resolved. Open the source sets to leave them out, or fix the file and choose it again.`}));
+    `${plural(plan.problems.length, "remaining problem row")} must be resolved. Open the source sets to leave them out, or `
+    + (ctx.scanned ? "go back to the scanned list to fix them." : "fix the file and choose it again.")}));
   if (plan.rows.length) review.outcome.append(el("h3", {text: "Retained source rows, before combining printings"}),
     colImportPreviewTable(plan.rows));
   if (!plan.adds.cards) review.outcome.append(emptyBox("Nothing remains to import with these choices.",
-    el("button", {type: "button", class: "btn", text: "Choose another file", onclick: () => {
+    ctx.input ? el("button", {type: "button", class: "btn", text: "Choose another file", onclick: () => {
       if (!ctx.busy && colImportGroupsHere(ctx, review)) ctx.input.click();
-    }})));
-  sheetActions(ctx.sheet, [{text: "Cancel", value: "cancel", onclick: () => ctx.sheet.dismiss()}, colScanBack(ctx),
+    }}) : null));
+  sheetActions(ctx.sheet, [colImportBack(ctx),
     {text: `Import ${plural(plan.adds.cards, "card")}`, kind: "primary", value: "import",
       disabled: ctx.busy || !!plan.problems.length || !plan.adds.cards, onclick: event => {
         if (event.currentTarget?.isConnected && ctx.sheet.foot.contains(event.currentTarget)

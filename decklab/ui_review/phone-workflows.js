@@ -226,7 +226,9 @@ async function historyDownload(review, page, result) {
   if (member) {
     assert.equal(await night.count(), 0, 'Public deck exposed household venue notes');
   } else {
-    await night.getByRole('heading', {name: 'Fixture Commander night'}).waitFor();
+    assert.match(await night.locator('summary').innerText(), /Fixture Commander night/);
+    assert.equal(await night.evaluate(node => node.open), false);
+    await night.locator('summary').click();
     const notes = await night.innerText();
     for (const fact of ['Fixture hall', 'Bracket 2', 'Brackets 1–3', 'Discuss optional rules before play.']) {
       assert(notes.includes(fact), 'Commander checks omitted ' + fact);

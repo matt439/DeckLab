@@ -136,7 +136,7 @@ function buildViewer() {
   d.flip = el("button", { type: "button", class: "viewer-btn viewer-flip", "aria-pressed": "false", hidden: true,
     onclick: () => flipViewer() }, "Flip");
   d.textBtn = el("button", { type: "button", class: "viewer-btn viewer-text-btn", "aria-pressed": "false",
-    "aria-controls": "viewer-text", onclick: () => toggleViewerText() }, "Text");
+    "aria-controls": "viewer-text", onclick: () => toggleViewerText() }, "Rules");
   d.close = el("button", { type: "button", class: "viewer-btn viewer-close", "aria-label": "Close", onclick: () => closeViewer() },
     arrow("M6 6l12 12M18 6L6 18"));
   d.prev = el("button", { type: "button", class: "viewer-nav viewer-prev", "aria-label": "Previous card",
@@ -157,7 +157,7 @@ function buildViewer() {
   d.slides = [-1, 0, 1].map((at) => el("figure", { class: "viewer-slide", "data-at": String(at) }));
   d.track = el("div", { class: "viewer-track" }, d.slides);
   d.stage = el("div", { class: "viewer-stage" }, d.track);
-  d.text = el("section", { id: "viewer-text", class: "viewer-text", "aria-label": "Card text", tabindex: "-1" });
+  d.text = el("section", { id: "viewer-text", class: "viewer-text", "aria-label": "Card text and rulings", tabindex: "-1" });
   d.dialog = el("dialog", { class: "viewer", "aria-labelledby": "viewer-title" },
     el("header", { class: "viewer-head" }, d.title, d.flip, d.textBtn, d.close),
     d.stage, d.prev, d.next, d.foot, d.use, d.text, d.live);
@@ -209,7 +209,7 @@ function drawViewer() {
   d.flip.setAttribute("aria-label", s.face === 1 ? "Show the front" : "Show the back");
   [-1, 0, 1].forEach((at, k) => fillSlide(d.slides[k], s.items[s.index + at], at === 0 ? s.face : 0, at === 0));
   add(clear(d.text), [cardTextParts(card, s.face, item.caption || (s.caption ? s.caption(card, s.index) : null)),
-    viewerCombosPart(card), viewerReferencePart(card), viewerCopiesPart(card), viewerRulingsPart(card)]);
+    viewerRulingsPart(card), viewerCopiesPart(card), viewerReferencePart(card), viewerCombosPart(card)]);
   // A control in the marks keeps the focus from card to card when it's still there, else Close takes it.
   const held = d.marks.contains(document.activeElement) ? document.activeElement : null;
   const marks = typeof item.status === "function" ? item.status() || [] : [];

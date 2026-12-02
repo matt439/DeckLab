@@ -80,6 +80,7 @@ function shopOrderSheet(view, reviewed = []) {
     return input;
   };
   const problem = (words, focus = null) => { error.textContent = words; error.hidden = false; if (focus) focus.focus(); };
+  const invalid = (words, control) => Object.assign(new Error(words), {control});
   function invalidate() {
     sequence++; preview = null; previewBody = "";
     if (!previewBox.hidden) { previewBox.hidden = true; form.hidden = false; actions(); }
@@ -104,9 +105,7 @@ function shopOrderSheet(view, reviewed = []) {
   };
   inputs.seller.addEventListener("input", suggestReference);
   inputs.ordered_on.addEventListener("input", suggestReference);
-  form.append(el("p", {class: "field-hint", text: "Enter an order you've already placed. Saving records what is on the way and applies any reviewed queue reductions."}),
-    metadata, el("p", {class: "field-hint", text: "The reference identifies this delivery. Use a date and short label for each shipment."}));
-  field(form, "notes", "Delivery notes (optional)", "input", {type: "text", maxlength: 2000});
+  form.append(metadata);
 
   const singles = el("section", {class: "shop-order-section"}, el("h3", {text: "Cards"}));
   if (cards.length) singles.append(el("p", {class: "field-hint",
@@ -152,13 +151,16 @@ function shopOrderSheet(view, reviewed = []) {
         cards.push(...added); text.value = ""; invalidate(); drawCards(); error.hidden = true;
       } catch (failure) { problem(failure.message, text); }
     }}));
-  singles.append(finder, names, paste, cardList);
-  field(singles, "cards_checks", "Check these cards on arrival (one per line)", "textarea", {rows: 2, maxlength: 4000});
-  const extraCards = field(singles, "cards_extra", "These are additional copies of printings already owned", "input", {type: "checkbox"});
-  singles.append(el("p", {class: "field-hint", text: "Only tick this when these are more physical copies, rather than cards already added to the collection."}));
+  const cardOptions = el("details", {class: "shop-order-options"},
+    el("summary", {text: "Arrival checks and extra copies"}));
+  field(cardOptions, "cards_checks", "Check these cards on arrival (one per line)", "textarea", {rows: 2, maxlength: 4000});
+  const extraCards = field(cardOptions, "cards_extra", "These are additional copies of printings already owned", "input", {type: "checkbox"});
+  cardOptions.append(el("p", {class: "field-hint", text: "Only tick this when these are more physical copies, rather than cards already added to the collection."}));
+  singles.append(cardList, finder, names, paste, cardOptions);
   form.append(singles);
 
   function drawCards() {
+    cardOptions.hidden = !cards.length;
     clear(cardList);
     cards.forEach((card, index) => {
       const quantity = el("input", {type: "number", inputmode: "numeric", min: 1, max: 9999, value: card.quantity,
@@ -166,7 +168,8 @@ function shopOrderSheet(view, reviewed = []) {
       cardList.append(el("div", {class: "shop-order-card"}, el("div", {}, el("strong", {text: card.name}),
         el("small", {text: card.set ? `${card.set.toUpperCase()} ${card.collector_number} · ${card.finish}` : "Choose the ordered printing"}),
         card.notes ? el("small", {text: card.notes}) : null), quantity,
-        el("button", {type: "button", class: "btn btn-quiet", text: "Printing…", "aria-label": `Printing of ${card.name}`, onclick: async () => {
+        el("button", {type: "button", class: "btn btn-quiet", text: "Printing…", "aria-label": `Printing of ${card.name}`,
+          "data-order-card-printing": index, onclick: async () => {
           if (!alive() || busyNow) return;
           const picked = await pickPrinting(card.name, {current: {set: card.set, number: card.collector_number, finish: card.finish},
             onOpen: picker => shopTrackQueueSheet(picker, view)});
@@ -263,9 +266,14 @@ function shopOrderSheet(view, reviewed = []) {
   product.append(el("p", {class: "field-hint", text: "Include every playable card and basic land. The optional section and deck columns identify its decks; a card the box holds beyond them (a bonus card) has section extras. Product token cards are recorded after inspection on arrival."}));
   field(product, "product_checks", "Check this product on arrival (one per line)", "textarea", {rows: 2, maxlength: 4000});
   const extraProduct = field(product, "product_extra", "This product contains additional copies of printings already owned", "input", {type: "checkbox"});
-  form.append(product);
+  const deliveryNotes = el("details", {class: "shop-order-section"}, el("summary", {text: "Delivery notes"}));
+  field(deliveryNotes, "notes", "Notes for this delivery", "input", {type: "text", maxlength: 2000});
+  form.append(product, deliveryNotes);
 
-  const queue = el("section", {class: "shop-order-section"});
+  const queue = el("details", {class: "shop-order-section"},
+    el("summary", {text: "Apply this order to the purchase queue"}));
+  const queueRows = el("div", {class: "shop-order-queue-rows"});
+  queue.append(el("p", {class: "field-hint", text: "Tick only rows this order covers and enter how many copies to take off the queue."}), queueRows);
   const refreshNotice = el("div", {class: "note", role: "status", tabindex: "-1", hidden: true});
   form.append(refreshNotice, queue);
   function drawQueue(rows) {
@@ -274,8 +282,7 @@ function shopOrderSheet(view, reviewed = []) {
     const previous = new Map(selections.filter(item => item.checked.checked).map(item => [key(item.card), item]));
     const changes = [];
     selections.length = 0;
-    clear(queue).append(el("h3", {text: "Purchase queue"}),
-      el("p", {class: "field-hint", text: "Tick only rows this order covers, then enter the copies to take off the queue. Other copies stay queued."}));
+    clear(queueRows);
     queue.hidden = !rows.length;
     for (const card of rows) {
       const checked = el("input", {type: "checkbox", "data-order-fulfils": card.queue_row, onchange: invalidate});
@@ -292,7 +299,7 @@ function shopOrderSheet(view, reviewed = []) {
         }
       }
       selections.push({card, checked, quantity});
-      queue.append(el("div", {class: "shop-order-queue"}, el("label", {}, checked,
+      queueRows.append(el("div", {class: "shop-order-queue"}, el("label", {}, checked,
         el("span", {}, el("strong", {text: card.name}), el("small", {text: [card.for, shopPrintingIntent(card), `${card.quantity} queued`].filter(Boolean).join(" · ")}))), quantity));
     }
     for (const {card, quantity} of previous.values())
@@ -306,13 +313,15 @@ function shopOrderSheet(view, reviewed = []) {
   sheet.dialog.addEventListener("close", () => {clearTimeout(nameTimer); sequence++;});
 
   function payload() {
-    if (text.value.trim()) throw new Error("Add the pasted cards before previewing the order.");
-    if (name.value.trim()) throw new Error("Choose a printing and add the card before previewing the order.");
-    if (!inputs.id.value.trim()) throw new Error("Enter an order reference.");
-    for (const card of cards) {
-      if (!card.set || !card.collector_number) throw new Error(`Choose the ordered printing of ${card.name}.`);
+    if (text.value.trim()) throw invalid("Add the pasted cards before previewing the order.", text);
+    if (name.value.trim()) throw invalid("Choose a printing and add the card before previewing the order.", name);
+    if (!inputs.id.value.trim()) throw invalid("Enter an order reference.", inputs.id);
+    for (const [index, card] of cards.entries()) {
+      if (!card.set || !card.collector_number) throw invalid(`Choose the ordered printing of ${card.name}.`,
+        cardList.querySelector(`[data-order-card-printing="${index}"]`));
       if (!Number.isInteger(Number(card.quantity)) || Number(card.quantity) < 1 || Number(card.quantity) > 9999)
-        throw new Error(`Copies of ${card.name} must be a whole number from 1 to 9999.`);
+        throw invalid(`Copies of ${card.name} must be a whole number from 1 to 9999.`,
+          cardList.querySelector(`[data-order-card-quantity="${index}"]`));
     }
     const lines = key => inputs[key].value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     const body = {expect: queueRevision, record: {id: inputs.id.value.trim(), seller: inputs.seller.value.trim(),
@@ -326,13 +335,13 @@ function shopOrderSheet(view, reviewed = []) {
       if (inputs.product_format.value.trim()) body.product.format = inputs.product_format.value.trim();
       if (filled && filled.withoutBonus && filled.withoutBonus === inputs.product_csv.value) body.product.skip_bonus = true;
     }
-    if (!body.cards && !body.tokens && !body.product) throw new Error("Add cards, token singles or a product to this order.");
+    if (!body.cards && !body.tokens && !body.product) throw invalid("Add cards, token singles or a product to this order.", name);
     if (extraCards.checked && body.cards) body.extra_copies.push("cards");
     if (extraProduct.checked && body.product) body.extra_copies.push(body.product.stem);
     for (const {card, checked, quantity} of selections) if (checked.checked) {
       const copies = Number(quantity.value);
       if (!Number.isInteger(copies) || copies < 1 || copies > card.quantity)
-        throw new Error(`Fulfilled copies of ${card.name} must be a whole number from 1 to ${card.quantity}.`);
+        throw invalid(`Fulfilled copies of ${card.name} must be a whole number from 1 to ${card.quantity}.`, quantity);
       body.fulfils.push({row: card.queue_row, quantity: copies});
     }
     return body;
@@ -352,7 +361,11 @@ function shopOrderSheet(view, reviewed = []) {
       actions(); return;
     }
     let body;
-    try {body = payload();} catch (failure) {problem(failure.message); return;}
+    try {body = payload();} catch (failure) {
+      const fold = failure.control?.closest("details");
+      if (fold) fold.open = true;
+      problem(failure.message, failure.control); return;
+    }
     const seq = ++sequence, original = JSON.stringify(body); error.hidden = true; setBusy(true, "Previewing…");
     try {
       const answer = await apiWrite("/api/shopping/order/preview", body);
@@ -400,7 +413,10 @@ function shopOrderSheet(view, reviewed = []) {
       refreshNotice.hidden = false;
       refreshNotice.textContent = changes.length ? "Order details kept. Review these changed queue allocations before previewing again."
         : "Order details and queue selections kept. Preview the order again before saving.";
-      if (changes.length) refreshNotice.append(el("ul", {}, changes.map(words => el("li", {text: words}))));
+      if (changes.length) {
+        queue.open = !queue.hidden;
+        refreshNotice.append(el("ul", {}, changes.map(words => el("li", {text: words}))));
+      }
       refreshNotice.focus();
     } catch (failure) {
       if (alive()) problem(`Shopping couldn't be refreshed: ${failure.message}`);

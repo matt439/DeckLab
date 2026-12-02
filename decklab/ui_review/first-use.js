@@ -24,6 +24,9 @@ run('first-use', async review => {
         await page.goto(review.pageUrl(target,theme),{waitUntil:'domcontentloaded'});
         if(mode==='help') {
           await page.getByRole('heading',{name:'Help',exact:true}).waitFor();
+          const glossary = page.locator('details').filter({has: page.getByText('Deck Lab terms', {exact: true})});
+          assert.equal(await glossary.evaluate(node => node.open), false);
+          await glossary.locator('summary').click();
           assert((await page.locator('#main').innerText()).includes('Purchase list'));
         } else {
           const start = page.getByRole('button',{name:'Add cards',exact:true});
@@ -42,10 +45,18 @@ run('first-use', async review => {
             await sheet.getByRole('button',{name:'Scan',exact:true}).click();
             sheet=page.locator('dialog[open]').last();
             await sheet.getByRole('button',{name:'Find its printings',exact:true}).waitFor();
-            await sheet.getByRole('button',{name:'Start live camera',exact:true}).waitFor();
+            assert(await sheet.getByLabel('Take a photo of a card',{exact:true}).isVisible());
+            const batch = sheet.getByRole('button',{name:'Batch tools',exact:true});
+            assert.equal(await batch.getAttribute('aria-expanded'),'false');
+            const live = sheet.getByRole('button',{name:'Start live camera',exact:true});
             const files=sheet.getByLabel('Choose grid or scanner images',{exact:true});
+            assert(!await live.isVisible() && !await files.isVisible());
+            await page.screenshot({path:path.join(review.out,`scan-${width}-${theme}.png`),fullPage:false});
+            await batch.click();
+            await live.waitFor();
             assert(await files.isVisible());
             assert(await files.evaluate(input=>input.multiple && input.accept==='image/*'));
+            await batch.click();
             await page.route('**/api/printings?*', route=>route.fulfill({status:200,json:{
               name:'Llanowar Elves',printings:Array.from({length:10},(_,index)=>({set:'fdn',
                 collector_number:String(218+index),set_name:'Foundations',finishes:['nonfoil']}))}}));
@@ -54,6 +65,8 @@ run('first-use', async review => {
             await sheet.getByText('Other printings…',{exact:true}).click();
             await sheet.getByRole('button',{name:'Llanowar Elves (FDN 227) · Foundations',exact:true}).click();
             const download=page.waitForEvent('download');
+            assert(!await sheet.getByRole('button',{name:'Download pending batch',exact:true}).isVisible());
+            await batch.click();
             await sheet.getByRole('button',{name:'Download pending batch',exact:true}).click();
             const file=await download;
             assert(file.suggestedFilename().startsWith('pending-collection-'));
@@ -63,6 +76,20 @@ run('first-use', async review => {
             assert(!savedText.includes('data:image'));
             assert.equal(await file.failure(),null);
             assert((await sheet.innerText()).includes('Nothing was added now'));
+            await batch.click();
+            await page.route('**/api/collection/import/preview', route => route.fulfill({status:200,json:{
+              token:'a'.repeat(32),format:'collection',
+              rows:[{line:2,name:'Llanowar Elves',set:'fdn',collector_number:'227',finish:'nonfoil',quantity:1}],
+              problems:[],adds:{rows:1,cards:1},dropped_basics:0}}));
+            await sheet.getByRole('button',{name:'Review 1 card',exact:true}).click();
+            await sheet.getByRole('heading',{name:'Review scanned cards',exact:true}).waitFor();
+            await sheet.getByRole('button',{name:'Import 1 card',exact:true}).waitFor();
+            assert.equal(await sheet.locator('input[type=file], .col-import-help').count(),0);
+            const preview = sheet.getByRole('region',{name:'Card import preview'});
+            assert((await preview.innerText()).includes('FDN 227'));
+            assert.equal(await preview.getByRole('columnheader',{name:'Line',exact:true}).count(),0);
+            await page.screenshot({path:path.join(review.out,`scan-review-${width}-${theme}.png`),fullPage:false});
+            await sheet.getByRole('button',{name:'Back to the scanned list',exact:true}).click();
             for(const dismiss of [()=>page.keyboard.press('Escape'),()=>page.evaluate(()=>history.back()),
               ()=>sheet.getByRole('button',{name:'Close',exact:true}).click()]) {
               await dismiss();

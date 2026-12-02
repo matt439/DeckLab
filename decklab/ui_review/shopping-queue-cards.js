@@ -141,6 +141,7 @@ run('shopping-queue-cards', async review => {
       await page.route('**/img/synthetic/**', route => route.fulfill({status: 200, contentType: 'image/svg+xml',
         body: '<svg xmlns="http://www.w3.org/2000/svg" width="244" height="340"><rect width="244" height="340" fill="#496658"/><text x="20" y="60" fill="white" font-size="20">Synthetic card</text></svg>'}));
       await page.goto(review.pageUrl('/#/shopping', spec.theme), {waitUntil: 'domcontentloaded'});
+      await page.locator('.shop-queue-panel > summary').click();
       await page.locator('[data-shop-queue="1"]').waitFor(); await page.evaluate(() => document.fonts.ready);
       if (spec.root200) await page.evaluate(() => {document.documentElement.style.fontSize = '200%';});
       await page.waitForTimeout(100); result.initial = await metrics(page); geometry(result.initial);

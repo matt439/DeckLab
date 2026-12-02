@@ -176,11 +176,11 @@ class ReceiptBulkTests(unittest.TestCase):
         self.run_js("""
           const single = fresh(delivery()), button = single.everything, wrapper = single.everythingBar;
           const before = rcptRequestKey(single);
-          assert(single.comps[0].section.querySelector('.rcpt-toolbar').contains(button));
+          assert.equal(wrapper.parentNode, single.board);assert.equal(single.board.children[0], wrapper);
           rcptDrawBoard(single);rcptSync(single);
           assert.equal(single.everything, button);assert.equal(single.everythingBar, wrapper);
           assert.equal(main.querySelectorAll('.rcpt-everything').length, 1);
-          assert(single.comps[0].section.querySelector('.rcpt-toolbar').contains(button));
+          assert.equal(wrapper.parentNode, single.board);assert.equal(single.board.children[0], wrapper);
           button.click();[...document.body.querySelectorAll('button')].find(b => b.textContent === 'Cancel').click();
           await settle();assert.equal(rcptRequestKey(single), before);
           button.click();await confirm();assert(single.comps[0].rows.every(row => row.ticked));

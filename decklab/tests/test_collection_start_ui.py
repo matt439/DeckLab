@@ -45,7 +45,11 @@ class CollectionStartTests(unittest.TestCase):
             return node;
           };
           addScanCard(ctx,proposal('Llanowar Elves','fdn','227','name',{language:''}));
-          foot(ctx,'download').click();
+          assert(ctx.batchPanel.hidden);
+          ctx.downloadBatch.click();
+          assert.equal(click,0);
+          showBatch(ctx);
+          ctx.downloadBatch.click();
           assert.equal(click,1);assert.equal(writes,0);assert(!ctx.sheet.closed);
           assert.equal(ctx.pending.length,1);
           assert.equal(exported,colScanCsv(ctx.pending));

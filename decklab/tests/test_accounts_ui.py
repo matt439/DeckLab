@@ -436,8 +436,10 @@ class AccountsUiTests(unittest.TestCase):
           const spaces = [{ id: "home", name: "Home" }, { id: "user2", name: "User2" }];
           as("user1", MAY.user1);
           drawCollectionRows({ space: "user2", sha256: "s1", rows: [row], editable: false, spaces }, "user2");
-          const tools = () => main.querySelector(".col-tools").querySelectorAll("a").map(a => [a.textContent, a.getAttribute("href")]);
+          const tools = () => main.querySelector(".menu").querySelectorAll("a").map(a => [a.textContent, a.getAttribute("href")]);
+          const pack = () => main.querySelector('.col-switches').querySelector('a[href="#/assembly"]');
           same(tools(), [["Tokens", "#/tokens?space=user2"]]);
+          assert.equal(pack(), null);
           assert(main.textContent.includes("User2's collection") && main.textContent.includes("Llanowar Elves"));
           const edits = () => main.querySelectorAll("button").filter((b) => (b.getAttribute("aria-label") || "").startsWith("Edit "));
           for (const text of ["Add cards", "Import a list", "Add a precon", "Edit", "Remove"]) assert.equal(button(main, text), null, text);
@@ -448,7 +450,9 @@ class AccountsUiTests(unittest.TestCase):
           as("user2", MAY.user2);
           drawCollectionRows({ space: "user2", sha256: "s1", rows: [row], editable: true, spaces }, "user2");
           assert(button(main, "Add cards"));
-          assert(button(main, "Manage collection"));
+          assert(button(main, "Collection tools"));
+          assert(pack());
+          assert(main.querySelector(".menu").hidden);
           // Click to edit: the row's name opens its sheet; there's no Edit and Remove pair on each row.
           same(edits().map((b) => b.getAttribute("aria-label")), ["Edit Llanowar Elves (FDN 227)"]);
           assert.equal(button(main, "Remove"), null);
@@ -458,20 +462,20 @@ class AccountsUiTests(unittest.TestCase):
           drawCollection({ space: "user2", spaces, editable: true, types: [], roles: [], total: 0, page: 1, pages: 1,
             note: "", warnings: [], cards: [] }, new URLSearchParams(), "user2");
           assert(button(main, "Add cards") && !button(main, "Import a list"));
-          same(tools(), [["Pack decks", "#/assembly"], ["Storage map", "#/collection?space=user2&view=map"],
+          same(tools(), [["Storage map", "#/collection?space=user2&view=map"],
             ["Tokens", "#/tokens"], ["Sleeves & boxes", "#/accessories"]]);
           as("matt", MAY.admin);
           drawCollectionRows({ space: "home", sha256: "s1", rows: [row], editable: true, spaces }, "home");
           assert(main.textContent.includes("Download collection (CSV)"));
           assert(!main.textContent.includes("Build decks"));
-          same(tools(), [["Pack decks", "#/assembly"], ["Storage map", "#/collection?view=map"],
+          same(tools(), [["Storage map", "#/collection?view=map"],
             ["Tokens", "#/tokens"], ["Sleeves & boxes", "#/accessories"]]);
           assert.equal(colPath("/api/collection", "user2", new URLSearchParams("q=elf")), "/api/collection?q=elf&space=user2");
           assert.equal(colPath("/api/collection/rows", "home"), "/api/collection/rows");
         """)
 
     def test_download_saves_the_spaces_collection_for_whoever_sees_it(self):
-        # E7-S30: in Manage collection for anyone who can read this space. The server names the file.
+        # E7-S30: in the collection menu for anyone who can read this space. The server names the file.
         self.run_js("""
           const row = { name: "Llanowar Elves", set: "fdn", collector_number: "227", finish: "nonfoil", quantity: 2,
             condition: "NM", language: "en", notes: "" };

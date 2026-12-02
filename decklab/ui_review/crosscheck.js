@@ -125,8 +125,13 @@ run('crosscheck', async review => {
       await page.waitForTimeout(150);
       if(spec.state==='saved') {
         assert.equal(await section.getByRole('rowheader').count(),2);
+        assert.equal(await section.getByRole('columnheader').count(),5);
+        assert(await section.locator('.cc-table').evaluate(node => node.scrollWidth <= node.clientWidth + 1),
+          'All simulator scores should fit without horizontal scrolling');
         for(const label of ['Forge','XMage']) {
-          const unoccluded=await section.getByRole('rowheader',{name:label,exact:true}).evaluate(node=>{
+          const heading = section.getByRole('rowheader',{name:label,exact:true});
+          await heading.scrollIntoViewIfNeeded();
+          const unoccluded=await heading.evaluate(node=>{
             const box=node.getBoundingClientRect();
             return node.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
           });
@@ -135,12 +140,13 @@ run('crosscheck', async review => {
         assert(await section.getByText('60.0%',{exact:true}).isVisible());
         assert(await section.getByText('35.0%',{exact:true}).isVisible());
         assert(await section.getByText(/no combined win rate/).first().isVisible());
+        await section.locator('.cc-result').scrollIntoViewIfNeeded();
         if (spec.width === 393 && spec.theme === 'light') {
           await section.getByText('Other saved checks (1)', {exact:true}).click();
           await section.getByRole('button', {name:/vs Archived river deck/}).click();
           await section.getByRole('heading', {name:/Saved check: .* vs Archived river deck/}).waitFor();
           const cells = await section.getByRole('row').filter({has:page.getByRole('rowheader', {name:'XMage'})})
-            .getByRole('cell').allTextContents();
+            .locator('.cc-value').allTextContents();
           assert.equal(cells[0], '17');
           assert.equal(cells.at(-1), '3');
           await section.getByText('Lists tested', {exact:true}).click();

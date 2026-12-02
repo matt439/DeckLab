@@ -1,4 +1,4 @@
-"""The Activity page: changes newest first, grouped by day, headlines, rows folded past the first few, filter
+"""The Activity page: changes newest first, grouped by day, headlines, multi-row details, filter
 chips by kind and person, links and the card viewer, "Load older", and late answers dropped."""
 import json
 import subprocess
@@ -140,7 +140,7 @@ class ActivityInteractionTests(unittest.TestCase):
           assert.equal(chips('"Whose changes"').length, 0);
         """)
 
-    def test_rows_fold_past_the_first_few_and_link_decks_cards_and_orders(self):
+    def test_rows_are_disclosed_together_and_link_decks_cards_and_orders(self):
         self.run_js("""
           state.may = null;
           const elves = {name: "Llanowar Elves", type_line: "Creature — Elf Druid", mana_cost: "{G}", img_small: "/img/fdn/227/small"};
@@ -164,30 +164,23 @@ class ActivityInteractionTests(unittest.TestCase):
           const head = card.querySelector(".activity-headline").querySelector("a");
           assert.equal(head.getAttribute("href"), "#/receipt?order=o-1");
           assert.equal(card.querySelector(".activity-message"), null);      // a receipt's own words
-          const items = card.querySelector(".activity-rows").querySelectorAll("li");
+          const details = card.querySelector(".activity-detail");
+          assert.equal(details.getAttribute("open"), null);
+          assert.equal(details.querySelector("summary").textContent, "Affected records");
+          const items = details.querySelector(".activity-rows").querySelectorAll("li");
           assert.equal(items.length, 8);
-          assert.equal(items.filter(li => li.hidden).length, 4);
           assert.equal(items[0].querySelector("a").getAttribute("href"), "#/receipt?order=o-1");
           const elf = items[1].querySelector("button");
           assert.equal(elf.getAttribute("data-viewer"), "activity-5");
           elf.click();
-          // The viewer swipes through every card of the change, the folded ones too.
+          // Once disclosed, the viewer swipes through every card of the change.
           same(viewed.list.map(item => item.card.name), ["Llanowar Elves", "Card 4"]);
           assert.equal(viewed.start, 0);
           assert.equal(viewed.opts.trigger, elf);
-          assert.equal(items[5].hidden, true);
           items[5].querySelector("button").click();
           assert.equal(viewed.start, 1);
           assert.equal(items[2].querySelector("button"), null);             // no card data sent: words only
           assert.equal(items[6].querySelector("a").getAttribute("href"), "#/deck?id=casual%2Fgruul&v=target");
-          const all = card.querySelector(".activity-all");
-          assert.equal(all.textContent, "Show all");
-          all.click();
-          assert.equal(items.filter(li => li.hidden).length, 0);
-          assert.equal(all.getAttribute("aria-expanded"), "true");
-          assert.equal(all.textContent, "Show fewer");
-          all.click();
-          assert.equal(items.filter(li => li.hidden).length, 4);
           // Someone who doesn't see home's inventory gets no receipt links.
           state.may = {see_inventory: ["user2"]};
           await route();

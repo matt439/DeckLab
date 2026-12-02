@@ -19,6 +19,9 @@
 .lib-select { min-width: 0; max-width: 100%; }
 .lib-select select { width: auto; max-width: min(100%, 18rem); }
 .lib-filter-button { display: none; }
+details.more.lib-advanced-filters { margin: 0; }
+.lib-advanced-filters[open] { flex-basis: 100%; }
+.lib-advanced-filters > summary { min-height: var(--tap); align-content: center; }
 /* More, when there's no New deck beside the title: the filter row's last item, at its right end. */
 .lib-row-end { display: flex; align-items: center; gap: var(--s-2); margin-left: auto; }
 .lib-more .menu-button { width: var(--tap); min-width: var(--tap); padding-inline: 0; justify-content: center;
@@ -29,15 +32,12 @@
 .lib-sheet-fields { display: grid; gap: var(--s-3); }
 .lib-sheet-fields .field, .lib-sheet-fields select { min-width: 0; max-width: 100%; }
 @media (max-width: 599px) {
-  .lib-selects { display: none; }
+  .lib-quick-filters, .lib-advanced-filters { display: none; }
   .lib-filter-button { display: inline-flex; }
 }
 @media (min-width: 600px) {
   .lib-filters { justify-content: flex-start; }
-  /* "⋯" stays on the first line, at its right end, and the selects wrap under it on a tablet. */
-  .lib-row-end { order: 1; }
-  .lib-row-end:not(.has-more) { display: none; }      /* only the phone's Filter button in it */
-  .lib-selects { order: 2; }
+  .lib-row-end:not(.has-more) { display: none; }
 }
 
 /* Game Changer and ban changes (library-official.js, E9-S36): a quiet box, its cards a plain list. */
@@ -447,6 +447,9 @@ button.deck-row { cursor: pointer; }
 .upgrade-checklist { display: grid; gap: var(--s-3); }
 .upgrade-checklist > :empty { display: none; }
 .upgrade-checklist > p, .upgrade-checklist-rows { margin: 0; }
+.upgrade-checklist-title { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.upgrade-checklist-add[open] > :not(summary) { margin-top: var(--s-3); }
+.upgrade-checklist > [hidden] { display: none; }
 .upgrade-checklist-picker { min-width: 0; margin: 0; }
 .upgrade-checklist-picker .field { margin-block-end: var(--s-2); }
 .upgrade-checklist-picker > :empty { display: none; }

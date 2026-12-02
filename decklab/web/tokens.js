@@ -590,6 +590,8 @@ function drawTokens(data, token, space = HOME_SPACE) {
   view.notices = el("div");
   view.panels = el("div", { class: "tok-panels" });
   view.lists = el("div");
+  view.dice = unsupported ? null : el("details", { class: "panel pack-extra" },
+    el("summary", { text: "Dice and counters" }), diceTokensPanel(view));
   view.count = el("p", { class: "result-count tok-count", role: "status" });
   view.filterButtons = TOK_FILTERS.map(([key, text]) => el("button", { type: "button", "data-filter": key,
     "aria-pressed": String(view.filter === key), text,
@@ -608,6 +610,10 @@ function drawTokens(data, token, space = HOME_SPACE) {
       primary: view.canEdit ? el("button", { type: "button", class: "btn btn-primary tok-mutate", text: "Add a token card",
         "data-focus": "add", onclick: () => addToken(view) }) : null,
       more: [view.canEdit ? { label: "Scan token cards…", onclick: () => openTokenScan(view) } : null,
+        !unsupported ? { label: "Dice and counters", onclick: () => {
+          view.dice.open = true;
+          view.dice.querySelector("summary").focus();
+        } } : null,
         { label: "Refresh", onclick: () => refreshTokens(view) }] }),
     tokSpacePicker(space),
     unsupported ? el("p", { class: "box box-info", text: `${spaceName(space)}'s tokens can't be shown until Deck Lab's server is updated.` })
@@ -618,12 +624,12 @@ function drawTokens(data, token, space = HOME_SPACE) {
       el("label", { class: "field tok-search", for: search.id }, el("span", { class: "sr-only", text: "Search by face name" }), search),
       el("div", { class: "segmented tok-filter", role: "group", "aria-label": "Show" }, view.filterButtons),
       view.count),
-    view.lists, view.panels,
-    unsupported ? null : el("details", { class: "panel pack-extra tok-advanced" }, el("summary", { text: "Advanced" }),
-      view.canEdit ? el("div", { class: "tok-redistribute" },
+    view.panels, view.lists,
+    view.dice,
+    view.canEdit ? el("details", { class: "panel pack-extra tok-advanced" }, el("summary", { text: "Packed token allocation" }),
+      el("div", { class: "tok-redistribute" },
         el("button", { type: "button", class: "btn", text: "Review token allocation", onclick: () => openTokenPlan(view) }),
-        el("p", { class: "sub", text: "Preview how token cards can be shared across built decks and intact products." })) : null,
-      diceTokensPanel(view)),
+        el("p", { class: "sub", text: "Preview how token cards can be shared across built decks and intact products." }))) : null,
   ]);
   $("#main").append(root);
   updateTokens(view);
@@ -652,8 +658,9 @@ function updateTokens(view, focus) {
   if (data.index_ready === false) {
     view.notices.append(el("p", { class: "box box-info", text: "Name checks are off until the card data is rebuilt." }));
   }
-  clear(view.panels);
-  add(view.panels, [tokMissingPanel(data, view.space), tokIncomingPanel(data)]);
+  const missingOpen = view.panels.querySelector(".tok-missing")?.open;
+  const incomingOpen = view.panels.querySelector(".tok-incoming")?.open;
+  add(clear(view.panels), [tokMissingPanel(data, view.space, missingOpen), tokIncomingPanel(data, incomingOpen)]);
   drawTokenList(view);
   drawStorageAuditTokenCorrection(view);
   setTokensBusy(view, view.busy);
@@ -701,10 +708,7 @@ function drawTokenList(view) {
   // With no token cards there's nothing to search or filter, and no count to give.
   if (view.tools) view.tools.hidden = !rows.length;
   if (!rows.length) {
-    // The head's Add a token card is the page's one primary button.
-    view.lists.append(el("div", { class: "empty" }, el("p", { text: "No token cards recorded yet." }),
-      view.canEdit ? el("button", { type: "button", class: "btn tok-mutate", text: "Add a token card",
-        onclick: () => addToken(view) }) : null));
+    view.lists.append(emptyBox("No token cards recorded yet."));
   } else if (!shown.length) {
     // Emptied by the search or the filter: the one way back is to clear them.
     view.lists.append(emptyBox("No token cards match the search and filter.", el("button", { type: "button", class: "btn",
@@ -840,7 +844,7 @@ function tokViewerCard(token, meta, example = false) {
 /** "Tokens your decks make that you don't have": the ones nobody has (Missing) and the ones on order (On the
  * way), each a small tile with the decks that make it. At home a stand-in is fine, so these aren't for the
  * shopping list. */
-function tokMissingPanel(data, space = HOME_SPACE) {
+function tokMissingPanel(data, space = HOME_SPACE, open = false) {
   const missing = data.missing || [];
   if (!missing.length) return null;
   const tile = (item, words) => {
@@ -855,8 +859,8 @@ function tokMissingPanel(data, space = HOME_SPACE) {
   const group = (items, title, words) => items.length ? el("div", { class: "tok-missing-group" },
     el("h3", { text: `${title} (${items.length})` }),
     el("div", { class: "card-tiles tok-missing-tiles" }, items.map((item) => tile(item, words(item))))) : null;
-  return el("section", { class: "panel tok-missing", "aria-labelledby": "tok-missing-title" },
-    el("h2", { id: "tok-missing-title", text: "Tokens your decks make that you don't have" }),
+  return el("details", { class: "panel tok-missing", open: open || null },
+    el("summary", { text: `Tokens still needed (${num(missing.length)})` }),
     el("p", { class: "sub", text: space === HOME_SPACE
       ? "A stand-in is fine for casual games, so these aren't on the shopping list."
       : "A stand-in is fine for casual games." }),
@@ -866,13 +870,11 @@ function tokMissingPanel(data, space = HOME_SPACE) {
 }
 
 /** Token cards on order: read only here; each order is received from its receipt page. */
-function tokIncomingPanel(data) {
+function tokIncomingPanel(data, open = false) {
   const incoming = data.incoming || [];
   if (!incoming.length) return null;
-  // On a phone, show the order count until the viewer asks for the individual deliveries.
-  const wide = !window.matchMedia || window.matchMedia("(min-width: 600px)").matches;
-  return el("details", { class: "panel tok-incoming", open: wide || null },
-    el("summary", {}, el("h2", { id: "tok-incoming-title", text: `Token orders on the way (${incoming.length})` })),
+  return el("details", { class: "panel tok-incoming", open: open || null },
+    el("summary", { text: `Token orders on the way (${num(incoming.length)})` }),
     el("ul", { class: "tok-incoming-list" }, incoming.map((order) => el("li", {},
       el("div", { class: "tok-incoming-head" },
         el("span", {}, el("b", { text: plural(order.cards, "card") }), ` · order ${order.order}`),

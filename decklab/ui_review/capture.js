@@ -84,7 +84,7 @@ async function metrics(page) {
 }
 
 async function checkDisclosures(page, spec) {
-  const selectors = spec.receipt ? ['.rcpt-order-details', '.rcpt-checking-help']
+  const selectors = spec.receipt ? ['.rcpt-order-details']
     : spec.name.startsWith('paired-result-') ? ['.vt-how'] : [];
   const result = [];
   for (const selector of selectors) {

@@ -25,11 +25,12 @@ function viewerCardHref(card) {
 }
 function viewerReferencePart(card) {
   const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener noreferrer", text });
-  return el("div", { class: "viewer-reference" },
-    /^https:\/\/scryfall\.com\/(?:card\/[^?#]+|search\?[^#]+)$/.test(card.scryfall_url || "") ? link(card.scryfall_url, "Open on Scryfall") : null,
-    viewerState?.commander && /^https:\/\/edhrec\.com\/cards\/[a-z0-9-]+$/.test(card.edhrec_url || "")
-      ? link(card.edhrec_url, "Open on EDHREC") : null,
-    el("a", { href: viewerCardHref(card), text: "Card link" }));
+  return el("details", { class: "viewer-link-fold" }, el("summary", { text: "Card links" }),
+    el("div", { class: "viewer-reference" },
+      /^https:\/\/scryfall\.com\/(?:card\/[^?#]+|search\?[^#]+)$/.test(card.scryfall_url || "") ? link(card.scryfall_url, "Open on Scryfall") : null,
+      viewerState?.commander && /^https:\/\/edhrec\.com\/cards\/[a-z0-9-]+$/.test(card.edhrec_url || "")
+        ? link(card.edhrec_url, "Open on EDHREC") : null,
+      el("a", { href: viewerCardHref(card), text: "Card link" })));
 }
 function viewerCopiesPart(card) {
   const space = viewerUseSpace();
@@ -139,9 +140,11 @@ function viewerCombosPart(card) {
  * never that there are none. */
 function viewerCombosParts(data) {
   const note = (text) => el("p", { class: "viewer-rulings-note", text });
-  if (data.error) return data.error.status === 404 ? null : note("Combos couldn't load. Open the card again to retry.");
+  const unavailable = (text) => el("details", { class: "viewer-rulings-fold viewer-combos-fold" },
+    el("summary", { text: "Commander combos" }), note(text));
+  if (data.error) return data.error.status === 404 ? null : unavailable("Combos couldn't load. Open the card again to retry.");
   if (data.checked !== true || !Array.isArray(data.combos)) {
-    return note(data.checked === false && typeof data.reason === "string" && data.reason
+    return unavailable(data.checked === false && typeof data.reason === "string" && data.reason
       ? data.reason : "Combos weren't checked.");
   }
   const list = data.combos;

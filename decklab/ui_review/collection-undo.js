@@ -30,7 +30,8 @@ run('collection-undo',async review=>{
         await page.route('**/api/activity**',route=>new URL(route.request().url()).pathname!=='/api/activity'?route.fallback():route.fulfill({status:200,json:{changes:[
           {id:42,at:'2000-01-05T01:00:00+00:00',actor:'matt',actor_name:'Matt',source:'web',via:'home',message:'',reason:null,
             headline:'Matt corrected a synthetic collection printing',kinds:['collection'],link:null,undo:{review:true},
-            rows:[{table:'collection_card',op:'DELETE',summary:'Synthetic complete row change',before:{},after:null}]}],next:null,everything:false,cards:{}}}));
+            rows:[{table:'collection_card',op:'DELETE',summary:'Synthetic complete row change',before:{},after:null},
+              {table:'collection_card',op:'INSERT',summary:'Synthetic replacement row',before:null,after:{}}]}],next:null,everything:false,cards:{}}}));
         await page.route('**/api/activity/undo?*',route=>route.fulfill({status:200,json:p}));
         let posts=0;
         await page.route('**/api/activity/undo',route=>{
@@ -39,7 +40,21 @@ run('collection-undo',async review=>{
           return route.fulfill({status:200,json:{saved:false,error:'Synthetic unconfirmed outcome'}});
         });
         await page.goto(review.pageUrl('/#/activity',theme),{waitUntil:'domcontentloaded'});
-        await page.getByRole('button',{name:'Review undo',exact:true}).click();
+        const undo=page.getByRole('button',{name:'Review undo',exact:true});
+        await undo.waitFor();
+        const kinds=page.getByRole('navigation',{name:'Kind of change'});
+        assert(await kinds.isHidden());
+        await page.getByText('Filter changes',{exact:true}).click();
+        await kinds.getByRole('link',{name:'Collection',exact:true}).click();
+        await page.waitForURL(url=>url.hash==='#/activity?kind=collection');
+        await undo.waitFor();
+        assert(await kinds.isVisible());
+        const detail=page.getByText('Affected records',{exact:true});
+        const rows=page.locator('.activity-rows');
+        assert(await rows.isHidden());
+        await detail.click();await rows.waitFor();
+        await detail.click();assert(await rows.isHidden());
+        await undo.click();
         const dialog=page.locator('dialog[open]');await dialog.getByText('No row',{exact:true}).first().waitFor();
         assert.equal(await dialog.locator('.activity-undo-batch-row').count(),2);
         assert.equal(await dialog.locator('img').count(),0);

@@ -4,7 +4,6 @@
 
 /* Spaces and views, and the Tokens page's space picker. */
 .col-switches { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-4); align-items: center; margin: var(--s-2) 0 var(--s-3); }
-.col-tools { margin-bottom: var(--s-3); }
 .col-spaces, .col-views, .tok-spaces { max-width: 100%; overflow-x: auto; }
 .col-spaces > a, .col-views > a, .tok-spaces > a { white-space: nowrap; }   /* 44 px on touch: components.css's floor */
 .tok-spaces { margin: var(--s-1) 0 var(--s-3); }
@@ -23,8 +22,8 @@
 .col-filters input, .col-filters select { width: 100%; min-width: 0; }
 .col-filter-q { min-width: 0; }
 .col-filter-q input { min-height: 48px; }
-.col-filter-toggle { position: relative; width: 50px; min-width: 50px; height: 50px; padding: 0; }
-.col-filter-count { position: absolute; right: 0; bottom: 0; min-width: 1.25em; padding: 0 var(--s-1);
+.col-filter-toggle { min-width: 50px; min-height: 48px; gap: var(--s-1); }
+.col-filter-count { min-width: 1.25em; padding: 0 var(--s-1);
   border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent-strong); font-size: var(--fs-xs); }
 .col-filter-row { grid-column: 1 / -1; display: flex; min-width: 0; align-items: center; gap: var(--s-2); }
 .col-availability { max-width: 100%; overflow-x: auto; flex-wrap: nowrap; }
@@ -71,18 +70,12 @@ button.col-find-open { cursor: pointer; }
   .col-find-meta, .col-find-type { grid-column: 1 / -1; }
 }
 @media (min-width: 1000px) {
-  .col-filters { position: static; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: end; grid-template-areas: "q extra" "row row" "note note"; }
-  .col-filter-q { grid-area: q; }
+  .col-filters { position: static; max-width: 760px; }
   .col-filter-q input { min-height: var(--input-h); }
-  .col-filter-toggle { display: none; }
-  .col-filter-extra { display: grid; grid-area: extra; grid-template-columns: repeat(3, minmax(0, 1fr)) 120px; }
-  .col-filter-row { grid-area: row; }
-  .col-filter-help { display: grid; grid-area: note; }
+  .col-filter-toggle { min-height: var(--input-h); }
+  .col-filter-extra { grid-template-columns: repeat(3, minmax(0, 1fr)) 120px; }
   .col-find-lab { display: block; }
   .col-find-casual { display: none; }
-}
-@media (min-width: 1600px) {
-  .col-filters { grid-template-columns: minmax(0, 760px) minmax(0, 960px); }   /* the search box at most 760 px */
 }
 @media (hover: hover) and (pointer: fine) {
   button.col-find-open:hover { background: var(--hover); }
@@ -149,7 +142,7 @@ button.col-find-open { cursor: pointer; }
 .col-row-disclosures { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s-4); margin-bottom: var(--s-2); }
 .col-row-disclosures > details { min-width: 0; max-width: 100%; }
 .col-row-disclosures > details[open] { flex-basis: 100%; }
-.col-row-disclosures summary, .col-import-help > summary, .col-import-set-choices > summary {
+.col-row-disclosures summary, .col-import-help > summary, .col-import-set-choices > summary, .col-copy-details > summary {
   min-height: var(--tap); padding-block: var(--s-2); cursor: pointer; font-weight: var(--fw-semibold); overflow-wrap: anywhere;
 }
 .col-storage-warning { color: var(--warn-ink); background: var(--warn-soft); }
@@ -225,7 +218,7 @@ button.col-find-open { cursor: pointer; }
 }
 
 /* The add and edit sheet. */
-.col-form, .col-fields { display: grid; gap: var(--s-4); }
+.col-form, .col-fields, .col-copy-fields { display: grid; gap: var(--s-4); }
 .col-sheet-message .box { margin: 0; }
 .col-sheet-picture:empty { display: none; }
 .col-sheet-picture { justify-self: center; }
@@ -256,8 +249,10 @@ button.col-find-open { cursor: pointer; }
 .col-clash { border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--s-2) var(--s-3); margin: var(--s-3) 0; }
 .col-clash legend { font-weight: var(--fw-semibold); padding: 0 var(--s-1); }
 @media (min-width: 600px) {
-  .col-fields { grid-template-columns: 1fr 1fr; }
-  .col-sheet-picture, .col-field-name, .col-field-printing, .col-field-notes, .col-field-condition, .col-field-finish { grid-column: 1 / -1; }
+  .col-fields, .col-copy-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .col-sheet-picture, .col-field-name, .col-field-printing, .col-field-notes, .col-field-condition, .col-copy-details {
+    grid-column: 1 / -1;
+  }
 }
 
 /* Import. */
@@ -277,7 +272,7 @@ button.col-find-open { cursor: pointer; }
   border: 1px solid var(--border); border-radius: var(--r-md); }
 .col-import-table table.data { table-layout: fixed; width: 100%; }
 .col-import-table table.data thead th { top: 0; }
-.col-import-table thead th:first-child, .col-import-table thead th:last-child { width: 4em; }
+.col-import-table thead :is(th.col-import-line, th:last-child) { width: 4em; }
 .col-import-table :is(td, th) { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
 .col-import-table td small, .col-import-source-list small { color: var(--ink-2); }
 .col-import-table tr.col-problem td { background: var(--warn-soft); color: var(--warn-ink); font-weight: var(--fw-semibold); }
@@ -315,13 +310,12 @@ button.col-find-open { cursor: pointer; }
 .pcov-rate { margin-top: 0; }
 /* Commanders we could build (commander-candidates.js, E9-S28) */
 .ccand-head { display: grid; gap: var(--s-3); margin-bottom: var(--s-3); }
-@media (min-width: 640px) { .ccand-head { grid-template-columns: minmax(140px, 200px) 1fr; align-items: start; } }
+@media (min-width: 640px) { .ccand-head { grid-template-columns: minmax(0, 1fr) minmax(140px, 200px); align-items: start; } }
 .ccand-words p { margin: 0 0 var(--s-2); }
 .ccand-table { width: 100%; }
 .ccand-short th, .ccand-short td:last-child { font-weight: var(--fw-semibold); }
 .ccand-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-2); }
 .ccand-cards { margin-top: var(--s-4); }
-.ccand-cards-head { font-size: var(--fs-lg); margin: 0 0 var(--s-1); }
 .ccand-group { margin-top: var(--s-3); }
 .ccand-group h3 { margin: 0 0 var(--s-1); }
 .ccand-group h3 small { font-weight: normal; }

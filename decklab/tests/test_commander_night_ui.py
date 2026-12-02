@@ -43,7 +43,8 @@ class CommanderNightUiTests(unittest.TestCase):
         self.run_js(r"""
           as('user1',false);
           const data = deckNight(), note = commanderNightPart(data);
-          assert(note.textContent.includes('Tuesday social'));
+          assert.equal(note.querySelector('summary').textContent,'Tuesday social');
+          assert(!note.open);
           assert(note.textContent.includes('Venue: Fixture venue'));
           assert.equal(note.querySelector('a'),null);
           assert(note.textContent.includes('Household aim: Bracket 2'));
@@ -54,6 +55,9 @@ class CommanderNightUiTests(unittest.TestCase):
           assert(note.textContent.includes("does not enforce house rules or establish that the deck meets the night's expectations"));
           data.summary.target_bracket = 4;
           assert(commanderNightPart(data).textContent.includes('This deck targets Bracket 4; the household aims for Bracket 2'));
+          assert(commanderNightPart(data).querySelector('summary').textContent.includes('Check bracket aim'));
+          data.commander_night.night.published_max = 3;
+          assert(commanderNightPart(data).textContent.includes("The deck's target is outside the recorded venue range."));
           const readiness = commanderReadiness(data);
           assert(readiness.querySelector('.commander-night'));
           assert(readiness.textContent.includes('Commander checks are unavailable'));
