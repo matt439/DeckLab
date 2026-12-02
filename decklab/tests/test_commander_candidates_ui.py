@@ -67,9 +67,9 @@ class CommanderCandidatesUiTests(unittest.TestCase):
           same(asked, ['/api/commanders/candidates?', '/api/commanders/candidate?name=Kraum%2C+Ludevic%27s+Opus']);
           assert(words.includes('Available cards by role') && words.includes('Sol Ring') && words.includes('2 free now'), words);
           assert(words.includes('12 of 10') && words.includes('11 more cards not listed.'), words);
-          assert(words.includes('0 of 6, 6 short') && words.includes('None free in its colours.'), words);
-          assert(words.includes('Shivan Reef') && words.includes('basics fill the rest'), words);
-          assert(words.includes('Other free cards') && words.includes('Grizzly Bears'), words);
+          assert(words.includes('0 of 6, 6 short') && words.includes('No cards listed for this group.'), words);
+          assert(words.includes('Shivan Reef') && words.includes('Basics fill the rest'), words);
+          assert(words.includes('Other covered cards') && words.includes('Grizzly Bears'), words);
           roles.open = false; roles.fire('toggle');
           roles.open = true; roles.fire('toggle'); await flush();
           assert.equal(asked.length, 2, 'Reopening the same role list should use the answer already displayed');
@@ -100,10 +100,118 @@ class CommanderCandidatesUiTests(unittest.TestCase):
           assert.equal(candidateNewDeckHref(ctx, {name: 'Ghalta, Primal Hunger'}), null);
           state.may = {...state.may, create: [{space: 'user2', player: null}]};
           assert.equal(candidateNewDeckHref(ctx, {name: 'Ghalta, Primal Hunger'}), '#/new?kind=commander&commander=Ghalta%2C+Primal+Hunger&space=user2');
-          api = async () => ({...RANKED, candidates: [], total: 0, tags_available: false});
+          api = async () => ({...RANKED, space: 'user2', candidates: [], total: 0, tags_available: false});
           await rankCandidates(ctx);
           assert(ctx.area.textContent.includes('Role tags are unavailable'), ctx.area.textContent);
           assert(ctx.area.textContent.includes('No card that may be a commander'), ctx.area.textContent);
+        """)
+
+    def test_candidate_navigation_keeps_keyboard_focus_and_ranking_disclosures(self):
+        self.run_js("""
+          const cv = make();
+          api = async () => RANKED;
+          const ctx = openCommanderCandidates(cv); await flush();
+          const result = ctx.area.querySelectorAll('.pcov-pick')[1];
+          const about = ctx.area.querySelector('details');
+          about.open = true;
+          result.focus(); result.click();
+          assert.equal(document.activeElement === ctx.sheet.heading, true, 'Opening details must focus its heading');
+          ctx.sheet.foot.querySelector('[data-action="back"]').click();
+          assert.equal(document.activeElement === result, true, 'Back must return to the same result');
+          assert(result.isConnected);
+          assert.equal(ctx.area.querySelector('details').open, true);
+        """)
+
+    def test_rank_search_cancels_old_reads_and_rejects_another_spaces_rows(self):
+        self.run_js("""
+          const cv = make(), requests = [];
+          api = (path, options) => new Promise(resolve => requests.push({path, options, resolve}));
+          const ctx = openCommanderCandidates(cv);
+          assert.equal(requests[0].options?.wakeHop, false);
+          ctx.input.value = 'Kraum';
+          ctx.input.fire('input');
+          assert.equal(requests[0].options.signal.aborted, true);
+          ctx.search.fire('submit');
+          assert.equal(requests.length, 2);
+          requests[0].resolve(RANKED);
+          requests[1].resolve({...RANKED, space: 'user2'});
+          await flush();
+          assert(!ctx.area.textContent.includes('Kraum'));
+          assert(button(ctx.message, 'Try again'));
+          button(ctx.message, 'Try again').click();
+          assert.equal(document.activeElement === ctx.input, true);
+          assert.equal(requests[2].path, '/api/commanders/candidates?q=Kraum');
+          ctx.sheet.dialog.fire('close');
+          assert.equal(requests[2].options.signal.aborted, true);
+        """)
+
+    def test_search_waits_for_input_composition_to_finish(self):
+        self.run_js("""
+          const cv = make(), paths = [];
+          api = async path => { paths.push(path); return RANKED; };
+          const ctx = openCommanderCandidates(cv); await flush();
+          ctx.input.fire('compositionstart');
+          ctx.input.value = 'K';
+          ctx.input.fire('input', {isComposing: true});
+          flushTimers();
+          ctx.search.fire('submit');
+          assert.equal(paths.length, 1);
+          ctx.input.value = 'Kraum';
+          ctx.input.fire('compositionend');
+          flushTimers(); await flush();
+          same(paths, ['/api/commanders/candidates?', '/api/commanders/candidates?q=Kraum']);
+        """)
+
+    def test_late_collection_details_stay_hidden_after_switching_profile(self):
+        self.run_js("""
+          const cv = make();
+          let show;
+          api = path => path.startsWith('/api/commanders/candidate?') ? new Promise(resolve => { show = resolve; })
+            : Promise.resolve(RANKED);
+          const ctx = openCommanderCandidates(cv); await flush();
+          ctx.area.querySelectorAll('.pcov-pick')[1].click();
+          const roles = ctx.area.querySelector('.ccand-card-options');
+          roles.open = true; roles.fire('toggle');
+          as('user2', {...MAY.user2, see_inventory: ['user2']});
+          show(CARDS); await flush();
+          assert(!ctx.cards.textContent.includes('Sol Ring'));
+        """)
+
+    def test_detail_reads_are_bound_to_the_candidate_and_cancel_on_back(self):
+        self.run_js("""
+          const cv = make(), requests = [];
+          api = (path, options) => path.startsWith('/api/commanders/candidate?')
+            ? new Promise(resolve => requests.push({options, resolve})) : Promise.resolve(RANKED);
+          const ctx = openCommanderCandidates(cv); await flush();
+          ctx.area.querySelectorAll('.pcov-pick')[1].click();
+          const roles = ctx.area.querySelector('.ccand-card-options');
+          roles.open = true; roles.fire('toggle');
+          assert.equal(requests[0].options?.wakeHop, false);
+          requests[0].resolve({...CARDS, names: ['Ghalta, Primal Hunger']});
+          await flush();
+          assert(!ctx.cards.textContent.includes('Sol Ring'));
+          button(ctx.cards, 'Try again').click();
+          assert.equal(requests.length, 2);
+          ctx.sheet.foot.querySelector('[data-action="back"]').click();
+          assert.equal(requests[1].options.signal.aborted, true);
+          requests[1].resolve(CARDS); await flush();
+          assert(!ctx.area.textContent.includes('Sol Ring'));
+        """)
+
+    def test_stale_availability_is_labelled_and_missing_tags_do_not_get_a_zero_score(self):
+        self.run_js("""
+          const cv = make(), cache = {...RANKED, inventory_stale: 'synthetic unavailable', tags_available: false};
+          api = async path => path.startsWith('/api/commanders/candidate?')
+            ? {...CARDS, collection_incomplete: true} : cache;
+          const ctx = openCommanderCandidates(cv); await flush();
+          assert(ctx.area.textContent.includes('Last recorded collection'));
+          assert(!ctx.area.textContent.includes('free now'));
+          assert(!ctx.area.textContent.includes('% of the role targets'));
+          ctx.area.querySelectorAll('.pcov-pick')[1].click();
+          assert(ctx.area.textContent.includes('Last recorded collection'));
+          const roles = ctx.area.querySelector('.ccand-card-options');
+          roles.open = true; roles.fire('toggle'); await flush();
+          assert(ctx.cards.textContent.includes('Collection coverage is incomplete'));
         """)
 
 
@@ -159,7 +267,8 @@ class CommanderPairsUiTests(unittest.TestCase):
         self.run_js("""
           const cv = make();
           const asked = [];
-          api = async (path) => { asked.push(path); return path.startsWith('/api/commanders/candidate?') ? CARDS : WITH; };
+          api = async (path) => { asked.push(path); return path.startsWith('/api/commanders/candidate?')
+            ? {...CARDS, name: PAIR.name, names: PAIR.names} : WITH; };
           const ctx = openCommanderCandidates(cv); await flush();
           const list = ctx.area.textContent;
           assert(list.includes("Kraum, Ludevic's Opus and Tymna the Weaver") && list.includes('together by partner'), list);
@@ -195,7 +304,7 @@ class CommanderPairsUiTests(unittest.TestCase):
     def test_single_and_pair_arrivals_keep_only_the_planning_action(self):
         self.run_js("""
           const incoming = {name: "Tymna the Weaver", free: 0, incoming: 1, card: null};
-          const single = lead(incoming.name, ['W'], 3, [], {faces: [incoming], free: 0});
+          const single = lead(incoming.name, ['W'], 3, [], {faces: [incoming], free: 0, colour_choice: true});
           const pair = {...PAIR, faces: [PAIR.faces[0], incoming]};
           const cv = make(), asked = [];
           api = async path => {
@@ -211,6 +320,7 @@ class CommanderPairsUiTests(unittest.TestCase):
             assert(ctx.area.textContent.includes('On the way (1)'));
             assert(!ctx.area.textContent.includes('Build from cards free tonight'));
             assert(ctx.area.textContent.includes('New deck from it'));
+            if (c.colour_choice) assert(ctx.area.textContent.includes('Your pregame colour choice'));
             backToCandidates(ctx);
           }
         """)

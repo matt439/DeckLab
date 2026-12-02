@@ -13,9 +13,9 @@ Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_comma
 import json
 import unittest
 from collections import Counter
+from dataclasses import replace
 from unittest import mock
 
-from decklab.lib import pool
 from decklab.lib.api import commander_candidates as api
 from decklab.lib.decks import commander_pool
 from decklab.lib.stats import role_targets
@@ -47,10 +47,14 @@ class PairsApiTests(base.CandidatesTestCase):
 
     def setUp(self):
         super().setUp()
-        real_card, real_free = api.cards.card, pool.free_copies
+        real_card, real_pool = api.cards.card, api._pool
         self.enterContext(mock.patch.object(api.cards, "card", lambda name: INVENTED.get(name) or real_card(name)))
-        self.enterContext(mock.patch.object(api.pool, "free_copies",
-                                            lambda p, exclude=(): real_free(p, exclude) + Counter(dict.fromkeys(INVENTED, 1))))
+
+        def stock(space):
+            snapshot = real_pool(space)
+            return replace(snapshot, owned=snapshot.owned + Counter(dict.fromkeys(INVENTED, 1)))
+
+        self.enterContext(mock.patch.object(api, "_pool", side_effect=stock))
 
     def by_name(self, rows):
         return {r["name"]: r for r in rows}

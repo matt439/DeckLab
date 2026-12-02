@@ -14,6 +14,7 @@ lists are kept here in a compact index, INDEX in precons' cache folder
 (gitignored), with only each deck's card names and counts:
 
     {"version": 1, "archive_at": <when the archive was last read>,
+     "failed_at": {<file>: <last failed individual read>},
      "decks": {<file>: {"at": <when read>, "cards": [[name, count], ...], "total": cards,
                        "list_complete": <whether every deck line could be read>}}}
 
@@ -66,7 +67,7 @@ FORMATS = ("commander", "casual")
 _lock = threading.Lock()            # the index in memory, _state and the index's file
 _state = {"running": False, "failed": None, "error": None}
 _kept = {}                          # path -> ((mtime_ns, size), index)
-_needs = {}                         # (file, at) -> Counter of canonical non-basic names, see _need
+_needs = {}                         # (file, at, card index build) -> canonical non-basic counts
 
 
 def _path():
@@ -77,19 +78,25 @@ def _empty():
     return {"version": VERSION, "archive_at": None, "decks": {}}
 
 
+def _stamp(path):
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
 def _index():
     """The index (see the module's docstring), read from its file once a change of it; an
     empty one when there's none or it can't be read."""
     path = _path()
     with _lock:
-        try:
-            stat = path.stat()
-        except OSError:
-            return _kept.get(path, (None, _empty()))[1]
-        key = (stat.st_mtime_ns, stat.st_size)
+        key = _stamp(path)
         kept = _kept.get(path)
-        if kept and kept[0] == key:
+        if kept and (key is None or kept[0] == key):
             return kept[1]
+        if key is None:
+            return _empty()
         try:
             index = json.loads(path.read_text(encoding="utf-8"))
             if not (isinstance(index, dict) and index.get("version") == VERSION
@@ -104,16 +111,16 @@ def _index():
 def _save(index):
     """Write index as the index's file (and keep it in memory). Callers hold _lock."""
     path = _path()
+    previous = _stamp(path)
     data = json.dumps(index, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_bytes(data)
         tmp.replace(path)
-        stat = path.stat()
-        _kept[path] = ((stat.st_mtime_ns, stat.st_size), index)
+        _kept[path] = (_stamp(path), index)
     except OSError:
-        _kept[path] = (None, index)         # used now, saved by the next refresh
+        _kept[path] = (previous, index)    # use the refreshed index until the old file changes
 
 
 def _entry(data, now):
@@ -132,10 +139,12 @@ def _recent(deck, today):
 
 
 def _due(index, listed, now, today):
-    """The listed decks to read on their own: not in the index, or recent and older than precons.TTL."""
+    """Missing and due recent decks, with previously failed reads behind work still to try."""
     have = index["decks"]
-    return [d["file"] for d in listed if d["file"] not in have
-            or (_recent(d, today) and now - have[d["file"]].get("at", 0) >= precons.TTL)]
+    failed = index.get("failed_at", {})
+    due = [d["file"] for d in listed if d["file"] not in have
+           or (_recent(d, today) and now - have[d["file"]].get("at", 0) >= precons.TTL)]
+    return sorted(due, key=lambda file: failed.get(file, 0))
 
 
 def _archive_due(index, now):
@@ -227,27 +236,34 @@ def refresh(listed=None, now=None, today=None):
     listed = precons.deck_list()["decks"] if listed is None else listed
     problems = []
     index = _index()
-    index = {**index, "decks": dict(index["decks"])}    # a copy: readers keep the one they have
+    files = {d["file"] for d in listed}
+    failed = {file: at for file, at in index.get("failed_at", {}).items() if file in files}
+    index = {**index, "decks": dict(index["decks"]), "failed_at": failed}
     if _archive_due(index, now):
         try:
-            index["decks"].update(_read_archive({d["file"] for d in listed}, now))
+            read = _read_archive(files, now)
+            index["decks"].update(read)
+            for file in read:
+                failed.pop(file, None)
             index["archive_at"] = now
         except _FAILURES as e:
             problems.append(f"MTGJSON's deck archive couldn't be read ({precons._text(str(e), 300) or type(e).__name__})")
         with _lock:
-            _save(dict(index, decks=dict(index["decks"])))    # a copy: the singles below add to index
+            _save(dict(index, decks=dict(index["decks"]), failed_at=dict(failed)))
     for n, file in enumerate(_due(index, listed, now, today)[:SINGLES]):
         if n:
             time.sleep(PAUSE)
         try:
             index["decks"][file] = _read_one(file, now)
+            failed.pop(file, None)
         except _FAILURES as e:
+            failed[file] = now
             problems.append(f"{file} couldn't be read ({precons._text(str(e), 300) or type(e).__name__})")
             if _down(e):
                 break                       # MTGJSON is down: the rest would fail the same way
         if n % SAVE_EVERY == SAVE_EVERY - 1:
             with _lock:
-                _save(dict(index, decks=dict(index["decks"])))
+                _save(dict(index, decks=dict(index["decks"]), failed_at=dict(failed)))
     with _lock:
         _save(index)
     return problems
@@ -295,9 +311,9 @@ def _canonical(name):
     return cards.resolve(name) or name
 
 
-def _need(file, entry):
+def _need(file, entry, card_build):
     """Copies of each non-basic card the deck lists, by canonical name (kept per entry)."""
-    key = (file, entry.get("at"))
+    key = (file, entry.get("at"), card_build)
     need = _needs.get(key)
     if need is None:
         need = Counter()
@@ -322,7 +338,7 @@ def coverage(need, free):
 
 
 def rank(p, kind=None, deck_type=None, background=True):
-    """The listed precons the index has read, best covered by p's free copies first:
+    """The listed precons the index has read, showing complete lists before partial coverage:
     {"date" (MTGJSON's build), "decks": [deck_list() entry plus "kind", "cards" (non-basic
     cards), "covered", "free_now", "on_the_way", "missing", "share" (covered / cards)], "types" (the deck types of
     that format), "status": {"listed", "indexed" (of those, the decks read), "updating", "error"
@@ -334,7 +350,8 @@ def rank(p, kind=None, deck_type=None, background=True):
     listed = precons.deck_list()
     updating = ensure(listed["decks"]) if background else False
     index = _index()
-    free = pool.free_copies(p)
+    card_build = cards.info()["built_at"]
+    free = pool.free_copies(p, separate_arrivals=True)
     physical = pool.physical_free_copies(p, free)
     rows, types = [], set()
     shown = [d for d in listed["decks"] if kind in (None, kind_of(d))]
@@ -343,7 +360,7 @@ def rank(p, kind=None, deck_type=None, background=True):
         entry = index["decks"].get(d["file"])
         if deck_type not in (None, d["type"]) or entry is None:
             continue
-        need = _need(d["file"], entry)
+        need = _need(d["file"], entry, card_build)
         total, covered = coverage(need, free)
         if total:
             _, free_now = coverage(need, physical)
@@ -352,7 +369,7 @@ def rank(p, kind=None, deck_type=None, background=True):
                          "list_complete": entry.get("list_complete"),
                          "share": round(covered / total, 4)})
     rows.sort(key=lambda r: (r["released"], r["name"]), reverse=True)
-    rows.sort(key=lambda r: (-r["covered"] / r["cards"], r["missing"]))
+    rows.sort(key=lambda r: (r["list_complete"] is not True, -r["covered"] / r["cards"], r["missing"]))
     with _lock:
         error = _state["error"]
     return {"date": listed["date"], "decks": rows, "types": sorted(types),

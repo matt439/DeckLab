@@ -35,13 +35,17 @@ E9-S28's third slice adds two kinds of row:
 - pairs (pairs()): two free cards that may be your two commanders together (pair_rule, passed in: the
   rules' check, lib/stats/commander.py's _pairing, with each half able to lead or being the Background a
   "Choose a Background" commander takes), counted over the union of their colour identities as one
-  candidate is, and ranked with the singles by the same coverage figure. Pairs can explode (every
-  partner with every other), so at most MAX_PAIRABLE cards are tried as halves (most-printed first) and
-  at most MAX_PAIRS pairs kept (the best); the answer says how many were left out.
+  candidate is, and ranked with the singles by the same coverage figure. Browsing tries at most MAX_PAIRABLE
+  cards as halves, most-printed first. Searching for one half uses the same comparison budget to check
+  its partners across the pool. The answer keeps at most MAX_PAIRS pairs and says what was left out.
 - held rows (held()): a card that may lead and is owned (or on the way) with no copy free, since built
   decks or intact products hold every copy. It's counted against the free pool as a candidate is; the
   caller names the decks holding it and lists these after the free rows.
 """
+from itertools import combinations
+
+from decklab.lib.cards import fold
+
 from .role_pool import fits
 
 LIMIT = 50              # candidates answered by default
@@ -49,6 +53,7 @@ MAX_LISTED = 40         # cards cards_for names in one list (the rest are counte
 MAX_PAIRABLE = 200      # cards tried as one half of a pair (most-printed first); the rest aren't paired
 MAX_PAIRS = 100         # pair rows kept, the best (the rest are counted)
 MAX_HELD = 50           # held rows answered (the rest are counted)
+_MAX_PAIR_CHECKS = MAX_PAIRABLE * (MAX_PAIRABLE - 1) // 2
 
 
 def _is_land(card):
@@ -232,34 +237,46 @@ def candidates(free, card_of, may_lead, categories, partners=lambda card: []):
                        for lead in entries if may_lead(lead["card"])])
 
 
+def _pair_options(halves, query, max_pairable):
+    if query:
+        names = {e["name"]: fold(e["name"]) for e in halves}
+        matching = [e for e in halves if query in names[e["name"]]]
+        if len(matching) == 1:
+            anchor = matching[0]
+            # Keep the browse comparison budget but spend it on actual possibilities
+            # for this one card, including partners outside the general shortlist.
+            others = [e for e in halves if e is not anchor][:_MAX_PAIR_CHECKS]
+            return ((anchor, other) for other in others), len(halves) - 1 - len(others)
+        halves.sort(key=lambda e: query not in names[e["name"]] and names[e["name"]] not in query)
+    return combinations(halves[:max_pairable], 2), max(len(halves) - max_pairable, 0)
+
+
 def pairs(free, card_of, pairable, pair_rule, categories, max_pairable=MAX_PAIRABLE, max_pairs=MAX_PAIRS, query=""):
     """(rows, {"found", "left_out", "untried"}): the pairs of free cards that may be two commanders
     together, as candidates' rows with "kind": "pair", "names" (the two by name, a Background second) and
     "pairing" (pair_rule's words), best first and at most max_pairs. found is how many pairs there were,
     left_out how many of those aren't listed, untried how many pairable cards weren't tried as halves
-    (beyond max_pairable, most-printed first). pairable(card) says whether a card may be half of a pair
+    (beyond the browse shortlist or search's comparison budget). pairable(card) says whether a card may be half of a pair
     (it has a partner ability, or is a Background or a Doctor); pair_rule(a, b) the pairing's words, or
     None when the two can't be commanders together."""
     entries = _entries(free, card_of)
     halves = sorted((e for e in entries if pairable(e["card"])),
                     key=lambda e: (-len(e["card"].get("printings") or ()), e["name"].casefold()))
-    if query:
-        halves.sort(key=lambda e: query not in e["name"].casefold() and e["name"].casefold() not in query)
-    tried, untried = halves[:max_pairable], max(len(halves) - max_pairable, 0)
+    query = fold(query)
+    options, untried = _pair_options(halves, query, max_pairable)
     groups, of = _Groups(entries, categories), _of(categories)
     rows = []
-    for i, a in enumerate(tried):
-        for b in tried[i + 1:]:
-            words = pair_rule(a["card"], b["card"])
-            if words is None:
-                continue
-            two = sorted((a, b), key=lambda e: (_is_background_type(e["card"]), e["name"].casefold()))
-            if query and query not in " and ".join(e["name"].casefold() for e in two):
-                continue
-            rows.append({"kind": "pair", **_row(two, groups, categories, of), "pairing": words})
+    for a, b in options:
+        words = pair_rule(a["card"], b["card"])
+        if words is None:
+            continue
+        two = sorted((a, b), key=lambda e: (_is_background_type(e["card"]), e["name"].casefold()))
+        if query and query not in " and ".join(fold(e["name"]) for e in two):
+            continue
+        rows.append({"kind": "pair", **_row(two, groups, categories, of), "pairing": words})
     best_first(rows)
     if query:
-        rows.sort(key=lambda row: row["name"].casefold() != query)
+        rows.sort(key=lambda row: fold(row["name"]) != query)
     return rows[:max_pairs], {"found": len(rows), "left_out": max(len(rows) - max_pairs, 0), "untried": untried}
 
 

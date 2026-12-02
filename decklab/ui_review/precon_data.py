@@ -7,6 +7,11 @@ from types import SimpleNamespace
 def seed(fixture):
     from decklab.lib import precon_coverage, sealed
 
+    # Home has one copy tied to the built fixture deck and one loose. The member has their own loose copy.
+    for relative, quantity in (("magic/collection.csv", 2), ("magic/people/user2/collection.csv", 1)):
+        with (fixture.root / relative).open("a", encoding="utf-8") as stream:
+            stream.write(f'"Marwyn, the Nurturer",sft,5,nonfoil,{quantity},,,\n')
+
     cache = fixture.root / "decklab/data/mtgjson"
     name, code, file = "Woodland Study", "SFT", "WoodlandStudy_SFT"
     kind, product = "Theme Deck", "fixture-woodland-box"

@@ -332,7 +332,9 @@ def cards_of(data):
     tokens: [{"name", "count"}]."""
     lines, problems = [], []
     for board, section in BOARDS:
-        entries = data.get(board) or []
+        entries = data.get(board)
+        if entries is None:
+            continue
         if not isinstance(entries, list):
             problems.append(f"MTGJSON's {board} isn't a list of cards")
             continue

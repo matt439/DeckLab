@@ -127,7 +127,10 @@ engine requests.
 The `precon-ideas` suite opens the old precon bookmarks as a home collector and a
 personal collector. Each saves a cached published list as an idea, opens **Analysis
 → Deck tests** and checks the collection before and after. Each then records an
-owned copy through the separate intake review. A personal collector can read an
+owned copy through the separate intake review. Each also searches for a commander
+from the library, saves an idea from the result and checks the collection again.
+The home precon ranking case checks for a saved idea after the fixture withholds
+its confirmation. A personal collector can read an
 older public home trial and its saved eight-game result. Its owner can cancel the
 conversion or keep its list as an ordinary idea at the same address. The saved
 opponent, tested cards and list ID remain readable after conversion.

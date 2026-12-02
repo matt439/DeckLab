@@ -252,11 +252,11 @@ run('editor', async review => {
     const face = {name, free:1, incoming:0, card:null};
     await starter.route('**/api/commanders/candidates?*', route => {
       const found = new URL(route.request().url()).searchParams.get('q') === 'Marwyn';
-      return route.fulfill({json:{total: found ? 1 : 0, candidates: found ? [{
+      return route.fulfill({json:{space:'home', total: found ? 1 : 0, candidates: found ? [{
         name, names:[name], faces:[face], kind:'single', cards:1, lands:0, categories:[], covered:1, of:40,
       }] : []}});
     });
-    await starter.route('**/api/commanders/candidate?*', route => route.fulfill({json:{categories:[
+    await starter.route('**/api/commanders/candidate?*', route => route.fulfill({json:{space:'home', name, names:[name], categories:[
       {label:'Ramp', cards:[{name:'Llanowar Elves', free:1}], count:1, target:12, in_coverage:true, short:true},
     ]}}));
     await starter.goto(review.pageUrl('#/new?kind=commander'));

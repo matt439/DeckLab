@@ -46,13 +46,64 @@ async function discoverIdea(review, context, page, space) {
   await ranking.getByRole('button', {name: new RegExp(TITLE)}).click();
   const detail = page.getByRole('dialog', {name: TITLE});
   await detail.getByLabel("New deck's title").fill('Woodland idea from ranking');
-  const created = await submit(page, '/api/precons/start', () =>
-    detail.getByRole('button', {name: 'Start a deck from it', exact: true}).click());
   const expectedId = (space === 'home' ? '' : space + '/') + 'casual/woodland-idea-from-ranking';
+  const save = () => detail.getByRole('button', {name: 'Start a deck from it', exact: true}).click();
+  let created;
+  if (space === 'home') {
+    const endpoint = review.origin + '/api/precons/start';
+    let writes = 0;
+    const countWrite = request => { if (request.url() === endpoint && request.method() === 'POST') writes++; };
+    page.on('request', countWrite);
+    await page.route(endpoint, async route => {
+      assert.equal(route.request().method(), 'POST');
+      const response = await route.fetch({maxRedirects: 0, maxRetries: 0});
+      assert(response.ok());
+      created = await response.json();
+      await route.fulfill({response, json: {created: true}});
+    }, {times: 1});
+    await save();
+    await detail.getByText(/The idea could not be confirmed/).waitFor();
+    assert.equal(new URL(page.url()).hash, '#/library');
+    await detail.getByRole('button', {name: 'Check saved idea', exact: true}).press('Enter');
+    await detail.getByRole('button', {name: 'Open the saved deck', exact: true}).press('Enter');
+    await page.waitForURL(url => url.hash.startsWith('#/deck?id='));
+    page.off('request', countWrite);
+    assert.equal(writes, 1);
+  } else {
+    created = await submit(page, '/api/precons/start', save);
+  }
   assert.equal(created.id, expectedId);
   assert.equal((await readDeck(review, context, created.id)).summary.status, 'idea');
   assert.deepEqual((await readStock(review, context, space)).rows, initialStock.rows);
   return created.id;
+}
+
+async function discoverCommanderIdea(review, context, page, space) {
+  const stock = await readStock(review, context, space);
+  await open(review, page, '#/library');
+  await page.locator('.page-head').getByRole('button', {name: 'More', exact: true}).click();
+  await page.getByRole('menuitem', {name: 'Find a deck to build…', exact: true}).click();
+  const chooser = page.getByRole('dialog', {name: 'Find a deck to build'});
+  await chooser.getByRole('button', {name: /^Find commanders/}).click();
+  const ranking = page.getByRole('dialog', {name: 'Commanders we could build'});
+  const field = ranking.getByRole('searchbox', {name: 'Find a commander by name'});
+  await field.fill('Marwyn');
+  await field.press('Enter');
+  await ranking.getByRole('button', {name: /^Marwyn, the Nurturer/}).first().press('Enter');
+  const detail = page.getByRole('dialog', {name: 'Marwyn, the Nurturer', exact: true});
+  await detail.getByRole('link', {name: 'New deck from it', exact: true}).press('Enter');
+  await page.waitForURL(url => url.hash.startsWith('#/new?'));
+  const title = page.locator('#f-title');
+  await page.waitForFunction(() => document.querySelector('#f-title')?.value === 'Marwyn, the Nurturer');
+  assert.equal(await title.inputValue(), 'Marwyn, the Nurturer');
+  const saved = await submit(page, '/api/decks', () => page.locator('button.bar-save').click());
+  const expectedId = (space === 'home' ? '' : space + '/') + 'commander/marwyn-the-nurturer';
+  assert.equal(saved.id, expectedId);
+  const idea = await readDeck(review, context, saved.id);
+  assert.equal(idea.summary.status, 'idea');
+  assert.deepEqual(idea.sections.Commander.map(row => [row.name, row.qty]), [['Marwyn, the Nurturer', 1]]);
+  assert.deepEqual((await readStock(review, context, space)).rows, stock.rows);
+  return saved.id;
 }
 
 async function startIdea(review, context, page, space) {
@@ -178,6 +229,7 @@ run('precon-ideas', async review => {
       report.spaces[space] = await startIdea(review, context, page, space);
       assert.deepEqual(precons, ['/api/precons/list', '/api/precons/preview', '/api/precons/add']);
       report.spaces[space].discovery_idea = await discoverIdea(review, context, page, space);
+      report.spaces[space].commander_idea = await discoverCommanderIdea(review, context, page, space);
       report.spaces[space].legacy_tested_list = await viewLegacy(review, context, page, space === 'home');
       assert.deepEqual(retired, []);
       assert.deepEqual(report.page_errors, []);

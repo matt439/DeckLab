@@ -22,61 +22,96 @@ function openCommanderCandidates(cv) {
 
 function commanderCandidatesSheet(space, sheet, here, onChoose = null) {
   const whose = colWhose(space);
-  const ctx = { space, sheet, here, onChoose, whose, seq: 0, detail: null };
+  const ctx = { space, sheet, here, onChoose, whose, seq: 0, detail: null,
+    profile: state.profile, token: routeToken, composing: false };
   ctx.intro = el("p", { class: "sub", text: `Role coverage uses ${whose} and expected deliveries.` });
   ctx.input = el("input", { type: "search", class: "search-input", maxlength: 150, autocomplete: "off",
     "aria-label": "Find a commander by name", placeholder: "Find a commander by name" });
   ctx.search = el("form", { class: "actions", role: "search" }, ctx.input,
     el("button", { type: "submit", class: "btn", text: "Find commander" }));
-  let timer;
-  ctx.input.addEventListener("input", () => {
-    ++ctx.seq;
+  const queue = () => {
+    if (!candidatesHere(ctx) || ctx.detail) return;
+    stopCandidateRead(ctx);
+    ctx.ranking = null;
     clear(ctx.area);
     clear(ctx.message);
-    clearTimeout(timer);
-    timer = setTimeout(() => { if (!sheet.closed && here()) rankCandidates(ctx); }, 250);
+    if (!ctx.composing) ctx.timer = setTimeout(() => rankCandidates(ctx), 250);
+  };
+  ctx.input.addEventListener("compositionstart", () => { ctx.composing = true; queue(); });
+  ctx.input.addEventListener("compositionend", () => { ctx.composing = false; queue(); });
+  ctx.input.addEventListener("input", event => {
+    if (!event.isComposing) queue();
   });
   ctx.search.addEventListener("submit", event => {
     event.preventDefault();
-    clearTimeout(timer);
-    if (here()) rankCandidates(ctx);
+    rankCandidates(ctx);
   });
+  sheet.dialog.addEventListener("close", () => stopCandidateRead(ctx));
   ctx.message = el("div", { class: "col-sheet-message", role: "status", "aria-live": "polite" });
   ctx.area = el("div", { class: "ccand-area" });
   ctx.back = { text: "← Back to the ranking", value: "back", onclick: () => backToCandidates(ctx) };
+  sheet.heading.setAttribute("tabindex", "-1");
   add(sheet.body, [ctx.intro, ctx.search, ctx.message, ctx.area]);
   sheetActions(sheet, [{ text: "Close", value: "close", onclick: () => sheet.close() }]);
+  sheet.heading.focus({ preventScroll: true });
   rankCandidates(ctx);
   return ctx;
 }
 
-function candidatesAlive(ctx, seq) {
-  return seq === ctx.seq && !ctx.sheet.closed && ctx.here();
+function candidatesHere(ctx) {
+  return ctx.profile === state.profile && ctx.token === routeToken && seesInventory(ctx.space) && ctx.here()
+    && !ctx.sheet.closed && ctx.sheet.dialog.isConnected && ctx.sheet.dialog.getAttribute("open") !== null;
 }
 
-async function rankCandidates(ctx) {
-  if (ctx.sheet.closed) return;
-  const seq = ++ctx.seq;
-  clear(ctx.area);
-  clear(ctx.message).append(loadingBox("Ranking commanders…"));
+function stopCandidateRead(ctx) {
+  clearTimeout(ctx.timer);
+  ctx.timer = null;
+  ctx.request?.abort();
+  ctx.request = null;
+  return ++ctx.seq;
+}
+
+async function requestCandidates(ctx, path, show, fail) {
+  const seq = stopCandidateRead(ctx);
+  const request = ctx.request = new AbortController();
+  const here = () => seq === ctx.seq && candidatesHere(ctx);
   try {
-    const params = new URLSearchParams();
-    if (ctx.space !== HOME_SPACE) params.set("space", ctx.space);
-    ctx.query = (ctx.input.value || "").trim();
-    if (ctx.query) params.set("q", ctx.query);
-    const answer = await api(`/api/commanders/candidates?${params}`);
-    if (!candidatesAlive(ctx, seq)) return;
-    ctx.ranking = answer;
-    clear(ctx.message);
-    drawCandidates(ctx, answer);
+    const answer = await api(path, { signal: request.signal, wakeHop: false });
+    if (here()) show(answer);
   } catch (error) {
-    if (!candidatesAlive(ctx, seq)) return;
-    clear(ctx.message).append(loadFailed("The commander ranking", error, () => rankCandidates(ctx)));
+    if (here()) fail(error);
+  } finally {
+    if (ctx.request === request) ctx.request = null;
   }
 }
 
+async function rankCandidates(ctx) {
+  if (!candidatesHere(ctx) || ctx.detail || ctx.composing) return;
+  ctx.ranking = null;
+  clear(ctx.area);
+  clear(ctx.message).append(loadingBox("Ranking commanders…"));
+  const params = new URLSearchParams();
+  if (ctx.space !== HOME_SPACE) params.set("space", ctx.space);
+  ctx.query = (ctx.input.value || "").trim();
+  if (ctx.query) params.set("q", ctx.query);
+  await requestCandidates(ctx, `/api/commanders/candidates?${params}`, answer => {
+    if (answer?.space !== ctx.space || !Array.isArray(answer.candidates) ||
+        (answer.held != null && !Array.isArray(answer.held))) {
+      throw new ApiError(0, "The server didn't return this collection's commander ranking.");
+    }
+    ctx.ranking = answer;
+    clear(ctx.message);
+    drawCandidates(ctx, answer);
+  }, error => clear(ctx.message).append(loadFailed("The commander ranking", error, () => {
+    if (!candidatesHere(ctx)) return;
+    ctx.input.focus();
+    rankCandidates(ctx);
+  })));
+}
+
 /** "75% of the role targets · 30 of 40", with a meter. */
-function candidateShare(c) {
+function candidateShare(c, ranking) {
+  if (ranking?.tags_available === false) return el("span", { class: "pcov-share-words", text: "Role coverage unavailable" });
   const pct = Math.round((c.share || 0) * 100);
   return el("span", { class: "pcov-share" },
     el("span", { class: "pcov-share-words", text: `${pct}% of the role targets · ${num(c.covered)} of ${num(c.of)}` }),
@@ -106,14 +141,17 @@ function candidatePick(ctx, c) {
   const pair = c.kind === "pair";
   const words = [plural(c.cards, "other covered card"), plural(c.lands, "non-basic land"),
     pair ? `together by ${c.pairing}` : c.partner && c.partner.length ? `has ${c.partner.join(", ")}` : null,
+    c.colour_choice ? "Pregame colour choice" : null,
     c.kind === "held" ? candidateHolders(c) : candidateFaces(c)
-      .map(f => `${pair ? f.name + ": " : ""}${candidateStock(f)}`).join(" · ")];
+      .map(f => `${pair ? f.name + ": " : ""}${candidateStock(f, ctx.ranking?.inventory_stale)}`).join(" · ")];
   return el("li", { class: pair ? "ccand-pair" : c.kind === "held" ? "ccand-held" : null },
-    el("button", { type: "button", class: "pcov-pick", onclick: () => openCandidate(ctx, c) },
+    el("button", { type: "button", class: "pcov-pick", onclick: event => {
+      if (ctx.area.contains(event.currentTarget)) openCandidate(ctx, c, event.currentTarget);
+    } },
       el("span", { class: "pcov-pick-words" }, el("strong", {}, c.name, " ", colourPips(c.colours || [])),
         el("small", { text: words.filter(Boolean).join(" · ") })),
-      candidateShare(c),
-      el("small", { class: "pcov-missing", text: candidateShort(c) })));
+      candidateShare(c, ctx.ranking),
+      ctx.ranking?.tags_available === false ? null : el("small", { class: "pcov-missing", text: candidateShort(c) })));
 }
 
 /** What the pair caps left out, or null. */
@@ -130,7 +168,9 @@ function drawCandidates(ctx, answer) {
   const held = answer.held || [];
   const rankingNotes = [candidatePairsNote(answer.pairs), candidateSource(answer.source)].filter(Boolean);
   add(clear(ctx.area), [
-    answer.tags_available === false ? el("p", { class: "box box-warn", text: "Role tags are unavailable in the card data, so every role counts 0. Update the card data on the PC to rank them." }) : null,
+    candidateCoverageNotice(answer),
+    answer.tags_available === false ? el("p", { class: "box box-warn",
+      text: "Role tags are unavailable in the card data. Update the card data on the PC to check the role targets." }) : null,
     list.length ? el("ol", { class: "pcov-list" }, list.map((c) => candidatePick(ctx, c)))
       : emptyBox(ctx.query ? `No available commander matches “${ctx.query}”.`
         : `No card that may be a commander has a copy free in ${ctx.whose}.`, null, { live: true }),
@@ -144,15 +184,28 @@ function drawCandidates(ctx, answer) {
     rankingNotes.length ? el("details", { class: "more" }, el("summary", { text: "About this ranking" }), rankingNotes) : null]);
 }
 
+function candidateCoverageNotice(answer) {
+  if (answer?.inventory_stale) return el("p", { class: "box box-warn",
+    text: "Last recorded collection counts. Current coverage couldn't be checked." });
+  if (answer?.collection_incomplete) return el("p", { class: "box box-warn",
+    text: "Collection coverage is incomplete. Treat the counts as estimates." });
+  return null;
+}
+
 function backToCandidates(ctx) {
-  ctx.seq++;
+  if (!candidatesHere(ctx) || !ctx.detail) return;
+  stopCandidateRead(ctx);
   ctx.detail = null;
   ctx.intro.hidden = false;
   ctx.search.hidden = false;
   ctx.sheet.heading.textContent = "Commanders we could build";
   sheetActions(ctx.sheet, [{ text: "Close", value: "close", onclick: () => ctx.sheet.close() }]);
-  if (ctx.ranking) drawCandidates(ctx, ctx.ranking); else rankCandidates(ctx);
+  if (ctx.rankingNodes) ctx.area.replaceChildren(...ctx.rankingNodes);
+  else rankCandidates(ctx);
+  (ctx.rankingResult?.isConnected ? ctx.rankingResult : ctx.input).focus({ preventScroll: true });
   ctx.sheet.body.scrollTop = ctx.rankingScroll || 0;
+  ctx.rankingNodes = null;
+  ctx.rankingResult = null;
 }
 
 /** "#/new?kind=commander&commander=…" in the candidate's space, or null when the viewer may not add decks there. */
@@ -167,25 +220,29 @@ function candidateNewDeckHref(ctx, c) {
 
 function candidateFaces(c) { return c.faces || [c]; }
 
-function candidateStock(face) {
+function candidateStock(face, stale = false) {
   const words = [];
-  if (face.free > 0) words.push(`${num(face.free)} free now`);
+  if (face.free > 0) words.push(`${num(face.free)} ${stale ? "recorded free" : "free now"}`);
   if (face.incoming > 0) words.push(face.free > 0 ? `${num(face.incoming)} on the way` : `On the way (${num(face.incoming)})`);
-  return words.join(" · ") || "None free now";
+  return words.join(" · ") || (stale ? "None recorded free" : "None free now");
 }
 
 function candidateStart(ctx, c) {
   const href = candidateNewDeckHref(ctx, c);
   if (!href) return null;
-  return ctx.onChoose ? el("button", { type: "button", class: "btn btn-primary", text: "Use as commander",
-      onclick: event => { if (ctx.here() && event.currentTarget.isConnected) ctx.onChoose(c); } })
-    : el("a", { class: "btn btn-primary", href, text: "New deck from it" });
+  const here = event => candidatesHere(ctx) && ctx.detail === c && ctx.area.contains(event.currentTarget)
+    && createTargets().some(target => target.space === ctx.space);
+  return ctx.onChoose ? el("button", { type: "button", class: "btn btn-primary",
+      text: c.kind === "pair" ? "Use as commanders" : "Use as commander",
+      onclick: event => { if (here(event)) ctx.onChoose(c); } })
+    : el("a", { class: "btn btn-primary", href, text: "New deck from it",
+      onclick: event => { if (!here(event)) event.preventDefault(); } });
 }
 
 function candidateIdeas(ctx, c) {
   return el("button", { type: "button", class: "btn btn-quiet", text: "See EDHREC ideas…",
     onclick: event => {
-      if (!event.currentTarget.isConnected || !ctx.here() || ctx.sheet.closed || ctx.detail !== c) return;
+      if (!candidatesHere(ctx) || ctx.detail !== c || !ctx.area.contains(event.currentTarget)) return;
       const [commander, commander2 = null] = c.names || [c.name];
       openEdhrecSheet(null, { commander, commander2, space: ctx.space });
     } });
@@ -193,78 +250,98 @@ function candidateIdeas(ctx, c) {
 
 /** The candidate's free cards by name, asked once it's opened. */
 async function loadCandidateCards(ctx, c) {
-  const seq = ++ctx.seq;
-  clear(ctx.cards).append(loadingBox("Finding its free cards…"));
-  try {
-    const names = c.names || [c.name];
-    const params = new URLSearchParams({ name: names[0] });
-    if (names[1]) params.set("partner", names[1]);
-    if (ctx.space !== HOME_SPACE) params.set("space", ctx.space);
-    const answer = await api(`/api/commanders/candidate?${params}`);
-    if (!candidatesAlive(ctx, seq) || ctx.detail !== c) return;
+  if (!candidatesHere(ctx) || ctx.detail !== c) return;
+  clear(ctx.cards).append(loadingBox("Finding its covered cards…"));
+  const names = c.names || [c.name];
+  const params = new URLSearchParams({ name: names[0] });
+  if (names[1]) params.set("partner", names[1]);
+  if (ctx.space !== HOME_SPACE) params.set("space", ctx.space);
+  await requestCandidates(ctx, `/api/commanders/candidate?${params}`, answer => {
+    if (answer?.space !== ctx.space || !Array.isArray(answer.categories) ||
+        (Array.isArray(answer.names)
+          ? answer.names.length !== names.length || answer.names.some((name, i) => name !== names[i])
+          : answer.name !== names.join(" and "))) {
+      throw new ApiError(0, "The server didn't return this commander's card options.");
+    }
     drawCandidateCards(ctx, answer);
-  } catch (error) {
-    if (!candidatesAlive(ctx, seq) || ctx.detail !== c) return;
-    clear(ctx.cards).append(loadFailed("Its free cards", error, () => loadCandidateCards(ctx, c)));
-  }
+  }, error => clear(ctx.cards).append(loadFailed("Its card options", error, () => {
+    if (!candidatesHere(ctx) || ctx.detail !== c) return;
+    ctx.area.querySelector(".ccand-card-options")?.querySelector("summary")?.focus();
+    loadCandidateCards(ctx, c);
+  })));
 }
 
 /** One list of free cards: a heading with its count (and target), the cards, and how many more aren't listed. */
-function candidateCardGroup(heading, rows, more, words) {
+function candidateCardGroup(heading, rows, more, words, stale) {
   return el("section", { class: "ccand-group" }, el("h3", {}, heading, " ", el("small", { class: "sub", text: words })),
     rows.length ? el("div", {}, rows.map((r) => cardRow(r.card || null, { name: r.name, caption: r.name,
-      meta: candidateStock(r), viewerGroup: "commander-candidate" })))
-      : el("p", { class: "sub", text: "None free in its colours." }),
+      meta: candidateStock(r, stale), viewerGroup: "commander-candidate" })))
+      : el("p", { class: "sub", text: "No cards listed for this group." }),
     more ? el("p", { class: "result-count", text: `${plural(more, "more card")} not listed.` }) : null);
 }
 
 function drawCandidateCards(ctx, answer) {
-  const groups = (answer.categories || []).map((p) => candidateCardGroup(p.label, p.cards || [], p.more,
-    p.in_coverage ? `${num(p.count)} of ${num(p.target)}${p.short ? `, ${num(p.target - p.count)} short` : ""}`
-      : `${plural(p.count, "free non-basic land")}; basics fill the rest`));
+  const stale = answer.inventory_stale;
+  const tagsAvailable = answer.tags_available ?? ctx.ranking?.tags_available;
+  const groups = answer.categories.map(p => {
+    let words;
+    if (!p.in_coverage) words = `${plural(p.count, "covered non-basic land")}. Basics fill the rest.`;
+    else if (tagsAvailable === false || p.count == null) words = "Role coverage unavailable";
+    else words = `${num(p.count)} of ${num(p.target)}${p.short ? `, ${num(p.target - p.count)} short` : ""}`;
+    return candidateCardGroup(p.label, p.cards || [], p.more, words, stale);
+  });
   const others = answer.others || { cards: [], more: 0, count: 0 };
   add(clear(ctx.cards), [
-    el("p", { class: "sub", text: "Counts include copies free now and on the way. A card in two categories appears in both." }),
+    candidateCoverageNotice(answer),
+    el("p", { class: "sub", text: "Coverage includes recorded free copies and incoming copies. A card in two categories appears in both." }),
+    answer.colour_choice ? el("p", { class: "sub", text: "Your pregame colour choice may change which cards fit." }) : null,
     groups,
-    candidateCardGroup("Other free cards", others.cards || [], others.more,
-      `${num(others.count || 0)} for the deck's plan or for other roles`)]);
+    candidateCardGroup("Other covered cards", others.cards || [], others.more,
+      `${num(others.count || 0)} for the deck's plan or for other roles`, stale)]);
 }
 
 /** One candidate: its card, each template category's free cards beside its target, and what else fits. */
-function openCandidate(ctx, c) {
-  if (!ctx.here() || ctx.sheet.closed) return;
-  ++ctx.seq;
+function openCandidate(ctx, c, result = null) {
+  if (!candidatesHere(ctx) || ctx.detail) return;
+  stopCandidateRead(ctx);
   ctx.rankingScroll = ctx.sheet.body.scrollTop;
+  ctx.rankingNodes = [...ctx.area.children];
+  ctx.rankingResult = result;
   ctx.detail = c;
   ctx.intro.hidden = true;
   ctx.search.hidden = true;
   ctx.sheet.heading.textContent = c.name;
   clear(ctx.message);
-  const rows = (c.categories || []).map((p) => el("tr", { class: p.short ? "ccand-short" : null },
+  const tagsKnown = ctx.ranking?.tags_available !== false;
+  const numbersKnown = p => p.count != null && (tagsKnown || !p.in_coverage);
+  const rows = (c.categories || []).map((p) => el("tr", { class: tagsKnown && p.short ? "ccand-short" : null },
     el("th", { scope: "row", text: p.label }),
     el("td", { class: "num", text: `${p.about ? "about " : ""}${num(p.target)}` }),
-    el("td", { class: "num", text: p.count == null ? "Not counted" : num(p.count) }),
-    el("td", { text: p.count == null ? "" : p.short ? "Short" : p.in_coverage ? "At target" : "Basics fill the rest" })));
+    el("td", { class: "num", text: numbersKnown(p) ? num(p.count) : "Not counted" }),
+    el("td", { text: numbersKnown(p) ? p.short ? "Short" : p.in_coverage ? "At target" : "Basics fill the rest" : "" })));
   let asked = false;
   ctx.cards = el("div", { class: "ccand-cards" });
   const options = candidateStart(ctx, c);
   const cards = el("details", { class: "more ccand-card-options", ontoggle: event => {
-    if (asked || !event.currentTarget.open || ctx.detail !== c || !ctx.here() || ctx.sheet.closed) return;
+    if (asked || !event.currentTarget.open || ctx.detail !== c || !candidatesHere(ctx)) return;
     asked = true;
     loadCandidateCards(ctx, c);
   } }, el("summary", { text: "Available cards by role" }), ctx.cards);
   add(clear(ctx.area), [
+    candidateCoverageNotice(ctx.ranking),
     el("div", { class: "ccand-head" },
       el("div", { class: "ccand-words" },
-        el("p", { class: "precon-summary" }, candidateShare(c)),
-        el("p", { text: candidateShort(c) + "." }),
+        el("p", { class: "precon-summary" }, candidateShare(c, ctx.ranking)),
+        tagsKnown ? el("p", { text: candidateShort(c) + "." }) : null,
         el("p", { class: "sub", text: `${plural(c.cards, "other covered non-land card")} and ${plural(c.lands, "non-basic land")} in its colours. Counts include incoming copies and count each card name once.` }),
+        c.colour_choice ? el("p", { class: "sub", text: "Your pregame colour choice may change which cards fit." }) : null,
         c.kind === "pair" ? el("p", { class: "box box-info", text: `Two commanders together (${c.pairing}), counted over both their colours.` })
           : c.partner && c.partner.length ? el("p", { class: "box box-info", text: `It has ${c.partner.join(" and ")}: its pairs with free cards are rows of their own in the ranking.` }) : null,
         c.kind === "held" ? el("p", { class: "box box-warn", text: `Every copy is ${candidateHolders(c)}.` }) : null,
         options ? el("div", { class: "ccand-actions" }, options) : null),
       el("div", { class: "card-tiles ccand-tile" }, candidateFaces(c).map((f) =>
-        cardTile(f.card || null, { name: f.name, viewerGroup: "commander-candidates", meta: [candidateStock(f)] })))),
+        cardTile(f.card || null, { name: f.name, viewerGroup: "commander-candidates",
+          meta: candidateStock(f, ctx.ranking?.inventory_stale) })))),
     cards,
     el("details", { class: "more" }, el("summary", { text: "Role targets and ideas" }),
       el("table", { class: "data ccand-table" },
@@ -274,5 +351,6 @@ function openCandidate(ctx, c) {
       el("p", { class: "result-count", text: "Analysis counts roles using Scryfall’s oracle tags. Card advantage counts draw. Targeted disruption counts removal and counterspells, excluding board wipes." }),
       candidateSource(ctx.ranking && ctx.ranking.source), candidateIdeas(ctx, c))]);
   sheetActions(ctx.sheet, [ctx.back]);
+  ctx.sheet.heading.focus({ preventScroll: true });
   ctx.sheet.body.scrollTop = 0;
 }

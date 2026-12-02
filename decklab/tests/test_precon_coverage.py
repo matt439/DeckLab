@@ -17,11 +17,11 @@ import urllib.error
 from collections import Counter
 from unittest import mock
 
-from decklab.lib import pool, precons
+from decklab.lib import inventory, pool, precons
 from decklab.lib import precon_coverage as coverage
 from decklab.lib.api import precon_coverage as api
 from decklab.lib.inventory import entry, paths
-from decklab.tests.test_precons import DINOS, ELVES, PreconTestCase
+from decklab.tests.test_precons import DINOS, ELVES, PreconTestCase, card
 from decklab.tests.test_public_collection_games import publish
 
 
@@ -79,6 +79,31 @@ class RankingTests(CoverageTestCase):
                          {"listed": 3, "indexed": 3, "updating": False, "error": None})
         self.assertTrue(view["may_start"])
 
+    def test_partial_lists_do_not_rank_above_complete_lists_by_readable_share(self):
+        entries = {
+            "TestDinos_TST": {"cards": [["Llanowar Elves", 2]], "list_complete": True},
+            "ElfTheme_TST": {"cards": [["Llanowar Elves", 3]], "list_complete": True},
+            "Unfinished_TST": {"cards": [["Llanowar Elves", 1]], "list_complete": False},
+        }
+        stock = pool.Pool(Counter({"Llanowar Elves": 1}), {}, [])
+        with mock.patch.object(coverage, "_index", return_value={"decks": entries}):
+            result = coverage.rank(stock, background=False)
+        self.assertEqual(self.files(result), [
+            ("TestDinos_TST", 1, 2), ("ElfTheme_TST", 1, 3), ("Unfinished_TST", 1, 1),
+        ])
+        self.assertFalse(result["decks"][-1]["list_complete"])
+
+    def test_a_card_index_refresh_updates_names_for_an_unchanged_precon_entry(self):
+        entry = {"at": 10, "cards": [["Older card name", 1]], "list_complete": True}
+        index = {"decks": {"TestDinos_TST": entry}}
+        with (mock.patch.object(coverage, "_index", return_value=index),
+              mock.patch.object(coverage.cards, "info", side_effect=[{"built_at": "earlier"}, {"built_at": "later"}]),
+              mock.patch.object(coverage.cards, "resolve", side_effect=["First name", "Current name"])):
+            earlier = coverage.rank(pool.Pool(Counter({"First name": 1}), {}, []), background=False)
+            later = coverage.rank(pool.Pool(Counter({"Current name": 1}), {}, []), background=False)
+        self.assertEqual(self.files(earlier), [("TestDinos_TST", 1, 1)])
+        self.assertEqual(self.files(later), [("TestDinos_TST", 1, 1)])
+
     def test_filtered_by_format_and_type(self):
         self.assertEqual([d["file"] for d in self.ranked(format="commander")["decks"]], ["TestDinos_TST", "Unfinished_TST"])
         casual = self.ranked(format="casual")
@@ -95,8 +120,8 @@ class RankingTests(CoverageTestCase):
         with self.as_("user3"):
             self.add("ElfTheme_TST", "user3", profile="user3", title="Elves")
             view = self.ranked("user3")
-        # Equal shares: the fewest cards to buy first.
-        self.assertEqual(self.files(view), [("Unfinished_TST", 0, 2), ("TestDinos_TST", 0, 5), ("ElfTheme_TST", 0, 10)])
+        # Equal shares: the fewest cards to buy first among complete lists.
+        self.assertEqual(self.files(view), [("TestDinos_TST", 0, 5), ("ElfTheme_TST", 0, 10), ("Unfinished_TST", 0, 2)])
 
     def test_the_lists_are_read_once_and_kept(self):
         self.ranked()
@@ -122,6 +147,33 @@ class RankingTests(CoverageTestCase):
         self.assertIn("archive couldn't be read", view["status"]["error"])
         self.ranked()
         self.opened.assert_called_once()
+
+    def test_a_prior_failed_file_does_not_keep_later_lists_out_of_the_refresh_batch(self):
+        now = time.time()
+        listed = [{"file": file, "released": "2000-01-01"} for file in ("Gone_TST", "Next_TST")]
+        with coverage._lock:
+            coverage._save({**coverage._empty(), "archive_at": now})
+        gone = urllib.error.HTTPError("https://mtgjson.com/Gone_TST.json", 404, "Not Found", {}, None)
+        indexed = {"at": now, "cards": [["Llanowar Elves", 1]], "list_complete": True}
+        with (mock.patch.object(coverage, "SINGLES", 1),
+              mock.patch.object(coverage, "_read_one", side_effect=[gone, indexed]) as read):
+            self.assertEqual(len(coverage.refresh(listed, now=now)), 1)
+            coverage._kept.clear()
+            self.assertEqual(coverage.refresh(listed, now=now + coverage.RETRY_AFTER), [])
+        self.assertEqual([call.args[0] for call in read.call_args_list], ["Gone_TST", "Next_TST"])
+        self.assertEqual(coverage._index()["decks"], {"Next_TST": indexed})
+
+    def test_a_failed_index_replace_keeps_new_data_readable_over_the_previous_file(self):
+        from pathlib import Path
+
+        previous = {**coverage._empty(), "archive_at": 10}
+        refreshed = {**previous, "archive_at": 20}
+        with coverage._lock:
+            coverage._save(previous)
+            with mock.patch.object(Path, "replace", side_effect=PermissionError("index is temporarily locked")):
+                coverage._save(refreshed)
+        self.assertEqual(coverage._index(), refreshed)
+        self.assertEqual(json.loads(coverage._path().read_text(encoding="utf-8")), previous)
 
     def test_one_missing_deck_file_doesnt_stop_the_others(self):
         # A 404 for one deck's file is about that file: the other due decks are still read. A
@@ -178,6 +230,44 @@ class RankingTests(CoverageTestCase):
 
 
 class DeckTests(CoverageTestCase):
+    def test_stale_inventory_marks_coverage_as_incomplete(self):
+        snapshot = self.box.inventory.load().replace(stale="Synthetic private cache marker")
+        with inventory.pinned(snapshot):
+            ranked = self.ranked()
+            detail = api.coverage_deck("TestDinos_TST", "user2")
+        self.assertTrue(ranked["collection_incomplete"])
+        self.assertTrue(detail["collection_incomplete"])
+        self.assertEqual(detail["space"], "user2")
+        self.assertEqual(detail["covered"], 2)
+        self.assertNotIn("Synthetic private cache marker", json.dumps([ranked, detail]))
+
+    def test_unverified_boxes_and_overclaimed_copies_mark_coverage_as_incomplete(self):
+        publish(self.box.state, "home", "collection")
+        name = "Llanowar Elves"
+        for provisional, held in ((True, 1), (False, 2), (False, 1)):
+            holder = pool.InUse("casual/private", "Hidden holder", "built", Counter({name: held}),
+                                provisional=provisional)
+            stock = pool.Pool(Counter({name: 4}), {name: [("Private delivery", 3)]}, [holder])
+            with mock.patch.object(api, "_pool", return_value=stock):
+                for viewer, expected in (("matt", provisional or held > 1), ("user2", False)):
+                    with self.subTest(provisional=provisional, held=held, viewer=viewer), self.as_(viewer):
+                        results = (self.ranked("home"), api.coverage_deck("TestDinos_TST", "home"))
+                        self.assertTrue(all(result["collection_incomplete"] is expected for result in results))
+                        self.assertNotIn("Hidden holder", json.dumps(results))
+                        self.assertNotIn("Private delivery", json.dumps(results))
+
+    def test_detail_and_creation_report_the_same_published_list_problems(self):
+        for source in ({}, {"mainBoard": [card("Sol Ring", "FDN", "227")]},
+                       {"mainBoard": [card("Llanowar Elves", "FDN", "227")], "sideBoard": {}}):
+            with self.subTest(source=source), self.as_("user2"):
+                self.seed("decks/TestDinos_TST.json", {"data": source})
+                detail = api.coverage_deck("TestDinos_TST", "user2")
+                error = self.assertApiError(400, self.call, api.start_deck, "user2",
+                                            space="user2", file="TestDinos_TST", title="Dinos")
+                self.assertFalse(detail["list_complete"])
+                self.assertEqual(detail["problems"], [row["message"] for row in error.extra["problems"]])
+                self.assertEqual(self.writes_made(), 0)
+
 
     def test_collection_status_uses_the_readers_visible_sources(self):
         publish(self.box.state, "home", "collection")
@@ -214,6 +304,22 @@ class DeckTests(CoverageTestCase):
             for answer in (self.ranked("home"), api.coverage_deck("TestDinos_TST", "home")):
                 self.assertTrue(answer["collection_incomplete"])
                 self.assertNotIn("Private fixture record", json.dumps(answer))
+
+    def test_overclaimed_box_does_not_use_arrivals_or_hide_actually_held_copies(self):
+        elves, ring = "Llanowar Elves", "Sol Ring"
+        holder = pool.InUse("casual/private", "Hidden holder", "built", Counter({elves: 1, ring: 3}))
+        stock = pool.Pool(Counter({elves: 2, ring: 3}), {ring: [("Private delivery", 3)]}, [holder])
+        with self.as_("matt"), mock.patch.object(api, "_pool", return_value=stock):
+            ranked = self.ranked("home")
+            rank = next(row for row in ranked["decks"] if row["file"] == "TestDinos_TST")
+            detail = api.coverage_deck("TestDinos_TST", "home")
+        for row in (rank, detail):
+            self.assertEqual((row["covered"], row["free_now"], row["on_the_way"]), (2, 1, 1))
+        self.assertTrue(ranked["collection_incomplete"])
+        self.assertEqual(detail["incoming_cards"], [{"name": ring, "quantity": 1}])
+        self.assertEqual(detail["held_cards"], [{"name": elves, "quantity": 1}])
+        self.assertNotIn("Hidden holder", json.dumps(detail))
+        self.assertNotIn("Private delivery", json.dumps(detail))
 
     def test_missing_cards_with_their_estimates(self):
         view = api.coverage_deck("TestDinos_TST", "user2")

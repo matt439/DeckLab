@@ -98,8 +98,8 @@ class CommanderStartTests(unittest.TestCase):
             categories:[], of:40, covered:0, cards:1, lands:0};
           api = async path => {
             requests.push(path);
-            if (path.includes('/candidate?')) return {categories:[]};
-            return {total: path.includes('q=') ? 1 : 52, candidates: path.includes('q=') ? [lead] : []};
+            if (path.includes('/candidate?')) return {space:'home', names:[ghaltaCard.name], categories:[]};
+            return {space:'home', total: path.includes('q=') ? 1 : 52, candidates: path.includes('q=') ? [lead] : []};
           };
           const namedButton = (host, label) => host.querySelectorAll('button').find(b => b.textContent === label);
           const start = () => {

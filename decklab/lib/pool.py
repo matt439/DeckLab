@@ -602,10 +602,15 @@ def self_ids(deck_id):
     return ids
 
 
-def free_copies(pool, exclude=()):
+def _unreserved(owned, held, arrivals=0):
+    return max(owned - arrivals - held, 0) + arrivals
+
+
+def free_copies(pool, exclude=(), *, separate_arrivals=False):
     """Card name -> copies free for a deck: owned (on the way included) less the copies the other
     built decks and intact products hold (exclude: the in-use ids that are this deck, self_ids, so
-    its own built copies count as free). Basic lands and names with none free are left out."""
+    its own built copies count as free). Basic lands and names with none free are left out.
+    Discovery uses separate_arrivals so a physical box can't consume a pending delivery."""
     exclude = set(exclude)
     held = Counter()
     for d in pool.in_use:
@@ -613,7 +618,8 @@ def free_copies(pool, exclude=()):
             held.update(d.cards)
     out = Counter()
     for name, qty in pool.owned.items():
-        spare = qty - held.get(name, 0)
+        arriving = sum(n for _, n in pool.on_the_way.get(name, [])) if separate_arrivals else 0
+        spare = _unreserved(qty, held[name], arriving)
         if spare > 0 and not decks.is_basic_land(name):
             out[name] = spare
     return out
@@ -633,12 +639,13 @@ def _printing_label(price):
     return f"{price.set.upper()} {price.collector_number}{finish}"
 
 
-def compare(sections, pool, exclude=(), prices=True, listed=False):
+def compare(sections, pool, exclude=(), prices=True, listed=False, *, separate_arrivals=False):
     """Owned vs needed for a decklist {section: [DeckLine]} against a Pool.
 
     exclude holds the in-use deck ids that are this deck (see self_ids), so an
     unsaved list from the editor can be checked too. listed: sections is a
     Planned list, so its named printings are priced too (lib/listed_prices.py).
+    Discovery uses separate_arrivals so a physical box can't consume a pending delivery.
     Returns the dict that owned_vs_needed() describes, without deck_id and version.
     """
     exclude = set(exclude)
@@ -670,8 +677,9 @@ def compare(sections, pool, exclude=(), prices=True, listed=False):
     for name, needed in need.items():
         owned = pool.owned.get(name, 0)
         coming = pool.on_the_way.get(name, [])
+        arriving = sum(qty for _, qty in coming)
         used = [(d.title, d.cards[name]) for d in others if d.cards.get(name)]
-        available = max(owned - sum(qty for _, qty in used), 0)
+        available = _unreserved(owned, sum(qty for _, qty in used), arriving if separate_arrivals else 0)
         missing = max(needed - available, 0)
         price = (cards.price_aud(name, rate=(result["rate"], result["rate_date"]), code=code)
                  if prices and name not in unresolved else None)
@@ -679,7 +687,7 @@ def compare(sections, pool, exclude=(), prices=True, listed=False):
             "name": name,
             "need": needed,
             "owned": owned,                     # on-the-way copies included
-            "on_the_way": sum(qty for _, qty in coming),
+            "on_the_way": arriving,
             "on_the_way_from": list(coming),    # [(source, copies)]
             "incoming_sources": [dict(source) for source in pool.incoming_sources.get(name, [])],
             "in_use_elsewhere": used,           # [(deck title, copies)]

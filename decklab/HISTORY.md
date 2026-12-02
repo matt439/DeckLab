@@ -1,5 +1,13 @@
 # Deck Lab: history
 
+## Review commander and published-precon discovery (2026-12-03)
+
+The commander and precon rankings keep physical stock and incoming copies separate when a box reservation exceeds recorded stock. Incomplete, estimated or cached evidence qualifies the coverage. The commander search folds accents and can find an eligible named partner beyond the browse shortlist. Pregame colour choices have their own note. Precon details show matching copies held elsewhere without identifying hidden holders, and complete published lists rank ahead of partial ones.
+
+Changing a filter or leaving a detail cancels its old read. On return the ranking restores the selected result's focus. Both pickers verify that replies belong to the current collection and selection. Deck Lab validates the complete published list before using it in a draft or creating an idea. If precon idea creation cannot be confirmed, **Check saved idea** looks for the requested deck before offering another attempt. [Discovery walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
+Strict-console Chromium passed **deck-evaluation** and **precon-ideas** from the same source with complete cleanup. The browser started a commander idea and a published-precon idea in both disposable collections and verified each collection's original stock. The home precon flow recovered its saved idea after the fixture withheld confirmation and counted one write. Guarded fixtures passed 549 tests with six skips. Receipts are `data/ui-review/20261202T190719Z-b294f825` and `data/ui-review/20261202T190719Z-69caca13`. Household touch and VoiceOver checks remain open.
+
 ## Review physical tokens and take-along kit (2026-12-03)
 
 Tokens search and editing identify the physical pairing. A stand-in stays labeled when a deck uses it, and same-named pairs distinguish the recorded printing. Unknown token backs stay separate from verified single sides when received. Scan review confirms uncertain faces and preserves the batch and its quantity when a save cannot be confirmed.
