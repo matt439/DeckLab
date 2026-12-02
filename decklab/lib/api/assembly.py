@@ -394,7 +394,7 @@ def _preview_in_space(selected, profile, space):
         from .assembly_products import annotate
         answer = annotate(answer, p, inventory.current())
     from . import assembly_printings
-    answer = assembly_printings.annotate(answer, p)
+    assembly_printings.reconcile(answer, p)
     from . import box_check_printings
     answer = box_check_printings.annotate(answer, p, inventory.current())
     answer["selections"] = selections
@@ -427,6 +427,7 @@ def _preview_in_space(selected, profile, space):
     locate(answer, inventory.current())
     from .assembly_completion import decorate
     answer = decorate(answer, selections, profile)
+    answer = assembly_printings.annotate(answer, p)
     from .assembly_takealong import project as take_along
     answer["take_along"] = take_along(answer, inv, profile, dice=token_sources[3])
     from .assembly_checklist import plan_key
@@ -477,6 +478,9 @@ def plan_counts(p, participants, aliases, unresolved, *, priorities=None):
         names.update(participant["need"])
         names.update(participant["current"])
     rows, warnings = [], list(p.warnings)
+    if inventory.pinned_stale():
+        warnings.append("These are the last recorded collection counts. Reconnect before confirming this build.")
+    unchecked = {}
     unknown = set(p.unresolved) | set(unresolved)
     for name in sorted(names):
         incoming = sum(qty for _, qty in p.on_the_way.get(name, []))
@@ -504,11 +508,17 @@ def plan_counts(p, participants, aliases, unresolved, *, priorities=None):
                                 ("waiting", "waiting"), ("missing", "missing")):
                 aggregate[key] += step[source]
         aggregate["transfers"] = allocated["transfers"]
+        if aggregate["from_storage"] or aggregate["waiting"] or aggregate["missing"]:
+            # Kept cards and transfers within the plan can be checked during the repack.
+            unchecked.update((holder.id, holder.title) for holder in holders
+                             if holder.provisional and holder.id not in aliases)
         for item, quantity in zip(participants, allocated["returns"]):
             if quantity:
                 item["returns"].append({"name": name, "quantity": quantity})
         if aggregate["need"]:
             rows.append(aggregate)
+    warnings.extend(f"Check the physical count in {title} before relying on its reserved copies."
+                    for title in unchecked.values())
     totals = {key: sum(row[key] for row in rows) for key in ("need", "kept", "from_storage", "waiting", "missing")}
     totals["transfers"] = sum(transfer["quantity"] for row in rows for transfer in row["transfers"])
     confirmed = not unknown and not warnings

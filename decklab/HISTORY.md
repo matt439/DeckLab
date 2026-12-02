@@ -1,5 +1,13 @@
 # Deck Lab: history
 
+## Review packing and physical box corrections (2026-12-03)
+
+**Pack decks** keeps checked pulls when a preview fails and asks for a fresh review when the physical plan changes. An older bookmark for a renamed deck can resume its saved checklist. Reopening in the same tab reads back the previous view’s outstanding save before restoring its selections and checks. Undo restores only checks that still belong to the same plan and have been left alone since clearing them.
+
+Packing can show last recorded numbers during a database outage. Finishing requires current inventory and a physical check of any older estimated box whose reservations affect the copies being pulled. Repacks reconcile obsolete printing assignments before saving, and the picker leaves blocked printings out of its choices.
+
+**Pause count** keeps each deck’s count in the current tab. After an interrupted or stale correction, reload to verify the box record. If it still matches, the count can continue. A name-only loss keeps the exact printing quantities the count supports, with a prompt to recheck uncertain printings. Selecting exact printings during a check is limited to the copies actually found. The correction preview and save keep keyboard focus on their results. [Packing walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
 ## Review collection search and exact-printing corrections (2026-12-03)
 
 **Find cards** hides superseded results while a search is pending. The Type filter includes back faces, and Type and Role recover after opening an unavailable Spare bookmark. Cached counts are labelled as recorded, and the spare list requires current inventory. Paging moves focus to the result count.

@@ -206,7 +206,9 @@ class AssemblyProgressUiTests(unittest.TestCase):
           const retry = root.querySelectorAll('button').find(b => /retry/i.test(b.textContent));
           assert(retry);
           apiWrite = async (path,body) => { posts.push(body); return apply(body); };
-          retry.click(); await settle(); assert.equal(server.size,1); same(checked(root),['true']);
+          retry.focus(); retry.click(); await settle(); assert.equal(server.size,1); same(checked(root),['true']);
+          assert(document.activeElement === packingProgressView.progressNote,'Retry should keep focus on the save status');
+          assert(packingProgressView.progressNote.textContent.includes('Packing checklist saved.'));
         """)
 
     def test_clear_undo_cannot_reapply_ticks_to_a_different_selection(self):
@@ -230,6 +232,41 @@ class AssemblyProgressUiTests(unittest.TestCase):
           same(checked(root),['false','false']); assert.equal(server.size,0);
           assert.equal(typeof undo,'function'); undo(); await settle();
           same(checked(root),['true','true']); assert.equal(server.size,2);
+        """)
+
+    def test_clear_undo_preserves_checks_the_collector_edited_again(self):
+        self.run_js("""
+          const root = open(plan([item(),item('casual/b')])); await settle();
+          const [first, second] = tiles(root);
+          first.click(); await settle(); second.click(); await settle();
+          let undo;
+          showToast = (text,options) => { undo = options?.undo; return {close() {}}; };
+          root.querySelector('.pack-clear').click(); await settle();
+          first.click(); await settle(); first.click(); await settle();
+          undo(); await settle();
+          same(checked(root),['false','true']);
+          same([...server],[packingProgressView.ticks[1].id]);
+        """)
+
+    def test_clear_undo_cannot_restore_checks_invalidated_by_a_new_plan(self):
+        self.run_js("""
+          const root = open(plan()); await settle(); const view = packingProgressView;
+          tiles(root)[0].click(); await settle();
+          let undo;
+          showToast = (text,options) => { undo = options?.undo; return {close() {}}; };
+          root.querySelector('.pack-clear').click(); await settle();
+          const scope = view.progress.scope;
+          const revised = {...view.data,plan_key:'b'.repeat(64)};
+          packAcceptChecklistPlan(view,revised);
+          renderAssemblyPlan(view,revised); await settle();
+          assert(view.checklist.review);
+          assert.equal(view.progress.scope,scope);
+          view.progressNote.querySelector('button').click(); await settle();
+          assert(!view.checklist.review);
+          const writes = posts.length;
+          undo(); await settle();
+          same(checked(root),['false']); assert.equal(server.size,0);
+          assert.equal(posts.length,writes);
         """)
 
     def test_previous_browser_and_old_shared_ticks_never_seed_a_new_personal_checklist(self):

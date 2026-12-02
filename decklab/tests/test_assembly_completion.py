@@ -5,6 +5,7 @@ from unittest import mock
 from decklab.lib import inventory, pool
 from decklab.lib.api import assembly, assembly_completion as completion, settings
 from decklab.lib.api.common import ApiError
+from decklab.lib.decks import assembled
 from decklab.lib.inventory import ops_decks
 from decklab.tests.test_collection_assembly import PreparationCase
 from decklab.tests.test_pool import setUpModule, tearDownModule  # noqa: F401
@@ -157,6 +158,53 @@ class AssemblyCompletionTests(PreparationCase):
                     self.mark(request)
                 self.assertEqual(caught.exception.status, 404 if change == "version" else 409)
         self.assertEqual(self.parsed("a").status, "building")
+
+    def test_cached_inventory_offers_reference_counts_without_allowing_completion(self):
+        self.deck("a", "A", "building", "Deck\n4 Llanowar Elves\n")
+        fresh, body = self.request(("a", "target"))
+        self.assertTrue(fresh["completion"]["can_mark_built"])
+        cached = self.inventory.load().replace(stale="Fixture database unavailable")
+        with mock.patch.object(self.inventory, "load", return_value=cached), \
+                mock.patch.object(self.inventory, "apply", wraps=self.inventory.apply) as apply:
+            stale, _ = self.request(("a", "target"))
+            self.assertEqual(stale["totals"], fresh["totals"])
+            self.assertFalse(stale["counts_confirmed"])
+            self.assertFalse(stale["ready"])
+            self.assertFalse(stale["completion"]["can_mark_built"])
+            self.assertTrue(any("last recorded" in warning for warning in stale["warnings"]))
+            with self.assertRaises(ApiError) as caught:
+                self.mark(body)
+            self.assertEqual(caught.exception.status, 409)
+            apply.assert_not_called()
+        self.assertEqual(self.parsed("a").status, "building")
+
+    def test_only_an_unselected_provisional_box_affecting_the_plan_blocks_completion(self):
+        self.deck("legacy", "Legacy box", "built", "Deck\n1 Elvish Mystic\n",
+                  owned="Deck\n1 Llanowar Elves\n", built_version="owned-only")
+        self.deck("competing", "Competing", "building", "Deck\n1 Llanowar Elves\n")
+        self.deck("unrelated", "Unrelated", "building", "Deck\n1 Elvish Mystic\n")
+        self.deck("kept", "Known box", "built", "Deck\n1 Llanowar Elves\n")
+
+        self.assertTrue(assembled.provisional(self.parsed("legacy")))
+        competing, body = self.request(("competing", "target"))
+        self.assertEqual(competing["totals"]["from_storage"], 1)
+        self.assertFalse(competing["counts_confirmed"])
+        self.assertFalse(competing["completion"]["can_mark_built"])
+        self.assertTrue(any("Legacy box" in warning for warning in competing["warnings"]))
+        with self.assertRaises(ApiError) as caught:
+            self.mark(body)
+        self.assertEqual(caught.exception.status, 409)
+
+        unrelated, _ = self.request(("kept", "target"), ("unrelated", "target"))
+        self.assertEqual(unrelated["totals"]["kept"], 1)
+        self.assertTrue(unrelated["counts_confirmed"])
+        self.assertTrue(unrelated["completion"]["can_mark_built"])
+        repack, body = self.request(("legacy", "target"), ("competing", "target"))
+        self.assertTrue(repack["counts_confirmed"])
+        self.assertTrue(repack["completion"]["can_mark_built"])
+        self.mark(body)
+        self.assertFalse(assembled.provisional(self.parsed("legacy")))
+        self.assertEqual(self.parsed("competing").status, "built")
 
     def test_permissions_apply_to_every_changed_deck_and_inventory_reader(self):
         self.deck("a", "A", "building", "Deck\n4 Llanowar Elves\n", table=TABLE)

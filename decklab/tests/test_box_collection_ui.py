@@ -55,7 +55,7 @@ class BoxCollectionUiTests(unittest.TestCase):
           assert(Object.isFrozen(boxCollectionHandoff.difference));assert.equal(JSON.stringify(view.selected),before);assert.equal(view.buildKit,kit);
           assert.equal(JSON.stringify(packCheckedIds(view)),ticksBefore);assert.equal(data.decks[0].box_check.checked_on,null);assert(!location.hash.includes('marker'));
           assert(!JSON.stringify(saved).includes('Named physical marker'));
-          assert.equal(pausedBoxCheck.rows[4].quantity,0);assert.equal(boxCollectionHandoff.returnHash,boxCheckAddress('casual/a','owned'));
+          assert.equal(packBoxCheckDraftFor(data.decks[0]).rows[4].quantity,0);assert.equal(boxCollectionHandoff.returnHash,boxCheckAddress('casual/a','owned'));
         ''')
 
     def test_fresh_source_and_rows_are_read_once_before_name_chooser_and_receipt_is_consumed(self):

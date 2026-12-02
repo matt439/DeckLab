@@ -23,7 +23,11 @@ def _counts(counter):
 
 def _held(stored, held, after):
     """Each newly held card with the physical copies here and those already held elsewhere."""
+    if not held:
+        return [], False
     p = _load_pool([], stored.space)
+    if inventory.pinned_stale():
+        p = None
     answer = []
     for name, quantity in sorted(held.items(), key=lambda i: (i[0].casefold(), i[0])):
         row = {"name": name, "quantity": quantity, "owned": None, "elsewhere": None, "short": None}
@@ -72,6 +76,8 @@ def repair_box(body):
         changed = boxrepair.repair(deck, before, data["rows"], data["extras"], canonical=assembly_takeapart._name,
                                    rederive=lambda d: physical(d)[1])
         _, after = physical(deck)
+        freed, held = boxrepair.reservations(before, after)
+        printings_to_check = boxrepair.retain_printings(deck, freed)
     except boxrepair.BoxRepairError as error:
         raise ApiError(400, str(error)) from None
     except (ValueError, decks.DeckFileError) as error:
@@ -81,13 +87,13 @@ def repair_box(body):
     if not changed:
         raise ApiError(400, "The box matches its recorded build: there is nothing to correct.")
     outcome = recipe_sha256(version, after)
-    freed, held = boxrepair.reservations(before, after)
     if not confirm:
         held_rows, unknown = _held(stored, held, after)
         return {"preview": True, "id": stored.id, "version": version, "recipe_sha256": recipe,
                 "result_sha256": outcome, "sections": after,
                 "card_count": sum(r["quantity"] for rows in after.values() for r in rows),
                 "freed": _counts(freed), "held": held_rows, "pool_unknown": unknown,
+                **({"printings_to_check": printings_to_check} if printings_to_check else {}),
                 "tokens": _tokens(deck, logical_before, assembled.sections(deck)), **result}
     if not isinstance(data.get("result_sha256"), str) or not SHA.fullmatch(data["result_sha256"]):
         raise ApiError(400, "result_sha256 must be the corrected build hash from the preview")

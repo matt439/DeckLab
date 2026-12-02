@@ -256,6 +256,49 @@ async function reviewBuiltBox(review, result, deckId, packingSelections) {
   }
 }
 
+async function reviewCorrectedBox(review, context, page, result, deckId) {
+  const readDeck = () => review.readFixture(context, '/api/deck?id=' + encodeURIComponent(deckId));
+  const space = result.profile === 'matt' ? 'home' : 'user2';
+  async function held() {
+    const collection = await review.readFixture(context, '/api/collection/rows?space=' + space);
+    assert(collection.rows.some(row => row.name === CARD && row.collector_number === '11' && Number(row.quantity) === 1));
+    return collection.storage.rows['sft|11|nonfoil']?.held || 0;
+  }
+  await page.goto(review.pageUrl('/#/deck?id=' + encodeURIComponent(deckId)), {waitUntil: 'domcontentloaded'});
+  const before = await readDeck();
+  assert.equal(await held(), 1);
+  await page.getByRole('link', {name: 'Review box', exact: true}).click();
+  const box = page.locator('.box-check-page');
+  await box.getByRole('spinbutton', {name: 'Deck: found physical quantity for ' + CARD}).fill('0');
+  await box.getByRole('button', {name: 'Add extra card', exact: true}).click();
+  await box.getByRole('textbox', {name: 'Extra card exact canonical name'}).fill('Forest');
+  await box.getByRole('spinbutton', {name: 'Extra physical quantity'}).fill('1');
+  await box.getByRole('button', {name: 'Review count', exact: true}).click();
+
+  const preview = await submitted(page, '/api/deck/box-repair', () =>
+    box.getByRole('button', {name: 'Preview corrected box', exact: true}).press('Enter'));
+  const heading = box.getByRole('heading', {name: 'The corrected box record', exact: true});
+  await heading.waitFor();
+  assert(await heading.evaluate(node => node === document.activeElement), 'Keyboard focus was lost after previewing the correction');
+  assert.deepEqual(preview.freed.map(row => [row.name, row.quantity]), [[CARD, 1]]);
+  assert.equal(preview.sections.Deck[0].name, 'Forest');
+  assert.equal(await held(), 1, 'Preview must leave the existing reservation in place');
+
+  const saved = await submitted(page, '/api/deck/box-repair', () =>
+    box.getByRole('button', {name: 'Save corrected box', exact: true}).press('Enter'));
+  const status = box.locator('.box-repair-saved');
+  await status.waitFor();
+  assert(await status.evaluate(node => node === document.activeElement), 'Keyboard focus was lost after saving the correction');
+  assert.equal(saved.saved, true);
+  assert.equal(saved.result_sha256, preview.result_sha256);
+  const after = await readDeck();
+  assert.deepEqual(after.sections, before.sections, 'Correcting a physical box must preserve the intended deck list');
+  assert.equal(after.assembled.remaining_count, 1);
+  assert.equal(after.box_checked_on, saved.checked_on);
+  assert.equal(await held(), 0, 'The corrected box must release the copy for other decks');
+  result.correctedBoxAndReleasedCopy = true;
+}
+
 run('packing-checklist', async review => {
   review.report.results = [];
   for (const profile of ['matt', 'user2']) {
@@ -333,6 +376,7 @@ run('packing-checklist', async review => {
         await printedLabel(review, page, 'product/fixture-pair/second-deck', 'Fixture Pair',
           ['First deck', 'Second deck'], profile);
       }
+      await reviewCorrectedBox(review, context, page, result, a);
       assert.deepEqual(result.page_errors, []);
       assert.deepEqual(result.http_errors, []);
     } catch (error) {

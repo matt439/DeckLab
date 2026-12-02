@@ -93,16 +93,18 @@ function packQueueTicks(view, changes) {
   packProgress(view);
 }
 
-/** Clear and Undo apply to the current checklist's checked tasks. */
+/** Undo a clear on the same plan while preserving subsequent individual edits. */
 function packClearTicks(view) {
   if (!packTickEditable(view)) return;
   const were = packCheckedIds(view);
   if (!were.length) return;
+  const progress = view.progress, scope = progress.scope, plan = view.data;
   packQueueTicks(view, were.map(id => ({ id, done: false })));
-  const scope = view.progress.scope;
+  const cleared = new Map(were.map(id => [id, progress.edits.get(id)]));
   showToast(`Cleared ${plural(were.length, "tick")}.`, { undo: () => {
-    if (!packTickEditable(view) || view.progress.scope !== scope) return;
-    packQueueTicks(view, were.map(id => ({ id, done: true })));
+    if (!packTickEditable(view) || view.data !== plan || progress.scope !== scope) return;
+    const unchanged = were.filter(id => progress.edits.get(id) === cleared.get(id));
+    if (unchanged.length) packQueueTicks(view, unchanged.map(id => ({ id, done: true })));
   } });
 }
 

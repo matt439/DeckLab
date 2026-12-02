@@ -2,11 +2,11 @@
 
 A built deck's Printings in box line (lib/decks/printings.py) says which physical printing of its
 cards went in its box. The plan offers, for each card a deck pulls from storage, the collection's
-printings of it whose copies aren't all recorded in a box already (annotate). When only one
-printing can be in storage, it's chosen already ("only printing in storage"): that's certain, not
-a guess. Finish building takes the person's choices (picks) and writes the line in the same save
-as the rest (record): the copies the deck keeps, the recorded printings it receives from other
-boxes and the choices for storage pulls. A storage pull left unchosen isn't recorded.
+printings of it whose copies can still be recorded (annotate). Only one possible printing in
+storage can be chosen automatically. Finish building takes the person's choices (picks) and
+writes the line in the same save as the rest (record): the copies the deck keeps, the recorded
+printings it receives from other boxes and the choices for storage pulls. A storage pull left
+unchosen isn't recorded.
 """
 from collections import Counter, defaultdict
 import hashlib
@@ -24,19 +24,33 @@ def _label(key):
     return printings.PrintingLine(1, "", *key).label()
 
 
-def _choices(p):
-    """{canonical name: [(key, copies not recorded in any box)]} in the plan's collection."""
-    owned = printings.capacity(inventory.current().collection(p.space).rows, printings.canonical)
-    recorded = Counter()
+def _choices(p, reconciling):
+    """Recordable storage copies and the number of physically possible printings per name."""
+    snapshot = inventory.current()
+    owned = printings.capacity(snapshot.collection(p.space).rows, printings.canonical)
+    recorded, blocked = Counter(), Counter()
     for holder in p.in_use:
+        effective = Counter()
         for (_, *key), copies in holder.recorded.items():
-            recorded[tuple(key)] += copies
-    out = {}
+            effective[tuple(key)] += copies
+        recorded.update(effective)
+        if holder.recorded_stale and holder.id not in reconciling:
+            # A box outside the save keeps its raw line. The final write refuses additional
+            # reservations beyond capacity, even if the older line cannot locate a copy.
+            try:
+                lines = printings.printings(decks.parsed_stored(snapshot.deck(holder.id)))
+            except decks.DeckFileError:
+                continue  # The final cap ignores unreadable lines too.
+            blocked.update(printings.totals({holder.id: lines}) - effective)
+    out, possible = {}, Counter()
     for key, (name, copies) in owned.items():
-        free = copies - recorded[key]
+        unrecorded = copies - recorded[key]
+        if unrecorded > 0:
+            possible[name] += 1
+        free = unrecorded - blocked[key]
         if free > 0:
             out.setdefault(name, []).append((key, free))
-    return out
+    return out, possible
 
 
 def annotate(answer, p):
@@ -44,11 +58,13 @@ def annotate(answer, p):
     collector_number, finish, label, free}], "only": the one printing storage can hold, else None}}
     for the cards it pulls from storage (not basic lands). set_name is blank when the card data
     doesn't know the printing."""
-    _transfer_printings(answer, p)
+    changing = {item["id"] for item in answer.get("completion", {}).get("decks", [])}
+    reconciling = {item["id"] for item in answer["decks"]
+                   if "reconciled_printings" in item and item["id"] in changing}
     try:
-        choices = _choices(p)
+        choices, possible = _choices(p, reconciling)
     except Exception:           # the choice is optional: a plan without it still packs
-        choices = {}
+        choices, possible = {}, Counter()
     for item in answer["decks"]:
         offered = {}
         for step in item.get("steps", []):
@@ -61,21 +77,20 @@ def annotate(answer, p):
             options = [{"set": key[0], "set_name": (cards.printing(key[0], key[1]) or {}).get("set_name") or "",
                         "collector_number": key[1], "finish": key[2], "label": _label(key), "free": free}
                        for key, free in found]
-            only = options[0] if len(options) == 1 else None
+            only = options[0] if possible[name] == 1 else None
             offered[step["name"]] = {"options": options, "only": only}
         item["printing_choices"] = offered
     return answer
 
 
-def _transfer_printings(plan, pool):
-    """Name the exact recorded copies to move. Each donor keeps its existing printings in
-    box order, as record() will do on save. Offer only effective records beyond that count.
-    Consume each released copy once across recipients, leaving partial box records partial."""
-    participants = {deck_id for deck in plan["decks"] for step in deck.get("steps", [])
-                    for move in step.get("transfers", []) for deck_id in (move["from"], deck["id"])}
-    if not participants:
-        return
-    held = {holder.id: holder for holder in pool.in_use if holder.id in participants}
+def reconcile(plan, pool):
+    """Keep effective box records during a repack and identify the exact copies being transferred.
+
+    Donors keep printings in box order. Each released copy can be recorded by one recipient.
+    """
+    donors = {move["from"] for deck in plan["decks"] for step in deck.get("steps", [])
+              for move in step.get("transfers", [])}
+    held = {holder.id: holder for holder in pool.in_use if holder.recorded_stale or holder.id in donors}
     released = defaultdict(Counter)
     for deck in plan["decks"]:
         holder = held.get(deck["id"])
@@ -91,6 +106,8 @@ def _transfer_printings(plan, pool):
         else:
             parsed = decks.parsed_stored(inventory.current().deck(holder.id))
             kept = printings.trim(printings.printings(parsed), keep)
+        if holder.id not in donors:
+            continue
         available = holder.recorded.copy()
         for line in kept:
             available[(printings.canonical(line.name), *line.key)] -= line.quantity

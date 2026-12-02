@@ -121,6 +121,7 @@ async function deckCards(review, page, result) {
   await viewer.click();
   await page.locator('dialog.viewer[open] #viewer-title').getByText(spell.name).waitFor();
   await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !history.state?.cardViewer);
   await candidatesButton.click();
   const sheet = page.locator('dialog.swap-sheet[open]');
   await sheet.getByRole('heading', {name: 'Substitutes for Harmonize'}).waitFor();
@@ -137,10 +138,12 @@ async function deckCards(review, page, result) {
   assert(footer && firstCandidate < footer.y - 24, 'The substitute sheet hides its first candidate behind the footer');
   await capture(review, page, result, 'substitute-choice');
   await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !history.state?.sheet);
   await rows.filter({hasText: 'SFT 99'}).getByRole('button', {name: '2 substitutes for Harmonize'}).click();
   const edit = await sheet.locator('a[href*="swap="]').getAttribute('href');
   assert.equal(new URLSearchParams(edit.split('?')[1]).get('swapSection'), 'Sideboard');
   await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !history.state?.sheet);
   assert.equal(lookups, 1);
 
   const filters = page.getByRole('group', {name: 'Show', exact: true});

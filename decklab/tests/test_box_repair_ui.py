@@ -32,12 +32,12 @@ class BoxRepairUiTests(unittest.TestCase):
     def test_preview_writes_with_the_review_and_shows_build_tokens_and_reservations(self):
         self.run_js(r'''
           const {sheet}=await missingOne();const calls=[];apiWrite=async(path,body)=>{calls.push([path,body]);return repairPreview({
-            held:[{name:'Opt',quantity:2,owned:1,elsewhere:0,short:1}]});};
+            held:[{name:'Opt',quantity:2,owned:1,elsewhere:0,short:1}],printings_to_check:['Recorded Elf']});};
           previewButton(sheet).click();await settle();
           assert.equal(calls.length,1);assert.equal(calls[0][0],'/api/deck/box-repair');assert.equal(calls[0][1].confirm,undefined);
           assert.equal(calls[0][1].expect,'b'.repeat(64));assert.equal(calls[0][1].rows[2].quantity,1);
           for(const words of ['1 x Recorded Elf','Free for other decks again: 1 Recorded Elf','Now held by this deck: 2 Opt','1 more Opt',
-            'Packed token cards stay as recorded: 1 Dog // Beast'])assert(sheet.body.textContent.includes(words),words);
+            'Packed token cards stay as recorded: 1 Dog // Beast','Recheck exact printings for Recorded Elf'])assert(sheet.body.textContent.includes(words),words);
           assert(repairSave(sheet));assert(dateButton(sheet));
         ''')
 
@@ -56,5 +56,33 @@ class BoxRepairUiTests(unittest.TestCase):
           assert.equal(repairSave(sheet),null);assert(sheet.body.textContent.includes("couldn't be worked out"));
           apiWrite=async(path,body)=>{if(body.confirm)throw new ApiError(409,'Changed since.');return repairPreview();};
           previewButton(sheet).click();await settle();repairSave(sheet).click();await settle();
-          assert(button(sheet.dialog,'Reload plan'));assert(sheet.body.textContent.includes('Reload the plan'));
+          assert(button(sheet.dialog,'Reload plan'));assert(sheet.body.textContent.includes('Reload before'));
+        ''')
+
+    def test_unsupported_printing_notice_does_not_offer_a_save(self):
+        self.run_js(r'''
+          const {sheet}=await missingOne();apiWrite=async()=>repairPreview({printings_to_check:'Recorded Elf'});
+          previewButton(sheet).click();await settle();
+          assert(previewButton(sheet));assert.equal(repairSave(sheet),null);
+          assert(sheet.body.textContent.includes("couldn't be worked out"));
+        ''')
+
+    def test_conflicting_preview_reloads_instead_of_repeating_the_old_count(self):
+        self.run_js(r'''
+          const {sheet}=await missingOne();apiWrite=async()=>{throw new ApiError(409,'The box changed.')};
+          previewButton(sheet).click();await settle();
+          assert(button(sheet.dialog,'Reload plan'));assert.equal(previewButton(sheet),null);
+          assert(sheet.body.textContent.includes('The box changed.'));
+        ''')
+
+    def test_uncertain_confirmation_requires_a_fresh_read_before_another_write(self):
+        self.run_js(r'''
+          for(const failure of [null,new ApiError(0,'Connection lost'),new ApiError(200,'Unreadable reply'),new ApiError(503,'Unavailable')]) {
+            const {sheet}=await missingOne();
+            apiWrite=async(path,body)=>{if(!body.confirm)return repairPreview();if(failure)throw failure;return {};};
+            previewButton(sheet).click();await settle();repairSave(sheet).click();await settle();
+            assert(button(sheet.dialog,'Reload plan'));assert.equal(repairSave(sheet),null);assert(!dateButton(sheet));
+            assert(sheet.body.textContent.includes('The save could not be confirmed.'));
+            sheet.close();
+          }
         ''')

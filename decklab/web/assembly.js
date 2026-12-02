@@ -17,21 +17,22 @@ let packProductReviewReturn = null;        // one-use, in-memory intent for one 
 
 function showAssembly(params, token) {
   const hash = location.hash, profile = state.profile?.id;
+  const here = () => token === routeToken && profile === state.profile?.id && hash === location.hash;
   const returning = packProductReviewReturn;
   if (returning && (returning.hash !== hash || returning.profile !== profile)) packProductReviewReturn = null;
   const query = new URLSearchParams();
-  const id = params.get("deck") || params.get("id");
+  const id = addressDeckId(params.get("deck") || params.get("id"));
   if (id) { query.set("deck", id); query.set("version", "target"); }
   const selectedIds = !id && params.get("decks") ? params.get("decks").split(",", PACK_MAX) : [];
-  return load([`/api/assembly?${query}`, "/api/assembly/checklist"], token, ([data, record]) => {
-    if (token !== routeToken || profile !== state.profile?.id || hash !== location.hash) return;
+  const open = () => load([`/api/assembly?${query}`, "/api/assembly/checklist"], token, ([data, record]) => {
+    if (!here()) return;
     const restore = returning && packProductReviewReturn === returning;
     if (restore) packProductReviewReturn = null;
     const choices = data.choices.filter(choice => !choice.error && choice.versions?.includes("target"));
     const recipe = [...new Set(selectedIds)].filter(id => choices.some(choice => choice.id === id))
       .map(id => ({ id, version: "target" }));
     const saved = record.checklist?.decks || [];
-    const direct = id ? [{ id, version: query.get("version") }] : recipe;
+    const direct = id ? [{ id: data.selections?.[0]?.id || id, version: query.get("version") }] : recipe;
     const matches = (a, b) => a.length === b.length && a.every((choice, i) =>
       choice.id === b[i].id && choice.version === b[i].version);
     const resume = Boolean(saved.length && (restore ? matches(returning.recipe, saved)
@@ -40,6 +41,12 @@ function showAssembly(params, token) {
     return drawAssembly(data, token, restore ? returning.recipe : resume ? available : recipe.length ? recipe : null,
       Boolean(restore), record, resume);
   });
+  // Returning in this tab can otherwise read before the departed page's last choices reach the server.
+  const pending = packChecklistWrites.get(JSON.stringify([profile, ownSpace()]));
+  if (!pending) return open();
+  clear($("#main")).append(loadingBox("Saving your packing checklist…"));
+  const resume = () => { if (here()) return open(); };
+  return pending.then(resume, resume);
 }
 
 /** The group a deck choice is listed under: its status, or "product" for a product's decks. */
@@ -62,7 +69,9 @@ function drawAssembly(data, token, initialRecipe = null, returningFromProduct = 
   view.progressNote = el("div", { class: "pack-sync", role: "status" });
   view.picks = el("div", { class: "pack-picks" });
   view.sortControl = packOrderControls(view);
-  const from = parseHash().params.get("deck");
+  const params = parseHash().params;
+  const requested = addressDeckId(params.get("deck") || params.get("id"));
+  const from = requested && (data.selections?.[0]?.id || requested);
   const fromDeck = from && (data.choices.find((item) => item.id === from) || { id: from, title: "The deck" });
   view.chooserCount = el("span", { class: "pack-choose-count" });
   view.chooserHeading = el("h2", { class: "pack-choose-head", tabindex: "-1" },
@@ -150,7 +159,8 @@ function drawPackPicks(view) {
     }));
     // Ideas and products are folded until one of them is chosen.
     const shut = (key === "idea" || key === "product") && !choices.some(c => view.selected.some(s => s.id === c.id));
-    view.picks.append(shut ? el("details", { class: "pack-group", "data-pack-group": key }, el("summary", { text: `${words} (${choices.length})` }), list)
+    view.picks.append(shut ? el("details", { class: "pack-group", "data-pack-group": key },
+      el("summary", { "data-pack-id": key, "data-pack-control": "group", text: `${words} (${choices.length})` }), list)
       : el("div", { class: "pack-group", "data-pack-group": key }, el("h3", { text: words }), list));
   }
   if (full) view.picks.append(el("p", { class: "sub", text: `A plan holds up to ${PACK_MAX} decks.` }));
@@ -166,21 +176,25 @@ function packChanged(view) {
   ++view.seq;
   view.builtMessage = null;
   view.finishError = null;
-  view.previewing = true;
-  packProgress(view);
+  packPreviewPending(view);
   drawPackPicks(view);
   clearTimeout(view.timer);
   view.timer = setTimeout(view.run, PACK_DELAY);
 }
 
+function packPreviewPending(view) {
+  view.previewing = true;
+  view.results.setAttribute("aria-busy", "true");
+  const words = view.selected.length ? "Working out the plan…" : "Clearing the plan…";
+  if (view.message.textContent !== words) clear(view.message).append(
+    el("span", { class: "spinner spinner-small", "aria-hidden": "true" }), words);
+  packProgress(view);
+}
+
 async function packRun(view) {
   if (!assemblyActive(view)) return;
   const seq = ++view.seq;
-  view.previewing = true;
-  packProgress(view);
-  // Waiting words with a small spinner; any later textContent write drops the spinner with them.
-  clear(view.message);
-  if (view.selected.length) view.message.append(el("span", { class: "spinner spinner-small", "aria-hidden": "true" }), "Working out the plan…");
+  packPreviewPending(view);
   try {
     const result = await apiWrite("/api/assembly/preview", { decks: view.selected.map(item => ({ ...item })) });
     if (!assemblyActive(view) || seq !== view.seq) return;
@@ -201,8 +215,12 @@ async function packRun(view) {
       view.selected = result.selections.map(packSelectedChoice);
       drawPackPicks(view);
     } else if (statusesChanged) drawPackPicks(view);
-    packAcceptChecklistPlan(view, result);
+    const retry = view.previewRetry;
+    if (retry) view.restoredTicks = retry.ticks;
+    packAcceptChecklistPlan(view, result, retry?.planKey);
     renderAssemblyPlan(view, result);
+    view.results.removeAttribute("aria-busy");
+    view.previewRetry = null;
     if (view.saveAfterPreview) {
       view.saveAfterPreview = false;
       packSaveChecklist(view);
@@ -219,6 +237,10 @@ async function packRun(view) {
       }
       view.previewing = false;
       view.message.textContent = problem.message;
+      // Hide the failed plan but keep its settled checks and comparison key for a successful retry.
+      if (!view.previewRetry && view.data) {
+        view.previewRetry = { planKey: view.data.plan_key, ticks: view.restoredTicks ?? packCheckedIds(view) };
+      }
       packClearBar(view);
       packPreferenceBeforeRender(view);
       clear(view.results);
@@ -249,6 +271,7 @@ async function packRun(view) {
         view.results.append(el("div", { class: "note note-stale" },
           el("p", { text: "Refresh the plan to see its card instructions. Your decks and sideboard choices are kept." }), retry));
       }
+      view.results.removeAttribute("aria-busy");
     }
   }
 }

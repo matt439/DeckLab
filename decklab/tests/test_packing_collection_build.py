@@ -198,6 +198,69 @@ class PackingCollectionBuildTests(PreparationCase):
         records = [printings.printings(ops_decks.parsed_deck(inventory.current().deck(item["id"]))) for item in selected]
         self.assertEqual(records, [[printings.PrintingLine(1, CARD, "fdn", "227")], []])
 
+    def test_repack_can_record_a_storage_pull_beside_valid_parts_of_an_old_record(self):
+        new_card = "Elvish Mystic"
+        self.cards_csv("collection.csv", (CARD, "m19", "314", "nonfoil", 2),
+                       (new_card, "cmm", "648", "nonfoil", 1))
+        text = deck_md("First", "built", f"Deck\n2 {CARD}\n1 {new_card}\n", owned=f"Deck\n2 {CARD}\n",
+                       built_version="owned-only", table=TABLE)
+        kept = printings.PrintingLine(1, CARD, "m19", "314")
+        text = text.replace("- **Status:** built", f"- **Status:** built\n- **Printings in box:** "
+                            f"1 {CARD} (FDN) 227; {kept.text()}")
+        self.write("decks/casual/first.md", text)
+        selected = self.selected("home", "first")
+        before = inventory.current()
+        with self.login("matt"):
+            plan = self.preview(selected)
+            self.assertTrue(plan["completion"]["can_mark_built"])
+            self.assertEqual(plan["totals"]["transfers"], 0)
+            self.assertEqual(plan["decks"][0]["printing_choices"][new_card]["only"]["label"], "CMM 648")
+            request = {"profile": "matt", "decks": selected, "confirmed": True,
+                       "printings": {selected[0]["id"]: [{"name": new_card, "set": "cmm", "collector_number": "648",
+                                                          "finish": "nonfoil", "quantity": 1}]}}
+            result = assembly_completion.mark_built(json.dumps({**request,
+                "fingerprint": plan["completion"]["fingerprint"]}))
+        self.assertTrue(result["saved"])
+        self.assertEqual(plan["decks"][0]["reconciled_printings"], kept.text())
+        self.assertNotEqual(plan["completion"]["fingerprint"], assembly_completion._fingerprint(before, selected))
+        after = inventory.current()
+        built = ops_decks.parsed_deck(after.deck(selected[0]["id"]))
+        self.assertEqual(printings.printings(built), [kept, printings.PrintingLine(1, new_card, "cmm", "648")])
+        self.assertEqual(after.collection(), before.collection())
+
+    def test_storage_picks_respect_unreviewed_records_without_guessing_the_only_printing(self):
+        self.cards_csv("collection.csv", (CARD, "fdn", "227", "nonfoil", 1), (CARD, "m19", "314", "nonfoil", 2))
+        for slug in ("first", "second"):
+            text = deck_md(slug, "built", f"Deck\n1 {CARD}\n", table=TABLE)
+            self.write(f"decks/casual/{slug}.md", text.replace("- **Status:** built", f"- **Status:** built\n"
+                                                                 f"- **Printings in box:** 1 {CARD} (FDN) 227"))
+        self.deck("third", "Third", "building", f"Deck\n1 {CARD}\n", table=TABLE)
+        selected = self.selected("home", "third")
+        before = inventory.current()
+        with self.login("matt"):
+            plan = self.preview(selected)
+            self.assertEqual((plan["totals"]["from_storage"], plan["ready"]), (1, True))
+            choice = plan["decks"][0]["printing_choices"][CARD]
+            self.assertEqual([option["label"] for option in choice["options"]], ["M19 314"])
+            self.assertIsNone(choice["only"])
+            request = {"profile": "matt", "decks": selected, "confirmed": True,
+                       "fingerprint": plan["completion"]["fingerprint"]}
+            pick = {"name": CARD, "quantity": 1, "finish": "nonfoil"}
+            with self.assertRaises(ApiError) as refused:
+                assembly_completion.mark_built(json.dumps({**request, "printings": {selected[0]["id"]: [
+                    {**pick, "set": "fdn", "collector_number": "227"}]}}))
+            self.assertEqual(refused.exception.status, 409)
+            self.assertIn("isn't offered", refused.exception.message)
+            self.assertEqual(inventory.current().decks, before.decks)
+            assembly_completion.mark_built(json.dumps({**request, "printings": {selected[0]["id"]: [
+                {**pick, "set": "m19", "collector_number": "314"}]}}))
+        after = inventory.current()
+        built = ops_decks.parsed_deck(after.deck(selected[0]["id"]))
+        self.assertEqual(printings.printings(built), [printings.PrintingLine(1, CARD, "m19", "314")])
+        for slug in ("first", "second"):
+            self.assertEqual(after.deck(f"casual/{slug}"), before.deck(f"casual/{slug}"))
+        self.assertEqual(after.collection(), before.collection())
+
     def test_combined_transfers_that_exceed_the_box_record_limit_are_refused_atomically(self):
         self.cards_csv("collection.csv", (CARD, "fdn", "227", "nonfoil", 1), (CARD, "m19", "314", "foil", 1))
         for slug, printing in (("first", "(FDN) 227"), ("second", "(M19) 314 foil")):

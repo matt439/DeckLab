@@ -238,7 +238,7 @@ class Review {
       const check = same && method === 'POST' && ['/api/deck/check', '/api/deck/cuts', '/api/deck/bracket-replacements'].includes(url.pathname);
       const packing = this.suite === 'packing-checklist' && same && method === 'POST'
         && ['/api/assembly/preview', '/api/assembly/checklist', '/api/assembly/built',
-          '/api/accessories/assign', '/api/deck/save', '/api/deck/box-check'].includes(url.pathname);
+          '/api/accessories/assign', '/api/deck/save', '/api/deck/box-check', '/api/deck/box-repair'].includes(url.pathname);
       const evaluation = this.suite === 'deck-evaluation' && same && method === 'POST'
         && ['/api/decklist/parse', '/api/decks', '/api/deck/draft', '/api/deck/save',
           '/api/collection/save'].includes(url.pathname);

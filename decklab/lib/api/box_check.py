@@ -147,9 +147,10 @@ def save_box_check(body):
     data = _parse_body(body)
     profile = _writer(data)
     _keys(data, ("profile", "id", "expect", "recipe_sha256", "rows", "extras"), ("printings",))
-    stored, deck, _version, _sections, recipe, result = checked(data, profile)
+    stored, deck, _version, sections, recipe, result = checked(data, profile)
     from . import box_check_printings
     picks = box_check_printings.chosen(data.get("printings"))
+    box_check_printings.require_observed(picks, sections, data["rows"], data["extras"])
     try:
         checked_on = _box_check_today()
         boxcheck.record_date(deck, checked_on)

@@ -336,7 +336,10 @@ member identity transport are fixtures, not measured games or authentication.
   accident guards, not an OS sandbox or protection against malicious code.
 - The worker and browser permit dry-run deck checks. The dedicated
   `packing-checklist` suite also permits packing previews, checklist saves,
-  kit assignments, build confirmation and take-apart on its temporary inventory.
+  kit assignments, build confirmation, take-apart, box checks and corrections on
+  its temporary inventory. It previews and saves a physical box correction,
+  checks that the intended list still matches its earlier revision and verifies
+  the released printing in Collection.
   It tests the shared-copy shortage, reopening a saved checklist in a fresh browser
   context and reserving and releasing the chosen card at home and in a personal collection.
   Each collector opens their own deck box in Sleeves & boxes and checks its quantity and capacity.

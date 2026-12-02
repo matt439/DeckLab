@@ -182,6 +182,49 @@ class BoxCheckUiTests(unittest.TestCase):
           assert.equal(calls.length,0);
         ''')
 
+    def test_pausing_two_focused_boxes_in_the_same_tab_keeps_both_counts(self):
+        self.run_js(r'''
+          reset();state.may=null;
+          const open=async id=>{
+            const data=boxPlan();data.decks[0].id=id;
+            load=(path,token,draw)=>{clear(main);draw(data);};
+            location.hash=boxCheckAddress(id,true);showBoxReview(id,routeToken);await settle();
+            return {body:main.querySelector('.box-check-page')};
+          };
+          const a=await open('casual/a');found(a,0,'0');button(a.body,'Pause count').click();
+          const b=await open('casual/b');found(b,0,'2');button(b.body,'Pause count').click();
+          const first=await open('casual/a');assert.equal(nums(first)[0].value,'0');
+          button(first.body,'Cancel').click();
+          const second=await open('casual/b');assert.equal(nums(second)[0].value,'2');
+        ''')
+
+    def test_reload_after_a_save_conflict_keeps_the_count_for_the_same_physical_box(self):
+        self.run_js(r'''
+          reset();state.may=null;
+          let expect='b'.repeat(64), resumeKey='f'.repeat(64), opened=[];
+          const id='casual/a';location.hash=boxCheckAddress(id,true);
+          load=(path,token,draw)=>{
+            clear(main);draw(boxPlan(contents({sha256:expect}),boxMeta({expect,resume_key:resumeKey})));
+            opened.push({body:main.querySelector('.box-check-page')});
+          };
+          showBoxReview(id,routeToken);let page=opened.at(-1);
+          allFound(page);found(page,3,'19');extraCard(page);
+          button(page.body,'Review count').click();const writes=[];
+          apiWrite=async(path,body)=>{writes.push({path,body});throw new ApiError(409,'The deck changed.',{});};
+          button(page.body,'Save check date').click();await settle();
+          assert.equal(writes.length,1);assert(!button(page.body,'Save check date'));
+          expect='c'.repeat(64);button(page.body,'Reload box').click();await settle();page=opened.at(-1);
+          assert.equal(writes.length,1,'Reload never retries the write');
+          assert(page.body.textContent.includes('The packed checklist still matches'));
+          button(page.body,'Back to counts').click();assert.equal(nums(page)[3].value,'19');
+          assert.equal(extraInput(page,'Extra card exact canonical name').value,'Mountain');
+          button(page.body,'Review count').click();button(page.body,'Save check date').click();await settle();
+          assert.equal(writes.length,2);assert.equal(writes[1].body.expect,expect);
+          resumeKey='e'.repeat(64);button(page.body,'Reload box').click();await settle();page=opened.at(-1);
+          assert(page.body.textContent.includes('The box changed since your saved count'));
+          assert(nums(page).every(input=>input.value===''));assert(button(page.body,'Review count').disabled);
+        ''')
+
     def test_box_scan_can_keep_the_observed_sections_and_explicitly_correct_the_record(self):
         self.run_js(r'''
           const page=await openBoxScan(),calls=[];
@@ -241,14 +284,14 @@ class BoxCheckUiTests(unittest.TestCase):
           view.results.querySelector('.pack-box-check').click();
           const sheet=[...assemblySheets][0];assert(dateButton(sheet));
           for(const text of ['Deck: 1 x Recorded Elf','Sideboard: 2 x Opt','The packed checklist still matches']) assert(sheet.body.textContent.includes(text),text);
-          assert.equal(pausedBoxCheck,null);
+          assert.equal(packBoxCheckDraftFor(fresh.decks[0]),null);
           button(sheet.dialog,'Keep count for later').click();
           const changed=boxPlan(contents({sha256:newHash}),boxMeta({resume_key:'d'.repeat(64),expect:newHash}));
           clear(main);routeToken++;
           const after=drawAssembly(changed,routeToken);await settle();
           assert.equal(after.results.querySelector('.pack-box-check').textContent,'Count by hand');
           assert(after.results.textContent.includes('could not be matched to this box'));
-          state.profile={...profile};retireDepartedBoxChecks();assert.equal(pausedBoxCheck,null);
+          state.profile={...profile};retireDepartedBoxChecks();assert.equal(pausedBoxChecks.size,0);
         ''')
 
     def test_blur_change_of_last_extra_count_keeps_review_button_and_its_first_click(self):
@@ -457,6 +500,20 @@ class BoxCheckUiTests(unittest.TestCase):
           const {sheet,view}=await openBox();reviewed(sheet);let resolve,calls=0,refreshed=0;view.run=()=>{refreshed++;};
           apiWrite=()=>{calls++;return new Promise(r=>resolve=r);};dateButton(sheet).click();closeHeader(sheet).click();assert(sheet.closed);assert(view.saving);
           resolve(boxAnswer());await settle();assert.equal(calls,1);assert.equal(refreshed,1);assert(!view.saving);assert(!view.reviewing);
+        ''')
+
+    def test_count_sheet_cannot_be_dismissed_while_correcting_the_record(self):
+        self.run_js(r'''
+          const {sheet}=await openBox();allFound(sheet);found(sheet,0,'0');reviewButton(sheet).click();
+          const preview={id:'casual/a',recipe_sha256:'d'.repeat(64),result_sha256:'e'.repeat(64),
+            preview:true,version:'owned',card_count:28,sections:{Deck:[real('Recorded Elf',1)]},
+            freed:[],held:[],tokens:{recorded:false,cards:[]}};
+          let resolve;apiWrite=async(path,body)=>body.confirm ? new Promise(done=>resolve=done) : preview;
+          button(sheet.dialog,'Preview corrected box').click();await settle();
+          button(sheet.dialog,'Save corrected box').click();await settle();assert(resolve);
+          sheet.dismiss();closeHeader(sheet).click();button(sheet.dialog,'Cancel').fire('click');assert(!sheet.closed);
+          resolve({...preview,saved:true,revision:2,sha256:'c'.repeat(64),checked_on:'2026-10-27'});await settle();
+          assert(button(sheet.dialog,'Done'));
         ''')
 
     def test_late_pending_result_and_later_history_event_cannot_take_over_changed_profile_page_or_recipe(self):
