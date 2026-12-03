@@ -147,10 +147,14 @@ async function deckBenchmark(review, context, id, profile) {
     await page.goto(review.pageUrl('#/deck?id=' + encodeURIComponent(id)), {waitUntil: 'domcontentloaded'});
     if (phone) await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
     await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
-    const shortcut = page.getByRole('button', {name: 'Forge gauntlet', exact: true});
+    const shortcut = page.getByRole('link', {name: 'Forge gauntlet', exact: true});
     await shortcut.waitFor();
-    const firstView = await shortcut.evaluate(button => {
-      const {top, bottom} = button.getBoundingClientRect();
+    const destination = new URLSearchParams((await shortcut.getAttribute('href')).split('?')[1]);
+    assert.equal(destination.get('id'), id);
+    assert.equal(destination.get('tab'), 'analysis');
+    assert.equal(destination.get('part'), 'gauntlet');
+    const firstView = await shortcut.evaluate(link => {
+      const {top, bottom} = link.getBoundingClientRect();
       const tabsBottom = document.querySelector('.deck-tabs').getBoundingClientRect().bottom;
       const tabbar = document.getElementById('tabbar');
       const viewportBottom = tabbar?.getClientRects().length ? tabbar.getBoundingClientRect().top : innerHeight;
@@ -159,12 +163,24 @@ async function deckBenchmark(review, context, id, profile) {
     assert(firstView.top >= firstView.tabsBottom && firstView.bottom <= firstView.viewportBottom,
       `Forge gauntlet must be visible in the first Analysis view: ${JSON.stringify(firstView)}`);
     assert.equal(await page.locator('.deck-tests[open]').count(), 0);
+    const overviewURL = page.url();
     await shortcut.click();
     await page.waitForURL(url => new URLSearchParams(url.hash.split('?')[1]).get('part') === 'gauntlet');
     const tests = page.locator('.deck-tests[open]');
     const duel = tests.locator('#sec-gauntlet');
     await duel.getByRole('heading', {name: 'Forge gauntlet', exact: true}).waitFor();
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'sec-gauntlet');
+    await page.waitForFunction(() => document.activeElement.id === 'sec-gauntlet');
+    await page.goBack();
+    await page.waitForURL(overviewURL);
+    await tests.waitFor({state: 'hidden'});
+    assert.equal(await page.getByRole('tab', {name: 'Analysis', exact: true}).getAttribute('aria-selected'), 'true');
+    assert(await shortcut.evaluate(link => {
+      const box = link.getBoundingClientRect();
+      return link.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+    }), 'Back must return to the visible Forge gauntlet shortcut');
+    await shortcut.press('Enter');
+    await duel.getByRole('heading', {name: 'Forge gauntlet', exact: true}).waitFor();
+    await page.waitForFunction(() => document.activeElement.id === 'sec-gauntlet');
     assert.deepEqual(writes, []);
     if (phone) await page.setViewportSize({width: 820, height: 1000});
     const edit = tests.getByRole('link', {name: 'Test a proposed change', exact: true});

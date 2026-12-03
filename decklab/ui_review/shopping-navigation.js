@@ -46,7 +46,7 @@ async function measure(page) {
         return {href: node.getAttribute('href'), text: node.textContent, ...box(node),
           decoration: getComputedStyle(node).textDecorationLine,
           count: count ? {text: count.textContent, insideLink: count.closest('a') === node, ...box(count)} : null,
-          label: label ? box(label) : null};
+          label: label ? {decoration: getComputedStyle(label).textDecorationLine, ...box(label)} : null};
       })};
   });
 }
@@ -57,7 +57,8 @@ function checkGeometry(metrics) {
   for (const link of metrics.links) {
     assert(link.height >= 44, 'Section link lost its touch target');
     assert(link.x >= -1 && link.right <= metrics.width + 1, 'Section link left the viewport');
-    assert.equal(link.decoration, 'none', 'Section link reverted to scattered underlined text');
+    assert.equal(link.label?.decoration, 'underline', 'Section destination needs an underlined label before hover');
+    assert.equal(link.decoration, 'none', 'The underline should be confined to the destination name');
     if (!link.count) continue;
     assert.equal(link.count.insideLink, true, 'Count is outside its section control');
     assert(link.count.x >= link.x - 1 && link.count.right <= link.right + 1, 'Count left the control');

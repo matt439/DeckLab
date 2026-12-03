@@ -90,10 +90,9 @@ function assemblyTokenItems(tokens, rows = []) {
  * big view (packOpenCard) shows its task and tick as a card's. */
 function assemblyViewerTile(token, example, group, caption, opts, { type = null, view = null } = {}) {
   const card = { ...tokViewerCard(token, type, example), oracle_text: undefined, no_image: "No picture of this token." };
-  const tile = tokenTile(token, { sizes: PACK_TILE_SIZES, ...opts,
+  const tile = tokenTile(token, { sizes: PACK_TILE_SIZES, ...opts, opensDialog: true,
     onclick: event => view ? packOpenCard(view, event.currentTarget) : openCard(card, event.currentTarget) });
   const open = tile.querySelector(".card-tile-open");
-  open.setAttribute("aria-haspopup", "dialog");
   if (view) packRegisterCard(view, tile, card, caption, group);
   else viewerItem(open, card, group, caption);
   return tile;

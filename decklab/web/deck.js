@@ -225,8 +225,15 @@ function revealTab(strip, button) {
 /** The tab name's parts, drawn when it first opens. */
 function deckTabParts(name, data, screen) {
   if (name === "cards") return cardsParts(data, screen);
-  const gauntlet = data.summary.id.startsWith(BOX_PREFIX) ? null : el("button", { type: "button", class: "btn",
-    text: "Forge gauntlet", onclick: () => openDeckTab("analysis", { to: "sec-gauntlet" }) });
+  const href = versionHref(data, data.version, { tab: "analysis", part: "gauntlet" });
+  const gauntlet = data.summary.id.startsWith(BOX_PREFIX) ? null : el("a", { href, class: "route-link",
+    text: "Forge gauntlet", onclick: event => {
+      if (event.defaultPrevented || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      // Following the shortcut asks for this section, including after scrolling away on a previous visit.
+      if (location.hash !== href) { state.scroll.delete(href); return; }
+      event.preventDefault();
+      openDeckTab("analysis", { to: "sec-gauntlet" });
+    } });
   const checks = statsSection(data, { opening: practiceSection(data), tests: deckTestsDisclosure(data, screen), gauntlet });
   return [checks, deckOpponentsSection(data)];
 }
@@ -976,14 +983,15 @@ function cardLink(entry, group = "names", { inline = false, distinct = inline } 
   const qty = entry.qty && entry.qty !== 1 ? el("span", { class: "x", text: `×${entry.qty}` }) : null;
   const cls = inline ? "card-link card-link-text" : "card-link";
   if (!card) return el("span", { class: cls }, name, qty);
+  const label = el("span", { class: "inspect-label", text: name });
   const showCard = distinct ? openDistinct : openCard;
   if (inline) {
     const open = (e) => { e.preventDefault(); showCard(card, e.currentTarget); };
     return peekable(viewerItem(el("span", { class: cls, role: "button", tabindex: "0", "aria-haspopup": "dialog",
-      onclick: open, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") open(e); } }, name, qty), card, group), card);
+      onclick: open, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") open(e); } }, label, qty), card, group), card);
   }
   return peekable(viewerItem(el("button", { type: "button", class: cls, "aria-haspopup": "dialog",
-    onclick: (e) => showCard(card, e.currentTarget) }, name, qty), card, group), card);
+    onclick: (e) => showCard(card, e.currentTarget) }, label, qty), card, group), card);
 }
 
 /** Open the viewer on card over node's viewer group with each card in it once (the first time it's named),

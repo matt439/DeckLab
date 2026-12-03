@@ -523,7 +523,7 @@ function compareChoiceList(choices, target) {
   const items = choices.map((d) => {
     const pieces = deckColourPieces(d.colors);
     const to = target(d);
-    const inner = [pieces ? pieces.swatch() : null, el("span", { class: "compare-choice-title", text: d.title })];
+    const inner = [pieces ? pieces.swatch() : null, el("span", { class: "compare-choice-title link-label", text: d.title })];
     const li = el("li", {}, to.href ? el("a", { class: "compare-choice", href: to.href }, inner)
       : el("button", { type: "button", class: "compare-choice", onclick: to.onclick }, inner));
     li.dataset.title = String(d.title).toLowerCase();

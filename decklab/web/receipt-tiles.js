@@ -74,12 +74,13 @@ function rcptTile(view, comp, row, readOnly) {
   let tile, open;
   if (list) {
     const ribbon = rcptUnrecorded(comp, row);
-    const rowCard = card || { name, mana_cost: "", type_line: "", img: null, img_small: null };
-    open = cardRow(rowCard, { qty: q, compact: true,
-      name: rcptListName(view, comp, row, comp.kind === "tokens" ? rowCard.name : name),
+    const rowCard = card || (active ? { name } : null);
+    const title = comp.kind === "tokens" && card ? card.name : name;
+    open = cardRow(rowCard, { qty: q, compact: true, opensDialog: Boolean(onclick),
+      name: rcptListName(view, comp, row, onclick ? el("span", { class: "inspect-label", text: title }) : title),
       meta: rcptMeta(comp, row, true), aside: rcptListDetails(comp, row),
       chips: [finishChip(row.values.finish), ribbon ? status("warn", ribbon) : null, ...chips].filter(Boolean),
-      onclick: onclick || (() => {}) });
+      onclick });
     if (label) open.setAttribute("aria-label", `${label}${rcptAttention(view, comp, row).length
       ? ". Needs attention: " + rcptAttention(view, comp, row).join(", ") : ""}`);
     const parts = comp.rows.filter((r) => r.orig === row.orig);
@@ -96,7 +97,7 @@ function rcptTile(view, comp, row, readOnly) {
     ({ tile, open } = rcptPictureTile(view, comp, row, card, chips));
   } else {
     const common = { qty: q, meta: rcptMeta(comp, row, true), ticked: false,
-      unrecorded: rcptUnrecorded(comp, row), chips, label, onclick };
+      unrecorded: rcptUnrecorded(comp, row), chips, label, opensDialog: Boolean(onclick), onclick };
     tile = comp.kind === "tokens"
       ? tokenTile({ front: row.values.front, back: row.values.back, img: card.img_small,
         back_img: card.faces ? card.faces[1].img_small : null }, { ...common, name: card.name })

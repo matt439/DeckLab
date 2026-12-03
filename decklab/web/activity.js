@@ -237,7 +237,7 @@ function activityRow(row, change, view, cards = []) {
   const card = activityRowCard(row, record, view);
   if (card) {
     const index = cards.push({ card, caption: row.summary }) - 1;
-    const node = cardRow(card, { qty: null, name: row.summary, meta: null, aside: null,
+    const node = cardRow(card, { qty: null, name: row.summary, meta: null, aside: null, opensDialog: true,
       onclick: (e) => {
         const trigger = e.currentTarget;
         if (view.token !== routeToken || view.hash !== location.hash || view.profile !== state.profile?.id
@@ -245,7 +245,6 @@ function activityRow(row, change, view, cards = []) {
         // Activity always shows the viewer's own space, regardless of extra address parameters.
         openCardViewer(cards, index, { trigger, inventorySpace: ownSpace() });
       } });
-    node.setAttribute("aria-haspopup", "dialog");
     return viewerItem(node, card, `activity-${change.id}`, row.summary);
   }
   if (row.table === "deck" && record.id) {

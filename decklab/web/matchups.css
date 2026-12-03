@@ -35,7 +35,6 @@
   a.mu-row:hover { border-color: var(--border-strong); }
 }
 .mu-names { font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
-.mu-names .mu-first { color: var(--ink); }
 .mu-vs-word { color: var(--ink-2); font-weight: var(--fw-regular); }
 .mu-barline { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s-3); }
 .mu-pct { min-width: 5.5em; text-align: right; }   /* room for "76% 71–80", so the bars of a list line up */

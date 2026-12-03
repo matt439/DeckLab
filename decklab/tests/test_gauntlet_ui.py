@@ -72,16 +72,24 @@ class GauntletUiTests(unittest.TestCase):
         self.run_js("""
           answers=[base()];const jumps=[];jumpTo=id=>jumps.push(id);
           open('#/deck?id=casual%2Ftest');tab('analysis').click();await settle();
-          const analysis=panel('analysis'), shortcut=buttonText(analysis,'Forge gauntlet');
-          assert(shortcut);
+          const analysis=panel('analysis'), shortcut=analysis.querySelectorAll('a').find(a=>a.textContent==='Forge gauntlet');
+          const href=shortcut.getAttribute('href');
+          assert.equal(href, '#/deck?id=casual%2Ftest&v=target&tab=analysis&part=gauntlet');
           assert(!analysis.querySelector('#sec-gauntlet'));
           assert(!calls.some(path=>path.startsWith('/api/gauntlet?')));
-          shortcut.click();await settle();
-          const section=analysis.querySelector('#sec-gauntlet');
-          assert(analysis.querySelector('.deck-tests').open);
+          state.scroll.set(href,{y:700});
+          shortcut.fire('click',{ctrlKey:true});
+          assert(state.scroll.has(href));
+          shortcut.click();
+          assert(!state.scroll.has(href));
+          open(href);await settle();flushTimers();
+          const section=panel('analysis').querySelector('#sec-gauntlet');
+          assert(panel('analysis').querySelector('.deck-tests').open);
           assert(buttonText(section,'Start Forge gauntlet'));
           same(jumps,['sec-gauntlet']);
           assert.equal(parseHash().params.get('part'),'gauntlet');
+          panel('analysis').querySelectorAll('a').find(a=>a.textContent==='Forge gauntlet').click();
+          same(jumps,['sec-gauntlet','sec-gauntlet']);
           assert.equal(calls.filter(path=>path.startsWith('/api/gauntlet?')).length,1);
           assert.equal(writes.length,0);
         """)

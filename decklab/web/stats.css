@@ -2,25 +2,29 @@
    the Commander checks and brackets, the practice run, its setup and its tables. The panels, tiles, charts and
    legends they sit in are components.css's. */
 
-.deck-analysis-actions { margin: 0; }
+.deck-analysis-actions { margin: 0; column-gap: var(--s-4); }
 
 /* The verdict strip (stats.js statsVerdict): the stats' answers before any chart, on the Overview and Stats. */
 .verdict-strip {
-  list-style: none; margin: 0 0 var(--s-3); padding: 0;
-  display: grid; gap: var(--s-2); width: 100%;
-  /* Two tiles across on a phone, stacking when enlarged text needs the row. */
+  list-style: none; margin: 0 0 var(--s-3); padding: 0 var(--s-3);
+  display: grid; column-gap: var(--s-3); width: 100%;
+  border-block-start: 3px solid var(--accent-line);
+  background: var(--surface);
+  /* The readings share one ruled surface. Only the separate detail controls are interactive. */
   grid-template-columns: repeat(auto-fit, minmax(clamp(45%, 8rem, 100%), 1fr));
 }
 .verdict {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0;
-  padding: var(--s-2) var(--s-3); border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border);
+  padding-block: var(--s-3); border-block-end: 1px solid var(--divider);
 }
 .verdict-label { color: var(--ink-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
-.verdict-review {
-  min-height: var(--tap); padding: 0; border: 0; background: transparent; color: var(--link);
-  text-align: start; text-decoration: underline; text-underline-offset: 0.17em; cursor: pointer;
+.finding-jump {
+  display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; min-height: var(--btn-h);
+  padding: 0; border: 0; background: transparent;
+  font: inherit; font-weight: var(--fw-semibold); text-align: start; cursor: pointer;
 }
-.verdict:has(> .verdict-sources) { padding-inline: var(--s-2); }
+.finding-jump::after { content: "\2193" / ""; flex: none; }
+.verdict > .finding-jump { font-size: var(--fs-sm); }
 .analysis-detail, .commander-rules, #commander-pregame, #commander-check-sources {
   scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2));
 }
@@ -62,7 +66,7 @@ details.explain > p, details.explain > .formula { max-width: 72ch; }
   display: grid; grid-template-columns: repeat(auto-fill, minmax(16em, 1fr)); column-gap: var(--s-4); }
 .odds-cards .odds-qty { min-width: 1.5em; text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 
-@media (forced-colors: active) { .verdict { border: 1px solid CanvasText; } }
+@media (forced-colors: active) { .finding-jump { color: ButtonText; } }
 
 /* Colour sources */
 .colour-list { list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }

@@ -324,13 +324,13 @@ function accCard(view, item) {
       // A deck of someone else's (holder null) is named only as "one of Sam's decks", with no link.
       return h.holder ? el("a", { class: `chip ${over ? "chip-warn" : "chip-plain"} acc-user-chip`,
         href: h.kind === "product" ? "#/library?format=product" : deckHref(h.holder),
-        title: over ? `${h.title}: ${plural(h.need, "card")}, more than it holds` : h.title,
-        text: over ? `${h.title} · too many to fit` : h.title })
+        title: over ? `${h.title}: ${plural(h.need, "card")}, more than it holds` : h.title },
+        el("span", {}, el("span", { class: "link-label", text: h.title }), over ? " · too many to fit" : null))
         : status("plain", capitalise(h.title));
     })].filter(Boolean);
   const body = [accessoryThumb(item, null, { thumbnail: true }),
     el("span", { class: "acc-tile-words" },
-      el("span", { class: "acc-tile-name", title: name, text: name }),
+      el("span", { class: "acc-tile-name inspect-label", title: name, text: name }),
       el("span", { class: "acc-tile-meta", text: accMetaWords(item) }))];
   return el("li", { class: "acc-card", "data-id": item.id },
     view.canEdit && item.editable !== false ? el("button", { type: "button", class: "acc-tile acc-mutate", "data-focus": `edit-${item.id}`,

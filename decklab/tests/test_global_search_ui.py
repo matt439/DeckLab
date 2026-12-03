@@ -69,6 +69,8 @@ class GlobalSearchUiTests(unittest.TestCase):
           assert.equal(deck.getAttribute("href"), "#/deck?id=user2%2Fcasual%2Fr-elves&v=target");
           assert(deck.textContent.includes("casual · built"));
           const items = results.querySelectorAll(".gs-item");
+          assert(items[0].querySelector(".link-label"));
+          assert(items[1].querySelector(".inspect-label"));
           assert(items[1].textContent.includes("0 free now · 2 held · 1 on the way"));
           const image = items[1].querySelector("img");
           assert.equal(image.getAttribute("src"), ELVES.img_small);
@@ -103,6 +105,8 @@ class GlobalSearchUiTests(unittest.TestCase):
             { name: "Hidden", card: { name: "Hidden", type_line: "Sorcery" } },
             { name: "Free unknown", decks: 1, free: null, card: { name: "Free unknown", type_line: "Enchantment" } }];
           await answer(data);
+          const staticCard = box().results.querySelectorAll(".gs-item").find(item => item.disabled);
+          assert(staticCard && !staticCard.querySelector(".inspect-label"));
           const meta = box().results.querySelectorAll(".gs-item").slice(1).map((b) => b.querySelector(".gs-meta").textContent);
           same(meta, ["1 free now · 1 on the way · in at least 2 decks", "3 owned · in decks not tracked",
             "Creature — Elf Druid · in 1 deck · 0 free now", "Instant · in no decks · 0 free now",

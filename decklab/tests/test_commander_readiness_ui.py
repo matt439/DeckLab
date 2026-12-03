@@ -218,7 +218,7 @@ class CommanderReadinessUiTests(unittest.TestCase):
             const section = statsSection(data);
             main.append(section);
             const rules = section.querySelector('.commander-rules');
-            const shortcut = buttonText(section.querySelector('.verdict-strip'), 'Deck rules');
+            const shortcut = buttonText(section.querySelector('.verdict-strip'), 'Review rules');
             assert(!rules.open);
             if (ok && checked) { assert(!shortcut); continue; }
             assert(shortcut);

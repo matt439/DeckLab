@@ -541,6 +541,8 @@ class DeckPageUiTests(unittest.TestCase):
           const cards = panel('cards');
           // Two printings of Elf are one row, its printings in its subtitle; its copies on the way are marked.
           const elfRow = cards.querySelectorAll('.card-row').find((r) => r.textContent.includes('Elf'));
+          assert.equal(elfRow.getAttribute('aria-haspopup'), 'dialog');
+          assert.equal(elfRow.querySelector('.inspect-label').textContent, 'Elf');
           assert(elfRow.textContent.includes('FDN 1 ×4 · M21 2 Foil ×2'), elfRow.textContent);
           assert(elfRow.textContent.includes('2 on the way'));
           // Bolt: every copy visibly marked missing, and held by another deck.
@@ -563,6 +565,11 @@ class DeckPageUiTests(unittest.TestCase):
           assert.equal(buttonText(cards, 'Pictures').getAttribute('aria-pressed'), 'true');
           assert(cards.querySelectorAll('.card-tile').length >= 1);
           assert.equal(cards.querySelectorAll('.card-tile-open')[0].getAttribute('data-viewer'), 'deck');
+          assert.equal(cardRow(null, {name: 'Unknown'}).querySelector('.inspect-label'), null);
+          assert.equal(cardTile(null, {name: 'Unknown'}).querySelector('.inspect-label'), null);
+          const choice = cardTile(state.cards.get('Elf'), {onclick: () => {}});
+          assert.equal(choice.querySelector('.card-tile-open').getAttribute('aria-haspopup'), null);
+          assert.equal(choice.querySelector('.inspect-label'), null);
           // The price table is folded, with only the cards worth a look.
           const prices = cards.querySelector('#sec-owned');
           assert(prices.textContent.includes('Price table: 3 missing, about A$3.75 at the cheapest printings'));
@@ -775,10 +782,12 @@ class DeckPageUiTests(unittest.TestCase):
             colours: {ok: false, colours: [{colours: 'G', name: 'green', ok: false,
               hardest: {cost_in_colours: 'G', turn: 1, needed: 14, have: 4, have_lands: 4, margin: -10}}]}};
           const section = statsSection(data); main.append(section);
-          for (const [name, id] of [['Lands', 'h-lands'], ['Colour sources', 'h-colours'], ['Deck rules', 'h-casual-rules']]) {
+          for (const [name, id] of [['Inspect lands', 'h-lands'], ['Inspect sources', 'h-colours'], ['Review rules', 'h-casual-rules']]) {
             const detail = section.querySelector('#'+id).closest('details');
             assert(!detail.open);
-            buttonText(section.querySelector('.verdict-strip'), name).click();
+            const action = buttonText(section.querySelector('.verdict-strip'), name);
+            assert.equal(action.parentNode.querySelector('.verdict-label').tag, 'span');
+            action.click();
             assert(detail.open);
             assert(document.activeElement === detail.querySelector('summary'), `Focus missing for ${name}`);
             assert(detail.scrolled > 0);
@@ -1000,7 +1009,7 @@ class DeckPageUiTests(unittest.TestCase):
         css = (WEB / "deck.css").read_text(encoding="utf-8")
         # Beside three buttons a title would be a narrow column: under 768 px they take a row under it, wrapping
         # only if they must, and More stays at the row's end so its right-aligned menu fits.
-        narrow = css[css.index("@media (max-width: 767px)"):css.index("@media (max-width: 1280px)")]
+        narrow = css.split("@media (max-width: 767px)", 1)[1].split("@media", 1)[0]
         self.assertIn(".deck-page-head:has(.deck-build) > .deck-title-row { grid-column: 1 / -1; }", narrow)
         self.assertIn("flex-wrap: wrap;", narrow)
         self.assertIn("> .menu-wrap { margin-left: auto; }", narrow)

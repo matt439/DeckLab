@@ -633,7 +633,7 @@ async function reviewManaSwap(review, report, {width, height, large = false}) {
     const colour = page.locator('details.analysis-detail').filter({
       has: page.locator('section[aria-labelledby="h-colours"]'),
     });
-    await page.locator('.verdict-strip').getByRole('button', {name: 'Colour sources', exact: true}).press('Enter');
+    await page.locator('.verdict-strip').getByRole('button', {name: 'Inspect sources', exact: true}).press('Enter');
     assert(await colour.evaluate(node => node.open && document.activeElement === node.querySelector('summary')),
       'A verdict action should open and focus its finding');
     await colour.locator('summary').filter({hasText: /^Free dual lands for blue$/}).click();
@@ -713,9 +713,11 @@ async function reviewHealthyLandCount(review, report, {width, height, textScale 
     await page.evaluate(percent => { document.documentElement.style.fontSize = `${percent}%`; }, textScale);
     assert.equal(await page.getByRole('tab', {name: 'Cards', exact: true}).getAttribute('aria-selected'), 'true');
     await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
-    const verdict = page.locator('.verdict').filter({has: page.getByRole('button', {name: 'Lands', exact: true})});
-    const action = verdict.getByRole('button', {name: 'Lands', exact: true});
+    const verdict = page.locator('.verdict').filter({has: page.getByText('Lands', {exact: true})});
+    const action = verdict.getByRole('button', {name: 'Inspect lands', exact: true});
     const entry = await initialAnalysisAction(action);
+    assert.equal(await verdict.getByText('Lands', {exact: true}).evaluate(label =>
+      Boolean(label.closest('a,button,[role=link],[role=button]'))), false);
     assert.equal(await verdict.locator('.verdict-value').innerText(), '20');
     assert.match(await verdict.locator('.verdict-hint').innerText(), /^Ok;/);
     assert.equal(await page.getByRole('button', {name: 'Pregame disclosures', exact: true}).count(), 0);
@@ -803,7 +805,7 @@ async function reviewCommanderDisclosures(review, report, {width, height, textSc
     await sourceHeading.press('Enter');
     assert.equal(await about.evaluate(node => node.open), false);
     if (profile === 'matt') {
-      await verdict.getByRole('button', {name: 'Deck rules', exact: true}).press('Enter');
+      await verdict.getByRole('button', {name: 'Review rules', exact: true}).press('Enter');
       assert(await table.locator('.commander-rules[open] > summary').evaluate(node => node === document.activeElement));
       await table.locator('.commander-rules > summary').press('Enter');
     }

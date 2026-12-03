@@ -805,7 +805,7 @@ function colTile(cv, row) {
   const tile = cardTile(row.card || null, { name: row.name, chips: row.card ? [] : [status("warn", "Name not matched")],
     viewerGroup: "collection", caption: colFindCaption(cv, row), label,
     viewerStatus: () => colFindViewerActions(cv, row),
-    onclick: row.card ? null : (cv.editable ? () => openCopiesSheet(cv, row.name) : null) });
+    opensDialog: true, onclick: row.card ? null : (cv.editable ? () => openCopiesSheet(cv, row.name) : null) });
   add(tile.querySelector(".card-tile-open"), [
     el("span", {class: "col-find-count", text: lead}),
     facts.length ? el("span", {class: "col-find-meta", text: facts.join(" · ")}) : null]);
@@ -824,7 +824,8 @@ function colFindRows(cv, cards) {
       "aria-label": open ? label : null, "aria-haspopup": open ? "dialog" : null, onclick: open },
       el("span", { class: row.card?.img_small ? "col-find-picture" : "col-find-picture thumb-missing", "aria-hidden": "true" }, row.card?.img_small
         ? el("img", { src: row.card.img_small, alt: "", loading: "lazy", decoding: "async", width: 56, height: 78 }) : null),
-      el("span", { class: "col-find-heading" }, el("span", { class: "col-find-name", text: row.name }), colFindIdentity(row.card, 20)),
+      el("span", { class: "col-find-heading" },
+        el("span", { class: open ? "col-find-name inspect-label" : "col-find-name", text: row.name }), colFindIdentity(row.card, 20)),
       el("span", { class: "col-find-count", text: lead }),
       facts.length ? el("span", { class: "col-find-meta", text: facts.join(" · ") }) : null,
       row.card?.type_line ? el("span", { class: "col-find-type", text: row.card.type_line })
@@ -904,7 +905,7 @@ async function openCopiesSheet(cv, name, opts = {}) {
     rows.length ? el("div", { class: "col-copy-rows" }, rows.map((row) => cardRow(cv.pictures[colKey(row)] || null, {
       qty: Number(row.quantity), name: colPrinting(row), meta: [colStorageWords(cv, row), colRowFacts(row)].filter(Boolean).join(" · "),
       aside: el("span", { class: "col-copy-edit", "aria-hidden": "true", text: "Edit" }),
-      onclick: () => open(row) }))) : emptyBox(repair
+      opensDialog: true, onclick: () => open(row) }))) : emptyBox(repair
         ? "No printing is recorded for this card. Count copies across every location before adding a printing."
         : "None of its rows are recorded here: it's only on the way.")]);
   // A row without a known card is a plain div: give it its own button.

@@ -280,7 +280,7 @@ function colRowLine(cv, row) {
   // only when they're unusual (not Near Mint, not English) or not recorded. Below 1000px the notes go under it.
   const meta = [colPrinting(row), row.condition === "NM" ? null : row.condition ? condition?.[2] || row.condition : "Condition not recorded",
     !row.language ? "Language not recorded" : row.language === "en" ? null : language ? language[1] : row.language].filter(Boolean).join(" · ");
-  const name = [el("span", { class: "col-cell-name", text: row.name }),
+  const name = [el("span", { class: "col-cell-name inspect-label", text: row.name }),
     el("small", { class: "col-cell-meta", text: meta }),
     row.notes ? el("small", { class: "col-cell-note", text: row.notes }) : null];
   const hints = colPackingHints(cv, row);
@@ -476,7 +476,7 @@ function colCasualRow(cv, row) {
     "aria-label": open ? `${card ? "Show" : "Edit"} ${row.name} (${colPrinting(row)})` : null, onclick: open },
     el("span", { class: card?.img_small ? "col-casual-picture" : "col-casual-picture thumb-missing", "aria-hidden": "true" }, card?.img_small
       ? el("img", { src: card.img_small, alt: "", loading: "lazy", decoding: "async", width: 56, height: 78 }) : null),
-    el("span", { class: "col-casual-name", text: row.name }),
+    el("span", { class: open ? "col-casual-name inspect-label" : "col-casual-name", text: row.name }),
     cv.sort.key === "price" ? el("span", { class: "col-casual-price" }, estimate) : null,
     el("span", { class: "col-casual-meta", text: [plural(Number(row.quantity), "copy", "copies"), colPrinting(row), ...details].join(" \u00b7 ") }),
     el("span", { class: "col-casual-storage", text: colStorageWords(cv, row) }));

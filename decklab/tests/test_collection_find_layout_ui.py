@@ -157,6 +157,7 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           drawFind({editable: false});
           for (const index of [0, 1]) {
             const open = opener(index); assert.equal(open.tag, 'button');
+            assert.equal(open.querySelector('.inspect-label').textContent, found[index].name);
             assert.equal(open.getAttribute('aria-haspopup'), 'dialog');
             open.click(); assert.equal(inspections.at(-1).card.name, found[index].name);
             assert.equal(inspections.at(-1).trigger, open);
@@ -164,6 +165,7 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           }
           assert.equal(opener(1).querySelector('img'), null);
           const unknown = opener(4); assert.equal(unknown.tag, 'div');
+          assert.equal(unknown.querySelector('.inspect-label'), null);
           assert.equal(unknown.getAttribute('data-viewer'), null);
           assert.equal(casualRows()[4].querySelector('button'), null);
           assert.equal(reads, 0); assert.equal(writes, 0); assert.equal(changes, 0);

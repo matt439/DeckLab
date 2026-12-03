@@ -107,7 +107,7 @@ class StructureTests(unittest.TestCase):
         self.assertIn('pips.setAttribute("aria-hidden", "true")', card)
         self.assertIn('el("span", { class: "sr-only", text: ` (${colours.label})` })', card)
         # The colours come after the title inside the title row.
-        self.assertLess(card.index('class: "deck-title", text: title'), card.index("colours.label"))
+        self.assertLess(card.index('class: "deck-title link-label", text: title'), card.index("colours.label"))
 
 
 class ReducedMotionTests(unittest.TestCase):

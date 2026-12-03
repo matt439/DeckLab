@@ -51,6 +51,27 @@
 .btn-primary[aria-disabled="true"] {
   background: var(--track); color: var(--ink-3); border-color: transparent; box-shadow: none; filter: none; cursor: not-allowed;
 }
+
+/* A destination keeps its solid underline at rest, including when promoted to a button.
+   For a linked row or tile, mark just its title so counts and descriptions stay easy to scan. */
+a[href] .link-label, a.link-label[href], a.route-link[href],
+:where(a[href]:not(.btn-art, [aria-disabled="true"])).btn {
+  text-decoration: underline;
+  text-underline-offset: .16em;
+}
+a[href] .link-label, a.link-label[href], a.route-link[href],
+:where(a[href]:not(.btn-primary, .btn-art, .btn-danger, [aria-disabled="true"])).btn {
+  color: var(--link);
+}
+.route-link {
+  display: inline-flex; align-items: center; gap: var(--s-2);
+  min-height: var(--btn-h); font-weight: var(--fw-semibold);
+}
+.route-link::after { content: "\2192" / ""; flex: none; }
+/* Names that open details in place. Keep the cue on the name, beside plain metadata. */
+.inspect-label {
+  color: var(--link); text-decoration: underline dotted; text-underline-offset: .18em;
+}
 /* The button that opened a menu (openMenu, menuButton) shows it's open (4.5: a 1 px accent ring). A tertiary (a
    row's ⋯, More) draws exactly 1 px inside its transparent border; a secondary's 1.5 px accent border already is
    the ring, so it takes --accent-soft rather than a thicker edge; on a primary the ring stands off the fill. */
@@ -901,18 +922,21 @@ table.data tr.group-row .group-count { font-family: var(--font-mono); font-weigh
 .card-names { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); list-style: none; }
 .card-link {
   display: inline-flex; align-items: center;
+  color: var(--ink);
+  font: inherit; font-size: var(--fs-sm);
+  text-align: left;
+}
+:where(button, a[href], [role="button"]).card-link {
   min-height: 32px;
   padding: 2px var(--s-2);
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
   background: var(--surface);
-  color: var(--ink);
-  font: inherit; font-size: var(--fs-sm);
-  text-align: left;
   cursor: pointer;
 }
+a.card-link[href] { color: var(--link); }
 @media (hover: hover) and (pointer: fine) {
-  .card-link:hover { border-color: var(--border-strong); background: var(--hover); }
+  :where(button, a[href]).card-link:hover { border-color: var(--border-strong); background: var(--hover); }
 }
 .card-link .x { color: var(--ink-3); margin-left: var(--s-1); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .box .card-names { padding-left: 0; margin-top: var(--s-2); }
@@ -927,13 +951,11 @@ table.data tr.group-row .group-count { font-family: var(--font-mono); font-weigh
 .role-pool h5 { margin: var(--s-3) 0 var(--s-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .role-pool .card-names { padding-left: 0; margin: 0; }
 .role-pool p { margin: 0 0 var(--s-1); }
-/* A card name in running text (the play guide): a dotted-underline link, not a pill, so the line keeps its height. */
+/* A card name in running text wraps with the prose. An available viewer marks its name with .inspect-label. */
 .card-link.card-link-text {
   display: inline; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none;
   font: inherit; color: inherit; text-align: inherit;
-  text-decoration: underline dotted var(--ink-2); text-underline-offset: .2em; text-decoration-thickness: 1px;
 }
-.card-link.card-link-text:hover { background: none; text-decoration-style: solid; color: var(--link); }
 
 /* ----------------------------------------------------------- wide, touch, colours */
 
@@ -949,7 +971,7 @@ table.data tr.group-row .group-count { font-family: var(--font-mono); font-weigh
    picture tiles). */
 @media (pointer: coarse) {
   .btn, .segmented > *, .filter-chip, .stepper .step, .menu > a, .menu > button, .menu > li > a, .menu > li > button,
-  table.data .th-sort, .card-link { min-height: var(--tap); }
+  table.data .th-sort, button.card-link, a[href].card-link, [role="button"].card-link, .route-link { min-height: var(--tap); }
   .btn, .stepper .step { min-width: var(--tap); }
   .segmented { --seg-pad: 0px; }
   .card-link.card-link-text { min-height: 0; }

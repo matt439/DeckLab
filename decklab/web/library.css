@@ -101,7 +101,6 @@ button.deck-card.lib-pick { box-shadow: 0 0 0 2px var(--accent), var(--shadow-1)
 }
 @media (hover: hover) and (pointer: fine) {
   a.deck-card:hover, button.deck-card:hover { box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-1); }
-  a.deck-card:hover .deck-title, button.deck-card:hover .deck-title { text-decoration: underline; }
 }
 a.deck-card:active, button.deck-card:active { box-shadow: 0 0 0 1px var(--accent-line), var(--shadow-1); }
 button.deck-card { cursor: pointer; }
@@ -153,7 +152,7 @@ button.deck-card { cursor: pointer; }
 }
 .deck-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-2); }
 .deck-title {
-  font-weight: var(--fw-semibold); font-size: var(--fs-row); line-height: var(--lh-tight); color: var(--ink);
+  font-weight: var(--fw-semibold); font-size: var(--fs-row); line-height: var(--lh-tight);
   overflow-wrap: break-word; hyphens: auto; min-width: 0;
 }
 .deck-meta { color: var(--ink-2); font-size: var(--fs-meta); }

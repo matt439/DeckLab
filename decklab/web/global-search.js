@@ -316,7 +316,7 @@ function gsItem(box, group, item, stale) {
   if (group.id === "decks") {
     const meta = [item.format || item.kind, item.status].filter(Boolean).join(" · ");
     return el("a", { class: "gs-item gs-pick", href: deckHref(item.id), onclick: e => gsDone(box, e) },
-      el("span", { class: "gs-name", text: item.title }), meta ? el("span", { class: "gs-meta", text: meta }) : null);
+      el("span", { class: "gs-name link-label", text: item.title }), meta ? el("span", { class: "gs-meta", text: meta }) : null);
   }
   const freeLabel = item.free_estimated ? "estimated free" : stale ? "free" : "free now";
   const available = item.free != null ? `${num(item.free)} ${freeLabel}` : null;
@@ -330,7 +330,8 @@ function gsItem(box, group, item, stale) {
       openCard(item.card, e.currentTarget, {inventorySpace: ownSpace()});
     } },
   cardRowThumb(item.card), el("span", { class: "gs-copy" },
-    el("span", { class: "gs-name", text: item.name }), meta ? el("span", { class: "gs-meta", text: meta }) : null));
+    el("span", { class: item.card ? "gs-name inspect-label" : "gs-name", text: item.name }),
+    meta ? el("span", { class: "gs-meta", text: meta }) : null));
 }
 
 /** Deck use can be absent, complete, or a lower bound from the lists that could be read. */
@@ -355,17 +356,17 @@ function gsSeeAll(box, group, q) {
   const words = group.id === "collection" ? "See all in Collection"
     : group.capped ? `See all ${group.total}+` : `See all ${group.total}`;
   if (group.id === "decks") {
-    return el("a", { class: "gs-all gs-pick", href: `#/library?${new URLSearchParams({ all: "1", q })}`, onclick: e => gsDone(box, e),
+    return el("a", { class: "gs-all gs-pick link-label", href: `#/library?${new URLSearchParams({ all: "1", q })}`, onclick: e => gsDone(box, e),
       text: words });
   }
   if (group.id === "collection") {
     const params = new URLSearchParams({ q });
     if (group.space && group.space !== ownSpace()) params.set("space", group.space);
-    return el("a", { class: "gs-all gs-pick", href: `#/collection?${params}`, onclick: e => gsDone(box, e), text: words });
+    return el("a", { class: "gs-all gs-pick link-label", href: `#/collection?${params}`, onclick: e => gsDone(box, e), text: words });
   }
   const browse = group.total > GS_SEE_ALL ? `Browse first ${GS_SEE_ALL} of ${group.total}${group.capped ? "+" : ""}` : words;
-  return el("button", { type: "button", class: "gs-all gs-pick", text: browse,
-    onclick: (e) => gsAllCards(box, e.currentTarget, q) });
+  return el("button", { type: "button", class: "gs-all gs-pick",
+    onclick: (e) => gsAllCards(box, e.currentTarget, q) }, el("span", { class: "inspect-label", text: browse }));
 }
 
 /** Other cards' See all: the card viewer over up to GS_SEE_ALL of them. */
