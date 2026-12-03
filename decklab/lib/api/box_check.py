@@ -164,6 +164,8 @@ def save_box_check(body):
     # An unchanged deck.save creates neither a row change nor another audit/revision.
     # Printing choices go in the same save, checked as any Printings in box save is.
     params = {"deck_id": stored.id, "text": text, "base_sha256": stored.sha256}
+    if picks:
+        params["reviewed_printings"] = list(picks)
     if confirmed:
         params["confirm_box"] = True
     op = inventory.Op("deck.save", params)

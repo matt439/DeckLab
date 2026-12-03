@@ -156,6 +156,41 @@ class AuditCaptureTests(unittest.TestCase):
           assert.equal(ctx.unsure.length, 2);
         """)
 
+    def test_deck_carries_only_observed_printing_suggestions_with_the_name_count(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target, mode: 'deck'});
+          const elves = 'Llanowar Elves';
+          const confirmed = (set, number, finish, finishes, foil = false) => ({
+            read: {name: elves, name_exact: true, sets: [set.toUpperCase()], numbers: [number], foil},
+            proposals: [proposal(elves, set, number, 'name and number', {finish, finishes})],
+          });
+          const foundation = confirmed('fdn', '227', 'nonfoil', ['nonfoil', 'foil']);
+          const modern = confirmed('m19', '314', 'foil', ['nonfoil', 'foil'], true);
+          const suggestion = (set, collector_number, finish) => ({set, collector_number, finish, quantity: 1});
+          const fdn = suggestion('fdn', '227', '');
+          const m19 = suggestion('m19', '314', 'foil');
+          assert.equal(drawScanResult(ctx, foundation), 'added');
+          // An exact title and collector number can identify the name when the set wasn't read.
+          const noSet = {...modern, read: {...modern.read, sets: []}};
+          assert.equal(drawScanResult(ctx, noSet), 'added');
+          assert.equal(drawScanResult(ctx, modern), 'added');
+          foot(ctx, 'finish').click();
+          same(results[0].cards, [{name: elves, quantity: 3, printingSuggestions: [fdn, m19]}]);
+          ctx.auditReview = false; drawScanFoot(ctx);
+          button(ctx.result, 'Correct this scan').click();
+          same(ctx.pending, [{name: elves, quantity: 2, printingSuggestions: [fdn]}]);
+          api = async () => ({name: elves, printings: [
+            {set: 'm19', collector_number: '314', finishes: ['nonfoil', 'foil']} ]});
+          ctx.name.value = elves;
+          await findScanName(ctx);
+          button(ctx.result, elves).click();
+          const count = pick(ctx, 'Copies of ' + elves);
+          count.value = '4'; count.fire('change');
+          foot(ctx, 'finish').click();
+          same(results[1].cards, [{name: elves, quantity: 4, printingSuggestions: [fdn]}]);
+          same(results[0].cards, [{name: elves, quantity: 3, printingSuggestions: [fdn, m19]}]);
+        """)
+
     def test_section_retains_canonical_names_and_printing_choices_across_report(self):
         self.run_js("""
           const ctx = openAuditScan({...target, mode: 'section'});

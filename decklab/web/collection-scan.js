@@ -447,9 +447,21 @@ function colScanLabel(p) {
 
 /** Retain only printing proposal metadata, never photo bytes or raw OCR lines. */
 function colScanProposal(source) {
-  const fields = ["name", "canonical_name", "set", "collector_number", "set_name", "finish", "language", "how", "owned"];
+  const fields = ["name", "canonical_name", "set", "collector_number", "set_name", "finish", "language", "how", "owned", "printingSuggestion"];
   return {...Object.fromEntries(fields.filter(key => Object.hasOwn(source, key)).map(key => [key, source[key]])),
     finishes: Array.isArray(source.finishes) ? [...source.finishes] : null};
+}
+
+/** Evidence for one photo. A number-only match or a fallback nonfoil finish isn't an observation. */
+function deckScanPrintingSuggestion(read, printings) {
+  if (!read?.sets?.length || !read.numbers?.length) return null;
+  const sets = read.sets.map(set => set.toLowerCase());
+  const exact = printings.filter(printing => printing.how === "name and number" && sets.includes(printing.set)
+    && read.numbers.includes(printing.collector_number));
+  if (exact.length !== 1) return null;
+  const { name, canonical_name, set, collector_number, finishes = [] } = exact[0];
+  const finish = finishes.length === 1 ? finishes[0] : read.foil && finishes.includes("foil") ? "foil" : "";
+  return {name: canonical_name || name, printing: {set, collector_number, finish}};
 }
 
 /** One answer: the one printing read with its name is added (the others offered instead); else the choices to
@@ -459,7 +471,9 @@ function drawScanResult(ctx, answer, source = "") {
   ctx.currentUnsure = ctx.resolving = null;
   const printings = answer.proposals || [];
   // A deck counts names. Consider every proposed printing before bounding the choices shown.
-  const candidates = ctx.nameOnly ? [...new Set(printings.map(p => p.canonical_name || p.name))].map(name => ({name})) : printings;
+  const suggestion = ctx.nameOnly ? deckScanPrintingSuggestion(answer.read, printings) : null;
+  const candidates = ctx.nameOnly ? [...new Set(printings.map(p => p.canonical_name || p.name))].map(name =>
+    suggestion && name === suggestion.name ? {name, printingSuggestion: suggestion.printing} : {name}) : printings;
   const proposals = candidates.slice(0, COL_SCAN_CHOICES).map(colScanProposal);
   let sure = ctx.nameOnly ? candidates.length === 1 && printings.every(p => p.how === "name" || p.how === "name and number")
     && (printings.some(p => p.how === "name and number") || (answer.read?.name_exact && answer.read.name === candidates[0].name))
@@ -488,7 +502,7 @@ function drawScanResult(ctx, answer, source = "") {
   colScanSay(ctx, sure ? "info" : "warn", sure ? `${ctx.audit ? "Counted" : "Added"} ${colScanLabel(ctx.last)}.` : unsure?.message || message);
   const others = sure ? proposals.slice(1) : proposals;
   drawScanUnsure(ctx); drawScanFoot(ctx);
-  if (ctx.nameOnly && sure) ctx.result.append(colScanCorrectName(ctx, ctx.last, source));
+  if (ctx.nameOnly && sure) ctx.result.append(colScanCorrectName(ctx, ctx.last, proposals[0], source));
   if (!others.length) return sure ? "added" : "review";
   ctx.result.append(el("p", { class: "sub", text: ctx.nameOnly ? "Choose the card name:" : sure ? "Not that one? Choose the printing instead:" : "Choose its printing:" }),
     colScanChoices(ctx, others, sure, proposals, unsure));
@@ -500,12 +514,12 @@ function drawScanResult(ctx, answer, source = "") {
 }
 
 /** Put this one physical copy back into Check these, even when others of its name have been counted. */
-function colScanCorrectName(ctx, card, source) {
+function colScanCorrectName(ctx, card, proposal, source) {
   const seq = ctx.seq;
   return el("button", { type: "button", class: "btn btn-quiet", text: "Correct this scan", onclick: event => {
     if (seq !== ctx.seq || !colScanControlHere(ctx, event.currentTarget) || !ctx.pending.includes(card)) return;
     ctx.live?.stop();
-    takeScanCard(ctx, card); ctx.last = null;
+    takeScanCard(ctx, card, proposal.printingSuggestion); ctx.last = null;
     const entry = {id: ++ctx.nextPhoto, source, proposals: [{name: card.name}], message: "Check this card's name."};
     ctx.unsure.push(entry); ctx.currentUnsure = ctx.resolving = entry;
     clear(ctx.result).append(colScanChoices(ctx, entry.proposals, false, entry.proposals, entry));
@@ -641,6 +655,20 @@ function colScanSame(ctx, card) {
     && c.finish === card.finish && c.condition === card.condition && c.language === card.language) || null;
 }
 
+/** Count or retract one photo's printing separately from the editable total for its card name. */
+function countDeckScanPrinting(card, printing, change) {
+  if (!printing) return;
+  const suggestions = card.printingSuggestions || [];
+  const match = suggestions.find(suggestion => suggestion.set === printing.set
+    && suggestion.collector_number === printing.collector_number && suggestion.finish === printing.finish);
+  if (match) {
+    match.quantity += change;
+    if (match.quantity === 0) suggestions.splice(suggestions.indexOf(match), 1);
+  } else if (change > 0) {
+    card.printingSuggestions = [...suggestions, {...printing, quantity: 1}];
+  }
+}
+
 /** Put a card on the pending list (one more copy when that printing, finish, condition and language is there),
  * with choices (the printings offered with it) as its printing choices. */
 function addScanCard(ctx, p, choices = [p], replaced = null) {
@@ -661,12 +689,13 @@ function addScanCard(ctx, p, choices = [p], replaced = null) {
   if (same) {
     same.quantity += 1;
     if (!ctx.nameOnly) colScanAddChoices(same, card.choices);
-    drawScanPending(ctx);
-    return same;
+  } else {
+    ctx.pending.push(card);
   }
-  ctx.pending.push(card);
+  const counted = same || card;
+  if (ctx.nameOnly) countDeckScanPrinting(counted, p.printingSuggestion, 1);
   drawScanPending(ctx);
-  return card;
+  return counted;
 }
 
 /** After a change to a pending card, join it to the same one already listed (true, and the list redrawn, when it was). */
@@ -769,9 +798,11 @@ function colScanPrinting(ctx, card, identity) {
   return select;
 }
 
-function takeScanCard(ctx, card) {
-  if (card.quantity > 1) card.quantity -= 1;
-  else ctx.pending.splice(ctx.pending.indexOf(card), 1);
+function takeScanCard(ctx, card, printing) {
+  if (card.quantity > 1) {
+    card.quantity -= 1;
+    countDeckScanPrinting(card, printing, -1);
+  } else ctx.pending.splice(ctx.pending.indexOf(card), 1);
   drawScanPending(ctx);
 }
 
@@ -822,7 +853,15 @@ function drawScanPending(ctx) {
       onchange: () => {
         if (!colScanControlHere(ctx, qty)) return;
         const count = Number(qty.value);
-        if (colScanCount(ctx, count)) card.quantity = count;
+        if (colScanCount(ctx, count)) {
+          const removed = card.quantity - count;
+          if (removed > 0 && card.printingSuggestions?.length) {
+            // The name total does not say which printing was removed. Keep only evidence that must remain.
+            card.printingSuggestions = card.printingSuggestions.map(suggestion =>
+              ({...suggestion, quantity: suggestion.quantity - removed})).filter(suggestion => suggestion.quantity > 0);
+          }
+          card.quantity = count;
+        }
         qty.value = String(card.quantity); updateScanCount(ctx);
       } });
     const remove = el("button", { type: "button", class: "btn btn-quiet", text: "Take out",

@@ -2,15 +2,18 @@
 
 A preview shows the corrected build, the real cards it frees for other decks or newly
 holds (with any the collection can't cover), and the packed token cards, which stay as
-written. Confirming saves the corrected Assembled snapshot, installed stand-ins and the
-check date in one revision-checked deck save, bound to the previewed result.
+written. Confirming saves the corrected Assembled snapshot, installed stand-ins, chosen
+printings and the check date in one revision-checked deck save bound to the preview.
 Intended lists, the collection, kit and packed token cards are never changed here.
 """
+import hashlib
+import json
+
 from decklab.lib import cards, decks, inventory, tokens
 from decklab.lib.decks import assembled, boxcheck, boxrepair
 from decklab.lib.inventory.ops_decks import DeckRefused
 
-from . import assembly_takeapart, box_check
+from . import assembly_takeapart, box_check, box_check_printings
 from .box_check import SHA, checked, physical, recipe_sha256
 from .common import ApiError, _flag, _keys, _parse_body, _public, state_errors
 from .library import _load_pool
@@ -59,18 +62,20 @@ def _tokens(deck, before, after):
 
 
 def repair_box(body):
-    """POST /api/deck/box-repair {profile,id,expect,recipe_sha256,rows,extras,confirm?,result_sha256?}.
+    """POST /api/deck/box-repair {profile,id,expect,recipe_sha256,rows,extras,printings?,confirm?,result_sha256?}.
 
     Without confirm: a preview, writing nothing. With confirm, result_sha256 must be the
-    preview's: the recipe hash of the corrected physical rows. One deck.save writes the
-    corrected build and Box checked."""
+    preview's hash of the corrected physical rows and chosen printings."""
     data = _parse_body(body)
     profile = _writer(data)
-    _keys(data, ("profile", "id", "expect", "recipe_sha256", "rows", "extras"), ("confirm", "result_sha256"))
+    _keys(data, ("profile", "id", "expect", "recipe_sha256", "rows", "extras"), ("printings", "confirm", "result_sha256"))
     confirm = _flag(data, "confirm")
     stored, deck, version, before, recipe, result = checked(data, profile)
     if not result["missing"] and not result["extra"]:
         raise ApiError(400, "The box matches its recorded build: there is nothing to correct.")
+    picks = {name: sorted(lines, key=lambda line: line.key)
+             for name, lines in sorted(box_check_printings.chosen(data.get("printings")).items())}
+    box_check_printings.require_observed(picks, before, data["rows"], data["extras"])
     logical_before = assembled.sections(deck)
     # compare() accepted only exact names for extras, so data["extras"] is canonical already.
     try:
@@ -78,7 +83,8 @@ def repair_box(body):
                                    rederive=lambda d: physical(d)[1])
         _, after = physical(deck)
         freed, held = boxrepair.reservations(before, after)
-        printings_to_check = boxrepair.retain_printings(deck, freed)
+        printings_to_check = boxrepair.retain_printings(deck, freed, reviewed=picks)
+        box_check_printings.apply(deck, picks)
     except boxrepair.BoxRepairError as error:
         raise ApiError(400, str(error)) from None
     except (ValueError, decks.DeckFileError) as error:
@@ -88,6 +94,12 @@ def repair_box(body):
     if not changed:
         raise ApiError(400, "The box matches its recorded build: there is nothing to correct.")
     outcome = recipe_sha256(version, after)
+    chosen = {name: [{"set": line.set, "collector_number": line.number, "finish": line.finish, "quantity": line.quantity}
+                     for line in lines] for name, lines in picks.items()}
+    choices = {"printings": chosen} if chosen else {}
+    if choices:
+        combined = json.dumps([outcome, choices], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        outcome = hashlib.sha256(combined.encode("utf-8")).hexdigest()
     if confirm:
         if not isinstance(data.get("result_sha256"), str) or not SHA.fullmatch(data["result_sha256"]):
             raise ApiError(400, "result_sha256 must be the corrected build hash from the preview")
@@ -99,8 +111,10 @@ def repair_box(body):
         text = decks.render_deck_file(deck)
     except (ValueError, decks.DeckFileError) as error:
         raise ApiError(400, _public(error)) from None
-    op = inventory.Op("deck.save", {"deck_id": stored.id, "text": text, "base_sha256": stored.sha256,
-                                    "allow_assembled": True})
+    params = {"deck_id": stored.id, "text": text, "base_sha256": stored.sha256, "allow_assembled": True}
+    if picks:
+        params["reviewed_printings"] = list(picks)
+    op = inventory.Op("deck.save", params)
     if not confirm:
         # Run the same save checks on an immutable snapshot before offering the correction.
         with state_errors():
@@ -117,10 +131,10 @@ def repair_box(body):
                 "card_count": sum(r["quantity"] for rows in after.values() for r in rows),
                 "freed": _counts(freed), "held": held_rows, "pool_unknown": unknown,
                 **({"printings_to_check": printings_to_check} if printings_to_check else {}),
-                "tokens": _tokens(deck, logical_before, assembled.sections(deck)), **result}
+                "tokens": _tokens(deck, logical_before, assembled.sections(deck)), **choices, **result}
     after_inv, _ = apply_op(op, profile, f"Correct the recorded box for {deck.title}",
                             _deck_refused(stored.id, deck.title, profile))
     held_record = after_inv.deck(stored.id)
     return {"saved": True, "id": stored.id, "revision": held_record.revision, "sha256": held_record.sha256,
             "checked_on": checked_on, "recipe_sha256": recipe, "result_sha256": outcome,
-            "freed": _counts(freed), "held": _counts(held), **result}
+            "freed": _counts(freed), "held": _counts(held), **choices, **result}

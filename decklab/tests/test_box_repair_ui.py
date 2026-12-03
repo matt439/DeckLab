@@ -50,6 +50,41 @@ class BoxRepairUiTests(unittest.TestCase):
           assert(sheet.body.textContent.includes('The recorded box now matches this check'));
         ''')
 
+    def test_corrected_box_previews_and_saves_the_reviewed_printings(self):
+        self.run_js(r'''
+          const elf = 'Recorded Elf';
+          const edition = (set, collector_number) => ({set,collector_number,finish:'nonfoil',
+            label:set.toUpperCase()+' '+collector_number,set_name:'',free:2,recorded:0});
+          const {sheet} = await openBox(contents(),boxMeta({printings:{
+            [elf]:{held:2,recorded:0,options:[edition('fdn','227'),edition('m19','314')]},
+          }}));
+          allFound(sheet);found(sheet,2,'1');
+          const printing = sheet.body.querySelector(`[aria-label="${elf}: copies of M19 314 in the box"]`);
+          printing.value='1';printing.fire('input');
+          reviewButton(sheet).click();
+          const expected = {[elf]:[{set:'m19',collector_number:'314',finish:'nonfoil',quantity:1}]};
+          const calls = [];
+          let echoPrintings = false;
+          apiWrite = async (path,payload) => {
+            calls.push([path,payload]);
+            return payload.confirm ? repairAnswer({printings:expected})
+              : repairPreview(echoPrintings ? {printings:expected} : {});
+          };
+          previewButton(sheet).click();await settle();
+          assert(!repairSave(sheet),'A preview that omits the chosen printings must not be confirmable');
+          calls.length=0;echoPrintings=true;
+          previewButton(sheet).click();await settle();
+          assert.equal(calls.length,1);
+          assert.equal(calls[0][0],'/api/deck/box-repair');
+          same(calls[0][1].printings,expected);
+          assert.equal(calls[0][1].confirm,undefined);
+          const preview = sheet.body.querySelectorAll('h4').find(heading=>heading.textContent==='The corrected box record');
+          assert(preview.parentNode.textContent.includes('Recorded Elf: M19 314'));
+          repairSave(sheet).click();await settle();
+          same(calls[1],['/api/deck/box-repair',{...calls[0][1],confirm:true,result_sha256:'e'.repeat(64)}]);
+          assert(button(sheet.dialog,'Done'));
+        ''')
+
     def test_mismatched_preview_is_refused_and_a_conflict_needs_the_plan_again(self):
         self.run_js(r'''
           const {sheet}=await missingOne();apiWrite=async()=>repairPreview({card_count:27});previewButton(sheet).click();await settle();

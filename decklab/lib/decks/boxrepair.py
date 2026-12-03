@@ -6,7 +6,7 @@ choices for each list, packed token cards and the kit stay as written. A card fo
 in a section keeps the printings its recorded lines named, up to their copies; any
 further copies are written without a printing, since a count never establishes one.
 """
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import replace
 
 from . import assembled, printings, standins
@@ -125,8 +125,8 @@ def reservations(before, after):
     return old - new, new - old
 
 
-def retain_printings(deck, freed):
-    """Keep only exact printing quantities a name-only correction can still support."""
+def retain_printings(deck, freed, *, reviewed=None):
+    """Keep certain assignments and report any old ones left uncertain by the review."""
     if not freed:
         return []
     try:
@@ -134,19 +134,21 @@ def retain_printings(deck, freed):
     except DeckFileError:
         return []
     held = printings.held_counts(deck)
-    by_name, by_printing = Counter(), Counter()
+    by_name, by_printing = Counter(), defaultdict(Counter)
     classified = []
     for line in recorded:
         name = printings.canonical(line.name)
         classified.append((line, name))
         if name in freed:
             by_name[name] += line.quantity
-            by_printing[name, line.key] += line.quantity
+            by_printing[name][line.key] += line.quantity
     remaining = {}
-    for (name, key), count in by_printing.items():
+    for name, parts in by_printing.items():
         # Any of the missing copies may have been this printing. A previously
         # impossible count supplies no evidence about which copies remain.
-        remaining[name, key] = (max(0, count - freed[name]) if by_name[name] <= held[name] + freed[name] else 0)
+        can_fit = by_name[name] <= held[name] + freed[name]
+        for key, count in parts.items():
+            remaining[name, key] = max(0, count - freed[name]) if can_fit else 0
     kept, kept_counts = [], Counter()
     for line, name in classified:
         if name not in freed:
@@ -160,4 +162,10 @@ def retain_printings(deck, freed):
             kept_counts[name] += take
     if kept != recorded:
         printings.set_printings(deck, kept)
-    return sorted(name for name, count in by_name.items() if kept_counts[name] < min(count, held[name]))
+    to_check = {name for name, count in by_name.items() if kept_counts[name] < min(count, held[name])}
+    if reviewed:
+        for name in to_check.intersection(reviewed):
+            confirmed = printings.totals({name: reviewed[name]})
+            if sum(confirmed.values()) >= held[name] or not (by_printing[name] - confirmed):
+                to_check.remove(name)
+    return sorted(to_check)
