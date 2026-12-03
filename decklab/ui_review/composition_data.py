@@ -8,6 +8,7 @@ COMMANDER = "commander/woodland-council"
 LONG = "casual/river-research"
 EMPTY = "casual/unfinished-idea"
 MANA_REVIEW = "casual/mana-source-review"
+LAND_REVIEW = "casual/land-count-review"
 COMMANDER_REVIEW = "commander/table-rules-review"
 ARCHIVE_REVIEW = "casual/saved-list-recovery"
 
@@ -96,6 +97,33 @@ Deck
 """
     (magic / f"decks/{MANA_REVIEW}.md").write_text(mana_list, encoding="utf-8")
     fixture.inventory._remember(MANA_REVIEW, mana_list, "matt", "Seed mana source fixture", "A")
+
+    land_list = """# Land count review
+
+- **Format:** Casual 60-card, 1v1
+- **Status:** idea
+
+## Decklist
+
+```
+Deck
+4 Llanowar Elves (SFT) 1
+4 Elvish Mystic (SFT) 2
+4 Opt (SFT) 3
+4 Llanowar Visionary (SFT) 6
+4 Beast Whisperer (SFT) 7
+4 Reclamation Sage (SFT) 8
+4 Harmonize (SFT) 9
+4 Overrun (SFT) 10
+4 Synthetic spare Elf (SFT) 11
+4 Synthetic venue commander (SFT) 14
+16 Forest
+2 Island
+2 Plains
+```
+"""
+    (magic / f"decks/{LAND_REVIEW}.md").write_text(land_list, encoding="utf-8")
+    fixture.inventory._remember(LAND_REVIEW, land_list, "matt", "Seed healthy land count fixture", "A")
 
     commander_list = """# Commander table review
 

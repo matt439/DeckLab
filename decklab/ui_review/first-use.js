@@ -15,10 +15,24 @@ async function post(page, endpoint, action) {
 }
 
 async function openIntake(page, method) {
-  await page.getByRole('button', {name: 'Collection tools', exact: true}).click();
-  await page.getByRole('menuitem', {name: 'Scan or import…', exact: true}).click();
+  await page.getByRole('button', {name: 'Scan or import…', exact: true}).click();
   await page.getByRole('dialog').getByRole('button', {name: method, exact: true}).click();
   return page.locator('dialog[open]').last();
+}
+
+async function collectionEntryPoints(page) {
+  const single = page.getByRole('button', {name: 'Add a card', exact: true});
+  const intake = page.getByRole('button', {name: 'Scan or import…', exact: true});
+  const {width, height} = page.viewportSize();
+  for (const action of [single, intake]) {
+    await action.waitFor();
+    const box = await action.boundingBox();
+    assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height,
+      'Both intake actions should fit in the first viewport');
+  }
+  assert.equal(await page.getByRole('button', {name: 'Collection tools', exact: true}).getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  return {single, intake};
 }
 
 function checkedRow(answer, set, number) {
@@ -122,6 +136,7 @@ async function qualifyIntake(review) {
       page.setDefaultTimeout(10000);
       review.observe(page, result.page_errors, result.http_errors);
       await page.goto(review.pageUrl('/#/collection'), {waitUntil:'domcontentloaded'});
+      await collectionEntryPoints(page);
       const sha = await operation(review, context, page);
       if (profile === 'matt') savedHome = sha;
       assert.deepEqual(result.page_errors, []);
@@ -173,24 +188,18 @@ run('first-use', async review => {
           await glossary.locator('summary').click();
           assert((await page.locator('#main').innerText()).includes('Purchase list'));
         } else {
-          const start = page.getByRole('button',{name:'Add a card',exact:true});
-          await start.waitFor();
-          assert.equal(await start.count(),1);
+          const {single, intake} = await collectionEntryPoints(page);
           assert.equal(await page.getByRole('navigation',{name:'Collection view'}).count(),0);
           assert.equal(await page.getByRole('button',{name:'Filter cards'}).count(),0);
           const methods = ['Scan','Import a list','Add a precon'];
           for(const name of methods) assert.equal(await page.getByRole('button',{name,exact:true}).count(),0);
-          const openBatch = async () => {
-            await page.getByRole('button',{name:'Collection tools',exact:true}).click();
-            await page.getByRole('menuitem',{name:'Scan or import…',exact:true}).click();
-          };
           if(mode==='empty') {
-            await start.click();
+            await single.click();
             const sheet = page.locator('dialog[open]').last();
             await sheet.getByLabel('Card name',{exact:true}).waitFor();
             for(const name of methods) assert.equal(await sheet.getByRole('button',{name,exact:true}).count(),0);
             await sheet.locator('[data-action=cancel]').click();
-          } else await openBatch();
+          } else await intake.click();
           if(mode==='pile') {
             let sheet=page.locator('dialog[open]').last();
             for(const name of methods) assert.equal(await sheet.getByRole('button',{name,exact:true}).count(),1);
@@ -254,7 +263,7 @@ run('first-use', async review => {
             }
             await sheet.getByRole('button',{name:'Cancel',exact:true}).click();
             await sheet.getByRole('button',{name:'Discard batch',exact:true}).click();
-            await openBatch();
+            await intake.click();
             await page.locator('dialog[open]').last().locator('[data-action=cancel]').click();
             assert.equal(await page.locator('dialog[open]').count(),0);
           }

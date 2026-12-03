@@ -68,9 +68,10 @@ class FirstUseUiTests(unittest.TestCase):
           const cv=drawCollection(data,new URLSearchParams(),'home');
           assert(!cv.results.querySelector('button'));
           assert(cv.filters.hidden); assert(cv.views.hidden);
-          const add=button(main,'Add a card'); assert(add);
+          const add=button(main,'Add a card'), intake=button(main,'Scan or import…'); assert(add && intake);
+          assert.equal(add.parentNode,intake.parentNode);
           add.click(); same(calls,['one']); assert(!openDialog());
-          const batch=()=>{button(main,'Collection tools').click(); button(main,'Scan or import…').click();};
+          const batch=()=>intake.click();
           for(const label of ['Scan','Import a list','Add a precon']) {
             assert(!button(main,label)); batch(); button(openDialog(),label).click();
           }

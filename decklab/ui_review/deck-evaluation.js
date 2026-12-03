@@ -9,6 +9,7 @@ const variantTemplate = require('./data/variant.json');
 const HOME = 'commander/woodland-council';
 const PERSONAL = 'user2/commander/woodland-study';
 const MANA_REVIEW = 'casual/mana-source-review';
+const LAND_REVIEW = 'casual/land-count-review';
 const COMMANDER_REVIEW = 'commander/table-rules-review';
 const ARCHIVE_REVIEW = 'casual/saved-list-recovery';
 const TESTED_CHANGE = 'a'.repeat(64);
@@ -389,11 +390,14 @@ async function personalImport(review, page, text) {
 
 async function collectionAndVisits(review, page, space) {
   await open(review, page, '#/collection?space=' + space);
-  await page.getByRole('button', {name:'Collection tools', exact:true}).click();
+  const tools = page.getByRole('button', {name:'Collection tools', exact:true});
+  await tools.click();
   const menu = page.getByRole('menu');
   await menu.getByRole('menuitem', {name:'Download collection (CSV)', exact:true}).waitFor();
   assert.equal(await menu.getByRole('menuitem', {name:/trade|loan/i}).count(), 0);
-  await menu.getByRole('menuitem', {name:'Scan or import…', exact:true}).click();
+  assert.equal(await menu.getByRole('menuitem', {name:'Scan or import…', exact:true}).count(), 0);
+  await tools.click();
+  await page.getByRole('button', {name:'Scan or import…', exact:true}).click();
   await page.getByRole('button', {name:'Scan', exact:true}).click();
   await page.getByRole('dialog').getByRole('button', {name:'Find its printings'}).waitFor();
   await page.getByRole('button', {name:'Cancel', exact:true}).click();
@@ -665,10 +669,73 @@ async function reviewManaSwap(review, report, {width, height, large = false}) {
   }
 }
 
+async function initialAnalysisAction(action) {
+  await action.waitFor();
+  const bounds = await action.evaluate(node => {
+    const {top, bottom} = node.getBoundingClientRect();
+    const tabsBottom = document.querySelector('.deck-tabs').getBoundingClientRect().bottom;
+    const tabbar = document.getElementById('tabbar');
+    const viewportBottom = tabbar?.getClientRects().length ? tabbar.getBoundingClientRect().top : innerHeight;
+    return {top, bottom, tabsBottom, viewportBottom};
+  });
+  assert(bounds.top >= bounds.tabsBottom && bounds.bottom <= bounds.viewportBottom,
+    `${await action.innerText()} must appear in the first Analysis view: ${JSON.stringify(bounds)}`);
+  return bounds;
+}
+
+async function openAnalysisFinding(action, summary) {
+  assert.equal(await summary.evaluate(node => node.parentElement.open), false);
+  await action.press('Enter');
+  const opened = await summary.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    return {
+      open: node.parentElement.open,
+      focused: document.activeElement === node,
+      heading_top: box.top,
+      heading_unobscured: node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)),
+    };
+  });
+  assert(opened.open && opened.focused && opened.heading_unobscured,
+    `${await summary.innerText()} must open and receive focus above the sticky navigation: ${JSON.stringify(opened)}`);
+  return opened;
+}
+
+async function reviewHealthyLandCount(review, report, {width, height, textScale = 100}) {
+  const context = await review.context({width, height, coarse: width < 600, theme: 'light'});
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(8500);
+    review.observe(page, report.page_errors, report.http_errors);
+    const {stats} = await readDeck(review, context, LAND_REVIEW);
+    assert.equal(stats.lands.effective, 20);
+    assert.equal(stats.lands.verdict, 'ok');
+    await open(review, page, '#/deck?id=' + LAND_REVIEW);
+    await page.evaluate(percent => { document.documentElement.style.fontSize = `${percent}%`; }, textScale);
+    assert.equal(await page.getByRole('tab', {name: 'Cards', exact: true}).getAttribute('aria-selected'), 'true');
+    await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
+    const verdict = page.locator('.verdict').filter({has: page.getByRole('button', {name: 'Lands', exact: true})});
+    const action = verdict.getByRole('button', {name: 'Lands', exact: true});
+    const entry = await initialAnalysisAction(action);
+    assert.equal(await verdict.locator('.verdict-value').innerText(), '20');
+    assert.match(await verdict.locator('.verdict-hint').innerText(), /^Ok;/);
+    assert.equal(await page.getByRole('button', {name: 'Pregame disclosures', exact: true}).count(), 0);
+    const landCount = page.locator('[aria-labelledby="h-lands"]');
+    const summary = landCount.locator('..').locator(':scope > summary');
+    const route = page.url();
+    const finding = await openAnalysisFinding(action, summary);
+    assert.match(await landCount.innerText(), /This deck: 20/);
+    assert.match(await landCount.innerText(), /chance of 2–4 lands in your opening seven/);
+    assert.equal(page.url(), route);
+    report.land_count_shortcuts.push({width, height, textScale, entry, finding});
+  } finally {
+    await context.close();
+  }
+}
+
 async function reviewCommanderDisclosures(review, report, {width, height, textScale = 100, profile}) {
   review.select(profile);
   const theme = textScale === 200 ? 'dark' : 'light';
-  const context = await review.context({width, height, coarse: true, theme});
+  const context = await review.context({width, height, coarse: width < 600, theme});
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(8500);
@@ -680,6 +747,7 @@ async function reviewCommanderDisclosures(review, report, {width, height, textSc
     assert.equal(cardData.stats.commander.bracket.minimum, 3);
     await page.goto(review.pageUrl('#/deck?id=' + COMMANDER_REVIEW, theme));
     await page.evaluate(percent => { document.documentElement.style.fontSize = `${percent}%`; }, textScale);
+    assert.equal(await page.getByRole('tab', {name: 'Cards', exact: true}).getAttribute('aria-selected'), 'true');
     await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
     const table = page.locator('.commander-readiness');
     await table.getByRole('heading', {name: 'At the Commander table', exact: true}).waitFor();
@@ -687,6 +755,19 @@ async function reviewCommanderDisclosures(review, report, {width, height, textSc
     assert.match(await table.locator('.commander-brackets').innerText(), /Above the declared aim/);
     const verdict = page.locator('#sec-stats .verdict-strip');
     const originalVerdict = await verdict.innerText();
+    const pregame = page.locator('#sec-stats').getByRole('button', {name: 'Pregame disclosures', exact: true});
+    const pregameEntry = width >= 393 ? await initialAnalysisAction(pregame) : null;
+    const effects = table.locator('#commander-pregame');
+    assert.equal(await pregame.getAttribute('aria-controls'), await effects.getAttribute('id'));
+    const effectsSummary = effects.locator(':scope > summary').filter({hasText: /^What opponents will face/});
+    const route = page.url();
+    const pregameFinding = await openAnalysisFinding(pregame, effectsSummary);
+    await effects.getByRole('button', {name: 'Farewell', exact: true}).waitFor();
+    assert.match(await effects.innerText(), /Game Changers:\s*Farewell/);
+    assert.equal(await verdict.innerText(), originalVerdict);
+    assert.equal(page.url(), route);
+    await effectsSummary.press('Enter');
+    assert.equal(await effects.evaluate(node => node.open), false);
     const deckRules = verdict.locator('.verdict').filter({hasText: 'Deck rules'});
     const shortcut = deckRules.getByRole('button', {name: 'Sources and limits', exact: true});
     const about = table.locator(':scope > .commander-about');
@@ -704,7 +785,6 @@ async function reviewCommanderDisclosures(review, report, {width, height, textSc
       };
     });
     if (width === 393) assert.equal(shortcutLayout.label_lines, 1, JSON.stringify(shortcutLayout));
-    const route = page.url();
     await shortcut.press('Enter');
     const sourcesCheck = await sourceHeading.evaluate(node => {
       const box = node.getBoundingClientRect();
@@ -734,11 +814,8 @@ async function reviewCommanderDisclosures(review, report, {width, height, textSc
     const heading = rules.getByRole('heading', {name: 'Commander rules', exact: true});
     assert(await heading.evaluate(node => node === document.activeElement), 'Review rules should focus the detailed check');
     await page.screenshot({path: path.join(review.out, `commander-rules-${width}-${textScale}.png`)});
-    const effects = table.locator('summary').filter({hasText: /^What opponents will face/});
-    await effects.press('Enter');
-    const list = table.locator('details[open]').filter({has: page.locator('#commander-effects')}).last();
-    await list.getByRole('button', {name: 'Farewell', exact: true}).waitFor();
-    assert.match(await list.innerText(), /Game Changers:\s*Farewell/);
+    await effectsSummary.press('Enter');
+    assert.equal(await effects.evaluate(node => node.open), true);
     await sourceHeading.click();
     assert.match(await about.innerText(), /Scryfall card data.*Commander Spellbook/s);
     const source = about.getByRole('link', {name: 'Commander brackets and Game Changers', exact: true});
@@ -749,6 +826,7 @@ async function reviewCommanderDisclosures(review, report, {width, height, textSc
     assert(await table.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await page.screenshot({path: path.join(review.out, `commander-disclosures-${width}-${textScale}.png`)});
     report.commander_disclosures.push({width, textScale, profile, banned_card: 'Black Lotus', game_changer: 'Farewell',
+      pregame_shortcut: {entry: pregameEntry, finding: pregameFinding},
       sources_shortcut: {...sourcesCheck, ...shortcutLayout, verdict_preserved: true}});
   } finally {
     await context.close();
@@ -760,6 +838,7 @@ run('deck-evaluation', async review => {
   report.page_errors = [];
   report.http_errors = [];
   report.mana_swaps_from_analysis = [];
+  report.land_count_shortcuts = [];
   report.commander_disclosures = [];
   const session = async profile => {
     review.select(profile);
@@ -774,8 +853,11 @@ run('deck-evaluation', async review => {
   try {
     await reviewManaSwap(review, report, {width: 393, height: 852});
     if (!review.options.smoke) await reviewManaSwap(review, report, {width: 320, height: 700, large: true});
+    await reviewHealthyLandCount(review, report, {width: 393, height: 852, textScale: 125});
     await reviewCommanderDisclosures(review, report, {width: 393, height: 852, profile: 'matt'});
     if (!review.options.smoke) {
+      await reviewHealthyLandCount(review, report, {width: 1280, height: 900});
+      await reviewCommanderDisclosures(review, report, {width: 1280, height: 900, profile: 'matt'});
       await reviewCommanderDisclosures(review, report, {width: 393, height: 852, textScale: 125, profile: 'matt'});
       await reviewCommanderDisclosures(review, report, {width: 320, height: 700, textScale: 200, profile: 'user2'});
       review.select('matt');

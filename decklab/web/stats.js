@@ -59,8 +59,12 @@ function deckAnalysisOwner(root, data) {
 function statsSection(data, { opening = null, tests = null, gauntlet = null } = {}) {
   const st = data.stats;
   const heading = el("h2", { id: "h-stats", text: `Checks for the ${listName(data.version, true)}` });
+  const pregame = data.summary.kind === "commander" && st?.commander?.bracket
+    ? el("button", { type: "button", class: "btn", text: "Pregame disclosures",
+      "aria-controls": "commander-pregame", onclick: () => reviewFinding("commander-pregame") }) : null;
+  const shortcuts = gauntlet || pregame ? el("div", { class: "actions deck-analysis-actions" }, gauntlet, pregame) : null;
   const section = el("section", { class: "deck-section", id: "sec-stats", "aria-labelledby": "h-stats" },
-    gauntlet ? el("div", { class: "deck-section-head" }, heading, gauntlet) : heading);
+    shortcuts ? el("div", { class: "deck-section-head" }, heading, shortcuts) : heading);
   if (!st) {
     // They come with the deck, so Try again loads the deck page again.
     section.append(el("div", { class: "box box-warn" },
@@ -87,13 +91,13 @@ function statsSection(data, { opening = null, tests = null, gauntlet = null } = 
   const other = [casualReview ? null : rules, categoriesPanel(data),
     st.sideboard?.count ? sideboardPanel(st) : null, drawOddsPanel(data), tribesPanel(st),
     st.commander ? nearCombosPanel(data) : null, sourcesPanel(st)].filter(Boolean);
-  const reviewFinding = id => {
+  function reviewFinding(id) {
     const fold = section.querySelector(`#${id}`)?.closest("details");
     if (!fold?.isConnected) return;
     fold.open = true;
     fold.querySelector("summary").focus({ preventScroll: true });
     fold.scrollIntoView({ block: "start" });
-  };
+  }
   add(section, [statsVerdict(st, data.summary, reviewFinding),
     limitations.length ? explain(limitationLabel, ...limitations) : null, curvePanel(st),
     el("div", { class: "deck-check-detail" }, opening, details.filter(Boolean).map(analysisDetail)),
@@ -145,7 +149,7 @@ function statsVerdict(st, summary, reviewFinding = null) {
       (lands.recommended != null ? `the formula says ${num(lands.recommended, 1)}` : "in the deck");
     items.push(verdictItem("Lands", num(lands.effective), hint,
       off && !landIncomplete ? status(VERDICT_KIND[lands.verdict] || "warn", capitalise(lands.verdict)) : null,
-      off || landIncomplete ? review("h-lands") : null));
+      review("h-lands")));
   }
   const c = st.colours;
   if (c && c.colours && c.colours.length) {

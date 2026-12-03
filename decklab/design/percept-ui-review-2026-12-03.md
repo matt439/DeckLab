@@ -54,11 +54,15 @@ The December 1 simplification retired the standalone **Simulate** page, previous
 
 **Forge gauntlet** now opens the estimate and moves focus to the gauntlet from the top of Analysis. The browser case starts at the Cards tab with the disclosure closed. In Chromium the named button was fully visible at y=332 on a 393 × 852 viewport at 125% text and y=457 on a 1280 × 900 viewport at 100%. Only the separate **Start Forge gauntlet** action sent a start request. Use the normal landing state when reviewing whether an entry is discoverable. A fixture that opens the expected menu or disclosure in advance can check the workflow after entry. [Benchmark walkthrough](../ui_review/deck-benchmark.js)
 
-| Workflow | Remaining entry-point finding |
-| --- | --- |
-| Commander pregame disclosures (#7) | The same ordering change removed the top **At the Commander table** shortcut. **What opponents will face** stays below the checks and tests, while the top **Sources and limits** action opens the check references. In the baseline, the pregame disclosure started 2170 CSS px down on the reviewed phone and 2557 px down at 125% text. [Analysis](../web/stats.js) · [Commander table](../web/commander-readiness.js) |
-| Scan or import collection cards (#10) | The visible **Add a card** action opens single-card entry. Batch intake starts under **Collection tools → Scan or import…**. The Percept intake scenario started with Collection tools open, so it did not measure that first choice. [Collection actions](../web/collection.js) · [Intake walkthrough](../ui_review/first-use.js) |
-| Read land-count details (#4) | The top Lands verdict links to **Land count** when the count is off target or incomplete. For a healthy count the detail is further down Analysis. In the baseline, eight of twelve synthetic policy trials missed the detail. [Lands verdict](../web/stats.js) |
+| Workflow | Earlier entry | Current entry |
+| --- | --- | --- |
+| Commander pregame disclosures (#7) | The ordering change removed the top **At the Commander table** shortcut. The pregame disclosure started 2170 CSS px down on the reviewed phone and 2557 px down at 125% text. | **Pregame disclosures** beside **Forge gauntlet** opens and focuses **What opponents will face**. [Analysis](../web/stats.js) · [Commander table](../web/commander-readiness.js) |
+| Scan or import collection cards (#10) | Batch intake started in **Collection tools**. The Percept intake scenario opened the menu in advance. | **Scan or import…** beside **Add a card** opens the existing chooser directly. [Collection actions](../web/collection.js) · [Intake walkthrough](../ui_review/first-use.js) |
+| Read land-count details (#4) | The **Lands** verdict was actionable when the count was off target or incomplete. Eight of twelve synthetic policy trials missed the detail. | **Lands** opens and focuses **Land count** for any computed verdict. [Lands verdict](../web/stats.js) |
+
+The browser walkthrough rejected a **Pregame disclosures** button under the **Bracket** verdict because it began at y=851 on the 393 × 852 phone fixture. In the Analysis header it began at y=370 and stayed fully visible at 125% text. The healthy **Lands** verdict was also fully visible at 125% text. Both actions opened and focused the original disclosures on phone and desktop. [Analysis walkthrough](../ui_review/deck-evaluation.js)
+
+The first-use walkthrough checked that **Add a card** and **Scan or import…** fit in the initial Collection viewport on phone, tablet and desktop. Its disposable phone cases saved a scan with simulated text recognition and imported a plain-text list through the direct action. [Collection walkthrough](../ui_review/first-use.js)
 
 ## Reproduce from Percept
 

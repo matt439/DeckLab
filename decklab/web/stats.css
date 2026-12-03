@@ -2,6 +2,8 @@
    the Commander checks and brackets, the practice run, its setup and its tables. The panels, tiles, charts and
    legends they sit in are components.css's. */
 
+.deck-analysis-actions { margin: 0; }
+
 /* The verdict strip (stats.js statsVerdict): the stats' answers before any chart, on the Overview and Stats. */
 .verdict-strip {
   list-style: none; margin: 0 0 var(--s-3); padding: 0;
@@ -19,7 +21,9 @@
   text-align: start; text-decoration: underline; text-underline-offset: 0.17em; cursor: pointer;
 }
 .verdict:has(> .verdict-sources) { padding-inline: var(--s-2); }
-.analysis-detail, .commander-rules, #commander-check-sources { scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2)); }
+.analysis-detail, .commander-rules, #commander-pregame, #commander-check-sources {
+  scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2));
+}
 .verdict-value { font-size: var(--fs-lg); font-weight: var(--fw-bold); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; }
 .verdict-hint { color: var(--ink-2); font-size: var(--fs-sm); line-height: var(--lh-tight); }
 .verdict .status { margin-top: var(--s-1); }
