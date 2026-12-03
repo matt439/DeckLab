@@ -10,7 +10,7 @@ import hashlib
 import json
 
 from decklab.lib import cards, decks, inventory, tokens
-from decklab.lib.decks import assembled, boxcheck, boxrepair, printings
+from decklab.lib.decks import assembled, boxcheck, boxrepair
 from decklab.lib.inventory.ops_decks import DeckRefused
 
 from . import assembly_takeapart, box_check, box_check_printings
@@ -83,12 +83,8 @@ def repair_box(body):
                                    rederive=lambda d: physical(d)[1])
         _, after = physical(deck)
         freed, held = boxrepair.reservations(before, after)
-        printings_to_check = boxrepair.retain_printings(deck, freed)
-        if picks:
-            box_check_printings.apply(deck, picks)
-            corrected_held = printings.held_counts(deck)
-            printings_to_check = [name for name in printings_to_check
-                                  if sum(line.quantity for line in picks.get(name, ())) < corrected_held[name]]
+        printings_to_check = boxrepair.retain_printings(deck, freed, reviewed=picks)
+        box_check_printings.apply(deck, picks)
     except boxrepair.BoxRepairError as error:
         raise ApiError(400, str(error)) from None
     except (ValueError, decks.DeckFileError) as error:
@@ -115,8 +111,10 @@ def repair_box(body):
         text = decks.render_deck_file(deck)
     except (ValueError, decks.DeckFileError) as error:
         raise ApiError(400, _public(error)) from None
-    op = inventory.Op("deck.save", {"deck_id": stored.id, "text": text, "base_sha256": stored.sha256,
-                                    "allow_assembled": True})
+    params = {"deck_id": stored.id, "text": text, "base_sha256": stored.sha256, "allow_assembled": True}
+    if picks:
+        params["reviewed_printings"] = list(picks)
+    op = inventory.Op("deck.save", params)
     if not confirm:
         # Run the same save checks on an immutable snapshot before offering the correction.
         with state_errors():

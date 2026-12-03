@@ -44,7 +44,8 @@ Its Sleeves and Deck box (E8-S25) are its member's own accessories, checked as h
 A deck's Printings in box line (lib/decks/printings.py) is checked when a save or a new deck
 changes it: it must describe what the built box holds (DeckRefused, code 400, reason
 "printings"), and the space's built decks may not then record more copies of a printing than its
-collection has where they recorded fewer before (code 409, reason "printings"). A save given
+collection has where they recorded fewer before (code 409, reason "printings"). An explicit box
+review also checks the printings it confirms, including choices already recorded. A save given
 defer_printings (Finish building's several saves) leaves that check to its caller
 (check_printings). A save whose physical build changes (allow_assembled) drops the parts the new
 box can't hold.
@@ -212,13 +213,15 @@ def space_printings(inv, space):
     return out
 
 
-def check_printings(before, after, deck_ids):
+def check_printings(before, after, deck_ids, *, reviewed=None):
     """DeckRefused when a deck of deck_ids whose Printings in box line differs between the
     snapshots before and after has a record its box can't hold (code 400), or when after's built
     decks record more copies of a printing than the collection has, and more than before did
-    (code 409). Parts no save here changed stay as they are."""
+    (code 409). For reviewed card names by deck id, require the current collection to cover
+    the explicitly confirmed printing totals even when their lines did not change."""
     from decklab.lib.decks import printings
     changed, spaces_seen = [], set()
+    reviewed_keys = {}
     for deck_id in deck_ids:
         new = after.deck(deck_id)
         parsed = parsed_deck(new)
@@ -233,8 +236,14 @@ def check_printings(before, after, deck_ids):
             was = printings.printings(old) if old is not None and old.status == "built" else []
         except Exception:
             was = None
+        names = reviewed.get(deck_id, ()) if reviewed else ()
+        confirmed = [line for line in lines if printings.canonical(line.name) in names] if names else []
+        if confirmed:
+            reviewed_keys.setdefault(new.space, set()).update(line.key for line in confirmed)
         if lines == was:
-            continue
+            lines = confirmed
+            if not lines:
+                continue
         problems = printings.local_problems(lines, printings.held_counts(parsed))
         if problems:
             raise DeckRefused(f"{parsed.title}: the printings in box don't fit the box: " + "; ".join(problems),
@@ -251,7 +260,7 @@ def check_printings(before, after, deck_ids):
         was, now = printings.totals(space_printings(before, space)), printings.totals(space_printings(after, space))
         for key, copies in sorted(now.items()):
             have = owned.get(key, ("", 0))
-            if copies > have[1] and copies > was.get(key, 0):
+            if copies > have[1] and (copies > was.get(key, 0) or key in reviewed_keys.get(space, ())):
                 label = printings.PrintingLine(1, have[0], *key).label()
                 ids = [deck_id for deck_id, _, lines in changed if any(line.key == key for line in lines)]
                 raise DeckRefused(f"{have[0] or 'A card'} {label}: the built decks would record {copies} "
@@ -317,7 +326,7 @@ def _physical_save(deck_id, before, after, allow_assembled=False, confirm_box=Fa
 
 @register("deck.save")
 def save(inv, *, deck_id, text, base_sha256, allow_assembled=False, defer_printings=False, confirm_box=False,
-         expected_token_sha256=_UNCHECKED_TOKEN_SHEET):
+         expected_token_sha256=_UNCHECKED_TOKEN_SHEET, reviewed_printings=()):
     """The deck's text replaced by text (see the module docstring)."""
     deck = _current(inv, deck_id, base_sha256)
     if expected_token_sha256 is not _UNCHECKED_TOKEN_SHEET:
@@ -328,12 +337,15 @@ def save(inv, *, deck_id, text, base_sha256, allow_assembled=False, defer_printi
     before = parsed_deck(deck)
     parsed = _parse(deck_id, text, deck.space, deck.kind, deck.slug, before)
     text = _physical_save(deck_id, before, parsed, allow_assembled, confirm_box)
-    if text == deck.text:
+    changed = text != deck.text
+    out = inv
+    if changed:
+        same_kit(deck_id, before, parsed)
+        out = inv.with_deck(deck.replace(text=text))
+    if not defer_printings and (changed or reviewed_printings):
+        check_printings(inv, out, [deck_id], reviewed={deck_id: reviewed_printings})
+    if not changed:
         return inv, Summary("Nothing to change")
-    same_kit(deck_id, before, parsed)
-    out = inv.with_deck(deck.replace(text=text))
-    if not defer_printings:
-        check_printings(inv, out, [deck_id])
     return out, Summary(
         f"Saved {parsed.title}", {"decks": 1}, {deck.path: ["text"]}, {"deck": deck_id})
 

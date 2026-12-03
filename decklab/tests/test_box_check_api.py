@@ -5,9 +5,9 @@ import re
 from unittest import mock
 
 from decklab.lib import access, decks, inventory, state
-from decklab.lib.api import assembly_takeapart, box_check, collection, deck_page, editor, guard, history
+from decklab.lib.api import assembly_takeapart, box_check, collection, collection_edit, deck_page, editor, guard, history
 from decklab.lib.api.common import ApiError
-from decklab.lib.decks import assembled, boxcheck, standins
+from decklab.lib.decks import assembled, boxcheck, printings, standins
 from decklab.lib.inventory import Op, files, ops_decks
 from decklab.lib.state import Actor
 from decklab.lib.state.memory import MemoryStore
@@ -49,6 +49,13 @@ class BoxCheckCase(preparation.PreparationCase):
     def write_parsed(self, deck):
         self.write("decks/casual/a.md", decks.render_deck_file(deck))
 
+    def remove_printing(self, pick):
+        _, sha256 = collection_edit._read("home")
+        original = {key: pick[key] for key in ("set", "collector_number", "finish")}
+        body = {"profile": "matt", "action": "remove", "sha256": sha256,
+                "reason": "Remove one test printing", "original": original}
+        self.assertTrue(collection_edit.save_card(json.dumps(body))["ok"])
+
     def member_box(self):
         path = self.magic / "people/user2/decks/casual/own.md"
         path.parent.mkdir(parents=True)
@@ -81,6 +88,44 @@ class BoxCheckCase(preparation.PreparationCase):
 
 
 class BoxCheckApiTests(BoxCheckCase):
+    def test_reconfirmed_printing_is_checked_even_on_a_same_day_noop(self):
+        self.cards_csv("collection.csv", (ELF, "fdn", "227", "nonfoil", 8), (ELF, "m19", "314", "foil", 1))
+        deck = self.parsed()
+        boxcheck.record_date(deck, WHEN)
+        printings.set_printings(deck, [printings.PrintingLine(1, ELF, "m19", "314", "foil")])
+        self.write_parsed(deck)
+        body = self.payload()
+        pick = {"set": "m19", "collector_number": "314", "finish": "foil", "quantity": 1}
+        self.assertFalse(self.save(body, printings={ELF: [pick]})["saved"])
+        before = self.record()
+        request_snapshot = inventory.current()
+        self.remove_printing(pick)
+        with inventory.pinned(request_snapshot):
+            error = self.refused(400, body, printings={ELF: [pick]})
+        self.assertIn("collection has no M19 314 foil", error.message)
+        self.assertEqual(self.record(), before)
+        self.assertFalse(self.save(body)["saved"])
+
+    def test_reconfirmed_quantity_requires_current_capacity_for_its_printing(self):
+        self.cards_csv("collection.csv", (ELF, "fdn", "227", "nonfoil", 8), (ELF, "m19", "314", "nonfoil", 2),
+                       (MYSTIC, "cmm", "648", "nonfoil", 1))
+        deck = self.parsed()
+        printings.set_printings(deck, [printings.PrintingLine(2, MYSTIC, "cmm", "648"),
+                                       printings.PrintingLine(2, ELF, "m19", "314")])
+        self.write_parsed(deck)
+        key = {"set": "m19", "collector_number": "314", "finish": "nonfoil"}
+        selected = {ELF: [{**key, "quantity": 2}]}
+        self.assertTrue(self.save(printings=selected)["saved"])
+        body = self.payload()
+        before = self.record()
+        _, sha256 = collection_edit._read("home")
+        edit = {"profile": "matt", "action": "edit", "sha256": sha256, "original": key,
+                "row": {**key, "name": ELF, "quantity": 1}}
+        self.assertTrue(collection_edit.save_card(json.dumps(edit))["ok"])
+        error = self.refused(409, body, printings=selected)
+        self.assertIn("the collection has 1", error.message)
+        self.assertEqual(self.record(), before)
+
     def test_scan_counts_the_saved_build_across_zones_and_marks_unnamed_stand_ins_for_manual_count(self):
         deck = self.parsed()
         physical = decks.parse_decklist(f"Deck\n4 {ELF}\n12 Forest\n\nSideboard\n1 {ELF}\n")

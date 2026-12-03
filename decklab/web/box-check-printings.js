@@ -23,70 +23,86 @@ function boxCheckPrintingOffers(meta) {
   return out;
 }
 
-/** One card's "Which printing?" under its tile: a drop-down for a single copy, else a count for each printing.
- * register(control) hands each input to the box check's local guards. read() gives the chosen
- * [{set, collector_number, finish, quantity}] (null when a count is out of range); changed() whether it differs
- * from the deck's record. */
+/** Use a dropdown for a single copy and counts when the corrected box can hold more.
+ * Both sets of registered values can be restored from a paused review. */
 function boxCheckPrintingControl(name, offer, register) {
-  const roomOf = (option) => Math.min(offer.held, option.free);
+  let held = offer.held, useCounts = held > 1;
+  const maxOf = option => Math.max(option.recorded, Math.min(held, option.free));
   const words = (option) => packPrintingName(option)
     + (option.recorded ? " (recorded)" : option.free ? "" : " (all in other boxes)");
   const wrap = el("div", { class: "box-check-printing" });
   const legend = el("p", { class: "box-check-printing-title" }, el("strong", { text: "Which printing?" }), " ",
     el("span", { class: "sub", text: plural(offer.options.length, "printing") + " owned" }));
   wrap.append(legend);
-  let read, choose;
+  let select;
   if (offer.held === 1) {
-    const select = el("select", { "aria-label": name + ": which printing is in the box" },
+    select = el("select", { "aria-label": name + ": which printing is in the box" },
       el("option", { value: "", text: "Not recorded" }),
       offer.options.map((option, index) => el("option", { value: String(index), text: words(option),
-        disabled: !option.recorded && !roomOf(option) })));
+        disabled: !maxOf(option) })));
     const recorded = offer.options.findIndex((option) => option.recorded > 0);
     select.value = recorded >= 0 ? String(recorded) : "";
-    register(select);   // after its value: the box check's guards restore what they first accepted
+    register(select, () => !useCounts);
     wrap.append(select);
-    read = () => {
+  }
+  const counts = el("div", { hidden: !useCounts }), hint = el("p", { class: "sub" });
+  const quantities = offer.options.map(option => {
+    const input = register(el("input", { type: "number", inputmode: "numeric", min: 0, step: 1,
+      value: String(option.recorded), "aria-label": name + ": copies of " + option.label + " in the box" }), () => useCounts);
+    counts.append(el("label", { class: "field box-check-printing-count" }, el("span", { text: words(option) }), input));
+    return { option, input };
+  });
+  counts.append(hint); wrap.append(counts);
+  updateCounts();
+  function updateCounts() {
+    for (const { option, input } of quantities) input.setAttribute("max", maxOf(option));
+    hint.textContent = (held > offer.held ? "You found " : "The box holds ") + plural(held, "copy", "copies")
+      + ". Leave a printing at 0 when you don't know.";
+  }
+  function setHeld(observed, setValue, restoreCounts = false) {
+    const maximum = Math.max(offer.held, observed);
+    if (maximum !== held) { held = maximum; updateCounts(); }
+    if (useCounts || (held === 1 && !restoreCounts)) return;
+    const selected = select.value === "" ? null : offer.options[Number(select.value)];
+    useCounts = true;
+    choose(new Map(selected ? [[selected, 1]] : []), setValue);
+    select.hidden = true; counts.hidden = false;
+  }
+  function read() {
+    if (!useCounts) {
       if (select.value === "") return [];
       const option = offer.options[Number(select.value)];
-      return option && (option.recorded || roomOf(option)) ? [{ set: option.set, collector_number: option.collector_number,
+      return option && maxOf(option) ? [{ set: option.set, collector_number: option.collector_number,
         finish: option.finish, quantity: 1 }] : null;
-    };
-    choose = (picks, setValue) => {
-      const option = offer.options.findIndex(option => picks.has(option));
-      setValue(select, option < 0 ? "" : String(option));
-    };
-  } else {
-    const inputs = offer.options.map((option) => {
-      const max = Math.max(option.recorded, roomOf(option));
-      const input = register(el("input", { type: "number", inputmode: "numeric", min: 0, max, step: 1,
-        value: String(option.recorded), "aria-label": name + ": copies of " + option.label + " in the box" }));
-      wrap.append(el("label", { class: "field box-check-printing-count" }, el("span", { text: words(option) }), input));
-      return { option, input, max };
-    });
-    wrap.append(el("p", { class: "sub", text: "The box holds " + plural(offer.held, "copy", "copies") + ". Leave a printing at 0 when you don't know." }));
-    read = () => {
-      const out = [];
-      let total = 0;
-      for (const { option, input, max } of inputs) {
-        const value = input.value.trim() === "" ? 0 : Number(input.value);
-        if (!/^\d*$/.test(input.value.trim()) || !Number.isSafeInteger(value) || value < 0 || value > max) return null;
-        total += value;
-        if (value) out.push({ set: option.set, collector_number: option.collector_number, finish: option.finish, quantity: value });
-      }
-      return total <= offer.held ? out : null;
-    };
-    choose = (picks, setValue) => {
-      for (const { option, input } of inputs) setValue(input, String(picks.get(option) || 0));
-    };
+    }
+    const out = [];
+    let total = 0;
+    for (const { option, input } of quantities) {
+      const value = input.value.trim() === "" ? 0 : Number(input.value);
+      if (!/^\d*$/.test(input.value.trim()) || !Number.isSafeInteger(value) || value < 0 || value > maxOf(option)) return null;
+      total += value;
+      if (value) out.push({ set: option.set, collector_number: option.collector_number, finish: option.finish, quantity: value });
+    }
+    return total <= held ? out : null;
+  }
+  function choose(picks, setValue) {
+    if (useCounts) {
+      for (const { option, input } of quantities) setValue(input, String(picks.get(option) || 0));
+      return;
+    }
+    const option = offer.options.findIndex(option => picks.has(option));
+    setValue(select, option < 0 ? "" : String(option));
   }
   const key = (picks) => JSON.stringify(picks.map((p) => [p.set, p.collector_number, p.finish, p.quantity]).sort());
   const before = key(offer.options.filter((o) => o.recorded).map((o) => ({ set: o.set, collector_number: o.collector_number,
     finish: o.finish, quantity: o.recorded })));
-  return { name, node: wrap, read, choose, changed: () => { const picks = read(); return picks !== null && key(picks) !== before; } };
+  const inputs = [...(select ? [select] : []), ...quantities.map(row => row.input)];
+  return { name, node: wrap, inputs, read, choose, setHeld, usesCounts: () => useCounts, focusTarget: () => useCounts ? quantities[0].input : select,
+    changed: () => { const picks = read(); return picks !== null && key(picks) !== before; } };
 }
 
 /** A scan suggests copies. Match them to current collection offers before asking the user to use them. */
-function boxCheckPrintingScan(offer, suggestions) {
+function boxCheckPrintingScan(offer, suggestions, held = offer.held) {
   const picks = new Map(), descriptions = new Map();
   let unresolved = false;
   for (const { set, collector_number, finish, quantity } of suggestions) {
@@ -103,7 +119,7 @@ function boxCheckPrintingScan(offer, suggestions) {
     if (quantity <= Math.max(option.free, option.recorded)) continue;
     picks.delete(option); unresolved = true;
   }
-  if ([...picks.values()].reduce((total, quantity) => total + quantity, 0) > offer.held) {
+  if ([...picks.values()].reduce((total, quantity) => total + quantity, 0) > held) {
     picks.clear(); unresolved = true;
   }
   return { picks, unresolved, descriptions: [...descriptions].map(([label, quantity]) => `${quantity} × ${label}`) };

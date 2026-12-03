@@ -173,6 +173,42 @@ class BoxRepairApiTests(BoxRepairCase):
         self.assertIn("collection has no M19 314 foil", error.message)
         self.assertEqual(self.record(), before)
 
+    def test_reconfirmed_printing_is_rechecked_in_preview_and_confirm(self):
+        self.cards_csv("collection.csv", (ELF, "fdn", "227", "nonfoil", 4), (ELF, "m19", "314", "foil", 1),
+                       (MYSTIC, "cmm", "648", "nonfoil", 2))
+        deck = self.parsed()
+        printings.set_printings(deck, [printings.PrintingLine(1, ELF, "m19", "314", "foil")])
+        self.write_parsed(deck)
+        body = self.found(self.payload(), "Sideboard", MYSTIC, 1)
+        pick = {"set": "m19", "collector_number": "314", "finish": "foil", "quantity": 1}
+        selected = {ELF: [pick]}
+        preview = self.repair(body, printings=selected)
+        before = self.record()
+        request_snapshot = inventory.current()
+        self.remove_printing(pick)
+        error = self.refused_repair(400, body, printings=selected)
+        self.assertIn("collection has no M19 314 foil", error.message)
+        with inventory.pinned(request_snapshot):
+            error = self.refused_repair(400, body, printings=selected, confirm=True, result_sha256=preview["result_sha256"])
+        self.assertIn("collection has no M19 314 foil", error.message)
+        self.assertEqual(self.record(), before)
+        self.assertTrue(self.repair(body)["preview"])
+
+    def test_reconfirming_a_partial_assignment_does_not_warn_about_clearing_it(self):
+        self.cards_csv("collection.csv", (ELF, "fdn", "227", "nonfoil", 4), (ELF, "m19", "314", "foil", 1))
+        deck = self.parsed()
+        recorded = [printings.PrintingLine(1, ELF, "m19", "314", "foil")]
+        printings.set_printings(deck, recorded)
+        self.write_parsed(deck)
+        body = self.found(self.payload(), "Deck", ELF, 3)
+        m19 = {"set": "m19", "collector_number": "314", "finish": "foil", "quantity": 1}
+        fdn = {"set": "fdn", "collector_number": "227", "finish": "nonfoil", "quantity": 1}
+        self.assertEqual(self.repair(body, printings={ELF: [fdn]})["printings_to_check"], [ELF])
+        preview = self.repair(body, printings={ELF: [m19]})
+        self.assertNotIn("printings_to_check", preview)
+        self.repair(body, confirm=True, result_sha256=preview["result_sha256"], printings={ELF: [m19]})
+        self.assertEqual(printings.printings(self.parsed()), recorded)
+
     def test_preview_identifies_a_stale_printing_that_blocks_the_correction(self):
         deck = self.parsed()
         elf = printings.PrintingLine(1, ELF, "fdn", "227")

@@ -18,7 +18,8 @@ class BoxCheckUiTests(unittest.TestCase):
             const view=drawAssembly(data,routeToken);await settle();return{data,view,button:view.results.querySelector('.pack-box-check')};};
           const openBox=async(physical=contents(),meta=boxMeta())=>{const made=await mountBox(physical,meta);made.button.click();
             return{...made,sheet:[...assemblySheets].at(-1)};};
-          const nums=sheet=>sheet.body.querySelectorAll('input').filter(input=>input.getAttribute('type')==='number');
+          const nums=sheet=>sheet.body.querySelectorAll('input').filter(input=>input.getAttribute('type')==='number'
+            && !input.closest('.box-check-printing'));
           const found=(sheet,index,value)=>{const input=nums(sheet)[index];input.value=value;input.fire('input');return input;};
           const reviewButton=sheet=>button(sheet.dialog,'Review differences');
           const dateButton=sheet=>button(sheet.dialog,'Save check date');
@@ -64,6 +65,20 @@ class BoxCheckUiTests(unittest.TestCase):
             }
             button(dialog,'Finish audit').click();
             return dialog;
+          };
+          const carryPrintingScan=async(page,section,photos)=>{
+            let scan;
+            const start=startCardAudit;
+            globalThis.startCardAudit=target=>{scan=start(target);return scan;};
+            try { button(page,'Scan '+section).click(); } finally { globalThis.startCardAudit=start; }
+            for(const [name,printing] of photos){
+              const read={name,name_exact:true,sets:printing?[printing.set.toUpperCase()]:[],
+                numbers:printing?[printing.collector_number]:[],foil:printing?.finish==='foil'};
+              const proposal={name,...printing,finishes:printing?[printing.finish]:[],how:printing?'name and number':'name'};
+              assert.equal(drawScanResult(scan,{read,proposals:[proposal]}),'added');
+            }
+            button(scan.sheet.dialog,'Finish audit').click();
+            button(scan.sheet.dialog,'Use this count').click();await settle();
           };
           const scanMove=async(page,extras=[])=>{
             const mainScan=await countScan(page,'Main deck',['Recorded Elf','Forest']);
@@ -238,6 +253,37 @@ class BoxCheckUiTests(unittest.TestCase):
           assert(button(page,'Done'));
         ''')
 
+    def test_same_count_rescan_discards_an_old_scan_choice_and_keeps_manual_choices(self):
+        self.run_js(r'''
+          const elf='Recorded Elf', opt='Opt';
+          const fdn={set:'fdn',collector_number:'227',finish:'nonfoil'};
+          const m19={set:'m19',collector_number:'314',finish:'nonfoil'};
+          const clb={set:'clb',collector_number:'827',finish:'nonfoil'};
+          const xln={set:'xln',collector_number:'65',finish:'nonfoil'};
+          const dom={set:'dom',collector_number:'60',finish:'nonfoil'};
+          const offer=(...options)=>({held:1,recorded:0,options:options.map(p=>({...p,
+            label:p.set.toUpperCase()+' '+p.collector_number,set_name:'Fixture set',free:1,recorded:0}))});
+          const page=await openBoxScan({scan:{available:true},printings:{[elf]:offer(fdn,m19,clb),[opt]:offer(xln,dom)}},
+            contents({sections:{Deck:[real(elf,1),real(opt,1)]},card_count:2}));
+          await carryPrintingScan(page,'Main deck',[[elf,fdn],[opt]]);
+          for(const [name,index] of [[elf,'2'],[opt,'1']]){
+            const manual=page.querySelector(`[aria-label="${name}: which printing is in the box"]`);
+            manual.value=index;manual.fire('change');
+          }
+          button(page,'Use scanned printings').click();
+          await carryPrintingScan(page,'Main deck',[[elf,m19],[opt]]);
+
+          const writes=[];
+          apiWrite=async(path,body)=>{
+            writes.push([path,body]);return boxAnswer({expected_cards:2,found_cards:2,printings_changed:true});
+          };
+          button(page,'Review scan findings').click();
+          button(page,'Save check date').click();await settle();
+          assert.equal(writes.length,1);
+          assert.equal(writes[0][0],'/api/deck/box-check');
+          same(writes[0][1].printings,{[elf]:[{...clb,quantity:1}],[opt]:[{...dom,quantity:1}]});
+        ''')
+
     def test_focused_count_can_pause_with_explicit_zero_blank_rows_and_an_unfinished_extra(self):
         self.run_js(r'''
           const page=await openBoxScan(), calls=[];
@@ -360,6 +406,51 @@ class BoxCheckUiTests(unittest.TestCase):
           assert.equal(writes[0][0],'/api/deck/box-repair');
           same(writes[0][1].printings,printings);
           assert(button(page,'Save corrected box'));
+        ''')
+
+    def test_corrected_box_can_save_both_printings_when_the_observed_count_increases(self):
+        self.run_js(r'''
+          const name='Recorded Elf';
+          const fdn={set:'fdn',collector_number:'227',finish:'nonfoil'};
+          const m19={set:'m19',collector_number:'314',finish:'nonfoil'};
+          let page=await openBoxScan({scan:{available:true},printings:{[name]:{held:1,recorded:1,options:[
+            {...fdn,label:'FDN 227',set_name:'Foundations',free:1,recorded:1},
+            {...m19,label:'M19 314',set_name:'Core Set 2019',free:1,recorded:0},
+          ]}}},contents({sections:{Deck:[real(name,1)]},card_count:1}));
+          await carryPrintingScan(page,'Main deck',[[name,fdn],[name,m19]]);
+          button(page,'Use scanned printings').click();
+          button(page,'Review scan findings').click();
+          assert(button(page,'Physical box fixed — save check').disabled);
+          assert(page.querySelectorAll('[role="alert"]').some(node=>node.textContent.includes('recorded box count')));
+          button(page,'Pause count').click();
+          main.replaceChildren();location.hash=boxCheckAddress('casual/a',true);
+          showBoxReview('casual/a',routeToken);await settle();
+          page=main.querySelector('.box-check-page');
+          assert(button(page,'Physical box fixed — save check').disabled);
+          button(page,'Back to counts').click();
+          const extraPrinting=page.querySelector(`[aria-label="${name}: copies of M19 314 in the box"]`);
+          extraPrinting.value='0';extraPrinting.fire('input');
+          button(page,'Review scan findings').click();
+          assert(!button(page,'Physical box fixed — save check').disabled);
+          button(page,'Back to counts').click();
+          button(page,'Use scanned printings').click();
+          button(page,'Review scan findings').click();
+
+          const writes=[],printings={[name]:[{...fdn,quantity:1},{...m19,quantity:1}]};
+          apiWrite=async(path,body)=>{
+            writes.push([path,body]);
+            const receipt={id:'casual/a',recipe_sha256:'d'.repeat(64),result_sha256:'e'.repeat(64),printings};
+            if(body.confirm)return {...receipt,saved:true,sha256:'c'.repeat(64),checked_on:'2026-10-27'};
+            return {...receipt,preview:true,version:'target',sections:{Deck:[real(name,2)]},card_count:2,
+              freed:[],held:[{name,quantity:1}],pool_unknown:false,tokens:{cards:[]}};
+          };
+          const payload={id:'casual/a',expect:'b'.repeat(64),recipe_sha256:'d'.repeat(64),
+            rows:[{section:'Deck',row:0,quantity:2}],extras:[],printings};
+          button(page,'Preview corrected box').click();await settle();
+          same(writes,[['/api/deck/box-repair',payload]]);
+          button(page,'Save corrected box').click();await settle();
+          same(writes[1],['/api/deck/box-repair',{...payload,confirm:true,result_sha256:'e'.repeat(64)}]);
+          assert(button(page,'Done'));
         ''')
 
     def test_skipped_photo_cannot_supply_a_confirmable_box_count(self):
