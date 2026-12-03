@@ -94,7 +94,11 @@ function openCardViewer(items, start = 0, opts = {}) {
 }
 
 function closeViewer() {
-  if (viewerDom && viewerDom.dialog.open) viewerDom.dialog.close();
+  if (!viewerDom?.dialog.open) return;
+  const closing = viewerState;
+  viewerDom.dialog.close();
+  // The native close event runs later. Remember the focus the browser returned synchronously.
+  if (closing) closing.focusAfterClose = document.activeElement;
 }
 
 /** app.js's start(): Back on a phone closes the viewer (its history entry, pushViewerEntry). Only the open
@@ -107,7 +111,7 @@ function setUpDialog() {
     if (!viewerState || !viewerDom || !viewerDom.dialog.open) { forgetViewerEntry(); return; }
     if (history.state && history.state.cardViewer === viewerState.token) return;
     viewerState.fromHistory = true;
-    viewerDom.dialog.close();
+    closeViewer();
   });
 }
 
@@ -653,12 +657,14 @@ function viewerPointerUp(e) {
 
 function viewerClosed() {
   const s = viewerState;
-  if (!s) return;
+  if (!s || viewerDom.dialog?.open) return;
   viewerState = null;
   document.body.classList.remove("has-card-dialog");
   resetViewerTrack();
   for (const slide of viewerDom.slides) clear(slide);       // stop any picture still loading
   if (s.history && !s.fromHistory && history.state && history.state.cardViewer === s.token) history.back();
-  if (s.trigger && s.trigger.isConnected && typeof s.trigger.focus === "function") s.trigger.focus({ preventScroll: true });
+  // If the next page control already received focus, completing the close must leave it there.
+  if ((s.focusAfterClose === undefined || document.activeElement === s.focusAfterClose)
+      && s.trigger?.isConnected && typeof s.trigger.focus === "function") s.trigger.focus({ preventScroll: true });
   finishCardAddress(s);
 }

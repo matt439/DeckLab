@@ -164,11 +164,16 @@ function statsVerdict(st, summary, reviewFinding = null) {
   if (k) {
     const simpleRules = !k.notes?.length && k.size?.maximum !== null && !k.singleton?.allowed?.length;
     const followed = simpleRules ? "100 cards, one of each, in colour" : "see Commander rules";
-    if (commanderRulesIncomplete(st)) {
-      items.push(verdictItem("Deck rules", "Not fully checked", "see Commander rules", null, review("h-commander")));
-    } else items.push(verdictItem("Deck rules", k.ok ? "Followed" : "Broken", k.ok ? followed
-      : ruleProblemShort(k.problems) || "see Commander rules", k.ok ? null : status("crit", "Breaks a rule"),
-      k.ok ? null : review("h-commander")));
+    const rules = commanderRulesIncomplete(st)
+      ? verdictItem("Deck rules", "Not fully checked", "see Commander rules", null, review("h-commander"))
+      : verdictItem("Deck rules", k.ok ? "Followed" : "Broken", k.ok ? followed
+        : ruleProblemShort(k.problems) || "see Commander rules", k.ok ? null : status("crit", "Breaks a rule"),
+        k.ok ? null : review("h-commander"));
+    if (reviewFinding && summary?.kind === "commander" && k.bracket) {
+      rules.append(el("button", { type: "button", class: "verdict-label verdict-review verdict-sources", text: "Sources and limits",
+        "aria-controls": "commander-check-sources", onclick: review("commander-check-sources") }));
+    }
+    items.push(rules);
     const br = k.bracket || {};
     if (br.label) {
       const aim = summary && summary.target_bracket;

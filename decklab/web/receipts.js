@@ -160,6 +160,10 @@ function drawReceipt(data, token) {
   if (!mayDo("receipts")) return drawReceiptReadOnly(view, data);
   setTitle(`${routeFor("receipt").title}: ${data.seller || data.order}`);
   const pending = data.components.filter((c) => c.status === "pending");
+  if (pending.length) {
+    view.resume = el("div", { class: "rcpt-resume" });
+    rcptEverythingBar(view);
+  }
   add(view.root, [rcptHead(data, null, view)]);
   if (!pending.length) {
     const allReceived = data.components.length && data.components.every(c => c.status === "received");
@@ -170,9 +174,6 @@ function drawReceipt(data, token) {
     $("#main").append(view.root);
     return view;
   }
-  view.resume = el("div", { class: "rcpt-resume" });
-  view.root.append(view.resume);
-  rcptEverythingBar(view);
   for (const c of data.components) {
     if (c.status !== "pending") continue;
     const comp = rcptMakeComp(view, c, view.comps.length);
@@ -180,7 +181,7 @@ function drawReceipt(data, token) {
     view.comps.push(comp);
   }
   view.parts = el("div", { class: "rcpt-parts" });
-  view.board = el("div", { class: "rcpt-board" }, view.everythingBar, view.parts);
+  view.board = el("div", { class: "rcpt-board" }, view.parts);
   rcptBuildLayout(view);
   add(view.root, [rcptSettledParts(data)]);
   view.message = el("div", { class: "rcpt-message", role: "status", "aria-live": "polite" });

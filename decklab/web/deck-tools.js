@@ -249,8 +249,17 @@ function deckTestsDisclosure(data, screen) {
       const edit = variantEditLink(data);
       const pod = deckPodLink(data), crosscheck = crosscheckSection(data);
       if (pod || crosscheck) {
+        const summary = el("summary", { text: pod ? "Four-player and XMage tests" : "XMage cross-check" });
         advanced = screen.advancedTests = el("details", { class: "more deck-other-tests", id: "sec-advanced" },
-          el("summary", { text: pod ? "Four-player and XMage tests" : "XMage cross-check" }), pod, crosscheck);
+          summary, pod, crosscheck);
+        // Let native activation keep focus on the summary. Reveal the heading after it opens.
+        summary.addEventListener("click", () => {
+          if (advanced.open) return;
+          requestAnimationFrame(() => {
+            if (here() && details.open && advanced.open)
+              (pod || crosscheck).querySelector("h2")?.scrollIntoView({ block: "nearest" });
+          });
+        });
         advanced.addEventListener("toggle", () => {
           if (!here() || !details.open) return;
           if (advanced.open) {

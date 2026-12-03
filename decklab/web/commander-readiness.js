@@ -315,6 +315,7 @@ function commanderReadiness(data, rulesPanel = null) {
   triples.querySelector("h3").classList.add("sr-only");
   effects.append(el("details", { class: "more" }, el("summary", { text: "Three-card combos" }), triples));
   const about = commanderDataDisclosure(br, el("p", { class: "sub", text: COMMANDER_CHECK_LIMITS }));
+  about.id = "commander-check-sources";
   about.append(el("p", { class: "sub", text: "Mass land denial means removing or locking down many lands. " +
     (facts.tutors ? `${TUTOR_NOTE} ` : "") + "Community tags can miss cards or flag effects you don't intend to use." }));
   const tutorRules = tutorRulesText(br, target);

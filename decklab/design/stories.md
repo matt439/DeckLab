@@ -39,14 +39,14 @@ Story numbers have gaps: ids are kept stable and never reused, and stories merge
 | [E2: Build and edit a deck](#e2-build-and-edit-a-deck) | 29 | 23 | 2 | 0 | 4 |
 | [E3: Test a deck](#e3-test-a-deck) | 46 | 34 | 3 | 0 | 9 |
 | [E4: Get ready, play and learn](#e4-get-ready-play-and-learn) | 31 | 13 | 0 | 0 | 18 |
-| [E5: Decide what to buy](#e5-decide-what-to-buy) | 43 | 28 | 1 | 2 | 12 |
+| [E5: Decide what to buy](#e5-decide-what-to-buy) | 43 | 29 | 1 | 1 | 12 |
 | [E6: Record orders and receive cards](#e6-record-orders-and-receive-cards) | 26 | 23 | 0 | 0 | 3 |
 | [E7: Keep the collection accurate](#e7-keep-the-collection-accurate) | 38 | 33 | 1 | 0 | 4 |
 | [E8: Sleeves, boxes and storage](#e8-sleeves-boxes-and-storage) | 24 | 20 | 0 | 0 | 4 |
 | [E9: Commander nights](#e9-commander-nights) | 35 | 29 | 1 | 0 | 5 |
 | [E10: Members, access and privacy](#e10-members-access-and-privacy) | 38 | 32 | 1 | 1 | 4 |
 | [E11: Run and trust the system](#e11-run-and-trust-the-system) | 88 | 69 | 10 | 4 | 5 |
-| **Total** | **419** | **322** | **19** | **7** | **71** |
+| **Total** | **419** | **323** | **19** | **6** | **71** |
 
 Generated from the story headers by `python scripts/audit_stories.py --write`; the lint workflow fails when this table or the design [README](README.md)'s epic table and totals disagree with them (`--check`). How each story got to its status is in its **Now** line and [HISTORY.md](../HISTORY.md).
 
@@ -1826,7 +1826,7 @@ As a player whose Commander table is staying together, I want to start another g
 
 A collector can start with one deck or select several in **Shopping → Cards to buy**. The selected lists draw on the same physical pool. The collector reviews quantities, checks uncertain copies at home and copies the list. Home also has a purchase queue, dated shop references, orders and receipts. Wishlists and checklists belong to individual profiles. [Buying and ordering](product-simplification.md#4-shorten-the-buying-and-ordering-workflow)
 
-Open: E5-S15, physical use of the deck-linked checklist in E5-S44 and purchase queue focus in E5-S45.
+Open: E5-S15 and physical use of the deck-linked checklist in E5-S44.
 
 **E5-S01** · Matt · must · M · built
 
@@ -2336,16 +2336,14 @@ Awaiting: household deck change
 
 <a id="e5-s45"></a>
 
-**E5-S45** · Matt · should · S · missing
+**E5-S45** · Matt · should · S · built
 
 As a buyer using the keyboard, I want a focused purchase queue action to stay focused when the queue changes density, so that Enter still does what I intended after resizing the browser.
 
 - Given **Move** has focus on a queue row and the same control remains available when density changes, focus stays on that action and Enter opens its category chooser.
 - In the synthetic Shopping fixture at 200% root text in the light theme, check the same row at 600 → 1000 → 1440 → 600 CSS px. Verify focus after each transition, exercise Enter at the end and check that opening the chooser leaves saved queue records unchanged.
 
-**Gap.** The [Percept review](percept-ui-review-2026-12-03.md#preserve-purchase-queue-keyboard-focus) observed focus move from **Move** to the card viewer twice. An isolated repeat passed.
-
-**First slice.** Exercise this transition in `decklab/ui_review/shopping-queue-cards.js` and trace the focus restoration during the responsive layout update. Preserve the focused action when it stays available.
+Built on 2026-12-03. The card viewer's delayed close handler preserves page focus once the browser has moved it to a new control. The queue's original **Move** button remains active through three full resize cycles at 200% text. A strict Chromium run checked the category chooser and the saved queue after Enter. [Baseline and verification](percept-ui-review-2026-12-03.md#follow-up-verification)
 
 ## E6: Record orders and receive cards
 
@@ -2702,7 +2700,7 @@ After a delivery, the readiness answer uses the committed pool for decks in **Wh
 
 As Matt recording a delivery that has both playable cards and token cards, I want to confirm it with far fewer steps, so that recording an ordinary arrival isn't a long list of blockers.
 
-- Given a delivery whose parts all arrived as recorded, when I choose "Everything arrived as ordered", then every part is selected and every card ticked in one step, with one confirmation, not one per part.
+- Given a delivery whose parts all arrived as recorded, choose **Everything arrived as ordered** below the delivery heading. One confirmation selects every part and ticks every card. The normal review and recording steps follow.
 - Given token rows whose back the order recorded, or that were ordered as single-sided, when they're ticked, then they need no separate back confirmation; only rows the order flagged as unverified, or whose back is genuinely unknown, ask, and one "Backs are as recorded / blank" action answers all of them.
 - Given a part's arrival checks, when I tick them, then one "All checks done" per part ticks them all, and the remaining blockers are listed once per part, not once per row.
 - Given any of these shortcuts, then the receipt still sends the same `verified` components and rows, and the server's rules (tokens need verification, exact pairing, no guessed condition or language) are unchanged.
@@ -3907,7 +3905,7 @@ As a player at the pod facing a stranger's deck, I want to be told before the ga
 
 - Given a Commander deck page, when it has Game Changers, mass land denial or extra-turn cards, then 'What opponents will face' shows their counts and opens to the named cards.
 - Given none of these is found, when the section shows, then it says none was found among the checked cards; given the effect data couldn't be read, it says that effect wasn't checked.
-- Given the section, open 'About these checks' for the limits of the data and what still depends on speed and intent.
+- Open **About these checks** for the limits of the data and what still depends on speed and intent. The **Sources and limits** shortcut in the **Deck rules** verdict opens the same disclosure and focuses its summary.
 
 Two-card combos are E9-S23.
 

@@ -50,6 +50,52 @@ function answer(mode, stage = 'none', precon = false) {
     forge:{ready:true,problem:null}};
 }
 
+async function checkAdvancedDisclosure(page, advanced) {
+  const summary = advanced.locator(':scope > summary');
+  const part = name => page.waitForURL(url => new URLSearchParams(url.hash.split('?')[1]).get('part') === name);
+  const alignSummaryAtBottom = () => summary.evaluate(node => {
+    const floor = document.querySelector('.tabbar')?.getBoundingClientRect();
+    const visibleBottom = floor?.height ? Math.min(innerHeight, floor.top) : innerHeight;
+    window.scrollBy(0, node.getBoundingClientRect().bottom - visibleBottom + 4);
+    const {left, right, top, bottom} = node.getBoundingClientRect();
+    return {x: (left + right) / 2, y: (top + bottom) / 2, scrollY, visibleBottom, summaryBottom: bottom};
+  });
+  const measure = () => summary.evaluate(async node => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const heading = node.parentElement.querySelector('#h-pod').getBoundingClientRect();
+    const tabs = document.querySelector('.deck-tabs').getBoundingClientRect();
+    return {scrollY, headingTop: heading.top, headingBottom: heading.bottom, tabsBottom: tabs.bottom,
+      focused: node === document.activeElement};
+  });
+  const receipts = [];
+  await summary.focus();
+  for (const input of ['keyboard', 'pointer']) {
+    const before = await alignSummaryAtBottom();
+    assert(before.summaryBottom <= before.visibleBottom && before.summaryBottom > before.visibleBottom - 8,
+      'The disclosure starts at the bottom of the usable viewport');
+    if (input === 'keyboard') await page.keyboard.press('Enter');
+    else await page.mouse.click(before.x, before.y);
+    await part('advanced');
+    assert.equal(await advanced.evaluate(node => node.open), true);
+    const after = await measure();
+    assert(after.scrollY > before.scrollY && after.headingTop >= after.tabsBottom &&
+      after.headingBottom <= before.visibleBottom, 'Opening must reveal the complete pod heading: ' + JSON.stringify({before, after}));
+    assert(after.focused, 'Opening leaves focus on the native summary');
+    receipts.push({input, before, after});
+    if (input === 'keyboard') {
+      await page.keyboard.press('Tab');
+      assert(await advanced.getByRole('button', {name: 'Choose a pod', exact: true})
+        .evaluate(node => node === document.activeElement), 'Tab enters the newly revealed test controls');
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Enter');
+      await part('gauntlet');
+      assert.equal(await advanced.evaluate(node => node.open), false);
+      assert(await summary.evaluate(node => node === document.activeElement), 'Closing retains summary focus');
+    }
+  }
+  return receipts;
+}
+
 run('forge-pods', async review => {
   review.report.scope='Synthetic saved opponents and published-precon lineup, explicit review and Start, recovery after an unconfirmed Start, and complete or partial results. All simulator requests are intercepted; no Forge, state or inventory write.';
   review.report.results=[];
@@ -59,12 +105,14 @@ run('forge-pods', async review => {
     specs.push({theme,width:393,mode:'blocked'},{theme,width:820,mode:'partial'});
   }
   specs.push({theme:'light',width:393,mode:'precon'});
+  for (const textScale of [100, 125]) specs.push({theme:'light',width:1280,height:852,mode:'ready',textScale});
   review.report.expected_captures=specs.length;
   for(const spec of specs) {
     const precon=spec.mode==='precon', sides=precon?PRECON_SIDES:SIDES;
+    const layout = `${spec.width}-${spec.theme}${spec.textScale ? `-root${spec.textScale}` : ''}`;
     const result={spec,status:'failed',page_errors:[],http_errors:[],synthetic_requests:[]};let context;
     try {
-      review.select('matt');context=await review.context({...spec,height:1000,coarse:spec.width<1000});
+      review.select('matt');context=await review.context({...spec,height:spec.height??1000,coarse:spec.width<1000});
       const page=await context.newPage();page.setDefaultTimeout(10000);review.observe(page,result.page_errors,result.http_errors);
       let stage='none',checks=0,starts=0,stops=0,reads=0,finish=false;
       await page.route('**/api/forge/pods**',async route => {
@@ -112,12 +160,14 @@ run('forge-pods', async review => {
       const fromDeck = spec.mode !== 'partial';
       if (fromDeck) {
         await page.goto(review.pageUrl(review.config.ready.routes.commander,spec.theme), {waitUntil:'domcontentloaded'});
+        if (spec.textScale) await page.evaluate(scale => document.documentElement.style.fontSize = `${scale}%`, spec.textScale);
         await page.getByRole('tab',{name:'Analysis',exact:true}).click();
         const tests = page.locator('.deck-tests');
         await tests.locator(':scope > summary').click();
         await tests.getByRole('heading',{name:'Test this deck',exact:true}).waitFor();
         assert.equal(await tests.getByRole('button',{name:'Choose a pod',exact:true}).count(), 0);
-        await tests.getByText('Four-player and XMage tests',{exact:true}).click();
+        if (spec.textScale) result.advancedDisclosure = await checkAdvancedDisclosure(page, tests.locator('#sec-advanced'));
+        else await tests.getByText('Four-player and XMage tests',{exact:true}).click();
         await tests.getByRole('heading',{name:'XMage cross-check (1v1)',exact:true}).waitFor();
         assert.equal(reads,0);
         await tests.getByRole('button',{name:'Choose a pod',exact:true}).click();
@@ -147,7 +197,7 @@ run('forge-pods', async review => {
               width:row.getBoundingClientRect().width,names:row.querySelector('.mu-names')?.innerText}))}));
           assert(!result[name+'Metrics'].documentOverflow,'Pod list row document overflow');
           assert(result[name+'Metrics'].rows.every(row=>row.names),'Shared row-name helper missing');
-          result[name+'Png']=`${name}-${spec.width}-${spec.theme}.png`;
+          result[name+'Png']=`${name}-${layout}.png`;
           await page.screenshot({path:path.join(review.out,result[name+'Png']),fullPage:false,animations:'disabled'});
         }
       }
@@ -183,7 +233,7 @@ run('forge-pods', async review => {
             assert(await plan.getByText(/4 of 16.*12 remaining games.*rotating seats/).isVisible());
             assert(await plan.getByText(/About .* for 12 remaining games with one Forge worker/).isVisible());
           }
-          result.reviewPng=`${precon?'precon-review':'review'}-${spec.width}-${spec.theme}.png`;
+          result.reviewPng=`${precon?'precon-review':'review'}-${layout}.png`;
           await page.screenshot({path:path.join(review.out,result.reviewPng),fullPage:false,animations:'disabled'});
           await start.click();
           if(precon) {
@@ -198,7 +248,7 @@ run('forge-pods', async review => {
           const activity=page.locator('#shell-status .run-activity');await activity.waitFor();await activity.click();
           await page.locator('#run-details').waitFor({state:'visible'});
           assert((await page.locator('#run-details').innerText()).includes('Four-player Commander pod'));
-          result.runningPng=`${precon?'precon-running':'running'}-${spec.width}-${spec.theme}.png`;
+          result.runningPng=`${precon?'precon-running':'running'}-${layout}.png`;
           await page.screenshot({path:path.join(review.out,result.runningPng),fullPage:false,animations:'disabled'});
           await page.keyboard.press('Escape');
           if(precon) {
@@ -247,7 +297,7 @@ run('forge-pods', async review => {
         choices:[...document.querySelectorAll('.fp-deck')].map(node=>({value:node.value,width:node.getBoundingClientRect().width}))}));
       assert(result.metrics.scrollWidth<=result.metrics.clientWidth+1,'Document overflow');
       assert.equal(result.synthetic_requests.length,precon?3:spec.mode==='ready'?2:spec.mode==='blocked'?1:0);
-      result.png=`${spec.mode}-${spec.width}-${spec.theme}.png`;
+      result.png=`${spec.mode}-${layout}.png`;
       await page.screenshot({path:path.join(review.out,result.png),fullPage:false,animations:'disabled'});
       assert.equal(result.page_errors.length,0,'Uncaught browser error');
       assert(!result.http_errors.some(error=>error.category==='unexpected_http_error'),'Unexpected HTTP failure');

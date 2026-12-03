@@ -96,6 +96,97 @@ async function quickRowLayout(review, route, source) {
   }
 }
 
+function comparePlacement(button) {
+  return button.evaluate(node => {
+    const bounds = node.getBoundingClientRect();
+    const text = document.createRange();
+    text.selectNodeContents(node);
+    const line = text.getBoundingClientRect();
+    const centre = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    return {
+      rootFont: parseFloat(getComputedStyle(document.documentElement).fontSize),
+      rect: {x:bounds.x, y:bounds.y, width:bounds.width, height:bounds.height},
+      onScreen: bounds.left >= 0 && bounds.right <= innerWidth && bounds.top >= 0 && bounds.bottom <= innerHeight,
+      labelFits: text.getClientRects().length === 1 && line.left >= bounds.left && line.right <= bounds.right,
+      hit: node.contains(centre), pageFits: document.documentElement.scrollWidth <= innerWidth,
+    };
+  });
+}
+
+async function compareWhileChecking(review, report, route, editPath, saved, scale) {
+  const context = await review.context({width:393, height:852, coarse:true, theme:'light'});
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    review.observe(page, report.page_errors, report.http_errors);
+    await page.addInitScript(percent => {
+      const apply = () => document.documentElement.style.setProperty('font-size', `${percent}%`, 'important');
+      if (document.documentElement) apply();
+      else document.addEventListener('DOMContentLoaded', apply, {once:true});
+    }, scale);
+    await page.goto(review.pageUrl(route));
+    await checksSettled(page);
+    await page.evaluate(() => document.fonts.ready);
+    let release;
+    const hold = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/deck/check', async intercepted => {
+      if (!intercepted.request().postDataJSON().compare_lists) await hold;
+      return intercepted.fallback();
+    });
+    const compare = page.getByRole('button', {name:'Compare lists', exact:true});
+    const sheet = page.getByRole('dialog', {name:'Compare lists', exact:true});
+    const forest = sheet.getByRole('row').filter({has:page.getByRole('rowheader', {name:'Forest', exact:true})});
+    const quantity = saved.lists.target.Deck.find(row => row.name === 'Forest').qty;
+    async function openComparison() {
+      await compare.press('Enter');
+      await forest.waitFor();
+      assert.deepEqual(await forest.locator('td.num > span:first-child').allTextContents(), [String(quantity), String(quantity - 1)]);
+      await sheet.getByRole('button', {name:'Keep editing', exact:true}).press('Enter');
+      await sheet.waitFor({state:'hidden'});
+      assert(await compare.evaluate(node => document.activeElement === node));
+    }
+    let pending, original;
+    try {
+      assert.equal(await compare.count(), 0, 'A clean list should not offer a comparison');
+      await Promise.all([
+        page.waitForRequest(request => new URL(request.url()).pathname === '/api/deck/check'),
+        page.getByRole('button', {name:'One fewer Forest', exact:true}).click(),
+      ]);
+      assert(await page.evaluate(() => editor.checking));
+      original = await compare.elementHandle();
+      pending = await comparePlacement(compare);
+      assert(pending.onScreen && pending.labelFits && pending.hit && pending.pageFits);
+      assert(pending.rect.height >= 44 && pending.rect.width >= 44);
+      assert.equal(pending.rootFont, 16 * scale / 100);
+      await openComparison();
+      assert(await page.evaluate(() => editor.checking));
+    } finally {
+      release();
+    }
+    await checksSettled(page);
+    assert(await compare.evaluate((node, initial) => node === initial && node === document.activeElement, original));
+    const settled = await comparePlacement(compare);
+    for (const coord of ['x', 'y', 'width', 'height']) assert(Math.abs(pending.rect[coord] - settled.rect[coord]) <= 1);
+    assert(settled.onScreen && settled.labelFits && settled.hit && settled.pageFits);
+    await openComparison();
+    let enlargedNarrow = null;
+    if (scale === 125) {
+      await page.setViewportSize({width:320, height:480});
+      await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'));
+      await compare.scrollIntoViewIfNeeded();
+      enlargedNarrow = await comparePlacement(compare);
+      assert(enlargedNarrow.rootFont === 32 && enlargedNarrow.onScreen && enlargedNarrow.labelFits
+        && enlargedNarrow.hit && enlargedNarrow.pageFits && enlargedNarrow.rect.height >= 44);
+      await openComparison();
+    }
+    assert.deepEqual(savedFields(await review.readFixture(context, editPath)), savedFields(saved));
+    return {scale, pending, settled, retained_focus:true, compared_saved_quantities:[quantity, quantity - 1],
+      enlarged_narrow:enlargedNarrow, saved_deck_unchanged:true};
+  } finally {
+    await context.close();
+  }
+}
+
 run('editor', async review => {
   const report = review.report;
   report.viewport = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
@@ -134,6 +225,10 @@ run('editor', async review => {
     const saved = await review.readFixture(context, editPath);
     const savedBefore = savedFields(saved);
     report.cases.quick_row_layout = await quickRowLayout(review, editorRoute, saved);
+    report.cases.compare_lists = [];
+    for (const scale of [100, 125]) {
+      report.cases.compare_lists.push(await compareWhileChecking(review, report, editorRoute, editPath, saved, scale));
+    }
     assert.equal(savedBefore.may_save, true, 'Synthetic saved deck must be editable');
     assert(!Object.hasOwn(saved.fields, 'player') && !saved.editable_fields.includes('player'));
     report.saved_before = { sha256: savedBefore.sha256, lists_digest: digest(savedBefore.lists), may_save: savedBefore.may_save };

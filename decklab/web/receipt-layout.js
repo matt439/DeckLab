@@ -1,7 +1,7 @@
 /* Receive delivery's header and loaded-data guidance. Checking, preview and recording stay in their existing modules. */
 "use strict";
 
-/** Order identity leads; secondary metadata and notes remain in a native disclosure. */
+/** Order identity and delivery actions precede the details disclosure. A saved check is offered first. */
 function rcptHead(data, title, view = null) {
   const notes = data.notes ? el("p", { class: "rcpt-notes", text: data.notes }) : null;
   const more = notes && data.notes.length > 140 ? el("button", { type: "button", class: "btn btn-quiet btn-inline rcpt-more",
@@ -15,7 +15,7 @@ function rcptHead(data, title, view = null) {
     description: data.seller || "Seller not recorded" });
   const progress = view ? el("div", { class: "rcpt-head-progress" }) : null;
   if (view) { view.headProgress = progress; rcptHeadProgress(view); }
-  return [el("header", { class: "rcpt-page-head" }, head[0], head[1],
+  return [el("header", { class: "rcpt-page-head" }, head[0], head[1], view?.resume, view?.everythingBar,
     el("details", { class: "rcpt-order-details" }, el("summary", { text: "Order details" }),
       el("div", { class: "rcpt-head-grid" }, el("div", { class: "rcpt-head-details" },
         el("p", { class: "rcpt-order-meta" }, el("span", { text: `Order ${data.order || "not recorded"}` }),

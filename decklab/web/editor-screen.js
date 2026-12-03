@@ -979,9 +979,10 @@ function drawBar() {
     p.changeCopies = el("span", { class: "bar-change-copies", "aria-hidden": "true" },
       p.added, p.copySeparator, p.removed, " copies");
     p.changeSpoken = el("span", { class: "sr-only" });
-    p.compare = el("button", { type: "button", class: "bar-compare", text: "Compare lists", hidden: true,
+    p.compare = el("button", { type: "button", class: "btn bar-compare", text: "Compare lists", hidden: true,
+      "aria-haspopup": "dialog", "data-focus": "bar:compare",
       onclick: () => { if (editorBarActionCurrent(ed, p, "compare")) compareEditorLists(ed); } });
-    p.changes = el("div", { class: "bar-changes", hidden: true }, p.changeCount, p.changeCopies, p.changeSpoken, p.compare);
+    p.changes = el("div", { class: "bar-changes", hidden: true }, p.changeCount, p.changeCopies, p.changeSpoken);
     p.undo = el("button", { type: "button", class: "btn btn-quiet bar-undo", "data-focus": "bar:undo",
       "aria-label": "Undo last change", text: "Undo", onclick: () => {
         if (editorBarActionCurrent(ed, p, "undo")) undoLast();
@@ -1011,9 +1012,7 @@ function drawBar() {
     // The full editor's stable Forge panel owns the one original secondary Test row.
     p.test = ed.dom.forgeTest || null;
     clear(bar).append(p.count, p.changes, p.checking, p.checks);
-    add(bar, [p.addCards]);
-    add(bar, [p.historyActions]);
-    add(bar, [p.saveGroup]);
+    add(bar, [p.addCards, p.compare, p.historyActions, p.saveGroup]);
   }
   const kind = currentKind();
   const size = DECK_SIZE[kind];

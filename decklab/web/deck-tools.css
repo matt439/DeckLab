@@ -1,6 +1,10 @@
 /* The deck page's tools (deck-tools.js): the copy sheet's list, and the play sheet printed from More. */
 textarea.export-copy { width: 100%; font-family: var(--font-mono); }
 .deck-export-status:empty { margin: 0; }
+.deck-other-tests > .deck-section > h2 {
+  scroll-margin-top: calc(var(--focus-clear-top) + var(--s-2));
+  scroll-margin-bottom: calc(var(--focus-clear-bottom) + var(--s-2));
+}
 .print-sheet { display: none; }
 @media print {
   body:has(.print-sheet) > :not(.print-sheet) { display: none !important; }

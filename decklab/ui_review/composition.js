@@ -56,6 +56,62 @@ async function checkLibraryFilters(page, narrow) {
   await page.waitForURL(url => !new URLSearchParams(url.hash.split('?')[1]).has('color'));
 }
 
+async function checkNamedPreview(page) {
+  const target = 'casual/safari-fixture';
+  const label = 'Preview Synthetic home woodland deck';
+  const preview = page.getByText(label, {exact:true}).and(page.locator('.lib-preview'));
+  assert.equal(await preview.count(), 1, 'The deck name is visible on exactly one Preview button');
+  assert.equal(await preview.innerText(), label);
+  assert.equal(await preview.getAttribute('data-id'), target);
+  assert.notEqual(await page.locator('.lib-detail').getAttribute('data-id'), target, 'Another deck starts selected');
+  const layout = await preview.evaluate(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const labelBox = range.getBoundingClientRect(), actionBox = node.getBoundingClientRect();
+    return {
+      labelLines: range.getClientRects().length,
+      labelFits: labelBox.left >= actionBox.left - .5 && labelBox.right <= actionBox.right + .5,
+      controlsFit: [...document.querySelectorAll('.lib-deck-row')].every(row => {
+        const link = row.querySelector('.deck-row').getBoundingClientRect();
+        const button = row.querySelector('.lib-preview').getBoundingClientRect();
+        return (link.right <= button.left || link.bottom <= button.top)
+          && button.right <= row.getBoundingClientRect().right + .5;
+      }),
+    };
+  });
+  assert.deepEqual(layout, {labelLines:1, labelFits:true, controlsFit:true});
+  const previewClicks = [];
+  await page.exposeFunction('fixtureSawPreviewClick', id => { previewClicks.push(id); });
+  await page.evaluate(() => {
+    document.addEventListener('click', event => {
+      const target = event.target.closest('.lib-preview');
+      if (target) window.fixtureSawPreviewClick(target.dataset.id);
+    }, {capture:true});
+  });
+  await preview.click();
+  await page.waitForFunction(() => document.querySelector('.lib-detail')?.dataset.id === 'casual/safari-fixture');
+  assert.deepEqual(previewClicks, [target]);
+  assert.equal(await preview.getAttribute('aria-pressed'), 'true');
+  assert(await preview.evaluate(node => node === document.activeElement), 'Preview keeps its keyboard focus');
+  const route = new URL(page.url()).hash;
+  assert.equal(route.split('?')[0], '#/library');
+  assert.equal(new URLSearchParams(route.split('?')[1]).get('deck'), target);
+  return {label, ...layout, firstSelected:target};
+}
+
+async function checkLibraryRowTitles(page) {
+  const fits = await page.locator('.deck-row-main').evaluateAll(nodes => nodes.length > 1 && nodes.every(node => {
+    const main = node.getBoundingClientRect();
+    const end = node.parentElement.querySelector('.deck-row-end').getBoundingClientRect();
+    const title = node.querySelector('.deck-title');
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    return main.width > 0 && [...range.getClientRects()].every(line => line.right <= main.right + .5)
+      && (main.right <= end.left + .5 || main.bottom <= end.top + .5);
+  }));
+  assert(fits, 'Library titles keep their own text width and do not overlap row availability');
+}
+
 async function measure(page) {
   return page.evaluate(() => {
     const box = node => {
@@ -131,6 +187,8 @@ run('composition', async review => {
         ready:'.box-crit', width:1470, height:830, theme, case:'library-failed' });
     }
   }
+  for (const textScale of [100, 125]) specs.push({name:`library-named-preview-1280-${textScale}`,
+    route:routes.populated_library, ready:'.lib-glance-part', width:1280, height:852, theme:'light', textScale});
   review.report.expected_captures = specs.length;
   review.report.scope = 'Invented populated Commander, casual deck, empty idea and multi-deck library; no final writes, real-art or device acceptance.';
   for (const spec of specs) {
@@ -150,6 +208,7 @@ run('composition', async review => {
       const before = digest(await review.readFixture(context,deckPath));
       await page.goto(review.pageUrl(spec.route,spec.theme), { waitUntil:'domcontentloaded' });
       await page.waitForSelector(spec.ready, { timeout:15000 });
+      if (spec.textScale) await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale}%`; }, spec.textScale);
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(500);
       if(spec.scrollTo) await page.locator(spec.scrollTo).first().evaluate(node => {
@@ -173,7 +232,12 @@ run('composition', async review => {
         });
         assert(wrapped.length && wrapped.every(Boolean), 'Wrapped availability lines clip their leading separators');
       }
-      if(spec.name.startsWith('library-') && spec.width >= 1000 && !spec.case) {
+      if (spec.name.startsWith('library-') && spec.width >= 1000 && !spec.case) {
+        await checkLibraryRowTitles(page);
+        result.libraryRowTitlesFit = true;
+      }
+      if (spec.textScale) result.namedPreview = await checkNamedPreview(page);
+      else if(spec.name.startsWith('library-') && spec.width >= 1000 && !spec.case) {
         const preview = page.getByRole('button', {name:'Preview Synthetic home woodland deck', exact:true});
         await preview.click();
         await page.waitForFunction(() => document.querySelector('.lib-detail')?.dataset.id === 'casual/safari-fixture');

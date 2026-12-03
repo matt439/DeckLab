@@ -229,7 +229,11 @@ button.deck-card { cursor: pointer; }
    with a 1 px --accent-line edge. */
 .deck-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .deck-rows > li { min-width: 0; }
-.lib-deck-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s-1); }
+.lib-deck-row { display: grid; }
+.lib-preview {
+  display: block; justify-self: start; text-align: start; overflow-wrap: anywhere;
+  margin-inline: calc(56px + var(--s-2) + var(--s-3)) var(--s-2);
+}
 .deck-row {
   display: grid; grid-template-columns: 56px minmax(0, 1fr) minmax(0, 120px) minmax(0, 112px); align-items: center; gap: var(--s-3);
   width: 100%; min-height: var(--list-row-h);
@@ -289,6 +293,7 @@ button.deck-row { cursor: pointer; }
 @media (min-width: 2200px) {
   .deck-row { grid-template-columns: 64px minmax(0, 1fr) minmax(0, 180px) minmax(0, 160px); }
   .deck-row-art { width: 64px; height: 44px; }
+  .lib-preview { margin-inline-start: calc(64px + var(--s-2) + var(--s-3)); }
 }
 
 /* The detail pane: the selected deck's overview, sticky under the top bar. */

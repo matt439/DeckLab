@@ -494,10 +494,9 @@ button.edit-card:hover { background: var(--hover); }
 .bar-sub.bar-short { color: var(--warn-text); }
 .bar-warn { padding: var(--s-1) var(--s-2); }
 .bar-checking { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); color: var(--ink-2); }
-.bar-changes { position: relative; display: grid; flex: 1 1 10em; min-width: 0; gap: var(--s-1); line-height: var(--lh-tight); }
+.bar-changes { display: grid; flex: 1 1 10em; min-width: 0; gap: var(--s-1); line-height: var(--lh-tight); }
 .bar-change-count { color: var(--ink-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.bar-compare { justify-self: start; border: 0; background: transparent; color: var(--link); padding: 0; font: inherit; font-size: var(--fs-sm); text-align: start; text-decoration: underline; }
-.bar-compare::after { content: ""; position: absolute; inset: 0; }
+.bar-compare { flex: none; max-width: 100%; }
 table.data.proposal-differences thead th { position: static; }
 .proposal-side-label { display: none; }
 @media (max-width: 599px) {
@@ -527,15 +526,23 @@ table.data.proposal-differences thead th { position: static; }
   .edit-bar .bar-count { flex: 1 1 5em; }
   .edit-bar .bar-changes { flex: 1 1 8em; }
   .bar-add-detail { display: none; }
-  .edit-bar.has-history-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto var(--tap); }
-  .edit-bar.has-history-actions .bar-count { grid-column: 1; grid-row: 1; margin: 0; }
-  .edit-bar.has-history-actions .bar-changes { grid-column: 2; grid-row: 1; }
-  .edit-bar.has-history-actions :is(.bar-checking, .bar-warn) { grid-column: 3; grid-row: 1; max-width: 5.5em; min-width: 0; }
+  .edit-bar.has-history-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto var(--tap);
+    grid-template-areas: "count changes check add" "undo discard save save";
+  }
+  .edit-bar.has-history-actions:has(.bar-compare:not([hidden])) {
+    grid-template-areas: "count changes check add" "compare compare compare compare" "undo discard save save";
+  }
+  .edit-bar.has-history-actions .bar-count { grid-area: count; margin: 0; }
+  .edit-bar.has-history-actions .bar-changes { grid-area: changes; }
+  .edit-bar.has-history-actions :is(.bar-checking, .bar-warn) { grid-area: check; max-width: 5.5em; min-width: 0; }
   .edit-bar.has-history-actions .bar-warn .status { white-space: normal; }
-  .edit-bar.has-history-actions .bar-add { grid-column: 4; grid-row: 1; padding-left: 0; padding-right: 0; }
-  .edit-bar.has-history-actions .bar-undo { grid-column: 1; grid-row: 2; }
-  .edit-bar.has-history-actions .bar-discard { grid-column: 2; grid-row: 2; }
-  .edit-bar.has-history-actions .bar-save-group { grid-column: 3 / 5; grid-row: 2; justify-self: end; }
+  .edit-bar.has-history-actions .bar-add { grid-area: add; padding-left: 0; padding-right: 0; }
+  .edit-bar.has-history-actions .bar-compare { grid-area: compare; }
+  .edit-bar.has-history-actions .bar-undo { grid-area: undo; }
+  .edit-bar.has-history-actions .bar-discard { grid-area: discard; }
+  .edit-bar.has-history-actions .bar-save-group { grid-area: save; justify-self: end; }
 }
 /* Enlarged type needs whole words, whole counts and room to scroll the checks above the controls. */
 @container quick-editor (max-width: 18rem) {

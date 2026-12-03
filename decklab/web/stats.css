@@ -18,7 +18,8 @@
   min-height: var(--tap); padding: 0; border: 0; background: transparent; color: var(--link);
   text-align: start; text-decoration: underline; text-underline-offset: 0.17em; cursor: pointer;
 }
-.analysis-detail, .commander-rules { scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2)); }
+.verdict:has(> .verdict-sources) { padding-inline: var(--s-2); }
+.analysis-detail, .commander-rules, #commander-check-sources { scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2)); }
 .verdict-value { font-size: var(--fs-lg); font-weight: var(--fw-bold); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; }
 .verdict-hint { color: var(--ink-2); font-size: var(--fs-sm); line-height: var(--lh-tight); }
 .verdict .status { margin-top: var(--s-1); }
