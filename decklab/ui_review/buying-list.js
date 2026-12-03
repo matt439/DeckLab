@@ -8,10 +8,14 @@ const FIRST = '2000-04-01-buying-copy';
 const PARTIAL = '2000-04-02-buying-pair';
 const OLD = 'commander/woodland-council';
 
-async function request(page, endpoint, method, action) {
-  const [response] = await Promise.all([page.waitForResponse(r =>
-    new URL(r.url()).pathname === endpoint && r.request().method() === method
-    && (endpoint !== '/api/shopping/combined' || new URL(r.url()).searchParams.has('decks')), {timeout: 10000}), action()])
+async function request(page, endpoint, method, action, selected = null) {
+  // Saving to the queue can leave a combined read for the previous decks in flight.
+  const decks = selected && [...selected].sort().join(',');
+  const [response] = await Promise.all([page.waitForResponse(r => {
+    const url = new URL(r.url());
+    return url.pathname === endpoint && r.request().method() === method
+      && (decks === null || url.searchParams.get('decks')?.split(',').sort().join(',') === decks);
+  }, {timeout: 10000}), action()])
     .catch(error => {throw new Error(method + ' ' + endpoint + ' on ' + new URL(page.url()).hash + ': ' + error.message);});
   const answer = await response.json();
   assert(response.ok(), endpoint + ' ' + response.status() + ' ' + JSON.stringify(answer));
@@ -35,7 +39,7 @@ async function choose(page, selected) {
     await box.setChecked(selected.includes(await box.getAttribute('data-combined-deck')));
   }
   return request(page, '/api/shopping/combined', 'GET', () =>
-    sheet.getByRole('button', {name: 'Show what to buy'}).click());
+    sheet.getByRole('button', {name: 'Show what to buy'}).click(), selected);
 }
 
 function check(plan, selected, missing, incoming) {
@@ -53,7 +57,7 @@ async function inspectList(review, page, profile, incoming, afterArrival = false
   const [a, b] = ids(profile);
   await open(review, page, '#/deck?id=' + encodeURIComponent(a));
   const link = page.getByRole('link', {name: 'Find and buy cards', exact: true});
-  const onlyA = await request(page, '/api/shopping/combined', 'GET', () => link.click());
+  const onlyA = await request(page, '/api/shopping/combined', 'GET', () => link.click(), [a]);
   check(onlyA, [a], 0, 0);
   check(await choose(page, [b]), [b], 0, 0);
   const both = await choose(page, [a, b]);

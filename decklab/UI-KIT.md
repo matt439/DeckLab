@@ -278,9 +278,10 @@ and saved/request order intact. Changed rows use the accent row treatment only
 while no warning/block style applies.
 
 The bar retains change counts, copy deltas, Undo and guarded Discard alongside
-its original controls. Its split Save is one retained group. Phone history
-actions use two rows in the same native focus order; bar height remains measured
-by the Dock. When a Save/check attempt ends, its still-current editor redraws the
+its original controls. Its split Save is one retained group. On phones, **Compare
+lists** has its own full-width row whenever the action is available. The draft
+check status updates in its own row, and the Dock measures the bar height. When a
+Save/check attempt ends, its still-current editor redraws the
 retained bar controls from live draft state, including Undo and Discard after
 blocked, failed or stale reviews. Save blockers precede the proposed changes in
 the review body, so the failure reason leads even a long diff. The same explicit
@@ -396,7 +397,7 @@ picture-column breakpoints and preview/apply contract are unchanged.
 Receipt filters use the shared `.segmented-quiet` variation: the same native
 pressed buttons and selected outline, with no enclosing track. Phone filters
 use the available toolbar width; relative container queries give constrained
-labels two equal columns, or one column under severe text/width constraint. Utilities follow together. The delivery shortcut stays above the individual checks, including mixed orders and whole products. Rebuilding the parts keeps that same shortcut and its confirmation semantics.
+labels two equal columns, or one column under severe text/width constraint. Utilities follow together. The delivery shortcut sits under the delivery heading, before Order details and above the individual checks. An offer to resume a saved check appears before the shortcut. Rebuilding parts retains the same action and its confirmation.
 
 `receipt-bulk.js` (E6-S27) holds the shortcuts for a delivery that came as ordered:
 **Everything arrived as ordered** above the parts and each part's **All N checks
@@ -562,7 +563,7 @@ How it behaves:
 - **From 1000px:** the card with Previous and Next a fixed distance either side of it and the rules panel beside them, the group centred; the panel is as tall as its words, from the card's top. The panel is dark (`--viewer-panel`) on every screen, a one-face card's cost ends its type line, and there's no data-source footnote. The arrow keys, Home and End move between cards, and Escape closes.
 - The cards either side are always drawn and the next two are fetched ahead, so a swipe never waits for its picture. The small image shows at once and the normal one replaces it when it arrives; the viewer offers the `/img/` route's `large` (672px) too, through `srcset` (`viewerLargeUrl`, `viewerSrcset`, `VIEWER_SIZES`), so a big screen gets the sharper one.
 - **Game Changer and combos** (E9-S37, `card-viewer-details.js` `viewerCombosPart`): after the reference links, a `chip chip-outline chip-gc` "Game Changer" from the card's own flag or the answer of GET `/api/cards/combos`, and that answer's collapsed fold of known two-card combos, which reuses the rulings' fold classes. An unread list says "Combos weren't checked", never "None in the list."; a 404 (a token) shows nothing.
-- **Accessibility:** it's a modal `<dialog>`. Focus goes to Close and returns to the trigger afterwards, the change of card is announced ("Card 3 of 15: Name"), and only the current slide is exposed to screen readers. Under `prefers-reduced-motion`, cards change without sliding.
+- **Accessibility:** it's a modal `<dialog>`. Focus goes to Close and returns to the trigger when the dialog closes. Delayed cleanup leaves any fresh page focus in place. The change of card is announced ("Card 3 of 15: Name"), and only the current slide is exposed to screen readers. Under `prefers-reduced-motion`, cards change without sliding.
 
 **Wiring a list.** Give every tile or row on the page the same `viewerGroup`. The group follows page order and skips elements that aren't shown (a folded section, for example), so filters work without extra code.
 
@@ -615,6 +616,8 @@ The head uses a compact library-picture/title row on neutral ground (`deckHeadCo
 The header metadata's `<time>` reads `summary.edited` from `/api/deck`: the actual last recorded deck edit, ISO UTC seconds at the API, a local-device date on the page and a full date/time in its title. Null/invalid dates add no label, and metadata read failure does not block the deck. The timestamp is looked up only after the deck's visibility check, and matches the library's edit metadata.
 
 Analysis leads with the selected list’s verdicts and mana curve. **Opening hands and land drops**, land count, colour sources, card roles and answers come before **Deck tests**. Opening the hand model loads its data for that list. **At the Commander table** follows the tests and keeps the rules, bracket and pregame disclosures together. **More analysis** contains the specialist checks. Keep ownership-dependent details with their inventory permission and show list-quality findings to every reader of the deck, including a collector who owns none of its cards.
+
+**Sources and limits** appears under the Commander **Deck rules** verdict. It opens the existing **About these checks** disclosure and brings its summary into view and focus.
 
 Library tiles and rows open the decklist directly. A separate **Preview** beside each wide-screen row updates the detail pane and keeps keyboard focus on the corresponding preview control. Detail Edit/Open actions sit immediately after identity. From 1000 to 1280px library row names lead and availability/results sit below. Wider rows retain their aligned columns. The detail art is capped at `min(180px, 24dvh)`.
 
@@ -708,6 +711,8 @@ On a saved deck, **Analysis → Deck tests** offers **Test this deck** against t
 
 The **Four-player and XMage tests** disclosure on Commander decks keeps the optional tests together. The pod chooser identifies the starting deck, opponents and game count. **Check this pod** reviews all four lists before **Start** appears. Pod results include the win shares and 25% equal-share reference. On 60-card decks, **XMage cross-check** opens the independent check. It requires a visible, compatible saved opponent. Keep the two engines’ outcomes and unfinished or unsupported games separate. At narrow widths, the score table shows the labelled metrics beneath each simulator without horizontal scrolling and retains its row and column headers for assistive technology.
 
+Opening the advanced tests from their summary scrolls the first new heading into view when necessary. Keyboard focus stays on the summary so Tab can continue into the opened controls.
+
 Keep earlier results reachable from the deck and from saved result links. **Saved change tests** and **Saved one-on-one matchups** load their results when opened. Reading evidence never starts a run. A blocked start uses the reason returned by the simulations policy beside the action. **Administration** holds that policy and the worker limit. An admin’s anonymous stop control for a hidden run carries no deck or player identity.
 
 ### Variant group evidence
@@ -717,6 +722,8 @@ Keep earlier results reachable from the deck and from saved result links. **Save
 ### Outside opponents in the library
 
 Both Commander and 60-card decks use the standard outside benchmark. Keep a result’s scope and coverage with the figure and link its details to the deck’s Analysis. Preserve keyboard focus when asynchronous evidence fills the library.
+
+In the wide library, the separate **Preview** button includes its deck's visible title. It sits beneath the deck link so longer names leave room for the link's availability and results columns.
 
 ### `#shell-status`
 

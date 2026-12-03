@@ -279,7 +279,7 @@ class LibraryShelfTests(_Shelf):
           key("j");
           assert.equal(selected(), "user4/casual/red");
           assert.equal(document.activeElement.dataset.id, "user4/casual/red");
-          assert.equal(button(document.activeElement.parentNode, "Preview").getAttribute("aria-pressed"), "true");
+          assert.equal(button(document.activeElement.parentNode, "Preview Red").getAttribute("aria-pressed"), "true");
           key("k");
           assert.equal(selected(), "casual/gruul");
           assert.equal(document.activeElement.dataset.id, "casual/gruul");

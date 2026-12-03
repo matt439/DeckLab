@@ -196,14 +196,45 @@ run('shopping-queue-cards', async review => {
         await page.locator(`[data-queue-order="${order}"][aria-pressed="true"]`).waitFor();
         await sameNodes(page, originals, true); geometry(await metrics(page));
       }
-      await move.focus(); result.density_identity = [];
-      for (const width of [1000, 1440, spec.width < 1000 ? spec.width : 393]) {
-        await page.setViewportSize({width, height: 1000}); await page.waitForTimeout(100);
-        result.density_identity.push({width, rows: await sameNodes(page, originals, width < 1000)});
-        geometry(await metrics(page));
-        assert.equal(await page.evaluate(originals => document.activeElement === originals.find(row => row.id === '1').move, originals), true,
-          'Density change lost the original focused Move control');
+      const repeatResize = spec.root200 && spec.width === 600;
+      if (repeatResize) {
+        await activate(page, first.locator('.card-row'), true);
+        await viewer.waitFor();
+        // Move gets focus after the native close but before the viewer's queued close event.
+        result.move_during_viewer_close = await viewer.getByRole('button', {name: 'Close', exact: true})
+          .evaluate((close, originals) => {
+            const {move} = originals.find(row => row.id === '1');
+            const dialog = close.closest('dialog');
+            return new Promise(resolve => {
+              dialog.addEventListener('close', () => resolve(document.activeElement === move), {once: true});
+              close.click();
+              move.focus();
+            });
+          }, originals);
+        assert.equal(result.move_during_viewer_close, true, 'Viewer close took focus back from Move');
+      } else await move.focus();
+      const originalMoveFocused = () => page.evaluate(originals =>
+        document.activeElement === originals.find(row => row.id === '1').move, originals);
+      assert.equal(await originalMoveFocused(), true, 'Move must be focused before resizing');
+      result.density_identity = [];
+      for (let cycle = 1; cycle <= (repeatResize ? 3 : 1); cycle++) {
+        for (const width of [1000, 1440, spec.width < 1000 ? spec.width : 393]) {
+          await page.setViewportSize({width, height: 1000}); await page.waitForTimeout(100);
+          const rows = await sameNodes(page, originals, width < 1000);
+          geometry(await metrics(page));
+          const moveFocused = await originalMoveFocused();
+          result.density_identity.push({cycle, width, rows, moveFocused});
+          assert.equal(moveFocused, true, `Density change to ${width}px lost the original focused Move control`);
+        }
       }
+      await page.keyboard.press('Enter');
+      const chooser = first.getByRole('menu');
+      await chooser.waitFor({state: 'visible'});
+      result.move_after_resize = await chooser.getByRole('menuitem').allTextContents();
+      assert.deepEqual(result.move_after_resize, ['Waiting for stock', 'Waiting for reprint', 'Deferred', 'Long-term plan']);
+      await page.keyboard.press('Escape');
+      assert.equal(await chooser.isVisible(), false);
+      assert.equal(await originalMoveFocused(), true, 'Closing the category chooser must return to the original Move');
       assert.equal(await page.locator('[data-queue-order="shop"]').getAttribute('aria-pressed'), 'true');
       result.saved_reply_unchanged = await page.evaluate(async expected =>
         JSON.stringify(await (await fetch('/api/shopping')).json()) === expected, source);

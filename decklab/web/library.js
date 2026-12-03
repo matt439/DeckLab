@@ -528,8 +528,8 @@ function statusRows(decks, ctx) {
       el("span", { class: "lib-status-count", text: String(group.length) })) : null,
     el("ul", { class: "deck-rows", "aria-label": words || "Other decks" },
       sortDecks(group, ctx.sort).map((d) => el("li", { class: ctx.picking ? null : "lib-deck-row" }, deckRow(d, ctx),
-        ctx.picking ? null : el("button", { type: "button", class: "btn btn-quiet btn-inline lib-preview", text: "Preview",
-          "data-id": d.id, "aria-label": `Preview ${d.title}`, "aria-controls": "lib-selected-deck",
+        ctx.picking ? null : el("button", { type: "button", class: "btn btn-quiet btn-inline lib-preview",
+          text: `Preview ${d.title}`, "data-id": d.id, "aria-controls": "lib-selected-deck",
           "aria-pressed": String(ctx.selected === d.id),
           onclick: () => ctx.select(d.id, ".lib-preview") }))))));
 }

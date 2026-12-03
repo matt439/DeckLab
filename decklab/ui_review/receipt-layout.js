@@ -7,15 +7,16 @@ const { run } = require('./common.js');
 function matrix(smoke) {
   const result=[];
   for(const theme of ['light','dark']) {
-    const add=(width,height,root200=false,coarse=width<1000,parcel='receipt') => result.push({
-      width,height,root200,coarse,theme,parcel,
-      name:`${parcel}-${width}x${height}${root200?'-root200':''}-${coarse?'coarse':'fine'}-${theme}` });
+    const add=(width,height,textScale=100,coarse=width<1000,parcel='receipt') => result.push({
+      width,height,textScale,coarse,theme,parcel,
+      name:`${parcel}-${width}x${height}${textScale===100?'':`-root${textScale}`}-${coarse?'coarse':'fine'}-${theme}` });
     for(const width of (smoke?[393]:[320,393,600,820,1440])) add(width,width===820?1106:width>=1000?900:700);
-    for(const width of [320,600]) add(width,700,true);
-    if(!smoke) add(740,360,false,false);
-    for(const parcel of ['large_receipt','split_receipt']) {
-      for(const width of (smoke?[393]:[393,820])) add(width,width===820?1106:700,false,true,parcel);
-    }
+    for(const width of [320,600]) add(width,700,200);
+    if(!smoke) add(740,360,100,false);
+    add(393,852,100,true,'large_receipt');
+    add(393,852,125,true,'large_receipt');
+    add(393,700,100,true,'split_receipt');
+    if(!smoke) for(const parcel of ['large_receipt','split_receipt']) add(820,1106,100,true,parcel);
   }
   return result;
 }
@@ -35,6 +36,7 @@ async function measure(page) {
     return {innerWidth,innerHeight,scrollY,rootFont:getComputedStyle(document.documentElement).fontSize,
       documentOverflow:document.documentElement.scrollWidth>document.documentElement.clientWidth,
       bar:box(bar),toolbar:box(document.querySelector('.rcpt-toolbar')),grid:box(document.querySelector('.rcpt-grid')),
+      exactShortcut:box(document.querySelector('.rcpt-everything')),orderDetails:box(document.querySelector('.rcpt-order-details summary')),
       checks:[...document.querySelectorAll('.rcpt-tick')].map(node=>({...box(node),checked:node.checked})),
       parts:[...document.querySelectorAll('.rcpt-arrived input')].map(node=>node.checked),
       date:box(document.querySelector('.rcpt-date')),primary:box(document.querySelector('.rcpt-bar .btn-primary')),
@@ -48,6 +50,10 @@ async function shot(review,page,result,suffix) {
   const file=`${result.spec.name}-${suffix}.png`;
   await page.screenshot({path:path.join(review.out,file),fullPage:false,animations:'disabled'});
   result.screenshots.push(file);
+}
+
+async function setTextScale(page,{textScale}) {
+  if(textScale!==100) await page.evaluate(scale=>{document.documentElement.style.fontSize=`${scale}%`;},textScale);
 }
 
 async function checkCase(review,page,result,context) {
@@ -68,11 +74,37 @@ async function checkCase(review,page,result,context) {
   const savedBefore=await review.readFixture(context,api);
   const parts=page.locator('.rcpt-arrived input');
   const exact=page.getByRole('button',{name:'Everything arrived as ordered',exact:true});
-  assert(await exact.evaluate(node=>node.closest('.rcpt-everything-bar')===node.closest('.rcpt-board').firstElementChild));
+  assert.equal(await exact.count(),1,'The delivery shortcut was missing or repeated');
+  assert(await exact.evaluate(node=>node.closest('.rcpt-page-head')&&!node.closest('details, .rcpt-board, .rcpt-bar')));
+  const phoneParcel=result.spec.parcel==='large_receipt'&&result.spec.width===393;
+  if(phoneParcel) {
+    await page.evaluate(()=>scrollTo(0,0));
+    const layout=await measure(page),{exactShortcut,orderDetails,shellTop,shellBottom}=layout;
+    assert.equal(layout.rootFont,`${16*result.spec.textScale/100}px`);
+    assert(exactShortcut.centerReceivesPointer&&exactShortcut.height>=44,'Shortcut is obscured or too small');
+    assert(exactShortcut.y>=shellTop.bottom&&exactShortcut.bottom<=Math.min(orderDetails.y,shellBottom.y),
+      'Shortcut must be visible in the header before Order details at first load');
+    assert(exactShortcut.x>=0&&exactShortcut.right<=layout.innerWidth&&!layout.documentOverflow);
+    result.initialShortcut=exactShortcut;
+    await shot(review,page,result,'initial-shortcut');
+  }
   await click(exact,'open exact delivery shortcut');
   const bulk=page.getByRole('dialog',{name:'Everything arrived as ordered?',exact:true});
   await click(bulk.getByRole('button',{name:'Cancel',exact:true}),'close exact delivery shortcut');
   assert.equal(await page.locator('.rcpt-tick:checked, .rcpt-arrived input:checked').count(),0);
+  if(phoneParcel) {
+    assert(await exact.evaluate(node=>node===document.activeElement),'Cancel did not return focus to the shortcut');
+    await exact.press('Enter');
+    await click(bulk.getByRole('button',{name:'Tick everything',exact:true}),'confirm exact delivery checks');
+    await exact.waitFor({state:'hidden'});
+    assert.equal(await page.locator('.rcpt-tick:checked').count(),savedBefore.components[0].rows.length);
+    assert.equal(await page.getByRole('dialog',{name:'Record this arrival?'}).count(),0);
+    assert.deepEqual(await review.readFixture(context,api),savedBefore,'Exact delivery recorded without review');
+    result.shortcutCheckedOnly=true;
+    await page.reload({waitUntil:'domcontentloaded'});
+    await setTextScale(page,result.spec);
+    await click(page.getByRole('button',{name:'Start again',exact:true}),'reset the local exact delivery check');
+  }
   for(let n=0;n<await parts.count();n++) await click(parts.nth(n),`select arrived part ${n+1}`,'Space');
   if(result.spec.parcel==='split_receipt') {
     assert.equal(await parts.count(),2,'Multipart fixture is missing a part');
@@ -166,7 +198,7 @@ async function checkCase(review,page,result,context) {
   const draftBefore=await page.evaluate(()=>Object.entries(localStorage)
     .filter(([key])=>key.startsWith('decklab.receipt:')).map(([key,value])=>[key,JSON.parse(value)]));
   await page.reload({waitUntil:'domcontentloaded'});
-  if(result.spec.root200) await page.evaluate(()=>{document.documentElement.style.fontSize='200%';});
+  await setTextScale(page,result.spec);
   await page.getByRole('button',{name:'Resume your check',exact:true}).waitFor({state:'visible'});
   await click(page.getByRole('button',{name:'Resume your check',exact:true}),'resume local check after reload');
   assert(await first.isChecked(),'Reload/resume lost the first checked part');
@@ -188,7 +220,7 @@ function innerHeightFor(result) {return result.keyboardFocus.innerHeight;}
 async function openReceipt(review, page, spec) {
   const target=review.config.ready.routes[spec.parcel];
   await page.goto(review.pageUrl('/#/shopping?view=orders',spec.theme),{waitUntil:'domcontentloaded'});
-  if(spec.root200) await page.evaluate(()=>{document.documentElement.style.fontSize='200%';});
+  await setTextScale(page,spec);
   const href=target.slice(target.indexOf('#'));
   const link=page.locator(`a.shop-receive[href="${href}"]`);
   await link.waitFor({state:'visible'});

@@ -256,11 +256,14 @@ class ReceiptBulkTests(unittest.TestCase):
         self.run_js("""
           const single = fresh(delivery()), button = single.everything, wrapper = single.everythingBar;
           const before = rcptRequestKey(single);
-          assert.equal(wrapper.parentNode, single.board);assert.equal(single.board.children[0], wrapper);
+          const head = main.querySelector('.rcpt-page-head');
+          assert.equal(wrapper.parentNode, head);
+          assert(head.children.indexOf(single.resume) < head.children.indexOf(wrapper));
+          assert(head.children.indexOf(wrapper) < head.children.indexOf(head.querySelector('.rcpt-order-details')));
           rcptDrawBoard(single);rcptSync(single);
           assert.equal(single.everything, button);assert.equal(single.everythingBar, wrapper);
           assert.equal(main.querySelectorAll('.rcpt-everything').length, 1);
-          assert.equal(wrapper.parentNode, single.board);assert.equal(single.board.children[0], wrapper);
+          assert.equal(wrapper.parentNode, head);
           button.click();[...document.body.querySelectorAll('button')].find(b => b.textContent === 'Cancel').click();
           await settle();assert.equal(rcptRequestKey(single), before);
           button.click();await confirm();assert(single.comps[0].rows.every(row => row.ticked));
@@ -268,7 +271,7 @@ class ReceiptBulkTests(unittest.TestCase):
 
           // The same shortcut must remain reachable while every part of a mixed order is switched off.
           const several = fresh();assert(several.comps.every(comp => !comp.selected));
-          assert.equal(several.everythingBar.parentNode, several.board);
+          assert.equal(several.everythingBar.parentNode, main.querySelector('.rcpt-page-head'));
           assert(several.comps.every(comp => !comp.section.contains(several.everything)));
           rcptDrawBoard(several);rcptSync(several);
           assert.equal(main.querySelectorAll('.rcpt-everything').length, 1);
@@ -280,7 +283,7 @@ class ReceiptBulkTests(unittest.TestCase):
             product:{name:'Fixture product'},items:[{name:'Alpha',set:'tst',collector_number:'1',
               finish:'nonfoil',quantity:'1',section:'deck'}],pictures:[null],decks:null}];
           const product = fresh(data);
-          assert.equal(product.everythingBar.parentNode, product.board);
+          assert.equal(product.everythingBar.parentNode, main.querySelector('.rcpt-page-head'));
           assert(!product.comps[0].section.contains(product.everything));
           assert(product.everythingBar.hidden); // Its only part is selected; its storage choice stays explicit.
           product.everything.click();await settle();assert(!document.body.querySelector('dialog'));

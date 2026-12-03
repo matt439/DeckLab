@@ -665,9 +665,10 @@ async function reviewManaSwap(review, report, {width, height, large = false}) {
   }
 }
 
-async function reviewCommanderDisclosures(review, report, {width, height, large = false, profile}) {
+async function reviewCommanderDisclosures(review, report, {width, height, textScale = 100, profile}) {
   review.select(profile);
-  const context = await review.context({width, height, coarse: true, theme: large ? 'dark' : 'light'});
+  const theme = textScale === 200 ? 'dark' : 'light';
+  const context = await review.context({width, height, coarse: true, theme});
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(8500);
@@ -677,15 +678,52 @@ async function reviewCommanderDisclosures(review, report, {width, height, large 
     assert(cardData.stats.commander.legality.banned.some(card => card.name === 'Black Lotus'));
     assert.deepEqual(cardData.stats.commander.bracket.game_changers.map(card => card.name), ['Farewell']);
     assert.equal(cardData.stats.commander.bracket.minimum, 3);
-    await page.goto(review.pageUrl('#/deck?id=' + COMMANDER_REVIEW, large ? 'dark' : 'light'));
-    if (large) await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await page.goto(review.pageUrl('#/deck?id=' + COMMANDER_REVIEW, theme));
+    await page.evaluate(percent => { document.documentElement.style.fontSize = `${percent}%`; }, textScale);
     await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
     const table = page.locator('.commander-readiness');
     await table.getByRole('heading', {name: 'At the Commander table', exact: true}).waitFor();
     assert.match(await table.locator('.commander-brackets').innerText(), /Bracket 2.*Bracket 3/s);
     assert.match(await table.locator('.commander-brackets').innerText(), /Above the declared aim/);
+    const verdict = page.locator('#sec-stats .verdict-strip');
+    const originalVerdict = await verdict.innerText();
+    const deckRules = verdict.locator('.verdict').filter({hasText: 'Deck rules'});
+    const shortcut = deckRules.getByRole('button', {name: 'Sources and limits', exact: true});
+    const about = table.locator(':scope > .commander-about');
+    const sourceHeading = about.locator(':scope > summary');
+    assert.equal(await shortcut.getAttribute('aria-controls'), await about.getAttribute('id'));
+    assert.equal(await about.evaluate(node => node.open), false);
+    const shortcutLayout = await shortcut.evaluate(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return {
+        label_lines: range.getClientRects().length,
+        label_width: range.getBoundingClientRect().width,
+        button_width: node.getBoundingClientRect().width,
+        tile_width: node.parentElement.getBoundingClientRect().width,
+      };
+    });
+    if (width === 393) assert.equal(shortcutLayout.label_lines, 1, JSON.stringify(shortcutLayout));
+    const route = page.url();
+    await shortcut.press('Enter');
+    const sourcesCheck = await sourceHeading.evaluate(node => {
+      const box = node.getBoundingClientRect();
+      return {
+        open: node.parentElement.open,
+        focused: document.activeElement === node,
+        heading_top: box.top,
+        viewport_height: innerHeight,
+        heading_unobscured: node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)),
+      };
+    });
+    assert(sourcesCheck.open && sourcesCheck.focused && sourcesCheck.heading_unobscured);
+    assert.equal(await verdict.innerText(), originalVerdict);
+    assert.equal(page.url(), route);
+    assert.match(await about.innerText(), /Scryfall card data.*Commander Spellbook/s);
+    await sourceHeading.press('Enter');
+    assert.equal(await about.evaluate(node => node.open), false);
     if (profile === 'matt') {
-      await page.locator('.verdict-strip').getByRole('button', {name: 'Deck rules', exact: true}).press('Enter');
+      await verdict.getByRole('button', {name: 'Deck rules', exact: true}).press('Enter');
       assert(await table.locator('.commander-rules[open] > summary').evaluate(node => node === document.activeElement));
       await table.locator('.commander-rules > summary').press('Enter');
     }
@@ -695,14 +733,13 @@ async function reviewCommanderDisclosures(review, report, {width, height, large 
     assert.match(await rules.innerText(), /Banned.*Black Lotus/is);
     const heading = rules.getByRole('heading', {name: 'Commander rules', exact: true});
     assert(await heading.evaluate(node => node === document.activeElement), 'Review rules should focus the detailed check');
-    await page.screenshot({path: path.join(review.out, `commander-rules-${width}.png`)});
+    await page.screenshot({path: path.join(review.out, `commander-rules-${width}-${textScale}.png`)});
     const effects = table.locator('summary').filter({hasText: /^What opponents will face/});
     await effects.press('Enter');
     const list = table.locator('details[open]').filter({has: page.locator('#commander-effects')}).last();
     await list.getByRole('button', {name: 'Farewell', exact: true}).waitFor();
     assert.match(await list.innerText(), /Game Changers:\s*Farewell/);
-    const about = table.locator('.commander-about').last();
-    await about.locator(':scope > summary').click();
+    await sourceHeading.click();
     assert.match(await about.innerText(), /Scryfall card data.*Commander Spellbook/s);
     const source = about.getByRole('link', {name: 'Commander brackets and Game Changers', exact: true});
     assert.equal(new URL(await source.getAttribute('href')).hostname.replace(/^www\./, ''), 'magic.wizards.com');
@@ -710,8 +747,9 @@ async function reviewCommanderDisclosures(review, report, {width, height, large 
     if (profile === 'matt') await night.getByText(/Fixture Commander night/).waitFor();
     else assert.equal(await night.count(), 0, 'The public deck leaked the household venue');
     assert(await table.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-    await page.screenshot({path: path.join(review.out, `commander-disclosures-${width}.png`)});
-    report.commander_disclosures.push({width, large, profile, banned_card: 'Black Lotus', game_changer: 'Farewell'});
+    await page.screenshot({path: path.join(review.out, `commander-disclosures-${width}-${textScale}.png`)});
+    report.commander_disclosures.push({width, textScale, profile, banned_card: 'Black Lotus', game_changer: 'Farewell',
+      sources_shortcut: {...sourcesCheck, ...shortcutLayout, verdict_preserved: true}});
   } finally {
     await context.close();
   }
@@ -738,7 +776,8 @@ run('deck-evaluation', async review => {
     if (!review.options.smoke) await reviewManaSwap(review, report, {width: 320, height: 700, large: true});
     await reviewCommanderDisclosures(review, report, {width: 393, height: 852, profile: 'matt'});
     if (!review.options.smoke) {
-      await reviewCommanderDisclosures(review, report, {width: 320, height: 700, large: true, profile: 'user2'});
+      await reviewCommanderDisclosures(review, report, {width: 393, height: 852, textScale: 125, profile: 'matt'});
+      await reviewCommanderDisclosures(review, report, {width: 320, height: 700, textScale: 200, profile: 'user2'});
       review.select('matt');
     }
     const home = await readDeck(review, context, HOME);

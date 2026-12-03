@@ -1,5 +1,15 @@
 # Deck Lab: history
 
+## Fix the Percept UI review findings (2026-12-03)
+
+The purchase queue keeps the original **Move** button focused through density changes. A card viewer that finishes closing leaves the newly focused control in place. Enter still opens the category chooser for the same queue row. [E5-S45](design/stories.md#e5-s45)
+
+Quick edit gives **Compare lists** a dedicated phone row that holds its position during draft checks. Commander Analysis lets players open and focus **About these checks** from **Sources and limits** beside the rules verdict. Opening **Four-player and XMage tests** reveals its first heading and leaves keyboard focus on the summary.
+
+Wide Library rows name the deck in each **Preview** action. The named button sits below the deck link so the title, availability and results keep their room. **Everything arrived as ordered** appears below the delivery heading and leads through the usual check, review and recording steps.
+
+The matched Percept runs qualified all 36 episodes per layout with independent browser checks. Nine strict-console Chromium suites and all four guarded Windows fixture shards passed. The follow-up records the remaining limited-profile misses, including three misses on longer Library cues. [Review and before-and-after verification](design/percept-ui-review-2026-12-03.md#follow-up-verification)
+
 ## Branch review fixes (2026-12-03)
 
 A public deck reader gets a general warning when archived deck text cannot be read. The owning collection can still see the diagnostic. Draft recovery checks that the signed-in account matches the account that opened Help, and History can replace an unreadable device draft after the collector confirms.
