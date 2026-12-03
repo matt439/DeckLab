@@ -48,6 +48,18 @@ The local Percept follow-up folder `artifacts/decklab-percept-fix-validation/` h
 
 The Buying-list test now waits for the reviewed deck selection's response. A replay on the original application reproduced its test failure by delivering the earlier pair's response before the requested single deck's response. With the deck selection matched, the reordered replay and the full Buying-list walkthrough passed. The final walkthrough receipt is `percept-verified-buying-list-waiter-fixed`. [Buying-list browser assertions](../ui_review/buying-list.js)
 
+## Review the first entry point (4 December)
+
+The December 1 simplification retired the standalone **Simulate** page, previously **Testing**, in `91eca29`. The benchmark had been relabelled **Test this deck**. The December 2 ordering change in `6dc8d3a` placed the entire **Deck tests** disclosure after the mana and role checks, grouping the rank 5 benchmark with specialized tests. The browser walkthrough used the disclosure's known selector, and the composition test required its position after the checks. In the Percept baseline, the disclosure began 1753 CSS px down at 393 × 852 and 2003 px down at 125% text. Seven of twelve synthetic policy trials missed it, although the independent browser control opened it. The December 3 follow-up addressed the secondary simulator disclosure. [Workflow ranks](feature-inventory.md#features-by-importance) · [Benchmark walkthrough](../ui_review/deck-benchmark.js) · [Composition checks](../ui_review/composition.js)
+
+**Forge gauntlet** now opens the estimate and moves focus to the gauntlet from the top of Analysis. The browser case starts at the Cards tab with the disclosure closed. In Chromium the named button was fully visible at y=332 on a 393 × 852 viewport at 125% text and y=457 on a 1280 × 900 viewport at 100%. Only the separate **Start Forge gauntlet** action sent a start request. Use the normal landing state when reviewing whether an entry is discoverable. A fixture that opens the expected menu or disclosure in advance can check the workflow after entry. [Benchmark walkthrough](../ui_review/deck-benchmark.js)
+
+| Workflow | Remaining entry-point finding |
+| --- | --- |
+| Commander pregame disclosures (#7) | The same ordering change removed the top **At the Commander table** shortcut. **What opponents will face** stays below the checks and tests, while the top **Sources and limits** action opens the check references. In the baseline, the pregame disclosure started 2170 CSS px down on the reviewed phone and 2557 px down at 125% text. [Analysis](../web/stats.js) · [Commander table](../web/commander-readiness.js) |
+| Scan or import collection cards (#10) | The visible **Add a card** action opens single-card entry. Batch intake starts under **Collection tools → Scan or import…**. The Percept intake scenario started with Collection tools open, so it did not measure that first choice. [Collection actions](../web/collection.js) · [Intake walkthrough](../ui_review/first-use.js) |
+| Read land-count details (#4) | The top Lands verdict links to **Land count** when the count is off target or incomplete. For a healthy count the detail is further down Analysis. In the baseline, eight of twelve synthetic policy trials missed the detail. [Lands verdict](../web/stats.js) |
+
 ## Reproduce from Percept
 
 Use the Percept commit above and a local Deck Lab checkout with [headless review prerequisites](../ui_review/README.md), plus Percept's contract dependencies. The launcher archives the reviewed Deck Lab revision and starts disposable synthetic data. Run from the Percept checkout. This example assumes sibling checkouts and a Windows Deck Lab virtual environment.

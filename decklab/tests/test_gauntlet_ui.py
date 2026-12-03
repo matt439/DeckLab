@@ -1,4 +1,4 @@
-"""The deck page's "Test this deck" section (web/gauntlet.js) through its real renderers over an isolated
+"""The deck page's Forge gauntlet (web/gauntlet.js) through its real renderers over an isolated
 Node DOM: the missing catalogue's command, the standard benchmark, archived samples, the groups and opponents, and a
 run's poll and Stop. Every answer is a fixture; no live server, network, configuration, database or simulation
 is used.
@@ -68,6 +68,24 @@ class GauntletUiTests(unittest.TestCase):
           assert.equal(parseHash().params.get('tab'), 'analysis');
         """)
 
+    def test_analysis_shortcut_opens_the_gauntlet_without_starting_a_run(self):
+        self.run_js("""
+          answers=[base()];const jumps=[];jumpTo=id=>jumps.push(id);
+          open('#/deck?id=casual%2Ftest');tab('analysis').click();await settle();
+          const analysis=panel('analysis'), shortcut=buttonText(analysis,'Forge gauntlet');
+          assert(shortcut);
+          assert(!analysis.querySelector('#sec-gauntlet'));
+          assert(!calls.some(path=>path.startsWith('/api/gauntlet?')));
+          shortcut.click();await settle();
+          const section=analysis.querySelector('#sec-gauntlet');
+          assert(analysis.querySelector('.deck-tests').open);
+          assert(buttonText(section,'Start Forge gauntlet'));
+          same(jumps,['sec-gauntlet']);
+          assert.equal(parseHash().params.get('part'),'gauntlet');
+          assert.equal(calls.filter(path=>path.startsWith('/api/gauntlet?')).length,1);
+          assert.equal(writes.length,0);
+        """)
+
     def test_only_the_selected_deck_shows_its_test_results_after_navigation(self):
         self.run_js("""
           const pending = new Map();
@@ -103,7 +121,7 @@ class GauntletUiTests(unittest.TestCase):
           const node=await draw();
           assert(node.textContent.includes('There are no popular 60-card decks on the PC yet.'));
           assert.equal(node.querySelector('code').textContent,'python -m decklab.lib.forge gauntlet build --format constructed');
-          assert(!buttonText(node,'Start benchmark'));
+          assert(!buttonText(node,'Start Forge gauntlet'));
           assert.equal(calls.length,1);assert(calls[0].startsWith('/api/gauntlet?id=casual%2Ftest&version=target'));
           assert.equal(writes.length,0);
           // Anyone but an admin gets no command (the server gives none).
@@ -144,7 +162,7 @@ class GauntletUiTests(unittest.TestCase):
           assert(node.textContent.includes('No games against popular decks yet.'));
           assert(node.textContent.includes('3 opponents · 300 new games · about 3–5 minutes.'));
           assert.equal(buttonText(node,'100').getAttribute('aria-pressed'),'true');
-          const play=buttonText(node,'Start benchmark');assert(play&&!play.disabled);
+          const play=buttonText(node,'Start Forge gauntlet');assert(play&&!play.disabled);
           play.click();await settle();
           assert.equal(writes.length,1);assert.equal(writes[0].path,'/api/gauntlet/run');
           same(writes[0].body,{id:'casual/test',version:'target',budget:'fixed:100',expected_card_sha:sha,
@@ -197,7 +215,7 @@ class GauntletUiTests(unittest.TestCase):
           buttonText(node,'Stop').click();await settle();
           assert.equal(asked,1);assert.equal(writes.at(-1).path,'/api/gauntlet/stop');
           same(writes.at(-1).body,{id:'casual/test',version:'target',stop_handle:handle});
-          assert(buttonText(node,'Start benchmark'));
+          assert(buttonText(node,'Start Forge gauntlet'));
         """)
 
     def test_no_stop_without_the_right_and_late_answers_leave_another_page_alone(self):
@@ -280,12 +298,12 @@ class GauntletUiTests(unittest.TestCase):
           answers=[base()];
           open('#/deck?id=casual%2Ftest&v=target&tab=analysis&part=gauntlet');await settle();
           const evidence=()=>panel('analysis').querySelector('#sec-gauntlet');
-          assert.equal(evidence().querySelector('h2').textContent, 'Test this deck');
+          assert.equal(evidence().querySelector('h2').textContent, 'Forge gauntlet');
           assert(!panel('analysis').querySelector('#sec-pod'));
           clear(main);location.hash='#/deck?id=commander%2Ftest&v=target&tab=analysis&part=gauntlet';
           const page=makePage();page.summary={...page.summary,id:'commander/test',kind:'commander'};
           drawDeck(page,deckViewOf(parseHash().params));await settle();
-          assert.equal(evidence().querySelector('h2').textContent, 'Test this deck');
+          assert.equal(evidence().querySelector('h2').textContent, 'Forge gauntlet');
           assert(panel('analysis').querySelector('#sec-pod'));
           assert.equal(writes.length,0);
         """)
@@ -374,7 +392,7 @@ class GauntletUiTests(unittest.TestCase):
           const node=main.querySelector('#sec-gauntlet');
           assert(node.textContent.includes('Results for an earlier opponent sample.'));
           assert(node.textContent.includes('Some Precon'));assert(node.textContent.includes('300 games'));
-          assert(!buttonText(node,'Start benchmark'));assert(!node.textContent.includes('Try a change against this sample'));
+          assert(!buttonText(node,'Start Forge gauntlet'));assert(!node.textContent.includes('Try a change against this sample'));
           assert.equal(writes.length,0);
           answers=[base({standard:{...std,id:'sample:0123456789ab'},is_standard:true})];
           buttonText(node,'Back to the standard sample').click();await settle();
@@ -421,7 +439,7 @@ class GauntletUiTests(unittest.TestCase):
           assert.equal(time().textContent,'This run: 3 opponents · 1,200 new games · about 20–40 minutes.');
           buttonText(node,'200').click();
           assert.equal(time().textContent,'Nothing new to play: every opponent has these games.');
-          const start=buttonText(node,'Start benchmark');
+          const start=buttonText(node,'Start Forge gauntlet');
           assert(start.disabled);start.click();await settle();assert.equal(writes.length,0);
           buttonText(node,'100').click();assert(!start.disabled);
           // Without the server's overnight flag, the minutes over overnight_minutes still say it.
@@ -459,7 +477,7 @@ class GauntletUiTests(unittest.TestCase):
           assert(!node.querySelector('.flag'));assert(!node.querySelector('.is-good'));
           // Nothing plays by itself; Play is the usual button.
           flushTimers();await settle();assert.equal(writes.length,0);
-          buttonText(node,'Start benchmark').click();await settle();
+          buttonText(node,'Start Forge gauntlet').click();await settle();
           assert.equal(writes.length,1);assert.equal(writes[0].path,'/api/gauntlet/run');
         """)
 

@@ -8,7 +8,7 @@ It runs on a Windows or Linux server PC and is used from phones, tablets and bro
 
 - **Decks.** Open **Cards** to edit the saved list, check current availability or review its physical box. Open **Analysis** to see how the deck works, even with an empty collection. Compare a proposed edit with the saved list, keep it as a separate idea, or revisit an earlier revision.
 - **Collection and buying.** Choose one or more decks and copy the cards your collection is missing. Each physical copy counts once across the decks. Home can also queue purchases, record orders and check in the printings as they arrive.
-- **Deck tests.** From **Analysis**, test a deck against standard outside opponents in Forge, compare a proposed edit in paired games, or choose a four-player Commander pod. With XMage installed, cross-check a 1v1 matchup on the same saved lists and read each engine’s result separately.
+- **Deck tests.** Choose **Forge gauntlet** at the top of **Analysis** to test a saved deck against standard outside opponents. In **Deck tests**, compare a proposed edit in paired games or choose a four-player Commander pod. With XMage installed, cross-check a 1v1 matchup on the same saved lists and read each engine’s result separately.
 - **Privacy and roles:** spaces, admin and member roles, and an audit trail of every change, checked on the server for every request.
 
 ## Where to read more

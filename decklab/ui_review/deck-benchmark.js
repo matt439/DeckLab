@@ -131,7 +131,8 @@ async function deckBenchmark(review, context, id, profile) {
       writes.push('resume');
       return route.fulfill({json: {complete: true}});
     });
-    await page.setViewportSize({width: 820, height: 1000});
+    const phone = profile !== 'matt';
+    await page.setViewportSize(phone ? {width: 393, height: 852} : {width: 1280, height: 900});
     if (profile === 'matt') {
       await page.goto(review.pageUrl('#/matchups'));
       await page.waitForURL(url => url.hash.startsWith('#/library'));
@@ -144,12 +145,28 @@ async function deckBenchmark(review, context, id, profile) {
       await page.locator('.deck-tests[open] #sec-matchups').waitFor();
     }
     await page.goto(review.pageUrl('#/deck?id=' + encodeURIComponent(id)), {waitUntil: 'domcontentloaded'});
+    if (phone) await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
     await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
-    await page.locator('.deck-tests > summary').click();
+    const shortcut = page.getByRole('button', {name: 'Forge gauntlet', exact: true});
+    await shortcut.waitFor();
+    const firstView = await shortcut.evaluate(button => {
+      const {top, bottom} = button.getBoundingClientRect();
+      const tabsBottom = document.querySelector('.deck-tabs').getBoundingClientRect().bottom;
+      const tabbar = document.getElementById('tabbar');
+      const viewportBottom = tabbar?.getClientRects().length ? tabbar.getBoundingClientRect().top : innerHeight;
+      return {top, bottom, tabsBottom, viewportBottom};
+    });
+    assert(firstView.top >= firstView.tabsBottom && firstView.bottom <= firstView.viewportBottom,
+      `Forge gauntlet must be visible in the first Analysis view: ${JSON.stringify(firstView)}`);
+    assert.equal(await page.locator('.deck-tests[open]').count(), 0);
+    await shortcut.click();
     await page.waitForURL(url => new URLSearchParams(url.hash.split('?')[1]).get('part') === 'gauntlet');
     const tests = page.locator('.deck-tests[open]');
     const duel = tests.locator('#sec-gauntlet');
-    await duel.getByRole('heading', {name: 'Test this deck'}).waitFor();
+    await duel.getByRole('heading', {name: 'Forge gauntlet', exact: true}).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'sec-gauntlet');
+    assert.deepEqual(writes, []);
+    if (phone) await page.setViewportSize({width: 820, height: 1000});
     const edit = tests.getByRole('link', {name: 'Test a proposed change', exact: true});
     const editURL = new URLSearchParams((await edit.getAttribute('href')).split('?')[1]);
     assert.equal(editURL.get('id'), id);
@@ -157,7 +174,7 @@ async function deckBenchmark(review, context, id, profile) {
     await page.waitForURL(url => url.hash.startsWith('#/edit?'));
     await page.locator('.edit-page').waitFor();
     await page.goBack();
-    await duel.getByRole('heading', {name: 'Test this deck'}).waitFor();
+    await duel.getByRole('heading', {name: 'Forge gauntlet', exact: true}).waitFor();
     for (const name of ['Saved change tests', 'Four-player and XMage tests', 'Saved one-on-one matchups']) {
       await tests.getByText(name, {exact: true}).waitFor();
     }
@@ -173,7 +190,7 @@ async function deckBenchmark(review, context, id, profile) {
     assert.match(await duel.innerText(), /Forge 1v1/);
     assert.match(await duel.innerText(), /200 new games/);
     assert.deepEqual(writes, []);
-    await duel.getByRole('button', {name: 'Start benchmark', exact: true}).click();
+    await duel.getByRole('button', {name: 'Start Forge gauntlet', exact: true}).click();
     await duel.getByText(/24 of 200 games/).waitFor();
     const activity = tests.getByRole('button', {name: 'Active and unfinished runs'});
     await activity.click();
@@ -214,7 +231,7 @@ async function deckBenchmark(review, context, id, profile) {
     assert.deepEqual(retired, []);
     const earlier_duel = profile === 'matt' ? await earlierDuel(review, page) : null;
     return {deck: id, tested_list: deck.card_sha, opponents: OPPONENTS, games_kept: 24, simulated_requests: writes,
-      earlier_duel};
+      entry: firstView, earlier_duel};
   } finally {
     await page.close();
   }

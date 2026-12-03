@@ -12,14 +12,14 @@ const GT_SAMPLE_RE = /^sample:[0-9a-f]{12}$/;
 const GT_FORMATS = { commander: "Commander", constructed: "60-card" };
 const GT_GROUPS = [["colour", "Colour"], ["identity_size", "Colours"], ["style", "Style"], ["tier", "Tier"]];
 
-/** The deck page's "Against popular decks" part (id "sec-gauntlet"), or null for a Beginner Box half. */
+/** The deck page's Forge gauntlet (id "sec-gauntlet"), or null for a Beginner Box half. */
 function gauntletSection(data) {
   const s = data.summary;
   if (s.id.startsWith(BOX_PREFIX)) return null;
   const pollNotice = el("p", { class: "sub", role: "status", hidden: true });
   const content = el("div", { class: "gt-content" }, loadingBox("Loading how this list does against popular decks…"));
   const section = el("section", { class: "deck-section gt-section", id: "sec-gauntlet", "aria-labelledby": "h-gauntlet" },
-    el("h2", { id: "h-gauntlet", text: "Test this deck" }),
+    el("h2", { id: "h-gauntlet", text: "Forge gauntlet" }),
     el("p", { class: "sub", text: `${listName(data.version)} · Forge 1v1 against outside opponents.` }), pollNotice, content);
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const named = params.get("gsample");
@@ -692,7 +692,7 @@ function gtPlayBox(ctx, a) {
   const none = !a.sample?.decks;
   const disabled = () => !ready || !state.profile || !a.deck?.card_sha || !GT_SAMPLE_RE.test(a.sample?.review_id || a.sample?.id || "")
     || none || gtBudgetComplete(a, ctx.budget);
-  const start = el("button", { type: "button", class: "btn btn-primary", text: "Start benchmark",
+  const start = el("button", { type: "button", class: "btn btn-primary", text: "Start Forge gauntlet",
     disabled: disabled(), "data-run": true, onclick: () => gtPlay(ctx) });
   const options = GT_BUDGETS.map(n => ({ id: `fixed:${n}`, title: String(n) }));
   const time = el("div", { class: "gt-time-part", "aria-live": "polite" });

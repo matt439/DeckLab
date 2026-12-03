@@ -907,7 +907,7 @@ Evidence:
 
 As a deck builder, I want to see how a deck does against the decks of its space as a whole and where it ranks, so that I know which deck needs work most.
 
-**Retired (2026-12-01).** The household field and its estimated rank have been retired. Open **Analysis → Test this deck** for the saved list’s record against the standard outside opponents. Earlier visible duels can still be read from the deck.
+**Retired (2026-12-01).** The household field and its estimated rank have been retired. Open **Analysis → Forge gauntlet** for the saved list’s record against the standard outside opponents. Earlier visible duels can still be read from the deck.
 
 **E3-S10** · Matt · wont · M · not_wanted
 
@@ -1102,10 +1102,10 @@ Evidence:
 
 **E3-S29** · Matt · should · M · built
 
-As a deck builder on the deck page, I want a "Test this deck" section for outside opponents in Analysis, so that I can start a gauntlet run and read its groups without the command line.
+As a deck builder on the deck page, I want a visible **Forge gauntlet** entry at the top of Analysis so I can start a run against outside opponents and read its results.
 
-- Given the tests on Analysis, when the format's catalogue exists, then **Test this deck** offers the standard outside opponents, a game budget and an estimate before starting; before a catalogue exists it shows the command that builds one.
-- Given the simulations setting, when a viewer can't start runs, then Play is disabled with the reason, naming nobody; a running gauntlet can be stopped by whoever started it, someone of the deck's space or an admin.
+- Given a playable saved deck, when I open Analysis, then **Forge gauntlet** is visible at the top. Selecting it opens and focuses the benchmark in **Deck tests**. When the format's catalogue exists, I can review the standard outside opponents, game budget and estimate before choosing **Start Forge gauntlet**. When the catalogue is missing, an admin sees the build command.
+- Given the simulations setting, when a viewer can't start runs, then **Start Forge gauntlet** is disabled with the reason, naming nobody; a running gauntlet can be stopped by whoever started it, someone of the deck's space or an admin.
 - Given saved results, when shown, then they're grouped by colour, style, tier and number of colours, each group with its opponents, games, range and spread, and a group of one says it isn't a group; then each opponent, hardest first, with where it's from (an EDHREC average deck, linked, with its rank and deck count; an MTGJSON precon; a Forge deck), and EDHREC credited. Opponent rows don't link to matchup pages: they aren't house decks.
 - Given a gauntlet run playing, then the Running list names it ("Gauntlet run of <deck>", linking to the part) to the deck's space, and to an admin of another space only anonymously.
 - Given a deck the viewer may not see, then the answer is the missing deck's 404, and the part never names another house deck.
@@ -1138,9 +1138,9 @@ As a player preparing against a space member's Public decks, I want E3-S19's gro
 
 **E3-S32** · Matt · could · S · built
 
-As a deck builder reading the deck tests in Analysis, I want the "Test this deck" section to sit at a sensible width, so that it reads like the tab's other parts instead of stretching across the page.
+As a deck builder reading the deck tests in Analysis, I want the **Forge gauntlet** section to sit at a sensible width, so that it reads like the tab's other parts instead of stretching across the page.
 
-- Given the deck tests on a wide screen, when "Test this deck" is shown (its play box, groups and opponents), then it is no wider than the tab's other parts, its lines stay at a readable length, and the page never scrolls sideways because of it (today it does).
+- Given the deck tests on a wide screen, when **Forge gauntlet** is shown (its play box, groups and opponents), then it is no wider than the tab's other parts, its lines stay at a readable length, and the page never scrolls sideways because of it (today it does).
 - Given a phone or a narrow window, then the part still fills the column as it does now.
 
 Built (2026-11-03): `.gt-content`'s children kept a grid item's automatic minimum width, so the empty state's build command could push the page sideways, and on desktop the play box, text and group bars stretched across the whole wrap. In `web/gauntlet.css` the part is now one `minmax(0, 1fr)` column whose children may shrink, the build command and long names wrap, the part stops at 1,400 px (as `.mu-pair-body`), text at 72ch, the one-column play box at 40rem and the group list at 46rem; only widths and wrapping changed, so both themes and densities are as before. A headless check of a fixture page found no overflow at 500 to 2,560 px; the sideways scroll on Matt's desktop wasn't reproduced with synthetic data, so look at the live page once deployed. Tests: `decklab/tests/test_gauntlet_width_ui.py`. See [HISTORY.md](../HISTORY.md#against-popular-decks-at-the-matchups-tabs-width-2026-11-03-e3-s32).

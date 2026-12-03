@@ -86,7 +86,7 @@ Personas used below: Matt (admin), User1 (member, home space, on a phone; Matt, 
 | Stage | What the collector does | What answers the question |
 |---|---|---|
 | Check the list | Opens the saved deck and chooses **Analysis**. | Format checks, role counts, colour sources, opening consistency and land drops show where the list may struggle. |
-| Test the baseline | Chooses **Test this deck** and reviews the estimate before starting. | Forge plays a repeatable 1v1 sample of standard outside opponents. The result shows the list tested, coverage, games and uncertainty. |
+| Test the baseline | Chooses **Forge gauntlet** at the top of Analysis, reviews the estimate and chooses **Start Forge gauntlet**. | Forge plays a repeatable 1v1 sample of standard outside opponents. The result shows the list tested, coverage, games and uncertainty. |
 | Test a change | Edits the list, compares it with the saved version and starts **Test this change** for an eligible same-size swap. | The two lists play matched games against the same outside opponents. The range on their difference helps the collector decide whether to keep or discard the edit. |
 | Check other evidence | Opens four-player tests for a Commander deck, an optional XMage cross-check against a compatible saved opponent, or a historical result. | Pod win shares describe four seats. The cross-check gives each engine’s 1v1 result separately and identifies unsupported or unfinished games. |
 | Follow up | Opens run activity while browsing, stops a run or returns to a recovery offer. | The viewer’s role and access to the decks determine the controls. Each collector can find their completed tests again from the deck. |

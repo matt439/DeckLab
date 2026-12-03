@@ -135,7 +135,7 @@ async function startIdea(review, context, page, space) {
   await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
   await page.locator('.deck-tests > summary').click();
   const tests = page.locator('#sec-gauntlet');
-  await tests.getByRole('heading', {name: 'Test this deck'}).waitFor();
+  await tests.getByRole('heading', {name: 'Forge gauntlet', exact: true}).waitFor();
   assert.match(await tests.innerText(), /Forge 1v1/);
   assert.deepEqual((await readStock(review, context, space)).rows, initialStock.rows);
 
