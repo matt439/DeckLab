@@ -3033,7 +3033,7 @@ Evidence:
 - `decklab/web/box-repair.js`, `assembly-boxcheck.js`: Correct the recorded box in the difference review, Preview corrected box, Save corrected box
 - `decklab/tests/test_box_repair_api.py`, `test_box_repair_ui.py`: preview without writes, printings kept, markers dropped, reservations and refusals
 
-Now (2026-11-05, Matt's request): the box check is a wide sheet on a desktop, and each card the box holds that the collection owns in two or more printings asks which printing is in the box (a drop-down for one copy, a count per printing otherwise, starting from the deck's Printings in box record). Changed choices are listed in the difference review and saved to the Printings in box line in the same save as the check date, checked as any Printings in box save is; Correct the recorded box doesn't carry them.
+Now (2026-11-05, Matt's request): the box check is a wide sheet on a desktop, and each card the box holds that the collection owns in two or more printings asks which printing is in the box (a drop-down for one copy, a count per printing otherwise, starting from the deck's Printings in box record). Changed choices are listed in the difference review and saved to the Printings in box line in the same save as the check date, checked as any Printings in box save is.
 
 - `decklab/lib/api/box_check_printings.py`, `box_check.py`, `assembly.py`: the offers (owned printings, copies other boxes' records leave, this deck's record) and the optional `printings` of POST /api/deck/box-check
 - `decklab/web/box-check-printings.js`, `assembly-boxcheck.js`, `assembly.css`: the picker, its review summary and receipt, and the wide sheet
@@ -3042,6 +3042,8 @@ Now (2026-11-05, Matt's request): the box check is a wide sheet on a desktop, an
 Since 1 December 2026, home and personal collectors can hand-check an ordinary built deck in their own collection, record its date and printings, and preview a correction to its physical contents. The public collection switch grants no box-check write access. Product box checks and household-device acceptance are still open.
 
 On 2 December 2026, section scans gained the same reviewed save path. Fixture coverage exercises a card in the wrong section, the two save outcomes and the refusal to carry over a scan with skipped photos. [Box scan guide](../README.md#scan-to-audit-a-deck-or-storage-section)
+
+Section scans carry printing suggestions into **Review scanned printings** for cards with multiple printing or finish choices in the box review. The collector checks the set, collector number and finish and chooses which suggestions to apply. The usual reviewed check or corrected-box save records those choices with the date. Reads that identify only the card still contribute to the name count. Storage marks loose counts as estimates when several printings can account for the copies held in a box.
 
 <a id="e7-s22"></a>
 

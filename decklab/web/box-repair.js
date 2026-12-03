@@ -5,6 +5,13 @@ function boxRepairCounts(rows) {
   return Array.isArray(rows) && rows.every(row => row && typeof row.name === "string" && Number.isSafeInteger(row.quantity) && row.quantity > 0);
 }
 
+function boxRepairPrintingsMatch(actual, expected) {
+  const keys = choices => Object.keys(choices || {}).sort();
+  if (JSON.stringify(keys(actual)) !== JSON.stringify(keys(expected))) return false;
+  const lines = picks => picks.map(p => JSON.stringify([p?.set, p?.collector_number, p?.finish, p?.quantity])).sort();
+  return keys(expected).every(name => Array.isArray(actual[name]) && JSON.stringify(lines(actual[name])) === JSON.stringify(lines(expected[name])));
+}
+
 /** A preview answer about exactly this review, or null. */
 function boxRepairPreviewValid(answer, deck, evidence, review) {
   const hash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -14,6 +21,7 @@ function boxRepairPreviewValid(answer, deck, evidence, review) {
     && Object.keys(answer.sections).every(section => BOX_CHECK_SECTIONS.includes(section) && Array.isArray(answer.sections[section]))
     && Number.isSafeInteger(answer.card_count) && answer.card_count === review.found_cards
     && boxRepairCounts(answer.freed) && boxRepairCounts(answer.held) && names(answer.tokens?.cards)
+    && boxRepairPrintingsMatch(answer.printings, review.printings)
     && [answer.printings_to_check, answer.tokens.no_longer_made, answer.tokens.newly_made]
       .every(values => values == null || names(values)) ? answer : null;
 }
@@ -36,6 +44,8 @@ function boxRepairPreviewParts(answer) {
   if (answer.pool_unknown) parts.push(el("p", { class: "note note-warn", text: "Current collection availability could not be confirmed." }));
   if (answer.printings_to_check?.length) parts.push(el("p", { class: "note note-warn",
     text: "Recheck exact printings for " + answer.printings_to_check.join(", ") + ". Saving clears the printing assignments that the count cannot confirm." }));
+  const printings = boxCheckPrintingSummary(answer.printings, "Save corrected box records these with the corrected contents and check date.");
+  if (printings) parts.push(printings);
   const tokens = answer.tokens;
   parts.push(el("p", { class: "sub", text: (tokens.cards.length ? "Packed token cards stay as recorded: " + tokens.cards.join("; ") + "."
     : tokens.recorded ? "This deck records no packed token cards; that stays as it is." : "This deck has no packed token cards recorded; that stays as it is.")
@@ -108,7 +118,8 @@ function boxRepairOffer(deck, evidence, review, options) {
       const answer = await apiWrite("/api/deck/box-repair", { ...options.payload(), confirm: true, result_sha256: preview.result_sha256 });
       invalidateLibrary();
       if (answer?.saved !== true || answer.id !== deck.id || answer.result_sha256 !== preview.result_sha256
-          || typeof answer.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(answer.sha256) || boxCheckDate(answer.checked_on) === null)
+          || typeof answer.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(answer.sha256) || boxCheckDate(answer.checked_on) === null
+          || !boxRepairPrintingsMatch(answer.printings, preview.printings))
         throw new ApiError(0, "The save could not be confirmed.");
       pending = false; options.busy(false);
       const notice = el("p", { role: "status", tabindex: "-1", class: "box-repair-saved",

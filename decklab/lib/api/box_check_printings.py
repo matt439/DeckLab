@@ -116,12 +116,13 @@ def require_observed(picks, sections, rows, extras):
             raise ApiError(400, f"The box count for {name} is {found[name]}. Reduce the total across the printings chosen.")
 
 
-def apply(deck, picks, owned):
+def apply(deck, picks, owned=None):
     """Replace the Printings in box parts of the cards picks names; True when the line changed.
 
-    owned is the collection's printings.capacity(). Other cards' parts that can no longer be true
+    When owned is the collection's printings.capacity(), other cards' parts that can no longer be true
     (beyond what the box holds, or a printing the collection no longer has) are dropped, as the
-    deck page's save does, so an out-of-date part the sheet never shows can't refuse this save."""
+    deck page's save does. A box repair already handles released copies and leaves other parts
+    for the inventory save to validate."""
     if not picks:
         return False
     try:
@@ -130,9 +131,10 @@ def apply(deck, picks, owned):
         raise ApiError(409, "This deck's Printings in box line can't be read. Put it right on the deck page "
                             "before recording printings from a box check.") from None
     others = [line for line in before if printings.canonical(line.name) not in picks]
-    kept = [line for line in printings.trim(others, printings.held_counts(deck))
-            if not printings.problems_against([line], owned)]
-    after = printings.merged(kept + [line for lines in picks.values() for line in lines])
+    if owned is not None:
+        others = [line for line in printings.trim(others, printings.held_counts(deck))
+                  if not printings.problems_against([line], owned)]
+    after = printings.merged(others + [line for lines in picks.values() for line in lines])
     if after == before:
         return False
     printings.set_printings(deck, after)

@@ -132,6 +132,47 @@ class BoxRepairApiTests(BoxRepairCase):
         self.repair(body, confirm=True, result_sha256=preview["result_sha256"])
         self.assertEqual(printings.printings(self.parsed()), [])
 
+    def test_corrected_contents_and_confirmed_printings_save_together(self):
+        self.cards_csv("collection.csv", (ELF, "fdn", "227", "nonfoil", 4), (ELF, "m19", "314", "foil", 1),
+                       (MYSTIC, "cmm", "648", "nonfoil", 2))
+        deck = self.parsed()
+        mystic = printings.PrintingLine(2, MYSTIC, "cmm", "648")
+        printings.set_printings(deck, [printings.PrintingLine(3, ELF, "fdn", "227"),
+                                       printings.PrintingLine(1, ELF, "m19", "314", "foil"), mystic])
+        self.write_parsed(deck)
+        body = self.found(self.payload(), "Deck", ELF, 3)
+        fdn = {"set": "FDN", "collector_number": "227", "finish": "nonfoil", "quantity": 2}
+        m19 = {"set": "M19", "collector_number": "314", "finish": "foil", "quantity": 1}
+        before = self.record()
+        preview = self.repair(body, printings={ELF: [m19, fdn]})
+        self.assertEqual(self.record(), before)
+        self.assertNotIn("printings_to_check", preview)
+        self.assertEqual(preview["printings"], {ELF: [{**fdn, "set": "fdn"}, {**m19, "set": "m19"}]})
+        self.refused_repair(409, body, confirm=True, result_sha256=preview["result_sha256"])
+        self.refused_repair(409, body, confirm=True, result_sha256=preview["result_sha256"], printings={ELF: [m19]})
+        self.assertEqual(self.record(), before)
+        answer = self.repair(body, confirm=True, result_sha256=preview["result_sha256"],
+                             printings={ELF: [fdn, m19]})
+        self.assertEqual(answer["printings"], preview["printings"])
+        self.assertEqual(self.held()[ELF], 3)
+        self.assertEqual(boxcheck.checked_on(self.parsed()), WHEN)
+        self.assertCountEqual(printings.printings(self.parsed()),
+                              [printings.PrintingLine(2, ELF, "fdn", "227"),
+                               printings.PrintingLine(1, ELF, "m19", "314", "foil"), mystic])
+
+    def test_corrected_printings_are_checked_against_observations_and_current_collection(self):
+        self.cards_csv("collection.csv", (ELF, "fdn", "227", "nonfoil", 4), (ELF, "m19", "314", "foil", 1),
+                       (MYSTIC, "cmm", "648", "nonfoil", 2))
+        body = self.found(self.payload(), "Deck", ELF, 3)
+        m19 = {"set": "m19", "collector_number": "314", "finish": "foil", "quantity": 1}
+        self.assertIn("box count", self.refused_repair(400, body, printings={ELF: [{**m19, "quantity": 4}]}).message)
+        preview = self.repair(body, printings={ELF: [m19]})
+        before = self.record()
+        self.cards_csv("collection.csv", (ELF, "fdn", "227", "nonfoil", 4), (MYSTIC, "cmm", "648", "nonfoil", 2))
+        error = self.refused_repair(400, body, confirm=True, result_sha256=preview["result_sha256"], printings={ELF: [m19]})
+        self.assertIn("collection has no M19 314 foil", error.message)
+        self.assertEqual(self.record(), before)
+
     def test_preview_identifies_a_stale_printing_that_blocks_the_correction(self):
         deck = self.parsed()
         elf = printings.PrintingLine(1, ELF, "fdn", "227")

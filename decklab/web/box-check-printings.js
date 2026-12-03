@@ -35,7 +35,7 @@ function boxCheckPrintingControl(name, offer, register) {
   const legend = el("p", { class: "box-check-printing-title" }, el("strong", { text: "Which printing?" }), " ",
     el("span", { class: "sub", text: plural(offer.options.length, "printing") + " owned" }));
   wrap.append(legend);
-  let read;
+  let read, choose;
   if (offer.held === 1) {
     const select = el("select", { "aria-label": name + ": which printing is in the box" },
       el("option", { value: "", text: "Not recorded" }),
@@ -50,6 +50,10 @@ function boxCheckPrintingControl(name, offer, register) {
       const option = offer.options[Number(select.value)];
       return option && (option.recorded || roomOf(option)) ? [{ set: option.set, collector_number: option.collector_number,
         finish: option.finish, quantity: 1 }] : null;
+    };
+    choose = (picks, setValue) => {
+      const option = offer.options.findIndex(option => picks.has(option));
+      setValue(select, option < 0 ? "" : String(option));
     };
   } else {
     const inputs = offer.options.map((option) => {
@@ -71,32 +75,59 @@ function boxCheckPrintingControl(name, offer, register) {
       }
       return total <= offer.held ? out : null;
     };
+    choose = (picks, setValue) => {
+      for (const { option, input } of inputs) setValue(input, String(picks.get(option) || 0));
+    };
   }
   const key = (picks) => JSON.stringify(picks.map((p) => [p.set, p.collector_number, p.finish, p.quantity]).sort());
   const before = key(offer.options.filter((o) => o.recorded).map((o) => ({ set: o.set, collector_number: o.collector_number,
     finish: o.finish, quantity: o.recorded })));
-  return { name, node: wrap, read, changed: () => { const picks = read(); return picks !== null && key(picks) !== before; } };
+  return { name, node: wrap, read, choose, changed: () => { const picks = read(); return picks !== null && key(picks) !== before; } };
 }
 
-/** The printing changes to save ({name: picks}), {} when none, or null while a choice is out of range. */
-function boxCheckPrintingChanges(controls) {
+/** A scan suggests copies. Match them to current collection offers before asking the user to use them. */
+function boxCheckPrintingScan(offer, suggestions) {
+  const picks = new Map(), descriptions = new Map();
+  let unresolved = false;
+  for (const { set, collector_number, finish, quantity } of suggestions) {
+    const matches = offer.options.filter(option => option.set === set && option.collector_number === collector_number
+      && (!finish || option.finish === finish));
+    const match = matches.length === 1 ? matches[0] : null;
+    const finishLabel = finish ? COL_FINISH_WORDS[finish] : match ? `${COL_FINISH_WORDS[match.finish]} proposed` : "finish to check";
+    const label = `${set.toUpperCase()} ${collector_number} · ${finishLabel}`;
+    descriptions.set(label, (descriptions.get(label) || 0) + quantity);
+    if (match) picks.set(match, (picks.get(match) || 0) + quantity);
+    else unresolved = true;
+  }
+  for (const [option, quantity] of picks) {
+    if (quantity <= Math.max(option.free, option.recorded)) continue;
+    picks.delete(option); unresolved = true;
+  }
+  if ([...picks.values()].reduce((total, quantity) => total + quantity, 0) > offer.held) {
+    picks.clear(); unresolved = true;
+  }
+  return { picks, unresolved, descriptions: [...descriptions].map(([label, quantity]) => `${quantity} × ${label}`) };
+}
+
+/** The changed and explicitly confirmed choices, or null while a choice is out of range. */
+function boxCheckPrintingChanges(controls, confirmed) {
   const out = {};
   for (const control of controls) {
     if (!control.node.isConnected) return null;
     const picks = control.read();
     if (picks === null) return null;
-    if (control.changed()) out[control.name] = picks;
+    if (control.changed() || confirmed?.has(control.name)) out[control.name] = picks;
   }
   return out;
 }
 
 /** "Sol Ring: SLD 2807" lines for the review step. */
-function boxCheckPrintingSummary(changes) {
+function boxCheckPrintingSummary(changes, note = "Save check date saves these to the deck's Printings in box in the same save.") {
   const names = Object.keys(changes || {});
   if (!names.length) return null;
   return el("section", { class: "box-check-printings-review" }, el("h4", { text: "Printings to record" }),
     el("ul", {}, names.map((name) => el("li", { text: name + ": " + (changes[name].length
       ? changes[name].map((p) => p.set.toUpperCase() + " " + p.collector_number + (p.finish === "nonfoil" ? "" : " " + p.finish)
         + (p.quantity > 1 ? " ×" + p.quantity : "")).join(", ") : "not recorded") }))),
-    el("p", { class: "sub", text: "Save check date saves these to the deck's Printings in box in the same save." }));
+    el("p", { class: "sub", text: note }));
 }
