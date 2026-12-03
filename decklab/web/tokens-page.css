@@ -37,9 +37,8 @@
 
 /* The token tiles: three a row on a phone (cards-ui.css), wider steps elsewhere. */
 .tok-grid { margin-top: var(--s-3); }
-.tok-deck-chip { min-height: 28px; max-width: 100%; min-width: 0; white-space: nowrap; text-decoration: none; }
+.tok-deck-chip { min-height: 28px; max-width: 100%; min-width: 0; white-space: nowrap; }
 .tok-chip-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tok-deck-chip:hover { text-decoration: underline; }
 @media (pointer: coarse) { .tok-deck-chip { min-height: var(--tap); } }
 @media (max-width: 599px) {
   .tok-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -47,6 +47,7 @@ class CollectionLayoutUiTests(unittest.TestCase):
           assert(main.querySelector('.col-row-layout').contains(cv.list));
           assert(main.querySelector('.col-row-layout').contains(cv.preview));
           const key = 'fdn|1|foil', chosen = tableRow(key);
+          assert.equal(chosen.querySelector('.col-open').querySelector('.inspect-label').textContent, 'Alpha');
           chosen.querySelector('.col-open').click();
           assert.equal(cv.selectedKey, key); assert.notEqual(tableRow(key).getAttribute('data-selected'), null);
           assert.equal(tableRow(key).querySelector('.col-open').getAttribute('aria-current'), 'true');
@@ -134,6 +135,7 @@ class CollectionLayoutUiTests(unittest.TestCase):
           const recorded = {...rows[1], notes};
           draw({rows: [recorded], editable: false});
           const item = casualRows()[0], open = item.querySelector('.col-casual-open');
+          assert.equal(open.querySelector('.inspect-label').textContent, recorded.name);
           const note = item.querySelector('.col-casual-note');
           assert.equal(note.textContent, notes); assert(!open.contains(note));
           assert.equal(item.querySelector('script'), null);
@@ -148,6 +150,7 @@ class CollectionLayoutUiTests(unittest.TestCase):
           const unpictured = casualRows()[0];
           assert.equal(unpictured.querySelector('.col-casual-note').textContent, notes);
           assert.equal(unpictured.querySelector('.col-casual-open').tag, 'div');
+          assert.equal(unpictured.querySelector('.inspect-label'), null);
           assert.equal(unpictured.querySelector('button'), null);
           draw({rows: [rows[0]], editable: false});
           assert.equal(casualRows()[0].querySelector('.col-casual-note'), null);

@@ -186,8 +186,7 @@ button.col-find-open { cursor: pointer; }
 .col-thumb-none { cursor: default; }
 .col-open { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: var(--tap);
   padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; justify-content: center; }
-.col-open:hover .col-cell-name { text-decoration: underline; }
-.col-cell-name { font-weight: var(--fw-semibold); color: var(--ink); font-size: var(--fs-md); overflow-wrap: break-word; }
+.col-cell-name { font-weight: var(--fw-semibold); font-size: var(--fs-md); overflow-wrap: break-word; }
 .col-cell-meta { color: var(--ink-2); font-size: var(--fs-sm); }
 .col-td-name { vertical-align: middle; }
 .col-unknown { color: var(--warn-text); font-weight: var(--fw-bold); }

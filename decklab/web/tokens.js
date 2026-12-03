@@ -809,7 +809,7 @@ function tokDeckChip(id, link, title, standIn = false) {
   return el(linked ? "a" : "span", { class: "chip chip-plain tok-deck-chip", href: linked ? tokHolderHref(id, link) : null,
     title: standIn ? `${full}: stands in for a different token` : `Used by ${full}`,
     "aria-label": standIn ? `${full}, stand-in` : full },
-  el("span", { class: "tok-chip-words", text: standIn ? `${short} · stand-in` : short }));
+  el("span", { class: "tok-chip-words link-label", text: standIn ? `${short} · stand-in` : short }));
 }
 
 /** One token card as a tile: its pictures (the row's printing, or example art with a ribbon saying so), ×N,
@@ -832,13 +832,12 @@ function tokCard(view, row, label) {
   const tile = tokenTile(token, { qty: row.quantity, meta, chips,
     unrecorded: example ? "Example art" : null,
     label: view.canEdit ? `Edit ${label}` : `${label} ×${row.quantity}`,
-    onclick: view.canEdit ? () => editToken(view, row) : (e) => openCard(card, e.currentTarget) });
+    opensDialog: true, onclick: view.canEdit ? () => editToken(view, row) : (e) => openCard(card, e.currentTarget) });
   tile.setAttribute("data-key", row.key);
   const open = tile.querySelector(".card-tile-open");
   if (open) {
     open.setAttribute("class", `${open.getAttribute("class")} tok-mutate`);
     open.setAttribute("data-focus", `edit-${row.key}`);
-    if (!view.canEdit) open.setAttribute("aria-haspopup", "dialog");
     viewerItem(open, card, "tokens", caption);
   }
   if (example) tokRibbonOnLoad(tile);
@@ -884,10 +883,10 @@ function tokMissingPanel(data, space = HOME_SPACE, open = false) {
   const tile = (item, words) => {
     const card = tokViewerCard({ front: item.name, img: item.image }, words || "Token");
     const node = tokenTile({ front: item.name, img: item.image }, {
-      meta: words, onclick: (e) => openCard(card, e.currentTarget),
+      meta: words, opensDialog: true, onclick: (e) => openCard(card, e.currentTarget),
       chips: (item.decks || []).map((d) => tokDeckChip(d.id, d.link, d.title)) });
     const open = node.querySelector(".card-tile-open");
-    if (open) { open.setAttribute("aria-haspopup", "dialog"); viewerItem(open, card, "tokens-missing", words); }
+    if (open) viewerItem(open, card, "tokens-missing", words);
     return node;
   };
   const group = (items, title, words) => items.length ? el("div", { class: "tok-missing-group" },

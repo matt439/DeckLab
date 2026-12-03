@@ -198,7 +198,6 @@ function packOpenCard(view, trigger) {
 function packRegisterCard(view, tile, card, caption, group = "packing") {
   const trigger = tile.querySelector(".card-tile-open");
   if (!card || !trigger) return;
-  trigger.setAttribute("aria-haspopup", "dialog");
   viewerItem(trigger, card, group, caption);
   view.packViewerEntries ||= [];
   view.packViewerEntries.push({ data: view.data, trigger, tile, card, caption, group });

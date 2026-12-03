@@ -17,9 +17,9 @@
 .activity-change { padding: var(--s-3) var(--s-4); min-width: 0; }
 .activity-headline { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-semibold); line-height: var(--lh-tight);
   overflow-wrap: anywhere; }
-.activity-headline a { color: inherit; text-decoration: underline; text-decoration-color: var(--border-strong);
-  text-underline-offset: 3px; }
-.activity-headline a:hover { text-decoration-color: currentColor; }
+@media (pointer: coarse) {
+  .activity-headline a { display: inline-flex; align-items: center; min-height: var(--tap); }
+}
 .activity-meta { display: flex; flex-wrap: wrap; gap: 0 var(--s-2); margin: var(--s-1) 0 0; color: var(--ink-2);
   font-size: var(--fs-sm); }
 .activity-where::before { content: "·"; margin-right: var(--s-2); }

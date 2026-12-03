@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## Make deck links and card details visible before tapping (2026-12-04)
+
+Deck pages use their library art and mana colours in the header. In **Analysis**, **Forge gauntlet →** links to the benchmark. **Lands** shows the count, formula and verdict together, with a separate **Inspect lands** action underneath.
+
+Across Decks, Collection, Shopping, search and other lists, a solid underline identifies a destination and a dotted underline identifies a name that opens details in place. Counts and names with nothing to open stay plain. [Shared interaction rules](UI-KIT.md#rules)
+
 ## Surface pregame disclosures, land counts and collection intake (2026-12-04)
 
 In Commander **Analysis**, **Pregame disclosures** beside **Forge gauntlet** opens **What opponents will face**. **Lands** opens **Land count** even when the count is on target. In **Collection**, **Scan or import…** beside **Add a card** opens the scan, import and precon chooser. [Entry-point review](design/percept-ui-review-2026-12-03.md#review-the-first-entry-point-4-december)

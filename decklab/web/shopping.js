@@ -246,7 +246,7 @@ function shopJumps(parts) {
         target.focus({ preventScroll: true });
         target.scrollIntoView({ block: "start" });
       }
-    } }, el("span", { class: "shop-jump-label", text: p.label }),
+    } }, el("span", { class: "link-label", text: p.label }),
     p.number > 1 ? ["\u00a0", el("span", { class: "shop-jump-count", text: String(p.number) })] : null))));
   return el("nav", { class: "shop-jumps", "aria-label": "Parts of this page" },
     primary.length ? list(primary, "shop-jump-primary") : null,
@@ -712,7 +712,7 @@ function shopPastOrder(order, view, matches = []) {
   const total = (order.components || []).reduce((sum, c) => sum + (c.quantity || 0), 0);
   return el("li", { class: "shop-past" },
     el("a", { href: `#/receipt?order=${encodeURIComponent(order.id)}` },
-      el("strong", { text: shopOrderTitle(order) }),
+      el("strong", { class: "link-label", text: shopOrderTitle(order) }),
       el("small", { text: [order.ordered_on ? shopDay(order.ordered_on) : null, plural(total, "card")].filter(Boolean).join(" · ") }),
       matches.map(({ item, component }) => el("small", { class: "shop-past-match",
         text: `${num(item.quantity)} × ${item.name} · ${SHOPPING_STATES[component.status]}` }))),

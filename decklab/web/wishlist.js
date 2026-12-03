@@ -210,7 +210,7 @@ function wishlistTile(view, entry) {
   const tile = cardTile(card || null, { name: entry.name, meta: have,
     chips: [card ? null : status("warn", "Card details unavailable"), short].filter(Boolean),
     label: `${entry.name}${have ? `, ${have}` : ""}${shortText ? `. ${shortText}` : ""}. Wishlist details`,
-    onclick: () => openWishlistSheet(view, entry) });
+    opensDialog: true, onclick: () => openWishlistSheet(view, entry) });
   tile.setAttribute("data-name", entry.name);
   const open = tile.querySelector(".card-tile-open");
   if (open) {

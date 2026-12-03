@@ -371,7 +371,7 @@ function packTile(view, name, { qty, meta, caption, id, label = name, finishes =
     "aria-label": move ? `${label}: ${caption}. Done` : `${qty > 1 ? `${qty} × ` : ""}${label}: done`,
     "data-pack-tick": id, "data-pack-count": qty, "data-pack-context": JSON.stringify(context) });
   const tile = cardTile(card, { qty, name: frontName(label), meta: example ? `${meta} · Example art` : meta, finish, chips, state: tick, sizes: PACK_TILE_SIZES,
-    onclick: card ? event => packOpenCard(view, event.currentTarget) : null,
+    opensDialog: true, onclick: card ? event => packOpenCard(view, event.currentTarget) : null,
     viewerGroup: "packing", caption: description, label: finishWords ? `${label}. ${description}` : card ? null : label });
   packRegisterCard(view, tile, card, description);
   const pill = packOverlapPill(view, name, overlap);

@@ -13,11 +13,14 @@
 .deck-head .deck-format { color: var(--ink-2); margin-bottom: var(--s-3); }
 .legacy-alternative pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* The title row holds Edit, Build deck and More: the title and its pips on the left, the buttons on the right
-   (on a phone or narrow tablet Build deck takes them under the title); the facts, the editor's sentence and a half's pairings go
-   under it across the whole width. */
+/* The deck's identity colours frame its title and art. Keep the menu free to open past the header. */
 .deck-page-head {
-  display: grid; gap: var(--s-2) var(--s-3); grid-template-columns: minmax(0, 1fr) auto; align-items: start; padding: 0;
+  position: relative; display: grid; gap: var(--s-2) var(--s-3); grid-template-columns: minmax(0, 1fr) auto; align-items: start;
+  padding: var(--s-4); border: 1px solid var(--border); border-radius: var(--r-md);
+  background: var(--deck-tint, none), var(--surface);
+}
+.deck-page-head > .deck-stripe {
+  position: absolute; grid-area: auto; inset: 0 0 auto; border-radius: var(--r-md) var(--r-md) 0 0;
 }
 .deck-page-head > * { grid-column: 1 / -1; }
 .deck-page-head > .deck-title-row { grid-column: 1; grid-row: 1; align-self: center; }
@@ -28,14 +31,14 @@
 }
 .deck-page-head .deck-title-row:has(.deck-head-cover) { grid-template-columns: auto minmax(0, 1fr); }
 .deck-head-cover {
-  position: relative; display: grid; place-items: center; width: 64px; aspect-ratio: 626 / 457; overflow: hidden;
-  border-radius: var(--r-sm); color: var(--ink-2); background: var(--deck-tint, var(--surface-3));
+  position: relative; display: grid; place-items: center; width: 80px; aspect-ratio: 626 / 457; overflow: hidden;
+  border-radius: var(--r-sm); color: var(--ink-2); background: var(--surface); box-shadow: var(--shadow-img-sm);
 }
 .deck-head-cover-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .deck-page-head .deck-title-row h1 { margin: 0; font-size: var(--fs-h1); font-weight: var(--fw-semibold); overflow-wrap: break-word; hyphens: auto; min-width: 0; }
 .deck-meta { margin: 0; color: var(--ink-2); }
 .deck-page-head > .deck-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); }
-.deck-page-head > .deck-stripe, .deck-header-id { display: none; }
+.deck-header-id { display: none; }
 .deck-pill { margin-right: var(--s-2); vertical-align: 1px; }
 .deck-facts a { color: var(--link); }
 .deck-head-actions { margin: 0; flex-wrap: nowrap; justify-content: flex-end; align-items: center; }
@@ -48,7 +51,8 @@
 .deck-page-head .pairings-of { margin: 0; }
 @media (max-width: 599px) {
   .deck-page-head .deck-title-row h1 { font-size: var(--fs-xl); }
-  .deck-head-cover { width: 48px; }
+  .deck-page-head { padding: var(--s-4) var(--s-3) var(--s-3); }
+  .deck-head-cover { width: clamp(48px, 18vw, 72px); }
   .deck-page-head .deck-title-row { gap: var(--s-2); }
   /* The title and picture get a full row even when text is enlarged. */
   .deck-page-head > .deck-title-row { grid-column: 1 / -1; }
@@ -67,14 +71,10 @@
   }
   .deck-page-head:has(.deck-build) > .deck-head-actions > .menu-wrap { margin-left: auto; }
 }
-@media (max-width: 1280px) {
-  /* Edit's list stays in its accessible name, so the title keeps its width beside three buttons. */
-}
 @media (min-width: 1000px) {
   /* Art supplies identity beside a readable title; actions never overlap either. */
   .deck-page-head { row-gap: var(--s-3); }
   .deck-page-head .deck-head-cover { width: 88px; }
-  .deck-page-head > .deck-stripe { display: block; grid-row: 3; }
   .deck-page-head > .deck-meta { grid-row: 2; }
   .deck-header-id { display: inline; margin-left: auto; font-size: var(--fs-xs); overflow-wrap: anywhere; }
 }
@@ -86,7 +86,6 @@
   }
   .deck-page-head > .deck-head-actions > .menu-wrap { margin-left: auto; }
   .deck-page-head > .deck-meta { grid-row: 3; }
-  .deck-page-head > .deck-stripe { grid-row: 4; }
 }
 
 /* A built deck keeps its availability verdict with its list controls. */
@@ -186,7 +185,7 @@ details.more.deck-avail-fold { margin: 0 0 var(--s-2); scroll-margin-top: calc(v
 
 .pairings-of .sub { margin-bottom: var(--s-2); color: var(--ink-2); font-size: var(--fs-sm); }
 .pair-links { list-style: none; }
-.pair-links .card-link { text-decoration: none; min-height: 40px; }
+.pair-links .card-link { min-height: 40px; }
 .pair-links .pair-mark { margin-left: var(--s-2); color: var(--ink-2); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 
 /* ------------------------------------------------------------------ cards */
@@ -198,13 +197,14 @@ details.more.deck-avail-fold { margin: 0 0 var(--s-2); scroll-margin-top: calc(v
 .deck-filter-n { margin-left: var(--s-1); font-variant-numeric: tabular-nums; color: var(--ink-2); font-weight: var(--fw-regular); }
 .deck-cards .result-count { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); margin: 0 0 var(--s-2); }
 .type-group { margin: var(--s-4) 0; }
-.type-group > h3 { display: flex; align-items: baseline; gap: var(--s-2); padding-bottom: var(--s-2); border-bottom: 1px solid var(--border); }
+.type-group > h3 { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-2); margin-bottom: var(--s-2); }
 .type-group > h3 .count { color: var(--ink-2); font-weight: var(--fw-semibold); font-size: var(--fs-sm); }
 .card-list {
   list-style: none;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   column-gap: var(--s-4);
+  background: var(--surface); border-block: 1px solid var(--border);
 }
 .deck-tiles { padding-top: var(--s-2); }
 .queue-missing-sheet .sheet-foot { flex: none; }
@@ -304,8 +304,7 @@ table.data tr:has(+ .label-row) > * { border-bottom: 0; padding-bottom: 2px; }
 table.data .label-row td { padding-top: 0; }
 table.data .row-labels { display: flex; flex-wrap: wrap; gap: var(--s-1); }
 table.data .row-labels .status { white-space: normal; }
-table.data .name-cell .card-link { border: 0; padding: 0; min-height: 0; background: transparent; font-weight: var(--fw-semibold); text-align: left; color: var(--ink); }
-table.data .name-cell .card-link:hover { text-decoration: underline; }
+table.data .name-cell .card-link { border: 0; padding: 0; min-height: 0; background: transparent; font-weight: var(--fw-semibold); text-align: left; }
 .price-note { font-size: var(--fs-sm); color: var(--ink-2); max-width: 72ch; }
 table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left; border-top: 0; padding-top: 2px; }
 @media (min-width: 600px) {

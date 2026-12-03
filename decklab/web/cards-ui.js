@@ -106,6 +106,7 @@ function metaParts(meta) {
  *   unrecorded  words for a dashed frame and a ribbon ("Default picture: printing not recorded")
  *   chips       nodes under the meta line (deck chips, "Condition ?"); show chips only for exceptions
  *   onclick     what a click does (default: the card viewer, over the tile's viewerGroup when given)
+ *   opensDialog true when a custom click opens a viewer or details sheet (a printing choice does neither)
  *   viewerGroup the viewer group's name (viewerItem); caption: its viewer caption; viewerStatus: a function
  *               giving the chips the viewer shows under its counter (deck.js: the tile's own, such as "Missing")
  *   label       the open button's accessible name, when the name alone isn't enough
@@ -115,16 +116,18 @@ function metaParts(meta) {
  * Without a card (or a picture) the tile shows its name and type in card proportions instead. */
 function cardTile(card, opts = {}) {
   const name = opts.name || frontName(card ? card.name : "");
+  const dialog = !opts.check && (opts.onclick ? opts.opensDialog : Boolean(card));
   const finish = opts.finish && opts.finish !== "nonfoil" ? opts.finish : null;
   const pic = el("span", { class: "card-tile-pic" }, tilePicture(card, opts.sizes || TILE_SIZES, name, opts.large || null),
     opts.qty > 1 ? el("span", { class: "card-tile-qty", text: `×${opts.qty}` }) : null,
     opts.unrecorded ? el("span", { class: "card-tile-ribbon", text: opts.unrecorded }) : null);
   const words = [pic,
-    el("span", { class: "card-tile-name", title: card && card.name !== name ? card.name : null, text: name }),
+    el("span", { class: dialog ? "card-tile-name inspect-label" : "card-tile-name",
+      title: card && card.name !== name ? card.name : null, text: name }),
     opts.meta ? el("span", { class: "card-tile-meta" }, metaParts(opts.meta)) : null];
   const click = opts.check ? null : opts.onclick || (card ? (e) => openCard(card, e.currentTarget) : null);
   const open = opts.check ? el("span", { class: "card-tile-open" }, words) : click
-    ? el("button", { type: "button", class: "card-tile-open", "aria-haspopup": opts.onclick ? null : "dialog",
+    ? el("button", { type: "button", class: "card-tile-open", "aria-haspopup": dialog ? "dialog" : null,
       "aria-label": opts.label || null, onclick: click }, words)
     : el("div", { class: "card-tile-open" }, words);
   if (!opts.check && card && !opts.onclick && opts.viewerGroup) viewerItem(open, card, opts.viewerGroup, opts.caption || null, opts.viewerStatus || null);
@@ -158,7 +161,7 @@ function cardRowThumb(card, wide) {
  *   chips       nodes after the meta line
  *   aside       the node at the end (default manaCost of the card's cost; null for nothing)
  *   compact     opt in to the 44 px lab row; content can grow beyond that floor
- *   onclick, viewerGroup, caption, viewerStatus   as cardTile's
+ *   onclick, opensDialog, viewerGroup, caption, viewerStatus   as cardTile's
  *   thumbWide   "<media condition> <width>" where the row's thumbnail is drawn bigger (the deck's picture grid,
  *               "(min-width: 1600px) 220px"): the normal image is offered there (deck.js cardThumb)
  * Without a card it's a plain <div> that opens nothing. */
@@ -167,14 +170,17 @@ function cardRow(card, opts = {}) {
   const hasQty = opts.qty != null;
   const qty = hasQty ? el("span", { class: "qty" + (opts.qty === 1 ? " qty-one" : ""), text: String(opts.qty) }) : null;
   const meta = opts.meta !== undefined ? opts.meta : card ? card.type_line : opts.unknownMeta || "";
-  const name = el("span", { class: "name" }, opts.name || (card ? card.name : ""),
+  const dialog = card && (!opts.onclick || opts.opensDialog);
+  const title = opts.name || card?.name || "";
+  const name = el("span", { class: "name" },
+    dialog && typeof title === "string" ? el("span", { class: "inspect-label", text: title }) : title,
     meta ? el("small", { class: card ? null : "unknown", text: meta }) : null,
     opts.chips && opts.chips.length ? el("span", { class: "card-row-chips" }, opts.chips) : null);
   const aside = opts.aside !== undefined ? opts.aside : card ? manaCost(card.mana_cost) : null;
   const cls = "card-row" + (hasQty ? "" : " card-row-noqty") + (opts.compact ? " card-row-compact" : "");
   const parts = [thumb, qty, name, aside || el("span")];
   if (!card) return el("div", { class: cls }, parts);
-  const node = el("button", { type: "button", class: cls, "aria-haspopup": opts.onclick ? null : "dialog",
+  const node = el("button", { type: "button", class: cls, "aria-haspopup": dialog ? "dialog" : null,
     onclick: opts.onclick || ((e) => openCard(card, e.currentTarget)) }, parts);
   if (!opts.onclick && opts.viewerGroup) viewerItem(node, card, opts.viewerGroup, opts.caption || null, opts.viewerStatus || null);
   return peekable(node, card);

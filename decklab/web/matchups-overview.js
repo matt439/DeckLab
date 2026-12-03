@@ -215,10 +215,8 @@ function edgeWords(value) {
 /** A row's names: "Boros Burn vs Dimir Control", or "vs Dimir Control" on the first deck's own page
  * (against); with no b, a's title alone (a multi-game test’s row, jobRow). */
 function rowNames(a, b, against) {
-  return against
-    ? el("span", { class: "mu-names" }, el("span", { class: "mu-vs-word", text: "vs " }), sideTitle(b))
-    : el("span", { class: "mu-names" }, el("span", { class: "mu-first", text: sideTitle(a) }),
-      b ? [el("span", { class: "mu-vs-word", text: " vs " }), sideTitle(b)] : null);
+  return el("span", { class: "mu-names link-label" }, against ? null : sideTitle(a),
+    b ? [el("span", { class: "mu-vs-word", text: against ? "vs " : " vs " }), sideTitle(b)] : null);
 }
 
 /** A saved result as a row: both decks (or "vs the opponent" from a deck's side: against), its compact range

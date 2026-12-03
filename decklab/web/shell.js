@@ -174,7 +174,7 @@ function moreRouteGroups(routes, menu = false) {
   for (const route of routes) {
     if (!groups.has(route.task)) groups.set(route.task, []);
     const link = el("a", { href: `#/${route.path}`, "data-route": route.path, role: menu ? "menuitem" : null,
-      onclick: menu ? closeMenus : null }, shellIcon(route.icon), el("span", { text: route.label }));
+      onclick: menu ? closeMenus : null }, shellIcon(route.icon), el("span", { class: menu ? null : "link-label", text: route.label }));
     groups.get(route.task).push(menu ? link : el("li", {}, link));
   }
   return Array.from(groups, ([task, links]) => menu

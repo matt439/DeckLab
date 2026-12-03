@@ -60,8 +60,7 @@ function statsSection(data, { opening = null, tests = null, gauntlet = null } = 
   const st = data.stats;
   const heading = el("h2", { id: "h-stats", text: `Checks for the ${listName(data.version, true)}` });
   const pregame = data.summary.kind === "commander" && st?.commander?.bracket
-    ? el("button", { type: "button", class: "btn", text: "Pregame disclosures",
-      "aria-controls": "commander-pregame", onclick: () => reviewFinding("commander-pregame") }) : null;
+    ? findingButton("Pregame disclosures", "commander-pregame", reviewFinding) : null;
   const shortcuts = gauntlet || pregame ? el("div", { class: "actions deck-analysis-actions" }, gauntlet, pregame) : null;
   const section = el("section", { class: "deck-section", id: "sec-stats", "aria-labelledby": "h-stats" },
     shortcuts ? el("div", { class: "deck-section-head" }, heading, shortcuts) : heading);
@@ -113,6 +112,13 @@ function analysisDetail(panel) {
   return el("details", { class: "more analysis-detail" }, el("summary", { text: heading.textContent }), panel);
 }
 
+/** Open the disclosure containing a finding and focus its summary. Only a directly targeted disclosure
+ * uses aria-controls; several older bookmarks identify the heading within the panel instead. */
+function findingButton(label, id, reveal) {
+  return el("button", { type: "button", class: "finding-jump inspect-label", text: label,
+    "aria-controls": id.startsWith("h-") ? null : id, onclick: () => reveal(id) });
+}
+
 function casualRuleProblems(st, summary) {
   return summary?.kind === "casual" && !/^(?:[^/]+\/)?(?:product|pairing)\//.test(summary.id)
     && Array.isArray(st.casual_problems) ? st.casual_problems : null;
@@ -135,7 +141,7 @@ function casualRulesPanel(st, summary) {
  * Chips only where something's off. null when there's nothing to say. */
 function statsVerdict(st, summary, reviewFinding = null) {
   const items = [];
-  const review = id => reviewFinding ? () => reviewFinding(id) : null;
+  const review = (id, label) => reviewFinding ? findingButton(label, id, reviewFinding) : null;
   const libraryIncomplete = st.unresolved?.some(row => row.section === "Deck");
   const manaIncomplete = st.unresolved?.some(row => row.section !== "Sideboard");
   const curve = st.curve;
@@ -149,7 +155,7 @@ function statsVerdict(st, summary, reviewFinding = null) {
       (lands.recommended != null ? `the formula says ${num(lands.recommended, 1)}` : "in the deck");
     items.push(verdictItem("Lands", num(lands.effective), hint,
       off && !landIncomplete ? status(VERDICT_KIND[lands.verdict] || "warn", capitalise(lands.verdict)) : null,
-      review("h-lands")));
+      review("h-lands", "Inspect lands")));
   }
   const c = st.colours;
   if (c && c.colours && c.colours.length) {
@@ -159,24 +165,23 @@ function statsVerdict(st, summary, reviewFinding = null) {
     items.push(short.length
       ? verdictItem("Colour sources", short.length > 2 ? `${short.length} short` : capitalise(short.map((x) => x.name).join(", ")),
         manaIncomplete ? "recognised cards only" : "too few to cast on time",
-        status("warn", "Short"), review("h-colours"))
+        status("warn", "Short"), review("h-colours", "Inspect sources"))
       : verdictItem("Colour sources", known ? "Enough" : partial ? "Partly checked" : "Not checked",
-        known ? `for ${plural(c.colours.length, "colour")}` : null, null, known ? null : review("h-colours")));
+        known ? `for ${plural(c.colours.length, "colour")}` : null, null, known ? null : review("h-colours", "Inspect sources")));
   } else if (manaIncomplete) {
-    items.push(verdictItem("Colour sources", "Not checked", "recognised cards only", null, review("h-colours")));
+    items.push(verdictItem("Colour sources", "Not checked", "recognised cards only", null, review("h-colours", "Inspect sources")));
   }
   const k = st.commander, problems = casualRuleProblems(st, summary);
   if (k) {
     const simpleRules = !k.notes?.length && k.size?.maximum !== null && !k.singleton?.allowed?.length;
     const followed = simpleRules ? "100 cards, one of each, in colour" : "see Commander rules";
     const rules = commanderRulesIncomplete(st)
-      ? verdictItem("Deck rules", "Not fully checked", "see Commander rules", null, review("h-commander"))
+      ? verdictItem("Deck rules", "Not fully checked", "see Commander rules", null, review("h-commander", "Review rules"))
       : verdictItem("Deck rules", k.ok ? "Followed" : "Broken", k.ok ? followed
         : ruleProblemShort(k.problems) || "see Commander rules", k.ok ? null : status("crit", "Breaks a rule"),
-        k.ok ? null : review("h-commander"));
+        k.ok ? null : review("h-commander", "Review rules"));
     if (reviewFinding && summary?.kind === "commander" && k.bracket) {
-      rules.append(el("button", { type: "button", class: "verdict-label verdict-review verdict-sources", text: "Sources and limits",
-        "aria-controls": "commander-check-sources", onclick: review("commander-check-sources") }));
+      rules.append(review("commander-check-sources", "Sources and limits"));
     }
     items.push(rules);
     const br = k.bracket || {};
@@ -195,7 +200,7 @@ function statsVerdict(st, summary, reviewFinding = null) {
     const incomplete = Boolean(st.unresolved?.length);
     items.unshift(verdictItem("Deck rules", problems.length ? "Broken" : incomplete ? "Partly checked" : "Followed",
       ruleProblemShort(problems) || "local 60-card rules", problems.length ? status("crit", "Breaks a rule") : null,
-      incomplete || problems.length ? review("h-casual-rules") : null));
+      incomplete || problems.length ? review("h-casual-rules", "Review rules") : null));
   }
   if (!items.length) return null;
   return el("ul", { class: "verdict-strip", "aria-label": "The stats in brief" }, items);
@@ -203,11 +208,10 @@ function statsVerdict(st, summary, reviewFinding = null) {
 
 function verdictItem(label, value, hint, chip = null, review = null) {
   return el("li", { class: "verdict" },
-    review ? el("button", { type: "button", class: "verdict-label verdict-review", text: label, onclick: review })
-      : el("span", { class: "verdict-label", text: label }),
+    el("span", { class: "verdict-label", text: label }),
     el("span", { class: "verdict-value", text: value }),
     hint ? el("span", { class: "verdict-hint", text: hint }) : null,
-    chip);
+    chip, review);
 }
 
 /** An explanation, folded: "How is this worked out?" (or summary) over its paragraphs and nodes. */

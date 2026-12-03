@@ -868,7 +868,7 @@ function vtTestItem(t, version) {
   const facts = [`against ${against}`, t.games_per_opponent ? `${thousands(t.games_per_opponent)} games a deck` : null, how];
   const basis = version ? `Forge simulation · 1v1 · ${listName(version)}` : "Forge simulation · 1v1";
   return el("li", { class: "vt-test-item" },
-    el("a", { href, class: "vt-test-link" }, el("span", { class: "sub", text: basis }),
+    el("a", { href, class: "vt-test-link" }, el("span", { class: "link-label", text: basis }),
       swapResult({ changes: t.changes, delta: t.delta, low: t.low, high: t.high,
       verdict: t.verdict, gamesText: facts.filter(Boolean).join(" · ") })),
     freshnessBadge(t.when, { size: "row" }), saved);

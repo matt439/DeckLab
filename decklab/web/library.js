@@ -787,7 +787,7 @@ function deckCard(d, product, compact, kitShown = false, ctx = {}) {
     colours ? colours.stripe() : null,
     banner,
     el("span", { class: "deck-body" },
-      el("span", { class: "deck-title-row" }, el("span", { class: "deck-title", text: title }),
+      el("span", { class: "deck-title-row" }, el("span", { class: "deck-title link-label", text: title }),
         pips ? el("span", { class: "sr-only", text: ` (${colours.label})` }) : null),
       strength ? libStrengthResult(d) : null,
       d.error ? el("span", { class: "deck-error", text: `Can't be read: ${d.error}` })
@@ -848,7 +848,7 @@ function deckRow(d, ctx) {
   const strength = ctx.sort === "popular";
   const body = [thumb,
     el("span", { class: "deck-row-main" },
-      el("span", { class: "deck-row-title" }, el("span", { class: "deck-title", text: d.title }),
+      el("span", { class: "deck-row-title" }, el("span", { class: "deck-title link-label", text: d.title }),
         colours ? colours.pips(16, { cls: "deck-pips" }) : null),
       deckMeta(d)),
     strength ? el("span", { class: "lib-row-strength" }, libStrengthResult(d)) : null,
