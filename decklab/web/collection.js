@@ -345,9 +345,12 @@ function colHead(cv, query) {
   const edit = open => event => {
     if (event.currentTarget.isConnected && colActive(cv) && !cv.busy) open(cv);
   };
-  const primary = canAdd && cv.kind !== "map"
-    ? el("button", { type: "button", class: "btn btn-primary col-mutate", text: "Add a card",
-      "data-focus": "add", "aria-haspopup": "dialog", onclick: edit(openCollectionSheet) }) : null;
+  const cardEntry = canAdd && cv.kind !== "map" ? [
+    el("button", { type: "button", class: "btn btn-primary col-mutate", text: "Add a card",
+      "data-focus": "add", "aria-haspopup": "dialog", onclick: edit(openCollectionSheet) }),
+    el("button", { type: "button", class: "btn btn-secondary col-mutate", text: "Scan or import…",
+      "aria-haspopup": "dialog", onclick: edit(openCollectionAddSheet) }),
+  ] : [];
   const explore = open => event => {
     if (event.currentTarget.isConnected && colActive(cv) && seesInventory(cv.space)) open(cv);
   };
@@ -356,7 +359,6 @@ function colHead(cv, query) {
       : { label: "Storage map", href: colHash(cv.space, "map") }) : null,
     cv.space === ownSpace() && mayDo("see_accessories")
       ? { label: routeH1("accessories"), href: "#/accessories" } : null,
-    canAdd && cv.kind !== "map" ? { label: "Scan or import…", onclick: edit(openCollectionAddSheet) } : null,
     seesInventory(cv.space) ? { label: routeH1("tokens"), href: tokHash(cv.space) } : null,
   ].filter(Boolean);
   const exploreItems = canExplore && cv.kind !== "map" ? [
@@ -373,7 +375,7 @@ function colHead(cv, query) {
   const manage = cv.unsupported || !tools.some(Boolean) ? null
     : menuButton(canExplore && cv.kind !== "map" ? "Explore collection" : "Collection tools", tools, { buttonClass: "btn btn-quiet" });
   return [
-    ...pageHead({ title: colTitle(cv.space), primary: primary || manage ? [primary, manage] : null }),
+    ...pageHead({ title: colTitle(cv.space), primary: cardEntry.length || manage ? [...cardEntry, manage] : null }),
     cv.switches = el("div", { class: "col-switches" }, picker, cv.views, pack),
     cv.unsupported ? el("p", { class: "box box-info",
       text: `${spaceName(cv.space)}'s collection can't be shown until Deck Lab's server is updated.` })
@@ -746,7 +748,7 @@ function colFindEmpty(cv, filtered, total = 0) {
       el("a", { class: "btn", href: colHash(cv.space, "find"), text: "Clear the filters" }));
   }
   return el("div", { class: "empty col-empty" }, el("p", { text: cv.editable
-    ? "No cards recorded yet. Start with one card or a small pile." : "No cards recorded yet." }));
+    ? "No cards recorded yet. Use Add a card for one printing or Scan or import… for a batch." : "No cards recorded yet." }));
 }
 
 /** Use the selected availability as the answer; keep ownership and the other counts as evidence. */

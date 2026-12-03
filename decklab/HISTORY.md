@@ -1,5 +1,13 @@
 # Deck Lab: history
 
+## Surface pregame disclosures, land counts and collection intake (2026-12-04)
+
+In Commander **Analysis**, **Pregame disclosures** beside **Forge gauntlet** opens **What opponents will face**. **Lands** opens **Land count** even when the count is on target. In **Collection**, **Scan or import…** beside **Add a card** opens the scan, import and precon chooser. [Entry-point review](design/percept-ui-review-2026-12-03.md#review-the-first-entry-point-4-december)
+
+## Make the Forge gauntlet visible in Analysis (2026-12-04)
+
+**Forge gauntlet** appears at the top of a saved deck’s **Analysis** tab and opens the benchmark in **Deck tests**. Review the sample, games and estimate before choosing **Start Forge gauntlet**. The browser walkthrough checks that the entry is visible when Analysis first opens. [Gauntlet guide](README.md#the-gauntlet)
+
 ## Fix the Percept UI review findings (2026-12-03)
 
 The purchase queue keeps the original **Move** button focused through density changes. A card viewer that finishes closing leaves the newly focused control in place. Enter still opens the category chooser for the same queue row. [E5-S45](design/stories.md#e5-s45)

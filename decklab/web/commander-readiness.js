@@ -302,7 +302,7 @@ function commanderReadiness(data, rulesPanel = null) {
     return section;
   }
   const { k, br, groups, unknown, target } = facts;
-  const effects = el("details", { class: "more" }, commanderEffectsSummary(facts));
+  const effects = el("details", { id: "commander-pregame", class: "more" }, commanderEffectsSummary(facts));
   if (unknown.length) effects.append(el("p", { class: "sub", text: `Cards without data: ${unknown.join(", ")}.` }));
   for (const [label, list] of groups) {
     effects.append(el("div", {}, el("p", {}, el("b", { text: `${label}: ` }),

@@ -225,7 +225,9 @@ function revealTab(strip, button) {
 /** The tab name's parts, drawn when it first opens. */
 function deckTabParts(name, data, screen) {
   if (name === "cards") return cardsParts(data, screen);
-  const checks = statsSection(data, { opening: practiceSection(data), tests: deckTestsDisclosure(data, screen) });
+  const gauntlet = data.summary.id.startsWith(BOX_PREFIX) ? null : el("button", { type: "button", class: "btn",
+    text: "Forge gauntlet", onclick: () => openDeckTab("analysis", { to: "sec-gauntlet" }) });
+  const checks = statsSection(data, { opening: practiceSection(data), tests: deckTestsDisclosure(data, screen), gauntlet });
   return [checks, deckOpponentsSection(data)];
 }
 

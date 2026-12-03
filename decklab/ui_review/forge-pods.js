@@ -164,7 +164,7 @@ run('forge-pods', async review => {
         await page.getByRole('tab',{name:'Analysis',exact:true}).click();
         const tests = page.locator('.deck-tests');
         await tests.locator(':scope > summary').click();
-        await tests.getByRole('heading',{name:'Test this deck',exact:true}).waitFor();
+        await tests.getByRole('heading',{name:'Forge gauntlet',exact:true}).waitFor();
         assert.equal(await tests.getByRole('button',{name:'Choose a pod',exact:true}).count(), 0);
         if (spec.textScale) result.advancedDisclosure = await checkAdvancedDisclosure(page, tests.locator('#sec-advanced'));
         else await tests.getByText('Four-player and XMage tests',{exact:true}).click();

@@ -230,7 +230,7 @@ async function navigationChecks(page, result) {
   assert.equal(await page.getByRole('menuitem',{name:'Tokens',exact:true}).count(),0);
   await tools.click();
   const collectionMenu = page.getByRole('menu');
-  const order = ['Storage map','Sleeves & boxes','Scan or import…','Tokens'];
+  const order = ['Storage map','Sleeves & boxes','Tokens'];
   for(const label of order) {
     await collectionMenu.getByRole('menuitem',{name:label,exact:true}).waitFor();
   }

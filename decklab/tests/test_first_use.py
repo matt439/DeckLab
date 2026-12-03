@@ -68,9 +68,10 @@ class FirstUseUiTests(unittest.TestCase):
           const cv=drawCollection(data,new URLSearchParams(),'home');
           assert(!cv.results.querySelector('button'));
           assert(cv.filters.hidden); assert(cv.views.hidden);
-          const add=button(main,'Add a card'); assert(add);
+          const add=button(main,'Add a card'), intake=button(main,'Scan or import…'); assert(add && intake);
+          assert.equal(add.parentNode,intake.parentNode);
           add.click(); same(calls,['one']); assert(!openDialog());
-          const batch=()=>{button(main,'Collection tools').click(); button(main,'Scan or import…').click();};
+          const batch=()=>intake.click();
           for(const label of ['Scan','Import a list','Add a precon']) {
             assert(!button(main,label)); batch(); button(openDialog(),label).click();
           }
@@ -106,7 +107,7 @@ class FirstUseUiTests(unittest.TestCase):
           assert.equal(main.querySelector('h1').textContent, 'Help');
           for(const word of ['Idea','Building','Planned list','Alternative list','Packed in this box','Pack decks',
             'Check copies at home','Purchase list','Archived availability table','choose Analysis',
-            'before you own its cards','Test this deck','Test this change','XMage'])assert(main.textContent.includes(word));
+            'before you own its cards','Forge gauntlet','Test this change','XMage'])assert(main.textContent.includes(word));
           const helpLinks=main.querySelectorAll('dd').flatMap(entry=>entry.querySelectorAll('a').map(link=>link.getAttribute('href')));
           same(helpLinks,['#/collection','#/collection?view=map','#/collection?view=rows','#/library?status=built','#/shopping','#/library']);
           const missing=forgeBox({ready:false,installed:false,problem:'private local error'}).textContent;

@@ -313,7 +313,7 @@ run('composition', async review => {
           '#h-types', '.deck-tests', '#h-commander-table'].map(selector => document.querySelector(selector))
           .every((node, i, nodes) => node && (!i ||
             nodes[i - 1].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)));
-        assert(analysisOrder, 'Mana and card-role analysis must come before optional testing and pregame details');
+        assert(analysisOrder, 'Mana and card-role analysis must come before the full test and pregame details');
         assert.equal(await page.locator('.deck-tests').evaluate(node => node.open), false);
         const commanderRules = page.locator('.commander-rules > summary');
         const passed = page.locator('#sec-stats .passed-checks > summary');
