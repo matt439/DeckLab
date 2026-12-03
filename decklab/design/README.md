@@ -13,6 +13,7 @@ A formal, user-centred design model of Deck Lab, first written on 2026-10-13: wh
 |---|---|
 | README.md | This page: the method, the index, how to keep it up to date |
 | [Feature inventory](feature-inventory.md) | What people can do in Deck Lab, where to find each feature, who sees it, and which tools run only on the server PC. |
+| [Percept UI review](percept-ui-review-2026-12-03.md) | December 3 assessment of the 18 ranked workflows, the intermittent purchase queue focus loss and candidate design comparisons. |
 | [Product simplification plan](product-simplification.md) | The target Collection, Decks and Shopping workflows, features to retire, implementation order and completion checks. |
 | [personas.md](personas.md) | Who Deck Lab is for (and isn't), each with goals, facts, assumptions and a critique |
 | [journeys.md](journeys.md) | Scenarios and a journey map for each epic, step by step, with the pain points |
@@ -72,7 +73,7 @@ Each epic has a journey in [journeys.md](journeys.md) and its stories in [storie
 | E2 | Build and edit a deck | New deck, the editor and the phone Quick edit, the saved list, proposed edits, live availability, archived lists and history, `deck pull/push/new` | 23 | 2 | 0 | 4 |
 | E3 | Test a deck | Analysis, opening consistency, Forge duels and four-player pods, paired change tests, XMage cross-checks and simulation permissions | 34 | 3 | 0 | 9 |
 | E4 | Get ready, play and learn | The packing plan (`#/assembly`), tokens to grab, How to play and printed play sheets | 13 | 0 | 0 | 18 |
-| E5 | Decide what to buy | Review and copy the cards needed for one or more decks in the collector’s space, check copies at home, keep private wishlists and checklists, and manage the household purchase queue | 28 | 1 | 1 | 12 |
+| E5 | Decide what to buy | Review and copy the cards needed for one or more decks in the collector’s space, check copies at home, keep private wishlists and checklists, and manage the household purchase queue | 28 | 1 | 2 | 12 |
 | E6 | Record orders and receive cards | `order add\|edit\|checks\|split\|cancel`, products, on the way, Receive delivery (`#/receipt`), follow-ups, keeping a product intact | 23 | 0 | 0 | 3 |
 | E7 | Keep the collection accurate | The Collection page (`#/collection`), imports and Add a precon, `collection merge`, Tokens (`#/tokens`), removals, current availability, `db check` | 33 | 1 | 0 | 4 |
 | E8 | Sleeves, boxes and storage | Sleeves & boxes (`#/accessories`), Sleeves and Deck box lines, the Choose… picker, kit warnings, put-back steps, the storage box | 20 | 0 | 0 | 4 |
@@ -83,7 +84,7 @@ Each epic has a journey in [journeys.md](journeys.md) and its stories in [storie
 ## Headline counts
 
 - **10 personas:** two primary, three secondary (User5, the space members and the self-hoster), one supplementary, one non-human actor and three anti-personas.
-- **11 epics, 418 stories:** 322 built, 19 partial, 6 missing and 71 not wanted (generated, with the epic rows above, from the story headers by `python scripts/audit_stories.py --write`; the lint workflow checks them).
+- **11 epics, 419 stories:** 322 built, 19 partial, 7 missing and 71 not wanted (generated, with the epic rows above, from the story headers by `python scripts/audit_stories.py --write`; the lint workflow checks them).
 - **Must and should stories, 2026-12-01.** Matt has 129 built and 4 partial. User1 has 26 built, 1 partial and 1 missing. The space members have 7 built and 1 partial. The self-hoster has 5 built, Claude Code 24, User5 4 and the Commander table 1. [Coverage by persona](gap-analysis.md#coverage-per-persona)
 
 The 2026-11-20 audit checked the remaining work against its owners and the implementation. It identified 12 coding tasks that can start with fixtures, including a correction to testing a deck change against popular decks. The redesign still needs household device acceptance. The current work order and the remaining checks are in [TODO.md](../../TODO.md#now).

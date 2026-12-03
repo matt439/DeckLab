@@ -39,14 +39,14 @@ Story numbers have gaps: ids are kept stable and never reused, and stories merge
 | [E2: Build and edit a deck](#e2-build-and-edit-a-deck) | 29 | 23 | 2 | 0 | 4 |
 | [E3: Test a deck](#e3-test-a-deck) | 46 | 34 | 3 | 0 | 9 |
 | [E4: Get ready, play and learn](#e4-get-ready-play-and-learn) | 31 | 13 | 0 | 0 | 18 |
-| [E5: Decide what to buy](#e5-decide-what-to-buy) | 42 | 28 | 1 | 1 | 12 |
+| [E5: Decide what to buy](#e5-decide-what-to-buy) | 43 | 28 | 1 | 2 | 12 |
 | [E6: Record orders and receive cards](#e6-record-orders-and-receive-cards) | 26 | 23 | 0 | 0 | 3 |
 | [E7: Keep the collection accurate](#e7-keep-the-collection-accurate) | 38 | 33 | 1 | 0 | 4 |
 | [E8: Sleeves, boxes and storage](#e8-sleeves-boxes-and-storage) | 24 | 20 | 0 | 0 | 4 |
 | [E9: Commander nights](#e9-commander-nights) | 35 | 29 | 1 | 0 | 5 |
 | [E10: Members, access and privacy](#e10-members-access-and-privacy) | 38 | 32 | 1 | 1 | 4 |
 | [E11: Run and trust the system](#e11-run-and-trust-the-system) | 88 | 69 | 10 | 4 | 5 |
-| **Total** | **418** | **322** | **19** | **6** | **71** |
+| **Total** | **419** | **322** | **19** | **7** | **71** |
 
 Generated from the story headers by `python scripts/audit_stories.py --write`; the lint workflow fails when this table or the design [README](README.md)'s epic table and totals disagree with them (`--check`). How each story got to its status is in its **Now** line and [HISTORY.md](../HISTORY.md).
 
@@ -1826,7 +1826,7 @@ As a player whose Commander table is staying together, I want to start another g
 
 A collector can start with one deck or select several in **Shopping → Cards to buy**. The selected lists draw on the same physical pool. The collector reviews quantities, checks uncertain copies at home and copies the list. Home also has a purchase queue, dated shop references, orders and receipts. Wishlists and checklists belong to individual profiles. [Buying and ordering](product-simplification.md#4-shorten-the-buying-and-ordering-workflow)
 
-Open: E5-S15 and physical use of the deck-linked checklist in E5-S44.
+Open: E5-S15, physical use of the deck-linked checklist in E5-S44 and purchase queue focus in E5-S45.
 
 **E5-S01** · Matt · must · M · built
 
@@ -1870,6 +1870,8 @@ Evidence:
 - `decklab/web/shopping.js`: shopQueueRow, shopPrinting
 - `decklab/tests/test_inventory_orders.py`: test_watchlist_commands
 
+<a id="e5-s06"></a>
+
 **E5-S06** · Matt · should · L · built
 
 As a buyer, I want to change the purchase queue myself on the page, including from my phone or iPad, so that I don't need Claude at the PC for a small decision made away from the desk.
@@ -1883,7 +1885,7 @@ As a buyer, I want to change the purchase queue myself on the page, including fr
 
 Decided (Matt, 2026-10-13): Matt changes the queue on the pages himself, not only through Claude at the PC, so this is a should rather than a could.
 
-Now: Built 2026-10-15 ([HISTORY.md, Edit the purchase queue on Shopping](../HISTORY.md#edit-the-purchase-queue-on-shopping-2026-10-15); Move: [Move purchase-queue cards between categories](../HISTORY.md#move-purchase-queue-cards-between-categories-2026-10-15)). Checks on the real phone and iPad are E2-S22's.
+Now: Built 2026-10-15 ([HISTORY.md, Edit the purchase queue on Shopping](../HISTORY.md#edit-the-purchase-queue-on-shopping-2026-10-15); Move: [Move purchase-queue cards between categories](../HISTORY.md#move-purchase-queue-cards-between-categories-2026-10-15)). Checks on the real phone and iPad are E2-S22's. [E5-S45](#e5-s45) owns the resize focus follow-up.
 
 Evidence:
 - `decklab/lib/api/shopping_queue.py`: save_queue_state
@@ -2329,6 +2331,21 @@ As a player who only records part of my collection, I want to check and pick up 
 **Now (2026-11-21).** Card checklist on the deck's Cards tab keeps per-copy checks, shopping choices and set-aside counts in a private list for that profile and deck. Choose cards and quantities from the displayed list, or start with a stand-in. Saving the checklist works with an empty recorded collection.
 
 Awaiting: household deck change
+
+---
+
+<a id="e5-s45"></a>
+
+**E5-S45** · Matt · should · S · missing
+
+As a buyer using the keyboard, I want a focused purchase queue action to stay focused when the queue changes density, so that Enter still does what I intended after resizing the browser.
+
+- Given **Move** has focus on a queue row and the same control remains available when density changes, focus stays on that action and Enter opens its category chooser.
+- In the synthetic Shopping fixture at 200% root text in the light theme, check the same row at 600 → 1000 → 1440 → 600 CSS px. Verify focus after each transition, exercise Enter at the end and check that opening the chooser leaves saved queue records unchanged.
+
+**Gap.** The [Percept review](percept-ui-review-2026-12-03.md#preserve-purchase-queue-keyboard-focus) observed focus move from **Move** to the card viewer twice. An isolated repeat passed.
+
+**First slice.** Exercise this transition in `decklab/ui_review/shopping-queue-cards.js` and trace the focus restoration during the responsive layout update. Preserve the focused action when it stays available.
 
 ## E6: Record orders and receive cards
 

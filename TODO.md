@@ -41,6 +41,7 @@ An index of open work, one row per item; each row points to the doc that owns th
 
 | id | status | pri | size | item |
 |---|---|---|---|---|
+| `E5-S45` | OPEN | should | S | Preserve keyboard focus on **Move** when the purchase queue changes density. [Story and regression check](decklab/design/stories.md#e5-s45). |
 | `E5-S15` | DEFERRED | should | M | User1 asks from the page for a card or a Forge run, Matt approves (`E3-S13`); not urgent. |
 | `E5-S44` | DECISION | should | M | Try the [deck-linked checklist](decklab/design/stories.md#e5-s44) during a physical deck change. Later slices cover sleeved cards and reviewed transfers between decks. |
 | `E7-S32` | DECISION | could | L | Try 10–20 real photos per phone (foils, sleeves, older cards and tokens) and [time a known stack](decklab/design/scanning-spike.md#compare-cards-per-hour) through live capture, gridded images and reviewed import. |
