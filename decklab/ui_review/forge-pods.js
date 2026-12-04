@@ -204,9 +204,19 @@ run('forge-pods', async review => {
       if(spec.mode==='partial') {
         await page.getByRole('heading',{name:'Pod win shares',exact:true}).waitFor();
         assert.equal(await page.locator('.fp-share').count(),4);
-        assert((await page.locator('.fp-results').innerText()).includes('6 counted pod games'));
-        assert((await page.locator('.fp-results').innerText()).includes('2 clock stops'));
-        assert((await page.locator('.fp-results').innerText()).includes('1 failed batch'));
+        assert.equal(await page.locator('.fp-completion').innerText(), 'Stopped · 8 of 16 games completed · 6 counted');
+        const layout = await page.locator('.fp-page').evaluate(root => ({
+          crumb: root.querySelector('.fp-back nav').getClientRects().length,
+          backWrapper: root.querySelector('.fp-back').getClientRects().length,
+          refreshWrapper: root.querySelector('.mu-refresh').getClientRects().length,
+          status: root.querySelector('.mu-refresh [role="status"]') !== null,
+          headerBack: document.querySelector('.topbar-back')?.getClientRects().length,
+          firstRowTop: root.querySelector('.fp-share').getBoundingClientRect().top,
+          barTop: document.querySelector('#tabbar').getBoundingClientRect().top,
+        }));
+        assert(layout.status && !layout.backWrapper && !layout.refreshWrapper);
+        if (spec.width < 600) assert(!layout.crumb && layout.headerBack && layout.firstRowTop < layout.barTop);
+        if (spec.width >= 1000) assert(layout.crumb);
       } else {
         if(precon) {
           await page.getByLabel('Lineup',{exact:true}).selectOption(LINEUP.id);
@@ -258,7 +268,8 @@ run('forge-pods', async review => {
           } else finish=true;
           await page.getByRole('heading',{name:'Pod win shares',exact:true}).waitFor({timeout:15000});
           assert.equal(await page.locator('.fp-share').count(),4);
-          assert((await page.locator('.fp-results').innerText()).includes(precon?'6 counted pod games':'16 counted pod games'));
+          assert.equal(await page.locator('.fp-completion').innerText(),
+            precon ? 'Stopped · 8 of 16 games completed · 6 counted' : '16 of 16 games completed');
           if(precon) result.recoveredAndStoppedPublishedLineup=true;
         }
       }
@@ -267,8 +278,7 @@ run('forge-pods', async review => {
         const shares=target.locator('.fp-share'),details=target.locator('.fp-result-details');
         assert.deepEqual(await shares.locator('h3').allTextContents(),sides.map(side=>side.title));
         assert((await shares.allInnerTexts()).every(text=>text.includes('Range ')));
-        assert.equal((await target.innerText()).split('95% Wilson intervals').length-1,1);
-        assert.equal((await target.innerText()).split('25% equal share').length-1,1);
+        assert(!(await target.innerText()).includes('95% Wilson intervals'));
         const edges=await shares.evaluateAll(nodes=>nodes.map(row=>({
           name:row.querySelector('h3').getBoundingClientRect().left,
           share:row.querySelector('.fp-share-value').getBoundingClientRect().right,
@@ -277,6 +287,13 @@ run('forge-pods', async review => {
           'Deck names and win shares must align down the four rows');
         assert(!(await target.innerText()).includes('List ID'),'A closed result exposes revision details');
         await details.locator('summary').focus();await page.keyboard.press('Enter');
+        assert.equal((await details.innerText()).split('95% Wilson intervals').length-1,1);
+        assert.equal((await details.innerText()).split('25% equal share').length-1,1);
+        if (spec.mode==='partial' || precon) {
+          for(const fact of ['6 counted pod games','1 draw included','2 clock stops excluded','1 failed batch']) {
+            assert((await details.innerText()).includes(fact));
+          }
+        }
         for(const side of sides) assert((await details.innerText()).includes('List ID '+side.card_sha.slice(0,8)));
         await page.keyboard.press('Enter');
         assert.equal(await details.getAttribute('open'),null);

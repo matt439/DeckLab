@@ -144,6 +144,11 @@ class BoxCheckUiTests(unittest.TestCase):
           assert.equal(reads,1);assert.equal(assemblySheets.size,0);
           const page=main.querySelector('.box-check-page');
           assert.equal(page.querySelectorAll('.box-check-row').length,7);
+          for(const row of page.querySelectorAll('.box-check-row')) {
+            const group=row.closest('.box-check-section');
+            assert(group.matches('.panel'));
+            assert(group.querySelector('h2').textContent);
+          }
           assert(page.textContent.includes('Recorded Elf'));assert(button(page,'Review count').disabled);
           assert(!main.querySelector('.pack-choose'));
           button(page,'Cancel').click();assert.equal(location.hash,deckHref('casual/a'));

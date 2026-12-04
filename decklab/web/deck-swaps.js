@@ -86,7 +86,7 @@ function openDeckSwapSheet(data, entry, section, printings, missing) {
       cardRow(c.card, { name: c.name, meta: swapCandidateMeta(c), viewerGroup: "deck-swaps",
         chips: !c.basic && !c.here ? [status("info", "On the way")] : [], caption: `${c.name} for ${entry.name}` }),
       el("p", { class: "sub swap-note", text: c.note.text }),
-      canCheck ? el("button", { type: "button", class: "btn btn-quiet", text: "Add one to checklist",
+      canCheck ? el("button", { type: "button", class: "btn btn-secondary", text: "Add one to checklist",
         "aria-label": `Add one copy of ${c.name} to the checklist`, onclick: event => {
           if (!event.currentTarget.isConnected || sheet.closed || !here()) return;
           sheet.close(c.name);

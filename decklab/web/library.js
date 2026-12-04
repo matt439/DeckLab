@@ -258,7 +258,7 @@ function drawLibrary(data, filters) {
     } });
   const titleSearch = el("div", { class: "lib-title-search", role: "search", "aria-label": "Search deck titles" },
     el("label", { class: "field lib-title-field", for: "library-title-search" },
-      el("span", { text: "Find a deck by title" }), titleInput), clearTitle,
+      el("span", { text: "Find a deck by title" }), titleInput), clearTitle, filterButton,
     el("span", { class: "sr-only", id: "library-title-hint", text: "Search titles in this library. Other filters still apply." }));
   const searchOwner = libTitleSearchOwner = { input: titleInput, root: titleSearch, results };
   const searchCurrent = () => libTitleSearchOwner === searchOwner && results.isConnected && titleInput.isConnected && main.contains(titleSearch)
@@ -316,11 +316,11 @@ function drawLibrary(data, filters) {
   add(main, [
     ...pageHead({ title: routeH1("library"), primary, more: rowMore ? [] : more }),
     warningsBox(data.warnings, "Warnings"),
-    titleSearch,
     el("div", { class: "lib-filters", role: "group", "aria-label": "Filter the decks" },
+      titleSearch,
       otherCollections ? el("div", { class: "segmented", role: "group", "aria-label": "Collections" }, mine, all) : null,
       el("div", { class: "lib-selects lib-quick-filters" }, selects),
-      el("div", { class: "lib-row-end" + (rowMore ? " has-more" : "") }, filterButton, rowMore),
+      rowMore ? el("div", { class: "lib-row-end" }, rowMore) : null,
       moreFilters),
     libOfficialPanel(data),
     picking,
@@ -510,7 +510,7 @@ function kindGroups(decks, tag, ctx) {
     if (!group.length) continue;
     const title = kind === "casual" ? "60-card decks" : "Commander decks";
     groups.push(el("section", { class: "deck-group", "aria-label": title },
-      el(tag, {}, title, el("span", { class: "count", text: `(${group.length})` })),
+      el(tag, {}, title, el("span", { class: "count heading-count", text: `(${group.length})` })),
       ctx.lab ? statusRows(group, ctx)
         : el("ul", { class: "deck-grid" }, sortDecks(group, ctx.sort).map((d) => el("li", {}, deckCard(d, null, false, false, ctx))))));
   }
@@ -540,7 +540,7 @@ function personGroup(space, decks, ctx) {
   const part = el("details", { class: "space-group space-person", "data-space": space,
     open: ctx.searching || local.get(key) !== "1",
     ontoggle: () => { if (!ctx.searching) local.set(key, part.open ? "0" : "1"); } },
-    el("summary", {}, el("h2", {}, `${spaceName(space)}'s decks`, el("span", { class: "count", text: `(${decks.length})` }))),
+    el("summary", {}, el("h2", {}, `${spaceName(space)}'s decks`, el("span", { class: "count heading-count", text: `(${decks.length})` }))),
     kindGroups(decks, "h3", ctx));
   return part;
 }
@@ -553,7 +553,7 @@ function productsGroup(data, products, ctx, forced) {
   const part = el("details", { class: "space-group lib-products", "aria-label": "Products",
     open: forced || local.get(LIB_PRODUCTS_KEY) === "1",
     ontoggle: () => { if (!forced) local.set(LIB_PRODUCTS_KEY, part.open ? "1" : "0"); } },
-    el("summary", {}, el("h2", {}, "Products", el("span", { class: "count", text: `(${products.length})` }))),
+    el("summary", {}, el("h2", {}, "Products", el("span", { class: "count heading-count", text: `(${products.length})` }))),
     el("p", { class: "lib-caption", text: caption }));
   // One group per product ("Foundations Commander" has a file per precon).
   const byProduct = new Map();
@@ -592,6 +592,7 @@ function drawLibraryResults(target, data, filters, view = {}, redraw = null) {
   const files = data.decks.filter((d) => !d.id.startsWith("product/"));
   const products = libVisibleProducts(data, filters);
   const shown = libVisibleDecks(data, filters);
+  const otherCollections = data.decks.some(d => !isMyDeck(d));
   const hiddenOthers = filters.all ? 0 : files.filter((d) => !isMyDeck(d)
     && (!filters.status || d.status === filters.status)
     && (!filters.format || d.kind === filters.format) && matchesReadiness(d, filters.readiness) && libMatchesMetadata(d, filters)).length;
@@ -600,11 +601,13 @@ function drawLibraryResults(target, data, filters, view = {}, redraw = null) {
   const showProducts = products.length > 0;
 
   const counts = shown.length ? [plural(shown.length, "deck")] : [];
+  const chosen = libFilterCount(filters) || libTitleQuery(filters.q);
   const checkIssue = libBoxCheckIssue(data, filters);
   if (checkIssue.text) results.append(el("p", { class: "box box-info lib-box-check-guidance", role: "status", text: checkIssue.text }));
   if (showProducts) counts.push(plural(products.length, "product deck"));
   if (counts.length || hiddenOthers) {
-    results.append(el("p", { class: "result-count", role: "status" },
+    const showSummary = chosen || hiddenOthers || (filters.all && otherCollections) || counts.length > 1;
+    results.append(el("p", { class: showSummary ? "result-count" : "sr-only", role: "status" },
       counts.length ? `Showing ${counts.join(" and ")}.` : "",
       hiddenOthers ? `${counts.length ? " " : ""}${plural(hiddenOthers, "deck")} from other collections ${hiddenOthers === 1 ? "is" : "are"} hidden.` : ""));
   }
@@ -625,7 +628,7 @@ function drawLibraryResults(target, data, filters, view = {}, redraw = null) {
   } else {
     if (home.length) {
       results.append(el("section", { class: "space-group space-home", "data-space": HOME_SPACE, "aria-label": "Home decks" },
-        el("h2", {}, "Home decks", el("span", { class: "count", text: `(${home.length})` })),
+        el("h2", {}, "Home decks", el("span", { class: "count heading-count", text: `(${home.length})` })),
         kindGroups(home, "h3", ctx)));
     }
     for (const space of people) results.append(personGroup(space, bySpace.get(space), ctx));
@@ -634,7 +637,6 @@ function drawLibraryResults(target, data, filters, view = {}, redraw = null) {
   if (showProducts) results.append(productsGroup(data, products, ctx, filters.format === "product" || ctx.searching));
 
   if (!shown.length && !showProducts) {
-    const chosen = libFilterCount(filters) || libTitleQuery(filters.q);
     // A button that clears the given filters and draws the Library again with the rest.
     const reset = (words, cleared) => el("a", { class: "btn", href: filtersHash({ ...filters, ...cleared }), text: words,
       onclick: (e) => { e.preventDefault();
@@ -656,8 +658,7 @@ function drawLibraryResults(target, data, filters, view = {}, redraw = null) {
         : emptyBox("There are no decks yet.", createTargets().length ? el("a", { class: "btn", href: newDeckHref(), text: "New deck" }) : null));
   }
   // Decks are seen only in their own space (E10-S30): a member with nothing else to see is told why.
-  const others = data.decks.some((d) => (d.space || deckSpaceOf(d.id)) !== ownSpace());
-  if (state.profile && ownSpace() !== HOME_SPACE && !others) {
+  if (state.profile && ownSpace() !== HOME_SPACE && !otherCollections) {
     results.append(el("p", { class: "result-count lib-nothing-public", text: "Nothing else is public yet." }));
   }
 }

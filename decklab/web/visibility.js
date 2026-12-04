@@ -124,7 +124,7 @@ function drawVisibility(data, token, feedback = null) {
   const profile = state.profile, hash = location.hash;
   const main = clear($("#main"));
   const switches = data.switches.filter(row => Object.hasOwn(VISIBILITY_WORDS, row.thing));
-  main.append(...pageHead({ title: "Who sees what" }));
+  add(main, pageHead({ title: "Who sees what" }));
   const heading = main.querySelector("h1");
   const current = () => token === routeToken && state.profile === profile && location.hash === hash && heading.isConnected;
   const target = feedback && switches.find(row => visibilityMatch(row, feedback.row));

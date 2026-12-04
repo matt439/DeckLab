@@ -462,6 +462,7 @@ run('families', async review => {
         if(spec.width===393&&spec.theme==='light') await memberTokensStaySeparate(review,context,page,result);
       }
       if(spec.name==='visibility') {
+        assert.match(await page.locator('#main').innerText(), /^Who sees what\b/);
         const group=page.getByRole('group',{name:'Collection and tokens',exact:true});
         const makePublic=group.getByRole('button',{name:'Public',exact:true});
         assert.equal(await group.getByRole('button',{name:'Private',exact:true}).getAttribute('aria-pressed'),'true');

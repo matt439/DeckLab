@@ -5,7 +5,7 @@
 
 /* ------------------------------------------------------------------ filters */
 
-.lib-title-search { display: flex; align-items: flex-end; gap: var(--s-2); margin: var(--s-3) 0 var(--s-2); }
+.lib-title-search { display: flex; flex-basis: 100%; align-items: flex-end; gap: var(--s-2); min-width: 0; }
 .lib-title-field { flex: 1; min-width: 0; }
 .lib-title-clear { flex: none; }
 .lib-title-clear[hidden] { display: none; }
@@ -32,12 +32,14 @@ details.more.lib-advanced-filters { margin: 0; }
 .lib-sheet-fields { display: grid; gap: var(--s-3); }
 .lib-sheet-fields .field, .lib-sheet-fields select { min-width: 0; max-width: 100%; }
 @media (max-width: 599px) {
+  .lib-title-search { flex: 1 1 min(100%, 16rem); flex-wrap: wrap; }
+  .lib-title-field { flex-basis: min(100%, 8rem); }
+  .lib-filters { align-items: flex-end; }
   .lib-quick-filters, .lib-advanced-filters { display: none; }
   .lib-filter-button { display: inline-flex; }
 }
 @media (min-width: 600px) {
   .lib-filters { justify-content: flex-start; }
-  .lib-row-end:not(.has-more) { display: none; }
 }
 
 /* Game Changer and ban changes (library-official.js, E9-S36): a quiet box, its cards a plain list. */
@@ -64,7 +66,6 @@ button.deck-card.lib-pick { box-shadow: 0 0 0 2px var(--accent), var(--shadow-1)
 .deck-group { margin-top: var(--s-5); }
 .deck-group > h2 { display: flex; align-items: baseline; gap: var(--s-2); }
 .deck-group > h3 { display: flex; align-items: baseline; gap: var(--s-2); font-size: var(--fs-md); }
-.deck-group .count, .space-group h2 .count { font-size: var(--fs-sm); color: var(--ink-2); font-weight: var(--fw-semibold); }
 /* The library's parts by whose decks they are: home, then each person's (folds away), then the products. */
 .space-group { margin-top: var(--s-6); }
 .space-group > h2, .space-group > summary h2 { display: flex; align-items: baseline; gap: var(--s-2); margin: 0; }

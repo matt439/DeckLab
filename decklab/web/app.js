@@ -221,7 +221,8 @@ function gameHistoryDownload() {
 function viewerDownload(label, title, path, receive) {
   const profile = state.profile, token = routeToken, hash = location.hash;
   const message = el("span", { class: "sub", role: "status" });
-  const button = el("button", { class: "btn btn-quiet", type: "button", text: label, onclick: download });
+  const button = el("button", { class: "btn btn-secondary", type: "button", onclick: download },
+    shellIcon("download"), el("span", {text: label}));
   const current = () => state.profile === profile && routeToken === token && location.hash === hash && button.isConnected;
   async function download() {
     if (button.getAttribute("aria-disabled") === "true" || !current()) return;

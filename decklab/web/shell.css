@@ -395,7 +395,7 @@ svg.icon-more { stroke-width: 4; }
 
 /* --------------------------------------------------- "Who are you?" screen */
 
-.who { padding: var(--s-7) 0 var(--s-5); max-width: 520px; margin: 0 auto; text-align: center; }
+.who { padding: var(--s-4) 0 var(--s-5); max-width: 520px; margin: 0 auto; text-align: center; }
 .who h1 { font-size: var(--fs-2xl); margin-bottom: var(--s-2); }
 .who > p { color: var(--ink-2); }
 .who-buttons { display: grid; gap: var(--s-3); margin-top: var(--s-5); }

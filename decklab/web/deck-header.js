@@ -22,7 +22,7 @@ function deckGauntletLink(id, version, { featured = false } = {}) {
       el("strong", {}, label), purpose);
   }
   const label = "Test deck with Forge gauntlet";
-  return el("a", { href, onclick, class: "btn btn-accent deck-test", text: "Test", "aria-label": label, title: label });
+  return el("a", { href, onclick, class: "btn deck-test", text: "Test", "aria-label": label, title: label });
 }
 
 /** The actual last edit, in the device's date/time zone. Unknown or invalid metadata adds no date. */

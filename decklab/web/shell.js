@@ -21,7 +21,7 @@ chosen, syncShell() on every route and hideShell() on the "Who are you?" screen.
 */
 "use strict";
 
-// 24 px line icons (stroked, no fill), one per route and for More.
+// 24 px line icons (stroked, no fill) for navigation and shared actions.
 const ICONS = {
   decks: "M8 3h10a2 2 0 0 1 2 2v13M6 6h9a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z",
   collection: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
@@ -35,6 +35,7 @@ const ICONS = {
   settings: "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4",
   help: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4m.1 3h.01",
   more: "M5 12h.01M12 12h.01M19 12h.01",
+  download: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
 };
 const MY_DEVICE = "myDevice";           // local storage: the id of the profile whose device this is
 const DELIVERIES_MS = 60000;            // how long a count of deliveries waiting is good for

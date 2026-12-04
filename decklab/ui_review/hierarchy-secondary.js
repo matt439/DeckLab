@@ -71,8 +71,14 @@ async function verifyHierarchy(page) {
   assert.match(strength, /earlier list/i);
   assert.equal(await page.locator('.fp-share').count(), 4);
   const simulated = await text('sim-pods');
-  assert.equal(simulated.match(/95%/g)?.length, 1);
-  assert.equal(simulated.match(/25%/g)?.length, 1);
+  assert.match(simulated, /12 of 16 games completed · 10 counted/);
+  const chartDetails = page.locator('[data-review="sim-pods"] .fp-result-details');
+  assert.equal(await chartDetails.getAttribute('open'), null);
+  await chartDetails.locator('summary').click();
+  const explanation = await chartDetails.innerText();
+  assert.equal(explanation.match(/95%/g)?.length, 1);
+  assert.equal(explanation.match(/25%/g)?.length, 1);
+  await chartDetails.locator('summary').click();
   assert.match(simulated, /Range unavailable/);
   assert.match(simulated, /River Assembly\s+0%/);
   for (const key of ['kit-sleeves','kit-deck_box']) {

@@ -603,7 +603,8 @@ function packReviewBoxCheck(view, deck, page = null) {
     for (const section of BOX_CHECK_SECTIONS) {
       const rows = evidence.physical.sections[section]; if (!rows?.length) continue;
       const tiles = el("div", { class: page ? "box-check-rows" : "card-tiles" });
-      editing.append(el("section", {}, el(page ? "h2" : "h3", { text: page && section === "Deck" ? "Main deck" : section, tabindex: page ? "-1" : null }), tiles));
+      editing.append(el("section", { class: page ? "panel box-check-section" : null },
+        el(page ? "h2" : "h3", { text: page && section === "Deck" ? "Main deck" : section, tabindex: page ? "-1" : null }), tiles));
       rows.forEach((physical, index) => {
         const row = { section, index, physical };
         row.input = local(el("input", { type: "number", inputmode: "numeric", min: 0, max: 9999, step: 1, value: "",

@@ -8,6 +8,7 @@ import subprocess
 import unittest
 
 from decklab.tests.test_web import STYLES, _function, _scripts, _styles, _text
+from decklab.tests.test_viewer_contrast import luminance, theme_properties
 from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 
@@ -277,7 +278,7 @@ class ComponentTests(unittest.TestCase):
         css = _css("components.css")
         rule = lambda selector: re.search(rf"^{re.escape(selector)} \{{(.*?)^\}}", css, re.S | re.M).group(1)
         button = rule(".btn")
-        for part in ("min-height: var(--btn-h)", "border: 1px solid var(--border-strong)", "border-radius: var(--r-control)",
+        for part in ("min-height: var(--btn-h)", "border: 1px solid var(--btn-border)", "border-radius: var(--r-control)",
                      "color: var(--ink)", "font-size: var(--fs-btn)", "font-weight: var(--fw-medium)"):
             self.assertIn(part, button)
         primary = re.search(r"^\.btn-primary \{([^}]*)\}", css, re.M).group(1)
@@ -350,11 +351,15 @@ class ComponentTests(unittest.TestCase):
                       "table.data tbody tr:hover + .label-row) > * { background: var(--hover); }",
                       _block(css, "(hover: hover) and (pointer: fine)"))
         self.assertIn(":where(table.data) td.num { font-family: var(--font-num); font-size: var(--fs-cell-num); }", css)
-        # Words in a chosen segment take its ink; a secondary has no fill in dark.
+        # Words in a chosen segment take its ink. Secondary controls have a visible edge on cards and pages.
         self.assertIn('.segmented.segmented > :is([aria-pressed="true"], [aria-current="page"]) * { color: inherit; }', css)
         self.assertIn("background: var(--btn-bg)", re.search(r"^\.btn \{([^}]*)\}", css, re.M).group(1))
-        tokens = _css("tokens.css")
-        self.assertRegex(re.search(r':root\[data-theme="dark"\] \{(.*?)\n\}', tokens, re.S).group(1), r"--btn-bg: transparent;")
+        for theme, props in theme_properties().items():
+            for background in ("--btn-bg", "--page", "--surface"):
+                with self.subTest(theme=theme, background=background):
+                    a, b = sorted((luminance(props["--btn-border"], props), luminance(props[background], props)))
+                    self.assertGreaterEqual((b + .05) / (a + .05), 3)
+            self.assertNotEqual(luminance(props["--btn-bg"], props), luminance(props["--surface"], props))
 
 
 SHELL_CASUAL = "(max-width: 599px), (max-width: 999px) and (min-height: 501px), (max-width: 999px) and (orientation: portrait)"

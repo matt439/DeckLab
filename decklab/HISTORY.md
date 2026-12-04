@@ -1,5 +1,13 @@
 # Deck Lab: history
 
+## Phone review at 393 and 320 CSS pixels (2026-12-04)
+
+The deck library puts Filter beside the title search when space allows. Deck headers keep Edit, Review and Test together, omit routine list sizes and retain unusual totals and sideboards. On the Cards tab, the availability filters and display controls share one row when they fit. Availability summaries lead with the quantity, and the card viewer lists each deck’s use on a separate line.
+
+Review box groups the cards being counted in a panel. A lone sleeve, box or playmat gets a row with its picture and quantity. Four-player Forge results put the deck shares near the top, with the chart explanation in Result details. Shopping gives incoming orders a count badge. The phone headings, profile chooser and quick editor use less vertical space.
+
+Category suggestions, substitute checklist actions, draft recovery and game-history downloads have visible button surfaces. The stray `null` above **Who sees what** is gone. [Button styles and review sizes](UI-KIT.md)
+
 ## Group Edit, Review and Test in the deck header (2026-12-04)
 
 On an editable built deck, **Edit** opens the saved list in the editor, **Review** opens the physical box count and **Test** opens the Forge gauntlet estimate. These actions sit together with **More** on Cards and Analysis. In the Library preview, **Open Forge gauntlet** still has its own row and description. Starting games requires **Start Forge gauntlet**. [Original placement comparison](design/forge-placement-2026-12-04/index.html) · [Selected header](design/forge-placement-2026-12-04/header-actions.html)

@@ -153,8 +153,26 @@ run('card-viewer-details',async review=>{
         await rulings.click();
         assert(!result.reads.includes('/api/cards/copies'),'Copies read before disclosure');
         const copies=dialog.locator('.viewer-copies');
-        if(mode==='foreign')assert.equal(await copies.count(),0);
+        const use = dialog.getByRole('region', {name:'Deck use and availability'});
+        if(mode==='foreign') {
+          assert.equal(await copies.count(),0);
+          assert.equal(await use.count(),0);
+          assert(!result.reads.includes('/api/cards/decks'), 'Hidden inventory triggered a deck-use read');
+        }
         else{
+          const list = use.getByRole('list', {name:'In decks'});
+          await list.waitFor();
+          const layout = await list.evaluate(node => ({
+            first:node.parentNode.firstElementChild.textContent,
+            rows:[...node.children].map(row => ({
+              top:row.offsetTop, height:row.offsetHeight, quantity:row.lastElementChild.textContent.trim(),
+            })),
+            width:node.clientWidth, contentWidth:node.scrollWidth, align:getComputedStyle(node).textAlign,
+          }));
+          assert.match(layout.first, /free now/);
+          assert(layout.rows.some(row => /^holds \d+$/.test(row.quantity)) && layout.rows.some(row => /^wants \d+$/.test(row.quantity)));
+          assert(layout.rows.slice(1).every((row, i) => row.top >= layout.rows[i].top + layout.rows[i].height - 1));
+          assert(['start','left'].includes(layout.align) && layout.contentWidth <= layout.width + 1);
           await copies.locator('summary').click();await copies.getByText('Location not recorded',{exact:true}).first().waitFor();
           assert((await copies.innerText()).includes('SFT 1'));assert(result.reads.includes('/api/cards/copies'));
         }
