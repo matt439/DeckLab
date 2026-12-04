@@ -111,6 +111,10 @@ async function checkSelectedList(page, review, spec) {
   await row.getByText('1 on the way (Fixture parcel)', {exact: true}).waitFor();
   const links = row.locator('details a');
   assert.deepEqual(await links.allTextContents(), decks.map((deck, index) => deck.title + ' ×' + (3 - index)));
+  assert.deepEqual(await links.first().evaluate(link => [
+    getComputedStyle(link.querySelector('.link-label')).textDecorationLine,
+    getComputedStyle(link, '::after').content,
+  ]), ['underline', 'none']);
   const bounds = await row.evaluate(node => {
     const width = document.documentElement.clientWidth;
     return {page: document.documentElement.scrollWidth, width, outside: [...node.querySelectorAll('input, a, summary')]

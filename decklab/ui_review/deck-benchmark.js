@@ -149,6 +149,10 @@ async function deckBenchmark(review, context, id, profile) {
     await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
     const shortcut = page.getByRole('link', {name: 'Forge gauntlet', exact: true});
     await shortcut.waitFor();
+    assert.deepEqual(await shortcut.evaluate(link => [
+      getComputedStyle(link).textDecorationLine,
+      getComputedStyle(link, '::after').content,
+    ]), ['underline', 'none']);
     const destination = new URLSearchParams((await shortcut.getAttribute('href')).split('?')[1]);
     assert.equal(destination.get('id'), id);
     assert.equal(destination.get('tab'), 'analysis');

@@ -413,7 +413,7 @@ answered in bulk.
 
 Give the figure that answers the current filter, sort or workflow the strongest type. Attach its unit. Place a blocker before progress and a partial or historical qualification with the score it affects. Keep timestamps and routine evidence in readable secondary type. Check the visual and spoken order at both densities, including incomplete and zero results. [Information hierarchy review and fixture checks](design/information-hierarchy-2026-11-30.md)
 
-Make the target visible before someone taps or hovers. A destination uses a native link with a solid underline. On a linked tile or row, put `.link-label` on its title so the surrounding counts and descriptions stay plain. A standalone forward shortcut can use `.route-link` for a trailing arrow. Links styled as buttons retain the underline and their action priority. Tabs and shell navigation use their existing navigation treatment.
+Make the target visible before someone taps or hovers. A destination uses a native link with a solid underline. On a linked tile or row, put `.link-label` on its title so the surrounding counts and descriptions stay plain. Use `.route-link` for a standalone destination shortcut. Links styled as buttons retain the underline and their action priority. Tabs and shell navigation use their existing navigation treatment.
 
 Use `.inspect-label` on the name that opens a viewer, sheet or detail in place. It has a dotted underline. A static name or reading uses ordinary text. Where a reading has a detailed check, place a named action beside or below it. Keep native disclosure chevrons, choice controls and keyboard focus indicators visible.
 

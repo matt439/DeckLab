@@ -64,10 +64,9 @@ a[href] .link-label, a.link-label[href], a.route-link[href],
   color: var(--link);
 }
 .route-link {
-  display: inline-flex; align-items: center; gap: var(--s-2);
+  display: inline-flex; align-items: center;
   min-height: var(--btn-h); font-weight: var(--fw-semibold);
 }
-.route-link::after { content: "\2192" / ""; flex: none; }
 /* Names that open details in place. Keep the cue on the name, beside plain metadata. */
 .inspect-label {
   color: var(--link); text-decoration: underline dotted; text-underline-offset: .18em;

@@ -224,7 +224,8 @@ function shopCombinedRow(item, view, onChange, confirmed) {
     el("details", {class: "shop-missing-details"},
       el("summary", {text: "Decks and available copies", "aria-label": `Decks and available copies for ${item.name}`}),
       el("ul", {class: "shop-missing-decks"}, (item.decks || []).map(deck => el("li", {},
-        el("a", {href: shopCombinedDeckHref(deck)}, deck.title, el("span", {class: "shop-missing-count", text: ` ×${deck.need}` }))))),
+        el("a", {href: shopCombinedDeckHref(deck)}, el("span", {class: "link-label", text: deck.title}),
+          el("span", {class: "shop-missing-count", text: ` ×${deck.need}` }))))),
       held ? el("small", {text: "Held by " + held}) : null,
       ...(item.on_the_way || []).map(source => el("small", {text: `${source.copies} on the way (${source.source})`})),
       shopQueuedList(queued)));

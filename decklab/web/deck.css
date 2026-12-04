@@ -134,10 +134,7 @@ details.more.deck-avail-fold { margin: 0 0 var(--s-2); scroll-margin-top: calc(v
 .deck-section-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--s-2); margin-bottom: var(--s-3); }
 .deck-section-head h2 { margin: 0; }
 .deck-section-head h2, .commander-readiness > h2 { font-weight: var(--fw-semibold); }
-/* The link back to the full list keeps its tap target. */
-.deck-more-link { padding-left: 0; padding-right: 0; color: var(--link); }
-.deck-more-link::after { content: "\203A"; content: "\203A" / ""; margin-left: var(--s-1); font-size: var(--fs-lg); line-height: 1; }
-.deck-more-link:hover { text-decoration: underline; }
+.deck-more-link { padding-inline: 0; }
 
 /* --------------------------------------------------------------- key cards */
 
