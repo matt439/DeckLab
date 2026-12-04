@@ -415,6 +415,10 @@ answered in bulk.
 
 Give the figure that answers the current filter, sort or workflow the strongest type. Attach its unit. Place a blocker before progress and a partial or historical qualification with the score it affects. Keep timestamps and routine evidence in readable secondary type. Check the visual and spoken order at both densities, including incomplete and zero results. [Information hierarchy review and fixture checks](design/information-hierarchy-2026-11-30.md)
 
+### Choosing a layout
+
+When placement, prominence or page layout is open, show the current screen alongside two or three alternatives before changing the app. Use the same sample deck or collection, starting state and viewport in each. Let the reviewer try the relevant taps when a choice changes how they reach a feature. Use what they would keep or remove to make the next revision. A specific correction can go straight into the app. [Forge placement comparison](design/forge-placement-2026-12-04/index.html)
+
 ### Buttons and links
 
 Use `<a href>` for navigation and `<button>` for an action on the current page. Choose a treatment that people can recognize before tapping or hovering.

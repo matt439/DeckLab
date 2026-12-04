@@ -1,0 +1,20 @@
+/* The feature and header action inherit Deck Lab's shared control styles. */
+#deck-panel-analysis > .btn-feature {
+  margin-block: var(--s-3) var(--s-1);
+}
+.forge-compact {
+  color: var(--accent-strong);
+  border-color: var(--accent-line);
+  background-color: var(--accent-soft);
+}
+#sec-gauntlet {
+  scroll-margin-block-start: calc(var(--shell-top) + 64px);
+}
+.chart svg {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+/* Leave enough room to read the benchmark at the same scroll position on every screen. */
+body[data-view="gauntlet"] main {
+  padding-bottom: max(3rem, 42vh);
+}

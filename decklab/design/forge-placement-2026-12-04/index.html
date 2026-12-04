@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en" data-device="phone">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forge gauntlet placement · Deck Lab</title>
+  <link rel="stylesheet" href="review.css">
+  <script src="review.js" defer></script>
+</head>
+<body>
+  <main>
+    <header class="review-header">
+      <h1>Forge gauntlet placement</h1>
+      <p>Try Cards, Analysis and Forge on the same sample deck. Where is Forge easiest to find without crowding the cards?</p>
+    </header>
+    <div class="toolbar" aria-label="Preview controls" role="group">
+      <fieldset>
+        <legend>Preview size</legend>
+        <div class="segments">
+          <label><input type="radio" name="device" value="phone" checked><span>Phone</span></label>
+          <label><input type="radio" name="device" value="desktop"><span>Desktop</span></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Start all previews on</legend>
+        <div class="segments">
+          <button type="button" data-view="cards" aria-pressed="true">Cards</button>
+          <button type="button" data-view="analysis" aria-pressed="false">Analysis</button>
+        </div>
+      </fieldset>
+      <fieldset class="variant-picker">
+        <legend>Concept</legend>
+        <div class="segments">
+          <label><input type="radio" name="variant" value="a" checked aria-label="A, Featured above tabs"><span>A</span></label>
+          <label><input type="radio" name="variant" value="b" aria-label="B, Header action"><span>B</span></label>
+          <label><input type="radio" name="variant" value="c" aria-label="C, Inside Analysis"><span>C</span></label>
+        </div>
+      </fieldset>
+    </div>
+    <p class="desktop-hint">Scroll sideways to see the full desktop preview.</p>
+    <div class="previews">
+      <section class="concept" data-variant="a" data-selected aria-labelledby="heading-a">
+        <div class="concept-header">
+          <h2 id="heading-a"><span class="letter">A</span> Featured above tabs <small>Current</small></h2>
+          <button class="expand" type="button" aria-label="Expand A, Featured above tabs">Expand</button>
+        </div>
+        <div class="frame-wrap">
+          <iframe title="A, Featured above tabs" src="frames/deck.html?variant=a&amp;view=cards"></iframe>
+        </div>
+      </section>
+      <section class="concept" data-variant="b" aria-labelledby="heading-b">
+        <div class="concept-header">
+          <h2 id="heading-b"><span class="letter">B</span> Header action</h2>
+          <button class="expand" type="button" aria-label="Expand B, Header action">Expand</button>
+        </div>
+        <div class="frame-wrap">
+          <iframe title="B, Header action" src="frames/deck.html?variant=b&amp;view=cards"></iframe>
+        </div>
+      </section>
+      <section class="concept" data-variant="c" aria-labelledby="heading-c">
+        <div class="concept-header">
+          <h2 id="heading-c"><span class="letter">C</span> Inside Analysis</h2>
+          <button class="expand" type="button" aria-label="Expand C, Inside Analysis">Expand</button>
+        </div>
+        <div class="frame-wrap">
+          <iframe title="C, Inside Analysis" src="frames/deck.html?variant=c&amp;view=cards"></iframe>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
