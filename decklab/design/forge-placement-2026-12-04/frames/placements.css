@@ -7,6 +7,48 @@
   border-color: var(--accent-line);
   background-color: var(--accent-soft);
 }
+
+/* Keep the three verbs together. The ellipsis keeps its own touch target. */
+@media (max-width: 599px) {
+  .deck-page-head:has(.short-actions) { container-type: inline-size; }
+  .deck-page-head > .short-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(max-content, 1fr)) var(--tap);
+    gap: var(--s-1);
+    align-items: stretch;
+  }
+  .short-actions .btn {
+    width: 100%;
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: 2px;
+    white-space: nowrap;
+  }
+}
+/* At enlarged text sizes on the smallest phones, use some of the header padding. */
+@container (max-width: 10em) {
+  .deck-page-head > .short-actions { margin-inline: -9px; gap: 2px; }
+}
+#action-preview {
+  box-sizing: border-box;
+  width: min(26rem, calc(100% - 12px));
+  max-height: calc(100% - 12px);
+  overflow: auto;
+  padding: var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  background: var(--surface);
+}
+#action-preview::backdrop { background: rgb(22 19 28 / 45%); }
+#action-preview .preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  margin-bottom: var(--s-2);
+}
+#action-preview h2 { margin: 0; font-size: var(--fs-lg); }
+#action-preview img { display: block; max-width: 100%; height: auto; margin-inline: auto; }
 #sec-gauntlet {
   scroll-margin-block-start: calc(var(--shell-top) + 64px);
 }
