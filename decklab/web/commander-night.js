@@ -33,9 +33,10 @@ function commanderNightPart(data, facts = null) {
   const venueWarning = aboveRange && (facts.cardsMinimum > high
     ? `The checked cards indicate at least Bracket ${facts.cardsMinimum}, above the recorded venue range.`
     : `Bracket ${floor} is above the recorded venue range if the flagged combos are intended.`);
-  const summaryHint = aboveRange ? " · Check venue range" : differs ? " · Check bracket aim" : "";
+  const summaryHint = aboveRange ? "Check venue range" : differs ? "Check bracket aim" : "";
   return el("details", { class: "more commander-night" },
-    el("summary", {}, night.name, summaryHint ? el("span", { class: "sub", text: summaryHint }) : null),
+    el("summary", {}, el("span", {}, night.name,
+      summaryHint ? el("span", { class: "sub commander-night-hint", text: summaryHint }) : null)),
     night.venue ? el("p", { class: "sub", text: `Venue: ${night.venue}` }) : null,
     el("p", { text: aim ? `Household aim: Bracket ${aim}. ${range}` : `No household target recorded. ${range}` }),
     comparison ? el("p", { class: "commander-night-comparison", text: comparison }) : null,

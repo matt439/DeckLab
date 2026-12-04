@@ -110,8 +110,11 @@ class AnswersUiTests(unittest.TestCase):
 
     def test_the_check_deck_tab_names_the_list_and_folds_advanced_answers(self):
         self.run_js("""
-          curvePanel = landPanel = colourPanel = categoriesPanel = drawOddsPanel = tribesPanel = sourcesPanel = () => null;
-          compositionPanel = () => el('section', {}, el('h3', {text: 'Card types and roles'}));
+          curvePanel = categoriesPanel = drawOddsPanel = tribesPanel = sourcesPanel = () => null;
+          const panel = text => el('section', {}, el('h3', {text}));
+          landPanel = () => panel('Land count');
+          colourPanel = () => panel('Colour sources');
+          compositionPanel = () => panel('Card types and roles');
           const section = statsSection({version: 'owned', summary: {kind: 'casual', id: 'casual/test'},
             stats: {casual_problems: ['59 cards; a casual deck has at least 60.'], answers: found([creatures])}});
           assert.equal(section.querySelector('h2').textContent, 'Checks for the alternative list');

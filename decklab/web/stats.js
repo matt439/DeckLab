@@ -70,7 +70,8 @@ function statsSection(data, { opening = null, tests = null, gauntlet = null } = 
       el("h3", { class: "box-head", text: "Deck checks couldn't be worked out" }),
       el("p", { text: "The warnings at the top say why." }),
       el("div", { class: "actions" }, el("button", { type: "button", class: "btn", text: "Try again", onclick: () => route() }))));
-    add(section, [opening, tests, commanderReadiness(data)]);
+    add(section, [opening ? analysisGroup("mana-checks", "Mana and opening turns", opening) : null,
+      tests, commanderReadiness(data)]);
     return section;
   }
   const notes = [];
@@ -84,9 +85,10 @@ function statsSection(data, { opening = null, tests = null, gauntlet = null } = 
   const casualReview = rules && (casualRuleProblems(st, data.summary).length || st.unresolved?.length);
   const table = commanderReadiness(data, st.commander ? commanderPanel(st, data.summary) : null);
   const composition = compositionPanel(st, data);
-  const details = [landPanel(st, data), colourPanel(st, data), composition,
-    st.answers ? answersPanel(st.answers, composition.querySelector(".role-pool-part")) : null,
-    casualReview ? rules : null];
+  const mana = [landPanel(st, data), colourPanel(st, data)].map(analysisDetail);
+  const answers = st.answers ? answersPanel(st.answers, composition.querySelector(".role-pool-part")) : null;
+  const flaggedRules = casualReview ? analysisDetail(rules) : null;
+  flaggedRules?.classList.add("analysis-card");
   const other = [casualReview ? null : rules, categoriesPanel(data),
     st.sideboard?.count ? sideboardPanel(st) : null, drawOddsPanel(data), tribesPanel(st),
     st.commander ? nearCombosPanel(data) : null, sourcesPanel(st)].filter(Boolean);
@@ -99,11 +101,18 @@ function statsSection(data, { opening = null, tests = null, gauntlet = null } = 
   }
   add(section, [statsVerdict(st, data.summary, reviewFinding),
     limitations.length ? explain(limitationLabel, ...limitations) : null, curvePanel(st),
-    el("div", { class: "deck-check-detail" }, opening, details.filter(Boolean).map(analysisDetail)),
-    tests, table,
-    other.length ? el("div", { class: "deck-check-detail" },
-      el("details", { class: "more" }, el("summary", { text: "More analysis" }), other.map(analysisDetail))) : null]);
+    analysisGroup("mana-checks", "Mana and opening turns", opening, mana),
+    analysisGroup("deck-composition", "Card roles and interaction", analysisDetail(composition),
+      answers ? analysisDetail(answers) : null),
+    flaggedRules, tests, table,
+    other.length ? el("details", { class: "more analysis-card" },
+      el("summary", { text: "More analysis" }), other.map(analysisDetail)) : null]);
   return section;
+}
+
+function analysisGroup(id, title, ...rows) {
+  return el("section", { class: "analysis-card", "aria-labelledby": id },
+    el("h3", { id, text: title }), rows);
 }
 
 function analysisDetail(panel) {

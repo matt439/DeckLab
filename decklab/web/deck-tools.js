@@ -221,7 +221,7 @@ function guideCardText(text) {
 
 /** Keep the two everyday actions together. Optional tests and older evidence open in place. */
 function deckTestsDisclosure(data, screen) {
-  const details = el("details", { class: "more deck-tests" }, el("summary", { text: "Deck tests" }));
+  const details = el("details", { class: "more deck-tests analysis-card" }, el("summary", { text: "Deck tests" }));
   const half = data.summary.id.startsWith(BOX_PREFIX), defaultPart = half ? "matchups" : "gauntlet";
   const token = routeToken, viewer = state.profile;
   const here = () => token === routeToken && viewer === state.profile && deckScreen === screen
