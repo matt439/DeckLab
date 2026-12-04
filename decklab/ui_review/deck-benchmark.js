@@ -62,6 +62,67 @@ function benchmark(deck, phase) {
   };
 }
 
+// Read the actual header controls in DOM order, including their touch targets at enlarged text.
+async function headerActions(page, {built, singleRow, touch = false}) {
+  const header = page.locator('.deck-head-actions');
+  const packingName = built ? 'Review box' : 'Build deck';
+  const expected = ['Edit', built ? 'Review' : packingName, 'Test'];
+  const links = header.getByRole('link');
+  assert.deepEqual(await links.allTextContents(), expected);
+  for (const [i, name] of ['Edit cards', packingName, 'Test deck with Forge gauntlet'].entries()) {
+    assert.equal(await header.getByRole('link', {name, exact: true}).innerText(), expected[i]);
+  }
+  assert(await header.getByRole('button', {name: 'More for this deck', exact: true}).isVisible());
+  assert.equal(await page.locator('.deck-top > .btn-feature').count(), 0);
+  const result = await header.evaluate(root => {
+    const controls = Array.from(root.querySelectorAll('a.btn, .menu-button')).map(el => {
+      const {x, y, width, height} = el.getBoundingClientRect();
+      return {x, y, width, height};
+    });
+    return {controls, width: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth};
+  });
+  assert.equal(result.controls.length, 4);
+  assert.equal(result.scrollWidth, result.width);
+  for (const [i, box] of result.controls.entries()) {
+    assert(box.x >= 0 && box.x + box.width <= result.width + 1);
+    if (touch) assert(box.width >= 44 && box.height >= 44, 'Phone controls need full tap targets');
+    if (!i) continue;
+    const previous = result.controls[i - 1];
+    const sameRow = Math.abs(box.y + box.height / 2 - previous.y - previous.height / 2) <= 1;
+    assert(sameRow ? box.x >= previous.x + previous.width - 1 : !singleRow && box.y >= previous.y + previous.height - 1,
+      'Unexpected header wrapping, order or overlap: ' + JSON.stringify(result));
+  }
+  return result;
+}
+
+async function phoneHeader(review, id) {
+  const context = await review.context({width: 393, height: 852, coarse: true});
+  try {
+    const page = await context.newPage();
+    review.observe(page, review.report.page_errors, review.report.http_errors);
+    await page.goto(review.pageUrl('#/deck?id=' + encodeURIComponent(id)));
+    await page.locator('.deck-head-actions .menu-button').waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const layouts = [];
+    for (const [width, percent] of [[393, 100], [320, 100], [320, 200]]) {
+      await page.setViewportSize({width, height: 852});
+      await page.evaluate(scale => { document.documentElement.style.fontSize = scale + '%'; }, percent);
+      const layout = await headerActions(page, {built: true, singleRow: true, touch: true});
+      layouts.push({percent, ...layout});
+      await page.locator('.deck-head-actions').scrollIntoViewIfNeeded();
+      await page.screenshot({path: path.join(review.out, `deck-actions-${width}-${percent}.png`), animations: 'disabled'});
+    }
+    const more = page.locator('.deck-head-actions').getByRole('button', {name: 'More for this deck'});
+    await more.click();
+    await page.getByRole('menuitem', {name: 'Pack or take apart', exact: true}).waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await more.getAttribute('aria-expanded'), 'false');
+    return layouts;
+  } finally {
+    await context.close();
+  }
+}
+
 // The collector's real disposable deck and editor supply the list ID. Only engine activity is intercepted.
 async function deckBenchmark(review, context, id, profile) {
   const data = await review.readFixture(context, '/api/deck/edit?id=' + encodeURIComponent(id));
@@ -146,27 +207,14 @@ async function deckBenchmark(review, context, id, profile) {
     }
     await page.goto(review.pageUrl('#/deck?id=' + encodeURIComponent(id)), {waitUntil: 'domcontentloaded'});
     if (phone) await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
-    const shortcut = page.getByRole('link', {name: 'Forge gauntlet', exact: true});
+    const shortcut = page.locator('.deck-head-actions').getByRole('link', {name: 'Test deck with Forge gauntlet', exact: true});
     await shortcut.waitFor();
     assert.equal(await page.getByRole('tab', {name: 'Cards', exact: true}).getAttribute('aria-selected'), 'true');
-    assert.equal(await shortcut.evaluate(link => document.getElementById(link.getAttribute('aria-describedby')).textContent),
-      'Test this deck in 1v1 games against outside opponents.');
+    const firstView = await headerActions(page, {built: !phone, singleRow: !phone});
     const destination = new URLSearchParams((await shortcut.getAttribute('href')).split('?')[1]);
     assert.equal(destination.get('id'), id);
     assert.equal(destination.get('tab'), 'analysis');
     assert.equal(destination.get('part'), 'gauntlet');
-    const firstView = await shortcut.evaluate(link => {
-      const {top, bottom, width} = link.getBoundingClientRect();
-      const header = document.querySelector('.deck-page-head').getBoundingClientRect();
-      const tabsTop = document.querySelector('.deck-tabs').getBoundingClientRect().top;
-      const viewportTop = Math.max(0, document.getElementById('topbar').getBoundingClientRect().bottom);
-      const tabbar = document.getElementById('tabbar');
-      const viewportBottom = tabbar?.getClientRects().length ? tabbar.getBoundingClientRect().top : innerHeight;
-      return {top, bottom, width, headerWidth:header.width, headerBottom:header.bottom, tabsTop, viewportTop, viewportBottom};
-    });
-    assert(firstView.top >= firstView.headerBottom && firstView.top >= firstView.viewportTop && firstView.bottom <= firstView.tabsTop
-      && firstView.bottom <= firstView.viewportBottom && Math.abs(firstView.width - firstView.headerWidth) <= 1,
-      `Forge gauntlet must span the deck and be visible above its tabs: ${JSON.stringify(firstView)}`);
     assert.equal(await shortcut.evaluate(link => getComputedStyle(link).textDecorationLine), 'none');
     await page.screenshot({path: path.join(review.out, profile + '-gauntlet-entry.png')});
     const originTab = phone ? 'Cards' : 'Analysis';
@@ -179,6 +227,8 @@ async function deckBenchmark(review, context, id, profile) {
     const tests = page.locator('.deck-tests[open]');
     const duel = tests.locator('#sec-gauntlet');
     await duel.getByRole('heading', {name: 'Forge gauntlet', exact: true}).waitFor();
+    await duel.getByText(/200 new games/).waitFor();
+    assert.deepEqual(writes, []);
     await page.waitForFunction(() => document.activeElement.id === 'sec-gauntlet');
     await page.goBack();
     await page.waitForURL(overviewURL);
@@ -257,7 +307,7 @@ async function deckBenchmark(review, context, id, profile) {
     assert.deepEqual(retired, []);
     const earlier_duel = profile === 'matt' ? await earlierDuel(review, page) : null;
     return {deck: id, tested_list: deck.card_sha, opponents: OPPONENTS, games_kept: 24, simulated_requests: writes,
-      entry: firstView, earlier_duel};
+      entry: firstView, phone_header: phone ? null : await phoneHeader(review, id), earlier_duel};
   } finally {
     await page.close();
   }

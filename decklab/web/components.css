@@ -52,12 +52,14 @@
   background: var(--track); color: var(--ink-3); border-color: transparent; box-shadow: none; filter: none; cursor: not-allowed;
 }
 
-/* A featured destination gives its name and purpose one full-width hit target. */
+/* Accent links can sit beside other actions or feature a destination with its purpose. */
+.btn-accent, .btn-feature {
+  background: var(--accent-soft); color: var(--accent-strong); border-color: var(--accent-line);
+}
 .btn-feature {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-4);
   padding: var(--s-3) var(--s-4); text-align: start; overflow-wrap: anywhere;
-  background: var(--accent-soft); color: var(--accent-strong);
-  border-color: var(--accent-line); border-inline-start: 4px solid var(--accent);
+  border-inline-start: 4px solid var(--accent);
 }
 .btn-feature > strong { grid-column: 1; font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
 .btn-feature > span { grid-column: 1; font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--ink); }
@@ -65,7 +67,7 @@
   content: ""; grid-area: 1 / 2 / span 2; justify-self: end;
   width: .6em; height: .6em; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg);
 }
-.btn-feature:active:not(:disabled, [aria-disabled="true"]) { background: var(--accent-track); }
+:is(.btn-accent, .btn-feature):active:not(:disabled, [aria-disabled="true"]) { background: var(--accent-track); }
 
 /* Underline text links, including borderless quiet links. Filled and outlined links use .btn's label.
    For a linked row or tile, mark just its title so counts and descriptions stay easy to scan. */
@@ -87,7 +89,7 @@ a[href] .link-label, a.link-label[href],
 .btn-primary[aria-haspopup="menu"][aria-expanded="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--accent); }
 @media (hover: hover) and (pointer: fine) {
   .btn:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover); }
-  .btn-feature:hover:not(:disabled, [aria-disabled="true"]) { background: var(--accent-track); border-color: var(--accent); }
+  :is(.btn-accent, .btn-feature):hover:not(:disabled, [aria-disabled="true"]) { background: var(--accent-track); border-color: var(--accent); }
   .btn-primary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--accent); filter: brightness(1.08); }
   .btn-danger.btn-primary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--crit); }
   .btn-danger:not(.btn-primary):hover:not(:disabled, [aria-disabled="true"]) { background: var(--weak-soft); }

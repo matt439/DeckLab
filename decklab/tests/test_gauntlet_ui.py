@@ -72,10 +72,13 @@ class GauntletUiTests(unittest.TestCase):
         self.run_js("""
           answers=[base()];const jumps=[];jumpTo=id=>jumps.push(id);
           open('#/deck?id=casual%2Ftest');
-          const entry=()=>main.querySelector('.deck-top').querySelector('.btn-feature');
+          const entry=()=>main.querySelector('.deck-head-actions')
+            .querySelector('a[aria-label="Test deck with Forge gauntlet"]');
           const shortcut=entry();
           assert.equal(tab('cards').getAttribute('aria-selected'),'true');
-          assert.equal(shortcut.tag,'a');
+          assert(shortcut);
+          assert.equal(shortcut.textContent,'Test');
+          assert.equal(main.querySelector('.deck-top').querySelector('.btn-feature'),null);
           tab('analysis').click();await settle();
           assert.equal(entry(),shortcut);
           const analysis=panel('analysis');
@@ -93,6 +96,7 @@ class GauntletUiTests(unittest.TestCase):
           const section=panel('analysis').querySelector('#sec-gauntlet');
           assert(panel('analysis').querySelector('.deck-tests').open);
           assert(buttonText(section,'Start Forge gauntlet'));
+          assert(section.querySelector('.gt-time').textContent.includes('300 new games'));
           same(jumps,['sec-gauntlet']);
           assert.equal(parseHash().params.get('part'),'gauntlet');
           entry().click();

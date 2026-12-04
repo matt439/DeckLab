@@ -13,7 +13,8 @@ function deckActions(data) {
         el("a", { class: "btn btn-primary", href: editHref(s.id, data.version), text: "Add cards" }));
     }
     return el("div", { class: "deck-actions" },
-      el("a", { class: "btn btn-primary", href: editHref(s.id, "target"), text: "Edit cards" }));
+      el("a", { class: "btn btn-primary deck-edit", href: editHref(s.id, "target"), text: "Edit",
+        "aria-label": "Edit cards", title: "Edit cards" }));
   }
   if (!s.read_only) {
     if (!state.profile) return null;

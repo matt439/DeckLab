@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Group Edit, Review and Test in the deck header (2026-12-04)
+
+On an editable built deck, **Edit** opens the saved list in the editor, **Review** opens the physical box count and **Test** opens the Forge gauntlet estimate. These actions sit together with **More** on Cards and Analysis. In the Library preview, **Open Forge gauntlet** still has its own row and description. Starting games requires **Start Forge gauntlet**. [Original placement comparison](design/forge-placement-2026-12-04/index.html) · [Selected header](design/forge-placement-2026-12-04/header-actions.html)
+
 ## Feature Forge gauntlet when a deck opens (2026-12-04)
 
 **Forge gauntlet** has its own full-width link above the deck’s **Cards** and **Analysis** tabs. The Library preview puts the same feature below its deck actions. Both entries open the game estimate and saved results. Choose **Start Forge gauntlet** to play the games.

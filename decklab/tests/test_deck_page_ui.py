@@ -961,7 +961,11 @@ class DeckPageUiTests(unittest.TestCase):
           assert(!classes(link).includes('btn-primary'));
           assert.equal(main.querySelector('.deck-page-head').querySelectorAll('.btn-primary').length, 1);
           assert(classes(headRow.querySelector('.deck-actions').querySelector('a')).includes('btn-primary'));
-          same(headRow.children.map((n) => classes(n)[0]), ['deck-actions', 'btn', 'menu-wrap']);
+          assert.equal(headRow.querySelector('.deck-actions').nextElementSibling, link);
+          const test = link.nextElementSibling;
+          assert.equal(test.textContent, 'Test');
+          assert.equal(test.getAttribute('aria-label'), 'Test deck with Forge gauntlet');
+          assert.equal(test.nextElementSibling.querySelector('button').getAttribute('aria-label'), 'More for this deck');
           // The head stays over every tab.
           tab('analysis').click();
           assert.equal(main.querySelector('.deck-build'), link);
@@ -977,10 +981,17 @@ class DeckPageUiTests(unittest.TestCase):
           // An idea is the same.
           page = makePage(); page.summary = {...page.summary, status: 'idea'};
           assert.equal(buttons(page).build.textContent, 'Build deck');
+          page.sections.Deck = [];
+          assert.equal(buttons(page).edit.textContent, 'Add cards');
+          assert.equal(buttons(page).build, null);
           // Built: reviewing it isn't the next step, so Edit keeps the primary.
           page = makePage(); page.summary = {...page.summary, status: 'built'};
           seen = buttons(page);
-          assert.equal(seen.build.textContent, 'Review box');
+          assert.equal(seen.edit.textContent, 'Edit');
+          assert.equal(seen.edit.getAttribute('aria-label'), 'Edit cards');
+          assert.equal(seen.edit.getAttribute('href'), editHref(page.summary.id, 'target'));
+          assert.equal(seen.build.textContent, 'Review');
+          assert.equal(seen.build.getAttribute('aria-label'), 'Review box');
           assert.equal(seen.build.getAttribute('href'), '#/box-review?id=casual%2Ftest');
           assert(seen.more.includes('Collection availability'));
           assert(seen.more.includes('Pack or take apart'));
@@ -992,11 +1003,13 @@ class DeckPageUiTests(unittest.TestCase):
           // A product keeps Save as a new deck as its primary.
           page = makePage(); page.summary = {...page.summary, id: 'product/box', status: null, read_only: true};
           seen = buttons(page);
+          assert.equal(seen.edit.textContent, 'Save as a new deck');
           assert.equal(seen.build.textContent, 'Build deck');
           assert(!classes(seen.build).includes('btn-primary'));
           // Reading a public collection never supplies a packing link for its decks.
           page = makePage(); state.profile = {id: 'user2', space: 'user2'}; state.may = {spaces: ['user2']};
           assert.equal(buttons(page).build, null);
+          assert.equal(buttons(page).edit.textContent, 'Try a change');
           state.may = {spaces: ['user2'], see_inventory: ['home', 'user2'], see_home_records: false};
           assert.equal(buttons(page).build, null);
           page.summary = {...page.summary, space: 'user2', id: 'user2/casual/elves'};
@@ -1007,8 +1020,7 @@ class DeckPageUiTests(unittest.TestCase):
 
     def test_head_buttons_fit_a_phone_and_the_lab(self):
         css = (WEB / "deck.css").read_text(encoding="utf-8")
-        # Beside three buttons a title would be a narrow column: under 768 px they take a row under it, wrapping
-        # only if they must, and More stays at the row's end so its right-aligned menu fits.
+        # The title gets its own row on a phone. Enlarged text can wrap, and More's menu opens from the right.
         narrow = css.split("@media (max-width: 767px)", 1)[1].split("@media", 1)[0]
         self.assertIn(".deck-page-head:has(.deck-build) > .deck-title-row { grid-column: 1 / -1; }", narrow)
         self.assertIn("flex-wrap: wrap;", narrow)

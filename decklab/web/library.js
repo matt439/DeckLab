@@ -884,7 +884,7 @@ function libDetail(d, ctx) {
         el("div", { class: "lib-detail-chips" }, deckStatusPill(d, true), deckMeta(d)),
         el("div", { class: "actions lib-detail-actions" },
           el("a", { class: "btn btn-primary", href: open, text: "Open deck" }), edit),
-        gauntlet ? deckGauntletLink(d.id, "target", "Open Forge gauntlet") : null,
+        gauntlet ? deckGauntletLink(d.id, "target", { featured: true }) : null,
         ctx.sort === "popular" ? gauntlet : null,
         owned,
         d.error ? el("p", { class: "deck-error", text: `Can't be read: ${d.error}` })
