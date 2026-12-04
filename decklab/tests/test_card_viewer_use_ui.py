@@ -60,7 +60,9 @@ class ViewerUseLineTests(unittest.TestCase):
           const show = (items) => { openCardViewer(items, 0); viewerDom.dialog.open = true; };
           const shut = () => { viewerDom.dialog.open = false; viewerClosed(); };
           const line = () => viewerDom.use;
-          const shown = () => (line().hidden || line().classList.contains("is-loading") ? null : line().textContent);
+          const words = nodes => nodes.map(node => node.tag === "ul"
+            ? Array.from(node.children, row => row.textContent).join(", ") : node.textContent).join(" · ");
+          const shown = () => line().hidden || line().classList.contains("is-loading") ? null : words(Array.from(line().children));
           const answer = (extra = {}) => ({name: "Llanowar Elves", space: "home", basic: false, more: false, decks_complete: true,
             holds: [{id: "casual/elf-stompy", title: "Elf Stompy", why: "built", copies: 1},
                     {id: "product/fdn-beginner-box/cats", title: "Cats", why: "intact product", copies: 1}],
@@ -72,14 +74,20 @@ class ViewerUseLineTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
-    def test_deck_page_names_holders_first_then_wanters_and_free_copies(self):
+    def test_deck_page_shows_availability_then_a_named_list_with_one_row_per_deck(self):
         self.run_js("""
           location.hash = "#/deck?id=casual/gruul-test";
           answers[path("Llanowar Elves")] = answer();
           show([elves]);
           await flush();
           assert.deepEqual(reads, [path("Llanowar Elves")]);
-          assert.equal(shown(), "In decks: Elf Stompy holds 1, Cats holds 1, Gruul Test wants 6 \\u00b7 3 free now");
+          assert.equal(shown(), "3 free now · In decks · Elf Stompy holds 1, Cats holds 1, Gruul Test wants 6");
+          assert.equal(line().children[0].getAttribute("class"), "viewer-availability");
+          const list = line().querySelector("ul");
+          assert.equal(list.getAttribute("aria-labelledby"), line().querySelector(".viewer-use-title").id);
+          assert.deepEqual(Array.from(list.children, item => item.tag), ["li", "li", "li"]);
+          assert.equal(list.children[0].children[1].textContent.trim(), "holds 1");
+          assert.equal(line().querySelector(".icon-decks").getAttribute("aria-hidden"), "true");
           // The line is a row of its own, after the foot with the opening list's own chips.
           const kids = viewerDom.dialog.children;
           assert.equal(kids.indexOf(line()), kids.indexOf(viewerDom.foot) + 1);
@@ -97,16 +105,17 @@ class ViewerUseLineTests(unittest.TestCase):
     def test_words_for_no_decks_none_owned_on_the_way_many_decks_and_basic_lands(self):
         self.run_js("""
           location.hash = "#/deck?id=casual/gruul-test";
-          const words = (extra) => viewerUseWords(answer(extra));
-          assert.equal(words({holds: [], wants: [], owned: 0, free: 0}), "In no decks \\u00b7 none recorded in this collection");
-          assert.equal(words({holds: [], wants: [], decks_complete: undefined}), "3 free now");
-          assert.equal(words({holds: [], wants: [], owned: 0, free: 0, incoming: 2}), "In no decks \\u00b7 2 on the way");
-          assert.equal(words({incoming: 1}),
-                       "In decks: Elf Stompy holds 1, Cats holds 1, Gruul Test wants 6 \\u00b7 3 free now \\u00b7 1 on the way");
+          const describe = extra => words(viewerUseContent(answer(extra)));
+          assert.equal(describe({holds: [], wants: [], owned: 0, free: 0}), "None recorded in this collection · In no decks");
+          assert.equal(describe({holds: [], wants: [], decks_complete: undefined}), "3 free now");
+          assert.equal(describe({holds: [], wants: [], owned: 0, free: 0, incoming: 2}), "2 on the way · In no decks");
+          assert.equal(describe({incoming: 1}),
+                       "3 free now · 1 on the way · In decks · Elf Stompy holds 1, Cats holds 1, Gruul Test wants 6");
           const many = Array.from({length: 6}, (_, i) => ({id: `casual/d${i}`, title: `D${i}`, status: "idea", copies: 1}));
-          assert.equal(words({holds: [], wants: many}), "In decks: D0 wants 1, D1 wants 1, D2 wants 1, D3 wants 1, and 2 more decks \\u00b7 3 free now");
-          assert.equal(words({holds: [], wants: many.slice(0, 5)}), "In decks: D0 wants 1, D1 wants 1, D2 wants 1, D3 wants 1, and 1 more deck \\u00b7 3 free now");
-          assert.equal(words({holds: [], wants: many, more: true}), "In decks: D0 wants 1, D1 wants 1, D2 wants 1, D3 wants 1, and 2+ more decks \\u00b7 3 free now");
+          const allRows = many.map(deck => deck.title + " wants 1").join(", ");
+          assert.equal(describe({holds: [], wants: many}), "3 free now · In decks · " + allRows);
+          assert.equal(describe({holds: [], wants: many, more: true}),
+            "3 free now · In decks · " + allRows + " · Additional decks use this card.");
           answers[path("Forest")] = {name: "Forest", space: "home", basic: true, holds: [], wants: [], owned: null, free: null};
           show([{name: "Forest", type_line: "Basic Land — Forest"}]);
           await flush();
@@ -118,11 +127,11 @@ class ViewerUseLineTests(unittest.TestCase):
           location.hash = "#/deck?id=casual/gruul-test";
           answers[path("Llanowar Elves")] = answer({decks_complete: false, holds: []});
           show([elves]); await flush();
-          assert.equal(shown(), "In decks: Gruul Test wants 6 \\u00b7 Deck check incomplete \\u00b7 3 free now");
+          assert.equal(shown(), "3 free now · In decks · Gruul Test wants 6 · Deck check incomplete");
           shut();
           answers[path("Llanowar Elves")] = answer({decks_complete: false, holds: [], wants: []});
           show([elves]); await flush();
-          assert.equal(shown(), "Deck check incomplete \\u00b7 3 free now");
+          assert.equal(shown(), "3 free now · Deck check incomplete");
         """)
 
     def test_last_recorded_deck_use_is_qualified_and_rechecks_on_return(self):
@@ -130,13 +139,13 @@ class ViewerUseLineTests(unittest.TestCase):
           location.hash = "#/deck?id=casual/gruul-test";
           answers[path("Llanowar Elves")] = answer({inventory_stale: "Database unavailable"});
           show([elves]); await flush();
-          assert.equal(shown(), "Last recorded · In decks: Elf Stompy holds 1, Cats holds 1, Gruul Test wants 6 · 3 free");
+          assert.equal(shown(), "Last recorded · 3 free · In decks · Elf Stompy holds 1, Cats holds 1, Gruul Test wants 6");
           answers[path("Llanowar Elves")] = answer({holds: [], wants: [], owned: 0, free: 0});
           drawViewer(); await flush();
-          assert.equal(shown(), "In no decks · none recorded in this collection");
+          assert.equal(shown(), "None recorded in this collection · In no decks");
           assert.equal(reads.length, 2);
-          assert.equal(viewerUseWords(answer({free_estimated:true})),
-            "In decks: Elf Stompy holds 1, Cats holds 1, Gruul Test wants 6 · 3 estimated free");
+          assert.equal(words(viewerUseContent(answer({free_estimated:true}))),
+            "3 estimated free · In decks · Elf Stompy holds 1, Cats holds 1, Gruul Test wants 6");
         """)
 
     def test_a_late_failure_from_a_closed_viewer_cannot_expire_the_next_openings_answer(self):
@@ -176,7 +185,7 @@ class ViewerUseLineTests(unittest.TestCase):
           show([elves]);
           await flush();
           assert.deepEqual(reads, [path("Llanowar Elves", "user2"), path("Llanowar Elves", "user2")]);
-          assert.equal(shown(), "In no decks \\u00b7 3 free now");
+          assert.equal(shown(), "3 free now · In no decks");
         """)
 
     def test_search_results_keep_their_collection_scope_over_a_different_deck(self):
@@ -189,7 +198,7 @@ class ViewerUseLineTests(unittest.TestCase):
           viewerDom.dialog.open = true;
           await flush();
           assert.deepEqual(reads, [path("Llanowar Elves", "user2")]);
-          assert.equal(shown(), "In no decks \\u00b7 1 free now");
+          assert.equal(shown(), "1 free now · In no decks");
           shut();
           state.may = {see_inventory:["home"]};
           openCardViewer([elves], 0, {inventorySpace:"user2"});
@@ -223,7 +232,7 @@ class ViewerUseLineTests(unittest.TestCase):
             location.hash = hash;
             show([elves]);
             await flush();
-            assert.equal(shown(), "In decks: Elf Stompy holds 1, Cats holds 1, Gruul Test wants 6 \\u00b7 3 free now", hash);
+            assert.equal(shown(), "3 free now · In decks · Elf Stompy holds 1, Cats holds 1, Gruul Test wants 6", hash);
             shut();
           }
           assert.deepEqual(reads, Array(5).fill(path("Llanowar Elves")));
@@ -256,10 +265,10 @@ class ViewerUseLineTests(unittest.TestCase):
           assert.equal(shown(), null);
           goViewer(1);
           await flush();
-          assert.equal(shown(), "In no decks \\u00b7 1 free now");
+          assert.equal(shown(), "1 free now · In no decks");
           release();
           await flush();
-          assert.equal(shown(), "In no decks \\u00b7 1 free now", "the slow answer for the card swiped away is dropped");
+          assert.equal(shown(), "1 free now · In no decks", "the slow answer for the card swiped away is dropped");
         """)
 
     def test_refusals_show_nothing_and_failures_say_so_and_are_asked_again(self):
@@ -278,7 +287,7 @@ class ViewerUseLineTests(unittest.TestCase):
           answers[path("Black Lotus")] = answer({name: "Black Lotus", holds: [], wants: [], owned: 1, free: 1});
           drawViewer();
           await flush();
-          assert.equal(shown(), "In no decks \\u00b7 1 free now");
+          assert.equal(shown(), "1 free now · In no decks");
         """)
 
 

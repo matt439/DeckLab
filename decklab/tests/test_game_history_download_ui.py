@@ -46,7 +46,9 @@ class GameHistoryDownloadUiTests(unittest.TestCase):
             }
             assert.equal(requests.length, n);
             const download = button(main, viewer ? "Download game history (JSON)" : "Download public game history (JSON)");
-            assert(download); download.click(); download.click(); await flush();
+            assert(download && download.matches(".btn-secondary"));
+            assert.equal(download.querySelector(".icon-download").getAttribute("aria-hidden"), "true");
+            download.click(); download.click(); await flush();
             same(requests[n], ["/api/play/download", "GET", viewer]);
             assert.equal(requests.length, n + 1); assert.equal(files.length, n + 1);
             same(JSON.parse(files[n].text), payload); assert(files[n].type.startsWith("application/json"));

@@ -314,10 +314,10 @@ class CommanderPairsUiTests(unittest.TestCase):
           const ctx = openCommanderCandidates(cv); await flush();
           ctx.input.value = 'Tymna'; ctx.search.fire('submit'); await flush();
           assert(asked.includes('/api/commanders/candidates?q=Tymna'));
-          for (const item of ctx.area.querySelectorAll('.pcov-pick')) assert(item.textContent.includes('On the way'));
+          for (const item of ctx.area.querySelectorAll('.pcov-pick')) assert(item.textContent.includes('1 on the way'));
           for (const c of [single, pair]) {
             openCandidate(ctx, c); await flush();
-            assert(ctx.area.textContent.includes('On the way (1)'));
+            assert(ctx.area.textContent.includes('1 on the way'));
             assert(!ctx.area.textContent.includes('Build from cards free tonight'));
             assert(ctx.area.textContent.includes('New deck from it'));
             if (c.colour_choice) assert(ctx.area.textContent.includes('Your pregame colour choice'));

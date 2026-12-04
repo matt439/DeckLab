@@ -10,7 +10,7 @@ panel: beside the picture from 1,000 px, behind the Text button on smaller scree
 card's Scryfall rulings, dated and folded away (GET /api/cards/rulings). Above its links, a Game Changer chip and
 a fold of the known two-card combos it is a piece of (E9-S37, card-viewer-details.js viewerCombosPart, GET
 /api/cards/combos: public card data, no deck or space).
-Wherever it's opened, a line under the list's own chips names the decks of the page's space (the deck page's or
+Wherever it's opened, the panel under the list's own chips names the decks of the page's space (the deck page's or
 editor's deck's, the Collection page's, else the viewer's own) which hold or want the card, built decks first,
 and its free copies there (E1-S29, GET /api/cards/decks),
 only for a viewer who may see that space's inventory (viewerUseSpace); a basic land's line says its copies in
@@ -45,7 +45,6 @@ let viewerTextOpen = false;     // Text stays open from card to card within this
 let viewerSeq = 0;              // each opening's own mark on its history entry (history.state.cardViewer)
 const viewerRulings = new Map(); // card and printing query -> the promise of its ruling answer
 const viewerUses = new Map();    // space + card name -> the promise of its decks' answer, for one opening (viewerUsePart)
-const VIEWER_USE_DECKS = 4;      // decks the use line names before "and 3 more decks"
 
 
 /** The card overlay every page uses: card big, or card's viewer group (cards-ui.js viewerItem) when trigger
@@ -482,37 +481,43 @@ function viewerUsePart(box, card) {
   }
   answer.then((data) => {
     if (box.useToken !== token || !viewerState || viewerUseSpace() !== space) return;
-    const words = viewerUseWords(data);
+    const content = viewerUseContent(data);
+    clear(box);
     box.classList.remove("is-loading");
-    box.textContent = words && space !== ownSpace() ? `${spaceName(space)} collection · ${words}` : words || "";
-    box.hidden = !words;
+    if (content && space !== ownSpace()) box.append(el("p", {text: `${spaceName(space)} collection`}));
+    if (content) add(box, content);
+    box.hidden = !content;
+    box.scrollTop = 0;
   });
 }
 
-/** The use line for the server's answer (or {error}): "In decks: Elf Stompy holds 1, Bird Tribal wants 4 ·
- * 3 free · 1 on the way", or null when there's nothing to say (a refusal, a name that isn't a card). */
-function viewerUseWords(data) {
+/** The availability and deck rows already permitted by /api/cards/decks. A refused or missing card has no panel. */
+function viewerUseContent(data) {
+  const message = text => el("p", {text});
   if (!data || data.error) {
     const status = data && data.error ? data.error.status : 404;
-    return status === 403 || status === 404 ? null : "Which decks use this card couldn't load.";
+    return status === 403 || status === 404 ? null : [message("Which decks use this card couldn't load.")];
   }
-  if (data.basic) return "Basic land: its copies in decks aren't tracked.";
+  if (data.basic) return [message("Basic land: its copies in decks aren't tracked.")];
   if (!Array.isArray(data.holds) || !Array.isArray(data.wants) ||
-      ![data.owned, data.incoming, data.free].every(Number.isFinite)) return "Which decks use this card couldn't load.";
+      ![data.owned, data.incoming, data.free].every(Number.isFinite)) return [message("Which decks use this card couldn't load.")];
   const stale = Boolean(data.inventory_stale);
-  const decks = [...(data.holds || []).map((d) => `${d.title} holds ${num(d.copies)}`),
-    ...(data.wants || []).map((d) => `${d.title} wants ${num(d.copies)}`)];
-  const rest = Math.max(0, decks.length - VIEWER_USE_DECKS);
-  const more = rest ? `, and ${num(rest)}${data.more ? "+" : ""} more deck${rest === 1 && !data.more ? "" : "s"}` : "";
   const parts = stale ? ["Last recorded"] : [];
-  if (decks.length) parts.push(`In decks: ${decks.slice(0, VIEWER_USE_DECKS).join(", ")}${more}`);
-  if (data.decks_complete === false) parts.push("Deck check incomplete");
-  else if (!decks.length && data.decks_complete === true) parts.push("In no decks");
   if (data.free_estimated === true) parts.push(`${num(data.free)} estimated free`);
   else if (data.owned || data.free) parts.push(`${num(data.free)} ${stale ? "free" : "free now"}`);
-  else if (!data.incoming) parts.push("none recorded in this collection");
+  else if (!data.incoming) parts.push("None recorded in this collection");
   if (data.incoming) parts.push(`${num(data.incoming)} on the way`);
-  return parts.join(" \u00b7 ");
+  const content = [el("p", {class: "viewer-availability", text: parts.join(" · ")})];
+  const row = (deck, verb) => el("li", {},
+    el("span", {text: deck.title}), el("span", {class: "viewer-use-quantity", text: ` ${verb} ${num(deck.copies)}`}));
+  const rows = [...data.holds.map(deck => row(deck, "holds")), ...data.wants.map(deck => row(deck, "wants"))];
+  if (rows.length) {
+    content.push(el("p", {class: "viewer-use-title", id: "viewer-use-title"}, shellIcon("decks"), "In decks"),
+      el("ul", {class: "viewer-use-list", role: "list", "aria-labelledby": "viewer-use-title"}, rows));
+  } else if (data.decks_complete === true && !data.more) content.push(message("In no decks"));
+  if (data.more) content.push(message("Additional decks use this card."));
+  if (data.decks_complete === false) content.push(message("Deck check incomplete"));
+  return content;
 }
 
 

@@ -179,10 +179,12 @@ function availabilitySummary(data, buying, built = false) {
     verdict = needsMain ? "No main-deck cards yet" : a.missing ? missing : a.coming
       ? `Ready once ${plural(a.coming, "card")} ${a.coming === 1 ? "arrives" : "arrive"}`
       : fromBox ? "Recorded copies cover this deck list" : "Ready to build from recorded copies";
-    if (a.here) counts.push(`${fromBox ? "Here for this list" : "Free now"} ${a.here}`);
-    if (a.coming) counts.push(`On the way ${a.coming}`);
-    if (needsMain && a.missing) counts.push(missing);
-    if (a.held) counts.push(`Held in another deck or product ${a.held}`);
+    const counted = (quantity, label) => el("span", { class: "deck-avail-count" },
+      el("strong", { text: num(quantity) }), " " + label);
+    if (a.here) counts.push(counted(a.here, fromBox ? "here for this list" : "free now"));
+    if (a.coming) counts.push(counted(a.coming, "on the way"));
+    if (needsMain && a.missing) counts.push(counted(a.missing, "missing from recorded copies"));
+    if (a.held) counts.push(counted(a.held, "held elsewhere"));
     if (a.missing || a.coming) {
       const filter = a.missing ? "missing" : "coming";
       action = el("button", { type: "button", class: "btn deck-avail-action", text: a.missing ? "Show missing" : "Show on the way",
@@ -193,8 +195,9 @@ function availabilitySummary(data, buying, built = false) {
     el("div", { class: "deck-avail-text" },
       built ? null : el("p", { class: "deck-avail-head", role: "status" }, el("b", { text: verdict })),
       stale ? staleDeckAvailabilityNote() : null,
-      counts.length ? el("p", { class: "sub deck-avail-more", text: counts.join(" · ") }) : null,
+      counts.length ? el("p", { class: "sub deck-avail-more" }, counts.map((count, i) => [i ? " · " : "", count])) : null,
       a?.confirmed && a.here + a.coming + a.missing > 0 ? el("p", { class: "sub", text: "Basic lands are outside this count." }) : null),
-    action, buying, a?.confirmed && a.coming ? incomingBannerSources(data.owned) : null);
+    action || buying ? el("div", { class: "deck-avail-actions" }, action, buying) : null,
+    a?.confirmed && a.coming ? incomingBannerSources(data.owned) : null);
   return built ? foldedAvailability(content, verdict, kind) : content;
 }

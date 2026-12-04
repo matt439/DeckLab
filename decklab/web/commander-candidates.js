@@ -223,7 +223,7 @@ function candidateFaces(c) { return c.faces || [c]; }
 function candidateStock(face, stale = false) {
   const words = [];
   if (face.free > 0) words.push(`${num(face.free)} ${stale ? "recorded free" : "free now"}`);
-  if (face.incoming > 0) words.push(face.free > 0 ? `${num(face.incoming)} on the way` : `On the way (${num(face.incoming)})`);
+  if (face.incoming > 0) words.push(`${num(face.incoming)} on the way`);
   return words.join(" · ") || (stale ? "None recorded free" : "None free now");
 }
 

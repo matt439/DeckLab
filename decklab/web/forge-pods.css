@@ -1,5 +1,6 @@
 /* Four-player Forge runs keep four independent win shares, separate from head-to-head bars. */
 .fp-page { display: grid; gap: var(--s-4); max-width: 1200px; margin-inline: auto; }
+.fp-back, .fp-page > .mu-refresh { display: contents; }
 .fp-content { display: grid; gap: var(--s-4); min-width: 0; }
 .fp-content > * { min-width: 0; max-width: 100%; }
 .fp-page p { max-width: 72ch; }

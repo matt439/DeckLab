@@ -187,7 +187,8 @@
   --art-control-bg: #ffffff;
   --art-control-ink: #4a2799;
   --art-control-hover: #ece6f8;
-  --btn-bg: var(--surface);     /* a secondary button's fill: white in light, none in dark (4.5) */
+  --btn-bg: #e4ebe7;            /* a secondary action on a panel or the page */
+  --btn-border: #74827a;
   --bar-bg: rgb(255 255 255 / .97);   /* a sticky bottom bar: --surface at 97% */
   /* A tick drawn on --accent (a tile's tick, the printing picker's current printing): white in light, the
      near-black --accent-ink in dark, where white on light violet is about 2.5:1. */
@@ -375,7 +376,8 @@
   --ring-track: #4b4567;
   --link: #c6b5f7;
   --kbd-on-accent: rgb(27 13 61 / .4);
-  --btn-bg: transparent;
+  --btn-bg: #293730;
+  --btn-border: #7d9185;
   --bar-bg: rgb(26 31 29 / .97);
   --icon-tick-on-accent: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2 4-4.4' fill='none' stroke='%231b0d3d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --info-ink: #86b6ef;

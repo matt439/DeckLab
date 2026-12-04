@@ -18,6 +18,37 @@ class LibraryTitleSearchTests(_Shelf):
           const clearTitle=()=>main.querySelector('.lib-title-clear');
         ''' + scenario)
 
+    def test_library_count_stays_available_and_becomes_visible_for_search(self):
+        self.run_js(r'''
+          as('matt', MAY.admin);
+          const data = {...DATA, decks: DECKS.slice(0, 2)};
+          drawLibrary(data, libraryFilters(new URLSearchParams()));
+          const count = () => main.querySelector('#library-results').querySelector('[role=status]');
+          assert.equal(count().textContent, 'Showing 2 decks.');
+          assert.equal(count().getAttribute('class'), 'sr-only');
+          assert.equal(main.querySelector('.heading-count').textContent, '(2)');
+          assert(main.querySelector('.lib-title-search').contains(main.querySelector('.lib-filter-button')));
+          typeTitle('otter');
+          assert.equal(count().textContent, 'Showing 1 deck.');
+          assert.equal(count().getAttribute('class'), 'result-count');
+          clearTitle().click();
+          assert.equal(count().getAttribute('class'), 'sr-only');
+          assert.equal(document.activeElement, search());
+        ''')
+
+    def test_all_collections_scope_shows_the_total_for_other_visible_decks(self):
+        self.run_js(r'''
+          as('matt', MAY.admin);
+          const other = deck('user2/casual/elves', 'Elves', {space: 'user2'});
+          drawLibrary({...DATA, decks: [DECKS[0], other]}, libraryFilters(new URLSearchParams()));
+          const summary = () => main.querySelector('#library-results').querySelector('.result-count');
+          assert.equal(summary().textContent, 'Showing 1 deck. 1 deck from other collections is hidden.');
+          button(main, 'All collections').click();
+          assert.equal(summary().textContent, 'Showing 2 decks.');
+          button(main, 'My collection').click();
+          assert.equal(summary().textContent, 'Showing 1 deck. 1 deck from other collections is hidden.');
+        ''')
+
     def test_query_round_trip_escapes_literal_text_and_matches_only_titles(self):
         self.run_js(r'''
           const q='  Matt\'s "A+B" & [.*] #40%  ',filters=libraryFilters(new URLSearchParams({all:'1',q,sort:'name',deck:'casual/gruul'}));

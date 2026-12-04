@@ -225,7 +225,7 @@ class PublicIncomingUiTests(unittest.TestCase):
           assert.equal(incomingBannerSources({rows:[row]}), null);
           const banner = availabilityBanner({version:'target',versions:['target'],summary:{status:'building'},
             sections:{Deck:[{name:'Llanowar Elves',qty:2}]},owned:{rows:[row],totals:{missing:0}}});
-          assert(banner.textContent.includes('On the way 2'));
+          assert(banner.textContent.includes('2 on the way'));
           assert(!banner.textContent.includes('Arrival details') && !banner.textContent.includes('2 from'));
           assert.equal(incomingSourceChip({quantity:1,source:'Example order'}).textContent,
             '1 on the way · Example order');

@@ -26,6 +26,25 @@ class DeckHeaderUiTests(unittest.TestCase):
                               capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr)
 
+    def test_header_shows_off_size_lists_sideboards_and_product_formats(self):
+        self.run_js("""
+          const page = makePage(), s = page.summary;
+          const facts = () => deckHeadMeta(page).querySelectorAll('.fact').map(f => f.textContent.replace(/^ · /, ''));
+          Object.assign(s, {kind:'casual', card_count:60, sideboard_count:0});
+          same(facts(), ['60-card']);
+          Object.assign(s, {card_count:65, sideboard_count:3});
+          same(facts(), ['60-card', '65 cards', '3 sideboard']);
+          Object.assign(s, {kind:'commander', card_count:100, target_bracket:2});
+          same(facts(), ['Commander', '3 sideboard', 'Bracket 2']);
+          Object.assign(s, {card_count:97, sideboard_count:0});
+          same(facts(), ['Commander', '97 of 100 cards', 'Bracket 2']);
+          page.stats = {commander:{size:{maximum:null}}}; s.card_count = 101;
+          same(facts(), ['Commander', '101 cards', 'Bracket 2']);
+          Object.assign(s, {kind:'casual', read_only:true, card_count:60, sideboard_count:15,
+            format:'Challenger deck (60 cards + 15 sideboard)'});
+          same(facts(), ['Challenger deck (60 cards + 15 sideboard)']);
+        """)
+
     def test_neighbours_keep_tab_and_filter(self):
         self.run_js("""
           shelfApi(); const page = makePage();

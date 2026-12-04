@@ -92,6 +92,8 @@ details.edit-details-fold:not([open]) > summary { min-height: calc(60px - 2px); 
   display: grid; gap: var(--s-4); align-items: start; margin-top: var(--s-3);
   grid-template-columns: minmax(0, 1fr); grid-template-areas: "details" "side" "main";
 }
+/* Quick Edit has no side panel. Drop its empty row and its second gap. */
+.edit-work.edit-work-single { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "details" "main"; }
 .edit-work > .edit-details { grid-area: details; margin: 0; }
 .edit-main { grid-area: main; min-width: 0; }
 .edit-side { grid-area: side; min-width: 0; padding: 0; overflow: hidden; }
@@ -117,7 +119,6 @@ details.edit-details-fold:not([open]) > summary { min-height: calc(60px - 2px); 
     grid-template-columns: minmax(0, 1fr) clamp(560px, calc(100% - 376px), 656px); grid-template-rows: auto 1fr;
     grid-template-areas: "details side" "main side"; gap: var(--s-4) var(--s-4);
   }
-  .edit-work.edit-work-single { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "details" "main"; }
   .edit-side {
     position: sticky; top: calc(var(--shell-top) + var(--s-3));
     display: flex; flex-direction: column;

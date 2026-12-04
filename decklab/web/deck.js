@@ -330,7 +330,7 @@ function deckPill(s) {
   return el("span", { class: "chip chip-plain deck-pill", text: words });
 }
 
-/** The head's one line: "60-card · 60 cards + 2 sideboard · Bracket 2", the halves of a pairing as
+/** The head's format, unusual list size, sideboard and bracket, the halves of a pairing as
  * links, the built list of a two-list deck, and sleeves written as free text the accessories can't read. */
 function deckHeadMeta(data) {
   const s = data.summary;
@@ -338,9 +338,14 @@ function deckHeadMeta(data) {
   const format = s.kind === "commander" && !s.read_only ? "Commander" : s.kind === "casual" && !s.read_only
     ? "60-card" : s.format;
   if (format) parts.push(format);
-  // A product's format already says its size ("Challenger deck (60 cards + 15 sideboard)").
+  // Published products can already name the main and sideboard counts in their format.
   if (!(s.read_only && /\bcards?\b/.test(s.format || ""))) {
-    parts.push(`${plural(s.card_count, "card")}` + (s.sideboard_count ? ` + ${s.sideboard_count} sideboard` : ""));
+    const usualSize = s.read_only ? null : DECK_SIZE[s.kind];
+    if (s.card_count !== usualSize) {
+      parts.push(s.kind === "commander" && !s.read_only && data.stats?.commander?.size?.maximum !== null
+        ? `${num(s.card_count)} of ${usualSize} cards` : plural(s.card_count, "card"));
+    }
+    if (s.sideboard_count) parts.push(`${num(s.sideboard_count)} sideboard`);
   }
   if (s.kind === "commander" && s.target_bracket) parts.push(`Bracket ${s.target_bracket}`);
   if (s.sleeves && !s.kit && mayDo("see_accessories")) parts.push(`Sleeves: ${s.sleeves}`);
@@ -768,7 +773,7 @@ function redrawCards(screen, focusControl = null) {
     const count = filterWords ? `(${lines.reduce((n, l) => n + markCopies(marks.get(l), view.filter, l), 0)} ${filterWords})`
       : `(${copies(lines)})`;
     parts.push(el("div", { class: "type-group" },
-      el("h3", {}, group.title, el("span", { class: "count", text: count })),
+      el("h3", {}, group.title, el("span", { class: "count heading-count", text: count })),
       view.mode === "pictures" ? el("div", { class: "card-tiles deck-tiles" }, items) : el("ul", { class: "card-list" }, items)));
   }
   const names = new Set(all.map((l) => l.name)).size;

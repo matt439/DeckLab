@@ -30,6 +30,17 @@ button.acc-tile:hover .acc-thumb-fill { border-color: var(--accent); }
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
 .acc-tile-meta { color: var(--ink-2); font-size: var(--fs-sm); }
+.acc-card:only-child {
+  grid-column: 1 / -1; width: 100%; max-width: 32rem; gap: 0;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg);
+}
+.acc-card:only-child .acc-tile {
+  display: grid; grid-template-columns: min(30%, 4rem) minmax(0, 1fr); align-items: center;
+  gap: var(--s-3); padding: var(--s-3); border-radius: var(--r-lg);
+}
+.acc-card:only-child .acc-tile-name { display: block; overflow-wrap: anywhere; }
+.acc-card:only-child .acc-tile-meta { overflow-wrap: anywhere; }
+.acc-card:only-child .acc-chips { padding: 0 var(--s-3) var(--s-3); }
 .acc-chips { gap: var(--s-1); }
 .acc-chips > * { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .acc-user-chip { text-decoration: none; }

@@ -268,16 +268,24 @@ dialog.viewer::backdrop { background: var(--scrim-strong); }
 .viewer-marks { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-1); }
 .viewer-marks[hidden] { display: none; }
 .viewer-marks .status { white-space: normal; text-align: center; }
-/* Which of the space's decks hold or want the card, and its free copies (card-viewer.js viewerUsePart): a row
-   of its own under Previous and Next, as wide as the screen allows, so a long line never runs under the buttons.
-   While its answer loads the row keeps one line's height, so the card isn't drawn smaller after it's shown. */
+/* Keep availability and the deck list in a scrollable caption with room left for the card picture. */
 .viewer-use {
-  grid-area: use; justify-self: center; min-width: 0;
+  grid-area: use; justify-self: center; min-width: 0; width: 100%;
   margin: 0 0 var(--s-2); max-width: 40rem; padding: 0 var(--s-4);
-  max-block-size: min(25dvh, 7em); overflow: auto; overscroll-behavior: contain;
+  max-block-size: min(25dvh, 11rem); overflow: auto; overscroll-behavior: contain;
   touch-action: pan-y pinch-zoom;
-  color: var(--on-scrim); font-size: var(--fs-sm); text-align: center; overflow-wrap: anywhere;
+  color: var(--on-scrim); font-size: var(--fs-md); text-align: start; overflow-wrap: anywhere;
 }
+.viewer-use p, .viewer-use-list { margin: 0; }
+.viewer-availability { font-weight: var(--fw-bold); }
+.viewer-use-title { display: flex; align-items: center; gap: var(--s-1); color: var(--on-scrim-2); }
+.viewer-use-title .icon { width: 1em; height: 1em; flex: none; }
+.viewer-use-list { padding: 0; list-style: none; }
+.viewer-use-list li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2);
+  padding-block: var(--s-1); border-top: 1px solid var(--viewer-line);
+}
+.viewer-use-quantity { color: var(--on-scrim-2); font-variant-numeric: tabular-nums; }
 .viewer-use.is-loading { visibility: hidden; }
 .viewer-use[hidden] { display: none; }
 .viewer-swipe-hint { margin: 0; color: var(--on-scrim-2); font-size: var(--fs-sm); }
@@ -457,7 +465,7 @@ dialog.viewer.show-text[open] {
   }
   .viewer-slide { padding: var(--s-2) var(--s-3) var(--s-1); }
   /* The use line beside the counter, under the words, where the column is wide enough for it. */
-  .viewer-use { justify-self: start; align-self: center; margin: 0 0 var(--s-1) var(--s-2); padding: 0; text-align: left; }
+  .viewer-use { justify-self: start; align-self: center; margin: 0 0 var(--s-1); padding: 0 var(--s-2); }
   .viewer-prev, .viewer-next { grid-row: 1 / -1; align-self: center; justify-self: center; margin: 0; }
 }
 /* QHD: the words a size up beside a card drawn this big. */

@@ -235,7 +235,7 @@ function fpUrl(ctx, key = ctx.key) {
 async function showForgePods(params, token) {
   const root = el("div", { class: "fp-page" });
   clear($("#main")).append(root);
-  const back = el("div", {}, crumb("#/library", routeFor("library").label));
+  const back = el("div", { class: "fp-back" }, crumb("#/library", routeFor("library").label));
   add(root, [back, pageHead({ title: "Four-player Commander pod" })]);
   await fpLoad(root, token, params.get("key"), null, back, params.get("deck"));
   if (token === routeToken && root.isConnected) afterRender();
@@ -410,7 +410,7 @@ function fpAnswer(ctx, answer) {
     clear(ctx.live);
     if (fpPlaying(answer)) ctx.live.append(fpLivePart(ctx, answer));
     if (!ctx.key && answer.running?.length) ctx.live.append(fpRunningPart(answer.running, ctx.origin?.id));
-    if (answer.notice) ctx.live.append(el("p", { class: "note", text: answer.notice }));
+    if (answer.notice && (!answer.result || fpPlaying(answer))) ctx.live.append(el("p", { class: "note", text: answer.notice }));
     if (answer.error) ctx.live.append(markedBox("crit", "h2", "The last run did not finish", el("p", { text: answer.error })));
   });
   replaceMatchupContent(ctx.result, () => add(clear(ctx.result), [fpResultPart(answer)]));
@@ -666,21 +666,27 @@ function fpResultPart(answer) {
   const byDeck = summary.by_deck;
   const rows = Array.isArray(byDeck) ? byDeck : byDeck && typeof byDeck === "object"
     ? sides.map(side => ({ ...byDeck[side.id], ...side })) : result.decks || [];
+  const planned = result.planned ?? result.games, completed = result.completed ?? summary.pods;
+  const hasTotal = Number.isInteger(planned) && planned > 0 && Number.isInteger(completed) && completed >= 0;
+  const hasCount = Number.isInteger(counted) && counted >= 0;
+  const interrupted = ["stopped", "failed", "error", "interrupted"].includes(result.state);
+  const progress = metaWords(interrupted ? (result.state === "stopped" ? "Stopped" : "Run incomplete") : null,
+    hasTotal ? `${thousands(completed)} of ${thousands(planned)} games completed` : null,
+    hasCount && (!hasTotal || counted !== completed) ? `${thousands(counted)} counted` : null);
   const section = el("section", { class: "box fp-results", "aria-labelledby": "fp-results-heading" },
     el("h2", { id: "fp-results-heading", text: "Pod win shares" }),
-    el("p", { class: "sub", text: "Forge simulation · 4-player Commander · Default AI" }),
-    result.lineup || answer.lineup ? el("p", { class: "sub", text: FP_PRECON_QUALIFICATION }) : null);
-  const planned = result.planned ?? result.games, completed = result.completed ?? summary.pods;
-  if (Number.isInteger(planned) && planned > 0 && Number.isInteger(completed) && completed >= 0) {
+    progress ? el("p", { class: "sub fp-completion", text: progress }) : null);
+  const details = el("details", { class: "more fp-result-details" }, el("summary", { text: "Result details" }),
+    el("p", { text: "Forge simulation · 4-player Commander · Default AI" }));
+  if (hasTotal) {
     const remaining = Number.isInteger(result.remaining) ? result.remaining : Math.max(0, planned - completed);
-    section.append(el("p", { class: "fp-completion", text: `${thousands(completed)} of ${thousands(planned)} planned pod games completed; ${thousands(remaining)} remain.` }));
+    details.append(el("p", { text: `${plural(remaining, "planned game")} remaining.` }));
   }
-  if (["stopped", "failed", "error", "interrupted"].includes(result.state)) {
-    section.append(el("p", { class: "note", text: result.state === "stopped" ? "This run was stopped. Completed games are kept."
-      : "This run did not finish. Completed games are kept; its remaining games have no result." }));
-  }
-  if (!Number.isInteger(counted) || counted < 0 || rows.length !== 4) {
-    section.append(el("p", { text: "This saved result does not have complete win-share statistics." }));
+  const notice = answer.notice && !fpPlaying(answer) ? el("p", { class: "note", text: answer.notice }) : null;
+  if (interrupted && !notice) details.append(el("p", { text: "Completed games are kept. Remaining games have no result." }));
+  const qualification = result.lineup || answer.lineup ? el("p", { class: "sub", text: FP_PRECON_QUALIFICATION }) : null;
+  if (!hasCount || rows.length !== 4) {
+    add(section, [el("p", { text: "This saved result does not have complete win-share statistics." }), notice, qualification, details]);
     return section;
   }
   const shares = el("ul", { class: "fp-shares", role: "list", "aria-label": "Win share by deck" });
@@ -696,15 +702,16 @@ function fpResultPart(answer) {
     lists.append(el("li", {}, el("strong", { text: title }), " · ", fpPreconSource(side) || list,
       ` · ${metaWords(reference, wins)}`));
   }
-  section.append(el("p", { text: plural(counted, "counted pod game") }),
-    el("p", { class: "sub", text: "The dashed mark shows a 25% equal share. Bands show 95% Wilson intervals on a 0–100% scale." }), shares,
-    el("p", { class: "sub", text: metaWords(
-      Number.isInteger(summary.draws) ? `${plural(summary.draws, "draw")} included` : null,
-      Number.isInteger(summary.clock_stops) ? `${plural(summary.clock_stops, "clock stop")} excluded` : null,
-      Number.isInteger(summary.failed_batches) ? `${plural(summary.failed_batches, "failed batch", "failed batches")}` : null) }));
-  section.append(el("details", { class: "more fp-result-details" }, el("summary", { text: "Details" }), lists,
+  details.append(el("p", { text: "The dashed mark shows a 25% equal share. Bands show 95% Wilson intervals on a 0–100% scale." }));
+  const outcomes = metaWords(
+    plural(counted, "counted pod game"),
+    Number.isInteger(summary.draws) ? `${plural(summary.draws, "draw")} included` : null,
+    Number.isInteger(summary.clock_stops) ? `${plural(summary.clock_stops, "clock stop")} excluded` : null,
+    Number.isInteger(summary.failed_batches) ? plural(summary.failed_batches, "failed batch", "failed batches") : null);
+  add(details, [outcomes ? el("p", { text: outcomes }) : null, lists,
     answer.lineup || result.lineup ? fpSeatBreakdown(sides[0], byDeck?.[sides[0]?.id]?.by_seat) : null,
-    el("p", { class: "sub", text: "These are statistics only. After a Forge AI decision times out, individual games cannot be replayed exactly." })));
+    el("p", { class: "sub", text: "These are statistics only. After a Forge AI decision times out, individual games cannot be replayed exactly." })]);
+  add(section, [shares, notice, qualification, details]);
   return section;
 }
 

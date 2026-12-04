@@ -361,7 +361,8 @@ class DeckPageUiTests(unittest.TestCase):
           const banner = main.querySelector('.deck-avail');
           assert(banner.textContent.includes('3 missing from recorded copies'), banner.textContent);
           assert(!banner.textContent.includes('Planned list'));
-          assert(banner.textContent.includes('Free now 4 · On the way 2 · Held in another deck or product 1'));
+          assert(banner.textContent.includes('4 free now · 2 on the way · 1 held elsewhere'));
+          same(banner.querySelectorAll('.deck-avail-count').map(n => n.querySelector('strong').textContent), ['4', '2', '1']);
           assert(!main.querySelector('.deck-lists'));
           assert(!main.querySelector('#sec-legacy'));
           // Show missing opens the Cards tab on its Missing filter.
@@ -393,7 +394,7 @@ class DeckPageUiTests(unittest.TestCase):
           assert(box.textContent.includes('Packed in this box'));
           assert(box.textContent.includes('29 main-deck cards'));
           assert(box.textContent.includes('The recorded contents differ from the saved deck list.'));
-          assert(banner().includes('Here for this list 4 · On the way 2 · Held in another deck or product 1'));
+          assert(banner().includes('4 here for this list · 2 on the way · 1 held elsewhere'));
           assert(!banner().includes('Free now'));
           data.owned.availability_confirmed = false;
           assert(banner().includes('Availability could not be confirmed'));
@@ -410,7 +411,7 @@ class DeckPageUiTests(unittest.TestCase):
           page.owned.totals.missing = 0;
           const banner = availabilityBanner(page, {view: {tab: 'cards'}});
           assert(banner.textContent.includes('No main-deck cards yet'), banner.textContent);
-          assert(banner.textContent.includes('On the way 1'));
+          assert(banner.textContent.includes('1 on the way'));
           assert(buttonText(banner, 'Show on the way'));
           assert(!banner.textContent.includes('Ready'));
         """)

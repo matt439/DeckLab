@@ -11,8 +11,8 @@
 
 /* Buttons (visual-polish-direction-2026-11-07): modest corners, medium labels, sized by --btn-h and --fs-btn (44 px on touch, 36 with a
    mouse under 1000 px, 32 in the lab). One .btn-primary per view.
-   - .btn alone is the secondary (.btn-secondary says so explicitly): a neutral outline and ink words, on
-     white in light and no fill in dark (--btn-bg).
+   - .btn alone is the secondary (.btn-secondary says so explicitly): ink words on a lightly tinted
+     surface with a visible edge, including inside a panel.
    - .btn-primary: the accent fill. With aria-disabled="true" it's a primary that can't act yet (Mark as built
      before every card is ticked): --track and --ink-3, still focusable, its reason beside it, and its click
      moves focus to the first thing in the way (the page's job). Native disabled stays for busy and frozen.
@@ -24,7 +24,7 @@
   display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2);
   min-height: var(--btn-h); min-width: var(--btn-h);
   padding: var(--s-1) var(--s-4);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--btn-border);
   border-radius: var(--r-control);
   background: var(--btn-bg);
   color: var(--ink);
@@ -120,6 +120,11 @@ a[href] .link-label, a.link-label[href],
 /* --------------------------------------------------------------- page head */
 
 .page-head { padding: var(--s-5) 0 var(--s-2); }
+@media (max-width: 599px) {
+  .box.build-warning { margin-bottom: var(--s-1); }
+  .page-head { padding-top: var(--s-3); }
+  .page-head h1:last-child { margin-bottom: 0; }
+}
 .page-head h1 { font-weight: var(--fw-semibold); }
 .page-head p { color: var(--ink-2); margin: 0; }
 .page-head-actions { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-3); flex-wrap: wrap; }

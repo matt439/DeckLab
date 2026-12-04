@@ -416,7 +416,10 @@ class ForgePodsUiTests(unittest.TestCase):
         self.run_js(r"""
           for(const state of ['stopped','failed','error']){
             clear(main);main.append(fpResultPart(packet({key,result:{...result,state},sides:result.sides,status:'done'})));
-            assert(main.textContent.includes('13 of 16 planned pod games completed; 3 remain'));
+            const status=main.querySelector('.fp-completion').textContent;
+            assert(status.includes('13 of 16 games completed · 10 counted'));
+            assert(status.includes(state==='stopped'?'Stopped':'Run incomplete'));
+            assert(main.querySelector('.fp-result-details').textContent.includes('3 planned games remaining'));
             assert(main.textContent.includes('Completed games are kept'));
             assert(main.textContent.includes('10 counted pod games'));assert(main.textContent.includes('2 draws included'));
             assert(main.textContent.includes('4 wins in 10 counted pods'));assert(main.textContent.includes('3 clock stops excluded'));

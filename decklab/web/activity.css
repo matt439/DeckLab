@@ -2,6 +2,7 @@
 .activity-layout { min-width: 0; max-width: 1040px; }
 .activity-main { min-width: 0; }
 .activity-filters { margin: var(--s-2) 0; min-width: 0; }
+@media (max-width: 599px) { .activity-filters { margin-top: 0; } }
 .activity-filters > summary, .activity-detail > summary {
   min-height: var(--tap); padding-block: var(--s-3); cursor: pointer; font-weight: var(--fw-semibold);
 }

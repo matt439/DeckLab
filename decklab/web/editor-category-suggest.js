@@ -25,7 +25,7 @@ function editorCategoryHere(owner, control = null) {
 function editorCategorySuggestButton() {
   const ed = editor;
   if (ed.readOnly) return null;
-  const button = el("button", {type: "button", class: "btn btn-quiet edit-category-suggest", text: "Suggest categories…",
+  const button = el("button", {type: "button", class: "btn btn-secondary edit-category-suggest", text: "Suggest categories…",
     onclick: event => {
       if (event.currentTarget.isConnected && ed === editor && editorKeyboardCurrent(ed) && ed.dom.page.contains(event.currentTarget)
           && ed.tab === "cards" && !document.querySelector("dialog[open]")) openCategorySuggestions(ed);

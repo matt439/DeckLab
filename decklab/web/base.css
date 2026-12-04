@@ -55,6 +55,7 @@ h1 { font-size: var(--fs-h1); font-weight: var(--fw-semibold); }
 h2 { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
 h3 { font-size: var(--fs-md); font-weight: var(--fw-semibold); }
 h4 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.heading-count { font: inherit; font-variant-numeric: tabular-nums; color: var(--ink-2); }
 p { margin: 0 0 var(--s-3); }
 ul, ol { margin: 0; padding: 0; }
 a { color: var(--link); text-underline-offset: 2px; }
