@@ -52,16 +52,13 @@
   background: var(--track); color: var(--ink-3); border-color: transparent; box-shadow: none; filter: none; cursor: not-allowed;
 }
 
-/* A destination keeps its solid underline at rest, including when promoted to a button.
+/* Underline text links, including borderless quiet links. Filled and outlined links use .btn's label.
    For a linked row or tile, mark just its title so counts and descriptions stay easy to scan. */
 a[href] .link-label, a.link-label[href], a.route-link[href],
-:where(a[href]:not(.btn-art, [aria-disabled="true"])).btn {
+:where(a[href]:not([aria-disabled="true"])).btn-quiet {
+  color: var(--link);
   text-decoration: underline;
   text-underline-offset: .16em;
-}
-a[href] .link-label, a.link-label[href], a.route-link[href],
-:where(a[href]:not(.btn-primary, .btn-art, .btn-danger, [aria-disabled="true"])).btn {
-  color: var(--link);
 }
 .route-link {
   display: inline-flex; align-items: center;

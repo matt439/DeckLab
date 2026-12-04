@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Give button-shaped links plain labels (2026-12-04)
+
+**Edit cards**, **Review box** and other filled or outlined links now use the same label styles as buttons throughout Deck Lab. Text links keep their solid underline, and text actions that open details keep their dotted underline. [Buttons and links](UI-KIT.md#buttons-and-links)
+
 ## Group the deck’s Analysis checks (2026-12-04)
 
 **Mana and opening turns** brings together opening hands, land count and colour sources. **Card roles and interaction** groups the deck’s composition and answers. Each group has its own panel and full-width disclosure rows. **At the Commander table** puts the declared bracket aim and detected minimum together above the rules and pregame checks.
