@@ -758,6 +758,10 @@ async function reviewCommanderDisclosures(review, report, {width, height, textSc
     const verdict = page.locator('#sec-stats .verdict-strip');
     const originalVerdict = await verdict.innerText();
     const pregame = page.locator('#sec-stats').getByRole('button', {name: 'Pregame disclosures', exact: true});
+    assert.deepEqual(await pregame.evaluate(button => [
+      getComputedStyle(button).textDecorationLine,
+      getComputedStyle(button, '::after').content,
+    ]), ['underline', 'none']);
     const pregameEntry = width >= 393 ? await initialAnalysisAction(pregame) : null;
     const effects = table.locator('#commander-pregame');
     assert.equal(await pregame.getAttribute('aria-controls'), await effects.getAttribute('id'));

@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Simplify the Analysis shortcuts (2026-12-04)
+
+**Forge gauntlet** and **Pregame disclosures** use their underlined labels without trailing arrows.
+
 ## Make deck links and card details visible before tapping (2026-12-04)
 
 Deck pages use their library art and mana colours in the header. In **Analysis**, **Forge gauntlet →** links to the benchmark. **Lands** shows the count, formula and verdict together, with a separate **Inspect lands** action underneath.

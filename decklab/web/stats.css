@@ -19,12 +19,12 @@
 }
 .verdict-label { color: var(--ink-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .finding-jump {
-  display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; min-height: var(--btn-h);
+  display: inline-flex; align-items: center; max-width: 100%; min-height: var(--btn-h);
   padding: 0; border: 0; background: transparent;
   font: inherit; font-weight: var(--fw-semibold); text-align: start; cursor: pointer;
 }
-.finding-jump::after { content: "\2193" / ""; flex: none; }
-.verdict > .finding-jump { font-size: var(--fs-sm); }
+.verdict > .finding-jump { gap: var(--s-1); font-size: var(--fs-sm); }
+.verdict > .finding-jump::after { content: "\2193" / ""; flex: none; }
 .analysis-detail, .commander-rules, #commander-pregame, #commander-check-sources {
   scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2));
 }
