@@ -2,6 +2,8 @@
 
 How Deck Lab's pages are built from shared pieces: the design tokens, the CSS components and the small JavaScript helpers. Page packages follow this; the original reasons are in [UI-REVIEW.md](UI-REVIEW.md) sections 2.1–2.3. The [7 November visual direction](design/visual-polish-direction-2026-11-07.md) supersedes the earlier capsule treatment for the shared controls and main navigation described below. Everything is plain CSS and classic scripts with no build step, and nothing is loaded from the internet.
 
+For clickable controls, start with [Buttons and links](#buttons-and-links).
+
 ## Files and load order
 
 | Kind | Files, in load order | What's in them |
@@ -413,9 +415,22 @@ answered in bulk.
 
 Give the figure that answers the current filter, sort or workflow the strongest type. Attach its unit. Place a blocker before progress and a partial or historical qualification with the score it affects. Keep timestamps and routine evidence in readable secondary type. Check the visual and spoken order at both densities, including incomplete and zero results. [Information hierarchy review and fixture checks](design/information-hierarchy-2026-11-30.md)
 
-Make the target visible before someone taps or hovers. A destination uses a native link with a solid underline. On a linked tile or row, put `.link-label` on its title so the surrounding counts and descriptions stay plain. Use `.route-link` for a standalone destination shortcut. Links styled as buttons retain the underline and their action priority. Tabs and shell navigation use their existing navigation treatment.
+### Choosing a layout
 
-Use `.inspect-label` on the name that opens a viewer, sheet or detail in place. It has a dotted underline. A static name or reading uses ordinary text. Where a reading has a detailed check, place a named action beside or below it. Keep native disclosure chevrons, choice controls and keyboard focus indicators visible.
+When placement, prominence or page layout is open, show the current screen alongside two or three alternatives before changing the app. Use the same sample deck or collection, starting state and viewport in each. Let the reviewer try the relevant taps when a choice changes how they reach a feature. Use what they would keep or remove to make the next revision. A specific correction can go straight into the app. [Forge placement comparison](design/forge-placement-2026-12-04/index.html)
+
+### Buttons and links
+
+Use `<a href>` for navigation and `<button>` for an action on the current page. Choose a treatment that people can recognize before tapping or hovering.
+
+- **Filled or outlined button.** Use `.btn.btn-primary` for the main action and `.btn` for a secondary action. The fill or border identifies the control. Keep its label free of underlines, including on hover and keyboard focus. The deck header uses these treatments for **Edit** and **Review**.
+- **Featured destination.** Use `.btn.btn-feature` for a key workflow with a title and a short description of what it opens. Give the tinted link its own full-width row. Both lines form one keyboard and touch target.
+- **Text link.** Use a solid underline for a destination shown as text, including a borderless `.btn-quiet` link. On a linked tile or row, put `.link-label` on the title so counts and descriptions stay plain.
+- **In-place detail.** Use `.inspect-label` for a text action that opens a viewer, sheet or detail such as **Inspect lands**. It has a dotted underline. A static name or reading uses ordinary text. Place any action to inspect a reading beside or below it.
+
+Keep the keyboard focus ring visible for each treatment. Preserve the existing indicators on tabs, shell navigation and choice controls, and the chevrons on native disclosures.
+
+### Building a page
 
 - **Page files lay components out; they never restyle them.** A page stylesheet sets grid, gap, order and width. It doesn't change a `.btn`, an input, a chip or a tile. If a component lacks something, add it to `components.css` or `cards-ui.css`.
 - **Only tokens.** Page files may not contain font-size, radius, shadow or colour literals; `test_web.test_page_files_use_the_scales` fails if they do. The only colour definitions are in `tokens.css`, and the dark theme is written once, in `:root[data-theme="dark"]`. Never use `prefers-color-scheme` in CSS.
@@ -712,7 +727,9 @@ Use the saved list for editing and a proposed edit for comparison. The older ver
 
 ### Simulations
 
-On a saved deck, place **Forge gauntlet** at the top of **Analysis**. It opens and focuses the benchmark in **Deck tests**, using the standard outside opponents for the list’s format. Show the game count and expected run time above **Start Forge gauntlet**. Identify Commander duels as **1v1**. Show the opponent sample, completed games and likely range with the result. A partial result needs its coverage. Label evidence from a previous list or engine where the reader sees its figure. Keep per-group and per-opponent detail in **Results by group and opponent**. **Test a proposed change** goes to the deck editor. A matched, same-size proposed change uses the same opponents and seeds on both sides.
+On an editable built deck, group **Edit**, **Review**, **Test** and **More** in the header. Use **Edit cards**, **Review box** and **Test deck with Forge gauntlet** as the descriptive names for the three short links.
+
+In the Library preview, keep **Open Forge gauntlet** as a full-width featured link below the deck actions, with its one-sentence description. Both test entries open and focus the benchmark in **Deck tests**, using the standard outside opponents for the list’s format. Show the game count and expected run time above **Start Forge gauntlet**. Identify Commander duels as **1v1**. Show the opponent sample, completed games and likely range with the result. A partial result needs its coverage. Label evidence from a previous list or engine where the reader sees its figure. Keep per-group and per-opponent detail in **Results by group and opponent**. **Test a proposed change** goes to the deck editor. A matched, same-size proposed change uses the same opponents and seeds on both sides.
 
 The **Four-player and XMage tests** disclosure on Commander decks keeps the optional tests together. The pod chooser identifies the starting deck, opponents and game count. **Check this pod** reviews all four lists before **Start** appears. Pod results include the win shares and 25% equal-share reference. On 60-card decks, **XMage cross-check** opens the independent check. It requires a visible, compatible saved opponent. Keep the two engines’ outcomes and unfinished or unsupported games separate. At narrow widths, the score table shows the labelled metrics beneath each simulator without horizontal scrolling and retains its row and column headers for assistive technology.
 

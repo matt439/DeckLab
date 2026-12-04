@@ -334,7 +334,6 @@ button.deck-row { cursor: pointer; }
 .lib-detail-label { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .lib-detail-forge-figure { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-3); }
 .lib-detail-forge-note { margin: 0; color: var(--ink-2); font-size: var(--fs-meta); }
-.lib-detail-forge > .btn { justify-self: start; }
 /* An earlier list’s figure is muted and labelled. */
 .lib-gauntlet.is-stale .wr-value, .lib-gauntlet .is-stale .wr-value { color: var(--ink-3); }
 

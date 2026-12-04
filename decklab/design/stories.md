@@ -907,7 +907,7 @@ Evidence:
 
 As a deck builder, I want to see how a deck does against the decks of its space as a whole and where it ranks, so that I know which deck needs work most.
 
-**Retired (2026-12-01).** The household field and its estimated rank have been retired. Open **Analysis → Forge gauntlet** for the saved list’s record against the standard outside opponents. Earlier visible duels can still be read from the deck.
+**Retired (2026-12-01).** The household field and its estimated rank have been retired. Choose **Test** in the deck header for the saved list’s record against the standard outside opponents. Earlier visible duels can still be read from the deck.
 
 **E3-S10** · Matt · wont · M · not_wanted
 
@@ -1102,9 +1102,9 @@ Evidence:
 
 **E3-S29** · Matt · should · M · built
 
-As a deck builder on the deck page, I want a visible **Forge gauntlet** entry at the top of Analysis so I can start a run against outside opponents and read its results.
+As a deck builder on the deck page, I want to reach **Forge gauntlet** from the deck header so I can start a run against outside opponents and read its results.
 
-- Given a playable saved deck, when I open Analysis, then **Forge gauntlet** is visible at the top. Selecting it opens and focuses the benchmark in **Deck tests**. When the format's catalogue exists, I can review the standard outside opponents, game budget and estimate before choosing **Start Forge gauntlet**. When the catalogue is missing, an admin sees the build command.
+- Given a playable saved deck, when I open the deck, then **Test** is visible in the header on **Cards** and **Analysis**. Selecting it opens and focuses **Forge gauntlet** in **Deck tests**. When the format's catalogue exists, I can review the standard outside opponents, game budget and estimate before choosing **Start Forge gauntlet**. When the catalogue is missing, an admin sees the build command.
 - Given the simulations setting, when a viewer can't start runs, then **Start Forge gauntlet** is disabled with the reason, naming nobody; a running gauntlet can be stopped by whoever started it, someone of the deck's space or an admin.
 - Given saved results, when shown, then they're grouped by colour, style, tier and number of colours, each group with its opponents, games, range and spread, and a group of one says it isn't a group; then each opponent, hardest first, with where it's from (an EDHREC average deck, linked, with its rank and deck count; an MTGJSON precon; a Forge deck), and EDHREC credited. Opponent rows don't link to matchup pages: they aren't house decks.
 - Given a gauntlet run playing, then the Running list names it ("Gauntlet run of <deck>", linking to the part) to the deck's space, and to an admin of another space only anonymously.
@@ -1478,7 +1478,7 @@ As a collector, I want one list of what to pull, move and put back when assembli
 
 - Choose one to twelve decks in the collector’s space. If two selected decks each need a card and one loose copy exists, the preview shows which deck receives it and one copy still missing.
 - A built deck or intact product outside the plan reserves its cards. A selected donor can release a physical copy when its revised list no longer needs it. The transfer identifies the card, quantity, source and destination with any recorded printing. The final build review shows the transfers before confirmation.
-- Open **Build deck** or **Review box** on a deck to preselect its current list. **Collection → Pack decks** opens the collector’s checklist.
+- Choose **Build deck** or **Review** in the deck header to preselect its current list. **Collection → Pack decks** opens the collector’s checklist.
 - A separate collection supplies its own copies, kit, tokens and storage locations. A public reader cannot use another collection’s packing controls.
 
 Built originally for home on 15 October 2026. The [Collection packing workflow](../README.md#collection-and-physical-play) now serves personal spaces too. Physical-device testing remains with E2-S22.
@@ -1733,7 +1733,7 @@ Decided (Matt, 2026-11-03): recording games isn't necessary, so nothing prompts 
 
 As Matt, building a deck on an iPad, I want Build decks to be easy to find and to work from big pictures, so that I can put a deck together with the device propped beside the storage box.
 
-- Given a deck in my collection, when I open its page, then **Build deck** (**Review box** once built) is on the head beside Edit, not in More; a trial of a precon not owned has neither, as Build decks doesn't offer it.
+- Given a deck in my collection, when I open its page, then the header offers **Build deck** until the deck is built and **Review** once built. A trial of an unowned precon is ineligible for packing.
 - Given a plan at any width, then its cards are picture tiles at least 220 px wide from a tablet up, two across on a phone, and token tiles are the same size with the normal picture.
 - Given a tile opened in the big view, then the same tick is beside the card, and while the Text panel is shut it says what the tick means and for which deck.
 - Given a card with several printings, then a drop-down on the tile and in the big view chooses one, its code and number first so a closed drop-down still tells them apart, with Split between printings for a mix.
@@ -3026,7 +3026,7 @@ Browser geometry, touch/Safari and household-device acceptance remain unverified
 
 As an owner of built decks in the shared pool, I want to check a built deck's box against its recorded list and note any card that's missing or extra, so that the records stay true to the physical decks after many swaps between games.
 
-- Given an ordinary built deck in my collection, when I choose **Review box**, then I can immediately count every recorded card by section. **Count by hand** in Pack decks also offers the picture checklist.
+- Given an ordinary built deck in my collection, when I choose **Review** in its header, then I can immediately count every recorded card by section. **Count by hand** in Pack decks also offers the picture checklist.
 - Given I scan a deck box, when I finish each section, then I can carry its count into **Review box**. Review identifies cards in the wrong section as well as missing and extra copies. After I fix the physical box, I can confirm a matching check. I can also preview and save a correction to the recorded contents.
 - Given the check is finished, when a card wasn't found or an extra card was found, then it lists the differences and offers to fix the list or the collection, each as its own change.
 - Given a box check is saved, when the deck page is opened, then it shows the date the box was last checked.
@@ -3815,7 +3815,7 @@ As a collection owner, I want to see how big each storage section is and count o
 - Given a completed hand count or scan, review missing, surplus, identified extras and the count of any unidentified copies before saving. Save checks the current section and audit revision and records the result privately.
 - Given a saved difference with an exact identity, open the relevant collection or token record to check its location or verified owned total. Save any correction through the ordinary inventory editor, then return to the same section. Keep unresolved differences in the latest audit for a later recount.
 
-For a deck box, open **Review box** on a deck in your collection. The saved hand count and correction belong to E7-S21. **Storage map** audits loose cards by section in both home and personal collections.
+For a deck box, choose **Review** in a built deck’s header to open **Review box**. The saved hand count and correction belong to E7-S21. **Storage map** audits loose cards by section in both home and personal collections.
 
 Built (2026-11-22): [Storage audit guide](../README.md#audit-a-storage-section). The map and count review use the same section server endpoint with a section receipt. Migration `0031` stores one latest audit per section in its own space. Fixture tests cover classification, allocation, stale counts, private access and isolated PostgreSQL persistence. Chromium exercises the proportional map and count flow with synthetic data.
 ---
@@ -6041,7 +6041,7 @@ Evidence:
 
 As Matt, finding things on Deck Lab, I want to know whether the More menus help or hide things, so that what people use often is in plain sight.
 
-Current entry (2026-12-01): **Collection** offers **Pack decks**, **Storage map**, **Tokens** and **Sleeves & boxes**. A deck in the collector’s space offers **Build deck** or **Review box**. Help is in More. Deck tests open from Analysis. The [household walkthrough](feature-focus-review-2026-11-22.md#household-acceptance) checks whether players find the right task unprompted.
+Current entry (2026-12-04): **Collection** offers **Pack decks**, **Storage map**, **Tokens** and **Sleeves & boxes**. A deck in the collector’s space offers **Build deck** or **Review**. Help is in More. **Test** in a playable deck’s header opens its Forge gauntlet in Analysis. The [household walkthrough](feature-focus-review-2026-11-22.md#household-acceptance) checks whether players find the right task unprompted.
 
 - Given the top bar's More and the deck page's More, when they're reviewed, then each item has a recorded answer: keep it there, move it into plain sight, or remove it, using Settings, Visits for how much pages are opened.
 - Given that review, when Matt has decided, then the agreed moves are made and the reasons are recorded here.

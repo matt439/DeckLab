@@ -61,6 +61,16 @@
   .deck-head-actions .menu-button { width: var(--tap); padding: 0; justify-content: center; }
   .deck-head-actions .menu-button .menu-caret, .deck-more-words { display: none; }
   .deck-more-dots { display: inline; font-weight: var(--fw-bold); }
+  /* Give Edit, Review and Test equal space, with a separate touch target for More.
+     At large text sizes on a narrow phone, borrow up to 9px from each side of the header. */
+  .deck-head-actions:has(.deck-edit):has(.deck-review) {
+    display: grid; grid-template-columns: repeat(3, minmax(max-content, 1fr)) var(--tap); align-items: stretch;
+    margin-inline: clamp(-9px, calc((100% - 10em) / 2), 0px);
+    gap: clamp(2px, calc((100% - 10em) / 2), var(--s-1));
+  }
+  .deck-head-actions:has(.deck-edit):has(.deck-review) .btn {
+    width: 100%; height: 100%; min-width: var(--tap); min-height: var(--tap); padding-inline: 2px; white-space: nowrap;
+  }
 }
 @media (max-width: 767px) {
   /* Beside Build deck the title would be a narrow column: the buttons go under it on a row of their own, wrapping

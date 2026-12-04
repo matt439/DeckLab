@@ -207,6 +207,11 @@ async function reviewBuiltBox(review, result, deckId, packingSelections) {
     await page.goto(review.pageUrl('/#/deck?id=' + encodeURIComponent(deckId)), {waitUntil: 'domcontentloaded'});
     const entry = page.getByRole('link', {name: 'Review box', exact: true});
     await entry.waitFor();
+    const edit = page.getByRole('link', {name: 'Edit cards', exact: true});
+    for (const link of [edit, entry]) {
+      assert.equal(await link.evaluate(node => getComputedStyle(node).textDecorationLine), 'none',
+        (await link.innerText()) + ' uses its button shape as the click cue');
+    }
     const cards = page.locator('#deck-panel-cards');
     const order = await cards.evaluate(node => {
       const list = node.querySelector('#sec-cards');

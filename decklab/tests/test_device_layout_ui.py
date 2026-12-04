@@ -255,7 +255,7 @@ class ComponentTests(unittest.TestCase):
     # E11-S30 slice 4: the components read the density tokens, keep a 44 px floor on touch in one place, and
     # show hover only with a mouse (design/visual-design.md 3.3 and 4.5).
     FLOORED = (".btn", ".segmented > *", ".filter-chip", ".stepper .step", ".menu > button", "table.data .th-sort",
-               "button.card-link", "a[href].card-link", '[role="button"].card-link', ".route-link")
+               "button.card-link", "a[href].card-link", '[role="button"].card-link')
 
     def test_the_touch_floor_is_one_rule(self):
         coarse = _block(_css("components.css"), "(pointer: coarse)")

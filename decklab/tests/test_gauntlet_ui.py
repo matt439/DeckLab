@@ -68,13 +68,23 @@ class GauntletUiTests(unittest.TestCase):
           assert.equal(parseHash().params.get('tab'), 'analysis');
         """)
 
-    def test_analysis_shortcut_opens_the_gauntlet_without_starting_a_run(self):
+    def test_deck_entry_opens_the_gauntlet_without_starting_a_run(self):
         self.run_js("""
           answers=[base()];const jumps=[];jumpTo=id=>jumps.push(id);
-          open('#/deck?id=casual%2Ftest');tab('analysis').click();await settle();
-          const analysis=panel('analysis'), shortcut=analysis.querySelectorAll('a').find(a=>a.textContent==='Forge gauntlet');
+          open('#/deck?id=casual%2Ftest');
+          const entry=()=>main.querySelector('.deck-head-actions')
+            .querySelector('a[aria-label="Test deck with Forge gauntlet"]');
+          const shortcut=entry();
+          assert.equal(tab('cards').getAttribute('aria-selected'),'true');
+          assert(shortcut);
+          assert.equal(shortcut.textContent,'Test');
+          assert.equal(main.querySelector('.deck-top').querySelector('.btn-feature'),null);
+          tab('analysis').click();await settle();
+          assert.equal(entry(),shortcut);
+          const analysis=panel('analysis');
           const href=shortcut.getAttribute('href');
           assert.equal(href, '#/deck?id=casual%2Ftest&v=target&tab=analysis&part=gauntlet');
+          assert(!analysis.querySelectorAll('a').some(a=>a.getAttribute('href')===href));
           assert(!analysis.querySelector('#sec-gauntlet'));
           assert(!calls.some(path=>path.startsWith('/api/gauntlet?')));
           state.scroll.set(href,{y:700});
@@ -86,12 +96,16 @@ class GauntletUiTests(unittest.TestCase):
           const section=panel('analysis').querySelector('#sec-gauntlet');
           assert(panel('analysis').querySelector('.deck-tests').open);
           assert(buttonText(section,'Start Forge gauntlet'));
+          assert(section.querySelector('.gt-time').textContent.includes('300 new games'));
           same(jumps,['sec-gauntlet']);
           assert.equal(parseHash().params.get('part'),'gauntlet');
-          panel('analysis').querySelectorAll('a').find(a=>a.textContent==='Forge gauntlet').click();
+          entry().click();
           same(jumps,['sec-gauntlet','sec-gauntlet']);
           assert.equal(calls.filter(path=>path.startsWith('/api/gauntlet?')).length,1);
           assert.equal(writes.length,0);
+          const half=makePage();half.summary.id='product/fdn-beginner-box/cats';
+          clear(main);drawDeck(half, {tab:'cards',filter:'all'});
+          assert.equal(entry(),null);
         """)
 
     def test_only_the_selected_deck_shows_its_test_results_after_navigation(self):

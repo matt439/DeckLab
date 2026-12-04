@@ -44,7 +44,7 @@ function showTerminology() {
       el("a", { href: "#/shopping?view=orders", text: "Orders & deliveries" }), "."]]] : []),
     ["Availability", "Open Cards to see what the current collection can supply. An older deck may have an Archived availability table on Cards or in History. Its collection can read the quantities, handwritten notes and prices saved at the time."],
     ["Analysis", ["Open a deck in ", el("a", { href: "#/library", text: "Decks" }), " and choose Analysis to check the list and see how often it draws enough lands. You can analyse a deck before you own its cards."]],
-    ["Forge gauntlet", "Choose Forge gauntlet at the top of a deck’s Analysis tab. Review the games per opponent and the estimate, then choose Start Forge gauntlet to test the saved list in 1v1 games against Forge’s standard outside opponents. Deck tests also offers Commander pods and the XMage cross-check."],
+    ["Forge gauntlet", "Choose Test in the deck header or Open Forge gauntlet in the Library preview. Review the games per opponent and the estimate, then choose Start Forge gauntlet to test the saved list in 1v1 games against Forge’s standard outside opponents. Deck tests also offers Commander pods and the XMage cross-check."],
     ["Test this change", "Compare an eligible same-size edit with the saved list on the same opponents and games. Review the estimated time before starting. Open Active and unfinished runs in Deck tests to see progress or return to interrupted work."]
   ];
   const main = clear($("#main"));

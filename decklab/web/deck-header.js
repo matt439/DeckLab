@@ -4,6 +4,27 @@
    it never uses another person's cached library. It keeps the library filters when they include this deck,
    otherwise uses all visible ordinary decks. The page itself and every linked deck remain server-guarded. */
 
+/** Open the saved list's benchmark from the deck header or the Library preview. */
+function deckGauntletLink(id, version, { featured = false } = {}) {
+  if (id.startsWith(BOX_PREFIX)) return null;
+  const href = deckHref(id, version) + "&tab=analysis&part=gauntlet";
+  const onclick = event => {
+    if (event.defaultPrevented || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    // Always reach the benchmark, even after scrolling away from it on a previous visit.
+    if (location.hash !== href) { state.scroll.delete(href); return; }
+    event.preventDefault();
+    openDeckTab("analysis", { to: "sec-gauntlet" });
+  };
+  if (featured) {
+    const label = "Open Forge gauntlet";
+    const purpose = el("span", { id: "forge-entry-purpose", text: "Test this deck in 1v1 games against outside opponents." });
+    return el("a", { href, onclick, class: "btn btn-feature", "aria-label": label, "aria-describedby": purpose.id },
+      el("strong", {}, label), purpose);
+  }
+  const label = "Test deck with Forge gauntlet";
+  return el("a", { href, onclick, class: "btn btn-accent deck-test", text: "Test", "aria-label": label, title: label });
+}
+
 /** The actual last edit, in the device's date/time zone. Unknown or invalid metadata adds no date. */
 function deckChangedDate(edited) {
   if (!edited) return null;

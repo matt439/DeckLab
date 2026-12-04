@@ -9,7 +9,7 @@ The [18 workflow walkthroughs](feature-inventory.md#walk-through-the-18-workflow
 | Destination | What the player comes here to do |
 |---|---|
 | **Collection** | Find, add, import or correct cards. Find their printings and locations, manage tokens and accessories, pack decks together, and check what is in a box. |
-| **Decks** | Create or import a list, edit it, understand its strengths and weaknesses, and test a proposed change. Keep **Build / Review box** on the relevant deck. |
+| **Decks** | Create or import a list, edit it, understand its strengths and weaknesses, and test a proposed change. Keep **Build deck** or **Review** on the relevant deck. |
 | **Shopping** | Work out what this collection needs and copy a list to buy. A collection with order tracking can also queue purchases and receive its own deliveries. |
 
 ### Start with one collector
@@ -19,7 +19,7 @@ One account manages a physical collection. Any number of people can play its dec
 | Workflow | Today | Planned treatment |
 |---|---|---|
 | Find cards, manage storage and kit, build and evaluate lists | Each collector manages the cards, decks, tokens, storage and accessories in their own collection. A deck records its sleeves and box. | Bring the list and its evaluation together on the deck in section 3. |
-| Pack and check a deck box | Home and personal collectors can pack their own decks together, resume one checklist under the same account, confirm what is in a box and take a deck apart. | Keep the link to **Build / Review box** on the deck. |
+| Pack and check a deck box | Home and personal collectors can pack their own decks together, resume one checklist under the same account, confirm what is in a box and take a deck apart. | Keep the deck header’s **Build deck** or **Review** link. |
 | Decide what to buy | Each collector can open Shopping from a deck or select several lists in their own space. They can review quantities, copy the result and check uncertain copies at home. | Keep wants and checklists private to the account. |
 | Record orders and deliveries | Orders, product records and receipts belong to home. Personal spaces have no incoming orders. | All collectors can finish and copy a shopping list. Home keeps its purchase queue, orders and receipts. Extending those to personal spaces would reopen E6-S22 in a separate change. [Order stories](stories.md#e6-record-orders-and-receive-cards) |
 
@@ -77,7 +77,7 @@ The [Chromium walkthrough](../ui_review/deck-evaluation.js) pastes a 100-card Co
 
 Availability comes from the deck’s collection. A receipt, transfer or other pool change takes effect the next time the list is read. On **Cards**, deck owners can open **Archived availability table** to recover the original handwritten notes, saved counts and dated prices. **History → View saved list and compare** shows the table for that revision, including **View saved list** on a retired deck. The raw table can identify holders and orders, so only members of the deck’s collection and local scripts can read it. The [Chromium walkthrough](../ui_review/deck-evaluation.js) checks the older bookmarks, archive contents for an owner and a public reader, and the change in availability after a personal collector adds a copy.
 
-**Deck tests and saved results (1 December).** Choose **Forge gauntlet** at the top of **Analysis** on a playable list. The shortcut opens **Deck tests** with the standard outside opponents for the list’s format, including for the first deck in an empty collection. **Test this change** compares an eligible same-size edit with the saved list using the same opponents and paired games. Saving or comparing a draft starts no games. Commander has a four-player Forge option on the same tab. The optional XMage check uses a compatible saved opponent and reports each engine’s completed and unfinished games separately.
+**Deck tests and saved results (1 December, header updated 4 December).** On a playable list, choose **Test** in the deck header. The shortcut opens **Deck tests** in **Analysis** with the standard outside opponents for the list’s format, including for the first deck in an empty collection. **Test this change** compares an eligible same-size edit with the saved list using the same opponents and paired games. Saving or comparing a draft starts no games. Commander has a four-player Forge option on the same tab. The optional XMage check uses a compatible saved opponent and reports each engine’s completed and unfinished games separately.
 
 **Earlier outside tests** opens the deck's saved Forge results across standard and custom samples. Select a receipt to see the tested list when its cards were captured, the opponents, recorded engine and win-rate ranges. These results remain readable after the catalogue changes or is removed.
 

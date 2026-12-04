@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" data-device="phone">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Edit, Review, Test · Deck Lab</title>
+  <link rel="stylesheet" href="review.css">
+  <script src="review.js" defer></script>
+</head>
+<body>
+  <main class="revision">
+    <header class="review-header">
+      <a href="index.html">Original three layouts</a>
+      <h1>Edit, Review, Test</h1>
+      <p>Try the shorter labels on the sample deck. Edit and Review show their destination screens. Test opens the Forge estimate.</p>
+    </header>
+    <fieldset class="toolbar">
+      <legend>Preview size</legend>
+      <div class="segments">
+        <label><input type="radio" name="device" value="phone" checked><span>Phone</span></label>
+        <label><input type="radio" name="device" value="desktop"><span>Desktop</span></label>
+      </div>
+    </fieldset>
+    <p class="desktop-hint">Scroll sideways to see the full desktop preview.</p>
+    <div class="previews">
+      <section class="concept" data-variant="b2" data-selected aria-label="Revised header">
+        <div class="concept-header">
+          <button class="expand" type="button" aria-label="Expand revised header">Expand</button>
+        </div>
+        <div class="frame-wrap">
+          <iframe title="Revised header" src="frames/deck.html?variant=b2&amp;view=cards"></iframe>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

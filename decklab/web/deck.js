@@ -211,6 +211,17 @@ function selectDeckTab(name, opts = {}) {
   const stuck = top <= (Number.isFinite(sticksAt) ? sticksAt : SHELL_TOP) + 1
     && panel.getBoundingClientRect().top < top + screen.strip.offsetHeight;
   if (stuck) panel.scrollIntoView({ block: "start" });
+  else if (name === "analysis" && previousTab !== name) {
+    // Reveal the first actionable verdict when choosing Analysis, keeping Test in view.
+    const firstCheck = panel.querySelector(".verdict-strip .finding-jump");
+    const test = document.getElementById("main").querySelector(".deck-head-actions .deck-test");
+    if (firstCheck && test) {
+      const bottom = document.getElementById("tabbar")?.getBoundingClientRect().top || window.innerHeight;
+      const topbar = Math.max(0, document.getElementById("topbar")?.getBoundingClientRect().bottom || 0);
+      const by = Math.min(firstCheck.getBoundingClientRect().bottom - bottom, test.getBoundingClientRect().top - topbar);
+      if (by > 0) window.scrollBy(0, Math.ceil(by));
+    }
+  }
 }
 
 /** Scroll the tab strip sideways (a phone's strip is wider than the screen) so button shows. Only the strip
@@ -225,16 +236,7 @@ function revealTab(strip, button) {
 /** The tab name's parts, drawn when it first opens. */
 function deckTabParts(name, data, screen) {
   if (name === "cards") return cardsParts(data, screen);
-  const href = versionHref(data, data.version, { tab: "analysis", part: "gauntlet" });
-  const gauntlet = data.summary.id.startsWith(BOX_PREFIX) ? null : el("a", { href, class: "route-link",
-    text: "Forge gauntlet", onclick: event => {
-      if (event.defaultPrevented || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      // Following the shortcut asks for this section, including after scrolling away on a previous visit.
-      if (location.hash !== href) { state.scroll.delete(href); return; }
-      event.preventDefault();
-      openDeckTab("analysis", { to: "sec-gauntlet" });
-    } });
-  const checks = statsSection(data, { opening: practiceSection(data), tests: deckTestsDisclosure(data, screen), gauntlet });
+  const checks = statsSection(data, { opening: practiceSection(data), tests: deckTestsDisclosure(data, screen) });
   return [checks, deckOpponentsSection(data)];
 }
 
@@ -271,12 +273,7 @@ function openDeckTab(name, opts = {}) { selectDeckTab(name, { focus: false, ...o
 
 // ----------------------------------------------------------------- the head
 
-/** The head: the title with its colour pips, then Edit (or Try a change, or Save as a new deck), Build deck
- * and More on the same row (on a phone they go under the title when Build deck is there, and More is a compact
- * "⋯"), a status pill and one line of facts. More holds history, copy, download, print and the
- * library picture, which shows small beside the title. The sentence the editor puts beside
- * a product's or someone else's button goes under the facts, so the title keeps its row. A Beginner Box half
- * links to its pairings. */
+/** The deck's title, available editing and packing actions, benchmark and More menu. */
 function deckHeader(data) {
   const s = data.summary;
   const colours = deckColourPieces(deckPageColours(data));     // ui.js
@@ -295,7 +292,7 @@ function deckHeader(data) {
     el("div", { class: "deck-title-row" },
       cover,
       el("h1", {}, s.title)),
-    el("div", { class: "actions deck-head-actions" }, edit, build, more),
+    el("div", { class: "actions deck-head-actions" }, edit, build, deckGauntletLink(s.id, data.version), more),
     el("div", { class: "deck-meta" },
       colours ? colours.pips(22, { cls: "deck-head-pips" }) : null,
       deckPill(s), deckHeadMeta(data), deckChangedDate(s.edited), deckNeighbours(data),
@@ -315,8 +312,10 @@ function deckBuildLink(data, primary) {
   const s = data.summary;
   if (!deckPackingOffered(data)) return null;
   const built = s.status === "built";
-  return el("a", { class: `btn${primary && !built && !s.read_only ? " btn-primary" : ""} deck-build`, href: deckBuildHref(data),
-    text: built ? "Review box" : "Build deck" });
+  if (built) return el("a", { class: "btn deck-build deck-review", href: deckBuildHref(data),
+    text: "Review", "aria-label": "Review box", title: "Review box" });
+  return el("a", { class: `btn${primary && !s.read_only ? " btn-primary" : ""} deck-build`,
+    href: deckBuildHref(data), text: "Build deck" });
 }
 
 function deckPackingOffered(data) {
