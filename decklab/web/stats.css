@@ -2,8 +2,6 @@
    the Commander checks and brackets, the practice run, its setup and its tables. The panels, tiles, charts and
    legends they sit in are components.css's. */
 
-.deck-analysis-actions { margin: 0; column-gap: var(--s-4); }
-
 /* Stack related checks on distinct surfaces. The whole width of each ruled row opens its details. */
 .analysis-card, details.more.analysis-card {
   min-width: 0;

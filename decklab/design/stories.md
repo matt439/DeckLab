@@ -907,7 +907,7 @@ Evidence:
 
 As a deck builder, I want to see how a deck does against the decks of its space as a whole and where it ranks, so that I know which deck needs work most.
 
-**Retired (2026-12-01).** The household field and its estimated rank have been retired. Open **Analysis → Forge gauntlet** for the saved list’s record against the standard outside opponents. Earlier visible duels can still be read from the deck.
+**Retired (2026-12-01).** The household field and its estimated rank have been retired. Choose **Forge gauntlet** above the deck tabs for the saved list’s record against the standard outside opponents. Earlier visible duels can still be read from the deck.
 
 **E3-S10** · Matt · wont · M · not_wanted
 
@@ -1102,9 +1102,9 @@ Evidence:
 
 **E3-S29** · Matt · should · M · built
 
-As a deck builder on the deck page, I want a visible **Forge gauntlet** entry at the top of Analysis so I can start a run against outside opponents and read its results.
+As a deck builder on the deck page, I want a visible **Forge gauntlet** entry as soon as I open a deck so I can start a run against outside opponents and read its results.
 
-- Given a playable saved deck, when I open Analysis, then **Forge gauntlet** is visible at the top. Selecting it opens and focuses the benchmark in **Deck tests**. When the format's catalogue exists, I can review the standard outside opponents, game budget and estimate before choosing **Start Forge gauntlet**. When the catalogue is missing, an admin sees the build command.
+- Given a playable saved deck, when I open the deck, then **Forge gauntlet** is visible above the **Cards** and **Analysis** tabs. Selecting it opens and focuses the benchmark in **Deck tests**. When the format's catalogue exists, I can review the standard outside opponents, game budget and estimate before choosing **Start Forge gauntlet**. When the catalogue is missing, an admin sees the build command.
 - Given the simulations setting, when a viewer can't start runs, then **Start Forge gauntlet** is disabled with the reason, naming nobody; a running gauntlet can be stopped by whoever started it, someone of the deck's space or an admin.
 - Given saved results, when shown, then they're grouped by colour, style, tier and number of colours, each group with its opponents, games, range and spread, and a group of one says it isn't a group; then each opponent, hardest first, with where it's from (an EDHREC average deck, linked, with its rank and deck count; an MTGJSON precon; a Forge deck), and EDHREC credited. Opponent rows don't link to matchup pages: they aren't house decks.
 - Given a gauntlet run playing, then the Running list names it ("Gauntlet run of <deck>", linking to the part) to the deck's space, and to an admin of another space only anonymously.

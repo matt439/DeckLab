@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Feature Forge gauntlet when a deck opens (2026-12-04)
+
+**Forge gauntlet** has its own full-width link above the deck’s **Cards** and **Analysis** tabs. The Library preview puts the same feature below its deck actions. Both entries open the game estimate and saved results. Choose **Start Forge gauntlet** to play the games.
+
 ## Promote Forge gauntlet in Analysis and the Library (2026-12-04)
 
 **Forge gauntlet** is the first action at the top of **Analysis**, with an outlined button beside the text shortcuts. The Library’s deck preview uses the same button to open the benchmark. Both take you to the game count and time estimate before **Start Forge gauntlet**.

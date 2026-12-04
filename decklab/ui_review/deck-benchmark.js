@@ -146,27 +146,32 @@ async function deckBenchmark(review, context, id, profile) {
     }
     await page.goto(review.pageUrl('#/deck?id=' + encodeURIComponent(id)), {waitUntil: 'domcontentloaded'});
     if (phone) await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
-    await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
     const shortcut = page.getByRole('link', {name: 'Forge gauntlet', exact: true});
     await shortcut.waitFor();
-    assert.deepEqual(await shortcut.evaluate(link => {
-      const style = getComputedStyle(link);
-      return [style.textDecorationLine, style.borderTopStyle, style.borderTopWidth,
-        style.borderTopColor !== 'rgba(0, 0, 0, 0)', getComputedStyle(link, '::after').content];
-    }), ['none', 'solid', '1px', true, 'none'], 'Forge gauntlet uses the shared outlined button');
+    assert.equal(await page.getByRole('tab', {name: 'Cards', exact: true}).getAttribute('aria-selected'), 'true');
+    assert.equal(await shortcut.evaluate(link => document.getElementById(link.getAttribute('aria-describedby')).textContent),
+      'Test this deck in 1v1 games against outside opponents.');
     const destination = new URLSearchParams((await shortcut.getAttribute('href')).split('?')[1]);
     assert.equal(destination.get('id'), id);
     assert.equal(destination.get('tab'), 'analysis');
     assert.equal(destination.get('part'), 'gauntlet');
     const firstView = await shortcut.evaluate(link => {
-      const {top, bottom} = link.getBoundingClientRect();
-      const tabsBottom = document.querySelector('.deck-tabs').getBoundingClientRect().bottom;
+      const {top, bottom, width} = link.getBoundingClientRect();
+      const header = document.querySelector('.deck-page-head').getBoundingClientRect();
+      const tabsTop = document.querySelector('.deck-tabs').getBoundingClientRect().top;
+      const viewportTop = Math.max(0, document.getElementById('topbar').getBoundingClientRect().bottom);
       const tabbar = document.getElementById('tabbar');
       const viewportBottom = tabbar?.getClientRects().length ? tabbar.getBoundingClientRect().top : innerHeight;
-      return {top, bottom, tabsBottom, viewportBottom};
+      return {top, bottom, width, headerWidth:header.width, headerBottom:header.bottom, tabsTop, viewportTop, viewportBottom};
     });
-    assert(firstView.top >= firstView.tabsBottom && firstView.bottom <= firstView.viewportBottom,
-      `Forge gauntlet must be visible in the first Analysis view: ${JSON.stringify(firstView)}`);
+    assert(firstView.top >= firstView.headerBottom && firstView.top >= firstView.viewportTop && firstView.bottom <= firstView.tabsTop
+      && firstView.bottom <= firstView.viewportBottom && Math.abs(firstView.width - firstView.headerWidth) <= 1,
+      `Forge gauntlet must span the deck and be visible above its tabs: ${JSON.stringify(firstView)}`);
+    assert.equal(await shortcut.evaluate(link => getComputedStyle(link).textDecorationLine), 'none');
+    await page.screenshot({path: path.join(review.out, profile + '-gauntlet-entry.png')});
+    const originTab = phone ? 'Cards' : 'Analysis';
+    if (!phone) await page.getByRole('tab', {name: originTab, exact: true}).click();
+    assert.equal(await shortcut.count(), 1);
     assert.equal(await page.locator('.deck-tests[open]').count(), 0);
     const overviewURL = page.url();
     await shortcut.click();
@@ -178,7 +183,7 @@ async function deckBenchmark(review, context, id, profile) {
     await page.goBack();
     await page.waitForURL(overviewURL);
     await tests.waitFor({state: 'hidden'});
-    assert.equal(await page.getByRole('tab', {name: 'Analysis', exact: true}).getAttribute('aria-selected'), 'true');
+    assert.equal(await page.getByRole('tab', {name: originTab, exact: true}).getAttribute('aria-selected'), 'true');
     assert(await shortcut.evaluate(link => {
       const box = link.getBoundingClientRect();
       return link.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));

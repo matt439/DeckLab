@@ -872,6 +872,7 @@ function libDetail(d, ctx) {
   const availability = ready.filter ? el("a", { class: "btn btn-quiet btn-inline",
     href: `${open}&tab=cards&filter=${ready.filter}`, text: ready.filter === "missing" ? "Missing cards" : "Incoming cards" }) : null;
   const edit = canEditDeck(d) && !d.error ? el("a", { class: "btn", href: editHref(d.id), text: "Edit cards" }) : null;
+  const gauntlet = libDetailGauntlet(d, ctx.sort === "popular");
   const glance = libGlance(d);                                  // library-glance.js
   return el("section", { class: "lib-detail", id: "lib-selected-deck", "aria-label": `Selected deck: ${d.title}`, "data-id": d.id },
     el("div", { class: "lib-detail-card" },
@@ -883,7 +884,8 @@ function libDetail(d, ctx) {
         el("div", { class: "lib-detail-chips" }, deckStatusPill(d, true), deckMeta(d)),
         el("div", { class: "actions lib-detail-actions" },
           el("a", { class: "btn btn-primary", href: open, text: "Open deck" }), edit),
-        !d.error && ctx.sort === "popular" ? libDetailGauntlet(d, true) : null,
+        gauntlet ? deckGauntletLink(d.id, "target", "Open Forge gauntlet") : null,
+        ctx.sort === "popular" ? gauntlet : null,
         owned,
         d.error ? el("p", { class: "deck-error", text: `Can't be read: ${d.error}` })
           : chip ? el("div", { class: "deck-missing" }, chip) : null,
@@ -891,7 +893,7 @@ function libDetail(d, ctx) {
         libBoxMismatch(d),
         d.assembled && "missing" in d
           ? el("p", { class: "deck-assembled", text: assembledStateWords(d.assembled) }) : null,
-        d.error || ctx.sort === "popular" ? null : libDetailGauntlet(d),
+        ctx.sort === "popular" ? null : gauntlet,
         deckTokens(d.tokens),
         deckSleeve(d.kit),
         libBoxSelectedNote(d)),

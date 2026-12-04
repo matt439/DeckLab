@@ -76,6 +76,7 @@ function drawDeck(data, view = { tab: "cards", filter: "all" }) {
     savedBox(s.id),                 // editor-deckpage.js: what the save just made did (null otherwise)
     el("div", { class: "deck-top" },
       deckHeader(data),
+      deckGauntletLink(s.id, data.version),
       warningsBox(deckWarnings(data), "Warnings")),
     tabs])]);
   selectDeckTab(screen.view.tab, { initial: true });
@@ -211,6 +212,17 @@ function selectDeckTab(name, opts = {}) {
   const stuck = top <= (Number.isFinite(sticksAt) ? sticksAt : SHELL_TOP) + 1
     && panel.getBoundingClientRect().top < top + screen.strip.offsetHeight;
   if (stuck) panel.scrollIntoView({ block: "start" });
+  else if (name === "analysis" && previousTab !== name) {
+    // Reveal the first actionable verdict when choosing Analysis, keeping the featured link in view.
+    const firstCheck = panel.querySelector(".verdict-strip .finding-jump");
+    const feature = document.getElementById("main").querySelector(".deck-top .btn-feature");
+    if (firstCheck && feature) {
+      const bottom = document.getElementById("tabbar")?.getBoundingClientRect().top || window.innerHeight;
+      const topbar = Math.max(0, document.getElementById("topbar")?.getBoundingClientRect().bottom || 0);
+      const by = Math.min(firstCheck.getBoundingClientRect().bottom - bottom, feature.getBoundingClientRect().top - topbar);
+      if (by > 0) window.scrollBy(0, Math.ceil(by));
+    }
+  }
 }
 
 /** Scroll the tab strip sideways (a phone's strip is wider than the screen) so button shows. Only the strip
@@ -225,16 +237,7 @@ function revealTab(strip, button) {
 /** The tab name's parts, drawn when it first opens. */
 function deckTabParts(name, data, screen) {
   if (name === "cards") return cardsParts(data, screen);
-  const href = versionHref(data, data.version, { tab: "analysis", part: "gauntlet" });
-  const gauntlet = data.summary.id.startsWith(BOX_PREFIX) ? null : el("a", { href, class: "btn",
-    text: "Forge gauntlet", onclick: event => {
-      if (event.defaultPrevented || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      // Following the shortcut asks for this section, including after scrolling away on a previous visit.
-      if (location.hash !== href) { state.scroll.delete(href); return; }
-      event.preventDefault();
-      openDeckTab("analysis", { to: "sec-gauntlet" });
-    } });
-  const checks = statsSection(data, { opening: practiceSection(data), tests: deckTestsDisclosure(data, screen), gauntlet });
+  const checks = statsSection(data, { opening: practiceSection(data), tests: deckTestsDisclosure(data, screen) });
   return [checks, deckOpponentsSection(data)];
 }
 

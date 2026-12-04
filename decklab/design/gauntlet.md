@@ -247,7 +247,7 @@ Against popular decks is Deck Lab's leading simulation choice. Its results are c
 
 **Where it shows**
 
-- From a saved deck, choose **Forge gauntlet** at the top of **Analysis**. Review the sample, games and estimate in **Deck tests**, then choose **Start Forge gauntlet**. The standard outside sample supplies opponents even for a collection’s first deck. Commander results here measure duels (1v1).
+- From a saved deck, choose **Forge gauntlet** above the **Cards** and **Analysis** tabs. Review the sample, games and estimate in **Deck tests**, then choose **Start Forge gauntlet**. The standard outside sample supplies opponents even for a collection’s first deck. Commander results here measure duels (1v1).
 - Built (E3-S34): the old figure kept, muted, as out of date when the list, Forge or the catalogue changes, and before/after on the same opponents after a re-test (below, **Kept through a change**). Built ahead of `FG#2` (mid-November), which re-keys every result.
 - Before retirement of the standalone Testing page (E3-S35): Matchups renamed **Testing** and moved next to Decks (Decks, Testing, Collection, Shopping; Matt, 2026-11-03), the route staying `#/matchups` (`#/testing` rewritten to it) and the deck page's tab called Testing too, with a **Popular decks** board as the Testing page's first and default view, beside Matchups and Rankings: one row per deck the viewer may see (`GET /api/gauntlet/board`, `api/gauntlet_board.py`; hidden decks never counted), its standing sorted best first, each with Details and its own Play of the standard sample, no Play all.
 - Built (E3-S36): the library's Forge slots for Commander decks, a 60-card deck's second line and a strength sort (`GET /api/library/gauntlet`).

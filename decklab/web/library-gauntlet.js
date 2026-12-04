@@ -140,13 +140,11 @@ function libGauntletRowCell(d) {
   return cell;
 }
 
-/** A deck’s standard benchmark and a link to the test in Analysis. */
+/** The selected deck’s standard benchmark results. */
 function libDetailGauntlet(d, leading = false) {
   const n = libGauntlet(d);
   if (n === undefined) return null;
   const f = libGauntletFigure(n);
-  const link = el("a", { class: "btn", text: "Open Forge gauntlet",
-    href: `${deckHref(d.id, "target")}&tab=analysis&part=gauntlet` });
   const caption = leading && f ? `Average win rate · ${LIB_GT_SCOPE}` : LIB_GT_SCOPE;
   const parts = [el("p", { class: "lib-detail-label", text: caption })];
   if (leading && n?.state === "partial" && f) parts.push(el("strong", { class: "lib-strength-qualifier", text: "Partly tested" }));
@@ -178,7 +176,6 @@ function libDetailGauntlet(d, leading = false) {
       text: `Against ${num(n.played)} of the ${plural(n.of, "popular deck")} so far.` }));
   }
   if (evidence) parts.push(el("p", { class: "lib-detail-forge-note", text: evidence }));
-  parts.push(link);
   return el("div", { class: "lib-detail-forge lib-gauntlet", role: "group",
     "aria-label": "Against popular decks" }, parts);
 }

@@ -395,6 +395,18 @@ class LibraryShelfTests(_Shelf):
           const row = (id) => main.querySelectorAll(".deck-row").find((r) => r.getAttribute("data-id") === id);
           const preview = (id) => row(id).parentNode.querySelector(".lib-preview").click();
           const cell = (id) => row(id).querySelector(".deck-row-forge");
+          const checkEntry = id => {
+            const detail = main.querySelector(".lib-detail");
+            const href = deckHref(id, "target") + "&tab=analysis&part=gauntlet";
+            const entries = detail.querySelectorAll("a").filter(a => a.getAttribute("href") === href);
+            assert.equal(entries.length, 1);
+            const entry = entries[0];
+            assert(entry.matches(".btn-feature"));
+            assert.equal(detail.querySelector(".lib-detail-actions").nextElementSibling, entry);
+            assert.equal(entry.getAttribute("aria-label"), "Open Forge gauntlet");
+            assert.equal(document.getElementById(entry.getAttribute("aria-describedby")).textContent,
+                         "Test this deck in 1v1 games against outside opponents.");
+          };
           assert.equal(cell("commander/yuma").querySelector(".wr-value").textContent, "60%");
           assert.equal(cell("commander/xira").textContent, "—");
           assert.equal(cell("commander/xira").querySelector(".deck-row-untested").getAttribute("aria-label"),
@@ -405,14 +417,11 @@ class LibraryShelfTests(_Shelf):
           assert.equal(part.querySelector(".lib-detail-label").textContent, "Forge 1v1 vs popular decks");
           assert(part.querySelector(".wr").getAttribute("class").includes("wr-hero"));
           assert.equal(part.querySelector(".lib-detail-forge-note").textContent, "Against 12 of the 20 popular decks so far.");
-          assert.equal(part.querySelector(".btn").getAttribute("href"),
-                       deckHref("commander/giada", "target") + "&tab=analysis&part=gauntlet");
-          assert.equal(part.querySelector(".btn").textContent, "Open Forge gauntlet");
-          assert.equal(part.querySelector(".btn").getAttribute("class"), "btn");
+          checkEntry("commander/giada");
           preview("commander/xira");
           part = main.querySelector(".lib-detail").querySelector(".lib-gauntlet");
           assert(part.textContent.includes("Not tested against popular decks yet."));
-          assert(part.querySelector(".btn"));
+          checkEntry("commander/xira");
           preview("commander/zada");
           part = main.querySelector(".lib-detail").querySelector(".lib-gauntlet");
           assert(part.textContent.includes("The list changed since its last test"));
@@ -420,8 +429,7 @@ class LibraryShelfTests(_Shelf):
           part = main.querySelector(".lib-detail").querySelector(".lib-gauntlet");
           assert(part.querySelector(".wr").getAttribute("class").includes("wr-hero"));
           assert.equal(part.querySelector(".wr-value").textContent, "48%");
-          assert.equal(part.querySelector(".btn").getAttribute("href"),
-                       deckHref("casual/otters", "target") + "&tab=analysis&part=gauntlet");
+          checkEntry("casual/otters");
           preview("casual/gruul");
           assert(main.querySelector(".lib-detail").querySelector(".lib-gauntlet").textContent
                  .includes("Not tested against popular decks yet."));
@@ -436,6 +444,8 @@ class LibraryShelfTests(_Shelf):
           assert.equal(libGauntlet(extra[2]), undefined);
           assert.equal(libGauntletRowCell(extra[2]).textContent, "");
           assert.equal(libDetailGauntlet(extra[2]), null);
+          preview("commander/xira");
+          assert.equal(main.querySelector(".lib-detail").querySelector(".btn-feature"), null);
         """)
 
     def test_ready_and_strength_sort_prioritize_their_own_evidence(self):

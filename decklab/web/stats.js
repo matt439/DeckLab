@@ -56,14 +56,13 @@ function deckAnalysisOwner(root, data) {
   };
 }
 
-function statsSection(data, { opening = null, tests = null, gauntlet = null } = {}) {
+function statsSection(data, { opening = null, tests = null } = {}) {
   const st = data.stats;
   const heading = el("h2", { id: "h-stats", text: `Checks for the ${listName(data.version, true)}` });
   const pregame = data.summary.kind === "commander" && st?.commander?.bracket
     ? findingButton("Pregame disclosures", "commander-pregame", reviewFinding) : null;
-  const shortcuts = gauntlet || pregame ? el("div", { class: "actions deck-analysis-actions" }, gauntlet, pregame) : null;
   const section = el("section", { class: "deck-section", id: "sec-stats", "aria-labelledby": "h-stats" },
-    shortcuts ? el("div", { class: "deck-section-head" }, heading, shortcuts) : heading);
+    pregame ? el("div", { class: "deck-section-head" }, heading, pregame) : heading);
   if (!st) {
     // They come with the deck, so Try again loads the deck page again.
     section.append(el("div", { class: "box box-warn" },
