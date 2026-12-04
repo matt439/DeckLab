@@ -271,7 +271,7 @@ function rcptBlockerSheet(view, items, title = "Not ready to record yet") {
   const shown = items.slice(0, 12);
   const sheet = openReceiptSheet(view, { title });
   add(sheet.body, [el("ul", { class: "rcpt-blockers" }, shown.map((item) => el("li", {},
-    item.comp || item.target || item.date ? el("button", { type: "button", class: "rcpt-blocker", text: item.text,
+    item.comp || item.target || item.date ? el("button", { type: "button", class: "rcpt-blocker inspect-label", text: item.text,
       onclick: () => { sheet.close(); rcptGoTo(view, item); } }) : item.text))),
   items.length > shown.length ? el("p", { class: "sub", text: `And ${items.length - shown.length} more.` }) : null]);
   sheetActions(sheet, [{ text: "Back to checking", kind: "primary", onclick: () => sheet.close() }]);

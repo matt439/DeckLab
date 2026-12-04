@@ -332,15 +332,12 @@
 .rcpt-changes summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; }
 .rcpt-partial ul, .rcpt-changes ul { padding-inline-start: 1.25em; }
 .rcpt-blockers { list-style: none; padding: 0; margin: 0; }
-/* Each blocker is a link-like button to what it names (its own element, not a .btn). */
 .rcpt-blocker {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--s-2);
+  display: flex; align-items: center;
   width: 100%; min-height: var(--tap); padding: var(--s-2) 0;
-  border: 0; background: none; color: var(--link); font: inherit; text-align: left; cursor: pointer;
+  border: 0; background: none; font: inherit; text-align: left; cursor: pointer;
 }
-.rcpt-blocker:hover { text-decoration: underline; }
 .rcpt-blocker:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-.rcpt-blocker::after { content: "›"; flex: none; font-size: var(--fs-lg); }
 .rcpt-blockers li + li { border-top: 1px solid var(--border); }
 
 /* After it's recorded: where each card goes. */

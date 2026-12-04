@@ -445,7 +445,7 @@ function keyCardsPart(data, total) {
   return el("section", { class: "deck-section deck-key", "aria-labelledby": "h-key" },
     el("div", { class: "deck-section-head" },
       el("h2", { id: "h-key", text: commanders.length ? "Commander and key cards" : "Key cards" }),
-      el("button", { type: "button", class: "btn btn-quiet deck-more-link", text: `All ${plural(total, "card")}`,
+      el("button", { type: "button", class: "btn btn-quiet deck-more-link inspect-label", text: `All ${plural(total, "card")}`,
         onclick: () => openDeckTab("cards", { filter: "all", to: "sec-cards" }) })),
     el("div", { class: "deck-key-cards" }, lines.map((line) => bigTile(line.card, {
       qty: line.qty, name: line.name, viewerGroup: "key",

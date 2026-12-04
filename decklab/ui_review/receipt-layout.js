@@ -106,6 +106,11 @@ async function checkCase(review,page,result,context) {
     await click(page.getByRole('button',{name:'Start again',exact:true}),'reset the local exact delivery check');
   }
   for(let n=0;n<await parts.count();n++) await click(parts.nth(n),`select arrived part ${n+1}`,'Space');
+  const blocker=page.locator('.rcpt-guidance-checks .rcpt-blocker').first();
+  assert.deepEqual(await blocker.evaluate(button=>[
+    getComputedStyle(button).textDecorationLine,
+    getComputedStyle(button, '::after').content,
+  ]), ['underline', 'none']);
   if(result.spec.parcel==='split_receipt') {
     assert.equal(await parts.count(),2,'Multipart fixture is missing a part');
     const toolbar=page.locator('.rcpt-toolbar').first();

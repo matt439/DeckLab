@@ -633,7 +633,9 @@ async function reviewManaSwap(review, report, {width, height, large = false}) {
     const colour = page.locator('details.analysis-detail').filter({
       has: page.locator('section[aria-labelledby="h-colours"]'),
     });
-    await page.locator('.verdict-strip').getByRole('button', {name: 'Inspect sources', exact: true}).press('Enter');
+    const sources = page.locator('.verdict-strip').getByRole('button', {name: 'Inspect sources', exact: true});
+    await assertFindingShortcutStyle(sources);
+    await sources.press('Enter');
     assert(await colour.evaluate(node => node.open && document.activeElement === node.querySelector('summary')),
       'A verdict action should open and focus its finding');
     await colour.locator('summary').filter({hasText: /^Free dual lands for blue$/}).click();
@@ -683,7 +685,16 @@ async function initialAnalysisAction(action) {
   return bounds;
 }
 
+async function assertFindingShortcutStyle(action) {
+  assert.deepEqual(await action.evaluate(button => [
+    getComputedStyle(button).textDecorationLine,
+    getComputedStyle(button).textDecorationStyle,
+    getComputedStyle(button, '::after').content,
+  ]), ['underline', 'dotted', 'none'], await action.innerText());
+}
+
 async function openAnalysisFinding(action, summary) {
+  await assertFindingShortcutStyle(action);
   assert.equal(await summary.evaluate(node => node.parentElement.open), false);
   await action.press('Enter');
   const opened = await summary.evaluate(node => {
@@ -758,10 +769,6 @@ async function reviewCommanderDisclosures(review, report, {width, height, textSc
     const verdict = page.locator('#sec-stats .verdict-strip');
     const originalVerdict = await verdict.innerText();
     const pregame = page.locator('#sec-stats').getByRole('button', {name: 'Pregame disclosures', exact: true});
-    assert.deepEqual(await pregame.evaluate(button => [
-      getComputedStyle(button).textDecorationLine,
-      getComputedStyle(button, '::after').content,
-    ]), ['underline', 'none']);
     const pregameEntry = width >= 393 ? await initialAnalysisAction(pregame) : null;
     const effects = table.locator('#commander-pregame');
     assert.equal(await pregame.getAttribute('aria-controls'), await effects.getAttribute('id'));
@@ -776,6 +783,7 @@ async function reviewCommanderDisclosures(review, report, {width, height, textSc
     assert.equal(await effects.evaluate(node => node.open), false);
     const deckRules = verdict.locator('.verdict').filter({hasText: 'Deck rules'});
     const shortcut = deckRules.getByRole('button', {name: 'Sources and limits', exact: true});
+    await assertFindingShortcutStyle(shortcut);
     const about = table.locator(':scope > .commander-about');
     const sourceHeading = about.locator(':scope > summary');
     assert.equal(await shortcut.getAttribute('aria-controls'), await about.getAttribute('id'));
@@ -809,7 +817,9 @@ async function reviewCommanderDisclosures(review, report, {width, height, textSc
     await sourceHeading.press('Enter');
     assert.equal(await about.evaluate(node => node.open), false);
     if (profile === 'matt') {
-      await verdict.getByRole('button', {name: 'Review rules', exact: true}).press('Enter');
+      const rulesAction = verdict.getByRole('button', {name: 'Review rules', exact: true});
+      await assertFindingShortcutStyle(rulesAction);
+      await rulesAction.press('Enter');
       assert(await table.locator('.commander-rules[open] > summary').evaluate(node => node === document.activeElement));
       await table.locator('.commander-rules > summary').press('Enter');
     }

@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Use underlines on the remaining shortcuts (2026-12-04)
+
+Analysis verdict links, **All cards**, Receive delivery’s check shortcuts and the deck links under Shopping’s **Decks and available copies** use underlined labels without trailing arrows.
+
 ## Simplify the Analysis shortcuts (2026-12-04)
 
 **Forge gauntlet** and **Pregame disclosures** use their underlined labels without trailing arrows.

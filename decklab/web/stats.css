@@ -23,8 +23,7 @@
   padding: 0; border: 0; background: transparent;
   font: inherit; font-weight: var(--fw-semibold); text-align: start; cursor: pointer;
 }
-.verdict > .finding-jump { gap: var(--s-1); font-size: var(--fs-sm); }
-.verdict > .finding-jump::after { content: "\2193" / ""; flex: none; }
+.verdict > .finding-jump { font-size: var(--fs-sm); }
 .analysis-detail, .commander-rules, #commander-pregame, #commander-check-sources {
   scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2));
 }

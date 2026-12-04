@@ -237,7 +237,7 @@ function rcptSyncLayout(view, progress) {
   }
   const blockers = rcptClientBlockers(view), destinations = rcptGuidanceDestinations(view);
   add(clear(view.guidanceBody), [el("section", { class: "rcpt-guidance-checks" }, el("h3", { text: "To check" }),
-    blockers.length ? el("ul", {}, blockers.map((item) => el("li", {}, el("button", { type: "button", class: "rcpt-blocker",
+    blockers.length ? el("ul", {}, blockers.map((item) => el("li", {}, el("button", { type: "button", class: "rcpt-blocker inspect-label",
       text: item.text, onclick: () => { if (receiptEditable(view)) rcptGoTo(view, item); } }))))
       : el("p", { class: "sub", text: "Ready to review this arrival." }),
     progress.blanks ? el("p", { class: "sub", text: `${plural(progress.blanks, "checked card copy", "checked card copies")} ${progress.blanks === 1 ? "still lacks" : "still lack"} condition or language; the preview states what stays blank.` }) : null),

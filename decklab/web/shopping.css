@@ -204,8 +204,6 @@
 .shop-missing-decks a { display: flex; align-items: center; gap: var(--s-3); min-height: var(--tap); padding: var(--s-2) var(--s-3);
   color: var(--ink); text-decoration: none; }
 .shop-missing-count { color: var(--accent-strong); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
-.shop-missing-decks a::after { content: ""; flex: none; width: 6px; height: 6px; margin-left: auto;
-  border-right: 1.5px solid currentColor; border-top: 1.5px solid currentColor; transform: rotate(45deg); color: var(--ink-2); }
 .shop-missing-decks a:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
 @media (hover: hover) and (pointer: fine) { .shop-missing-decks a:hover { background: var(--hover); } }
 .shop-missing-decks a:active { background: var(--accent-soft); }
