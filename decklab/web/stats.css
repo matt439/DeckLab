@@ -1,8 +1,70 @@
-/* A deck's Stats and Practice parts (stats.js, practice.js): colour sources, the land chart, the bar lists,
+/* A deck's Analysis tab (stats.js, practice.js): colour sources, the land chart, the bar lists,
    the Commander checks and brackets, the practice run, its setup and its tables. The panels, tiles, charts and
    legends they sit in are components.css's. */
 
 .deck-analysis-actions { margin: 0; column-gap: var(--s-4); }
+
+/* Stack related checks on distinct surfaces. The whole width of each ruled row opens its details. */
+.analysis-card, details.more.analysis-card {
+  min-width: 0;
+  margin-block-start: var(--s-4);
+  padding-inline: var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  background: var(--surface);
+}
+.analysis-card.deck-section, .analysis-card > .deck-section { padding-top: 0; }
+.analysis-card > :is(h2, h3) {
+  margin: 0;
+  padding: var(--s-3) var(--s-1);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
+}
+.analysis-card > details.more { margin: 0; border-block-start: 1px solid var(--divider); }
+:is(details.more.analysis-card, .analysis-card > details.more) > summary {
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-1);
+  border-radius: var(--r-row);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+:is(details.more.analysis-card, .analysis-card > details.more) > summary::before {
+  order: 1;
+  margin: 0 var(--s-1) 0 auto;
+  color: var(--link);
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(details.more.analysis-card, .analysis-card > details.more) > summary:hover { background: var(--hover); }
+}
+:is(details.more.analysis-card, .analysis-card > details.more)[open] { padding-block-end: var(--s-3); }
+:is(details.more.analysis-card, .analysis-card > details.more)[open] > summary,
+:is(details.more.analysis-card, .analysis-card > details.more) > summary:active { background: var(--accent-soft); }
+.commander-effect-counts, .commander-night-hint { display: block; font-weight: var(--fw-regular); }
+.analysis-detail > .panel, .commander-rules > .panel {
+  padding: var(--s-2) var(--s-1) 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.commander-brackets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--s-2);
+  margin: 0 0 var(--s-3);
+}
+.commander-brackets > div {
+  min-width: 0;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-row);
+  background: var(--accent-soft);
+  overflow-wrap: anywhere;
+}
+.commander-brackets dt { color: var(--ink-2); font-size: var(--fs-sm); }
+.commander-brackets dd { margin: 0; font-weight: var(--fw-semibold); }
+.commander-brackets dd p { margin: 0; font-weight: var(--fw-regular); }
+.commander-brackets dd .status { margin-top: var(--s-1); white-space: normal; }
 
 /* The verdict strip (stats.js statsVerdict): the stats' answers before any chart, on the Overview and Stats. */
 .verdict-strip {

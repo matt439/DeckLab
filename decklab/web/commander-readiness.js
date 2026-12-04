@@ -294,7 +294,7 @@ function commanderEffectsSummary(facts) {
 function commanderReadiness(data, rulesPanel = null) {
   if (data.summary.kind !== "commander") return null;
   const heading = el("h2", { id: "h-commander-table", text: "At the Commander table" });
-  const section = el("section", { class: "deck-section commander-readiness", "aria-labelledby": "h-commander-table" }, heading);
+  const section = el("section", { class: "deck-section analysis-card commander-readiness", "aria-labelledby": "h-commander-table" }, heading);
   const facts = commanderTableFacts(data);
   const rules = rulesPanel ? el("details", { class: "more commander-rules" }, el("summary", { text: "Commander rules" }), rulesPanel) : null;
   if (!facts) {

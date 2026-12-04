@@ -315,6 +315,22 @@ run('composition', async review => {
             nodes[i - 1].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)));
         assert(analysisOrder, 'Mana and card-role analysis must come before the full test and pregame details');
         assert.equal(await page.locator('.deck-tests').evaluate(node => node.open), false);
+        const mana = page.getByRole('region', {name:'Mana and opening turns', exact:true});
+        assert.deepEqual(await mana.locator(':scope > details > summary').allTextContents(),
+          ['Opening hands and land drops', 'Land count', 'Colour sources']);
+        const roles = page.getByRole('region', {name:'Card roles and interaction', exact:true});
+        assert.deepEqual(await roles.locator(':scope > details > summary').allTextContents(),
+          ['Card types and roles', 'What it can answer']);
+        const table = page.getByRole('region', {name:'At the Commander table', exact:true});
+        assert.deepEqual(await table.locator('.commander-brackets dt').allTextContents(),
+          ['Declared bracket aim', 'Detected minimum']);
+        await mana.evaluate(node => {
+          const tabs = document.querySelector('.deck-tabs');
+          const top = parseFloat(getComputedStyle(tabs).top) + tabs.offsetHeight;
+          window.scrollBy(0, node.getBoundingClientRect().top - top - 10);
+        });
+        result.analysisPng = spec.name + '-analysis.png';
+        await page.screenshot({ path:path.join(review.out,result.analysisPng), animations:'disabled' });
         const commanderRules = page.locator('.commander-rules > summary');
         const passed = page.locator('#sec-stats .passed-checks > summary');
         assert.equal(await passed.isVisible(),false);
