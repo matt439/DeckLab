@@ -145,7 +145,7 @@ function libDetailGauntlet(d, leading = false) {
   const n = libGauntlet(d);
   if (n === undefined) return null;
   const f = libGauntletFigure(n);
-  const link = el("a", { class: "btn btn-quiet btn-inline", text: "Open Forge gauntlet",
+  const link = el("a", { class: "btn", text: "Open Forge gauntlet",
     href: `${deckHref(d.id, "target")}&tab=analysis&part=gauntlet` });
   const caption = leading && f ? `Average win rate · ${LIB_GT_SCOPE}` : LIB_GT_SCOPE;
   const parts = [el("p", { class: "lib-detail-label", text: caption })];

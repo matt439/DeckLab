@@ -226,7 +226,7 @@ function revealTab(strip, button) {
 function deckTabParts(name, data, screen) {
   if (name === "cards") return cardsParts(data, screen);
   const href = versionHref(data, data.version, { tab: "analysis", part: "gauntlet" });
-  const gauntlet = data.summary.id.startsWith(BOX_PREFIX) ? null : el("a", { href, class: "route-link",
+  const gauntlet = data.summary.id.startsWith(BOX_PREFIX) ? null : el("a", { href, class: "btn",
     text: "Forge gauntlet", onclick: event => {
       if (event.defaultPrevented || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       // Following the shortcut asks for this section, including after scrolling away on a previous visit.

@@ -408,6 +408,7 @@ class LibraryShelfTests(_Shelf):
           assert.equal(part.querySelector(".btn").getAttribute("href"),
                        deckHref("commander/giada", "target") + "&tab=analysis&part=gauntlet");
           assert.equal(part.querySelector(".btn").textContent, "Open Forge gauntlet");
+          assert.equal(part.querySelector(".btn").getAttribute("class"), "btn");
           preview("commander/xira");
           part = main.querySelector(".lib-detail").querySelector(".lib-gauntlet");
           assert(part.textContent.includes("Not tested against popular decks yet."));

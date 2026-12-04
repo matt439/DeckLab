@@ -54,15 +54,11 @@
 
 /* Underline text links, including borderless quiet links. Filled and outlined links use .btn's label.
    For a linked row or tile, mark just its title so counts and descriptions stay easy to scan. */
-a[href] .link-label, a.link-label[href], a.route-link[href],
+a[href] .link-label, a.link-label[href],
 :where(a[href]:not([aria-disabled="true"])).btn-quiet {
   color: var(--link);
   text-decoration: underline;
   text-underline-offset: .16em;
-}
-.route-link {
-  display: inline-flex; align-items: center;
-  min-height: var(--btn-h); font-weight: var(--fw-semibold);
 }
 /* Names that open details in place. Keep the cue on the name, beside plain metadata. */
 .inspect-label {
@@ -967,7 +963,7 @@ a.card-link[href] { color: var(--link); }
    picture tiles). */
 @media (pointer: coarse) {
   .btn, .segmented > *, .filter-chip, .stepper .step, .menu > a, .menu > button, .menu > li > a, .menu > li > button,
-  table.data .th-sort, button.card-link, a[href].card-link, [role="button"].card-link, .route-link { min-height: var(--tap); }
+  table.data .th-sort, button.card-link, a[href].card-link, [role="button"].card-link { min-height: var(--tap); }
   .btn, .stepper .step { min-width: var(--tap); }
   .segmented { --seg-pad: 0px; }
   .card-link.card-link-text { min-height: 0; }

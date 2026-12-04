@@ -73,6 +73,7 @@ class GauntletUiTests(unittest.TestCase):
           answers=[base()];const jumps=[];jumpTo=id=>jumps.push(id);
           open('#/deck?id=casual%2Ftest');tab('analysis').click();await settle();
           const analysis=panel('analysis'), shortcut=analysis.querySelectorAll('a').find(a=>a.textContent==='Forge gauntlet');
+          assert.equal(shortcut.getAttribute('class'), 'btn');
           const href=shortcut.getAttribute('href');
           assert.equal(href, '#/deck?id=casual%2Ftest&v=target&tab=analysis&part=gauntlet');
           assert(!analysis.querySelector('#sec-gauntlet'));
