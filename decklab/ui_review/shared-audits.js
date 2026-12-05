@@ -115,7 +115,14 @@ async function auditStorage(review, context, page, viewport) {
   if (commit) {
     await submit(page, SECTION, () => button(scan, 'Save reviewed choices').click());
     await dialog(page).getByText('Accepted scanned', {exact: true}).first().waitFor();
-    await page.reload({waitUntil: 'domcontentloaded'});
+    const reopened = await context.newPage();
+    try {
+      await reopened.goto(review.pageUrl('/#/audit'));
+      await reopened.getByRole('link', {name: 'Review Household box', exact: true}).click();
+      await dialog(reopened).getByText('Accepted scanned', {exact: true}).first().waitFor();
+    } finally {
+      await reopened.close();
+    }
     const latest = await inventory();
     const expected = before.rows.map(r => r.set === 'sft' && r.collector_number === '1' ? {...r, quantity: '4'} : r);
     assert.deepEqual(latest.rows, expected, 'Apply the loose delta of +1 to three total owned, preserving other rows');
@@ -144,6 +151,9 @@ async function auditDeck(review, context, page, viewport) {
   await choose(page, 'Forest', 'Keep current 59');
   await choose(page, 'Marwyn, the Nurturer', 'Keep current 1');
   await choose(page, 'Llanowar Elves', 'Accept scanned 1');
+  const printing = page.getByRole('group', {name: 'Llanowar Elves', exact: true})
+    .filter({hasText: 'Printings in box'});
+  await printing.getByRole('radio', {name: 'Keep current None recorded'}).check();
   await recordLayout(review, page, viewport.width, 'deck-differences');
   const advance = await stickyBoxAction(page, 'Preview corrected box');
   const preview = await submit(page, '/api/deck/box-repair', () => advance.click());
@@ -159,7 +169,10 @@ async function auditDeck(review, context, page, viewport) {
     assert.equal(after.can_take_apart, false);
     assert.deepEqual(after.sections.Deck.map(row => [row.name, row.quantity]).sort(),
       [['Forest', 59], ['Llanowar Elves', 1], ['Marwyn, the Nurturer', 1]]);
-    assert.deepEqual((await intended()).sections, savedList.sections, 'A physical audit modified the intended deck list');
+    const reloaded = await intended();
+    assert.deepEqual(reloaded.sections, savedList.sections, 'A physical audit modified the intended deck list');
+    assert.deepEqual(reloaded.printings_in_box.recorded, savedList.printings_in_box.recorded,
+      'Keeping the current printing must leave the accepted copy unassigned');
     assert.deepEqual((await review.readFixture(context, INVENTORY)).rows, collection.rows, 'A box audit modified owned quantities');
   }
   return {countBefore: before.decks[0].take_apart.card_count, previewCount: preview.card_count,

@@ -101,6 +101,8 @@ The `first-use` suite checks Help, empty Collection, and intake guidance across 
 
 Run `python scripts/ui_review.py --suite shared-audits --strict-console` to scan a deck and storage section as the second household profile. It reviews mixed current/scanned choices on a 1440 × 900 laptop viewport and at 393 and 320 pixels, and checks the saved box and inventory in the disposable fixture. The photo uses synthetic recognition.
 
+On 5 December 2026, both audit flows passed on a MacBook running macOS 27.0.1 with desktop Safari 27.0.1 (1470 × 789 CSS pixels) and Chromium 158. Using the second household profile, keeping one recorded quantity and accepting another raised one printing’s owned total from three to four. In the deck audit the same profile accepted one additional card, kept its printing unassigned, and saved a 61-card box. Safari also showed the capture cue and the FDN 227 printing result above the live preview using simulated camera input. This run used disposable cards and deterministic recognition.
+
 The read-only `card-viewer-details` suite checks direct card addresses, rulings, copy disclosure and links. It opens a card from global search at phone and desktop widths, verifies that the ruling request matches the displayed printing, and checks focus on return. It also caps the disposable printing shortlist to exercise exact lookup through the fixture server and the selected finish back in Collection. The `shell-layout` suite checks that long deck-use text can scroll by keyboard while leaving the card image visible under CSS root-font stress.
 
 The `buying-list` walkthrough starts on a deck and compares two planned decks
