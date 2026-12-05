@@ -16,7 +16,8 @@ SETUP = r"""
   // The shell's fixed parts in index.html.
   for (const [tag, id] of [["nav", "main-nav"], ["nav", "tabbar"], ["div", "more-list"], ["span", "avatar-initial"],
       ["button", "avatar-button"], ["div", "avatar-menu"], ["span", "menu-name"], ["button", "my-device"],
-      ["button", "menu-reload"], ["button", "switch-profile"], ["span", "profile-name"], ["span", "signed-in"], ["div", "topbar-actions"],
+      ["button", "menu-reload"], ["button", "menu-logout"], ["button", "switch-profile"],
+      ["span", "profile-name"], ["span", "signed-in"], ["div", "topbar-actions"],
       ["a", "topbar-back"], ["span", "topbar-back-label"], ["span", "topbar-title"], ["header", "topbar"],
       ["div", "admin-sep"], ["a", "menu-settings"], ["p", "toast"], ["p", "footer-data"]]) {
     document.body.append(el(tag, { id }));
@@ -74,6 +75,72 @@ class ShellUiTests(unittest.TestCase):
           setUpShell(); drawShell();
           assert.equal(byId("menu-reload").hidden, false);
           byId("menu-reload").fire("click");
+          assert.equal(reloads, 1);
+        """)
+
+    def test_home_logout_ends_the_visit_and_reopens_at_the_chooser(self):
+        self.run_js("""
+          const otherRead = api;
+          api = async path => path === "/api/profiles" ? {profiles: PROFILES}
+            : path === "/api/me" ? {remote: false, profile: state.profile?.id} : otherRead(path);
+          let reloads = 0;
+          location.reload = () => { reloads++; };
+          history.replaceState = (state, title, url) => {
+            if (!url) return;
+            const dest = new URL(url, location.href);
+            location.href = dest.href; location.search = dest.search; location.hash = dest.hash;
+          };
+          location.href = "http://localhost/?theme=dark&profile=matt#/audit";
+          location.search = "?theme=dark&profile=matt"; location.hash = "#/audit";
+          await start(); await flush();
+          assert.equal(state.profile.id, "matt");
+          toggleMyDevice(); local.set("draft.matt", "private draft");
+          assert.equal(byId("menu-logout").textContent, "Log out");
+          const canLeave = leaveEditor; leaveEditor = async () => false;
+          byId("menu-logout").click(); await flush();
+          assert.equal(reloads, 0); assert.equal(session.get("profile"), "matt");
+          assert.equal(myDeviceId(), "matt");
+          leaveEditor = canLeave;
+          byId("menu-logout").click(); await flush();
+          assert.equal(reloads, 1); assert.equal(session.get("profile"), null);
+          assert.equal(myDeviceId(), null); assert.equal(local.get("draft.matt"), "private draft");
+          assert.equal(location.href, "http://localhost/?theme=dark#/library");
+          state.profile = null; await start(); await flush();
+          assert(main.textContent.includes("Who are you?"));
+        """)
+
+    def test_guest_logout_keeps_the_device_owners_preference(self):
+        self.run_js("""
+          as("user1", false); local.set("myDevice", "matt"); session.set("profile", "user1");
+          location.reload = () => {};
+          await logOut();
+          assert.equal(myDeviceId(), "matt");
+          state.profile = null;
+          const otherRead = api;
+          api = async path => path === "/api/profiles" ? {profiles: PROFILES}
+            : path === "/api/me" ? {remote: false, profile: null} : otherRead(path);
+          session.set("hiddenAt", String(Date.now() - 60 * 60 * 1000));
+          await start(); await flush();
+          assert(main.textContent.includes("Who are you?"));
+          await chooseProfile(PROFILES[1]);
+          assert.equal(session.get("profile"), "user1");
+        """)
+
+    def test_tunnel_logout_opens_access_and_revalidates_a_restored_page(self):
+        self.run_js("""
+          const otherRead = api;
+          api = async path => path === "/api/profiles" ? {profiles: PROFILES}
+            : path === "/api/me" ? {remote: true, profile: "user2", may: MAY.user2} : otherRead(path);
+          let logoutUrl = null, reloads = 0;
+          location.replace = url => { logoutUrl = url; };
+          location.reload = () => { reloads++; };
+          await start(); await flush();
+          assert.equal(byId("menu-logout").textContent, "Log out of Cloudflare Access");
+          assert.equal(session.get("profile"), "user2");
+          byId("menu-logout").click(); await flush();
+          assert.equal(logoutUrl, "/cdn-cgi/access/logout");
+          assert.equal(session.get("profile"), null);
+          window.fire("pageshow", {persisted: true});
           assert.equal(reloads, 1);
         """)
 

@@ -11,7 +11,7 @@ choice. core.js's routes table (ROUTES) says what each page is called, where it 
   activity; the avatar) and a tab bar fixed to the bottom with the same destinations above the safe-area inset,
   under every page's own bar. More opens a sheet with the rest.
   The avatar menu: Theme (Auto, Light, Dark), Switch person and "This is my device" (on the home network
-  only: over the tunnel the login is the person), and Administration for an admin.
+  only: over the tunnel the login is the person), Administration for an admin, and Log out.
 
 "This is my device" is a localStorage flag holding the profile's id: that profile is chosen without the
 "Who are you?" screen when Deck Lab opens, and isn't forgotten after AWAY_MINUTES in the background
@@ -150,6 +150,8 @@ function setUpShell() {
   }
   const reload = byId("menu-reload");
   if (reload) reload.addEventListener("click", reloadDeckLab);
+  const logout = byId("menu-logout");
+  if (logout) logout.addEventListener("click", logOut);
   const sheet = byId("more-sheet");
   if (sheet) {
     sheet.addEventListener("click", (event) => {
@@ -261,6 +263,8 @@ function syncAccountMenu() {
   if (button) button.setAttribute("aria-label", `${profile.name}, account menu`);
   const name = byId("menu-name");
   if (name) name.textContent = profile.name;
+  const logout = byId("menu-logout");
+  if (logout) logout.textContent = state.remote ? "Log out of Cloudflare Access" : "Log out";
   const device = byId("my-device");
   if (device) {
     device.hidden = state.remote;

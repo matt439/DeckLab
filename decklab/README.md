@@ -154,6 +154,8 @@ Since E11-S58 (2026-11-01) the Linux unit also has `Environment="PATH=..."` (and
 
 The page starts by asking **Who are you?** (the home's profiles in `config.json`, Matt and User1; since 2026-10-18 the other members sign in through decklab.example.com, from the home Wi-Fi too). It asks again after the page has been in the background for 30 minutes, since the iPad is shared, unless that person has chosen **This is my device** in the avatar menu (home network only): that device then opens as them without asking, and isn't forgotten while away. **Switch person** in the same menu goes back to the question. Through the tunnel the login is the person, so neither is offered.
 
+To end your visit, open the account menu (your initial at the top right) and choose **Log out**. At home, this returns the tab to **Who are you?** and turns off **This is my device** if you had enabled it for your profile. Through the tunnel, **Log out of Cloudflare Access** ends your Access session across apps protected by the same Access account. [Cloudflare session management](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/#log-out-as-a-user)
+
 Each profile’s preferences, including its theme, follow it between devices through the database’s `profile_setting` table. Only the profile itself can read its settings (`GET /api/profiles/<id>/settings`), apart from a local script. A same-space admin can update individual preferences without reading the others. A change is attributed to the current profile. If the database is unavailable the device keeps its theme, and a save returns 503.
 
 ### The page's layout

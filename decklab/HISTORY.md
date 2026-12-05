@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Log out from the account menu (2026-12-05)
+
+Open your initial at the top right and choose **Log out** to return to the home profile chooser. Logging out on your remembered device also clears **This is my device** for your profile. Through the tunnel, the same menu offers **Log out of Cloudflare Access**.
+
 ## Shared household audits and per-card choices (2026-12-05)
 
 Either household player can sign in, open **Audit**, and count a household deck box or storage section. Personal collectors use their own space. Each save records the signed-in profile. Adding new acquisitions, editing the planned deck list and managing packing still use their existing permissions.
