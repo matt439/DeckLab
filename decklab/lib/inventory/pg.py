@@ -868,6 +868,15 @@ class PgInventory:
 
     # -------------------------------------------------------- writing
 
+    def save_audit_holdings(self, cur, before, after):
+        """Write a section audit's checked collection, location and token changes on its transaction."""
+        try:
+            old, new = self._tables(before), tables(after)
+        except Unrepresentable as error:
+            raise Invalid(changes.SAVE_REFUSED.format(why=error.reasons[0])) from None
+        if _diff(cur, old, new):
+            cur.execute("update inventory_revision set revision = revision + 1")
+
     def apply(self, op, actor, message, reason=None, expected_revision=None):
         """Run op on the inventory as it is inside one change and write what it changed
         (inventory.apply's contract; see the module docstring). Returns (the snapshot after,

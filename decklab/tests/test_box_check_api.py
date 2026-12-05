@@ -175,7 +175,9 @@ class BoxCheckApiTests(BoxCheckCase):
                 mock.patch.object(collection, "scan_flag", return_value={"available": False}):
             offer = self.offer()
         info = offer["box_check"]
-        self.assertEqual(info, {"expect": self.record().sha256, "checked_on": None, "editable": True, "why_not": None,
+        self.assertEqual(set(info["audit_printings"]), {MYSTIC, POISON})
+        self.assertEqual({key: val for key, val in info.items() if key != "audit_printings"},
+                         {"expect": self.record().sha256, "checked_on": None, "editable": True, "why_not": None,
                                 "recipe_sha256": box_check.recipe_sha256("owned", offer["take_apart"]["sections"]),
                                 "resume_key": box_check.resume_key(deck, self.record(),
                                                                   box_check.recipe_sha256("owned", offer["take_apart"]["sections"])),
@@ -353,7 +355,7 @@ class BoxCheckApiTests(BoxCheckCase):
                 error = self.refused(404, body, profile="user2", id=deck_id, expect="bad", recipe_sha256="bad")
                 self.assertEqual(error.message, f"No deck '{deck_id}'")
 
-    def test_home_reader_without_edit_cannot_open_packing_or_save(self):
+    def test_home_auditor_can_count_a_box_but_cannot_open_packing_or_edit_the_deck(self):
         deck = self.parsed()
         decks.set_player(deck, "user")
         self.write_parsed(deck)
@@ -362,13 +364,34 @@ class BoxCheckApiTests(BoxCheckCase):
             with self.assertRaises(ApiError) as caught:
                 self.offer()
             self.assertEqual(caught.exception.status, 403)
-            self.refused(403, body, profile="user1")
+            page = box_check.box_view("casual/a")
+            self.assertEqual(set(page), {"decks", "selections"})
+            box, = page["decks"]
+            self.assertEqual(box["id"], "casual/a")
+            self.assertTrue(box["box_check"]["editable"])
+            self.assertFalse(box["take_apart"]["can_take_apart"])
+            self.assertFalse(guard.allowed(guard.viewer(), "deck.edit", deck))
+            self.assertEqual(box["box_check"]["recipe_sha256"], body["recipe_sha256"])
+            self.assertTrue(self.save(body, profile="user1")["saved"])
+            self.assertEqual(deck_page.deck_view("casual/a", omit="matchups")["box_checked_on"], WHEN)
+
+    def test_box_review_refuses_foreign_private_and_public_decks(self):
+        self.member_box()
+        with self.assertRaises(ApiError) as hidden:
+            box_check.box_view("user2/casual/own")
+        self.assertEqual(hidden.exception.status, 404)
+        for switch in ("decks", "collection"):
+            state.store().visibility_set("user2", switch, True, Actor("user2", "User2", source="web"), "Fixture public")
+        with self.assertRaises(ApiError) as public:
+            box_check.box_view("user2/casual/own")
+        self.assertEqual(public.exception.status, 403)
 
     def test_member_box_check_saves_only_own_printing_and_date(self):
         body = self.payload()
         deck_id = self.member_box()
         body.update(id=deck_id, profile="user2", expect=inventory.current().deck(deck_id).sha256)
         with access.using({"profile": "user2", "email": "user2@example.com", "remote": True}):
+            self.assertEqual(box_check.box_view(deck_id)["decks"][0]["box_check"]["expect"], body["expect"])
             self.refused(400, body, printings={ELF: [{"set": "fdn", "collector_number": "227",
                                                       "finish": "nonfoil", "quantity": 1}]})
             self.assertTrue(self.save(body, printings={ELF: [{"set": "m19", "collector_number": "314",

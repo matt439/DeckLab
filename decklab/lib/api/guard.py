@@ -59,8 +59,9 @@ The routes and what each checks:
                                                   and the deck it copies seen; not audited
     POST /api/deck/token-cards                    deck.edit on the deck as stored (as a save of its text), and
                                                   its space's inventory (require_sees_inventory)
-    POST /api/deck/printings, /api/deck/box-check, /api/deck/box-repair
-                                                  deck.edit on the built deck and collection.edit in its space
+    POST /api/deck/printings                      deck.edit on the built deck and collection.edit in its space
+    GET, POST /api/deck/box-check, POST /api/deck/box-repair
+                                                  cards.audit on the visible built deck's space
     POST /api/tokens/plan                         its space's inventory (require_sees_inventory), and
                                                   deck.edit on every deck whose Token cards line it changes
     POST /api/deck/check, /api/decklist/parse     nothing: dry runs, open to whoever sees the deck ("Try a change";
@@ -575,7 +576,7 @@ def require_sees_inventory(space, profile=False):
 
 
 def require_space_write(profile, action, space):
-    """For a write to a space's collection or tokens ("collection.edit", "tokens.edit"): first
+    """For a space's collection, tokens or scanner: first
     the read rule (require_sees_inventory: the same 403 a hidden or missing space gets, so the
     refusal names no space and tells nothing of it), then the permission (require). Both before
     anything of the write is read, so a stale sha256 changes nothing (E10-S29)."""

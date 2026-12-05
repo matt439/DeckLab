@@ -48,7 +48,7 @@ class AuditPageTests(unittest.TestCase):
           assert.deepEqual(target.rows.map(row => row.key), rows.map(row => row.key));
         """)
 
-    def test_deck_picker_works_when_storage_fails_and_reader_cannot_open_either(self):
+    def test_deck_picker_works_when_storage_fails_and_unauthorized_viewer_gets_no_data(self):
         self.run_js("""
           as('user2', MAY.user2);
           location.hash = '#/audit';
@@ -64,10 +64,29 @@ class AuditPageTests(unittest.TestCase):
           assert(button(main, 'Try again'));
           button(main, 'Scan deck').click();
           assert.equal(location.hash, '#/box-review?id=user2%2Fcasual%2Ftest&scan=1');
-          as('user1', MAY.user1); location.hash = '#/audit'; calls.length = 0;
+          as('user1', {...MAY.user1, audit_spaces: []}); location.hash = '#/audit'; calls.length = 0;
           await showCardAudits(routeToken);
           assert.equal(calls.length,0); assert(!main.querySelector('select'));
-          assert(main.textContent.includes('editing access'));
+          assert(main.textContent.includes('audit access'));
+        """)
+
+    def test_second_home_account_sees_both_targets_and_no_import_undo(self):
+        self.run_js("""
+          as('user1', MAY.user1); location.hash = '#/audit';
+          const deck = {id: 'casual/box', space:'home', kind:'casual', status:'built', title:'Home box'};
+          api = async path => {
+            if (path === '/api/decks') return {decks:[deck, {...deck, id:'user2/casual/other', space:'user2'}]};
+            if (path === '/api/collection/storage-map') return {space:'home', editable:false, can_audit:true, sections:[white]};
+            throw Error(path);
+          };
+          await showCardAudits(routeToken);
+          assert(!canEditSpace('home') && !canPackCollection('home'));
+          assert(canAuditCollection('home') && !canAuditCollection('user2'));
+          assert.equal(main.querySelector('select[aria-label="Deck box"]').value, 'casual/box');
+          assert.equal(main.querySelector('select[aria-label="Storage section"]').value, 'white');
+          assert(!main.querySelector('a[href="#/activity?kind=scans"]'));
+          button(main, 'Scan section').click();
+          assert.equal(location.hash, '#/collection?view=map&scan-section=white');
         """)
 
     def test_saved_differences_open_the_fresh_section_review_without_starting_a_scan(self):
@@ -122,7 +141,7 @@ class AuditPageTests(unittest.TestCase):
           };
           history.replaceState = (_, __, hash) => { location.hash = hash; };
           for (const [person, may, explicit] of [
-            ['user1', MAY.user1, ''], ['user2', MAY.user2, '&space=home'], ['matt', MAY.admin, '&space=unknown'],
+            ['user1', {...MAY.user1, audit_spaces:[]}, ''], ['user2', MAY.user2, '&space=home'], ['matt', MAY.admin, '&space=unknown'],
           ]) {
             as(person, may);
             location.hash = '#/collection?view=map&review-section=white'+explicit;

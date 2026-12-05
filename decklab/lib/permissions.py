@@ -1,7 +1,7 @@
 """Read, write and publication permissions for collection and profile records.
 
-Physical records are edited by the collector of the space. Legacy home profiles
-retain their existing reads of home decks, cards and game history. Account-private
+The collector manages inventory. Signed-in household participants can count and
+reconcile their home's deck boxes and loose storage. Account-private
 records keep their original owner. Public switches grant read access only.
 Trusted local scripts have the operator access described in api/guard.py.
 """
@@ -12,7 +12,7 @@ SPACE_ACTIONS = ("collection.edit", "tokens.edit", "storage.edit")
 OWN_ACTIONS = ("wishlist.edit", "settings.edit")
 ADMIN_ACTIONS = ("receipts.apply", "products.edit", "orders.edit", "pricing.edit")
 ACTIONS = (DECK_ACTIONS + SPACE_ACTIONS + OWN_ACTIONS + ADMIN_ACTIONS
-           + ("accessories.edit", "deck.create", "run", "run.start", "run.stop",
+           + ("cards.audit", "accessories.edit", "deck.create", "run", "run.start", "run.stop",
               "simulations.edit", "commander_night.edit", "members.edit", "server.restart"))
 RUN_MODES = ("everyone", "admins", "paused")    # the simulations setting (lib/api/simulations.py)
 RUNS_PAUSED = "Simulations are paused for now, while the PC is busy. Saved results still show; try again later."
@@ -270,6 +270,11 @@ def reason(profile, action, target=None, *, script=False):
         if space == _space_of(profile) and is_collector(profile):
             return None
         return "You can only add decks to your own collection."
+    if action == "cards.audit":
+        if profile.get("id") and target == _space_of(profile) and (
+                is_collector(profile) or target == HOME and profile.get("shared_audits") is True):
+            return None
+        return "You can only audit cards in your own collection."
     if action in SPACE_ACTIONS:
         # One collector edits each space; a Public reader never gains this permission.
         what = {"collection.edit": "collection", "tokens.edit": "tokens", "storage.edit": "storage setup"}[action]
@@ -329,6 +334,7 @@ def summary(profile, *, script=False, space_ids=None, vis=None, ready=()):
                                 public=public("accessories"))
     seen = inventory_spaces(profile, script=script, public=public("collection"))
     out = {"admin": admin, "runs": True, "see_accessories": readers is None or bool(readers),
+           "audit_spaces": [s for s in space_ids if can(profile, "cards.audit", s, script=script)],
            "accessories": can(profile, "accessories.edit", script=script),
            "accessory_owners": None if owners is None else sorted(owners),
            "accessory_readers": None if readers is None else sorted(readers),

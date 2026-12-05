@@ -275,7 +275,8 @@ function drawWho() {
         text: p.name.slice(0, 1).toUpperCase() }),
       el("span", {},
         el("span", { class: "who-name", text: p.name }),
-        el("span", { class: "who-sub", text: p.collector ? "Household collector" : "Personal records" }))))),
+        el("span", { class: "who-sub", text: p.collector ? "Household collector" :
+          p.shared_audits ? "Card audits and personal records" : "Personal records" }))))),
     ordered.length ? null : emptyBox("No one has been added to Deck Lab yet. Profiles come from "
       + "decklab/config.json on the server PC; copy decklab/config.example.json and follow SELF-HOSTING.md step 4."),
     gameHistoryDownload()));

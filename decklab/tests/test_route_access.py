@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PRIVATE = "ROUTE_PRIVATE_MARKER"
 DECK = "user3/casual/private-probe"
 RECORD = "a" * 32
-CLASSES = {"open", "admin", "home-admin", "home-records", "inventory", "inventory-edit", "deck", "deck-edit",
+CLASSES = {"open", "admin", "home-admin", "home-records", "inventory", "inventory-edit", "cards-audit", "deck", "deck-edit",
            "draft", "play", "profile", "accessories", "activity", "viewer-filtered", "deck-run", "run-stop"}
 
 
@@ -282,13 +282,13 @@ class RouteAccessTests(PermissionTestCase):
                 continue
             route = tuple(path.split("/"))
             viewers = (None, "user2", "user1", "matt") if access_class in {
-                "inventory", "inventory-edit", "deck", "deck-edit", "draft", "play", "accessories", "profile"} \
+                "inventory", "inventory-edit", "cards-audit", "deck", "deck-edit", "draft", "play", "accessories", "profile"} \
                 else (None, "user2", "user1")
             for who in viewers:
                 with self.subTest(method=method, path=path, viewer=who):
                     status, answer, observed = self.probe(method, route, who, access_class)
                     self.assertNotIn(PRIVATE, json.dumps(answer))
-                    strict = access_class in {"admin", "home-admin", "inventory", "inventory-edit", "draft", "deck", "deck-edit", "deck-run"}
+                    strict = access_class in {"admin", "home-admin", "inventory", "inventory-edit", "cards-audit", "draft", "deck", "deck-edit", "deck-run"}
                     strict |= access_class == "home-records" and who in (None, "user2")
                     strict |= method == "POST" and access_class == "accessories"
                     if strict and status not in (403, 404):

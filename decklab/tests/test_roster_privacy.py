@@ -66,7 +66,8 @@ class RosterTests(RosterTestCase):
         answer = settings.profiles()
         self.assertEqual(self.ids(answer), ["matt", "user1", "user2", "user5"])
         self.assertEqual(answer["admins"], ["Matt"])
-        self.assertTrue(all(set(p) == set(FULL) for p in answer["profiles"]))
+        for p in answer["profiles"]:
+            self.assertEqual(set(p), set(FULL) | ({"shared_audits"} if p["id"] == "user1" else set()))
         self.assertNotIn("emails", json.dumps(answer))
 
     def test_a_member_gets_only_himself_and_the_admins_name(self):
@@ -86,7 +87,8 @@ class RosterTests(RosterTestCase):
             for context in (tunnel(who), home(who)):
                 with context:
                     answer = settings.profiles()
-                self.assertEqual(answer["profiles"], [{k: p.get(k) for k in FULL} for p in profiles.parse(PROFILES)[:2]], who)
+                expected = [{k: p[k] for k in (*FULL, "shared_audits") if k in p} for p in profiles.parse(PROFILES)[:2]]
+                self.assertEqual(answer["profiles"], expected, who)
                 self.assertEqual(answer["admins"], ["Matt"])
 
     def test_the_home_page_before_a_pick_gets_the_chooser_profiles(self):

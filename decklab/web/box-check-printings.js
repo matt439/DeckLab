@@ -5,15 +5,20 @@
 "use strict";
 
 /** The deck's validated offers, {name: {held, recorded, options}}, or {} (no picker) when they're malformed. */
-function boxCheckPrintingOffers(meta) {
+function boxCheckPrintingOffers(meta, includeAudit = false) {
   const offers = meta?.printings;
   if (!offers || typeof offers !== "object" || Array.isArray(offers)) return {};
   const whole = (n, max = 9999) => Number.isSafeInteger(n) && n >= 0 && n <= max;
   const text = (s) => typeof s === "string" && s.length > 0 && s.length <= 300 && !/[\u0000-\u001f\u007f]/.test(s);
   const out = {};
-  for (const [name, offer] of Object.entries(offers)) {
+  const sources = Object.entries(offers);
+  const audit = includeAudit && meta.audit_printings;
+  if (audit && typeof audit === "object" && !Array.isArray(audit)) {
+    sources.push(...Object.entries(audit).filter(([name, offer]) => !Object.hasOwn(offers, name) && offer?.options?.length <= 1));
+  }
+  for (const [name, offer] of sources) {
     if (!text(name) || !offer || !whole(offer.held) || offer.held < 1 || !whole(offer.recorded) || offer.recorded > offer.held
-        || !Array.isArray(offer.options) || offer.options.length < 2 || offer.options.length > 100) continue;
+        || !Array.isArray(offer.options) || (Object.hasOwn(offers, name) && offer.options.length < 2) || offer.options.length > 100) continue;
     const seen = new Set();
     const good = offer.options.every((o) => o && text(o.set) && text(o.collector_number) && ["nonfoil", "foil", "etched"].includes(o.finish)
       && text(o.label) && (o.set_name === "" || text(o.set_name)) && whole(o.free) && whole(o.recorded)
@@ -123,6 +128,74 @@ function boxCheckPrintingScan(offer, suggestions, held = offer.held) {
     picks.clear(); unresolved = true;
   }
   return { picks, unresolved, descriptions: [...descriptions].map(([label, quantity]) => `${quantity} × ${label}`) };
+}
+
+/** A deck assigns printings by card name across all of its physical sections. */
+function boxAuditPrintingDifferences(offers, evidenceByName, selectedPrintings, observedCounts) {
+  const differences = [];
+  const linesFor = (offer, counts) => offer.options.filter(option => counts.get(option) > 0).map(option => ({
+    set: option.set, collector_number: option.collector_number, finish: option.finish, quantity: counts.get(option),
+  }));
+  const describe = (lines, total) => {
+    const parts = lines.map(line => `${line.quantity} × ${line.set.toUpperCase()} ${line.collector_number} · ${COL_FINISH_WORDS[line.finish] || "finish unconfirmed"}`);
+    const unknown = total - lines.reduce((sum, line) => sum + line.quantity, 0);
+    if (unknown > 0) parts.push(`${unknown} × printing unrecorded`);
+    return parts.join(", ") || "None recorded";
+  };
+  for (const name of new Set([...Object.keys(offers), ...evidenceByName.keys()])) {
+    const offer = Object.hasOwn(offers, name) ? offers[name] : null;
+    const observed = observedCounts.get(name) || 0;
+    const manual = Object.hasOwn(selectedPrintings || {}, name);
+    let suggestions;
+    let complete = true;
+    if (manual) {
+      suggestions = selectedPrintings[name];
+    } else {
+      // A count without its printing, including a copy counted by hand in another
+      // section, cannot establish which previously recorded assignment to replace.
+      const sections = evidenceByName.get(name);
+      if (!sections?.length || !observed) continue;
+      complete = sections.reduce((sum, row) => sum + row.counted, 0) === observed &&
+        sections.every(row => row.printingSuggestions.reduce((sum, p) => sum + p.quantity, 0) === row.counted);
+      suggestions = sections.flatMap(row => row.printingSuggestions);
+    }
+    if (suggestions.some(p => !Number.isSafeInteger(p.quantity) || p.quantity < 1 || !p.set || !p.collector_number ||
+        (p.finish !== "" && !Object.hasOwn(COL_FINISH_WORDS, p.finish)))) continue;
+    const finishKnown = suggestions.every(p => p.finish);
+    // Newly found card names have no saved box row or offer. A fully identified
+    // new printing is checked against live inventory by the corrected-box preview.
+    const unowned = offer && suggestions.some(p => !offer.options.some(o => p.set === o.set && p.collector_number === o.collector_number &&
+      (!p.finish || p.finish === o.finish)));
+    if (!unowned && (!complete || !finishKnown)) continue;
+    const { picks, unresolved } = offer
+      ? boxCheckPrintingScan(offer, suggestions, manual ? Math.max(offer.held, observed) : observed)
+      : {picks: new Map(), unresolved: false};
+    const currentLines = offer ? linesFor(offer, new Map(offer.options.map(option => [option, option.recorded]))) : [];
+    let scannedLines = offer ? linesFor(offer, picks) : [];
+    let disabledReason = "";
+    if (unresolved || !offer) {
+      // Retain what was read even when none of those physical copies can be assigned.
+      // Count unknown finishes as observations only. The save requires exact identities.
+      const byPrinting = new Map();
+      for (const { set, collector_number, finish, quantity } of suggestions) {
+        const key = JSON.stringify([set, collector_number, finish]);
+        const entry = byPrinting.get(key);
+        if (entry) entry.quantity += quantity;
+        else byPrinting.set(key, {set, collector_number, finish, quantity});
+      }
+      scannedLines = [...byPrinting.values()];
+      if (unresolved) disabledReason = unowned ? "This printing or finish is missing from the collection. Review the collection before accepting it."
+        : "There are too few available copies of this printing. Check the collection and other deck boxes before accepting it.";
+    }
+    if (JSON.stringify(currentLines) === JSON.stringify(scannedLines)) continue;
+    const sole = offer?.options.length === 1 && !offer.recorded ? offer.options[0] : null;
+    if (sole && !manual && !disabledReason) continue;
+    const current = describe(currentLines, offer?.held || 0) + (sole
+      ? ` (only owned printing: ${sole.set.toUpperCase()} ${sole.collector_number} · ${COL_FINISH_WORDS[sole.finish]})` : "");
+    differences.push({ name, key: JSON.stringify(["printing", name, currentLines, scannedLines, disabledReason]),
+      current, scanned: describe(scannedLines, observed), currentLines, scannedLines, disabledReason });
+  }
+  return differences;
 }
 
 /** The changed and explicitly confirmed choices, or null while a choice is out of range. */

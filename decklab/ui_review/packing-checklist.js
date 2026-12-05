@@ -305,14 +305,12 @@ async function reviewBuiltBox(review, result, deckId, packingSelections) {
     await findings.waitFor();
     assert.equal(await found.inputValue(), '0');
     await findings.click();
-    await box.getByRole('heading', {name: 'Keep the box as scanned', exact: true}).waitFor();
-    await box.getByRole('button', {name: 'Preview corrected box', exact: true}).waitFor();
-    await box.getByRole('heading', {name: 'Put the physical box back in order', exact: true}).waitFor();
-    await box.getByText('Find 1 × ' + CARD + ' for Main deck.', {exact: true}).waitFor();
-    await box.getByText('Individual differences and related records', {exact: true}).click();
-    await box.getByRole('button', {name: 'Review collection copies: ' + CARD + ' (Deck, missing)'}).waitFor();
+    await box.getByRole('heading', {name: 'Choose a count for each difference', exact: true}).waitFor();
+    const difference = box.getByRole('group', {name: CARD, exact: true});
+    await difference.getByRole('radio', {name: 'Accept scanned 0', exact: true}).waitFor();
+    await difference.getByRole('radio', {name: 'Keep current 1', exact: true}).check();
     const fixed = await submitted(page, '/api/deck/box-check', () =>
-      box.getByRole('button', {name: 'Physical box fixed — save check', exact: true}).click());
+      box.getByRole('button', {name: 'Save check date', exact: true}).click());
     assert.deepEqual([fixed.expected_cards, fixed.found_cards, fixed.missing, fixed.extra], [1, 1, [], []]);
     await box.getByRole('button', {name: 'Done', exact: true}).click();
     await entry.waitFor();
@@ -345,6 +343,8 @@ async function reviewCorrectedBox(review, context, page, result, deckId) {
   await box.getByRole('textbox', {name: 'Extra card exact canonical name'}).fill('Forest');
   await box.getByRole('spinbutton', {name: 'Extra physical quantity'}).fill('1');
   await box.getByRole('button', {name: 'Review count', exact: true}).click();
+  await box.getByRole('group', {name: CARD, exact: true}).getByRole('radio', {name: 'Accept counted 0', exact: true}).check();
+  await box.getByRole('group', {name: 'Forest', exact: true}).getByRole('radio', {name: 'Accept counted 1', exact: true}).check();
 
   const preview = await submitted(page, '/api/deck/box-repair', () =>
     box.getByRole('button', {name: 'Preview corrected box', exact: true}).press('Enter'));

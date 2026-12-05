@@ -199,15 +199,15 @@ function showCollection(params, token) {
   if (params.get("view") === "map") {
     const scanSection = params.get("scan-section"), reviewSection = params.get("review-section");
     const requested = scanSection || reviewSection;
-    if (requested && (!canPackCollection(space) || (params.has("space") && space !== params.get("space")))) {
+    if (requested && (!canAuditCollection(space) || (params.has("space") && space !== params.get("space")))) {
       add(clear($("#main")), [...pageHead({ title: routeH1("audit") }),
-        el("p", { class: "empty", text: "Auditing requires editing access to your own collection." })]);
+        el("p", { class: "empty", text: "Choose a section in your own collection to audit." })]);
       return afterRender();
     }
     const profile = state.profile, hash = location.hash;
     return load(colPath(COL_STORAGE_MAP_API, space), token, data => drawCollectionStorageMap(data, space, token, { scanSection, reviewSection }),
       { title: "The storage map couldn't be loaded", current: requested ? () =>
-        state.profile === profile && location.hash === hash && canPackCollection(space) : undefined });
+        state.profile === profile && location.hash === hash && canAuditCollection(space) : undefined });
   }
   const query = new URLSearchParams();
   for (const key of COL_FILTER_KEYS) if (params.get(key)) query.set(key, params.get(key));
@@ -348,6 +348,7 @@ function colHead(cv, query) {
     cv.kind === "map" ? el("a", { href: colHash(cv.space, "map"), text: "Storage map", "aria-current": "page" }) : null);
   const owner = cv.space === HOME_SPACE ? "the people of the home collection" : spaceName(cv.space);
   const canAdd = cv.editable && !cv.unsupported;
+  const canAudit = cv.data.space === cv.space && canAuditCollection(cv.space);
   const pack = canAdd && canPackCollection(cv.space)
     ? el("a", { class: "btn", href: "#/assembly", text: routeH1("assembly") }) : null;
   const canExplore = !cv.editable && cv.data.space === cv.space && seesInventory(cv.space);
@@ -360,13 +361,13 @@ function colHead(cv, query) {
     el("button", { type: "button", class: "btn btn-secondary col-mutate", text: "Add by scan or import…",
       "aria-haspopup": "dialog", onclick: edit(openCollectionAddSheet) }),
   ] : [];
-  if (canAdd && canPackCollection(cv.space)) cardEntry.push(el("a", { class: "btn", href: "#/audit", text: "Audit cards" }));
+  if (canAudit) cardEntry.push(el("a", { class: "btn", href: "#/audit", text: "Audit cards" }));
   const explore = open => event => {
     if (event.currentTarget.isConnected && colActive(cv) && seesInventory(cv.space)) open(cv);
   };
   const physicalTools = [
-    canAdd ? (cv.kind === "map" ? { label: "Storage setup", onclick: edit(openStorageSetup) }
-      : { label: "Storage map", href: colHash(cv.space, "map") }) : null,
+    cv.kind === "map" && canAdd ? { label: "Storage setup", onclick: edit(openStorageSetup) }
+      : cv.kind !== "map" && canAudit ? { label: "Storage map", href: colHash(cv.space, "map") } : null,
     cv.space === ownSpace() && mayDo("see_accessories")
       ? { label: routeH1("accessories"), href: "#/accessories" } : null,
     seesInventory(cv.space) ? { label: routeH1("tokens"), href: tokHash(cv.space) } : null,
@@ -390,7 +391,8 @@ function colHead(cv, query) {
     cv.unsupported ? el("p", { class: "box box-info",
       text: `${spaceName(cv.space)}'s collection can't be shown until Deck Lab's server is updated.` })
       : !cv.editable && cv.data.space !== undefined ? el("p", { class: "sub col-read-only",
-        text: `Read only: only ${owner} can change ${cv.space === HOME_SPACE ? "the home collection" : "this collection"}.` }) : null,
+        text: canAudit ? "You can count and reconcile cards in Audit. The collection account manages other changes."
+          : `Read only: only ${owner} can change ${cv.space === HOME_SPACE ? "the home collection" : "this collection"}.` }) : null,
     cv.message];
 }
 

@@ -34,7 +34,7 @@ SETUP = r"""
     { id: "user2", name: "User2", role: "member", space: "user2" }];
   const MAY = {
     matt: { admin: true, spaces: ["home"], see_accessories: true, see_inventory: null },
-    user1: { admin: false, spaces: [], see_accessories: true, see_inventory: ["home"] },
+    user1: { admin: false, spaces: [], audit_spaces: ["home"], see_accessories: true, see_inventory: ["home"] },
     user2: { admin: false, spaces: ["user2"], see_accessories: false, see_inventory: ["user2"] },
   };
   state.profiles = PROFILES;
@@ -193,13 +193,13 @@ class ShellUiTests(unittest.TestCase):
           syncShell("library");
           assert(!nav.querySelector(".nav-more").classList.contains("is-current"));
 
-          // A home reader can shop, but only collection editors can audit.
+          // A second household participant can open Audit without collection editing.
           as("user1");
           drawShell(); await flush();
           assert.equal(document.getElementById("menu-settings").hidden, true);
           same(labels(document.getElementById("more-list")), destinations);
           assert(labels(nav).includes("Shopping"));
-          assert(!labels(nav).includes("Audit") && !labels(bar).includes("Audit"));
+          assert(labels(nav).includes("Audit") && labels(bar).includes("Audit"));
           // User2 (his own space) keeps Wishlist and Help in More.
           as("user2");
           state.may = { ...state.may, see_inventory: ["home", "user2"], see_home_records: false };

@@ -5,9 +5,8 @@ the printings it may be. Imported when first needed, by feature_routes.dispatch.
 
 The body is {"profile", "space"?, "photo", "audit"?}: photo is the picture's base64 bytes, a JPEG or PNG of
 at most 4 MiB (the page shrinks a phone's photo on a canvas to at most 2000 pixels on its long side
-and sends it as a JPEG, decklab/design/scanning-spike.md). It needs collection.edit on the space
-(guard.require_space_write, as the Collection page's other edits and its import: only the space's
-collector, with no admin override), so the
+and sends it as a JPEG, decklab/design/scanning-spike.md). An audit needs cards.audit on the
+space. Intake needs collection.edit, as its import does. For both modes the
 refusal for anyone else is the same 403 a hidden collection gets, before the photo is looked at.
 
 The photo is written to a temporary folder only while OCR reads its title and collector details
@@ -157,7 +156,8 @@ def scan_photo(body):
     data = _parse_body(body, MAX_SCAN_BODY)
     profile = _writer(data)
     space = space_param(data.get("space"))
-    guard.require_space_write(profile, "collection.edit", space)
+    action = "cards.audit" if data.get("audit") is True else "collection.edit"
+    guard.require_space_write(profile, action, space)
     _keys(data, ("profile", "photo"), ("space", "audit"))
     audit = _flag(data, "audit")
     photo, ext = _photo(data["photo"])

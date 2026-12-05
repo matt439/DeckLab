@@ -225,26 +225,49 @@ class InventoryRuleTests(unittest.TestCase):
 
 class SummaryTests(unittest.TestCase):
 
+    def test_household_participants_audit_their_shared_cards_and_own_boxes_only(self):
+        for profile in (USER1, MATT, USER2):
+            own = profile["space"]
+            for space in SPACES:
+                self.assertEqual(permissions.can(profile, "cards.audit", space), own == space)
+        self.assertFalse(permissions.can(None, "cards.audit", "home"))
+        self.assertFalse(permissions.can({**USER2, "role": "admin"}, "cards.audit", "home"))
+        self.assertFalse(permissions.can(USER1, "deck.edit", deck()))
+        for action in permissions.SPACE_ACTIONS:
+            self.assertFalse(permissions.can(USER1, action, "home"))
+
+    def test_legacy_and_incomplete_home_rosters_require_one_resolved_collector(self):
+        older = [{"id": "a", "name": "First", "plays_as": "user"},
+                 {"id": "b", "name": "Second", "plays_as": "wife"}]
+        for access in (False, True):
+            for person in profiles.parse(older, access=access):
+                self.assertTrue(permissions.can(person, "cards.audit", "home"))
+        # Unknown and duplicate home identities must not turn a read-only roster into a writer.
+        for failed in ([{"id": "a", "name": "One"}, {"id": "b", "name": "Two", "shared_audits": True}],
+                       older + [{"id": "a", "name": "Duplicate"}]):
+            for person in profiles.parse(failed):
+                self.assertEqual(permissions.summary(person, space_ids=SPACES)["audit_spaces"], [])
+
     def test_what_each_profile_may_change(self):
         # An admin's rights are his own space's only (E10-S29), with home's records.
         matts = {"admin": True, "runs": True, "accessories": True, "receipts": True, "products": True,
                  "orders": True, "see_accessories": True, "accessory_owners": ["home"],
                  "accessory_readers": ["home"], "visibility": [],
                  "see_inventory": ["home"], "see_home_records": True,
-                 "spaces": ["home"], "deck_spaces": ["home"], "home_player": None,
+                 "spaces": ["home"], "audit_spaces": ["home"], "deck_spaces": ["home"], "home_player": None,
                  "create": [{"space": "home", "player": None}]}
         self.assertEqual(permissions.summary(MATT, space_ids=SPACES), matts)
         self.assertEqual(permissions.summary(MATT, script=True, space_ids=SPACES), matts)
         self.assertEqual(permissions.summary(None, script=True, space_ids=SPACES),
                          {**matts, "accessory_owners": None, "accessory_readers": None, "see_inventory": None, "spaces": SPACES,
-                          "deck_spaces": SPACES, "create": [{"space": s, "player": None} for s in SPACES]})
+                          "audit_spaces": SPACES, "deck_spaces": SPACES, "create": [{"space": s, "player": None} for s in SPACES]})
         member = {"admin": False, "runs": True, "accessories": False, "receipts": False, "products": False,
                   "orders": False, "accessory_owners": [], "accessory_readers": [], "visibility": [], "see_home_records": False}
         self.assertEqual(permissions.summary(USER1, space_ids=SPACES),
                          {**member, "see_inventory": ["home"], "see_accessories": False, "see_home_records": True,
-                          "spaces": [], "deck_spaces": [], "home_player": None, "create": []})
+                          "spaces": [], "audit_spaces": ["home"], "deck_spaces": [], "home_player": None, "create": []})
         mine = {"accessories": True, "see_accessories": True, "accessory_owners": ["user2"],
-                "accessory_readers": ["user2"]}         # a member's own kit (E8-S25)
+                "accessory_readers": ["user2"], "audit_spaces": ["user2"]}
         self.assertEqual(permissions.summary(USER2, space_ids=SPACES),
                          {**member, **mine, "see_inventory": ["user2"], "spaces": ["user2"],
                           "deck_spaces": ["user2"], "home_player": None,
@@ -256,7 +279,7 @@ class SummaryTests(unittest.TestCase):
                           "create": [{"space": "user2", "player": None}]})
         self.assertEqual(permissions.summary(None, space_ids=SPACES),
                          {**member, "see_accessories": False, "see_inventory": [], "spaces": [], "deck_spaces": [],
-                          "home_player": None, "create": []})
+                          "audit_spaces": [], "home_player": None, "create": []})
         # A profile named at home gets the same answer as through the tunnel (E10-S03).
         for who in (MATT, USER1, USER2, USER3):
             with self.subTest(who=who["id"]):

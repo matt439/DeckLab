@@ -66,7 +66,7 @@ def decks_index():
     A built ordinary deck also has "assembled": its saved physical main/sideboard
     counts and the real Planned cards still outside that build (assembly_intent.project).
     A readable ordinary built deck has "box_check": {checked_on: ISO date or None}
-    for the collector. None means no reliable date
+    for its collection's auditors. None means no reliable date
     was recorded; it makes no claim about whether the physical box was checked.
 
     missing, on_the_way, availability_confirmed, assembled and tokens are left out of a
@@ -173,7 +173,7 @@ def _assembled_view(summary, p, warnings, *, deck=None, result=None, check_date=
         # Reuse this already parsed request-snapshot record; public inventory or
         # public decks alone never publish the historical physical-check date.
         if check_date and deck is not None and deck.kind in decks.KINDS and deck.status == "built" \
-                and guard.allowed(guard.viewer(), "collection.edit", deck.space):
+                and guard.allowed(guard.viewer(), "cards.audit", deck.space):
             from decklab.lib.decks import boxcheck
             summary["box_check"] = {"checked_on": boxcheck.checked_on(deck)}
         from .assembly_intent import project
@@ -731,7 +731,7 @@ def deck_view(deck_id, version="target", omit=()):
         if sheet is not None:
             answer["scan_audit"] = sheet
         answer.update(owned=owned, tokens=with_peaks(_view_tokens(summary, version, sections, info), summary, sections))
-        if deck_file is not None and guard.allowed(guard.viewer(), "collection.edit", space):
+        if deck_file is not None and guard.allowed(guard.viewer(), "cards.audit", space):
             from decklab.lib.decks import boxcheck
             answer["box_checked_on"] = boxcheck.checked_on(deck_file)
         from .assembly_standins import project, project_packed

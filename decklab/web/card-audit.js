@@ -2,6 +2,31 @@
 "use strict";
 
 const CARD_AUDIT_TEMPORARY = "Closing clears the counted cards and this difference report.";
+let auditChoiceGroup = 0;
+
+/** One physical difference, with an independent, keyboard-operable choice for its saved value. */
+function auditDifferenceChoice({label, detail, current, scanned, selected, onChoose, disabledReason, counted = false}) {
+  const group = "audit-difference-" + ++auditChoiceGroup;
+  const source = counted ? "counted" : "scanned";
+  function option(key, action, value, disabled = false) {
+    const input = el("input", {type: "radio", name: group, value: key, checked: selected === key, disabled,
+      "aria-describedby": disabled ? group + "-reason" : null,
+      onchange: () => { if (input.checked && !input.disabled) onChoose(key); }});
+    return el("label", {class: "audit-difference-option"}, input,
+      el("span", {}, action, " ", el("strong", {text: typeof value === "number" ? num(value) : value})));
+  }
+  let delta;
+  if (Number.isSafeInteger(current) && Number.isSafeInteger(scanned) && current !== scanned) {
+    delta = num(Math.abs(scanned - current)) + (scanned > current ? " more " : " fewer ") + source;
+  }
+  const description = detail || delta ? group + "-detail" : null;
+  return el("fieldset", {class: "audit-difference", "aria-describedby": description},
+    el("legend", {text: label}),
+    description ? el("p", {id: description, class: "sub audit-difference-detail"}, detail, detail && delta ? " · " : "", delta) : null,
+    el("div", {class: "audit-difference-options"},
+      option("current", "Keep current", current), option("scanned", "Accept " + source, scanned, Boolean(disabledReason))),
+    disabledReason ? el("p", {id: group + "-reason", class: "sub", text: disabledReason}) : null);
+}
 
 function cardAuditLabel(row, mode) {
   if (row.manualLabel) return row.manualLabel;

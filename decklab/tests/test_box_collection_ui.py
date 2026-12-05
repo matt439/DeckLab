@@ -97,7 +97,7 @@ class BoxCollectionUiTests(unittest.TestCase):
     def test_cancel_other_profile_wrong_route_and_second_arrival_discard_memory(self):
         self.run_js(r'''
           for(const mode of ['profile','route','second','space']){
-            state.profile={id:'matt',name:'Matt',role:'admin',space:'home'};state.may=null;boxCollectionNavigate(difference());routeToken++;
+            state.profile={id:'matt',name:'Matt',role:'admin',space:'home',collector:true};state.may=null;boxCollectionNavigate(difference());routeToken++;
             if(mode==='profile')state.profile={...state.profile,id:'user1'};if(mode==='route')location.hash='#/library';
             if(mode==='space')state.profile={...state.profile,space:'user2'};
             boxCollectionRoute(mode==='route'?'library':'collection',routeToken);if(mode==='second')boxCollectionRoute('collection',routeToken+1);
@@ -108,7 +108,7 @@ class BoxCollectionUiTests(unittest.TestCase):
     def test_owner_guards_stop_after_each_read_without_late_rows_or_extra_lookups(self):
         self.run_js(r'''
           for(const stage of [0,1,2])for(const mode of ['profile','route','hash','root']){
-            colCloseSheets();state.profile={id:'matt',name:'Matt',role:'admin',space:'home'};state.may=null;let finish;
+            colCloseSheets();state.profile={id:'matt',name:'Matt',role:'admin',space:'home',collector:true};state.may=null;let finish;
             installReads(path=>{const position=reads.length-1;if(position===stage)return new Promise(done=>{finish=done;});
               return position===0?{id:'casual/a',sha256:sourceHash}:position===1?rowReply():prints();});
             const cv=await arrive();const previous=cv.rows;if(mode==='profile')state.profile={...state.profile,id:'user1'};
@@ -161,7 +161,7 @@ class BoxCollectionUiTests(unittest.TestCase):
     def test_editor_printing_read_ignores_a_late_route_or_profile_change(self):
         self.run_js(r'''
           for(const mode of ['route','profile']){
-            colCloseSheets();state.profile={id:'matt',name:'Matt',role:'admin',space:'home'};state.may=null;installReads();await arrive();
+            colCloseSheets();state.profile={id:'matt',name:'Matt',role:'admin',space:'home',collector:true};state.may=null;installReads();await arrive();
             let finish;api=async()=>new Promise(done=>finish=done);button(chooser().dialog,'Add another printing').click();const ctx=editCtx;
             if(mode==='route')location.hash='#/library';else state.profile={...state.profile,id:'user1'};
             finish(prints());await settle();assert.equal(ctx.printings.length,0);assert.equal(ctx.chosen,-1);writeReplies();ctx.inputs.quantity.value='4';await saveCollectionSheet(ctx);assert.equal(writes.length,0);
@@ -171,7 +171,8 @@ class BoxCollectionUiTests(unittest.TestCase):
     def test_recorded_date_can_still_hand_off_its_current_source_without_resaving(self):
         self.run_js(r'''
           const {sheet}=await openBox();allFound(sheet);found(sheet,2,'1');reviewButton(sheet).click();writes=[];
-          apiWrite=async(path,body)=>{writes.push([path,body]);return boxAnswer({missing:[{section:'Deck',kind:'card',name:'Recorded Elf',for:null,quantity:1}],found_cards:28});};
+          assert(!dateButton(sheet));selectCount(sheet.dialog,'Main deck','Recorded Elf','current');
+          apiWrite=async(path,body)=>{writes.push([path,body]);return boxAnswer();};
           dateButton(sheet).click();await settle();assert(button(sheet.dialog,'Done'));repairs(sheet)[0].click();assert.equal(location.hash,'#/collection');
           assert.equal(boxCollectionHandoff.difference.deck_sha256,'c'.repeat(64));assert.equal(writes.length,1);assert.equal(writes[0][0],'/api/deck/box-check');
         ''')
@@ -237,7 +238,7 @@ class BoxCollectionUiTests(unittest.TestCase):
 
     def test_ordinary_collection_add_keeps_original_default_printing_quantity_and_merge_path(self):
         self.run_js(r'''
-          state.profile={id:'matt',name:'Matt',role:'admin',space:'home'};state.may=null;location.hash='#/collection';clear(main);
+          state.profile={id:'matt',name:'Matt',role:'admin',space:'home',collector:true};state.may=null;location.hash='#/collection';clear(main);
           const cv=drawCollectionRows(rowReply(),'home',routeToken);api=async()=>prints('Recorded Elf',{printings:[prints().printings[0]]});
           const ctx=openCollectionSheet(cv,null,{name:'Recorded Elf'});await settle();assert.equal(ctx.inputs.quantity.value,'1');assert.equal(ctx.chosen,0);
           writeReplies();await saveCollectionSheet(ctx);assert.equal(writes.length,1);assert.equal(writes[0][1].row.quantity,1);assert.equal(writes[0][1].action,'add');
@@ -245,7 +246,7 @@ class BoxCollectionUiTests(unittest.TestCase):
 
     def test_anonymous_and_malformed_differences_never_create_a_lookup_receipt(self):
         self.run_js(r'''
-          state.profile={id:'matt',name:'Matt',role:'admin',space:'home'};state.may=null;const deck={id:'casual/a',title:'Elves'},evidence={meta:boxMeta()};
+          state.profile={id:'matt',name:'Matt',role:'admin',space:'home',collector:true};state.may=null;const deck={id:'casual/a',title:'Elves'},evidence={meta:boxMeta()};
           for(const change of [{name:null,kind:'marker',for:'Represented spell'},{name:'Bad\nName'},{quantity:0},{quantity:10000},{section:'Unknown'},{kind:'card',for:'Target'}])
             assert.equal(boxCollectionDifference(deck,evidence,{section:'Deck',kind:'card',name:'Recorded Elf',for:null,quantity:1,...change},'missing'),null);
           assert.equal(boxCollectionDifference(deck,evidence,{section:'Deck',kind:'marker',name:'Physical card',for:'Represented spell',quantity:1},'missing').name,'Physical card');
@@ -254,7 +255,7 @@ class BoxCollectionUiTests(unittest.TestCase):
     def test_sheet_navigation_waits_exact_back_landing_and_discards_unrelated_destinations(self):
         self.run_js(r'''
           for(const mode of ['valid','wrong-position','new-route','profile']){
-            closeAssemblySheets();clear(main);state.profile={id:'matt',name:'Matt',role:'admin',space:'home'};state.may=null;location.hash='#/assembly';
+            closeAssemblySheets();clear(main);state.profile={id:'matt',name:'Matt',role:'admin',space:'home',collector:true};state.may=null;location.hash='#/assembly';
             const entries=[{hash:location.hash,state:{pos:0}}],queue=[];let at=0;history.state=entries[0].state;
             history.pushState=(value,unused,url)=>{entries.push({state:value,hash:url||location.hash});at++;history.state=value;};
             history.replaceState=(value,unused,url)=>{history.state=value;entries[at]={state:value,hash:url||location.hash};if(url)location.hash=url;};

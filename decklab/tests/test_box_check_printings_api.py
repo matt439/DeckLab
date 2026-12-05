@@ -34,6 +34,18 @@ class BoxCheckPrintingsTests(base.BoxCheckCase):
                          [("FDN 227", 4, 0), ("M19 314", 4, 0)])
         self.assertTrue(all(isinstance(o["set_name"], str) for o in elf["options"]))
 
+    def test_audit_keeps_single_and_missing_owned_printings_out_of_hand_picker(self):
+        meta = self.offer()["box_check"]
+        self.assertNotIn(ELF, meta["audit_printings"])
+        self.assertNotIn(MYSTIC, meta["printings"])
+        (single,) = meta["audit_printings"][MYSTIC]["options"]
+        self.assertEqual((single["set"], single["collector_number"], single["finish"], single["free"]),
+                         ("cmm", "648", "nonfoil", 8))
+        self.cards_csv("collection.csv", (ELF, "fdn", "227", "nonfoil", 4))
+        empty = self.offer()["box_check"]["audit_printings"][MYSTIC]
+        self.assertEqual(empty["options"], [])
+        self.assertGreater(empty["held"], 0)
+
     def test_printings_save_with_the_date_in_one_save(self):
         before = self.record().sha256
         answer = self.save(printings={ELF: [

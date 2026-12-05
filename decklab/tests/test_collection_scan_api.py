@@ -215,6 +215,18 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertEqual(self.read, [])
         self.assertEqual(self.writes, [])
 
+    def test_second_household_profile_may_read_a_photo_only_as_an_own_space_audit(self):
+        with self.as_("user1"):
+            self.assertApiError(403, self.scan, profile="user1", audit=False)
+            self.assertApiError(403, self.scan, "user2", "user1", audit=True)
+            self.assertEqual(self.read, [])
+            answer = self.scan(profile="user1", audit=True)
+        self.assertTrue(answer["ok"])
+        self.assertEqual(answer["space"], "home")
+        self.assertEqual(answer["proposals"][0]["name"], "Llanowar Elves")
+        self.assertIsNone(answer["proposals"][0]["owned"])
+        self.assertEqual(self.writes, [])
+
     def test_an_engine_that_cant_read_is_a_plain_sentence_and_no_proposals(self):
         self.lines = scan.OcrMissing(scan.NOT_SET_UP, detail="Tesseract isn't installed.")
         answer = self.scan()

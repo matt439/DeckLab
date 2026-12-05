@@ -79,6 +79,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
 from . import dice_rules, paths, rules
@@ -924,7 +925,8 @@ class FileInventory:
 
     def load(self):
         """The files as they are now."""
-        return build(self._files()).replace(root=str(self.root))
+        with self._lock:
+            return build(self._files()).replace(root=str(self.root))
 
     @staticmethod
     def from_git(rev="HEAD", repo=None, decks=False):
@@ -968,6 +970,26 @@ class FileInventory:
         return True
 
     # -------------------------------------------------------- writing
+
+    @contextmanager
+    def audit_holdings(self, review, message):
+        """Keep a fixture's file writes and its in-memory audit evidence together."""
+        with self._lock:
+            raw = self._files()
+            before = build(raw).replace(root=str(self.root))
+            summary, after = review(before)
+            writes = self._writes(raw, before, after, ()) if after is not None else {}
+            written = []
+            try:
+                for rel, pair in writes.items():
+                    self._write_plain(message, {rel: pair})
+                    written.append(rel)
+                yield summary
+            except BaseException:
+                for rel in reversed(written):
+                    old, new = writes[rel]
+                    self._write_plain(message, {rel: (new, old)})
+                raise
 
     def apply(self, op, actor, message, reason=None, expected_revision=None):
         """Run op on the files as they are now and write what it changed (inventory.apply's

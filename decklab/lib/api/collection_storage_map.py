@@ -5,11 +5,11 @@ import re
 from decklab.lib import cards, decks, inventory, state, storage_setting
 from decklab.lib.state import collection_audits as audits
 
-from . import collection_storage_sections as sections, guard
+from . import collection_storage_reconcile as reconcile, collection_storage_sections as sections, guard
 from .carddata import _require_cards
 from .collection import scan_flag, space_choices, space_param
 from .collection_edit import FINISHES, _picture_key, _printing_problem
-from .common import NUMBER_RE, SET_RE, ApiError, _keys, _parse_body, state_errors
+from .common import NUMBER_RE, SET_RE, ApiError, _flag, _keys, _parse_body, state_errors
 from .settings import _web_actor, _writer
 
 MAX_BODY = 3 * 1024 * 1024
@@ -25,8 +25,8 @@ _UNLISTED = "Choose an exact paper card printing and finish for each named unlis
 
 
 def _private(space, profile):
-    # The storage map and physical audit evidence stay private when a collection is published.
-    if not guard.allowed(profile, "collection.edit", space) or not guard.sees_inventory(space, profile):
+    # Household participants share the home count. Publishing a collection does not publish its audits.
+    if not guard.allowed(profile, "cards.audit", space) or not guard.sees_inventory(space, profile):
         raise ApiError(403, guard.COLLECTION_HIDDEN)
 
 
@@ -68,6 +68,11 @@ def _historical_differences(differences, rows):
             for row in differences]
 
 
+def _decision_key(row, index):
+    # Old records can identify only a display row. Its position is bound to this audit revision.
+    return row.get("key") or f"legacy-{index}"
+
+
 def _public(space, section, saved, *, detail=False, fresh=True):
     answer = {key: value for key, value in section.items() if key != "rows"}
     if saved is None:
@@ -78,18 +83,26 @@ def _public(space, section, saved, *, detail=False, fresh=True):
     audit["current"] = saved["digest"] == _digest(space, section) if comparable else None
     if audit["current"]:
         audit["estimated"] = any(row["estimated"] for row in section["rows"])
-    audit["needs_review"] = bool(saved["mismatch_rows"] or saved["extra"])
+    unidentified = saved["extra"] - audits.identified_extra(saved["differences"])
+    unidentified_choice = next((row["choice"] for row in saved["differences"] if row.get("key") == audits.UNIDENTIFIED), None)
+    audit["needs_review"] = bool((unidentified and not unidentified_choice)
+                                 or any(not row.get("choice") for row in saved["differences"]))
     if detail:
-        differences = saved["differences"]
-        audit["differences"] = _historical_differences(differences, section["rows"]) if comparable else differences
-        audit["unidentified_extra"] = saved["extra"] - audits.identified_extra(differences)
+        differences = [row for row in saved["differences"] if row.get("key") != audits.UNIDENTIFIED]
+        differences = _historical_differences(differences, section["rows"]) if comparable else differences
+        audit["differences"] = [{**row, "decision_key": _decision_key(row, i)} if "key" not in row and audit["current"]
+                                else row for i, row in enumerate(differences)]
+        audit["unidentified_extra"] = unidentified
+        if unidentified_choice:
+            audit["unidentified_choice"] = unidentified_choice
     return {**answer, "audit": audit}
 
 
 def view(space=None, section=None):
     """GET /api/collection/storage-map, with an optional section ID for the count sheet."""
     space = space_param(space)
-    _private(space, guard.viewer())
+    viewer = guard.viewer()
+    _private(space, viewer)
     ident = _section_id(section) if section is not None else None
     with state_errors(), nullcontext() if inventory.is_pinned() else inventory.pinned():
         saved = state.store().collection_audits(space)
@@ -98,7 +111,9 @@ def view(space=None, section=None):
         ready = saved["ready"] and setup["ready"]
         stale = inventory.pinned_stale()
     fresh = setup["ready"] and not stale
-    result = {"space": space, "spaces": space_choices(), "editable": True, "ready": ready and not stale}
+    # The page uses editable for collection and storage setup controls, independently of audit writes.
+    result = {"space": space, "spaces": space_choices(), "editable": guard.allowed(viewer, "collection.edit", space),
+              "can_audit": True, "ready": ready and not stale}
     if not ready:
         result["message"] = "Deck Lab's database needs updating before you can record an audit."
     elif stale:
@@ -113,10 +128,11 @@ def view(space=None, section=None):
         return result
     selected = _section(found, ident)
     summary = saved["sections"].get(ident)
-    editable = result["ready"] and selected["auditable"]
+    recordable = result["ready"] and selected["auditable"]
     version = summary["revision"] if summary else 0
     result.update(section=_public(space, selected, summary, detail=True, fresh=fresh), rows=selected["rows"],
-                  editable=editable, expect=f"{version}:{_digest(space, selected)}" if editable else None)
+                  editable=result["editable"] and recordable, can_reconcile=recordable,
+                  expect=f"{version}:{_digest(space, selected)}" if recordable else None)
     # The comparison needs fresh loose counts. Only recording an audit needs its history table.
     if fresh and selected["auditable"]:
         result["scan"] = scan_flag()
@@ -192,40 +208,155 @@ def _count_result(selected, counts, extra, unlisted, digest):
             "differences": differences}
 
 
+def _observations(data):
+    counts, extra = data["counts"], data["extra"]
+    if not isinstance(counts, dict) or not _number(extra) or not all(_number(count) for count in counts.values()):
+        raise ApiError(400, "Enter observed counts as whole numbers of zero or more.")
+    return counts, extra, _unlisted(data.get("unlisted", []))
+
+
+def _selected_section(snapshot, setup, space, ident, *, retain):
+    if not setup["ready"]:
+        raise audits.MissingSchema(audits.MIGRATE)
+    if snapshot.stale:
+        raise state.Conflict("Reload the storage section when the current collection is available.")
+    with inventory.pinned(snapshot):
+        found, _ = sections.build(space, setup, {ident} if retain else ())
+    return _section(found, ident, stale=True)
+
+
+def _choices(value):
+    if not isinstance(value, dict) or any(not isinstance(v, str) or v not in ("current", "scanned")
+                                          for v in value.values()):
+        raise ApiError(400, "Choose the current or scanned count for each difference you want to resolve.")
+    return value
+
+
+def _choice_receipt(profile, space, ident, expect, saved, summary, choices, options, snapshot):
+    # If a reviewed removal also removes row details, a subsequent metadata edit must require a new review.
+    scanned = {key for key, value in choices.items() if value == "scanned"}
+    affected = []
+    if scanned:
+        for row in snapshot.collection(space).rows:
+            if _picture_key(row) in scanned:
+                affected.append(row.as_dict())
+        for row in snapshot.token_set(space).rows:
+            if audits.token_key(row) in scanned:
+                affected.append(row.as_dict())
+    return sections.digest([1, profile["id"], space, ident, expect, saved, summary, choices,
+                            {key: options[key] for key in choices}, affected])
+
+
+def _review_options(snapshot, space, setup, selected, summary, choices):
+    differences = summary["differences"]
+    remaining = [row for row in differences if "choice" not in row]
+    options = reconcile.review_options(snapshot, space, setup, selected, remaining)
+    unknown = summary["extra"] - audits.identified_extra(differences)
+    if unknown and not any(row.get("key") == audits.UNIDENTIFIED for row in differences):
+        options[audits.UNIDENTIFIED] = {
+            "owned": None, "next_owned": None,
+            "blocked": "Identify these cards by printing and finish in a new count before changing owned copies."}
+    for index, row in enumerate(differences):
+        if not row.get("key") and not row.get("choice"):
+            options[_decision_key(row, index)] = {
+                "owned": None, "next_owned": None,
+                "blocked": "This older count did not identify the physical printing. Recount this row to change its owned copies."}
+    if choices.keys() - options.keys():
+        raise ApiError(400, "Choose only unresolved differences from this audit.")
+    for key, choice in choices.items():
+        if choice == "scanned" and options[key]["blocked"]:
+            raise ApiError(409, options[key]["blocked"])
+    return options, remaining
+
+
+def _save_choices(summary, choices):
+    differences = summary["differences"]
+    unknown = summary["extra"] - audits.identified_extra(differences)
+    summary["differences"] = [{**row, "choice": choices[_decision_key(row, i)]} if _decision_key(row, i) in choices else row
+                              for i, row in enumerate(differences)]
+    if audits.UNIDENTIFIED in choices:
+        summary["differences"].append({"key": audits.UNIDENTIFIED, "name": "Unidentified copies",
+                                       "set": "", "collector_number": "", "finish": "",
+                                       "expected": 0, "observed": unknown, "choice": "current"})
+        summary["mismatch_rows"] += 1
+
+
 def record(body):
-    """POST /api/collection/storage-map records observations only after checking the current section."""
+    """Preview or record a section count and the individual differences the collector has resolved."""
     data = _parse_body(body, MAX_BODY)
     profile = _writer(data)
     space = space_param(data.get("space"))
     _private(space, profile)
-    _keys(data, ("profile", "section", "expect", "counts", "extra"), ("space", "unlisted"))
+    prior = _flag(data, "saved")
+    preview = _flag(data, "preview")
+    required = ("profile", "section", "expect") + (() if prior else ("counts", "extra"))
+    optional = ("space", "saved", "decisions", "receipt", "preview") + (() if prior else ("unlisted",))
+    _keys(data, required, optional)
     ident = _section_id(data["section"])
     expect = _EXPECT.fullmatch(data["expect"]) if isinstance(data["expect"], str) else None
     if not expect:
         raise ApiError(400, "Open the section again before recording its count.")
-    counts, extra = data["counts"], data["extra"]
-    if not isinstance(counts, dict) or not _number(extra) or not all(_number(count) for count in counts.values()):
-        raise ApiError(400, "Enter observed counts as whole numbers of zero or more.")
-    unlisted = _unlisted(data.get("unlisted", []))
-
+    version = int(expect[1])
+    choices = _choices(data.get("decisions", {}))
+    if prior and not preview and not choices:
+        raise ApiError(400, "Choose a difference to resolve.")
+    if choices and not preview and (not isinstance(data.get("receipt"), str) or not _ID.fullmatch(data["receipt"])):
+        raise ApiError(400, "Preview your choices before saving them.")
+    observations = None if prior else _observations(data)
     selected = None
+    plan = None
 
-    def review(snapshot, setup):
-        nonlocal selected
-        if not setup["ready"]:
-            raise audits.MissingSchema(audits.MIGRATE)
-        with inventory.pinned(snapshot):
-            found, _ = sections.build(space, setup, {ident} if int(expect[1]) > 0 else ())
-        selected = _section(found, ident, stale=True)
+    def review(snapshot, setup, previous=None):
+        nonlocal selected, plan
+        selected = _selected_section(snapshot, setup, space, ident, retain=version > 0)
         current = _digest(space, selected)
         if not selected["auditable"] or current != expect[2]:
             raise state.Conflict(_STALE)
-        return _count_result(selected, counts, extra, unlisted, current)
+        if prior:
+            if previous is None or previous["digest"] != current:
+                raise state.Conflict("This saved count is out of date. Count the section again before applying choices.")
+            summary = {key: previous[key] for key in audits.SUMMARY}
+            summary["differences"] = _historical_differences(summary["differences"], selected["rows"])
+        else:
+            summary = _count_result(selected, *observations, current)
+        if not preview and not choices:
+            return summary
+
+        options, remaining = _review_options(snapshot, space, setup, selected, summary, choices)
+        receipt = _choice_receipt(profile, space, ident, data["expect"], prior, summary, choices, options, snapshot)
+        if not preview and receipt != data["receipt"]:
+            raise state.Conflict("The reviewed collection changes have changed. Preview your choices again.")
+
+        updated = reconcile.apply_choices(snapshot, space, setup, selected, remaining, choices)
+        if preview:
+            plan = {"section_id": ident, "expect": data["expect"], "options": options, "receipt": receipt}
+            return
+        if "scanned" in choices.values():
+            selected = _selected_section(updated.replace(revision=snapshot.revision + inventory.PREVIEW),
+                                         setup, space, ident, retain=True)
+            summary["digest"] = _digest(space, selected)
+        _save_choices(summary, choices)
+        return summary, updated
 
     with state_errors():
         try:
-            saved = state.store().collection_audit_record(space, ident, int(expect[1]), review, _web_actor(profile),
-                                                          "Record a collection storage audit")
+            store = state.store()
+            if preview:
+                saved = store.collection_audits(space)
+                if not saved["ready"]:
+                    raise audits.MissingSchema(audits.MIGRATE)
+                previous = saved["sections"].get(ident)
+                if (previous["revision"] if previous else 0) != version:
+                    raise state.Conflict(audits.CHANGED)
+                review(inventory.current(), storage_setting.read(space, seed=False), previous)
+                return plan
+            args = (space, ident, version, review, _web_actor(profile))
+            if choices:
+                saved = store.collection_audit_record(*args, "Reconcile a collection storage audit",
+                                                      reconcile=True, resolve_saved=prior)
+            else:
+                saved = store.collection_audit_record(*args, "Record a collection storage audit")
         except audits.MissingSchema:
             raise ApiError(409, audits.MIGRATE, reason="migration") from None
-    return {"section": _public(space, selected, saved, detail=True), "expect": f"{saved['revision']}:{saved['digest']}"}
+    return {"section": _public(space, selected, saved, detail=True), "rows": selected["rows"],
+            "expect": f"{saved['revision']}:{saved['digest']}"}

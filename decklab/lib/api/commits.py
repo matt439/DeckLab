@@ -55,7 +55,7 @@ def _source(path):
     return path.relative_to(config.REPO).as_posix() if path.is_relative_to(config.REPO) else path.name
 
 
-def _stored(deck_id, sha=None, viewer=False):
+def _stored(deck_id, sha=None, viewer=False, *, action="deck.edit"):
     """The inventory's Deck deck_id names (model.Deck), as the request's snapshot has it, which
     must still have sha256 sha when one is given: ApiError 409 (_conflict) when it doesn't or
     the deck is gone (404 for one that never existed), 500 when it can't be read. A deck viewer
@@ -64,7 +64,7 @@ def _stored(deck_id, sha=None, viewer=False):
     from .deck_aliases import reject_alias
     guard.require_sees_deck(deck_id, viewer)
     with common.state_errors():
-        reject_alias(deck_id, viewer)
+        reject_alias(deck_id, viewer, action=action)
         found = inventory.current().deck(deck_id)
     slug = deck_id.rsplit("/", 1)[-1]
     if found is None:

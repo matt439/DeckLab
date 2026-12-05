@@ -120,7 +120,7 @@ function deckAssemblySection(data) {
   const info = data.assembled || summary.assembled;
   const packed = info || summary.status === "built";
   if (!packed) return deckStandinsSection(data);
-  const review = info && canPackCollection(space);
+  const review = info && canAuditCollection(space);
   const checkAddress = review ? boxCheckAddress(summary.id, true) : null;
   const scanLink = review && data.scan_audit && space === ownSpace()
     ? el("a", { class: "btn", href: boxCheckAddress(summary.id, true, true), text: "Scan for differences" }) : null;

@@ -313,8 +313,8 @@ function deckBuildHref(data) {
 /** Keep packing beside Edit cards. Built decks go directly to the focused box review. */
 function deckBuildLink(data, primary) {
   const s = data.summary;
-  if (!deckPackingOffered(data)) return null;
   const built = s.status === "built";
+  if (!deckPackingOffered(data) && !(built && data.scan_audit && ownBoxDeck(s.id))) return null;
   if (built) return el("a", { class: "btn deck-build deck-review", href: deckBuildHref(data),
     text: "Review", "aria-label": "Review box", title: "Review box" });
   return el("a", { class: `btn${primary && !s.read_only ? " btn-primary" : ""} deck-build`,

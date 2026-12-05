@@ -25,6 +25,7 @@ class ProfileDiagnosticsPrivacyTests(roster.RosterTestCase):
                 for p in expected["profiles"]:
                     if p.get("space") == "home":
                         p["collector"] = False
+                        p.pop("shared_audits", None)
                 self.assertEqual(actual, expected)
                 serialized = json.dumps(actual)
                 for private in (*invalid.values(), "diagnostics", "invalid_id", "issues"):

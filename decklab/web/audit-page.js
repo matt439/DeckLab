@@ -5,9 +5,9 @@ function showCardAudits(token) {
   const root = el("div", { class: "audit-page" });
   clear($("#main")).append(root);
   add(root, pageHead({ title: routeH1("audit") }));
-  const permitted = () => routeVisible(routeFor("audit")) && canPackCollection();
+  const permitted = () => canAuditCollection();
   if (!permitted()) {
-    root.append(el("p", { class: "empty", text: "Auditing requires editing access to your collection." }));
+    root.append(el("p", { class: "empty", text: "Choose a profile with audit access to this collection." }));
     return afterRender();
   }
   const space = ownSpace(), profile = state.profile, hash = location.hash;
@@ -41,13 +41,14 @@ function showCardAudits(token) {
       .sort((a, b) => a.label.localeCompare(b.label)),
     address: id => boxCheckAddress(id, true, true),
   }, current);
-  root.append(el("p", {}, el("a", { href: "#/activity?kind=scans", text: "Review or undo a scan-to-add batch" })));
+  if ((state.may || deriveMay(profile)).spaces?.includes(space)) root.append(el("p", {}, el("a", {
+    href: "#/activity?kind=scans", text: "Review or undo a scan-to-add batch" })));
   afterRender();
   return Promise.all([storage, decks]);
 }
 
 function auditStorageSections(data, space) {
-  return data.space === space && data.editable === true ? data.sections || [] : [];
+  return data.space === space && (data.can_audit ?? data.editable) === true ? data.sections || [] : [];
 }
 
 function auditSectionName(row) {

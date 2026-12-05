@@ -20,6 +20,82 @@ class BoxCheckPrintingsUiTests(unittest.TestCase):
           const pick=(node,value)=>{node.value=value;node.fire('input');node.fire('change');};
         ''' + scenario)
 
+    def test_complete_printing_swap_is_offered_even_when_total_matches(self):
+        self.run_js(r'''
+          const name='Recorded Elf';
+          const fdn={set:'fdn',collector_number:'227',finish:'nonfoil',quantity:1};
+          const m19={set:'m19',collector_number:'314',finish:'foil',quantity:1};
+          const catalog = offers({[name]:{held:2,recorded:1,options:[
+            option('fdn','227',2,1),option('m19','314',2,0,'foil')]}});
+          const count=new Map([[name,2]]);
+          const evidence=new Map([[name,[
+            {section:'Deck',counted:1,printingSuggestions:[m19]},
+            {section:'Sideboard',counted:1,printingSuggestions:[fdn]}]]]);
+          const [diff]=boxAuditPrintingDifferences(catalog,evidence,{},count);
+          same(diff.currentLines,[fdn]);same(diff.scannedLines,[fdn,m19]);
+          assert(diff.current.includes('1 × printing unrecorded'));assert(diff.scanned.includes('M19 314 · Foil'));
+          const swapped = boxAuditPrintingDifferences(catalog,new Map([[name,[
+            {section:'Deck',counted:2,printingSuggestions:[{...m19,quantity:2}]}]]]),{},count);
+          assert.notEqual(swapped[0].key,diff.key);
+        ''')
+
+    def test_partial_unknown_or_unavailable_printings_preserve_saved_assignments(self):
+        self.run_js(r'''
+          const name='Recorded Elf',m19={set:'m19',collector_number:'314',finish:'nonfoil',quantity:1};
+          const compare = (rows,count) => boxAuditPrintingDifferences(offers(),new Map([[name,rows]]),{},new Map([[name,count]]));
+          const part = (counted,printingSuggestions) => ({section:'Deck',counted,printingSuggestions});
+          same(compare([part(1,[m19])],2),[]); // another physical copy was counted by hand
+          same(compare([part(2,[m19])],2),[]); // same section, name read but second footer missed
+          same(compare([part(1,[{...m19,finish:''}])],1),[]);
+          const [wrong]=compare([part(1,[{...m19,collector_number:'7'}])],1);
+          assert(wrong.disabledReason.includes('missing from the collection'));assert(wrong.scanned.includes('M19 7'));
+          const [reserved]=compare([part(2,[{...m19,quantity:2}])],2); // only one free
+          assert(reserved.disabledReason.includes('too few available'));assert(reserved.scanned.includes('2 × M19 314'));
+          same(compare([part(1,[{...m19,quantity:-1}])],1),[]);
+        ''')
+
+    def test_single_owned_edition_is_distinguished_from_recorded_and_wrong_finish(self):
+        self.run_js(r'''
+          const name='Recorded Elf';
+          const meta={printings:{},audit_printings:{[name]:{held:2,recorded:0,options:[option('fdn','227',2)]}}};
+          const allOffers=boxCheckPrintingOffers(meta,true);
+          same(boxCheckPrintingOffers(meta),{});
+          const compare=(set,number,finish,count)=>boxAuditPrintingDifferences(allOffers,new Map([[name,[{
+            section:'Deck',counted:2,printingSuggestions:[{set,collector_number:number,finish,quantity:count}]
+          }]]]),{},new Map([[name,2]]));
+          same(compare('fdn','227','nonfoil',2),[]);
+          const [other]=compare('m19','314','',1);
+          assert(other.current.includes('printing unrecorded (only owned printing: FDN 227 · Non-foil)'));
+          assert(other.scanned.includes('M19 314 · finish unconfirmed'));assert(other.scanned.includes('1 × printing unrecorded'));
+          assert(other.disabledReason);
+          const [foil]=compare('fdn','227','foil',2);
+          assert(foil.disabledReason);assert(foil.scanned.includes('2 × FDN 227 · Foil'));
+        ''')
+
+    def test_manual_printing_choice_overrides_observed_evidence_and_can_clear(self):
+        self.run_js(r'''
+          const name='Recorded Elf',fdn={set:'fdn',collector_number:'227',finish:'nonfoil',quantity:1},
+            m19={set:'m19',collector_number:'314',finish:'nonfoil',quantity:1};
+          const evidence=new Map([[name,[{section:'Deck',counted:1,printingSuggestions:[m19]}]]]);
+          const count=new Map([[name,1]]);
+          const [cleared]=boxAuditPrintingDifferences(offers(),evidence,{[name]:[]},count);
+          same(cleared.scannedLines,[]);assert(cleared.scanned.includes('printing unrecorded'));
+          same(boxAuditPrintingDifferences(offers(),evidence,{[name]:[fdn]},count),[]);
+          const [manual]=boxAuditPrintingDifferences(offers(),new Map(),{[name]:[m19]},count);
+          same(manual.scannedLines,[m19]);
+        ''')
+
+    def test_complete_extra_printing_can_be_accepted_for_collection_check_at_preview(self):
+        self.run_js(r'''
+          const name='Spare Elf',p={set:'m19',collector_number:'314',finish:'foil',quantity:1};
+          const diff=(p,count)=>boxAuditPrintingDifferences({},new Map([[name,[
+            {section:'Sideboard',counted:count,printingSuggestions:[p]}
+          ]]]),{},new Map([[name,count]]));
+          const [extra]=diff(p,1);
+          same(extra.currentLines,[]);same(extra.scannedLines,[p]);assert(!extra.disabledReason);
+          same(diff({...p,finish:''},1),[]);same(diff(p,2),[]);
+        ''')
+
     def test_sheet_is_wide_and_only_offered_cards_get_a_picker(self):
         self.run_js(r'''
           const {sheet}=await openPrintings();
@@ -51,9 +127,9 @@ class BoxCheckPrintingsUiTests(unittest.TestCase):
     def test_changed_choices_are_reviewed_then_sent_with_the_date(self):
         self.run_js(r'''
           const {sheet}=await openPrintings();pick(commander(sheet),'0');pick(elfCount(sheet,'FDN 227'),'1');pick(elfCount(sheet,'M19 314'),'1');
-          reviewed(sheet);const text=sheet.body.textContent;
+          reviewed(sheet);resolveAll(sheet.dialog,'scanned');const text=sheet.body.textContent;
           assert(text.includes('Printings to record'));assert(text.includes('Recorded commander: SLD 1'));assert(text.includes('Recorded Elf: FDN 227, M19 314'));
-          let body;apiWrite=async(path,payload)=>{body=payload;return boxAnswer({printings_changed:true});};dateButton(sheet).click();await settle();
+          let body;apiWrite=async(path,payload)=>{body=payload;return boxAnswer({printings_changed:true});};button(sheet.dialog,'Save printings and check date').click();await settle();
           same(body.printings,{'Recorded commander':[{set:'sld',collector_number:'1',finish:'nonfoil',quantity:1}],
             'Recorded Elf':[{set:'fdn',collector_number:'227',finish:'nonfoil',quantity:1},{set:'m19',collector_number:'314',finish:'nonfoil',quantity:1}]});
           assert(button(sheet.dialog,'Done'));assert(sheet.body.textContent.includes('the printings chosen were saved'));
@@ -62,8 +138,9 @@ class BoxCheckPrintingsUiTests(unittest.TestCase):
     def test_clearing_a_recorded_choice_sends_an_empty_list(self):
         self.run_js(r'''
           const {sheet}=await openPrintings();pick(elfCount(sheet,'FDN 227'),'0');reviewed(sheet);
+          selectCount(sheet.dialog,'Printings in box','Recorded Elf','scanned');
           assert(sheet.body.textContent.includes('Recorded Elf: not recorded'));
-          let body;apiWrite=async(path,payload)=>{body=payload;return boxAnswer({printings_changed:true});};dateButton(sheet).click();await settle();
+          let body;apiWrite=async(path,payload)=>{body=payload;return boxAnswer({printings_changed:true});};button(sheet.dialog,'Save printings and check date').click();await settle();
           same(body.printings,{'Recorded Elf':[]});
         ''')
 
@@ -80,12 +157,13 @@ class BoxCheckPrintingsUiTests(unittest.TestCase):
         self.run_js(r'''
           const {sheet}=await openPrintings();allFound(sheet);found(sheet,2,'1');
           pick(elfCount(sheet,'M19 314'),'1');reviewButton(sheet).click();
-          assert(dateButton(sheet).disabled);
-          assert(sheet.body.textContent.includes('Recorded Elf: printings chosen for 2 copies, found 1.'));
+          resolveAll(sheet.dialog,'scanned');
+          assert(button(sheet.dialog,'Preview chosen values').disabled);
+          assert(sheet.body.textContent.includes('Recorded Elf: printings chosen for 2 copies, selected 1.'));
           let writes=0;apiWrite=async()=>{writes++;throw Error('Should not write');};
-          dateButton(sheet).fire('click');assert.equal(writes,0);
+          button(sheet.dialog,'Preview chosen values').fire('click');assert.equal(writes,0);
           button(sheet.dialog,'Back to counts').click();extraCard(sheet,'Recorded Elf','1','Sideboard');
-          reviewButton(sheet).click();assert(!dateButton(sheet).disabled);
+          reviewButton(sheet).click();resolveAll(sheet.dialog,'scanned');assert(!button(sheet.dialog,'Preview corrected box').disabled);
         ''')
 
     def test_receipt_must_agree_about_printings(self):
@@ -94,7 +172,9 @@ class BoxCheckPrintingsUiTests(unittest.TestCase):
               [true,{printings_changed:'yes'},false],[true,{printings_changed:true,saved:true,checked_on:'2026-10-27'},true]]){
             const meta=boxMeta({printings:offers(),checked_on:'2026-10-27'}),current=await openBox(contents(),meta);
             if(change)pick(commander(current.sheet),'0');reviewed(current.sheet);
-            apiWrite=async()=>boxAnswer(answer);dateButton(current.sheet).click();await settle();
+            if(change)resolveAll(current.sheet.dialog,'scanned');
+            apiWrite=async()=>boxAnswer(answer);
+            (change?button(current.sheet.dialog,'Save printings and check date'):dateButton(current.sheet)).click();await settle();
             assert.equal(Boolean(button(current.sheet.dialog,'Done')),ok,JSON.stringify([change,answer]));
           }
         ''')
@@ -111,5 +191,6 @@ class BoxCheckPrintingsUiTests(unittest.TestCase):
           const select=commander(sheet);assert.equal(select.value,'0');reviewed(sheet);
           select.value='';select.fire('change');assert.equal(select.value,'0');
           button(sheet.dialog,'Back to counts').click();pick(select,'');reviewButton(sheet).click();
+          selectCount(sheet.dialog,'Printings in box','Recorded commander','scanned');
           assert(sheet.body.textContent.includes('Recorded commander: not recorded'));
         ''')

@@ -3,7 +3,7 @@ the phone's top bar and bottom tab bar with its More sheet, the shopping badge, 
 choice. core.js's routes table (ROUTES) says what each page is called, where it sits and who sees it.
 
   From 1000 px (the lab, and a phone on its side): a sticky 56 px top bar: the logo, round nav pills
-  Decks · Collection · Audit (collectors) · Shopping (a count of deliveries waiting) ·
+  Decks · Collection · Audit (own-space participants) · Shopping (a count of deliveries waiting) ·
   More ▾ (the rest), the page's section marked with aria-current on --accent-soft; a slot for the run activity (#shell-status: Forge's
   turning ring while a run plays), the global search (#global-search, global-search.js: E11-S31), then the avatar.
   Under 1000 px (casual: the phone, and the iPad in portrait; design/visual-design.md section 6 decision 5):

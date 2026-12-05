@@ -11,9 +11,15 @@ SETUP = r'''
     missing:[],extra:[],expected_cards:29,found_cards:28,...extra});
   const repairAnswer=extra=>({saved:true,id:'casual/a',revision:2,sha256:'c'.repeat(64),checked_on:'2026-10-27',recipe_sha256:'d'.repeat(64),
     result_sha256:'e'.repeat(64),freed:[],held:[],missing:[],extra:[],...extra});
-  const missingOne=async()=>{const made=await openBox();allFound(made.sheet);found(made.sheet,2,'1');reviewButton(made.sheet).click();return made;};
-  const previewButton=sheet=>sheet.body.querySelector('.box-repair-preview');
-  const repairSave=sheet=>sheet.body.querySelector('.box-repair-save');
+  const previewButton=sheet=>button(sheet.foot,'Preview corrected box')||null;
+  const repairSave=sheet=>button(sheet.foot,'Save corrected box')||null;
+  const missingOne=async()=>{
+    const made=await openBox(),sheet=made.sheet;
+    allFound(sheet);found(sheet,2,'1');reviewButton(sheet).click();
+    assert(!previewButton(sheet));assert(!repairSave(sheet));assert(!dateButton(sheet));
+    selectCount(sheet.dialog,'Main deck','Recorded Elf','scanned');
+    return made;
+  };
 '''
 
 
@@ -38,7 +44,7 @@ class BoxRepairUiTests(unittest.TestCase):
           assert.equal(calls[0][1].expect,'b'.repeat(64));assert.equal(calls[0][1].rows[2].quantity,1);
           for(const words of ['1 x Recorded Elf','Free for other decks again: 1 Recorded Elf','Now held by this deck: 2 Opt','1 more Opt',
             'Packed token cards stay as recorded: 1 Dog // Beast','Recheck exact printings for Recorded Elf'])assert(sheet.body.textContent.includes(words),words);
-          assert(repairSave(sheet));assert(dateButton(sheet));
+          assert(repairSave(sheet));assert(!dateButton(sheet));
         ''')
 
     def test_confirm_sends_the_previewed_result_then_offers_done(self):
@@ -47,7 +53,24 @@ class BoxRepairUiTests(unittest.TestCase):
           previewButton(sheet).click();await settle();repairSave(sheet).click();await settle();
           assert.equal(calls.length,2);assert.equal(calls[1].confirm,true);assert.equal(calls[1].result_sha256,'e'.repeat(64));
           assert(button(sheet.dialog,'Done'));assert(!dateButton(sheet));assert(sheet.body.textContent.includes('The recorded box now matches this check'));
-          assert(sheet.body.textContent.includes('The recorded box now matches this check'));
+        ''')
+
+    def test_mixed_hand_count_previews_and_saves_the_selected_quantities(self):
+        self.run_js(r'''
+          const {sheet}=await openBox();
+          allFound(sheet);found(sheet,2,'1');found(sheet,3,'21');reviewButton(sheet).click();
+          selectCount(sheet.dialog,'Main deck','Recorded Elf','scanned');
+          assert(!previewButton(sheet));assert(!dateButton(sheet));
+          selectCount(sheet.dialog,'Main deck','Forest','current');
+          const calls=[];
+          apiWrite=async(path,body)=>{calls.push([path,body]);return body.confirm?repairAnswer():repairPreview();};
+          previewButton(sheet).click();await settle();
+          const rows=observed();rows[2].quantity=1;
+          const payload={id:'casual/a',expect:'b'.repeat(64),recipe_sha256:'d'.repeat(64),rows,extras:[]};
+          same(calls,[['/api/deck/box-repair',payload]]);
+          repairSave(sheet).click();await settle();
+          same(calls[1],['/api/deck/box-repair',{...payload,confirm:true,result_sha256:'e'.repeat(64)}]);
+          assert(button(sheet.foot,'Done'));
         ''')
 
     def test_corrected_box_previews_and_saves_the_reviewed_printings(self):
@@ -62,6 +85,8 @@ class BoxRepairUiTests(unittest.TestCase):
           const printing = sheet.body.querySelector(`[aria-label="${elf}: copies of M19 314 in the box"]`);
           printing.value='1';printing.fire('input');
           reviewButton(sheet).click();
+          selectCount(sheet.dialog,'Main deck',elf,'scanned');
+          selectCount(sheet.dialog,'Printings in box',elf,'scanned');
           const expected = {[elf]:[{set:'m19',collector_number:'314',finish:'nonfoil',quantity:1}]};
           const calls = [];
           let echoPrintings = false;

@@ -11,7 +11,7 @@ from unittest import mock
 
 from decklab.lib import access, accessories, api, config, decks, inventory, profiles, purchases
 from decklab.lib.api import accessories as accessory_api
-from decklab.lib.api import (assembly_standins, commits, deck_aliases, guard, history, opponents, retirement,
+from decklab.lib.api import (assembly_standins, box_check, commits, deck_aliases, guard, history, opponents, retirement,
                              saving, shopping, wishlists)
 from decklab.lib.inventory import ops_decks
 from decklab.lib.inventory.model import Deck
@@ -408,6 +408,16 @@ class DeckAliasStaleWriteTests(AliasReadFixture):
                    "holder_sha256": self.snapshot.deck(OTHER).sha256, "move_from": OLD}
         with inventory.pinned(self.snapshot), mock.patch.object(inventory, "apply") as apply:
             error = self.assertApiError(409, accessory_api.assign_accessory, encoded(payload))
+        self.assertEqual(error.extra["canonical_id"], NEW)
+        apply.assert_not_called()
+
+    def test_household_auditor_gets_the_current_box_link_after_a_rename(self):
+        (self.box.root / "config.json").write_text(json.dumps(ROLES), encoding="utf-8")
+        body = {"profile": "user1", "id": OLD, "expect": self.snapshot.deck(NEW).sha256,
+                "recipe_sha256": "a" * 64, "rows": [], "extras": []}
+        with inventory.pinned(self.snapshot), access.using({"profile": "user1", "email": "", "remote": True}), \
+                mock.patch.object(inventory, "apply") as apply:
+            error = self.assertApiError(409, box_check.save_box_check, encoded(body))
         self.assertEqual(error.extra["canonical_id"], NEW)
         apply.assert_not_called()
 

@@ -19,6 +19,7 @@ marker and a well-formed checklist receipt are additive.
 The member's refusal for a home deck now names the packing workflow.
 """
 import copy
+from collections import Counter
 import hashlib
 import json
 import math
@@ -113,10 +114,35 @@ def _named(value):
     return isinstance(value, str) and bool(value) and len(value) <= 200 and value == value.strip() and not any(c in value for c in "\r\n\0")
 
 
+def _default_audit_printings(offers, held):
+    """Unrecorded zero- or one-printing choices for the verified physical cards only."""
+    if not isinstance(offers, dict) or offers.keys() != held.keys():
+        return False
+    for name, offer in offers.items():
+        if (not isinstance(offer, dict) or set(offer) != {"held", "recorded", "options"}
+                or type(offer["held"]) is not int or offer["held"] != held[name]
+                or type(offer["recorded"]) is not int or offer["recorded"] != 0
+                or not isinstance(offer["options"], list) or len(offer["options"]) > 1):
+            return False
+        for option in offer["options"]:
+            if (not isinstance(option, dict) or set(option) != OPTION_KEYS | {"recorded"}
+                    or type(option["recorded"]) is not int or option["recorded"] != 0
+                    or type(option["free"]) is not int or option["free"] < 0
+                    or option["set_name"] != "" or not _named(option["set"]) or not _named(option["collector_number"])
+                    or option["finish"] not in ("nonfoil", "foil", "etched")):
+                return False
+            label = f"{option['set'].upper()} {option['collector_number']}"
+            if option["finish"] != "nonfoil":
+                label += " " + option["finish"]
+            if option["label"] != label:
+                return False
+    return True
+
+
 def _default_box_check(deck):
     """Named physical rows only after both default receipts match the checklist."""
     check, physical = deck.get("box_check"), deck.get("take_apart")
-    if (not isinstance(check, dict) or set(check) - {"resume_key", "scan"} not in (BOX_KEYS, BOX_PRINTINGS_KEYS)
+    if (not isinstance(check, dict) or set(check) - {"resume_key", "scan", "audit_printings"} not in (BOX_KEYS, BOX_PRINTINGS_KEYS)
             or check.get("printings", {}) != {} or check["checked_on"] is not None
             or check["editable"] is not True or check["why_not"] is not None
             or not _hash(check["expect"]) or not _hash(check["recipe_sha256"])
@@ -134,6 +160,7 @@ def _default_box_check(deck):
     if not isinstance(sections, dict) or set(sections) - set(SECTIONS) or not sections.get("Deck"):
         return None
     names, quantity, count = set(), 0, 0
+    held = Counter()
     for rows in sections.values():
         if not isinstance(rows, list):
             return None
@@ -161,6 +188,10 @@ def _default_box_check(deck):
             quantity += row["quantity"]
             if row["name"] is not None:
                 names.add(row["name"])
+                if not row["basic"]:
+                    held[row["name"]] += row["quantity"]
+    if "audit_printings" in check and ("printings" not in check or not _default_audit_printings(check["audit_printings"], held)):
+        return None
     if type(physical.get("card_count")) is not int or physical["card_count"] != quantity:
         return None
     recipe = json.dumps({"version": physical["version"], "sections": sections}, ensure_ascii=False,

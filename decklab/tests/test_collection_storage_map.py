@@ -160,9 +160,12 @@ class StorageMapTests(CollectionEditTestCase):
             counts = {row["key"]: row["quantity"] for row in review["rows"]}
             counts.update({"cmm|648|foil": 0, "cmm|648|nonfoil": 3})
             with self.as_("user1"):
-                self.assertApiError(403, self.record, review, counts, extra=1, profile="user1")
-            with self.as_("matt"):
-                result = self.record(review, counts, extra=1, profile="matt")["section"]["audit"]
+                household = self.review()
+                self.assertTrue(household["can_audit"])
+                self.assertFalse(household["editable"])
+                self.assertEqual(household["expect"], review["expect"])
+                self.assertFalse(storage_map.view()["editable"])
+                result = self.record(household, counts, extra=1, profile="user1")["section"]["audit"]
             reread = self.review()["section"]["audit"]
             adjacent = self.section("White creatures")["audit"]
         self.assertEqual(reread, result)
@@ -364,7 +367,7 @@ class StorageMapTests(CollectionEditTestCase):
 class StorageMapHttpTests(ServerTestCase):
     def test_named_same_origin_audit_round_trip(self):
         endpoint = "/api/collection/storage-map"
-        named = {"X-Deck-Lab-Viewer": "matt"}
+        named = {"X-Deck-Lab-Viewer": "user1"}
         code, _, _ = self.request("GET", endpoint, script=False)
         self.assertEqual(code, 403)
         map_data = self.get_json(endpoint, headers=named)
@@ -372,7 +375,7 @@ class StorageMapHttpTests(ServerTestCase):
         detail_url = endpoint + "?section=" + section["id"]
         review = self.get_json(detail_url, headers=named)
         observed = {row["key"]: row["quantity"] for row in review["rows"]}
-        body = json.dumps({"space": "home", "profile": "matt", "section": section["id"], "expect": review["expect"],
+        body = json.dumps({"space": "home", "profile": "user1", "section": section["id"], "expect": review["expect"],
                            "counts": observed, "extra": 1}).encode()
         write = {**named, **WRITE}
         self.assertError(endpoint, 403, "POST", body, {**write, "Origin": "http://untrusted.example"})

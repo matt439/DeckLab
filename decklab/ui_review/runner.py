@@ -26,7 +26,7 @@ FIXTURE_TYPE = "decklab-ui-review-v1"
 SUITES = ("capture", "editor", "composition", "variant-layout", "shell-layout", "task-layout",
           "receipt-layout", "families", "zoom", "crosscheck", "assembly-counters", "precon-bonus", "compare-baselines", "first-use", "card-viewer-details", "deck-cuts", "bracket-fixes", "shopping-reviews", "shopping-queue-cards", "practice-insights", "accessory-photo-record", "collection-undo", "product-kit-undo", "order-queue-undo", "queue-workload", "forge-pods", "ui-priorities",
           "phone-workflows", "hierarchy-simulation", "hierarchy-forms-cards", "hierarchy-secondary",
-          "packing-checklist", "draft-recovery", "deck-evaluation", "buying-list", "shopping-navigation",
+          "packing-checklist", "shared-audits", "draft-recovery", "deck-evaluation", "buying-list", "shopping-navigation",
           "precon-ideas", "wishlist-checks")
 
 
@@ -355,6 +355,8 @@ def run_review(output, browser, node, suite="all", smoke=False, timeout=180, *, 
         command = [sys.executable, "-m", "decklab.ui_review.fixture", "--runtime", str(runtime), "--run-id", run_id]
         if suite == "packing-checklist":
             command.append("--packing")
+        if suite == "shared-audits":
+            command.extend(["--packing", "--first-use", "--counter-kit"])
         if suite == "deck-evaluation":
             command.append("--evaluation")
         if suite == "buying-list":

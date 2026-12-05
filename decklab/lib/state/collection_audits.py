@@ -7,16 +7,18 @@ from ..inventory.rules import TOKEN_ID_FIELDS, token_identity
 from . import Invalid, Unavailable
 
 MAX_COUNT = 9_007_199_254_740_991
+UNIDENTIFIED = "unidentified"
 SUMMARY = ("digest", "expected", "observed", "missing", "surplus", "extra", "mismatch_rows", "differences")
 _ROW_TEXT = ("name", "set", "collector_number", "finish")
 _ROW_KEYS = {*_ROW_TEXT, "expected", "observed"}
 _OPTIONAL_TEXT = ("description", "location", "manualLabel")
-_ROW_EXTRAS = {*_OPTIONAL_TEXT, "key", "token", "estimated"}
+_ROW_EXTRAS = {*_OPTIONAL_TEXT, "key", "token", "estimated", "choice"}
 INVALID = "The collection audit counts are invalid."
 CHANGED = "Someone recorded an audit for this section while it was open. Open the section again."
 MIGRATE = "Collection audits need the database's migration 0031 (python -m decklab.db migrate on the PC)."
 UNAVAILABLE = "The stored collection audit could not be read."
 INDEPENDENT = "A collection audit needs an independent save."
+RECONCILIATION_REASON = "Reconciled the collection with the collector's selected physical count."
 
 
 class MissingSchema(Unavailable):
@@ -53,8 +55,17 @@ def token_key(row):
 
 def _validate_identity(row):
     key = row.get("key")
+    if key == UNIDENTIFIED:
+        if (row.keys() != _ROW_KEYS | {"key", "choice"} or row["choice"] != "current"
+                or row["name"] != "Unidentified copies" or any(row[field] for field in _ROW_TEXT[1:])
+                or row["expected"] != 0 or row["observed"] < 1):
+            raise Invalid(INVALID)
+        return
+    if "choice" in row and (row["choice"] not in ("current", "scanned") or (row["choice"] == "scanned" and not key)):
+        raise Invalid(INVALID)
     if "estimated" in row and type(row["estimated"]) is not bool:
         raise Invalid(INVALID)
+
     if "key" not in row and "token" not in row:
         return  # 0031 initially stored the display fields alone.
     if not _valid_text(key) or not key:
@@ -71,9 +82,48 @@ def _validate_identity(row):
         raise Invalid(INVALID)
 
 
+def _preserve_observations(previous, summary):
+    """A decision about a saved count can add a verified identity and choice but cannot rewrite the count."""
+    if previous is None or any(previous[field] != summary[field] for field in
+                               ("expected", "observed", "missing", "surplus", "extra")):
+        raise Invalid(INVALID)
+    previous_rows = previous["differences"]
+    updated_rows = summary["differences"]
+    # Previously these copies existed only in the separate extra total. Keeping
+    # their recorded count gives that quantity a decision without inventing a card.
+    if not any(row.get("key") == UNIDENTIFIED for row in previous_rows):
+        updated_rows = [row for row in updated_rows if row.get("key") != UNIDENTIFIED]
+    if len(previous_rows) != len(updated_rows):
+        raise Invalid(INVALID)
+    for before, after in zip(previous_rows, updated_rows):
+        evidence = dict(after)
+        if "choice" not in before:
+            evidence.pop("choice", None)
+        if "key" not in before and "token" not in after:
+            evidence.pop("key", None)
+        if before != evidence:
+            raise Invalid(INVALID)
+
+
+def reconcile_inventory(space, snapshot, storage, previous, review, *, resolve_saved):
+    """Validate the count and its proposed inventory snapshot before either is written."""
+    from copy import deepcopy
+    from ..inventory import changes, paths
+
+    summary, requested = review(changes.detach(snapshot), storage, deepcopy(previous))
+    validate(summary)
+    if resolve_saved:
+        _preserve_observations(previous, summary)
+    after = changes.prepare(snapshot, requested)
+    changed = set(changes.changed_paths(snapshot, after))
+    if changed - {paths.collection(space), paths.locations(space), paths.tokens(space)}:
+        raise Invalid("A storage audit can only correct its own collection, token cards and storage locations.")
+    return summary, after if changed else None
+
+
 def identified_extra(differences):
     """Recognized unlisted copies are a subset of the separate extra total."""
-    return sum(row["observed"] for row in differences if row["expected"] == 0 and "key" in row)
+    return sum(row["observed"] for row in differences if row["expected"] == 0 and row.get("key") not in (None, UNIDENTIFIED))
 
 
 def validate(summary):
@@ -109,7 +159,8 @@ def validate(summary):
         listed_expected += expected
         missing += max(0, expected - observed)
         surplus += max(0, observed - expected)
+    unidentified = summary["extra"] - identified_extra(differences)
     if (missing != summary["missing"] or surplus != summary["surplus"] or listed_expected > summary["expected"]
-            or identified_extra(differences) > summary["extra"]
+            or unidentified < 0 or any(row.get("key") == UNIDENTIFIED and row["observed"] != unidentified for row in differences)
             or summary["expected"] - missing + surplus + summary["extra"] != summary["observed"]):
         raise Invalid(INVALID)

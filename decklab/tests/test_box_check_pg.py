@@ -1,4 +1,4 @@
-"""Date-only box checks use guarded ordinary deck saves in disposable PostgreSQL data."""
+"""Physical box checks and reviewed corrections persist through guarded deck saves."""
 import json
 import os
 import re
@@ -6,8 +6,9 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 
-from decklab.lib import config, inventory
-from decklab.lib.api import box_check
+from decklab.lib import access, config, inventory
+from decklab.lib.api import box_check, box_repair
+from decklab.lib.api.common import ApiError
 from decklab.lib.decks import boxcheck
 from decklab.lib.inventory import Op, model, paths, pg, rules
 from decklab.lib.state import Actor
@@ -99,6 +100,40 @@ class BoxCheckPgTests(db_support.DbTestCase):
         self.assertFalse(answer["saved"])
         self.assertEqual(answer["checked_on"], fixture.WHEN)
         self.assertEqual(self.persisted(), before)
+
+    def test_second_home_profile_corrects_box_without_changing_deck_list_or_inventory(self):
+        before = self.persisted()
+        planned = self.case.parsed().target
+        with access.using({"profile": "user1", "remote": True}):
+            offer, = box_check.box_view("casual/a")["decks"]
+            self.assertFalse(offer["take_apart"]["can_take_apart"])
+            check = offer["box_check"]
+            body = {"profile": "user1", "id": offer["id"], "expect": check["expect"],
+                    "recipe_sha256": check["recipe_sha256"], "extras": [], "rows": []}
+            for section, rows in offer["take_apart"]["sections"].items():
+                for index, row in enumerate(rows):
+                    quantity = 3 if section == "Deck" and row["name"] == fixture.ELF else row["quantity"]
+                    body["rows"].append({"section": section, "row": index, "quantity": quantity})
+            preview = box_repair.repair_box(json.dumps(body))
+            self.assertTrue(preview["preview"])
+            self.assertEqual(self.persisted(), before)
+            confirm = json.dumps({**body, "confirm": True, "result_sha256": preview["result_sha256"]})
+            self.assertTrue(box_repair.repair_box(confirm)["saved"])
+            after = self.persisted()
+            with self.assertRaises(ApiError) as stale:
+                box_repair.repair_box(confirm)
+            self.assertEqual(stale.exception.status, 409)
+            self.assertEqual(self.persisted(), after)
+            again, = box_check.box_view("casual/a")["decks"]
+            physical = {section: {r["name"]: r["quantity"] for r in rows}
+                        for section, rows in again["take_apart"]["sections"].items()}
+            self.assertEqual(physical["Deck"], {fixture.ELF: 3, "Forest": 20})
+            self.assertEqual(physical["Sideboard"], {fixture.MYSTIC: 2})
+        self.assertEqual(self.case.parsed().target, planned)
+        self.assertEqual(self.sql("select actor, source, via from audit.change_set order by id desc limit 1"),
+                         [("user1", "web", "tunnel")])
+        for table in ("collection_card", "token_card", "product_status"):
+            self.assertEqual(after[table], before[table], table)
 
     def test_underlock_race_during_same_day_recheck_preserves_concurrent_text_and_all_other_tables(self):
         self.case.save()
