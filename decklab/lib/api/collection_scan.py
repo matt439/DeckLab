@@ -4,7 +4,7 @@ the printings it may be. Imported when first needed, by feature_routes.dispatch.
     POST /api/collection/scan   scan_photo(body): read a photo, propose printings; nothing is written
 
 The body is {"profile", "space"?, "photo", "audit"?}: photo is the picture's base64 bytes, a JPEG or PNG of
-at most 4 MiB (the page shrinks a phone's photo on a canvas to at most 2000 pixels on its long side
+at most 4 MiB (the page shrinks a phone's photo on a canvas to at most 3000 pixels on its long side
 and sends it as a JPEG, decklab/design/scanning-spike.md). An audit needs cards.audit on the
 space. Intake needs collection.edit, as its import does. For both modes the
 refusal for anyone else is the same 403 a hidden collection gets, before the photo is looked at.

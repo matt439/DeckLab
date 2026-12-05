@@ -22,6 +22,7 @@ FIXTURE = SETUP + """
                 proposal('Llanowar Elves', 'm19', '314', 'name')]};
   const GHALTA = {ok: true, space: 'home', unread: false, message: 'Read Ghalta, Primal Hunger, but not its set code: choose the printing.',
     proposals: [proposal('Ghalta, Primal Hunger', 'rix', '130', 'name'), proposal('Ghalta, Primal Hunger', 'cmm', '289', 'name')]};
+  const shrinkCameraPhoto = colScanShrink;
   colScanShrink = async () => 'QUJD';
   const foot = (ctx, action) => ctx.sheet.foot.querySelector(`[data-action="${action}"]`);
   const pick = (ctx, label) => ctx.list.querySelector(`[aria-label="${label}"]`);

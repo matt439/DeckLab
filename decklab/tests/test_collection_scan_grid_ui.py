@@ -54,6 +54,32 @@ class CollectionScanGridTests(unittest.TestCase):
     def run_js(self, scenario):
         scan_ui.CollectionScanUiTests.run_js(self, GRID_IMAGE + scenario)
 
+    def test_photos_preserve_detail_and_retry_only_the_captured_jpeg_when_too_large(self):
+        self.run_js(r"""
+          assert.equal(await shrinkCameraPhoto(file), 'QUJD');
+          same([drawings[0].width, drawings[0].height], [2100, 3000]);
+          assert.equal(decoded[0].options.imageOrientation, 'from-image');
+          assert.equal(bitmap.closes, 1);
+          const still = document.createElement('canvas');
+          still.width = 3000; still.height = 2100;
+          const tooBig = {size: 4 * 1024 * 1024 + 1};
+          let encoded;
+          still.toBlob = callback => { encoded = callback; };
+          const pending = colScanEncodeCanvas(still);
+          // A phone rotation and the next presentation can replace the live canvas in flight.
+          still.width = 10; still.height = 20;
+          encoded(tooBig);
+          assert.equal(await pending, 'QUJD');
+          assert.equal(decoded[1].source, tooBig);
+          assert.equal(drawings[1].args[0], bitmap);
+          same([drawings[1].width, drawings[1].height], [2000, 1400]);
+          assert.equal(bitmap.closes, 2);
+
+          still.toBlob = callback => callback(tooBig);
+          await assert.rejects(colScanEncodeCanvas(still), /more than 4 MiB/);
+          assert.equal(decoded.length, 2, 'The retry has a fixed lower size bound');
+        """)
+
     def test_grid_slot_coordinates_cover_original_portrait_and_landscape_pages(self):
         self.run_js(r"""
           for (const [cols, rows] of [[2, 2], [3, 3], [4, 3], [3, 4]]) {
@@ -167,7 +193,7 @@ class CollectionScanGridTests(unittest.TestCase):
           assert.equal(crops.length, 3, 'each selected pocket is cut from the original bitmap');
           same(crops.map(({args}) => args.slice(1,5)), [[0,0,2100,3000],[0,3000,2100,3000],[2100,3000,2100,3000]]);
           for (const crop of crops) {
-            assert(Math.max(crop.width, crop.height) <= 2000);
+            same([crop.width, crop.height], [2100, 3000]);
             same(crop.args.slice(5), [0,0,crop.width,crop.height]);
           }
           gridAction(grid, 'Scan selected slots');

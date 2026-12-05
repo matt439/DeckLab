@@ -16,10 +16,7 @@ function gridCropRect(width, height, columns, rows, index, bounds = {left: 0, to
 }
 
 async function gridCropJpeg(picture, rect) {
-  const canvas = document.createElement("canvas");
-  const scale = Math.min(1, COL_SCAN_SIDE / Math.max(rect.width, rect.height));
-  canvas.width = Math.max(1, Math.round(rect.width * scale));
-  canvas.height = Math.max(1, Math.round(rect.height * scale));
+  const canvas = colScanCanvas(rect.width, rect.height, COL_SCAN_SIDE);
   try {
     canvas.getContext("2d").drawImage(picture, rect.x, rect.y, rect.width, rect.height, 0, 0, canvas.width, canvas.height);
     return await colScanEncodeCanvas(canvas);

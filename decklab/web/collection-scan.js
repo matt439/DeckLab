@@ -16,7 +16,8 @@
  * is false: no OCR engine on the PC, collection.scan_flag), the sheet says so and offers only the typed name. */
 "use strict";
 
-const COL_SCAN_SIDE = 2000;             // pixels on a photo's long side (decklab/design/scanning-spike.md)
+const COL_SCAN_SIDE = 3000;             // preserve the small set and collector text on high-resolution cameras
+const COL_SCAN_SMALL_SIDE = 2000;       // retry at the previous upload size when the JPEG exceeds 4 MiB
 const COL_SCAN_QUALITY = 0.85;          // JPEG quality of the photo sent
 const COL_SCAN_MAX = 4 * 1024 * 1024;   // bytes: the server's limit (collection_scan.MAX_PHOTO)
 const COL_SCAN_CHOICES = 8;             // initial choices and retained proposals per unresolved photo
@@ -194,7 +195,7 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
   if (ctx.reads) {
     ctx.feedback = colScanFeedback(Boolean(audit));
     ctx.feedbackSlot = el("div", {}, ctx.feedback.element);
-    ctx.captureIntro = el("p", { text: "Keep the whole upright card in view, including the set and number at the bottom." });
+    ctx.captureIntro = el("p", { text: "For a photo, fill the frame with one upright card and keep the set and number at the bottom in focus." });
     ctx.photoField = el("label", { class: "field col-file-field", for: ctx.input.id },
       el("span", { text: "Take a photo of a card" }), ctx.input);
     ctx.captureHint = el("p", { class: "sub", hidden: true });
@@ -420,23 +421,48 @@ function drawScanUnsure(ctx) {
   }
 }
 
-/** The photo as base64 JPEG bytes, its long side at most COL_SCAN_SIDE (the browser turns it upright as it draws it). */
+function colScanCanvas(width, height, longSide) {
+  const scale = Math.min(1, longSide / Math.max(width, height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  return canvas;
+}
+
+/** The photo as base64 JPEG bytes, respecting the camera's orientation metadata. */
 async function colScanShrink(file) {
   let picture;
   try { picture = await createImageBitmap(file, { imageOrientation: "from-image" }); }
   catch (_) { throw new Error("That photo couldn't be opened. Take it again."); }
-  const scale = Math.min(1, COL_SCAN_SIDE / Math.max(picture.width, picture.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(picture.width * scale));
-  canvas.height = Math.max(1, Math.round(picture.height * scale));
-  canvas.getContext("2d").drawImage(picture, 0, 0, canvas.width, canvas.height);
-  if (picture.close) picture.close();
-  return colScanEncodeCanvas(canvas);
+  const canvas = colScanCanvas(picture.width, picture.height, COL_SCAN_SIDE);
+  try {
+    canvas.getContext("2d").drawImage(picture, 0, 0, canvas.width, canvas.height);
+  } finally { picture.close(); }
+  try { return await colScanEncodeCanvas(canvas); }
+  finally { canvas.width = canvas.height = 1; }
+}
+
+async function colScanJpeg(canvas) {
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", COL_SCAN_QUALITY));
+  if (!blob) throw new Error("That photo couldn't be made smaller to send. Take it again.");
+  return blob;
 }
 
 async function colScanEncodeCanvas(canvas) {
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", COL_SCAN_QUALITY));
-  if (!blob) throw new Error("That photo couldn't be made smaller to send. Take it again.");
+  const {width, height} = canvas;
+  let blob = await colScanJpeg(canvas);
+  if (blob.size > COL_SCAN_MAX && Math.max(width, height) > COL_SCAN_SMALL_SIDE) {
+    // The live camera may already be drawing the next card. Use the captured JPEG for this retry.
+    const small = colScanCanvas(width, height, COL_SCAN_SMALL_SIDE);
+    const still = await createImageBitmap(blob);
+    try {
+      small.getContext("2d").drawImage(still, 0, 0, small.width, small.height);
+      blob = await colScanJpeg(small);
+    } finally {
+      still.close();
+      small.width = small.height = 1;
+    }
+  }
   if (blob.size > COL_SCAN_MAX) throw new Error("That photo is still more than 4 MiB once made smaller. Take it again.");
   const url = await new Promise((resolve, reject) => {
     const reader = new FileReader();

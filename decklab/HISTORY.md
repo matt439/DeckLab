@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Fit live scans to the camera frame (2026-12-05)
+
+The live guide uses a sideways card on a wide camera feed and an upright card on a tall feed. Follow the guide or choose **Card position** to suit a fixed camera. A 1080p wide feed now captures a card up to 950 pixels across its short edge. **Start auto-capture** sets the empty guide for hands-free scanning. The capture cue tells you when to lift the card. [Scanning guide](README.md#scan-a-stack-or-binder-page)
+
 ## Log out from the account menu (2026-12-05)
 
 Open your initial at the top right and choose **Log out** to return to the home profile chooser. Logging out on your remembered device also clears **This is my device** for your profile. Through the tunnel, the same menu offers **Log out of Cloudflare Access**.
