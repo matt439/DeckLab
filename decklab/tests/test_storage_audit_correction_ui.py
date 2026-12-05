@@ -10,9 +10,9 @@ from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 FIXTURE = SETUP + """
   as('matt', MAY.admin);
   const map = '#/collection?view=map', origin = 'audit-section', hash = 'a'.repeat(64);
-  const elf = {name:'Fixture Elf', set:'fdn', collector_number:'1', finish:'nonfoil', quantity:4,
+  const elf = {name:'Fixture Elf', set:'fdn', collector_number:'1', finish:'nonfoil', quantity:'4',
     condition:'NM', language:'EN', notes:'fixture note'};
-  const foil = {...elf, finish:'foil', quantity:2};
+  const foil = {...elf, finish:'foil', quantity:'2'};
   const other = {...elf, name:'Fixture Bear', collector_number:'2'};
   const rows = [elf, foil, other];
   const rowsData = (more = {}) => ({space:'home', editable:true, sha256:hash, rows, pictures:{},
@@ -80,6 +80,7 @@ class StorageAuditCorrectionUiTests(unittest.TestCase):
           await openAudit(difference(elf),'Review collection copies');
           assert.equal(location.hash, '#/collection?view=rows');
           const cv = view();
+          assert(cv.auditPanel.textContent.includes('Total owned: 4'));
           assert(cv.auditPanel.textContent.includes('FDN 1 · Non-foil'));
           assert(cv.auditPanel.textContent.includes('2 expected (estimate) · 1 counted'));
           assert.equal(auditLink(cv).getAttribute('href'), map);
@@ -94,7 +95,7 @@ class StorageAuditCorrectionUiTests(unittest.TestCase):
           assert.equal(writes.length, 0);
           apiWrite = async (path, body) => {
             writes.push([path, body]);
-            return {sha256:'b'.repeat(64), rows:[{...elf,quantity:5},foil,other]};
+            return {sha256:'b'.repeat(64), rows:[{...elf,quantity:'5'},foil,other]};
           };
           input.value = '5'; button(dialog,'Save').click(); await flush();
           assert.equal(writes[0][0], '/api/collection/save');
@@ -195,4 +196,23 @@ class StorageAuditCorrectionUiTests(unittest.TestCase):
           location.hash='#/collection?view=rows';
           assert(!view().auditPanel);
           assert.equal(writes.length,0);
+        """)
+
+    def test_next_difference_stays_in_the_section_and_supports_a_different_record_type(self):
+        self.run_js("""
+          const tokenDiff = {...difference(elf), key:'token-'+hash, name:'Fish / Clue', token};
+          const cv = drawMap([difference(elf), {...difference(foil), observed:3}, tokenDiff]);
+          cv.mapContent.querySelector('.col-map-section[data-section="audit-section"]').click(); await flush();
+          button(openDialog(), 'Review collection copies').click(); await flush();
+          const cards = view();
+          assert(cards.auditPanel.textContent.includes('Difference 1 of 3'));
+          assert(button(cards.auditPanel, 'Previous difference').disabled);
+          const staleNext = button(cards.auditPanel,'Next difference'); staleNext.click();
+          assert(cards.auditPanel.textContent.includes('Difference 2 of 3') && cards.auditPanel.textContent.includes('Foil'));
+          staleNext.click(); assert.equal(location.hash, '#/collection?view=rows');
+          button(cards.auditPanel, 'Next difference').click(); assert.equal(location.hash, '#/tokens');
+          next(); const tokens = drawTokens(tokenData,routeToken,'home');
+          assert(tokens.auditPanel.textContent.includes('Difference 3 of 3'));
+          assert(button(tokens.auditPanel, 'Next difference').disabled);
+          assert.equal(auditLink(tokens).getAttribute('href'), map); assert.equal(writes.length,0);
         """)

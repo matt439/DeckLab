@@ -346,6 +346,7 @@ function route() {
   if (path === "accessories") return mayDo("see_accessories") ? showAccessories(token) : showNoAccessories();
   if (path === "tokens") return showTokens(token, params);
   if (path === "collection") return showCollection(params, token);
+  if (path === "audit") return showCardAudits(token);
   if (path === "box-review") return showBoxReview(params.get("id"), token);
   if (path === "assembly") {
     if (canPackCollection()) return showAssembly(params, token);

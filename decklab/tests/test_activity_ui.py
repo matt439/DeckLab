@@ -126,6 +126,12 @@ class ActivityInteractionTests(unittest.TestCase):
           same(chips('"Whose changes"').map(a => a.textContent), ["Everyone", "User1"]);
           assert.equal(main.querySelector(".activity-empty").textContent, "No changes like these.Show every change");
           assert.equal(main.querySelector(".activity-empty").querySelector("a").getAttribute("href"), "#/activity");
+          reads.length = 0;
+          location.hash = "#/activity?kind=scans";
+          await route();
+          same(reads, ["/api/activity?kind=scans"]);
+          assert.equal(main.querySelector("h1").textContent, "Scan-to-add history");
+          assert(main.querySelector(".activity-empty").textContent.includes("No saved scan-to-add batches"));
         """)
 
     def test_kinds_a_viewer_cannot_have_are_not_offered(self):

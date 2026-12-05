@@ -197,8 +197,17 @@ function showCollection(params, token) {
       { title: "The collection couldn't be loaded", back: storageAuditCorrectionBack("card") });
   }
   if (params.get("view") === "map") {
-    return load(colPath(COL_STORAGE_MAP_API, space), token, (data) => drawCollectionStorageMap(data, space, token),
-      { title: "The storage map couldn't be loaded" });
+    const scanSection = params.get("scan-section"), reviewSection = params.get("review-section");
+    const requested = scanSection || reviewSection;
+    if (requested && (!canPackCollection(space) || (params.has("space") && space !== params.get("space")))) {
+      add(clear($("#main")), [...pageHead({ title: routeH1("audit") }),
+        el("p", { class: "empty", text: "Auditing requires editing access to your own collection." })]);
+      return afterRender();
+    }
+    const profile = state.profile, hash = location.hash;
+    return load(colPath(COL_STORAGE_MAP_API, space), token, data => drawCollectionStorageMap(data, space, token, { scanSection, reviewSection }),
+      { title: "The storage map couldn't be loaded", current: requested ? () =>
+        state.profile === profile && location.hash === hash && canPackCollection(space) : undefined });
   }
   const query = new URLSearchParams();
   for (const key of COL_FILTER_KEYS) if (params.get(key)) query.set(key, params.get(key));
@@ -348,9 +357,10 @@ function colHead(cv, query) {
   const cardEntry = canAdd && cv.kind !== "map" ? [
     el("button", { type: "button", class: "btn btn-primary col-mutate", text: "Add a card",
       "data-focus": "add", "aria-haspopup": "dialog", onclick: edit(openCollectionSheet) }),
-    el("button", { type: "button", class: "btn btn-secondary col-mutate", text: "Scan or import…",
+    el("button", { type: "button", class: "btn btn-secondary col-mutate", text: "Add by scan or import…",
       "aria-haspopup": "dialog", onclick: edit(openCollectionAddSheet) }),
   ] : [];
+  if (canAdd && canPackCollection(cv.space)) cardEntry.push(el("a", { class: "btn", href: "#/audit", text: "Audit cards" }));
   const explore = open => event => {
     if (event.currentTarget.isConnected && colActive(cv) && seesInventory(cv.space)) open(cv);
   };
@@ -418,8 +428,9 @@ function colSay(cv, words) {
   toast(words);
 }
 
-function colChangeLink(cv) {
-  cv.message.append(el("p", {}, el("a", { href: "#/activity?kind=collection", text: "Changes & undo" })));
+function colChangeLink(cv, scanned = false) {
+  cv.message.append(el("p", {}, el("a", {href: scanned ? "#/activity?kind=scans" : "#/activity?kind=collection",
+    text: scanned ? "Review or undo a scan-to-add batch" : "Changes & undo"})));
 }
 
 /** Fetch the rows for Find cards, or refresh their filing locations after a storage setup save. */
@@ -494,8 +505,8 @@ function colChanged(cv, answer, words, filing = null) {
 
 /** Load the view again from the server, then say what happened there: the Find cards counts, or the Card
  * list after an import, come from the server. */
-function colReload(cv, words, filing = null, changed = false) {
-  state.colNotice = { space: cv.space, profile: cv.profile, words, filing, changed };
+function colReload(cv, words, filing = null, changed = false, scanned = false) {
+  state.colNotice = { space: cv.space, profile: cv.profile, words, filing, changed, scanned };
   route();
 }
 
@@ -505,7 +516,7 @@ function colTakeNotice(cv) {
   state.colNotice = null;
   if (notice && notice.space === cv.space && (!notice.profile || notice.profile === cv.profile) && notice.words) {
     colSay(cv, notice.words);
-    if (notice.changed) colChangeLink(cv);
+    if (notice.changed) colChangeLink(cv, notice.scanned);
     if (notice.filing) add(cv.message, [colFilingGuide(cv, notice.filing)]);
   }
 }
@@ -748,7 +759,7 @@ function colFindEmpty(cv, filtered, total = 0) {
       el("a", { class: "btn", href: colHash(cv.space, "find"), text: "Clear the filters" }));
   }
   return el("div", { class: "empty col-empty" }, el("p", { text: cv.editable
-    ? "No cards recorded yet. Use Add a card for one printing or Scan or import… for a batch." : "No cards recorded yet." }));
+    ? "No cards recorded yet. Use Add a card for one printing or Add by scan or import… for a batch." : "No cards recorded yet." }));
 }
 
 /** Use the selected availability as the answer; keep ownership and the other counts as evidence. */

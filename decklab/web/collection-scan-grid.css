@@ -5,6 +5,22 @@
   font: inherit; font-weight: var(--fw-semibold); cursor: pointer;
 }
 .col-scan-photo:disabled::file-selector-button { cursor: default; }
+.col-scan-feedback, .col-scan-indicators { display: grid; gap: var(--s-1); }
+.col-scan-indicators > p { margin: 0; overflow-wrap: anywhere; }
+.col-scan-feedback > .check { min-height: var(--tap); display: inline-flex; align-items: center; gap: var(--s-2); justify-self: start; }
+.col-scan-captured, .col-scan-outcome {
+  padding: var(--s-2) var(--s-3); border-inline-start: 4px solid; border-radius: var(--r-sm);
+  color: var(--info-ink); background: var(--info-soft); font-weight: var(--fw-semibold);
+}
+.col-scan-outcome[data-state="added"], .col-scan-outcome[data-state="confirmed"] { color: var(--good-ink); background: var(--good-soft); }
+.col-scan-outcome[data-state="review"], .col-scan-outcome[data-state="failed"] {
+  color: var(--warn-ink); background: var(--warn-soft);
+}
+.col-scan-pick { display: flex; align-items: center; gap: var(--s-2); max-width: 100%; overflow-wrap: anywhere; }
+.col-scan-pick img { width: 3.5rem; height: auto; flex: none; border-radius: var(--r-sm); }
+.col-scan-live-guide[data-state="captured"] {
+  border: 5px solid var(--good); box-shadow: 0 0 0 2px var(--on-scrim), inset 0 0 0 1px var(--scrim-edge);
+}
 .col-scan-batch > button::after {
   content: ""; width: .42em; height: .42em; margin-inline-start: var(--s-2);
   border-block-end: 2px solid; border-inline-end: 2px solid; transform: rotate(45deg) translateY(-.13em);

@@ -544,6 +544,25 @@ class ImportTests(CollectionEditTestCase):
         data.setdefault("sha256", self.rows(space)["sha256"])
         return self.call(ce.import_apply, profile, space=space, token=preview["token"], **data)
 
+    def test_scan_reviews_owned_quantities_and_metadata_before_adding(self):
+        filename = "scan-2026-10-29.csv"
+        text = HEADER + "Llanowar Elves,fdn,227,nonfoil,3,,,\nSol Ring,ecc,57,nonfoil,1,,,\n"
+        preview = self.call(ce.import_preview, "user2", space="user2", filename=filename, text=text, scanned=True)
+        changes = {row["name"]: row for row in preview["scan_changes"]}
+        elves = changes["Llanowar Elves"]
+        self.assertEqual((elves["before_quantity"], elves["after_quantity"]), (2, 5))
+        self.assertEqual(elves["changed_fields"], ["condition", "language", "notes"])
+        self.assertEqual(changes["Sol Ring"]["before_quantity"], 0)
+        self.assertApiError(400, self.apply, preview, "user2")
+        self.assertEqual(self.writes, [])
+        saved = self.apply(preview, "user2", confirm_existing=True)
+        self.assertEqual(saved["added"], {"rows": 1, "cards": 4})
+        self.assertIn("scan to add 4 cards into", self.last_write()[0])
+        uploaded = self.preview(text, "user2", filename=filename)
+        self.assertNotIn("scan_changes", uploaded)
+        self.apply(uploaded, "user2")
+        self.assertIn("from uploaded file " + filename, self.last_write()[0])
+
     def test_manabox(self):
         answer = self.preview(MANABOX)
         self.assertEqual(answer["format"], "manabox")

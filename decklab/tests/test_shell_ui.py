@@ -33,9 +33,9 @@ SETUP = r"""
     { id: "user1", name: "User1", plays_as: "wife", role: "member", space: "home" },
     { id: "user2", name: "User2", role: "member", space: "user2" }];
   const MAY = {
-    matt: { admin: true, see_accessories: true, see_inventory: null },
-    user1: { admin: false, see_accessories: true, see_inventory: ["home"] },
-    user2: { admin: false, see_accessories: false, see_inventory: ["user2"] },
+    matt: { admin: true, spaces: ["home"], see_accessories: true, see_inventory: null },
+    user1: { admin: false, spaces: [], see_accessories: true, see_inventory: ["home"] },
+    user2: { admin: false, spaces: ["user2"], see_accessories: false, see_inventory: ["user2"] },
   };
   state.profiles = PROFILES;
   function as(id, remote = true) {
@@ -99,7 +99,7 @@ class ShellUiTests(unittest.TestCase):
     def test_one_name_per_page_from_the_routes_table(self):
         self.run_js("""
           const names = Object.fromEntries(ROUTES.map((r) => [r.path, r.label]));
-          same(names, { library: "Decks", collection: "Collection", shopping: "Shopping",
+          same(names, { library: "Decks", collection: "Collection", audit: "Audit", shopping: "Shopping",
             assembly: "Pack decks", tokens: "Tokens", accessories: "Sleeves & boxes",
             wishlist: "Wishlist", activity: "Changes & undo", help: "Help", visibility: "Who sees what",
             settings: "Administration", deck: "Deck", "box-review": "Review box", edit: "Edit deck",
@@ -150,8 +150,8 @@ class ShellUiTests(unittest.TestCase):
           drawShell(); await flush();
           const nav = document.getElementById("main-nav"), bar = document.getElementById("tabbar");
           const destinations = ["Wishlist", "Changes & undo", "Help"];
-          same(labels(nav), ["Decks", "Collection", "Shopping", ...destinations]);
-          same(labels(bar), ["Decks", "Collection", "Shopping"]);
+          same(labels(nav), ["Decks", "Collection", "Audit", "Shopping", ...destinations]);
+          same(labels(bar), ["Decks", "Collection", "Audit", "Shopping"]);
           assert(bar.textContent.includes("More"));
           same(labels(document.getElementById("more-list")), [...destinations, "Administration"]);
           const sheetGroups = () => byId("more-list").querySelectorAll("section").map(s => [s.querySelector("h3").textContent, labels(s)]);
@@ -175,6 +175,8 @@ class ShellUiTests(unittest.TestCase):
           assert.equal(document.getElementById("avatar-initial").textContent, "M");
 
           // A page marks its section in the top bar and the phone tabs.
+          syncShell("audit");
+          same(current(), ["audit", "audit"]);
           syncShell("deck");
           assert(current().every((path) => path === "library") && current().length >= 2);
           for (const path of ["assembly", "tokens", "accessories"]) {
@@ -191,22 +193,23 @@ class ShellUiTests(unittest.TestCase):
           syncShell("library");
           assert(!nav.querySelector(".nav-more").classList.contains("is-current"));
 
-          // User1 (a member at home): no Settings, the rest as Matt.
+          // A home reader can shop, but only collection editors can audit.
           as("user1");
           drawShell(); await flush();
           assert.equal(document.getElementById("menu-settings").hidden, true);
           same(labels(document.getElementById("more-list")), destinations);
           assert(labels(nav).includes("Shopping"));
+          assert(!labels(nav).includes("Audit") && !labels(bar).includes("Audit"));
           // User2 (his own space) keeps Wishlist and Help in More.
           as("user2");
           state.may = { ...state.may, see_inventory: ["home", "user2"], see_home_records: false };
           const reads = [], read = api;
           api = (path) => { reads.push(path); return read(path); };
           drawShell(); await flush();
-          same(labels(nav), ["Decks", "Collection", "Shopping", ...destinations]);
+          same(labels(nav), ["Decks", "Collection", "Audit", "Shopping", ...destinations]);
           same(sheetGroups(), [["Manage cards and kit", ["Wishlist"]],
             ["Help and settings", ["Changes & undo", "Help"]]]);
-          same(labels(bar), ["Decks", "Collection", "Shopping"]);
+          same(labels(bar), ["Decks", "Collection", "Audit", "Shopping"]);
           assert.equal(nav.querySelector("[data-deliveries]"), null);
           assert(!reads.includes("/api/shopping"), "Public collection access does not open home deliveries");
           assert.equal(document.getElementById("my-device").hidden, true);       // over the tunnel: the login is him

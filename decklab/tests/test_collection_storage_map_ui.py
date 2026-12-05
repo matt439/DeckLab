@@ -67,8 +67,8 @@ class StorageMapUiTests(unittest.TestCase):
           physicalRows()[0].setAttribute('open', '');
           chooseSection('white').click(); await flush();
           const audit = openDialog().querySelector('.col-map-check');
-          assert.equal(audit.getAttribute('open'), null);
-          assert.equal(audit.querySelector('summary').textContent, 'Audit section');
+          assert.equal(audit.querySelector('h3').textContent, 'Audit section');
+          assert.equal(button(audit, 'Count by hand').closest('details'), null);
           const search = openDialog().querySelector('.col-map-contents').querySelector('input');
           search.value = 'alpha non-foil'; search.fire('input');
           assert(openDialog().querySelector('.col-map-contents').textContent.includes('Row 1 B'));

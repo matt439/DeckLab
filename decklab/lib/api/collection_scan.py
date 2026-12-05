@@ -3,35 +3,35 @@ the printings it may be. Imported when first needed, by feature_routes.dispatch.
 
     POST /api/collection/scan   scan_photo(body): read a photo, propose printings; nothing is written
 
-The body is {"profile", "space"?, "photo"}: photo is the picture's base64 bytes, a JPEG or PNG of
+The body is {"profile", "space"?, "photo", "audit"?}: photo is the picture's base64 bytes, a JPEG or PNG of
 at most 4 MiB (the page shrinks a phone's photo on a canvas to at most 2000 pixels on its long side
 and sends it as a JPEG, decklab/design/scanning-spike.md). It needs collection.edit on the space
 (guard.require_space_write, as the Collection page's other edits and its import: only the space's
 collector, with no admin override), so the
 refusal for anyone else is the same 403 a hidden collection gets, before the photo is looked at.
 
-The photo is written to a temporary folder only while OCR reads it (lib/scan.py: on Windows its
-own engine, else Tesseract; elsewhere Tesseract), then deleted; it's never kept, and nothing in the
-inventory, the audit trail or the raw imports changes. OCR is the engine, scan.ocr; the tests
-replace it, so they never run a real engine. One photo is read at a time (429 while another is).
+The photo is written to a temporary folder only while OCR reads its title and collector details
+(Windows' native OCR or Tesseract). Locally cached reference illustrations can corroborate a
+literal footer when the title is hard to read, or rank the printing choices for a known name.
+One photo is read at a time (429 while another is). The temporary images are deleted after each read.
 Its lines are cut to MAX_LINES keeping the top and the bottom (cut_lines). Whether this server
 has an engine at all is the Collection and Tokens views' scan.available (collection.scan_flag), so
 a page can say so before a photo is taken.
 
 The answer is {ok, space, lines (what was read, at most MAX_LINES lines of MAX_LINE characters),
 read ({name, name_exact, numbers, sets, foil, language}, or null when nothing could be read), proposals
-[{name, canonical_name, set, collector_number, set_name, finish, finishes, language, how, img_small, owned}] best
+[{name, canonical_name, set, collector_number, set_name, finish, finishes, language, how, img_small, owned, similar_art?}] best
 first (scan.propose's, with the printing's paper finishes, its small picture and the copies of that
-printing and finish the space's collection has now, or null when counts are unavailable), message (one plain sentence)
+printing and finish the space's collection has now, or null when counts are unavailable or audit is true), message (one plain sentence)
 and unread (true when the OCR engine
 couldn't read the photo at all: missing on this host, too slow, or not a picture it can open;
 the page then offers the card's name typed in instead)}. read.name_exact means the first nonblank
 OCR line resolved directly to the card. Unknown condition stays blank: it's the
 person holding the card who says; language is the one printed on the card when it was read, else
 blank (never assumed English). The pending list offers each card's proposals as its printing
-choices, with the shared printing picker (GET /api/cards/printings) for its other printings. The page adds a chosen proposal to its pending list, and its
-Review sends the list to POST /api/collection/import/preview as a collection-columns import, so
-the scan is saved as an import is: previewed, then one change with its raw import kept.
+choices, with the shared printing picker (GET /api/cards/printings) for its other printings.
+Counting for an audit uses the deck or section's snapshot. Scanning new copies stages a separate
+collection import that the collector previews and saves.
 """
 import base64
 import binascii
@@ -39,7 +39,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from decklab.lib import accessory_fetch, accessory_upload, cards, inventory, scan
+from decklab.lib import accessory_fetch, accessory_upload, cards, inventory, scan, scan_art, scan_focus
 from decklab.lib.inventory import rules
 
 from . import guard
@@ -47,7 +47,7 @@ from .card_lookup import image_url
 from .carddata import _require_cards
 from .collection import space_param
 from .collection_edit import _read
-from .common import ApiError, _keys, _parse_body, _public
+from .common import ApiError, _flag, _keys, _parse_body, _public
 from .settings import _writer
 
 MAX_PHOTO = accessory_fetch.MAX_IMAGE           # bytes of a photo (4 MiB), as the Sleeves & boxes page's
@@ -85,13 +85,12 @@ def _photo(value):
     return data, ext
 
 
-def _read_photo(data, ext, ocr=None):
-    """The lines OCR (ocr, else this module's OCR) reads in the photo, written to a temporary folder only
-    while it's read."""
+def _read_photo(data, ext, reader):
+    """Let the reader use a private file for the lifetime of this one scan."""
     with tempfile.TemporaryDirectory(prefix="decklab-scan-") as folder:
         path = Path(folder) / f"card.{ext}"
         path.write_bytes(data)
-        return (ocr or OCR)(path)
+        return reader(path)
 
 
 def cut_lines(lines):
@@ -100,6 +99,25 @@ def cut_lines(lines):
     bottom (sparse OCR reads a lot of card art as text in between)."""
     lines = [str(line)[:MAX_LINE] for line in list(lines)]
     return lines if len(lines) <= MAX_LINES else lines[:HEAD_LINES] + lines[HEAD_LINES - MAX_LINES:]
+
+
+def _recognize(photo, ext):
+    def review_choices(answer):
+        return scan_art.review_choices(photo, answer)
+
+    def read_card(path):
+        return scan_focus.read_card(path, OCR, cut_lines, review_choices)
+
+    lines, answer = _read_photo(photo, ext, read_card)
+    # Footer-only evidence was already checked against the reference image before
+    # deciding whether to run a second OCR pass. Rank remaining choices for review.
+    if not any(p["how"] in ("art and number", "number") for p in answer["proposals"]):
+        answer["proposals"] = review_choices(answer)
+    if answer["proposals"] and answer["proposals"][0]["how"] == "art and number":
+        printing = answer["proposals"][0]
+        answer["message"] = (f"Matched {printing['name']}, {printing['set'].upper()} {printing['collector_number']}, "
+                             "by its collector details and illustration.")
+    return lines, answer
 
 
 def _owned_counts(space):
@@ -118,11 +136,11 @@ def _owned_counts(space):
     return owned
 
 
-def _proposals(found, space):
+def _proposals(found, space, *, count_owned=True):
     """scan.propose's proposals with each printing's finishes, small picture and available owned counts."""
     if not found:
         return []
-    owned = _owned_counts(space)
+    owned = _owned_counts(space) if count_owned else None
     out = []
     for p in found:
         printing = cards.printing(p["set"], p["collector_number"]) or {}
@@ -140,29 +158,28 @@ def scan_photo(body):
     profile = _writer(data)
     space = space_param(data.get("space"))
     guard.require_space_write(profile, "collection.edit", space)
-    _keys(data, ("profile", "photo"), ("space",))
+    _keys(data, ("profile", "photo"), ("space", "audit"))
+    audit = _flag(data, "audit")
     photo, ext = _photo(data["photo"])
     _require_cards()
     if not _scan_lock.acquire(blocking=False):
         raise ApiError(429, "Another photo is being read right now; try again in a moment.")
     try:
         try:
-            lines = _read_photo(photo, ext)
+            lines, answer = _recognize(photo, ext)
         except scan.OcrUnavailable as e:
             return {"ok": True, "space": space, "lines": [], "read": None, "proposals": [],
                     "message": _public(e), "unread": True}
-        except OSError as e:
-            raise ApiError(500, f"The photo couldn't be read on the PC: {_public(e)}") from None
-        lines = cut_lines(lines)
-        try:
-            answer = scan.propose(lines)
         except (FileNotFoundError, RuntimeError):
             _require_cards()
             raise ApiError(503, "The card data couldn't be read; try again shortly.") from None
+        except OSError as e:
+            raise ApiError(500, f"The photo couldn't be read on the PC: {_public(e)}") from None
     finally:
         _scan_lock.release()
     read = answer["read"]
     return {"ok": True, "space": space, "lines": lines,
             "read": {**{k: read[k] for k in ("name", "numbers", "sets", "foil", "language")},
                      "name_exact": read.get("name_exact") is True},
-            "proposals": _proposals(answer["proposals"], space), "message": answer["message"], "unread": False}
+            "proposals": _proposals(answer["proposals"], space, count_owned=not audit),
+            "message": answer["message"], "unread": False}

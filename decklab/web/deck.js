@@ -292,7 +292,10 @@ function deckHeader(data) {
     el("div", { class: "deck-title-row" },
       cover,
       el("h1", {}, s.title)),
-    el("div", { class: "actions deck-head-actions" }, edit, build, deckGauntletLink(s.id, data.version), more),
+    el("div", { class: "actions deck-head-actions" }, edit, build,
+      data.scan_audit && ownBoxDeck(s.id) && s.status === "built"
+        ? el("a", { class: "btn deck-audit", text: "Audit box", href: boxCheckAddress(s.id, true, true) }) : null,
+      deckGauntletLink(s.id, data.version), more),
     el("div", { class: "deck-meta" },
       colours ? colours.pips(22, { cls: "deck-head-pips" }) : null,
       deckPill(s), deckHeadMeta(data), deckChangedDate(s.edited), deckNeighbours(data),

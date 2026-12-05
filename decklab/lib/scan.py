@@ -5,8 +5,8 @@ language in the bottom-left corner: "R 0107" over "FDN • EN" since Foundations
 "0227 C" before it and "002/274 C" before 2023. Read that line, and the name at
 the top, with an OCR engine the PC already has, and the card index turns them
 into printings: the set code and number name one printing, and the name says
-whether it's the right card. A card printed before the set code (2015) gives
-only its name, so every paper printing of it is offered.
+whether it's the right card. On older cards the copyright line may carry a
+collector number and year. Printings sharing the available evidence remain choices.
 
 OCR: on Windows, Windows' own engine (Windows.Media.Ocr, part of Windows 10 and
 11, through PowerShell; nothing to install), else Tesseract when it's on the
@@ -25,7 +25,6 @@ decklab/design/scanning-spike.md.
     python -m decklab.lib.scan --status [--json] # whether this PC has an engine (exit 1 if not)
 """
 import argparse
-import base64
 import difflib
 import json
 import os
@@ -38,7 +37,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from decklab.lib import cards
+from decklab.lib import cards, scan_windows
 
 OCR_TIMEOUT = 60            # seconds; Windows' engine takes about one on a phone photo
 TESSERACT_MEMORY = 512 * 1024 * 1024  # Linux address-space cap, enforced without preexec_fn in server threads
@@ -59,12 +58,25 @@ _SET_SWAPS = {"0": "OD", "O": "0D", "D": "O0", "1": "IL", "I": "1L", "L": "I1", 
               "8": "B", "B": "8", "2": "Z", "Z": "2"}
 
 _NUM = r"[0-9OoDQIl|i]{1,4}"
-_RARITY_FIRST = re.compile(rf"^([{RARITIES}])\s+({_NUM}[a-z]?)\b", re.IGNORECASE)
+_RARITY_FIRST = re.compile(rf"^([{RARITIES}])(?:\1(?=\s+\d{{3,4}}\b))?(?:\s+|(?=\d))({_NUM}[a-z]?)\b", re.IGNORECASE)
 _NUMBER_FIRST = re.compile(rf"^({_NUM}[a-z]?)(?:\s*/\s*({_NUM}))?(?:\s+([{RARITIES}]))?\b", re.IGNORECASE)
+_COPYRIGHT = re.compile(r"\bWizards?\b|\bCoast\b|©", re.IGNORECASE)
+_PRINT_YEAR = re.compile(r"(?<!\d)(?:199\d|20\d\d)(?!\d)")
+_OLD_FRACTION = re.compile(r"(?<![\w/])(\d{1,3})(?:\s*/\s*|\s+)\d{3}$")
 # Between the set code and the language: a dot, which OCR may read as another mark ("-", "+", "°",
 # "»"), as a lone "e" or "o" (only with spaces round it) or not at all. Only a star makes the card foil.
-_SET_LINE = re.compile(r"^([A-Z0-9]{3,5})(?:\s*[•·*★☆.,+°»\-]\s*|\s+[eo]\s+|\s*)([A-Z]{2})\b")
-_STARS = "★☆*"
+_SET_MARKS = r"[•·*★☆.,+°»«\-]"
+_SET_LINE = re.compile(rf"^([A-Z0-9]{{3,5}})(?:\s*{_SET_MARKS}{{1,3}}\s*|\s+[eo]\s+|\s*)([A-Z]{{2}})\b")
+_SET_FRAGMENT = re.compile(rf"[A-Z0-9]{{3,5}}\s*{_SET_MARKS}?")
+_PARTIAL_SET = re.compile(r"^([A-Z0-9]{3,5})(?:$|\s*[•·★☆*])")
+_SPLIT_CODE = re.compile(rf"^([A-Z0-9]{{1,2}}) ([A-Z0-9]{{1,2}})(?=\s*{_SET_MARKS})")
+_LANGUAGE_START = re.compile(r"^(" + "|".join(LANGUAGES) + r")\b")
+_BARE_NUMBER = re.compile(r"(\d{3,4}[a-z]?)", re.IGNORECASE)
+_RARITY_MARKS = frozenset(RARITIES)
+# A title and its mana cost sometimes arrive as one line. Restrict stripping to
+# distinct mana glyphs so a final word or numeral in a real card name survives.
+_MANA_TAIL = re.compile(r"\s+(?:\{(?:\d{1,2}|[WUBRGCSXP](?:/[WUBRGP])?)\}\s*|[○●◇◆]\s*)+$")
+_STARS = frozenset("★☆*")
 NOT_SET_UP = "Scanning isn't set up on this server. Type the card's name instead."
 
 
@@ -94,32 +106,86 @@ def _number(token):
     return (digits.lstrip("0") or "0") + fixed[len(digits):]
 
 
+def _footer_lines(lines):
+    """Reassemble set and language fragments when OCR put them on separate lines."""
+    lines = [line for raw in lines if (line := _clean(raw))]
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        split = _SPLIT_CODE.match(line)
+        if split and len(split[1] + split[2]) == 3:
+            line = split[1] + split[2] + line[split.end():]
+        if i < len(lines):
+            following = lines[i]
+            join_set = _SET_FRAGMENT.fullmatch(line) and _LANGUAGE_START.match(following)
+            join_number = ((line.upper() in _RARITY_MARKS and _BARE_NUMBER.fullmatch(following))
+                           or (_BARE_NUMBER.fullmatch(line) and following.upper() in _RARITY_MARKS))
+            if join_set or join_number:
+                line += " " + following
+                i += 1
+        yield line
+
+
+def _collector_prefix(line):
+    """Number and text following the printed number/rarity, or (None, whole line)."""
+    m = _SET_LINE.match(line)
+    if m and m[2] in LANGUAGES:   # C17 • EN is the set line, despite its leading rarity letter.
+        return None, line
+    m = _RARITY_FIRST.match(line)
+    if m:
+        return _number(m[2]), line[m.end():].lstrip()
+    m = _NUMBER_FIRST.match(line)
+    if m and (m[3] or (m[2] and len(m[2]) >= 3)):
+        return _number(m[1]), line[m.end():].lstrip()
+    return None, line
+
+
 def read_lines(lines):
     """What the text read off a card says: the lines that may be its name, the
     collector numbers and set codes found, a foil star and the language.
     Nothing is checked against the card index here."""
-    found = {"names": [], "numbers": [], "sets": [], "foil": False, "language": ""}
-    for raw in lines:
-        line = _clean(raw)
-        if not line:
-            continue
-        m = _RARITY_FIRST.match(line) or _NUMBER_FIRST.match(line)
-        # A rarity makes it a number line; a total too, from three digits ("002/274"),
-        # so that power and toughness ("2/4") and "Old Man of the Sea" aren't.
-        if m and (m.re is _RARITY_FIRST or m.group(3) or (m.group(2) and len(m.group(1)) >= 3)):
-            number = _number(m.group(2) if m.re is _RARITY_FIRST else m.group(1))
-            if number:
-                if number not in found["numbers"]:
-                    found["numbers"].append(number)
-                continue
-        m = _SET_LINE.match(line)
-        if m and m.group(2) in LANGUAGES:
-            if m.group(1) not in found["sets"]:
-                found["sets"].append(m.group(1))
-            found["language"] = found["language"] or LANGUAGES[m.group(2)]
-            found["foil"] = found["foil"] or any(star in line[:12] for star in _STARS)
-            continue
-        if any(ch.isalpha() for ch in line) and len(line) <= 60:
+    found = {"names": [], "numbers": [], "sets": [], "foil": False, "language": "",
+             "year": "", "set_fragments": []}
+    lines = list(_footer_lines(lines))
+    last_number = -3
+    for i, line in enumerate(lines):
+        number, tail = _collector_prefix(line)
+        # A bare number needs adjacent set/language evidence. A power, toughness,
+        # year in a copyright line or number in rules text isn't a collector number.
+        if not number:
+            first, _, after = line.partition(" ")
+            if _BARE_NUMBER.fullmatch(first):
+                neighbours = [after] if after else lines[max(0, i - 1):i] + lines[i + 1:i + 2]
+                if any(m[2] in LANGUAGES for n in neighbours if (m := _SET_LINE.match(n))):
+                    number, tail = _number(first), after
+        m = _SET_LINE.match(tail)
+        has_set = m and m[2] in LANGUAGES
+        if has_set:
+            if m[1] not in found["sets"]:
+                found["sets"].append(m[1])
+            found["language"] = found["language"] or LANGUAGES[m[2]]
+            separator = tail[m.end(1):m.start(2)].strip()
+            found["foil"] = found["foil"] or separator in _STARS
+            # Some engines read both footer rows as one line, in either order.
+            if not number:
+                number, _ = _collector_prefix(tail[m.end():].lstrip())
+        if _COPYRIGHT.search(line):
+            years = _PRINT_YEAR.findall(line)
+            if years:
+                found["year"] = years[-1]
+            if not number and (fraction := _OLD_FRACTION.search(line)):
+                number = _number(fraction[1])
+        if number:
+            last_number = i
+            if number not in found["numbers"]:
+                found["numbers"].append(number)
+        # A detached code without a language could also be an artist's name.
+        # Retain it only near a number, for checking against the index in propose().
+        if not has_set and i - last_number <= 2 and (partial := _PARTIAL_SET.match(tail)):
+            if partial[1] not in found["set_fragments"]:
+                found["set_fragments"].append(partial[1])
+        if not number and not has_set and any(ch.isalpha() for ch in line) and len(line) <= 60:
             found["names"].append(line)
     return found
 
@@ -157,6 +223,57 @@ def _paper(printing):
             and "paper" in (printing.get("games") or ("paper",)))
 
 
+def _numbered_title(read):
+    """Corroborate a footer against a whole printed title followed by short OCR debris."""
+    matches = set()
+    for code in read["sets"]:
+        for number in read["numbers"]:
+            printing = cards.printing(code, number)
+            if not _paper(printing) or cards.printing_card(code, number) is None:
+                continue
+            front = cards.fold(printing["name"]).split(" // ")[0]
+            for line in read["names"][:NAME_LINES]:
+                title = cards.fold(line)
+                if not title.startswith(front + " "):
+                    continue
+                # A mana symbol may look like "Le", or the final word can be
+                # duplicated where two title bands overlap on adventure cards.
+                tail = title[len(front) + 1:].removeprefix(front.split()[-1] + " ")
+                if len(tail) <= 12 and re.fullmatch(r"[a-z]{1,2}|[\d\W]+", tail):
+                    name = cards.resolve(printing["name"])
+                    if name:
+                        matches.add(name)
+    return matches.pop() if len(matches) == 1 else None
+
+
+def title_with_mark(read):
+    """Was the whole card name followed by a short stray OCR mark in the title band?"""
+    if not read.get("name") or not read.get("names"):
+        return False
+    name = cards.fold(read["name"]).split(" // ")[0]
+    observed = cards.fold(read["names"][0])
+    return observed.startswith(name + " ") and 1 <= len(observed) - len(name) - 1 <= 2
+
+
+def _list_reprints(proposals, read):
+    """The List reproduces the original set code and number, including its illustration."""
+    out, seen = [], set()
+    for p in proposals:
+        key = (p["set"], p["collector_number"])
+        if key in seen:
+            continue
+        out.append(p)
+        seen.add(key)
+        if p["how"] not in ("name and number", "number"):
+            continue
+        number = f"{p['set'].upper()}-{p['collector_number']}"
+        reprint = cards.printing("plst", number)
+        if _paper(reprint) and p["canonical_name"] and cards.resolve(reprint["name"]) == p["canonical_name"]:
+            out.append(_proposal(reprint, p["canonical_name"], p["how"], read))
+            seen.add(("plst", number))
+    return out
+
+
 def propose(lines):
     """Printings the text read off one card may be, best first, from the card index.
 
@@ -176,14 +293,35 @@ def propose(lines):
     name_exact = False
     for line in read["names"][:NAME_LINES]:     # lower down, "Vigilance" is a keyword, not the card
         name = cards.resolve(line)
+        if not name and (mana := _MANA_TAIL.search(line)):
+            name = cards.resolve(line[:mana.start()])
         if name:
             # A later exact match may be rules or flavour text when OCR missed the title.
             name_exact = line == title
             break
+    name_direct = name is not None
+    if name_direct and not read["sets"]:
+        for code in read["set_fragments"]:
+            if any(_paper(p) and cards.resolve(p["name"]) == name for number in read["numbers"]
+                   if (p := cards.printing(code, number))):
+                read["sets"].append(code)
+    if name is None:
+        name = _numbered_title(read)
     if name is None and read["names"]:
+        prefix, _, mark = read["names"][0].rpartition(" ")
+        if prefix and 1 <= len(mark) <= 2:
+            name = cards.resolve(prefix)
+            name_direct = name is not None
+    if name is None and read["names"] and sum(ch.isalnum() for ch in read["names"][0]) >= 3:
         # The name is the card's first line; OCR may misread a letter ("Éowynt Lady of Rohan").
-        close = cards.close_names(read["names"][0], limit=1)
-        name = close[0] if close else None
+        # The catalog's autocomplete also matches small interior fragments. A
+        # fragment such as "tart" is too little to propose "Brazen Upstart".
+        observed = cards.fold(read["names"][0])
+        for possible in cards.close_names(read["names"][0], limit=3):
+            printed_names = cards.fold(possible).split(" // ")
+            if max(difflib.SequenceMatcher(None, observed, face).ratio() for face in printed_names) >= .75:
+                name = possible
+                break
     confirmed, numbered, seen = [], [], set()
     for code in read["sets"]:
         for variant in _set_variants(code):
@@ -200,19 +338,24 @@ def propose(lines):
                     seen.add(key)
                     (confirmed if agrees else numbered).append(
                         _proposal(printing, exact, "name and number" if agrees else "number", read))
-            if matches_name:
-                break       # this spelling named the card read: its look-alikes aren't wanted
+            if matches_name and variant == code.lower():
+                break       # a matching literal code takes precedence over OCR substitutions
     preferred = confirmed
     if name and not confirmed:
         # No set code agreed with the name (or none was read): the name's printings,
         # those with a number read first ("322" alone picks Path of Ancestry's BLC printing).
         others = [p for p in cards.printings(name) if _paper(p) and (p["set"], p["collector_number"]) not in seen]
+        # The set and copyright year can narrow the choices even if the number
+        # is lost. Neither makes a choice certain, including equal-number reprints.
+        codes = {variant for code in read["sets"] for variant in _set_variants(code)}
+        others.sort(key=lambda p: (p["set"] not in codes,
+                                   bool(read["year"]) and (p.get("released_at") or "")[:4] != read["year"]))
         how = "name and number" if name_exact and not read["sets"] else "name"
         preferred = [_proposal(p, name, how, read) for p in others if p["collector_number"] in read["numbers"]]
         rest = [p for p in others if p["collector_number"] not in read["numbers"]]
         numbered += [_proposal(p, name, "name", read) for p in rest[:MAX_NAME_ONLY]]
-    proposals = preferred + numbered
-    return {"read": dict(read, name=name, name_exact=name_exact),
+    proposals = _list_reprints(preferred + numbered, read)
+    return {"read": dict(read, name=name, name_exact=name_exact, name_direct=name_direct),
             "proposals": proposals, "message": _message(read, name, proposals)}
 
 
@@ -323,6 +466,8 @@ def _message(read, name, proposals):
     if proposals[0]["how"] == "name and number":
         if len(proposals) > 1 and proposals[1]["how"] == "name and number":
             # Reprints often share a number: without the set code read, which one isn't known.
+            if any(p["set"] == "plst" and p["how"] == "name and number" for p in proposals):
+                return f"Read {name}. The original and The List reprint share a footer. Check the lower-left planeswalker stamp and choose the printing."
             return f"Read {name}, but more than one printing has that number: choose the printing."
         return f"Read {name}, {proposals[0]['set'].upper()} {proposals[0]['collector_number']}."
     if proposals[0]["how"] == "number":
@@ -331,42 +476,6 @@ def _message(read, name, proposals):
 
 
 # --- OCR engines -----------------------------------------------------------
-
-# Windows.Media.Ocr through Windows PowerShell 5.1, whose WinRT bridge needs no
-# install. The photo's path comes in an environment variable, not the command
-# line, so no quoting can break it; each line read is printed on its own. With
-# stderr redirected, PowerShell writes progress and error records as one line of
-# CLIXML, so progress is silenced and every failure is caught and told as one
-# plain sentence instead.
-_WINDOWS_OCR = r"""
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-Add-Type -AssemblyName System.Runtime.WindowsRuntime
-$null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
-$null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
-$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics, ContentType = WindowsRuntime]
-$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
-    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and
-    $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
-function Await($op, [Type]$t) { $task = $asTask.MakeGenericMethod($t).Invoke($null, @($op)); $null = $task.Wait(-1); $task.Result }
-$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
-if ($null -eq $engine) { [Console]::Error.WriteLine('no OCR language installed'); exit 3 }
-if (-not $env:DECKLAB_SCAN_IMAGE) { exit 0 }
-try {
-    $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:DECKLAB_SCAN_IMAGE)) ([Windows.Storage.StorageFile])
-    $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
-} catch { [Console]::Error.WriteLine("the photo couldn't be opened"); exit 4 }
-try {
-    $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
-    $bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-} catch { [Console]::Error.WriteLine("it isn't a picture Windows can open (JPEG or PNG)"); exit 5 }
-try {
-    $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-} catch { [Console]::Error.WriteLine('the OCR engine failed on it (a picture over 10,000 pixels across is too big)'); exit 6 }
-foreach ($line in $result.Lines) { [Console]::Out.WriteLine($line.Text) }
-"""
-
 
 def _powershell():
     if sys.platform != "win32":
@@ -410,11 +519,10 @@ def windows_ocr(path):
     shell = _powershell()
     if shell is None:
         raise OcrMissing("Windows' OCR engine is only on Windows.")
-    encoded = base64.b64encode(_WINDOWS_OCR.encode("utf-16-le")).decode("ascii")
-    env = dict(os.environ, DECKLAB_SCAN_IMAGE=str(Path(path).resolve()) if path else "")
-    output = _run([shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                   "-EncodedCommand", encoded], env=env)
-    return [line for line in output.splitlines() if line.strip()]
+    try:
+        return scan_windows.worker.read(shell, path, OCR_TIMEOUT)
+    except scan_windows.WorkerError as error:
+        raise OcrUnavailable(str(error)) from None
 
 
 # Tesseract (the tesseract-ocr package): English, sparse text (a card's lines are scattered over
@@ -463,7 +571,7 @@ def _printing_text(words):
     return bool(read["sets"] or read["numbers"])
 
 
-def _tsv_lines(text):
+def _tsv_lines(text, *, min_conf=MIN_CONF):
     """The lines in Tesseract's TSV output, in reading order, as Windows' engine gives them.
 
     Its words (level 5) of confidence MIN_CONF or more, with a letter, digit or one of _MARKS
@@ -490,17 +598,17 @@ def _tsv_lines(text):
             word = _clean(cells[at["text"]] if at["text"] < len(cells) else "")
             conf = float(cells[at["conf"]])
             left, top, width, height = (int(cells[at[key]]) for key in ("left", "top", "width", "height"))
-            key = tuple(cells[at[name]] for name in ("page_num", "block_num", "par_num", "line_num"))
+            key = tuple(int(cells[at[name]]) for name in ("page_num", "block_num", "par_num", "line_num"))
         except (IndexError, ValueError):
             continue
         if not word or not any(ch.isalnum() or ch in _MARKS for ch in word):
             continue
-        line = groups.setdefault(key, {"left": left, "top": top, "right": left + width, "bottom": top + height,
+        line = groups.setdefault(key, {"page": key[0], "left": left, "top": top, "right": left + width, "bottom": top + height,
                                        "words": [], "faint": []})
         line.update(left=min(line["left"], left), top=min(line["top"], top),
                     right=max(line["right"], left + width), bottom=max(line["bottom"], top + height))
         line["faint"].append((left, word))
-        if conf >= MIN_CONF:
+        if conf >= min_conf:
             line["words"].append((left, word))
     pieces = []
     for piece in groups.values():
@@ -512,14 +620,14 @@ def _tsv_lines(text):
             pieces.append(piece)
     lines = []
     for piece in sorted(pieces, key=lambda g: (g["left"], g["top"])):
-        line = next((line for line in lines if _same_line(line, piece)), None)
+        line = next((line for line in lines if line["page"] == piece["page"] and _same_line(line, piece)), None)
         if line is None:
             lines.append({**piece, "words": list(piece["words"])})
             continue
         line.update(left=min(line["left"], piece["left"]), top=min(line["top"], piece["top"]),
                     right=max(line["right"], piece["right"]), bottom=max(line["bottom"], piece["bottom"]))
         line["words"] += piece["words"]
-    lines.sort(key=lambda line: (line["top"], line["left"]))
+    lines.sort(key=lambda line: (line["page"], line["top"], line["left"]))
     return [" ".join(word for _, word in sorted(line["words"], key=lambda w: w[0])) for line in lines]
 
 

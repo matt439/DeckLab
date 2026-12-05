@@ -56,13 +56,17 @@ class DeckPageUiTests(unittest.TestCase):
           drawDeck(data);
           const scanLink = root => root.querySelectorAll('a').find(a => a.textContent === 'Scan for differences');
           assert.equal(scanLink(panel('cards')).getAttribute('href'), '#/box-review?id=casual%2Ftest&scan=1');
+          const headerAudit = header => header.querySelectorAll('a').find(a => a.textContent === 'Audit box');
+          assert.equal(headerAudit(main.querySelector('.deck-head-actions')).getAttribute('href'), '#/box-review?id=casual%2Ftest&scan=1');
           state.profile = {id: 'user2', space: 'user2'};
           state.may = {see_inventory: ['home', 'user2'], spaces: ['user2']};
           assert(!scanLink(deckAssemblySection(data)), 'Readers of another collection cannot scan its box');
+          assert(!headerAudit(deckHeader(data)));
           delete data.scan_audit;
           state.profile = state.profiles[0];
           state.may = {see_inventory: ['home'], spaces: ['home']};
           assert(!scanLink(deckAssemblySection(data)));
+          assert(!headerAudit(deckHeader(data)));
         """)
 
     def test_buying_link_selects_only_a_saved_deck_from_this_collection(self):

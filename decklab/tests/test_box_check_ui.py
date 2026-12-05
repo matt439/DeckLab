@@ -189,6 +189,9 @@ class BoxCheckUiTests(unittest.TestCase):
           };
           await scanMove(page);
           assert.equal(calls.length,0);
+          assert(page.textContent.includes('Move 1 × Recorded Elf from Sideboard to Main deck.'));
+          assert(page.textContent.includes('Keep the box as scanned'));
+          assert(button(page,'Preview corrected box'));
           const fixed=button(page,'Physical box fixed — save check');
           fixed.click();await settle();fixed.click();
           same(calls,[['/api/deck/box-check',{id:'casual/a',expect:'b'.repeat(64),recipe_sha256:'d'.repeat(64),
@@ -196,6 +199,33 @@ class BoxCheckUiTests(unittest.TestCase):
               {section:'Sideboard',row:0,quantity:1}],extras:[]}]]);
           assert(page.textContent.includes('Last box check recorded: 2026-10-27'));
           assert(button(page,'Done'));
+        ''')
+
+    def test_misplaced_copies_are_used_once_and_a_named_marker_keeps_its_role(self):
+        self.run_js(r'''
+          const row=(section,quantity,kind='card')=>({section,quantity,name:'Forest',kind,for:'Opt'});
+          const moves=boxCheckMoveList({missing:[row('Deck',3),row('Commander',1),row('Deck',1,'marker')],
+            extra:[row('Sideboard',2),row('Companion',1),row('Commander',2,'marker')]});
+          same(moves.querySelectorAll('li').map(item=>item.textContent),[
+            'Move 2 × Forest from Sideboard to Main deck.',
+            'Move 1 × Forest from Companion to Main deck.',
+            'Find 1 × Forest for Commander.',
+            'Find 1 × Forest (marked for Opt) for Main deck.',
+            'Take 2 × Forest (marked for Opt) out of Commander.'
+          ]);
+        ''')
+
+    def test_rejected_physical_fix_keeps_original_scanned_rows_available_for_review(self):
+        self.run_js(r'''
+          const page=await openBoxScan(),writes=[];
+          apiWrite=async(path,body)=>{writes.push([path,body]);throw new ApiError(400,'Check the card');};
+          await scanMove(page,['Opt']);
+          button(page,'Physical box fixed — save check').click();await settle();
+          assert.equal(writes.length,1);same(writes[0][1].extras,[]);
+          button(page,'Review scan findings').click();
+          assert(page.textContent.includes('Move 1 × Recorded Elf from Sideboard to Main deck.'));
+          assert(page.textContent.includes('Take 1 × Opt out of Sideboard.'));
+          assert(button(page,'Preview corrected box'));
         ''')
 
     def test_box_scan_confirms_only_observed_printings_with_the_existing_box_check_save(self):

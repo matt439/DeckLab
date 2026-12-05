@@ -4,7 +4,9 @@
 const COL_STORAGE_MAP_API = "/api/collection/storage-map";
 const COL_STORAGE_MAP_DATE = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" });
 
-function drawCollectionStorageMap(data, space, token) {
+function drawCollectionStorageMap(data, space, token, { scanSection, reviewSection } = {}) {
+  const requested = reviewSection || scanSection;
+  if (requested) history.replaceState(history.state, "", colHash(space, "map"));
   const cv = colView(data, space, token, "map");
   cv.mapProfile = state.profile;
   cv.mapHash = location.hash;
@@ -14,7 +16,12 @@ function drawCollectionStorageMap(data, space, token) {
   $("#main").append(cv.root);
   if (!cv.unsupported && data.space === space) {
     drawStorageMapContent(cv);
-    restoreStorageAuditCorrection(cv);
+    if (requested && cv.editable && canPackCollection(space)) {
+      const section = cv.mapSections.find(item => item.id === requested && (reviewSection || item.auditable !== false));
+      const trigger = [...cv.mapContent.querySelectorAll(".col-map-section")].find(button => button.dataset.section === requested);
+      if (section && trigger) openStorageMapSection(cv, section, trigger, { startScan: !reviewSection, auditOpen: Boolean(reviewSection) });
+      else cv.message.append(el("p", { class: "box box-warn", text: "That section is no longer available to audit." }));
+    } else restoreStorageAuditCorrection(cv);
   }
   colTakeNotice(cv);
   return cv;
@@ -173,7 +180,7 @@ function storageMapSheetHere(ctx) {
   return storageMapHere(ctx.cv) && !ctx.sheet.closed && ctx.sheet.dialog.getAttribute("open") !== null && ctx.content.isConnected;
 }
 
-function openStorageMapSection(cv, section, trigger, { auditOpen = false } = {}) {
+function openStorageMapSection(cv, section, trigger, { auditOpen = false, startScan = false } = {}) {
   if (!storageMapHere(cv) || cv.busy || cv.mapSheet || !trigger.isConnected ||
       !cv.mapContent.contains(trigger) || !cv.mapSections.includes(section)) return;
   const sheet = colOpenSheet(section.label, { wide: true, onClose: () => {
@@ -186,7 +193,7 @@ function openStorageMapSection(cv, section, trigger, { auditOpen = false } = {})
     button?.focus();
   } });
   cv.mapSheet = sheet;
-  const ctx = { cv, sheet, id: section.id, busy: false, auditOpen,
+  const ctx = { cv, sheet, id: section.id, busy: false, auditOpen, startScan,
     status: el("div", { class: "col-sheet-message", "aria-live": "polite" }),
     content: el("div", { class: "col-map-detail" }) };
   sheet.body.append(ctx.status, ctx.content);
@@ -228,7 +235,14 @@ async function loadStorageMapSection(ctx, resume = null) {
       storageMapReport(ctx, "The section is unchanged. Review your retained count before saving.", "info");
     } else {
       drawStorageMapDetail(ctx);
-      if (ctx.auditOpen) ctx.content.querySelector(".col-map-history h3, .col-map-contents h3")?.focus();
+      if (ctx.startScan) {
+        ctx.startScan = false;
+        const button = ctx.content.querySelector("[data-section-scan]");
+        if (!button) storageMapReport(ctx, data.message || "Scanning is unavailable for this section.");
+        else if (storageMapCheckHere(ctx, button) && [...document.querySelectorAll("dialog[open]")].at(-1) === ctx.sheet.dialog) {
+          scanStorageMapSection(ctx, button);
+        }
+      } else if (ctx.auditOpen) ctx.content.querySelector(".col-map-history h3, .col-map-contents h3")?.focus();
     }
   } catch (error) {
     if (!storageMapSheetHere(ctx)) return;
@@ -259,9 +273,8 @@ function drawStorageMapDetail(ctx) {
   clear(ctx.content).append(
     el("p", { class: "sub", text: [storageMapPlace(section), `${storageMapCount(section.quantity)} expected`].filter(Boolean).join(" · ") }));
   if (canAudit || canScan || section.audit) {
-    const inspection = el("details", { class: "col-map-check", open: ctx.auditOpen || ctx.saved || false },
-      el("summary", {}, el("strong", { text: "Audit section" }),
-        section.audit ? el("span", { class: "sub", text: storageMapAuditStatus(section.audit).join(" · ") }) : null),
+    const inspection = el("section", { class: "col-map-check" },
+      el("h3", { text: "Audit section" }),
       canAudit || canScan ? storageMapCheckOptions(ctx, canAudit, canScan) : null,
       storageMapAuditHistory(ctx, section.audit));
     ctx.content.append(inspection);
@@ -326,6 +339,7 @@ function storageMapCheckOptions(ctx, canAudit, canScan) {
   const addOption = (id, label, description, choose) => {
     const describedBy = `${ctx.sheet.heading.id}-${id}`;
     options.append(el("div", {}, el("button", { type: "button", class: "btn btn-secondary", text: label,
+      "data-section-scan": id === "scan" ? "" : null,
       "aria-describedby": describedBy, onclick: event => {
         const trigger = event.currentTarget;
         if (storageMapCheckHere(ctx, trigger) && [...document.querySelectorAll("dialog[open]")].at(-1) === ctx.sheet.dialog) {
@@ -370,6 +384,7 @@ function storageMapAuditHistory(ctx, audit) {
     audit.current === false ? el("p", { class: "box box-warn", text: "The expected contents have changed since this audit." }) : null,
     audit.current === null ? el("p", { class: "box box-info", text: "Current counts are unavailable for comparison." }) : null,
     storageMapAuditSummary(audit),
+    storageMapPrintingSwaps(audit.differences),
     storageMapDifferenceList(audit.differences, ctx),
     storageMapUnidentified(audit),
     storageAuditNeedsReview(audit) ? storageMapFollowUp() : null);
@@ -399,6 +414,16 @@ function storageMapRowIdentity(row) {
     el("span", { class: "sub", text: [storageMapRowPrinting(row), row.location].filter(Boolean).join(" · ") }));
 }
 
+function storageMapPrintingSwaps(rows = []) {
+  const short = new Set(rows.filter(row => row.set && !row.manualLabel && row.expected > row.observed).map(row => row.name));
+  const names = [...new Set(rows.filter(row => row.set && !row.manualLabel && row.observed > row.expected &&
+    short.has(row.name)).map(row => row.name))];
+  if (!names.length) return null;
+  return el("div", { class: "box box-info" }, el("strong", { text: "Check the printing and finish" }),
+    el("p", { text: "These cards show extra copies of one printing or finish and missing copies of another. Compare the set, collector number and foil treatment on the physical cards." }),
+    el("ul", {}, names.map(name => el("li", { text: name }))));
+}
+
 function storageMapExpected(row) {
   return `${thousands(row.quantity)} expected${row.estimated ? " (estimate)" : ""}`;
 }
@@ -412,7 +437,9 @@ function storageMapDifferenceList(rows, ctx) {
     return el("li", {},
       el("span", {}, el("strong", { text: row.name }),
         printing ? el("span", { class: "sub", text: printing }) : null),
-      el("span", { class: "sub", text: `${row.expected} expected${row.estimated ? " (estimate)" : ""} · ${row.observed} counted` }),
+      el("span", {}, el("strong", { text: row.expected > row.observed ? `Short ${num(row.expected - row.observed)}` :
+        `${num(row.observed - row.expected)} extra` }),
+        el("span", { class: "sub", text: `${row.expected} expected${row.estimated ? " (estimate)" : ""} · ${row.observed} counted` })),
       correction ? el("button", { type: "button", class: "btn btn-secondary col-map-correction", text: label,
         "aria-label": `${label}: ${row.name}${printing ? `, ${printing}` : ""}`, onclick: event => {
           if (storageMapCheckHere(ctx, event.currentTarget) && [...document.querySelectorAll("dialog[open]")].at(-1) === ctx.sheet.dialog) {
@@ -424,7 +451,7 @@ function storageMapDifferenceList(rows, ctx) {
 
 function storageMapFollowUp() {
   return el("p", { class: "sub",
-    text: "Recount the exact printing or token first. Check nearby sections, deck boxes and intact products. Refile misplaced cards or correct the recorded location. Change the total owned only after checking all locations. Recount this section when you’re done." });
+    text: "If the cards were misplaced, move them back and audit this section again. If the records are wrong, review the copies on the affected row to correct their location or total owned." });
 }
 
 function storageMapInput(label) {
@@ -542,10 +569,13 @@ function storageMapMakeReview(data, counts, unlisted, extra) {
 }
 
 function storageMapReviewContent(audit, skipped, canSave) {
-  return [storageMapAuditSummary(audit, Boolean(skipped)), storageMapDifferenceList(audit.differences), storageMapUnidentified(audit),
+  return [storageMapAuditSummary(audit, Boolean(skipped)), storageMapPrintingSwaps(audit.differences),
+    storageMapDifferenceList(audit.differences), storageMapUnidentified(audit),
     audit.estimated ? el("p", { class: "sub", text: "Some expected counts are estimates. Check which printings are held elsewhere before correcting inventory." }) : null,
-    skipped ? el("p", { class: "box box-warn", text: `${plural(skipped, "photo")} skipped. To save an audit, start a fresh scan or count by hand.` }) : null,
-    canSave ? el("p", { class: "sub", text: "Save the audit to keep this count and open the relevant records for any corrections." }) : null];
+    skipped ? el("p", { class: "box box-warn", text: `${plural(skipped, "photo")} skipped. Identify the skipped photos to save the audit.` }) : null,
+    canSave ? el("p", { class: "sub", text: storageAuditNeedsReview(audit) ?
+      "Save audit records what you found. You can then review each difference against your owned copies." :
+      "Save audit records this count for the section." }) : null];
 }
 
 function storageMapUnidentified(audit) {
@@ -603,7 +633,8 @@ async function saveStorageMapAudit(ctx, review, { capture, status = ctx.status, 
     ctx.data = { ...data, section: answer.section, expect: answer.expect || null };
     syncStorageMapSection(cv, answer.section);
     drawStorageMapDetail(ctx);
-    storageMapReport(ctx, "Audit saved.", "good");
+    storageMapReport(ctx, storageAuditNeedsReview(answer.section.audit) ?
+      "Audit saved. Review the differences below to correct any collection records." : "Audit saved.", "good");
     const focusHistory = () => { if (storageMapSheetHere(ctx)) ctx.content.querySelector(".col-map-history h3")?.focus(); };
     if (capture) {
       capture.afterClose = focusHistory;
@@ -615,6 +646,7 @@ async function saveStorageMapAudit(ctx, review, { capture, status = ctx.status, 
     if (capture) capture.busy = false;
     const uncertain = error.status === 0 || error.status >= 500 || (error.status >= 200 && error.status < 300);
     if (error.status === 409 || uncertain) {
+      if (capture) capture.auditLocked = true;
       const resume = uncertain ? { expect: data.expect, review, canEdit } : null;
       say(uncertain ? "The audit save could not be confirmed. Reload this section to check." :
         `${error.message} Reload this section to start a new count.`);

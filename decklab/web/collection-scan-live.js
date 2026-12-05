@@ -1,8 +1,9 @@
-/* A fixed phone or webcam samples a small guide locally. Only a settled card's
- * cropped still goes through Collection's ordinary one-photo review flow. */
+/* Capture on tap, or detect a settled card against a calibrated background.
+ * Cropped stills go through the same one-photo review flow in capture order. */
 "use strict";
 
 const COL_LIVE_WIDTH = 40, COL_LIVE_HEIGHT = 56;
+const COL_LIVE_QUEUE = 3;  // One recognition request plus two stills, held only in this session.
 
 function colScanLiveCrop(width, height) {
   // Keep the whole upright card and a small clear margin in view, in either orientation.
@@ -56,7 +57,7 @@ class ColScanLiveDetector {
     if (this.latched) {
       if (!empty) this.clearSince = null;
       else if (this.clearSince === null) this.clearSince = now;
-      else if (now - this.clearSince >= 180) this.latched = false;
+      else if (now - this.clearSince >= 80) this.latched = false;
       return this.latched ? "clear" : "waiting";
     }
     const detail = colLiveDetail(frame);
@@ -72,11 +73,12 @@ class ColScanLiveDetector {
       this.bestDetail = -1;
     }
     this.samples++;
-    if (detail > this.bestDetail) {
+    // When the tiny motion samples look equally sharp, keep the later full-size frame for autofocus.
+    if (detail >= this.bestDetail * 0.98) {
       this.keepFrame = true;
-      this.bestDetail = detail;
+      this.bestDetail = Math.max(detail, this.bestDetail);
     }
-    if (this.samples >= 3 && now - this.stableSince >= 280) {
+    if (this.samples >= 3 && now - this.stableSince >= 160) {
       this.latched = true;
       this.clearSince = this.anchor = null;
       return "capture";
@@ -108,37 +110,21 @@ function colLiveRelease(stream) {
   for (const track of stream?.getTracks() || []) track.stop();
 }
 
-function colLiveSound(audio, review) {
-  if (!audio || audio.state !== "running") return;
-  try {
-    const tone = audio.createOscillator(), level = audio.createGain();
-    const time = audio.currentTime;
-    tone.frequency.value = review ? 370 : 780;
-    level.gain.setValueAtTime(0.09, time);
-    level.gain.exponentialRampToValueAtTime(0.001, time + 0.12);
-    tone.connect(level); level.connect(audio.destination);
-    tone.onended = () => { tone.disconnect(); level.disconnect(); };
-    tone.start(time); tone.stop(time + 0.12);
-  } catch (_) { /* The same result is always visible. */ }
-}
-
 /** The page owns each accepted still. Keep permission requests, streams and callbacks local to this sheet. */
-function colScanLive({isCurrent, canScan, submit, onStart, onChange, addedLabel}) {
+function colScanLive({isCurrent, canScan, canCapture, captureError, interrupted, submit, onStart, onChange, feedback}) {
   const start = el("button", {type: "button", class: "btn", text: "Start live camera"});
   const end = el("button", {type: "button", class: "btn", hidden: true, text: "Stop camera"});
+  const shutter = el("button", {type: "button", class: "btn btn-primary", hidden: true, text: "Capture card"});
   const calibrate = el("button", {type: "button", class: "btn", text: "Set empty area", hidden: true});
   const camera = el("select", {}, el("option", {value: "", text: "Automatic camera"}));
   const picker = el("label", {class: "field", hidden: true}, el("span", {text: "Camera"}), camera);
-  const sound = el("input", {type: "checkbox"});
-  const soundField = el("label", {class: "check", hidden: true}, sound, el("span", {text: "Sound cue"}));
   const video = el("video", {muted: true, autoplay: true, playsinline: true, "aria-label": "Live card preview"});
   video.muted = true;
   const guide = el("span", {class: "col-scan-live-guide", "aria-hidden": "true"});
   const preview = el("div", {class: "col-scan-live-frame", hidden: true}, video, guide);
   const status = el("p", {class: "sub", role: "status"});
-  const outcome = el("p", {role: "status"});
   const root = el("section", {class: "col-scan-live", "aria-label": "Live camera"},
-    el("div", {class: "actions"}, start, end, calibrate), outcome, status, preview, picker, soundField);
+    start, preview, el("div", {class: "actions"}, shutter, end, calibrate), status, picker);
   const devices = navigator.mediaDevices;
   let run = null, presentation = 0;
   const here = () => root.isConnected && !document.hidden && isCurrent();
@@ -148,34 +134,33 @@ function colScanLive({isCurrent, canScan, submit, onStart, onChange, addedLabel}
     ? "Live camera needs HTTPS or localhost. You can still take a photo."
     : !devices?.getUserMedia ? "Live camera is unavailable in this browser. You can still take a photo." : "";
 
-  function stop(reason = "Camera stopped.") {
+  function releaseCamera(session) {
+    session.track?.removeEventListener("ended", session.ended);
+    colLiveRelease(session.stream);
+    session.stream = null;
+    video.srcObject = null;
+    session.sample.width = session.still.width = 0;
+    end.hidden = shutter.hidden = preview.hidden = calibrate.hidden = picker.hidden = true;
+  }
+
+  function stop(reason = "Camera stopped.", pageHidden = document.hidden) {
     const session = run;
     if (!session) return;
-    const restoreFocus = here() && root.contains(document.activeElement);
+    const restoreFocus = here() && (root.contains(document.activeElement) || session.returnFocus);
     run = null;
     clearInterval(session.timer);
     window.removeEventListener("pagehide", session.leave);
     document.removeEventListener("visibilitychange", session.visibility);
-    session.track?.removeEventListener("ended", session.ended);
-    colLiveRelease(session.stream);
-    video.srcObject = null;
-    session.sample.width = session.still.width = 0;
-    session.audio?.close().catch(() => {});
-    start.hidden = false; end.hidden = preview.hidden = calibrate.hidden = picker.hidden = soundField.hidden = true;
-    camera.disabled = false;
-    say(session.reading ? reason + " Live card " + presentation + " was interrupted. Present it again." : reason);
+    releaseCamera(session);
+    const remaining = session.queue.map(item => item.label);
+    session.queue.length = 0;
+    start.hidden = false; camera.disabled = false;
+    if (remaining.length && pageHidden) {
+      interrupted(remaining);
+      say(reason + " Interrupted captures need checking.");
+    } else say(remaining.length ? reason + " Present again: " + remaining.join(", ") + "." : reason);
     onChange?.();
     if (restoreFocus) start.focus();
-  }
-
-  function enableSound(session) {
-    if (!sound.checked || !session || session.audio) return;
-    const Audio = window.AudioContext || window.webkitAudioContext;
-    if (!Audio) return;
-    try {
-      session.audio = new Audio();
-      session.audio.resume().catch(() => {});
-    } catch (_) { /* The visual cue works with sound disabled. */ }
   }
 
   function geometry(session) {
@@ -202,65 +187,93 @@ function colScanLive({isCurrent, canScan, submit, onStart, onChange, addedLabel}
     if (controls.includes(document.activeElement)) end.focus({preventScroll: true});
   }
 
-  async function read(session) {
-    focusStop(calibrate, camera);
-    session.reading = calibrate.disabled = camera.disabled = true;
-    const label = "Live card " + (++presentation);
+  function hasRoom(session) {
+    return session.queue.length < COL_LIVE_QUEUE && canCapture(session.queue.length);
+  }
+
+  function finishing(session) {
+    say(`${session.draining} Reading ${plural(session.queue.length, "remaining card")}…`);
+  }
+
+  function finishCamera(reason) {
+    if (!run || !here()) return;
+    if (!run.queue.length) { stop(reason); return; }
+    if (run.draining) return;
+    run.draining = reason;
+    run.returnFocus = root.contains(document.activeElement);
+    releaseCamera(run);
+    finishing(run);
+  }
+
+  async function readQueue(session) {
+    if (session.reading) return;
+    session.reading = true;
     const valid = () => current(session);
-    say(label + " captured. Clear the outline while it is read.");
     try {
-      const photo = await colScanEncodeCanvas(session.still);
-      if (!valid()) return;
-      const result = await submit(photo, valid, label);
-      if (!valid()) return;
-      const printing = result === "added" ? addedLabel?.() : "";
-      outcome.textContent = result === "added" ? (printing ? label + " · " + printing + " added to this batch." : label + " added to the pending list.")
-        : result === "review" ? label + " needs checking. Put it in your review pile."
-          : label + " wasn't captured in the batch. Present it again or take a photo.";
-      if (sound.checked) colLiveSound(session.audio, result !== "added");
-    } catch (_) {
-      if (valid()) outcome.textContent = label + " couldn't be read. Clear the outline and present it again.";
-    } finally {
-      if (run === session) {
-        session.reading = camera.disabled = false;
-        calibrate.disabled = !frameReady(session);
-        if (valid() && !calibrate.disabled && session.detector) say(session.detector.latched ? "Clear the outline for the next card."
-          : "Ready for the next card.");
+      while (valid() && session.queue.length) {
+        const {label, image} = session.queue[0];
+        const photo = await image;
+        if (!valid()) return;
+        if (photo) await submit(photo, valid, label);
+        else captureError(label, "The camera image could not be encoded. Identify this card or scan it again.");
+        if (!valid()) return;
+        session.queue.shift();
+        if (session.draining && session.queue.length) finishing(session);
       }
+    } finally {
+      session.reading = false;
+      if (run === session && (!valid() || session.draining)) stop(session.draining || undefined);
     }
+  }
+
+  function capture(session) {
+    // toBlob snapshots this call's pixels before the still canvas is reused for the next card.
+    const label = "Live card " + (++presentation);
+    session.queue.push({label, image: colScanEncodeCanvas(session.still).catch(() => null)});
+    session.lastCapture = performance.now();
+    focusStop(calibrate, camera);
+    calibrate.disabled = camera.disabled = shutter.disabled = true;
+    guide.dataset.state = "captured";
+    feedback.capture(label);
+    say(label + " captured. Move it aside for the next card.");
+    readQueue(session);
   }
 
   function tick(session) {
     if (run !== session) return;
     if (!here()) { stop(); return; }
-    if (!session.playing) return;
+    if (!session.playing || session.draining) return;
     if (session.track.readyState === "ended") { session.ended(); return; }
     if (!frameReady(session)) {
       // A stalled or muted stream cannot prove that the card was removed.
       session.detector?.interrupt();
-      focusStop(calibrate);
-      calibrate.disabled = true;
-      if (!session.reading) say("Waiting for a camera image. If it stays blank, restart the camera or take a photo.");
+      focusStop(calibrate, shutter);
+      calibrate.disabled = shutter.disabled = true;
+      say("Waiting for a camera image. If it stays blank, restart the camera or take a photo.");
       return;
     }
-    calibrate.disabled = session.reading;
+    calibrate.disabled = camera.disabled = session.reading;
     try {
       const crop = geometry(session);
-      if (!session.detector) {
-        if (!session.reading) say("Clear the outline, then choose Set empty area.");
+      const room = hasRoom(session);
+      shutter.disabled = !room || session.detector?.latched || performance.now() - session.lastCapture < 350;
+      if (!room && !session.detector?.latched) {
+        say(session.queue.length ? "Hold the next card. Waiting for a reading slot." : "Resolve entries in Check these to continue.");
         return;
       }
-      // Observe removal while OCR runs, but wait for its outcome before capturing another copy.
-      if (!session.detector.latched && (session.reading || !canScan())) {
-        if (!session.reading) say("Finish the current scan or resolve entries in Check these to continue.");
+      if (!session.detector) {
+        if (!shutter.disabled) {
+          guide.dataset.state = "waiting";
+          say("Frame a card and tap Capture card. For automatic capture, clear the outline and choose Set empty area.");
+        }
         return;
       }
       const frame = colLiveSample(session.sample, video, crop);
       const state = session.detector.advance(frame, performance.now());
-      if (session.reading) return;
       if (session.detector.keepFrame) colLiveKeepStill(session.still, video, crop);
-      if (state === "capture") { read(session); return; }
-      say(state === "clear" ? "Clear the outline for the next card."
+      if (state === "capture") { capture(session); return; }
+      guide.dataset.state = state === "clear" ? "captured" : state;
+      say(state === "clear" ? "Captured. Clear the outline for the next card."
         : state === "steady" ? "Hold the card still."
           : "Ready. Fill the outline with one upright card.");
     } catch (_) { stop("The video frame couldn't be read. Restart the camera or take a photo."); }
@@ -270,7 +283,7 @@ function colScanLive({isCurrent, canScan, submit, onStart, onChange, addedLabel}
     if (!devices.enumerateDevices) return;
     try {
       const cameras = (await devices.enumerateDevices()).filter(d => d.kind === "videoinput" && d.deviceId);
-      if (!current(session)) return;
+      if (!current(session) || session.draining) return;
       const chosen = session.track.getSettings?.().deviceId;
       clear(camera).append(el("option", {value: "", text: "Automatic camera"}));
       cameras.forEach((d, i) => camera.append(el("option", {value: d.deviceId, text: d.label || ("Camera " + (i + 1))})));
@@ -281,29 +294,29 @@ function colScanLive({isCurrent, canScan, submit, onStart, onChange, addedLabel}
 
   async function begin() {
     if (run || !here() || !canScan() || unsupported) return;
-    const session = {playing: false, reading: false, sample: document.createElement("canvas"),
+    const session = {playing: false, reading: false, lastCapture: -Infinity, queue: [], sample: document.createElement("canvas"),
       still: document.createElement("canvas"), stream: null};
     run = session;
     session.sample.width = COL_LIVE_WIDTH; session.sample.height = COL_LIVE_HEIGHT;
-    session.leave = () => { if (run === session) stop(); };
+    session.leave = () => { if (run === session) stop("Camera stopped.", true); };
     session.visibility = () => { if (document.hidden) session.leave(); };
     session.ended = () => {
       if (run !== session) return;
       camera.value = "";
-      stop("The camera disconnected. Start the camera again or take a photo.");
+      finishCamera("The camera disconnected. Start the camera again or take a photo.");
     };
     window.addEventListener("pagehide", session.leave);
     document.addEventListener("visibilitychange", session.visibility);
-    start.hidden = true; end.hidden = soundField.hidden = false;
+    start.hidden = true; end.hidden = false;
     end.focus();
-    outcome.textContent = ""; say("Opening the camera…");
-    session.timer = setInterval(() => tick(session), 120);
-    enableSound(session); onChange?.();
+    guide.dataset.state = "waiting"; say("Opening the camera…");
+    session.timer = setInterval(() => tick(session), 90);
+    feedback.unlock(); onChange?.();
     try {
       const selection = camera.value ? {deviceId: {exact: camera.value}} : {facingMode: {ideal: "environment"}};
       // Preserve collector text on a 4K webcam or phone. The detector samples only a tiny guide.
       const stream = await devices.getUserMedia({audio: false, video: {...selection,
-        width: {ideal: 3840}, height: {ideal: 2160}, frameRate: {ideal: 15}}});
+        width: {ideal: 3840}, height: {ideal: 2160}, frameRate: {ideal: 15}, focusMode: {ideal: "continuous"}}});
       if (!current(session)) { colLiveRelease(stream); if (run === session) stop(); return; }
       session.stream = stream;
       session.track = stream.getVideoTracks().find(track => track.readyState === "live");
@@ -313,7 +326,7 @@ function colScanLive({isCurrent, canScan, submit, onStart, onChange, addedLabel}
       await video.play();
       if (!current(session)) { if (run === session) stop(); return; }
       session.playing = true;
-      calibrate.hidden = false; calibrate.disabled = true;
+      calibrate.hidden = shutter.hidden = false; calibrate.disabled = shutter.disabled = true;
       tick(session);
       onStart?.(); showDevices(session);
     } catch (error) {
@@ -327,9 +340,17 @@ function colScanLive({isCurrent, canScan, submit, onStart, onChange, addedLabel}
   }
 
   start.addEventListener("click", begin);
-  end.addEventListener("click", () => stop());
+  end.addEventListener("click", () => finishCamera("Camera stopped."));
   camera.addEventListener("change", () => { if (run && !run.reading && here()) { stop(); begin(); } });
-  sound.addEventListener("change", () => { if (here()) enableSound(run); });
+  shutter.addEventListener("click", () => {
+    if (!run || run.draining || !here() || !frameReady(run) || !hasRoom(run)
+        || run.detector?.latched || performance.now() - run.lastCapture < 350) return;
+    try {
+      colLiveKeepStill(run.still, video, geometry(run));
+      if (run.detector) { run.detector.latched = true; run.detector.interrupt(); }
+      capture(run);
+    } catch (_) { stop("The video frame couldn't be read. Restart the camera or take a photo."); }
+  });
   calibrate.addEventListener("click", () => {
     if (!run || run.reading || !here() || !canScan() || !frameReady(run)) return;
     try {
@@ -342,6 +363,10 @@ function colScanLive({isCurrent, canScan, submit, onStart, onChange, addedLabel}
     } catch (_) { stop("The video frame couldn't be read. Restart the camera or take a photo."); }
   });
   if (unsupported) { start.disabled = true; say(unsupported); }
-  return {element: root, stop, refresh: () => { start.disabled = Boolean(unsupported) || !canScan(); },
+  return {element: root, stop, finishQueued() {
+    if (!run?.queue.length || !here()) return false;
+    finishCamera("Camera stopped.");
+    return true;
+  }, refresh: () => { start.disabled = Boolean(unsupported) || !canScan(); },
     get active() { return Boolean(run); }};
 }

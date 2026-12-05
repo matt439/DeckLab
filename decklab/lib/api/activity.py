@@ -83,6 +83,8 @@ from .activity_summaries import (INVENTORY_FIELDS, INVENTORY_SUMMARIES, ITEM_TAB
 from .common import ApiError, state_errors
 
 DEFAULT_LIMIT = 50
+_SCAN_IMPORT = re.compile(r"(?:scan to add|import) ([1-9][0-9]*) cards? into .+? "
+                          r"from (scan-[0-9]{4}-[0-9]{2}-[0-9]{2}\.csv)(?:;|$)", re.IGNORECASE)
 _NUMBER_RE = re.compile(r"[0-9]{1,18}")     # a bigint, with room to spare
 
 # The audit trail's own actors (profiles.RESERVED_IDS), by the name shown.
@@ -255,6 +257,15 @@ def visible_change(change, scope, profiles, space_of=_deck_space, *, me=None, sp
     if packing:
         rows = [row for row in rows if row.get("table") != "packing_tick"] + packing[:1]
     headline, kinds, link = describe(rows, name, orders, shown_groups, profiles, own=own, past=change.get("past"))
+    # A large scan can put its upload beyond the row display cap. Its web import message
+    # still identifies the batch, but only when the viewer can read that whole message.
+    tables = {row.get("table") for row in rows if row.get("table")} | set(change.get("past") or ())
+    if as_written and change.get("source") == "web" and tables == {"collection_card", "collection_import"}:
+        match = _SCAN_IMPORT.match(change.get("message") or "")
+        if match:
+            count, filename = match.groups()
+            kinds.append("scans")
+            headline = f"{name[:1].upper() + name[1:]} added {count} {'copy' if count == '1' else 'copies'} from {filename}"
     return {"id": change["id"], "at": change["at"], "actor": actor if known or (system and not anonymous) else None,
             "actor_name": name, "source": change.get("source"), "via": change.get("via"),
             "message": change.get("message") if as_written else None,

@@ -83,8 +83,8 @@ function boxRepairOffer(deck, evidence, review, options) {
         restoreFocus(owned, options.host.querySelector(".box-repair-preview"));
       } }));
     }
-    clear(options.host).append(el("h4", { text: "Correct the recorded box" }),
-      el("p", { class: "sub", text: "If the box really holds these cards now, record them as this deck's build, so the cards it reserves match the box. You see the change before anything is saved." }),
+    clear(options.host).append(el(options.scanned ? "h3" : "h4", { text: options.scanned ? "Keep the box as scanned" : "Correct the recorded box" }),
+      el("p", { class: "sub", text: "Preview which cards this box will reserve. Save the corrected contents if they match the physical box." }),
       body, el("div", { class: "actions" }, buttons), error);
   }
   async function ask(event) {

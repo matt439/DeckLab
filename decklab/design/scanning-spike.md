@@ -2,6 +2,14 @@
 
 E7-S32 wants Scan cards on the Collection page: photograph a card with a phone, get its printing, review a pending list, add it as one change. Its first slice was this spike: is recognition practical for Deck Lab, with no build step and standard-library Python? Short answer: **yes, for modern cards, by reading the text on the PC with Windows' own OCR engine**. The prototype is `decklab/lib/scan.py` (`python -m decklab.lib.scan PHOTO`), tested by `decklab/tests/test_scan.py`.
 
+## Printing recognition in the audit scanner (2026-12-05)
+
+The current scanner reads the title and collector details separately from the rest of the card. When it recognizes the name and several printings remain possible, it compares the illustration with pictures already in the server’s image cache. The comparison can surface older printings beyond the first page of suggestions. Reprints that share an illustration can appear together. Compare the set and collector number on the physical card, and choose its finish. On a deck audit, **Choose printing** records that choice for the latest counted copy. [Audit scanning guide](../README.md#scan-to-audit-a-deck-or-storage-section)
+
+In a local check, 20 cached reference pictures from five cards were dimmed, blurred, given a simulated sleeve border and JPEG-compressed. With only the card name supplied, the matching printing ranked first in all 20. Thirteen pictures also produced other similar-art choices. Comparing the art took a median of 13 ms with a cold reference-vector cache and 10 ms warm on the development PC. The test used transformed reference images. Physical camera accuracy and verified copies per hour still need the [100-card trial](#compare-cards-per-hour).
+
+A Linux comparison used the same 20 cached public reference images before and after the scanner change. Half included a table margin, slight rotation, blur and JPEG recompression. The timed portion ran in WSL with Tesseract and a loaded card index. Median server recognition fell from 343 ms to 129 ms. A single correct printing was recognized on 12 of 20 images, up from 2. The new scanner offered the correct printing on all 20 images, including four whose original and List reprints shared a footer. Neither run made a wrong automatic printing selection. On a separate set of 15 images, correct automatic selections rose from 1 to 12 and median recognition fell from 385 ms to 141 ms. These figures cover recognition on a development PC. Physical camera focus, sleeves, lighting and time spent checking the result are part of the [100-card trial](#compare-cards-per-hour).
+
 ## What a card prints
 
 A card from 2015 on prints its collector number, rarity, set code and language in the bottom-left corner, in three layouts:

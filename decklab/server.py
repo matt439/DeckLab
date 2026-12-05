@@ -213,12 +213,13 @@ inventory writes answer 503 with "reason": "database":
     POST /api/collection/bulk            body {"profile", "space", "sha256", "keys": [{"set", "collector_number",
                                          "finish"}], "condition"?, "language"?, "only_blank"?}: set those rows'
                                          condition and language, one change set (409 as save)
-    POST /api/collection/import/preview  body {"profile", "space", "filename", "text"} (up to 4 MB, 20,000 rows): read
-                                         a ManaBox, Moxfield, Deckbox or collection-columns export
-    POST /api/collection/import/apply    body {"profile", "space", "token", "sha256", "skip_problems"?}:
-                                         merge it and keep the upload as a raw import, in one change
-    POST /api/collection/scan            body {"profile", "space", "photo"} (a JPEG or PNG's base64, at most 4 MiB): read
-                                         one card's photo on the PC and propose its printings (E7-S32); nothing is written
+    POST /api/collection/import/preview  body {"profile", "space", "filename", "text", "scanned"?} (up to 4 MB, 20,000 rows):
+                                         preview an export or show a scan batch's quantity and metadata changes
+    POST /api/collection/import/apply    body {"profile", "space", "token", "sha256", "skip_problems"?, "skip_groups"?,
+                                         "confirm_existing"?}: merge and keep the upload. A scan batch increasing
+                                         an already-owned printing needs explicit confirmation.
+    POST /api/collection/scan            body {"profile", "space", "photo", "audit"?} (base64 JPEG or PNG, at most 4 MiB):
+                                         read a card and propose printings. Audit skips the owned-quantity lookup.
     GET  /api/precons?q=<words>          paper precons MTGJSON lists, newest first (lib/api/precons.py)
     GET  /api/precons/list?file=<f>      the published list for a new deck idea
     GET  /api/precons/preview?file=<f>&space=<id>   what adding one would do: its cards, list and tokens

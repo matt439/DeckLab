@@ -66,10 +66,11 @@ function benchmark(deck, phase) {
 async function headerActions(page, {built, singleRow, touch = false}) {
   const header = page.locator('.deck-head-actions');
   const packingName = built ? 'Review box' : 'Build deck';
-  const expected = ['Edit', built ? 'Review' : packingName, 'Test'];
+  const audit = built ? ['Audit box'] : [];
+  const expected = ['Edit', built ? 'Review' : packingName, ...audit, 'Test'];
   const links = header.getByRole('link');
   assert.deepEqual(await links.allTextContents(), expected);
-  for (const [i, name] of ['Edit cards', packingName, 'Test deck with Forge gauntlet'].entries()) {
+  for (const [i, name] of ['Edit cards', packingName, ...audit, 'Test deck with Forge gauntlet'].entries()) {
     assert.equal(await header.getByRole('link', {name, exact: true}).innerText(), expected[i]);
   }
   assert(await header.getByRole('button', {name: 'More for this deck', exact: true}).isVisible());
@@ -81,7 +82,7 @@ async function headerActions(page, {built, singleRow, touch = false}) {
     });
     return {controls, width: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth};
   });
-  assert.equal(result.controls.length, 4);
+  assert.equal(result.controls.length, expected.length + 1);
   assert.equal(result.scrollWidth, result.width);
   for (const [i, box] of result.controls.entries()) {
     assert(box.x >= 0 && box.x + box.width <= result.width + 1);
@@ -107,7 +108,7 @@ async function phoneHeader(review, id) {
     for (const [width, percent] of [[393, 100], [320, 100], [320, 200]]) {
       await page.setViewportSize({width, height: 852});
       await page.evaluate(scale => { document.documentElement.style.fontSize = scale + '%'; }, percent);
-      const layout = await headerActions(page, {built: true, singleRow: true, touch: true});
+      const layout = await headerActions(page, {built: true, singleRow: false, touch: true});
       layouts.push({percent, ...layout});
       await page.locator('.deck-head-actions').scrollIntoViewIfNeeded();
       await page.screenshot({path: path.join(review.out, `deck-actions-${width}-${percent}.png`), animations: 'disabled'});

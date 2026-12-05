@@ -159,7 +159,6 @@ async function reviewStorageAudit(review, result) {
     await expected.getByRole('searchbox', {name: 'Find in this section'}).fill('SFT #11');
     assert.equal(await expected.getByRole('listitem').count(), 1);
     assert.match(await expected.getByRole('listitem').innerText(), /Synthetic spare Elf[\s\S]*SFT 11/);
-    await dialog.locator('.col-map-check > summary').click();
     await dialog.getByRole('button', {name: 'Count by hand', exact: true}).click();
     await dialog.getByRole('button', {name: 'Unentered counts match', exact: true}).click();
     await dialog.getByRole('textbox', {name: /^Counted for Synthetic spare Elf, SFT 11/}).fill('0');
@@ -181,10 +180,21 @@ async function reviewStorageAudit(review, result) {
     await page.screenshot({path: path.join(review.out, result.profile + '-storage-audit.png'), animations: 'disabled'});
     await dialog.getByRole('button', {name: 'Keep for later', exact: true}).click();
     assert.match(await section.innerText(), /Needs review/);
-    await section.click();
-    await dialog.locator('.col-map-check > summary').click();
+    await page.getByRole('link', {name: 'Audit', exact: true}).click();
+    const savedSection = page.getByRole('link', {name: home ? /^Review Household box/ : /^Review Personal box/});
+    await savedSection.click();
     await history.waitFor();
     await discrepancy.waitFor();
+    const correction = dialog.getByRole('button', {name: /^Review collection copies: Synthetic spare Elf, SFT 11/});
+    await correction.click();
+    const panel = page.getByRole('region', {name: 'Storage audit difference', exact: true});
+    await panel.getByText('Short 1 in this section', {exact: true}).waitFor();
+    await panel.getByText(/^Total owned: 1\b/).waitFor();
+    await panel.getByRole('button', {name: 'Review owned total', exact: true}).waitFor();
+    await panel.getByRole('link', {name: 'Back to audit', exact: true}).click();
+    await history.waitFor();
+    await correction.waitFor();
+    assert.equal((await review.readFixture(context, collection)).sha256, after.sha256);
     result.savedStorageAuditWithoutChangingCopies = true;
   } finally {
     await context.close();
@@ -283,7 +293,7 @@ async function reviewBuiltBox(review, result, deckId, packingSelections) {
     await box.getByRole('button', {name: 'Done', exact: true}).click();
     await entry.waitFor();
 
-    await cards.getByRole('link', {name: 'Scan for differences', exact: true}).click();
+    await page.getByRole('link', {name: 'Audit box', exact: true}).click();
     await page.waitForURL(url => url.hash === '#/box-review?id=' + encodeURIComponent(deckId) + '&scan=1');
     await box.getByRole('button', {name: 'Scan Main deck', exact: true}).click();
     const scan = page.locator('dialog[open]');
@@ -295,6 +305,11 @@ async function reviewBuiltBox(review, result, deckId, packingSelections) {
     await findings.waitFor();
     assert.equal(await found.inputValue(), '0');
     await findings.click();
+    await box.getByRole('heading', {name: 'Keep the box as scanned', exact: true}).waitFor();
+    await box.getByRole('button', {name: 'Preview corrected box', exact: true}).waitFor();
+    await box.getByRole('heading', {name: 'Put the physical box back in order', exact: true}).waitFor();
+    await box.getByText('Find 1 × ' + CARD + ' for Main deck.', {exact: true}).waitFor();
+    await box.getByText('Individual differences and related records', {exact: true}).click();
     await box.getByRole('button', {name: 'Review collection copies: ' + CARD + ' (Deck, missing)'}).waitFor();
     const fixed = await submitted(page, '/api/deck/box-check', () =>
       box.getByRole('button', {name: 'Physical box fixed — save check', exact: true}).click());

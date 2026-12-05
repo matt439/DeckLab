@@ -39,7 +39,8 @@ async function openScanBitmap(source) {
 }
 
 /** Crop one page or read separate card files sequentially into the ordinary batch review. */
-function colScanGrid({isCurrent, canScan, submit, onStart, onChange}) {
+function colScanGrid({isCurrent, canScan, submit, onStart, onChange, feedback, audit}) {
+  const staged = audit ? "counted" : "added to the pending list";
   const element = el("section", {class: "col-scan-grid", "aria-label": "Scan a grid of cards"});
   const field = (text, control) => el("label", {class: "field"}, el("span", {text}), control);
   const file = el("input", {type: "file", accept: "image/*", multiple: true, class: "col-file"});
@@ -67,7 +68,7 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange}) {
     el("p", {class: "sub", text: "Use upright cards in even rows. Match the outlines to the pockets, then untick empty slots."}),
     field("Grid layout", layouts), el("details", {}, el("summary", {text: "Adjust page margins"}), marginFields),
     el("div", {class: "col-grid-image"}, preview, overlay),
-    el("p", {class: "sub", text: "✓ Added to the pending list · ? Sent to Check these · ! Retry this slot"}));
+    el("p", {class: "sub", text: `✓ ${audit ? "Counted" : "Added to the pending list"} · ? Sent to Check these · ! Retry this slot`}));
   const panel = el("div", {class: "col-grid-panel", hidden: true}, alignment,
     el("div", {class: "actions"}, run, pause, discard), fileRows);
   const message = el("p", {class: "sub", role: "status"});
@@ -95,7 +96,7 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange}) {
       slot.node.dataset.state = slot.state;
       slot.input.disabled = scanning || slot.state === "added" || slot.state === "review";
       const symbol = {added: "✓", review: "?", failed: "!", reading: "…"}[slot.state];
-      const words = {added: "added to the pending list", review: "sent to Check these", failed: slot.error || "retry needed",
+      const words = {added: staged, review: "sent to Check these", failed: slot.error || "retry needed",
         reading: "reading", ready: separateFiles ? "ready" : "include this slot"}[slot.state];
       slot.caption.textContent = separateFiles ? words : symbol ? `${i + 1} ${symbol}` : String(i + 1);
       const label = separateFiles ? slotName(i) + ", " + slot.filename : slotName(i);
@@ -216,6 +217,7 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange}) {
   async function processSlots() {
     if (!here() || (!picture && !separateFiles) || scanning || !slots.some(queued)) return;
     if (!canScan()) { message.textContent = "Finish the current read or resolve queued cards, then try again."; return; }
+    feedback?.unlock();
     const stamp = generation;
     const moveFocus = document.activeElement === run;
     scanning = true; pausing = false; sync();
@@ -274,12 +276,12 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange}) {
         scanning = pausing = false;
         for (const slot of slots) if (slot.state === "reading") slot.state = "ready";
         sync();
-        const staged = slots.filter(slot => slot.state === "added").length;
+        const added = slots.filter(slot => slot.state === "added").length;
         const review = slots.filter(slot => slot.state === "review").length;
         const left = slots.filter(queued).length;
         const unit = separateFiles ? "files" : "slots";
         if (interrupted) notice = `Scan paused when you left the tab. Scan the remaining selected ${unit} to continue.`;
-        message.textContent = notice || `${separateFiles ? "Batch" : "Page"} ${page}: ${staged} added to the pending list, ${review} sent to Check these, ${left} selected ${unit} left.`
+        message.textContent = notice || `${separateFiles ? "Batch" : "Page"} ${page}: ${added} ${staged}, ${review} sent to Check these, ${left} selected ${unit} left.`
           + (left ? "" : ` Choose ${discard.textContent} to review the batch or scan another image.`);
         onChange?.();
         if (restoreFocus && here()) (run.hidden || run.disabled ? discard : run).focus();

@@ -9,6 +9,11 @@ function cardAuditLabel(row, mode) {
   return [row.name, colPrinting(row), row.finish === "nonfoil" ? "Non-foil" : ""].filter(Boolean).join(" · ");
 }
 
+function cardAuditKey(row, mode) {
+  if (row.manual) return JSON.stringify(["manual", row.key || row.name]);
+  return mode === "deck" ? row.canonical_name || row.name : colKey(row);
+}
+
 /** Equal totals can hide a swap. Compare each physical identity before adding up differences. */
 function cardAuditCounts(target, expected, scanned, manualCounts) {
   const { mode } = target;
@@ -16,9 +21,8 @@ function cardAuditCounts(target, expected, scanned, manualCounts) {
   const excludedNames = new Set(target.excludedNames);
   const outside = new Map();
   function entry(row) {
-    const key = row.manual ? JSON.stringify(["manual", row.key || row.name]) :
-      mode === "deck" ? row.canonical_name || row.name : colKey(row);
-    if (!counts.has(key)) counts.set(key, { label: cardAuditLabel(row, mode), expected: 0, observed: 0, estimated: false });
+    const key = cardAuditKey(row, mode);
+    if (!counts.has(key)) counts.set(key, { row, key, label: cardAuditLabel(row, mode), expected: 0, observed: 0, estimated: false });
     return counts.get(key);
   }
   for (const row of expected) {
@@ -90,8 +94,38 @@ function startCardAudit(target) {
       return;
     }
     const review = target.review?.({ scanned, manualCounts, result, skipped }, capture);
-    showCardAuditResult(capture, result, skipped, review);
+    showCardAuditResult(capture, result, skipped, review, edits => {
+      for (const { item, count } of edits) {
+        if (item.row.manual) {
+          fields.find(field => cardAuditKey(field.row, target.mode) === item.key).input.value = String(count);
+        } else {
+          updateCardAuditObservation(capture, item, count);
+        }
+      }
+      drawScanPending(capture);
+      reviewScan(capture);
+    });
   }
+}
+
+/** A hand recount changes the observation. Only copies actually read retain printing evidence. */
+function updateCardAuditObservation(ctx, item, count) {
+  const card = ctx.pending.find(row => cardAuditKey(row, ctx.audit.mode) === item.key);
+  if (!card) {
+    const row = item.row;
+    const added = ctx.nameOnly ? { name: row.canonical_name || row.name } :
+      { name: row.name, canonical_name: row.canonical_name || row.name, set: row.set,
+        collector_number: row.collector_number, finish: row.finish, language: "", condition: "", choices: [] };
+    if (!ctx.nameOnly) colScanAddChoices(added, [row]);
+    ctx.pending.push({...added, quantity: count});
+  } else if (count === 0) {
+    ctx.pending.splice(ctx.pending.indexOf(card), 1);
+  } else {
+    colScanSetQuantity(card, count);
+  }
+  // A correction to the last counted copy invalidates its old one-photo replacement action.
+  ctx.last = null;
+  clear(ctx.result);
 }
 
 function cardAuditDifferences(title, items) {
@@ -100,18 +134,28 @@ function cardAuditDifferences(title, items) {
   return el("section", {}, el("h3", { text: `${title} (${num(quantity)})` }),
     el("ul", { class: "col-scan-list" }, items.map(item => el("li", { class: "col-scan-line" },
       el("strong", { class: "col-scan-what", text: item.label }),
-      el("span", { text: `${num(item.expected)} expected${item.estimated ? " (estimate)" : ""} · ${num(item.observed)} counted` })))));
+      el("span", { text: `${num(item.expected)} expected${item.estimated ? " (estimate)" : ""} · ${num(item.observed)} counted` }),
+      el("strong", { text: item.expected > item.observed ? `Short ${num(item.expected - item.observed)}` : `${num(item.observed - item.expected)} extra` })))));
 }
 
-function showCardAuditResult(ctx, result, skipped, review) {
+function showCardAuditResult(ctx, result, skipped, review, apply) {
   const { sheet } = ctx;
   const controls = [...sheet.body.children];
   const beforeDismiss = sheet.beforeDismiss;
   ctx.auditReview = true;
   const heading = el("h3", { text: review ? "Review your count" : "Audit results", tabindex: "-1" });
   const noDiff = !result.missing.length && !result.extra.length;
-  clear(sheet.body);
-  add(sheet.body, [heading, ...(review?.content ?? [
+  const here = event => ctx.auditReview && !ctx.auditLocked && !ctx.busy && colScanHere(ctx) && !sheet.body.hidden &&
+    event.currentTarget.isConnected && sheet.dialog.contains(event.currentTarget) &&
+    [...document.querySelectorAll("dialog[open]")].at(-1) === sheet.dialog;
+  const restoreCapture = () => {
+    ctx.auditReview = false;
+    sheet.beforeDismiss = beforeDismiss;
+    sheet.body.replaceChildren(...controls);
+    colScanSay(ctx, "", "");
+    drawScanFoot(ctx);
+  };
+  const content = review?.content ?? [
     el("p", { text: `${num(result.observed)} counted · ${num(result.expected)} expected` }),
     el("p", { class: "sub", text: ctx.audit.persistence || CARD_AUDIT_TEMPORARY }),
     skipped ? el("p", { class: "box box-warn", text: `${plural(skipped, "photo")} skipped. Only identified cards and hand counts are included.` }) : null,
@@ -119,22 +163,33 @@ function showCardAuditResult(ctx, result, skipped, review) {
     noDiff ? el("p", { class: skipped || result.estimated ? "box box-info" : "box box-good",
       text: skipped || result.estimated ? "The counted quantities match the expected quantities shown." : "All expected cards accounted for. No extras." }) : null,
     cardAuditDifferences("Missing", result.missing), cardAuditDifferences("Extra", result.extra),
-    review?.message ? el("p", { class: "box box-warn", text: review.message }) : null]),
-    result.outside.size ? el("section", {}, el("h3", { text: "Outside this audit" }),
+    review?.message ? el("p", { class: "box box-warn", text: review.message }) : null];
+  clear(sheet.body);
+  add(sheet.body, [heading,
+    !noDiff ? el("button", { type: "button", class: "btn btn-secondary", text: "Recount differences",
+      onclick: event => {
+        if (here(event)) editCardAuditDifferences(ctx, [...result.missing, ...result.extra], here,
+          edits => { restoreCapture(); apply(edits); }, () => { restoreCapture(); reviewScan(ctx); });
+      } }) : null,
+    skipped && ctx.skippedEntries?.length ? el("button", { type: "button", class: "btn btn-secondary", text: "Identify skipped photos",
+      onclick: event => {
+        if (!here(event)) return;
+        restoreCapture();
+        ctx.unsure = ctx.unsure.concat(ctx.skippedEntries);
+        ctx.skippedEntries = [];
+        ctx.skipped = 0;
+        drawScanUnsure(ctx);
+        drawScanFoot(ctx);
+        ctx.checks.focus();
+      } }) : null,
+    ...content, result.outside.size ? el("section", {}, el("h3", { text: "Outside this audit" }),
       el("p", { class: "sub", text: "Loose quantities are unknown for these basic lands." }),
       el("ul", {}, [...result.outside].map(([name, qty]) => el("li", { text: `${num(qty)} × ${name}` })))) : null]);
-  const here = event => ctx.auditReview && !ctx.busy && colScanHere(ctx) && !sheet.body.hidden &&
-    event.currentTarget.isConnected && sheet.foot.contains(event.currentTarget) &&
-    [...document.querySelectorAll("dialog[open]")].at(-1) === sheet.dialog;
-  sheet.beforeDismiss = () => !ctx.busy;
+  sheet.beforeDismiss = () => !ctx.busy && beforeDismiss?.() !== false;
   sheetActions(sheet, [
     { text: "Back to scanning", value: "back", onclick: event => {
       if (!here(event)) return;
-      ctx.auditReview = false;
-      sheet.beforeDismiss = beforeDismiss;
-      sheet.body.replaceChildren(...controls);
-      colScanSay(ctx, "", "");
-      drawScanFoot(ctx);
+      restoreCapture();
       sheet.foot.querySelector('[data-action="finish"]')?.focus();
     } },
     review?.save ? { text: review.label || "Save audit", value: "save-audit", kind: "primary", onclick: event => {
@@ -142,5 +197,37 @@ function showCardAuditResult(ctx, result, skipped, review) {
     } } : { text: "Done", value: "done", kind: "primary", onclick: event => { if (here(event)) sheet.close(); } },
   ]);
   sheet.body.scrollTop = 0;
+  heading.focus();
+}
+
+function editCardAuditDifferences(ctx, items, here, apply, cancel) {
+  const { sheet } = ctx;
+  const entries = items.sort((a, b) => a.label.localeCompare(b.label)).map(item => {
+    const input = el("input", { type: "text", inputmode: "numeric", autocomplete: "off", class: "col-qty-input",
+      value: String(item.observed), "aria-label": `Recount ${item.label}` });
+    return { item, input, node: el("li", {}, el("label", { class: "col-map-count-row" },
+      el("strong", { text: item.label }), el("span", { class: "col-map-expected",
+        text: `${num(item.expected)} expected${item.estimated ? " (estimate)" : ""} · ${num(item.observed)} counted` }), input)) };
+  });
+  const heading = el("h3", { text: "Recount differences", tabindex: "-1" });
+  const problem = el("p", { class: "box box-warn", role: "alert", hidden: true });
+  clear(sheet.body).append(heading, el("p", { text: "Count these cards again and enter how many you found. Use 0 for a card you didn’t find." }),
+    el("ul", { class: "col-map-counts" }, entries.map(entry => entry.node)), problem);
+  sheetActions(sheet, [{ text: "Cancel", value: "cancel-recount", onclick: event => { if (here(event)) cancel(); } },
+    { text: "Review corrected counts", value: "review-recount", kind: "primary", onclick: event => {
+      if (!here(event)) return;
+      const edits = [];
+      for (const { item, input } of entries) {
+        const value = input.value.trim(), count = Number(value);
+        if (!/^\d+$/.test(value) || !Number.isSafeInteger(count)) {
+          problem.hidden = false;
+          problem.textContent = `Enter a whole count for ${item.label}, including zero.`;
+          input.focus();
+          return;
+        }
+        if (count !== item.observed) edits.push({ item, count });
+      }
+      apply(edits);
+    } }]);
   heading.focus();
 }

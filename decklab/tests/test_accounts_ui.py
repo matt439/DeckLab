@@ -442,7 +442,8 @@ class AccountsUiTests(unittest.TestCase):
           assert.equal(pack(), null);
           assert(main.textContent.includes("User2's collection") && main.textContent.includes("Llanowar Elves"));
           const edits = () => main.querySelectorAll("button").filter((b) => (b.getAttribute("aria-label") || "").startsWith("Edit "));
-          for (const text of ["Add a card", "Scan or import…", "Edit", "Remove"]) assert.equal(button(main, text), null, text);
+          for (const text of ["Add a card", "Add by scan or import…", "Edit", "Remove"]) assert.equal(button(main, text), null, text);
+          assert.equal(main.querySelector('a[href="#/audit"]'), null);
           assert.equal(edits().length, 0);
           assert(main.textContent.includes("Read only"));
           same(main.querySelector(".col-spaces").querySelectorAll("a").map((a) => a.getAttribute("href")),
@@ -450,6 +451,7 @@ class AccountsUiTests(unittest.TestCase):
           as("user2", MAY.user2);
           drawCollectionRows({ space: "user2", sha256: "s1", rows: [row], editable: true, spaces }, "user2");
           assert(button(main, "Add a card"));
+          assert.equal(main.querySelector('a[href="#/audit"]').textContent, "Audit cards");
           assert(button(main, "Collection tools"));
           assert(pack());
           assert(main.querySelector(".menu").hidden);

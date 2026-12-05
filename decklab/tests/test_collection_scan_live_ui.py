@@ -61,7 +61,7 @@ CAMERA = r"""
   async function frames(scene, n) {
     image = scene;
     for (let i = 0; i < n; i++) {
-      now += 120;
+      now += 90;
       for (const tick of [...intervals.values()]) tick();
       await flush();
     }
@@ -194,7 +194,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert.equal(ctx.pending[0].quantity, 1);
         """)
 
-    def test_a_replacement_seen_during_ocr_waits_in_place_for_the_first_answer(self):
+    def test_two_more_copies_can_be_captured_during_ocr_and_stop_finishes_them_in_order(self):
         self.run_js(r"""
           const ctx = openScanSheet(draw());
           let calls = 0, resolveFirst;
@@ -205,13 +205,134 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           await start(ctx);
           await frames(card, 10);
           assert.equal(calls, 1);
-          await frames(mat, 6);
-          await frames(card, 10);
+          for (let replacement = 0; replacement < 2; replacement++) {
+            await frames(mat, 3);
+            await frames(card, 5);
+          }
           assert.equal(calls, 1, 'The server handles only one crop at a time');
+          assert.equal(encoded.length, 3, 'All three physical cards can be moved aside before OCR finishes');
+          await frames(mat, 3);
+          await frames(card, 5);
+          assert.equal(encoded.length, 3, 'A full queue holds capture');
+          assert(ctx.live.element.textContent.includes('Hold the next card'));
+          clickText(ctx.sheet.body, 'Stop camera');
+          assert.equal(hardware.track.stops, 1);
+          assert(ctx.live.active);
+          assert(ctx.live.element.textContent.includes('Reading 3 remaining cards'));
+          assert.equal(foot(ctx, 'review'), null);
           resolveFirst(ELVES);
-          await frames(card, 25);
+          await frames(mat, 12);
+          assert.equal(calls, 3);
+          assert.equal(ctx.pending[0].quantity, 3);
+          assert(!ctx.live.active && foot(ctx, 'review'));
+          assert.equal(hardware.track.stops, 1);
+        """)
+
+    def test_manual_shutter_captures_without_calibration_and_rejects_a_double_tap(self):
+        self.run_js(r"""
+          const ctx = openScanSheet(draw());
+          apiWrite = async () => ELVES;
+          showBatch(ctx);
+          clickText(ctx.sheet.body, 'Start live camera');
+          await frames(card, 4);
+          const shutter = button(ctx.live.element, 'Capture card');
+          assert(!shutter.hidden && !shutter.disabled);
+          shutter.click(); shutter.click();
+          assert(ctx.live.element.textContent.includes('Live card 1 captured'));
+          await frames(card, 6);
+          assert.equal(ctx.pending[0].quantity, 1);
+          await frames(mat, 3);
+          clickText(ctx.sheet.body, 'Set empty area');
+          await frames(card, 1);
+          shutter.click();
+          await frames(card, 10);
+          assert.equal(ctx.pending[0].quantity, 2, 'Auto capture cannot count the manually captured card again');
+          assert(shutter.disabled);
+        """)
+
+    def test_closing_drops_buffered_captures_before_upload_and_ignores_an_in_flight_answer(self):
+        self.run_js(r"""
+          const ctx = openScanSheet(draw());
+          let resolve, sent = 0;
+          apiWrite = () => { sent++; return new Promise(r => { resolve = r; }); };
+          await start(ctx);
+          await frames(card, 4);
+          await frames(mat, 3);
+          await frames(card, 4);
+          assert.equal(encoded.length, 2);
+          assert.equal(sent, 1);
+          clickText(ctx.sheet.body, 'Stop camera');
+          ctx.sheet.close();
+          resolve(ELVES); await frames(mat, 5);
+          assert.equal(sent, 1);
+          assert.equal(ctx.pending.length, 0);
+          assert.equal(ctx.unsure.length, 0);
+        """)
+
+    def test_user_dismissal_finishes_captures_and_preserves_failed_image_for_review(self):
+        self.run_js(r"""
+          const ctx = openScanSheet(draw());
+          let resolve, calls = 0;
+          apiWrite = () => { calls++; return new Promise(r => { resolve = r; }); };
+          await start(ctx);
+          await frames(card, 4);
+          await frames(mat, 3);
+          colScanEncodeCanvas = async () => { throw Error('image too large'); };
+          await frames(card, 4);
+          ctx.sheet.dialog.querySelector('.sheet-close').click();
+          assert(ctx.live.active && !ctx.sheet.closed && !ctx.sheet.body.hidden);
+          assert.equal(hardware.track.stops, 1);
+          resolve(ELVES); await frames(mat, 4);
+          assert(!ctx.live.active && !ctx.sheet.closed);
+          assert.equal(calls, 1);
+          assert.equal(ctx.pending[0].quantity, 1);
+          assert.equal(ctx.unsure.length, 1);
+          assert(ctx.checkList.textContent.includes('Live card 2'));
+          ctx.sheet.dialog.querySelector('.sheet-close').click();
+          assert(ctx.sheet.dialog.textContent.includes('1 card and 1 unresolved photo'));
+        """)
+
+    def test_hiding_tab_releases_images_and_keeps_only_interrupted_card_labels_to_check(self):
+        self.run_js(r"""
+          const ctx = openScanSheet(draw());
+          let calls = 0, resolve;
+          apiWrite = async () => ++calls === 1 ? ELVES : new Promise(r => { resolve = r; });
+          await start(ctx);
+          for (let i = 0; i < 3; i++) {
+            await frames(mat, 3);
+            await frames(card, 4);
+          }
+          assert.equal(encoded.length, 3);
           assert.equal(calls, 2);
-          assert.equal(ctx.pending[0].quantity, 2);
+          assert.equal(ctx.pending[0].quantity, 1);
+          document.hidden = true;
+          document.fire('visibilitychange');
+          window.fire('pagehide');
+          assert.equal(hardware.track.stops, 1);
+          assert(!ctx.live.active);
+          resolve(ELVES);
+          document.hidden = false;
+          document.fire('visibilitychange'); await frames(mat, 6);
+          assert.equal(calls, 2);
+          assert.equal(ctx.pending[0].quantity, 1);
+          same(ctx.unsure.map(entry => entry.source), ['Live card 2','Live card 3']);
+          assert.equal(foot(ctx, 'review').disabled, false);
+          foot(ctx, 'review').click();
+          assert(!ctx.sheet.closed && document.activeElement === ctx.checks);
+        """)
+
+    def test_identity_change_before_tab_hides_keeps_interrupted_labels_private(self):
+        self.run_js(r"""
+          const ctx = openScanSheet(draw());
+          let resolve;
+          apiWrite = () => new Promise(r => { resolve = r; });
+          await start(ctx); await frames(card, 4);
+          state.profile = PROFILES[1]; document.hidden = true;
+          document.fire('visibilitychange');
+          resolve(ELVES); await frames(mat, 6);
+          assert(!ctx.live.active);
+          assert.equal(ctx.unsure.length, 0);
+          assert.equal(ctx.pending.length, 0);
         """)
 
     def test_permission_grant_after_sheet_closes_releases_new_tracks(self):

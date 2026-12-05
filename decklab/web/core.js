@@ -468,6 +468,8 @@ Pages refine the tab title with their subject (setTitle). */
 const ROUTES = [
   { path: "library", label: "Decks", h1: "Decks", title: "Decks", icon: "decks", nav: "main" },
   { path: "collection", label: "Collection", h1: "Collection", title: "Collection", icon: "collection", nav: "main" },
+  { path: "audit", label: "Audit", h1: "Audit cards", title: "Audit cards", icon: "scan", nav: "main",
+    visible: (profile, may) => Boolean(profile?.id && (may || deriveMay(profile)).spaces?.includes(profile.space || HOME_SPACE)) },
   { path: "shopping", label: "Shopping", h1: "Shopping", title: "Shopping", icon: "shopping", nav: "main",
     visible: profile => Boolean(profile) },
   { path: "wishlist", label: "Wishlist", h1: "Wishlist", title: "Wishlist", icon: "wishlist", nav: "more", task: "Manage cards and kit" },

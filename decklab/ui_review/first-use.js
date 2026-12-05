@@ -15,21 +15,23 @@ async function post(page, endpoint, action) {
 }
 
 async function openIntake(page, method) {
-  await page.getByRole('button', {name: 'Scan or import…', exact: true}).click();
+  await page.getByRole('button', {name: 'Add by scan or import…', exact: true}).click();
   await page.getByRole('dialog').getByRole('button', {name: method, exact: true}).click();
   return page.locator('dialog[open]').last();
 }
 
 async function collectionEntryPoints(page) {
   const single = page.getByRole('button', {name: 'Add a card', exact: true});
-  const intake = page.getByRole('button', {name: 'Scan or import…', exact: true});
+  const intake = page.getByRole('button', {name: 'Add by scan or import…', exact: true});
+  const audit = page.getByRole('link', {name: 'Audit cards', exact: true});
   const {width, height} = page.viewportSize();
-  for (const action of [single, intake]) {
+  for (const action of [single, intake, audit]) {
     await action.waitFor();
     const box = await action.boundingBox();
     assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height,
-      'Both intake actions should fit in the first viewport');
+      'The audit and intake actions should fit in the first viewport');
   }
+  assert.equal(await audit.getAttribute('href'), '#/audit');
   assert.equal(await page.getByRole('button', {name: 'Collection tools', exact: true}).getAttribute('aria-expanded'), 'false');
   assert.equal(await page.locator('dialog[open]').count(), 0);
   return {single, intake};
@@ -44,7 +46,7 @@ function checkedRow(answer, set, number) {
 async function verifyScannedImport(review, context, page) {
   const rowsPath = '/api/collection/rows?space=home';
   const before = await review.readFixture(context, rowsPath);
-  const sheet = await openIntake(page, 'Scan');
+  const sheet = await openIntake(page, 'Scan new copies');
   const photo = await fs.readFile(path.join(__dirname, '..', 'safari', 'card.jpg'));
   const result = await post(page, '/api/collection/scan', () => sheet.getByLabel('Take a photo of a card').setInputFiles({
     name: 'disposable-card.jpg', mimeType: 'image/jpeg', buffer: photo,
@@ -53,6 +55,8 @@ async function verifyScannedImport(review, context, page) {
   assert.deepEqual(result.proposals.slice(0, 1).map(row => [row.set, row.collector_number, row.how]), [
     ['fdn', '227', 'name and number'],
   ]);
+  await sheet.getByRole('status').filter({hasText: /Photo 1 captured/}).waitFor();
+  await sheet.getByRole('status').filter({hasText: /Staged to add.*Llanowar Elves.*FDN 227/}).waitFor();
   await sheet.getByRole('button', {name: 'Review 1 card', exact: true}).waitFor();
   await sheet.getByPlaceholder("The card's exact name").fill('Elvish Mystic');
   await sheet.getByRole('button', {name: 'Find its printings', exact: true}).click();
@@ -62,15 +66,29 @@ async function verifyScannedImport(review, context, page) {
   assert.equal(preview.adds.cards, 2);
   assert.equal(preview.sha256, before.sha256);
   assert.equal((await review.readFixture(context, rowsPath)).sha256, before.sha256);
-  await sheet.getByRole('heading', {name: 'Review scanned cards', exact: true}).waitFor();
+  await sheet.getByRole('heading', {name: 'Add scanned copies to the collection?', exact: true}).waitFor();
   const saved = await post(page, '/api/collection/import/apply', () =>
-    sheet.getByRole('button', {name: 'Import 2 cards', exact: true}).press('Enter'));
+    sheet.getByRole('button', {name: 'Add 2 copies to collection', exact: true}).press('Enter'));
   assert.equal(saved.added.cards, 2);
   const after = await review.readFixture(context, rowsPath);
   assert.equal(after.sha256, saved.sha256);
   assert.deepEqual(checkedRow(after, 'fdn', '227'), ['Llanowar Elves', 1, '', 'en']);
   assert.deepEqual(checkedRow(after, 'sft', '2'), ['Elvish Mystic', 1, '', '']);
   await page.locator('#main').getByText(/Imported 2 cards/).waitFor();
+
+  const duplicate = await openIntake(page, 'Scan new copies');
+  await post(page, '/api/collection/scan', () => duplicate.getByLabel('Take a photo of a card').setInputFiles({
+    name: 'previously-owned.jpg', mimeType: 'image/jpeg', buffer: photo,
+  }));
+  const repeated = await post(page, '/api/collection/import/preview', () =>
+    duplicate.getByRole('button', {name: 'Review 1 card', exact: true}).click());
+  assert.deepEqual(repeated.scan_changes.map(row => [row.set, row.collector_number, row.before_quantity, row.after_quantity]),
+    [['fdn', '227', 1, 2]]);
+  assert(await duplicate.getByRole('button', {name: 'Add 1 copy to collection', exact: true}).isDisabled());
+  await duplicate.getByRole('button', {name: 'Open audits', exact: true}).click();
+  await duplicate.getByRole('button', {name: 'Discard batch', exact: true}).click();
+  await page.getByRole('heading', {name: 'Audit cards', level: 1, exact: true}).waitFor();
+  assert.equal((await review.readFixture(context, rowsPath)).sha256, after.sha256);
   return after.sha256;
 }
 
@@ -191,7 +209,7 @@ run('first-use', async review => {
           const {single, intake} = await collectionEntryPoints(page);
           assert.equal(await page.getByRole('navigation',{name:'Collection view'}).count(),0);
           assert.equal(await page.getByRole('button',{name:'Filter cards'}).count(),0);
-          const methods = ['Scan','Import a list','Add a precon'];
+          const methods = ['Scan new copies','Import a list','Add a precon'];
           for(const name of methods) assert.equal(await page.getByRole('button',{name,exact:true}).count(),0);
           if(mode==='empty') {
             await single.click();
@@ -203,9 +221,10 @@ run('first-use', async review => {
           if(mode==='pile') {
             let sheet=page.locator('dialog[open]').last();
             for(const name of methods) assert.equal(await sheet.getByRole('button',{name,exact:true}).count(),1);
-            assert((await sheet.innerText()).includes('Start with a small pile'));
+            assert.match(await sheet.innerText(), /adds copies to the collection/i);
+            assert.equal(await sheet.locator('a[href="#/audit"]').count(), 1);
             await page.screenshot({path:path.join(review.out,`guide-${width}-${theme}.png`),fullPage:false});
-            await sheet.getByRole('button',{name:'Scan',exact:true}).click();
+            await sheet.getByRole('button',{name:'Scan new copies',exact:true}).click();
             sheet=page.locator('dialog[open]').last();
             await sheet.getByRole('button',{name:'Find its printings',exact:true}).waitFor();
             assert(await sheet.getByLabel('Take a photo of a card',{exact:true}).isVisible());
@@ -243,13 +262,19 @@ run('first-use', async review => {
             await page.route('**/api/collection/import/preview', route => route.fulfill({status:200,json:{
               token:'a'.repeat(32),format:'collection',sha256:'a'.repeat(64),
               rows:[{line:2,name:'Llanowar Elves',set:'fdn',collector_number:'227',finish:'nonfoil',quantity:1}],
+              scan_changes:[{name:'Llanowar Elves',set:'fdn',collector_number:'227',finish:'nonfoil',
+                before_quantity:2,after_quantity:3,changed_fields:[]}],
               problems:[],adds:{rows:1,cards:1},dropped_basics:0}}));
             await sheet.getByRole('button',{name:'Review 1 card',exact:true}).click();
-            await sheet.getByRole('heading',{name:'Review scanned cards',exact:true}).waitFor();
-            await sheet.getByRole('button',{name:'Import 1 card',exact:true}).waitFor();
+            await sheet.getByRole('heading',{name:'Add scanned copies to the collection?',exact:true}).waitFor();
+            const saveScan = sheet.getByRole('button',{name:'Add 1 copy to collection',exact:true});
+            assert(await saveScan.isDisabled(), 'A previously recorded printing needs confirmation');
+            await sheet.getByRole('checkbox',{name:'These are additional physical copies.',exact:true}).check();
+            assert(await saveScan.isEnabled());
             assert.equal(await sheet.locator('input[type=file], .col-import-help').count(),0);
-            const preview = sheet.getByRole('region',{name:'Card import preview'});
+            const preview = sheet.getByRole('list',{name:'Owned quantities after adding'});
             assert((await preview.innerText()).includes('FDN 227'));
+            assert((await preview.innerText()).includes('2 owned → 3 after adding'));
             assert.equal(await preview.getByRole('columnheader',{name:'Line',exact:true}).count(),0);
             await page.screenshot({path:path.join(review.out,`scan-review-${width}-${theme}.png`),fullPage:false});
             await sheet.getByRole('button',{name:'Back to the scanned list',exact:true}).click();
