@@ -21,6 +21,166 @@ class AuditCaptureTests(unittest.TestCase):
         """
         scan_ui.CollectionScanUiTests.run_js(self, live_ui.CAMERA + fixture + scenario)
 
+    def test_retry_updates_only_the_selected_deck_copy_and_retains_incremental_footer_evidence(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target, mode:'deck'}), name = 'Llanowar Elves', requests = [];
+          const response = (read, how) => ({ok:true, space:'home', read:{name,name_exact:true,...read},
+            proposals:[proposal(name,'fdn','227',how,{finishes:['nonfoil','foil']})]});
+          const nameOnly = response({foil:true},'name');
+          drawScanResult(ctx,nameOnly,'Photo 1'); drawScanResult(ctx,nameOnly,'Photo 2');
+          const row = ctx.pending[0], copies = ctx.retryCopies.get(row), first = copies[0], second = copies[1];
+          colScanRetryPhoto = async (_ctx, options) => { assert(options.current()); return 'newPhoto'; };
+          const answers = [response({name_exact:false,sets:['FDN']},'name'),
+            response({name_exact:false,sets:['FDN'],numbers:['227'],foil:true},'name and number')];
+          apiWrite = async (path,body) => { requests.push(body); return answers.shift(); };
+          await retryAuditPhoto(ctx,first,true);
+          assert.equal(first.footer.set,'FDN'); assert.equal(row.quantity,2); assert.equal(row.printingSuggestions,undefined);
+          button(ctx.feedback.indicators,'Read number close-up').click(); await flush();
+          same(requests.map(r => r.footer), [{name,foil:true}, {name,foil:true,set:'FDN'}]);
+          same(row.printingSuggestions,[{set:'fdn',collector_number:'227',finish:'foil',quantity:1}]);
+          assert.equal(row.quantity,2); assert.equal(copies.length,1); assert.equal(copies[0],second);
+          assert(!colScanRetryExists(ctx, first));
+          await retryAuditPhoto(ctx,first,true);
+          assert.equal(requests.length,2);
+          // A hand count cannot tell us which partial copy was removed.
+          const quantity = pick(ctx, 'Copies of ' + name);
+          quantity.value = '1'; quantity.fire('change');
+          assert(!ctx.list.querySelector('[data-retry-copies]'));
+          assert(!colScanRetryExists(ctx,second));
+        """)
+
+    def test_whole_retry_preserves_known_foil_and_rejects_different_names_and_late_replies(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target, mode:'deck'}), name = 'Llanowar Elves';
+          const answer = card => ({ok:true,space:'home',read:{name:card,name_exact:true,sets:['FDN'],numbers:['227']},
+            proposals:[proposal(card,'fdn','227','name and number',{finishes:['nonfoil','foil']})]});
+          drawScanResult(ctx,{read:{name,name_exact:true,foil:true},proposals:[proposal(name,'fdn','227','name')]},'Photo 1');
+          const row = ctx.pending[0], entry = ctx.retryCopies.get(row)[0];
+          colScanRetryPhoto = async () => null;
+          apiWrite = () => assert.fail('Cancel must not submit a photo');
+          await retryAuditPhoto(ctx,entry,false);
+          colScanRetryPhoto = async () => 'jpeg';
+          apiWrite = async () => answer('Forest');
+          await retryAuditPhoto(ctx,entry,false);
+          assert(ctx.message.textContent.includes('Forest') && ctx.message.textContent.includes(name));
+          same(ctx.pending,[{name,quantity:1}]);
+          let done, signal;
+          apiWrite = (_path,_body,_method,options) => { signal = options.signal; return new Promise(r => {done=r;}); };
+          const interrupted = retryAuditPhoto(ctx,entry,false); await flush();
+          document.hidden = true; document.fire('visibilitychange');
+          assert(signal.aborted);
+          document.hidden = false; done(answer(name)); await interrupted;
+          same(ctx.pending,[{name,quantity:1}]);
+          apiWrite = async () => answer(name);
+          await retryAuditPhoto(ctx,entry,false);
+          same(row.printingSuggestions,[{set:'fdn',collector_number:'227',finish:'foil',quantity:1}]);
+        """)
+
+    def test_section_retry_replaces_the_original_review_entry_and_uses_its_stack_finish(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target, mode:'section'}), name = 'Forest';
+          const partial = {read:{name,name_exact:true,numbers:['1']},
+            proposals:[proposal(name,'abc','1','name',{finishes:['nonfoil','foil']})]};
+          drawScanResult(ctx,partial,'Photo 1');
+          drawScanResult(ctx,partial,'Photo 2');
+          const second = ctx.unsure[1], id = ctx.unsure[0].id;
+          ctx.stackFinish.value = 'foil';
+          colScanRetryPhoto = async () => 'jpeg';
+          apiWrite = async (_path,body) => {
+            same(body.footer,{name,number:'1'});
+            return {ok:true,space:'home',read:{name,name_exact:false,sets:['ABC'],numbers:['1']},
+              proposals:[proposal(name,'abc','1','name and number',{finishes:['nonfoil','foil']})]};
+          };
+          button(ctx.checkList,'Read set close-up').click(); await flush();
+          assert.equal(ctx.unsure.length,2); assert.equal(ctx.unsure[0].id,id); assert.equal(ctx.unsure[1],second);
+          assert(ctx.unsure[0].needsFinish); same(ctx.pending,[]);
+          const pickFinish = ctx.result.querySelectorAll('.col-scan-pick').find(b => b.textContent.includes('Non-foil'));
+          pickFinish.click(); pickFinish.click();
+          same(ctx.pending.map(c=>[c.name,c.finish,c.quantity]),[[name,'nonfoil',1]]);
+          same(ctx.unsure,[second]);
+        """)
+
+    def test_confirming_an_uncertain_name_makes_that_copy_eligible_for_a_set_closeup(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target, mode:'deck'});
+          drawScanResult(ctx,{read:{name:'Forest',name_exact:false,numbers:['99']},
+            proposals:[proposal('Forest','fdn','99','name')]},'Photo 1');
+          button(ctx.result,'Forest').click();
+          const row = ctx.pending[0], entry = ctx.retryCopies.get(row)[0];
+          same(entry.footer,{name:'Forest'}); // The original fuzzy proposal cannot establish the number.
+          assert.equal(entry.source,'Photo 1'); assert(button(ctx.feedback.indicators,'Read set close-up'));
+          button(ctx.result,'Correct this scan').click();
+          assert(!colScanRetryExists(ctx,entry)); same(ctx.pending,[]);
+          assert.equal(ctx.unsure.length,1); assert(!button(ctx.feedback.indicators,'Read set close-up'));
+        """)
+
+    def test_a_whole_card_retry_reading_another_edition_of_the_same_name_requires_a_choice(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target, mode:'deck'}), name = 'Llanowar Elves';
+          drawScanResult(ctx,{read:{name,name_exact:true,sets:['FDN']},
+            proposals:[proposal(name,'fdn','227','name')]},'Live card 2');
+          const row = ctx.pending[0], entry = ctx.retryCopies.get(row)[0];
+          colScanRetryPhoto = async () => 'jpeg';
+          apiWrite = async () => ({ok:true,space:'home',read:{name,name_exact:true,sets:['M19'],numbers:['314']},
+            proposals:[proposal(name,'m19','314','name and number',{finishes:['nonfoil']})]});
+          await retryAuditPhoto(ctx,entry,false);
+          same(ctx.pending,[{name,quantity:1}]); assert.equal(entry.footer.set,'FDN');
+          assert(ctx.message.textContent.includes('M19 (previously FDN)'));
+          assert(button(ctx.result,'Choose printing')); assert(colScanRetryExists(ctx,entry));
+        """)
+
+    def test_scan_feedback_distinguishes_counting_a_name_from_identifying_the_physical_copy(self):
+        self.run_js("""
+          const tones = [];
+          window.AudioContext = class {
+            state = 'running'; currentTime = 0;
+            createOscillator() { return {frequency:{},connect(){},disconnect(){},
+              start(){tones.push(this.frequency.value);}, stop(){this.onended();}}; }
+            createGain() {return {gain:{setValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){},disconnect(){}};}
+            close() { return Promise.resolve(); }
+          };
+          const ctx = openAuditScan({...target, mode:'deck'});
+          const name = 'Llanowar Elves';
+          async function check(proposals, read, state, words, notes) {
+            tones.length = 0;
+            apiWrite = async () => ({ok:true, space:'home', proposals, read});
+            await shoot(ctx);
+            const banner = ctx.feedback.element.querySelector('.col-scan-outcome');
+            assert.equal(banner.dataset.state, state, banner.textContent);
+            assert.equal(banner.getAttribute('aria-atomic'), 'true');
+            for (const phrase of words) assert(banner.textContent.includes(phrase), banner.textContent);
+            same(tones, [640, ...notes]);
+          }
+          const p = proposal(name,'fdn','227','name and number',{finishes:['nonfoil','foil']});
+          const read = {name, name_exact:true, sets:['FDN'], numbers:['227']};
+          await check([p], {...read,sets:[]}, 'partial', ['Partial scan','Counted Llanowar Elves','Number read as 227','set code'], [620,390]);
+          await check([p], read, 'partial', ['FDN 227','Choose the finish'], [620,390]);
+          await check([p], {...read,foil:true}, 'added', ['Counted','Complete','FDN 227','Foil'], [660,990]);
+          await check([], null, 'failed', ['Scan failed','No card identified'], [240,240,240]);
+          assert.equal(ctx.pending[0].quantity, 3);
+        """)
+
+    def test_section_missing_fields_are_named_without_counting_an_inferred_set(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target, mode:'section'});
+          const name = 'Llanowar Elves';
+          const p = proposal(name,'fdn','227','name and number',{finishes:['nonfoil']});
+          let read = {name, name_exact:true, sets:[], numbers:['227']};
+          apiWrite = async () => ({ok:true,space:'home',read,proposals:[p]});
+          await shoot(ctx);
+          const banner = ctx.feedback.element.querySelector('.col-scan-outcome');
+          assert.equal(banner.dataset.state, 'partial');
+          assert(banner.textContent.includes('set code')); assert(!banner.textContent.includes('collector number'));
+          assert.equal(ctx.pending.length, 0);
+          read = {...read, sets:['FDN'], numbers:[]}; await shoot(ctx);
+          assert(banner.textContent.includes('collector number')); assert(banner.textContent.includes('Set read as FDN'));
+          assert(!banner.textContent.includes('set code'));
+          read.numbers=['227']; await shoot(ctx);
+          assert.equal(banner.dataset.state, 'added');
+          assert(banner.textContent.includes('Non-foil'));
+          assert.equal(ctx.pending[0].quantity,1);
+        """)
+
     def test_live_count_tracks_each_presentation_and_reports_explicit_skips_without_import(self):
         self.run_js("""
           const ctx = openAuditScan(target), calls = [], replies = [ELVES, ELVES, GHALTA];

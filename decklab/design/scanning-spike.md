@@ -4,6 +4,10 @@ E7-S32 wants Scan cards on the Collection page: photograph a card with a phone, 
 
 ## Printing recognition in the audit scanner (2026-12-05)
 
+During an audit a collector can retry a partial read by photographing the whole card again or by filling a horizontal guide with its printed collector text. The close-up can combine a newly read set with a number already read from that copy. It checks the card’s known paper printings. Conflicting text and indistinguishable reprints require review. [Audit guide](../README.md#scan-to-audit-a-deck-or-storage-section)
+
+In a test with 22 cached reference cards, Windows OCR and Tesseract each identified 21 exact printings from the set line plus a previously read number. The remaining original and its List reprint shared the footer, so both engines left the choice to the collector. Across the set-line and full-footer crops on both engines (88 reads), neither selected a wrong printing. These were cropped reference images. Camera focus and reflections from sleeves still need a physical check.
+
 Live capture fits the card’s long edge along the camera’s long edge. On a 1920 × 1080 feed the sideways guide supplies a 950 × 1327 upright image to OCR. Keeping the card upright in that same feed supplies 680 × 950. That gives the small footer text about 40% more pixels across each letter when the card fills the sideways guide. An upright card filling a portrait feed of the same resolution gives comparable detail. Photos, live stills and scanner crops retain up to 3000 pixels on the long side. If a JPEG exceeds the 4 MiB upload limit, the browser retries the captured image at up to 2000 pixels.
 
 A Tesseract 5.5.0 comparison used 24 randomly sampled public reference images (672 × 936, seed 20261205). Both guide sizes used the same cards on a plain background with mild blur and JPEG compression. With the card at 70% of the guide’s width and height, correct automatic printing matches rose from 15/24 to 20/24 in the larger crop. At 90% fill, the counts were 21/24 and 20/24. At that size the larger crop already exceeded the source image’s resolution. None of the 96 scans automatically selected an incorrect printing.

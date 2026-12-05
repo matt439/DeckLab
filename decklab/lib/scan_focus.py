@@ -45,6 +45,52 @@ def _strip(image, box, width):
         return grey.resize((width, round(grey.height * width / grey.width)), Image.Resampling.LANCZOS)
 
 
+def _write_footer(path, prepared):
+    """The close-up already fills the image. Give small or light-on-dark type a clear margin for OCR."""
+    try:
+        from PIL import Image, ImageOps, ImageStat
+    except ImportError:
+        return False
+    try:
+        with Image.open(path, formats=("JPEG", "PNG")) as image:
+            if max(image.size) > 4000:
+                raise scan.OcrUnavailable("The collector text photo is too large.")
+            scale = min(3, max(1, 1200 / max(image.size)))
+            size = tuple(round(side * scale) for side in image.size)
+            with image.convert("L") as grey, grey.resize(size, Image.Resampling.LANCZOS) as enlarged, \
+                    ImageOps.autocontrast(enlarged) as contrast:
+                if ImageStat.Stat(contrast).median[0] < 128:
+                    with ImageOps.invert(contrast) as dark_text:
+                        contrast.paste(dark_text)
+                with ImageOps.expand(contrast, border=12, fill=255) as sheet:
+                    sheet.save(prepared, "PNG", compress_level=1)
+    except (Image.DecompressionBombError, OSError, SyntaxError, ValueError):
+        return False
+    return True
+
+
+def read_footer(path, ocr, interpret):
+    prepared = path.with_name("collector-text.png")
+    if not _write_footer(path, prepared):
+        return interpret(ocr(path))
+    try:
+        prepared_lines = ocr(prepared)
+    except scan.OcrMissing:
+        raise
+    except scan.OcrUnavailable:
+        return interpret(ocr(path))
+    lines, answer = interpret(prepared_lines)
+    if any(p["how"] == "name and number" for p in answer["proposals"]):
+        return lines, answer
+    try:
+        original = ocr(path)
+    except scan.OcrUnavailable:
+        return lines, answer
+    # A second look can supply a missing field. Keep conflicting observations
+    # from either pass so a disagreement still goes to manual review.
+    return interpret(list(dict.fromkeys([*lines, *original])))
+
+
 def _write_strips(path, destination, *, collector_panel=False):
     # The live guide and grid both send one upright card. A portrait phone photo
     # can also have this shape with the card off centre, so keep the original.

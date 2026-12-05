@@ -209,7 +209,8 @@ class Review {
   select(profile = 'matt', fixtureCase = 'complete') {
     this.checkCancelled();
     assert(['matt', 'user1', 'user2'].includes(profile), 'Unknown synthetic profile');
-    assert(['complete', 'stale', 'failed', 'running', 'unknown-counts', 'library-failed'].includes(fixtureCase), 'Unknown synthetic case');
+    assert(['complete', 'stale', 'failed', 'running', 'unknown-counts', 'library-failed',
+      'scan-missing-set', 'scan-set-only'].includes(fixtureCase), 'Unknown synthetic case');
     fs.writeFileSync(this.config.profileControl, profile, 'utf8');
     fs.writeFileSync(this.config.caseControl, fixtureCase, 'utf8');
   }

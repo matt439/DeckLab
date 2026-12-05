@@ -9,32 +9,166 @@ const PHOTO = path.join(__dirname, '../safari/card.jpg');
 const BOX = '/api/deck/box-check?id=' + encodeURIComponent(DECK);
 const INVENTORY = '/api/collection/rows?space=home';
 const SECTION = '/api/collection/storage-map';
+const SCAN = '/api/collection/scan';
 const dialog = page => page.locator('dialog[open]').last();
 const button = (root, name) => root.getByRole('button', {name, exact: true});
 
-async function submit(page, endpoint, action) {
+async function submit(page, endpoint, action, checkRequest) {
   const [response] = await Promise.all([
     page.waitForResponse(r => new URL(r.url()).pathname === endpoint && r.request().method() === 'POST'),
     action(),
   ]);
   assert(response.ok(), endpoint + ' ' + response.status() + ': ' + await response.text());
+  if (checkRequest) checkRequest(response.request().postDataJSON());
   return response.json();
 }
 
-async function scanOne(page) {
+async function checkScannerSize(page, scan) {
+  const {width, height} = page.viewportSize();
+  const box = await scan.boundingBox();
+  assert(box && box.width >= width * .9 && box.height >= height * .9,
+    'The scanner should use most of the available viewport');
+  assert(box.x >= -1 && box.y >= -1 && box.x + box.width <= width + 1 && box.y + box.height <= height + 1);
+  const finish = button(scan, 'Finish audit');
+  const action = await finish.boundingBox();
+  assert(action && action.y >= 0 && action.y + action.height <= height, 'Finish should fit in the viewport');
+  await checkInView(finish);
+  assert(await scan.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'Scanner overflows horizontally');
+}
+
+async function checkInView(control) {
+  const shown = await control.evaluate(async node => {
+    await new Promise(requestAnimationFrame);
+    const b = node.getBoundingClientRect();
+    return [b.top + 2, b.bottom - 2].every(y => node.contains(document.elementFromPoint(b.left + b.width / 2, y)));
+  });
+  assert(shown, (await control.innerText()) + ' should be in view and clear of the heading and action bar');
+}
+
+async function choosePhoto(page, input) {
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), input.click()]);
+  await picker.setFiles(PHOTO);
+}
+
+async function startSyntheticCamera(page, scan) {
+  await page.evaluate(() => {
+    const start = OscillatorNode.prototype.start;
+    window.auditCueNotes = [];
+    OscillatorNode.prototype.start = function (...args) {
+      window.auditCueNotes.push(this.frequency.value);
+      return start.apply(this, args);
+    };
+    navigator.mediaDevices.getUserMedia = async () => {
+      const surface = document.createElement('canvas');
+      surface.width = 960; surface.height = 540;
+      const context = surface.getContext('2d');
+      const stream = surface.captureStream(15);
+      const timer = setInterval(() => {
+        if (stream.getVideoTracks()[0].readyState === 'ended') { clearInterval(timer); return; }
+        if (window.auditFixtureCloseup) {
+          context.fillStyle = '#262b28'; context.fillRect(0, 0, surface.width, surface.height);
+          context.fillStyle = 'white'; context.font = 'bold 77px sans-serif';
+          context.fillText('FDN • EN', 200, 305);
+          window.auditFooterDrawn = true;
+          return;
+        }
+        context.fillStyle = '#888'; context.fillRect(0, 0, surface.width, surface.height);
+        context.save();
+        context.translate(194, 484); context.rotate(-Math.PI / 2);
+        context.fillStyle = '#e9e5cf'; context.fillRect(0, 0, 428, 572);
+        context.fillStyle = '#283529'; context.font = '25px sans-serif'; context.fillText('Llanowar Elves', 20, 36);
+        context.font = '16px sans-serif'; context.fillText('0227', 18, 547);
+        context.restore();
+      }, 65);
+      return stream;
+    };
+  });
+  await button(scan, 'Start live camera').click();
+}
+
+async function scanOne(review, page, {retry, live = false} = {}) {
   const scan = dialog(page);
   const photo = scan.getByLabel('Take a photo of a card', {exact: true});
   await photo.waitFor({state: 'attached'});
+  await checkScannerSize(page, scan);
   const finish = scan.getByRole('combobox', {name: 'Finish of this stack'});
   if (await finish.count()) await finish.selectOption('nonfoil');
-  const answer = await submit(page, '/api/collection/scan', () =>
-    photo.setInputFiles(PHOTO));
+  if (retry) {
+    review.select('user1', 'scan-missing-set');
+    // The completed read may replace the capture banner before Playwright receives the network response.
+    await scan.locator('.col-scan-captured').evaluate(node => {
+      window.auditCaptureSeen = false;
+      const changes = new MutationObserver(() => {
+        if (node.getClientRects().length && /captured/.test(node.textContent)) {
+          window.auditCaptureSeen = true;
+          changes.disconnect();
+        }
+      });
+      changes.observe(node, {subtree: true, childList: true, attributes: true});
+    });
+  }
+  if (live) await startSyntheticCamera(page, scan);
+  let answer = await submit(page, SCAN, () => live ? button(scan, 'Capture card').click() : choosePhoto(page, photo));
+  if (retry) {
+    assert(await page.evaluate(() => window.auditCaptureSeen), 'The capture must be visible before the recognition result');
+    const partial = scan.locator('.col-scan-outcome[data-state="partial"]');
+    await partial.filter({hasText: /set code/i}).waitFor();
+    if (live) {
+      const notes = await page.evaluate(() => window.auditCueNotes.splice(0));
+      assert(notes.length >= 3 && notes.at(-2) > notes.at(-1), 'Capture and partial-read tones should both play');
+    }
+    const footer = retry === 'footer';
+    const again = button(scan.locator('.col-scan-indicators'), footer ? 'Read set close-up' : 'Retry card');
+    await again.waitFor();
+    await checkInView(partial);
+    await checkInView(again);
+    await saveAuditImage(page, path.join(review.out, 'partial-' + retry + '-' + page.viewportSize().width));
+    await again.click();
+    const closeup = dialog(page);
+    if (footer) {
+      await closeup.getByRole('heading', {name: 'Rescan set code', exact: true}).waitFor();
+      assert.match(await closeup.innerText(), /Frame just the set code/);
+      assert.match(await closeup.innerText(), /#227/);
+    }
+    if (live) {
+      await page.evaluate(() => { window.auditFixtureCloseup = true; });
+      await page.waitForFunction(() => window.auditFooterDrawn);
+      await closeup.locator('video').evaluate(video => new Promise(resolve => video.requestVideoFrameCallback(resolve)));
+      const guide = await closeup.locator('.col-scan-live-guide').boundingBox();
+      assert(guide && guide.width > 3 * guide.height, 'Collector text should use a wide close-up guide');
+      await saveAuditImage(page, path.join(review.out, 'live-footer-guide-' + page.viewportSize().width));
+    }
+    review.select('user1', footer ? 'scan-set-only' : 'complete');
+    answer = await submit(page, SCAN, () => live ? button(closeup, 'Capture set text').click() :
+      choosePhoto(page, closeup.getByLabel(footer ? 'Take a close-up photo of the set code' :
+        'Take a new photo of the whole card', {exact: true})), sent => {
+      assert.equal(sent.audit, true);
+      if (footer) {
+        assert.equal(sent.footer.name, 'Llanowar Elves');
+        assert.equal(sent.footer.number, '227');
+      } else assert.equal(sent.footer, undefined);
+    });
+    if (footer) assert.deepEqual(answer.lines, ['FDN • EN'], 'The retry used only the set text to complete the previous scan');
+    review.select('user1');
+  }
   assert(answer.proposals.some(p => p.set === 'fdn' && p.collector_number === '227'));
-  await scan.locator('.col-scan-outcome').filter({hasText: /✓ Counted.*Llanowar Elves/}).waitFor();
+  const complete = scan.locator('.col-scan-outcome:is([data-state="added"], [data-state="confirmed"])');
+  await complete.filter({hasText: /FDN 227/}).waitFor();
+  if (retry) await checkInView(complete);
+  if (live) {
+    const notes = await page.evaluate(() => window.auditCueNotes);
+    assert(notes.length >= 3 && notes.at(-2) < notes.at(-1), 'The retry should play capture and complete-read tones');
+  }
+  const stop = button(scan, 'Stop camera');
+  if (await stop.isVisible()) await stop.click();
+  const copies = scan.getByRole('spinbutton', {name: 'Copies of Llanowar Elves', exact: true});
+  assert.equal(await copies.inputValue(), '1', 'Retry must refer to the same physical copy');
+  assert.equal(await scan.locator('.col-scan-checks > li').count(), 0);
   for (const entry of await scan.getByRole('textbox', {name: /^Counted for/}).all()) {
     if (!(await entry.inputValue())) await entry.fill('0');
   }
   await button(scan, 'Finish audit').click();
+  return {capture: live ? 'synthetic webcam' : 'file', retry: retry || null, confirmedCopies: 1};
 }
 
 async function choose(page, card, radio, printing) {
@@ -101,7 +235,7 @@ async function auditStorage(review, context, page, viewport) {
   const section = await picker.locator('option').filter({hasText: 'Household box'}).getAttribute('value');
   await picker.selectOption(section);
   await button(page, 'Scan section').click();
-  await scanOne(page);
+  const scanResult = await scanOne(review, page, {retry: width === 320 ? 'whole' : undefined});
   const scan = dialog(page);
   await button(scan, 'Recount differences').click();
   await scan.getByRole('textbox', {name: /Recount Llanowar Elves.*SFT 1/}).fill('3');
@@ -132,7 +266,7 @@ async function auditStorage(review, context, page, viewport) {
     assert(decisions.some(row => row.key === 'sft|11|nonfoil' && row.choice === 'current'));
     assert(decisions.some(row => row.key === 'fdn|227|nonfoil' && !row.choice), 'An unselected printing was resolved');
   }
-  return {selected: ['Llanowar Elves (SFT 1) — scanned 3', 'Synthetic spare Elf (SFT 11) — current 1'],
+  return {scan: scanResult, selected: ['Llanowar Elves (SFT 1) — scanned 3', 'Synthetic spare Elf (SFT 11) — current 1'],
     reloadedOwnedQuantity: commit ? 4 : null};
 }
 
@@ -145,7 +279,8 @@ async function auditDeck(review, context, page, viewport) {
   await page.getByRole('combobox', {name: 'Deck box', exact: true}).selectOption(DECK);
   await button(page, 'Scan deck').click();
   await button(page, 'Scan Main deck').click();
-  await scanOne(page);
+  const scanResult = await scanOne(review, page, {retry: viewport.width >= 393 ? 'footer' : undefined,
+    live: viewport.width >= 1000 && context.browser().browserType().name() === 'chromium'});
   await button(dialog(page), 'Use this count').click();
   await button(page, 'Review scan findings').click();
   await choose(page, 'Forest', 'Keep current 59');
@@ -175,7 +310,7 @@ async function auditDeck(review, context, page, viewport) {
       'Keeping the current printing must leave the accepted copy unassigned');
     assert.deepEqual((await review.readFixture(context, INVENTORY)).rows, collection.rows, 'A box audit modified owned quantities');
   }
-  return {countBefore: before.decks[0].take_apart.card_count, previewCount: preview.card_count,
+  return {scan: scanResult, countBefore: before.decks[0].take_apart.card_count, previewCount: preview.card_count,
     reloadedCount: viewport.commit ? 61 : null};
 }
 

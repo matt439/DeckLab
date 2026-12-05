@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## Retry a partial audit scan (2026-12-05)
+
+The audit scanner uses the available browser window. A capture cue tells you when you can move the card. The result has a distinct sound and shows whether the printing is complete, which details need attention, or whether the read failed.
+
+Use **Retry card** for another view of the same copy, or **Read set close-up** to show the set code and collector number at the bottom. The close-up uses the card name from the first read. A successful retry updates one observation, including when other copies have the same name. [Audit guide](README.md#scan-to-audit-a-deck-or-storage-section)
+
 ## Fit live scans to the camera frame (2026-12-05)
 
 The live guide uses a sideways card on a wide camera feed and an upright card on a tall feed. Follow the guide or choose **Card position** to suit a fixed camera. A 1080p wide feed now captures a card up to 950 pixels across its short edge. **Start auto-capture** sets the empty guide for hands-free scanning. The capture cue tells you when to lift the card. [Scanning guide](README.md#scan-a-stack-or-binder-page)

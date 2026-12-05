@@ -246,10 +246,12 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange, feedback, a
           } else photo = await gridCropJpeg(picture, rect(i));
         } catch (error) {
           slot.state = "failed"; slot.error = error.message || "Image couldn't be read";
+          if (currentRead()) feedback?.result("failed", slotName(i) + " · " + slot.error);
           if (separateFiles) continue;  // One corrupt scanner file must not strand the rest.
         } finally { next?.close(); }
         if (!currentRead()) break;
         try {
+          if (photo) feedback?.capture(slotName(i), "Reading the image.");
           const result = photo ? await submit(photo, currentRead, slotName(i)) : "failed";
           if (stamp !== generation) break;
           if (result === "added" || result === "review") {
@@ -298,5 +300,6 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange, feedback, a
   function refresh() {
     file.disabled = decoding || !canScan();
   }
-  return {element, stop, refresh, get active() { return decoding || Boolean(picture) || separateFiles; }};
+  return {element, stop, refresh, get running() { return decoding || scanning; },
+    get active() { return decoding || Boolean(picture) || separateFiles; }};
 }

@@ -26,7 +26,8 @@ HOME_TEST = "a" * 64
 MEMBER_TEST = "b" * 64
 PAIR_KEY = "d" * 64
 PROFILES = ("matt", "user1", "user2")
-CASES = ("complete", "stale", "failed", "running", "unknown-counts", "library-failed")
+CASES = ("complete", "stale", "failed", "running", "unknown-counts", "library-failed",
+         "scan-missing-set", "scan-set-only")
 FORGE = {"ok": True, "installed": True, "version": "synthetic-review", "error": None, "workers": 1}
 
 
@@ -359,9 +360,16 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
             from decklab.lib import scan
             from decklab.lib.api import collection_scan
 
+            def scan_lines(_path):
+                case = _control(runtime / "case.txt", CASES, "complete")
+                if case == "scan-missing-set":
+                    return ["Llanowar Elves", "R 0227"]
+                if case == "scan-set-only":
+                    return ["FDN • EN"]
+                return ["Llanowar Elves", "R 0227", "FDN • EN"]
+
             adapters.enter_context(mock.patch.object(scan, "engine_status", return_value={"available": True}))
-            adapters.enter_context(mock.patch.object(collection_scan, "OCR",
-                                                     return_value=["Llanowar Elves", "R 0227", "FDN • EN"]))
+            adapters.enter_context(mock.patch.object(collection_scan, "OCR", side_effect=scan_lines))
         if lifecycle is not None:
             lifecycle["root"] = fixture.root
             lifecycle["fixture"] = fixture

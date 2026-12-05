@@ -107,6 +107,100 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert.equal(presentations(card, 12), 1, 'The next identical copy has its own presentation');
         """)
 
+    def test_footer_retry_drains_earlier_captures_borrows_camera_and_rearms_on_empty_mat(self):
+        self.run_js(r"""
+          as('matt', MAY.admin);
+          const ctx = openAuditScan({title:'Audit',space:'home',mode:'deck',current:()=>true,finish(){}});
+          let devices = 0, release, calls = 0;
+          navigator.mediaDevices.getUserMedia = async () => { devices++; return hardware.stream; };
+          apiWrite = async () => ++calls === 1 ? new Promise(r => { release = r; }) : ELVES;
+          await start(ctx);
+          await frames(card, 5); await frames(mat, 4); await frames(card, 5);
+          assert.equal(encoded.length, 2); assert.equal(calls, 1);
+          const photo = colScanRetryPhoto(ctx, {footer:true, name:'Llanowar Elves',evidence:{number:'227'},current:()=>true});
+          await flush();
+          assert.equal(document.querySelectorAll('dialog[open]').length, 1, 'both earlier copies must settle first');
+          release(ELVES); await frames(card, 7);
+          const popup = [...document.querySelectorAll('dialog[open]')].at(-1);
+          assert.notEqual(popup,ctx.sheet.dialog);
+          assert(popup.classList.contains('card-scan-sheet'));
+          assert.match(popup.textContent, /Frame just the set code\. Deck Lab already has collector number #227/);
+          assert.match(popup.textContent, /Take a close-up photo of the set code/);
+          assert(!button(popup,'Capture set text').disabled && button(popup,'Start auto-capture').hidden);
+          assert.equal(devices, 1); assert.equal(ctx.pending[0].quantity, 2);
+          clickText(popup, 'Capture set text'); assert.equal(await photo, 'QUJD');
+          const crop = colScanFooterCrop(1280,720);
+          same(encoded.at(-1), ['image/jpeg',crop.width,crop.height]);
+          assert(crop.width > crop.height * 3 && crop.width > 1100);
+          assert.equal(hardware.track.stops, 0);
+          await frames(card, 8);
+          assert.equal(calls, 2, 'the close-up cannot be a third card on returning');
+          await frames(mat, 4); await frames(card, 6);
+          assert.equal(calls, 3); assert.equal(ctx.pending[0].quantity, 3);
+          ctx.sheet.close(); assert.equal(hardware.track.stops, 1);
+        """)
+
+    def test_closeup_guide_and_file_capture_request_the_remaining_collector_text(self):
+        self.run_js(r"""
+          as('matt', MAY.admin);
+          const ctx = openAuditScan({title:'Audit',space:'home',mode:'deck',current:()=>true,finish(){}});
+          for (const [evidence, words, subject, shutter] of [
+            [{set:'fdn'}, 'Frame just the collector number. Deck Lab already has the set code FDN.',
+              'collector number', 'Capture collector number'],
+            [{}, 'Frame the set code and collector number together.', 'set code and collector number', 'Capture collector text']
+          ]) {
+            const photo = colScanRetryPhoto(ctx, {footer:true,name:'Llanowar Elves',evidence,current:()=>true});
+            await flush();
+            const popup = [...document.querySelectorAll('dialog[open]')].at(-1);
+            assert(popup.textContent.includes(words));
+            assert(popup.textContent.includes('Take a close-up photo of the ' + subject));
+            assert(button(popup,shutter));
+            clickText(popup,'Cancel retry');
+            assert.equal(await photo,null);
+          }
+        """)
+
+    def test_retry_accepts_a_native_photo_after_permission_denial_and_drops_late_cancelled_frames(self):
+        self.run_js(r"""
+          as('matt', MAY.admin);
+          const ctx = openAuditScan({title:'Audit',space:'home',mode:'deck',current:()=>true,finish(){}});
+          const retryOptions = {footer:true, name:'Llanowar Elves',current:()=>true};
+          navigator.mediaDevices.getUserMedia = async () => { throw Object.assign(Error(), {name:'NotAllowedError'}); };
+          let photo = colScanRetryPhoto(ctx,retryOptions);
+          await flush();
+          let popup = [...document.querySelectorAll('dialog[open]')].at(-1);
+          clickText(popup,'Start live camera'); await flush();
+          assert(popup.textContent.includes('Camera access was declined'));
+          let file = popup.querySelector('input[type="file"]');
+          file.files = [{}]; file.fire('change');
+          assert.equal(await photo,'QUJD'); assert.equal(ctx.pending.length,0);
+          let grant;
+          navigator.mediaDevices.getUserMedia = () => new Promise(r => { grant = r; });
+          photo = colScanRetryPhoto(ctx,{...retryOptions,footer:false}); await flush();
+          popup = [...document.querySelectorAll('dialog[open]')].at(-1);
+          clickText(popup,'Start live camera');
+          clickText(popup,'Cancel retry');
+          assert.equal(await photo,null);
+          grant(hardware.stream); await flush();
+          assert.equal(hardware.track.stops,1); assert.equal(ctx.pending.length,0);
+        """)
+
+    def test_closing_parent_discards_a_late_retry_photo_and_releases_borrowed_video(self):
+        self.run_js(r"""
+          as('matt', MAY.admin);
+          const ctx = openAuditScan({title:'Audit',space:'home',mode:'deck',current:()=>true,finish(){}});
+          await start(ctx);
+          let encodedRetry;
+          colScanEncodeCanvas = () => new Promise(r => { encodedRetry = r; });
+          const photo = colScanRetryPhoto(ctx,{footer:false,current:()=>true}); await flush();
+          const popup = [...document.querySelectorAll('dialog[open]')].at(-1);
+          clickText(popup,'Capture card');
+          ctx.sheet.close();
+          assert.equal(await photo,null); assert(!popup.isConnected);
+          encodedRetry('QUJD'); await flush();
+          assert.equal(hardware.track.stops,1); assert.equal(ctx.pending.length,0);
+        """)
+
     def test_guide_uses_the_long_axis_and_turns_the_left_title_edge_upright_for_recognition(self):
         self.run_js(r"""
           for (const [width, height] of [[1920,1080], [1080,1920], [640,480]]) {
@@ -280,14 +374,18 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert.equal(encoded.length, 0, 'Starting the preview waits for an explicit capture choice');
           assert(ctx.live.element.textContent.includes('Manual capture.'));
           shutter.click(); shutter.click();
+          const snap = ctx.live.element.querySelector('.col-scan-live-snap');
+          assert(!snap.hidden); assert.equal(snap.textContent, 'Live card 1 captured');
           assert(ctx.live.element.textContent.includes('Live card 1 captured'));
-          await frames(card, 6);
+          await frames(card, 7);
+          assert(snap.hidden);
           assert.equal(ctx.pending[0].quantity, 1);
           await frames(mat, 3);
           clickText(ctx.sheet.body, 'Start auto-capture');
           assert(ctx.live.element.textContent.includes('Auto-capture is on.'));
           await frames(card, 1);
           shutter.click();
+          assert(!snap.hidden); assert.equal(snap.textContent, 'Live card 2 captured');
           await frames(card, 10);
           assert.equal(ctx.pending[0].quantity, 2, 'Auto capture cannot count the manually captured card again');
           assert(shutter.disabled);

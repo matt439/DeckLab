@@ -1,3 +1,69 @@
+/* A scanner needs room for the camera and the physical-copy review together. Its
+ * headings and actions stay in view while the batch or a long list scrolls. */
+dialog.sheet.card-scan-sheet {
+  width: min(100rem, calc(100% - 2 * var(--s-3)));
+  height: calc(100vh - 2 * var(--s-3)); height: calc(100dvh - 2 * var(--s-3));
+  max-height: none; margin: auto;
+}
+.card-scan-sheet > .sheet-inner { height: 100%; max-height: none; }
+.card-scan-sheet .sheet-body { min-height: 0; }
+.card-scan-sheet .sheet-head, .card-scan-sheet .sheet-foot { flex: none; }
+@media (min-width: 600px) {
+  .card-scan-sheet .sheet-foot { justify-content: flex-end; }
+  .card-scan-sheet .sheet-foot .btn { flex: 0 1 auto; }
+}
+.col-scan-inputs, .col-scan-counts { min-width: 0; }
+.col-scan-inputs > :first-child { margin-top: 0; }
+@media (max-width: 599px), (max-height: 500px) {
+  dialog.sheet.card-scan-sheet { width: 100%; height: 100vh; height: 100dvh; border-radius: 0; }
+  dialog.sheet.card-scan-sheet > .sheet-inner::before { display: none; }
+  .card-scan-sheet .sheet-head { padding-top: max(var(--s-2), env(safe-area-inset-top)); }
+  .card-scan-sheet .sheet-inner { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+  .card-scan-sheet .sheet-foot { flex-direction: row; padding-block-start: var(--s-2); }
+}
+.card-scan-sheet .col-scan-live-frame {
+  width: min(100%, calc(60vh * var(--col-live-ratio, 1.33)));
+  width: min(100%, calc(60dvh * var(--col-live-ratio, 1.33)));
+}
+.card-scan-sheet .col-scan-live > .col-scan-pin {
+  position: sticky; top: 0; z-index: 1; background: var(--surface);
+}
+@media (min-width: 48rem), (min-width: 38rem) and (max-height: 500px) {
+  .card-scan-sheet .col-scan-workspace {
+    display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: var(--s-5); align-items: start;
+  }
+  .card-scan-sheet .col-scan-counts { padding-inline-start: var(--s-4); border-inline-start: 1px solid var(--border); }
+  .card-scan-sheet .col-scan-workspace:has(.col-scan-live-frame:not([hidden])) { display: block; }
+  .card-scan-sheet .col-scan-workspace:has(.col-scan-live-frame:not([hidden])) .col-scan-counts {
+    padding-inline-start: 0; border: 0;
+  }
+  .card-scan-sheet .col-scan-live:has(> .col-scan-live-frame:not([hidden])) {
+    display: grid; grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr);
+    column-gap: var(--s-4); align-items: start;
+  }
+  .card-scan-sheet .col-scan-live > :not(.col-scan-live-frame) { grid-column: 2; min-width: 0; }
+  .card-scan-sheet .col-scan-live-frame {
+    grid-column: 1; grid-row: 1 / span 9; margin: 0 auto;
+    width: min(100%, calc((100vh - 9rem) * var(--col-live-ratio, 1.33)));
+    width: min(100%, calc((100dvh - 9rem) * var(--col-live-ratio, 1.33)));
+  }
+}
+@media (min-width: 38rem) and (max-height: 500px) {
+  .card-scan-sheet .col-scan-live:has(> .col-scan-live-frame:not([hidden])) > .actions {
+    grid-column: 1 / -1; grid-row: 1; margin-block-end: var(--s-1);
+  }
+  .card-scan-sheet .col-scan-live-frame {
+    grid-row: 2 / span 9;
+    width: min(100%, calc((100vh - 11rem) * var(--col-live-ratio, 1.33)));
+    width: min(100%, calc((100dvh - 11rem) * var(--col-live-ratio, 1.33)));
+  }
+  .card-scan-sheet .col-scan-live > .col-scan-indicators { grid-row: 2; }
+}
+@media (max-width: 599px) {
+  .card-scan-sheet .col-scan-live > .actions > .btn { padding-inline: var(--s-2); }
+}
+
 .col-file-field input.col-scan-photo { padding: 0; }
 .col-scan-photo::file-selector-button {
   min-height: var(--tap); margin-inline-end: var(--s-2); padding-inline: var(--s-3);
@@ -7,19 +73,30 @@
 .col-scan-photo:disabled::file-selector-button { cursor: default; }
 .col-scan-feedback, .col-scan-indicators { display: grid; gap: var(--s-1); }
 .col-scan-indicators > p { margin: 0; overflow-wrap: anywhere; }
-.col-scan-feedback > .check { min-height: var(--tap); display: inline-flex; align-items: center; gap: var(--s-2); justify-self: start; }
+.col-scan-sound .check { min-height: var(--tap); display: inline-flex; align-items: center; gap: var(--s-2); }
 .col-scan-captured, .col-scan-outcome {
-  padding: var(--s-2) var(--s-3); border-inline-start: 4px solid; border-radius: var(--r-sm);
-  color: var(--info-ink); background: var(--info-soft); font-weight: var(--fw-semibold);
+  padding: var(--s-2) var(--s-3); border: 1px solid currentColor; border-inline-start-width: 6px; border-radius: var(--r-sm);
+  color: var(--info-ink); background: var(--info-soft);
 }
+.col-scan-indicators strong { font-size: var(--fs-lg); font-weight: var(--fw-bold); line-height: var(--lh-tight); }
 .col-scan-outcome[data-state="added"], .col-scan-outcome[data-state="confirmed"] { color: var(--good-ink); background: var(--good-soft); }
-.col-scan-outcome[data-state="review"], .col-scan-outcome[data-state="failed"] {
+.col-scan-outcome[data-state="partial"], .col-scan-outcome[data-state="review"] {
   color: var(--warn-ink); background: var(--warn-soft);
 }
+.col-scan-outcome[data-state="failed"] { color: var(--crit-ink); background: var(--crit-soft); }
 .col-scan-pick { display: flex; align-items: center; gap: var(--s-2); max-width: 100%; overflow-wrap: anywhere; }
 .col-scan-pick img { width: 3.5rem; height: auto; flex: none; border-radius: var(--r-sm); }
 .col-scan-live-guide[data-state="captured"] {
-  border: 5px solid var(--good); box-shadow: 0 0 0 2px var(--on-scrim), inset 0 0 0 1px var(--scrim-edge);
+  border: 5px solid var(--info-ink); box-shadow: 0 0 0 2px var(--on-scrim), inset 0 0 0 1px var(--scrim-edge);
+}
+.col-scan-live-snap {
+  position: absolute; top: var(--s-2); left: 50%; transform: translateX(-50%); pointer-events: none;
+  max-width: 95%; padding: var(--s-1) var(--s-3); border: 2px solid currentColor; border-radius: var(--r-pill);
+  color: var(--info-ink); background: var(--info-soft); font-weight: var(--fw-bold); text-align: center;
+}
+.col-scan-live > .col-scan-indicators > .col-scan-captured[data-settled="true"] { display: none; }
+@media (max-width: 25rem), (max-height: 28rem) {
+  .col-scan-live > .col-scan-indicators .col-scan-capture-help { display: none; }
 }
 .col-scan-batch > button::after {
   content: ""; width: .42em; height: .42em; margin-inline-start: var(--s-2);
