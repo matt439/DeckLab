@@ -169,6 +169,7 @@ class ScanApiTests(tce.CollectionEditTestCase):
         for strips, original, expected in [
                 ([], ELVES, ELVES),
                 (["Llanowar Elves"], [], ["Llanowar Elves"]),
+                (["Llanowar Elves", "0227 C"], ELVES, ELVES),
                 (["R 0227", "FDN EN"], ELVES, ELVES),
                 (["Llanowar Elves"], scan.OcrUnavailable("unreadable"), ["Llanowar Elves"])]:
             with self.subTest(strips=strips, original=original), \
@@ -185,6 +186,39 @@ class ScanApiTests(tce.CollectionEditTestCase):
             self.assertEqual(result["read"]["name"], "Llanowar Elves")
             self.assertFalse(result["read"]["name_exact"])
             self.assertEqual(result["proposals"][0]["how"], "name")
+
+    def test_windows_retries_the_enlarged_collector_panel_if_the_set_is_missing(self):
+        from PIL import Image
+
+        with Image.new("RGB", (434, 606), "white") as frame, BytesIO() as buffer:
+            frame.save(buffer, "JPEG")
+            photo = base64.b64encode(buffer.getvalue()).decode("ascii")
+        number_only = ["Llanowar Elves", "0227 C"]
+        other_card = ["Ghalta, Primal Hunger", "R 1124", "SLD EN"]
+        title = ["Llanowar Elves"]
+        failure = scan.OcrUnavailable("unreadable")
+        for whole, last, expected in ((title, ELVES, ELVES), (failure, ELVES, ELVES),
+                                      (title, other_card, number_only), (title, failure, number_only)):
+            with self.subTest(whole=whole, last=last), mock.patch.object(cs, "OCR", scan.ocr), \
+                    mock.patch.object(scan, "platform_engines", return_value=("windows",)):
+                reads = iter((number_only, whole, last))
+                widths = []
+
+                def windows_reader(path):
+                    with Image.open(path) as image:
+                        widths.append(image.width)
+                    lines = next(reads)
+                    if isinstance(lines, Exception):
+                        raise lines
+                    return lines
+
+                with mock.patch.dict(scan.ENGINES, windows=windows_reader):
+                    result = self.scan(photo=photo, audit=True)
+                self.assertEqual(result["lines"], expected)
+                wide, original, panel = widths
+                self.assertEqual(original, 434)
+                self.assertGreater(wide, panel)
+                self.assertGreater(panel, original)
 
     def test_a_pending_card_s_other_printings_count_the_scanning_space_s_own_copies(self):
         # The pending list's "Other printings…" is the shared printing picker (GET /api/cards/printings): its copies

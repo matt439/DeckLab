@@ -45,7 +45,7 @@ def _strip(image, box, width):
         return grey.resize((width, round(grey.height * width / grey.width)), Image.Resampling.LANCZOS)
 
 
-def _write_strips(path, destination):
+def _write_strips(path, destination, *, collector_panel=False):
     # The live guide and grid both send one upright card. A portrait phone photo
     # can also have this shape with the card off centre, so keep the original.
     try:
@@ -60,10 +60,12 @@ def _write_strips(path, destination):
             width, height = right - left, bottom - top
             if not 0.59 <= width / height <= 0.84:
                 return False
-            # Preserve wide alternate frames and leave space round both sets of text.
-            # The footer is enlarged separately so its smallest letters reach the OCR engine.
+            # Keep the full footer for older frames. On a second look, the small
+            # modern collector panel can use the full width of the OCR image.
+            foot_box = ((left, bottom - round(height * .102), left + round(width * .56), bottom)
+                        if collector_panel else (left, bottom - round(height * .22), right, bottom))
             with _strip(image, (left, top, right, top + round(height * .22)), 860) as head, \
-                    _strip(image, (left, bottom - round(height * .22), right, bottom), 1480) as foot, \
+                    _strip(image, foot_box, 1180 if collector_panel else 1480) as foot, \
                     Image.new("L", (foot.width + 32, head.height + foot.height + 64), "white") as sheet:
                 sheet.paste(head, (16, 16))
                 sheet.paste(foot, (16, head.height + 48))
@@ -78,7 +80,8 @@ def _quality(answer):
     proposals = answer["proposals"]
     matched = [p for p in proposals if p["how"] in ("name and number", "art and number")]
     read = answer["read"]
-    return (len(matched) == 1, bool(matched), bool(read["name_exact"]), scan.title_with_mark(read),
+    return (bool(matched and read["sets"]), len(matched) == 1, bool(matched),
+            bool(read["name_exact"]), scan.title_with_mark(read),
             bool(read["sets"] and read["numbers"] and proposals), bool(read["name"]), bool(proposals))
 
 
@@ -105,7 +108,15 @@ def read_card(path, ocr, cut_lines, review_choices=None):
             answer["proposals"] = review_choices(answer)
         return lines, answer
 
-    if ocr is scan.ocr and scan.platform_engines() == ("tesseract",):
+    def best_read(original, enlarged):
+        if not _quality(original[1])[0] and _has_complementary_evidence(original[1], enlarged[1]):
+            title = next(line for line in original[0] if line.strip())
+            lines = cut_lines([title, *enlarged[0]])
+            return lines, scan.propose(lines)
+        return max((original, enlarged), key=lambda result: _quality(result[1]))
+
+    native_engines = scan.platform_engines() if ocr is scan.ocr else ()
+    if native_engines == ("tesseract",):
         # Native block recognition can read three separate pages in one process.
         # Other engines (including an injected reader) use a single composite.
         try:
@@ -118,17 +129,27 @@ def read_card(path, ocr, cut_lines, review_choices=None):
     if focused_lines is None:
         return interpret(ocr(path))
     focused = interpret(focused_lines)
-    matched, any_match, *_ = _quality(focused[1])
-    if matched or (any_match and focused[1]["read"]["sets"]):
+    if _quality(focused[1])[0]:
         return focused
     try:
         whole = interpret(ocr(path))
     except scan.OcrUnavailable:
-        if focused[1]["proposals"]:
-            return focused
-        raise
-    if not _quality(whole[1])[1] and _has_complementary_evidence(whole[1], focused[1]):
-        title = next(line for line in whole[0] if line.strip())
-        lines = cut_lines([title, *focused[0]])
-        return lines, scan.propose(lines)
-    return max((whole, focused), key=lambda result: _quality(result[1]))
+        if not focused[1]["proposals"]:
+            raise
+        best = focused
+    else:
+        best = best_read(whole, focused)
+
+    # Tesseract already enlarges this panel independently in its first pass.
+    # Retry Windows' native reader only while the printing is unresolved.
+    if ("windows" in native_engines and not _quality(best[1])[0]
+            and _write_strips(path, strips, collector_panel=True)):
+        try:
+            closer = interpret(ocr(strips))
+        except scan.OcrUnavailable:
+            return best
+        read, close_read = best[1]["read"], closer[1]["read"]
+        if read["name_exact"] and close_read["name_direct"] and read["name"] != close_read["name"]:
+            return best
+        return best_read(best, closer)
+    return best
