@@ -154,7 +154,8 @@ def _default_box_check(deck):
         return None
     if "scan" in check:
         scan = check["scan"]
-        if not isinstance(scan, dict) or set(scan) != {"available"} or type(scan["available"]) is not bool:
+        if (not isinstance(scan, dict) or set(scan) not in ({"available"}, {"available", "printing_review"})
+                or any(type(value) is not bool for value in scan.values())):
             return None
     sections = physical.get("sections")
     if not isinstance(sections, dict) or set(sections) - set(SECTIONS) or not sections.get("Deck"):

@@ -1,0 +1,5 @@
+# Optional CPU scanner. Installed by python -m decklab.lib.scan_model install.
+-r requirements.txt
+numpy==2.5.5
+onnxruntime==1.30.0
+opencv-python-headless==5.1.0.95

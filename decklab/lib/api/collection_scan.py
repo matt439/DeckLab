@@ -15,6 +15,8 @@ as text and matched only against that name's paper printings.
 The photo is written to a temporary folder only while OCR reads its title and collector details
 (Windows' native OCR or Tesseract). Locally cached reference illustrations can corroborate a
 literal footer when the title is hard to read, or rank the printing choices for a known name.
+If the text leaves the name unresolved, an installed local illustration model can also suggest
+card names. Its representative image is never evidence of the physical copy's edition or finish.
 One photo is read at a time (429 while another is). The temporary images are deleted after each read.
 Its lines are cut to MAX_LINES keeping the top and the bottom (cut_lines). Whether this server
 has an engine at all is the Collection and Tokens views' scan.available (collection.scan_flag), so
@@ -41,7 +43,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from decklab.lib import accessory_fetch, accessory_upload, cards, inventory, scan, scan_art, scan_focus
+from decklab.lib import accessory_fetch, accessory_upload, cards, inventory, scan, scan_art, scan_focus, scan_visual
 from decklab.lib.inventory import rules
 
 from . import guard
@@ -122,7 +124,7 @@ def _footer_context(value):
     return context
 
 
-def _recognize(photo, ext, footer=None):
+def _recognize_text(photo, ext, footer):
     if footer is not None:
         name = cards.resolve(footer["name"])
         if not name:
@@ -148,6 +150,48 @@ def _recognize(photo, ext, footer=None):
         printing = answer["proposals"][0]
         answer["message"] = (f"Matched {printing['name']}, {printing['set'].upper()} {printing['collector_number']}, "
                              "by its collector details and illustration.")
+    return lines, answer
+
+
+def _illustration_choices(photo):
+    result = scan_visual.identify(photo)
+    if not result:
+        return None
+    names = []
+    for hit in result["candidates"]:
+        name = scan_visual.card_name(hit)
+        if not names and not name:
+            # A token or an unknown card won. A runner-up is no substitute for it.
+            return None
+        if name and name not in names:
+            names.append(name)
+        if len(names) == 3:
+            break
+    if names:
+        return {"names": names, "confidence": result["confidence"], "corners": result["corners"]}
+    return None
+
+
+def _recognize(photo, ext, footer=None):
+    if footer is not None:
+        return _recognize_text(photo, ext, footer)
+    try:
+        lines, answer = _recognize_text(photo, ext, None)
+    except scan.OcrUnavailable:
+        visual = _illustration_choices(photo)
+        if not visual:
+            raise
+        lines, answer = [], scan.propose([])
+    else:
+        choices = answer["proposals"]
+        if choices and (choices[0]["how"] in ("name and number", "art and number") or
+                        (answer["read"]["name_exact"] and
+                         all(p["canonical_name"] == answer["read"]["name"] for p in choices))):
+            return lines, answer
+        visual = _illustration_choices(photo)
+    if visual:
+        answer["visual"] = visual
+        answer["message"] = "Check the suggested card name against the illustration."
     return lines, answer
 
 
@@ -217,4 +261,5 @@ def scan_photo(body):
             "read": {**{k: read[k] for k in ("name", "numbers", "sets", "foil", "language")},
                      "name_exact": read.get("name_exact") is True},
             "proposals": _proposals(answer["proposals"], space, count_owned=not audit),
+            **({"visual": answer["visual"]} if "visual" in answer else {}),
             "message": answer["message"], "unread": False}

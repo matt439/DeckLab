@@ -4,7 +4,17 @@ E7-S32 wants Scan cards on the Collection page: photograph a card with a phone, 
 
 ## Recognizing cards when OCR struggles (2026-12-05 investigation)
 
-**Try a local Magic-specific image model alongside OCR.** Today the scanner reads the title and collector line first. Its visual check compares an 8×6 colour pattern with up to 32 cached reference pictures. It can reorder choices for a known name or corroborate a footer. When OCR produces no candidate, this check returns immediately. Searching an independent catalogue of illustrations lets a scan recover even when the text is unreadable. [Current matcher](../lib/scan_art.py)
+### Implemented scanner
+
+The optional local CPU recognizer runs when the original scan leaves the name unresolved. The scanner presents plausible names for the collector to confirm and preserves confident OCR reads. A separate, on-demand comparison aligns references for the chosen name and ranks the likely editions. It fetches missing public images in bounded batches and shows the number it could compare. [Use the scanner](../README.md#scan-a-stack-or-binder-page) · [Install the model](../../SELF-HOSTING.md#optional-artwork-recognition-for-scanning-cards)
+
+On the 57 public physical card examples below, the integrated Windows scanner ranked the correct name first on all 57, up from 28. The scan sheet required a click on the 39 illustration suggestions. The other 18 names were automatic OCR reads. Under Linux in WSL the correct name ranked first on 55/57, up from 13/57. Windows retained all 32 correct automatic printings across the 307 Sol Ring frames with zero incorrect automatic selections. On the 39 title-only crops it retained 34 correct first names.
+
+With reference pictures cached, the on-demand comparison ranked the exact Sol Ring edition first for 20 of the 21 physical copies on Windows and Linux. Median time was 1.16 seconds for 141 references on Windows and 0.75 seconds for 134 on Linux. Starting with an empty image cache on Windows, a single KHC 104 scan ranked the right printing first using the straightened collector text and five downloaded pictures in 6.3 seconds. These measurements cover recognition and review suggestions on public photographs. The household phone trial measures the time people spend confirming and correcting results.
+
+### Investigated options
+
+The earlier scanner read the title and collector line first. Its visual check compared an 8×6 colour pattern with up to 32 cached reference pictures. It could reorder choices for a known name or corroborate a footer. When OCR produced no candidate, that check returned immediately. Searching an independent catalogue of illustrations lets a scan recover even when the text is unreadable. [Cached-art matcher](../lib/scan_art.py)
 
 ### What changed the first suggestion
 

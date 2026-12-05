@@ -1,0 +1,156 @@
+"""Compare a single scan against public printing references when the collector asks."""
+import time
+from collections import OrderedDict
+from urllib.error import HTTPError
+
+from decklab.lib import cards, scan, scan_printing_footer, scan_printing_match, scan_visual
+
+MAX_REFERENCES = 160
+MAX_DOWNLOADS = 12
+DOWNLOAD_SECONDS = 5
+MAX_IMAGE_BYTES = 4 * 1024 * 1024
+MAX_CHOICES = 8
+_missing_until = OrderedDict()  # transient 404/410 entries for public reference images only
+
+
+def available():
+    return scan_printing_match.available()
+
+
+def _sample(rows, count):
+    """Keep some older editions when a heavily reprinted card exceeds the comparison budget."""
+    if len(rows) <= count:
+        return rows
+    if count < 2:
+        return rows[:count]
+    return [rows[i * (len(rows) - 1) // (count - 1)] for i in range(count)]
+
+
+def _face_hint(name, detection):
+    """Face and illustration of the model's candidate, only for the collector's chosen name."""
+    for art in (detection or {}).get("candidates", ()):
+        if scan_visual.card_name(art) == name:
+            return art
+    return {}
+
+
+def _skip_for_now(code, number, size):
+    key = code, number, size
+    _missing_until[key] = time.monotonic() + 3600
+    _missing_until.move_to_end(key)
+    if len(_missing_until) > 512:
+        _missing_until.popitem(last=False)
+
+
+def _references(printings, art, footer=()):
+    # Split, flip and adventure cards can have two catalogue faces on one printed side.
+    second = art.get("face") == 1
+    exemplar = next((p for p in printings if (p["set"], p["collector_number"]) ==
+                     (art.get("set"), art.get("collector_number"))), None)
+    possible = [exemplar] if exemplar else printings
+    has_back = second and any(cards.image_source(p, "normal-back") for p in possible)
+    suffix = "-back" if has_back else ""
+    normal = "normal" + suffix
+    pictures = [p for p in printings if cards.image_source(p, normal)]
+    # Prefer siblings of this illustration and its representative. An old local index
+    # may lack illustration IDs, and the remaining editions can still be compared.
+    illustration_key = "illustration_id"
+    if second:
+        illustration_key = "illustration_id_back" if has_back else "illustration_id_front_alt"
+    numbered, matched, others = [], [], []
+    for p in pictures:
+        key = p["set"], p["collector_number"]
+        if key in footer:
+            numbered.append(p)
+            continue
+        is_art = art.get("illustration_id") and p.get(illustration_key) == art["illustration_id"]
+        representative = key == (art.get("set"), art.get("collector_number"))
+        (matched if is_art or representative else others).append(p)
+    selected = _sample(numbered, MAX_REFERENCES)
+    selected += _sample(matched, MAX_REFERENCES - len(selected))
+    selected += _sample(others, MAX_REFERENCES - len(selected))
+
+    references, missing = [], []
+    for p in selected:
+        code, number = p["set"], p["collector_number"]
+        normal_exists = False
+        for size in (normal, "large" + suffix):
+            path = cards.image_cache_path(code, number, size)
+            try:
+                usable = 0 < path.stat().st_size <= MAX_IMAGE_BYTES
+            except OSError:
+                continue
+            if size == normal:
+                normal_exists = True
+            if usable:
+                references.append((code, number, path))
+                break
+        else:
+            if not normal_exists and _missing_until.get((code, number, normal), 0) <= time.monotonic():
+                missing.append((code, number))
+    # Only public catalogue images are fetched, via the ordinary rate-limited
+    # image cache. A second explicit review can fill another batch on a cold server.
+    deadline = time.monotonic() + DOWNLOAD_SECONDS
+    attempted = 0
+    offline = False
+    for code, number in missing[:MAX_DOWNLOADS]:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        attempted += 1
+        try:
+            path = cards.image_path(code, number, normal, timeout=min(2.5, remaining), max_bytes=MAX_IMAGE_BYTES)
+            if path and 0 < path.stat().st_size <= MAX_IMAGE_BYTES:
+                references.append((code, number, path))
+        except HTTPError as error:
+            error.close()
+            if error.code in (404, 410):
+                _skip_for_now(code, number, normal)
+                continue
+            offline = True
+            break
+        except cards.DownloadTooLarge:
+            _skip_for_now(code, number, normal)
+        except (OSError, ValueError):
+            offline = True
+            break
+    return references, len(missing) > attempted and not offline, offline
+
+
+def review(photo, name, corners=None):
+    """Rank plausible editions for explicit selection. The API has already resolved the name."""
+    detection = scan_visual.identify(photo)
+    art = _face_hint(name, detection)
+    if corners is None and detection:
+        corners = detection["corners"]
+    paper = [p for p in cards.printings(name) if scan._paper(p)]
+    by_key = {(p["set"], p["collector_number"]): p for p in paper}
+    footer = [key for key in scan_printing_footer.evidence(photo, name, corners) if key in by_key]
+    refs, more, offline = _references(paper, art, footer)
+    ranked, compared = scan_printing_match.rank(photo, refs, corners) if refs else ([], 0)
+    # An unresolved List sibling stays a choice. Surface collector-text evidence even
+    # when the matching reference is missing or other editions score higher visually.
+    order = list(dict.fromkeys([*(k for k in ranked if k in footer), *footer, *ranked]))
+    choices = []
+    for key in order[:MAX_CHOICES]:
+        p = by_key[key]
+        choices.append({"set": p["set"], "collector_number": p["collector_number"], "canonical_name": name,
+                        "name": p["name"], "set_name": p.get("set_name") or p["set"].upper(),
+                        "how": "printing comparison", "finish": "", "language": "",
+                        "footer_match": key in footer, "image_match": key in ranked})
+    total = len(paper)
+    if choices:
+        recommended = "Check the set symbol and collector text before choosing the printing."
+    elif compared:
+        recommended = "No close visual match. Choose a printing by eye or retake a clear whole-card photo."
+    else:
+        recommended = "No usable photo comparison. Choose a printing by eye or retake a clear whole-card photo."
+    message = f"Compared {compared} of {total} paper printings. {recommended}"
+    if ranked and footer and ranked[0] not in footer:
+        message += " The leading image match and the collector text point to different printings."
+    if offline:
+        message += " Some reference pictures are temporarily unavailable."
+    elif more:
+        message += " Compare again to check more references."
+    return {"name": name, "proposals": choices, "compared": compared, "total": total,
+            "more_references": more, "message": message}

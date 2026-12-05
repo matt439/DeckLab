@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Identify a Magic card by its artwork (2026-12-05)
+
+Scan new copies and the deck and storage audits can now suggest a card by its illustration when its title is unreadable. An artwork-only match asks you to confirm the name. **Compare printings with photo** checks the latest eligible scan against public printing references to help distinguish editions. Choose the printing and finish before recording a copy for intake or storage. The optional model runs on the server CPU. [Scanner guide](README.md#scan-a-stack-or-binder-page) · [Server setup](../SELF-HOSTING.md#optional-artwork-recognition-for-scanning-cards)
+
 ## Retry a partial audit scan (2026-12-05)
 
 The audit scanner uses the available browser window. A capture cue tells you when you can move the card. The result has a distinct sound and shows whether the printing is complete, which details need attention, or whether the read failed.

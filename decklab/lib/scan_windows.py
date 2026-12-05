@@ -5,6 +5,7 @@ import json
 import queue
 import subprocess
 import threading
+import time
 from contextlib import suppress
 from pathlib import Path
 
@@ -118,7 +119,10 @@ class Worker:
 
     def read(self, shell, path, timeout):
         request = base64.b64encode(str(Path(path).resolve()).encode("utf-8")) + b"\n"
-        with self.lock:
+        deadline = time.monotonic() + timeout
+        if not self.lock.acquire(timeout=timeout):
+            raise WorkerError("Reading the photo took too long.")
+        try:
             if self.timer:
                 self.timer.cancel()
                 self.timer = None
@@ -129,7 +133,7 @@ class Worker:
                     self._start(shell)
                 self.process.stdin.write(request)
                 self.process.stdin.flush()
-                line = self.replies.get(timeout=timeout)
+                line = self.replies.get(timeout=max(0, deadline - time.monotonic()))
                 reply = json.loads(line)
                 if not isinstance(reply, dict):
                     raise ValueError
@@ -151,6 +155,8 @@ class Worker:
             self.timer.daemon = True
             self.timer.start()
             return [s for s in lines if s.strip()]
+        finally:
+            self.lock.release()
 
 
 worker = Worker()

@@ -15,6 +15,8 @@ function colScanReadFeedback(ctx, answer, result, source) {
     [read?.sets?.length === 1 && "Set read as " + read.sets[0], read?.numbers?.length === 1 && "Number read as " + read.numbers[0]]
       .filter(Boolean).join(" · ");
   if (counted && printing?.finish) return {status: "added", label: label(name, details)};
+  if (!counted && !name && answer.visual?.names?.length)
+    return {status: "review", label: label("Artwork suggests " + answer.visual.names[0] + ". Check the card name.")};
   if (!answer.proposals.length && !name && !read?.sets?.length && !read?.numbers?.length) {
     return {status: "failed", label: label(answer.unread && answer.message || "No card identified. Retry this card or enter its name.")};
   }

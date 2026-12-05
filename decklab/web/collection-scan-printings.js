@@ -40,21 +40,38 @@ function colScanProposal(source) {
     finishes: Array.isArray(source.finishes) ? [...source.finishes] : null};
 }
 
+/** Keep earlier choices for the same physical copy alongside the retry's best matches. */
+function colScanMergeChoices(latest, earlier) {
+  const seen = new Set();
+  return [...latest, ...earlier].filter(p => {
+    const key = JSON.stringify([p.canonical_name || p.name, p.set, p.collector_number, p.finish]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /** One answer: the one printing read with its name is added (the others offered instead); else the choices to
  * pick from (reprints sharing the number read are all "name and number", so none of them is certain). */
 function colScanAssess(ctx, answer, stackFinish) {
   const printings = answer.proposals || [];
+  const visualNames = [...new Set((answer.visual?.names || []).filter(name => typeof name === "string" && name))];
   // A deck counts names. Consider every proposed printing before bounding the choices shown.
   const suggestion = ctx.nameOnly ? deckScanPrintingSuggestion(answer.read, printings) : null;
-  const candidates = ctx.nameOnly ? [...new Set(printings.map(p => p.canonical_name || p.name))].map(name =>
+  const textChoices = ctx.nameOnly ? [...new Set(printings.map(p => p.canonical_name || p.name))].map(name =>
     suggestion && name === suggestion.name ? {name, printingSuggestion: suggestion.printing} : {name}) :
     sectionScanFinishes(ctx, colSectionPrintingChoices(ctx, printings, answer.read?.name), answer.read, stackFinish);
-  const proposals = candidates.slice(0, COL_SCAN_CHOICES).map(colScanProposal);
-  let sure = ctx.nameOnly ? candidates.length === 1 && printings.every(p => p.how === "name" || colScanStrong(p))
-    && (printings.some(colScanStrong) || (answer.read?.name_exact && answer.read.name === candidates[0].name))
-    : colScanStrong(candidates[0]) && candidates.filter(colScanStrong).length === 1 &&
+  let sure = ctx.nameOnly ? textChoices.length === 1 && printings.every(p => p.how === "name" || colScanStrong(p))
+    && (printings.some(colScanStrong) || (answer.read?.name_exact && answer.read.name === textChoices[0].name))
+    : colScanStrong(textChoices[0]) && textChoices.filter(colScanStrong).length === 1 &&
       (ctx.audit?.mode !== "section" || !answer.read || Boolean(deckScanPrintingSuggestion(answer.read, printings)));
-  const needsFinish = sure && ctx.audit?.mode === "section" && !proposals[0]?.finish;
+  const needsFinish = sure && ctx.audit?.mode === "section" && !textChoices[0]?.finish;
+  const fromArt = sure ? [] : visualNames.filter(name => !(answer.read?.name_exact && name === answer.read.name))
+    .map(name => ({name, how: "illustration"}));
+  const textFirst = answer.read?.name_exact || printings.some(colScanStrong);
+  const otherChoices = ctx.nameOnly ? textChoices.filter(p => !fromArt.some(v => v.name === p.name)) : textChoices;
+  const candidates = textFirst ? [...otherChoices, ...fromArt] : [...fromArt, ...otherChoices];
+  const proposals = candidates.slice(0, COL_SCAN_CHOICES).map(colScanProposal);
   if (needsFinish) sure = false;
   const message = needsFinish ? `Read ${colScanLabel(proposals[0])}. Choose its finish.`
     : ctx.nameOnly && proposals.length ? "Check which card this is." : answer.message || "The card couldn't be read.";
@@ -121,6 +138,7 @@ function colScanCorrectName(ctx, card, proposal, source, printings, retry = null
     const label = p.set.toUpperCase() + " " + p.collector_number;
     const finishes = p.finishes.filter(f => Object.hasOwn(COL_FINISH_WORDS, f));
     return el("div", {class: "actions"}, colScanCandidateImage(p), el("strong", {text: label}),
+      colScanComparisonEvidence(p),
       finishes.map(f => el("button", {type: "button", class: "btn", text: COL_FINISH_WORDS[f],
         "aria-label": label + " " + COL_FINISH_WORDS[f], onclick: event => {
           if (!current(event.currentTarget)) return;
@@ -130,7 +148,8 @@ function colScanCorrectName(ctx, card, proposal, source, printings, retry = null
   const compare = similar.length ? otherScanPrintings(() => el("div", {},
     el("p", {class: "sub", text: "Check the set and collector number, then choose the finish of this copy."}),
     similar.map(artChoice)), similar.every(p => p.similar_art) ? "Compare similar art" : "Check possible printings") : null;
-  return el("div", {}, el("div", {class: "actions"}, choose, correct), compare);
+  return el("div", {}, el("div", {class: "actions"}, choose, correct), compare,
+    !recorded && colScanComparePhoto(ctx, retry, card.name, hits => el("div", {}, hits.map(artChoice))));
 }
 
 function colScanCandidateImage(p) {
@@ -150,4 +169,59 @@ function countDeckScanPrinting(card, printing, change) {
   } else if (change > 0) {
     card.printingSuggestions = [...suggestions, {...printing, quantity: 1}];
   }
+}
+
+/** Buttons for printings: each adds its card (replacing the one just added, when instead), with choices (the
+ * printings offered, these by default) as its pending row's printing choices. */
+function colScanChoices(ctx, printings, instead, choices = printings, unsure = null) {
+  const seq = ctx.seq, replaced = ctx.last;
+  return el("div", { class: "col-scan-choices", role: "group", "aria-label": ctx.nameOnly ? "Card names" : "Printings" }, sectionScanChoices(ctx, printings).map((p) =>
+    el("button", { type: "button", class: "btn btn-quiet col-scan-pick", onclick: event => {
+      if (!colScanControlHere(ctx, event.currentTarget) || (unsure ? !ctx.unsure.includes(unsure) : seq !== ctx.seq)) return;
+      const focused = document.activeElement === event.currentTarget;
+      if (!ctx.nameOnly && p.how === "illustration") {
+        if (!unsure) return;
+        ctx.resolving = unsure;
+        ctx.name.value = p.name;
+        findScanName(ctx, event.currentTarget, true);
+        return;
+      }
+      if (instead && replaced) {
+        if (ctx.last !== replaced || !ctx.pending.includes(replaced)) return;
+      }
+      const current = unsure ? ctx.currentUnsure === unsure : true;
+      const selected = addScanCard(ctx, p, choices, instead ? replaced : null);
+      if (!selected) return;
+      if (current) {ctx.last = selected; clear(ctx.result);}
+      if (unsure) {
+        ctx.unsure.splice(ctx.unsure.indexOf(unsure), 1);
+        if (ctx.currentUnsure === unsure) ctx.currentUnsure = null;
+        if (ctx.resolving === unsure) ctx.resolving = null;
+        if (ctx.nameOnly) {
+          const evidence = unsure.footer?.name === selected.name ? unsure.footer : null;
+          const source = unsure.source || `Photo ${unsure.id}`;
+          const retry = colScanTrackCopy(ctx, selected, p.printingSuggestion, source, evidence);
+          colScanHoldPhoto(ctx, retry, null, null, unsure);
+          if (current) {
+            ctx.result.append(colScanCorrectName(ctx, selected, p, source, [], retry));
+            colScanShowLiveRetry(ctx, retry);
+          }
+          drawScanPending(ctx);
+        } else if (ctx.reviewFrame?.entry === unsure) colScanClearPhoto(ctx);
+        drawScanUnsure(ctx); drawScanFoot(ctx);
+      }
+      const label = colScanLabel(selected, ctx.audit?.mode);
+      colScanSay(ctx, "info", `${ctx.audit ? "Counted" : "Added"} ${label}.`);
+      const printing = p.printingSuggestion;
+      if (ctx.nameOnly && !printing?.finish) {
+        const check = printing ? colPrinting(printing) + " · Choose the finish." : "Choose the printing and finish.";
+        ctx.feedback?.result("partial", "Counted " + label + " · " + check);
+      } else {
+        ctx.feedback?.result(ctx.audit ? "confirmed" : "added", label);
+      }
+      if (focused) (unsure && ctx.unsure.length ? ctx.checks : ctx.name).focus();
+    } }, colScanCandidateImage(p), el("span", {}, [colScanLabel(p, ctx.audit?.mode), p.set_name, p.owned ? `${num(p.owned)} listed` : "",
+      p.how === "illustration" ? "Suggested by artwork" : "", p.similar_art ? "Similar art · check set and number" : "",
+      p.expectedHere ? "Recorded in this section" : "", colScanComparisonEvidence(p)]
+      .filter(Boolean).join(" · ")))));
 }

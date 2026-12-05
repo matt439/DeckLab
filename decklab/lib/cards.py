@@ -153,7 +153,11 @@ def _get_json(url, timeout=60):
         return json.load(response)
 
 
-def _download(url, dest, accept="*/*", timeout=60, headers=None, response_headers=None):
+class DownloadTooLarge(OSError):
+    """A bounded download exceeded the caller's byte limit."""
+
+
+def _download(url, dest, accept="*/*", timeout=60, headers=None, response_headers=None, max_bytes=None):
     """Stream url to dest through a temp file, so a failed download never leaves
     half a file behind. Returns the number of bytes written. headers adds request
     headers; response_headers, a dict, gets the response's headers. A 304 (Not
@@ -162,14 +166,22 @@ def _download(url, dest, accept="*/*", timeout=60, headers=None, response_header
     dest.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=dest.name + ".", suffix=".part")
     try:
+        deadline = time.monotonic() + timeout if max_bytes is not None else None
         with os.fdopen(fd, "wb") as out, _open_url(url, accept, timeout=timeout, headers=headers) as response:
             if response_headers is not None:
                 response_headers.update(response.headers.items())
             expected = response.headers.get("Content-Length")
+            if max_bytes is not None and expected and int(expected) > max_bytes:
+                raise DownloadTooLarge("Reference image is too large")
             size = 0
-            while chunk := response.read(1 << 20):
-                out.write(chunk)
+            read = response.read if deadline is None else getattr(response, "read1", response.read)
+            while chunk := read(1 << 20):
                 size += len(chunk)
+                if max_bytes is not None and size > max_bytes:
+                    raise DownloadTooLarge("Reference image is too large")
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise TimeoutError("Reference image download timed out")
+                out.write(chunk)
         if expected and int(expected) != size:
             raise OSError(f"{url}: got {size} bytes, expected {expected}")
         os.replace(tmp, dest)
@@ -358,7 +370,9 @@ def _update_index(force, downloaded, log):
     global _index
     meta = _read_json(BULK_META_FILE, {})
     bulk_dates = {kind: meta.get(kind, {}).get("updated_at", "unknown") for kind in BULK_TYPES}
-    stamp = {"version": INDEX_VERSION, **bulk_dates}
+    # Existing indexes remain readable. Rebuild once from cached bulk to add the
+    # illustration IDs used for same-art printing review, even if the bulk is fresh.
+    stamp = {"version": INDEX_VERSION, "illustration_ids": True, **bulk_dates}
     if not force and not downloaded and INDEX_FILE.exists() and meta.get("index") == stamp:
         try:
             _get()          # an index that's damaged on disk is rebuilt, not kept
@@ -970,7 +984,7 @@ def image_cache_path(set_code, collector_number, size):
     return IMAGES_DIR / size / _safe_part(set_code) / (_safe_part(collector_number) + ".jpg")
 
 
-def image_path(set_code, collector_number, size="normal"):
+def image_path(set_code, collector_number, size="normal", *, timeout=None, max_bytes=None):
     """Local path of a printing's image (small/normal/large/art_crop, optionally -back), downloaded
     from Scryfall the first time. None when Scryfall has no image; KeyError for an
     unknown printing. The cache is capped at IMAGE_CACHE_MAX bytes."""
@@ -985,11 +999,17 @@ def image_path(set_code, collector_number, size="normal"):
     path = image_cache_path(p["set"], p["collector_number"], size)
     with _image_locks_lock:
         lock = _image_locks.setdefault(path, threading.Lock())
-    with lock:
+    if not lock.acquire(timeout=-1 if timeout is None else timeout):
+        raise TimeoutError("Another request is fetching this reference image")
+    try:
         try:
             age = time.time() - path.stat().st_mtime
         except FileNotFoundError:
-            _download(url, path, accept="image/*")
+            # Explicit scanner reviews visit several references under a short time budget.
+            options = {} if timeout is None else {"timeout": timeout}
+            if max_bytes is not None:
+                options["max_bytes"] = max_bytes
+            _download(url, path, accept="image/*", **options)
             _count_image(path)
         else:
             if age > IMAGE_TOUCH_AGE:       # keep images in use away from the cap's clean-up
@@ -997,6 +1017,8 @@ def image_path(set_code, collector_number, size="normal"):
                     os.utime(path)
                 except OSError:
                     pass
+    finally:
+        lock.release()
     return path
 
 

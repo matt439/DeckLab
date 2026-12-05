@@ -14,12 +14,13 @@ function colScanFooterEvidence(answer, knownName) {
   return evidence;
 }
 
-function colScanTrackCopy(ctx, card, printing, source, evidence) {
+function colScanTrackCopy(ctx, card, printing, source, evidence, choices = []) {
   if (!ctx.reads || printing?.finish) return null;
   // The pending count groups by name. Remember the observation for each physical copy separately.
   ctx.retryCopies ||= new WeakMap();
   const copies = ctx.retryCopies.get(card) || [];
-  const entry = {card, printing, source: source || `Scan ${++ctx.nextPhoto}`, footer: {...evidence, name: card.name}};
+  const entry = {card, printing, source: source || `Scan ${++ctx.nextPhoto}`, footer: {...evidence, name: card.name},
+    choices: choices.filter(p => p.set).slice(0, COL_SCAN_CHOICES).map(colScanProposal)};
   copies.push(entry);
   ctx.retryCopies.set(card, copies);
   return entry;
@@ -27,6 +28,7 @@ function colScanTrackCopy(ctx, card, printing, source, evidence) {
 
 function colScanForgetCopy(ctx, entry) {
   if (!entry) return;
+  if (ctx.reviewFrame?.entry === entry) colScanClearPhoto(ctx);
   const copies = ctx.retryCopies?.get(entry.card);
   const index = copies?.indexOf(entry) ?? -1;
   if (index >= 0) copies.splice(index, 1);
@@ -94,15 +96,19 @@ function colScanEarlierRetries(ctx, card) {
 }
 
 /** Keep an unresolved scan until new evidence improves it, including a printing awaiting a finish choice. */
-function colScanRetryImproves(entry, assessment, answer, next) {
+function colScanRetryImproves(entry, assessment, answer, next, wholePhoto) {
   if (!assessment.proposals.length) return false;
   if (entry.footer && next && entry.footer.name !== next.name) return false;
   if (answer.read?.sets?.length > 1 || answer.read?.numbers?.length > 1) return false;
   const gain = Boolean(next && ["set", "number"].some(key => next[key] && !entry.footer?.[key]) &&
     ["set", "number"].every(key => !entry.footer?.[key] || !next[key] || next[key] === entry.footer[key]));
+  const known = entry.card?.name || entry.footer?.name;
+  const artName = wholePhoto && answer.visual?.names?.[0];
+  const sameArt = Boolean(artName && (!known || artName === known));
   if (entry.card) {
     const hit = assessment.suggestion;
-    if (hit?.name !== entry.card.name || !assessment.sure) return !entry.printing && gain;
+    if (hit?.name !== entry.card.name || !assessment.sure)
+      return !entry.printing && (gain || sameArt || (wholePhoto && !artName && next?.name === known));
     return !entry.printing || (entry.printing.set === hit.printing.set &&
       entry.printing.collector_number === hit.printing.collector_number && Boolean(hit.printing.finish));
   }
@@ -111,6 +117,7 @@ function colScanRetryImproves(entry, assessment, answer, next) {
     return assessment.sure && resolved?.set === earlier?.set && resolved?.collector_number === earlier?.collector_number;
   }
   if (assessment.sure || assessment.needsFinish) return !entry.footer || next?.name === entry.footer.name;
+  if (sameArt) return true;
   if (!entry.footer) return Boolean(next || (!entry.proposals.length && assessment.proposals.length));
   return gain && ["set", "number"].every(key => !entry.footer[key] || next[key] === entry.footer[key]);
 }
@@ -140,7 +147,7 @@ async function retryAuditPhoto(ctx, entry, footerOnly) {
       evidence: entry.footer, source, current});
     if (!photo || !current() || !colScanVisible(ctx)) return;
     ctx.picking = true;
-    const reading = () => !request.controller.signal.aborted && current() && colScanVisible(ctx);
+    const reading = () => ctx.captureRead === request && !request.controller.signal.aborted && current() && colScanVisible(ctx);
     request = {current: reading, controller: new AbortController()};
     ctx.captureRead = request;
     window.addEventListener("pagehide", interrupt);
@@ -160,7 +167,7 @@ async function retryAuditPhoto(ctx, entry, footerOnly) {
     }
     const assessment = colScanAssess(ctx, answer, entry.stackFinish);
     const conflict = colScanRetryConflict(entry, answer.read);
-    if (conflict || !colScanRetryImproves(entry, assessment, answer, next)) {
+    if (conflict || !colScanRetryImproves(entry, assessment, answer, next, !footerOnly)) {
       const different = !footerOnly && entry.footer && next && entry.footer.name !== next.name;
       const action = entry.card ? "Use Correct this scan to change the counted name." : "Use Find by name to change it.";
       const note = different ? `Retry read ${next.name}. The earlier scan of ${entry.footer.name} was kept. ${action}`
@@ -180,7 +187,7 @@ async function retryAuditPhoto(ctx, entry, footerOnly) {
     if (entry.card) {
       const card = entry.card, printing = assessment.sure ? assessment.suggestion?.printing : null;
       entry.footer = {...entry.footer, ...next};
-      entry.choices = answer.proposals.slice(0, COL_SCAN_CHOICES).map(colScanProposal);
+      entry.choices = colScanMergeChoices(answer.proposals, entry.choices || []).slice(0, COL_SCAN_CHOICES).map(colScanProposal);
       if (printing) {
         countDeckScanPrinting(card, entry.printing, -1);
         countDeckScanPrinting(card, printing, 1);
@@ -190,7 +197,9 @@ async function retryAuditPhoto(ctx, entry, footerOnly) {
       ctx.currentUnsure = ctx.resolving = null;
       ctx.last = card;
       const details = printing ? colPrinting(printing) : [entry.footer.set, entry.footer.number].filter(Boolean).join(" ");
-      ctx.lastLabel = card.name + " · " + details;
+      ctx.lastLabel = [card.name, details].filter(Boolean).join(" · ");
+      if (!footerOnly) colScanHoldPhoto(ctx, printing ? null : entry, photo, answer.visual?.corners);
+      else if (printing && ctx.reviewFrame?.entry === entry) colScanClearPhoto(ctx);
       clear(ctx.result).append(colScanCorrectName(ctx, card, {printingSuggestion: entry.printing}, entry.source,
         entry.choices, printing?.finish ? null : entry));
       colScanSay(ctx, printing?.finish ? "info" : "warn", "Updated this copy: " + ctx.lastLabel +
@@ -199,7 +208,7 @@ async function retryAuditPhoto(ctx, entry, footerOnly) {
       colScanShowLiveRetry(ctx, printing?.finish ? null : entry);
       result = "added";
     } else {
-      result = drawScanResult(ctx, answer, source, entry);
+      result = drawScanResult(ctx, answer, source, entry, footerOnly ? null : photo);
     }
     const cue = colScanReadFeedback(ctx, answer, result, source);
     ctx.feedback.result(cue.status, cue.label, source);

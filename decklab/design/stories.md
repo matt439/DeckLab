@@ -3287,7 +3287,9 @@ The bulk scanning slice (2026-11-20) adds live camera capture and selectable gri
 
 The scan audit compares physical counts in the viewer's own space. A built deck checks cards by name in each section and carries the count into the saved box check (`E7-S21`). A storage section uses loose copies by set, collector number and finish, with hand counts for printed tokens. The report names missing and extra cards and flags skipped photos. Correct the observations in the open sheet. A complete storage scan can save the same dated audit as a hand count (`E8-S28`). [Scan audit guide](../README.md#scan-to-audit-a-deck-or-storage-section)
 
-Gap: Real phone and webcam capture, printed card and token photos, reflection through sleeves and binder pockets, and end-to-end physical throughput await a hands-on check.
+The optional local illustration model recovers names for intake and physical audits. Collectors confirm artwork suggestions and can compare the latest photo with candidate editions using the set symbol and footer. [Setup and scanner guide](../README.md#scan-a-stack-or-binder-page) · [Recognition study](scanning-spike.md#recognizing-cards-when-ocr-struggles-2026-12-05-investigation)
+
+Gap: Real household phone and webcam capture, printed card and token photos on those devices, reflection through sleeves and binder pockets, and end-to-end physical throughput await a hands-on check.
 
 Next slice: try 10–20 real photos per household phone, including old cards, foils, sleeves and tokens. Run the [100-card comparison](scanning-spike.md#compare-cards-per-hour) with the physical stack and check exact printing, finish and quantity against the saved copies.
 

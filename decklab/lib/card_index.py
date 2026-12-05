@@ -223,6 +223,12 @@ def _printing_entry(obj):
         "image_normal": images.get("normal"),
         "image_small-back": back.get("small"),
         "image_normal-back": back.get("normal"),
+        # Optional on indexes built before visual printing review. Reading the older
+        # index still works while the next card-data refresh populates these fields.
+        "illustration_id": obj.get("illustration_id") or (faces[0].get("illustration_id") if faces else None),
+        "illustration_id_back": faces[1].get("illustration_id") if back else None,
+        **({"illustration_id_front_alt": faces[1]["illustration_id"]}
+           if len(faces) > 1 and not back and faces[1].get("illustration_id") else {}),
         "released_at": obj.get("released_at"),
         "set_type": obj.get("set_type"),
         # The set's name (the Collection page's printing picker, and Deckbox

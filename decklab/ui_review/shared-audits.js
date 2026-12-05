@@ -86,13 +86,14 @@ async function startSyntheticCamera(page, scan) {
   await button(scan, 'Start live camera').click();
 }
 
-async function scanOne(review, page, {retry, live = false} = {}) {
+async function scanOne(review, page, {retry, live = false, artwork = false} = {}) {
   const scan = dialog(page);
   const photo = scan.getByLabel('Take a photo of a card', {exact: true});
   await photo.waitFor({state: 'attached'});
   await checkScannerSize(page, scan);
   const finish = scan.getByRole('combobox', {name: 'Finish of this stack'});
   if (await finish.count()) await finish.selectOption('nonfoil');
+  if (artwork) review.select('user1', 'scan-artwork');
   if (retry) {
     review.select('user1', 'scan-missing-set');
     // The completed read may replace the capture banner before Playwright receives the network response.
@@ -109,6 +110,21 @@ async function scanOne(review, page, {retry, live = false} = {}) {
   }
   if (live) await startSyntheticCamera(page, scan);
   let answer = await submit(page, SCAN, () => live ? button(scan, 'Capture card').click() : choosePhoto(page, photo));
+  if (artwork) {
+    assert.deepEqual(answer.visual.names, ['Llanowar Elves']);
+    assert.deepEqual(answer.proposals, []);
+    const copies = scan.getByRole('spinbutton', {name: 'Copies of Llanowar Elves', exact: true});
+    assert.equal(await copies.count(), 0, 'A proposed name must not yet count a card');
+    await scan.getByRole('group', {name: 'Card names'}).getByRole('button', {name: /Llanowar Elves/}).first().click();
+    assert.equal(await copies.inputValue(), '1');
+    answer = await submit(page, SCAN + '/printings', () => button(scan, 'Compare printings with photo').click(), sent => {
+      assert.deepEqual([sent.name, sent.space, sent.audit], ['Llanowar Elves', 'home', true]);
+      assert(sent.photo.length > 0);
+    });
+    assert.equal(answer.proposals[0].finish, '');
+    await button(scan, 'FDN 227 Non-foil').click();
+    review.select('user1');
+  }
   if (retry) {
     assert(await page.evaluate(() => window.auditCaptureSeen), 'The capture must be visible before the recognition result');
     const partial = scan.locator('.col-scan-outcome[data-state="partial"]');
@@ -168,7 +184,7 @@ async function scanOne(review, page, {retry, live = false} = {}) {
     if (!(await entry.inputValue())) await entry.fill('0');
   }
   await button(scan, 'Finish audit').click();
-  return {capture: live ? 'synthetic webcam' : 'file', retry: retry || null, confirmedCopies: 1};
+  return {capture: live ? 'synthetic webcam' : 'file', retry: retry || null, artwork, confirmedCopies: 1};
 }
 
 async function choose(page, card, radio, printing) {
@@ -280,6 +296,7 @@ async function auditDeck(review, context, page, viewport) {
   await button(page, 'Scan deck').click();
   await button(page, 'Scan Main deck').click();
   const scanResult = await scanOne(review, page, {retry: viewport.width >= 393 ? 'footer' : undefined,
+    artwork: viewport.width === 320,
     live: viewport.width >= 1000 && context.browser().browserType().name() === 'chromium'});
   await button(dialog(page), 'Use this count').click();
   await button(page, 'Review scan findings').click();

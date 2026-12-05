@@ -117,16 +117,20 @@ def editable(space):
     return guard.allowed(guard.viewer(), "collection.edit", space)
 
 
-def scan_flag():
-    """{"available": bool}: whether this server has an OCR engine for Scan cards and Scan token
-    cards (scan.engine_status, cheap and kept a minute), for a view the visitor may change. It
-    names no engine or path, so it tells a member nothing about the PC. A check that fails says
-    available, and the photo's own answer (unread) still says it couldn't be read."""
+def scan_flag(*, tokens_only=False):
+    """Capabilities for this scanner. Token recognition uses OCR. Hardware stays private."""
     from decklab.lib import scan
     try:
-        return {"available": bool(scan.engine_status()["available"])}
+        ocr = bool(scan.engine_status()["available"])
     except Exception:       # noqa: BLE001 - never fail a page over the scan check
-        return {"available": True}
+        ocr = True
+    if tokens_only:
+        return {"available": ocr}
+    from decklab.lib import scan_printing_review, scan_visual
+    flags = {"available": ocr or scan_visual.available()}
+    if scan_printing_review.available():
+        flags["printing_review"] = True
+    return flags
 
 
 def collection_view(q=None, color=None, type=None, role=None, mv=None,
