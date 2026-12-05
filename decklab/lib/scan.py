@@ -541,7 +541,7 @@ def _powershell():
     return shutil.which("powershell") or shutil.which("powershell.exe")
 
 
-def _run(command, env=None, explain=None, *, memory_limit=None):
+def _run(command, env=None, explain=None, *, memory_limit=None, timeout=OCR_TIMEOUT):
     """The engine's stdout as text. explain(stderr) gives the plain reason a failed run names
     (None for none); without it, the last plain stderr line is the reason."""
     if memory_limit is not None and sys.platform.startswith("linux"):
@@ -551,7 +551,7 @@ def _run(command, env=None, explain=None, *, memory_limit=None):
                                  detail=TESSERACT_LIMITER_HELP)
         command = [limiter, f"--as={memory_limit}", "--", *command]
     try:
-        done = subprocess.run(command, capture_output=True, timeout=OCR_TIMEOUT, env=env,
+        done = subprocess.run(command, capture_output=True, timeout=timeout, env=env,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired:
         raise OcrUnavailable("Reading the photo took too long.") from None
@@ -572,13 +572,13 @@ def _run(command, env=None, explain=None, *, memory_limit=None):
     return done.stdout.decode("utf-8-sig", "replace")
 
 
-def windows_ocr(path):
+def windows_ocr(path, *, timeout=OCR_TIMEOUT):
     """The lines Windows' OCR engine reads in the photo at path."""
     shell = _powershell()
     if shell is None:
         raise OcrMissing("Windows' OCR engine is only on Windows.")
     try:
-        return scan_windows.worker.read(shell, path, OCR_TIMEOUT)
+        return scan_windows.worker.read(shell, path, timeout)
     except scan_windows.WorkerError as error:
         raise OcrUnavailable(str(error)) from None
 

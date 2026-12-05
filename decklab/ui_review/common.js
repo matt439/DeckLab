@@ -210,7 +210,7 @@ class Review {
     this.checkCancelled();
     assert(['matt', 'user1', 'user2'].includes(profile), 'Unknown synthetic profile');
     assert(['complete', 'stale', 'failed', 'running', 'unknown-counts', 'library-failed',
-      'scan-missing-set', 'scan-set-only'].includes(fixtureCase), 'Unknown synthetic case');
+      'scan-missing-set', 'scan-set-only', 'scan-artwork'].includes(fixtureCase), 'Unknown synthetic case');
     fs.writeFileSync(this.config.profileControl, profile, 'utf8');
     fs.writeFileSync(this.config.caseControl, fixtureCase, 'utf8');
   }
@@ -242,7 +242,8 @@ class Review {
           '/api/accessories/assign', '/api/deck/save', '/api/deck/box-check', '/api/deck/box-repair',
           '/api/collection/storage-map'].includes(url.pathname);
       const audit = this.suite === 'shared-audits' && same && method === 'POST'
-        && ['/api/collection/scan', '/api/collection/storage-map', '/api/deck/box-repair'].includes(url.pathname);
+        && ['/api/collection/scan', '/api/collection/scan/printings', '/api/collection/storage-map',
+          '/api/deck/box-repair'].includes(url.pathname);
       const evaluation = this.suite === 'deck-evaluation' && same && method === 'POST'
         && ['/api/decklist/parse', '/api/decks', '/api/deck/draft', '/api/deck/save',
           '/api/collection/save'].includes(url.pathname);

@@ -34,7 +34,7 @@ On a Linux server PC, also:
   - Don't encrypt the disk: it asks for a passphrase at every boot, so the PC can't come back by itself after a power cut.
   - Ubuntu Server sets the disk up with LVM by default and then gives `/` only part of it (often 100 GB), leaving the rest unused until you extend it. Untick "Set up this disk as an LVM group" for one plain partition across the disk, or afterwards `sudo lvextend -r -l +100%FREE <the root volume>` (`df -h /` names it).
   - Installing beside Windows on a disk you shrank in Windows: if the installer's custom layout shows no "free space" row, check what's really there from its shell (Help, Enter shell): `parted /dev/nvme0n1 unit GiB print free` (`lsblk` names the disk). If the free space is there, Ubuntu Desktop's installer, whose "Install alongside Windows Boot Manager" finds it, is the easy way round; if it isn't, the shrink didn't happen (Windows' Disk Management should show it as Unallocated). Never format the existing EFI partition: mount it at `/boot/efi` as it is. Windows also keeps the hardware clock in local time and Linux in UTC; set `RealTimeIsUniversal` (a `DWORD` of 1 in `HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation`) in Windows so the two agree, and turn off Windows' Fast Startup (`powercfg /h off`).
-- **`tesseract-ocr` and `util-linux`**, for photo scanning (`sudo apt install tesseract-ocr util-linux`, which brings English and the prlimit memory limiter). Linux OCR needs that limiter; without a supported bounded engine the scan sheets ask for each card's name instead. The backend accepts at most4000px a side, and the browser already reduces photos to2000px.
+- **`tesseract-ocr` and `util-linux`**, for reading titles and collector details in card and token photos (`sudo apt install tesseract-ocr util-linux`, which brings English and the prlimit memory limiter). Linux OCR uses that limiter. The [optional artwork recognizer](#optional-artwork-recognition-for-scanning-cards) can also identify Magic cards from their illustrations.
 - **`avahi-daemon`**, so phones find the PC by name (`http://<the PC's name>.local:8642`). Windows answers those names by itself.
 - **`cloudflared`**, only for step 10: from Cloudflare's own apt repository, [pkg.cloudflare.com](https://pkg.cloudflare.com/) (Debian and Ubuntu don't carry it).
 - **The household's time zone.** A fresh Linux install is often on UTC, and Deck Lab dates things by the PC's clock: `timedatectl` shows the zone, and `sudo timedatectl set-timezone Australia/Sydney` (your own; `timedatectl list-timezones` lists them) sets it. Put the same name in `config.json` (step 4) as `"timezone"`.
@@ -185,6 +185,18 @@ python -m decklab.lib.cards update
 ```
 
 This downloads Scryfall's card data, about 100 MB and a few minutes. The server also does it on its first start, and again once a week.
+
+### Optional artwork recognition for scanning cards
+
+To recognize a Magic card when its title is hard to read, install the local CPU model on the server PC. Run the following command from the repo root after creating Deck Lab's `.venv` in step 3.
+
+```
+python -m decklab.lib.scan_model install
+```
+
+The command installs the scanner's Python packages into the project's `.venv`, downloads about 50 MB of model files and verifies their SHA-256 checksums. It loads the model and prints **Visual scanner ready** when it succeeds. Both Windows and Linux use the CPU. Scans are processed on the server PC. The model and its artwork catalogue are kept in `decklab/data/scan-model/`. [Upstream Oracle model and catalogue](https://github.com/cfbender/manavault/releases/tag/scanner-bundle-retrain-20261202T164227090042Z)
+
+Run `python -m decklab.lib.scan_model status` to check the installed files and runtime offline. Run `install` again after moving the server or recreating its `.venv`, or if the status check reports missing or damaged files. For cards with several editions, check the proposed printing against the set symbol and collector text on the physical card.
 
 ## 7. Start it and open it
 
@@ -694,7 +706,7 @@ Use your actual dump path (quote paths with spaces). `--replace --force` intenti
 | The firewall script (`decklab/network-setup.ps1`) | Yes | No: a firewall rule of your own (step 7), which `homenet status` checks for firewalld and ufw | No |
 | `homenet status`'s network, address, sleep and wake checks | Yes | Yes | No |
 | The nightly backup task (`python -m decklab.db schedule`) | Yes (Task Scheduler) | Yes (a systemd user timer) | No: run `python -m decklab.db nightly` from cron |
-| Photo scanning (Scan cards, Scan token cards) | Yes (Windows' own OCR engine, nothing to install) | Yes, with the `tesseract-ocr` package | With Tesseract |
+| Photo scanning (Scan cards, Scan token cards) | Windows OCR, plus optional artwork recognition for Magic cards | Tesseract OCR, plus optional artwork recognition for Magic cards | With Tesseract |
 | Keeping the PC awake while in use, and waking on request (step 12) | Yes (a power request) | Yes (`systemd-inhibit`) | No |
 
 Deck Lab is built and used every day on Windows. On Linux the whole test suite passes, and CI runs it there on every change, beside Windows, together with a check that installs, restarts, stops and removes the systemd service and timer under a real systemd. Since 2026-11-01 the live server can run on Linux too (story E11-S58): keeping the PC awake, photo scanning with Tesseract, Forge games and waking from sleep are built and fixture-tested. A full install in WSL's Ubuntu (2026-11-02) has run the database, backups, the services, keeping the PC awake and real Forge games; waking from sleep and scanning real card photos are still to be tried on a real Linux server PC.

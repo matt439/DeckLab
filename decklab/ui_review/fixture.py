@@ -27,7 +27,7 @@ MEMBER_TEST = "b" * 64
 PAIR_KEY = "d" * 64
 PROFILES = ("matt", "user1", "user2")
 CASES = ("complete", "stale", "failed", "running", "unknown-counts", "library-failed",
-         "scan-missing-set", "scan-set-only")
+         "scan-missing-set", "scan-set-only", "scan-artwork")
 FORGE = {"ok": True, "installed": True, "version": "synthetic-review", "error": None, "workers": 1}
 
 
@@ -226,7 +226,8 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
                 if counter_kit and self.command == "POST" and path == "/api/dice/save":
                     return super()._route()
                 if first_use and self.command == "POST" and path in {
-                    "/api/collection/scan", "/api/collection/import/preview", "/api/collection/import/apply",
+                    "/api/collection/scan", "/api/collection/scan/printings",
+                    "/api/collection/import/preview", "/api/collection/import/apply",
                 }:
                     return super()._route()
                 if precon_ideas and self.command == "POST" and path in {
@@ -357,7 +358,7 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
             mock.patch("tempfile.tempdir", str(runtime)), FixtureServer(allow_precons=precon_ideas) as fixture, \
             contextlib.ExitStack() as adapters:
         if first_use:
-            from decklab.lib import scan
+            from decklab.lib import scan, scan_printing_footer, scan_printing_match, scan_printing_review, scan_visual
             from decklab.lib.api import collection_scan
 
             def scan_lines(_path):
@@ -366,10 +367,25 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
                     return ["Llanowar Elves", "R 0227"]
                 if case == "scan-set-only":
                     return ["FDN • EN"]
+                if case == "scan-artwork":
+                    return []
                 return ["Llanowar Elves", "R 0227", "FDN • EN"]
+
+            def artwork(_photo):
+                if _control(runtime / "case.txt", CASES, "complete") == "scan-artwork":
+                    return {"confidence": "strong", "corners": [[0, 0], [1, 0], [1, 1], [0, 1]],
+                            "candidates": [{"name": "Llanowar Elves", "set": "fdn", "collector_number": "227",
+                                            "layout": "normal", "illustration_id": "fixture-elf", "face": 0}]}
+                return None
 
             adapters.enter_context(mock.patch.object(scan, "engine_status", return_value={"available": True}))
             adapters.enter_context(mock.patch.object(collection_scan, "OCR", side_effect=scan_lines))
+            adapters.enter_context(mock.patch.object(scan_visual, "identify", side_effect=artwork))
+            adapters.enter_context(mock.patch.object(scan_printing_review, "available", return_value=True))
+            adapters.enter_context(mock.patch.object(scan_printing_footer, "evidence", return_value=[]))
+            adapters.enter_context(mock.patch.object(scan_printing_review, "_references",
+                                                     return_value=([("fdn", "227", "fixture-reference")], False, False)))
+            adapters.enter_context(mock.patch.object(scan_printing_match, "rank", return_value=([("fdn", "227")], 1)))
         if lifecycle is not None:
             lifecycle["root"] = fixture.root
             lifecycle["fixture"] = fixture

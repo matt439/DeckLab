@@ -53,6 +53,14 @@ class WindowsWorkerTests(unittest.TestCase):
         self.assertEqual(self.read("second")[0], str(Path("second").resolve()))
         self.assertEqual(self.launched.call_count, 2)
 
+    def test_review_timeout_while_another_scan_owns_the_worker_leaves_it_running(self):
+        self.read("first")
+        first = self.worker.process
+        with self.worker.lock, self.assertRaisesRegex(scan_windows.WorkerError, "too long"):
+            self.read("second", timeout=.01)
+        self.assertIs(self.worker.process, first)
+        self.assertEqual(self.read("third")[0], str(Path("third").resolve()))
+
     def test_idle_shutdown_releases_the_engine_and_a_later_scan_starts_it_again(self):
         with mock.patch.object(scan_windows, "IDLE_SECONDS", 0.05):
             self.read("first")

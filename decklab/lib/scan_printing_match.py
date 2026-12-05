@@ -1,0 +1,183 @@
+"""Rank a known card's reference printings by aligned details visible in one photo."""
+from functools import lru_cache
+from io import BytesIO
+from itertools import islice
+from pathlib import Path
+
+from decklab.lib import scan_focus
+from decklab.lib.accessory_fetch import MAX_IMAGE
+
+SIZE = (420, 584)
+MAX_REFERENCES = 160
+# Fractional card coordinates. The lower-left patch includes the reprint mark on The List.
+REGIONS = ((.78, .52, .95, .67), (.008, .87, .38, .984), (.08, .15, .91, .49), (.10, .64, .90, .85))
+
+
+@lru_cache(maxsize=1)
+def _libraries():
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    if not hasattr(cv2, "SIFT_create"):
+        raise ImportError("OpenCV needs SIFT")
+    cv2.setNumThreads(2)
+    return cv2, np, Image
+
+
+def available():
+    try:
+        _libraries()
+    except (ImportError, OSError, RuntimeError):
+        return False
+    return True
+
+
+def source_quad(cv, np, corners, image_size):
+    """Convert a convex clockwise card boundary from normalized coordinates to image pixels."""
+    quad = np.asarray(corners, dtype=np.float32)
+    if (quad.shape != (4, 2) or not np.isfinite(quad).all()
+            or (quad < -.15).any() or (quad > 1.15).any()
+            or not cv.isContourConvex(quad) or cv.contourArea(quad, oriented=True) < .01):
+        return None
+    return quad * np.float32(image_size)
+
+
+def _image(source, corners=None, *, locate=False):
+    cv, np, Image = _libraries()
+    try:
+        with Image.open(source, formats=("JPEG", "PNG")) as image:
+            if min(image.size) < 64 or max(image.size) > 4000:
+                return None
+            if corners is not None:
+                source_quad_pixels = source_quad(cv, np, corners, image.size)
+                if source_quad_pixels is None:
+                    return None
+                transform = cv.getPerspectiveTransform(source_quad_pixels, _card_corners(np))
+                with image.convert("L") as grey:
+                    return cv.warpPerspective(np.asarray(grey), transform, SIZE)
+            box = scan_focus.card_bounds(image) if locate else (0, 0, *image.size)
+            with image.crop(box) as crop, crop.convert("L") as grey:
+                return cv.resize(np.asarray(grey), SIZE, interpolation=cv.INTER_AREA)
+    except (Image.DecompressionBombError, OSError, OverflowError, SyntaxError, TypeError, ValueError, cv.error):
+        return None
+
+
+def _card_corners(np):
+    width, height = SIZE
+    return np.float32([(0, 0), (width - 1, 0), (width - 1, height - 1), (0, height - 1)])
+
+
+def _features(image):
+    cv, np, _ = _libraries()
+    points, descriptors = cv.SIFT_create(nfeatures=800).detectAndCompute(image, None)
+    return np.float32([p.pt for p in points]), descriptors
+
+
+def _boxes():
+    return [(round(x0 * SIZE[0]), round(y0 * SIZE[1]), round(x1 * SIZE[0]), round(y1 * SIZE[1]))
+            for x0, y0, x1, y1 in REGIONS]
+
+
+@lru_cache(maxsize=MAX_REFERENCES)
+def _reference(path, mtime_ns, size):
+    """Cache exclusively public reference features. File replacement invalidates the key."""
+    cv, np, _ = _libraries()
+    if not 0 < size <= MAX_IMAGE:
+        return None
+    image = _image(path)
+    if image is None:
+        return None
+    points, descriptors = _features(image)
+    blurred = cv.GaussianBlur(image, (5, 5), 1.25)
+    patches = [np.ascontiguousarray(blurred[y0:y1, x0:x1]) for x0, y0, x1, y1 in _boxes()]
+    return points, descriptors, patches
+
+
+def _alignment(query, reference):
+    """Register the camera image to one reference; reject degenerate/text-only homographies."""
+    cv, np, _ = _libraries()
+    source_points, descriptors = query
+    target_points, reference_descriptors, _ = reference
+    if reference_descriptors is None or len(reference_descriptors) < 2:
+        return None
+    neighbors = cv.BFMatcher(cv.NORM_L2).knnMatch(descriptors, reference_descriptors, k=2)
+    matches = [first for first, second in neighbors if first.distance < .76 * second.distance]
+    if len(matches) < 10:
+        return None
+    source = np.float32([source_points[m.queryIdx] for m in matches])
+    target = np.float32([target_points[m.trainIdx] for m in matches])
+    matrix, mask = cv.findHomography(source, target, cv.RANSAC, 3, maxIters=300)
+    if matrix is None or mask is None:
+        return None
+    inliers = mask.ravel().astype(bool)
+    count = int(np.count_nonzero(inliers))
+    if count < 10 or cv.contourArea(cv.convexHull(target[inliers])) < .018 * SIZE[0] * SIZE[1]:
+        return None
+    # A handful of unrelated words can produce an extreme or mirrored perspective transform.
+    # Project the reference boundary back into the photographed card to check the entire shape.
+    invertible, inverse = cv.invert(matrix)
+    if not invertible:
+        return None
+    boundary = cv.perspectiveTransform(_card_corners(np)[None], inverse)[0]
+    area = cv.contourArea(boundary, oriented=True) / (SIZE[0] * SIZE[1])
+    if not np.isfinite(boundary).all() or not cv.isContourConvex(boundary) or not .06 < area < 2:
+        return None
+    return count, matrix
+
+
+def _detail_score(image, matrix, patches):
+    cv, np, _ = _libraries()
+    warped = cv.warpPerspective(image, matrix, SIZE)
+    blurred = cv.GaussianBlur(warped, (3, 3), .75)
+    scores = []
+    for (x0, y0, x1, y1), patch in zip(_boxes(), patches):
+        margin = 4
+        sample = blurred[max(0, y0 - margin):y1 + margin, max(0, x0 - margin):x1 + margin]
+        # A uniformly coloured patch gets a perfect normalized correlation in OpenCV.
+        if np.ptp(patch) < 8 or np.ptp(sample) < 8:
+            scores.append(0.)
+        else:
+            scores.append(float(cv.matchTemplate(sample, patch, cv.TM_CCOEFF_NORMED).max()))
+    symbol, footer, art, rules = scores
+    # Older frames and alternative treatments can put edition details outside the usual patches.
+    return symbol + footer + .18 * (art + rules)
+
+
+def rank(photo, references, corners=None):
+    """(Ordered (set, collector number) suggestions, count of readable references compared).
+
+    corners are normalized TL, TR, BR, BL in the upright card's frame. A caller without
+    corners may supply an upright guide crop. The camera image and its features live in
+    this call only. Missing and unreadable reference files are skipped.
+    """
+    if not isinstance(photo, bytes) or not 0 < len(photo) <= MAX_IMAGE or not available():
+        return [], 0
+    image = _image(BytesIO(photo), corners, locate=corners is None)
+    if image is None:
+        return [], 0
+    query = _features(image)
+    if query[1] is None or len(query[1]) < 10:
+        return [], 0
+    matches = []
+    compared = 0
+    for set_code, number, path in islice(references, MAX_REFERENCES):
+        path = Path(path)
+        try:
+            stat = path.stat()
+            reference = _reference(path, stat.st_mtime_ns, stat.st_size)
+        except OSError:  # a download or cache eviction overlapped this comparison
+            continue
+        if reference is None:
+            continue
+        compared += 1
+        alignment = _alignment(query, reference)
+        if alignment is not None:
+            count, matrix = alignment
+            matches.append((count, matrix, reference[2], (set_code, number)))
+    if not matches:
+        return [], compared
+    minimum = max(10, .4 * max(match[0] for match in matches))
+    scores = [(_detail_score(image, matrix, patches), count, key)
+              for count, matrix, patches, key in matches if count >= minimum]
+    return [key for _, _, key in sorted(scores, reverse=True)], compared

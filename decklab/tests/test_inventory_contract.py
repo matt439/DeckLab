@@ -462,9 +462,10 @@ def run_readers(backend, root):
     Shop evidence is absent and OCR is available in these fixtures. Neither backend's
     reader contract depends on the current machine's shop cache or OCR installation.
     """
-    from decklab.lib import scan
+    from decklab.lib import scan, scan_printing_review
     from decklab.lib.api import shop_prices
     with mock.patch.object(shop_prices, "capture", return_value=None), \
+            mock.patch.object(scan_printing_review, "available", return_value=False), \
             mock.patch.object(scan, "engine_status", return_value={"available": True}):
         return gate.dump(root, backend=backend)
 

@@ -11,7 +11,7 @@ import base64
 from io import BytesIO
 from unittest import mock
 
-from decklab.lib import scan
+from decklab.lib import scan, scan_printing_review, scan_visual
 from decklab.lib.api import card_lookup
 from decklab.lib.api import collection_edit as ce
 from decklab.lib.api import collection_scan as cs
@@ -38,6 +38,9 @@ class ScanApiTests(tce.CollectionEditTestCase):
         patcher = mock.patch.object(cs, "OCR", fake_ocr)
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.visual = self.enterContext(mock.patch.object(scan_visual, "identify", return_value=None))
+        self.enterContext(mock.patch.object(scan_visual, "available", return_value=False))
+        self.enterContext(mock.patch.object(scan_printing_review, "available", return_value=False))
 
     def scan(self, space="home", profile="matt", **data):
         data.setdefault("photo", PHOTO)
@@ -367,6 +370,52 @@ class ScanApiTests(tce.CollectionEditTestCase):
         with mock.patch.object(collection, "editable", return_value=False), \
                 mock.patch.object(scan, "engine_status", side_effect=AssertionError("checked for a reader")):
             self.assertNotIn("scan", collection.collection_view(space="home"))
+
+    def test_model_only_server_can_scan_cards_and_offer_printing_review(self):
+        from decklab.lib.api import collection
+        with mock.patch.object(scan, "engine_status", return_value={"available": False}), \
+                mock.patch.object(scan_visual, "available", return_value=True), \
+                mock.patch.object(scan_printing_review, "available", return_value=True):
+            self.assertEqual(collection.scan_flag(), {"available": True, "printing_review": True})
+            self.assertEqual(collection.scan_flag(tokens_only=True), {"available": False})
+
+    def test_illustration_recovers_a_name_without_claiming_a_printing_or_finish(self):
+        self.visual.return_value = {"confidence": "strong", "corners": [[0, 0], [1, 0], [1, 1], [0, 1]],
+                                    "candidates": [{"name": "Insectile Aberration", "set": "isd",
+                                                    "collector_number": "51", "layout": "transform", "face": 1}]}
+        for failure in ([], scan.OcrMissing(scan.NOT_SET_UP)):
+            with self.subTest(failure=failure):
+                self.lines = failure
+                result = self.scan(audit=True)
+                self.assertFalse(result["unread"])
+                self.assertIsNone(result["read"]["name"])
+                self.assertEqual(result["visual"]["names"], ["Delver of Secrets // Insectile Aberration"])
+                self.assertEqual(set(result["visual"]), {"names", "confidence", "corners"})
+                self.assertEqual(result["proposals"], [])
+
+    def test_visual_review_preserves_a_weak_ocr_alternative_and_skips_a_confident_read(self):
+        self.visual.return_value = {"confidence": "review", "corners": [],
+                                    "candidates": [{"name": "Ghalta, Primal Hunger", "set": "sld",
+                                                    "collector_number": "1124", "layout": "reversible_card"}]}
+        self.scan()
+        self.lines = ["Llanowar Elves"]
+        self.scan()
+        self.visual.assert_not_called()
+        self.lines = ["Llanowar Elvcs"]
+        result = self.scan()
+        self.assertEqual(result["proposals"][0]["name"], "Llanowar Elves")
+        self.assertFalse(result["read"]["name_exact"])
+        self.assertEqual(result["visual"]["names"], ["Ghalta, Primal Hunger"])
+
+    def test_an_illustrated_token_does_not_promote_a_playing_card_runner_up(self):
+        self.lines = []
+        self.visual.return_value = {"confidence": "review", "corners": [],
+                                    "candidates": [{"name": "Llanowar Elves", "set": "ttsr", "collector_number": "12",
+                                                    "layout": "token"}, {"name": "Llanowar Elves", "set": "fdn",
+                                                                         "collector_number": "227", "layout": "normal"}]}
+        result = self.scan()
+        self.assertNotIn("visual", result)
+        self.assertEqual(result["proposals"], [])
 
     def test_nothing_readable_proposes_nothing(self):
         self.lines = []

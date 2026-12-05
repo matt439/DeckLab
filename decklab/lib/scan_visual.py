@@ -1,0 +1,195 @@
+"""Read a card's illustration against the optional, locally installed Oracle ONNX catalogue.
+
+Each result carries the representative of an illustration. Several different
+printings can share that illustration. The caller also gets the detected corners
+in the upright card's order, relative to the uploaded image's width and height.
+"""
+import json
+import logging
+import math
+import os
+import threading
+import time
+from io import BytesIO
+
+from decklab.lib import cards, scan, scan_model
+from decklab.lib.card_index import NON_GAME_LAYOUTS
+
+# The pinned bundle takes a 256-square detector window in a 640px scene. Its
+# orientation magnitude measures agreement between four rotated detections.
+SCENE_SIZE = 640
+WINDOW_SIZE = 256
+MIN_ORIENTATION = 0.5
+MIN_CARD_EDGE = 60
+REVIEW_SCORE = 0.60
+STRONG_SCORE = 0.75
+STRONG_MARGIN = 0.08
+# This particular Whiteout printing has a blank white illustration.
+BLANK_ILLUSTRATION = "8cef2ecb-4c23-4af8-940e-86a381e92330"
+
+_load_lock = threading.Lock()
+_scan_lock = threading.Lock()
+_loaded = None
+_generation = None
+_retry_at = 0
+
+
+def card_name(hit):
+    """Resolve the pictured face to a playable paper card in this installation's catalogue."""
+    printing = cards.printing(hit["set"], hit["collector_number"])
+    if printing:
+        if scan._paper(printing) and cards.printing_card(hit["set"], hit["collector_number"]):
+            return cards.resolve(printing["name"])
+        return None
+    # The local catalogue can be older than the model's representative printing.
+    if hit["layout"] in NON_GAME_LAYOUTS:
+        return None
+    name = cards.resolve(hit["name"])
+    return name if name and cards.card(name).get("paper") else None
+
+
+def _window(np, scene, center, side):
+    """Sample the detector's square at pixel centers, extending the closest edge pixel."""
+    height, width = scene.shape[:2]
+    offsets = (np.arange(WINDOW_SIZE) - WINDOW_SIZE / 2) * (side / WINDOW_SIZE)
+    x = np.clip(offsets + center[0], 0, width - 1)
+    y = np.clip(offsets + center[1], 0, height - 1)
+    left, top = x.astype(int), y.astype(int)
+    right, bottom = np.minimum(left + 1, width - 1), np.minimum(top + 1, height - 1)
+    dx = (x - left)[:, None]
+    dy = (y - top)[:, None, None]
+    upper = scene[top[:, None], left] * (1 - dx) + scene[top[:, None], right] * dx
+    lower = scene[bottom[:, None], left] * (1 - dx) + scene[bottom[:, None], right] * dx
+    return np.rint(upper * (1 - dy) + lower * dy).astype(np.uint8)
+
+
+def _usable_quad(quad, orientation, width, height):
+    """Reject weak orientation votes, implausible geometry and background detections."""
+    if not math.isfinite(orientation) or orientation < MIN_ORIENTATION or len(quad) != 4:
+        return False
+    if any(not (-.15 * width <= x <= 1.15 * width and -.15 * height <= y <= 1.15 * height)
+           for x, y in quad):
+        return False
+    edges = [(quad[(i + 1) % 4][0] - x, quad[(i + 1) % 4][1] - y)
+             for i, (x, y) in enumerate(quad)]
+    # The model orders corners clockwise relative to the card's title.
+    if any(dx * edges[(i + 1) % 4][1] - dy * edges[(i + 1) % 4][0] <= 0
+           for i, (dx, dy) in enumerate(edges)):
+        return False
+    lengths = [math.hypot(dx, dy) for dx, dy in edges]
+    return min(lengths[0] + lengths[2], lengths[1] + lengths[3]) / 2 >= MIN_CARD_EDGE
+
+
+def _answer(arts, indices, scores, corners):
+    """Apply the score and separation tests *before* filtering the other suggestions."""
+    if len(scores) < 2 or len(indices) != len(scores) or not all(math.isfinite(s) for s in scores):
+        return None
+    if any(i < 0 or i >= len(arts) for i in indices):
+        return None
+    if scores[0] < REVIEW_SCORE or arts[indices[0]]["illustration_id"] == BLANK_ILLUSTRATION:
+        return None
+    strong = scores[0] >= STRONG_SCORE and scores[0] - scores[1] >= STRONG_MARGIN
+    contenders = zip(indices[:1], scores[:1]) if strong else zip(indices, scores)
+    cutoff = max(REVIEW_SCORE, scores[0] - STRONG_MARGIN)
+    candidates = [dict(arts[i], score=float(s)) for i, s in contenders
+                  if s >= cutoff and arts[i]["illustration_id"] != BLANK_ILLUSTRATION]
+    return {"confidence": "strong" if strong else "review", "corners": corners, "candidates": candidates}
+
+
+class _Runtime:
+    def __init__(self, directory):
+        # These packages belong to the optional install. Normal scans still work without them.
+        import numpy as np
+        import onnxruntime as ort
+
+        self.np = np
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = min(4, os.cpu_count() or 1)
+        options.inter_op_num_threads = 1
+        options.log_severity_level = 3
+        options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        self.detector, self.embedder, self.search = (
+            ort.InferenceSession(str(directory / filename), options, providers=["CPUExecutionProvider"])
+            for filename in ("detector.onnx", "embed.onnx", "search.onnx"))
+        fields = ("name", "illustration_id", "set", "collector_number", "face", "layout")
+        with (directory / "arts.json").open(encoding="utf-8") as gallery:
+            self.arts = [{key: row[key] for key in fields} for row in json.load(gallery)]
+        self.mask = np.ones(len(self.arts), dtype=np.float32)
+
+    def _detect_window(self, scene, center, side):
+        window = _window(self.np, scene, center, side)
+        quad, up, midpoint, short_edge = self.detector.run(None, {"window": window})
+        scale = side / WINDOW_SIZE
+        origin = self.np.asarray(center, dtype=self.np.float32) - side / 2
+        return (quad * scale + origin, float(self.np.linalg.norm(up)) / 4,
+                midpoint * scale + origin, float(short_edge.item()) * scale)
+
+    def identify(self, photo):
+        from PIL import Image
+
+        with Image.open(BytesIO(photo), formats=("JPEG", "PNG")) as original:
+            if min(original.size) < 16 or max(original.size) > 4000:
+                return None
+            scale = SCENE_SIZE / max(original.size)
+            size = tuple(max(1, round(n * scale)) for n in original.size)
+            with original.convert("RGBA") as rgba, rgba.resize(size, Image.Resampling.LANCZOS) as small:
+                scene = self.np.asarray(small)
+        width, height = size
+        _, _, center, short_edge = self._detect_window(scene, (width / 2, height / 2), SCENE_SIZE)
+        if not (self.np.isfinite(center).all() and math.isfinite(short_edge) and short_edge > 0):
+            return None
+        # Recenter on the detection, with a card filling ~60% of the refined window.
+        quad, orientation, _, _ = self._detect_window(scene, center, max(64, short_edge * (88 / 63) / .6))
+        if not _usable_quad(quad, orientation, width, height):
+            return None
+        embedding, = self.embedder.run(None, {"scene": scene, "quad": quad})
+        indices, scores = self.search.run(None, {"embeddings": embedding, "mask": self.mask})
+        corners = tuple((float(x) / width, float(y) / height) for x, y in quad)
+        return _answer(self.arts, indices, scores, corners)
+
+
+def _runtime():
+    """Load only a verified installation. An install or repair takes effect on the next scan."""
+    global _loaded, _generation, _retry_at
+    directory = scan_model.MODEL_DIR
+    with _load_lock:
+        try:
+            stamps = []
+            for name, (size, _) in scan_model.ASSETS.items():
+                stat = (directory / name).stat()
+                if stat.st_size != size:
+                    return None
+                stamps.append(stat.st_mtime_ns)
+        except OSError:
+            return None
+        generation = (directory, tuple(stamps))
+        if generation == _generation and (_loaded is not None or time.monotonic() < _retry_at):
+            return _loaded
+        _generation, _loaded = generation, None
+        try:
+            if scan_model.verified(directory):
+                _loaded = _Runtime(directory)
+        except Exception as error:  # noqa: BLE001 - native loaders define backend-specific exceptions
+            logging.getLogger(__name__).warning("Could not load the local visual scanner (%s).", type(error).__name__)
+        _retry_at = time.monotonic() + 60
+        return _loaded
+
+
+def available():
+    """Whether this process can use the installed local gallery and all three ONNX graphs."""
+    return _runtime() is not None
+
+
+def identify(photo):
+    """Return ranked illustration evidence, or None if unavailable or the photo cannot identify a card."""
+    if not isinstance(photo, bytes) or not photo or len(photo) > 4 * 1024 * 1024:
+        return None
+    runtime = _runtime()
+    if runtime is None:
+        return None
+    with _scan_lock:
+        try:
+            return runtime.identify(photo)
+        except Exception as error:  # noqa: BLE001 - a native inference or decode error leaves OCR usable
+            logging.getLogger(__name__).debug("Visual scan unavailable for this image (%s).", type(error).__name__)
+            return None

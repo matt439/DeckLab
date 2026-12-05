@@ -36,5 +36,5 @@ function sectionScanFinishes(ctx, printings, read, stackFinish = ctx.stackFinish
  * photo still has only one place in the batch, however many buttons it offers. */
 function sectionScanChoices(ctx, printings) {
   if (ctx.audit?.mode !== "section") return printings;
-  return printings.flatMap(p => p.finish ? [p] : (p.finishes || []).map(finish => ({...p, finish})));
+  return printings.flatMap(p => p.finish || p.how === "illustration" ? [p] : (p.finishes || []).map(finish => ({...p, finish})));
 }

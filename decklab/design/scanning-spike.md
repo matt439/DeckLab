@@ -2,6 +2,65 @@
 
 E7-S32 wants Scan cards on the Collection page: photograph a card with a phone, get its printing, review a pending list, add it as one change. Its first slice was this spike: is recognition practical for Deck Lab, with no build step and standard-library Python? Short answer: **yes, for modern cards, by reading the text on the PC with Windows' own OCR engine**. The prototype is `decklab/lib/scan.py` (`python -m decklab.lib.scan PHOTO`), tested by `decklab/tests/test_scan.py`.
 
+## Recognizing cards when OCR struggles (2026-12-05 investigation)
+
+### Implemented scanner
+
+The optional local CPU recognizer runs when the original scan leaves the name unresolved. The scanner presents plausible names for the collector to confirm and preserves confident OCR reads. A separate, on-demand comparison aligns references for the chosen name and ranks the likely editions. It fetches missing public images in bounded batches and shows the number it could compare. [Use the scanner](../README.md#scan-a-stack-or-binder-page) · [Install the model](../../SELF-HOSTING.md#optional-artwork-recognition-for-scanning-cards)
+
+On the 57 public physical card examples below, the integrated Windows scanner ranked the correct name first on all 57, up from 28. The scan sheet required a click on the 39 illustration suggestions. The other 18 names were automatic OCR reads. Under Linux in WSL the correct name ranked first on 55/57, up from 13/57. Windows retained all 32 correct automatic printings across the 307 Sol Ring frames with zero incorrect automatic selections. On the 39 title-only crops it retained 34 correct first names.
+
+With reference pictures cached, the on-demand comparison ranked the exact Sol Ring edition first for 20 of the 21 physical copies on Windows and Linux. Median time was 1.16 seconds for 141 references on Windows and 0.75 seconds for 134 on Linux. Starting with an empty image cache on Windows, a single KHC 104 scan ranked the right printing first using the straightened collector text and five downloaded pictures in 6.3 seconds. These measurements cover recognition and review suggestions on public photographs. The household phone trial measures the time people spend confirming and correcting results.
+
+### Investigated options
+
+The earlier scanner read the title and collector line first. Its visual check compared an 8×6 colour pattern with up to 32 cached reference pictures. It could reorder choices for a known name or corroborate a footer. When OCR produced no candidate, that check returned immediately. Searching an independent catalogue of illustrations lets a scan recover even when the text is unreadable. [Cached-art matcher](../lib/scan_art.py)
+
+### What changed the first suggestion
+
+The following comparisons used the same inputs for Deck Lab's Windows recognizer at `66235dd2` and the December 2 Oracle/ManaVault model. Oracle detected the card, straightened it and searched its supplied catalogue of 52,446 distinct illustrations. Neither recognizer was given the name. Each column counts how often the **first suggested name** was correct. An empty answer counts as a miss.
+
+| Input | Deck Lab | Oracle |
+|---|---:|---:|
+| Eight vintage cards in six public photographs, including three equal grid crops | 0/8 | 8/8 |
+| Fifteen other vintage card photographs, including sleeves and reflections | 7/15 | 14/15 |
+| Eight close-ups including white-bordered cards and possible List reprints | 8/8 | 7/8 |
+| Twenty-six different cards cropped from three photographs of groups | 13/26 | 26/26 |
+| Thirty distinct reference cards with simulated tilt, blur, glare and JPEG compression | 25/30 | 29/30 |
+
+Across the four physical samples, Deck Lab ranked the right name first on 28/57 and Oracle on 55/57. On the fifteen-card set, OCR recognized the one card that Oracle missed. Using Oracle when OCR had no suggestion recovered the other eight. The thirty simulated photos used seed 20261205 and were derived from the same underlying Scryfall pictures as the references. [Vintage photographs](https://tmikonen.github.io/quantitatively/2020-01-01-magic-card-detector/) · [Fifteen-card set](https://github.com/amscotti/MTG_identifier/tree/f35629bfde17739778cff80fa218ed0589778e47/Unidentified) · [Close-ups](https://github.com/brettvitaz/mtg-scanner/tree/main/samples)
+
+For the 26 grid cards, each recognizer received the same hand-cropped cell at the original resolution. The three group photos contained 14 distinct Alpha names and 12 more recent names. One transcribed label was corrected by checking the pictured Power Sink after the model disagreed. This measures recognition inside a cell. On Linux under WSL, Deck Lab with Tesseract 5.5.0 put the correct name first on 7/26 grid crops, 3/15 vintage photographs and 2/8 close-ups. On a separate set of 39 real photos with the title visible and much of the card cut off, Windows Deck Lab recovered 34 names and Oracle recovered 12. [Group photographs](https://github.com/tmikonen/magic_card_detector/tree/master/example) · [Additional scanner samples](https://github.com/brettvitaz/mtg-scanner/tree/main/samples/test) · [Partial cards](https://github.com/LauriHursti/visions-datasets)
+
+**Hardware.** Oracle took about 30 ms per warm scan on four CPU threads on the development PC, including detection and catalogue search. JPEG decoding, initial resizing, model loading, OCR and network time were outside that measurement. A generic DINOv2-Small model took 8.7 ms on the RTX 5080 and 84 ms on four CPU threads with its own 1,713-printing search, including JPEG decoding. With the whole image as input it ranked 26/30 names correctly on the simulated glare set. The catalogue size and pipelines differ. The CPU result makes the Magic-specific model a practical first experiment on the server. [Oracle model and catalogue](https://github.com/cfbender/manavault/releases/tag/scanner-bundle-retrain-20261202T164227090042Z) · [Recognition pipeline](https://github.com/cfbender/oracle/blob/main/docs/pipeline.md) · [DINOv2-Small](https://huggingface.co/facebook/dinov2-small)
+
+### What identifies an edition
+
+The public Sol Ring evaluation has 21 physical copies from different editions, all with the same illustration, filmed on a plain background. The 307 frames are repeated views of those copies. The first available frame per edition gives each copy one vote. The first stage ran on the original camera image with automatic corner detection. Printing results were scored by Scryfall printing ID, including the two List reprints. [Camera frames and labels](https://huggingface.co/datasets/HanClinto/solring-eval/tree/11f4c7ba2201dfc67df88093ed49ca8013f23b14)
+
+| Method | First frame of each edition | All 307 frames |
+|---|---|---|
+| Deck Lab on the original image | Correct edition first on 10/21, top three on 11/21 | Correct edition first on 99/307, top three on 111/307 |
+| Oracle illustration search | Correct art first on 21/21 | Correct art first on 307/307 |
+| Oracle followed by set-symbol and footer comparison | Correct edition first on 17/21, top three on 19/21 | Correct edition first on 234/307, top three on 250/307 |
+| CollectorVision's Cornelius and Milo, December 4 catalogue | Correct edition first on 14/21, top three on 18/21 | Correct edition first on 207/307, top three on 264/307 |
+
+Deck Lab automatically selected 4 correct printings on the first 21 frames and 32 on all 307, with zero incorrect automatic selections. Running the existing scanner on the first 21 images straightened using Oracle's detected corners raised that to 10 correct and zero wrong. In a separate diagnostic using the dataset's reference-assisted corners on all 307 frames, OCR automatically selected 89 correct and six wrong printings. Geometry helps, but an OCR error can still identify the wrong edition.
+
+Oracle returns one representative printing per illustration. All 307 frames returned the same representative. To rank editions, the experiment compared the detected card against all 41 English paper references with this illustration in the local catalogue. It straightened the card to 336×468 pixels and averaged the normalized grayscale correlations for the expansion symbol and lower-left footer, allowing six pixels of displacement. This took about 11 ms per frame. When the true reference was removed, 73/307 incorrect matches still cleared a score gap of 0.07. That same gap yielded only one incorrect selection with the full set of references.
+
+CollectorVision searches printings directly. It used both image orientations, 115,088 indexed faces and about 79 ms per warm scan on the development CPU. It put the right printing in the first three choices for 236 of the 275 frames that Deck Lab left unresolved. Its first suggestion disagreed with five of Deck Lab's 32 correct automatic matches. The model developer also published and evaluated on the Sol Ring benchmark. [Milo model and licence](https://huggingface.co/HanClinto/milo) · [Tested catalogue](https://github.com/HanClinto/CollectorVisionCatalog/releases/tag/catalog-v2-2026-12-04)
+
+A slower CPU option takes the recognized name and aligns each candidate printing to the scan using local image features (SIFT). In a separate trial it searched all 139 paper Sol Ring fronts with reference images in Deck Lab's catalogue. Starting from automatically detected card outlines, it kept the geometrically plausible matches and ranked those by the expansion symbol and footer. It ranked the correct printing first for 21/21 first frames and 41/42 middle and last frames of those same videos, taking about 1.3 seconds per frame. With the correct reference withheld, 38/42 later frames produced a wrong match scoring at least as high as the lowest first-choice score in the complete-gallery run. This is a candidate for an on-demand printing check when several editions remain plausible.
+
+### Proposed first change
+
+Run the local illustration search when a scan leaves the identity unresolved. For a deck audit, surface the candidate name even when the edition is uncertain. For intake and storage, use the detected corners to read the original-resolution collector line and rank the matching printings by symbol, footer and reprint marks. Preserve a strong existing OCR match. A conflicting read, missing reference, or finish that the image cannot settle belongs in review. Check that a card is present before offering a match. In a test on ten non-card photographs and three blank images, raw nearest-neighbour search returned a card for every image, including Whiteout for a blank white frame. The detector's size and orientation checks rejected all thirteen. The upstream criteria for a strong single frame accepted 47 of the 57 whole-card examples and all 47 names were correct. [Upstream scan decisions](https://github.com/cfbender/manavault/blob/main/assets/react/src/pages/scan/scan-decision.ts)
+
+Keep photos within the existing temporary scan request and use a versioned local model and catalogue. The tested Oracle bundle ran with ONNX Runtime 1.30 on CPU. Its source repository specifies MPL-2.0. Confirm terms for redistributing the release weights and catalogue before including them in a Deck Lab release. [Oracle source and licence](https://github.com/cfbender/oracle)
+
+Test this as a ranked suggestion first. On the household scanning devices, compare current and proposed recognition on the same labelled pile, including sleeves, foils, old frames, shared-art reprints, cards missing from the model catalogue and empty frames. Count correct names, correct and wrong automatic printings, and how often the right printing is among the first three. The existing physical trial includes retries, choosing a finish, correcting errors and saving the batch in its verified copies/hour measure. [Household comparison](#compare-cards-per-hour)
+
 ## Printing recognition in the audit scanner (2026-12-05)
 
 During an audit a collector can retry a partial read by photographing the whole card again or by filling a horizontal guide with its printed collector text. The close-up can combine a newly read set with a number already read from that copy. It checks the card’s known paper printings. Conflicting text and indistinguishable reprints require review. [Audit guide](../README.md#scan-to-audit-a-deck-or-storage-section)

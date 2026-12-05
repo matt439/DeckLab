@@ -277,7 +277,7 @@ def _tokens_view(space):
             "missing": missing, "incoming": _incoming_json(found), "face_names": face_names,
             "keywords": sorted(tokens._keywords()), "problems": _unique(_scrub(inv.problems)),
             "info": _unique(_scrub(incoming_problems + warnings + info)),
-            **({"scan": scan_flag()} if guard.allowed(guard.viewer(), "tokens.edit", space) else {})}
+            **({"scan": scan_flag(tokens_only=True)} if guard.allowed(guard.viewer(), "tokens.edit", space) else {})}
 
 
 def _seen_use(use, sees):

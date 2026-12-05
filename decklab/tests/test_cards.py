@@ -803,6 +803,23 @@ class TestUpdateOffline(unittest.TestCase):
         cards.update(force=False, log=lambda *a: None)      # the index is fresh: still a step
         self.assertEqual(cards._update_combos.call_count, 2)
 
+    def test_an_existing_index_gains_face_art_ids_on_the_next_update(self):
+        cards.update(log=lambda *_: None)
+        path = self.tmp / "bulk.json"
+        meta = cards._read_json(path, {})
+        del meta["index"]["illustration_ids"]
+        cards._write_json(path, meta)
+        self.assertTrue(cards.update(log=lambda *_: None))
+        self.assertFalse(cards.update(log=lambda *_: None))
+        p = card_index._printing_entry({"name": "Front // Back", "card_faces": [
+            {"illustration_id": "front-art", "image_uris": {"normal": "front.jpg"}},
+            {"illustration_id": "back-art", "image_uris": {"normal": "back.jpg"}}]})
+        self.assertEqual((p["illustration_id"], p["illustration_id_back"]), ("front-art", "back-art"))
+        split = card_index._printing_entry({"name": "Left // Right", "card_faces": [
+            {"illustration_id": "left-art"}, {"illustration_id": "right-art"}]})
+        self.assertEqual((split["illustration_id"], split["illustration_id_front_alt"]), ("left-art", "right-art"))
+        self.assertIsNone(split["illustration_id_back"])
+
     def test_the_combo_and_official_steps_come_after_the_index(self):
         # Their downloads never hold up the index; the index is written before either starts.
         seen = []
