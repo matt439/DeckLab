@@ -53,7 +53,7 @@ class BoxEditorUiTests(unittest.TestCase):
         self.run_js(r'''
           const {sheet,reads}=await loadChoices();let writes=0;apiWrite=async()=>{writes++;};same(reads,['/api/deck/edit?id=casual%2Fa']);
           assert(versionButton(sheet,'target'));assert(!versionButton(sheet,'owned'));assert(sheet.body.textContent.includes('Opening a list keeps this count for your return'));
-          assert(sheet.body.textContent.includes('Use Save check date in the box review'));assert.equal(location.hash,'#/assembly');assert.equal(boxEditorHandoff,null);assert.equal(writes,0);
+          assert(sheet.body.textContent.includes('Complete the box review to save your choices'));assert.equal(location.hash,'#/assembly');assert.equal(boxEditorHandoff,null);assert.equal(writes,0);
         ''')
 
     def test_missing_owned_version_is_not_created_or_offered(self):
@@ -71,7 +71,8 @@ class BoxEditorUiTests(unittest.TestCase):
             assert(!sheet.closed);assert.equal(location.hash,'#/assembly');assert.equal(nums(sheet)[2].value,'1');
           }
           const {sheet}=await listReview();api=async()=>{throw new ApiError(503,'Unavailable');};listActions(sheet)[0].click();await settle();
-          assert.equal(sheet.body.querySelectorAll('.box-editor-version').length,0);assert(!sheet.closed);assert(dateButton(sheet));
+          assert.equal(sheet.body.querySelectorAll('.box-editor-version').length,0);assert(!sheet.closed);assert(!dateButton(sheet));
+          selectCount(sheet.dialog,'Main deck','Recorded Elf','current');assert(dateButton(sheet));
         ''')
 
     def test_deck_edit_permission_is_separate_from_collection_permission(self):
@@ -109,7 +110,7 @@ class BoxEditorUiTests(unittest.TestCase):
     def test_late_preflight_and_changed_counts_profile_route_or_modal_cannot_navigate(self):
         self.run_js(r'''
           for(const mode of ['profile','route','hash','counts','modal','closed']){
-            const {sheet}=await listReview();let finish,top;api=()=>new Promise(done=>finish=done);listActions(sheet)[0].click();
+            const {sheet}=await listReview();selectCount(sheet.dialog,'Main deck','Recorded Elf','current');let finish,top;api=()=>new Promise(done=>finish=done);listActions(sheet)[0].click();
             assert(dateButton(sheet).disabled);if(mode==='profile')state.profile={...state.profile,id:'user1'};if(mode==='route')routeToken++;
             if(mode==='hash')location.hash='#/library';if(mode==='counts')nums(sheet)[2].value='2';if(mode==='modal')top=openSheet('Other task');if(mode==='closed')sheet.close();
             finish(editorView());await settle();assert.equal(sheet.body.querySelectorAll('.box-editor-version').length,0,mode);assert.equal(boxEditorHandoff,null);top?.close();
@@ -134,7 +135,7 @@ class BoxEditorUiTests(unittest.TestCase):
 
     def test_ignored_preflight_after_nested_modal_still_releases_original_busy_controls_for_retry(self):
         self.run_js(r'''
-          const {sheet}=await listReview();let finish;api=()=>new Promise(done=>finish=done);listActions(sheet)[0].click();assert(dateButton(sheet).disabled);
+          const {sheet}=await listReview();selectCount(sheet.dialog,'Main deck','Recorded Elf','current');let finish;api=()=>new Promise(done=>finish=done);listActions(sheet)[0].click();assert(dateButton(sheet).disabled);
           const top=openSheet('Other task');finish(editorView());await settle();assert.equal(sheet.body.querySelectorAll('.box-editor-version').length,0);top.close();
           assert(!dateButton(sheet).disabled);assert(!listActions(sheet)[0].disabled);api=async()=>editorView();listActions(sheet)[0].click();await settle();assert(versionButton(sheet,'target'));
         ''')
@@ -161,8 +162,9 @@ class BoxEditorUiTests(unittest.TestCase):
 
     def test_check_date_save_invalidates_old_choices_and_new_read_uses_returned_current_sha(self):
         self.run_js(r'''
-          const {sheet}=await loadChoices(),old=versionButton(sheet,'target');apiWrite=async()=>boxAnswer({found_cards:28,
-            missing:[{section:'Deck',kind:'card',name:'Recorded Elf',for:null,quantity:1}]});dateButton(sheet).click();await settle();
+          const {sheet}=await loadChoices(),old=versionButton(sheet,'target');
+          selectCount(sheet.dialog,'Main deck','Recorded Elf','current');
+          apiWrite=async()=>boxAnswer();dateButton(sheet).click();await settle();
           assert(button(sheet.dialog,'Done'));old.fire('click');assert.equal(boxEditorHandoff,null);assert.equal(location.hash,'#/assembly');
           api=async()=>editorView({sha256:'c'.repeat(64)});listActions(sheet)[0].click();await settle();versionButton(sheet,'target').click();
           assert.equal(boxEditorHandoff.observation.deck_sha256,'c'.repeat(64));assert.equal(boxEditorHandoff.version,'target');

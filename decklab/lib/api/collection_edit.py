@@ -126,7 +126,7 @@ from .common import MAX_NAME, NUMBER_RE, SET_RE, _CONTROL_RE, ApiError, _keys, _
 from .settings import _web_actor, _writer
 # Parser helpers have one implementation; their limits and matching stay here.
 from .collection_import import (_condition, _finish, _language, _norm, _source_rows, _too_many_rows,
-                                detect, read_review, read_upload, review_rows)
+                                detect, read_review, read_upload, review_rows, scan_changes)
 
 # Import previews waiting to be applied. Tests patch it.
 IMPORTS_DIR = config.DATA / "collection-imports"
@@ -862,7 +862,7 @@ _safe_stem = ops.safe_stem
 
 def import_preview(body):
     """POST /api/collection/import/preview {"profile", "space"?, "filename",
-    "text"}: read an upload (at most MAX_IMPORT bytes, 413 otherwise, and
+    "text", "scanned"?}: read an upload (at most MAX_IMPORT bytes, 413 otherwise, and
     MAX_IMPORT_ROWS rows, 400 otherwise) without changing anything, one at a
     time (429 while another is being checked), replacing the profile's last
     preview. Returns {token (for import/apply, for IMPORT_TTL seconds),
@@ -872,12 +872,15 @@ def import_preview(body):
     (ordinary basic lands left out, in cards), sha256 (the collection's now), repeat_imports
     [{name, imported_at, imported_by}] (identical earlier uploads in this space; unknown
     provenance is null, and no raw contents are returned), groups (source-set counts and
-    original lines), source_rows (unmerged checked rows with source group, set and problem)}."""
+    original lines), source_rows (unmerged checked rows with source group, set and problem)}.
+    With scanned=true, scan_changes gives before/after quantities and the metadata fields the
+    merge will change for each printing in place of the upload's source groups."""
     data = _parse_body(body, MAX_IMPORT_BODY)
     profile = _writer(data)
     space = space_param(data.get("space"))
     guard.require_space_write(profile, "collection.edit", space)
-    _keys(data, ("profile", "filename", "text"), ("space",))
+    _keys(data, ("profile", "filename", "text"), ("space", "scanned"))
+    scanned = common._flag(data, "scanned")
     filename = _filename(data["filename"])
     text = data["text"]
     if not isinstance(text, str):
@@ -899,6 +902,7 @@ def import_preview(body):
         review = read_review(text, {rules.ident(r) for r in existing})
         fmt, rows, problems, dropped = (review[k] for k in ("format", "rows", "problems", "dropped_basics"))
         good = [r for r in rows if not r["problem"]]
+        changes = scan_changes(existing, good) if scanned else []
         repeats = ops.repeat_imports(snapshot, space, [(filename, text)])
         token = secrets.token_hex(16)
         _prune_previews()
@@ -908,6 +912,11 @@ def import_preview(body):
                   "text": text, "format": fmt, "sha256": sha, "good": [{k: r[k] for k in FIELDS} for r in good],
                   "problems": problems, "dropped_basics": dropped, "repeat_imports": repeats,
                   "source_rows": review["source_rows"], "groups": review["groups"]}
+        if scanned:
+            record.update(scanned=True, adds_to_owned=any(row["before_quantity"] for row in changes))
+        elif re.fullmatch(r"scan-[0-9]{4}-[0-9]{2}-[0-9]{2}\.csv", filename):
+            # A file upload may reuse the scanner's former filename convention.
+            record["scan_named_upload"] = True
         try:
             inventory_files.atomic_write(_preview_path(profile),
                                          json.dumps(record, ensure_ascii=False).encode("utf-8"))
@@ -918,7 +927,7 @@ def import_preview(body):
     return {"token": token, "format": fmt, "rows": rows, "problems": problems,
             "adds": {"rows": len(good), "cards": sum(int(r["quantity"]) for r in good)},
             "dropped_basics": dropped, "sha256": sha, "repeat_imports": repeats,
-            "source_rows": review["source_rows"], "groups": review["groups"]}
+            **({"scan_changes": changes} if scanned else {"source_rows": review["source_rows"], "groups": review["groups"]})}
 
 
 def _load_preview(token, space, profile):
@@ -985,11 +994,12 @@ def _selected_import(record, value):
 
 def import_apply(body):
     """POST /api/collection/import/apply {"profile", "space"?, "token",
-    "sha256", "skip_problems"? | "skip_groups"?}: merge a preview into the space's
+    "sha256", "skip_problems"? | "skip_groups"?, "confirm_existing"?}: merge a preview into the space's
     collection, additively (rules.merge_rows), and keep the upload
     unchanged as imports/<date>-<file name>.csv, in one change "import <n>
     cards into <User2's collection | the home collection> from <file
-    name>" (merge_upload). Rows with problems refuse the apply (400 with
+    name>" (merge_upload). A scan that adds copies to an existing printing requires
+    confirm_existing=true. Rows with problems refuse the apply (400 with
     "problems") unless skip_problems leaves them out, or every unresolved source set is
     explicitly selected in skip_groups. A selected group leaves out all its source rows,
     valid ones included; excluded_groups reports those separately. The choices are mutually
@@ -1003,11 +1013,13 @@ def import_apply(body):
     profile = _writer(data)
     space = space_param(data.get("space"))
     guard.require_space_write(profile, "collection.edit", space)
-    _keys(data, ("profile", "token", "sha256"), ("space", "skip_problems", "skip_groups"))
+    _keys(data, ("profile", "token", "sha256"), ("space", "skip_problems", "skip_groups", "confirm_existing"))
     sha = _request_sha(data["sha256"])
     skip = common._flag(data, "skip_problems")
     token = data["token"]
     _, record = _load_preview(token, space, profile)
+    if record.get("adds_to_owned") and not common._flag(data, "confirm_existing"):
+        raise ApiError(400, "Confirm that the scanned cards are additional physical copies before adding them.")
     if record.get("sha256") != sha:
         raise ApiError(409, "Review the file again against the current collection before importing.", repreview_required=True)
     problems = record["problems"]
@@ -1022,7 +1034,10 @@ def import_apply(body):
         if record.get("excluded_groups"):
             raise ApiError(400, "There's nothing to import after leaving out those source sets.")
         raise ApiError(400, "There's nothing to import: every row has a problem or is an ordinary basic land.")
-    answer = merge_upload(space, profile, sha, record, filing=True)
+    message = f"scan to add {{cards}} cards into {_whose(space)} from {record['filename']}" if record.get("scanned") else None
+    if record.get("scan_named_upload"):
+        message = f"import {{cards}} cards into {_whose(space)} from uploaded file {record['filename']}"
+    answer = merge_upload(space, profile, sha, record, message=message, filing=True)
     _discard_applied_preview(token, space, profile)
     return answer
 

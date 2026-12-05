@@ -46,6 +46,34 @@ class StorageMapUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
+    def test_household_auditor_can_scan_and_save_without_inventory_or_setup_controls(self):
+        self.run_js("""
+          as('user1', {...MAY.user1, audit_spaces: ['home']});
+          const cv = render({can_audit:true, editable:false});
+          assert.equal(cv.editable,false);
+          assert(main.querySelector('a[href="#/audit"]'));
+          assert(!button(main,'Add a card'));
+          button(main,'Collection tools').click();
+          assert(!main.textContent.includes('Storage setup'));
+          button(main,'Collection tools').click();
+          api = async () => detail({can_audit:true, editable:false, scan:{available:true}, excluded_names:[]});
+          chooseSection('white').click(); await flush();
+          action('Scan').click();
+          const scan=openDialog();
+          assert(scan.textContent.includes('Finish audit'));
+          button(scan,'Cancel').click();
+          action('Count by hand').click();
+          action('Unentered counts match').click(); action('Review count').click();
+          const writes=[];
+          apiWrite=async (path,body)=>{ writes.push([path,body]); return {section:{...white,audit:{expected:5,observed:5,
+              revision:1,extra:0,missing:0,surplus:0,mismatch_rows:0,differences:[],current:true}},expect:'next'}; };
+          action('Save audit').click(); await flush();
+          assert.equal(writes.length,1);
+          assert.equal(writes[0][0],'/api/collection/storage-map');
+          same(writes[0][1].counts,{'fdn|1|nonfoil':3,'fdn|1|foil':2});
+          assert(openDialog().textContent.includes('Last audited'));
+        """)
+
     def test_expected_loose_cards_match_physical_rows_including_empty_rows(self):
         self.run_js("""
           render();
@@ -67,8 +95,8 @@ class StorageMapUiTests(unittest.TestCase):
           physicalRows()[0].setAttribute('open', '');
           chooseSection('white').click(); await flush();
           const audit = openDialog().querySelector('.col-map-check');
-          assert.equal(audit.getAttribute('open'), null);
-          assert.equal(audit.querySelector('summary').textContent, 'Audit section');
+          assert.equal(audit.querySelector('h3').textContent, 'Audit section');
+          assert.equal(button(audit, 'Count by hand').closest('details'), null);
           const search = openDialog().querySelector('.col-map-contents').querySelector('input');
           search.value = 'alpha non-foil'; search.fire('input');
           assert(openDialog().querySelector('.col-map-contents').textContent.includes('Row 1 B'));
@@ -94,6 +122,136 @@ class StorageMapUiTests(unittest.TestCase):
           same(physicalRows().map(node => node.querySelector('.col-map-section-count').textContent), ['0 cards', '5 cards', '4 cards']);
           assert(!chooseSection('black').closest('.col-map-row'));
           assert(main.textContent.includes('Storage box · No section assigned'));
+        """)
+
+    def test_mixed_audit_choices_preview_owned_totals_then_save_exact_review(self):
+        self.run_js("""
+          render(); const writes = [];
+          api = async () => detail({can_reconcile:true});
+          const options = Object.fromEntries(rows.map(row => [row.key, {owned:7,next_owned:6,blocked:null}]));
+          const diffs = rows.map((row,index) => ({...row,expected:row.quantity,observed:row.quantity-1,
+            choice:index ? 'current' : 'scanned'}));
+          apiWrite = async (path,body) => {
+            writes.push(body); assert.equal(path, COL_STORAGE_MAP_API);
+            return body.preview ? {section_id:'white',expect:'proof',options,receipt:'selection-proof'} :
+              {expect:'new-proof',rows:rows.map(row=>({...row,quantity:2})),section:{...white,quantity:4,audit:{
+                current:true,needs_review:false,expected:5,observed:3,mismatch_rows:2,missing:2,extra:0,differences:diffs}}};
+          };
+          chooseSection('white').click();await flush();
+          action('Count by hand').click();countInput(nonfoil).value='2';countInput(foil).value='1';action('Review count').click();
+          await flush();
+          let groups=openDialog().querySelectorAll('.audit-difference');
+          assert.equal(groups.length,2);assert(groups[0].textContent.includes('Keep current 3'));
+          assert(groups[0].textContent.includes('Accept counted 2'));assert(groups[1].textContent.includes('Accept counted 1'));
+          assert(groups.every(g=>g.querySelectorAll('input').every(input=>!input.checked)));
+          const pick=(i,which)=>{const radio=groups[i].querySelectorAll('input')[which];radio.checked=true;radio.fire('change');};
+          pick(0,1);pick(1,0);assert.equal(action('Save audit'),null);
+          action('Preview choices').click();await flush();
+          const choices={[rows[0].key]:'scanned',[rows[1].key]:'current'};
+          same(writes[1].decisions,choices);assert(!writes[1].receipt);
+          assert(openDialog().textContent.includes('total owned 7 → 6'));
+          pick(1,1);assert.equal(action('Save reviewed choices'),null);pick(1,0);
+          action('Preview choices').click();await flush();
+          action('Save reviewed choices').click();await flush();
+          same(writes[3].decisions,choices);assert.equal(writes[3].receipt,'selection-proof');
+          assert(!writes[3].preview);same(writes[3].counts,{[rows[0].key]:2,[rows[1].key]:1});
+          assert(openDialog().textContent.includes('All differences reviewed'));
+          assert(openDialog().textContent.includes('Accepted scanned'));assert(openDialog().textContent.includes('Kept current'));
+          assert.equal(openDialog().querySelectorAll('.audit-difference').length,0);
+        """)
+
+    def test_saved_audit_resolves_only_chosen_rows_and_blocks_an_estimated_printing(self):
+        self.run_js("""
+          render(); const writes=[];
+          const audit={current:true,needs_review:true,expected:5,observed:3,mismatch_rows:2,missing:2,extra:0,
+            differences:rows.map(row=>({...row,expected:row.quantity,observed:row.quantity-1}))};
+          api=async()=>detail({can_reconcile:true,section:{...white,audit}});
+          const options=Object.fromEntries(rows.map(row=>[row.key,{owned:6,next_owned:5,blocked:row.estimated?'Check packed copies first.':null}]));
+          apiWrite=async(path,body)=>{writes.push(body);return {section_id:'white',expect:'proof',options,receipt:'saved-proof'};};
+          chooseSection('white').click();await flush();
+          const groups=openDialog().querySelectorAll('.audit-difference');
+          assert.equal(groups.length,2);
+          const radios=groups[1].querySelectorAll('input');
+          assert(!radios[0].disabled); assert(radios[1].disabled);assert(groups[1].textContent.includes('Check packed copies first.'));
+          radios[0].checked=true;radios[0].fire('change');
+          action('Preview choices').click();await flush();
+          assert(writes[1].saved);assert(!writes[1].counts);
+          same(writes[1].decisions,{[rows[1].key]:'current'});
+          action('Clear choices').click();
+          assert.equal(action('Save reviewed choices'),null);assert(action('Preview choices').disabled);
+          assert.equal(writes.length,2);
+        """)
+
+    def test_mixed_printing_swap_previews_row_removal_and_filing_of_new_holding(self):
+        self.run_js("""
+          render();
+          const first={...rows[0],expected:3,observed:0};
+          const second={...rows[1],estimated:false,expected:0,observed:3};
+          const audit={current:true,needs_review:true,expected:3,observed:3,missing:3,extra:3,
+            mismatch_rows:2,differences:[first,second]};
+          api=async()=>detail({can_reconcile:true,section:{...white,audit}});
+          const options={[first.key]:{owned:3,next_owned:0,blocked:null},[second.key]:{owned:0,next_owned:3,blocked:null}};
+          apiWrite=async(path,body)=>({section_id:'white',expect:'proof',options,receipt:'ready'});
+          chooseSection('white').click();await flush();
+          for(const group of openDialog().querySelectorAll('.audit-difference')){
+            const scanned=group.querySelectorAll('input')[1];scanned.checked=true;scanned.fire('change');
+          }
+          action('Preview choices').click();await flush();
+          assert(openDialog().textContent.includes('Removes this printing and its recorded storage location'));
+          assert(openDialog().textContent.includes('Records a new holding in Storage box · Row 1 · White creatures'));
+          assert(action('Save reviewed choices'));
+        """)
+
+    def test_historical_and_unidentified_differences_can_keep_current_without_adjusting_inventory(self):
+        self.run_js("""
+          render(); const writes=[];
+          const audit={current:true,needs_review:true,expected:5,observed:7,mismatch_rows:1,missing:1,
+            extra:3,unidentified_extra:3,differences:[{name:'Goblin',decision_key:'legacy-0',expected:1,observed:0}]};
+          api=async()=>detail({can_reconcile:true,section:{...white,audit}});
+          const blocked={owned:null,next_owned:null,blocked:'Identify the physical printing in a new count.'};
+          const options={'legacy-0':blocked,unidentified:blocked};
+          apiWrite=async(path,body)=>{writes.push(body);return body.preview?{section_id:'white',expect:'proof',options,receipt:'receipt'}:
+            {expect:'saved',rows,section:{...white,audit:{...audit,needs_review:false,unidentified_choice:'current',
+              differences:audit.differences.map(row=>({...row,choice:'current'}))}}};};
+          chooseSection('white').click();await flush();
+          const groups=openDialog().querySelectorAll('.audit-difference');
+          assert.equal(groups.length,2);assert(groups[1].textContent.includes('Unidentified copies'));
+          for(const group of groups){
+            const [current,scanned]=group.querySelectorAll('input'); assert(scanned.disabled);assert(!current.disabled);
+            current.checked=true;current.fire('change');
+          }
+          action('Preview choices').click();await flush();action('Save reviewed choices').click();await flush();
+          same(writes[2].decisions,{'legacy-0':'current',unidentified:'current'});assert.equal(writes[2].receipt,'receipt');
+          assert(!openDialog().textContent.includes('Needs review'));assert(!openDialog().textContent.includes('The count matched'));
+          assert(openDialog().textContent.includes('3 unidentified copies · Kept current'));
+        """)
+
+    def test_changed_expectations_recompare_the_observations_and_invalidate_previous_choices(self):
+        self.run_js("""
+          render(); let expect='first', writes=[];
+          api=async()=>detail({expect,can_reconcile:true,
+            rows:expect==='first'?rows:[{...rows[0],quantity:6}],
+            section:expect==='first'?white:{...white,quantity:6}});
+          const options = Object.fromEntries(rows.map(row=>[row.key,{owned:8,next_owned:7,blocked:null}]));
+          apiWrite=async(path,body)=>{
+            writes.push(body);
+            if(body.preview)return {section_id:'white',expect,options,receipt:'received'};
+            expect='changed';
+            throw new ApiError(409,'The records changed.');
+          };
+          chooseSection('white').click();await flush();action('Count by hand').click();
+          countInput(nonfoil).value='2';countInput(foil).value='1';action('Review count').click();await flush();
+          const pick=openDialog().querySelector('.audit-difference').querySelectorAll('input')[1];
+          pick.checked=true;pick.fire('change');action('Preview choices').click();await flush();
+          action('Save reviewed choices').click();await flush();assert(action('Reload section'));
+          action('Reload section').click();await flush();
+          assert(openDialog().textContent.includes('Your physical counts are retained'));
+          assert(openDialog().textContent.includes('Keep current 6'));assert(openDialog().textContent.includes('Accept counted 2'));
+          assert(openDialog().textContent.includes('Accept counted 1'));
+          assert(openDialog().querySelectorAll('.audit-difference input').every(r=>!r.checked));
+          same(writes[3].decisions,{});same(writes[3].counts,{[rows[0].key]:2});
+          same(writes[3].unlisted,[{set:'fdn',collector_number:'1',finish:'foil',quantity:1}]);
+          assert.equal(writes[3].expect,'changed');assert(writes[3].preview);
         """)
 
     def test_section_search_accepts_exact_printing_with_hash_and_location_queries(self):

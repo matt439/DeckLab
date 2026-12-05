@@ -1,0 +1,118 @@
+/* Physical printing evidence and per-copy printing corrections during a card audit. */
+"use strict";
+
+function colScanStrong(printing) {
+  return printing?.how === "name and number" || printing?.how === "art and number";
+}
+
+/** Put this section's recorded editions within reach when reading a name did not settle its printing. */
+function colSectionPrintingChoices(ctx, printings, name) {
+  if (ctx.audit?.mode !== "section" || !name) return printings;
+  const candidates = [...printings];
+  for (const row of ctx.audit.rows || []) {
+    if (row.manual || (row.canonical_name || row.name) !== name || !row.set || !row.collector_number) continue;
+    const match = candidates.findIndex(p => p.set === row.set && p.collector_number === row.collector_number);
+    if (match >= 0) {
+      const p = candidates[match];
+      candidates[match] = {...p, expectedHere: true, expectedFinishes: [...new Set([...(p.expectedFinishes || []), row.finish])]};
+    } else candidates.push({name: row.name, canonical_name: name, set: row.set, collector_number: row.collector_number,
+      finish: "", finishes: null, expectedHere: true, expectedFinishes: [row.finish], how: "name"});
+  }
+  const rank = p => colScanStrong(p) ? 0 : p.similar_art ? 1 : p.expectedHere ? 2 : 3;
+  return candidates.sort((a, b) => rank(a) - rank(b));
+}
+
+/** Evidence for one photo. A number-only match or a fallback nonfoil finish isn't an observation. */
+function deckScanPrintingSuggestion(read, printings) {
+  if (!read?.sets?.length || !read.numbers?.length) return null;
+  // With a set on the card this confidence also covers a validated OCR spelling correction.
+  const exact = printings.filter(colScanStrong);
+  if (exact.length !== 1 || !read.numbers.includes(exact[0].collector_number)) return null;
+  const { name, canonical_name, set, collector_number, finishes = [] } = exact[0];
+  const finish = finishes.length === 1 ? finishes[0] : read.foil && finishes.includes("foil") ? "foil" : "";
+  return {name: canonical_name || name, printing: {set, collector_number, finish}};
+}
+
+/** Amend the latest deck copy's printing or retract just that copy for a name correction. */
+function colScanCorrectName(ctx, card, proposal, source, printings) {
+  const seq = ctx.seq;
+  let recorded = proposal.printingSuggestion;
+  const current = control => seq === ctx.seq && ctx.last === card && ctx.pending.includes(card) &&
+    colScanVisible(ctx) && colScanControlHere(ctx, control);
+  const store = (set, number, finish) => {
+    if (!set || !number || !Object.hasOwn(COL_FINISH_WORDS, finish)) return;
+    countDeckScanPrinting(card, recorded, -1);
+    recorded = {set, collector_number: number, finish};
+    countDeckScanPrinting(card, recorded, 1);
+    ctx.lastLabel = card.name + " · " + set.toUpperCase() + " " + number + " · " + COL_FINISH_WORDS[finish];
+    drawScanPending(ctx);
+    ctx.feedback?.result("confirmed", ctx.lastLabel);
+    colScanSay(ctx, "info", "Printing for this copy: " + ctx.lastLabel + ".");
+  };
+  const choose = el("button", {type: "button", class: "btn", text: "Choose printing", "aria-haspopup": "dialog",
+    onclick: async () => {
+      if (!current(choose)) return;
+      ctx.live?.stop();
+      ctx.picking = true;
+      let picker, picked;
+      try {
+        picked = await pickPrinting(card.name, {title: "Printing of this " + card.name, exact: true, wakeHop: false,
+          current: recorded && {set: recorded.set, number: recorded.collector_number, finish: recorded.finish},
+          onOpen: sheet => { picker = sheet; colSheets.add(sheet); }});
+      } finally {
+        ctx.picking = false;
+        if (picker) colSheets.delete(picker);
+      }
+      if (!current(choose)) return;
+      if (picked?.set) store(picked.set, picked.number, picked.finish);
+      choose.focus({preventScroll: true});
+    }});
+  const correct = el("button", { type: "button", class: "btn btn-quiet", text: "Correct this scan", onclick: event => {
+    if (!current(event.currentTarget)) return;
+    ctx.live?.stop();
+    takeScanCard(ctx, card, recorded); ctx.last = null;
+    const entry = {id: ++ctx.nextPhoto, source, proposals: [{name: card.name}], message: "Check this card's name."};
+    ctx.unsure.push(entry); ctx.currentUnsure = ctx.resolving = entry;
+    clear(ctx.result).append(colScanChoices(ctx, entry.proposals, false, entry.proposals, entry));
+    drawScanUnsure(ctx); drawScanFoot(ctx);
+    ctx.name.value = ""; ctx.name.focus();
+    colScanSay(ctx, "info", "Type the name on this card or confirm the original name.");
+  } });
+  // A collector number without a set, and a reproduced footer on The List, can
+  // still narrow the choices without supplying an observed edition.
+  const similar = printings.filter(p => (p.similar_art || (!recorded && colScanStrong(p))) && (p.canonical_name || p.name) === card.name &&
+    p.finishes?.some(finish => Object.hasOwn(COL_FINISH_WORDS, finish))).slice(0, 2);
+  const artChoice = p => {
+    const label = p.set.toUpperCase() + " " + p.collector_number;
+    const finishes = p.finishes.filter(f => Object.hasOwn(COL_FINISH_WORDS, f));
+    return el("div", {class: "actions"}, colScanCandidateImage(p), el("strong", {text: label}),
+      finishes.map(f => el("button", {type: "button", class: "btn", text: COL_FINISH_WORDS[f],
+        "aria-label": label + " " + COL_FINISH_WORDS[f], onclick: event => {
+          if (!current(event.currentTarget)) return;
+          ctx.live?.stop(); store(p.set, p.collector_number, f);
+        }})));
+  };
+  const compare = similar.length ? otherScanPrintings(() => el("div", {},
+    el("p", {class: "sub", text: "Check the set and collector number, then choose the finish of this copy."}),
+    similar.map(artChoice)), similar.every(p => p.similar_art) ? "Compare similar art" : "Check possible printings") : null;
+  return el("div", {}, el("div", {class: "actions"}, choose, correct), compare);
+}
+
+function colScanCandidateImage(p) {
+  return p.img_small?.startsWith("/img/") ? el("img", {src: p.img_small, alt: "", width: 56, height: 78,
+    loading: "lazy", decoding: "async"}) : null;
+}
+
+/** Count or retract one photo's printing separately from the editable total for its card name. */
+function countDeckScanPrinting(card, printing, change) {
+  if (!printing) return;
+  const suggestions = card.printingSuggestions || [];
+  const match = suggestions.find(suggestion => suggestion.set === printing.set
+    && suggestion.collector_number === printing.collector_number && suggestion.finish === printing.finish);
+  if (match) {
+    match.quantity += change;
+    if (match.quantity === 0) suggestions.splice(suggestions.indexOf(match), 1);
+  } else if (change > 0) {
+    card.printingSuggestions = [...suggestions, {...printing, quantity: 1}];
+  }
+}

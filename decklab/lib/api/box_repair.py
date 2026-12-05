@@ -1,4 +1,4 @@
-"""Correct a built deck's physical record from its collector's reviewed box check.
+"""Correct a built deck's physical record from its collection's reviewed box check.
 
 A preview shows the corrected build, the real cards it frees for other decks or newly
 holds (with any the collection can't cover), and the packed token cards, which stay as
@@ -133,7 +133,7 @@ def repair_box(body):
                 **({"printings_to_check": printings_to_check} if printings_to_check else {}),
                 "tokens": _tokens(deck, logical_before, assembled.sections(deck)), **choices, **result}
     after_inv, _ = apply_op(op, profile, f"Correct the recorded box for {deck.title}",
-                            _deck_refused(stored.id, deck.title, profile))
+                            _deck_refused(stored.id, deck.title, profile, action="cards.audit"))
     held_record = after_inv.deck(stored.id)
     return {"saved": True, "id": stored.id, "revision": held_record.revision, "sha256": held_record.sha256,
             "checked_on": checked_on, "recipe_sha256": recipe, "result_sha256": outcome,

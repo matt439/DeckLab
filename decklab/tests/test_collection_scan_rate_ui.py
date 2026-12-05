@@ -13,7 +13,8 @@ class ScanRateTests(unittest.TestCase):
           Date.now = () => now;
           colReload = (_view, words) => { receipt = words; };
           const preview = { token: 't'.repeat(32), format:'collection', rows:[], problems:[],
-            adds:{rows:1, cards:4}, dropped_basics:2, sha256:'s1', repeat_imports:[] };
+            adds:{rows:1, cards:4}, dropped_basics:2, sha256:'s1', repeat_imports:[],
+            scan_changes:[{...rows[0], before_quantity:0, after_quantity:4, changed_fields:[]}] };
           const applied = {ok:true, added:{cards:4, rows:1}, skipped:1, sha256:'s2'};
           let lastImport;
           const makeImport = openImportSheet;
@@ -69,6 +70,34 @@ class ScanRateTests(unittest.TestCase):
           assert(receipt.includes('Imported 4 cards'), receipt);
           assert(!receipt.includes('copies/hour'), receipt);
           assert(!receipt.includes('Scan to import'), receipt);
+        """)
+
+    def test_existing_printings_require_confirmation_and_offer_guarded_audit_exit(self):
+        self.run_js(r"""
+          let applies = 0;
+          preview.scan_changes = [{...rows[0], before_quantity:2, after_quantity:6, changed_fields:['condition','notes']}];
+          apiWrite = async (path, body) => {
+            if (path.endsWith('/preview')) { assert.equal(body.scanned,true); return preview; }
+            applies++; assert.equal(body.confirm_existing,true); return applied;
+          };
+          const capture = openScanSheet(draw());
+          drawScanResult(capture, ELVES); reviewScan(capture); await flush();
+          const review = lastImport, startingRoute = location.hash;
+          assert(review.area.textContent.includes('2 owned → 6 after adding'));
+          assert(review.area.textContent.includes('condition, notes'));
+          assert(button(review.sheet.foot,'Add 4 copies to collection').disabled);
+          await applyImport(review,false); assert.equal(applies,0);
+          button(review.sheet.body,'Open audits').click();
+          assert.equal(review.sheet.heading.textContent,'Discard this batch?');
+          button(review.sheet.dialog,'Keep scanning').click(); assert.equal(location.hash,startingRoute);
+          review.confirmExisting.checked=true; review.confirmExisting.fire('change');
+          button(review.sheet.foot,'Add 4 copies to collection').click(); await flush();
+          assert.equal(applies,1);
+          const next = openScanSheet(draw());
+          drawScanResult(next, ELVES); reviewScan(next); await flush();
+          button(lastImport.sheet.body,'Open audits').click();
+          button(lastImport.sheet.dialog,'Discard batch').click();
+          assert.equal(location.hash,'#/audit'); assert.equal(applies,1);
         """)
 
     def test_missing_count_or_clock_reversal_never_claims_a_rate(self):

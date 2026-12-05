@@ -14,7 +14,7 @@ from unittest import mock
 
 from decklab.lib import cards, preflight, preflight_local, scan
 from decklab.lib.api import collection_scan as cs
-from decklab.lib import scan_image
+from decklab.lib import scan_image, scan_tesseract_card
 
 FIXTURES = Path(__file__).parent / "fixtures"
 HEADER = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"
@@ -30,6 +30,54 @@ def setUpModule():
 
 def tearDownModule():
     _patch.stop()
+
+
+class FramedCard(unittest.TestCase):
+    def test_region_pages_are_read_in_sequence_in_one_bounded_process(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow unavailable")
+        # Both words have the same coordinates on different pages. The title
+        # is faint, as printed titles on textured frames can be.
+        result = HEADER + "\n" + "\n".join(
+            f"5\t{page}\t1\t1\t1\t1\t40\t20\t80\t15\t{conf}\t{word}"
+            for page, conf, word in [(1, 7, "Fire Diamond"), (2, 60, "0198 R"), (3, 91, "WOC EN")])
+        paths = []
+
+        def run(args, **options):
+            self.assertEqual(options["memory_limit"], scan.TESSERACT_MEMORY)
+            self.assertEqual(options["env"]["OMP_THREAD_LIMIT"], "1")
+            self.assertIn("tsv", args)
+            pages = Path(args[1])
+            paths.append(pages)
+            with Image.open(pages) as image:
+                self.assertEqual(image.n_frames, 3)
+                for page in range(3):
+                    image.seek(page)
+                    self.assertLess(image.width * image.height, 250_000)
+            return result
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "card.png"
+            Image.new("RGB", (450, 625), "black").save(path)
+            with mock.patch.object(scan, "_tesseract", return_value="tesseract"), mock.patch.object(scan, "_run", side_effect=run):
+                lines = scan_tesseract_card.focused_lines(path, lambda im: (0, 0, *im.size))
+        self.assertEqual(lines, ["Fire Diamond", "0198 R", "WOC EN"])
+        self.assertEqual(len(paths), 1)
+        self.assertFalse(paths[0].exists())
+
+    def test_wide_photos_without_an_upright_card_use_the_original_reader(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow unavailable")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wide.png"
+            Image.new("RGB", (600, 250), "black").save(path)
+            with mock.patch.object(scan, "_tesseract", return_value="tesseract"), mock.patch.object(scan, "_run") as run:
+                self.assertIsNone(scan_tesseract_card.focused_lines(path, lambda im: (0, 0, *im.size)))
+                run.assert_not_called()
 
 
 def tsv(*words):

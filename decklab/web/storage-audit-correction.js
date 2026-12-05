@@ -29,8 +29,9 @@ function openStorageAuditCorrection(ctx, row) {
   const here = () => storageMapHere(cv) && state.profile === profile && storageAuditCorrectionScope(cv.space) &&
     location.hash === origin && ctx.data?.section === section;
   boxCollectionAfterSheet(sheet, here, () => {
+    const differences = section.audit.differences.filter(storageAuditCorrectionKind);
     storageAuditCorrection = { kind, profile, space: cv.space, origin, destination, id, label: section.label,
-      difference: { ...row, token: row.token ? { ...row.token } : null }, token: null, returning: false };
+      differences, index: differences.indexOf(row), difference: row, token: null, returning: false };
     location.hash = destination;
   });
 }
@@ -85,8 +86,9 @@ function storageAuditCorrectionBack(kind) {
 }
 
 function storageAuditCorrectionPanel(correction, view, content) {
-  if (!view.auditPanel) {
-    view.auditPanel = el("section", { class: "box box-info col-audit-correction", "aria-label": "Storage audit difference" });
+  const arriving = !view.auditPanel;
+  if (arriving) {
+    view.auditPanel = el("section", { class: "box box-info col-audit-correction", tabindex: "-1", "aria-label": "Storage audit difference" });
     view.root.insertBefore(view.auditPanel, view.message);
   }
   const active = document.activeElement;
@@ -95,11 +97,48 @@ function storageAuditCorrectionPanel(correction, view, content) {
   clear(view.auditPanel).append(
     el("p", {}, el("strong", { text: correction.label }), " · ",
       row.manualLabel || [row.name, colPrinting(row), row.finish === "nonfoil" ? "Non-foil" : null].filter(Boolean).join(" · ")),
-    el("p", { text: `${row.expected} expected${row.estimated ? " (estimate)" : ""} · ${row.observed} counted` }),
-    el("p", { text: "Check the printing and finish, nearby sections and packed cards before editing owned copies." }),
+    el("p", {}, el("strong", { text: row.expected > row.observed ?
+      `Short ${num(row.expected - row.observed)} in this section` : `${num(row.observed - row.expected)} extra in this section` }),
+      el("span", { class: "sub", text: ` · ${row.expected} expected${row.estimated ? " (estimate)" : ""} · ${row.observed} counted` })),
+    el("p", { text: row.expected > row.observed ?
+      "Check nearby sections and packed decks for the missing copies before changing the total owned." :
+      "Check whether another section already accounts for these copies before adding them to the collection." }),
     content,
     el("p", {}, el("a", { class: "btn btn-quiet", href: correction.origin, text: "Back to audit" })));
-  if (previous) {
+  if (correction.differences.length > 1) {
+    const next = (index, label) => el("button", { type: "button", class: "btn btn-secondary", text: label,
+      disabled: index < 0 || index >= correction.differences.length, onclick: event => {
+        if (view.busy || !view.auditPanel.contains(event.currentTarget) || document.querySelector("dialog[open]") ||
+            !storageAuditCorrectionCurrent(correction, correction.destination)) return;
+        const difference = correction.differences[index];
+        if (!difference) return;
+        const kind = storageAuditCorrectionKind(difference);
+        const destination = kind === "card" ? colHash(correction.space, "rows") : colPath("#/tokens", correction.space);
+        storageAuditCorrection = { ...correction, index, difference, kind, destination };
+        if (destination !== location.hash) {
+          location.hash = destination;
+        } else {
+          view.auditRows = null;
+          if (kind === "card") drawStorageAuditCollectionCorrection(view);
+          else drawStorageAuditTokenCorrection(view);
+          view.auditPanel.querySelector("strong")?.focus();
+        }
+      } });
+    view.auditPanel.querySelector("strong")?.setAttribute("tabindex", "-1");
+    view.auditPanel.append(el("div", { class: "actions" },
+      el("span", { class: "sub", text: `Difference ${correction.index + 1} of ${correction.differences.length}` }),
+      next(correction.index - 1, "Previous difference"), next(correction.index + 1, "Next difference")));
+  }
+  if (arriving) {
+    // The route restores its normal scroll position after drawing the card or token list.
+    requestAnimationFrame(() => {
+      if (view.auditPanel.isConnected && storageAuditCorrectionCurrent(correction, correction.destination) &&
+          !document.querySelector("dialog[open]")) {
+        view.auditPanel.focus({ preventScroll: true });
+        view.auditPanel.scrollIntoView({ block: "start" });
+      }
+    });
+  } else if (previous && active !== view.auditPanel) {
     const control = [...view.auditPanel.querySelectorAll("button, a")].find(node => node.textContent === previous);
     (control || view.auditPanel.querySelector("a"))?.focus({ preventScroll: true });
   }
@@ -122,7 +161,7 @@ function drawStorageAuditCollectionCorrection(cv) {
   const open = target => openCollectionSheet(cv, target, { name: difference.name, audit: { here, printing: difference } });
   storageAuditCorrectionPanel(correction, cv, row ?
     el("div", {},
-      el("p", { text: `Total owned: ${num(row.quantity)} · ${colStorageWords(cv, row)}` }),
+      el("p", { text: `Total owned: ${thousands(row.quantity)} · ${colStorageWords(cv, row)}` }),
       el("div", { class: "actions" },
         action("Review owned total", () => { const target = getRow(); if (target) open(target); }),
         colLocationCanWrite(cv) ? action("Review storage location", trigger => {
@@ -149,8 +188,8 @@ function drawStorageAuditTokenCorrection(view) {
     el("div", {},
       rows.length > 1 ? el("p", { text: "Several rows share these recorded faces and printing. Check the physical card and identify its row first." }) : null,
       el("ul", {}, rows.map(row => el("li", {},
-        el("p", { text: [`Total owned: ${num(row.quantity)}`, row.notes].filter(Boolean).join(" · ") }),
+        el("p", { text: [`Total owned: ${thousands(row.quantity)}`, row.notes].filter(Boolean).join(" · ") }),
         el("button", { type: "button", class: "btn tok-mutate", text: "Review owned total", "aria-haspopup": "dialog",
-          "aria-label": rows.length > 1 ? `Review owned total, ${num(row.quantity)} recorded${row.notes ? `, ${row.notes}` : ""}` : null,
+          "aria-label": rows.length > 1 ? `Review owned total, ${thousands(row.quantity)} recorded${row.notes ? `, ${row.notes}` : ""}` : null,
           onclick: event => open(row, event) }))))));
 }

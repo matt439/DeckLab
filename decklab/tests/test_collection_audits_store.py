@@ -1,6 +1,7 @@
 """Collection audit evidence, optimistic saves and disposable database integration."""
 import json
 import unittest
+from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -101,23 +102,28 @@ class AuditEvidenceDbTests(db_support.DbTestCase):
             self.assertEqual(c.execute("select count(*) from audit.row_change where table_name = 'collection_section_audit'")
                              .fetchone(), (1,))
 
-    def test_storage_map_record_rebuilds_current_loose_cards_under_claim(self):
+    @contextmanager
+    def api_as(self, viewer):
+        from decklab.tests import household_config
         from decklab.tests.test_api import BULK_DATES, FIXTURES
 
+        settings = db.settings()
+        scope = {"database": {"host": settings["host"], "port": settings["port"]}, "profiles": household_config.PROFILES}
+        index = cards.build_index(FIXTURES / "default_cards.jsonl", FIXTURES / "oracle_tags.jsonl", BULK_DATES,
+                                  log=lambda *_: None)
+        backend = PgInventory(dbname=self.dbname, breaker=pg.Breaker())
+        with (patch.object(config, "load", return_value=scope), patch.object(cards, "_index", cards._prepare(index)),
+              state.use(self.store), inventory.use(backend), access.using({"profile": viewer, "remote": True})):
+            yield backend
+
+    def test_storage_map_record_rebuilds_current_loose_cards_under_claim(self):
         with self.connect("owner") as c, db.change("test", "test", "Use indexed fixture", conn=c) as (cur, _):
             cur.execute("update collection_card set name = 'Llanowar Elves', set_code = 'fdn', collector_number = '227' "
                         "where space_id = 'user2'")
         record = {"default": "Box", "containers": [{"name": "Box", "order": "colour-type", "sections": ["Row 1"],
                                                    "holds": {"Row 1": "creatures"}}]}
         self.store.space_storage_put("user2", record, 0, ACTOR, "Set up box")
-        settings = db.settings()
-        scope = {"database": {"host": settings["host"], "port": settings["port"]},
-                 "profiles": [{"id": "user2", "name": "User2", "role": "member", "space": "user2"}]}
-        index = cards.build_index(FIXTURES / "default_cards.jsonl", FIXTURES / "oracle_tags.jsonl", BULK_DATES,
-                                  log=lambda *_: None)
-        backend = PgInventory(dbname=self.dbname, breaker=pg.Breaker())
-        with (patch.object(config, "load", return_value=scope), patch.object(cards, "_index", cards._prepare(index)),
-              state.use(self.store), inventory.use(backend), access.using({"profile": "user2", "remote": True})):
+        with self.api_as("user2") as backend:
             overview = collection_storage_map.view("user2")
             section, = [item for item in overview["sections"] if item["label"] == "Green creatures"]
             self.assertEqual((section["quantity"], section["place"], section["audit"]), (5, "Row 1", None))
@@ -143,6 +149,42 @@ class AuditEvidenceDbTests(db_support.DbTestCase):
             self.assertEqual(collection_storage_map.view("user2", ident)["section"]["audit"], saved)
         with self.connect("ro") as c:
             self.assertEqual(c.execute("select quantity from collection_card where space_id = 'user2'").fetchone(), (6,))
+
+    def test_second_home_profile_can_resolve_each_printing_and_reload_original_counts(self):
+        with self.connect("owner") as c, db.change("test", "test", "Seed loose cards", conn=c) as (cur, _):
+            cur.executemany("insert into collection_card (space_id, set_code, collector_number, finish, name, quantity, "
+                            "condition, language, notes) values ('home', %s, %s, 'nonfoil', %s, %s, 'NM', 'en', 'fixture')",
+                            [("fdn", "227", "Llanowar Elves", 5), ("cmm", "648", "Elvish Mystic", 2)])
+        storage = {"default": "Box", "containers": [{"name": "Box", "order": "colour-type", "sections": ["Row 1"],
+                                                     "holds": {"Row 1": "creatures"}}]}
+        self.store.space_storage_put("home", storage, 0, ACTOR, "Set up box")
+        elf, mystic = "fdn|227|nonfoil", "cmm|648|nonfoil"
+        with self.api_as("user1"):
+            ident, = [s["id"] for s in collection_storage_map.view("home")["sections"] if s["label"] == "Green creatures"]
+            detail = collection_storage_map.view("home", ident)
+            self.assertFalse(detail["editable"])
+            self.assertTrue(detail["can_reconcile"])
+            body = {"space": "home", "profile": "user1", "section": ident, "expect": detail["expect"],
+                    "counts": {elf: 3, mystic: 4}, "extra": 0, "decisions": {elf: "scanned", mystic: "current"}}
+            preview = collection_storage_map.record(json.dumps({**body, "preview": True}))
+            self.assertIsNone(collection_storage_map.view("home", ident)["section"]["audit"])
+            body["receipt"] = preview["receipt"]
+            saved = collection_storage_map.record(json.dumps(body))
+            with self.assertRaises(ApiError) as stale:
+                collection_storage_map.record(json.dumps(body))
+            self.assertEqual(stale.exception.status, 409)
+            again = collection_storage_map.view("home", ident)
+            self.assertEqual(again["section"]["audit"], saved["section"]["audit"])
+            self.assertEqual({r["key"]: r["quantity"] for r in again["rows"]}, {elf: 3, mystic: 2})
+            self.assertEqual({r["key"]: (r["expected"], r["observed"], r["choice"])
+                              for r in again["section"]["audit"]["differences"]},
+                             {elf: (5, 3, "scanned"), mystic: (2, 4, "current")})
+        with self.connect("ro") as c:
+            self.assertEqual(c.execute("select space_id, name, quantity, notes from collection_card order by 1,2").fetchall(),
+                             [("home", "Elvish Mystic", 2, "fixture"), ("home", "Llanowar Elves", 3, "fixture"),
+                              ("user2", "Savannah Lions", 5, "")])
+            self.assertEqual(c.execute("select actor, source, via from audit.change_set where message = "
+                                       "'Reconcile a collection storage audit'").fetchall(), [("user1", "web", "tunnel")])
 
     def test_failed_review_and_missing_schema_leave_no_audit(self):
         def stale(_snapshot, _storage):

@@ -14,9 +14,11 @@ class CollectionStartTests(unittest.TestCase):
           const cv=draw({scan:{available:false}}); let writes=0;
           apiWrite=async()=>{writes++;throw new Error('no writes');};
           const guide=openCollectionAddSheet(cv);
-          assert(guide.body.textContent.includes('Start with a small pile'));
+          assert.equal(guide.heading.textContent,'Add new cards');
+          assert(guide.body.textContent.includes('Saving a batch adds copies to the collection.'));
+          assert.equal(guide.body.querySelector('a[href="#/audit"]').textContent,'Audit cards you already own');
           assert(guide.body.textContent.includes('Photo reading is unavailable'));
-          button(guide.body,'Scan').click();
+          button(guide.body,'Scan new copies').click();
           assert(guide.closed); assert.equal(writes,0);
           assert(document.body.textContent.includes('Type a card'));
           colCloseSheets(); cv.editable=false;
@@ -28,7 +30,7 @@ class CollectionStartTests(unittest.TestCase):
     def test_guide_stale_action_does_not_reopen_for_other_profile(self):
         self.run_js(r'''
           const cv=draw(); const guide=openCollectionAddSheet(cv);
-          const action=button(guide.body,'Scan');
+          const action=button(guide.body,'Scan new copies');
           cv.unsupported=true; action.click(); assert(!guide.closed);
           cv.unsupported=false; routeToken++; action.click(); assert(!guide.closed);
         ''')

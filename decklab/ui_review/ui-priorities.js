@@ -85,15 +85,13 @@ run('ui-priorities', async review => {
       dialog=page.locator('dialog[open]').last();
       await dialog.getByRole('heading',{name:'Expected cards',exact:true}).waitFor();
       const audit=dialog.locator('.col-map-check');
-      assert.equal(await audit.getAttribute('open'),null);
-      assert.equal(await dialog.getByRole('button',{name:'Count by hand',exact:true}).count(),0);
+      await audit.getByRole('heading',{name:'Audit section',exact:true}).waitFor();
+      await audit.getByRole('button',{name:'Count by hand',exact:true}).waitFor();
       await dialog.getByRole('searchbox',{name:'Find in this section'}).fill('Llanowar row 1, B');
       const expected=dialog.locator('.col-map-contents li');
       assert.equal(await expected.count(),1);
       assert.match(await expected.innerText(),/FDN 227 · Foil · Row 1, B/);
       await capture('storage-find-printing');
-      await audit.locator('summary').click();
-      await dialog.getByRole('button',{name:'Count by hand',exact:true}).waitFor();
       await dialog.getByRole('button',{name:'Scan',exact:true}).waitFor();
       assert((await dialog.innerText()).includes('save a dated audit'));
       assert((await dialog.innerText()).includes('Review and save the count.'));

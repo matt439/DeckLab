@@ -1,6 +1,63 @@
 /* Correct a deck's recorded physical build from a reviewed box check: preview, then one confirmed save. */
 "use strict";
 
+/** Physical rows are addressed by their section-local recipe index. An unlisted
+ * extra remains its own observation even when it has the name of a placeholder. */
+function boxAuditCountDifferences(expected, review) {
+  const diffs = [];
+  expected.forEach(({ section, physical }, index) => {
+    const current = physical.quantity, scanned = review.rows[index].quantity;
+    if (current !== scanned) diffs.push({
+      key: JSON.stringify(["count", section, review.rows[index].row, current, scanned]),
+      index, label: packBoxRowWords(physical), detail: boxCheckSectionLabel(section), current, scanned,
+    });
+  });
+  review.extras.forEach(({ section, name, quantity }, index) => diffs.push({
+    key: JSON.stringify(["extra", section, name, quantity]),
+    extraIndex: index, label: name, detail: boxCheckSectionLabel(section), current: 0, scanned: quantity,
+  }));
+  return diffs;
+}
+
+/** Construct the chosen record from a copy. The scan itself stays available for
+ * rechecking, and every preview and save uses the same section/row identifiers. */
+function boxAuditResult(expected, review, diffs, choices) {
+  const rows = review.rows.map(row => ({ ...row })), extras = [...review.extras];
+  const printings = { ...review.printings };
+  const moves = { missing: [], extra: [] };
+  for (const diff of diffs) {
+    const side = choices.get(diff.key);
+    if ((side !== "current" && side !== "scanned") || (side === "scanned" && diff.disabledReason)) return null;
+    if (diff.currentLines) {
+      printings[diff.name] = side === "current" ? diff.currentLines : diff.scannedLines;
+    } else if (side === "current") {
+      if (diff.extraIndex !== undefined) {
+        const { section, name, quantity } = extras[diff.extraIndex];
+        moves.extra.push({ section, name, kind: "card", quantity });
+        extras[diff.extraIndex] = null;
+      } else {
+        const { section, physical } = expected[diff.index];
+        moves[diff.current > diff.scanned ? "missing" : "extra"].push({
+          ...physical, section, quantity: Math.abs(diff.current - diff.scanned),
+        });
+        rows[diff.index].quantity = diff.current;
+      }
+    }
+  }
+  const selectedExtras = extras.filter(Boolean);
+  const result = packBoxDifferences(expected, rows, selectedExtras);
+  // With no box repair the current printing choices are already on the deck.
+  // During a repair retain_printings needs the explicit choice for freed copies.
+  if (!result.missing.length && !result.extra.length) {
+    for (const diff of diffs) if (diff.currentLines && choices.get(diff.key) === "current") delete printings[diff.name];
+  }
+  return { ...result, rows, extras: selectedExtras, moves,
+    ...(Object.keys(printings).length ? { printings } : {}),
+    printingConflicts: packBoxPrintingConflicts(packBoxPrintingCounts(expected, rows, selectedExtras), printings, "selected"),
+    fixedPrintingConflicts: [],
+  };
+}
+
 function boxRepairCounts(rows) {
   return Array.isArray(rows) && rows.every(row => row && typeof row.name === "string" && Number.isSafeInteger(row.quantity) && row.quantity > 0);
 }
@@ -61,7 +118,7 @@ function boxRepairOffer(deck, evidence, review, options) {
   let preview = null, pending = false, reloadRequired = false;
   const error = el("p", { class: "form-error", role: "alert", tabindex: "-1" }), body = el("div");
   const live = event => options.here() && !pending && !reloadRequired && event?.currentTarget?.isConnected
-    && options.host.contains(event.currentTarget);
+    && (options.host.contains(event.currentTarget) || options.primaryHere(event.currentTarget));
   const busy = value => { pending = value; options.busy(value); draw(); };
   const restoreFocus = (owned, target) => {
     if (owned && target?.isConnected && (!document.activeElement?.isConnected || document.activeElement === document.body)) {
@@ -70,22 +127,13 @@ function boxRepairOffer(deck, evidence, review, options) {
   };
   const requireReload = () => { reloadRequired = true; options.stale?.(); };
   function draw() {
-    const buttons = [];
-    if (!reloadRequired) {
-      if (!preview) buttons.push(el("button", { type: "button", class: "btn btn-secondary box-repair-preview", disabled: pending,
-        text: pending ? "Working out the corrected box…" : "Preview corrected box", onclick: ask }));
-      else buttons.push(el("button", { type: "button", class: "btn btn-primary box-repair-save", disabled: pending,
-        text: pending ? "Saving the corrected box…" : "Save corrected box", onclick: save }),
-      el("button", { type: "button", class: "btn btn-quiet", disabled: pending, text: "Don't correct", onclick: event => {
-        if (!live(event)) return;
-        const owned = document.activeElement === event.currentTarget;
-        preview = null; clear(body); error.textContent = ""; draw();
-        restoreFocus(owned, options.host.querySelector(".box-repair-preview"));
-      } }));
-    }
-    clear(options.host).append(el("h4", { text: "Correct the recorded box" }),
-      el("p", { class: "sub", text: "If the box really holds these cards now, record them as this deck's build, so the cards it reserves match the box. You see the change before anything is saved." }),
-      body, el("div", { class: "actions" }, buttons), error);
+    const primary = preview
+      ? { text: pending ? "Saving the corrected box…" : "Save corrected box", value: "save-box-repair", onclick: save }
+      : { text: pending ? "Working out the corrected box…" : "Preview corrected box", value: "preview-box-repair", onclick: ask };
+    clear(options.host).append(el("h4", { text: "Selected box record" }),
+      el("p", { class: "sub", text: "Preview which cards this box will reserve. Save the corrected contents when they match the physical box." }),
+      body, error);
+    options.setPrimary({ ...primary, kind: "primary", disabled: pending || reloadRequired });
   }
   async function ask(event) {
     if (!live(event)) return;

@@ -6,7 +6,6 @@ bottom line (tests/scan_image.py) and skips wherever that engine isn't there.
 """
 import io
 import json
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -62,8 +61,87 @@ class ReadLinesTests(unittest.TestCase):
         read = scan.read_lines(["LORD OF THE PIT", "Mentor (Whenever t • creature attacks"])
         self.assertEqual(read["sets"], [])
 
+    def test_ocr_can_join_or_split_the_number_and_set_rows(self):
+        for lines in (["C0227 FDN • EN"], ["FDN • EN C 0227"], ["C", "0227", "FDN", "EN"],
+                      ["0227", "C", "F DN • EN"], ["227", "FDN •", "EN Artist"], ["227 FDN • EN"]):
+            with self.subTest(lines=lines):
+                read = scan.read_lines(lines)
+                self.assertEqual((read["sets"], read["numbers"], read["language"]), (["FDN"], ["227"], "en"))
+        self.assertEqual(scan.read_lines(["C 17 • EN Artist"])["numbers"], [])
+        self.assertEqual(scan.read_lines(["C 17 • EN Artist"])["sets"], ["C17"])
+        self.assertEqual(scan.read_lines(["100 damage", "FDN • EN"])["numbers"], [])
+        self.assertEqual(scan.read_lines(["Rules text", "227"])["numbers"], [])
+
+    def test_old_card_number_in_the_copyright_line(self):
+        for footer in ("© 1993-2010 Wizards of the Coast LLC 67/249", "199322007 Wizards ofthe Coast, 67 249"):
+            with self.subTest(footer=footer):
+                self.assertEqual(scan.read_lines([footer])["numbers"], ["67"])
+        self.assertEqual(scan.read_lines(["Create 3 100/100 creatures"])["numbers"], [])
+
+    def test_noisy_tesseract_separators_and_doubled_rarity(self):
+        for line, code in (("FDN «EN JOHAN GRENIER", "FDN"), ("MKM-+EN Artist", "MKM"),
+                           ("NEO*+EN", "NEO")):
+            read = scan.read_lines(["Cc 0544", line])
+            self.assertEqual((read["sets"], read["numbers"], read["foil"]), ([code], ["544"], False))
+
 
 class ProposeTests(unittest.TestCase):
+    def test_language_can_be_lost_when_title_code_and_number_still_agree(self):
+        for footer in (["C 0227", "Artist name", "FDN"], ["C 0227", "FDN •Unreadable"]):
+            answer, first = top(["Llanowar Elves", *footer])
+            self.assertEqual(answer["read"]["sets"], ["FDN"])
+            self.assertEqual(answer["read"]["language"], "")
+            self.assertEqual(first, ("fdn", "227", "name and number"))
+        self.assertEqual(top(["Llanowar Elves", "C 0227", "BADER"])[0]["read"]["sets"], [])
+        self.assertEqual(top(["BADER", "C 0227", "FDN"])[0]["read"]["sets"], [])
+
+    def test_a_numbered_printing_can_confirm_its_title_despite_an_ocr_artifact(self):
+        for title in ("Llanowar Elves Le", "Llanowar Elves Elves 3.) 3@"):
+            with mock.patch.object(cards, "close_names", side_effect=AssertionError("footer and whole name agree")):
+                answer, first = top(["o>", title, "C 0227", "FDN • EN"])
+            self.assertEqual(first, ("fdn", "227", "name and number"))
+            self.assertFalse(answer["read"]["name_exact"])
+            self.assertFalse(answer["read"]["name_direct"])
+        answer, first = top(["Elvish Mystic", "Llanowar Elves Le", "C 0227", "FDN • EN"])
+        self.assertEqual(first, ("fdn", "227", "number"))
+        self.assertEqual(answer["read"]["name"], "Elvish Mystic")
+        for lines in (["Elvish Mystic"], ["?", "Elvish Mystic"], ["Elvish Mystic {G}"]):
+            self.assertTrue(scan.propose(lines)["read"]["name_direct"])
+
+    def test_the_list_reprints_and_their_original_share_the_printed_footer(self):
+        printing = cards.printing
+        reprint = {**printing("fdn", "227"), "set": "plst", "collector_number": "FDN-227"}
+        def lookup(code, number):
+            return reprint if (code, number) == ("plst", "FDN-227") else printing(code, number)
+        with mock.patch.object(cards, "printing", side_effect=lookup):
+            for lines in (["C 0227", "FDN • EN"], ["C 0227"]):
+                answer, _ = top(["Llanowar Elves", *lines])
+                same_footer = [(p["set"], p["collector_number"]) for p in answer["proposals"] if p["how"] == "name and number"]
+                self.assertEqual(same_footer, [("fdn", "227"), ("plst", "FDN-227")])
+                self.assertIn("The List", answer["message"])
+
+    def test_mana_symbols_beside_the_title_do_not_need_fuzzy_matching(self):
+        with mock.patch.object(cards, "close_names", side_effect=AssertionError("expected an exact title")):
+            answer, first = top(["Llanowar Elves {G}", "R0227 FDN • EN"])
+        self.assertTrue(answer["read"]["name_exact"])
+        self.assertEqual(first, ("fdn", "227", "name and number"))
+
+    def test_a_set_without_the_number_ranks_all_its_printings_for_review(self):
+        printings = [{"name": "Llanowar Elves", "set": code, "collector_number": str(i)}
+                     for i, code in enumerate(["abc"] * (scan.MAX_NAME_ONLY + 1) + ["fdn", "fdn"])]
+        with mock.patch.object(cards, "printings", return_value=printings):
+            answer, _ = top(["Llanowar Elves", "FDN • EN"])
+        self.assertEqual([p["set"] for p in answer["proposals"][:2]], ["fdn", "fdn"])
+        self.assertTrue(all(p["how"] == "name" for p in answer["proposals"]))
+
+    def test_copyright_year_ranks_equal_numbers_without_choosing_the_set(self):
+        printings = [{"name": "Llanowar Elves", "set": code, "collector_number": "314", "released_at": date}
+                     for code, date in (("abc", "2019-01-01"), ("m19", "2018-07-13"))]
+        with mock.patch.object(cards, "printings", return_value=printings):
+            answer, first = top(["Llanowar Elves", "© 1993-2018 Wizards of the Coast, 314/280"])
+        self.assertEqual(first, ("m19", "314", "name and number"))
+        self.assertEqual([p["how"] for p in answer["proposals"]], ["name and number", "name and number"])
+
     def test_name_and_bottom_line_agree(self):
         answer, first = top(["Llanowar Elves", "Creature — Elf Druid", "{T}: Add {G}.", "0227 c",
                              "FDN • EN Artist", "1/1"])
@@ -152,41 +230,17 @@ class EngineTests(unittest.TestCase):
         self.photo = Path(self.folder.name) / "card.png"
         self.photo.write_bytes(scan_image.png(["R 0227", "FDN EN"]))
 
-    def test_windows_engine_gets_the_path_in_its_environment(self):
-        done = subprocess.CompletedProcess([], 0, stdout="﻿R 0227\r\nFDN • EN\r\n\r\n".encode("utf-8"),
-                                           stderr=b"")
+    def test_windows_worker_receives_the_photo_and_timeout(self):
         with mock.patch.object(scan, "_powershell", return_value="powershell.exe"), \
-                mock.patch.object(scan.subprocess, "run", return_value=done) as run:
-            self.assertEqual(scan.windows_ocr(self.photo), ["R 0227", "FDN • EN"])
-        command, kwargs = run.call_args
-        self.assertIn("-EncodedCommand", command[0])
-        self.assertEqual(kwargs["env"]["DECKLAB_SCAN_IMAGE"], str(self.photo.resolve()))
-        self.assertEqual(kwargs["timeout"], scan.OCR_TIMEOUT)
+                mock.patch.object(scan.scan_windows.worker, "read", return_value=["R 0227", "FDN EN"]) as read:
+            self.assertEqual(scan.windows_ocr(self.photo), ["R 0227", "FDN EN"])
+        read.assert_called_once_with("powershell.exe", self.photo, scan.OCR_TIMEOUT)
 
-    def test_failures_are_plain_messages(self):
+    def test_windows_worker_failure_uses_the_normal_ocr_fallback(self):
         with mock.patch.object(scan, "_powershell", return_value="powershell.exe"), \
-                mock.patch.object(scan.subprocess, "run", side_effect=subprocess.TimeoutExpired("x", 1)):
+                mock.patch.object(scan.scan_windows.worker, "read",
+                                  side_effect=scan.scan_windows.WorkerError("Reading the photo took too long.")):
             with self.assertRaisesRegex(scan.OcrUnavailable, "too long"):
-                scan.windows_ocr(self.photo)
-        failed = subprocess.CompletedProcess([], 3, stdout=b"", stderr=b"no OCR language installed\n")
-        with mock.patch.object(scan, "_powershell", return_value="powershell.exe"), \
-                mock.patch.object(scan.subprocess, "run", return_value=failed):
-            with self.assertRaisesRegex(scan.OcrUnavailable, "no OCR language installed"):
-                scan.windows_ocr(self.photo)
-        # PowerShell's CLIXML error records are never shown, only the plain line before them.
-        clixml = (b"#< CLIXML\r\nit isn't a picture Windows can open (JPEG or PNG)\r\n"
-                  b'<Objs Version="1.1.0.1"><S S="Error">Exception calling "Wait"</S></Objs>\r\n')
-        failed = subprocess.CompletedProcess([], 5, stdout=b"", stderr=clixml)
-        with mock.patch.object(scan, "_powershell", return_value="powershell.exe"), \
-                mock.patch.object(scan.subprocess, "run", return_value=failed):
-            with self.assertRaises(scan.OcrUnavailable) as caught:
-                scan.windows_ocr(self.photo)
-        self.assertEqual(str(caught.exception),
-                         "The OCR engine couldn't read the photo: it isn't a picture Windows can open (JPEG or PNG).")
-        only_xml = subprocess.CompletedProcess([], 1, stdout=b"", stderr=b"#< CLIXML\r\n<Objs><S/></Objs>\r\n")
-        with mock.patch.object(scan, "_powershell", return_value="powershell.exe"), \
-                mock.patch.object(scan.subprocess, "run", return_value=only_xml):
-            with self.assertRaisesRegex(scan.OcrUnavailable, r"^The OCR engine couldn't read the photo\.$"):
                 scan.windows_ocr(self.photo)
 
     @unittest.skipUnless(sys.platform == "win32", "Windows' OCR engine is only on Windows")
@@ -238,6 +292,9 @@ class EngineTests(unittest.TestCase):
         except scan.OcrUnavailable as e:
             self.skipTest(f"Windows OCR isn't usable here: {e}")
         self.assertEqual(top(lines)[1][:2], ("fdn", "227"))
+        # Windows' decoder can retain a file handle even after stream.Dispose(). The worker
+        # stays alive between scans; the caller must immediately be able to replace the photo.
+        self.photo.write_bytes(b"")
 
 
 if __name__ == "__main__":

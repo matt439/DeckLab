@@ -24,6 +24,8 @@ Each profile is a dict:
 - collector: derived from the complete roster. The sole home profile, a unique
   home admin, or the unique legacy first player manages the home collection.
   A profile with a personal space manages its own collection;
+- shared_audits: true on a second household account when the roster has a
+  resolved home collector. This derived permission is never read from config;
 - plays_as: optional legacy first/second player marker (user/wife or either).
   It is used only to identify the collector on older multi-account installs;
 - emails: the lowercase addresses Cloudflare Access may sign for this
@@ -214,6 +216,8 @@ def parse_with_diagnostics(listed, access=False):
     collector = None if home_incomplete else home_collector(out)
     for profile in out:
         profile["collector"] = profile["space"] != HOME or profile is collector
+        if collector is not None and profile["space"] == HOME and profile is not collector:
+            profile["shared_audits"] = True
     return out, issues
 
 

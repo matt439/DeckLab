@@ -3,12 +3,13 @@ the phone's top bar and bottom tab bar with its More sheet, the shopping badge, 
 choice. core.js's routes table (ROUTES) says what each page is called, where it sits and who sees it.
 
   From 1000 px (the lab, and a phone on its side): a sticky 56 px top bar: the logo, round nav pills
-  Decks · Collection · Shopping (a count of deliveries waiting) ·
+  Decks · Collection · Audit (own-space participants) · Shopping (a count of deliveries waiting) ·
   More ▾ (the rest), the page's section marked with aria-current on --accent-soft; a slot for the run activity (#shell-status: Forge's
   turning ring while a run plays), the global search (#global-search, global-search.js: E11-S31), then the avatar.
   Under 1000 px (casual: the phone, and the iPad in portrait; design/visual-design.md section 6 decision 5):
   a 56 px header (the way back, or the logo; the page's title once its heading has scrolled away; the run
-  activity; the avatar) and a tab bar fixed to the bottom (Decks, Collection, Shopping, More) above the safe-area inset, under every page's own bar. More opens a sheet with the rest.
+  activity; the avatar) and a tab bar fixed to the bottom with the same destinations above the safe-area inset,
+  under every page's own bar. More opens a sheet with the rest.
   The avatar menu: Theme (Auto, Light, Dark), Switch person and "This is my device" (on the home network
   only: over the tunnel the login is the person), and Administration for an admin.
 
@@ -25,6 +26,7 @@ chosen, syncShell() on every route and hideShell() on the "Who are you?" screen.
 const ICONS = {
   decks: "M8 3h10a2 2 0 0 1 2 2v13M6 6h9a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z",
   collection: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
+  scan: "M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4m0-4h18M8 8h8m-8 8h8",
   shopping: "M5 8h14l-1.2 11.1a2 2 0 0 1-2 1.9H8.2a2 2 0 0 1-2-1.9zM9 8V7a3 3 0 0 1 6 0v1",
   pod: "M7 7h10v10H7zM10 3h4m-4 18h4M3 10v4m18-4v4",
   tokens: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",

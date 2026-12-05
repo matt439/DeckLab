@@ -1,5 +1,19 @@
 # Deck Lab: history
 
+## Shared household audits and per-card choices (2026-12-05)
+
+Either household player can sign in, open **Audit**, and count a household deck box or storage section. Personal collectors use their own space. Each save records the signed-in profile. Adding new acquisitions, editing the planned deck list and managing packing still use their existing permissions.
+
+Each difference shows the current and observed values side by side. Keep the current value for one card or printing and accept the scan for another. Deck review combines those choices into a physical box preview. Storage review shows how an accepted loose count will change the total owned and keeps the original observation when the decision is saved. An undecided storage difference remains available under **Saved differences**. [Audit guide](README.md#scan-to-audit-a-deck-or-storage-section)
+
+## Scan a deck box or storage section from Audit (2026-12-05)
+
+**Audit** is a main navigation tab on phones and computers. Choose the physical box or storage section there, or use **Audit box** on a deck. Live capture gives an immediate cue to move the card, keeps reading while the next card is presented, and reports the card and printing it counted or asks for a check. The scan reads the title and collector details and can use cached card illustrations to help distinguish printings.
+
+Use **Recount differences** to revisit just the affected rows. A deck review shows which cards to move between sections, find or remove. It can also preview a corrected box record. Storage audits keep the observed count separate from collection quantities.
+
+**Scan new copies** previews the increase to each printing already owned and any changes to condition, language or notes. **Review or undo a scan-to-add batch** on the Audit page opens the saved imports in Activity. [Household scanning guide](README.md#scan-to-audit-a-deck-or-storage-section)
+
 ## Phone review at 393 and 320 CSS pixels (2026-12-04)
 
 The deck library puts Filter beside the title search when space allows. Deck headers keep Edit, Review and Test together, omit routine list sizes and retain unusual totals and sideboards. On the Cards tab, the availability filters and display controls share one row when they fit. Availability summaries lead with the quantity, and the card viewer lists each deck’s use on a separate line.

@@ -42,6 +42,33 @@ class CollectionScanUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
+    def test_photo_capture_and_read_have_separate_cues_and_can_be_muted(self):
+        self.run_js("""
+          const tones = [];
+          window.AudioContext = class {
+            state = 'running'; currentTime = 0;
+            createOscillator() { return {frequency:{},connect(){},disconnect(){},
+              start(){tones.push(this.frequency.value);}, stop(){this.onended();}}; }
+            createGain() {return {gain:{setValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){},disconnect(){}};}
+            close() { return Promise.resolve(); }
+          };
+          const ctx = openScanSheet(draw());
+          let answer;
+          apiWrite = () => new Promise(resolve => { answer=resolve; });
+          await shoot(ctx);
+          assert(ctx.feedback.element.textContent.includes('Photo 1 captured'));
+          same(tones, [560]);
+          answer(ELVES); await flush();
+          assert(ctx.feedback.element.textContent.includes('Staged to add · Photo 1 · Llanowar Elves (FDN 227)'));
+          same(tones, [560,880]);
+          const sound = ctx.feedback.element.querySelector('input');
+          sound.checked=false; sound.fire('change');
+          apiWrite=async()=>GHALTA;
+          await shoot(ctx);
+          assert(ctx.feedback.element.textContent.includes('Check this card · Photo 2'));
+          same(tones, [560,880]);
+        """)
+
     def test_hand_count_picks_only_unlisted_paper_finishes_and_preserves_edits(self):
         self.run_js("""
           draw();

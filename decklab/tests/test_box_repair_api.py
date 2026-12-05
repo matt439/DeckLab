@@ -290,7 +290,7 @@ class BoxRepairApiTests(BoxRepairCase):
         self.assertIn("take the deck apart", self.refused_repair(400, empty).message)
         self.assertEqual(self.record().text, before)
 
-    def test_stale_deck_and_reader_without_edit_refuse(self):
+    def test_home_auditor_reconciles_the_current_box_and_stale_reviews_are_refused(self):
         body = self.found(self.payload(), "Deck", ELF, 3)
         self.write("decks/casual/a.md", self.record().text.replace("# A\n", "# Renamed A\n", 1))
         self.refused_repair(409, body)
@@ -299,7 +299,12 @@ class BoxRepairApiTests(BoxRepairCase):
         self.write_parsed(deck)
         body = self.found(self.payload(), "Deck", ELF, 3)
         with access.using({"profile": "user1", "email": "user1@example.com", "remote": True}):
-            self.refused_repair(403, body, profile="user1")
+            preview = self.repair(body, profile="user1")
+            saved = self.repair(body, profile="user1", confirm=True, result_sha256=preview["result_sha256"])
+            self.assertTrue(saved["saved"])
+            self.assertEqual(self.held()[ELF], 3)
+            self.assertEqual(self.parsed().target["Deck"][0].quantity, 4)
+            self.refused_repair(409, body, profile="user1", confirm=True, result_sha256=preview["result_sha256"])
 
     def test_extra_card_named_like_an_installed_stand_in_refuses_without_writes(self):
         deck = self.parsed()

@@ -155,6 +155,20 @@ class GoldenPackingTests(unittest.TestCase):
         self.assertNotIn("box_check", plan["decks"][0])
         self.assertNotIn("box_check_cards", plan)
 
+    def test_only_unrecorded_single_printing_offers_for_the_physical_box_are_additive(self):
+        option = {"set": "abc", "collector_number": "1", "finish": "nonfoil", "label": "ABC 1",
+                  "set_name": "", "recorded": 0, "free": 2}
+        offer = {"held": 2, "recorded": 0, "options": [option]}
+        for offers, additive in [({"Opt": offer}, True), ({"Opt": {**offer, "options": []}}, True),
+                                 ({"Wrong card": offer}, False), ({"Opt": {**offer, "held": 1}}, False),
+                                 ({"Opt": {**offer, "recorded": 1}}, False),
+                                 ({"Opt": {**offer, "options": [option, option]}}, False),
+                                 ({"Opt": {**offer, "options": [{**option, "recorded": 1}]}}, False)]:
+            with self.subTest(offers=offers):
+                participant = box_participant(printings={}, audit_printings=offers)
+                actual = golden_packing.normalise({"assembly": {"a": {"decks": [participant]}}})
+                self.assertEqual("box_check" not in actual["assembly"]["a"]["decks"][0], additive)
+
     def test_art_map_with_wrong_names_unknown_facts_or_shape_remains_comparable(self):
         for art in (None, [], {"Forest": box_art(name="Forest")}, {"Opt": None},
                     {"Opt": box_art(name="Forest")}, {"Opt": box_art(quantity=3)},

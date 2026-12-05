@@ -49,14 +49,19 @@ async function readImportFile(file) {
 /** Review either an uploaded collection file or the rows just captured in the scan sheet. */
 function openImportSheet(cv, scanned = null) {
   if (!colActive(cv) || cv.busy || !cv.editable) return null;
-  const title = scanned ? "Review scanned cards" : `Import cards into ${colWhose(cv.space)}`;
+  const title = scanned ? "Add scanned copies to the collection?" : `Import cards into ${colWhose(cv.space)}`;
   const sheet = colOpenSheet(title, { wide: true });
   const ctx = { cv, sheet, scanned, preview: null, busy: false, seq: 0 };
   sheet.beforeDismiss = () => !ctx.busy;
   ctx.message = el("div", { class: "col-sheet-message", role: "status", "aria-live": "polite" });
   ctx.area = el("div", { class: "col-import-preview" });
   if (scanned) {
-    sheet.body.append(ctx.message, ctx.area);
+    const audits = el("button", {type: "button", class: "btn", text: "Open audits", onclick: () => {
+      if (colImportHere(ctx) && !ctx.busy) sheet.discardScanThen?.(() => { location.hash = "#/audit"; });
+    }});
+    sheet.body.append(el("div", {class: "box box-info"}, el("p", {text:
+      "Scan to add increases the quantity you own. To check cards already in a deck or storage section, open an audit."}), audits),
+      ctx.message, ctx.area);
     return ctx;
   }
   const input = el("input", { id: `col-file-${sheet.heading.id}`, type: "file", accept: ".csv,.txt,text/csv,text/plain",
@@ -104,13 +109,15 @@ async function previewImport(ctx, filename, text, scanStartedAt = null, previous
   const focused = document.activeElement;
   ctx.source = { filename, text, scanStartedAt };
   ctx.preview = null;
+  ctx.confirmExisting = null;
   ctx.groupReview = null;
   clear(ctx.area);
   clear(ctx.message).append(loadingBox(previousRepeats ? "Checking import history…" :
     ctx.scanned ? "Checking scanned cards…" : `Reading ${filename}…`));
   sheetActions(ctx.sheet, [colImportBack(ctx)]);
   try {
-    const preview = await apiWrite("/api/collection/import/preview", { space: cv.space, filename, text });
+    const preview = await apiWrite("/api/collection/import/preview", {space: cv.space, filename, text,
+      ...(ctx.scanned ? {scanned: true} : {})});
     if (seq !== ctx.seq || !colImportHere(ctx)) return;
     if (!preview?.token || !preview.sha256 || !preview.adds || !Array.isArray(preview.rows) || !Array.isArray(preview.problems)) {
       throw new Error("Deck Lab didn't receive a complete import preview. Preview the file again.");
@@ -169,6 +176,7 @@ function colImportBack(ctx) {
 
 function drawImportPreview(ctx) {
   const p = ctx.preview;
+  if (ctx.scanned) return drawScannedAdditions(ctx, p);
   if (colImportHasGroups(p)) return drawImportGroups(ctx);
   ctx.groupReview = null;
   const problems = p.problems || [];
@@ -180,14 +188,12 @@ function drawImportPreview(ctx) {
   clear(ctx.area);
   add(ctx.area, [
     colRepeatImportWarning(p.repeat_imports),
-    el("p", { class: "col-import-summary" }, ctx.scanned ? `${count} to ${colWhose(ctx.cv.space)}.`
-      : `${p.format ? `Read as ${p.format}. ` : ""}${count}, in ${plural(adds.rows || 0, "row")}.`,
+    el("p", { class: "col-import-summary" }, `${p.format ? `Read as ${p.format}. ` : ""}${count}, in ${plural(adds.rows || 0, "row")}.`,
       p.dropped_basics ? ` ${plural(p.dropped_basics, "plain basic land")} left out (they aren't recorded).` : ""),
     problems.length ? el("div", { class: "box box-warn col-import-problems" },
       el("h3", { text: `${plural(problems.length, "problem")}` }),
       el("ul", {}, problems.map((x) => el("li", { text: x.line ? `Line ${x.line}: ${x.message}` : x.message })))) : null,
-    rows.length ? colImportPreviewTable(rows.map(row => ({row, line: row.line, problem: bad.get(row.line) ?? null})),
-      !ctx.scanned || problems.length > 0) : null]);
+    rows.length ? colImportPreviewTable(rows.map(row => ({row, line: row.line, problem: bad.get(row.line) ?? null}))) : null]);
   const cards = adds.cards || 0;
   const actions = [colImportBack(ctx)];
   if (cards > 0 && !problems.length) {
@@ -195,14 +201,56 @@ function drawImportPreview(ctx) {
   } else if (cards > 0) {
     actions.push({ text: `Skip ${plural(skip, "row")} with problems and import ${plural(cards, "card")}`, kind: "primary",
       value: "import", onclick: () => applyImport(ctx, true) });
-    ctx.area.append(el("p", { class: "sub", text: ctx.scanned ? "Or go back to the scanned list to fix them and import every card."
-      : "Or fix the file and choose it again to import every row." }));
+    ctx.area.append(el("p", {class: "sub", text: "Or fix the file and choose it again to import every row."}));
   } else {
-    ctx.area.append(emptyBox(ctx.scanned ? "There are no scanned cards to add." : "There's nothing in this file to add.",
+    ctx.area.append(emptyBox("There's nothing in this file to add.",
       ctx.input ? el("button", { type: "button", class: "btn", text: "Choose another file",
         onclick: () => { if (!ctx.busy && !ctx.sheet.closed) ctx.input.click(); } }) : null));
   }
   sheetActions(ctx.sheet, actions);
+}
+
+function drawScannedAdditions(ctx, p) {
+  const count = p.adds.cards, changes = p.scan_changes;
+  const ready = Array.isArray(changes) && changes.length === p.adds.rows && changes.every(row =>
+    row && Number.isSafeInteger(row.before_quantity) && row.before_quantity >= 0
+      && Number.isSafeInteger(row.after_quantity) && row.after_quantity > row.before_quantity && Array.isArray(row.changed_fields))
+    && changes.reduce((n, row) => n + row.after_quantity - row.before_quantity, 0) === count;
+  const back = colImportBack(ctx);
+  ctx.confirmExisting = null;
+  clear(ctx.area);
+  if (!ready) {
+    ctx.area.append(el("p", {class: "box box-warn", text: "The collection changes could not be checked. Please go back to the scanned list or preview again."}));
+    sheetActions(ctx.sheet, [back, colImportRetry(ctx)]);
+    return;
+  }
+  const overlap = changes.filter(row => row.before_quantity > 0);
+  const extra = overlap.reduce((n, row) => n + row.after_quantity - row.before_quantity, 0);
+  add(ctx.area, [colRepeatImportWarning(p.repeat_imports), el("p", {class: "col-import-summary", text:
+    `${plural(count, "copy", "copies")} to add to ${colWhose(ctx.cv.space)}.`
+    + (p.dropped_basics ? ` ${plural(p.dropped_basics, "plain basic land")} left out.` : "")}),
+    p.problems.length ? el("div", {class: "box box-warn"}, el("p", {text:
+      "These rows cannot be added. You can go back to the scanned list to fix them."}),
+      el("ul", {}, p.problems.map(issue => el("li", {text: issue.message})))) : null,
+    changes.length ? el("ul", {class: "col-import-source-list", "aria-label": "Owned quantities after adding"}, changes.map(row =>
+      el("li", {}, el("strong", {text: row.name}), el("span", {text: colImportPrinting(row)}),
+        el("span", {text: `${row.before_quantity} owned → ${row.after_quantity} after adding`}),
+        row.changed_fields.length ? el("small", {text: `Adding these copies also changes the recorded ${row.changed_fields.join(", ")}.`}) : null))) : null]);
+  const actions = () => sheetActions(ctx.sheet, [back, count ? {
+    text: (p.problems.length ? `Skip ${plural(p.problems.length, "problem row")} and add ` : "Add ")
+      + `${plural(count, "copy", "copies")} to collection`,
+    kind: "primary", value: "import", disabled: !!overlap.length && !ctx.confirmExisting?.checked,
+    onclick: () => applyImport(ctx, !!p.problems.length)
+  } : null]);
+  if (overlap.length) {
+    const confirm = ctx.confirmExisting = el("input", {type: "checkbox", onchange: () => {
+      if (colImportHere(ctx) && !ctx.busy && ctx.preview === p) actions();
+    }});
+    ctx.area.append(el("div", {class: "box box-warn"},
+      el("p", {text: `${plural(extra, "scanned copy", "scanned copies")} will increase quantities for ${plural(overlap.length, "printing")} you already own.`}),
+      el("label", {class: "choice"}, confirm, "These are additional physical copies.")));
+  }
+  actions();
 }
 
 /** Only the successful import knows how many physical copies were saved. The scan's clock
@@ -220,11 +268,13 @@ function colScanImportRate(startedAt, answer) {
 async function applyImport(ctx, skipProblems) {
   const cv = ctx.cv;
   if (ctx.busy || !ctx.preview?.sha256 || !colImportHere(ctx)) return;
-  const groups = colImportGroupRequest(ctx);
+  if (ctx.scanned && (!ctx.sheet.foot.querySelector('[data-action="import"]') || ctx.confirmExisting && !ctx.confirmExisting.checked)) return;
+  const groups = ctx.scanned ? null : colImportGroupRequest(ctx);
   if (groups?.blocked) return;
   const reviewed = ctx.preview, selection = ctx.seq;
   const here = () => colImportHere(ctx) && selection === ctx.seq && ctx.preview === reviewed;
   const body = { space: cv.space, token: reviewed.token, sha256: reviewed.sha256 };
+  if (ctx.confirmExisting?.checked) body.confirm_existing = true;
   if (groups) body.skip_groups = groups.ids;
   else if (skipProblems) body.skip_problems = true;
   const controls = [...ctx.sheet.foot.querySelectorAll("button"), ctx.sheet.dialog.querySelector(".sheet-close"), ctx.input]
@@ -272,6 +322,6 @@ async function applyImport(ctx, skipProblems) {
   const words = `Imported ${plural(added.cards, "card")} (${plural(added.rows, "row")}).`
     + (answer.skipped ? ` ${plural(answer.skipped, "row")} with problems skipped.` : "")
     + colImportExcludedWords(answer) + colScanImportRate(ctx.source?.scanStartedAt, answer);
-  if (current && !document.querySelector("dialog[open]")) colReload(cv, words, colFilingSnapshot(answer, cv), true);
+  if (current && !document.querySelector("dialog[open]")) colReload(cv, words, colFilingSnapshot(answer, cv), true, !!ctx.scanned);
   else if (state.profile?.id === cv.profile) toast(words);
 }

@@ -37,8 +37,8 @@ def _config_profiles(emails=False):
         raise ApiError(503, "Member settings need local recovery. Run python -m decklab.db sync-profiles on the PC.") from None
     except (OSError, ValueError) as e:
         raise ApiError(500, f"decklab/config.json can't be read: {_public(e)}") from None
-    keys = ("id", "name", "plays_as", "role", "space", "collector") + (("emails",) if emails else ())
-    return [{k: p[k] for k in keys} for p in listed]
+    keys = ("id", "name", "plays_as", "role", "space", "collector", "shared_audits") + (("emails",) if emails else ())
+    return [{k: p[k] for k in keys if k in p} for p in listed]
 
 
 def profiles():

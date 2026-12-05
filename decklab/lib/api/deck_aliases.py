@@ -4,7 +4,7 @@ Source paths, captured games and saved simulation provenance keep the id they
 originally named. These helpers decorate responses only after normal visibility
 checks and refuse an alias write before it can turn into a canonical save.
 """
-from decklab.lib import decks, inventory
+from decklab.lib import decks, inventory, spaces
 
 from . import guard
 from .common import ApiError
@@ -56,7 +56,7 @@ def reject_alias(deck_id, profile=False, *, action="deck.edit", kit=False):
         target = retired_record(current)[4]
     else:
         target = summary
-    guard.require(profile, action, target)
+    guard.require(profile, action, spaces.space_of(current) if action == "cards.audit" else target)
     if kit:
         guard.require_kit_choice(profile, target, {})
     raise ApiError(409, "This deck was renamed. Reload its current page before making changes.",
@@ -64,7 +64,7 @@ def reject_alias(deck_id, profile=False, *, action="deck.edit", kit=False):
                    conflict={"reason": "renamed", "canonical_id": current})
 
 
-def after_refusal(deck_id, profile, *, kit=False):
+def after_refusal(deck_id, profile, *, action="deck.edit", kit=False):
     """An actionable rename refusal when the deck moved during a failed write.
 
     Reload independently of the request's earlier pinned snapshot. Recheck the
@@ -74,7 +74,7 @@ def after_refusal(deck_id, profile, *, kit=False):
     try:
         snapshot = inventory.backend().load()
         with inventory.pinned(snapshot):
-            reject_alias(deck_id, profile, kit=kit)
+            reject_alias(deck_id, profile, action=action, kit=kit)
     except ApiError as error:
         return error
     except (inventory.StateError, OSError, RuntimeError, ValueError):

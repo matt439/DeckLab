@@ -86,7 +86,7 @@ class LibraryBoxChecksUiTests(_Shelf):
           assert(main.textContent.includes("Box check filters apply to this collection's built decks"));assert(!main.textContent.includes('No metadata (unrecorded)'));
         ''')
 
-    def test_collector_sees_check_dates_for_all_home_decks_regardless_of_former_player(self):
+    def test_household_auditors_see_check_dates_for_all_home_decks(self):
         self.run_js(r"""
           const first=checked('casual/first','First','2026-01-01',{player:'user'});
           const second=checked('casual/second','Second','2026-01-01',{player:'wife'});
@@ -95,8 +95,8 @@ class LibraryBoxChecksUiTests(_Shelf):
           as('matt',MAY.admin);
           same(visible(filter,source),['First','Second']);
           as('user1',MAY.user1);
-          assert.equal(libBoxCheckRecord(second),null);
-          same(visible(filter,source),[]);
+          assert.equal(libBoxCheckRecord(second).checked_on,'2026-01-01');
+          same(visible(filter,source),['First','Second']);
         """)
 
     def test_box_check_filters_apply_only_to_the_collectors_own_space(self):

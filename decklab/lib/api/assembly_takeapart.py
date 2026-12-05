@@ -74,7 +74,7 @@ def project(deck, stored, kit, profile=False):
     if deck is None or stored is None or deck.kind not in decks.KINDS or deck.status != "built":
         return None
     profile = guard.viewer() if profile is False else profile
-    if not guard.allowed(profile, "collection.edit", deck.space):
+    if not guard.allowed(profile, "cards.audit", deck.space):
         return None
     editable = guard.allowed(profile, "deck.edit", deck)
     denied = None if editable else "You cannot change this deck."

@@ -963,6 +963,13 @@ def image_source(p, size):
     return url.replace(folder, "/" + size.removesuffix("-back") + "/", 1)
 
 
+def image_cache_path(set_code, collector_number, size):
+    """Expected cache location, without looking up or downloading an image."""
+    if size not in IMAGE_SIZES:
+        raise ValueError(f"size must be one of {IMAGE_SIZES}, not {size!r}")
+    return IMAGES_DIR / size / _safe_part(set_code) / (_safe_part(collector_number) + ".jpg")
+
+
 def image_path(set_code, collector_number, size="normal"):
     """Local path of a printing's image (small/normal/large/art_crop, optionally -back), downloaded
     from Scryfall the first time. None when Scryfall has no image; KeyError for an
@@ -975,7 +982,7 @@ def image_path(set_code, collector_number, size="normal"):
     url = image_source(p, size)
     if not url:
         return None
-    path = IMAGES_DIR / size / _safe_part(p["set"]) / (_safe_part(p["collector_number"]) + ".jpg")
+    path = image_cache_path(p["set"], p["collector_number"], size)
     with _image_locks_lock:
         lock = _image_locks.setdefault(path, threading.Lock())
     with lock:

@@ -427,20 +427,23 @@ class PgStore:
 
     @contextmanager
     def _change(self, c, actor, message, reason=None, *, profile_ids=(), space_ids=(), orphan_profile_ids=(),
-                isolation=None):
+                isolation=None, exclusive_inventory=False):
         """conn.change() for one write, yielding (cursor, change set id); inside a batch, a
         savepoint in the batch's change set instead (actor, message and reason are the
         batch's then). Admission remains held until that transaction commits.
         An explicit isolation is only valid for an independent change."""
         batch = self._batch()
-        if batch is not None and isolation is not None:
-            raise ValueError("an explicit transaction isolation cannot be used inside a batch")
+        if batch is not None and (isolation is not None or exclusive_inventory):
+            raise ValueError("an independent inventory claim or isolation cannot be used inside a batch")
         from decklab.db import space_members
         if batch is None:
             options = {"isolation": isolation} if isolation is not None else {}
             with db.change(actor.id, actor.source, message, reason, conn=c, via=actor.via, **options) as out:
+                if exclusive_inventory:
+                    from decklab.lib.inventory.pg import _take_lock
+                    _take_lock(out[0])
                 space_members.admit(out[0], profile_ids=profile_ids, space_ids=space_ids, actor=actor,
-                                    orphan_profile_ids=orphan_profile_ids)
+                                    orphan_profile_ids=orphan_profile_ids, lock=not exclusive_inventory)
                 yield out
         else:
             with c.transaction():
@@ -918,9 +921,11 @@ class PgStore:
         from . import pg_collection_audits
         return pg_collection_audits.get(self, space)
 
-    def collection_audit_record(self, space, section_id, expected_revision, review, actor, message):
+    def collection_audit_record(self, space, section_id, expected_revision, review, actor, message,
+                                *, reconcile=False, resolve_saved=False):
         from . import pg_collection_audits
-        return pg_collection_audits.put(self, space, section_id, expected_revision, review, actor, message)
+        return pg_collection_audits.put(self, space, section_id, expected_revision, review, actor, message,
+                                        reconcile=reconcile, resolve_saved=resolve_saved)
 
     # ------------------------------------------------------------------ the simulations mode
 

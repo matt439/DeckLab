@@ -55,24 +55,24 @@ class FeatureUiTests(unittest.TestCase):
 
     def test_library_filter_and_feature_routes_are_reachable(self):
         self.run_js("""
-          clear(main); state.profile = {id:'matt',name:'Matt',plays_as:'user'}; state.profiles=[state.profile];
+          clear(main); state.profile = {id:'matt',name:'Matt',plays_as:'user',collector:true}; state.profiles=[state.profile];
           drawLibrary({warnings:[],halves:[],decks:[]},libraryFilters(new URLSearchParams('readiness=ready')));
           // The nine-button row is gone: the shell's nav (core.js's ROUTES) has every page, under one name each.
           for(const name of ['Accessories','Plan decks','Played games','Activity']) assert(!main.textContent.includes(name), name);
           same([...navRoutes('main'), ...navRoutes('more')].map(r => r.label),
-            ['Decks','Collection','Shopping','Wishlist','Changes & undo','Help']);
+            ['Decks','Collection','Audit','Shopping','Wishlist','Changes & undo','Help']);
           assert.equal(main.querySelector('#filter-readiness').value,'ready');
           let seen=[];
           showCollection=()=>seen.push('collection'); showAssembly=()=>seen.push('assembly');
           showHistory=()=>seen.push('history'); showReceipt=()=>seen.push('receipt');
           showAccessories=()=>seen.push('accessories'); showTokens=()=>seen.push('tokens');
-          showActivity=()=>seen.push('activity');
+          showActivity=()=>seen.push('activity'); showCardAudits=()=>seen.push('audit');
           editor=null;
-          for(const hash of ['#/collection','#/assembly','#/history?id=casual/a','#/receipt?order=a',
+          for(const hash of ['#/collection','#/audit','#/assembly','#/history?id=casual/a','#/receipt?order=a',
                              '#/accessories','#/tokens','#/activity']) {
             location.hash=hash; route();
           }
-          same(seen,['collection','assembly','history','receipt','accessories','tokens','activity']);
+          same(seen,['collection','audit','assembly','history','receipt','accessories','tokens','activity']);
           const replaced=[]; history.replaceState=(s,t,url)=>replaced.push(url);
           showLibrary=(params)=>seen.push(params.get('sort'));
           location.hash='#/testing?view=popular'; route();

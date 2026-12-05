@@ -527,7 +527,9 @@ class MemoryStore:
             return {"ready": self.collection_audits_ready,
                     "sections": {key: self._collection_audit_view(row) for key, row in sections.items()}}
 
-    def collection_audit_record(self, space, section_id, expected_revision, review, actor, message):
+    def collection_audit_record(self, space, section_id, expected_revision, review, actor, message,
+                                *, reconcile=False, resolve_saved=False):
+        from contextlib import ExitStack
         from decklab.lib import inventory, storage_setting
         from . import collection_audits as audit, space_storage
 
@@ -535,22 +537,34 @@ class MemoryStore:
         section_id = audit.section_key(section_id)
         expected_revision = audit.expectation(expected_revision)
         _, message, _ = rules.check_write(actor, message)
-        with self._lock:
+        if resolve_saved and not reconcile:
+            raise Invalid(audit.INVALID)
+        with self._lock, ExitStack() as stack:
             self._check()
             if self._batch is not None:
                 raise Invalid(audit.INDEPENDENT)
             if not self.collection_audits_ready:
                 raise audit.MissingSchema(audit.MIGRATE)
             before = self._collection_audits.get(space, {}).get(section_id)
-            if (before["revision"] if before else 0) != expected_revision:
+            if (before["revision"] if before else 0) != expected_revision or (resolve_saved and not before):
                 raise Conflict(audit.CHANGED)
             storage = storage_setting._view(space, self.space_storage(space), seed=False)
-            summary = review(inventory.backend().load(), storage)
-            audit.validate(summary)
+            backend = inventory.backend()
+            if reconcile:
+                previous = self._collection_audit_view(before) if before else None
+                def reviewed(snapshot):
+                    return audit.reconcile_inventory(space, snapshot, storage, previous, review, resolve_saved=resolve_saved)
+
+                summary = stack.enter_context(backend.audit_holdings(reviewed, message))
+            else:
+                summary = review(backend.load(), storage)
+                audit.validate(summary)
+            audited_at = before["audited_at"] if resolve_saved else datetime.now(timezone.utc).isoformat()
             after = {"space_id": space, "section_id": section_id, "revision": expected_revision + 1,
-                     "audited_at": datetime.now(timezone.utc).isoformat(), **_copy(summary)}
-            self._log(actor, message, None, [("collection_section_audit", "UPDATE" if before else "INSERT",
-                                            ("space_id", "section_id"), before, after)])
+                     "audited_at": audited_at, **_copy(summary)}
+            reason = audit.RECONCILIATION_REASON if reconcile else None
+            self._log(actor, message, reason, [("collection_section_audit", "UPDATE" if before else "INSERT",
+                                               ("space_id", "section_id"), before, after)])
             self._collection_audits.setdefault(space, {})[section_id] = after
             return self._collection_audit_view(after)
 

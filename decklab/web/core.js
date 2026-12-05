@@ -394,6 +394,7 @@ function deriveMay(profile) {
   return { admin, runs: true, accessories: collector, receipts: homeOrders, products: homeOrders, orders: homeOrders,
     see_accessories: collector, see_inventory: own ? [own] : [], see_home_records: own === HOME_SPACE,
     spaces: collector ? [own] : [], deck_spaces: collector ? [own] : [],
+    audit_spaces: profile?.id && (collector || own === HOME_SPACE && profile.shared_audits === true) ? [own] : [],
     create: collector ? [{ space: own, player: null }] : [] };
 }
 
@@ -424,9 +425,16 @@ function canPackCollection(space = ownSpace()) {
   return Boolean(state.profile?.id) && space === ownSpace() && canEditSpace(space);
 }
 
-/** Saved boxes belong to ordinary decks in the collector's space. */
+/** A home participant can audit the shared physical cards. Older servers only support collector audits. */
+function canAuditCollection(space = ownSpace(), profile = state.profile, may = state.may) {
+  if (!profile?.id || space !== (profile.space || HOME_SPACE)) return false;
+  const capabilities = may || deriveMay(profile);
+  return (capabilities.audit_spaces ?? capabilities.spaces ?? []).includes(space);
+}
+
+/** A physical box audit belongs to an ordinary deck in the viewer's space. */
 function ownBoxDeck(id) {
-  if (typeof id !== "string" || !canPackCollection(deckSpaceOf(id))) return false;
+  if (typeof id !== "string" || !canAuditCollection(deckSpaceOf(id))) return false;
   const localId = ownSpace() === HOME_SPACE ? id : id.slice(ownSpace().length + 1);
   return /^(casual|commander)\/[^/]+$/.test(localId);
 }
@@ -468,6 +476,8 @@ Pages refine the tab title with their subject (setTitle). */
 const ROUTES = [
   { path: "library", label: "Decks", h1: "Decks", title: "Decks", icon: "decks", nav: "main" },
   { path: "collection", label: "Collection", h1: "Collection", title: "Collection", icon: "collection", nav: "main" },
+  { path: "audit", label: "Audit", h1: "Audit cards", title: "Audit cards", icon: "scan", nav: "main",
+    visible: (profile, may) => canAuditCollection(profile?.space || HOME_SPACE, profile, may) },
   { path: "shopping", label: "Shopping", h1: "Shopping", title: "Shopping", icon: "shopping", nav: "main",
     visible: profile => Boolean(profile) },
   { path: "wishlist", label: "Wishlist", h1: "Wishlist", title: "Wishlist", icon: "wishlist", nav: "more", task: "Manage cards and kit" },

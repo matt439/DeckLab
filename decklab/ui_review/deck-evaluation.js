@@ -395,10 +395,10 @@ async function collectionAndVisits(review, page, space) {
   const menu = page.getByRole('menu');
   await menu.getByRole('menuitem', {name:'Download collection (CSV)', exact:true}).waitFor();
   assert.equal(await menu.getByRole('menuitem', {name:/trade|loan/i}).count(), 0);
-  assert.equal(await menu.getByRole('menuitem', {name:'Scan or import…', exact:true}).count(), 0);
+  assert.equal(await menu.getByRole('menuitem', {name:'Add by scan or import…', exact:true}).count(), 0);
   await tools.click();
-  await page.getByRole('button', {name:'Scan or import…', exact:true}).click();
-  await page.getByRole('button', {name:'Scan', exact:true}).click();
+  await page.getByRole('button', {name:'Add by scan or import…', exact:true}).click();
+  await page.getByRole('button', {name:'Scan new copies', exact:true}).click();
   await page.getByRole('dialog').getByRole('button', {name:'Find its printings'}).waitFor();
   await page.getByRole('button', {name:'Cancel', exact:true}).click();
 

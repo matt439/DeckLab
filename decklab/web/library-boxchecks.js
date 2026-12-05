@@ -44,7 +44,7 @@ function libMatchesBoxCheck(deck, filters) {
 function libBoxCheckIssue(data, filters) {
   const mode = libBoxMode(filters.box_check);
   if (!mode) return { blocking: false, text: "" };
-  if (!canPackCollection()) return { blocking: true, text: "Check dates aren't available in this Library. Clear this filter to see decks." };
+  if (!canAuditCollection()) return { blocking: true, text: "Check dates aren't available in this Library. Clear this filter to see decks." };
   if (mode === "before" && !libBoxDate(filters.checked_before)) return {
     blocking: true, text: "Choose a date to show decks checked strictly before it. No cutoff date has been chosen." };
   const scoped = (data.decks || []).filter(libBoxDeckScope), reliable = scoped.filter(libBoxCheckRecord);
@@ -56,13 +56,13 @@ function libBoxCheckIssue(data, filters) {
 }
 
 function libBoxCheckChoices() {
-  return canPackCollection() ? [["box_check", "Box check date", [["", "Any check date"],
+  return canAuditCollection() ? [["box_check", "Box check date", [["", "Any check date"],
     ["unrecorded", "No check date recorded"], ["before", "Checked before…"]]]] : [];
 }
 
 /** One retained native date input per surface; no age or today's date is inferred. */
 function libBoxCutoff(id, filters, set, shown = false, current = () => true) {
-  if (!canPackCollection()) return { node: null, sync: () => {} };
+  if (!canAuditCollection()) return { node: null, sync: () => {} };
   let accepted = libBoxDate(filters.checked_before) || "";
   const input = el("input", { id, type: "date", value: accepted, "aria-describedby": id + "-hint" });
   const node = el("label", { class: shown ? "field" : "field lib-select", for: id },

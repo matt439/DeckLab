@@ -298,6 +298,24 @@ def read_upload(text, existing=()):
     return review["format"], review["rows"], review["problems"], review["dropped_basics"]
 
 
+def scan_changes(existing, additions):
+    """Show what the additive merge will do to each reviewed printing."""
+    keys = {rules.ident(row) for row in additions}
+    before = {rules.ident(row): row for row in existing if rules.ident(row) in keys}
+    try:
+        merged, _ = rules.merge_rows(before.values(), [("Scanned cards", additions)])
+    except rules.InvalidCards as error:
+        raise ApiError(409, _public(error)) from None
+    changes = []
+    for row in merged:
+        old = before.get(rules.ident(row), {})
+        changes.append({**{field: row[field] for field in ("name", "set", "collector_number", "finish")},
+                        "before_quantity": int(old.get("quantity", 0)), "after_quantity": int(row["quantity"]),
+                        "changed_fields": [field for field in ("condition", "language", "notes")
+                                           if old and row[field] != old[field]]})
+    return changes
+
+
 # Define the re-exported functions before importing their mutable owner, so
 # either module can be imported first without reading a partial definition.
 from . import collection_edit as owner

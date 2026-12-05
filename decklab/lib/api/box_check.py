@@ -1,7 +1,7 @@
 """Physical card counts and saved box checks for ordinary built decks.
 
 Home and member deck pages can audit their own space's physical copies by name.
-The collector can save a date and explicitly chosen printing details.
+An auditor can save a date and explicitly chosen printing details.
 """
 from collections import Counter
 from datetime import date
@@ -12,7 +12,7 @@ import re
 from decklab.lib import cards, decks, inventory
 from decklab.lib.decks import assembled, boxcheck, printings
 
-from . import assembly_takeapart, collection, guard
+from . import assembly_takeapart, collection, deck_aliases, guard
 from .carddata import _require_cards
 from .commits import _conflict, _deck_file, _parse_file, _stored
 from .common import ApiError, _keys, _parse_body, _public
@@ -45,17 +45,37 @@ def project(deck, stored, checklist, profile=False):
     if deck is None or stored is None or deck.kind not in decks.KINDS or deck.status != "built":
         return None
     profile = guard.viewer() if profile is False else profile
-    if not guard.allowed(profile, "collection.edit", stored.space) or not guard.sees_deck(deck, profile):
+    if not guard.allowed(profile, "cards.audit", stored.space) or not guard.sees_deck(deck, profile):
         return None
     available = checklist is not None and checklist.get("available") is True
-    editable = available and guard.allowed(profile, "deck.edit", deck)
     reason = (checklist.get("reason") if checklist else None) if not available else None
     recipe = recipe_sha256(checklist["version"], checklist["sections"]) if available else None
-    return {"expect": stored.sha256, "checked_on": boxcheck.checked_on(deck), "editable": bool(editable),
+    return {"expect": stored.sha256, "checked_on": boxcheck.checked_on(deck), "editable": available,
             **({"provisional": True} if available and assembled.provisional(deck) else {}),
-            **({"scan": collection.scan_flag()} if editable else {}),
-            "why_not": reason or (None if editable else "You cannot record a box check for this deck."),
+            **({"scan": collection.scan_flag()} if available else {}),
+            "why_not": reason or (None if available else "You cannot record a box check for this deck."),
             "recipe_sha256": recipe, "resume_key": resume_key(deck, stored, recipe) if available else None}
+
+
+def box_view(deck_id):
+    """GET /api/deck/box-check: the one built box being audited, without the packing plan."""
+    from . import box_check_printings
+    from .library import _load_pool
+
+    deck_id = deck_aliases.canonical_id(deck_id)
+    kind, slug, path = _deck_file(deck_id)
+    stored = _stored(deck_id)
+    profile = guard.viewer()
+    guard.require(profile, "cards.audit", stored.space)
+    deck = _parse_file(stored.data, kind, slug, path, stored.id)
+    if deck.status != "built":
+        raise ApiError(400, "Only a built deck has a physical box to check.")
+    _require_cards()
+    checklist = assembly_takeapart.project(deck, stored, None, profile)
+    item = {"id": deck_id, "title": deck.title, "completion": {"status": deck.status},
+            "take_apart": checklist, "box_check": project(deck, stored, checklist, profile)}
+    answer = {"decks": [item], "selections": [{"id": deck_id, "version": "target"}]}
+    return box_check_printings.annotate(answer, _load_pool([], stored.space), inventory.current())
 
 
 def _exact_name(name):
@@ -74,10 +94,9 @@ def checked(data, profile):
     Both the original text and canonical recipe receipts must match before row indices
     are interpreted; result is boxcheck.compare's answer."""
     kind, slug, path = _deck_file(data["id"])
-    stored = _stored(data["id"], viewer=profile)
-    guard.require(profile, "collection.edit", stored.space)
+    stored = _stored(data["id"], viewer=profile, action="cards.audit")
+    guard.require(profile, "cards.audit", stored.space)
     deck = _parse_file(stored.data, kind, slug, path, stored.id)
-    guard.require(profile, "deck.edit", deck)
     if not isinstance(data["expect"], str) or not SHA.fullmatch(data["expect"]):
         raise ApiError(400, "expect must be the full deck hash from the physical checklist")
     if data["expect"] != stored.sha256:
@@ -116,7 +135,7 @@ def scan_audit(deck, warnings):
     """An own-space, read-only count sheet for the entire box, independent of the displayed list."""
     if deck is None or deck.status != "built" or deck.kind not in decks.KINDS:
         return None
-    if not guard.allowed(guard.viewer(), "collection.edit", deck.space):
+    if not guard.allowed(guard.viewer(), "cards.audit", deck.space):
         return None
     try:
         _, sections = physical(deck)
@@ -172,7 +191,7 @@ def save_box_check(body):
     what = (f"Confirm the physical box for {deck.title}" if confirmed else
             f"Record a box check and printings in box for {deck.title}" if printings_changed
             else f"Record a box check for {deck.title}")
-    after, summary = apply_op(op, profile, what, _deck_refused(stored.id, deck.title, profile))
+    after, summary = apply_op(op, profile, what, _deck_refused(stored.id, deck.title, profile, action="cards.audit"))
     held = after.deck(stored.id)
     return {"saved": bool(summary.changed), "id": stored.id, "revision": held.revision, "sha256": held.sha256,
             **({"box_confirmed": True} if confirmed else {}),

@@ -240,6 +240,8 @@ class Review {
         && ['/api/assembly/preview', '/api/assembly/checklist', '/api/assembly/built',
           '/api/accessories/assign', '/api/deck/save', '/api/deck/box-check', '/api/deck/box-repair',
           '/api/collection/storage-map'].includes(url.pathname);
+      const audit = this.suite === 'shared-audits' && same && method === 'POST'
+        && ['/api/collection/scan', '/api/collection/storage-map', '/api/deck/box-repair'].includes(url.pathname);
       const evaluation = this.suite === 'deck-evaluation' && same && method === 'POST'
         && ['/api/decklist/parse', '/api/decks', '/api/deck/draft', '/api/deck/save',
           '/api/collection/save'].includes(url.pathname);
@@ -255,7 +257,7 @@ class Review {
       const wishlist = this.suite === 'wishlist-checks' && same && method === 'POST'
         && ['/api/profiles/matt/wishlist', '/api/profiles/user1/wishlist'].includes(url.pathname);
       const sharing = this.suite === 'families' && same && method === 'PUT' && url.pathname === '/api/visibility';
-      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !evaluation && !buying && !precon && !firstUse && !dice && !wishlist && !sharing)) {
+      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !audit && !evaluation && !buying && !precon && !firstUse && !dice && !wishlist && !sharing)) {
         const telemetry = same && method === 'POST' && ['/api/visit', '/api/errors/report'].includes(url.pathname);
         this.report.network.blocked.push({ method, url: this.safeUrl(url.href),
           category: telemetry ? 'expected_fixture_telemetry' : 'unexpected_blocked_request' });
@@ -265,6 +267,7 @@ class Review {
         return route.abort('blockedbyclient');
       }
       if (packing) this.report.network.packing_requests = (this.report.network.packing_requests || 0) + 1;
+      else if (audit) this.report.network.audit_requests = (this.report.network.audit_requests || 0) + 1;
       else if (precon) this.report.network.precon_requests = (this.report.network.precon_requests || 0) + 1;
       else if (buying) this.report.network.buying_requests = (this.report.network.buying_requests || 0) + 1;
       else if (evaluation) this.report.network.evaluation_requests = (this.report.network.evaluation_requests || 0) + 1;
@@ -316,6 +319,7 @@ class Review {
     assert.equal(url.origin, this.origin);
     assert(['/api/deck', '/api/cards/lookup', '/api/deck/edit', '/api/deck/draft', '/api/profiles/matt/wishlist', '/api/receipt',
       '/api/collection/rows'].includes(url.pathname) || this.suite === 'packing-checklist' && url.pathname === '/api/assembly/checklist'
+      || this.suite === 'shared-audits' && ['/api/deck/box-check', '/api/collection/storage-map'].includes(url.pathname)
       || this.suite === 'assembly-counters' && url.pathname === '/api/dice'
       || this.suite === 'wishlist-checks' && url.pathname === '/api/profiles/user1/wishlist',
       'Unapproved fixture proof read');

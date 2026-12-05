@@ -19,7 +19,7 @@ SOMEONE = "someone"                         # an actor a viewer can't be told ab
 
 # ------------------------------------------------------------------ headlines
 
-KINDS = ("decks", "collection", "tokens", "shopping", "wishlist", "sleeves", "games", "settings")
+KINDS = ("decks", "collection", "scans", "tokens", "shopping", "wishlist", "sleeves", "games", "settings")
 _KIND_OF = {
     "collection_card": "collection", "collection_import": "collection", "token_card": "tokens",
     "dice_counter": "tokens",

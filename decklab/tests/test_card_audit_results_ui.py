@@ -78,3 +78,61 @@ class CardAuditResultTests(unittest.TestCase):
           as('user2', MAY.user2); done.click(); assert(!ctx.sheet.closed);
           same(writes, []);
         """)
+
+    def test_recount_fixes_misread_finish_and_hand_count_together_without_changing_inventory(self):
+        self.run_js("""
+          const printing = ELVES.proposals[0];
+          const token = {key:'token-a', name:'Physical token', manual:true, quantity:1};
+          const ctx = open('section', [{...printing, quantity:2}, token]);
+          count(ctx, {...printing, finish:'foil'}, 2);
+          ctx.sheet.body.querySelector('[aria-label="Counted for Physical token"]').value = '0';
+          finish(ctx);
+          const recount = () => button(ctx.sheet.body, 'Recount differences').click();
+          recount();
+          const inputs = ctx.sheet.body.querySelectorAll('input');
+          const foil = inputs.find(input => input.getAttribute('aria-label').endsWith('Foil'));
+          const regular = inputs.find(input => input.getAttribute('aria-label').endsWith('Non-foil'));
+          const marker = inputs.find(input => input.getAttribute('aria-label').endsWith('Physical token'));
+          foil.value = '0'; regular.value = '2'; marker.value = '-1';
+          foot(ctx, 'review-recount').click(); assert.equal(document.activeElement, marker);
+          assert.equal(ctx.pending[0].finish, 'foil'); assert.equal(ctx.pending[0].quantity, 2);
+          marker.value = '1'; foot(ctx, 'review-recount').click();
+          assert(words(ctx).includes('All expected cards accounted for.'));
+          foot(ctx, 'back').click();
+          assert.equal(ctx.pending.length,1); assert.equal(ctx.pending[0].quantity,2);
+          assert.equal(ctx.pending[0].finish, 'nonfoil');
+          assert.equal(ctx.sheet.body.querySelector('[aria-label="Counted for Physical token"]').value, '1');
+          assert.equal(writes.length, 0);
+        """)
+
+    def test_recount_cancel_preserves_counts_and_a_deck_reduction_does_not_guess_printings(self):
+        self.run_js("""
+          const ctx = open('deck', [{name:'Llanowar Elves', quantity:1}]);
+          for (const p of ELVES.proposals) addScanCard(ctx, {name:p.name, printingSuggestion:p});
+          finish(ctx);
+          button(ctx.sheet.body, 'Recount differences').click();
+          let qty = ctx.sheet.body.querySelector('input'); qty.value = '0'; foot(ctx, 'cancel-recount').click();
+          assert(words(ctx).includes('2 counted · 1 expected'));
+          button(ctx.sheet.body, 'Recount differences').click();
+          qty = ctx.sheet.body.querySelector('input'); qty.value = '1'; foot(ctx, 'review-recount').click();
+          assert(words(ctx).includes('1 counted · 1 expected'));
+          same(ctx.pending[0].printingSuggestions, []); assert.equal(writes.length, 0);
+        """)
+
+    def test_identify_skipped_scan_keeps_the_session_and_reenables_review(self):
+        self.run_js("""
+          const ctx = open('deck', [{name:'Llanowar Elves', quantity:2}], {
+            review: ({skipped}) => ({save: skipped ? null : () => {}})});
+          count(ctx, ELVES.proposals[0], 1);
+          drawScanResult(ctx, {proposals:[{...ELVES.proposals[0],how:'name'}]});
+          button(ctx.sheet.body, 'Skip this photo').click(); finish(ctx);
+          assert(!foot(ctx, 'save-audit'));
+          button(ctx.sheet.body, 'Identify skipped photos').click();
+          assert.equal(ctx.unsure.length,1); assert.equal(ctx.pending[0].quantity,1);
+          ctx.checkList.querySelector('.col-scan-pick').click();
+          drawScanResult(ctx, {proposals:[], message:'No card in frame'});
+          button(ctx.sheet.body, 'Empty or duplicate photo').click();
+          finish(ctx); assert(foot(ctx, 'save-audit'));
+          assert(words(ctx).includes('2 counted · 2 expected'));
+          assert.equal(writes.length,0);
+        """)

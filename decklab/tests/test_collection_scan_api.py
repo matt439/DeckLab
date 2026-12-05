@@ -8,6 +8,7 @@ preview as a collection-columns row previews as one card to add.
 Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_collection_scan_api
 """
 import base64
+from io import BytesIO
 from unittest import mock
 
 from decklab.lib import scan
@@ -128,6 +129,63 @@ class ScanApiTests(tce.CollectionEditTestCase):
         with mock.patch.object(cs, "_read", side_effect=AssertionError("inventory wasn't needed")):
             self.assertEqual(self.scan()["proposals"], [])
 
+    def test_audit_scans_do_not_rebuild_ownership_counts_for_each_card(self):
+        with mock.patch.object(cs, "_owned_counts", side_effect=AssertionError("read inventory")):
+            answer = self.scan(audit=True)
+        self.assertIsNone(answer["proposals"][0]["owned"])
+        self.assertEqual(answer["proposals"][0]["collector_number"], "227")
+        self.assertApiError(400, self.scan, audit="true", contains="must be true or false")
+
+    def test_visual_suggestion_passes_through_as_a_choice(self):
+        self.lines = ["Llanowar Elves"]
+        def similar(photo, answer):
+            self.assertEqual(photo, PNG)
+            return [dict(answer["proposals"][-1], similar_art=True)]
+        with mock.patch.object(cs.scan_art, "review_choices", side_effect=similar):
+            proposal, = self.scan(audit=True)["proposals"]
+        self.assertTrue(proposal["similar_art"])
+        self.assertEqual(proposal["how"], "name")
+
+    def test_card_framed_photo_reads_enlarged_footer_then_falls_back_when_needed(self):
+        from PIL import Image
+
+        with Image.new("RGB", (434, 606), "white") as frame, BytesIO() as buffer:
+            frame.save(buffer, "JPEG")
+            photo = base64.b64encode(buffer.getvalue()).decode("ascii")
+        observed = []
+
+        def reader(path):
+            with Image.open(path) as image:
+                observed.append((path, image.size))
+            return ELVES
+
+        with mock.patch.object(cs, "OCR", side_effect=reader):
+            answer = self.scan(photo=photo, audit=True)
+        self.assertEqual(answer["proposals"][0]["how"], "name and number")
+        (path, (width, height)), = observed
+        self.assertGreater(width, 434)
+        self.assertGreater(width, height)
+        self.assertFalse(path.exists())
+        for strips, original, expected in [
+                ([], ELVES, ELVES),
+                (["Llanowar Elves"], [], ["Llanowar Elves"]),
+                (["R 0227", "FDN EN"], ELVES, ELVES),
+                (["Llanowar Elves"], scan.OcrUnavailable("unreadable"), ["Llanowar Elves"])]:
+            with self.subTest(strips=strips, original=original), \
+                    mock.patch.object(cs, "OCR", side_effect=[strips, original]) as engine:
+                self.assertEqual(self.scan(photo=photo, audit=True)["lines"], expected)
+                self.assertEqual(engine.call_count, 2)
+        for title, expected_how in (("Llanowar Elves", "name and number"), ("Elvish Mystic", "number")):
+            with self.subTest(title=title), mock.patch.object(cs, "OCR", side_effect=[["R 0227", "FDN EN"], [title]]):
+                result = self.scan(photo=photo, audit=True)
+                self.assertEqual(result["proposals"][0]["how"], expected_how)
+                self.assertIn(title, [p["name"] for p in result["proposals"]])
+        with mock.patch.object(cs, "OCR", side_effect=[["Llanowar Elves Be"], ["lv"]]):
+            result = self.scan(photo=photo, audit=True)
+            self.assertEqual(result["read"]["name"], "Llanowar Elves")
+            self.assertFalse(result["read"]["name_exact"])
+            self.assertEqual(result["proposals"][0]["how"], "name")
+
     def test_a_pending_card_s_other_printings_count_the_scanning_space_s_own_copies(self):
         # The pending list's "Other printings…" is the shared printing picker (GET /api/cards/printings): its copies
         # are the viewer's own space's, the one they scan into, as the scan's proposals are; never home's for a member.
@@ -155,6 +213,18 @@ class ScanApiTests(tce.CollectionEditTestCase):
         with self.as_("user2"):
             self.assertApiError(403, self.scan, "user2", "user3")       # not as someone else
         self.assertEqual(self.read, [])
+        self.assertEqual(self.writes, [])
+
+    def test_second_household_profile_may_read_a_photo_only_as_an_own_space_audit(self):
+        with self.as_("user1"):
+            self.assertApiError(403, self.scan, profile="user1", audit=False)
+            self.assertApiError(403, self.scan, "user2", "user1", audit=True)
+            self.assertEqual(self.read, [])
+            answer = self.scan(profile="user1", audit=True)
+        self.assertTrue(answer["ok"])
+        self.assertEqual(answer["space"], "home")
+        self.assertEqual(answer["proposals"][0]["name"], "Llanowar Elves")
+        self.assertIsNone(answer["proposals"][0]["owned"])
         self.assertEqual(self.writes, [])
 
     def test_an_engine_that_cant_read_is_a_plain_sentence_and_no_proposals(self):

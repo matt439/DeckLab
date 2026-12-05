@@ -37,7 +37,7 @@ function boxCollectionAfterSheet(sheet, guard, go) {
 function boxCollectionDifference(deck, evidence, row, direction) {
   const text = value => typeof value === "string" && value === value.trim() && value.length > 0 && value.length <= 200
     && !/[\u0000-\u001f\u007f]/.test(value);
-  if (!deck || !ownBoxDeck(deck.id) || !text(deck.title)
+  if (!deck || !ownBoxDeck(deck.id) || !canPackCollection(deckSpaceOf(deck.id)) || !text(deck.title)
       || !evidence || !/^[a-f0-9]{64}$/.test(evidence.meta?.expect || "") || !/^[a-f0-9]{64}$/.test(evidence.meta?.recipe_sha256 || "")
       || !["missing", "extra"].includes(direction) || !row || !BOX_CHECK_SECTIONS.includes(row.section)
       || !["card", "marker"].includes(row.kind) || !text(row.name) || !Number.isSafeInteger(row.quantity) || row.quantity < 1 || row.quantity > 9999

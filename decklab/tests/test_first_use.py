@@ -68,11 +68,12 @@ class FirstUseUiTests(unittest.TestCase):
           const cv=drawCollection(data,new URLSearchParams(),'home');
           assert(!cv.results.querySelector('button'));
           assert(cv.filters.hidden); assert(cv.views.hidden);
-          const add=button(main,'Add a card'), intake=button(main,'Scan or import…'); assert(add && intake);
+          const add=button(main,'Add a card'), intake=button(main,'Add by scan or import…'); assert(add && intake);
+          assert(cv.results.textContent.includes(intake.textContent));
           assert.equal(add.parentNode,intake.parentNode);
           add.click(); same(calls,['one']); assert(!openDialog());
           const batch=()=>intake.click();
-          for(const label of ['Scan','Import a list','Add a precon']) {
+          for(const label of ['Scan new copies','Import a list','Add a precon']) {
             assert(!button(main,label)); batch(); button(openDialog(),label).click();
           }
           same(calls,['one','scan','import','precon']);
@@ -81,7 +82,7 @@ class FirstUseUiTests(unittest.TestCase):
           colCloseSheets(); clear(main);
           drawCollection({...data,editable:false},new URLSearchParams(),'home');
           assert.equal(button(main,'Add a card'),null);
-          assert.equal(button(main,'Scan or import…'),null);
+          assert.equal(button(main,'Add by scan or import…'),null);
         """)
 
     def test_import_help_names_formats_printing_requirement_and_blank_template(self):

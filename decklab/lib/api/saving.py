@@ -133,7 +133,7 @@ def apply_op(op, profile, message, refused=None, *, reason=None):
         raise _refused(e) from None
 
 
-def _deck_refused(deck_id, title, profile):
+def _deck_refused(deck_id, title, profile, *, action="deck.edit"):
     """apply_op's refused for an operation on one deck (deck.save, and kit.set in a _KitThenSave):
     a deck changed since (409) or gone (404: the 409 for a deleted deck) gets _conflict's answer."""
     def refused(e):
@@ -143,7 +143,7 @@ def _deck_refused(deck_id, title, profile):
             return _conflict(deck_id, title, viewer=profile)
         if e.code == 404 and e.reason is None:
             from .deck_aliases import after_refusal
-            moved = after_refusal(deck_id, profile)
+            moved = after_refusal(deck_id, profile, action=action)
             if moved is not None:
                 return moved
             return _conflict(deck_id, title, deleted=True, viewer=profile)

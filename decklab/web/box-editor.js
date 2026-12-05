@@ -11,7 +11,7 @@ function boxEditorScope() {
 function boxEditorObservation(deck, evidence, row, direction) {
   const named = value => typeof value === "string" && value === value.trim() && value.length > 0 && value.length <= 200
     && !/[\u0000-\u001f\u007f]/.test(value);
-  if (!deck || !ownBoxDeck(deck.id) || !named(deck.title)
+  if (!deck || !ownBoxDeck(deck.id) || !boxEditorScope() || !named(deck.title)
       || evidence?.meta?.editable !== true || !/^[a-f0-9]{64}$/.test(evidence.meta.expect || "") || !/^[a-f0-9]{64}$/.test(evidence.meta.recipe_sha256 || "")
       || !row || !BOX_CHECK_SECTIONS.includes(row.section) || !["missing", "extra"].includes(direction)
       || !["card", "marker"].includes(row.kind) || !named(row.name) || !Number.isSafeInteger(row.quantity) || row.quantity < 1 || row.quantity > 9999
@@ -46,7 +46,7 @@ async function boxEditorChoices(deck, evidence, row, direction, options) {
     let chosen = false;
     clear(options.host).append(el("h4", { text: "Review the saved list" }),
       el("p", { text: observation.section + ": " + direction + " " + observation.quantity + " x " + packBoxRowWords(observation) + "." }),
-      el("p", { class: "sub", text: "Opening a list keeps this count for your return. Use Save check date in the box review to record the check, and the Editor's Save to record any list changes." }),
+      el("p", { class: "sub", text: "Opening a list keeps this count for your return. Complete the box review to save your choices. Use Save in the editor to change the deck list." }),
       el("div", { class: "actions" }, el("button", { type: "button", class: "btn btn-secondary box-editor-version",
         "data-version": "target", text: "Open " + listName("target"), onclick: event => {
           if (chosen || !here() || !event.currentTarget.isConnected || !options.host.contains(event.currentTarget)) return;

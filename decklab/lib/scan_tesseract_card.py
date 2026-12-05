@@ -1,0 +1,71 @@
+"""Read an upright Magic card's title and two collector-number layouts in one Tesseract run."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from decklab.lib import scan
+
+
+def _region(image, bounds, fractions, width):
+    from PIL import Image
+
+    left, top, right, bottom = bounds
+    x1, y1, x2, y2 = fractions
+    box = (left + round((right - left) * x1), top + round((bottom - top) * y1),
+           left + round((right - left) * x2), top + round((bottom - top) * y2))
+    with image.crop(box) as crop, crop.convert("L") as grey:
+        return grey.resize((width, round(crop.height * width / crop.width)), Image.Resampling.LANCZOS)
+
+
+def _write_pages(path, output, card_bounds):
+    try:
+        from PIL import Image, ImageOps, ImageStat
+    except ImportError:
+        return False
+    try:
+        with Image.open(path, formats=("JPEG", "PNG")) as image:
+            if not (220 <= image.width <= 4000 and 220 <= image.height <= 4000):
+                return False
+            box = card_bounds(image)
+            left, top, right, bottom = box
+            if not .59 <= (right - left) / (bottom - top) <= .84:
+                return False
+            # The table detector leaves a margin around the card. Tighten it for
+            # the modern name and number panels; keep the full width for old frames.
+            if box != (0, 0, image.width, image.height):
+                dx, dy = round(image.width * .02), round(image.height * .015)
+                left, top, right, bottom = left + dx, top + dy, right - dx, bottom - dy
+            frame = (left, top, right, bottom)
+            with _region(image, frame, (.052, .038, .82, .114), 640) as title, \
+                    _region(image, frame, (.035, .920, .46, .988), 680) as footer, \
+                    _region(image, box, (0, .91, 1, 1), 1040) as wide:
+                if ImageStat.Stat(footer).median[0] < 132:
+                    with ImageOps.invert(footer) as light:
+                        footer.paste(light)
+                # With separate pages, Tesseract's block mode never joins the
+                # artist or copyright line to the title. White margins preserve
+                # letters touching the edge of a crop.
+                pages = [ImageOps.expand(part, border=12, fill=255) for part in (title, footer, wide)]
+                try:
+                    pages[0].save(output, format="TIFF", save_all=True, append_images=pages[1:])
+                finally:
+                    for page in pages:
+                        page.close()
+        return True
+    except (Image.DecompressionBombError, OSError, SyntaxError, ValueError):
+        return False
+
+
+def focused_lines(path, card_bounds):
+    """Return focused text, or None when the normal photo reader should handle this image."""
+    exe = scan._tesseract()
+    if exe is None:
+        return None
+    with TemporaryDirectory(prefix="decklab-ocr-") as directory:
+        pages = Path(directory) / "card-regions.tiff"
+        if not _write_pages(path, pages, card_bounds):
+            return None
+        tsv = scan._run([exe, str(pages), *scan.TESSERACT_FALLBACK], env=scan._tesseract_env(),
+                        explain=scan._tesseract_error, memory_limit=scan.TESSERACT_MEMORY)
+    # On the narrow title and footer, a faint word is often part of a real
+    # name or set code. The card index checks the evidence across both regions.
+    return scan._tsv_lines(tsv, min_conf=0)

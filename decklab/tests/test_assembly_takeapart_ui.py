@@ -35,7 +35,7 @@ class AssemblyTakeApartUiTests(unittest.TestCase):
           const capture=handler=>{const calls=[];mockApi((path,body)=>{calls.push([path,body]);return handler(path,body);});return calls;};
           const accepted=()=>({saved:true,id:'casual/a'});
           const closeHeader=sheet=>sheet.dialog.querySelector('.sheet-close');
-          const reset=()=>{closeAssemblySheets();clear(main);state.profile={id:'matt',name:'Matt',plays_as:'user',role:'admin',space:'home'};location.hash='#/assembly';};
+          const reset=()=>{closeAssemblySheets();clear(main);state.profile={id:'matt',name:'Matt',plays_as:'user',role:'admin',space:'home',collector:true};location.hash='#/assembly';};
         ''' + scenario)
 
     def test_all_recorded_sections_basics_markers_tokens_and_kit_are_shown(self):

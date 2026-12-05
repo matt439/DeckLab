@@ -292,7 +292,10 @@ function deckHeader(data) {
     el("div", { class: "deck-title-row" },
       cover,
       el("h1", {}, s.title)),
-    el("div", { class: "actions deck-head-actions" }, edit, build, deckGauntletLink(s.id, data.version), more),
+    el("div", { class: "actions deck-head-actions" }, edit, build,
+      data.scan_audit && ownBoxDeck(s.id) && s.status === "built"
+        ? el("a", { class: "btn deck-audit", text: "Audit box", href: boxCheckAddress(s.id, true, true) }) : null,
+      deckGauntletLink(s.id, data.version), more),
     el("div", { class: "deck-meta" },
       colours ? colours.pips(22, { cls: "deck-head-pips" }) : null,
       deckPill(s), deckHeadMeta(data), deckChangedDate(s.edited), deckNeighbours(data),
@@ -310,8 +313,8 @@ function deckBuildHref(data) {
 /** Keep packing beside Edit cards. Built decks go directly to the focused box review. */
 function deckBuildLink(data, primary) {
   const s = data.summary;
-  if (!deckPackingOffered(data)) return null;
   const built = s.status === "built";
+  if (!deckPackingOffered(data) && !(built && data.scan_audit && ownBoxDeck(s.id))) return null;
   if (built) return el("a", { class: "btn deck-build deck-review", href: deckBuildHref(data),
     text: "Review", "aria-label": "Review box", title: "Review box" });
   return el("a", { class: `btn${primary && !s.read_only ? " btn-primary" : ""} deck-build`,

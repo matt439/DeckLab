@@ -20,7 +20,7 @@ SETUP = r"""
   setUpDialog = () => {}; setUpPeek = () => {}; startVersionMonitor = () => {};
   const PROFILES = [
     { id: "matt", name: "Matt", collector: true, role: "admin", space: "home" },
-    { id: "user1", name: "User1", collector: false, role: "member", space: "home" },
+    { id: "user1", name: "User1", collector: false, shared_audits: true, role: "member", space: "home" },
     { id: "user2", name: "User2", collector: true, role: "member", space: "user2" },
     { id: "user4", name: "User4", collector: true, role: "member", space: "user4" }];
   const IDS = ["home", "user2", "user4"];
@@ -29,7 +29,7 @@ SETUP = r"""
     admin: { admin: true, runs: true, accessories: true, receipts: true, products: true, orders: true, see_accessories: true,
       spaces: ["home"], deck_spaces: ["home"], home_player: null, create: [{ space: "home", player: null }] },
     user1: { admin: false, runs: true, accessories: false, receipts: false, products: false, orders: false, see_accessories: true,
-      spaces: [], deck_spaces: [], home_player: null, create: [] },
+      spaces: [], audit_spaces: ["home"], deck_spaces: [], home_player: null, create: [] },
     user2: { admin: false, runs: true, accessories: true, receipts: false, products: false, orders: false, see_accessories: true,
       spaces: ["user2"], deck_spaces: ["user2"], home_player: null, create: [{ space: "user2", player: null }] },
   };
@@ -111,7 +111,7 @@ class AccountsUiTests(unittest.TestCase):
           for (const name of ["Matt", "User1"]) assert(main.textContent.includes(name), name);
           for (const name of ["User2", "User4"]) assert(!main.textContent.includes(name), name);
           same(main.querySelectorAll(".who-button").map(b => [b.querySelector(".who-name").textContent,
-            b.querySelector(".who-sub").textContent]), [["Matt", "Household collector"], ["User1", "Personal records"]]);
+            b.querySelector(".who-sub").textContent]), [["Matt", "Household collector"], ["User1", "Card audits and personal records"]]);
           chooseProfile(PROFILES[2]); await flush();      // a person profile (as the tunnel's login would)
           assert.equal(state.profile.id, "user2");
           // E10-S03: User2 (here only as a person profile; E10-S35's chooser never offers him) has only his
@@ -442,7 +442,8 @@ class AccountsUiTests(unittest.TestCase):
           assert.equal(pack(), null);
           assert(main.textContent.includes("User2's collection") && main.textContent.includes("Llanowar Elves"));
           const edits = () => main.querySelectorAll("button").filter((b) => (b.getAttribute("aria-label") || "").startsWith("Edit "));
-          for (const text of ["Add a card", "Scan or import…", "Edit", "Remove"]) assert.equal(button(main, text), null, text);
+          for (const text of ["Add a card", "Add by scan or import…", "Edit", "Remove"]) assert.equal(button(main, text), null, text);
+          assert.equal(main.querySelector('a[href="#/audit"]'), null);
           assert.equal(edits().length, 0);
           assert(main.textContent.includes("Read only"));
           same(main.querySelector(".col-spaces").querySelectorAll("a").map((a) => a.getAttribute("href")),
@@ -450,6 +451,7 @@ class AccountsUiTests(unittest.TestCase):
           as("user2", MAY.user2);
           drawCollectionRows({ space: "user2", sha256: "s1", rows: [row], editable: true, spaces }, "user2");
           assert(button(main, "Add a card"));
+          assert.equal(main.querySelector('a[href="#/audit"]').textContent, "Audit cards");
           assert(button(main, "Collection tools"));
           assert(pack());
           assert(main.querySelector(".menu").hidden);

@@ -262,6 +262,8 @@ As a newer player reading a card, I want its official rulings under its rules te
 - Given a card with no rulings, when it is open, then nothing extra shows.
 - Given card data without the rulings file, when a card is open, then the viewer says rulings aren't available yet.
 
+The **Audit** tab starts a physical count. **Collection → Add by scan or import… → Scan new copies** starts an acquisition. The intake preview shows the increase to each existing printing and asks the collector to confirm the physical copies are additional. [Scan and audit guide](../README.md#scan-to-audit-a-deck-or-storage-section)
+
 Decided (Matt, 2026-10-27): added from the comparison with ManaBox and Dragon Shield. Rulings are Scryfall's, not explanations (E4-S07 stays not wanted).
 
 Evidence:
@@ -3262,6 +3264,8 @@ As a person adding a stack of new cards, I want to scan them with my phone's cam
 - Given already-cropped scanner files, selecting up to 100 together lets the player review one physical card per file.
 - Given a successful scan import, then the player sees the saved physical copies per hour including time spent reviewing the batch.
 
+The **Audit** tab starts a physical count. **Collection → Add by scan or import… → Scan new copies** starts an acquisition. The intake preview shows the increase to each existing printing and asks the collector to confirm the physical copies are additional. [Scan and audit guide](../README.md#scan-to-audit-a-deck-or-storage-section)
+
 Decided (Matt, 2026-10-27): added from the comparison with ManaBox, Dragon Shield and Delver Lens. Scanning in ManaBox and importing (E7-S02) remains the route until this is built.
 
 Now: the Scan cards sheet is built (2026-10-29, [HISTORY.md](../HISTORY.md#scan-cards-on-the-collection-page-2026-10-29-e7-s32)): the Collection page's More, **Scan cards…**, takes photos with the phone's camera (the file input's `capture`), shrinks each to 2000 px and sends it to `POST /api/collection/scan`, which reads it on the PC (the spike's `scan.ocr`/`scan.propose`, 2026-10-28, [scanning-spike.md](scanning-spike.md)) and answers proposed printings without writing anything, for the space's own people only. A card read with both its name and the bottom line's set code and number joins the pending list (other printings offered instead); when only the name or only the bottom line is read, or reprints share the number read and no set code settles it, the visitor chooses the printing; when nothing is read, they type the name. Review hands the list, with copies, finish and condition, to the import preview, so it's added as one change with its raw import; until it's imported, **Back to the scanned list** reopens the sheet with the same pending cards to fix a problem the preview found (or after a failed preview).
@@ -3685,6 +3689,8 @@ As a player pulling cards from the 4-row storage box, I want each storage copy t
 - Given a collection row, when a location is set (such as row 2, section G-K, or a binder), then it is saved with the row.
 - Given the packing plan, when it lists a card to pull from storage, then its location shows beside it.
 - Given cards put back from a deck, when the put-back steps show, then each card's location shows too.
+
+The **Audit** tab starts a physical count. **Collection → Add by scan or import… → Scan new copies** starts an acquisition. The intake preview shows the increase to each existing printing and asks the collector to confirm the physical copies are additional. [Scan and audit guide](../README.md#scan-to-audit-a-deck-or-storage-section)
 
 Decided (Matt, 2026-10-27): added from the comparison with ManaBox's card locations. It pairs with E8-S19 (how full the box is).
 

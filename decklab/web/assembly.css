@@ -197,6 +197,8 @@
 .box-check-page h2[tabindex] { scroll-margin-top: calc(var(--shell-top) + var(--s-2)); }
 .box-check-guidance > p { margin: 0 0 var(--s-2); }
 .box-check-page section { margin-block: var(--s-4); }
+.box-check-scan-choice { display: grid; gap: var(--s-1); }
+.box-check-observations > summary { min-height: var(--tap); cursor: pointer; }
 .box-check-section > h2 { margin: 0 0 var(--s-2); }
 .box-check-rows { border-block-start: 1px solid var(--border); }
 .box-check-row {

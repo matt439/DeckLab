@@ -13,6 +13,7 @@ const ACTIVITY_SOURCES = { cli: "from the command line", sync: "by a sync", migr
 const ACTIVITY_KINDS = [
   { id: "decks", label: "Decks" },
   { id: "collection", label: "Collection" },
+  { id: "scans", label: "Scan-to-add batches" },
   { id: "tokens", label: "Tokens" },
   { id: "shopping", label: "Shopping", visible: () => seesHomeInventory(state.may) },
   { id: "wishlist", label: "Wishlist" },
@@ -92,9 +93,10 @@ function activityDraw(data, token, filter = { kind: null, actor: null }) {
   // The server scans only so far back per answer, so a first page can be empty with more beyond it.
   if (!view.shown) view.empty = activityEmpty(view);
   add($("#main"), [
-    pageHead({ title: routeH1("activity") }),
+    pageHead({ title: filter.kind === "scans" ? "Scan-to-add history" : routeH1("activity") }),
+    filter.kind === "scans" ? el("p", {text: "Find the batch by date and time. Choose Review undo to see which copies it added. Older batches are identified by their scan filename."}) : null,
     el("div", { class: "activity-layout" },
-      el("details", { class: "activity-filters", open: activityFiltered(filter) || null },
+      el("details", { class: "activity-filters", open: (filter.actor || (filter.kind && filter.kind !== "scans")) ? true : null },
         el("summary", { text: "Filter changes" }),
         el("div", { class: "activity-filter-options" }, activityKinds(filter), view.peopleRow)),
       el("div", { class: "activity-main" }, view.days, view.empty, el("div", { class: "activity-more" }, older, note)))]);
@@ -147,6 +149,7 @@ function activityNothing(view) {
     return filtered ? "None of these among the latest changes: Load older looks further back."
       : "None you can see among the latest changes: Load older looks further back.";
   }
+  if (view.filter.kind === "scans") return "No saved scan-to-add batches match these filters.";
   if (filtered) return "No changes like these.";
   return view.everything ? "Nothing has changed yet." : "Nothing you can see has changed yet.";
 }

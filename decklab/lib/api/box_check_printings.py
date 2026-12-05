@@ -6,6 +6,8 @@ recorded}]}} for every non-basic card the box physically holds that the collecti
 more printings (a card with one printing can only be that one). free is the number of copies a
 review can assign without increasing an existing conflict; recorded is what this deck's Printings
 in box line already says (only the parts that can still be true, as the deck page shows them).
+box_check["audit_printings"] supplies the same shape for held names with one or no owned
+printing. This lets a scan flag a different edition without offering a redundant hand picker.
 
 chosen() reads a box check's optional printings ({name: [{set, collector_number, finish,
 quantity}]}); apply() replaces those cards' parts of the deck's Printings in box line and keeps
@@ -34,15 +36,15 @@ def _offers(stored, p, owned, reserved, lines):
         mine[line.key] += line.quantity
     out = {}
     for card in info["cards"]:
-        if len(card["options"]) < 2:
-            continue
         options = []
         for option in card["options"]:
             key = option["set"], option["collector_number"], option["finish"]
             capacity = owned.get(key, ("", 0))[1]
             # The write checks stored totals, including claims the pool couldn't use as evidence.
             limit = max(mine[key], capacity - reserved[key] + mine[key])
-            set_name = (cards.printing(option["set"], option["collector_number"]) or {}).get("set_name") or ""
+            set_name = ""
+            if len(card["options"]) >= 2:
+                set_name = (cards.printing(option["set"], option["collector_number"]) or {}).get("set_name") or ""
             options.append({**option, "set_name": set_name, "free": min(option["free"], limit)})
         out[card["name"]] = {"held": card["held"], "recorded": sum(o["recorded"] for o in options),
                              "options": options}
@@ -59,15 +61,19 @@ def annotate(answer, p, current):
         try:
             stored = current.deck(item["id"])
             meta["printings"] = {}
+            meta["audit_printings"] = {}
             if stored is not None and p is not None:
                 if stored.space not in by_space:
                     records = space_printings(current, stored.space)
                     owned = printings.capacity(current.collection(stored.space).rows)
                     by_space[stored.space] = owned, records, printings.totals(records)
                 owned, records, reserved = by_space[stored.space]
-                meta["printings"] = _offers(stored, p, owned, reserved, records.get(stored.id, ()))
+                for name, offer in _offers(stored, p, owned, reserved, records.get(stored.id, ())).items():
+                    field = "printings" if len(offer["options"]) >= 2 else "audit_printings"
+                    meta[field][name] = offer
         except Exception:       # the choice is optional: a box check without it still counts
             meta["printings"] = {}
+            meta["audit_printings"] = {}
     return answer
 
 

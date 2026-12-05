@@ -615,6 +615,19 @@ class HeadlineTests(unittest.TestCase):
         facts = activity.OrderFacts(lambda: orders)
         return activity.visible_change(_change(rows, actor, source, "words"), scope, BY_ID, orders=facts, **kw)
 
+    def test_scan_batch_filter_matches_older_and_capped_imports_only_in_own_space(self):
+        card = _card_row("user2", "Sol Ring", 1)
+        upload = _row("collection_import", "INSERT", {"id": 1},
+                      after={"space_id": "user2", "file_name": "2026-10-29-scan-2026-10-29.csv"})
+        for action in ("import", "scan to add"):
+            change = _change([card, upload], "user2", "web", f"{action} 1 cards into your collection from scan-2026-10-29.csv")
+            self.assertIn("scans", activity.visible_change(change, USER2S, BY_ID)["kinds"])
+            self.assertIsNone(activity.visible_change(change, ADMIN, BY_ID))
+            change.update(rows=[card], total=2, more=1, past={"collection_import": {"unknown": 1}})
+            self.assertIn("scans", activity.visible_change(change, USER2S, BY_ID)["kinds"])
+            change.update(message="import 1 cards into your collection from uploaded file scan-2026-10-29.csv")
+            self.assertNotIn("scans", activity.visible_change(change, USER2S, BY_ID)["kinds"])
+
     def test_a_receipt_names_its_seller_and_what_arrived(self):
         rows = [_component("2026-10-05-shop-c", "pending", "received"),
                 *(_card_row("home", f"Card {i}", i) for i in range(3)),

@@ -165,6 +165,32 @@ class SectionScanUiTests(unittest.TestCase):
           assert(action('Count by hand'));
         """)
 
+    def test_recount_changes_review_payload_without_a_second_scan_or_collection_import(self):
+        self.run_js("""
+          render(); let capture;
+          const start = startCardAudit;
+          globalThis.startCardAudit = target => { capture = start(target); return capture; };
+          api = async () => detail({scan:{available:false}, excluded_names:[]});
+          const writes = [];
+          apiWrite = async (path,body) => {
+            writes.push([path,body]);
+            return {section:{...white,audit:{expected:5,observed:5,differences:[]}},expect:'fresh'};
+          };
+          chooseSection('white').click(); await flush(); action('Look up cards').click();
+          for (let i=0; i<5; i++) addScanCard(capture, rows[0]);
+          action('Finish audit').click();
+          assert(openDialog().textContent.includes('Check the printing and finish'));
+          action('Recount differences').click();
+          const inputs = openDialog().querySelectorAll('input');
+          inputs.find(node => node.getAttribute('aria-label').endsWith('Non-foil')).value='3';
+          inputs.find(node => node.getAttribute('aria-label').endsWith('Foil')).value='2';
+          action('Review corrected counts').click();
+          assert(!action('Recount differences')); assert.equal(writes.length,0);
+          action('Save audit').click(); await flush();
+          same(writes,[['/api/collection/storage-map',{space:'home',section:'white',expect:'proof',
+            counts:{'fdn|1|nonfoil':3,'fdn|1|foil':2}, extra:0}]]);
+        """)
+
     def test_section_scan_offers_only_a_printings_known_finishes(self):
         self.run_js("""
           render();
