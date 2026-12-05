@@ -3,11 +3,14 @@ the printings it may be. Imported when first needed, by feature_routes.dispatch.
 
     POST /api/collection/scan   scan_photo(body): read a photo, propose printings; nothing is written
 
-The body is {"profile", "space"?, "photo", "audit"?}: photo is the picture's base64 bytes, a JPEG or PNG of
-at most 4 MiB (the page shrinks a phone's photo on a canvas to at most 2000 pixels on its long side
+The body is {"profile", "space"?, "photo", "audit"?, "footer"?}: photo is the picture's base64 bytes, a JPEG or PNG of
+at most 4 MiB (the page shrinks a phone's photo on a canvas to at most 3000 pixels on its long side
 and sends it as a JPEG, decklab/design/scanning-spike.md). An audit needs cards.audit on the
 space. Intake needs collection.edit, as its import does. For both modes the
 refusal for anyone else is the same 403 a hidden collection gets, before the photo is looked at.
+For a close-up of a known audit card's collector text, footer holds its name and the optional
+set, number, foil and language observed on the earlier photo of that copy. The close-up is read
+as text and matched only against that name's paper printings.
 
 The photo is written to a temporary folder only while OCR reads its title and collector details
 (Windows' native OCR or Tesseract). Locally cached reference illustrations can corroborate a
@@ -46,7 +49,7 @@ from .card_lookup import image_url
 from .carddata import _require_cards
 from .collection import space_param
 from .collection_edit import _read
-from .common import ApiError, _flag, _keys, _parse_body, _public
+from .common import MAX_NAME, NUMBER_RE, SET_RE, ApiError, _flag, _keys, _parse_body, _public
 from .settings import _writer
 
 MAX_PHOTO = accessory_fetch.MAX_IMAGE           # bytes of a photo (4 MiB), as the Sleeves & boxes page's
@@ -100,7 +103,36 @@ def cut_lines(lines):
     return lines if len(lines) <= MAX_LINES else lines[:HEAD_LINES] + lines[HEAD_LINES - MAX_LINES:]
 
 
-def _recognize(photo, ext):
+def _footer_context(value):
+    if not isinstance(value, dict):
+        raise ApiError(400, "footer must describe the card whose collector details you are scanning")
+    _keys(value, ("name",), ("set", "number", "foil", "language"))
+    name = value["name"]
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= MAX_NAME:
+        raise ApiError(400, "A collector close-up needs a card name")
+    context = dict(value, name=name.strip(), foil=_flag(value, "foil"))
+    if "set" in value:
+        if not isinstance(value["set"], str) or not SET_RE.fullmatch(value["set"].lower()):
+            raise ApiError(400, "The previous set code must be a set code read on the card")
+        context["set"] = value["set"].upper()
+    if "number" in value and (not isinstance(value["number"], str) or not NUMBER_RE.fullmatch(value["number"])):
+        raise ApiError(400, "The previous collector number must be a number read on the card")
+    if "language" in value and value["language"] not in scan.LANGUAGES.values():
+        raise ApiError(400, "The previous language must be a language read on the card")
+    return context
+
+
+def _recognize(photo, ext, footer=None):
+    if footer is not None:
+        name = cards.resolve(footer["name"])
+        if not name:
+            raise ApiError(400, "The named card could not be found. Check its name before scanning the collector text.")
+        def interpret(raw):
+            lines = cut_lines(raw)
+            return lines, scan.propose_footer(lines, name, footer)
+
+        return _read_photo(photo, ext, lambda path: scan_focus.read_footer(path, OCR, interpret))
+
     def review_choices(answer):
         return scan_art.review_choices(photo, answer)
 
@@ -158,15 +190,18 @@ def scan_photo(body):
     space = space_param(data.get("space"))
     action = "cards.audit" if data.get("audit") is True else "collection.edit"
     guard.require_space_write(profile, action, space)
-    _keys(data, ("profile", "photo"), ("space", "audit"))
+    _keys(data, ("profile", "photo"), ("space", "audit", "footer"))
     audit = _flag(data, "audit")
+    if "footer" in data and not audit:
+        raise ApiError(400, "A collector close-up needs an audit in progress")
+    footer = _footer_context(data["footer"]) if "footer" in data else None
     photo, ext = _photo(data["photo"])
     _require_cards()
     if not _scan_lock.acquire(blocking=False):
         raise ApiError(429, "Another photo is being read right now; try again in a moment.")
     try:
         try:
-            lines, answer = _recognize(photo, ext)
+            lines, answer = _recognize(photo, ext, footer)
         except scan.OcrUnavailable as e:
             return {"ok": True, "space": space, "lines": [], "read": None, "proposals": [],
                     "message": _public(e), "unread": True}

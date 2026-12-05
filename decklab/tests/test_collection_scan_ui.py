@@ -22,6 +22,7 @@ FIXTURE = SETUP + """
                 proposal('Llanowar Elves', 'm19', '314', 'name')]};
   const GHALTA = {ok: true, space: 'home', unread: false, message: 'Read Ghalta, Primal Hunger, but not its set code: choose the printing.',
     proposals: [proposal('Ghalta, Primal Hunger', 'rix', '130', 'name'), proposal('Ghalta, Primal Hunger', 'cmm', '289', 'name')]};
+  const shrinkCameraPhoto = colScanShrink;
   colScanShrink = async () => 'QUJD';
   const foot = (ctx, action) => ctx.sheet.foot.querySelector(`[data-action="${action}"]`);
   const pick = (ctx, label) => ctx.list.querySelector(`[aria-label="${label}"]`);
@@ -57,16 +58,26 @@ class CollectionScanUiTests(unittest.TestCase):
           apiWrite = () => new Promise(resolve => { answer=resolve; });
           await shoot(ctx);
           assert(ctx.feedback.element.textContent.includes('Photo 1 captured'));
-          same(tones, [560]);
+          same(tones, [640]);
           answer(ELVES); await flush();
           assert(ctx.feedback.element.textContent.includes('Staged to add · Photo 1 · Llanowar Elves (FDN 227)'));
-          same(tones, [560,880]);
+          same(tones, [640,660,990]);
           const sound = ctx.feedback.element.querySelector('input');
           sound.checked=false; sound.fire('change');
           apiWrite=async()=>GHALTA;
           await shoot(ctx);
           assert(ctx.feedback.element.textContent.includes('Check this card · Photo 2'));
-          same(tones, [560,880]);
+          same(tones, [640,660,990]);
+          assert(button(ctx.feedback.element, 'Test sound').disabled);
+          sound.checked=true; sound.fire('change');
+          button(ctx.feedback.element, 'Test sound').click(); await flush();
+          same(tones, [640,660,990,660,990]);
+          ctx.feedback.capture('Live card 4');
+          const capture = ctx.feedback.indicators.querySelector('.col-scan-captured');
+          ctx.feedback.result('partial', 'Live card 3 · Unread set code.', 'Live card 3');
+          assert.equal(capture.dataset.settled, undefined, 'An older result cannot hide a newer capture.');
+          ctx.feedback.result('added', 'Live card 4 · Llanowar Elves', 'Live card 4');
+          assert.equal(capture.dataset.settled, 'true');
         """)
 
     def test_hand_count_picks_only_unlisted_paper_finishes_and_preserves_edits(self):

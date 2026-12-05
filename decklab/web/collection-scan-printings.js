@@ -33,8 +33,36 @@ function deckScanPrintingSuggestion(read, printings) {
   return {name: canonical_name || name, printing: {set, collector_number, finish}};
 }
 
+/** Retain only printing proposal metadata, never photo bytes or raw OCR lines. */
+function colScanProposal(source) {
+  const fields = ["name", "canonical_name", "set", "collector_number", "set_name", "finish", "language", "how", "owned", "printingSuggestion", "similar_art", "img_small", "expectedHere"];
+  return {...Object.fromEntries(fields.filter(key => Object.hasOwn(source, key)).map(key => [key, source[key]])),
+    finishes: Array.isArray(source.finishes) ? [...source.finishes] : null};
+}
+
+/** One answer: the one printing read with its name is added (the others offered instead); else the choices to
+ * pick from (reprints sharing the number read are all "name and number", so none of them is certain). */
+function colScanAssess(ctx, answer, stackFinish) {
+  const printings = answer.proposals || [];
+  // A deck counts names. Consider every proposed printing before bounding the choices shown.
+  const suggestion = ctx.nameOnly ? deckScanPrintingSuggestion(answer.read, printings) : null;
+  const candidates = ctx.nameOnly ? [...new Set(printings.map(p => p.canonical_name || p.name))].map(name =>
+    suggestion && name === suggestion.name ? {name, printingSuggestion: suggestion.printing} : {name}) :
+    sectionScanFinishes(ctx, colSectionPrintingChoices(ctx, printings, answer.read?.name), answer.read, stackFinish);
+  const proposals = candidates.slice(0, COL_SCAN_CHOICES).map(colScanProposal);
+  let sure = ctx.nameOnly ? candidates.length === 1 && printings.every(p => p.how === "name" || colScanStrong(p))
+    && (printings.some(colScanStrong) || (answer.read?.name_exact && answer.read.name === candidates[0].name))
+    : colScanStrong(candidates[0]) && candidates.filter(colScanStrong).length === 1 &&
+      (ctx.audit?.mode !== "section" || !answer.read || Boolean(deckScanPrintingSuggestion(answer.read, printings)));
+  const needsFinish = sure && ctx.audit?.mode === "section" && !proposals[0]?.finish;
+  if (needsFinish) sure = false;
+  const message = needsFinish ? `Read ${colScanLabel(proposals[0])}. Choose its finish.`
+    : ctx.nameOnly && proposals.length ? "Check which card this is." : answer.message || "The card couldn't be read.";
+  return {printings, suggestion, candidates, proposals, sure, needsFinish, message};
+}
+
 /** Amend the latest deck copy's printing or retract just that copy for a name correction. */
-function colScanCorrectName(ctx, card, proposal, source, printings) {
+function colScanCorrectName(ctx, card, proposal, source, printings, retry = null) {
   const seq = ctx.seq;
   let recorded = proposal.printingSuggestion;
   const current = control => seq === ctx.seq && ctx.last === card && ctx.pending.includes(card) &&
@@ -44,6 +72,7 @@ function colScanCorrectName(ctx, card, proposal, source, printings) {
     countDeckScanPrinting(card, recorded, -1);
     recorded = {set, collector_number: number, finish};
     countDeckScanPrinting(card, recorded, 1);
+    colScanForgetCopy(ctx, retry);
     ctx.lastLabel = card.name + " · " + set.toUpperCase() + " " + number + " · " + COL_FINISH_WORDS[finish];
     drawScanPending(ctx);
     ctx.feedback?.result("confirmed", ctx.lastLabel);
@@ -70,9 +99,11 @@ function colScanCorrectName(ctx, card, proposal, source, printings) {
   const correct = el("button", { type: "button", class: "btn btn-quiet", text: "Correct this scan", onclick: event => {
     if (!current(event.currentTarget)) return;
     ctx.live?.stop();
+    colScanForgetCopy(ctx, retry);
     takeScanCard(ctx, card, recorded); ctx.last = null;
     const entry = {id: ++ctx.nextPhoto, source, proposals: [{name: card.name}], message: "Check this card's name."};
     ctx.unsure.push(entry); ctx.currentUnsure = ctx.resolving = entry;
+    colScanShowLiveRetry(ctx, entry);
     clear(ctx.result).append(colScanChoices(ctx, entry.proposals, false, entry.proposals, entry));
     drawScanUnsure(ctx); drawScanFoot(ctx);
     ctx.name.value = ""; ctx.name.focus();
@@ -80,7 +111,11 @@ function colScanCorrectName(ctx, card, proposal, source, printings) {
   } });
   // A collector number without a set, and a reproduced footer on The List, can
   // still narrow the choices without supplying an observed edition.
-  const similar = printings.filter(p => (p.similar_art || (!recorded && colScanStrong(p))) && (p.canonical_name || p.name) === card.name &&
+  const observed = retry?.footer;
+  const agrees = p => (observed?.set || observed?.number) &&
+    (!observed.set || p.set.toUpperCase() === observed.set.toUpperCase()) &&
+    (!observed.number || p.collector_number === observed.number);
+  const similar = printings.filter(p => (p.similar_art || (!recorded && (colScanStrong(p) || agrees(p)))) && (p.canonical_name || p.name) === card.name &&
     p.finishes?.some(finish => Object.hasOwn(COL_FINISH_WORDS, finish))).slice(0, 2);
   const artChoice = p => {
     const label = p.set.toUpperCase() + " " + p.collector_number;

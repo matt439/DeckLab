@@ -274,6 +274,64 @@ def _list_reprints(proposals, read):
     return out
 
 
+def propose_footer(lines, name, previous):
+    """Read a close-up of the same copy. Its known name constrains the search for printings."""
+    printings = [p for p in cards.printings(name) if _paper(p)]
+    codes = {p["set"].upper() for p in printings}
+    # Windows sometimes reads C15 • EN as "c 15 • EN". Only normalize a known
+    # set and language; "C 0015" by itself still means collector number 15.
+    normalized = []
+    for raw in lines:
+        upper = next(_footer_lines([_clean(raw).upper()]), "")
+        _, tail = _collector_prefix(upper)
+        match = _SET_LINE.match(tail)
+        normalized.append(upper if match and match[1] in codes and match[2] in LANGUAGES else raw)
+    read = read_lines(normalized)
+    read.update(name=name, name_exact=False)  # The name came from the earlier scan.
+    # A close-up can show just FDN or just 0227. In a whole-card photo an isolated
+    # word or number could instead come from the title, rules or power/toughness.
+    for raw in normalized:
+        line = _clean(raw)
+        if (match := _PARTIAL_SET.match(line.upper())) and match[1] in codes and match[1] not in read["sets"]:
+            read["sets"].append(match[1])
+        if _BARE_NUMBER.fullmatch(line) and not _PRINT_YEAR.fullmatch(line):
+            number = _number(line)
+            if number not in read["numbers"]:
+                read["numbers"].append(number)
+
+    observed = bool(read["sets"] or read["numbers"])
+    for field, key in (("sets", "set"), ("numbers", "number")):
+        earlier = previous.get(key)
+        if earlier and earlier not in read[field]:
+            read[field].append(earlier)
+    read["foil"] = read["foil"] or previous.get("foil", False)
+    read["language"] = read["language"] or previous.get("language", "")
+    sets, numbers = read["sets"], read["numbers"]
+    proposals = []
+    if not observed:
+        message = "No set code or collector number was legible in the close-up."
+    else:
+        compatible = [p for p in printings if (not sets or p["set"].upper() in sets)
+                      and (not numbers or p["collector_number"] in numbers)]
+        # Include The List copies carrying the original footer even when the set
+        # or number alone only narrows the choices. Ambiguity stays visible.
+        proposals = _list_reprints([_proposal(p, name, "name and number", read)
+                                    for p in compatible[:MAX_NAME_ONLY]], read)
+        if len(sets) != 1 or len(numbers) != 1:
+            for p in proposals:
+                p["how"] = "name"
+        if len(sets) > 1 or len(numbers) > 1:
+            message = "The scans disagree on the collector details. Check the set and number on this copy."
+        elif not proposals:
+            message = f"The collector details do not match a known printing of {name}. Check the card or retry."
+        elif not (sets and numbers):
+            missing = "collector number" if sets else "set code"
+            message = f"The {missing} is still missing. Retry the close-up or choose the printing."
+        else:
+            message = _message(read, name, proposals)
+    return {"read": read, "proposals": proposals, "message": message}
+
+
 def propose(lines):
     """Printings the text read off one card may be, best first, from the card index.
 

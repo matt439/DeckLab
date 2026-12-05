@@ -1,5 +1,21 @@
 # Deck Lab: history
 
+## Retry a partial audit scan (2026-12-05)
+
+The audit scanner uses the available browser window. A capture cue tells you when you can move the card. The result has a distinct sound and shows whether the printing is complete, which details need attention, or whether the read failed.
+
+Use **Retry card** for another view of the same copy, or **Read set close-up** to show the set code and collector number at the bottom. The close-up uses the card name from the first read. A successful retry updates one observation, including when other copies have the same name. [Audit guide](README.md#scan-to-audit-a-deck-or-storage-section)
+
+## Fit live scans to the camera frame (2026-12-05)
+
+The live guide uses a sideways card on a wide camera feed and an upright card on a tall feed. Follow the guide or choose **Card position** to suit a fixed camera. A 1080p wide feed now captures a card up to 950 pixels across its short edge. **Start auto-capture** sets the empty guide for hands-free scanning. The capture cue tells you when to lift the card. [Scanning guide](README.md#scan-a-stack-or-binder-page)
+
+If the first read identifies a collector number but misses the set, the scanner checks the full image. Windows OCR can also enlarge the collector panel separately for a second look. [Printing recognition measurements](design/scanning-spike.md#printing-recognition-in-the-audit-scanner-2026-12-05)
+
+## Log out from the account menu (2026-12-05)
+
+Open your initial at the top right and choose **Log out** to return to the home profile chooser. Logging out on your remembered device also clears **This is my device** for your profile. Through the tunnel, the same menu offers **Log out of Cloudflare Access**.
+
 ## Shared household audits and per-card choices (2026-12-05)
 
 Either household player can sign in, open **Audit**, and count a household deck box or storage section. Personal collectors use their own space. Each save records the signed-in profile. Adding new acquisitions, editing the planned deck list and managing packing still use their existing permissions.

@@ -1,53 +1,104 @@
 /* The capture cue means the physical card can move. The result arrives separately after recognition. */
 "use strict";
 
+/** Counting a deck copy by name and identifying its physical printing are separate outcomes. */
+function colScanReadFeedback(ctx, answer, result, source) {
+  const label = (...parts) => [source, ...parts].filter(Boolean).join(" · ");
+  const counted = result === "added";
+  if (!ctx.audit) return {status: result, label: label(counted ? ctx.lastLabel : "Set aside for Check these")};
+  const read = answer.read;
+  const observed = deckScanPrintingSuggestion(read, answer.proposals);
+  const printing = counted && !ctx.nameOnly ? ctx.last : observed?.printing;
+  const name = (counted && ctx.last?.name) || observed?.name || (read?.name_exact && read.name);
+  const details = printing ? [printing.set.toUpperCase() + " " + printing.collector_number,
+    COL_FINISH_WORDS[printing.finish]].filter(Boolean).join(" · ") :
+    [read?.sets?.length === 1 && "Set read as " + read.sets[0], read?.numbers?.length === 1 && "Number read as " + read.numbers[0]]
+      .filter(Boolean).join(" · ");
+  if (counted && printing?.finish) return {status: "added", label: label(name, details)};
+  if (!answer.proposals.length && !name && !read?.sets?.length && !read?.numbers?.length) {
+    return {status: "failed", label: label(answer.unread && answer.message || "No card identified. Retry this card or enter its name.")};
+  }
+  const checks = [];
+  if (!name) checks.push("Check the card name.");
+  if (!printing) {
+    const missing = [];
+    if (!read?.sets?.length) missing.push("set code");
+    if (!read?.numbers?.length) missing.push("collector number");
+    checks.push(missing.length ? "Unread " + missing.join(" and ") + "." : "Confirm the printing.");
+  } else if (!printing.finish) checks.push("Choose the finish.");
+  if (!checks.length) return {status: "review", label: label(name, ctx.currentUnsure?.message || "Check this card.")};
+  return {status: "partial", label: label(counted ? "Counted " + name : name, details, checks.join(" "))};
+}
+
 function colScanFeedback(audit) {
-  const captured = el("p", {class: "col-scan-captured", role: "status", hidden: true});
-  const outcome = el("p", {class: "col-scan-outcome", role: "status", hidden: true});
+  const captured = el("p", {class: "col-scan-captured", role: "status", "aria-atomic": "true", hidden: true});
+  const outcome = el("p", {class: "col-scan-outcome", role: "status", "aria-atomic": "true", hidden: true});
   const sound = el("input", {type: "checkbox", checked: true});
   sound.checked = true;
   const Audio = window.AudioContext || window.webkitAudioContext;
-  let audio = null;
+  let audio = null, captureEnd = 0;
   const indicators = el("div", {class: "col-scan-indicators"}, captured, outcome);
+  const test = el("button", {type: "button", class: "btn btn-quiet", text: "Test sound",
+    onclick: async () => { await unlock(); cue("added"); }});
   const element = el("div", {class: "col-scan-feedback"}, indicators,
-    Audio ? el("label", {class: "check"}, sound, " Sound cues") : null);
+    Audio ? el("div", {class: "actions col-scan-sound"}, el("label", {class: "check"}, sound, " Sound cues"), test) : null);
 
   // Mobile browsers require a user gesture before audio can play. Unlock on the
   // camera/file control itself, before any permissions prompt or image decoding.
-  function unlock() {
+  async function unlock() {
     if (!sound.checked || !Audio) return;
     try {
       audio ||= new Audio();
-      if (audio.state !== "running") audio.resume().catch(() => {});
+      if (audio.state !== "running") await audio.resume();
     } catch (_) { /* Reading and visual feedback still work. */ }
   }
-  function cue(frequency, duration) {
+  function cue(status) {
     if (!sound.checked || audio?.state !== "running") return;
+    const notes = status === "capture" ? [640] : status === "added" || status === "confirmed" ? [660, 990]
+      : status === "failed" ? [240, 240, 240] : [620, 390];
     try {
-      const tone = audio.createOscillator(), level = audio.createGain(), now = audio.currentTime;
-      tone.frequency.value = frequency;
-      level.gain.setValueAtTime(0.08, now);
-      level.gain.exponentialRampToValueAtTime(0.001, now + duration);
-      tone.connect(level); level.connect(audio.destination);
-      tone.onended = () => { tone.disconnect(); level.disconnect(); };
-      tone.start(now); tone.stop(now + duration);
+      const start = status === "capture" ? audio.currentTime : Math.max(audio.currentTime, captureEnd);
+      if (status === "capture") captureEnd = start + .12;
+      notes.forEach((frequency, index) => {
+        const at = start + .13 * index, end = at + .10;
+        const tone = audio.createOscillator(), level = audio.createGain();
+        tone.frequency.value = frequency;
+        level.gain.setValueAtTime(.15, at);
+        level.gain.exponentialRampToValueAtTime(.001, end);
+        tone.connect(level); level.connect(audio.destination);
+        tone.onended = () => { tone.disconnect(); level.disconnect(); };
+        tone.start(at); tone.stop(end);
+      });
     } catch (_) { /* Audio output can vanish when devices disconnect. */ }
   }
-  sound.addEventListener("change", unlock);
+  function close() {
+    audio?.close().catch(() => {});
+    audio = null; captureEnd = 0;
+  }
+  sound.addEventListener("change", () => {
+    test.disabled = !sound.checked;
+    if (sound.checked) unlock(); else close();
+  });
   return {element, indicators, unlock,
-    capture(label) {
+    capture(label, instruction = "You can move the card.") {
       captured.hidden = false;
-      captured.textContent = label + " captured. You can move the card.";
-      cue(560, 0.06);
+      captured.dataset.source = label;
+      delete captured.dataset.settled;
+      clear(captured).append(el("strong", {text: label + " captured"}), el("span", {class: "col-scan-capture-help", text: ". " + instruction}));
+      cue("capture");
     },
-    result(status, label) {
+    result(status, label, source) {
+      if (source && (source === captured.dataset.source || captured.dataset.source?.startsWith(source + " · "))) {
+        captured.dataset.settled = "true";
+      }
       outcome.hidden = false;
       outcome.dataset.state = status;
-      const action = status === "confirmed" ? "✓ Printing confirmed" : status === "added" ? audit ? "✓ Counted" : "✓ Staged to add"
+      const action = status === "partial" ? "◐ Partial scan" : status === "confirmed" ? "✓ Printing confirmed" :
+        status === "added" ? audit ? "✓ Counted · Complete" : "✓ Staged to add"
         : status === "review" ? "? Check this card" : "! Scan failed";
-      outcome.textContent = action + " · " + label;
-      cue(status === "added" || status === "confirmed" ? 880 : 320, 0.16);
+      clear(outcome).append(el("strong", {text: action}), " · " + label);
+      cue(status);
     },
-    close() { audio?.close().catch(() => {}); audio = null; },
+    close,
   };
 }

@@ -96,7 +96,7 @@ function startCardAudit(target) {
       el(onlyUnlisted ? "summary" : "h3", { text: onlyUnlisted ? "Found a token card?" : "Count by hand" }),
       !onlyUnlisted ? el("p", { class: "sub", text: "Set these aside while scanning. Enter the number you found for each, including zero." }) : null,
       fields.map(field => field.node));
-    ctx.sheet.body.append(group);
+    ctx.countsPanel.append(group);
   }
   return ctx;
 
@@ -146,7 +146,7 @@ function updateCardAuditObservation(ctx, item, count) {
   } else if (count === 0) {
     ctx.pending.splice(ctx.pending.indexOf(card), 1);
   } else {
-    colScanSetQuantity(card, count);
+    colScanSetQuantity(card, count, ctx);
   }
   // A correction to the last counted copy invalidates its old one-photo replacement action.
   ctx.last = null;

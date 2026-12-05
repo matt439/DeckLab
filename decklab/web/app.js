@@ -186,6 +186,31 @@ async function switchProfile(ask = true) {
   route();
 }
 
+/** End this visit after the editor has had a chance to keep its draft. A fresh page drops
+ * the previous viewer's in-memory data. Through the tunnel Cloudflare owns the login cookie. */
+async function logOut() {
+  const profile = state.profile;
+  closeMenus();
+  if (!profile || !(await leaveEditor()) || state.profile !== profile) return;
+  session.remove("profile");
+  if (state.remote) {
+    location.replace("/cdn-cgi/access/logout");
+    return;
+  }
+  if (isMyDevice(profile)) local.remove(MY_DEVICE);
+  // A guest logging out on another person's remembered device leaves this tab at the chooser.
+  if (myDeviceId()) session.set("profile", "");
+  reloadHomeAccount();
+}
+
+function reloadHomeAccount() {
+  const url = new URL(location.href);
+  url.searchParams.delete("profile");
+  url.hash = "/library";
+  history.replaceState(history.state, "", url.href);
+  location.reload();
+}
+
 // The iPad is shared: a page left in the background (a Safari tab, a home-screen app, a
 // locked screen) for longer than this asks "Who are you?" again when it comes back, so
 // the next person doesn't carry on as the last one. A quick reload keeps the profile.
@@ -569,6 +594,16 @@ async function start() {
   }
   state.me = me;
   state.remote = Boolean(me.remote);
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    // Back can restore an earlier signed-in document after this tab logged out or changed person.
+    if (state.profile && session.get("profile", state.profile.id) !== state.profile.id) {
+      if (state.remote) location.reload();  // Cloudflare checks the current session.
+      else reloadHomeAccount();
+      return;
+    }
+    if (!state.remote) backFromAway();
+  });
   if (state.remote) {
     // The login picked the profile: no "Who are you?", no ?profile=, never forgotten while away.
     const profile = state.profiles.find((p) => p.id === me.profile)
@@ -586,9 +621,10 @@ async function start() {
   // ?profile= (screenshots) always picks; this visit's profile only if the page wasn't
   // away too long (a tab restored after hours starts at "Who are you?"); else the person whose device this is.
   const mine = myDeviceId();
-  if (awayTooLong() && session.get("profile") !== mine) session.remove("profile");
+  const visiting = session.get("profile");
+  if (awayTooLong() && visiting && visiting !== mine) session.remove("profile");
   session.remove("hiddenAt");
-  const wanted = params.get("profile") || session.get("profile") || mine;
+  const wanted = params.get("profile") || (session.get("profile") ?? mine);
   const profile = homeProfiles().find((p) => p.id === wanted);
   if (profile) chooseProfile(profile);
   else drawWho();
@@ -597,7 +633,6 @@ async function start() {
     else backFromAway();
   });
   window.addEventListener("pagehide", markAway);
-  window.addEventListener("pageshow", (event) => { if (event.persisted) backFromAway(); });
 }
 
 /** #/accessories for someone who may not see the sleeves, deck boxes and playmats (nobody chosen yet; the words

@@ -136,6 +136,81 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertEqual(answer["proposals"][0]["collector_number"], "227")
         self.assertApiError(400, self.scan, audit="true", contains="must be true or false")
 
+    def test_close_up_combines_only_observed_details_for_the_known_audit_card(self):
+        footer = {"name": "llanowar elves", "number": "227", "foil": True, "language": "de"}
+        self.lines = ["FDN"]
+        with mock.patch.object(cs.scan_art, "review_choices", side_effect=AssertionError("no illustration")), \
+                mock.patch.object(cs, "_owned_counts", side_effect=AssertionError("no inventory")):
+            result = self.scan(audit=True, footer=footer)
+        self.assertEqual(result["lines"], ["FDN"])
+        self.assertEqual(result["read"], {"name": "Llanowar Elves", "name_exact": False, "sets": ["FDN"],
+                                         "numbers": ["227"], "foil": True, "language": "de"})
+        p, = result["proposals"]
+        self.assertEqual((p["how"], p["set"], p["collector_number"], p["finish"]),
+                         ("name and number", "fdn", "227", "foil"))
+        self.assertIsNone(p["owned"])
+        path, _, existed = self.read[0]
+        self.assertTrue(existed)
+        self.assertFalse(path.parent.exists())
+        self.assertFalse(self.writes)
+
+        self.lines = ["0227"]
+        result = self.scan(audit=True, footer={"name": "Llanowar Elves", "set": "fdn"})
+        self.assertEqual(result["proposals"][0]["how"], "name and number")
+        self.assertEqual(result["read"]["numbers"], ["227"])
+        self.assertFalse(result["read"]["foil"])
+
+    def test_close_up_leaves_incomplete_conflicting_and_unrelated_set_text_for_review(self):
+        known = {"name": "Llanowar Elves"}
+        for lines, previous, expected in (
+                (["FDN • EN"], {}, [("fdn", "227")]),
+                (["C 0227"], {}, [("fdn", "227")]),
+                (["R 1124", "SLD EN"], {}, []),  # the other printing belongs to Ghalta
+                (["C 0227", "FDN EN"], {"number": "999"}, [("fdn", "227")]),
+                (["C 0227", "FDN EN"], {"set": "sld"}, [("fdn", "227")]),
+                ([], {"set": "fdn", "number": "227"}, [])):
+            with self.subTest(lines=lines, previous=previous):
+                self.lines = lines
+                result = self.scan(audit=True, footer=known | previous)
+                self.assertEqual([(p["set"], p["collector_number"]) for p in result["proposals"]], expected)
+                self.assertTrue(all(p["how"] == "name" for p in result["proposals"]))
+                self.assertEqual(result["read"]["name"], "Llanowar Elves")
+
+    def test_close_up_preserves_the_list_alternative_despite_both_footer_fields(self):
+        lookup = cs.cards.printing
+        reprint = dict(lookup("fdn", "227"), set="plst", collector_number="FDN-227")
+        self.lines = ["FDN EN"]
+        with mock.patch.object(cs.cards, "printing", side_effect=lambda code, number:
+                               reprint if (code, number) == ("plst", "FDN-227") else lookup(code, number)):
+            result = self.scan(audit=True, footer={"name": "Llanowar Elves", "number": "227"})
+        self.assertEqual([(p["set"], p["how"]) for p in result["proposals"]],
+                         [("fdn", "name and number"), ("plst", "name and number")])
+        self.assertIn("reprint", result["message"])
+
+    def test_close_up_uses_the_unprocessed_image_for_missing_or_conflicting_text(self):
+        for prepared_read, expected_how in ((["C 0227"], "name and number"), (["C 0222"], "name"),
+                                            (scan.OcrUnavailable("Unreadable crop"), "name and number")):
+            with self.subTest(prepared_read=prepared_read), mock.patch.object(cs, "OCR", side_effect=[
+                    prepared_read, ["C 0227 fdn • en"]]) as ocr:
+                result = self.scan(audit=True, footer={"name": "Llanowar Elves"})
+                self.assertEqual(result["proposals"][0]["how"], expected_how)
+                self.assertEqual(result["read"]["sets"], ["FDN"])
+                prepared, raw = [call.args[0] for call in ocr.call_args_list]
+                self.assertNotEqual(prepared, raw)
+                self.assertFalse(raw.parent.exists())
+
+    def test_close_up_obeys_audit_permissions_and_validates_prior_evidence_before_ocr(self):
+        known = {"name": "Llanowar Elves"}
+        with self.as_("user2"):
+            self.assertApiError(403, self.scan, profile="user2", audit=True, footer={})
+        self.assertApiError(400, self.scan, footer=known)
+        for footer in (None, "name", {}, {"name": "unknown card"}, known | {"number": []},
+                       known | {"set": "bad code"}, known | {"foil": "false"}, known | {"language": ["en"]}):
+            self.assertApiError(400, self.scan, audit=True, footer=footer)
+        self.assertFalse(self.read)
+        with self.as_("user1"):
+            self.assertTrue(self.scan(profile="user1", audit=True, footer=known)["ok"])
+
     def test_visual_suggestion_passes_through_as_a_choice(self):
         self.lines = ["Llanowar Elves"]
         def similar(photo, answer):
@@ -169,6 +244,7 @@ class ScanApiTests(tce.CollectionEditTestCase):
         for strips, original, expected in [
                 ([], ELVES, ELVES),
                 (["Llanowar Elves"], [], ["Llanowar Elves"]),
+                (["Llanowar Elves", "0227 C"], ELVES, ELVES),
                 (["R 0227", "FDN EN"], ELVES, ELVES),
                 (["Llanowar Elves"], scan.OcrUnavailable("unreadable"), ["Llanowar Elves"])]:
             with self.subTest(strips=strips, original=original), \
@@ -185,6 +261,39 @@ class ScanApiTests(tce.CollectionEditTestCase):
             self.assertEqual(result["read"]["name"], "Llanowar Elves")
             self.assertFalse(result["read"]["name_exact"])
             self.assertEqual(result["proposals"][0]["how"], "name")
+
+    def test_windows_retries_the_enlarged_collector_panel_if_the_set_is_missing(self):
+        from PIL import Image
+
+        with Image.new("RGB", (434, 606), "white") as frame, BytesIO() as buffer:
+            frame.save(buffer, "JPEG")
+            photo = base64.b64encode(buffer.getvalue()).decode("ascii")
+        number_only = ["Llanowar Elves", "0227 C"]
+        other_card = ["Ghalta, Primal Hunger", "R 1124", "SLD EN"]
+        title = ["Llanowar Elves"]
+        failure = scan.OcrUnavailable("unreadable")
+        for whole, last, expected in ((title, ELVES, ELVES), (failure, ELVES, ELVES),
+                                      (title, other_card, number_only), (title, failure, number_only)):
+            with self.subTest(whole=whole, last=last), mock.patch.object(cs, "OCR", scan.ocr), \
+                    mock.patch.object(scan, "platform_engines", return_value=("windows",)):
+                reads = iter((number_only, whole, last))
+                widths = []
+
+                def windows_reader(path):
+                    with Image.open(path) as image:
+                        widths.append(image.width)
+                    lines = next(reads)
+                    if isinstance(lines, Exception):
+                        raise lines
+                    return lines
+
+                with mock.patch.dict(scan.ENGINES, windows=windows_reader):
+                    result = self.scan(photo=photo, audit=True)
+                self.assertEqual(result["lines"], expected)
+                wide, original, panel = widths
+                self.assertEqual(original, 434)
+                self.assertGreater(wide, panel)
+                self.assertGreater(panel, original)
 
     def test_a_pending_card_s_other_printings_count_the_scanning_space_s_own_copies(self):
         # The pending list's "Other printings…" is the shared printing picker (GET /api/cards/printings): its copies
