@@ -57,7 +57,7 @@ function colScanAssess(ctx, answer, stackFinish) {
   const printings = answer.proposals || [];
   const visualNames = [...new Set((answer.visual?.names || []).filter(name => typeof name === "string" && name))];
   // A deck counts names. Consider every proposed printing before bounding the choices shown.
-  const suggestion = ctx.nameOnly ? deckScanPrintingSuggestion(answer.read, printings) : null;
+  const suggestion = ctx.nameOnly && !answer.frame_conflict ? deckScanPrintingSuggestion(answer.read, printings) : null;
   const textChoices = ctx.nameOnly ? [...new Set(printings.map(p => p.canonical_name || p.name))].map(name =>
     suggestion && name === suggestion.name ? {name, printingSuggestion: suggestion.printing} : {name}) :
     sectionScanFinishes(ctx, colSectionPrintingChoices(ctx, printings, answer.read?.name), answer.read, stackFinish);
@@ -65,6 +65,7 @@ function colScanAssess(ctx, answer, stackFinish) {
     && (printings.some(colScanStrong) || (answer.read?.name_exact && answer.read.name === textChoices[0].name))
     : colScanStrong(textChoices[0]) && textChoices.filter(colScanStrong).length === 1 &&
       (ctx.audit?.mode !== "section" || !answer.read || Boolean(deckScanPrintingSuggestion(answer.read, printings)));
+  if (answer.frame_conflict) sure = false;
   const needsFinish = sure && ctx.audit?.mode === "section" && !textChoices[0]?.finish;
   const fromArt = sure ? [] : visualNames.filter(name => !(answer.read?.name_exact && name === answer.read.name))
     .map(name => ({name, how: "illustration"}));
@@ -73,7 +74,8 @@ function colScanAssess(ctx, answer, stackFinish) {
   const candidates = textFirst ? [...otherChoices, ...fromArt] : [...fromArt, ...otherChoices];
   const proposals = candidates.slice(0, COL_SCAN_CHOICES).map(colScanProposal);
   if (needsFinish) sure = false;
-  const message = needsFinish ? `Read ${colScanLabel(proposals[0])}. Choose its finish.`
+  const message = answer.frame_conflict ? "The frames disagree. Check the captured card before counting this copy."
+    : needsFinish ? `Read ${colScanLabel(proposals[0])}. Choose its finish.`
     : ctx.nameOnly && proposals.length ? "Check which card this is." : answer.message || "The card couldn't be read.";
   return {printings, suggestion, candidates, proposals, sure, needsFinish, message};
 }
@@ -118,9 +120,10 @@ function colScanCorrectName(ctx, card, proposal, source, printings, retry = null
     if (!current(event.currentTarget)) return;
     const fromCamera = Boolean(ctx.cameraReview?.panel);
     if (!fromCamera) ctx.live?.stop();
+    const entry = {id: ++ctx.nextPhoto, source, proposals: [{name: card.name}], message: "Check this card's name."};
+    if (retry) colScanHoldPhoto(ctx, entry, null, null, retry);
     colScanForgetCopy(ctx, retry);
     takeScanCard(ctx, card, recorded); ctx.last = null;
-    const entry = {id: ++ctx.nextPhoto, source, proposals: [{name: card.name}], message: "Check this card's name."};
     ctx.unsure.push(entry); ctx.currentUnsure = ctx.resolving = entry;
     colScanShowLiveRetry(ctx, entry);
     clear(ctx.result).append(colScanChoices(ctx, entry.proposals, false, entry.proposals, entry));
@@ -189,7 +192,8 @@ function countDeckScanPrinting(card, printing, change) {
  * printings offered, these by default) as its pending row's printing choices. */
 function colScanChoices(ctx, printings, instead, choices = printings, unsure = null) {
   const seq = ctx.seq, replaced = ctx.last;
-  return el("div", { class: "col-scan-choices", role: "group", "aria-label": ctx.nameOnly ? "Card names" : "Printings" }, sectionScanChoices(ctx, printings).map((p) =>
+  const options = sectionScanChoices(ctx, printings);
+  const group = el("div", { class: "col-scan-choices", role: "group", "aria-label": ctx.nameOnly ? "Card names" : "Printings" }, options.map((p) =>
     el("button", { type: "button", class: "btn btn-quiet col-scan-pick", onclick: event => {
       if (!colScanControlHere(ctx, event.currentTarget) || (unsure ? !ctx.unsure.includes(unsure) : seq !== ctx.seq)) return;
       const focused = document.activeElement === event.currentTarget;
@@ -221,7 +225,7 @@ function colScanChoices(ctx, printings, instead, choices = printings, unsure = n
             colScanShowLiveRetry(ctx, retry);
           }
           drawScanPending(ctx);
-        } else if (ctx.reviewFrame?.entry === unsure) colScanClearPhoto(ctx);
+        } else colScanClearPhoto(ctx, unsure);
         drawScanUnsure(ctx); drawScanFoot(ctx);
       }
       const label = colScanLabel(selected, ctx.audit?.mode);
@@ -239,4 +243,6 @@ function colScanChoices(ctx, printings, instead, choices = printings, unsure = n
       p.how === "illustration" ? "Suggested by artwork" : "", p.similar_art ? "Similar art · check set and number" : "",
       p.expectedHere ? "Recorded in this section" : "", colScanComparisonEvidence(p)]
       .filter(Boolean).join(" · ")))));
+  if (ctx.reviewPhotos?.has(unsure) && !ctx.nameOnly) colScanHideRankedDuplicates(ctx, group, unsure, options);
+  return group;
 }

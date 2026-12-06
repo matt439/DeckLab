@@ -3,7 +3,7 @@ the printings it may be. Imported when first needed, by feature_routes.dispatch.
 
     POST /api/collection/scan   scan_photo(body): read a photo, propose printings; nothing is written
 
-The body is {"profile", "space"?, "photo", "audit"?, "footer"?}: photo is the picture's base64 bytes, a JPEG or PNG of
+The body is {"profile", "space"?, "photo", "alternate_photo"?, "audit"?, "footer"?}: photo is the picture's base64 bytes, a JPEG or PNG of
 at most 4 MiB (the page shrinks a phone's photo on a canvas to at most 3000 pixels on its long side
 and sends it as a JPEG, decklab/design/scanning-spike.md). An audit needs cards.audit on the
 space. Intake needs collection.edit, as its import does. For both modes the
@@ -11,6 +11,10 @@ refusal for anyone else is the same 403 a hidden collection gets, before the pho
 For a close-up of a known audit card's collector text, footer holds its name and the optional
 set, number, foil and language observed on the earlier photo of that copy. The close-up is read
 as text and matched only against that name's paper printings.
+
+A live presentation may also supply one alternate whole-card frame of the same size limit.
+When the first read leaves details unsettled, Deck Lab checks the second frame and returns
+one result. selected_frame identifies the image for review; frame_conflict requires a choice.
 
 The photo is written to a temporary folder only while OCR reads its title and collector details
 (Windows' native OCR or Tesseract). Locally cached reference illustrations can corroborate a
@@ -43,7 +47,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from decklab.lib import accessory_fetch, accessory_upload, cards, inventory, scan, scan_art, scan_focus, scan_visual
+from decklab.lib import accessory_fetch, accessory_upload, cards, inventory, scan, scan_art, scan_burst, scan_focus, scan_visual
 from decklab.lib.inventory import rules
 
 from . import guard
@@ -56,6 +60,7 @@ from .settings import _writer
 
 MAX_PHOTO = accessory_fetch.MAX_IMAGE           # bytes of a photo (4 MiB), as the Sleeves & boxes page's
 MAX_SCAN_BODY = accessory_upload.MAX_BASE64 + 4096
+MAX_BURST_BODY = MAX_SCAN_BODY + accessory_upload.MAX_BASE64
 MAX_SIDE = 4000                                 # reject oversized photos before OCR or image decoding
 MAX_LINES = 60                                  # lines read that are answered and proposed from
 HEAD_LINES = 20                                 # of them from the top (the name); the rest from the bottom (the printing)
@@ -195,6 +200,26 @@ def _recognize(photo, ext, footer=None):
     return lines, answer
 
 
+def _recognize_burst(primary, alternate):
+    """One physical copy. Keep usable evidence if either frame cannot be read."""
+    try:
+        first = _recognize(*primary)
+    except scan.OcrUnavailable:
+        if alternate == primary:
+            raise
+        lines, answer = _recognize(*alternate)
+        return lines, dict(answer, selected_frame="alternate")
+    if alternate != primary and not scan_burst.complete(first[1]):
+        try:
+            second = _recognize(*alternate)
+        except scan.OcrUnavailable:
+            pass
+        else:
+            return scan_burst.choose(first, second)
+    lines, answer = first
+    return lines, dict(answer, selected_frame="primary")
+
+
 def _owned_counts(space):
     try:
         rows, _ = _read(space)
@@ -229,26 +254,32 @@ def _proposals(found, space, *, count_owned=True):
 
 def scan_photo(body):
     """POST /api/collection/scan: see the module docstring. Nothing is written."""
-    data = _parse_body(body, MAX_SCAN_BODY)
+    data = _parse_body(body, MAX_BURST_BODY)
     profile = _writer(data)
     space = space_param(data.get("space"))
     action = "cards.audit" if data.get("audit") is True else "collection.edit"
     guard.require_space_write(profile, action, space)
-    _keys(data, ("profile", "photo"), ("space", "audit", "footer"))
+    _keys(data, ("profile", "photo"), ("space", "audit", "footer", "alternate_photo"))
     audit = _flag(data, "audit")
     if "footer" in data and not audit:
         raise ApiError(400, "A collector close-up needs an audit in progress")
+    if "footer" in data and "alternate_photo" in data:
+        raise ApiError(400, "A collector close-up takes one photo. Use an alternate only with a whole-card capture.")
     footer = _footer_context(data["footer"]) if "footer" in data else None
     photo, ext = _photo(data["photo"])
+    alternate = _photo(data["alternate_photo"]) if "alternate_photo" in data else None
     _require_cards()
     if not _scan_lock.acquire(blocking=False):
         raise ApiError(429, "Another photo is being read right now; try again in a moment.")
     try:
         try:
-            lines, answer = _recognize(photo, ext, footer)
+            if alternate:
+                lines, answer = _recognize_burst((photo, ext), alternate)
+            else:
+                lines, answer = _recognize(photo, ext, footer)
         except scan.OcrUnavailable as e:
             return {"ok": True, "space": space, "lines": [], "read": None, "proposals": [],
-                    "message": _public(e), "unread": True}
+                    **({"selected_frame": "primary"} if alternate else {}), "message": _public(e), "unread": True}
         except (FileNotFoundError, RuntimeError):
             _require_cards()
             raise ApiError(503, "The card data couldn't be read; try again shortly.") from None
@@ -262,4 +293,5 @@ def scan_photo(body):
                      "name_exact": read.get("name_exact") is True},
             "proposals": _proposals(answer["proposals"], space, count_owned=not audit),
             **({"visual": answer["visual"]} if "visual" in answer else {}),
+            **{key: answer[key] for key in ("selected_frame", "frame_conflict") if key in answer},
             "message": answer["message"], "unread": False}

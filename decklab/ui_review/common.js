@@ -210,7 +210,7 @@ class Review {
     this.checkCancelled();
     assert(['matt', 'user1', 'user2'].includes(profile), 'Unknown synthetic profile');
     assert(['complete', 'stale', 'failed', 'running', 'unknown-counts', 'library-failed',
-      'scan-missing-set', 'scan-set-only', 'scan-artwork'].includes(fixtureCase), 'Unknown synthetic case');
+      'scan-missing-set', 'scan-set-only', 'scan-artwork', 'scan-burst-conflict'].includes(fixtureCase), 'Unknown synthetic case');
     fs.writeFileSync(this.config.profileControl, profile, 'utf8');
     fs.writeFileSync(this.config.caseControl, fixtureCase, 'utf8');
   }
@@ -254,7 +254,8 @@ class Review {
       const precon = this.suite === 'precon-ideas' && same && method === 'POST'
         && ['/api/decks', '/api/precons/add', '/api/precons/start', '/api/precons/trial/keep'].includes(url.pathname);
       const firstUse = this.suite === 'first-use' && same && method === 'POST'
-        && ['/api/collection/scan', '/api/collection/import/preview', '/api/collection/import/apply'].includes(url.pathname);
+        && ['/api/collection/scan', '/api/collection/scan/printings',
+          '/api/collection/import/preview', '/api/collection/import/apply'].includes(url.pathname);
       const dice = this.suite === 'assembly-counters' && same && method === 'POST' && url.pathname === '/api/dice/save';
       const wishlist = this.suite === 'wishlist-checks' && same && method === 'POST'
         && ['/api/profiles/matt/wishlist', '/api/profiles/user1/wishlist'].includes(url.pathname);

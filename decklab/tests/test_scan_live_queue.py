@@ -1,0 +1,183 @@
+"""Live captures can wait for recognition without losing their physical-copy identity."""
+import unittest
+
+from decklab.tests import test_collection_scan_live_ui as live
+from decklab.tests import test_collection_scan_ui as scan
+
+
+@unittest.skipUnless(scan.NODE, "Node.js is not installed")
+class LiveScanQueueTests(unittest.TestCase):
+    def run_js(self, code):
+        scan.CollectionScanUiTests.run_js(self, live.CAMERA + code)
+
+    def test_encoder_reservations_shrink_to_actual_size_and_reads_keep_capture_order(self):
+        self.run_js("""
+          const encode = [], reads = [], reservations = [], interrupted = [];
+          let finishFirst;
+          colScanEncodeCanvas = () => new Promise(r => encode.push(r));
+          const camera = colScanLive({
+            isCurrent: () => true, canScan: () => true,
+            canCapture: (n, size) => { reservations.push([n, size]); return true; },
+            feedback: {unlock() {}, capture() {}},
+            interrupted: labels => interrupted.push(...labels), captureError: () => assert.fail('unexpected failure'),
+            submit: async (photo, _current, label, alternate) => {
+              reads.push([photo, label, alternate]);
+              if (reads.length === 1) await new Promise(r => { finishFirst = r; });
+              return 'added';
+            },
+          });
+          document.body.append(camera.element);
+          await camera.start(); await frames(mat, 4);
+          const shutter = button(camera.element, 'Capture card');
+          const max = Math.floor(COL_LIVE_QUEUE_BYTES / COL_SCAN_IMAGE_CHARS);
+          for (let i = 0; i < max; i++) {
+            assert(!shutter.disabled);
+            shutter.click(); await frames(card, 5);
+          }
+          assert(shutter.disabled, 'Incomplete JPEGs must reserve their maximum size');
+          shutter.click(); assert.equal(encode.length, max);
+          // Finish encoding in reverse order. No later capture can overtake the first.
+          for (let i = max - 1; i > 0; i--) encode[i]('photo' + i);
+          await frames(card, 5);
+          assert(!shutter.disabled, 'Small encodings release unused reservations');
+          assert.equal(reads.length, 0);
+          assert(reservations.some(([n, bytes]) => n === max && bytes === COL_SCAN_IMAGE_CHARS + 6 * (max - 1)));
+          shutter.click();
+          encode[max]('photo' + max);
+          encode[0]('photo0'); await frames(card, 5);
+          clickText(camera.element, 'Stop camera');
+          assert.equal(hardware.track.stops, 1);
+          assert.equal(reads.length, 1);
+          finishFirst(); await frames(card, 5);
+          same(reads, Array.from({length:max + 1}, (_, i) => ['photo' + i, 'Live card ' + (i+1), null]));
+          assert(!camera.active);
+          same(interrupted, []);
+        """)
+
+    def test_rejected_reader_and_unsettled_submit_leave_their_own_review_entries(self):
+        self.run_js("""
+          const reads = [], checks = [];
+          colScanEncodeCanvas = async () => 'image';
+          const camera = colScanLive({
+            isCurrent: () => true, canScan: () => true, canCapture: () => true,
+            feedback: {unlock() {}, capture() {}},
+            interrupted: labels => checks.push(...labels), captureError: label => checks.push(label),
+            submit: async (_photo, _current, label) => {
+              reads.push(label);
+              if (reads.length === 1) throw Error('reader failed');
+              return reads.length === 2 ? 'failed' : 'added';
+            },
+          });
+          document.body.append(camera.element);
+          await camera.start(); await frames(mat, 4);
+          for (let i = 0; i < 3; i++) {
+            clickText(camera.element, 'Capture card'); await frames(card, 5);
+          }
+          same(reads, ['Live card 1','Live card 2','Live card 3']);
+          same(checks, ['Live card 1','Live card 2']);
+          camera.stop();
+        """)
+
+    def test_focused_review_waits_for_active_read_and_parks_later_captures_in_order(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          let requests = 0, finishActive;
+          apiWrite = async () => {
+            requests++;
+            if (requests === 1) return GHALTA;
+            if (requests === 2) return new Promise(resolve => { finishActive = resolve; });
+            return ELVES;
+          };
+          await start(ctx);
+          for (let copy = 0; copy < 5; copy++) {
+            await frames(card, 10); await frames(mat, 4);
+          }
+          assert.equal(requests, 2);
+          ctx.live.element.querySelector('.col-scan-live-review').click();
+          await flush();
+          assert(!ctx.workspace.hidden);
+          finishActive(ELVES); await flush();
+          assert(ctx.workspace.hidden && ctx.cameraReview.panel);
+          assert.equal(ctx.cameraReview.entry.source, 'Live card 1');
+          assert.equal(requests, 2, 'Review is usable before the rest of the queue starts');
+          foot(ctx, 'camera').click(); await frames(mat, 8);
+          assert.equal(requests, 5, 'Back processes all remaining copies once');
+          assert(ctx.live.active);
+          assert.equal(ctx.pending[0].quantity, 4);
+          assert.equal(ctx.unsure.length, 1);
+          ctx.sheet.close();
+        """)
+
+    def test_keep_a_draining_batch_before_or_after_the_last_read(self):
+        self.run_js("""
+          for (const keepEarly of [true, false]) {
+            navigator.mediaDevices.getUserMedia = async () => trackFixture().stream;
+            const ctx = openScanSheet(draw());
+            let calls = 0, release;
+            apiWrite = async () => ++calls === 1 ? new Promise(r => { release = r; }) : ELVES;
+            await start(ctx);
+            for (let i = 0; i < 3; i++) { await frames(card, 10); await frames(mat, 4); }
+            clickText(ctx.live.element, 'Stop camera');
+            assert(ctx.live.draining);
+            foot(ctx, 'cancel').click();
+            assert(ctx.sheet.body.hidden && ctx.sheet.confirmingDiscard());
+            assert.equal(ctx.sheet.heading.textContent, 'Discard this batch?');
+            const keep = button(ctx.sheet.dialog, 'Keep scanning');
+            if (keepEarly) keep.click();
+            release(GHALTA); await flush();
+            assert.equal(calls, 3); assert(!ctx.live.active);
+            if (!keepEarly) {
+              assert(ctx.sheet.body.hidden && ctx.sheet.confirmingDiscard());
+              assert(document.activeElement === keep, 'Drain completion must leave the decision focused');
+              keep.click();
+            }
+            assert(!ctx.sheet.body.hidden && !ctx.sheet.closed);
+            same(ctx.unsure.map(e => e.source), ['Live card 1']);
+            assert.equal(ctx.reviewPhotos.get(ctx.unsure[0]).photo, 'QUJD');
+            assert.equal(ctx.pending[0].quantity, 2);
+            ctx.sheet.close();
+          }
+        """)
+
+    def test_discard_a_draining_batch_immediately_aborts_busy_retry_and_waiting_photos(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          let calls = 0, signal;
+          apiWrite = async (_path, _body, _method, options) => {
+            calls++; signal = options.signal; throw new ApiError(429, 'Scanner busy');
+          };
+          await start(ctx);
+          for (let i = 0; i < 3; i++) { await frames(card, 10); await frames(mat, 4); }
+          clickText(ctx.live.element, 'Stop camera');
+          ctx.sheet.dialog.querySelector('.sheet-close').click();
+          assert(ctx.sheet.confirmingDiscard() && !signal.aborted);
+          clickText(ctx.sheet.dialog, 'Discard batch');
+          assert(ctx.sheet.closed && signal.aborted && !ctx.live.active);
+          flushTimers(); await flush();
+          assert.equal(calls, 1);
+          assert.equal(ctx.pending.length, 0); assert.equal(ctx.unsure.length, 0);
+        """)
+
+    def test_drain_question_does_not_extend_capture_beyond_its_visible_viewer_and_route(self):
+        self.run_js("""
+          const originalRoute = location.hash;
+          for (const leave of ['tab', 'viewer', 'route']) {
+            navigator.mediaDevices.getUserMedia = async () => trackFixture().stream;
+            const ctx = openScanSheet(draw());
+            let calls = 0, release;
+            apiWrite = async () => { calls++; return new Promise(r => { release = r; }); };
+            await start(ctx);
+            for (let i = 0; i < 2; i++) { await frames(card, 10); await frames(mat, 4); }
+            clickText(ctx.live.element, 'Stop camera'); foot(ctx, 'cancel').click();
+            assert(ctx.sheet.body.hidden && ctx.sheet.confirmingDiscard());
+            if (leave === 'tab') { document.hidden = true; document.fire('visibilitychange'); }
+            else if (leave === 'route') location.hash = '#/audit';
+            else state.profile = PROFILES[1];
+            release(GHALTA); await frames(card, 8);
+            assert.equal(calls, 1); assert(!ctx.live.active);
+            assert.equal(ctx.reviewPhotos?.size || 0, 0);
+            assert.equal(ctx.pending.length, 0);
+            document.hidden = false; location.hash = originalRoute;
+            ctx.sheet.close();
+          }
+        """)

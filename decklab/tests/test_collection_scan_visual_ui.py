@@ -23,6 +23,9 @@ VISUAL = """
   const ranked = {ok:true, space:'home', name:cardName, proposals:[printed], compared:2,total:7,
     message:'Compared 2 of 7 printing references.'};
   const manual = {name:cardName, printings:[{set:'c21', collector_number:'263', finishes:['nonfoil']}]};
+  const nameRead = {ok:true,space:'home',read:{name:cardName,name_exact:true,numbers:['222']},
+    proposals:[proposal(cardName,'c21','263','name',{finishes:['nonfoil','foil']})]};
+  const photoCount = ctx => ctx.reviewPhotos?.size || 0;
   function matchingButton(root, words) {
     const node = root.querySelectorAll('button').find(b => b.textContent.includes(words));
     assert(node, 'Missing button for ' + words + ': ' + root.textContent);
@@ -60,19 +63,23 @@ class ScanVisualUiTests(unittest.TestCase):
             lookups.push(path);
             return {name:cardName, printings:[{...manual.printings[0], finishes:['nonfoil','foil']}]};
           };
-          apiWrite = async path => { calls.push(path); return vision; };
+          apiWrite = async path => { calls.push(path); return path.endsWith('/printings') ? ranked : vision; };
           await shoot(ctx);
           same(ctx.pending, []);
+          same(calls,['/api/collection/scan'], 'A suggested illustration still needs a confirmed name.');
           matchingButton(ctx.result, cardName).click(); await flush();
           same(ctx.pending, []); assert.equal(ctx.unsure.length, 1);
           const finishChoices = ctx.result.querySelectorAll('.col-scan-pick').map(b=>b.textContent);
           assert(finishChoices.some(text=>text.includes('Non-foil')), finishChoices);
-          matchingButton(ctx.result, 'Foil').click();
+          const manualFoil = ctx.result.querySelectorAll('.col-scan-pick').find(b =>
+            b.textContent.includes('C21 263') && b.textContent.includes('Foil'));
+          assert(manualFoil, ctx.result.textContent); manualFoil.click();
           same(ctx.pending.map(p=>[p.name,p.set,p.collector_number,p.finish,p.quantity]),
             [[cardName,'c21','263','foil',1]]);
           same(ctx.unsure, []);
           same(lookups, ['/api/printings?name=Sol%20Ring']);
-          same(calls, ['/api/collection/scan']);
+          same(calls, ['/api/collection/scan','/api/collection/scan/printings']);
+          assert.equal(photoCount(ctx),0);
           assert(!colScanCsv(ctx.pending).includes(jpeg));
         """)
 
@@ -85,6 +92,213 @@ class ScanVisualUiTests(unittest.TestCase):
           same(ctx.pending.map(p=>[p.name,p.set,p.collector_number,p.quantity]),
             [['Llanowar Elves','fdn','227',1]]);
           same(ctx.unsure, []);
+        """)
+
+    def test_named_intake_and_storage_photos_compare_automatically_and_keep_the_source_beside_choices(self):
+        self.run_js("""
+          for (const mode of ['intake','section']) {
+            const ctx = mode === 'intake' ? intake() : audit(mode), calls = [];
+            const sameEdition = proposal(cardName,'c17','222','name',{finishes:['nonfoil','foil','etched']});
+            const complete = {...ranked,compared:7,total:7,more_references:false,message:'Compared all 7 references.'};
+            apiWrite = async (path, body) => {
+              calls.push([path,body]);
+              return path === '/api/collection/scan' ? {...nameRead,proposals:[sameEdition,...nameRead.proposals]}
+                : complete;
+            };
+            await shoot(ctx);
+            same(calls.map(c=>c[0]),['/api/collection/scan','/api/collection/scan/printings']);
+            const [, request] = calls[1];
+            same([request.name,request.space,request.photo,Boolean(request.audit)],[cardName,'home',jpeg,mode==='section']);
+            const entry = ctx.unsure[0];
+            assert.equal(ctx.reviewPhotos.get(entry).photo,jpeg); same(ctx.pending,[]);
+            const image = ctx.sheet.body.querySelector('.col-scan-source-photo');
+            assert(image,ctx.sheet.body.textContent);
+            const thumbnail = image.querySelector('img');
+            assert(thumbnail && thumbnail.getAttribute('src') === 'data:image/jpeg;base64,' + jpeg);
+            assert(ctx.sheet.body.textContent.includes(complete.message));
+            const group = ctx.sheet.body.querySelector('.col-scan-compare-photo');
+            assert(matchingButton(group, 'Compare printings with photo').hidden);
+            const originals = ctx.result.querySelectorAll('.col-scan-pick').filter(b => !group.contains(b));
+            const duplicate = originals.filter(b => b.textContent.includes('C17 222') && !b.textContent.includes('Etched'));
+            assert(duplicate.length > 0 && duplicate.every(b => b.hidden), 'Hide the equivalent catalogue choices');
+            assert(originals.some(b => b.textContent.includes('C21 263') && !b.hidden), 'The alternate edition stays visible');
+            if (mode === 'section') assert(originals.some(b => b.textContent.includes('Etched') && !b.hidden),
+              'The same printing in an unmatched finish stays visible');
+            matchingButton(group, 'C17 222').click(); await flush();
+            assert.equal(ctx.pending.length,1); same(ctx.unsure,[]);
+            assert.equal(photoCount(ctx),0); assert(!ctx.sheet.body.querySelector('.col-scan-source-photo'));
+            assert(!JSON.stringify(ctx.pending).includes(jpeg));
+            ctx.sheet.close();
+          }
+        """)
+
+    def test_missing_references_offer_retry_and_the_corrected_name_replaces_earlier_matches(self):
+        self.run_js("""
+          const ctx = audit('section'), names = [], corrected = 'Forest';
+          let oldReply;
+          apiWrite = async (path,body) => {
+            if (!path.endsWith('/printings')) return nameRead;
+            names.push(body.name);
+            if (names.length === 1) return {...ranked,references_unavailable:3};
+            if (body.name === cardName) return new Promise(resolve => {oldReply=resolve;});
+            return {ok:true,space:'home',name:corrected,proposals:[proposal(corrected,'abc','15','visual',{finishes:['nonfoil']})],
+              compared:1,total:1,message:'Compared the Forest printing.'};
+          };
+          api = async () => ({name:corrected,printings:[{set:'def',collector_number:'16',finishes:['nonfoil']}]});
+          await shoot(ctx);
+          const retry = matchingButton(ctx.result,'Retry missing printing references');
+          assert(!retry.hidden && !retry.disabled); retry.click(); await flush();
+          assert(oldReply);
+          ctx.name.value = corrected; await findScanName(ctx);
+          oldReply({...ranked,message:'Old name comparison finished.'}); await flush();
+          same(names,[cardName,cardName,corrected]);
+          const updated = ctx.result.querySelector('.col-scan-compare-photo');
+          assert(updated.textContent.includes('ABC 15')); assert(!updated.textContent.includes('C17 222'));
+          assert(!ctx.result.textContent.includes('Old name comparison finished.'));
+          assert(matchingButton(updated,'Compare printings with photo').hidden);
+          same(ctx.pending,[]); assert.equal(ctx.unsure.length,1);
+        """)
+
+    def test_keeping_a_deck_name_releases_its_review_photo_without_changing_the_count(self):
+        self.run_js("""
+          const ctx = audit('deck'), calls = [];
+          apiWrite = async path => { calls.push(path); return nameRead; };
+          await shoot(ctx);
+          const row = ctx.pending[0], entry = ctx.retryCopies.get(row)[0];
+          assert.equal(ctx.reviewPhotos.get(entry).photo,jpeg);
+          const copies = ctx.list.querySelector('[data-retry-copies]');
+          copies.open=true; copies.fire('toggle');
+          matchingButton(copies,'Keep counted name').click(); await flush();
+          assert.equal(photoCount(ctx),0); assert(!colScanRetryExists(ctx,entry));
+          same(ctx.pending,[{name:cardName,quantity:1}]); same(calls,['/api/collection/scan']);
+        """)
+
+    def test_queued_comparison_cannot_resurrect_a_removed_copy_or_consume_another_photos_result(self):
+        self.run_js("""
+          const ctx = audit('section'), compares = [], answers = [];
+          let scans = 0, inFlight = 0, peak = 0;
+          colScanShrink = async () => 'whole-card-' + (++scans);
+          apiWrite = async (path, body, _method, options) => {
+            if (path === '/api/collection/scan') return nameRead;
+            assert.equal(path,'/api/collection/scan/printings');
+            compares.push([body.photo,options.signal]);
+            peak = Math.max(peak,++inFlight);
+            try { return await new Promise(resolve => answers.push(resolve)); }
+            finally { inFlight--; }
+          };
+          await shoot(ctx); await shoot(ctx); await shoot(ctx);
+          const [first, second, third] = ctx.unsure;
+          same(ctx.pending,[]); assert.equal(photoCount(ctx),3);
+          same(compares.map(c=>c[0]),['whole-card-1']); assert.equal(peak,1);
+          const firstRow = ctx.checkList.querySelector('[data-scan-photo="' + first.id + '"]');
+          matchingButton(firstRow,'Empty or duplicate photo').click();
+          assert(!ctx.reviewPhotos.has(first)); assert(!ctx.unsure.includes(first)); assert(compares[0][1].aborted);
+          answers.shift()({...ranked,message:'Retired copy result'}); await flush();
+          same(compares.map(c=>c[0]),['whole-card-1','whole-card-2']);
+          assert(!ctx.sheet.body.textContent.includes('Retired copy result'));
+          answers.shift()(ranked); await flush();
+          same(compares.map(c=>c[0]),['whole-card-1','whole-card-2','whole-card-3']);
+          assert.equal(peak,1); same(ctx.pending,[]);
+          assert.equal(ctx.reviewPhotos.get(second).photo,'whole-card-2');
+          assert.equal(ctx.reviewPhotos.get(third).photo,'whole-card-3');
+          document.hidden=true; document.fire('visibilitychange');
+          assert.equal(photoCount(ctx),0); assert(compares[2][1].aborted);
+          document.hidden=false; document.fire('visibilitychange'); answers.shift()(ranked); await flush();
+          same(ctx.unsure.map(e=>e.id),[second.id,third.id]);
+          assert.equal(photoCount(ctx),0); same(ctx.pending,[]);
+        """)
+
+    def test_busy_automatic_comparison_retries_and_an_explicit_comparison_stops_on_429(self):
+        self.run_js("""
+          const ctx = intake(), photos = [];
+          const partial = {...ranked, more_references:true};
+          apiWrite = async (path, body) => {
+            if (!path.endsWith('/printings')) return nameRead;
+            photos.push(body.photo);
+            if (photos.length !== 2) throw new ApiError(429, 'Comparison busy');
+            return partial;
+          };
+          await shoot(ctx); same(photos, [jpeg]); same(ctx.pending, []);
+          flushTimers(); await flush(); same(photos, [jpeg,jpeg]);
+          const frame = ctx.reviewPhotos.get(ctx.unsure[0]);
+          assert.equal(frame.answer, partial);
+          matchingButton(ctx.sheet.body,'Compare more printing references').click(); await flush();
+          for (let i = 0; i < 8; i++) { flushTimers(); await flush(); }
+          assert.equal(photos.length, 3); assert.equal(frame.error,'Comparison busy');
+          assert.equal(frame.photo,jpeg); same(ctx.pending, []);
+        """)
+
+    def test_replacing_a_photo_cancels_its_waiting_comparison_retry(self):
+        self.run_js("""
+          const ctx = audit('section'), photos = [];
+          apiWrite = async (path, body) => {
+            if (!path.endsWith('/printings')) return nameRead;
+            photos.push(body.photo);
+            if (body.photo === jpeg) throw new ApiError(429, 'Comparison busy');
+            return ranked;
+          };
+          await shoot(ctx);
+          const [entry] = ctx.unsure, original = ctx.reviewPhotos.get(entry).request;
+          colScanHoldPhoto(ctx, entry, 'replacement', corners);
+          colScanQueueComparison(ctx, entry, cardName);
+          flushTimers(); await flush(); flushTimers(); await flush();
+          assert(original.signal.aborted); same(photos, [jpeg,'replacement']);
+          assert.equal(ctx.reviewPhotos.get(entry).answer, ranked);
+        """)
+
+    def test_persistent_busy_comparison_keeps_its_photo_and_releases_the_next_queued_copy(self):
+        self.run_js("""
+          const ctx = intake(), compared = [];
+          let scans = 0;
+          colScanShrink = async () => 'image-' + (++scans);
+          apiWrite = async (path, body) => {
+            if (!path.endsWith('/printings')) return nameRead;
+            compared.push(body.photo);
+            if (body.photo === 'image-1') throw new ApiError(429, 'Comparison busy');
+            return ranked;
+          };
+          await shoot(ctx); await shoot(ctx);
+          for (let i = 0; i < 9; i++) { flushTimers(); await flush(); }
+          same(compared, [...Array(5).fill('image-1'), 'image-2']);
+          const [first,second] = ctx.unsure.map(entry => ctx.reviewPhotos.get(entry));
+          same([first.photo, first.error, second.answer], ['image-1','Comparison busy',ranked]);
+          same(ctx.pending, []);
+        """)
+
+    def test_a_conflicting_fuzzy_name_and_two_illustration_matches_wait_for_the_collectors_choice(self):
+        self.run_js("""
+          const ctx = intake(), paths = [];
+          const ambiguous = {...vision,read:{name:'Winter Orb',name_exact:false},
+            proposals:[proposal('Winter Orb','5ed','411','name')],visual:{...vision.visual,names:[cardName,'Forest']}};
+          apiWrite = async (path,body) => { paths.push([path,body.name]); return path.endsWith('/printings') ? ranked : ambiguous; };
+          api = async () => manual;
+          await shoot(ctx);
+          same(paths.map(p=>p[0]),['/api/collection/scan']); same(ctx.pending,[]);
+          matchingButton(ctx.result,cardName).click(); await flush();
+          same(paths.at(-1),['/api/collection/scan/printings',cardName]); same(ctx.pending,[]);
+          assert.equal(ctx.unsure.length,1);
+          assert(ctx.sheet.body.textContent.includes('C17 222'));
+        """)
+
+    def test_retained_images_pause_the_next_capture_without_dropping_earlier_photos(self):
+        self.run_js("""
+          const ctx = intake();
+          const largePhoto = 'A'.repeat(Math.floor(4 * 1024 * 1024 / 3) * 4);
+          colScanShrink = async () => largePhoto;
+          let reads = 0;
+          apiWrite = async path => { assert.equal(path,'/api/collection/scan'); reads++; return vision; };
+          while (!ctx.input.disabled && reads < 14) await shoot(ctx);
+          assert(ctx.input.disabled && reads > 0 && reads < 14,'The byte limit must apply before the 50-copy limit.');
+          assert.equal(photoCount(ctx),reads); assert.equal(ctx.unsure.length,reads);
+          assert(!colScanCanHoldPhoto(ctx)); same(ctx.pending,[]);
+          const first = ctx.unsure[0], last = ctx.unsure.at(-1);
+          assert.equal(ctx.reviewPhotos.get(first).photo,largePhoto);
+          assert.equal(ctx.reviewPhotos.get(last).photo,largePhoto);
+          const row = ctx.checkList.querySelector('[data-scan-photo="' + first.id + '"]');
+          matchingButton(row,'Skip this photo').click();
+          assert(!ctx.reviewPhotos.has(first)); assert(ctx.reviewPhotos.has(last));
+          assert(colScanCanHoldPhoto(ctx)); assert(!ctx.input.disabled);
+          ctx.sheet.close(); assert.equal(photoCount(ctx),0);
         """)
 
     def test_printing_comparison_requires_an_explicit_printing_and_finish_for_a_deck_copy(self):
@@ -126,7 +340,7 @@ class ScanVisualUiTests(unittest.TestCase):
           assert(!ctx.result.textContent.includes('C17 222'));
           same(ctx.pending, [{name:cardName, quantity:1}]);
           ctx.sheet.close();
-          assert(!ctx.reviewFrame);
+          assert.equal(photoCount(ctx),0);
         """)
 
     def test_empty_visual_comparison_leaves_the_catalogue_printing_available(self):
@@ -140,7 +354,6 @@ class ScanVisualUiTests(unittest.TestCase):
           };
           await shoot(ctx);
           matchingButton(ctx.result, cardName).click(); await flush();
-          button(ctx.result, 'Compare printings with photo').click(); await flush();
           same(ctx.pending, []); assert.equal(ctx.unsure.length, 1);
           assert(ctx.sheet.body.textContent.includes('No reference pictures are available.'));
           matchingButton(ctx.result, 'C21 263').click();
@@ -148,23 +361,31 @@ class ScanVisualUiTests(unittest.TestCase):
           same(requests,[['/api/collection/scan',true],['/api/collection/scan/printings',true]]);
         """)
 
-    def test_starting_the_next_scan_retires_the_previous_copys_photo(self):
+    def test_an_earlier_counted_copy_keeps_its_source_photo_and_can_be_compared_on_request(self):
         self.run_js("""
           const ctx = audit('deck'), calls = [];
           apiWrite = async (path, body) => {
-            calls.push(path);
-            return body.photo === jpeg ? vision : ELVES;
+            calls.push([path, body.photo]);
+            return path.endsWith('/printings') ? ranked : body.photo === jpeg ? vision : ELVES;
           };
           await shoot(ctx);
           matchingButton(ctx.result, cardName).click();
+          const entry = ctx.retryCopies.get(ctx.pending[0])[0];
           const retired = button(ctx.result, 'Compare printings with photo');
           assert(retired);
           colScanShrink = async () => 'next-photo';
           await shoot(ctx);
           retired.click(); await flush();
-          same(calls, ['/api/collection/scan','/api/collection/scan']);
+          same(calls, [['/api/collection/scan',jpeg],['/api/collection/scan','next-photo']]);
           same(ctx.pending.map(c=>c.name), [cardName, 'Llanowar Elves']);
-          assert(!ctx.reviewFrame || ctx.reviewFrame.photo !== jpeg);
+          assert.equal(ctx.reviewPhotos.get(entry).photo,jpeg);
+          const copies = ctx.list.querySelector('[data-retry-copies]');
+          copies.open=true; copies.fire('toggle');
+          matchingButton(copies,'Adjust this copy').click();
+          matchingButton(ctx.result,'Compare printings with photo').click(); await flush();
+          same(calls.at(-1),['/api/collection/scan/printings',jpeg]);
+          assert(ctx.result.textContent.includes(ranked.message)); assert(!ctx.pending[0].printingSuggestions);
+          ctx.sheet.close(); assert.equal(photoCount(ctx),0);
         """)
 
     def test_hiding_the_sheet_releases_the_image_and_keeps_the_name(self):
@@ -176,7 +397,7 @@ class ScanVisualUiTests(unittest.TestCase):
           assert(compare);
           document.hidden = true; document.fire('visibilitychange');
           document.hidden = false; document.fire('visibilitychange');
-          assert(!ctx.reviewFrame);
+          assert.equal(photoCount(ctx),0);
           compare.click(); await flush();
           same(calls, ['/api/collection/scan']);
           same(ctx.pending,[{name:cardName,quantity:1}]);
@@ -191,7 +412,7 @@ class ScanVisualUiTests(unittest.TestCase):
           document.hidden=true; document.fire('visibilitychange');
           document.hidden=false; document.fire('visibilitychange');
           complete(vision); await flush();
-          assert(!ctx.reviewFrame);
+          assert.equal(photoCount(ctx),0);
           assert.equal(ctx.unsure.length,1);
           assert(matchingButton(ctx.result,cardName));
         """)
@@ -264,12 +485,12 @@ class ScanVisualUiTests(unittest.TestCase):
           const row = ctx.pending[0], entry = ctx.retryCopies.get(row)[0];
           colScanRetryPhoto = async () => 'another-card';
           await retryAuditPhoto(ctx,entry,false);
-          assert(ctx.reviewFrame?.photo !== 'another-card');
+          assert.equal(ctx.reviewPhotos.get(entry).photo,jpeg);
           same(ctx.pending,[{name:cardName,quantity:1}]); same(entry.footer,{name:cardName,set:'C17'});
           colScanRetryPhoto = async () => 'late-retry';
           const delayed = retryAuditPhoto(ctx,entry,false); await flush(); assert(finishRetry);
           as('user2',MAY.user2);
           finishRetry(vision); await delayed;
-          assert(ctx.reviewFrame?.photo !== 'late-retry');
+          assert(ctx.reviewPhotos.get(entry)?.photo !== 'late-retry');
           same(ctx.pending,[{name:cardName,quantity:1}]); same(entry.footer,{name:cardName,set:'C17'});
         """)

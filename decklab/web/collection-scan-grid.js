@@ -36,7 +36,7 @@ async function openScanBitmap(source) {
 }
 
 /** Crop one page or read separate card files sequentially into the ordinary batch review. */
-function colScanGrid({isCurrent, canScan, submit, onStart, onChange, feedback, audit}) {
+function colScanGrid({isCurrent, canScan, captureWaitReason, submit, onStart, onChange, feedback, audit}) {
   const staged = audit ? "counted" : "added to the pending list";
   const element = el("section", {class: "col-scan-grid", "aria-label": "Scan a grid of cards"});
   const field = (text, control) => el("label", {class: "field"}, el("span", {text}), control);
@@ -213,7 +213,7 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange, feedback, a
   });
   async function processSlots() {
     if (!here() || (!picture && !separateFiles) || scanning || !slots.some(queued)) return;
-    if (!canScan()) { message.textContent = "Finish the current read or resolve queued cards, then try again."; return; }
+    if (!canScan()) { message.textContent = captureWaitReason?.(0) || "Finish the current read or resolve queued cards, then try again."; return; }
     feedback?.unlock();
     const stamp = generation;
     const moveFocus = document.activeElement === run;
@@ -234,7 +234,7 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange, feedback, a
       for (const [i, slot] of slots.entries()) {
         if (!owns(stamp) || pausing) break;
         if (!queued(slot)) continue;
-        if (!canScan()) { notice = "Paused. Resolve queued cards before continuing this page."; break; }
+        if (!canScan()) { notice = captureWaitReason?.(0) || "Paused. Resolve queued cards before continuing this page."; break; }
         slot.state = "reading"; slot.error = ""; sync();
         message.textContent = `Reading ${slotName(i).toLowerCase()}…`;
         let photo, next;

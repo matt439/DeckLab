@@ -27,6 +27,10 @@ dialog.sheet.card-scan-sheet {
 }
 .col-scan-camera-view, .col-scan-camera-preview { display: contents; }
 .col-scan-live-status { margin: var(--s-1) 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.col-scan-live-status[data-state="ready"] { color: var(--good-ink); }
+.col-scan-live-guide[data-state="ready"] {
+  border-color: var(--good-ink); border-style: dashed; box-shadow: 0 0 0 2px var(--on-scrim);
+}
 .card-scan-sheet .col-scan-camera-view > .col-scan-pin {
   position: sticky; top: 0; z-index: 1; background: var(--surface);
 }
@@ -123,8 +127,22 @@ dialog.sheet.card-scan-sheet {
 }
 .col-scan-live-review { justify-self: start; text-align: start; max-width: 100%; overflow-wrap: anywhere; }
 .col-scan-card-review { display: grid; gap: var(--s-2); }
+.col-scan-card-review .col-scan-result { display: grid; gap: var(--s-2); }
 .col-scan-card-review .col-scan-pick {
   width: 100%; justify-content: start; border-color: var(--btn-border); color: var(--ink);
+}
+.col-scan-source-photo { max-width: 100%; }
+.col-scan-source-photo > summary {
+  width: fit-content; max-width: 100%; min-height: var(--tap); cursor: pointer;
+  font-weight: var(--fw-semibold); color: var(--ink);
+}
+.col-scan-source-photo > summary img {
+  width: auto; max-width: 4.5rem; height: 3.5rem; object-fit: contain;
+  margin-inline: var(--s-1); border-radius: var(--r-sm); vertical-align: middle;
+}
+.col-scan-source-photo[open] > summary img {
+  display: block; width: auto; max-width: 100%; height: auto; max-height: 48dvh;
+  margin: var(--s-1) 0;
 }
 .col-scan-batch > button::after {
   content: ""; width: .42em; height: .42em; margin-inline-start: var(--s-2);

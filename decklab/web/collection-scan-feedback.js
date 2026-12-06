@@ -5,6 +5,7 @@
 function colScanReadFeedback(ctx, answer, result, source) {
   const label = (...parts) => [source, ...parts].filter(Boolean).join(" · ");
   const counted = result === "added";
+  if (answer.frame_conflict) return {status: "review", label: label(ctx.currentUnsure?.message || "Check which card was captured.")};
   if (!ctx.audit) return {status: result, label: label(counted ? ctx.lastLabel : ctx.currentUnsure?.message || "Identify this card.")};
   const read = answer.read;
   const observed = deckScanPrintingSuggestion(read, answer.proposals);
@@ -56,7 +57,7 @@ function colScanFeedback(audit) {
   }
   function cue(status) {
     if (!sound.checked || audio?.state !== "running") return;
-    const notes = status === "capture" ? [640] : status === "added" || status === "confirmed" ? [660, 990]
+    const notes = status === "ready" ? [1040] : status === "capture" ? [640] : status === "added" || status === "confirmed" ? [660, 990]
       : status === "failed" ? [240, 240, 240] : [620, 390];
     try {
       const start = status === "capture" ? audio.currentTime : Math.max(audio.currentTime, captureEnd);
@@ -81,7 +82,7 @@ function colScanFeedback(audit) {
     test.disabled = !sound.checked;
     if (sound.checked) unlock(); else close();
   });
-  return {element, indicators, unlock,
+  return {element, indicators, unlock, ready: () => cue("ready"),
     capture(label, instruction = "You can move the card.") {
       captured.hidden = false;
       captured.dataset.source = label;

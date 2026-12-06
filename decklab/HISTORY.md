@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## Scan a stack while earlier cards are being read (2026-12-06)
+
+Hands-free capture chooses up to two distinct frames from each presentation using detail in the title and collector text. Both frames belong to one physical copy. After the capture cue, remove the card and wait for **Ready for the next card** before presenting another copy, including an identical one.
+
+The scanner can queue more cards while the server reads an alternate frame or compares editions. **Stop camera** finishes reading accepted captures and takes you to any required checks. Each waiting item shows the picture used for that read. You decide which printing to record when editions look alike. A deck audit can still count an identified name. [Scan a stack or binder page](README.md#scan-a-stack-or-binder-page)
+
 ## Hands-free scanning on a phone (2026-12-06)
 
 The live camera shows when to remove the last card and when to present the next one. If the phone moves, aiming at a plain surface briefly lets auto-capture continue. **Capture next card** also takes a deliberate next copy while hands-free scanning stays on.

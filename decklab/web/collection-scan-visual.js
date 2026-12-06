@@ -1,20 +1,152 @@
-/* The optional printing check reuses only the latest eligible whole-card photo in the open sheet. */
+/* Session-only evidence for individual unresolved copies. Edition comparisons run
+ * one at a time alongside ordinary recognition and only offer reviewed choices. */
 "use strict";
 
-function colScanClearPhoto(ctx) {
-  ctx.printingRequest?.abort();
-  ctx.reviewFrame = null;
-  for (const panel of ctx.sheet.body.querySelectorAll(".col-scan-compare-photo")) panel.remove();
+const COL_SCAN_REVIEW_CHARS = 64 * 1024 * 1024; // 48 MiB of JPEGs encoded as base64.
+const COL_SCAN_IMAGE_CHARS = 4 * Math.ceil(COL_SCAN_MAX / 3);
+const COL_SCAN_BUSY_DELAYS = [350, 1000, 2500, 4000]; // allow another scanner's OCR or cold comparison to finish
+
+/** Only these two scan POSTs are read-only. Keep the camera copy and its request body fixed while waiting. */
+async function colScanReadRequest(body, {printing = false, retryBusy = false, signal, current}) {
+  const path = printing ? "/api/collection/scan/printings" : "/api/collection/scan";
+  for (let attempt = 0; ; attempt++) {
+    if (signal.aborted || !current()) throw Error("This scan is no longer open.");
+    try {
+      return await apiWrite(path, body, "POST", {signal});
+    } catch (error) {
+      if (error.status !== 429 || !retryBusy || attempt >= COL_SCAN_BUSY_DELAYS.length || signal.aborted || !current())
+        throw error;
+    }
+    await new Promise(resolve => {
+      const done = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", done);
+        resolve();
+      };
+      const timer = setTimeout(done, COL_SCAN_BUSY_DELAYS[attempt]);
+      signal.addEventListener("abort", done, {once: true});
+    });
+  }
+}
+
+function colScanCanHoldPhoto(ctx, outstanding = 0, reservedPhotoBytes = outstanding * COL_SCAN_IMAGE_CHARS) {
+  const frames = ctx.reviewPhotos;
+  if ((frames?.size || 0) + outstanding >= COL_SCAN_UNSURE_MAX) return false;
+  let size = reservedPhotoBytes + COL_SCAN_IMAGE_CHARS;
+  for (const frame of frames?.values() || []) size += frame.photo.length;
+  return size <= COL_SCAN_REVIEW_CHARS;
+}
+
+function colScanPhotoRoomHint(ctx, outstanding, reservedPhotoBytes) {
+  return colScanCanHoldPhoto(ctx, outstanding, reservedPhotoBytes) ? "" :
+    "Review a captured card to free photo space, then continue scanning.";
+}
+
+function colScanCanReplacePhoto(ctx, entry, photo) {
+  const photos = ctx.reviewPhotos;
+  if (!photos?.has(entry) && photos?.size >= COL_SCAN_UNSURE_MAX) return false;
+  let size = photo.length;
+  for (const [other, frame] of photos || []) if (other !== entry) size += frame.photo.length;
+  return size <= COL_SCAN_REVIEW_CHARS;
+}
+
+function colScanClearPhoto(ctx, entry) {
+  if (entry === null) return;
+  const photos = ctx.reviewPhotos;
+  if (!photos) return;
+  const release = (key, frame) => {
+    photos.delete(key);
+    frame.request?.abort();
+    frame.photo = "";
+    frame.observer?.disconnect();
+    if (frame.thumbUrl?.startsWith("blob:")) URL.revokeObjectURL(frame.thumbUrl);
+    if (frame.fullUrl) URL.revokeObjectURL(frame.fullUrl);
+    frame.preview?.querySelector("img")?.removeAttribute("src");
+    frame.preview?.remove();
+    for (const panel of ctx.sheet.body.querySelectorAll(".col-scan-compare-photo"))
+      if (panel.scanPhoto === frame) panel.remove();
+  };
+  if (entry === undefined) {
+    for (const [key, frame] of photos) release(key, frame);
+  } else if (photos.has(entry)) release(entry, photos.get(entry));
 }
 
 function colScanHoldPhoto(ctx, entry, photo, corners, previous = null) {
-  if (photo) {
-    colScanClearPhoto(ctx);
-    if (entry && ctx.printingReview && colScanVisible(ctx)) ctx.reviewFrame = {entry, photo, corners};
-  } else if (previous && ctx.reviewFrame?.entry === previous) {
-    if (entry) ctx.reviewFrame.entry = entry;
-    else colScanClearPhoto(ctx);
+  const old = ctx.reviewPhotos?.get(previous);
+  if (!photo && old) { photo = old.photo; corners = old.corners; }
+  if (previous) colScanClearPhoto(ctx, previous);
+  if (!entry || !photo || !colScanVisible(ctx)) return;
+  colScanClearPhoto(ctx, entry);
+  (ctx.reviewPhotos ||= new Map()).set(entry, {photo, corners});
+}
+
+function colScanPhotoBlob(photo) {
+  if (typeof Uint8Array.fromBase64 === "function") return new Blob([Uint8Array.fromBase64(photo)], {type: "image/jpeg"});
+  const raw = atob(photo), bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return new Blob([bytes], {type: "image/jpeg"});
+}
+
+/** Decode only a visible row, keeping a small thumbnail between redraws. */
+async function colScanLoadThumbnail(frame, image) {
+  let bitmap, canvas;
+  try {
+    bitmap = await createImageBitmap(colScanPhotoBlob(frame.photo));
+    if (!frame.photo) return;
+    canvas = colScanCanvas(bitmap.width, bitmap.height, 176);
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await colScanJpeg(canvas);
+    if (frame.photo) frame.thumbUrl = URL.createObjectURL(blob);
+  } catch (_) {
+    if (frame.photo) frame.thumbUrl = "data:image/jpeg;base64," + frame.photo;
+  } finally {
+    bitmap?.close();
+    if (canvas) canvas.width = canvas.height = 1;
   }
+  if (frame.photo && !frame.preview.open) image.setAttribute("src", frame.thumbUrl);
+}
+
+function colScanPhotoPreview(ctx, entry, focused = false) {
+  const frame = ctx.reviewPhotos?.get(entry);
+  if (!frame) return null;
+  if (frame.preview) {
+    // The single-card panel borrows this same node from the list until it closes.
+    if (!focused && ctx.cameraReview?.panel?.contains(frame.preview)) return null;
+    return frame.preview;
+  }
+  const label = entry.source || "Photo " + entry.id;
+  const image = el("img", {alt: "Captured image of " + label, loading: "lazy", decoding: "async"});
+  const caption = el("span", {text: "View captured photo"});
+  const preview = frame.preview = el("details", {class: "col-scan-source-photo"}, el("summary", {}, image, caption));
+  if (typeof IntersectionObserver !== "function") {
+    image.setAttribute("src", "data:image/jpeg;base64," + frame.photo);
+    return preview;
+  }
+  frame.observer = new IntersectionObserver(entries => {
+    if (!frame.photo || !frame.observer || !entries.some(hit => hit.isIntersecting)) return;
+    frame.observer.disconnect();
+    frame.observer = null;
+    // The input is already bounded by the scanner's 3000px cap. Decode only
+    // one full input at a time, even when scrolling many new rows into view.
+    ctx.thumbnailWork = (ctx.thumbnailWork || Promise.resolve()).then(() => {
+      if (frame.photo) return colScanLoadThumbnail(frame, image);
+    });
+  });
+  frame.observer.observe(preview);
+  preview.addEventListener("toggle", () => {
+    if (!frame.photo) return;
+    caption.textContent = preview.open ? "Reduce captured photo" : "View captured photo";
+    if (preview.open) {
+      frame.fullUrl ||= URL.createObjectURL(colScanPhotoBlob(frame.photo));
+      image.setAttribute("src", frame.fullUrl);
+    } else {
+      if (frame.thumbUrl) image.setAttribute("src", frame.thumbUrl);
+      else image.removeAttribute("src");
+      if (frame.fullUrl) URL.revokeObjectURL(frame.fullUrl);
+      frame.fullUrl = null;
+    }
+  });
+  return preview;
 }
 
 /** Show both the printing and physical finish when a visual candidate is chosen. */
@@ -32,41 +164,106 @@ function colScanCompareChoices(ctx, entry, name) {
     colScanChoices(ctx, colScanVisualFinishes(hits), false, hits, entry));
 }
 
-/** A match ranks choices for an explicitly named card. Only clicking a choice records a copy. */
+function colScanQueueComparison(ctx, entry, name, again = false) {
+  const frame = ctx.reviewPhotos?.get(entry);
+  if (!ctx.printingReview || !frame || !name || entry.needsFinish || entry.printing) return;
+  if (frame.name === name && (!again || frame.queued || frame.request)) return;
+  if (frame.name !== name) {
+    frame.request?.abort();
+    frame.answer = null;
+  }
+  frame.name = name;
+  frame.retryBusy = !again;
+  frame.queued = true;
+  frame.error = "";
+  colScanRefreshComparison(ctx, frame);
+  colScanRunComparisons(ctx);
+}
+
+function colScanRefreshComparison(ctx, frame) {
+  for (const panel of ctx.sheet.body.querySelectorAll(".col-scan-compare-photo"))
+    if (panel.scanPhoto === frame) panel.refreshComparison();
+}
+
+/** Suppress a catalogue button only when its printing and finish can be picked
+ * in the adjacent photo results. Opening the full catalogue still shows every choice. */
+function colScanHideRankedDuplicates(ctx, group, entry, options) {
+  group.updateRankedDuplicates = () => {
+    const panel = [...(group.parentNode?.children || [])].find(node => node.comparisonEntry === entry);
+    const hits = panel?.rankedPrintings || [];
+    const buttons = [...group.children];
+    options.forEach((p, i) => {
+      const finish = !p.explicitFinish && p.finishes?.includes(ctx.defaults.finish) ? ctx.defaults.finish : p.finish || "nonfoil";
+      buttons[i].hidden = hits.some(hit => hit.set === p.set && hit.collector_number === p.collector_number &&
+        hit.finishes.includes(finish));
+    });
+    group.hidden = buttons.length > 0 && buttons.every(button => button.hidden);
+  };
+  // The group and its comparison panel share a parent only after this render completes.
+  Promise.resolve().then(group.updateRankedDuplicates);
+}
+
+async function colScanRunComparisons(ctx) {
+  if (ctx.comparing) return;
+  ctx.comparing = true;
+  try {
+    while (colScanHere(ctx) && location.hash === ctx.route && !document.hidden) {
+      const next = [...(ctx.reviewPhotos || [])].find(([, frame]) => frame.queued);
+      if (!next) return;
+      const [entry, frame] = next, name = frame.name;
+      const request = new AbortController();
+      const current = () => !request.signal.aborted && frame.name === name && ctx.reviewPhotos?.get(entry) === frame &&
+        colScanHere(ctx) && location.hash === ctx.route && !document.hidden && colScanRetryExists(ctx, entry);
+      frame.request = request;
+      frame.queued = false;
+      colScanRefreshComparison(ctx, frame);
+      try {
+        const answer = await colScanReadRequest({space: ctx.space, name, photo: frame.photo,
+          ...(ctx.audit ? {audit: true} : {}), ...(frame.corners ? {corners: frame.corners} : {})},
+        {printing: true, retryBusy: frame.retryBusy, signal: request.signal, current});
+        if (!current()) continue;
+        if (answer?.ok !== true || answer.space !== ctx.space || answer.name !== name || !Array.isArray(answer.proposals)
+            || answer.proposals.some(p => (p?.canonical_name || p?.name) !== name || !p.set || !p.collector_number ||
+              !Array.isArray(p.finishes) || !p.finishes.some(f => Object.hasOwn(COL_FINISH_WORDS, f)))) {
+          throw Error("The printing comparison could not be confirmed.");
+        }
+        frame.answer = answer;
+      } catch (error) {
+        if (current()) frame.error = error.message || "The comparison failed. Choose the printing manually.";
+      } finally {
+        frame.request = null;
+        if (current()) colScanRefreshComparison(ctx, frame);
+      }
+    }
+  } finally { ctx.comparing = false; }
+}
+
+/** Every view of this copy shows the same ranked candidates. Choosing one records the copy. */
 function colScanComparePhoto(ctx, entry, name, choices) {
-  if (!entry || !name || ctx.reviewFrame?.entry !== entry) return null;
+  const frame = ctx.reviewPhotos?.get(entry);
+  if (!ctx.printingReview || !frame || !name || entry.needsFinish || entry.printing) return null;
   const results = el("div", {});
   const status = el("p", {class: "sub", role: "status"});
-  const button = el("button", {type: "button", class: "btn", text: "Compare printings with photo", onclick: async () => {
-    if (!colScanControlHere(ctx, button) || !colScanVisible(ctx) || ctx.reviewFrame?.entry !== entry) return;
-    ctx.printingRequest?.abort();
-    const seq = ctx.seq, controller = new AbortController();
-    ctx.printingRequest = controller;
-    const current = () => !controller.signal.aborted && ctx.reviewFrame?.entry === entry && ctx.seq === seq
-      && colScanVisible(ctx) && ctx.sheet.body.contains(button) && colScanRetryExists(ctx, entry);
-    button.disabled = true;
-    clear(results);
-    status.textContent = "Comparing the set symbol and collector details…";
-    try {
-      const {photo, corners} = ctx.reviewFrame;
-      const answer = await apiWrite("/api/collection/scan/printings", {space: ctx.space, name, photo,
-        ...(ctx.audit ? {audit: true} : {}), ...(corners ? {corners} : {})}, "POST", {signal: controller.signal});
-      if (!current()) return;
-      if (answer?.ok !== true || answer.space !== ctx.space || answer.name !== name || !Array.isArray(answer.proposals)
-          || answer.proposals.some(p => (p?.canonical_name || p?.name) !== name || !p.set || !p.collector_number ||
-            !Array.isArray(p.finishes) || !p.finishes.some(f => Object.hasOwn(COL_FINISH_WORDS, f)))) {
-        throw Error("The printing comparison could not be confirmed.");
-      }
-      status.textContent = answer.message || (answer.proposals.length ? "Check the printing and choose its finish."
-        : "No matching reference pictures were available. Choose the printing manually.");
-      button.textContent = answer.more_references ? "Compare more printing references" : "Compare printings with photo";
-      if (answer.proposals.length) results.append(choices(answer.proposals));
-    } catch (error) {
-      if (current()) status.textContent = error.message || "The comparison failed. Choose the printing manually.";
-    } finally {
-      if (ctx.printingRequest === controller) ctx.printingRequest = null;
-      button.disabled = false;
-    }
+  const button = el("button", {type: "button", class: "btn", text: "Compare printings with photo", onclick: () => {
+    if (colScanControlHere(ctx, button) && colScanVisible(ctx) && ctx.reviewPhotos?.get(entry) === frame &&
+        colScanRetryExists(ctx, entry)) colScanQueueComparison(ctx, entry, name, true);
   }});
-  return el("div", {class: "col-scan-compare-photo"}, button, status, results);
+  const panel = el("div", {class: "col-scan-compare-photo"}, status, results, button);
+  panel.scanPhoto = frame;
+  panel.comparisonEntry = entry;
+  panel.refreshComparison = () => {
+    const same = name === frame.name, answer = same && frame.answer;
+    button.disabled = Boolean(same && (frame.request || frame.queued));
+    button.hidden = Boolean(answer?.proposals?.length && !answer.more_references && !answer.references_unavailable && !frame.error);
+    button.textContent = answer?.references_unavailable ? "Retry missing printing references" :
+      answer?.more_references ? "Compare more printing references" : "Compare printings with photo";
+    status.textContent = button.disabled ? (frame.queued ? "Printing comparison queued." : "Comparing the set symbol and collector details…")
+      : (same && frame.error) || answer?.message || "";
+    clear(results);
+    panel.rankedPrintings = answer?.proposals || [];
+    if (answer?.proposals?.length) results.append(choices(answer.proposals));
+    for (const sibling of panel.parentNode?.children || []) sibling.updateRankedDuplicates?.();
+  };
+  panel.refreshComparison();
+  return panel;
 }

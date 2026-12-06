@@ -153,4 +153,4 @@ def review(photo, name, corners=None):
     elif more:
         message += " Compare again to check more references."
     return {"name": name, "proposals": choices, "compared": compared, "total": total,
-            "more_references": more, "message": message}
+            "more_references": more, "references_unavailable": offline, "message": message}
