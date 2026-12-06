@@ -86,6 +86,40 @@ class BurstCaptureHandoffTests(unittest.TestCase):
                   same(ctx.unsure, []);
                 """)
 
+    def test_agreed_title_counts_once_in_a_deck_but_a_printing_disagreement_still_needs_review_elsewhere(self):
+        for mode in ("deck", "section", "intake"):
+            with self.subTest(mode=mode):
+                self.run_js(f"const mode = '{mode}';" + """
+                  const ctx = mode === 'intake' ? intake() : audit(mode);
+                  const message = 'Both frames read Sol Ring. Check the printing and finish on this copy.';
+                  apiWrite = async path => {
+                    assert.equal(path, scanPath);
+                    return {ok:true, space:'home', selected_frame:'primary', frame_conflict:true, agreed_name:cardName,
+                      message, read:{name:null, name_exact:false, sets:[], numbers:[], foil:false},
+                      proposals:['c17','c21'].map((s,i) => proposal(cardName,s,i ? '263' : '222','name',
+                        {finishes:['nonfoil','foil']}))};
+                  };
+                  await start(ctx);
+                  await present(ctx, 'Live card 1'); await flush();
+                  if (mode === 'deck') {
+                    same(ctx.pending, [{name:cardName, quantity:1}]);
+                    same(ctx.unsure, []);
+                    const outcome = ctx.feedback.indicators.querySelector('.col-scan-outcome');
+                    assert.equal(outcome.dataset.state, 'partial');
+                    assert(outcome.textContent.includes('Counted Sol Ring'));
+                    assert(outcome.textContent.includes('disagree on the printing'));
+                  } else {
+                    same(ctx.pending, []);
+                    assert.equal(ctx.unsure.length, 1);
+                    assert.equal(ctx.unsure[0].message, message);
+                    clickText(ctx.live.element, 'Stop camera'); await flush();
+                    const edition = matchingButton(ctx.checkList, 'C21 263');
+                    edition.click(); edition.click(); await flush();
+                    same(ctx.pending.map(c => [c.name,c.set,c.quantity]), [[cardName,'c21',1]]);
+                    same(ctx.unsure, []);
+                  }
+                """)
+
     def test_copy_that_exceeds_the_intake_limit_keeps_its_selected_photo_for_review(self):
         self.run_js("""
           const ctx = intake();

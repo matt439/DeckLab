@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Review a full deck or storage scan on a phone (2026-12-06)
+
+The live guide shows the counted total and outstanding checks. A deck auditor can keep a stack of counted names together, revisit a skipped photo and remove a specific captured copy. A failed read can use the saved photo again. Close-ups take the next available read while the rest of the pile stays queued. After rotating the phone, **Use empty guide** sets the background to the actual play surface. [Physical audit guide](README.md#scan-to-audit-a-deck-or-storage-section)
+
 ## Correct one mistaken scan (2026-12-06)
 
 **Undo last scan** removes the numbered live capture, including while the server is reading it. If you notice a mistake later, **Remove one copy** corrects a counted group, and **Exclude from this section** drops an unresolved storage capture. The rest of the unsaved batch stays available. [Physical audit guide](README.md#scan-to-audit-a-deck-or-storage-section)

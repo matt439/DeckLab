@@ -68,13 +68,9 @@ class ColScanLiveDetector {
   }
 
   advance(frame, now) {
-    if (!this.empty) {
-      // Rotation changes the guide. A held card cannot become the new background.
-      if (!colLivePlainFrame(frame)) this.clearSince = null;
-      else if (this.clearSince === null) this.clearSince = now;
-      else if (now - this.clearSince >= 450) { this.reset(frame); return "waiting"; }
-      return "calibrate";
-    }
+    // A rotated guide can show a stationary card or a patterned mat. The collector
+    // confirms the actual empty working surface before automatic capture resumes.
+    if (!this.empty) return "calibrate";
     const background = colLiveDifference(frame, this.empty);
     const empty = background.fraction <= 0.10 && background.mean < 10;
     if (this.latched) {
@@ -292,7 +288,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     session.detectionState = null;
     session.signalReady = Boolean(detector);
     session.best = session.second = null;
-    autoCapture.textContent = detector ? "Stop auto-capture" : "Start auto-capture";
+    autoCapture.textContent = !detector ? "Start auto-capture" : detector.empty ? "Stop auto-capture" : "Use empty guide";
   }
 
   function geometry(session) {
@@ -309,11 +305,14 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       positionField.hidden = footer;
       preview.style.setProperty("--col-live-ratio", String(w / h));
       const c = session.crop;
+      // On short phones the preview can crop empty space outside the guide.
+      preview.style.setProperty("--col-live-view-height", String(Math.min(1, c.height / h + .08)));
       guide.style.left = (100 * c.x / w) + "%"; guide.style.top = (100 * c.y / h) + "%";
       guide.style.width = (100 * c.width / w) + "%"; guide.style.height = (100 * c.height / h) + "%";
-      session.detector?.reset();
-      session.detectionState = null;
-      session.signalReady = Boolean(session.detector);
+      if (session.detector) {
+        session.detector.reset();
+        setAutoCapture(session, session.detector);
+      }
     }
     return session.crop;
   }
@@ -395,7 +394,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     session.reading = true;
     const valid = () => current(session);
     try {
-      while (valid() && session.queue.length && !session.pause?.deferReads) {
+      while (valid() && session.queue.length && !session.pause) {
         const item = session.queue[0], label = item.label;
         const ownsRead = () => valid() && session.queue[0] === item;
         const [best, alternate] = await item.images;
@@ -475,6 +474,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       session.detectionState = null;
       guide.dataset.state = "waiting";
       shutter.disabled = true;
+      if (session.detector && !session.detector.empty) autoCapture.disabled = true;
       say("Waiting for a new camera frame. If the preview stays frozen, restart the camera.");
       return;
     }
@@ -519,8 +519,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       if (ready) snap.hidden = true;
       say(state === "clear" ? (performance.now() - session.lastCapture < 2000
         ? "Move the card out. When ready, show the next card."
-        : "Aim at a plain surface until ready, or tap Capture next card for the new copy.")
-        : state === "calibrate" ? "Guide changed. Aim at a plain surface until ready."
+        : "Tap Capture next card for a new copy. If the camera moved, clear the guide over your play surface, then stop and start auto-capture.")
+        : state === "calibrate" ? "Guide changed. Clear the guide over your play surface, then tap Use empty guide to resume auto-capture."
         : state === "steady" ? "Hold still for auto-capture."
           : ready ? "Ready for the next card. Hold it in the guide for auto-capture."
             : "Guide clear. Getting ready for the next card.", guide.dataset.state);
@@ -616,7 +616,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     try {
       colLiveKeepStill(run.still, video, geometry(run));
       run.second = null;
-      if (run.detector) {
+      if (run.detector?.empty) {
         run.detector.latched = true; run.detector.interrupt(); run.signalReady = true; run.detectionState = "clear";
       }
       capture(run);
@@ -624,12 +624,12 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   });
   autoCapture.addEventListener("click", () => {
     if (retry || !run || run.pause || !here() || !frameReady(run)) return;
-    if (run.detector) {
+    if (run.detector?.empty) {
       setAutoCapture(run, null);
       tick(run);
       return;
     }
-    if (!canScan()) return;
+    if (performance.now() - run.lastFrameAt > 1200 || (!run.detector && !canScan())) return;
     try {
       const crop = geometry(run);
       if (!crop) return;
@@ -640,8 +640,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     } catch (_) { stop("The video frame couldn't be read. Restart the camera or take a photo."); }
   });
   if (unsupported) { start.disabled = true; say(unsupported); }
-  /** Look at a captured copy after the active read. A separate camera retry drains pending reads first. */
-  function pauseForRetry(ownerCurrent, {deferReads = false} = {}) {
+  /** Let the active read finish, then park later captures while the collector checks one copy. */
+  function pauseForRetry(ownerCurrent) {
     const session = run;
     if (!session) return null;
     if (!session.stream && !session.queue.length) { stop(); return null; }
@@ -657,22 +657,26 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         // Returning from review can immediately open a retry for that copy. Allow the
         // replacement pause to take ownership before resuming the rest of the queue.
         Promise.resolve().then(() => {
-          if (current(session) && session.queue.length && !session.pause?.deferReads) readQueue(session);
+          if (!current(session) || session.pause) return;
+          if (session.queue.length) readQueue(session);
+          else if (session.draining) stop(session.draining, session.finished);
         });
       }
-      const pause = {current: ownerCurrent, deferReads, cancel() { resume(); resolve(null); }, ready() {
-        if (!session.reading && (deferReads || !session.queue.length)) {
-          if (session.draining) { pause.cancel(); return; }
+      const pause = {current: ownerCurrent, cancel() { resume(); resolve(null); }, ready() {
+        if (!session.reading) {
           resolve({get stream() { return run === session && session.track?.readyState === "live" ? session.stream : null; },
             position: cardPosition.value, resume,
-            stop() { if (run === session) stop("Camera stopped."); }});
+            stop() {
+              if (run !== session || !session.stream) return;
+              // The retry may hand the hardware to the phone's camera app. Keep
+              // captures already queued for processing when the parent resumes.
+              session.draining = "Camera stopped.";
+              releaseCamera(session);
+            }});
         }
       }};
       session.pause = pause;
-      if (session.queue.length) {
-        say(deferReads ? "Finishing the current card before review…" : "Finishing captured cards…");
-        if (!deferReads && !session.reading) readQueue(session);
-      }
+      if (session.reading) say("Finishing the current card before review…");
       pause.ready();
     });
   }
@@ -696,14 +700,11 @@ function colScanCloseupPrompt(evidence) {
 }
 
 /** Acquire one replacement image. The parent retains the counted copy until it accepts that image. */
-async function colScanRetryPhoto(ctx, {footer, name, source, evidence, current}) {
+async function colScanRetryPhoto(ctx, {footer, name, source, evidence, current, borrowed}) {
   const owner = () => colScanHere(ctx) && !ctx.auditReview && location.hash === ctx.route && current();
   if (!ctx.audit || ctx.retryCaptureOpen || ctx.grid?.running || !owner() || !colScanVisible(ctx)) return null;
   ctx.retryCaptureOpen = true;
-  let borrowed;
   try {
-    borrowed = await ctx.live?.pauseForRetry(owner);
-    if (!owner() || !colScanVisible(ctx)) return null;
     return await new Promise(resolve => {
       let live, encoding = false;
       const prompt = footer ? colScanCloseupPrompt(evidence) : null;
@@ -766,10 +767,9 @@ async function colScanRetryPhoto(ctx, {footer, name, source, evidence, current})
           : "Frame the whole card with the name and collector details in focus."}),
         live.element, el("label", {class: "field col-file-field"}, el("span", {text: fileLabel}), file), message);
       sheetActions(sheet, [{text: "Cancel retry", value: "cancel", onclick: () => sheet.close()}]);
-      if (borrowed) live.start();
+      if (borrowed?.stream) live.start();
     });
   } finally {
-    borrowed?.resume();
     ctx.retryCaptureOpen = false;
   }
 }

@@ -5,6 +5,8 @@
 function colScanReadFeedback(ctx, answer, result, source) {
   const label = (...parts) => [source, ...parts].filter(Boolean).join(" · ");
   const counted = result === "added";
+  if (answer.frame_conflict && counted && ctx.nameOnly)
+    return {status: "partial", label: label("Counted " + ctx.last.name, "The frames disagree on the printing.")};
   if (answer.frame_conflict) return {status: "review", label: label(ctx.currentUnsure?.message || "Check which card was captured.")};
   if (!ctx.audit) return {status: result, label: label(counted ? ctx.lastLabel : ctx.currentUnsure?.message || "Identify this card.")};
   const read = answer.read;
@@ -109,7 +111,7 @@ function colScanFeedback(audit) {
       outcome.dataset.source = source || "";
       outcome.dataset.state = status;
       const action = status === "partial" ? "◐ Partial scan" : status === "confirmed" ? "✓ Printing confirmed" :
-        status === "added" ? audit ? (source?.startsWith("Live card ") ? "✓ Last card counted" : "✓ Card counted") : "✓ Staged to add"
+        status === "added" ? audit ? "✓ Card counted" : "✓ Staged to add"
         : status === "review" ? "? Check this card" : status === "skipped" ? "Photo skipped" : "! Scan failed";
       clear(outcome).append(el("strong", {text: action}), " · " + label);
       if (status !== "skipped") cue(status);
@@ -133,7 +135,7 @@ function colScanDrawUndo(ctx) {
     button = ctx.captureUndo = el("button", {type: "button", class: "btn col-scan-undo",
       text: "Undo last scan · " + capture.source.replace(/^Live card /, ""), onclick: event => {
         const control = event.currentTarget;
-        if (capture !== ctx.lastCapture || !colScanControlHere(ctx, control, true)) return;
+        if (capture !== ctx.lastCapture || !colScanControlHere(ctx, control, ctx.live?.active)) return;
         const focused = document.activeElement === control;
         const name = colScanUndoLabel(ctx);
         if (colScanUndoCapture(ctx, capture)) {

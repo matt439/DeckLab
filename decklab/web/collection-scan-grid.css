@@ -26,6 +26,8 @@ dialog.sheet.card-scan-sheet {
   width: min(100%, calc(60dvh * var(--col-live-ratio, 1.33)));
 }
 .col-scan-camera-view, .col-scan-camera-preview { display: contents; }
+.col-scan-review-brief { display: none; }
+.col-scan-camera-view .col-scan-tally { color: var(--ink); font-weight: var(--fw-semibold); }
 .col-scan-live-status { margin: var(--s-1) 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .col-scan-live-status[data-state="ready"] { color: var(--good-ink); }
 .col-scan-live-guide[data-state="ready"] {
@@ -78,15 +80,26 @@ dialog.sheet.card-scan-sheet {
     > :is(.col-scan-typed, .col-sheet-message, .col-scan-result),
   .col-scan-batch:has(.col-scan-live-frame:not([hidden])) > button { display: none; }
   .col-scan-workspace .col-scan-camera-view:has(.col-scan-live-frame:not([hidden])) {
-    display: flex; flex-direction: column; gap: var(--s-2); height: 100cqh;
+    display: flex; flex-direction: column; gap: var(--s-1); height: 100cqh;
   }
   .col-scan-workspace .col-scan-camera-view > * { flex: none; }
   .col-scan-workspace .col-scan-camera-preview:has(> .col-scan-live-frame:not([hidden])) {
-    display: grid; place-items: center; flex: 1 1 0; min-height: 7rem; container-type: size;
+    display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center;
+    flex: 1 1 0; min-height: 12rem; container-type: size; overflow: hidden;
   }
   .col-scan-workspace .col-scan-camera-preview .col-scan-live-frame {
-    width: min(100cqw, calc(100cqh * var(--col-live-ratio, 1.33))); margin: 0;
+    width: min(100cqw, calc(100cqh * var(--col-live-ratio, 1.33) / var(--col-live-view-height, 1))); margin: 0;
   }
+  .col-scan-camera-preview .col-scan-live-snap {
+    inset-block-start: max(var(--s-1), calc((100% - 100cqh) / 2 + var(--s-1)));
+  }
+  .col-scan-camera-view .col-scan-review-full { display: none; }
+  .col-scan-camera-view .col-scan-review-brief { display: inline; }
+  .col-scan-camera-view .col-scan-live-status { margin: 0; line-height: var(--lh-tight); }
+  .col-scan-camera-view .col-scan-indicators > :is(.col-scan-captured, .col-scan-outcome) {
+    padding: var(--s-1) var(--s-2); font-size: var(--fs-sm); line-height: var(--lh-tight);
+  }
+  .col-scan-camera-view .col-scan-indicators strong { font-size: inherit; }
   .card-scan-sheet .col-scan-camera-view > .col-scan-pin { position: static; }
   .card-scan-sheet .col-scan-camera-controls > .btn { flex: 1 1 0; padding-inline: var(--s-2); }
 }

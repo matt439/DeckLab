@@ -159,6 +159,49 @@ class ScanVisualUiTests(unittest.TestCase):
           same(ctx.pending,[]); assert.equal(ctx.unsure.length,1);
         """)
 
+    def test_releasing_compared_photo_restores_its_catalogue_choices(self):
+        self.run_js("""
+          const ctx = audit('section');
+          const candidate = {...printed, how:'name'};
+          apiWrite = async path => path.endsWith('/printings') ? ranked : {...nameRead, proposals:[candidate]};
+          await shoot(ctx);
+          const comparison = ctx.result.querySelector('.col-scan-compare-photo');
+          const catalogue = ctx.result.querySelectorAll('.col-scan-choices').find(group => !comparison.contains(group));
+          assert(catalogue.hidden);
+          colScanClearPhoto(ctx, ctx.unsure[0]);
+          assert(!comparison.isConnected && !catalogue.hidden);
+          const foil = matchingButton(catalogue,'Foil');
+          assert(!foil.hidden); foil.click();
+          same(ctx.pending.map(p => [p.set,p.finish,p.quantity]), [['c17','foil',1]]);
+        """)
+
+    def test_failed_batch_reuses_the_saved_photos_and_replaces_each_check_once(self):
+        self.run_js("""
+          const ctx = audit('deck'), uploads = [];
+          let photos = 0, connected = false;
+          colScanShrink = async () => 'saved-' + (++photos);
+          apiWrite = async (_path, body) => {
+            uploads.push([body.photo,body.audit]);
+            if (!connected) throw Error('Connection lost');
+            return body.photo === 'saved-1' ? nameRead : vision;
+          };
+          await shoot(ctx); await shoot(ctx);
+          const entries = [...ctx.unsure];
+          const batch = button(ctx.checks,'Retry all 2 failed photos');
+          batch.click(); await flush();
+          same(ctx.unsure,entries); same(ctx.pending,[]);
+          connected = true;
+          const retry = button(ctx.checks,'Retry all 2 failed photos');
+          retry.click(); retry.click(); await flush();
+          same(uploads, [['saved-1',true],['saved-2',true],['saved-1',true],['saved-1',true],['saved-2',true]]);
+          same(ctx.pending,[{name:cardName,quantity:1}]);
+          assert.equal(ctx.retryCopies.get(ctx.pending[0])[0].source,'Photo 1');
+          same(ctx.unsure.map(e=>[e.id,e.source]),[[entries[1].id,'Photo 2']]);
+          assert.equal(ctx.reviewPhotos.get(ctx.unsure[0]).photo,'saved-2');
+          assert(!button(ctx.checks,'Retry saved photo'));
+          assert.equal(photos,2);
+        """)
+
     def test_keeping_a_deck_name_releases_its_review_photo_without_changing_the_count(self):
         self.run_js("""
           const ctx = audit('deck'), calls = [];

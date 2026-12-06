@@ -94,7 +94,9 @@ class SectionScanUiTests(unittest.TestCase):
           assert(openDialog().textContent.includes('Closing clears the counted cards'));
           action('Back to scanning').click();
           assert.equal(countInput('Counted for ' + label).value, '2');
-          action('Finish audit').click(); action('Done').click();
+          action('Finish audit').click(); action('Close report').click();
+          assert(action('Keep scanning'));
+          action('Discard batch').click();
           assert(action('Look up cards') && !action('Count by hand'));
           same(writes, []);
         """)
@@ -161,7 +163,10 @@ class SectionScanUiTests(unittest.TestCase):
           action('Finish audit').click();
           assert(openDialog().textContent.includes('1 photo skipped'));
           assert(!action('Save audit'));
-          action('Done').click();
+          assert(!action('Done'));
+          action('Review skipped photos').click();
+          assert.equal(capture.unsure.length,1);
+          action('Cancel').click(); action('Discard batch').click();
           assert(action('Count by hand'));
         """)
 

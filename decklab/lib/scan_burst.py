@@ -39,7 +39,7 @@ def _quality(result):
     read = answer["read"]
     editions = _editions(answer)
     visual = answer.get("visual", {})
-    return (bool(editions and read["sets"]), len(editions) == 1, bool(editions),
+    return (complete(answer), bool(editions and read["sets"]), len(editions) == 1, bool(editions),
             bool(read["name_exact"]), visual.get("confidence") == "strong", bool(visual.get("names")),
             bool(read["name"]), bool(answer["proposals"]),
             len(read["sets"]) == 1, len(read["numbers"]) == 1, bool(read["foil"]))
@@ -73,8 +73,8 @@ def choose(primary, alternate):
     if not _conflict(primary[1], alternate[1]):
         return lines, dict(answer, selected_frame=selected)
 
-    # Include both leading possibilities even for heavily reprinted cards. No
-    # name, footer or default finish from a disputed observation is authoritative.
+    # Include both leading possibilities even for heavily reprinted cards.
+    # Neither disputed footer can settle the edition automatically.
     other = alternate if better is primary else primary
     choices = {}
     for a, b in zip_longest(answer["proposals"], other[1]["proposals"]):
@@ -84,6 +84,11 @@ def choose(primary, alternate):
     review = scan.propose([])
     review.update(proposals=list(choices.values()), frame_conflict=True, selected_frame=selected,
                   message="The two camera frames disagree. Check the pictured card before counting this copy.")
+    name = answer["read"]["name"]
+    if name and all(observation["read"]["name_exact"] and _names(observation) == {name}
+                    for observation in (answer, other[1])):
+        review["agreed_name"] = name
+        review["message"] = f"Both frames read {name}. Check the printing and finish on this copy."
     names = list(dict.fromkeys(name for observation in (answer, other[1])
                                for name in observation.get("visual", {}).get("names", ())))
     if names:

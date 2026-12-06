@@ -7,6 +7,12 @@ function colScanRememberCapture(ctx, source) {
 }
 
 function colScanBindCapture(ctx, source, card, printing) {
+  if (ctx.nameOnly && source && card) {
+    ctx.deckCaptures ||= new WeakMap();
+    const captures = ctx.deckCaptures.get(card) || new Map();
+    captures.set(source, printing || null);
+    ctx.deckCaptures.set(card, captures);
+  }
   if (ctx.lastCapture && ctx.lastCapture.source === source) {
     ctx.lastCapture.card = card;
     ctx.lastCapture.printing = printing || null;
@@ -48,10 +54,8 @@ function colScanUndoCapture(ctx, capture) {
     ctx.skipped = ctx.skippedEntries.length;
   }
   if (counted) {
-    const retry = ctx.retryCopies?.get(card)?.find(e => e.source === source);
-    colScanForgetCopy(ctx, retry);
     if (ctx.last === card) { ctx.last = null; clear(ctx.result); }
-    takeScanCard(ctx, card, printing);
+    takeScanCard(ctx, card, printing, source);
   }
   drawScanUnsure(ctx); drawScanFoot(ctx);
   return true;
@@ -77,6 +81,7 @@ function colScanTrackCopy(ctx, card, printing, source, evidence, choices = []) {
   const copies = ctx.retryCopies.get(card) || [];
   const entry = {card, printing, source: source || `Scan ${++ctx.nextPhoto}`, footer: {...evidence, name: card.name},
     choices: choices.filter(p => p.set).slice(0, COL_SCAN_CHOICES).map(colScanProposal)};
+  if (!source) colScanBindCapture(ctx, entry.source, card, printing);
   copies.push(entry);
   ctx.retryCopies.set(card, copies);
   return entry;
@@ -109,7 +114,7 @@ function colScanRetryControls(ctx, entry) {
   if (!ctx.audit || !ctx.reads || !entry) return null;
   const button = (label, footer) => el("button", {type: "button", class: footer ? "btn btn-primary" : "btn",
     text: label, "aria-haspopup": "dialog", onclick: event => {
-      if (!colScanControlHere(ctx, event.currentTarget, true)) return;
+      if (!colScanControlHere(ctx, event.currentTarget, ctx.live?.active)) return;
       if (ctx.cameraReview?.panel) colScanLeaveCameraReview(ctx, false);
       retryAuditPhoto(ctx, entry, footer);
     }});
@@ -128,7 +133,7 @@ function colScanReviewAction(ctx, entry) {
 }
 
 function colScanReviewPrompt(ctx, entry) {
-  if (entry.frameConflict) return "The frames disagree. Check the captured photo and identify this physical copy.";
+  if (entry.frameConflict) return entry.message;
   if (entry.card) return entry.printing ? "The name is counted. Choose the finish if you want to record it."
     : "The name is counted. You can check this copy’s printing or continue scanning.";
   if (entry.needsFinish) return "Look at this copy and choose its finish.";
@@ -170,10 +175,12 @@ function colScanShowLiveRetry(ctx, entry = ctx.latestRetry) {
   ctx.liveRetryEntry = visible; ctx.retryShownFooter = showFooter; ctx.liveRetryCaption = caption;
   if (visible) {
     if (live) {
-      ctx.liveRetryNode = el("button", {type: "button", class: "btn col-scan-live-review", text: caption,
+      const source = visible.source || `Photo ${visible.id}`;
+      const brief = colScanReviewAction(ctx, visible) + " · " + source.replace(/^Live card /, "");
+      ctx.liveRetryNode = el("button", {type: "button", class: "btn col-scan-live-review", "aria-label": caption,
         onclick: event => {
-          if (colScanControlHere(ctx, event.currentTarget, true)) colScanOpenCameraReview(ctx, visible);
-        }});
+          if (colScanControlHere(ctx, event.currentTarget, ctx.live?.active)) colScanOpenCameraReview(ctx, visible);
+        }}, el("span", {class: "col-scan-review-full", text: caption}), el("span", {class: "col-scan-review-brief", text: brief}));
     } else ctx.liveRetryNode = el("div", {class: "col-scan-live-retry"}, el("strong", {text: colScanRetryLabel(visible)}),
       colScanRetryControls(ctx, visible));
     if (live) ctx.feedback.corrections.insertBefore(ctx.liveRetryNode, ctx.feedback.corrections.firstChild);
@@ -186,7 +193,7 @@ async function colScanOpenCameraReview(ctx, entry) {
   if (ctx.cameraReview || ctx.retryOpening || !ctx.live?.active || !colScanRetryExists(ctx, entry)) return;
   const review = ctx.cameraReview = {entry};
   const current = () => ctx.cameraReview === review && colScanHere(ctx) && !document.hidden && location.hash === ctx.route;
-  review.loan = await ctx.live.pauseForRetry(current, {deferReads: true});
+  review.loan = await ctx.live.pauseForRetry(current);
   if (!review.loan || !current() || !ctx.live.active || !colScanRetryExists(ctx, entry)) {
     if (ctx.cameraReview === review) ctx.cameraReview = null;
     review.loan?.resume(); return;
@@ -241,6 +248,13 @@ function colScanLeaveCameraReview(ctx, focus = true) {
   if (!review) return;
   ctx.cameraReview = null;
   if (review.panel) {
+    // Returning the camera can resume queued captures immediately. Release the
+    // retained-photo read first so it cannot block or count one of those captures.
+    if (ctx.captureRead?.previous === review.entry) {
+      ctx.captureRead.controller.abort();
+      ctx.captureRead = null;
+      ctx.busy = false;
+    }
     if (ctx.lookingUpName || colScanRetryExists(ctx, review.entry)) clear(ctx.message);
     ctx.seq++; ctx.lookingUpName = false;
     ctx.name.value = "";
@@ -263,8 +277,33 @@ function colScanLeaveCameraReview(ctx, focus = true) {
 /** Keep the section decision next to its source photo, above even a long list of printings. */
 function colScanPhotoActions(ctx, entry, focused = false) {
   const photo = colScanPhotoPreview(ctx, entry, focused);
-  return ctx.audit?.mode === "section" ? el("div", {class: "col-scan-photo-actions"}, photo,
-    colScanSkipButton(ctx, entry, false)) : photo;
+  const recognize = entry.readFailed && photo && !ctx.grid?.running && (focused || !ctx.live?.active)
+    ? colScanRecognizeButton(ctx, [entry]) : null;
+  if (ctx.audit?.mode !== "section" && !recognize) return photo;
+  return el("div", {class: "col-scan-photo-actions"}, photo, recognize,
+    ctx.audit?.mode === "section" ? colScanSkipButton(ctx, entry, false) : null);
+}
+
+/** Re-read the failed presentations in place, using the same bytes and capture identities. */
+function colScanRecognizeButton(ctx, entries) {
+  const label = entries.length === 1 ? "Retry saved photo" : "Retry all " + entries.length + " failed photos";
+  const button = el("button", {type: "button", class: "btn", text: label, disabled: ctx.busy || ctx.picking,
+    onclick: async () => {
+      if (!colScanControlHere(ctx, button) || ctx.retryOpening || ctx.grid?.running) return;
+      const review = ctx.cameraReview;
+      if (ctx.live?.active && !(review?.panel && entries.length === 1 && review.entry === entries[0])) return;
+      for (const entry of entries) {
+        const frame = ctx.reviewPhotos?.get(entry);
+        if (!frame?.photo || !entry.readFailed || !ctx.unsure.includes(entry)) continue;
+        const current = () => colScanVisible(ctx) && ctx.cameraReview === review && ctx.unsure.includes(entry) &&
+          ctx.reviewPhotos?.get(entry) === frame;
+        if (!current() || ctx.busy || ctx.picking || ctx.grid?.running) break;
+        const result = await colScanRead(ctx, () => frame.photo, current, entry.source || `Photo ${entry.id}`, "", null, entry);
+        if (result === "failed") break;
+        if (review?.entry === entry && ctx.cameraReview === review) colScanLeaveCameraReview(ctx);
+      }
+    }});
+  return button;
 }
 
 function colScanSkipButton(ctx, entry, revisit) {
@@ -277,7 +316,7 @@ function colScanSkipButton(ctx, entry, revisit) {
       : `Exclude ${reference} as an empty or duplicate photo`, onclick: event => {
       if (!colScanControlHere(ctx, event.currentTarget) || !ctx.unsure.includes(entry)) return;
       const focused = document.activeElement === event.currentTarget;
-      colScanDropUnresolved(ctx, entry, section && revisit);
+      colScanDropUnresolved(ctx, entry, Boolean(ctx.audit && revisit));
       if (ctx.audit && revisit) {
         (ctx.skippedEntries ||= []).push(entry);
         ctx.skipped = ctx.skippedEntries.length;
@@ -369,12 +408,14 @@ async function retryAuditPhoto(ctx, entry, footerOnly) {
       (footerOnly && (!entry.footer || entry.printing || entry.needsFinish))) return;
   const label = colScanRetryLabel(entry), source = entry.source || `Photo ${entry.id}`;
   ctx.retryOpening = true;
-  let request;
+  let request, borrowed;
   const interrupt = () => request?.controller.abort();
   const visibility = () => { if (document.hidden) interrupt(); };
   try {
+    borrowed = await ctx.live?.pauseForRetry(current);
+    if (!current() || !colScanVisible(ctx)) return;
     const photo = await colScanRetryPhoto(ctx, {footer: footerOnly, name: entry.footer?.name || "",
-      evidence: entry.footer, source, current});
+      evidence: entry.footer, source, current, borrowed});
     if (!photo || !current() || !colScanVisible(ctx)) return;
     if (!footerOnly && !colScanCanReplacePhoto(ctx, entry, photo)) {
       colScanSay(ctx, "warn", "This replacement photo needs more space. Review another card, then retry this copy.");
@@ -388,8 +429,8 @@ async function retryAuditPhoto(ctx, entry, footerOnly) {
     document.addEventListener("visibilitychange", visibility);
     colScanPhotoDisabled(ctx); drawScanFoot(ctx);
     colScanSay(ctx, "info", "Reading " + label + " again…");
-    let answer = await apiWrite("/api/collection/scan", {space: ctx.space, audit: true, photo,
-      ...(footerOnly ? {footer: entry.footer} : {})}, "POST", {signal: request.controller.signal});
+    let answer = await colScanReadRequest({space: ctx.space, audit: true, photo,
+      ...(footerOnly ? {footer: entry.footer} : {})}, {retryBusy: true, signal: request.controller.signal, current: reading});
     if (!reading()) return;
     if (answer?.ok !== true || answer.space !== ctx.space || !Array.isArray(answer.proposals) ||
         answer.proposals.some(p => !p?.name || !p.set || !p.collector_number)) throw Error("The retry could not be confirmed.");
@@ -452,18 +493,19 @@ async function retryAuditPhoto(ctx, entry, footerOnly) {
       ctx.feedback.result("failed", label + " · Retry failed. The earlier scan was kept.", source);
     }
   } finally {
+    // The replacement read gets the server before the remaining physical pile.
+    borrowed?.resume();
     ctx.retryOpening = false;
     if (request) {
       window.removeEventListener("pagehide", interrupt);
       document.removeEventListener("visibilitychange", visibility);
       if (ctx.captureRead === request) ctx.captureRead = null;
       ctx.picking = false;
-      if (colScanHere(ctx) && !ctx.auditReview) {
-        drawScanUnsure(ctx); drawScanFoot(ctx);
-        if (colScanVisible(ctx) && !ctx.live?.active && !ctx.grid?.active) {
-          ctx.feedback.indicators.scrollIntoView?.({block: "nearest"});
-        }
-      }
+    }
+    if (colScanHere(ctx) && !ctx.auditReview) {
+      drawScanUnsure(ctx); drawScanFoot(ctx);
+      if (request && colScanVisible(ctx) && !ctx.live?.active && !ctx.grid?.active)
+        ctx.feedback.indicators.scrollIntoView?.({block: "nearest"});
     }
   }
 }

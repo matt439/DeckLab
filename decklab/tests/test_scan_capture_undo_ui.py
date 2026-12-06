@@ -77,6 +77,36 @@ class CaptureUndoTests(unittest.TestCase):
           same(row.printingSuggestions, [{set:'c17',collector_number:'222',finish:'nonfoil',quantity:1}]);
         """)
 
+    def test_retrying_a_failed_live_photo_preserves_undo_and_ignores_an_abandoned_reply(self):
+        self.run_js("""
+          const ctx = audit('section'), captures = [];
+          let release, signal;
+          apiWrite = async (path,body,_method,options) => {
+            assert.equal(path,scanPath);
+            captures.push(body.photo);
+            if (captures.length === 1) throw Error('Disconnected');
+            if (captures.length === 2) {
+              signal = options.signal;
+              return new Promise(resolve => { release=resolve; });
+            }
+            return exact;
+          };
+          await start(ctx); await showCopy();
+          const capture = ctx.lastCapture;
+          async function retry() {
+            ctx.live.element.querySelector('.col-scan-live-review').click(); await flush();
+            button(ctx.cameraReview.panel,'Retry saved photo').click(); await flush();
+          }
+          await retry();
+          foot(ctx,'camera').click(); await flush();
+          assert(signal.aborted && !ctx.busy && ctx.live.active);
+          await retry(); release(exact); await flush();
+          assert.equal(captures.length,3); assert(captures.every(photo=>photo===captures[0]));
+          same(counts(ctx),[[cardName,1]]); same(ctx.unsure,[]);
+          assert(!ctx.cameraReview && ctx.lastCapture === capture);
+          assert(colScanUndoCapture(ctx,capture)); same(counts(ctx),[]);
+        """)
+
     def test_undo_follows_a_name_correction_without_removing_the_other_copy_of_the_original(self):
         self.run_js("""
           const ctx = audit('deck');
@@ -177,4 +207,56 @@ class CaptureUndoTests(unittest.TestCase):
           assert.equal(calls, 1);
           same(counts(ctx), [[cardName, 1]]);
           same(ctx.unsure, []);
+        """)
+
+    def test_remove_an_earlier_deck_capture_preserves_the_other_checks_and_camera_undo(self):
+        self.run_js("""
+          const ctx = audit('deck'), answers = [exact, nameRead, nameRead];
+          apiWrite = async path => path === comparePath ? ranked : answers.shift();
+          await start(ctx); await showCopy(); await showCopy(); await showCopy();
+          clickText(ctx.live.element, 'Stop camera'); await flush();
+          const row = ctx.pending[0], [firstPartial, lastPartial] = ctx.retryCopies.get(row);
+          const latest = ctx.lastCapture;
+          button(ctx.list, 'Remove one copy').click();
+          const picker = ctx.list.querySelector('[aria-label="Copy of ' + cardName + ' to remove"]');
+          assert(button(ctx.list, 'Remove selected copy').disabled);
+          assert(picker.textContent.includes('Live card 1 · C17 222 · Non-foil'));
+          assert(picker.textContent.includes('Live card 2 · 222'));
+          picker.value = '2'; picker.fire('change');
+          assert(picker.parentNode.contains(ctx.reviewPhotos.get(lastPartial).preview));
+          picker.value = '1'; picker.fire('change');
+          assert(!picker.parentNode.contains(ctx.reviewPhotos.get(lastPartial).preview));
+          assert(picker.parentNode.contains(ctx.reviewPhotos.get(firstPartial).preview));
+          button(ctx.list, 'Remove selected copy').click();
+          assert.equal(row.quantity, 2); assert.equal(ctx.lastCapture,latest);
+          assert(!ctx.reviewPhotos.has(firstPartial)); assert(ctx.reviewPhotos.has(lastPartial));
+          same(ctx.retryCopies.get(row).map(e=>e.source), ['Live card 3']);
+          assert(colScanUndoCapture(ctx,latest));
+          same(row.printingSuggestions,[{set:'c17',collector_number:'222',finish:'nonfoil',quantity:1}]);
+          assert.equal(row.quantity,1); assert.equal(ctx.reviewPhotos.size,0);
+        """)
+
+    def test_remove_a_corrected_printing_or_hand_entered_copy_independently(self):
+        self.run_js("""
+          const ctx = audit('deck'), answers = [exact,nameRead];
+          apiWrite = async path => path === comparePath ? ranked : answers.shift();
+          await start(ctx); await showCopy(); await showCopy();
+          ctx.live.element.querySelector('.col-scan-live-review').click(); await flush();
+          pickPrinting = async () => ({set:'c17',number:'222',finish:'foil'});
+          button(ctx.cameraReview.panel, 'Choose printing').click(); await flush();
+          clickText(ctx.live.element,'Stop camera'); await flush();
+          const row = ctx.pending[0], qty = ctx.list.querySelector('input[type="number"]');
+          qty.value='3'; qty.fire('change');
+          function remove(label) {
+            button(ctx.list,'Remove one copy').click();
+            const picker = ctx.list.querySelector('[aria-label="Copy of ' + cardName + ' to remove"]');
+            const option = [...picker.querySelectorAll('option')].find(o=>o.textContent === label);
+            assert(option,label); picker.value=option.value; picker.fire('change');
+            button(ctx.list,'Remove selected copy').click();
+          }
+          remove('Printing unrecorded');
+          assert.equal(ctx.lastCapture.source,'Live card 2'); assert.equal(row.printingSuggestions.length,2);
+          remove('Live card 2 · C17 222 · Foil');
+          assert.equal(ctx.lastCapture,null); assert.equal(row.quantity,1);
+          same(row.printingSuggestions,[{set:'c17',collector_number:'222',finish:'nonfoil',quantity:1}]);
         """)

@@ -14,7 +14,8 @@ as text and matched only against that name's paper printings.
 
 A live presentation may also supply one alternate whole-card frame of the same size limit.
 When the first read leaves details unsettled, Deck Lab checks the second frame and returns
-one result. selected_frame identifies the image for review; frame_conflict requires a choice.
+one result. selected_frame identifies the image for review. A frame_conflict needs a
+printing choice. When both titles agree, agreed_name can still count a deck copy.
 
 The photo is written to a temporary folder only while OCR reads its title and collector details
 (Windows' native OCR or Tesseract). Locally cached reference illustrations can corroborate a
@@ -293,5 +294,5 @@ def scan_photo(body):
                      "name_exact": read.get("name_exact") is True},
             "proposals": _proposals(answer["proposals"], space, count_owned=not audit),
             **({"visual": answer["visual"]} if "visual" in answer else {}),
-            **{key: answer[key] for key in ("selected_frame", "frame_conflict") if key in answer},
+            **{key: answer[key] for key in ("selected_frame", "frame_conflict", "agreed_name") if key in answer},
             "message": answer["message"], "unread": False}

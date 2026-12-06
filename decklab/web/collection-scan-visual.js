@@ -39,10 +39,44 @@ function colScanCanHoldPhoto(ctx, outstanding = 0, reservedPhotoBytes = outstand
 
 function colScanPhotoRoomHint(ctx, outstanding, reservedPhotoBytes) {
   if (colScanCanHoldPhoto(ctx, outstanding, reservedPhotoBytes)) return "";
-  if (ctx.audit?.mode === "section" && ctx.skippedEntries?.length && ctx.unsure.length < COL_SCAN_UNSURE_MAX)
+  // The camera already explains when it is waiting for in-flight reads. Their final pictures may need no room.
+  if (outstanding && colScanCanHoldPhoto(ctx)) return "";
+  if (ctx.nameOnly && [...(ctx.reviewPhotos?.keys() || [])].some(entry => entry.card))
+    return "Choose Keep counted names and continue to release their optional printing photos.";
+  if (ctx.audit && ctx.skippedEntries?.length && ctx.unsure.length < COL_SCAN_UNSURE_MAX)
     return (ctx.live?.active ? "Stop the camera, then choose " : "Choose ") +
-      "Review skipped photos. Identify or exclude a card to free photo space.";
+      (ctx.nameOnly ? "Identify skipped photos" : "Review skipped photos") + ". Identify or exclude a card to free photo space.";
   return "Review a captured card to free photo space, then continue scanning.";
+}
+
+/** A deck needs names. Release optional checks together while keeping all required identifications and observed editions. */
+function colScanUpdateKeepNames(ctx) {
+  if (!ctx.nameOnly || !ctx.feedback) return;
+  const optional = ctx.pending.some(card => ctx.retryCopies?.get(card)?.length);
+  if (!optional) { ctx.keepNames?.remove(); return; }
+  const live = ctx.live?.active, grid = ctx.grid?.active;
+  const button = ctx.keepNames ||= el("button", {type: "button", class: "btn",
+    text: "Keep counted names and continue", title: "Finish all optional printing checks and release their photos.",
+    onclick: event => {
+      const control = event.currentTarget;
+      if (!colScanControlHere(ctx, control, ctx.live?.active || ctx.grid?.running) || ctx.retryOpening || ctx.cameraReview) return;
+      const focused = document.activeElement === control;
+      const copies = ctx.pending.flatMap(card => ctx.retryCopies?.get(card) || []);
+      if (copies.some(entry => entry.card === ctx.last)) { ctx.last = null; clear(ctx.result); }
+      for (const entry of copies) colScanForgetCopy(ctx, entry);
+      drawScanPending(ctx); drawScanUnsure(ctx);
+      colScanSay(ctx, "info", `Kept the counted names and identified printings for ${plural(copies.length, "copy", "copies")}.`);
+      ctx.grid?.continueAfterReview();
+      if (focused) {
+        const next = ctx.live?.active ? ctx.live.element.querySelector(".col-scan-camera-controls button:not([disabled]):not([hidden])")
+          : ctx.grid?.active ? ctx.grid.actions.querySelector("button:not([disabled]):not([hidden])") : ctx.input;
+        (next || ctx.checks).focus({preventScroll: true});
+      }
+    }});
+  button.disabled = Boolean(ctx.picking || ctx.cameraReview || ctx.retryOpening || (ctx.busy && !live && !ctx.grid?.running));
+  // A stalled camera shows the way forward beside the guide. Keep its regular view clear while space remains.
+  const host = grid ? ctx.grid.actions : live && !colScanCanHoldPhoto(ctx) ? ctx.feedback.corrections : ctx.feedback.element;
+  if (button.parentNode !== host) host.append(button);
 }
 
 function colScanCanReplacePhoto(ctx, entry, photo) {
@@ -51,6 +85,11 @@ function colScanCanReplacePhoto(ctx, entry, photo) {
   let size = photo.length;
   for (const [other, frame] of photos || []) if (other !== entry) size += frame.photo.length;
   return size <= COL_SCAN_REVIEW_CHARS;
+}
+
+/** Finish audit temporarily detaches the capture workspace while the collector reviews the count. */
+function colScanComparisonPanels(ctx) {
+  return (ctx.auditReview ? ctx.workspace : ctx.sheet.body).querySelectorAll(".col-scan-compare-photo");
 }
 
 function colScanClearPhoto(ctx, entry) {
@@ -66,8 +105,12 @@ function colScanClearPhoto(ctx, entry) {
     if (frame.fullUrl) URL.revokeObjectURL(frame.fullUrl);
     frame.preview?.querySelector("img")?.removeAttribute("src");
     frame.preview?.remove();
-    for (const panel of ctx.sheet.body.querySelectorAll(".col-scan-compare-photo"))
-      if (panel.scanPhoto === frame) panel.remove();
+    for (const panel of colScanComparisonPanels(ctx)) {
+      if (panel.scanPhoto !== frame) continue;
+      const parent = panel.parentNode;
+      panel.remove();
+      for (const sibling of parent.children) sibling.updateRankedDuplicates?.();
+    }
   };
   if (entry === undefined) {
     for (const [key, frame] of photos) release(key, frame);
@@ -184,7 +227,7 @@ function colScanQueueComparison(ctx, entry, name, again = false) {
 }
 
 function colScanRefreshComparison(ctx, frame) {
-  for (const panel of ctx.sheet.body.querySelectorAll(".col-scan-compare-photo"))
+  for (const panel of colScanComparisonPanels(ctx))
     if (panel.scanPhoto === frame) panel.refreshComparison();
 }
 

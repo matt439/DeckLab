@@ -621,7 +621,10 @@ class BoxCheckUiTests(unittest.TestCase):
           button(dialog,'Finish audit').click();
           assert(dialog.textContent.includes('1 photo skipped'));
           assert(!button(dialog,'Use this count'));
-          button(dialog,'Done').click();await settle();
+          assert(!button(dialog,'Done'));
+          button(dialog,'Identify skipped photos').click();
+          assert.equal(scan.unsure.length,1);
+          button(dialog,'Cancel').click();button(dialog,'Discard batch').click();await settle();
           const review=button(page,'Review scan findings');
           assert(!review||review.disabled);
           assert(!button(page,'Save check date'));

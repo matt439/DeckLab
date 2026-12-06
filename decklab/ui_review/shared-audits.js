@@ -139,6 +139,7 @@ async function checkHandsFreeReview(review, page, scan, profile) {
   const width = viewport.width;
   const camera = scan.getByRole('region', {name: 'Live camera', exact: true});
   const status = camera.locator('.col-scan-live-status');
+  const tally = camera.locator('.col-scan-tally');
   const check = camera.locator('.col-scan-live-review');
   const releaseGuide = () => page.evaluate(() => { window.auditFixtureCard = false; });
   const presentCard = color => page.evaluate(marker => { window.auditFixtureCard = marker; }, color);
@@ -153,7 +154,7 @@ async function checkHandsFreeReview(review, page, scan, profile) {
       return [x, y, width, height].map(Math.round);
     };
     return {viewport: [innerWidth, innerHeight], scrollTop: node.querySelector('.sheet-body').scrollTop,
-      status: bounds('.col-scan-live-status'), guide: bounds('.col-scan-live-guide'),
+      status: bounds('.col-scan-live-status'), tally: bounds('.col-scan-tally'), guide: bounds('.col-scan-live-guide'),
       review: bounds('.col-scan-live-review'), controls: bounds('.col-scan-camera-controls')};
   });
   const reads = [], comparisons = [];
@@ -217,6 +218,8 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     await releaseGuide(); await ready();
     await presentCard('blue'); await captured(4);
     assert.equal(reads.length, 1, 'Four copies should be captured while the first result is pending');
+    assert.equal(await tally.innerText(), (scene === 'storage' ? '0 counted' : '0 pending') + ' · 0 to check');
+    await checkInView(tally);
     await checkInView(status);
     await saveAuditImage(page, path.join(review.out, 'hands-free-' + scene + '-queued-' + width));
     await page.evaluate(() => window.releaseScannerResponse());
@@ -227,8 +230,27 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     await checkInView(outcome);
     await checkInView(captureNext);
     await checkInView(check); // The previous card still needs a decision.
+    assert.equal(await tally.innerText(), (scene === 'storage' ? '3 counted' : '3 pending') + ' · 1 to check');
+    await checkInView(tally);
+    await checkInView(camera.locator('.col-scan-undo'));
     layouts.beforeReview = await recordLayout();
+    const minimumGuide = width === 320 ? 128 : 180;
+    assert(layouts.beforeReview.guide[2] >= minimumGuide,
+      'A pending review and Undo must leave room to align a physical card: ' + JSON.stringify(layouts.beforeReview));
+    const previewBounds = await camera.locator('.col-scan-camera-preview').boundingBox();
+    const [guideX, guideY, guideWidth, guideHeight] = layouts.beforeReview.guide;
+    assert(guideX >= previewBounds.x && guideY >= previewBounds.y &&
+      guideX + guideWidth <= previewBounds.x + previewBounds.width + 1 &&
+      guideY + guideHeight <= previewBounds.y + previewBounds.height + 1, 'Keep the whole capture guide in the preview');
     await saveAuditImage(page, path.join(review.out, 'hands-free-' + scene + '-next-' + width));
+    if (width === 393 && viewport.height !== 700) {
+      await page.setViewportSize(viewport);
+      await checkInView(tally);
+      await checkInView(captureNext);
+      layouts.fullPhone = await recordLayout();
+      await saveAuditImage(page, path.join(review.out, 'hands-free-' + scene + '-next-393x' + viewport.height));
+      await page.setViewportSize({width, height: 700});
+    }
 
     await tapInView(page, check);
     const reviewCard = scan.locator('.col-scan-card-review');
@@ -253,6 +275,17 @@ async function checkHandsFreeReview(review, page, scan, profile) {
       await button(camera, 'Stop camera').click();
       await button(scan, 'Review 4 cards').waitFor();
     } else {
+      await tapInView(page, check);
+      await button(reviewCard, 'Skip Live card 1').click();
+      await reviewCard.waitFor({state: 'hidden'});
+      assert.equal(await tally.innerText(), '3 counted · 1 to check (1 skipped)');
+      await checkInView(tally);
+      await checkInView(captureNext);
+      await saveAuditImage(page, path.join(review.out, 'hands-free-storage-skipped-' + width));
+      await button(camera, 'Stop camera').click();
+      await button(scan, 'Review skipped photos').click();
+      await button(camera, 'Start live camera').click();
+      assert.equal(await tally.innerText(), '3 counted · 1 to check');
       await button(camera, 'Stop camera').click();
       const entry = scan.locator('.col-scan-check[data-scan-photo]').filter({hasText: 'Live card 1'});
       await checkFirstFrame(entry);

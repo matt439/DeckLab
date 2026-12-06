@@ -1,19 +1,90 @@
 /* Physical printing evidence and per-copy printing corrections during a card audit. */
 "use strict";
 
+/** Numbered captures are kept apart from quantities entered by hand. Each option removes one physical copy. */
+function colScanDeckRemovalOptions(ctx, card) {
+  const captures = ctx.deckCaptures?.get(card) || new Map();
+  const retries = new Map((ctx.retryCopies?.get(card) || []).map(entry => [entry.source, entry]));
+  const remaining = new Map((card.printingSuggestions || []).map(p => [colKey(p), {...p}]));
+  const options = [];
+  let withoutSource = card.quantity - captures.size;
+  function option(source, printing, retry) {
+    const detail = printing ? [printing.set.toUpperCase(), printing.collector_number].join(" ") +
+      " · " + (COL_FINISH_WORDS[printing.finish] || "Finish unchecked")
+      : [retry?.footer?.set, retry?.footer?.number].filter(Boolean).join(" ") || "Printing unrecorded";
+    options.push({source, printing, retry, label: [source, detail].filter(Boolean).join(" · ")});
+  }
+  for (const [source, printing] of captures) {
+    option(source, printing, retries.get(source));
+    if (printing) {
+      const group = remaining.get(colKey(printing));
+      if (group) group.quantity--;
+    }
+  }
+  for (const group of remaining.values()) {
+    if (group.quantity > 0) { option("", group); withoutSource -= group.quantity; }
+  }
+  if (withoutSource > 0) option("", null);
+  return options;
+}
+
 /** Corrections edit only this grouped count in the open batch. */
 function colScanCountControls(ctx, card, identity) {
-  function removeCopies(event, all) {
+  const choice = el("div", {class: "actions", hidden: true});
+  let photoPlace;
+  function returnPhoto() {
+    if (photoPlace?.photo.parentNode === choice) {
+      if (photoPlace.marker.parentNode) photoPlace.marker.replaceWith(photoPlace.photo);
+      else photoPlace.photo.remove();
+    }
+    photoPlace?.marker.remove();
+    photoPlace = null;
+  }
+  function chooseCopy(options) {
+    const picker = el("select", {"aria-label": `Copy of ${identity} to remove`},
+      el("option", {value: "", text: "Choose a copy"}), options.map((o, i) => el("option", {value: String(i), text: o.label})));
+    picker.value = "";
+    const remove = el("button", {type: "button", class: "btn", text: "Remove selected copy", disabled: true,
+      onclick: event => { if (picker.value !== "") removeCopies(event, false, options[Number(picker.value)]); }});
+    picker.addEventListener("change", () => {
+      returnPhoto();
+      remove.disabled = picker.value === "";
+      const entry = !remove.disabled && options[Number(picker.value)]?.retry;
+      const photo = entry && colScanPhotoPreview(ctx, entry);
+      if (photo) {
+        const marker = document.createTextNode("");
+        photo.parentNode?.insertBefore(marker, photo);
+        photoPlace = {marker, photo};
+        choice.append(photo);
+      }
+    });
+    clear(choice).append(picker, remove, el("button", {type: "button", class: "btn btn-quiet", text: "Cancel",
+      onclick: () => { syncBulk(); one.focus(); }}));
+    one.hidden = true; choice.hidden = false; picker.focus();
+  }
+  function removeCopies(event, all, selected) {
     const button = event.currentTarget, index = ctx.pending.indexOf(card);
     if (index < 0 || ctx.busy || !colScanHere(ctx) || !ctx.list.contains(button) ||
         (ctx.audit && !colScanControlHere(ctx, button)) || (all && (!more.open || card.quantity < 2))) return;
     const focused = document.activeElement === button, removed = all ? card.quantity : 1;
-    colScanSetQuantity(card, card.quantity - removed, ctx);
-    if (!card.quantity) ctx.pending.splice(index, 1);
+    if (ctx.nameOnly && !all) {
+      if (!selected) {
+        const options = colScanDeckRemovalOptions(ctx, card);
+        const distinct = options.some(o => o.retry || colKey(o.printing || {}) !== colKey(options[0].printing || {}));
+        if (options.length > 1 && distinct) return chooseCopy(options);
+        selected = options.at(-1);
+      }
+      if (selected?.source && ctx.lastCapture?.source === selected.source) ctx.lastCapture = null;
+      takeScanCard(ctx, card, selected?.printing, selected?.source);
+    } else {
+      colScanSetQuantity(card, card.quantity - removed, ctx);
+      if (!card.quantity) ctx.pending.splice(index, 1);
+      drawScanPending(ctx);
+    }
     if (ctx.last === card) { ctx.last = null; clear(ctx.result); }
-    drawScanPending(ctx);
     const from = ctx.audit?.mode === "section" ? "this section count" : "this batch";
-    ctx.correctionStatus.textContent = `Removed ${plural(removed, "copy", "copies")} of ${identity} from ${from}.`;
+    const capture = selected?.source ? ` (${selected.source})` : "";
+    ctx.correctionStatus.textContent = `Removed ${plural(removed, "copy", "copies")} of ${identity}${capture} from ${from}.`;
     ctx.correctionStatus.hidden = false;
     if (focused) {
       if (card.quantity) colScanFocusEditor(ctx, card, "remove");
@@ -27,6 +98,8 @@ function colScanCountControls(ctx, card, identity) {
   const more = el("details", {class: "col-scan-more-actions"}, el("summary", {text: "More actions",
     "aria-label": `More actions for ${identity}`}), all);
   function syncBulk() {
+    returnPhoto();
+    choice.hidden = true; one.hidden = false;
     more.hidden = card.quantity < 2;
     if (more.hidden) more.open = false;
     all.textContent = `Remove all ${num(card.quantity)} copies`;
@@ -45,7 +118,7 @@ function colScanCountControls(ctx, card, identity) {
       }
       qty.value = String(card.quantity); updateScanCount(ctx);
     }});
-  return {qty, remove: [one, more]};
+  return {qty, remove: [one, choice, more]};
 }
 
 function colScanStrong(printing) {
@@ -103,6 +176,12 @@ function colScanMergeChoices(latest, earlier) {
 function colScanAssess(ctx, answer, stackFinish) {
   const printings = answer.proposals || [];
   const visualNames = [...new Set((answer.visual?.names || []).filter(name => typeof name === "string" && name))];
+  if (ctx.nameOnly && answer.frame_conflict && answer.agreed_name &&
+      printings.some(p => (p.canonical_name || p.name) === answer.agreed_name)) {
+    const names = [{name: answer.agreed_name}];
+    return {printings, candidates: names, proposals: names, suggestion: null, sure: true, needsFinish: false,
+      message: answer.message};
+  }
   // A deck counts names. Consider every proposed printing before bounding the choices shown.
   const suggestion = ctx.nameOnly && !answer.frame_conflict ? deckScanPrintingSuggestion(answer.read, printings) : null;
   const textChoices = ctx.nameOnly ? [...new Set(printings.map(p => p.canonical_name || p.name))].map(name =>
@@ -121,7 +200,7 @@ function colScanAssess(ctx, answer, stackFinish) {
   const candidates = textFirst ? [...otherChoices, ...fromArt] : [...fromArt, ...otherChoices];
   const proposals = candidates.slice(0, COL_SCAN_CHOICES).map(colScanProposal);
   if (needsFinish) sure = false;
-  const message = answer.frame_conflict ? "The frames disagree. Check the captured card before counting this copy."
+  const message = answer.frame_conflict ? (answer.message || "The frames disagree. Check the captured card before counting this copy.")
     : needsFinish ? `Read ${colScanLabel(proposals[0])}. Choose its finish.`
     : ctx.nameOnly && proposals.length ? "Check which card this is." : answer.message || "The card couldn't be read.";
   return {printings, suggestion, candidates, proposals, sure, needsFinish, message};
@@ -130,6 +209,7 @@ function colScanAssess(ctx, answer, stackFinish) {
 /** Amend the latest deck copy's printing or retract just that copy for a name correction. */
 function colScanCorrectName(ctx, card, proposal, source, printings, retry = null) {
   const seq = ctx.seq;
+  source = retry?.source || source;
   let recorded = proposal.printingSuggestion;
   const current = control => seq === ctx.seq && ctx.last === card && ctx.pending.includes(card) &&
     colScanVisible(ctx) && colScanControlHere(ctx, control);
@@ -171,7 +251,7 @@ function colScanCorrectName(ctx, card, proposal, source, printings, retry = null
     const entry = {id: ++ctx.nextPhoto, source, proposals: [{name: card.name}], message: "Check this card's name."};
     if (retry) colScanHoldPhoto(ctx, entry, null, null, retry);
     colScanForgetCopy(ctx, retry);
-    takeScanCard(ctx, card, recorded); ctx.last = null;
+    takeScanCard(ctx, card, recorded, source); ctx.last = null;
     colScanBindCapture(ctx, source, null, null);
     ctx.unsure.push(entry); ctx.currentUnsure = ctx.resolving = entry;
     colScanShowLiveRetry(ctx, entry);

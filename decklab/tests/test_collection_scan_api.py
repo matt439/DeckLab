@@ -467,15 +467,31 @@ class ScanApiTests(tce.CollectionEditTestCase):
             self.assertTrue(answer["unread"])
             self.assertEqual(answer["selected_frame"], "primary")
 
+    def test_burst_keeps_the_confirmed_foil_frame_when_its_title_needed_a_spelling_correction(self):
+        foil_footer = ["Llanowar Elvcs", "R 0227", "FDN ★ EN"]
+        with mock.patch.object(cs, "OCR", side_effect=[ELVES, foil_footer]):
+            answer = self.scan(audit=True, alternate_photo=ALTERNATE)
+        self.assertNotIn("frame_conflict", answer)
+        self.assertEqual(answer["selected_frame"], "alternate")
+        self.assertEqual(answer["lines"], foil_footer)
+        self.assertTrue(answer["read"]["foil"])
+        self.assertFalse(answer["read"]["name_exact"])
+        printing, = answer["proposals"]
+        self.assertEqual((printing["canonical_name"], printing["set"], printing["collector_number"], printing["finish"]),
+                         ("Llanowar Elves", "fdn", "227", "foil"))
+
     def test_burst_conflicting_reads_require_a_choice_in_deck_and_printing_audits(self):
         different_card = ["Elvish Mystic", "R 0648", "CMM • EN"]
         different_edition = ["Llanowar Elves", "314/280 C", "M19 • EN"]
-        for second in (different_card, different_edition):
+        for second, agreed_name in ((different_card, None), (different_edition, "Llanowar Elves"),
+                                   (["Llanowar Elvcs", *different_edition[1:]], None)):
             with self.subTest(second=second), mock.patch.object(cs, "OCR", side_effect=[ELVES, second]):
                 answer = self.scan(audit=True, alternate_photo=ALTERNATE)
                 self.assertTrue(answer["frame_conflict"])
-                self.assertIn("two camera frames disagree", answer["message"])
+                self.assertEqual(answer.get("agreed_name"), agreed_name)
+                self.assertIn("Check the printing" if agreed_name else "two camera frames disagree", answer["message"])
                 self.assertFalse(answer["read"]["name_exact"])
+                self.assertEqual((answer["read"]["sets"], answer["read"]["numbers"], answer["read"]["foil"]), ([], [], False))
                 self.assertTrue(all(p["how"] == "name" and p["owned"] is None for p in answer["proposals"]))
                 self.assertEqual(len({(p["set"], p["collector_number"]) for p in answer["proposals"][:2]}), 2)
 

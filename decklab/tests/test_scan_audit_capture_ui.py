@@ -171,7 +171,7 @@ class AuditCaptureTests(unittest.TestCase):
           await frames(card,12); await frames(mat,6); await frames(card,12);
           const nearCamera = ctx.live.element.querySelector('.col-scan-live-review');
           assert(nearCamera.textContent.includes('Choose finish · Live card 1'));
-          assert(ctx.live.element.querySelector('.col-scan-outcome').textContent.includes('Last card counted · Live card 2'));
+          assert(ctx.live.element.querySelector('.col-scan-outcome').textContent.includes('Card counted · Live card 2'));
           nearCamera.click(); await flush();
           const panel = ctx.cameraReview.panel;
           assert(ctx.workspace.hidden); assert(panel.textContent.includes('Forest') && panel.textContent.includes('choose its finish'));
