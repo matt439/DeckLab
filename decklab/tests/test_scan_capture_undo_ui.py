@@ -60,6 +60,71 @@ class CaptureUndoTests(unittest.TestCase):
           assert.deepEqual(ctx.retryCopies.get(row), [earlier]);
         """)
 
+    def test_correct_the_displayed_foil_while_the_next_copy_is_still_reading(self):
+        self.run_js("""
+          const ctx = audit('section'), seen = [];
+          const foil = {...exact,read:{...exact.read,foil:true},
+            proposals:[{...exact.proposals[0],finish:'foil',finishes:['nonfoil','foil']}]};
+          let finishSecond;
+          apiWrite = async (path,body) => {
+            assert.equal(path,scanPath); seen.push(body);
+            if (seen.length === 1) return foil;
+            return new Promise(resolve => {finishSecond=resolve;});
+          };
+          await start(ctx); await showCopy();
+          const action = ctx.feedback.indicators.querySelector('.col-scan-finish');
+          assert(action.textContent.includes('Mark non-foil'));
+          await showCopy(); assert(ctx.busy && ctx.lastCapture.source === 'Live card 2');
+          assert.equal(ctx.finishCapture.source,'Live card 1');
+          assert.strictEqual(ctx.feedback.indicators.querySelector('.col-scan-finish'),action);
+          action.click(); action.click();
+          same(ctx.pending.map(row=>[row.finish,row.quantity]),[['nonfoil',1]]);
+          assert(ctx.busy && ctx.live.active);
+          finishSecond(foil); await flush();
+          assert.equal(ctx.finishCapture.source,'Live card 2');
+          same(ctx.pending.map(row=>[row.finish,row.quantity]).sort(),[['foil',1],['nonfoil',1]]);
+          action.click();
+          assert(colScanUndoCapture(ctx,ctx.lastCapture));
+          same(ctx.pending.map(row=>[row.finish,row.quantity]),[['nonfoil',1]]);
+          assert.equal(seen.length,2);
+          ctx.sheet.close();
+        """)
+
+    def test_correcting_a_deck_photo_preserves_the_count_and_supplies_the_chosen_printing(self):
+        self.run_js("""
+          const ctx = audit('deck'), reads = [];
+          const foil = {...exact,read:{...exact.read,foil:true},
+            proposals:[{...exact.proposals[0],finish:'foil',finishes:['nonfoil','foil','etched']}]};
+          apiWrite = async path => {reads.push(path); return foil;};
+          await shoot(ctx); await shoot(ctx);
+          const select = ctx.feedback.indicators.querySelector('.col-scan-finish');
+          assert(select && select.tag === 'select',ctx.feedback.indicators.textContent);
+          assert(select.getAttribute('aria-label').includes('Photo 2'));
+          select.value='etched'; select.fire('change');
+          let result;
+          ctx.audit.finish = cards => { result=cards; };
+          reviewScan(ctx);
+          assert.equal(result.length,1); assert.equal(result[0].quantity,2);
+          same(result[0].printingSuggestions.map(p=>[p.finish,p.quantity]).sort(),[['etched',1],['foil',1]]);
+          same(reads,[scanPath,scanPath]);
+          ctx.sheet.close();
+        """)
+
+    def test_correcting_the_name_after_a_finish_edit_replaces_only_that_copy(self):
+        self.run_js("""
+          const ctx = audit('deck');
+          apiWrite = async () => ({...exact, read:{...exact.read,foil:true},
+            proposals:[{...exact.proposals[0],finish:'foil',finishes:['nonfoil','foil']}]});
+          await shoot(ctx); await shoot(ctx);
+          ctx.feedback.indicators.querySelector('.col-scan-finish').click();
+          button(ctx.result,'Correct this scan').click();
+          api = async () => ({name:'Mountain',printings:[{set:'abc',collector_number:'13',finishes:['nonfoil']}]});
+          ctx.name.value='Mountain'; await findScanName(ctx); ctx.result.querySelector('.col-scan-pick').click();
+          same(counts(ctx),[[cardName,1],['Mountain',1]]);
+          same(ctx.pending[0].printingSuggestions,[{set:'c17',collector_number:'222',finish:'foil',quantity:1}]);
+          ctx.sheet.close();
+        """)
+
     def test_undo_sees_the_confirmed_edition_of_a_previously_partial_deck_copy(self):
         self.run_js("""
           const ctx = audit('deck');

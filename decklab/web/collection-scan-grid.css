@@ -96,7 +96,7 @@ dialog.sheet.card-scan-sheet {
   .col-scan-camera-view .col-scan-review-full { display: none; }
   .col-scan-camera-view .col-scan-review-brief { display: inline; }
   .col-scan-camera-view .col-scan-live-status { margin: 0; line-height: var(--lh-tight); }
-  .col-scan-camera-view .col-scan-indicators > :is(.col-scan-captured, .col-scan-outcome) {
+  .col-scan-camera-view .col-scan-indicators :is(.col-scan-captured, .col-scan-outcome) {
     padding: var(--s-1) var(--s-2); font-size: var(--fs-sm); line-height: var(--lh-tight);
   }
   .col-scan-camera-view .col-scan-indicators strong { font-size: inherit; }
@@ -112,7 +112,14 @@ dialog.sheet.card-scan-sheet {
 }
 .col-scan-photo:disabled::file-selector-button { cursor: default; }
 .col-scan-feedback, .col-scan-indicators { display: grid; gap: var(--s-1); }
-.col-scan-indicators > p { margin: 0; overflow-wrap: anywhere; }
+.col-scan-indicators > p, .col-scan-outcome-row > p { margin: 0; overflow-wrap: anywhere; }
+.col-scan-outcome-row { display: contents; }
+.col-scan-outcome-row:has(.col-scan-finish) {
+  display: grid; grid-template-columns: minmax(0, 1fr) fit-content(40%); align-items: center; gap: var(--s-1);
+}
+.col-scan-outcome-row .col-scan-finish {
+  min-width: 0; max-width: 100%; min-height: var(--tap); padding-inline: var(--s-2); overflow-wrap: anywhere;
+}
 .col-scan-sound .check { min-height: var(--tap); display: inline-flex; align-items: center; gap: var(--s-2); }
 .col-scan-captured, .col-scan-outcome {
   padding: var(--s-2) var(--s-3); border: 1px solid currentColor; border-inline-start-width: 6px; border-radius: var(--r-sm);

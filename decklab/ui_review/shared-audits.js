@@ -646,7 +646,7 @@ async function auditStorage(review, context, page, viewport) {
   const section = await picker.locator('option').filter({hasText: 'Household box'}).getAttribute('value');
   await picker.selectOption(section);
   await button(page, 'Scan section').click();
-  let corrections;
+  let corrections, finishCorrections;
   if (width < 500 && context.browser().browserType().name() === 'chromium') {
     // Test the scanner on a separate audit, then discard that unsaved count.
     const scan = dialog(page);
@@ -657,6 +657,11 @@ async function auditStorage(review, context, page, viewport) {
     await button(page, 'Scan section').click();
     corrections = await checkStorageScanCorrections(review, page, dialog(page));
     assert.deepEqual((await inventory()).rows, before.rows, 'Correcting scan mistakes changed the household inventory');
+    await page.goto(review.pageUrl('/#/audit'), {waitUntil: 'domcontentloaded'});
+    await picker.selectOption(section);
+    await button(page, 'Scan section').click();
+    finishCorrections = await checkStorageScanFinishes(review, page, dialog(page));
+    assert.deepEqual((await inventory()).rows, before.rows, 'Correcting scan finishes changed the household inventory');
     await page.goto(review.pageUrl('/#/audit'), {waitUntil: 'domcontentloaded'});
     await picker.selectOption(section);
     await button(page, 'Scan section').click();
@@ -692,7 +697,7 @@ async function auditStorage(review, context, page, viewport) {
     assert(decisions.some(row => row.key === 'sft|11|nonfoil' && row.choice === 'current'));
     assert(decisions.some(row => row.key === 'fdn|227|nonfoil' && !row.choice), 'An unselected printing was resolved');
   }
-  return {scan: scanResult, corrections, selected: ['Llanowar Elves (SFT 1) — scanned 3', 'Synthetic spare Elf (SFT 11) — current 1'],
+  return {scan: scanResult, corrections, finishCorrections, selected: ['Llanowar Elves (SFT 1) — scanned 3', 'Synthetic spare Elf (SFT 11) — current 1'],
     reloadedOwnedQuantity: commit ? 4 : null};
 }
 
@@ -760,6 +765,81 @@ async function runSharedAudit(review, viewport) {
       'Visible controls: ' + (await page.locator('body').innerText()).slice(-1800)].join('\n'), {cause: error});
   } finally {
     await context.close();
+  }
+}
+
+/** Correct one complete storage read while holding the phone, then another from its grouped row. */
+async function checkStorageScanFinishes(review, page, scan) {
+  const viewport = page.viewportSize(), width = viewport.width;
+  const camera = scan.getByRole('region', {name: 'Live camera', exact: true});
+  const outcome = camera.locator('.col-scan-outcome');
+  const group = finish => scan.locator('.col-scan-line').filter({has: page.getByText(
+    'Elvish Mystic (SFT 2 · ' + (finish === 'foil' ? 'Foil' : 'Non-foil') + ')', {exact: true})});
+  const bounds = {};
+  async function tapFinish(name, control) {
+    await control.waitFor();
+    const box = await control.boundingBox(), size = page.viewportSize();
+    assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width + 1 && box.y + box.height <= size.height + 1,
+      name + ' must fit on screen: ' + JSON.stringify(box));
+    bounds[name] = [box.x, box.y, box.width, box.height].map(Math.round);
+    await tapInView(page, control);
+  }
+  let reads = 0;
+  const countRead = request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === SCAN) reads++;
+  };
+  page.on('request', countRead);
+  try {
+    if (width === 393) await page.setViewportSize({width, height: 700});
+    review.select('user1', 'scan-mystic');
+    await scan.getByRole('combobox', {name: 'Finish of this stack'}).selectOption('nonfoil');
+    await startSyntheticCamera(page, scan, true);
+    await button(camera, 'Start auto-capture').click();
+    for (const number of [1, 2, 3]) {
+      await page.evaluate(() => { window.auditFixtureCard = false; });
+      await camera.locator('.col-scan-live-status[data-state="ready"]').waitFor();
+      if (number === 3) await holdNextScanResponse(page);
+      await page.evaluate(() => { window.auditFixtureCard = 'mystic'; });
+      if (number < 3) await outcome.and(camera.locator(`[data-state="added"][data-source="Live card ${number}"]`))
+        .filter({hasText: /SFT 2.*Non-foil/i}).waitFor();
+    }
+    await page.waitForFunction(() => window.firstBurstAnswer);
+    await camera.getByRole('button', {name: /^Undo last scan.*Live card 3/i}).waitFor();
+    const mark = camera.getByRole('button', {name: /^Mark foil.*Live card 2/i});
+    await tapFinish('live', mark);
+    const corrected = outcome.and(camera.locator('[data-state="confirmed"][data-source="Live card 2"]'));
+    await corrected.filter({hasText: /Elvish Mystic.*SFT 2 · Foil/i}).waitFor();
+    await checkInView(corrected);
+    assert.equal(await camera.locator('.col-scan-tally').innerText(), '2 counted · 0 to check');
+    await saveAuditImage(page, path.join(review.out, 'finish-corrected-live-' + width));
+    await page.evaluate(() => window.releaseScannerResponse());
+    await outcome.and(camera.locator('[data-state="added"][data-source="Live card 3"]')).filter({hasText: 'Non-foil'}).waitFor();
+    assert.equal(await camera.locator('.col-scan-tally').innerText(), '3 counted · 0 to check');
+    await tapInView(page, button(camera, 'Stop camera'));
+    const countOf = finish => group(finish).getByRole('spinbutton');
+    assert.equal(await countOf('nonfoil').inputValue(), '2');
+    assert.equal(await countOf('foil').inputValue(), '1');
+    const change = group('nonfoil').getByRole('button', {name: /^Change one copy.s finish/i});
+    await change.scrollIntoViewIfNeeded();
+    await tapFinish('group', change);
+    const choices = group('nonfoil').getByRole('group', {name: 'Finish of one copy'});
+    const foil = button(choices, 'Foil');
+    await foil.scrollIntoViewIfNeeded();
+    assert(await scan.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'Single-copy finish choices must fit the phone width');
+    await saveAuditImage(page, path.join(review.out, 'finish-choice-one-copy-' + width));
+    await tapFinish('choice', foil);
+    assert.equal(await countOf('nonfoil').inputValue(), '1');
+    assert.equal(await countOf('foil').inputValue(), '2');
+    assert.equal(reads, 3, 'Correcting a finish must not request another scan');
+    return {captures: reads, correctedLiveSource: 'Live card 2', finalCopies: {nonfoil: 1, foil: 2}, bounds};
+  } catch (error) {
+    await saveAuditImage(page, path.join(review.out, 'finish-correction-failure-' + width));
+    throw new Error(error.message + '\nScanner: ' + (await scan.innerText()).slice(0, 2000), {cause: error});
+  } finally {
+    await page.evaluate(() => window.releaseScannerResponse?.());
+    page.off('request', countRead);
+    review.select('user1');
+    if (width === 393) await page.setViewportSize(viewport);
   }
 }
 

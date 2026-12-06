@@ -21,6 +21,78 @@ class AuditCaptureTests(unittest.TestCase):
         """
         scan_ui.CollectionScanUiTests.run_js(self, live_ui.CAMERA + fixture + scenario)
 
+    def test_correct_finish_of_an_earlier_identified_deck_copy(self):
+        self.run_js("""
+          const name = 'Llanowar Elves', ctx = openAuditScan({...target, mode:'deck',scan:{available:true}});
+          function capture(source, set, number, finishes) {
+            colScanRememberCapture(ctx,source);
+            drawScanResult(ctx,{read:{name,name_exact:true,sets:[set.toUpperCase()],numbers:[number],foil:true},
+              proposals:[proposal(name,set,number,'name and number',{finishes})]},source);
+          }
+          capture('Live card 1','fdn','227',['nonfoil','foil']);
+          capture('Live card 2','fdn','227',['nonfoil','foil']);
+          capture('Live card 3','m19','314',['foil']);
+          const row = ctx.pending[0], latest = ctx.lastCapture;
+          const change = ctx.list.querySelector('[data-scan-editor="copy-finish"]');
+          change.click();
+          const picker = pick(ctx,'Which copy of ' + name + '?');
+          assert.equal(document.activeElement,picker);
+          same(options(picker),['Choose a copy','Live card 1 · FDN 227 · Foil','Live card 2 · FDN 227 · Foil']);
+          picker.value='0'; picker.fire('change');
+          const edit = picker.parentNode;
+          assert(!edit.querySelectorAll('button').some(b => b.textContent === 'Etched'));
+          button(edit,'Cancel').click();
+          assert.equal(document.activeElement,change); assert.equal(row.printingSuggestions[0].quantity,2);
+          change.click(); const again = pick(ctx,'Which copy of ' + name + '?');
+          again.value='0'; again.fire('change');
+          const nonfoil = button(again.parentNode,'Non-foil'); nonfoil.click(); nonfoil.click();
+          same(row.printingSuggestions.map(p=>[p.set,p.finish,p.quantity]).sort(),
+            [['fdn','foil',1],['fdn','nonfoil',1],['m19','foil',1]].sort());
+          same(ctx.pending.map(c=>[c.name,c.quantity]),[[name,3]]);
+          assert(ctx.correctionStatus.textContent.includes('Live card 1'));
+          assert(ctx.correctionStatus.textContent.includes('Non-foil'));
+          assert.equal(document.activeElement,ctx.list.querySelector('[data-scan-editor="copy-finish"]'));
+          assert.equal(ctx.lastCapture,latest); assert(colScanUndoCapture(ctx,latest));
+          same(row.printingSuggestions.map(p=>[p.set,p.finish,p.quantity]).sort(),[['fdn','foil',1],['fdn','nonfoil',1]].sort());
+        """)
+
+    def test_correcting_storage_finish_moves_one_copy_into_the_matching_group(self):
+        self.run_js("""
+          const p = ELVES.proposals[0], ctx = openAuditScan({...target,mode:'section',scan:{available:true}});
+          const answer = {read:{name:p.name,name_exact:true,sets:['FDN'],numbers:['227']},
+            proposals:[{...p,finishes:['nonfoil','foil']}]};
+          ctx.stackFinish.value='nonfoil';
+          drawScanResult(ctx,answer,'Photo 1'); drawScanResult(ctx,answer,'Photo 2');
+          ctx.stackFinish.value='foil'; drawScanResult(ctx,answer,'Photo 3');
+          const [regular,foil] = ctx.pending, from = ctx.editors.get(regular);
+          assert(from.querySelector('.col-scan-what').textContent.includes('Non-foil'));
+          assert(ctx.counted.textContent.includes('Remove one copy, type the correct name above and choose its printing.'));
+          const editions = from.querySelector('[aria-label="Printing for every copy in this row"]');
+          assert(editions.querySelector('[data-scan-editor="printing"]')); assert(editions.querySelector('[data-scan-editor="other"]'));
+          from.querySelector('[data-scan-editor="copy-finish"]').click();
+          const finishPanel = from.querySelector('fieldset');
+          assert(finishPanel.textContent.includes('FDN 227 · Non-foil'));
+          assert(!finishPanel.querySelector('select')); assert(!finishPanel.querySelectorAll('button').some(b=>b.textContent==='Etched'));
+          const change = button(finishPanel,'Foil'); change.click(); change.click();
+          same(ctx.pending.map(c=>[c.finish,c.quantity]),[['nonfoil',1],['foil',2]]);
+          assert(ctx.correctionStatus.textContent.includes('One copy changed to Foil.'));
+          assert.equal(document.activeElement,ctx.editors.get(foil).querySelector('[data-scan-editor="copy-finish"]'));
+          foot(ctx,'finish').click(); same(results[0].cards.map(c=>[c.finish,c.quantity]),[['nonfoil',1],['foil',2]]);
+        """)
+
+    def test_finish_merge_follows_the_surviving_storage_row_on_another_page(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target, mode:'section',scan:{available:true}}), p = ELVES.proposals[0];
+          addScanCard(ctx,{...p,finish:'foil',finishes:['nonfoil','foil']});
+          for (let i=0; i<25; i++) addScanCard(ctx,proposal('Card ' + i,'tst',String(i),'name'));
+          addScanCard(ctx,{...p,finish:'nonfoil',finishes:['nonfoil','foil']});
+          const [destination] = ctx.pending, source = ctx.pending.at(-1);
+          assert(!ctx.editors.has(destination)); const row = ctx.editors.get(source);
+          row.querySelector('[data-scan-editor="copy-finish"]').click(); button(row.querySelector('fieldset'),'Foil').click();
+          assert(!ctx.pending.includes(source)); assert.equal(ctx.pendingPage,0); assert.equal(destination.quantity,2);
+          assert.equal(document.activeElement,ctx.editors.get(destination).querySelector('[data-scan-editor="copy-finish"]'));
+        """)
+
     def test_retry_updates_only_the_selected_deck_copy_and_retains_incremental_footer_evidence(self):
         self.run_js("""
           const ctx = openAuditScan({...target, mode:'deck'}), name = 'Llanowar Elves', requests = [];

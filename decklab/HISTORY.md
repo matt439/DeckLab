@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Correct a single scanned card’s finish (2026-12-06)
+
+Deck and storage audits now let you mark one identified copy foil or non-foil directly beside its numbered result. Earlier copies can be corrected under **Counted cards**. Both paths preserve the total and carry the corrected finish into the normal audit review. [Physical audit guide](README.md#scan-to-audit-a-deck-or-storage-section)
+
 ## Review a full deck or storage scan on a phone (2026-12-06)
 
 The live guide shows the counted total and outstanding checks. A deck auditor can keep a stack of counted names together, revisit a skipped photo and remove a specific captured copy. A failed read can use the saved photo again. Close-ups take the next available read while the rest of the pile stays queued. After rotating the phone, **Use empty guide** sets the background to the actual play surface. [Physical audit guide](README.md#scan-to-audit-a-deck-or-storage-section)

@@ -341,6 +341,9 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
 
     def card_rows():
         rows = composition_data.card_rows(original_rows, evaluation=evaluation)
+        if first_use:
+            # The scanner fixture presents two physically distinct finishes of this printing.
+            next(row for row in rows if row["name"] == "Elvish Mystic")["finishes"] = ["nonfoil", "foil"]
         if first_use or card_viewer:
             elf = next(row for row in rows if row["name"] == "Llanowar Elves")
             rows.append(dict(elf, id="review-foundations-227", set="fdn", collector_number="227",

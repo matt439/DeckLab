@@ -12,6 +12,18 @@ function colScanBindCapture(ctx, source, card, printing) {
     const captures = ctx.deckCaptures.get(card) || new Map();
     captures.set(source, printing || null);
     ctx.deckCaptures.set(card, captures);
+  } else if (source && card && ctx.audit?.mode === "section") {
+    ctx.storageCaptures ||= new WeakMap();
+    const sources = ctx.storageCaptures.get(card) || new Set();
+    sources.add(source);
+    ctx.storageCaptures.set(card, sources);
+    printing = colScanCopyPrinting(card);
+  }
+  if (source && ctx.finishCapture?.source === source) {
+    if (card && printing?.finish) {
+      ctx.finishCapture.card = card;
+      ctx.finishCapture.printing = colScanCopyPrinting(printing);
+    } else ctx.finishCapture = null;
   }
   if (ctx.lastCapture && ctx.lastCapture.source === source) {
     ctx.lastCapture.card = card;
@@ -486,7 +498,7 @@ async function retryAuditPhoto(ctx, entry, footerOnly) {
       result = drawScanResult(ctx, answer, source, entry, footerOnly ? null : photo);
     }
     const cue = colScanReadFeedback(ctx, answer, result, source);
-    ctx.feedback.result(cue.status, cue.label, source);
+    ctx.feedback.result(cue.status, cue.label, source, ctx.last, cue.printing);
   } catch (error) {
     if (!request?.controller.signal.aborted && current() && colScanVisible(ctx)) {
       colScanSay(ctx, "warn", error.message + " The earlier scan was kept.");
