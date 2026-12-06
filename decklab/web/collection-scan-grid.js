@@ -36,7 +36,7 @@ async function openScanBitmap(source) {
 }
 
 /** Crop one page or read separate card files sequentially into the ordinary batch review. */
-function colScanGrid({isCurrent, canScan, submit, onStart, onChange, feedback, audit}) {
+function colScanGrid({isCurrent, canScan, captureWaitReason, submit, onStart, onChange, feedback, audit}) {
   const staged = audit ? "counted" : "added to the pending list";
   const element = el("section", {class: "col-scan-grid", "aria-label": "Scan a grid of cards"});
   const field = (text, control) => el("label", {class: "field"}, el("span", {text}), control);
@@ -66,13 +66,13 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange, feedback, a
     field("Grid layout", layouts), el("details", {}, el("summary", {text: "Adjust page margins"}), marginFields),
     el("div", {class: "col-grid-image"}, preview, overlay),
     el("p", {class: "sub", text: `✓ ${audit ? "Counted" : "Added to the pending list"} · ? Sent to Check these · ! Retry this slot`}));
-  const panel = el("div", {class: "col-grid-panel", hidden: true}, alignment,
-    el("div", {class: "actions"}, run, pause, discard), fileRows);
+  const actions = el("div", {class: "actions"}, run, pause, discard);
+  const panel = el("div", {class: "col-grid-panel", hidden: true}, alignment, actions, fileRows);
   const message = el("p", {class: "sub", role: "status"});
-  element.append(fileField, panel, message);
+  element.append(fileField, message, panel);
 
   let generation = 0, page = 0, picture = null, decoding = false, scanning = false, pausing = false;
-  let cols = 2, rows = 2, slots = [], separateFiles = false;
+  let cols = 2, rows = 2, slots = [], separateFiles = false, waitingForRoom = false;
   function here() { return element.isConnected && isCurrent(); }
   function owns(stamp) { return stamp === generation && here(); }
   function slotName(index) {
@@ -142,7 +142,7 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange, feedback, a
   function stop() {
     generation++;
     picture?.close(); picture = null;
-    scanning = pausing = decoding = separateFiles = false;
+    scanning = pausing = decoding = separateFiles = waitingForRoom = false;
     slots = []; clear(overlay); clear(fileRows);
     preview.width = preview.height = 1;
     fileField.hidden = false; file.disabled = false; file.value = "";
@@ -213,11 +213,11 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange, feedback, a
   });
   async function processSlots() {
     if (!here() || (!picture && !separateFiles) || scanning || !slots.some(queued)) return;
-    if (!canScan()) { message.textContent = "Finish the current read or resolve queued cards, then try again."; return; }
+    if (!canScan()) { waitingForRoom = true; message.textContent = captureWaitReason?.(0) || "Finish the current read or resolve queued cards, then try again."; return; }
     feedback?.unlock();
     const stamp = generation;
     const moveFocus = document.activeElement === run;
-    scanning = true; pausing = false; sync();
+    scanning = true; pausing = waitingForRoom = false; sync();
     if (moveFocus) pause.focus();
     let notice = "", interrupted = false;
     const currentRead = () => !interrupted && owns(stamp);
@@ -234,7 +234,11 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange, feedback, a
       for (const [i, slot] of slots.entries()) {
         if (!owns(stamp) || pausing) break;
         if (!queued(slot)) continue;
-        if (!canScan()) { notice = "Paused. Resolve queued cards before continuing this page."; break; }
+        if (!canScan()) {
+          waitingForRoom = true;
+          notice = captureWaitReason?.(0) || "Paused. Resolve queued cards before continuing this page.";
+          break;
+        }
         slot.state = "reading"; slot.error = ""; sync();
         message.textContent = `Reading ${slotName(i).toLowerCase()}…`;
         let photo, next;
@@ -300,6 +304,8 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange, feedback, a
   function refresh() {
     file.disabled = decoding || !canScan();
   }
-  return {element, stop, refresh, get running() { return decoding || scanning; },
+  return {element, actions, stop, refresh, continueAfterReview() {
+    if (waitingForRoom && canScan()) processSlots();
+  }, get running() { return decoding || scanning; },
     get active() { return decoding || Boolean(picture) || separateFiles; }};
 }

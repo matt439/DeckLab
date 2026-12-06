@@ -79,7 +79,7 @@ const {Review} = require('./decklab/ui_review/common.js');
   assert.deepEqual(await request('POST',review.origin+'/api/collection/storage-map'), [['continue']]);
   assert.deepEqual(await request('POST','https://example.com/api/collection/storage-map'), [['abort','blockedbyclient']]);
   assert.equal(review.report.network.packing_requests,2);
-  const intakePaths=['/api/collection/scan','/api/collection/import/preview','/api/collection/import/apply'];
+  const intakePaths=['/api/collection/scan','/api/collection/scan/printings','/api/collection/import/preview','/api/collection/import/apply'];
   for(const path of intakePaths)
     assert.deepEqual(await request('POST',review.origin+path), [['abort','blockedbyclient']]);
   review.suite='first-use';
@@ -91,7 +91,7 @@ const {Review} = require('./decklab/ui_review/common.js');
   }
   assert.deepEqual(await request('POST',review.origin+'/api/collection/import/apply/extra'), [['abort','blockedbyclient']]);
   assert.deepEqual(await request('POST',review.origin+'/api/collection/save'), [['abort','blockedbyclient']]);
-  assert.equal(review.report.network.first_use_requests,3);
+  assert.equal(review.report.network.first_use_requests,intakePaths.length);
   assert.deepEqual(await request('POST',review.origin+'/api/dice/save'), [['abort','blockedbyclient']]);
   review.suite='assembly-counters';
   assert.deepEqual(await request('POST',review.origin+'/api/dice/save'), [['continue']]);

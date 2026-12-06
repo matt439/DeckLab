@@ -20,6 +20,7 @@ from decklab.tests import test_collection_edit as tce
 
 PNG = scan_image.png(["FDN EN"], scale=2)
 PHOTO = base64.b64encode(PNG).decode("ascii")
+ALTERNATE = base64.b64encode(scan_image.png(["C 0227"], scale=2)).decode("ascii")
 ELVES = ["Llanowar Elves", "Creature — Elf Druid", "{T}: Add {G}.", "0227 C", "FDN • EN Artist", "1/1"]
 
 
@@ -431,6 +432,88 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertTrue(all(p["how"] == "name" and p["name"] == "Llanowar Elves" for p in answer["proposals"]))
         self.assertIn("choose the printing", answer["message"])
 
+    def test_burst_returns_one_result_from_the_stronger_frame_with_its_own_finish_and_lines(self):
+        foil_footer = ["Llanowar Elves", "R 0227", "FDN ★ EN"]
+        with mock.patch.object(cs, "OCR", side_effect=[ELVES, foil_footer]) as ocr:
+            answer = self.scan(alternate_photo=ALTERNATE)
+        self.assertEqual(answer["selected_frame"], "alternate")
+        self.assertTrue(answer["read"]["foil"])
+        self.assertEqual(answer["lines"], foil_footer)
+        self.assertEqual(answer["proposals"][0]["finish"], "foil")
+        self.assertEqual(ocr.call_count, 2)
+        self.assertFalse(any(call.args[0].exists() for call in ocr.call_args_list))
+        self.assertEqual(self.writes, [])
+        with mock.patch.object(cs, "OCR", side_effect=[foil_footer]) as ocr:
+            self.assertEqual(self.scan(alternate_photo=ALTERNATE)["selected_frame"], "primary")
+            self.assertEqual(ocr.call_count, 1, "An already settled edition and finish need no second read")
+        with mock.patch.object(cs, "OCR", side_effect=[["Llanowar Elves"]]) as ocr:
+            self.assertEqual(self.scan(alternate_photo=PHOTO)["selected_frame"], "primary")
+            self.assertEqual(ocr.call_count, 1, "Repeating the same pixels is not independent evidence")
+
+    def test_burst_frame_failure_keeps_the_other_read_and_its_exact_visual_geometry(self):
+        fail = scan.OcrUnavailable("Camera frame unreadable")
+        for observations, selected in (([fail, ELVES], "alternate"), ([ELVES, fail], "primary")):
+            with self.subTest(selected=selected), mock.patch.object(cs, "OCR", side_effect=observations):
+                answer = self.scan(audit=True, alternate_photo=ALTERNATE)
+                self.assertEqual(answer["selected_frame"], selected)
+                self.assertEqual(answer["read"]["name"], "Llanowar Elves")
+                self.assertTrue(all(p["owned"] is None for p in answer["proposals"]))
+        visual = {"names": ["Llanowar Elves"], "confidence": "strong", "corners": [[.1, .2], [.8, .2], [.8, .9], [.1, .9]]}
+        with mock.patch.object(cs, "OCR", return_value=[]), mock.patch.object(cs, "_illustration_choices", side_effect=[None, visual]):
+            answer = self.scan(alternate_photo=ALTERNATE)
+            self.assertEqual((answer["selected_frame"], answer["visual"]), ("alternate", visual))
+        with mock.patch.object(cs, "OCR", side_effect=fail):
+            answer = self.scan(alternate_photo=ALTERNATE)
+            self.assertTrue(answer["unread"])
+            self.assertEqual(answer["selected_frame"], "primary")
+
+    def test_burst_keeps_the_confirmed_foil_frame_when_its_title_needed_a_spelling_correction(self):
+        foil_footer = ["Llanowar Elvcs", "R 0227", "FDN ★ EN"]
+        with mock.patch.object(cs, "OCR", side_effect=[ELVES, foil_footer]):
+            answer = self.scan(audit=True, alternate_photo=ALTERNATE)
+        self.assertNotIn("frame_conflict", answer)
+        self.assertEqual(answer["selected_frame"], "alternate")
+        self.assertEqual(answer["lines"], foil_footer)
+        self.assertTrue(answer["read"]["foil"])
+        self.assertFalse(answer["read"]["name_exact"])
+        printing, = answer["proposals"]
+        self.assertEqual((printing["canonical_name"], printing["set"], printing["collector_number"], printing["finish"]),
+                         ("Llanowar Elves", "fdn", "227", "foil"))
+
+    def test_burst_conflicting_reads_require_a_choice_in_deck_and_printing_audits(self):
+        different_card = ["Elvish Mystic", "R 0648", "CMM • EN"]
+        different_edition = ["Llanowar Elves", "314/280 C", "M19 • EN"]
+        for second, agreed_name in ((different_card, None), (different_edition, "Llanowar Elves"),
+                                   (["Llanowar Elvcs", *different_edition[1:]], None)):
+            with self.subTest(second=second), mock.patch.object(cs, "OCR", side_effect=[ELVES, second]):
+                answer = self.scan(audit=True, alternate_photo=ALTERNATE)
+                self.assertTrue(answer["frame_conflict"])
+                self.assertEqual(answer.get("agreed_name"), agreed_name)
+                self.assertIn("Check the printing" if agreed_name else "two camera frames disagree", answer["message"])
+                self.assertFalse(answer["read"]["name_exact"])
+                self.assertEqual((answer["read"]["sets"], answer["read"]["numbers"], answer["read"]["foil"]), ([], [], False))
+                self.assertTrue(all(p["how"] == "name" and p["owned"] is None for p in answer["proposals"]))
+                self.assertEqual(len({(p["set"], p["collector_number"]) for p in answer["proposals"][:2]}), 2)
+
+    def test_shared_art_suggestion_does_not_override_two_different_exact_titles(self):
+        first = ["Elvish Mystic", "R 0227", "FDN • EN"]
+        art = {"confidence": "strong", "names": ["Llanowar Elves"]}
+        with mock.patch.object(cs, "OCR", side_effect=[first, ELVES]), \
+                mock.patch.object(cs, "_illustration_choices", return_value=art):
+            answer = self.scan(audit=True, alternate_photo=ALTERNATE)
+        self.assertTrue(answer["frame_conflict"])
+        self.assertFalse(answer["read"]["name_exact"])
+        self.assertEqual({p["how"] for p in answer["proposals"]}, {"name"})
+
+    def test_burst_checks_access_both_pictures_and_closeup_exclusion_before_ocr(self):
+        self.assertApiError(400, self.scan, alternate_photo="broken!")
+        self.assertApiError(413, self.scan, alternate_photo="A" * (cs.accessory_upload.MAX_BASE64 + 4))
+        self.assertApiError(400, self.scan, audit=True, footer={"name": "Llanowar Elves"}, alternate_photo=ALTERNATE)
+        with self.as_("user2"):
+            self.assertApiError(403, self.scan, profile="user2", alternate_photo="broken!")
+        self.assertEqual(self.read, [])
+        self.assertNotIn("selected_frame", self.scan())
+
     def test_what_was_read_is_bounded(self):
         self.lines = ["x" * 500] * 100
         answer = self.scan()
@@ -487,5 +570,6 @@ class ScanApiTests(tce.CollectionEditTestCase):
         from decklab.lib import feature_routes
         gets, posts = feature_routes.route_tables()
         self.assertNotIn(("collection", "scan"), gets)
-        self.assertEqual(posts[("collection", "scan")], (cs.scan_photo, cs.MAX_SCAN_BODY))
+        self.assertEqual(posts[("collection", "scan")], (cs.scan_photo, cs.MAX_BURST_BODY))
+        self.assertEqual(cs.MAX_BURST_BODY, cs.MAX_SCAN_BODY + cs.accessory_upload.MAX_BASE64)
         self.assertGreater(cs.MAX_SCAN_BODY, cs.accessory_upload.MAX_BASE64)

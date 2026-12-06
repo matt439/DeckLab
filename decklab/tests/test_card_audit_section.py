@@ -94,7 +94,9 @@ class SectionScanUiTests(unittest.TestCase):
           assert(openDialog().textContent.includes('Closing clears the counted cards'));
           action('Back to scanning').click();
           assert.equal(countInput('Counted for ' + label).value, '2');
-          action('Finish audit').click(); action('Done').click();
+          action('Finish audit').click(); action('Close report').click();
+          assert(action('Keep scanning'));
+          action('Discard batch').click();
           assert(action('Look up cards') && !action('Count by hand'));
           same(writes, []);
         """)
@@ -161,7 +163,10 @@ class SectionScanUiTests(unittest.TestCase):
           action('Finish audit').click();
           assert(openDialog().textContent.includes('1 photo skipped'));
           assert(!action('Save audit'));
-          action('Done').click();
+          assert(!action('Done'));
+          action('Review skipped photos').click();
+          assert.equal(capture.unsure.length,1);
+          action('Cancel').click(); action('Discard batch').click();
           assert(action('Count by hand'));
         """)
 
@@ -201,10 +206,11 @@ class SectionScanUiTests(unittest.TestCase):
           chooseSection('white').click(); await flush();
           action('Look up cards').click();
           addScanCard(capture, {name:'Alpha', set:'fdn', collector_number:'9', finish:'nonfoil', finishes:['nonfoil']});
-          const select = openDialog().querySelector('[aria-label="Finish of Alpha"]');
-          same(select.querySelectorAll('option').map(option => option.value), ['nonfoil']);
-          select.value = 'foil'; select.fire('change');
-          assert.equal(capture.pending[0].finish, 'nonfoil');
+          assert(!capture.counted.querySelector('[data-scan-editor="copy-finish"]'));
+          assert(capture.counted.textContent.includes('Non-foil'));
+          const card = capture.pending[0];
+          assert.equal(colScanChangeOneFinish(capture, card, card, 'foil'), null);
+          assert.equal(card.finish, 'nonfoil');
         """)
 
     def test_stale_scan_reloads_its_section_and_requires_a_new_count(self):

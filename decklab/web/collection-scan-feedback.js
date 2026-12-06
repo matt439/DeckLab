@@ -5,7 +5,10 @@
 function colScanReadFeedback(ctx, answer, result, source) {
   const label = (...parts) => [source, ...parts].filter(Boolean).join(" · ");
   const counted = result === "added";
-  if (!ctx.audit) return {status: result, label: label(counted ? ctx.lastLabel : "Set aside for Check these")};
+  if (answer.frame_conflict && counted && ctx.nameOnly)
+    return {status: "partial", label: label("Counted " + ctx.last.name, "The frames disagree on the printing.")};
+  if (answer.frame_conflict) return {status: "review", label: label(ctx.currentUnsure?.message || "Check which card was captured.")};
+  if (!ctx.audit) return {status: result, label: label(counted ? ctx.lastLabel : ctx.currentUnsure?.message || "Identify this card.")};
   const read = answer.read;
   const observed = deckScanPrintingSuggestion(read, answer.proposals);
   const printing = counted && !ctx.nameOnly ? ctx.last : observed?.printing;
@@ -14,7 +17,7 @@ function colScanReadFeedback(ctx, answer, result, source) {
     COL_FINISH_WORDS[printing.finish]].filter(Boolean).join(" · ") :
     [read?.sets?.length === 1 && "Set read as " + read.sets[0], read?.numbers?.length === 1 && "Number read as " + read.numbers[0]]
       .filter(Boolean).join(" · ");
-  if (counted && printing?.finish) return {status: "added", label: label(name, details)};
+  if (counted && printing?.finish) return {status: "added", label: label(name, details), printing};
   if (!counted && !name && answer.visual?.names?.length)
     return {status: "review", label: label("Artwork suggests " + answer.visual.names[0] + ". Check the card name.")};
   if (!answer.proposals.length && !name && !read?.sets?.length && !read?.numbers?.length) {
@@ -32,14 +35,17 @@ function colScanReadFeedback(ctx, answer, result, source) {
   return {status: "partial", label: label(counted ? "Counted " + name : name, details, checks.join(" "))};
 }
 
-function colScanFeedback(audit) {
+function colScanFeedback(audit, onResult) {
   const captured = el("p", {class: "col-scan-captured", role: "status", "aria-atomic": "true", hidden: true});
   const outcome = el("p", {class: "col-scan-outcome", role: "status", "aria-atomic": "true", hidden: true});
+  const resultRow = el("div", {class: "col-scan-outcome-row"}, outcome);
+  const corrections = el("div", {class: "col-scan-live-actions"});
+  const removal = el("p", {class: "col-scan-removal", role: "status", tabindex: "-1", hidden: true});
   const sound = el("input", {type: "checkbox", checked: true});
   sound.checked = true;
   const Audio = window.AudioContext || window.webkitAudioContext;
   let audio = null, captureEnd = 0;
-  const indicators = el("div", {class: "col-scan-indicators"}, captured, outcome);
+  const indicators = el("div", {class: "col-scan-indicators"}, captured, resultRow, corrections, removal);
   const test = el("button", {type: "button", class: "btn btn-quiet", text: "Test sound",
     onclick: async () => { await unlock(); cue("added"); }});
   const element = el("div", {class: "col-scan-feedback"}, indicators,
@@ -56,7 +62,7 @@ function colScanFeedback(audit) {
   }
   function cue(status) {
     if (!sound.checked || audio?.state !== "running") return;
-    const notes = status === "capture" ? [640] : status === "added" || status === "confirmed" ? [660, 990]
+    const notes = status === "ready" ? [1040] : status === "capture" ? [640] : status === "added" || status === "confirmed" ? [660, 990]
       : status === "failed" ? [240, 240, 240] : [620, 390];
     try {
       const start = status === "capture" ? audio.currentTime : Math.max(audio.currentTime, captureEnd);
@@ -81,26 +87,122 @@ function colScanFeedback(audit) {
     test.disabled = !sound.checked;
     if (sound.checked) unlock(); else close();
   });
-  return {element, indicators, unlock,
+  return {element, indicators, outcome, resultRow, corrections, unlock, ready: () => cue("ready"),
     capture(label, instruction = "You can move the card.") {
+      removal.hidden = true;
       captured.hidden = false;
       captured.dataset.source = label;
       delete captured.dataset.settled;
       clear(captured).append(el("strong", {text: label + " captured"}), el("span", {class: "col-scan-capture-help", text: ". " + instruction}));
       cue("capture");
     },
-    result(status, label, source) {
+    removed(source, text, focus) {
+      const belongs = label => label === source || label?.startsWith(source + " · ");
+      if (belongs(captured.dataset.source)) captured.hidden = true;
+      if (!outcome.dataset.source || belongs(outcome.dataset.source)) {
+        outcome.hidden = true;
+        onResult?.();
+      }
+      removal.hidden = false;
+      removal.textContent = text;
+      if (focus) removal.focus({preventScroll: true});
+    },
+    result(status, label, source, card, printing) {
       if (source && (source === captured.dataset.source || captured.dataset.source?.startsWith(source + " · "))) {
         captured.dataset.settled = "true";
       }
       outcome.hidden = false;
+      outcome.dataset.source = source || "";
       outcome.dataset.state = status;
       const action = status === "partial" ? "◐ Partial scan" : status === "confirmed" ? "✓ Printing confirmed" :
-        status === "added" ? audit ? "✓ Counted · Complete" : "✓ Staged to add"
-        : status === "review" ? "? Check this card" : "! Scan failed";
+        status === "added" ? audit ? "✓ Card counted" : "✓ Staged to add"
+        : status === "review" ? "? Check this card" : status === "skipped" ? "Photo skipped" : "! Scan failed";
       clear(outcome).append(el("strong", {text: action}), " · " + label);
-      cue(status);
+      onResult?.(source, card, printing);
+      if (status !== "skipped") cue(status);
     },
     close,
   };
+}
+
+/** Bind the button to the presentation the collector saw, even if OCR finishes out of order. */
+function colScanDrawUndo(ctx) {
+  if (!ctx.feedback?.corrections) return;
+  const capture = ctx.live?.active && ctx.lastCapture;
+  const label = capture && colScanUndoLabel(ctx);
+  let button = ctx.captureUndo;
+  if (button && (!label || button.capture !== capture)) {
+    button.remove();
+    ctx.captureUndo = button = null;
+  }
+  if (!label) return;
+  if (!button) {
+    button = ctx.captureUndo = el("button", {type: "button", class: "btn col-scan-undo",
+      text: "Undo last scan · " + capture.source.replace(/^Live card /, ""), onclick: event => {
+        const control = event.currentTarget;
+        if (capture !== ctx.lastCapture || !colScanControlHere(ctx, control, ctx.live?.active)) return;
+        const focused = document.activeElement === control;
+        const name = colScanUndoLabel(ctx);
+        if (colScanUndoCapture(ctx, capture)) {
+          const scope = ctx.audit?.mode === "section" ? "this section count" : ctx.audit ? "this count" : "this batch";
+          ctx.feedback.removed(capture.source, `${name} removed from ${scope}.`, focused && ctx.live?.active && colScanVisible(ctx));
+        }
+      }});
+    button.capture = capture;
+    ctx.feedback.corrections.append(button);
+  }
+  button.setAttribute("aria-label", "Undo last scan · " + label);
+}
+
+/** A finish correction belongs to the displayed recognition result. Undo belongs to the latest presentation. */
+function colScanDrawFinish(ctx) {
+  const feedback = ctx.feedback;
+  if (!feedback?.resultRow) return;
+  const capture = ctx.finishCapture;
+  const available = ctx.audit && capture?.printing?.finish && ctx.pending.includes(capture.card) &&
+    !feedback.outcome.hidden && feedback.outcome.dataset.source === capture.source;
+  const alternatives = available ? colScanFinishOptions(ctx, capture.card, capture.printing)
+    .filter(finish => finish !== capture.printing.finish) : [];
+  const previous = ctx.finishAction;
+  const disabled = Boolean(ctx.picking || ctx.cameraReview || ctx.retryOpening || (ctx.busy && !ctx.live?.active));
+  const version = alternatives.length ? [colKey(capture.printing), ...alternatives].join("|") : "";
+  if (previous && version && previous.version === version && previous.capture === capture && previous.card === capture.card) {
+    previous.control.disabled = disabled;
+    return;
+  }
+  previous?.control.remove();
+  ctx.finishAction = null;
+  if (!alternatives.length) return;
+
+  const {source, card} = capture;
+  const printing = {...capture.printing};
+  const edition = printing.set.toUpperCase() + " " + printing.collector_number;
+  const where = source.replace(/^(?:Live card|Photo) (\d+)$/, "#$1");
+  const action = alternatives.length === 1 ? "Mark " + COL_FINISH_WORDS[alternatives[0]].toLowerCase() : "Change finish";
+  const label = action + " · " + where;
+  const attrs = {class: "col-scan-finish", disabled, "aria-label": [label, source, card.name, edition].join(" · ")};
+  function change(event, finish) {
+    const control = event.currentTarget;
+    if (control.tagName === "SELECT") control.value = "";
+    if (ctx.finishAction?.control !== control || ctx.finishCapture !== capture || capture.card !== card ||
+        colKey(capture.printing) !== colKey(printing) || !alternatives.includes(finish) || ctx.cameraReview ||
+        ctx.retryOpening || !colScanControlHere(ctx, control, ctx.live?.active)) return;
+    const focused = document.activeElement === control;
+    const showingCard = ctx.last === card && !ctx.busy && !ctx.resolving && !ctx.lookingUpName;
+    const corrected = colScanChangeOneFinish(ctx, card, printing, finish, source);
+    if (!corrected) return;
+    const updated = {...printing, finish};
+    const details = [source, corrected.name, edition, COL_FINISH_WORDS[finish]].join(" · ");
+    feedback.result("confirmed", details, source, corrected, updated);
+    drawScanPending(ctx);
+    if (showingCard) colScanSay(ctx, "info", details);
+    if (focused) ctx.finishAction?.control.focus({preventScroll: true});
+  }
+  const control = alternatives.length === 1
+    ? el("button", {...attrs, class: "btn col-scan-finish", type: "button", text: label,
+        onclick: event => change(event, alternatives[0])})
+    : el("select", {...attrs, onchange: event => change(event, event.currentTarget.value)},
+        el("option", {value: "", text: label}), alternatives.map(value => el("option", {value, text: COL_FINISH_WORDS[value]})));
+  ctx.finishAction = {capture, card, version, control};
+  feedback.resultRow.append(control);
 }

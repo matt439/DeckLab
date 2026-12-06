@@ -145,6 +145,7 @@ class TestPrintingReviewApi(CollectionEditTestCase):
         self.assertTrue(p["footer_match"])
         self.assertFalse(p["image_match"])
         self.assertIn("temporarily unavailable", result["message"])
+        self.assertTrue(result["references_unavailable"])
         self.assertFalse(result["more_references"])
         self.rank.assert_not_called()
 

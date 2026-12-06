@@ -1,5 +1,29 @@
 # Deck Lab: history
 
+## Correct a single scanned card’s finish (2026-12-06)
+
+Deck and storage audits now let you mark one identified copy foil or non-foil directly beside its numbered result. Earlier copies can be corrected under **Counted cards**. Both paths preserve the total and carry the corrected finish into the normal audit review. [Physical audit guide](README.md#scan-to-audit-a-deck-or-storage-section)
+
+## Review a full deck or storage scan on a phone (2026-12-06)
+
+The live guide shows the counted total and outstanding checks. A deck auditor can keep a stack of counted names together, revisit a skipped photo and remove a specific captured copy. A failed read can use the saved photo again. Close-ups take the next available read while the rest of the pile stays queued. After rotating the phone, **Use empty guide** sets the background to the actual play surface. [Physical audit guide](README.md#scan-to-audit-a-deck-or-storage-section)
+
+## Correct one mistaken scan (2026-12-06)
+
+**Undo last scan** removes the numbered live capture, including while the server is reading it. If you notice a mistake later, **Remove one copy** corrects a counted group, and **Exclude from this section** drops an unresolved storage capture. The rest of the unsaved batch stays available. [Physical audit guide](README.md#scan-to-audit-a-deck-or-storage-section)
+
+## Scan a stack while earlier cards are being read (2026-12-06)
+
+Hands-free capture chooses up to two distinct frames from each presentation using detail in the title and collector text. Both frames belong to one physical copy. After the capture cue, remove the card and wait for **Ready for the next card** before presenting another copy, including an identical one.
+
+The scanner can queue more cards while the server reads an alternate frame or compares editions. **Stop camera** finishes reading accepted captures and takes you to any required checks. Each waiting item shows the picture used for that read. You decide which printing to record when editions look alike. A deck audit can still count an identified name. [Scan a stack or binder page](README.md#scan-a-stack-or-binder-page)
+
+## Hands-free scanning on a phone (2026-12-06)
+
+The live camera shows when to remove the last card and when to present the next one. If the phone moves, aiming at a plain surface briefly lets auto-capture continue. **Capture next card** also takes a deliberate next copy while hands-free scanning stays on.
+
+An unresolved card now has an action beside the preview, including after another card is counted. Open it to identify the card, check its printing or choose its finish, then continue with the same camera. [Scanner guide](README.md#scan-a-stack-or-binder-page)
+
 ## Identify a Magic card by its artwork (2026-12-05)
 
 Scan new copies and the deck and storage audits can now suggest a card by its illustration when its title is unreadable. An artwork-only match asks you to confirm the name. **Compare printings with photo** checks the latest eligible scan against public printing references to help distinguish editions. Choose the printing and finish before recording a copy for intake or storage. The optional model runs on the server CPU. [Scanner guide](README.md#scan-a-stack-or-binder-page) · [Server setup](../SELF-HOSTING.md#optional-artwork-recognition-for-scanning-cards)

@@ -21,6 +21,78 @@ class AuditCaptureTests(unittest.TestCase):
         """
         scan_ui.CollectionScanUiTests.run_js(self, live_ui.CAMERA + fixture + scenario)
 
+    def test_correct_finish_of_an_earlier_identified_deck_copy(self):
+        self.run_js("""
+          const name = 'Llanowar Elves', ctx = openAuditScan({...target, mode:'deck',scan:{available:true}});
+          function capture(source, set, number, finishes) {
+            colScanRememberCapture(ctx,source);
+            drawScanResult(ctx,{read:{name,name_exact:true,sets:[set.toUpperCase()],numbers:[number],foil:true},
+              proposals:[proposal(name,set,number,'name and number',{finishes})]},source);
+          }
+          capture('Live card 1','fdn','227',['nonfoil','foil']);
+          capture('Live card 2','fdn','227',['nonfoil','foil']);
+          capture('Live card 3','m19','314',['foil']);
+          const row = ctx.pending[0], latest = ctx.lastCapture;
+          const change = ctx.list.querySelector('[data-scan-editor="copy-finish"]');
+          change.click();
+          const picker = pick(ctx,'Which copy of ' + name + '?');
+          assert.equal(document.activeElement,picker);
+          same(options(picker),['Choose a copy','Live card 1 · FDN 227 · Foil','Live card 2 · FDN 227 · Foil']);
+          picker.value='0'; picker.fire('change');
+          const edit = picker.parentNode;
+          assert(!edit.querySelectorAll('button').some(b => b.textContent === 'Etched'));
+          button(edit,'Cancel').click();
+          assert.equal(document.activeElement,change); assert.equal(row.printingSuggestions[0].quantity,2);
+          change.click(); const again = pick(ctx,'Which copy of ' + name + '?');
+          again.value='0'; again.fire('change');
+          const nonfoil = button(again.parentNode,'Non-foil'); nonfoil.click(); nonfoil.click();
+          same(row.printingSuggestions.map(p=>[p.set,p.finish,p.quantity]).sort(),
+            [['fdn','foil',1],['fdn','nonfoil',1],['m19','foil',1]].sort());
+          same(ctx.pending.map(c=>[c.name,c.quantity]),[[name,3]]);
+          assert(ctx.correctionStatus.textContent.includes('Live card 1'));
+          assert(ctx.correctionStatus.textContent.includes('Non-foil'));
+          assert.equal(document.activeElement,ctx.list.querySelector('[data-scan-editor="copy-finish"]'));
+          assert.equal(ctx.lastCapture,latest); assert(colScanUndoCapture(ctx,latest));
+          same(row.printingSuggestions.map(p=>[p.set,p.finish,p.quantity]).sort(),[['fdn','foil',1],['fdn','nonfoil',1]].sort());
+        """)
+
+    def test_correcting_storage_finish_moves_one_copy_into_the_matching_group(self):
+        self.run_js("""
+          const p = ELVES.proposals[0], ctx = openAuditScan({...target,mode:'section',scan:{available:true}});
+          const answer = {read:{name:p.name,name_exact:true,sets:['FDN'],numbers:['227']},
+            proposals:[{...p,finishes:['nonfoil','foil']}]};
+          ctx.stackFinish.value='nonfoil';
+          drawScanResult(ctx,answer,'Photo 1'); drawScanResult(ctx,answer,'Photo 2');
+          ctx.stackFinish.value='foil'; drawScanResult(ctx,answer,'Photo 3');
+          const [regular,foil] = ctx.pending, from = ctx.editors.get(regular);
+          assert(from.querySelector('.col-scan-what').textContent.includes('Non-foil'));
+          assert(ctx.counted.textContent.includes('Remove one copy, type the correct name above and choose its printing.'));
+          const editions = from.querySelector('[aria-label="Printing for every copy in this row"]');
+          assert(editions.querySelector('[data-scan-editor="printing"]')); assert(editions.querySelector('[data-scan-editor="other"]'));
+          from.querySelector('[data-scan-editor="copy-finish"]').click();
+          const finishPanel = from.querySelector('fieldset');
+          assert(finishPanel.textContent.includes('FDN 227 · Non-foil'));
+          assert(!finishPanel.querySelector('select')); assert(!finishPanel.querySelectorAll('button').some(b=>b.textContent==='Etched'));
+          const change = button(finishPanel,'Foil'); change.click(); change.click();
+          same(ctx.pending.map(c=>[c.finish,c.quantity]),[['nonfoil',1],['foil',2]]);
+          assert(ctx.correctionStatus.textContent.includes('One copy changed to Foil.'));
+          assert.equal(document.activeElement,ctx.editors.get(foil).querySelector('[data-scan-editor="copy-finish"]'));
+          foot(ctx,'finish').click(); same(results[0].cards.map(c=>[c.finish,c.quantity]),[['nonfoil',1],['foil',2]]);
+        """)
+
+    def test_finish_merge_follows_the_surviving_storage_row_on_another_page(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target, mode:'section',scan:{available:true}}), p = ELVES.proposals[0];
+          addScanCard(ctx,{...p,finish:'foil',finishes:['nonfoil','foil']});
+          for (let i=0; i<25; i++) addScanCard(ctx,proposal('Card ' + i,'tst',String(i),'name'));
+          addScanCard(ctx,{...p,finish:'nonfoil',finishes:['nonfoil','foil']});
+          const [destination] = ctx.pending, source = ctx.pending.at(-1);
+          assert(!ctx.editors.has(destination)); const row = ctx.editors.get(source);
+          row.querySelector('[data-scan-editor="copy-finish"]').click(); button(row.querySelector('fieldset'),'Foil').click();
+          assert(!ctx.pending.includes(source)); assert.equal(ctx.pendingPage,0); assert.equal(destination.quantity,2);
+          assert.equal(document.activeElement,ctx.editors.get(destination).querySelector('[data-scan-editor="copy-finish"]'));
+        """)
+
     def test_retry_updates_only_the_selected_deck_copy_and_retains_incremental_footer_evidence(self):
         self.run_js("""
           const ctx = openAuditScan({...target, mode:'deck'}), name = 'Llanowar Elves', requests = [];
@@ -155,9 +227,62 @@ class AuditCaptureTests(unittest.TestCase):
           const read = {name, name_exact:true, sets:['FDN'], numbers:['227']};
           await check([p], {...read,sets:[]}, 'partial', ['Partial scan','Counted Llanowar Elves','Number read as 227','set code'], [620,390]);
           await check([p], read, 'partial', ['FDN 227','Choose the finish'], [620,390]);
-          await check([p], {...read,foil:true}, 'added', ['Counted','Complete','FDN 227','Foil'], [660,990]);
+          await check([p], {...read,foil:true}, 'added', ['Card counted','FDN 227','Foil'], [660,990]);
           await check([], null, 'failed', ['Scan failed','No card identified'], [240,240,240]);
           assert.equal(ctx.pending[0].quantity, 3);
+        """)
+
+    def test_live_finish_choice_survives_a_later_count_and_resumes_the_same_camera(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target, mode:'section'});
+          const exact = (name, finishes) => ({ok:true,space:'home',read:{name,name_exact:true,sets:['ABC'],numbers:['12']},
+            proposals:[proposal(name,'abc','12','name and number',{finishes})]});
+          const answers = [exact('Forest',['nonfoil','foil']),exact('Mountain',['nonfoil'])];
+          apiWrite = async () => answers.shift();
+          await start(ctx);
+          await frames(card,12); await frames(mat,6); await frames(card,12);
+          const nearCamera = ctx.live.element.querySelector('.col-scan-live-review');
+          assert(nearCamera.textContent.includes('Choose finish · Live card 1'));
+          assert(ctx.live.element.querySelector('.col-scan-outcome').textContent.includes('Card counted · Live card 2'));
+          nearCamera.click(); await flush();
+          const panel = ctx.cameraReview.panel;
+          assert(ctx.workspace.hidden); assert(panel.textContent.includes('Forest') && panel.textContent.includes('choose its finish'));
+          assert.equal(hardware.track.stops,0);
+          const foilChoice = panel.querySelectorAll('.col-scan-pick').find(b => b.textContent.includes('Foil') && !b.textContent.includes('Non-foil'));
+          foilChoice.click(); await flush();
+          assert.equal(ctx.unsure.length,0); assert(!ctx.cameraReview); assert(!ctx.workspace.hidden);
+          assert.equal(hardware.track.stops,0); assert(ctx.live.active);
+          same(ctx.pending.map(p=>[p.name,p.quantity,p.finish]),[['Mountain',1,'nonfoil'],['Forest',1,'foil']]);
+          await frames(card,15);
+          assert.equal(encoded.length,2,'The card in the guide during review is not counted again.');
+        """)
+
+    def test_camera_review_drains_captures_preserves_identity_and_invalidates_a_late_name_lookup(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          let release, requests = 0;
+          apiWrite = async () => ++requests === 1 ? GHALTA : new Promise(resolve => {release=resolve;});
+          await start(ctx); await frames(card,12); await frames(mat,6); await frames(card,12);
+          const first = ctx.unsure[0];
+          ctx.live.element.querySelector('.col-scan-live-review').click(); await flush();
+          assert(!ctx.workspace.hidden,'The queued read finishes before review opens');
+          release(GHALTA); await flush();
+          assert.equal(ctx.cameraReview.entry,first);
+          assert(ctx.cameraReview.panel.contains(ctx.typed));
+          let finishLookup;
+          api = async () => new Promise(resolve=>{finishLookup=resolve;});
+          ctx.name.value='Forest';
+          const lookup = findScanName(ctx); await flush();
+          foot(ctx,'camera').click();
+          finishLookup({name:'Forest',printings:[{set:'abc',collector_number:'12',finishes:['nonfoil']}]}); await lookup;
+          assert.equal(ctx.unsure.length,2); assert(!ctx.cameraReview && ctx.live.active);
+          assert.equal(ctx.pending.length,0);
+          assert(!ctx.result.textContent.includes('Forest'));
+          const reviewButton = ctx.live.element.querySelector('.col-scan-live-review');
+          assert(reviewButton.textContent.includes('2 waiting')); reviewButton.click(); await flush();
+          const chosen = ctx.cameraReview.entry;
+          button(ctx.cameraReview.panel,'Skip this photo').click();
+          assert.equal(ctx.unsure.length,1); assert(!ctx.unsure.includes(chosen)); assert(ctx.live.active);
         """)
 
     def test_section_missing_fields_are_named_without_counting_an_inferred_set(self):
@@ -179,6 +304,33 @@ class AuditCaptureTests(unittest.TestCase):
           assert.equal(banner.dataset.state, 'added');
           assert(banner.textContent.includes('Non-foil'));
           assert.equal(ctx.pending[0].quantity,1);
+        """)
+
+    def test_optional_deck_printing_picker_and_name_correction_keep_camera_running(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target,mode:'deck'}), name='Forest';
+          apiWrite = async () => ({ok:true,space:'home',read:{name,name_exact:true},
+            proposals:[proposal(name,'abc','12','name',{finishes:['nonfoil','foil']})]});
+          await start(ctx); await frames(card,12);
+          const openCheck = async () => { ctx.live.element.querySelector('.col-scan-live-review').click(); await flush(); };
+          await openCheck();
+          let selected = null;
+          pickPrinting = async () => selected;
+          button(ctx.cameraReview.panel,'Choose printing').click(); await flush();
+          assert(ctx.cameraReview?.panel && ctx.live.active && !ctx.picking);
+          selected = {set:'abc',number:'12',finish:'foil'};
+          button(ctx.cameraReview.panel,'Choose printing').click(); await flush();
+          assert(!ctx.cameraReview && ctx.live.active);
+          same(ctx.pending[0].printingSuggestions,[{set:'abc',collector_number:'12',finish:'foil',quantity:1}]);
+          await frames(mat,6); await frames(card,12); await openCheck();
+          button(ctx.cameraReview.panel,'Correct this scan').click(); await flush();
+          assert(ctx.cameraReview.panel.contains(ctx.name)); assert(!ctx.typed.hidden);
+          assert.equal(ctx.typed.parentNode,ctx.cameraReview.panel);
+          api=async () => ({name:'Mountain',printings:[{set:'abc',collector_number:'13',finishes:['nonfoil']}]});
+          ctx.name.value='Mountain'; await findScanName(ctx);
+          ctx.result.querySelector('.col-scan-pick').click(); await flush();
+          assert(!ctx.cameraReview && ctx.live.active); assert.equal(hardware.track.stops,0);
+          same(ctx.pending.map(c=>[c.name,c.quantity]),[['Forest',1],['Mountain',1]]);
         """)
 
     def test_live_count_tracks_each_presentation_and_reports_explicit_skips_without_import(self):

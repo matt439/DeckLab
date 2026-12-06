@@ -27,7 +27,7 @@ MEMBER_TEST = "b" * 64
 PAIR_KEY = "d" * 64
 PROFILES = ("matt", "user1", "user2")
 CASES = ("complete", "stale", "failed", "running", "unknown-counts", "library-failed",
-         "scan-missing-set", "scan-set-only", "scan-artwork")
+         "scan-missing-set", "scan-set-only", "scan-artwork", "scan-burst-conflict", "scan-mystic")
 FORGE = {"ok": True, "installed": True, "version": "synthetic-review", "error": None, "workers": 1}
 
 
@@ -341,6 +341,9 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
 
     def card_rows():
         rows = composition_data.card_rows(original_rows, evaluation=evaluation)
+        if first_use:
+            # The scanner fixture presents two physically distinct finishes of this printing.
+            next(row for row in rows if row["name"] == "Elvish Mystic")["finishes"] = ["nonfoil", "foil"]
         if first_use or card_viewer:
             elf = next(row for row in rows if row["name"] == "Llanowar Elves")
             rows.append(dict(elf, id="review-foundations-227", set="fdn", collector_number="227",
@@ -361,14 +364,24 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
             from decklab.lib import scan, scan_printing_footer, scan_printing_match, scan_printing_review, scan_visual
             from decklab.lib.api import collection_scan
 
-            def scan_lines(_path):
+            first_burst_folder = None
+
+            def scan_lines(path):
+                nonlocal first_burst_folder
                 case = _control(runtime / "case.txt", CASES, "complete")
+                if case == "scan-burst-conflict":
+                    # One temporary directory per image, even when OCR retries a title/footer strip.
+                    first_burst_folder = first_burst_folder or path.parent
+                    return ["Llanowar Elves"] if path.parent == first_burst_folder else ["Elvish Mystic"]
+                first_burst_folder = None
                 if case == "scan-missing-set":
                     return ["Llanowar Elves", "R 0227"]
                 if case == "scan-set-only":
                     return ["FDN • EN"]
                 if case == "scan-artwork":
                     return []
+                if case == "scan-mystic":
+                    return ["Elvish Mystic", "R 0002", "SFT • EN"]
                 return ["Llanowar Elves", "R 0227", "FDN • EN"]
 
             def artwork(_photo):

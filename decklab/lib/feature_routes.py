@@ -4,8 +4,8 @@
 Use the server's normal query, method and same-origin write guards. Each
 part of the API is imported when first asked for. A POST takes at most
 api.MAX_EDIT_BODY bytes, except routes with their explicit bound, including
-import previews (collection_edit.MAX_IMPORT_BODY), scanned photos
-(collection_scan.MAX_SCAN_BODY, for cards and token cards), scanned token lists (tokens_scan.MAX_ADD_BODY), editor drafts
+import previews (collection_edit.MAX_IMPORT_BODY), card captures (collection_scan.MAX_BURST_BODY),
+single token or printing photos (collection_scan.MAX_SCAN_BODY), scanned token lists (tokens_scan.MAX_ADD_BODY), editor drafts
 kept for later (deck_drafts.MAX_BODY), a restart (server_restart.MAX_BODY)
 and accessory saves with a local picture (accessories.MAX_SAVE_BODY). A queued or running
 simulation answers 202.
@@ -475,7 +475,7 @@ def route_tables():
         ("collection", "storage-map"): (collection_storage_map.record, collection_storage_map.MAX_BODY),
         ("collection", "import", "preview"): (collection_edit.import_preview, collection_edit.MAX_IMPORT_BODY),
         ("collection", "import", "apply"): collection_edit.import_apply,
-        ("collection", "scan"): (collection_scan.scan_photo, collection_scan.MAX_SCAN_BODY),     # nothing is written
+        ("collection", "scan"): (collection_scan.scan_photo, collection_scan.MAX_BURST_BODY),    # nothing is written
         ("collection", "scan", "printings"): (scan_printings.compare, collection_scan.MAX_SCAN_BODY),
         ("precons", "add"): precons.add_precon,
         ("precons", "start"): precon_coverage.start_deck,

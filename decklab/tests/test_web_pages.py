@@ -165,7 +165,7 @@ class PageSourceTests(unittest.TestCase):
         # The Collection page (collection.js, with precon-add.js): spaces, the endpoints of the accounts milestone, writes tied to
         # the page that started them, conflicts put back on top field by field, and a phone-first layout.
         script = "\n".join(_text(name) for name in ("collection.js", "collection-import-sheet.js", "collection-import-groups.js", "collection-rows.js", "collection-cards.js", "collection-bulk.js",
-                                                     "collection-guards.js", "collection-scan.js",
+                                                     "collection-guards.js", "collection-scan.js", "collection-scan-visual.js",
                                                      "precon-add.js", "precon-coverage.js"))
         self.assertIn('if (path === "collection") return showCollection(params, token);', _function(_text("app.js"), "route"))
         for path in ('"/api/collection"', '"/api/collection/rows"', '"/api/collection/save"', '"/api/collection/bulk"',

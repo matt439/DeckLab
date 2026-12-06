@@ -143,10 +143,9 @@ function updateCardAuditObservation(ctx, item, count) {
         collector_number: row.collector_number, finish: row.finish, language: "", condition: "", choices: [] };
     if (!ctx.nameOnly) colScanAddChoices(added, [row]);
     ctx.pending.push({...added, quantity: count});
-  } else if (count === 0) {
-    ctx.pending.splice(ctx.pending.indexOf(card), 1);
   } else {
     colScanSetQuantity(card, count, ctx);
+    if (count === 0) ctx.pending.splice(ctx.pending.indexOf(card), 1);
   }
   // A correction to the last counted copy invalidates its old one-photo replacement action.
   ctx.last = null;
@@ -161,6 +160,20 @@ function cardAuditDifferences(title, items) {
       el("strong", { class: "col-scan-what", text: item.label }),
       el("span", { text: `${num(item.expected)} expected${item.estimated ? " (estimate)" : ""} · ${num(item.observed)} counted` }),
       el("strong", { text: item.expected > item.observed ? `Short ${num(item.expected - item.observed)}` : `${num(item.observed - item.expected)} extra` })))));
+}
+
+function cardAuditReviewSkipped(ctx) {
+  const room = Math.max(0, COL_SCAN_UNSURE_MAX - ctx.unsure.length);
+  ctx.unsure = ctx.unsure.concat(ctx.skippedEntries.splice(0, room));
+  ctx.skipped = ctx.skippedEntries.length;
+  ctx.seq++; ctx.lookingUpName = false;
+  ctx.name.value = "";
+  ctx.currentUnsure = ctx.resolving = null;
+  clear(ctx.result);
+  drawScanUnsure(ctx);
+  drawScanFoot(ctx);
+  ctx.checks.focus();
+  ctx.checks.scrollIntoView({block: "start"});
 }
 
 function showCardAuditResult(ctx, result, skipped, review, apply) {
@@ -178,6 +191,7 @@ function showCardAuditResult(ctx, result, skipped, review, apply) {
     sheet.beforeDismiss = beforeDismiss;
     sheet.body.replaceChildren(...controls);
     colScanSay(ctx, "", "");
+    colScanPhotoDisabled(ctx);
     drawScanFoot(ctx);
   };
   const content = review?.content ?? [
@@ -196,30 +210,35 @@ function showCardAuditResult(ctx, result, skipped, review, apply) {
         if (here(event)) editCardAuditDifferences(ctx, [...result.missing, ...result.extra], here,
           edits => { restoreCapture(); apply(edits); }, () => { restoreCapture(); reviewScan(ctx); });
       } }) : null,
-    skipped && ctx.skippedEntries?.length ? el("button", { type: "button", class: "btn btn-secondary", text: "Identify skipped photos",
-      onclick: event => {
-        if (!here(event)) return;
-        restoreCapture();
-        ctx.unsure = ctx.unsure.concat(ctx.skippedEntries);
-        ctx.skippedEntries = [];
-        ctx.skipped = 0;
-        drawScanUnsure(ctx);
-        drawScanFoot(ctx);
-        ctx.checks.focus();
-      } }) : null,
     ...content, result.outside.size ? el("section", {}, el("h3", { text: "Outside this audit" }),
       el("p", { class: "sub", text: "Loose quantities are unknown for these basic lands." }),
       el("ul", {}, [...result.outside].map(([name, qty]) => el("li", { text: `${num(qty)} × ${name}` })))) : null]);
   sheet.beforeDismiss = () => !ctx.busy && beforeDismiss?.() !== false;
+  let next;
+  if (skipped && ctx.skippedEntries?.length) {
+    next = { text: ctx.audit.mode === "deck" ? "Identify skipped photos" : "Review skipped photos",
+      value: "skipped", kind: "primary", onclick: event => {
+        if (!here(event)) return;
+        restoreCapture();
+        cardAuditReviewSkipped(ctx);
+      } };
+  } else if (review?.save) {
+    next = { text: review.label || "Save audit", value: "save-audit", kind: "primary", onclick: event => {
+      if (here(event)) review.save();
+    } };
+  } else if (!review) {
+    next = { text: "Close report", value: "done", onclick: event => { if (here(event)) sheet.dismiss(); } };
+  }
   sheetActions(sheet, [
-    { text: "Back to scanning", value: "back", onclick: event => {
+    { text: "Back to scanning", value: "back", kind: next?.kind ? undefined : "primary", onclick: event => {
       if (!here(event)) return;
       restoreCapture();
-      sheet.foot.querySelector('[data-action="finish"]')?.focus();
+      if (ctx.pending.length) {
+        ctx.counted.focus({preventScroll: true});
+        ctx.counted.scrollIntoView({block: "start"});
+      } else sheet.foot.querySelector('[data-action="finish"]')?.focus();
     } },
-    review?.save ? { text: review.label || "Save audit", value: "save-audit", kind: "primary", onclick: event => {
-      if (here(event)) review.save();
-    } } : { text: "Done", value: "done", kind: "primary", onclick: event => { if (here(event)) sheet.close(); } },
+    next,
   ]);
   sheet.body.scrollTop = 0;
   heading.focus();

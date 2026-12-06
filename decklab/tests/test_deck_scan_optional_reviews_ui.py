@@ -1,0 +1,102 @@
+"""Keep counting a physical deck while preserving evidence for copies whose names still need review."""
+import unittest
+
+from decklab.tests import test_collection_scan_ui as scan_ui
+from decklab.tests.test_collection_scan_grid_ui import GRID_IMAGE
+from decklab.tests.test_collection_scan_live_ui import CAMERA
+from decklab.tests.test_collection_scan_visual_ui import VISUAL
+from decklab.tests.test_scan_burst_ui import BURST
+
+
+@unittest.skipUnless(scan_ui.NODE, "Node.js is not installed")
+class DeckOptionalReviewTests(unittest.TestCase):
+    def run_js(self, capture, scenario):
+        scan_ui.CollectionScanUiTests.run_js(self, capture + VISUAL + BURST + scenario)
+
+    def test_still_photos_keep_names_and_edition_without_resolving_skipped_or_unknown_names(self):
+        self.run_js("", """
+          const ctx = audit('deck'), photos = ['photo-1', 'photo-2', 'photo-3', 'photo-4'];
+          const mixed = {...exact, proposals:[{...exact.proposals[0],finishes:['nonfoil','foil']}]};
+          const answers = [vision,vision,exact,mixed];
+          apiWrite = async () => answers.shift();
+          colScanShrink = async () => photos.shift();
+          await shoot(ctx);
+          const skipped = ctx.unsure[0];
+          matchingButton(ctx.checks, 'Skip this photo').click();
+          await shoot(ctx);
+          const unidentified = ctx.unsure[0];
+          await shoot(ctx); await shoot(ctx);
+          const counted = ctx.pending[0], editions = counted.printingSuggestions.map(p => ({...p}));
+          const optional = ctx.retryCopies.get(counted)[0];
+          assert.equal(ctx.reviewPhotos.get(optional).photo,'photo-4');
+          const keep = button(ctx.feedback.element,'Keep counted names and continue');
+          keep.click(); keep.click();
+          assert.equal(ctx.pending[0].quantity,2); same(ctx.pending[0].printingSuggestions,editions);
+          assert.equal(ctx.retryCopies.get(counted).length,0);
+          assert.equal(ctx.skippedEntries[0],skipped); assert.equal(ctx.unsure[0],unidentified);
+          assert.equal(ctx.reviewPhotos.get(skipped).photo,'photo-1');
+          assert.equal(ctx.reviewPhotos.get(unidentified).photo,'photo-2');
+          assert(!ctx.reviewPhotos.has(optional)); assert(!keep.isConnected);
+        """)
+
+    def test_a_full_camera_deck_can_continue_in_place_and_last_capture_undo_still_works(self):
+        self.run_js(CAMERA, """
+          const ctx = audit('deck');
+          apiWrite = async () => nameRead;
+          for (let i = 0; i < 49; i++) await shoot(ctx);
+          assert(!colScanCanHoldPhoto(ctx,1));
+          assert.equal(colScanPhotoRoomHint(ctx,1),'','The final slot reserved for an in-flight read may still become free.');
+          await start(ctx); await frames(card,12); await frames(mat,8);
+          const row = ctx.pending[0];
+          assert.equal(row.quantity,50); assert.equal(ctx.reviewPhotos.size,50);
+          const keep = button(ctx.feedback.indicators,'Keep counted names and continue');
+          assert(keep && !keep.disabled);
+          keep.click();
+          assert(ctx.live.active); assert.equal(row.quantity,50); assert.equal(ctx.reviewPhotos.size,0);
+          assert(colScanUndoCapture(ctx, ctx.lastCapture));
+          assert.equal(row.quantity,49);
+          await frames(mat,6); await frames(card,12);
+          assert.equal(row.quantity,50); assert.equal(ctx.reviewPhotos.size,1);
+        """)
+
+    def test_bulk_action_resumes_remaining_scanner_files_at_the_next_selected_copy(self):
+        self.run_js(GRID_IMAGE, """
+          const ctx = audit('deck'), files = Array.from({length:100}, (_,i)=>({...file,name:'card-'+i+'.jpg'}));
+          let reads = 0;
+          apiWrite = async () => ++reads === 1 ? vision : nameRead;
+          await loadGridImage(ctx.grid, files);
+          gridAction(ctx.grid,'Scan selected files'); await flush(3000);
+          const row = ctx.pending[0], unidentified = ctx.unsure[0];
+          assert.equal(row.quantity,49); assert(ctx.grid.active && !ctx.grid.running);
+          assert.equal(ctx.reviewPhotos.size,50);
+          const keep = button(ctx.grid.actions,'Keep counted names and continue');
+          assert(keep && !keep.disabled && ctx.counted.hidden);
+          keep.click(); await flush(2000);
+          assert.equal(reads,99); assert.equal(row.quantity,98);
+          button(ctx.grid.actions,'Keep counted names and continue').click(); await flush(200);
+          assert.equal(reads,100); assert.equal(row.quantity,99);
+          assert.equal(ctx.unsure[0],unidentified); assert(ctx.reviewPhotos.has(unidentified));
+          assert.equal(ctx.reviewPhotos.size,2);
+          assert(button(ctx.grid.element,'Finish batch')); assert(ctx.grid.active && !ctx.grid.running);
+        """)
+
+    def test_cancelling_a_camera_retry_reenables_bulk_release_at_capacity(self):
+        self.run_js(CAMERA, """
+          const ctx = audit('deck');
+          apiWrite = async () => nameRead;
+          for (let i = 0; i < 49; i++) await shoot(ctx);
+          const entry = ctx.retryCopies.get(ctx.pending[0])[0];
+          let finishLast;
+          apiWrite = () => new Promise(resolve => { finishLast = resolve; });
+          await start(ctx); await frames(card,8);
+          const retry = retryAuditPhoto(ctx,entry,false);
+          finishLast(nameRead); await flush();
+          const popup = [...document.querySelectorAll('dialog[open]')].at(-1);
+          assert.notEqual(popup,ctx.sheet.dialog); assert.equal(ctx.reviewPhotos.size,50);
+          clickText(popup,'Cancel retry'); await retry;
+          const keep = button(ctx.feedback.indicators,'Keep counted names and continue');
+          assert(keep && !keep.disabled); keep.click();
+          assert.equal(ctx.reviewPhotos.size,0); assert.equal(ctx.pending[0].quantity,50);
+          assert(ctx.live.active);
+          ctx.sheet.close();
+        """)
