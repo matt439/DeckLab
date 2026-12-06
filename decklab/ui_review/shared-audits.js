@@ -45,13 +45,21 @@ async function checkInView(control) {
   assert(shown, (await control.innerText()) + ' should be in view and clear of the heading and action bar');
 }
 
+/** Tap where the control is displayed, without Playwright scrolling to it. */
+async function tapInView(page, control) {
+  await checkInView(control);
+  const box = await control.boundingBox();
+  assert(box);
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+}
+
 async function choosePhoto(page, input) {
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), input.click()]);
   await picker.setFiles(PHOTO);
 }
 
-async function startSyntheticCamera(page, scan) {
-  await page.evaluate(() => {
+async function startSyntheticCamera(page, scan, phone = false) {
+  await page.evaluate(portrait => {
     const start = OscillatorNode.prototype.start;
     window.auditCueNotes = [];
     OscillatorNode.prototype.start = function (...args) {
@@ -60,7 +68,7 @@ async function startSyntheticCamera(page, scan) {
     };
     navigator.mediaDevices.getUserMedia = async () => {
       const surface = document.createElement('canvas');
-      surface.width = 960; surface.height = 540;
+      surface.width = portrait ? 540 : 960; surface.height = portrait ? 960 : 540;
       const context = surface.getContext('2d');
       const stream = surface.captureStream(15);
       const timer = setInterval(() => {
@@ -73,17 +81,123 @@ async function startSyntheticCamera(page, scan) {
           return;
         }
         context.fillStyle = '#888'; context.fillRect(0, 0, surface.width, surface.height);
+        if (portrait && !window.auditFixtureCard) return;
         context.save();
-        context.translate(194, 484); context.rotate(-Math.PI / 2);
+        if (portrait) context.translate(56, 194);
+        else { context.translate(194, 484); context.rotate(-Math.PI / 2); }
         context.fillStyle = '#e9e5cf'; context.fillRect(0, 0, 428, 572);
+        if (portrait) {
+          context.fillStyle = '#557151'; context.fillRect(18, 50, 392, 340);
+          context.strokeStyle = '#c8d5bb'; context.lineWidth = 6;
+          for (let x = 40; x < 400; x += 24) {
+            context.beginPath(); context.moveTo(x, 365); context.lineTo(410 - x, 70); context.stroke();
+          }
+          context.fillStyle = '#283529'; context.font = '19px sans-serif';
+          context.fillText('Creature — Elf Druid', 18, 422);
+        }
         context.fillStyle = '#283529'; context.font = '25px sans-serif'; context.fillText('Llanowar Elves', 20, 36);
         context.font = '16px sans-serif'; context.fillText('0227', 18, 547);
         context.restore();
       }, 65);
       return stream;
     };
-  });
+  }, phone);
   await button(scan, 'Start live camera').click();
+}
+
+/** Keep the device in one hand and move physical copies through the guide with the other. */
+async function checkHandsFreeReview(review, page, scan, profile) {
+  const viewport = page.viewportSize();
+  const width = viewport.width;
+  const camera = scan.getByRole('region', {name: 'Live camera', exact: true});
+  const status = camera.locator('.col-scan-live-status');
+  const check = camera.locator('.col-scan-live-review');
+  const releaseGuide = () => page.evaluate(() => { window.auditFixtureCard = false; });
+  const presentCard = () => page.evaluate(() => { window.auditFixtureCard = true; });
+  const captureNext = button(camera, 'Capture next card');
+  const scene = profile === 'matt' ? 'intake' : 'storage';
+  const layouts = {};
+  const recordLayout = () => scan.evaluate(node => {
+    const bounds = selector => {
+      const {x, y, width, height} = node.querySelector(selector).getBoundingClientRect();
+      return [x, y, width, height].map(Math.round);
+    };
+    return {viewport: [innerWidth, innerHeight], scrollTop: node.querySelector('.sheet-body').scrollTop,
+      status: bounds('.col-scan-live-status'), guide: bounds('.col-scan-live-guide'),
+      review: bounds('.col-scan-live-review'), controls: bounds('.col-scan-camera-controls')};
+  });
+  let reads = 0;
+  const count = request => { if (request.method() === 'POST' && new URL(request.url()).pathname === SCAN) reads++; };
+  page.on('request', count);
+  try {
+    if (width === 393) await page.setViewportSize({width, height: 700});
+    if (scene === 'storage') {
+      // Exercise the space a named row and divider take up on a household phone.
+      await scan.getByRole('heading', {name: 'Household box', exact: true}).evaluate(title => {
+        title.textContent = 'Fixture box · Row 1 · Artifact creatures';
+      });
+    }
+    review.select(profile, scene === 'intake' ? 'scan-artwork' : 'scan-missing-set');
+    await startSyntheticCamera(page, scan, true);
+    await button(camera, 'Start auto-capture').click();
+    await submit(page, SCAN, presentCard);
+    await check.waitFor();
+    await checkInView(status);
+    await checkInView(check);
+    await saveAuditImage(page, path.join(review.out, 'hands-free-' + scene + '-partial-' + width));
+
+    // Removing a card should rearm hands-free capture for an identical replacement.
+    // Check status here before placing the next card, as a person would do.
+    await releaseGuide();
+    await button(camera, 'Capture card').waitFor();
+    review.select(profile);
+    await submit(page, SCAN, presentCard);
+    const outcome = camera.locator('.col-scan-outcome[data-state="added"]');
+    await outcome.filter({hasText: 'Live card 2'}).waitFor();
+    await captureNext.and(camera.locator('button:enabled')).waitFor();
+    await checkInView(status);
+    await checkInView(outcome);
+    await checkInView(captureNext);
+    await checkInView(check); // The previous card still needs a decision.
+    layouts.beforeTap = await recordLayout();
+    await saveAuditImage(page, path.join(review.out, 'hands-free-' + scene + '-next-' + width));
+
+    // A new card can also be counted manually if a moving phone never sees the calibrated mat.
+    await submit(page, SCAN, () => tapInView(page, captureNext));
+    await outcome.filter({hasText: 'Live card 3'}).waitFor();
+    layouts.afterTap = await recordLayout();
+    await tapInView(page, check);
+    const reviewCard = scan.locator('.col-scan-card-review');
+    await reviewCard.waitFor();
+    assert.match(await reviewCard.innerText(), /Live card 1/);
+    const back = button(scan, 'Back to camera');
+    await checkInView(back);
+    await saveAuditImage(page, path.join(review.out, 'hands-free-' + scene + '-review-' + width));
+    await tapInView(page, back);
+    await reviewCard.waitFor({state: 'hidden'});
+    await checkInView(status);
+    await tapInView(page, check);
+    if (scene === 'intake') {
+      await reviewCard.getByRole('button', {name: /Suggested by artwork/}).first().click();
+      await reviewCard.getByRole('button', {name: /Llanowar Elves \(FDN 227/}).first().click();
+    } else await reviewCard.getByRole('button', {name: /FDN 227.*Non-foil/}).first().click();
+    await reviewCard.waitFor({state: 'hidden'});
+    await check.waitFor({state: 'hidden'});
+    await checkInView(status);
+    assert.equal(reads, 3, 'Review and return should not count a fourth copy');
+    await button(camera, 'Stop camera').click();
+    if (scene === 'intake') await button(scan, 'Review 3 cards').waitFor();
+    else assert.equal(await scan.getByRole('spinbutton', {name: 'Copies of Llanowar Elves', exact: true}).inputValue(), '3');
+  } catch (error) {
+    await saveAuditImage(page, path.join(review.out, 'hands-free-' + scene + '-failure-' + width));
+    throw new Error(error.message + '\nScanner: ' + (await scan.innerText()).slice(0, 1400), {cause: error});
+  } finally {
+    page.off('request', count);
+    review.select(profile);
+    await writeFile(path.join(review.out, 'hands-free-' + scene + '-' + width + '.json'),
+      JSON.stringify(layouts, null, 2) + '\n');
+    if (width === 393) await page.setViewportSize(viewport);
+  }
 }
 
 async function scanOne(review, page, {retry, live = false, artwork = false} = {}) {
@@ -134,12 +248,15 @@ async function scanOne(review, page, {retry, live = false, artwork = false} = {}
       assert(notes.length >= 3 && notes.at(-2) > notes.at(-1), 'Capture and partial-read tones should both play');
     }
     const footer = retry === 'footer';
-    const again = button(scan.locator('.col-scan-indicators'), footer ? 'Read set close-up' : 'Retry card');
-    await again.waitFor();
     await checkInView(partial);
-    await checkInView(again);
+    const indicators = scan.locator('.col-scan-indicators');
+    const primary = live ? indicators.locator('.col-scan-live-review') :
+      button(indicators, footer ? 'Read set close-up' : 'Retry card');
+    await primary.waitFor();
+    await checkInView(primary);
     await saveAuditImage(page, path.join(review.out, 'partial-' + retry + '-' + page.viewportSize().width));
-    await again.click();
+    await primary.click();
+    if (live) await button(scan.locator('.col-scan-card-review'), footer ? 'Read set close-up' : 'Retry card').click();
     const closeup = dialog(page);
     if (footer) {
       await closeup.getByRole('heading', {name: 'Rescan set code', exact: true}).waitFor();
@@ -251,6 +368,15 @@ async function auditStorage(review, context, page, viewport) {
   const section = await picker.locator('option').filter({hasText: 'Household box'}).getAttribute('value');
   await picker.selectOption(section);
   await button(page, 'Scan section').click();
+  if (width < 500 && context.browser().browserType().name() === 'chromium') {
+    // Test the scanner on a separate audit, then discard that unsaved count.
+    const scan = dialog(page);
+    await scan.getByRole('combobox', {name: 'Finish of this stack'}).selectOption('nonfoil');
+    await checkHandsFreeReview(review, page, scan, 'user1');
+    await page.goto(review.pageUrl('/#/audit'), {waitUntil: 'domcontentloaded'});
+    await picker.selectOption(section);
+    await button(page, 'Scan section').click();
+  }
   const scanResult = await scanOne(review, page, {retry: width === 320 ? 'whole' : undefined});
   const scan = dialog(page);
   await button(scan, 'Recount differences').click();
@@ -352,7 +478,7 @@ async function runSharedAudit(review, viewport) {
   }
 }
 
-module.exports = {runSharedAudit};
+module.exports = {runSharedAudit, checkHandsFreeReview};
 if (require.main === module) run('shared-audits', async review => {
   review.report.results = [];
   for (const [width, height] of [[320, 568], [393, 852], [1440, 900]]) {

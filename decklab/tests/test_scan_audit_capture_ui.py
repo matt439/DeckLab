@@ -155,9 +155,62 @@ class AuditCaptureTests(unittest.TestCase):
           const read = {name, name_exact:true, sets:['FDN'], numbers:['227']};
           await check([p], {...read,sets:[]}, 'partial', ['Partial scan','Counted Llanowar Elves','Number read as 227','set code'], [620,390]);
           await check([p], read, 'partial', ['FDN 227','Choose the finish'], [620,390]);
-          await check([p], {...read,foil:true}, 'added', ['Counted','Complete','FDN 227','Foil'], [660,990]);
+          await check([p], {...read,foil:true}, 'added', ['Card counted','FDN 227','Foil'], [660,990]);
           await check([], null, 'failed', ['Scan failed','No card identified'], [240,240,240]);
           assert.equal(ctx.pending[0].quantity, 3);
+        """)
+
+    def test_live_finish_choice_survives_a_later_count_and_resumes_the_same_camera(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target, mode:'section'});
+          const exact = (name, finishes) => ({ok:true,space:'home',read:{name,name_exact:true,sets:['ABC'],numbers:['12']},
+            proposals:[proposal(name,'abc','12','name and number',{finishes})]});
+          const answers = [exact('Forest',['nonfoil','foil']),exact('Mountain',['nonfoil'])];
+          apiWrite = async () => answers.shift();
+          await start(ctx);
+          await frames(card,12); await frames(mat,6); await frames(card,12);
+          const nearCamera = ctx.live.element.querySelector('.col-scan-live-review');
+          assert(nearCamera.textContent.includes('Choose finish · Live card 1'));
+          assert(ctx.live.element.querySelector('.col-scan-outcome').textContent.includes('Last card counted · Live card 2'));
+          nearCamera.click(); await flush();
+          const panel = ctx.cameraReview.panel;
+          assert(ctx.workspace.hidden); assert(panel.textContent.includes('Forest') && panel.textContent.includes('choose its finish'));
+          assert.equal(hardware.track.stops,0);
+          const foilChoice = panel.querySelectorAll('.col-scan-pick').find(b => b.textContent.includes('Foil') && !b.textContent.includes('Non-foil'));
+          foilChoice.click(); await flush();
+          assert.equal(ctx.unsure.length,0); assert(!ctx.cameraReview); assert(!ctx.workspace.hidden);
+          assert.equal(hardware.track.stops,0); assert(ctx.live.active);
+          same(ctx.pending.map(p=>[p.name,p.quantity,p.finish]),[['Mountain',1,'nonfoil'],['Forest',1,'foil']]);
+          await frames(card,15);
+          assert.equal(encoded.length,2,'The card in the guide during review is not counted again.');
+        """)
+
+    def test_camera_review_drains_captures_preserves_identity_and_invalidates_a_late_name_lookup(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          let release, requests = 0;
+          apiWrite = async () => ++requests === 1 ? GHALTA : new Promise(resolve => {release=resolve;});
+          await start(ctx); await frames(card,12); await frames(mat,6); await frames(card,12);
+          const first = ctx.unsure[0];
+          ctx.live.element.querySelector('.col-scan-live-review').click(); await flush();
+          assert(!ctx.workspace.hidden,'The queued read finishes before review opens');
+          release(GHALTA); await flush();
+          assert.equal(ctx.cameraReview.entry,first);
+          assert(ctx.cameraReview.panel.contains(ctx.typed));
+          let finishLookup;
+          api = async () => new Promise(resolve=>{finishLookup=resolve;});
+          ctx.name.value='Forest';
+          const lookup = findScanName(ctx); await flush();
+          foot(ctx,'camera').click();
+          finishLookup({name:'Forest',printings:[{set:'abc',collector_number:'12',finishes:['nonfoil']}]}); await lookup;
+          assert.equal(ctx.unsure.length,2); assert(!ctx.cameraReview && ctx.live.active);
+          assert.equal(ctx.pending.length,0);
+          assert(!ctx.result.textContent.includes('Forest'));
+          const reviewButton = ctx.live.element.querySelector('.col-scan-live-review');
+          assert(reviewButton.textContent.includes('2 waiting')); reviewButton.click(); await flush();
+          const chosen = ctx.cameraReview.entry;
+          button(ctx.cameraReview.panel,'Skip this photo').click();
+          assert.equal(ctx.unsure.length,1); assert(!ctx.unsure.includes(chosen)); assert(ctx.live.active);
         """)
 
     def test_section_missing_fields_are_named_without_counting_an_inferred_set(self):
@@ -179,6 +232,33 @@ class AuditCaptureTests(unittest.TestCase):
           assert.equal(banner.dataset.state, 'added');
           assert(banner.textContent.includes('Non-foil'));
           assert.equal(ctx.pending[0].quantity,1);
+        """)
+
+    def test_optional_deck_printing_picker_and_name_correction_keep_camera_running(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target,mode:'deck'}), name='Forest';
+          apiWrite = async () => ({ok:true,space:'home',read:{name,name_exact:true},
+            proposals:[proposal(name,'abc','12','name',{finishes:['nonfoil','foil']})]});
+          await start(ctx); await frames(card,12);
+          const openCheck = async () => { ctx.live.element.querySelector('.col-scan-live-review').click(); await flush(); };
+          await openCheck();
+          let selected = null;
+          pickPrinting = async () => selected;
+          button(ctx.cameraReview.panel,'Choose printing').click(); await flush();
+          assert(ctx.cameraReview?.panel && ctx.live.active && !ctx.picking);
+          selected = {set:'abc',number:'12',finish:'foil'};
+          button(ctx.cameraReview.panel,'Choose printing').click(); await flush();
+          assert(!ctx.cameraReview && ctx.live.active);
+          same(ctx.pending[0].printingSuggestions,[{set:'abc',collector_number:'12',finish:'foil',quantity:1}]);
+          await frames(mat,6); await frames(card,12); await openCheck();
+          button(ctx.cameraReview.panel,'Correct this scan').click(); await flush();
+          assert(ctx.cameraReview.panel.contains(ctx.name)); assert(!ctx.typed.hidden);
+          assert.equal(ctx.typed.parentNode,ctx.cameraReview.panel);
+          api=async () => ({name:'Mountain',printings:[{set:'abc',collector_number:'13',finishes:['nonfoil']}]});
+          ctx.name.value='Mountain'; await findScanName(ctx);
+          ctx.result.querySelector('.col-scan-pick').click(); await flush();
+          assert(!ctx.cameraReview && ctx.live.active); assert.equal(hardware.track.stops,0);
+          same(ctx.pending.map(c=>[c.name,c.quantity]),[['Forest',1],['Mountain',1]]);
         """)
 
     def test_live_count_tracks_each_presentation_and_reports_explicit_skips_without_import(self):

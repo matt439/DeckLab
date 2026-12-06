@@ -140,6 +140,47 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           ctx.sheet.close(); assert.equal(hardware.track.stops, 1);
         """)
 
+    def test_handheld_camera_can_rearm_on_a_different_plain_surface_without_a_tap(self):
+        self.run_js(r"""
+          const ctx = openScanSheet(draw());
+          const plain = Uint8Array.from(card, pixel => pixel === 35 ? 38 : 51);
+          apiWrite = async () => ELVES;
+          await start(ctx);
+          await frames(card, 8);
+          const status = ctx.live.element.querySelector('.col-scan-live-status');
+          const preview = ctx.live.element.querySelector('.col-scan-camera-preview');
+          const view = [...ctx.live.element.querySelector('.col-scan-camera-view').children];
+          assert(view.indexOf(status) >= 0 && view.indexOf(status) < view.indexOf(preview));
+          assert(status.textContent.includes('Move the card out'));
+          await frames(plain, 3);
+          await frames(card, 8);
+          assert.equal(encoded.length, 1, 'Momentary loss of detail must not count the same card twice');
+          await frames(plain, 12);
+          assert.equal(encoded.length, 1, 'The new background itself must never be captured');
+          assert(status.textContent.includes('Ready for the next card'));
+          await frames(card, 12);
+          assert.equal(ctx.pending[0].quantity, 2, 'An identical second copy can follow the new background');
+        """)
+
+    def test_capture_next_card_can_recover_when_the_original_background_never_returns(self):
+        self.run_js(r"""
+          const ctx = openScanSheet(draw());
+          const second = Uint8Array.from(card, pixel => 200 - pixel);
+          apiWrite = async () => ELVES;
+          await start(ctx);
+          await frames(card, 8);
+          await frames(second, 10);
+          assert.equal(encoded.length, 1, 'A changing view alone must not trigger another capture');
+          const next = button(ctx.live.element, 'Capture next card');
+          assert(next && !next.disabled);
+          next.click(); next.click();
+          await frames(second, 12);
+          assert.equal(encoded.length, 2, 'One deliberate capture, despite double tap and the held card');
+          assert(!button(ctx.live.element, 'Stop auto-capture').disabled);
+          await frames(mat, 4); await frames(card, 8);
+          assert.equal(ctx.pending[0].quantity, 3, 'Automatic capture is still active');
+        """)
+
     def test_closeup_guide_and_file_capture_request_the_remaining_collector_text(self):
         self.run_js(r"""
           as('matt', MAY.admin);
@@ -375,7 +416,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert(ctx.live.element.textContent.includes('Manual capture.'));
           shutter.click(); shutter.click();
           const snap = ctx.live.element.querySelector('.col-scan-live-snap');
-          assert(!snap.hidden); assert.equal(snap.textContent, 'Live card 1 captured');
+          assert(!snap.hidden); assert(ctx.feedback.indicators.textContent.includes('Live card 1 captured'));
           assert(ctx.live.element.textContent.includes('Live card 1 captured'));
           await frames(card, 7);
           assert(snap.hidden);
@@ -385,10 +426,10 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert(ctx.live.element.textContent.includes('Auto-capture is on.'));
           await frames(card, 1);
           shutter.click();
-          assert(!snap.hidden); assert.equal(snap.textContent, 'Live card 2 captured');
+          assert(!snap.hidden); assert(ctx.feedback.indicators.textContent.includes('Live card 2 captured'));
           await frames(card, 10);
           assert.equal(ctx.pending[0].quantity, 2, 'Auto capture cannot count the manually captured card again');
-          assert(shutter.disabled);
+          assert(!shutter.disabled && shutter.textContent === 'Capture next card');
           clickText(ctx.sheet.body, 'Stop auto-capture');
           await frames(mat, 4);
           await frames(card, 6);
@@ -512,8 +553,10 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           video.fire('resize');
           await frames(card, 15);
           assert.equal(seen, 0, 'A rotated view cannot reuse the old background');
-          await frames(mat, 5);
-          clickText(ctx.sheet.body, 'Start auto-capture');
+          assert(ctx.live.element.textContent.includes('Guide changed. Aim at a plain surface'));
+          assert(!button(ctx.live.element,'Capture card').disabled);
+          await frames(mat, 8);
+          assert(ctx.live.element.textContent.includes('Ready for the next card'));
           await frames(card, 15);
           assert.equal(seen, 1);
           hardware.track.readyState = 'ended';

@@ -145,7 +145,9 @@ The October spike deferred image matching, a live view and browser OCR. The [col
 
 ## Compare cards per hour
 
-For a loose box, compare a fixed phone or webcam, individual photos, and four cards laid out for one photo or flatbed scan. For a binder, also time a full page with the cards already in their pockets. [ManaBox scanning](https://manabox.app/guides/scanner/getting-started/) and [single-binder CSV export](https://manabox.app/guides/collection/import-export/) give an existing route into Deck Lab to time alongside them.
+The December 6 household trial reported continued difficulty with a phone, a MacBook Air camera and a separate webcam. On the phone, one hand held the device and the other held the card. Follow-up choices required scrolling, and a previous card's green result stayed visible while capture was disabled. Include this handheld setup in the next trial. Check whether someone can present two successive copies and resolve an earlier partial read without losing their place. [Hands-free controls](../README.md#scan-a-stack-or-binder-page)
+
+For a loose box, compare handheld auto-capture, a fixed phone or webcam, individual photos, and four cards laid out for one photo or flatbed scan. For a binder, also time a full page with the cards already in their pockets. [ManaBox scanning](https://manabox.app/guides/scanner/getting-started/) and [single-binder CSV export](https://manabox.app/guides/collection/import-export/) give an existing route into Deck Lab to time alongside them.
 
 1. Prepare a known list of 100 eligible physical copies with printing, finish and quantity. Include adjacent identical copies, same-art reprints, sleeves, foils, older cards and a double-faced card counted once. For binder pages, note the occupied pockets and count any copies behind the visible card. Ordinary basic lands that Deck Lab skips can be recorded separately.
 2. Give each method a practice batch, then time the same cards twice, varying the order of the methods. Use fresh disposable collections for the timed imports. Import adds quantities, so a repeated trial in the original collection would add the cards again.

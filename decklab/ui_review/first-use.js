@@ -4,6 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const assert = require('node:assert/strict');
 const {run} = require('./common.js');
+const {checkHandsFreeReview} = require('./shared-audits.js');
 
 async function post(page, endpoint, action) {
   const [response] = await Promise.all([
@@ -46,6 +47,13 @@ function checkedRow(answer, set, number) {
 async function verifyScannedImport(review, context, page) {
   const rowsPath = '/api/collection/rows?space=home';
   const before = await review.readFixture(context, rowsPath);
+  if (context.browser().browserType().name() === 'chromium') {
+    const batch = await openIntake(page, 'Scan new copies');
+    await batch.getByRole('button', {name: 'Batch tools', exact: true}).click();
+    await checkHandsFreeReview(review, page, batch, 'matt');
+    await page.reload({waitUntil:'domcontentloaded'});
+    assert.equal((await review.readFixture(context, rowsPath)).sha256, before.sha256);
+  }
   const sheet = await openIntake(page, 'Scan new copies');
   const photo = await fs.readFile(path.join(__dirname, '..', 'safari', 'card.jpg'));
   const result = await post(page, '/api/collection/scan', () => sheet.getByLabel('Take a photo of a card').setInputFiles({

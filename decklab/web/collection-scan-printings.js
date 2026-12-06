@@ -94,11 +94,12 @@ function colScanCorrectName(ctx, card, proposal, source, printings, retry = null
     drawScanPending(ctx);
     ctx.feedback?.result("confirmed", ctx.lastLabel);
     colScanSay(ctx, "info", "Printing for this copy: " + ctx.lastLabel + ".");
+    if (ctx.cameraReview?.entry === retry) colScanLeaveCameraReview(ctx);
   };
   const choose = el("button", {type: "button", class: "btn", text: "Choose printing", "aria-haspopup": "dialog",
     onclick: async () => {
       if (!current(choose)) return;
-      ctx.live?.stop();
+      if (!ctx.cameraReview?.panel) ctx.live?.stop();
       ctx.picking = true;
       let picker, picked;
       try {
@@ -111,11 +112,12 @@ function colScanCorrectName(ctx, card, proposal, source, printings, retry = null
       }
       if (!current(choose)) return;
       if (picked?.set) store(picked.set, picked.number, picked.finish);
-      choose.focus({preventScroll: true});
+      if (choose.isConnected && !picked?.set) choose.focus({preventScroll: true});
     }});
   const correct = el("button", { type: "button", class: "btn btn-quiet", text: "Correct this scan", onclick: event => {
     if (!current(event.currentTarget)) return;
-    ctx.live?.stop();
+    const fromCamera = Boolean(ctx.cameraReview?.panel);
+    if (!fromCamera) ctx.live?.stop();
     colScanForgetCopy(ctx, retry);
     takeScanCard(ctx, card, recorded); ctx.last = null;
     const entry = {id: ++ctx.nextPhoto, source, proposals: [{name: card.name}], message: "Check this card's name."};
@@ -123,8 +125,12 @@ function colScanCorrectName(ctx, card, proposal, source, printings, retry = null
     colScanShowLiveRetry(ctx, entry);
     clear(ctx.result).append(colScanChoices(ctx, entry.proposals, false, entry.proposals, entry));
     drawScanUnsure(ctx); drawScanFoot(ctx);
-    ctx.name.value = ""; ctx.name.focus();
+    ctx.name.value = "";
     colScanSay(ctx, "info", "Type the name on this card or confirm the original name.");
+    if (fromCamera) {
+      colScanLeaveCameraReview(ctx, false);
+      colScanOpenCameraReview(ctx, entry);
+    } else ctx.name.focus();
   } });
   // A collector number without a set, and a reproduced footer on The List, can
   // still narrow the choices without supplying an observed edition.
@@ -142,13 +148,21 @@ function colScanCorrectName(ctx, card, proposal, source, printings, retry = null
       finishes.map(f => el("button", {type: "button", class: "btn", text: COL_FINISH_WORDS[f],
         "aria-label": label + " " + COL_FINISH_WORDS[f], onclick: event => {
           if (!current(event.currentTarget)) return;
-          ctx.live?.stop(); store(p.set, p.collector_number, f);
+          if (!ctx.cameraReview?.panel) ctx.live?.stop();
+          store(p.set, p.collector_number, f);
         }})));
   };
   const compare = similar.length ? otherScanPrintings(() => el("div", {},
     el("p", {class: "sub", text: "Check the set and collector number, then choose the finish of this copy."}),
     similar.map(artChoice)), similar.every(p => p.similar_art) ? "Compare similar art" : "Check possible printings") : null;
-  return el("div", {}, el("div", {class: "actions"}, choose, correct), compare,
+  const edition = recorded && !recorded.finish && printings.find(p =>
+    p.set === recorded.set && p.collector_number === recorded.collector_number && p.finishes?.length);
+  const finishChoices = edition && el("div", {class: "actions"},
+    edition.finishes.filter(f => Object.hasOwn(COL_FINISH_WORDS, f)).map(finish => el("button", {
+      type: "button", class: "btn", text: COL_FINISH_WORDS[finish], onclick: event => {
+        if (current(event.currentTarget)) store(edition.set, edition.collector_number, finish);
+      }})));
+  return el("div", {}, finishChoices, el("div", {class: "actions"}, choose, correct), compare,
     !recorded && colScanComparePhoto(ctx, retry, card.name, hits => el("div", {}, hits.map(artChoice))));
 }
 
@@ -219,7 +233,8 @@ function colScanChoices(ctx, printings, instead, choices = printings, unsure = n
       } else {
         ctx.feedback?.result(ctx.audit ? "confirmed" : "added", label);
       }
-      if (focused) (unsure && ctx.unsure.length ? ctx.checks : ctx.name).focus();
+      if (ctx.cameraReview?.entry === unsure) colScanLeaveCameraReview(ctx);
+      else if (focused) (unsure && ctx.unsure.length ? ctx.checks : ctx.name).focus();
     } }, colScanCandidateImage(p), el("span", {}, [colScanLabel(p, ctx.audit?.mode), p.set_name, p.owned ? `${num(p.owned)} listed` : "",
       p.how === "illustration" ? "Suggested by artwork" : "", p.similar_art ? "Similar art · check set and number" : "",
       p.expectedHere ? "Recorded in this section" : "", colScanComparisonEvidence(p)]

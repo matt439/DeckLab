@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## Hands-free scanning on a phone (2026-12-06)
+
+The live camera shows when to remove the last card and when to present the next one. If the phone moves, aiming at a plain surface briefly lets auto-capture continue. **Capture next card** also takes a deliberate next copy while hands-free scanning stays on.
+
+An unresolved card now has an action beside the preview, including after another card is counted. Open it to identify the card, check its printing or choose its finish, then continue with the same camera. [Scanner guide](README.md#scan-a-stack-or-binder-page)
+
 ## Identify a Magic card by its artwork (2026-12-05)
 
 Scan new copies and the deck and storage audits can now suggest a card by its illustration when its title is unreadable. An artwork-only match asks you to confirm the name. **Compare printings with photo** checks the latest eligible scan against public printing references to help distinguish editions. Choose the printing and finish before recording a copy for intake or storage. The optional model runs on the server CPU. [Scanner guide](README.md#scan-a-stack-or-binder-page) · [Server setup](../SELF-HOSTING.md#optional-artwork-recognition-for-scanning-cards)

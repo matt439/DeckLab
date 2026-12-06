@@ -5,7 +5,7 @@
 function colScanReadFeedback(ctx, answer, result, source) {
   const label = (...parts) => [source, ...parts].filter(Boolean).join(" · ");
   const counted = result === "added";
-  if (!ctx.audit) return {status: result, label: label(counted ? ctx.lastLabel : "Set aside for Check these")};
+  if (!ctx.audit) return {status: result, label: label(counted ? ctx.lastLabel : ctx.currentUnsure?.message || "Identify this card.")};
   const read = answer.read;
   const observed = deckScanPrintingSuggestion(read, answer.proposals);
   const printing = counted && !ctx.nameOnly ? ctx.last : observed?.printing;
@@ -96,10 +96,10 @@ function colScanFeedback(audit) {
       outcome.hidden = false;
       outcome.dataset.state = status;
       const action = status === "partial" ? "◐ Partial scan" : status === "confirmed" ? "✓ Printing confirmed" :
-        status === "added" ? audit ? "✓ Counted · Complete" : "✓ Staged to add"
-        : status === "review" ? "? Check this card" : "! Scan failed";
+        status === "added" ? audit ? (source?.startsWith("Live card ") ? "✓ Last card counted" : "✓ Card counted") : "✓ Staged to add"
+        : status === "review" ? "? Check this card" : status === "skipped" ? "Photo skipped" : "! Scan failed";
       clear(outcome).append(el("strong", {text: action}), " · " + label);
-      cue(status);
+      if (status !== "skipped") cue(status);
     },
     close,
   };
