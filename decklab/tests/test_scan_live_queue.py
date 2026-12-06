@@ -10,6 +10,76 @@ class LiveScanQueueTests(unittest.TestCase):
     def run_js(self, code):
         scan.CollectionScanUiTests.run_js(self, live.CAMERA + code)
 
+    def test_withdraw_before_encoding_preserves_other_presentations_and_ignores_late_failures(self):
+        self.run_js("""
+          const encodes = [], events = [], reads = [], errors = [];
+          colScanEncodeCanvas = () => new Promise(resolve => encodes.push(resolve));
+          const camera = colScanLive({
+            isCurrent: () => true, canScan: () => true, canCapture: () => true,
+            onCapture: label => events.push('shutter ' + label),
+            feedback: {unlock() {}, capture: label => events.push('cue ' + label)},
+            submit: async (photo, current, label) => {
+              assert(current()); reads.push([label, photo]); return 'added';
+            },
+            interrupted: labels => errors.push(...labels), captureError: label => errors.push(label),
+          });
+          document.body.append(camera.element);
+          await camera.start(); await frames(mat, 4);
+          for (let i = 0; i < 3; i++) {
+            clickText(camera.element, 'Capture card'); await frames(card, 5);
+          }
+          same(events, [1, 2, 3].flatMap(i => ['shutter Live card ' + i, 'cue Live card ' + i]));
+          assert(camera.withdraw('Live card 3'));
+          assert(!camera.withdraw('Live card 3'));
+          assert(camera.withdraw('Live card 1'));
+          encodes[1]('second'); await flush();
+          same(reads, [['Live card 2', 'second']]); // First encoder is still waiting.
+          encodes[2](null); encodes[0](null); await flush();
+          assert(!camera.withdraw('Live card 2'));
+          clickText(camera.element, 'Stop camera');
+          same(errors, []); assert(!camera.active);
+        """)
+
+    def test_withdraw_during_recognition_aborts_that_read_and_keeps_the_guide_latched(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          let calls = 0, signal, answer;
+          apiWrite = async (_path, _body, _method, options) => {
+            if (++calls === 1) { signal = options.signal; return new Promise(r => { answer = r; }); }
+            return ELVES;
+          };
+          await start(ctx); await frames(card, 8);
+          assert(ctx.live.withdraw('Live card 1')); assert(signal.aborted);
+          assert(!ctx.live.withdraw('Live card 1'));
+          await frames(card, 12);
+          assert.equal(calls, 1, 'Holding the withdrawn copy still must not count it again');
+          await frames(mat, 6); await frames(card, 8);
+          answer(GHALTA); await flush(); // A stale, uncertain reply cannot open a check.
+          assert.equal(calls, 2);
+          same(ctx.pending.map(c => [c.name, c.quantity]), [['Llanowar Elves', 1]]);
+          same(ctx.unsure, []); assert(!ctx.skipped && !ctx.reviewPhotos?.size);
+          assert.equal(ctx.lastLiveSettled, 'Live card 2'); assert(ctx.live.active);
+        """)
+
+    def test_withdraw_during_drain_cancels_only_the_busy_retry(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          let calls = 0, first;
+          apiWrite = async (_path, _body, _method, options) => {
+            if (++calls === 1) { first = options.signal; throw new ApiError(429, 'Scanner busy'); }
+            return ELVES;
+          };
+          await start(ctx);
+          for (let i = 0; i < 3; i++) { await frames(card, 8); await frames(mat, 6); }
+          clickText(ctx.live.element, 'Stop camera'); assert(ctx.live.draining);
+          assert(ctx.live.withdraw('Live card 1'));
+          assert(first.aborted);
+          await flush(); flushTimers(); await flush();
+          assert.equal(calls, 3, 'Only the two remaining cards were read');
+          same(ctx.pending.map(c => c.quantity), [2]); same(ctx.unsure, []);
+          assert(!ctx.live.active);
+        """)
+
     def test_encoder_reservations_shrink_to_actual_size_and_reads_keep_capture_order(self):
         self.run_js("""
           const encode = [], reads = [], reservations = [], interrupted = [];

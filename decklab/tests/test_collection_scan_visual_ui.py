@@ -191,7 +191,7 @@ class ScanVisualUiTests(unittest.TestCase):
           same(ctx.pending,[]); assert.equal(photoCount(ctx),3);
           same(compares.map(c=>c[0]),['whole-card-1']); assert.equal(peak,1);
           const firstRow = ctx.checkList.querySelector('[data-scan-photo="' + first.id + '"]');
-          matchingButton(firstRow,'Empty or duplicate photo').click();
+          matchingButton(firstRow,'Exclude from this section').click();
           assert(!ctx.reviewPhotos.has(first)); assert(!ctx.unsure.includes(first)); assert(compares[0][1].aborted);
           answers.shift()({...ranked,message:'Retired copy result'}); await flush();
           same(compares.map(c=>c[0]),['whole-card-1','whole-card-2']);

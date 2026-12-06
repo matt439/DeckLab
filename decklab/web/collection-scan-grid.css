@@ -126,12 +126,25 @@ dialog.sheet.card-scan-sheet {
   .col-scan-camera-view > .col-scan-indicators .col-scan-capture-help { display: none; }
 }
 .col-scan-live-review { justify-self: start; text-align: start; max-width: 100%; overflow-wrap: anywhere; }
+.col-scan-live-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); }
+.col-scan-live-actions:empty { display: none; }
+.col-scan-live-actions > .btn { padding-inline: var(--s-2); }
+.col-scan-removal { color: var(--ink); font-weight: var(--fw-semibold); }
+.col-scan-more-actions > summary {
+  min-height: var(--tap); align-content: center; cursor: pointer; font-weight: var(--fw-semibold);
+}
+.col-scan-pending .col-scan-line + .col-scan-line {
+  padding-block-start: var(--s-2); border-block-start: 1px solid var(--border);
+}
 .col-scan-card-review { display: grid; gap: var(--s-2); }
 .col-scan-card-review .col-scan-result { display: grid; gap: var(--s-2); }
 .col-scan-card-review .col-scan-pick {
   width: 100%; justify-content: start; border-color: var(--btn-border); color: var(--ink);
 }
 .col-scan-source-photo { max-width: 100%; }
+.col-scan-photo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.col-scan-photo-actions > details[open] { flex-basis: 100%; }
+.col-scan-photo-actions > button { border-color: var(--btn-border); color: var(--ink); }
 .col-scan-source-photo > summary {
   width: fit-content; max-width: 100%; min-height: var(--tap); cursor: pointer;
   font-weight: var(--fw-semibold); color: var(--ink);

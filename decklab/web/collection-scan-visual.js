@@ -38,8 +38,11 @@ function colScanCanHoldPhoto(ctx, outstanding = 0, reservedPhotoBytes = outstand
 }
 
 function colScanPhotoRoomHint(ctx, outstanding, reservedPhotoBytes) {
-  return colScanCanHoldPhoto(ctx, outstanding, reservedPhotoBytes) ? "" :
-    "Review a captured card to free photo space, then continue scanning.";
+  if (colScanCanHoldPhoto(ctx, outstanding, reservedPhotoBytes)) return "";
+  if (ctx.audit?.mode === "section" && ctx.skippedEntries?.length && ctx.unsure.length < COL_SCAN_UNSURE_MAX)
+    return (ctx.live?.active ? "Stop the camera, then choose " : "Choose ") +
+      "Review skipped photos. Identify or exclude a card to free photo space.";
+  return "Review a captured card to free photo space, then continue scanning.";
 }
 
 function colScanCanReplacePhoto(ctx, entry, photo) {
@@ -213,7 +216,8 @@ async function colScanRunComparisons(ctx) {
       const [entry, frame] = next, name = frame.name;
       const request = new AbortController();
       const current = () => !request.signal.aborted && frame.name === name && ctx.reviewPhotos?.get(entry) === frame &&
-        colScanHere(ctx) && location.hash === ctx.route && !document.hidden && colScanRetryExists(ctx, entry);
+        colScanHere(ctx) && location.hash === ctx.route && !document.hidden &&
+        (colScanRetryExists(ctx, entry) || (ctx.audit?.mode === "section" && ctx.skippedEntries?.includes(entry)));
       frame.request = request;
       frame.queued = false;
       colScanRefreshComparison(ctx, frame);

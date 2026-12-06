@@ -163,6 +163,23 @@ function cardAuditDifferences(title, items) {
       el("strong", { text: item.expected > item.observed ? `Short ${num(item.expected - item.observed)}` : `${num(item.observed - item.expected)} extra` })))));
 }
 
+function cardAuditReviewSkipped(ctx) {
+  const section = ctx.audit.mode === "section";
+  const room = section ? Math.max(0, COL_SCAN_UNSURE_MAX - ctx.unsure.length) : ctx.skippedEntries.length;
+  ctx.unsure = ctx.unsure.concat(ctx.skippedEntries.splice(0, room));
+  ctx.skipped = ctx.skippedEntries.length;
+  if (section) {
+    ctx.seq++; ctx.lookingUpName = false;
+    ctx.name.value = "";
+    ctx.currentUnsure = ctx.resolving = null;
+    clear(ctx.result);
+  }
+  drawScanUnsure(ctx);
+  drawScanFoot(ctx);
+  ctx.checks.focus();
+  ctx.checks.scrollIntoView({block: "start"});
+}
+
 function showCardAuditResult(ctx, result, skipped, review, apply) {
   const { sheet } = ctx;
   const controls = [...sheet.body.children];
@@ -196,16 +213,12 @@ function showCardAuditResult(ctx, result, skipped, review, apply) {
         if (here(event)) editCardAuditDifferences(ctx, [...result.missing, ...result.extra], here,
           edits => { restoreCapture(); apply(edits); }, () => { restoreCapture(); reviewScan(ctx); });
       } }) : null,
-    skipped && ctx.skippedEntries?.length ? el("button", { type: "button", class: "btn btn-secondary", text: "Identify skipped photos",
+    skipped && ctx.skippedEntries?.length ? el("button", { type: "button", class: "btn btn-secondary",
+      text: ctx.audit.mode === "section" ? "Review skipped photos" : "Identify skipped photos",
       onclick: event => {
         if (!here(event)) return;
         restoreCapture();
-        ctx.unsure = ctx.unsure.concat(ctx.skippedEntries);
-        ctx.skippedEntries = [];
-        ctx.skipped = 0;
-        drawScanUnsure(ctx);
-        drawScanFoot(ctx);
-        ctx.checks.focus();
+        cardAuditReviewSkipped(ctx);
       } }) : null,
     ...content, result.outside.size ? el("section", {}, el("h3", { text: "Outside this audit" }),
       el("p", { class: "sub", text: "Loose quantities are unknown for these basic lands." }),
@@ -215,7 +228,10 @@ function showCardAuditResult(ctx, result, skipped, review, apply) {
     { text: "Back to scanning", value: "back", onclick: event => {
       if (!here(event)) return;
       restoreCapture();
-      sheet.foot.querySelector('[data-action="finish"]')?.focus();
+      if (ctx.pending.length) {
+        ctx.counted.focus({preventScroll: true});
+        ctx.counted.scrollIntoView({block: "start"});
+      } else sheet.foot.querySelector('[data-action="finish"]')?.focus();
     } },
     review?.save ? { text: review.label || "Save audit", value: "save-audit", kind: "primary", onclick: event => {
       if (here(event)) review.save();

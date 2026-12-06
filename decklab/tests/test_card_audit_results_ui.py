@@ -136,3 +136,106 @@ class CardAuditResultTests(unittest.TestCase):
           assert(words(ctx).includes('2 counted · 2 expected'));
           assert.equal(writes.length,0);
         """)
+
+    def test_section_count_can_remove_one_duplicate_and_an_earlier_wrong_card_after_finish(self):
+        self.run_js("""
+          const elves = ELVES.proposals[0], wrong = GHALTA.proposals[0];
+          const ctx = open('section', [{...elves,quantity:1}]);
+          count(ctx, wrong, 1); count(ctx, elves, 2); finish(ctx);
+          foot(ctx,'back').click();
+          assert.equal(document.activeElement, ctx.counted);
+          const one = name => pick(ctx, 'Remove one copy of ' + name + ' from this batch');
+          const duplicate = one(elves.name);
+          duplicate.click(); duplicate.click(); // Detached control cannot remove the other copy.
+          same(ctx.pending.map(c => [c.name,c.quantity]), [[wrong.name,1],[elves.name,1]]);
+          one(wrong.name).click(); finish(ctx);
+          assert(words(ctx).includes('1 counted · 1 expected'));
+          assert(words(ctx).includes('No extras'));
+          assert(!words(ctx).includes(wrong.name));
+          same(writes, []);
+        """)
+
+    def test_identical_deck_copies_keep_the_remaining_printing_after_removing_one(self):
+        self.run_js("""
+          const ctx = open('deck', []), elves = {...ELVES.proposals[0],
+            printingSuggestion:{set:'fdn',collector_number:'227',finish:'foil'}};
+          count(ctx, elves, 2);
+          button(ctx.list,'Remove one copy').click();
+          same(ctx.pending.map(c => [c.quantity,c.printingSuggestions]), [[1,[{...elves.printingSuggestion,quantity:1}]]]);
+          same(writes, []);
+        """)
+
+    def test_wrong_section_photo_skipped_earlier_can_be_excluded_without_an_unidentified_copy(self):
+        self.run_js("""
+          const elves = ELVES.proposals[0];
+          const ctx = open('section', [{...elves,quantity:1}]);
+          count(ctx, elves, 1);
+          drawScanResult(ctx, {proposals:[], message:'Read failed'}, 'Photo 2');
+          button(ctx.checks, 'Skip this photo').click(); finish(ctx);
+          assert.equal(ctx.skipped, 1);
+          button(ctx.sheet.body, 'Review skipped photos').click();
+          button(ctx.checks, 'Exclude from this section').click();
+          assert.equal(ctx.skipped, 0); same(ctx.skippedEntries, []); same(ctx.unsure, []);
+          finish(ctx);
+          assert(words(ctx).includes('1 counted · 1 expected'));
+          assert(!words(ctx).includes('photo skipped'));
+          same(writes, []);
+        """)
+
+    def test_skipped_storage_copies_return_with_their_own_photos_until_the_tab_is_hidden(self):
+        self.run_js("""
+          for (const hideTab of [false,true]) {
+            const ctx = open('section', [], {scan:{available:true}});
+            const photos = ['aW1hZ2UtMQ==', 'aW1hZ2UtMg=='];
+            for (const [index, photo] of photos.entries()) {
+              drawScanResult(ctx, {proposals:[],message:'Unreadable'}, 'Photo ' + (index + 1), null, photo);
+            }
+            const [first,second] = ctx.unsure;
+            for (const entry of [first,second]) {
+              const row = ctx.checkList.querySelector('[data-scan-photo="' + entry.id + '"]');
+              button(row,'Skip this photo').click();
+            }
+            assert.equal(ctx.skipped,2); finish(ctx); assert(ctx.auditReview);
+            assert.equal(ctx.reviewPhotos.get(first).photo,photos[0]); assert.equal(ctx.reviewPhotos.get(second).photo,photos[1]);
+            if (hideTab) {
+              document.hidden=true; document.fire('visibilitychange');
+              document.hidden=false; document.fire('visibilitychange');
+              assert.equal(ctx.reviewPhotos.size,0); assert.equal(ctx.skipped,2);
+            }
+            button(ctx.sheet.body,'Review skipped photos').click();
+            assert.equal(ctx.unsure[0],first); assert.equal(ctx.unsure[1],second);
+            for (const [index, entry] of [first,second].entries()) {
+              const row = ctx.checkList.querySelector('[data-scan-photo="' + entry.id + '"]');
+              const photo = row.querySelector('.col-scan-source-photo');
+              if (hideTab) assert(!photo);
+              else assert.equal(photo.querySelector('img').getAttribute('src'),'data:image/jpeg;base64,' + photos[index]);
+              button(row,'Exclude from this section').click();
+              assert(!ctx.reviewPhotos.has(entry)); assert(!ctx.unsure.includes(entry)); same(ctx.pending,[]);
+              if (!hideTab && entry === first) assert.equal(ctx.reviewPhotos.get(second).photo,photos[1]);
+            }
+            finish(ctx); assert.equal(ctx.reviewPhotos.size,0);
+            assert(words(ctx).includes('0 counted · 0 expected')); assert(!words(ctx).includes('photo skipped'));
+            ctx.sheet.close();
+          }
+          same(writes,[]);
+        """)
+
+    def test_skipped_storage_photos_at_the_byte_limit_can_be_reopened_before_finishing(self):
+        self.run_js("""
+          const ctx = open('section', [], {scan:{available:true}});
+          const image = 'A'.repeat(Math.floor(4 * 1024 * 1024 / 3) * 4);
+          let number = 0;
+          while (!ctx.input.disabled && number < 14) {
+            drawScanResult(ctx,{proposals:[],message:'Unreadable'},'Photo ' + (++number),null,image);
+            button(ctx.checks,'Skip this photo').click();
+          }
+          assert(ctx.input.disabled && number > 0 && number < 14);
+          assert.equal(ctx.unsure.length,0); assert.equal(ctx.skipped,number); assert.equal(ctx.reviewPhotos.size,number);
+          const first = ctx.skippedEntries[0], second = ctx.skippedEntries[1];
+          button(ctx.sheet.foot,'Review skipped photos').click();
+          assert(!ctx.auditReview); assert.equal(ctx.unsure[0],first); assert.equal(ctx.unsure[1],second);
+          button(ctx.checkList.querySelector('[data-scan-photo="' + first.id + '"]'),'Exclude from this section').click();
+          assert(!ctx.input.disabled); assert(!ctx.reviewPhotos.has(first)); assert.equal(ctx.reviewPhotos.get(second).photo,image);
+          assert.equal(ctx.unsure.length,number - 1); same(ctx.pending,[]); same(writes,[]);
+          ctx.sheet.close(); assert.equal(ctx.reviewPhotos.size,0);
+        """)

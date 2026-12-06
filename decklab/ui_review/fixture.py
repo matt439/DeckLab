@@ -27,7 +27,7 @@ MEMBER_TEST = "b" * 64
 PAIR_KEY = "d" * 64
 PROFILES = ("matt", "user1", "user2")
 CASES = ("complete", "stale", "failed", "running", "unknown-counts", "library-failed",
-         "scan-missing-set", "scan-set-only", "scan-artwork", "scan-burst-conflict")
+         "scan-missing-set", "scan-set-only", "scan-artwork", "scan-burst-conflict", "scan-mystic")
 FORGE = {"ok": True, "installed": True, "version": "synthetic-review", "error": None, "workers": 1}
 
 
@@ -377,6 +377,8 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
                     return ["FDN • EN"]
                 if case == "scan-artwork":
                     return []
+                if case == "scan-mystic":
+                    return ["Elvish Mystic", "R 0002", "SFT • EN"]
                 return ["Llanowar Elves", "R 0227", "FDN • EN"]
 
             def artwork(_photo):

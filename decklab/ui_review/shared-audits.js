@@ -63,6 +63,7 @@ async function startSyntheticCamera(page, scan, phone = false) {
     const start = OscillatorNode.prototype.start;
     window.auditCueNotes = [];
     window.auditDrawnFrames = 0;
+    window.auditFixtureCard = false;
     OscillatorNode.prototype.start = function (...args) {
       window.auditCueNotes.push(this.frequency.value);
       return start.apply(this, args);
@@ -103,8 +104,9 @@ async function startSyntheticCamera(page, scan, phone = false) {
           context.fillStyle = '#283529'; context.font = '19px sans-serif';
           context.fillText('Creature — Elf Druid', 18, 422);
         }
-        context.fillStyle = '#283529'; context.font = '25px sans-serif'; context.fillText('Llanowar Elves', 20, 36);
-        context.font = '16px sans-serif'; context.fillText('0227', 18, 547);
+        const mystic = portrait && window.auditFixtureCard === 'mystic';
+        context.fillStyle = '#283529'; context.font = '25px sans-serif'; context.fillText(mystic ? 'Elvish Mystic' : 'Llanowar Elves', 20, 36);
+        context.font = '16px sans-serif'; context.fillText(mystic ? '0002' : '0227', 18, 547);
         context.restore();
       }, 65);
       return stream;
@@ -254,8 +256,8 @@ async function checkHandsFreeReview(review, page, scan, profile) {
       await button(camera, 'Stop camera').click();
       const entry = scan.locator('.col-scan-check[data-scan-photo]').filter({hasText: 'Live card 1'});
       await checkFirstFrame(entry);
-      assert(await scan.locator('.col-scan-unsure').evaluate(node => node === document.activeElement),
-        'Stopping with a pending decision should focus the review');
+      assert.equal(await scan.evaluate(node => document.activeElement === node.querySelector('.col-scan-unsure') ? 'review' :
+        document.activeElement.outerHTML.slice(0, 240)), 'review', 'Stopping with a pending decision should focus the review');
       const copies = scan.getByRole('spinbutton', {name: 'Copies of Llanowar Elves', exact: true});
       assert.equal(await copies.inputValue(), '3', 'A suggested edition should still await confirmation');
       await entry.getByRole('button', {name: /Printing details look similar/i}).first().click();
@@ -428,6 +430,131 @@ async function choose(page, card, radio, printing) {
   await row.getByRole('radio', {name: radio, exact: true}).check();
 }
 
+/** Repair a whole-card mistake at the camera and a wrong-section count later in the same unsaved audit. */
+async function checkStorageScanCorrections(review, page, scan) {
+  const viewport = page.viewportSize(), width = viewport.width;
+  const camera = scan.getByRole('region', {name: 'Live camera', exact: true});
+  const undo = camera.getByRole('button', {name: /^Undo last scan/i});
+  const outcome = camera.locator('.col-scan-outcome[data-state="added"]');
+  const countOf = name => scan.getByRole('spinbutton', {name: 'Copies of ' + name, exact: true});
+  const finish = async () => {
+    for (const entry of await scan.getByRole('textbox', {name: /^Counted for/}).all()) {
+      if (!(await entry.inputValue())) await entry.fill('0');
+    }
+    await button(scan, 'Finish audit').click();
+  };
+  const posts = [];
+  const observe = r => {
+    const pathname = new URL(r.url()).pathname;
+    if (r.method() !== 'POST' || pathname === '/api/visit') return;
+    posts.push(pathname === SECTION && r.postDataJSON()?.preview === true ? 'audit preview' : pathname);
+  };
+  page.on('request', observe);
+  const ready = async () => {
+    await page.evaluate(() => { window.auditFixtureCard = false; });
+    await camera.locator('.col-scan-live-status[data-state="ready"]').waitFor();
+  };
+  const present = async (number, marker = 'red') => {
+    await page.evaluate(color => { window.auditFixtureCard = color; }, marker);
+    await camera.locator(`.col-scan-captured[data-source="Live card ${number}"]`).waitFor({state: 'attached'});
+  };
+  const undoLast = async (number, stage) => {
+    assert((await undo.getAttribute('aria-label')).includes('Live card ' + number));
+    await saveAuditImage(page, path.join(review.out, 'undo-' + stage + '-' + width));
+    await tapInView(page, undo);
+    const notice = camera.locator('.col-scan-removal').filter({hasText: `Live card ${number}`});
+    await notice.waitFor();
+    await checkInView(notice);
+    await undo.waitFor({state: 'hidden'});
+  };
+  try {
+    if (width === 393) await page.setViewportSize({width, height: 700});
+    await scan.getByRole('combobox', {name: 'Finish of this stack'}).selectOption('nonfoil');
+    await startSyntheticCamera(page, scan, true);
+    await button(camera, 'Start auto-capture').click();
+    await ready();
+    await present(1);
+    await outcome.filter({hasText: 'Live card 1'}).waitFor();
+    await ready();
+    await holdNextScanResponse(page);
+    await present(2);
+    await page.waitForFunction(() => window.firstBurstAnswer);
+    await undoLast(2, 'processing');
+    await page.evaluate(() => window.releaseScannerResponse());
+    const held = await page.evaluate(() => window.auditDrawnFrames);
+    await page.waitForFunction(serial => window.auditDrawnFrames >= serial + 10, held);
+    assert.equal(posts.filter(pathname => pathname === SCAN).length, 2, 'The card held in view after Undo must stay withdrawn');
+    await ready();
+    await present(3);
+    await outcome.filter({hasText: 'Live card 3'}).waitFor();
+    await undoLast(3, 'counted');
+
+    // The same printing from two sections makes one group of two. Only one belongs here.
+    review.select('user1', 'scan-mystic');
+    for (const number of [4, 5]) {
+      await ready(); await present(number, 'mystic');
+      await outcome.filter({hasText: 'Live card ' + number}).filter({hasText: 'Elvish Mystic'}).waitFor();
+    }
+    review.select('user1');
+    await ready(); await present(6);
+    await outcome.filter({hasText: 'Live card 6'}).waitFor();
+    review.select('user1', 'scan-missing-set');
+    await ready(); await present(7);
+    await camera.locator('.col-scan-live-review').filter({hasText: 'Live card 7'}).waitFor();
+    await button(camera, 'Stop camera').click();
+    const reviewSkipped = button(scan, 'Review skipped photos');
+    const exclude = scan.getByRole('button', {name: 'Exclude Live card 7 from this section', exact: true});
+    if (width === 393) {
+      const skipped = scan.locator('.col-scan-check[data-scan-photo]').filter({hasText: 'Live card 7'});
+      const thumbnail = async () => {
+        const image = skipped.locator('.col-scan-source-photo img');
+        await image.scrollIntoViewIfNeeded();
+        return skipped.locator('.col-scan-source-photo img[src]').evaluate(async img => {
+          await img.decode();
+          const canvas = document.createElement('canvas'); canvas.width = canvas.height = 64;
+          canvas.getContext('2d').drawImage(img, 0, 0, 64, 64);
+          return canvas.toDataURL();
+        });
+      };
+      const evidence = await thumbnail();
+      await button(skipped, 'Skip Live card 7').click();
+      await finish();
+      await reviewSkipped.click();
+      await checkInView(exclude);
+      assert.equal(await thumbnail(), evidence, 'Skipped review must restore the captured image for this copy');
+      await saveAuditImage(page, path.join(review.out, 'review-skipped-' + width));
+    }
+    if (width === 393) await tapInView(page, exclude);
+    else await exclude.tap();
+    await exclude.waitFor({state: 'hidden'});
+    assert.equal(await countOf('Llanowar Elves').inputValue(), '2', 'Exactly the two genuine Llanowar Elves should remain');
+    assert.equal(await countOf('Elvish Mystic').inputValue(), '2');
+    const remove = scan.getByRole('button', {name: /^Remove one copy of Elvish Mystic/i});
+    await remove.scrollIntoViewIfNeeded();
+    await saveAuditImage(page, path.join(review.out, 'remove-one-copy-' + width));
+    await tapInView(page, remove);
+    assert.equal(await countOf('Elvish Mystic').inputValue(), '1');
+    await finish();
+    assert.equal(await reviewSkipped.count(), 0, 'Excluding an unrelated capture must not leave an unknown count');
+    await button(scan, 'Back to scanning').click();
+    await remove.scrollIntoViewIfNeeded(); await tapInView(page, remove);
+    await countOf('Elvish Mystic').waitFor({state: 'detached'});
+    assert.equal(await countOf('Llanowar Elves').inputValue(), '2', 'Deleting an earlier wrong-section printing must preserve the later correct copy');
+    assert.equal(posts.filter(pathname => pathname === SCAN).length, 7);
+    assert.deepEqual(posts.filter(pathname => ![SCAN, SCAN + '/printings', 'audit preview'].includes(pathname)), [],
+      'Corrections in an open audit must not write to storage or inventory');
+    return {presentations: 7, undone: [2, 3], excluded: 7, remainingCopies: 2};
+  } catch (error) {
+    await saveAuditImage(page, path.join(review.out, 'correction-failure-' + width));
+    throw new Error(error.message + '\nScanner: ' + (await scan.innerText()).slice(0, 1600), {cause: error});
+  } finally {
+    await page.evaluate(() => window.releaseScannerResponse?.());
+    page.off('request', observe);
+    review.select('user1');
+    if (width === 393) await page.setViewportSize(viewport);
+  }
+}
+
 async function saveAuditImage(page, filename) {
   if (page.context().browser().browserType().name() !== 'webkit') {
     return page.screenshot({path: filename + '.png', animations: 'disabled'});
@@ -486,11 +613,17 @@ async function auditStorage(review, context, page, viewport) {
   const section = await picker.locator('option').filter({hasText: 'Household box'}).getAttribute('value');
   await picker.selectOption(section);
   await button(page, 'Scan section').click();
+  let corrections;
   if (width < 500 && context.browser().browserType().name() === 'chromium') {
     // Test the scanner on a separate audit, then discard that unsaved count.
     const scan = dialog(page);
     await scan.getByRole('combobox', {name: 'Finish of this stack'}).selectOption('nonfoil');
     await checkHandsFreeReview(review, page, scan, 'user1');
+    await page.goto(review.pageUrl('/#/audit'), {waitUntil: 'domcontentloaded'});
+    await picker.selectOption(section);
+    await button(page, 'Scan section').click();
+    corrections = await checkStorageScanCorrections(review, page, dialog(page));
+    assert.deepEqual((await inventory()).rows, before.rows, 'Correcting scan mistakes changed the household inventory');
     await page.goto(review.pageUrl('/#/audit'), {waitUntil: 'domcontentloaded'});
     await picker.selectOption(section);
     await button(page, 'Scan section').click();
@@ -526,7 +659,7 @@ async function auditStorage(review, context, page, viewport) {
     assert(decisions.some(row => row.key === 'sft|11|nonfoil' && row.choice === 'current'));
     assert(decisions.some(row => row.key === 'fdn|227|nonfoil' && !row.choice), 'An unselected printing was resolved');
   }
-  return {scan: scanResult, selected: ['Llanowar Elves (SFT 1) — scanned 3', 'Synthetic spare Elf (SFT 11) — current 1'],
+  return {scan: scanResult, corrections, selected: ['Llanowar Elves (SFT 1) — scanned 3', 'Synthetic spare Elf (SFT 11) — current 1'],
     reloadedOwnedQuantity: commit ? 4 : null};
 }
 
@@ -590,7 +723,8 @@ async function runSharedAudit(review, viewport) {
     return result;
   } catch (error) {
     await saveAuditImage(page, path.join(review.out, 'failure-' + viewport.width));
-    throw new Error(error.message + '\nVisible controls: ' + (await page.locator('body').innerText()).slice(-1800), {cause: error});
+    throw new Error([error.message, ...result.page_errors.map(e => JSON.stringify(e)),
+      'Visible controls: ' + (await page.locator('body').innerText()).slice(-1800)].join('\n'), {cause: error});
   } finally {
     await context.close();
   }

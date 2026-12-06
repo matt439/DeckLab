@@ -36,11 +36,13 @@ function colScanReadFeedback(ctx, answer, result, source) {
 function colScanFeedback(audit) {
   const captured = el("p", {class: "col-scan-captured", role: "status", "aria-atomic": "true", hidden: true});
   const outcome = el("p", {class: "col-scan-outcome", role: "status", "aria-atomic": "true", hidden: true});
+  const corrections = el("div", {class: "col-scan-live-actions"});
+  const removal = el("p", {class: "col-scan-removal", role: "status", tabindex: "-1", hidden: true});
   const sound = el("input", {type: "checkbox", checked: true});
   sound.checked = true;
   const Audio = window.AudioContext || window.webkitAudioContext;
   let audio = null, captureEnd = 0;
-  const indicators = el("div", {class: "col-scan-indicators"}, captured, outcome);
+  const indicators = el("div", {class: "col-scan-indicators"}, captured, outcome, corrections, removal);
   const test = el("button", {type: "button", class: "btn btn-quiet", text: "Test sound",
     onclick: async () => { await unlock(); cue("added"); }});
   const element = el("div", {class: "col-scan-feedback"}, indicators,
@@ -82,19 +84,29 @@ function colScanFeedback(audit) {
     test.disabled = !sound.checked;
     if (sound.checked) unlock(); else close();
   });
-  return {element, indicators, unlock, ready: () => cue("ready"),
+  return {element, indicators, corrections, unlock, ready: () => cue("ready"),
     capture(label, instruction = "You can move the card.") {
+      removal.hidden = true;
       captured.hidden = false;
       captured.dataset.source = label;
       delete captured.dataset.settled;
       clear(captured).append(el("strong", {text: label + " captured"}), el("span", {class: "col-scan-capture-help", text: ". " + instruction}));
       cue("capture");
     },
+    removed(source, text, focus) {
+      const belongs = label => label === source || label?.startsWith(source + " · ");
+      if (belongs(captured.dataset.source)) captured.hidden = true;
+      if (!outcome.dataset.source || belongs(outcome.dataset.source)) outcome.hidden = true;
+      removal.hidden = false;
+      removal.textContent = text;
+      if (focus) removal.focus({preventScroll: true});
+    },
     result(status, label, source) {
       if (source && (source === captured.dataset.source || captured.dataset.source?.startsWith(source + " · "))) {
         captured.dataset.settled = "true";
       }
       outcome.hidden = false;
+      outcome.dataset.source = source || "";
       outcome.dataset.state = status;
       const action = status === "partial" ? "◐ Partial scan" : status === "confirmed" ? "✓ Printing confirmed" :
         status === "added" ? audit ? (source?.startsWith("Live card ") ? "✓ Last card counted" : "✓ Card counted") : "✓ Staged to add"
@@ -104,4 +116,33 @@ function colScanFeedback(audit) {
     },
     close,
   };
+}
+
+/** Bind the button to the presentation the collector saw, even if OCR finishes out of order. */
+function colScanDrawUndo(ctx) {
+  if (!ctx.feedback?.corrections) return;
+  const capture = ctx.live?.active && ctx.lastCapture;
+  const label = capture && colScanUndoLabel(ctx);
+  let button = ctx.captureUndo;
+  if (button && (!label || button.capture !== capture)) {
+    button.remove();
+    ctx.captureUndo = button = null;
+  }
+  if (!label) return;
+  if (!button) {
+    button = ctx.captureUndo = el("button", {type: "button", class: "btn col-scan-undo",
+      text: "Undo last scan · " + capture.source.replace(/^Live card /, ""), onclick: event => {
+        const control = event.currentTarget;
+        if (capture !== ctx.lastCapture || !colScanControlHere(ctx, control, true)) return;
+        const focused = document.activeElement === control;
+        const name = colScanUndoLabel(ctx);
+        if (colScanUndoCapture(ctx, capture)) {
+          const scope = ctx.audit?.mode === "section" ? "this section count" : ctx.audit ? "this count" : "this batch";
+          ctx.feedback.removed(capture.source, `${name} removed from ${scope}.`, focused && ctx.live?.active && colScanVisible(ctx));
+        }
+      }});
+    button.capture = capture;
+    ctx.feedback.corrections.append(button);
+  }
+  button.setAttribute("aria-label", "Undo last scan · " + label);
 }

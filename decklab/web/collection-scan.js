@@ -247,10 +247,11 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
       : el("p", { class: "box box-warn col-scan-off", text: COL_SCAN_OFF }),
     audit ? [ctx.live?.element, ctx.feedbackSlot, ctx.photoField, ctx.grid?.element, ctx.message, ctx.result, typed]
       : [ctx.photoField, ctx.feedbackSlot, typed, ctx.message, ctx.result, colScanBatchTools(ctx, id)]);
-  ctx.counted = el("div", {},
+  ctx.correctionStatus = el("p", {class: "sub", role: "status", hidden: true});
+  ctx.counted = el("div", {tabindex: "-1"},
     el("h3", { text: audit?.unlisted ? "Unlisted printings counted" : audit ? "Counted cards" : "To add" }),
     audit ? el("p", {class: "sub", text: audit.unlisted ? "Check the finish and number of copies for each printing."
-      : "Check the copies you counted before finishing the audit."}) : null, ctx.list);
+      : "Check the copies you counted before finishing the audit."}) : null, ctx.correctionStatus, ctx.list);
   ctx.countsPanel = el("div", {class: "col-scan-counts"}, ctx.checks, ctx.counted);
   ctx.workspace = el("div", {class: "col-scan-workspace"}, capture, ctx.countsPanel);
   sheet.body.append(ctx.workspace);
@@ -298,8 +299,9 @@ function colScanCaptureOptions(ctx, other) {
     && colScanCanHoldPhoto(ctx, outstanding, reservedPhotoBytes);
   const captureWaitReason = (outstanding, reservedPhotoBytes) => colScanPhotoRoomHint(ctx, outstanding, reservedPhotoBytes);
   return {isCurrent, canScan, canCapture, captureWaitReason, onChange, onStart: onChange, feedback: ctx.feedback, audit: Boolean(ctx.audit),
+    onCapture: source => { colScanRememberCapture(ctx, source); colScanDrawUndo(ctx); },
     onBatchStopped: () => {
-      if (!isCurrent() || !ctx.unsure.length) return false;
+      if (!isCurrent() || (!ctx.unsure.length && !ctx.pending.length)) return false;
       // After a stack, keep every unresolved copy's photo and choices together in the list.
       if (ctx.currentUnsure) {
         ctx.currentUnsure = ctx.resolving = null;
@@ -307,8 +309,9 @@ function colScanCaptureOptions(ctx, other) {
       }
       colScanShowLiveRetry(ctx, null);
       drawScanUnsure(ctx);
-      ctx.checks.focus({preventScroll: true});
-      ctx.checks.scrollIntoView({block: "start"});
+      const section = ctx.unsure.length ? ctx.checks : ctx.counted;
+      section.focus({preventScroll: true});
+      section.scrollIntoView({block: "start"});
       return true;
     },
     interrupted: labels => {
@@ -434,6 +437,8 @@ function drawScanUnsure(ctx) {
   const identity = ctx.nameOnly ? "card" : "printing";
   ctx.checkCurrent.textContent = ctx.currentUnsure ? `The current photo needs a ${identity} choice above. Resolve or skip every photo before ${next}.`
     : `Choose a ${identity}, find it by name or explicitly skip each photo before ${next}.`;
+  if (ctx.audit?.mode === "section") ctx.checkCurrent.textContent +=
+    " Skip saves an unidentified card for review. Exclude a duplicate capture or a card from another section.";
   clear(ctx.checkList);
   for (const entry of ctx.unsure) {
     const current = ctx.currentUnsure === entry;
@@ -451,12 +456,12 @@ function drawScanUnsure(ctx) {
       }});
     ctx.checkList.append(el("li", {class: "col-scan-check", "data-scan-photo": String(entry.id)},
       el("p", {}, el("strong", {text: label}), ": ", entry.message),
-      colScanPhotoPreview(ctx, entry),
+      colScanPhotoActions(ctx, entry),
       !current && colScanCompareChoices(ctx, entry, ctx.reviewPhotos?.get(entry)?.name),
       ...(!current && entry.proposals.length ? [colScanChoices(ctx, entry.proposals, false, entry.proposals, entry)] : []),
       ctx.latestRetry === entry ? null : colScanRetryControls(ctx, entry),
       el("div", {class: "actions"}, find, colScanSkipButton(ctx, entry, true),
-        ctx.audit && !ctx.audit.unlisted ? colScanSkipButton(ctx, entry, false) : null)));
+        ctx.audit && !ctx.audit.unlisted && ctx.audit.mode !== "section" ? colScanSkipButton(ctx, entry, false) : null)));
   }
 }
 
@@ -645,7 +650,7 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null)
     drawScanUnsure(ctx); drawScanFoot(ctx);
     return "review";
   }
-  ctx.last = sure ? addScanCard(ctx, proposals[0], proposals) : null;
+  ctx.last = sure ? addScanCard(ctx, proposals[0], proposals, null, source) : null;
   if (sure && !ctx.last) {
     sure = false;
     unsure = remember(makeEntry(ctx.audit ? "The count is too large. Check the copies counted."
@@ -673,10 +678,10 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null)
   const compare = !ctx.nameOnly && colScanCompareChoices(ctx, unsure, compareName);
   if (compare) ctx.result.append(compare);
   ctx.result.append(el("p", { class: "sub", text: ctx.nameOnly || others.every(p => p.how === "illustration") ? "Choose the card name:" : sure ? "Not that one? Choose the printing instead:" : "Choose its printing:" }),
-    colScanChoices(ctx, others, sure, proposals, unsure));
+    colScanChoices(ctx, others, sure, proposals, unsure, source));
   if (candidates.length > COL_SCAN_CHOICES) {
     const rest = candidates.slice(COL_SCAN_CHOICES).map(colScanProposal);
-    ctx.result.append(otherScanPrintings(() => colScanChoices(ctx, rest, sure, proposals, unsure), ctx.nameOnly ? "Other card names…" : undefined));
+    ctx.result.append(otherScanPrintings(() => colScanChoices(ctx, rest, sure, proposals, unsure, source), ctx.nameOnly ? "Other card names…" : undefined));
   }
   return sure ? "added" : "review";
 }
@@ -790,6 +795,7 @@ function colScanSame(ctx, card) {
 /** A hand-edited total cannot establish which printing was removed. */
 function colScanSetQuantity(card, count, ctx) {
   const removed = card.quantity - count;
+  if (removed > 0 && ctx?.lastCapture?.card === card) ctx.lastCapture = null;
   if (removed > 0 && ctx?.retryCopies?.delete(card)) {
     for (const entry of ctx.reviewPhotos?.keys() || []) if (entry.card === card) colScanClearPhoto(ctx, entry);
     ctx.editors?.get(card)?.querySelector("[data-retry-copies]")?.remove();
@@ -804,7 +810,7 @@ function colScanSetQuantity(card, count, ctx) {
 
 /** Put a card on the pending list (one more copy when that printing, finish, condition and language is there),
  * with choices (the printings offered with it) as its printing choices. */
-function addScanCard(ctx, p, choices = [p], replaced = null) {
+function addScanCard(ctx, p, choices = [p], replaced = null, source = "") {
   const kept = ctx.defaults || {};
   const finish = !p.explicitFinish && kept.finish && Array.isArray(p.finishes) && p.finishes.includes(kept.finish) ? kept.finish : p.finish || "nonfoil";
   const card = ctx.nameOnly ? { name: p.canonical_name || p.name, quantity: 1 } :
@@ -827,6 +833,7 @@ function addScanCard(ctx, p, choices = [p], replaced = null) {
   }
   const counted = same || card;
   if (ctx.nameOnly) countDeckScanPrinting(counted, p.printingSuggestion, 1);
+  colScanBindCapture(ctx, source, counted, p.printingSuggestion);
   drawScanPending(ctx);
   return counted;
 }
@@ -840,6 +847,7 @@ function colScanJoin(ctx, card) {
   colScanAddChoices(same, card.choices);
   ctx.pending.splice(ctx.pending.indexOf(card), 1);
   if (ctx.last === card) ctx.last = same;
+  if (ctx.lastCapture?.card === card) ctx.lastCapture.card = same;
   drawScanPending(ctx);
   return true;
 }
@@ -987,29 +995,7 @@ function drawScanPending(ctx) {
         "language unrecorded";
       identity = `${colScanLabel(card)}, ${card.condition || "condition unrecorded"}, ${language}`;
     }
-    const qty = el("input", { type: "number", class: "col-qty-input", inputmode: "numeric", min: 1, max: ctx.audit ? Number.MAX_SAFE_INTEGER : 999, step: 1,
-      value: String(card.quantity), "aria-label": `Copies of ${identity}`,
-      onchange: () => {
-        if (!colScanControlHere(ctx, qty)) return;
-        const count = Number(qty.value);
-        if (colScanCount(ctx, count) && count !== card.quantity) {
-          colScanSetQuantity(card, count, ctx);
-          if (ctx.nameOnly && ctx.last === card) { ctx.last = null; clear(ctx.result); }
-        }
-        qty.value = String(card.quantity); updateScanCount(ctx);
-      } });
-    const remove = el("button", { type: "button", class: "btn btn-quiet", text: "Take out",
-      "aria-label": `Take ${identity} off the list`, "data-scan-editor": "remove",
-      onclick: event => {
-        if (ctx.busy || !colScanHere(ctx) || !ctx.list.contains(event.currentTarget)
-            || (ctx.audit && !colScanControlHere(ctx, event.currentTarget))) return;
-        const index = ctx.pending.indexOf(card), focused = document.activeElement === event.currentTarget;
-        for (const entry of ctx.retryCopies?.get(card) || []) colScanClearPhoto(ctx, entry);
-        ctx.pending.splice(index, 1);
-        if (ctx.last === card) ctx.last = null;
-        drawScanPending(ctx);
-        if (focused) colScanFocusEditor(ctx, ctx.pending[Math.min(index, ctx.pending.length - 1)], "remove");
-      } });
+    const {qty, remove} = colScanCountControls(ctx, card, identity);
     if (ctx.nameOnly) {
       const recorded = (card.printingSuggestions || []).map(p => `${p.quantity} × ${colPrinting(p)}`);
       const row = el("li", { class: "col-scan-line" }, el("div", {class: "col-scan-what"}, card.name,
@@ -1054,6 +1040,7 @@ function drawScanPending(ctx) {
 
 /** A quantity edit fires change on blur. Keep the pressed button mounted until its click. */
 function updateScanCount(ctx) {
+  colScanDrawUndo(ctx);
   const cards = ctx.pending.reduce((n, c) => n + c.quantity, 0);
   const capturing = ctx.live?.active || ctx.grid?.active;
   if (ctx.downloadBatch) {
@@ -1086,6 +1073,9 @@ function drawScanFoot(ctx) {
   const cards = updateScanCount(ctx);
   const capturing = ctx.live?.active || ctx.grid?.active;
   sheetActions(ctx.sheet, [{ text: "Cancel", value: "cancel", onclick: () => ctx.sheet.dismiss() },
+    ctx.audit?.mode === "section" && ctx.skippedEntries?.length && !ctx.live?.active && !ctx.grid?.running ?
+      { text: "Review skipped photos", value: "skipped", disabled: ctx.busy || ctx.picking || ctx.unsure.length >= COL_SCAN_UNSURE_MAX,
+        onclick: event => { if (colScanControlHere(ctx, event.currentTarget)) cardAuditReviewSkipped(ctx); } } : null,
     !capturing && (ctx.audit || cards || ctx.unsure.length) ? { text: ctx.audit?.unlisted ? "Use these printings"
       : ctx.audit ? "Finish audit" : cards ? `Review ${plural(cards, "card")}` : "Review",
       kind: "primary", value: ctx.audit ? "finish" : "review",
@@ -1116,7 +1106,7 @@ function reviewScan(ctx) {
     ctx.checks.focus(); return null;
   }
   if (ctx.audit) {
-    colScanClearPhoto(ctx);
+    if (ctx.audit.mode !== "section" || !ctx.skippedEntries?.length) colScanClearPhoto(ctx);
     if (ctx.nameRequest === ctx.seq) {
       ctx.seq++; ctx.lookingUpName = false;
       clear(ctx.message);

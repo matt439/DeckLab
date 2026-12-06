@@ -205,7 +205,7 @@ function colLiveRelease(stream) {
 }
 
 /** The page owns each accepted still. Keep permission requests, streams and callbacks local to this sheet. */
-function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, captureError, interrupted, submit, onStart, onChange, onBatchStopped, feedback,
+function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, captureError, interrupted, submit, onStart, onChange, onCapture, onBatchStopped, feedback,
   retry = null, borrowed = null, captureText = "Capture card"}) {
   const start = el("button", {type: "button", class: "btn", text: "Start live camera"});
   const end = el("button", {type: "button", class: "btn", hidden: true, text: "Stop camera"});
@@ -275,6 +275,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     document.removeEventListener("visibilitychange", session.visibility);
     releaseCamera(session);
     const remaining = session.queue.map(item => item.label);
+    for (const item of session.queue) item.cancelEncoding();
     session.queue.length = 0;
     start.hidden = false; camera.disabled = false;
     if (remaining.length) {
@@ -374,26 +375,42 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     finishing(run);
   }
 
+  /** An explicitly withdrawn presentation frees its slot immediately. Keep the detector
+   * latched so the same physical card still in the guide cannot reappear as a new copy. */
+  function withdraw(source) {
+    const session = run;
+    if (!session || !here()) return false;
+    const index = session.queue.findIndex(item => item.label === source);
+    if (index < 0) return false;
+    const [item] = session.queue.splice(index, 1);
+    item.cancelEncoding();
+    onChange?.(); // Abort an in-flight request once its presentation has left the queue.
+    if (session.draining && session.queue.length) finishing(session);
+    else say();
+    return true;
+  }
+
   async function readQueue(session) {
     if (session.reading) return;
     session.reading = true;
     const valid = () => current(session);
     try {
       while (valid() && session.queue.length && !session.pause?.deferReads) {
-        const {label, images} = session.queue[0];
-        const [best, alternate] = await images;
-        if (!valid()) return;
+        const item = session.queue[0], label = item.label;
+        const ownsRead = () => valid() && session.queue[0] === item;
+        const [best, alternate] = await item.images;
+        if (!ownsRead()) continue;
         if (best || alternate) {
           try {
-            const result = await submit(best || alternate, valid, label, best ? alternate : null);
-            if (result === "failed" && valid()) interrupted([label]);
+            const result = await submit(best || alternate, ownsRead, label, best ? alternate : null);
+            if (result === "failed" && ownsRead()) interrupted([label]);
           } catch (_) {
             // A reader can fail after staging its result. The owner checks whether
             // this presentation already settled before adding a review entry.
-            if (valid()) interrupted([label]);
+            if (ownsRead()) interrupted([label]);
           }
         } else captureError(label, "The camera image could not be encoded. Identify this card or scan it again.");
-        if (!valid()) return;
+        if (!ownsRead()) continue;
         session.queue.shift();
         if (session.draining && session.queue.length) finishing(session);
         else say();
@@ -410,10 +427,13 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     const label = retry ? (footer ? "Collector close-up" : "Card retry") : "Live card " + (++presentation);
     const {best, alternate} = encodePresentation(session);
     const item = {label, bytes: COL_SCAN_IMAGE_CHARS * (alternate ? 2 : 1), reviewBytes: COL_SCAN_IMAGE_CHARS};
-    item.images = Promise.all([best, alternate]).then(images => {
-      item.bytes = (images[0]?.length || 0) + (images[1]?.length || 0);
-      item.reviewBytes = Math.max(images[0]?.length || 0, images[1]?.length || 0);
-      return images;
+    item.images = new Promise(resolve => {
+      item.cancelEncoding = () => resolve([]);
+      Promise.all([best, alternate]).then(images => {
+        item.bytes = (images[0]?.length || 0) + (images[1]?.length || 0);
+        item.reviewBytes = Math.max(images[0]?.length || 0, images[1]?.length || 0);
+        resolve(images);
+      });
     });
     session.queue.push(item);
     session.lastCapture = performance.now();
@@ -421,6 +441,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     camera.disabled = shutter.disabled = true;
     guide.dataset.state = "captured";
     snap.hidden = false;
+    onCapture?.(label);
     feedback.capture(label);
     say(retry ? label + " captured." : label + " captured. Move it aside for the next card.");
     readQueue(session);
@@ -656,7 +677,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     });
   }
 
-  return {element: root, previewSlot, start: begin, stop, pauseForRetry, finishQueued() {
+  return {element: root, previewSlot, start: begin, stop, withdraw, pauseForRetry, finishQueued() {
     if (!run?.queue.length || !here()) return false;
     finishCamera("Camera stopped.");
     return true;

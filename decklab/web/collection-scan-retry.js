@@ -1,6 +1,62 @@
 /* Retry one physical audit copy. Only observed text and the counted row stay in the open sheet. */
 "use strict";
 
+/** Only the most recent physical presentation owns the camera's Undo button. Results may arrive later. */
+function colScanRememberCapture(ctx, source) {
+  ctx.lastCapture = {source, card: null, printing: null};
+}
+
+function colScanBindCapture(ctx, source, card, printing) {
+  if (ctx.lastCapture && ctx.lastCapture.source === source) {
+    ctx.lastCapture.card = card;
+    ctx.lastCapture.printing = printing || null;
+  }
+}
+
+function colScanUndoLabel(ctx) {
+  const capture = ctx.lastCapture;
+  if (!capture || (capture.card && !ctx.pending.includes(capture.card))) return "";
+  const entry = ctx.unsure.find(e => e.source === capture.source) || ctx.skippedEntries?.find(e => e.source === capture.source);
+  return [capture.source, capture.card?.name || entry?.footer?.name].filter(Boolean).join(" · ");
+}
+
+function colScanDropUnresolved(ctx, entry, keepPhoto = false) {
+  ctx.unsure.splice(ctx.unsure.indexOf(entry), 1);
+  if (!keepPhoto) colScanClearPhoto(ctx, entry);
+  if (ctx.currentUnsure === entry) { ctx.currentUnsure = null; clear(ctx.result); }
+  if (ctx.resolving === entry) {
+    ctx.seq++; ctx.lookingUpName = false; ctx.resolving = null;
+    ctx.name.value = "";
+  }
+  if (ctx.latestRetry === entry) colScanShowLiveRetry(ctx, null);
+}
+
+function colScanUndoCapture(ctx, capture) {
+  if (!capture || ctx.lastCapture !== capture || !colScanVisible(ctx) || ctx.sheet.body.hidden ||
+      ctx.picking || ctx.retryOpening || ctx.cameraReview) return false;
+  const {source, card, printing} = capture;
+  const waiting = ctx.unsure.find(e => e.source === source);
+  const skipped = ctx.skippedEntries?.find(e => e.source === source);
+  const counted = card && ctx.pending.includes(card);
+  const withdrawn = ctx.live?.withdraw?.(source);
+  if (!waiting && !skipped && !counted && !withdrawn) return false;
+  ctx.lastCapture = null;
+  if (waiting) colScanDropUnresolved(ctx, waiting);
+  if (skipped) {
+    colScanClearPhoto(ctx, skipped);
+    ctx.skippedEntries.splice(ctx.skippedEntries.indexOf(skipped), 1);
+    ctx.skipped = ctx.skippedEntries.length;
+  }
+  if (counted) {
+    const retry = ctx.retryCopies?.get(card)?.find(e => e.source === source);
+    colScanForgetCopy(ctx, retry);
+    if (ctx.last === card) { ctx.last = null; clear(ctx.result); }
+    takeScanCard(ctx, card, printing);
+  }
+  drawScanUnsure(ctx); drawScanFoot(ctx);
+  return true;
+}
+
 function colScanFooterEvidence(answer, knownName) {
   const read = answer.read;
   const verified = deckScanPrintingSuggestion(read, answer.proposals || []);
@@ -120,7 +176,8 @@ function colScanShowLiveRetry(ctx, entry = ctx.latestRetry) {
         }});
     } else ctx.liveRetryNode = el("div", {class: "col-scan-live-retry"}, el("strong", {text: colScanRetryLabel(visible)}),
       colScanRetryControls(ctx, visible));
-    ctx.feedback.indicators.append(ctx.liveRetryNode);
+    if (live) ctx.feedback.corrections.insertBefore(ctx.liveRetryNode, ctx.feedback.corrections.firstChild);
+    else ctx.feedback.indicators.append(ctx.liveRetryNode);
   }
 }
 
@@ -137,7 +194,7 @@ async function colScanOpenCameraReview(ctx, entry) {
   const name = ctx.reviewPhotos?.get(entry)?.name || entry.footer?.name || entry.card?.name;
   const heading = el("h3", {tabindex: "-1", text: colScanRetryLabel(entry)});
   const panel = review.panel = el("section", {class: "col-scan-card-review", "aria-label": "Check captured card"},
-    heading, colScanPhotoPreview(ctx, entry, true));
+    heading, colScanPhotoActions(ctx, entry, true));
   ctx.workspace.parentNode.insertBefore(panel, ctx.workspace);
   ctx.workspace.hidden = true;
   ctx.sheet.dialog.classList.add("col-scan-reviewing");
@@ -173,7 +230,7 @@ async function colScanOpenCameraReview(ctx, entry) {
   }
   if (entry.card) panel.append(colScanKeepCount(ctx, entry));
   else panel.append(el("div", {class: "actions"}, colScanSkipButton(ctx, entry, true),
-    ctx.audit ? colScanSkipButton(ctx, entry, false) : null));
+    ctx.audit && ctx.audit.mode !== "section" ? colScanSkipButton(ctx, entry, false) : null));
   drawScanFoot(ctx);
   heading.focus();
   ctx.sheet.body.scrollTop = 0;
@@ -203,29 +260,34 @@ function colScanLeaveCameraReview(ctx, focus = true) {
   }
 }
 
+/** Keep the section decision next to its source photo, above even a long list of printings. */
+function colScanPhotoActions(ctx, entry, focused = false) {
+  const photo = colScanPhotoPreview(ctx, entry, focused);
+  return ctx.audit?.mode === "section" ? el("div", {class: "col-scan-photo-actions"}, photo,
+    colScanSkipButton(ctx, entry, false)) : photo;
+}
+
 function colScanSkipButton(ctx, entry, revisit) {
   const reference = entry.source || `photo ${entry.id}`;
+  const section = ctx.audit?.mode === "section";
+  const exclude = section ? "Exclude from this section" : "Empty or duplicate photo";
   return el("button", {type: "button", class: "btn btn-quiet", disabled: ctx.busy,
-    text: revisit ? "Skip this photo" : "Empty or duplicate photo",
-    "aria-label": revisit ? `Skip ${reference}` : `Exclude ${reference} as an empty or duplicate photo`, onclick: event => {
+    text: revisit ? "Skip this photo" : exclude,
+    "aria-label": revisit ? `Skip ${reference}` : section ? `Exclude ${reference} from this section`
+      : `Exclude ${reference} as an empty or duplicate photo`, onclick: event => {
       if (!colScanControlHere(ctx, event.currentTarget) || !ctx.unsure.includes(entry)) return;
       const focused = document.activeElement === event.currentTarget;
-      colScanClearPhoto(ctx, entry);
-      ctx.unsure.splice(ctx.unsure.indexOf(entry), 1);
+      colScanDropUnresolved(ctx, entry, section && revisit);
       if (ctx.audit && revisit) {
         (ctx.skippedEntries ||= []).push(entry);
         ctx.skipped = ctx.skippedEntries.length;
-      }
-      if (ctx.currentUnsure === entry) { ctx.currentUnsure = null; clear(ctx.result); }
-      if (ctx.resolving === entry) {
-        ctx.seq++; ctx.lookingUpName = false; ctx.resolving = null;
-        ctx.name.value = "";
-      }
+      } else if (ctx.lastCapture?.source === entry.source) ctx.lastCapture = null;
       drawScanUnsure(ctx); drawScanFoot(ctx);
       colScanSay(ctx, "info", ctx.audit && revisit ? `Skipped ${reference}. Identify it in review before saving the audit.` :
-        `Skipped ${reference}. No card was added for it.`);
+        section ? `Excluded ${reference} from this section count.` : `Skipped ${reference}. No card was added for it.`);
       if (ctx.cameraReview?.entry === entry) {
-        ctx.feedback.result("skipped", reference, reference);
+        if (revisit) ctx.feedback.result("skipped", reference, reference);
+        else ctx.feedback.removed(reference, `Excluded ${reference} from ${section ? "this section count" : "this batch"}.`, false);
         colScanLeaveCameraReview(ctx);
       }
       else if (focused) (ctx.unsure.length ? ctx.checks : ctx.name).focus();
@@ -364,6 +426,7 @@ async function retryAuditPhoto(ctx, entry, footerOnly) {
         countDeckScanPrinting(card, entry.printing, -1);
         countDeckScanPrinting(card, printing, 1);
         entry.printing = printing;
+        colScanBindCapture(ctx, source, card, printing);
         if (printing.finish) colScanForgetCopy(ctx, entry);
       }
       ctx.currentUnsure = ctx.resolving = null;

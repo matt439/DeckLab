@@ -1,6 +1,53 @@
 /* Physical printing evidence and per-copy printing corrections during a card audit. */
 "use strict";
 
+/** Corrections edit only this grouped count in the open batch. */
+function colScanCountControls(ctx, card, identity) {
+  function removeCopies(event, all) {
+    const button = event.currentTarget, index = ctx.pending.indexOf(card);
+    if (index < 0 || ctx.busy || !colScanHere(ctx) || !ctx.list.contains(button) ||
+        (ctx.audit && !colScanControlHere(ctx, button)) || (all && (!more.open || card.quantity < 2))) return;
+    const focused = document.activeElement === button, removed = all ? card.quantity : 1;
+    colScanSetQuantity(card, card.quantity - removed, ctx);
+    if (!card.quantity) ctx.pending.splice(index, 1);
+    if (ctx.last === card) { ctx.last = null; clear(ctx.result); }
+    drawScanPending(ctx);
+    const from = ctx.audit?.mode === "section" ? "this section count" : "this batch";
+    ctx.correctionStatus.textContent = `Removed ${plural(removed, "copy", "copies")} of ${identity} from ${from}.`;
+    ctx.correctionStatus.hidden = false;
+    if (focused) {
+      if (card.quantity) colScanFocusEditor(ctx, card, "remove");
+      else ctx.counted.focus({preventScroll: true});
+    }
+  }
+  const one = el("button", {type: "button", class: "btn", text: "Remove one copy",
+    "aria-label": `Remove one copy of ${identity} from this batch`, "data-scan-editor": "remove",
+    onclick: event => removeCopies(event, false)});
+  const all = el("button", {type: "button", class: "btn btn-quiet", onclick: event => removeCopies(event, true)});
+  const more = el("details", {class: "col-scan-more-actions"}, el("summary", {text: "More actions",
+    "aria-label": `More actions for ${identity}`}), all);
+  function syncBulk() {
+    more.hidden = card.quantity < 2;
+    if (more.hidden) more.open = false;
+    all.textContent = `Remove all ${num(card.quantity)} copies`;
+    all.setAttribute("aria-label", `Remove all ${num(card.quantity)} copies of ${identity} from this batch`);
+  }
+  syncBulk();
+  const qty = el("input", {type: "number", class: "col-qty-input", inputmode: "numeric", min: 1,
+    max: ctx.audit ? Number.MAX_SAFE_INTEGER : 999, step: 1, value: String(card.quantity), "aria-label": `Copies of ${identity}`,
+    onchange: () => {
+      if (!colScanControlHere(ctx, qty)) return;
+      const count = Number(qty.value);
+      if (colScanCount(ctx, count) && count !== card.quantity) {
+        colScanSetQuantity(card, count, ctx);
+        if (ctx.nameOnly && ctx.last === card) { ctx.last = null; clear(ctx.result); }
+        syncBulk();
+      }
+      qty.value = String(card.quantity); updateScanCount(ctx);
+    }});
+  return {qty, remove: [one, more]};
+}
+
 function colScanStrong(printing) {
   return printing?.how === "name and number" || printing?.how === "art and number";
 }
@@ -91,6 +138,7 @@ function colScanCorrectName(ctx, card, proposal, source, printings, retry = null
     countDeckScanPrinting(card, recorded, -1);
     recorded = {set, collector_number: number, finish};
     countDeckScanPrinting(card, recorded, 1);
+    colScanBindCapture(ctx, source, card, recorded);
     colScanForgetCopy(ctx, retry);
     ctx.lastLabel = card.name + " · " + set.toUpperCase() + " " + number + " · " + COL_FINISH_WORDS[finish];
     drawScanPending(ctx);
@@ -124,6 +172,7 @@ function colScanCorrectName(ctx, card, proposal, source, printings, retry = null
     if (retry) colScanHoldPhoto(ctx, entry, null, null, retry);
     colScanForgetCopy(ctx, retry);
     takeScanCard(ctx, card, recorded); ctx.last = null;
+    colScanBindCapture(ctx, source, null, null);
     ctx.unsure.push(entry); ctx.currentUnsure = ctx.resolving = entry;
     colScanShowLiveRetry(ctx, entry);
     clear(ctx.result).append(colScanChoices(ctx, entry.proposals, false, entry.proposals, entry));
@@ -190,7 +239,7 @@ function countDeckScanPrinting(card, printing, change) {
 
 /** Buttons for printings: each adds its card (replacing the one just added, when instead), with choices (the
  * printings offered, these by default) as its pending row's printing choices. */
-function colScanChoices(ctx, printings, instead, choices = printings, unsure = null) {
+function colScanChoices(ctx, printings, instead, choices = printings, unsure = null, source = "") {
   const seq = ctx.seq, replaced = ctx.last;
   const options = sectionScanChoices(ctx, printings);
   const group = el("div", { class: "col-scan-choices", role: "group", "aria-label": ctx.nameOnly ? "Card names" : "Printings" }, options.map((p) =>
@@ -208,7 +257,7 @@ function colScanChoices(ctx, printings, instead, choices = printings, unsure = n
         if (ctx.last !== replaced || !ctx.pending.includes(replaced)) return;
       }
       const current = unsure ? ctx.currentUnsure === unsure : true;
-      const selected = addScanCard(ctx, p, choices, instead ? replaced : null);
+      const selected = addScanCard(ctx, p, choices, instead ? replaced : null, unsure?.source || source);
       if (!selected) return;
       if (current) {ctx.last = selected; clear(ctx.result);}
       if (unsure) {

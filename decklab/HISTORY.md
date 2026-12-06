@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Correct one mistaken scan (2026-12-06)
+
+**Undo last scan** removes the numbered live capture, including while the server is reading it. If you notice a mistake later, **Remove one copy** corrects a counted group, and **Exclude from this section** drops an unresolved storage capture. The rest of the unsaved batch stays available. [Physical audit guide](README.md#scan-to-audit-a-deck-or-storage-section)
+
 ## Scan a stack while earlier cards are being read (2026-12-06)
 
 Hands-free capture chooses up to two distinct frames from each presentation using detail in the title and collector text. Both frames belong to one physical copy. After the capture cue, remove the card and wait for **Ready for the next card** before presenting another copy, including an identical one.

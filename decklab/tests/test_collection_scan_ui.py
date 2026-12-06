@@ -115,7 +115,8 @@ class CollectionScanUiTests(unittest.TestCase):
           await lookUp(again, 'Llanowar Elves');
           again.result.querySelector('button').click();
           same(exact(again.pending), [['Llanowar Elves','fdn','227','foil',3]]);
-          button(again.sheet.body, 'Take out').click();
+          again.list.querySelector('.col-scan-more-actions').open = true;
+          button(again.sheet.body, 'Remove all 3 copies').click();
           foot(again, 'finish').click();
           same(results[1], []);
           const stale = openStorageAuditUnlisted(settings);
@@ -155,7 +156,7 @@ class CollectionScanUiTests(unittest.TestCase):
           const changePage = (page) => { const p = pages(); p.value = String(page); p.fire('change'); };
           assert.equal(pages().value, '2');
           assert.equal(ctx.list.querySelectorAll('.col-scan-line').length, 2);
-          const oldRemove = pick(ctx, 'Take Card 50 off the list');
+          const oldRemove = pick(ctx, 'Remove one copy of Card 50 from this batch');
           changePage(0);
           assert.equal(document.activeElement, pages());
           oldRemove.click();  // A control from the previous page cannot edit its copy.
@@ -537,7 +538,7 @@ class CollectionScanUiTests(unittest.TestCase):
           let resolve;
           pickPrinting = () => new Promise((r) => { resolve = r; });
           button(ctx.list, 'Other printings…').click();                // the M19 row's
-          button(ctx.list, 'Take out').click();                         // ... taken out while it's open
+          button(ctx.list, 'Remove one copy').click();                   // ... taken out while it's open
           resolve({set: 'fdn', number: '227', finish: 'nonfoil', finish_choices: ['nonfoil']}); await flush();
           // It isn't joined to the FDN row, and no other row goes.
           same(ctx.pending.map((c) => [c.name, c.set, c.quantity]),
