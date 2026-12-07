@@ -21,6 +21,21 @@ class AuditCaptureTests(unittest.TestCase):
         """
         scan_ui.CollectionScanUiTests.run_js(self, live_ui.CAMERA + fixture + scenario)
 
+    def test_storage_tray_explains_how_to_replace_a_wrong_card(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target, mode:'section'});
+          addScanCard(ctx, ELVES.proposals[0]);
+          await start(ctx); ctx.trayButton.click(); await flush();
+          const tray = ctx.cameraReview.panel;
+          button(tray, 'Remove one copy').click();
+          assert.equal(ctx.pending.length, 0);
+          assert(tray.textContent.includes('use the name field with the camera stopped'));
+          assert(tray.textContent.includes('Choose the matching printing.'));
+          foot(ctx, 'camera').click();
+          clickText(ctx.live.element, 'Stop camera'); await flush();
+          assert(colScanControlHere(ctx, ctx.name));
+        """)
+
     def test_correct_finish_of_an_earlier_identified_deck_copy(self):
         self.run_js("""
           const name = 'Llanowar Elves', ctx = openAuditScan({...target, mode:'deck',scan:{available:true}});
@@ -66,7 +81,6 @@ class AuditCaptureTests(unittest.TestCase):
           ctx.stackFinish.value='foil'; drawScanResult(ctx,answer,'Photo 3');
           const [regular,foil] = ctx.pending, from = ctx.editors.get(regular);
           assert(from.querySelector('.col-scan-what').textContent.includes('Non-foil'));
-          assert(ctx.counted.textContent.includes('Remove one copy, type the correct name above and choose its printing.'));
           const editions = from.querySelector('[aria-label="Printing for every copy in this row"]');
           assert(editions.querySelector('[data-scan-editor="printing"]')); assert(editions.querySelector('[data-scan-editor="other"]'));
           from.querySelector('[data-scan-editor="copy-finish"]').click();

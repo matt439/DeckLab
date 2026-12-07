@@ -1,4 +1,4 @@
-"""The primary Audit destination uses own-space targets and bypasses collection intake."""
+"""The Scan tab routes own-space checks and collection intake to their respective reviews."""
 import json
 import subprocess
 import unittest
@@ -67,7 +67,7 @@ class AuditPageTests(unittest.TestCase):
           as('user1', {...MAY.user1, audit_spaces: []}); location.hash = '#/audit'; calls.length = 0;
           await showCardAudits(routeToken);
           assert.equal(calls.length,0); assert(!main.querySelector('select'));
-          assert(main.textContent.includes('audit access'));
+          assert(main.textContent.includes('scanning access'));
         """)
 
     def test_second_home_account_sees_both_targets_and_no_import_undo(self):
@@ -84,9 +84,80 @@ class AuditPageTests(unittest.TestCase):
           assert(canAuditCollection('home') && !canAuditCollection('user2'));
           assert.equal(main.querySelector('select[aria-label="Deck box"]').value, 'casual/box');
           assert.equal(main.querySelector('select[aria-label="Storage section"]').value, 'white');
+          assert(!main.querySelector('.scan-intake'));
           assert(!main.querySelector('a[href="#/activity?kind=scans"]'));
           button(main, 'Scan section').click();
           assert.equal(location.hash, '#/collection?view=map&scan-section=white');
+        """)
+
+    def test_saved_differences_retry_is_visible_without_opening_a_picker(self):
+        self.run_js("""
+          as('user1', MAY.user1); location.hash = '#/audit';
+          let deckReads = 0, storageReads = 0, release;
+          api = async path => {
+            if (path === '/api/decks') { deckReads++; return {decks:[]}; }
+            assert.equal(path, '/api/collection/storage-map');
+            if (++storageReads === 1) throw Error('Storage unavailable');
+            return new Promise(resolve => { release = resolve; });
+          };
+          await showCardAudits(routeToken);
+          const failure = main.querySelector('[role="alert"]');
+          assert(failure && !failure.closest('details'));
+          assert(failure.textContent.includes("Couldn't load storage sections and saved differences"));
+          button(failure, 'Try again').click();
+          assert(!failure.isConnected);
+          assert(main.textContent.includes('Loading storage sections and saved differences'));
+          release({space:'home', can_audit:true, sections:[{...white, audit:{mismatch_rows:1, expected:5, observed:4}}]});
+          await flush();
+          assert.equal(deckReads, 1); assert.equal(storageReads, 2);
+          const saved = main.querySelector('a[href="#/collection?view=map&review-section=white"]');
+          assert(saved && !saved.closest('details') && saved.textContent.includes(white.label));
+          assert.equal(main.querySelector('select[aria-label="Storage section"]').value, 'white');
+          assert(!main.querySelector('[role="alert"]'));
+        """)
+
+    def test_scan_tab_opens_one_new_batch_only_for_the_requested_own_editable_space(self):
+        self.run_js("""
+          const opened = [];
+          history.replaceState = (_, __, hash) => { location.hash = hash; };
+          globalThis.openCardScan = (cv, audit, pending) => opened.push([cv.space, audit, pending]);
+          api = async path => path === '/api/decks' ? {decks:[]} :
+            {space:'user2', editable:true, ready:true, rows:[], sections:[]};
+          as('user2', MAY.user2);
+          location.hash = '#/audit';
+          await showCardAudits(routeToken);
+          const link = main.querySelector('.scan-intake');
+          assert.equal(link.getAttribute('href'), '#/collection?open=scan&space=user2');
+          location.hash = link.getAttribute('href');
+          await showCollection(parseHash().params, routeToken); flushTimers();
+          same(opened, [['user2', null, []]]);
+          assert.equal(location.hash, '#/collection?space=user2');
+          await showCollection(parseHash().params, routeToken); flushTimers();
+          assert.equal(opened.length, 1);
+          as('user2', {...MAY.user2, audit_spaces:[]});
+          await showCardAudits(routeToken);
+          assert(main.querySelector('.scan-intake')); assert(!main.querySelector('select'));
+          for (const [id, may, hash] of [
+            ['user1', MAY.user1, '#/collection?open=scan'],
+            ['user2', MAY.user2, '#/collection?open=scan&space=home'],
+            ['user2', MAY.user2, '#/collection?open=scan&space=unknown'],
+          ]) {
+            as(id, may); location.hash = hash; await showCollection(parseHash().params, routeToken); flushTimers();
+            assert.equal(opened.length, 1); assert(main.textContent.includes('editing access'));
+          }
+          as('user2', MAY.user2);
+          api = async () => ({space:'user2', editable:false, ready:true, rows:[]});
+          location.hash = '#/collection?open=scan&space=user2';
+          await showCollection(parseHash().params, routeToken); flushTimers();
+          assert.equal(opened.length, 1, 'A read-only collection answer cannot open the scanner');
+          let finish;
+          api = () => new Promise(resolve => {finish = resolve;});
+          location.hash = '#/collection?open=scan&space=user2';
+          const loading = showCollection(parseHash().params, routeToken);
+          as('user1', MAY.user1);
+          finish({space:'user2', editable:true, cards:[]}); await loading; flushTimers();
+          assert.equal(opened.length, 1);
+          assert(!main.querySelector('.collection-page'), 'Discard the previous collector’s result after a switch');
         """)
 
     def test_saved_differences_open_the_fresh_section_review_without_starting_a_scan(self):

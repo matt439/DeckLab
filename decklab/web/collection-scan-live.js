@@ -204,11 +204,11 @@ function colLiveRelease(stream) {
 function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, captureError, interrupted, submit, onStart, onChange, onCapture, onBatchStopped, feedback,
   retry = null, borrowed = null, captureText = "Capture card"}) {
   const start = el("button", {type: "button", class: "btn", text: "Start live camera"});
-  const end = el("button", {type: "button", class: "btn", hidden: true, text: "Stop camera"});
+  const end = el("button", {type: "button", class: "btn col-scan-stop", hidden: true, text: "Stop camera"});
   const footer = retry === "footer";
-  const shutter = el("button", {type: "button", class: "btn btn-primary", hidden: true,
+  const shutter = el("button", {type: "button", class: "btn btn-primary col-scan-shutter", hidden: true,
     text: captureText});
-  const autoCapture = el("button", {type: "button", class: "btn", text: "Start auto-capture", hidden: true});
+  const autoCapture = el("button", {type: "button", class: "btn col-scan-auto", text: "Start auto-capture", hidden: true});
   const camera = el("select", {}, el("option", {value: "", text: "Automatic camera"}));
   const picker = el("label", {class: "field", hidden: true}, el("span", {text: "Camera"}), camera);
   const cardPosition = el("select", {}, el("option", {value: "auto", text: "Fit camera frame"}),
@@ -223,10 +223,14 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   const placement = el("p", {class: "sub", hidden: true});
   const status = el("p", {class: "col-scan-live-status", role: "status", "aria-atomic": "true"});
   const previewSlot = el("div", {class: "col-scan-camera-preview"}, preview);
-  const controls = el("div", {class: "actions col-scan-camera-controls"}, shutter, autoCapture, end);
+  const settings = el("button", {type: "button", class: "btn col-scan-camera-settings",
+    text: "Settings", "aria-label": "Camera settings", "aria-expanded": "false"});
+  const back = el("button", {type: "button", class: "btn col-scan-settings-back", text: "Back to camera", hidden: true});
+  const settingsPanel = el("div", {class: "col-scan-camera-preferences"}, back, placement, picker, positionField);
+  const controls = el("div", {class: "actions col-scan-camera-controls"}, shutter, autoCapture, settings, end);
   const cameraView = el("div", {class: "col-scan-camera-view"}, status, previewSlot, controls);
   const root = el("section", {class: "col-scan-live", "aria-label": "Live camera"},
-    start, cameraView, placement, picker, positionField);
+    start, cameraView, settingsPanel);
   const devices = navigator.mediaDevices;
   let run = null, presentation = 0;
   const here = () => root.isConnected && !document.hidden && isCurrent();
@@ -239,13 +243,14 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     const progress = count && !retry && !run.draining ? " 1 processing" + (count > 1 ? ` · ${count - 1} queued.` : ".") : "";
     if (status.textContent !== words + progress) status.textContent = words + progress;
   }
-  const manualHint = "Manual capture. Tap Capture card for each card, or clear the outline and choose Start auto-capture.";
+  const manualHint = "Manual capture. Tap Capture card, or clear the guide to start auto-capture.";
   const autoHint = "Auto-capture is on. Hold one card still in the outline.";
   const unsupported = window.isSecureContext === false
     ? "Live camera needs HTTPS or localhost. You can still take a photo."
     : !devices?.getUserMedia ? "Live camera is unavailable in this browser. You can still take a photo." : "";
 
   function releaseCamera(session) {
+    closeSettings(false);
     session.track?.removeEventListener("ended", session.ended);
     if (!session.usingBorrowed) colLiveRelease(session.stream);
     session.stream = null;
@@ -259,6 +264,30 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     end.hidden = shutter.hidden = preview.hidden = autoCapture.hidden = picker.hidden = true;
     placement.hidden = positionField.hidden = true;
   }
+
+  function closeSettings(focus = true) {
+    if (back.hidden) return false;
+    back.hidden = true;
+    root.classList.remove("col-scan-show-settings");
+    cameraView.inert = false;
+    settings.setAttribute("aria-expanded", "false");
+    // Rotation can return to the wide layout, where the settings are already inline.
+    if (focus) (settings.checkVisibility?.() === false ? end : settings).focus({preventScroll: true});
+    return true;
+  }
+  settings.addEventListener("click", () => {
+    if (!run?.playing || !here()) return;
+    run.detector?.interrupt();
+    run.detectionState = null; run.best = run.second = null;
+    cameraView.inert = true;
+    settings.setAttribute("aria-expanded", "true");
+    root.classList.add("col-scan-show-settings");
+    back.hidden = false; back.focus({preventScroll: true});
+  });
+  back.addEventListener("click", () => closeSettings());
+  settingsPanel.addEventListener("keydown", event => {
+    if (event.key === "Escape" && closeSettings()) { event.preventDefault(); event.stopPropagation(); }
+  });
 
   function stop(reason = "Camera stopped.", finished) {
     const session = run;
@@ -372,6 +401,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     run.returnFocus = root.contains(document.activeElement);
     releaseCamera(run);
     finishing(run);
+    onChange?.();
   }
 
   /** An explicitly withdrawn presentation frees its slot immediately. Keep the detector
@@ -411,6 +441,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         } else captureError(label, "The camera image could not be encoded. Identify this card or scan it again.");
         if (!ownsRead()) continue;
         session.queue.shift();
+        onChange?.();
         if (session.draining && session.queue.length) finishing(session);
         else say();
       }
@@ -456,6 +487,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     if (!here()) { stop(); return; }
     if (!session.playing || session.draining) return;
     if (session.track.readyState === "ended") { session.ended(); return; }
+    camera.disabled = session.reading;
+    if (!back.hidden) return;
     if (!frameReady(session)) {
       // A stalled or muted stream cannot prove that the card was removed.
       session.detector?.interrupt();
@@ -478,7 +511,6 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       say("Waiting for a new camera frame. If the preview stays frozen, restart the camera.");
       return;
     }
-    camera.disabled = session.reading;
     autoCapture.disabled = !session.detector && !canScan();
     try {
       const crop = geometry(session);
@@ -518,11 +550,11 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       guide.dataset.state = ready ? "ready" : state === "clear" ? "captured" : state;
       if (ready) snap.hidden = true;
       say(state === "clear" ? (performance.now() - session.lastCapture < 2000
-        ? "Move the card out. When ready, show the next card."
-        : "Tap Capture next card for a new copy. If the camera moved, clear the guide over your play surface, then stop and start auto-capture.")
+        ? "Move the card out."
+        : "Move the card out. Already swapped? Tap Capture next card.")
         : state === "calibrate" ? "Guide changed. Clear the guide over your play surface, then tap Use empty guide to resume auto-capture."
         : state === "steady" ? "Hold still for auto-capture."
-          : ready ? "Ready for the next card. Hold it in the guide for auto-capture."
+          : ready ? "Ready for the next card."
             : "Guide clear. Getting ready for the next card.", guide.dataset.state);
       if (session.signalReady && ready) {
         session.signalReady = false;
@@ -681,11 +713,16 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     });
   }
 
-  return {element: root, previewSlot, start: begin, stop, withdraw, pauseForRetry, finishQueued() {
+  return {element: root, previewSlot, settingsPanel, start: begin, stop, closeSettings, withdraw, pauseForRetry, finishQueued() {
     if (!run?.queue.length || !here()) return false;
     finishCamera("Camera stopped.");
     return true;
   }, refresh: () => { start.disabled = Boolean(unsupported) || !canScan(); },
+    waiting(lastSettled) {
+      const queue = run?.queue;
+      return queue?.length ? queue.length - Number(queue[0].label === lastSettled) : 0;
+    },
+    get canReview() { return Boolean(run?.playing && !run.draining); },
     get active() { return Boolean(run); }, get draining() { return Boolean(run?.draining); }};
 }
 

@@ -420,6 +420,12 @@ function canEditSpace(space) {
   return !may || (may.spaces || []).includes(space || HOME_SPACE);
 }
 
+/** Scan-to-add starts in the signed-in collector's own inventory. */
+function canScanNewCopies(space = ownSpace(), profile = state.profile, may = state.may) {
+  return Boolean(profile?.id) && space === (profile.space || HOME_SPACE)
+    && (may || deriveMay(profile)).spaces?.includes(space) === true;
+}
+
 /** Packing always uses the signed-in collector's own editable space. */
 function canPackCollection(space = ownSpace()) {
   return Boolean(state.profile?.id) && space === ownSpace() && canEditSpace(space);
@@ -476,8 +482,9 @@ Pages refine the tab title with their subject (setTitle). */
 const ROUTES = [
   { path: "library", label: "Decks", h1: "Decks", title: "Decks", icon: "decks", nav: "main" },
   { path: "collection", label: "Collection", h1: "Collection", title: "Collection", icon: "collection", nav: "main" },
-  { path: "audit", label: "Audit", h1: "Audit cards", title: "Audit cards", icon: "scan", nav: "main",
-    visible: (profile, may) => canAuditCollection(profile?.space || HOME_SPACE, profile, may) },
+  { path: "audit", label: "Scan", h1: "Scan", title: "Scan", icon: "scan", nav: "main",
+    visible: (profile, may) => canAuditCollection(profile?.space || HOME_SPACE, profile, may)
+      || canScanNewCopies(profile?.space || HOME_SPACE, profile, may) },
   { path: "shopping", label: "Shopping", h1: "Shopping", title: "Shopping", icon: "shopping", nav: "main",
     visible: profile => Boolean(profile) },
   { path: "wishlist", label: "Wishlist", h1: "Wishlist", title: "Wishlist", icon: "wishlist", nav: "more", task: "Manage cards and kit" },
