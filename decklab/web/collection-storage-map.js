@@ -378,14 +378,14 @@ function scanStorageMapSection(ctx, trigger) {
   const data = ctx.data;
   const current = () => storageMapCheckHere(ctx, trigger) && ctx.data === data;
   const rows = data.rows.map(row => ({ ...row, manual: row.key.startsWith("token-") }));
-  const instructions = ["Check each loose card's printing and finish against the card in your hand.",
-    "Set basic lands aside. Deck Lab does not track how many are loose."];
-  if (rows.some(row => row.manual)) instructions.push("Count printed token cards by hand, checking both faces of each physical card.");
-  if (rows.some(row => row.estimated)) instructions.push("Some expected counts are estimates because the printing held elsewhere is uncertain.");
+  const instructions = "Check each printing and finish. Set basic lands aside."
+    + (rows.some(row => row.manual) ? " Count tokens by hand." : "");
+  const tips = ["Deck Lab does not track loose basic land quantities."];
+  if (rows.some(row => row.estimated)) tips.push("Some counts are estimates because the printing held elsewhere is uncertain.");
   const review = data.ready && storageMapCanAudit(ctx.cv, data) && data.expect
     ? (observations, capture) => reviewStorageMapScan(ctx, data, observations, capture) : null;
   startCardAudit({ title: [data.section.container, data.section.place, data.section.label].filter((part, index, all) =>
-    part && all.indexOf(part) === index).join(" · "), instructions: instructions.join(" "), mode: "section",
+    part && all.indexOf(part) === index).join(" · "), instructions, tips, mode: "section",
     space: data.space, scan: data.scan, excludedNames: data.excluded_names, rows, current, review });
 }
 

@@ -11,26 +11,23 @@ function showCardAudits(token) {
     root.append(el("p", { class: "empty", text: "Choose a profile with scanning access to this collection." }));
     return afterRender();
   }
-  const current = () => root.isConnected && profile === state.profile && hash === location.hash &&
+  const current = () => root.isConnected && profile === state.profile && space === ownSpace() && hash === location.hash &&
     token === routeToken && canAuditCollection(space);
   const targets = el("div", { class: "audit-targets" });
   const savedDifferences = el("div", {});
   root.append(targets);
   const decks = audit && auditTargetPicker(targets, {
-    task: "Check a deck box", label: "Deck box", button: "Scan deck", help: "Compare the cards in a built deck with its box record.",
+    task: "Check a deck box", icon: "decks", loading: "deck box choices",
     empty: "No built deck boxes are available to audit.", path: "/api/decks",
-    choices: data => (data.decks || []).filter(libBoxDeckScope).map(deck => ({ label: deck.title, value: deck.id }))
-      .sort((a, b) => a.label.localeCompare(b.label)),
-    address: id => boxCheckAddress(id, true, true),
+    choices: data => (data.decks || []).filter(libBoxDeckScope).sort((a, b) => a.title.localeCompare(b.title))
+      .map(deck => el("a", { class: "audit-target-link", href: boxCheckAddress(deck.id, true, true) },
+        el("span", { class: "audit-target-name", text: deck.title }), libColours(deck)?.pips(20))),
   }, current);
   const storage = audit && auditTargetPicker(targets, {
-    task: "Check a storage section", label: "Storage section", button: "Scan section", help: "Count loose cards by printing and finish.",
+    task: "Check a storage section", icon: "collection", loading: "storage sections and saved differences",
     empty: "No storage sections are available to audit.", path: colPath(COL_STORAGE_MAP_API, space),
-    statusHost: savedDifferences, statusLabel: "storage sections and saved differences",
-    choices: data => auditStorageSections(data, space).filter(row => row.auditable !== false).map(row => ({
-      label: [`${auditSectionName(row)} (${storageMapCount(row.quantity)})`, storageAuditNeedsReview(row.audit) && "Saved differences"]
-        .filter(Boolean).join(" · "), value: row.id,
-    })),
+    statusHost: savedDifferences,
+    choices: data => auditStorageChoices(auditStorageSections(data, space), space),
     followUp: data => {
       const saved = auditStorageSections(data, space).filter(row => storageAuditNeedsReview(row.audit));
       if (saved.length) savedDifferences.append(el("section", { class: "audit-saved" }, el("h2", { text: "Saved differences" }),
@@ -39,14 +36,11 @@ function showCardAudits(token) {
           text: `Review ${auditSectionName(row)}`,
         }))))));
     },
-    address: id => colHash(space, "map") + "&" + new URLSearchParams({ "scan-section": id }),
   }, current);
   root.append(savedDifferences);
   if (intake) {
-    targets.append(el("a", { class: "scan-task scan-intake", href: colHash(space, "find", { open: "scan" }),
-      "aria-labelledby": "scan-intake-title", "aria-describedby": "scan-intake-help" },
-      el("strong", { id: "scan-intake-title", text: "Add new copies" }),
-      el("span", { id: "scan-intake-help", class: "sub", text: "Review newly acquired cards, then add them to your collection." })));
+    targets.append(el("a", { class: "scan-task scan-intake", href: colHash(space, "find", { open: "scan" }) },
+      shellIcon("scan"), el("strong", { text: "Add new copies" })));
     root.append(el("p", {}, el("a", { href: "#/activity?kind=scans", text: "Review or undo a scan-to-add batch" })));
   }
   afterRender();
@@ -61,20 +55,42 @@ function auditSectionName(row) {
   return [...new Set([row.container, row.place, row.label].filter(Boolean))].join(" · ");
 }
 
+function auditStorageChoices(sections, space) {
+  const groups = new Map();
+  for (const row of sections) {
+    if (row.auditable === false) continue;
+    const parts = [...new Set([row.container, row.place].filter(part => part && part !== row.label))];
+    const key = JSON.stringify(parts);
+    if (!groups.has(key)) groups.set(key, el("div", { class: "audit-target-group" },
+      parts.length ? el("h2", { text: parts.join(" · ") }) : null));
+    const count = storageMapCount(row.quantity), review = storageAuditNeedsReview(row.audit) && "Saved differences";
+    groups.get(key).append(el("a", { class: "audit-target-link", "data-colour": row.colour,
+      href: colHash(space, "map") + "&" + new URLSearchParams({ "scan-section": row.id }),
+      "aria-label": [auditSectionName(row), count, review].filter(Boolean).join(", ") },
+      el("span", { class: "col-map-swatch", "aria-hidden": true }),
+      el("span", { class: "audit-target-name" }, row.label,
+        review ? el("small", { class: "col-map-needs-review", text: review }) : null),
+      el("span", { class: "col-map-section-count", text: count })));
+  }
+  return [...groups.values()];
+}
+
 async function auditTargetPicker(parent, spec, current) {
-  const content = el("div", { "aria-live": "polite" });
-  const status = spec.statusHost || content, label = spec.statusLabel || spec.label.toLowerCase() + " choices";
+  const content = el("div", { class: "audit-choices", onclick: event => {
+    if (!current()) event.preventDefault();
+  } });
+  const status = spec.statusHost || content;
   const section = el("details", { class: "scan-task" },
-    el("summary", {}, el("strong", { text: spec.task }), el("span", { class: "sub", text: spec.help })), content);
+    el("summary", {}, shellIcon(spec.icon), el("strong", { text: spec.task })), content);
   parent.append(section);
   async function refresh() {
     if (!current()) return;
-    clear(status).append(loadingBox(`Loading ${label}…`, { small: true }));
+    clear(status).append(loadingBox(`Loading ${spec.loading}…`, { small: true }));
     let data;
     try {
       data = await api(spec.path);
     } catch (error) {
-      if (current()) clear(status).append(errorBox(`Couldn't load ${label}`, error, refresh, null));
+      if (current()) clear(status).append(errorBox(`Couldn't load ${spec.loading}`, error, refresh, null));
       return;
     }
     if (!current()) return;
@@ -82,19 +98,7 @@ async function auditTargetPicker(parent, spec, current) {
     clear(status);
     spec.followUp?.(data);
     if (data.message) content.append(el("p", { class: "box box-info", text: data.message }));
-    if (!choices.length) {
-      content.append(el("p", { text: spec.empty }));
-      return;
-    }
-    const select = el("select", { "aria-label": spec.label }, el("option", { value: "", text: `Choose a ${spec.label.toLowerCase()}…` }),
-      choices.map(({ value, label }) => el("option", { value, text: label })));
-    select.value = choices.length === 1 ? choices[0].value : "";
-    const button = el("button", { type: "button", class: "btn btn-primary", text: spec.button, disabled: !select.value,
-      onclick: () => {
-        if (current() && button.isConnected && choices.some(item => item.value === select.value)) location.hash = spec.address(select.value);
-      } });
-    select.addEventListener("change", () => { button.disabled = !select.value; });
-    content.append(el("div", { class: "audit-choice" }, select, button));
+    content.append(...(choices.length ? choices : [el("p", { text: spec.empty })]));
   }
   return refresh();
 }

@@ -150,6 +150,7 @@ function openStorageAuditUnlisted({ space, rows, excludedNames, initial = [], cu
 
 function openCardScan(cv, audit, pending, scanStartedAt) {
   const viewer = state.profile, token = routeToken, route = location.hash, space = audit ? audit.space : cv.space;
+  const physicalAudit = audit && !audit.unlisted;
   const current = audit ? () => state.profile === viewer && routeToken === token && location.hash === route && audit.current()
     : () => colActive(cv) && cv.profile === viewer.id && cv.space === space && cv.editable && !cv.unsupported && !cv.busy;
   const sheet = colOpenSheet(audit ? audit.title : "Scan new cards to add", { wide: true,
@@ -225,9 +226,9 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
         if (colScanControlHere(ctx, event.currentTarget, true)) colScanOpenCameraReview(ctx);
       }});
     ctx.feedback.corrections.append(ctx.trayButton);
-    ctx.captureIntro = el("p", { text: "For a photo, fill the frame with one upright card and keep the set and number at the bottom in focus." });
-    ctx.photoField = el("label", { class: "field col-file-field", for: ctx.input.id },
-      el("span", { text: "Take a photo of a card" }), ctx.input);
+    ctx.captureIntro = el("p", { text: "Fill the frame with one upright card. Keep the set and number at the bottom in focus." });
+    ctx.photoField = el("label", { class: physicalAudit ? "btn col-audit-photo" : "field col-file-field", for: ctx.input.id },
+      el("span", {}, "Take a photo", el("span", {class: physicalAudit ? "sr-only" : null, text: " of a card"})), ctx.input);
     ctx.captureHint = el("p", {class: "sub col-scan-tally", hidden: true});
     ctx.feedback.indicators.insertBefore(ctx.captureHint, ctx.feedback.indicators.firstChild);
     ctx.live = colScanLive(colScanCaptureOptions(ctx, "grid"));
@@ -250,17 +251,26 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
     el("label", { class: "field", for: ctx.name.id }, el("span", { text: ctx.reads ? "Or type a card's name" : "Type a card's name" }), ctx.name),
     el("button", { type: "button", class: "btn", text: ctx.nameOnly ? "Find card" : "Find its printings",
       onclick: event => findScanName(ctx, event.currentTarget) }));
-  ctx.purpose = audit ? el("p", {text: audit.instructions}) : el("div", {class: "box box-warn"},
+  ctx.purpose = audit ? el("p", {}, audit.instructions, audit.notice ? " " + audit.notice : "") : el("div", {class: "box box-warn"},
       el("p", {text: `Saving this batch increases quantities in ${colWhose(space)}, including printings you already own.`}),
       el("button", {type: "button", class: "btn", text: "Audit cards already recorded", onclick: event => {
         if (colScanControlHere(ctx, event.currentTarget) && !ctx.live?.active && !ctx.grid?.active)
           sheet.discardScanThen(() => { location.hash = "#/audit"; });
       }}));
-  const capture = el("div", {class: "col-scan-inputs"}, ctx.purpose, sectionStackFinishField(ctx),
-    audit?.unlisted ? null : ctx.reads ? ctx.captureIntro
-      : el("p", { class: "box box-warn col-scan-off", text: COL_SCAN_OFF }),
-    audit ? [ctx.live?.element, ctx.feedbackSlot, ctx.photoField, ctx.grid?.element, ctx.message, ctx.result, typed]
-      : [ctx.live?.element, ctx.photoField, ctx.feedbackSlot, typed, ctx.message, ctx.result, colScanBatchTools(ctx, id)]);
+  const unavailable = !audit?.unlisted && !ctx.reads ? el("p", {class: "box box-warn col-scan-off", text: COL_SCAN_OFF}) : null;
+  let inputs;
+  if (physicalAudit) {
+    const sound = ctx.feedback?.soundControls, tips = audit.tips || [];
+    ctx.auditTips = (ctx.reads || tips.length) ? el("details", {class: "col-audit-tips"},
+      el("summary", {text: sound ? "Sound and scanning tips" : "Scanning tips"}),
+      sound, ctx.captureIntro, tips.map(text => el("p", {text}))) : null;
+    inputs = [sectionStackFinishField(ctx), ctx.reads ? el("div", {class: "col-audit-camera-actions"}, ctx.live.element, ctx.photoField) : null,
+      ctx.feedbackSlot, ctx.reads ? colScanBatchTools(ctx, id) : null, ctx.message, ctx.result, typed, ctx.auditTips];
+  } else {
+    inputs = [ctx.captureIntro, ctx.live?.element, ctx.photoField, ctx.feedbackSlot, typed, ctx.message, ctx.result,
+      audit ? null : colScanBatchTools(ctx, id)];
+  }
+  const capture = el("div", {class: "col-scan-inputs"}, ctx.purpose, unavailable, inputs);
   ctx.correctionStatus = el("p", {class: "sub", role: "status", hidden: true});
   ctx.counted = el("div", {tabindex: "-1"},
     el("h3", { text: audit?.unlisted ? "Unlisted printings counted" : audit ? "Counted cards" : "To add" }),
@@ -369,6 +379,12 @@ function colScanPhotoDisabled(ctx) {
   ctx.live.element.hidden = Boolean(grid);
   ctx.grid.element.hidden = Boolean(live);
   ctx.purpose.hidden = Boolean(live || grid);
+  if (ctx.auditTips) {
+    ctx.auditTips.hidden = Boolean(live || grid);
+    const sound = ctx.feedback.soundControls, parent = live || grid ? ctx.feedback.element : ctx.auditTips;
+    if (sound && sound.parentNode !== parent) parent.append(sound);
+    ctx.batchToggle.hidden = Boolean(live);
+  }
   const host = live ? ctx.live.settingsPanel : grid ? ctx.grid.element : ctx.feedbackSlot;
   if (ctx.feedback.element.parentNode !== host) host.append(ctx.feedback.element);
   const indicators = ctx.feedback.indicators;
@@ -384,13 +400,13 @@ function colScanPhotoDisabled(ctx) {
 
 /** Batch capture remains in view until the collector stops the camera or finishes the current image. */
 function colScanBatchTools(ctx, id) {
-  ctx.downloadBatch = el("button", {type: "button", class: "btn btn-quiet", text: "Download pending batch", hidden: true,
+  ctx.downloadBatch = ctx.audit ? null : el("button", {type: "button", class: "btn btn-quiet", text: "Download pending batch", hidden: true,
     onclick: event => {
       if (colScanControlHere(ctx, event.currentTarget)) downloadScanBatch(ctx);
     }});
   ctx.batchPanel = el("div", {id: id("batch"), class: "col-scan-batch-panel", hidden: true},
-    ctx.grid?.element, colScanDefaults(ctx, id), ctx.downloadBatch);
-  ctx.batchToggle = el("button", {type: "button", class: "btn btn-quiet", text: "Batch tools",
+    ctx.grid?.element, ctx.audit ? null : colScanDefaults(ctx, id), ctx.downloadBatch);
+  ctx.batchToggle = el("button", {type: "button", class: "btn btn-quiet", text: ctx.audit ? "Grid or scanner images" : "Batch tools",
     "aria-expanded": "false", "aria-controls": ctx.batchPanel.id, onclick: event => {
       if (!colScanControlHere(ctx, event.currentTarget) || ctx.live?.active || ctx.grid?.active) return;
       ctx.batchPanel.hidden = !ctx.batchPanel.hidden;
@@ -988,6 +1004,7 @@ function drawScanPending(ctx) {
     return;
   }
   ctx.pendingRedraw = false;
+  ctx.counted.classList.toggle("col-audit-empty", Boolean(ctx.audit?.mode && !ctx.pending.length));
   clear(ctx.list);
   ctx.editors = new Map();
   const names = new Map();

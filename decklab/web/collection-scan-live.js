@@ -201,9 +201,9 @@ function colLiveRelease(stream) {
 }
 
 /** The page owns each accepted still. Keep permission requests, streams and callbacks local to this sheet. */
-function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, captureError, interrupted, submit, onStart, onChange, onCapture, onBatchStopped, feedback,
+function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, captureError, interrupted, submit, onStart, onChange, onCapture, onBatchStopped, feedback, audit,
   retry = null, borrowed = null, captureText = "Capture card"}) {
-  const start = el("button", {type: "button", class: "btn", text: "Start live camera"});
+  const start = el("button", {type: "button", class: audit ? "btn btn-primary" : "btn", text: "Start live camera"});
   const end = el("button", {type: "button", class: "btn col-scan-stop", hidden: true, text: "Stop camera"});
   const footer = retry === "footer";
   const shutter = el("button", {type: "button", class: "btn btn-primary col-scan-shutter", hidden: true,

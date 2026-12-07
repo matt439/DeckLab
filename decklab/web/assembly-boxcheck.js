@@ -126,8 +126,9 @@ function startBoxSectionScan(section, rows, { space, deckTitle, scan, current, u
     ? { key: String(index), name: packBoxRowWords(physical), manual: true, quantity: physical.quantity }
     : { name: physical.name, quantity: physical.quantity });
   return startCardAudit({ title: `Scan ${label}`, deckTitle, space, mode: "deck", scan, rows: auditRows, current,
-    instructions: `Count only ${label.toLowerCase()} cards. Set tokens aside. Use card names and quantities.`
-      + (auditRows.some(row => row.manual) ? " Enter counts for marked physical placeholders below, separately from the scanned cards." : ""),
+    instructions: `Count only ${label.toLowerCase()} cards. Set tokens aside.`
+      + (auditRows.some(row => row.manual) ? " Count marked placeholders by hand." : ""),
+    tips: ["The box check compares card names and quantities."],
     persistence: "Use this count for the section. After counting the box, choose Review scan findings to keep the current or scanned value for each difference.",
     review({ scanned, manualCounts, skipped }, capture) {
       if (skipped) return { message: "Identify the skipped photos to use this count." };

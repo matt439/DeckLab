@@ -85,6 +85,7 @@ class DeckOptionalReviewTests(unittest.TestCase):
           const ctx = audit('deck'), files = Array.from({length:100}, (_,i)=>({...file,name:'card-'+i+'.jpg'}));
           let reads = 0;
           apiWrite = async () => ++reads === 1 ? vision : nameRead;
+          button(ctx.sheet.body,'Grid or scanner images').click();
           await loadGridImage(ctx.grid, files);
           gridAction(ctx.grid,'Scan selected files'); await flush(3000);
           const row = ctx.pending[0], unidentified = ctx.unsure[0];
