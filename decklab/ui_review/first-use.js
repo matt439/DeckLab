@@ -48,8 +48,26 @@ async function verifyScannedImport(review, context, page) {
   const rowsPath = '/api/collection/rows?space=home';
   const before = await review.readFixture(context, rowsPath);
   if (context.browser().browserType().name() === 'chromium') {
-    const batch = await openIntake(page, 'Scan new copies');
-    await batch.getByRole('button', {name: 'Batch tools', exact: true}).click();
+    await page.getByRole('link', {name: 'Scan', exact: true}).click();
+    const add = page.getByRole('link', {name: 'Add new copies', exact: true});
+    const originalSize = page.viewportSize();
+    for (const [width, height] of [[320, 568], [393, 852]]) {
+      await page.setViewportSize({width, height});
+      await add.waitFor();
+      const tabbar = await page.locator('#tabbar').boundingBox();
+      for (const task of [page.locator('summary').filter({hasText:'Check a deck box'}),
+                          page.locator('summary').filter({hasText:'Check a storage section'}), add]) {
+        const box = await task.boundingBox();
+        assert(box && box.height >= 44 && box.y >= 0 && box.y + box.height <= tabbar.y,
+          'All three Scan tasks should fit above the tab bar at ' + width);
+      }
+      await page.screenshot({path:path.join(review.out, 'scan-tasks-' + width + '.png'), animations:'disabled'});
+    }
+    await page.setViewportSize(originalSize);
+    await add.click();
+    const batch = page.locator('dialog[open]').last();
+    await batch.getByRole('button', {name: 'Start live camera', exact: true}).waitFor();
+    assert.equal(await batch.getByRole('button', {name: 'Batch tools', exact: true}).getAttribute('aria-expanded'), 'false');
     await checkHandsFreeReview(review, page, batch, 'matt');
     await page.reload({waitUntil:'domcontentloaded'});
     assert.equal((await review.readFixture(context, rowsPath)).sha256, before.sha256);
@@ -95,7 +113,7 @@ async function verifyScannedImport(review, context, page) {
   assert(await duplicate.getByRole('button', {name: 'Add 1 copy to collection', exact: true}).isDisabled());
   await duplicate.getByRole('button', {name: 'Open audits', exact: true}).click();
   await duplicate.getByRole('button', {name: 'Discard batch', exact: true}).click();
-  await page.getByRole('heading', {name: 'Audit cards', level: 1, exact: true}).waitFor();
+  await page.getByRole('heading', {name: 'Scan', level: 1, exact: true}).waitFor();
   assert.equal((await review.readFixture(context, rowsPath)).sha256, after.sha256);
   return after.sha256;
 }
@@ -240,7 +258,7 @@ run('first-use', async review => {
             assert.equal(await batch.getAttribute('aria-expanded'),'false');
             const live = sheet.getByRole('button',{name:'Start live camera',exact:true});
             const files=sheet.getByLabel('Choose grid or scanner images',{exact:true});
-            assert(!await live.isVisible() && !await files.isVisible());
+            assert(await live.isVisible() && !await files.isVisible());
             await page.screenshot({path:path.join(review.out,`scan-${width}-${theme}.png`),fullPage:false});
             await batch.click();
             await live.waitFor();

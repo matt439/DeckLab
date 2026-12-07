@@ -45,6 +45,7 @@ function colScanFeedback(audit, onResult) {
   sound.checked = true;
   const Audio = window.AudioContext || window.webkitAudioContext;
   let audio = null, captureEnd = 0;
+  let outcomeCard = null;
   const indicators = el("div", {class: "col-scan-indicators"}, captured, resultRow, corrections, removal);
   const test = el("button", {type: "button", class: "btn btn-quiet", text: "Test sound",
     onclick: async () => { await unlock(); cue("added"); }});
@@ -107,11 +108,18 @@ function colScanFeedback(audit, onResult) {
       removal.textContent = text;
       if (focus) removal.focus({preventScroll: true});
     },
+    clearCounted(card, source) {
+      if (outcome.hidden || card !== outcomeCard || (source && source !== outcome.dataset.source)) return;
+      if (captured.dataset.source === outcome.dataset.source) captured.hidden = true;
+      outcome.hidden = true; outcomeCard = null;
+      onResult?.();
+    },
     result(status, label, source, card, printing) {
       if (source && (source === captured.dataset.source || captured.dataset.source?.startsWith(source + " · "))) {
         captured.dataset.settled = "true";
       }
       outcome.hidden = false;
+      outcomeCard = card;
       outcome.dataset.source = source || "";
       outcome.dataset.state = status;
       const action = status === "partial" ? "◐ Partial scan" : status === "confirmed" ? "✓ Printing confirmed" :

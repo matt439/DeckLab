@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Scan new cards, deck boxes and storage sections (2026-12-07)
+
+The **Scan** tab opens deck box and storage section checks. Collectors can also choose **Add new copies** and start the live camera directly. The phone view keeps the card guide clear and places capture, undo and review within reach. Open **Review** to check an earlier copy or correct a counted row. **Back to camera** continues the same batch. [Scanning a stack](README.md#scan-a-stack-or-binder-page) · [Physical audits](README.md#scan-to-audit-a-deck-or-storage-section)
+
 ## Correct a single scanned card’s finish (2026-12-06)
 
 Deck and storage audits now let you mark one identified copy foil or non-foil directly beside its numbered result. Earlier copies can be corrected under **Counted cards**. Both paths preserve the total and carry the corrected finish into the normal audit review. [Physical audit guide](README.md#scan-to-audit-a-deck-or-storage-section)

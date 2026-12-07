@@ -646,6 +646,31 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert(ctx.live.element.textContent.includes('Manual capture.'));
         """)
 
+    def test_camera_settings_keep_the_current_read_and_pause_new_presentations(self):
+        self.run_js(r"""
+          const ctx = openScanSheet(draw());
+          let finishRead;
+          apiWrite = () => new Promise(resolve => { finishRead = resolve; });
+          await start(ctx);
+          await frames(card, 8);
+          assert.equal(encoded.length, 1);
+          const settings = ctx.live.element.querySelector('.col-scan-camera-settings');
+          settings.click();
+          assert(ctx.live.element.querySelector('.col-scan-camera-view').inert);
+          await frames(mat, 6);
+          finishRead(ELVES); await flush(); await frames(card, 8);
+          assert.equal(ctx.pending[0].quantity, 1);
+          assert.equal(encoded.length, 1);
+          assert.equal(hardware.track.stops, 0);
+          clickText(ctx.live.settingsPanel, 'Back to camera');
+          assert.equal(document.activeElement, settings);
+          await frames(card, 8);
+          assert.equal(encoded.length, 1, 'Returning from settings cannot recount the card still in view');
+          apiWrite = async () => ELVES;
+          await frames(mat, 8); await frames(card, 8);
+          assert.equal(ctx.pending[0].quantity, 2);
+        """)
+
     def test_stop_brings_every_unresolved_photo_and_its_choices_into_review(self):
         self.run_js(r"""
           for (const stopWhileProcessing of [false, true]) {

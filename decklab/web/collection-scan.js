@@ -201,6 +201,9 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
   ctx.checkCurrent = el("p", { class: "sub" });
   ctx.checks = el("section", { class: "col-scan-unsure", tabindex: "-1", hidden: true }, ctx.checkTitle, ctx.checkCurrent, ctx.checkList);
   if (ctx.reads) {
+    const task = audit?.mode === "deck" ? ["Deck box audit", audit.deckTitle].filter(Boolean).join(" · ")
+      : audit ? "Storage audit" : space === HOME_SPACE ? "Home collection" : colWhose(space);
+    sheet.heading.parentNode.insertBefore(el("span", {class: "col-scan-task", text: task}), sheet.heading);
     ctx.feedback = colScanFeedback(Boolean(audit), (source, card, printing) => {
       // Corrections belong to the displayed result even while the next card is being read.
       ctx.finishCapture = audit && source && card && printing?.finish ? {source, card,
@@ -217,6 +220,11 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
       ctx.feedbackSize.observe(indicators);
     }
     ctx.feedbackSlot = el("div", {}, ctx.feedback.element);
+    ctx.trayButton = el("button", {type: "button", class: "btn col-scan-tray-button", hidden: true,
+      onclick: event => {
+        if (colScanControlHere(ctx, event.currentTarget, true)) colScanOpenCameraReview(ctx);
+      }});
+    ctx.feedback.corrections.append(ctx.trayButton);
     ctx.captureIntro = el("p", { text: "For a photo, fill the frame with one upright card and keep the set and number at the bottom in focus." });
     ctx.photoField = el("label", { class: "field col-file-field", for: ctx.input.id },
       el("span", { text: "Take a photo of a card" }), ctx.input);
@@ -251,7 +259,7 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
     audit?.unlisted ? null : ctx.reads ? ctx.captureIntro
       : el("p", { class: "box box-warn col-scan-off", text: COL_SCAN_OFF }),
     audit ? [ctx.live?.element, ctx.feedbackSlot, ctx.photoField, ctx.grid?.element, ctx.message, ctx.result, typed]
-      : [ctx.photoField, ctx.feedbackSlot, typed, ctx.message, ctx.result, colScanBatchTools(ctx, id)]);
+      : [ctx.live?.element, ctx.photoField, ctx.feedbackSlot, typed, ctx.message, ctx.result, colScanBatchTools(ctx, id)]);
   ctx.correctionStatus = el("p", {class: "sub", role: "status", hidden: true});
   ctx.counted = el("div", {tabindex: "-1"},
     el("h3", { text: audit?.unlisted ? "Unlisted printings counted" : audit ? "Counted cards" : "To add" }),
@@ -297,7 +305,7 @@ function colScanVisible(ctx) {
 
 /** Check the original page both before uploading a crop and before showing its answer. */
 function colScanCaptureOptions(ctx, other) {
-  const isCurrent = () => colScanVisible(ctx) && !ctx.batchPanel?.hidden;
+  const isCurrent = () => colScanVisible(ctx) && (other === "grid" || !ctx.batchPanel?.hidden);
   const canRead = () => isCurrent() && !ctx.busy && !ctx.picking && !ctx[other]?.active && ctx.unsure.length < COL_SCAN_UNSURE_MAX;
   const canScan = () => canRead() && colScanCanHoldPhoto(ctx);
   const onChange = () => {
@@ -314,7 +322,7 @@ function colScanCaptureOptions(ctx, other) {
     && colScanCanHoldPhoto(ctx, outstanding, reservedPhotoBytes);
   const captureWaitReason = (outstanding, reservedPhotoBytes) => colScanPhotoRoomHint(ctx, outstanding, reservedPhotoBytes);
   return {isCurrent, canScan, canCapture, captureWaitReason, onChange, onStart: onChange, feedback: ctx.feedback, audit: Boolean(ctx.audit),
-    onCapture: source => { colScanRememberCapture(ctx, source); colScanDrawUndo(ctx); },
+    onCapture: source => { colScanRememberCapture(ctx, source); updateScanCount(ctx); },
     onBatchStopped: () => {
       if (!isCurrent() || (!ctx.unsure.length && !ctx.pending.length)) return false;
       // After a stack, keep every unresolved copy's photo and choices together in the list.
@@ -360,14 +368,14 @@ function colScanPhotoDisabled(ctx) {
   ctx.live.element.hidden = Boolean(grid);
   ctx.grid.element.hidden = Boolean(live);
   ctx.purpose.hidden = Boolean(live || grid);
-  const host = live ? ctx.live.element : grid ? ctx.grid.element : ctx.feedbackSlot;
+  const host = live ? ctx.live.settingsPanel : grid ? ctx.grid.element : ctx.feedbackSlot;
   if (ctx.feedback.element.parentNode !== host) host.append(ctx.feedback.element);
   const indicators = ctx.feedback.indicators;
   const slot = ctx.live.previewSlot;
   if (live && indicators.parentNode !== slot.parentNode) slot.parentNode.insertBefore(indicators, slot);
   if (!live && indicators.parentNode !== ctx.feedback.element) ctx.feedback.element.insertBefore(indicators, ctx.feedback.element.firstChild);
   colScanShowLiveRetry(ctx);
-  ctx.counted.hidden = ctx.list.hidden = Boolean(live || grid);
+  ctx.counted.hidden = ctx.list.hidden = Boolean((live && !ctx.cameraReview?.batchPanel) || grid);
   if (!ctx.list.hidden && ctx.pendingRedraw) drawScanPending(ctx);
   ctx.live.refresh?.();
   ctx.grid.refresh?.();
@@ -380,7 +388,7 @@ function colScanBatchTools(ctx, id) {
       if (colScanControlHere(ctx, event.currentTarget)) downloadScanBatch(ctx);
     }});
   ctx.batchPanel = el("div", {id: id("batch"), class: "col-scan-batch-panel", hidden: true},
-    ctx.live?.element, ctx.grid?.element, colScanDefaults(ctx, id), ctx.downloadBatch);
+    ctx.grid?.element, colScanDefaults(ctx, id), ctx.downloadBatch);
   ctx.batchToggle = el("button", {type: "button", class: "btn btn-quiet", text: "Batch tools",
     "aria-expanded": "false", "aria-controls": ctx.batchPanel.id, onclick: event => {
       if (!colScanControlHere(ctx, event.currentTarget) || ctx.live?.active || ctx.grid?.active) return;
@@ -595,8 +603,8 @@ async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = 
     }
     if (previous && answer.unread) throw Error(answer.message || "Photo recognition is unavailable.");
     const selectedPhoto = answer.selected_frame === "alternate" ? alternate : photo;
-    const result = drawScanResult(ctx, answer, source || (ctx.audit ? singlePhoto : ""), previous, read.forgetPhoto ? null : selectedPhoto);
     if (ctx.live?.active && !previous) ctx.lastLiveSettled = source;
+    const result = drawScanResult(ctx, answer, source || (ctx.audit ? singlePhoto : ""), previous, read.forgetPhoto ? null : selectedPhoto);
     const feedback = colScanReadFeedback(ctx, answer, result, source || singlePhoto);
     ctx.feedback.result(feedback.status, feedback.label, source || singlePhoto, ctx.last, feedback.printing);
     return result;
@@ -893,6 +901,7 @@ function colScanEdit(ctx, card, changes, choices = []) {
   }
   const displayed = ctx.audit?.mode === "section" && ctx.finishCapture?.card === card &&
     colKey(candidate) !== colKey(card) ? ctx.finishCapture : null;
+  if (!displayed && colKey(candidate) !== colKey(card)) ctx.feedback?.clearCounted(card);
   Object.assign(card, changes);
   if (ctx.audit?.mode === "section") {
     for (const capture of [ctx.lastCapture, ctx.finishCapture])
@@ -918,33 +927,6 @@ function colScanSetPrinting(ctx, card, p, picked = false) {
   const name = ctx.audit && p.canonical_name ? {canonical_name: p.canonical_name} : {};
   if (!colScanEdit(ctx, card, {...name, set: p.set, collector_number: p.collector_number, finish}, [p])) return false;
   return true;
-}
-
-/** "Other printings…": the shared printing picker (GET /api/cards/printings, counting the visitor's own space's
- * copies, which is the space scanned into); the printing and finish picked become the card's. */
-async function colScanOther(ctx, card, trigger) {
-  if (ctx.busy || ctx.picking || !colScanHere(ctx)) return;
-  const focused = document.activeElement === trigger;
-  ctx.live?.stop();
-  ctx.picking = true;
-  let picker, picked;
-  try {
-    picked = await pickPrinting(card.name, { title: `${card.name}: printing`, exact: true, wakeHop: false,
-      current: { set: card.set, number: card.collector_number, finish: card.finish },
-      onOpen: (sheet) => { picker = sheet; colSheets.add(sheet); } });
-  } finally {
-    ctx.picking = false;
-    if (picker) colSheets.delete(picker);
-  }
-  // A basic land's "Any printing" isn't a printing to add; a card taken out meanwhile stays out.
-  if (!colScanHere(ctx) || !ctx.pending.includes(card)) return;
-  if (picked?.set) {
-    const finish = picked.finish || "nonfoil";
-    const finishes = Array.isArray(picked.finish_choices) && picked.finish_choices.length ? picked.finish_choices : null;
-    colScanSetPrinting(ctx, card, { name: card.name, set: picked.set, collector_number: picked.number,
-      set_name: picked.set_name || "", finish, finishes, owned: picked.owned || 0 }, true);
-  }
-  if (focused && colScanVisible(ctx)) colScanFocusEditor(ctx, ctx.pending.includes(card) ? card : colScanSame(ctx, card), "other");
 }
 
 /** "FDN 227 · Foundations · 4 listed": a printing choice's words (its copies listed only when they're of the
@@ -999,7 +981,7 @@ function colScanFocusEditor(ctx, card, field) {
 
 /** The visible printing editors. The footer and import always count the whole batch. */
 function drawScanPending(ctx) {
-  if (ctx.live?.active || ctx.grid?.active) {
+  if ((ctx.live?.active && !ctx.cameraReview?.batchPanel) || ctx.grid?.active) {
     ctx.pendingRedraw = true;
     drawScanFoot(ctx);
     return;
@@ -1070,6 +1052,7 @@ function updateScanCount(ctx) {
   colScanDrawFinish(ctx);
   colScanUpdateKeepNames(ctx);
   const cards = ctx.pending.reduce((n, c) => n + c.quantity, 0);
+  if (ctx.trayButton) colScanUpdateTray(ctx, cards);
   const capturing = ctx.live?.active || ctx.grid?.active;
   if (ctx.downloadBatch) {
     ctx.downloadBatch.hidden = !cards || Boolean(capturing);
@@ -1096,6 +1079,7 @@ function updateScanCount(ctx) {
 function drawScanFoot(ctx) {
   if (ctx.auditReview) return;
   if (ctx.cameraReview?.panel) {
+    if (ctx.cameraReview.batchPanel) updateScanCount(ctx);
     sheetActions(ctx.sheet, [{text: "Back to camera", kind: "primary", value: "camera",
       onclick: () => colScanLeaveCameraReview(ctx)}]);
     return;

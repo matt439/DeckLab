@@ -180,7 +180,7 @@ async function reviewStorageAudit(review, result) {
     await page.screenshot({path: path.join(review.out, result.profile + '-storage-audit.png'), animations: 'disabled'});
     await dialog.getByRole('button', {name: 'Keep for later', exact: true}).click();
     assert.match(await section.innerText(), /Needs review/);
-    await page.getByRole('link', {name: 'Audit', exact: true}).click();
+    await page.getByRole('link', {name: 'Scan', exact: true}).click();
     const savedSection = page.getByRole('link', {name: home ? /^Review Household box/ : /^Review Personal box/});
     await savedSection.click();
     await history.waitFor();

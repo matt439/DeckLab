@@ -192,6 +192,12 @@ function colSegmented(options, value, onchange, aria) {
 function showCollection(params, token) {
   const space = colSpace(params);
   setTitle(colTitle(space));
+  const open = params.get("open");
+  if (open === "scan" && (!canScanNewCopies(space) || (params.has("space") && params.get("space") !== space))) {
+    add(clear($("#main")), [...pageHead({ title: routeH1("audit") }),
+      el("p", { class: "empty", text: "Adding new copies requires editing access to your own collection." })]);
+    return afterRender();
+  }
   if (params.get("view") === "rows") {
     return load(colPath("/api/collection/rows", space), token, (data) => drawCollectionRows(data, space, token),
       { title: "The collection couldn't be loaded", back: storageAuditCorrectionBack("card") });
@@ -216,20 +222,26 @@ function showCollection(params, token) {
   if (query.has("color")) { const color = colIdentityValue(query.get("color")); if (color) query.set("color", color); else query.delete("color"); }
   const asked = new URLSearchParams(query);
   asked.set("limit", String(colPageSize()));
-  const open = params.get("open");
   const precon = open === "precon" ? params.get("precon") : null;
+  const profile = state.profile, hash = location.hash;
   return load(colPath("/api/collection", space, asked), token,
     data => colOpenAsked(drawCollection(data, query, space, token), open, precon),
-    { back: query.size ? [colHash(space), "Clear the filters"] : undefined });
+    { back: query.size ? [colHash(space), "Clear the filters"] : undefined,
+      current: open === "scan" ? () => state.profile === profile && location.hash === hash && canScanNewCopies(space) : undefined });
 }
 
-/** #/collection?open=precon or ?open=import, the empty library's ways to start (E11-S56): that sheet, once, where the
+/** Open the requested intake sheet once, where the
  * visitor may change this collection, after load() has focused the page; the address loses ?open= first, so
  * Back or a reload doesn't reopen it. */
 function colOpenAsked(cv, open, precon = null) {
+  const hash = location.hash;
   if (open) setTimeout(() => {
-    if (!colActive(cv)) return;
+    if (!colActive(cv) || location.hash !== hash) return;
     history.replaceState(history.state, "", colHash(cv.space, "find", cv.query));
+    if (open === "scan") {
+      if (canScanNewCopies(cv.space)) openScanSheet(cv);
+      return;
+    }
     const sheet = { precon: openPreconSheet, import: openImportSheet, start: openCollectionAddSheet }[open];
     if (sheet && cv.editable && !cv.unsupported) sheet(cv, precon);
   });

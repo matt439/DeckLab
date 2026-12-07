@@ -120,12 +120,12 @@ function boxCheckSectionLabel(section) {
 }
 
 /** Count physical placeholders explicitly, so a scanned card is never assigned a stand-in role by name. */
-function startBoxSectionScan(section, rows, { space, scan, current, useCount, maxExtras }) {
+function startBoxSectionScan(section, rows, { space, deckTitle, scan, current, useCount, maxExtras }) {
   const label = boxCheckSectionLabel(section);
   const auditRows = rows.map(({ index, physical }) => physical.kind === "marker"
     ? { key: String(index), name: packBoxRowWords(physical), manual: true, quantity: physical.quantity }
     : { name: physical.name, quantity: physical.quantity });
-  return startCardAudit({ title: `Scan ${label}`, space, mode: "deck", scan, rows: auditRows, current,
+  return startCardAudit({ title: `Scan ${label}`, deckTitle, space, mode: "deck", scan, rows: auditRows, current,
     instructions: `Count only ${label.toLowerCase()} cards. Set tokens aside. Use card names and quantities.`
       + (auditRows.some(row => row.manual) ? " Enter counts for marked physical placeholders below, separately from the scanned cards." : ""),
     persistence: "Use this count for the section. After counting the box, choose Review scan findings to keep the current or scanned value for each difference.",
@@ -682,7 +682,7 @@ function packReviewBoxCheck(view, deck, page = null) {
       const button = el("button", { type: "button", class: "btn", text: `Scan ${label}`, onclick: event => {
         if (!actionable(event) || stage !== "edit") return;
         const active = () => current() && stage === "edit" && !pending && !needsRefresh && button.isConnected;
-        startBoxSectionScan(section, sectionRows, { space: deckSpaceOf(deck.id), scan: evidence.meta.scan, current: active,
+        startBoxSectionScan(section, sectionRows, { space: deckSpaceOf(deck.id), deckTitle: deck.title, scan: evidence.meta.scan, current: active,
           maxExtras: 200 - extras.filter(row => row.section.value !== section).length,
           useCount(quantities, extra, printings) {
             for (const key of choices.keys()) {

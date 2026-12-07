@@ -10,6 +10,84 @@ class LiveScanQueueTests(unittest.TestCase):
     def run_js(self, code):
         scan.CollectionScanUiTests.run_js(self, live.CAMERA + code)
 
+    def test_batch_tray_corrects_a_counted_printing_and_keeps_queued_intake_in_order(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          assert(ctx.batchPanel.hidden && !ctx.batchPanel.contains(ctx.live.element));
+          let releaseRead, calls = 0;
+          apiWrite = async () => ++calls === 1 ? new Promise(r => {releaseRead = r;}) : GHALTA;
+          clickText(ctx.sheet.body, 'Start live camera'); await flush(); await frames(mat, 5);
+          clickText(ctx.live.element, 'Capture card'); await frames(card, 5);
+          clickText(ctx.live.element, 'Capture card'); await frames(card, 5);
+          assert.match(ctx.trayButton.getAttribute('aria-label'), /2 scanned cards.*2 awaiting recognition/);
+          ctx.trayButton.click(); await flush();
+          assert(!ctx.workspace.hidden);
+          releaseRead(ELVES); await flush();
+          const tray = ctx.cameraReview.panel;
+          assert.match(tray.textContent, /1 pending.*1 awaiting recognition/);
+          assert(tray.contains(ctx.list) && !ctx.list.hidden);
+          let picker, finishPick;
+          pickPrinting = async (name, opts) => {
+            picker = colOpenSheet(name);
+            opts.onOpen(picker);
+            return new Promise(resolve => {finishPick = resolve;});
+          };
+          button(tray, 'Other printings…').click(); await flush();
+          await frames(card, 12);
+          assert(ctx.live.active && ctx.cameraReview.panel === tray && calls === 1 && ctx.picking);
+          picker.close(); finishPick({set:'m19',number:'314',finish:'foil'}); await flush();
+          assert.deepEqual([ctx.pending[0].set, ctx.pending[0].finish], ['m19','foil']);
+          assert(ctx.feedback.outcome.hidden, 'The prior printing no longer describes this card.');
+          foot(ctx,'camera').click(); await flush();
+          assert(ctx.live.active && !ctx.cameraReview && !ctx.workspace.hidden);
+          assert.equal(hardware.track.stops, 0); assert.equal(calls,2);
+          assert.match(ctx.trayButton.getAttribute('aria-label'), /2 scanned cards.*1 pending.*1 to check$/);
+          ctx.trayButton.click(); await flush();
+          const earlier = ctx.unsure[0];
+          button(ctx.cameraReview.panel, 'Check Live card 2').click(); await flush();
+          assert.equal(ctx.cameraReview.entry, earlier);
+          foot(ctx,'camera').click();
+          assert.equal(document.activeElement,ctx.trayButton);
+          assert.equal(ctx.unsure.length,1);
+        """)
+
+    def test_removing_an_earlier_row_keeps_the_other_result_until_that_copy_is_removed(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          let calls = 0;
+          apiWrite = async () => ++calls === 1 ? ELVES : {...ELVES,
+            proposals:[proposal('Forest','abc','12','name and number')]};
+          await start(ctx); await frames(card, 12); await frames(mat, 6); await frames(card, 12);
+          ctx.trayButton.click(); await flush();
+          const tray = ctx.cameraReview.panel;
+          assert.equal(ctx.pending.length, 2);
+          const removeOne = () => button(tray,'Remove one copy').click();
+          removeOne();
+          assert(!ctx.feedback.outcome.hidden && ctx.feedback.outcome.textContent.includes('Forest'));
+          removeOne(); foot(ctx,'camera').click();
+          assert(ctx.feedback.outcome.hidden && !ctx.pending.length && ctx.live.active);
+        """)
+
+    def test_batch_tray_removes_optional_printing_actions_when_the_counted_copy_is_removed(self):
+        self.run_js("""
+          as('matt', MAY.admin);
+          const ctx = openAuditScan({title:'Scan Main deck',space:'home',mode:'deck',current:()=>true,finish(){}});
+          const name = 'Llanowar Elves';
+          drawScanResult(ctx,{read:{name,name_exact:true,numbers:['227']},
+            proposals:[proposal(name,'fdn','227','name')]},'Photo 1');
+          await start(ctx);
+          ctx.trayButton.click(); await flush();
+          const tray = ctx.cameraReview.panel;
+          assert.match(tray.textContent, /1 optional printing/);
+          const check = tray.querySelector('.col-scan-check').querySelector('button');
+          assert(check.textContent.includes('Photo 1'));
+          button(tray, 'Remove one copy').click();
+          assert(!tray.contains(check));
+          assert.match(tray.textContent, /0 counted/);
+          foot(ctx,'camera').click();
+          assert(!ctx.workspace.hidden && ctx.live.active && !ctx.pending.length);
+        """)
+
     def test_withdraw_before_encoding_preserves_other_presentations_and_ignores_late_failures(self):
         self.run_js("""
           const encodes = [], events = [], reads = [], errors = [];

@@ -200,16 +200,93 @@ function colScanShowLiveRetry(ctx, entry = ctx.latestRetry) {
   }
 }
 
-/** Move the existing lookup and choice controls into a single-card view while the camera is paused. */
-async function colScanOpenCameraReview(ctx, entry) {
-  if (ctx.cameraReview || ctx.retryOpening || !ctx.live?.active || !colScanRetryExists(ctx, entry)) return;
+function colScanUpdateTray(ctx, cards) {
+  const button = ctx.trayButton;
+  button.hidden = !ctx.live?.active || ctx.live.draining;
+  if (button.hidden) return;
+  const required = ctx.unsure.length + (ctx.skippedEntries?.length || 0);
+  const queued = ctx.live.waiting?.(ctx.lastLiveSettled) || 0;
+  const total = cards + required + queued;
+  const optional = ctx.pending.reduce((n, card) => n + (ctx.retryCopies?.get(card)?.length || 0), 0);
+  button.textContent = `Review ${total}` + (required ? ` · ${required} to check` : optional ? ` · ${optional} optional` : "");
+  const counted = `${cards} ${ctx.audit ? "counted" : "pending"}`;
+  const detail = [counted, `${required} to check`, optional && plural(optional, "optional printing"),
+    queued && `${queued} awaiting recognition`].filter(Boolean).join(" · ");
+  button.setAttribute("aria-label", `Review ${plural(total, "scanned card")}. ${detail}`);
+  const review = ctx.cameraReview;
+  if (review?.batchPanel) {
+    review.summary.textContent = detail;
+    for (const [entry, row] of review.checkRows) {
+      if (!colScanRetryExists(ctx, entry) && !ctx.skippedEntries?.includes(entry)) {
+        row.remove();
+        review.checkRows.delete(entry);
+      }
+    }
+  }
+}
+
+/** The tray borrows the counted-row editors, so corrections apply to the same physical batch. */
+function colScanDrawTray(ctx, review) {
+  const heading = el("h3", {tabindex: "-1", text: "Scanned cards"});
+  review.summary = el("p", {class: "sub", role: "status"});
+  review.checkRows = new Map();
+  const checks = el("ul", {class: "col-scan-list"});
+  const addCheck = (entry, skipped) => {
+    const label = colScanRetryLabel(entry);
+    const action = el("button", {type: "button", class: "btn", text: `Check ${label}`, onclick: event => {
+      if (ctx.cameraReview !== review || !colScanControlHere(ctx, event.currentTarget)) return;
+      if (skipped) {
+        const i = ctx.skippedEntries.indexOf(entry);
+        if (i < 0 || ctx.unsure.length >= COL_SCAN_UNSURE_MAX) return;
+        ctx.unsure.push(...ctx.skippedEntries.splice(i, 1));
+        ctx.skipped = ctx.skippedEntries.length;
+      }
+      if (!colScanRetryExists(ctx, entry)) return;
+      colScanLeaveCameraReview(ctx, false);
+      colScanOpenCameraReview(ctx, entry);
+    }, disabled: skipped && ctx.unsure.length >= COL_SCAN_UNSURE_MAX});
+    const instruction = skipped ? "Skipped photo" : colScanReviewAction(ctx, entry);
+    const row = el("li", {class: "col-scan-check"}, action, el("span", {class: "sub", text: instruction}));
+    review.checkRows.set(entry, row);
+    checks.append(row);
+  };
+  ctx.unsure.forEach(entry => addCheck(entry, false));
+  ctx.skippedEntries?.forEach(entry => addCheck(entry, true));
+  ctx.pending.forEach(card => ctx.retryCopies?.get(card)?.forEach(entry => addCheck(entry, false)));
+  const panel = review.batchPanel = review.panel = el("section", {class: "col-scan-batch-review",
+    "aria-label": "Review scanned cards"}, heading, review.summary, checks);
+  ctx.workspace.parentNode.insertBefore(panel, ctx.workspace);
+  ctx.workspace.hidden = true;
+  ctx.sheet.dialog.classList.add("col-scan-reviewing");
+  review.places = colScanReviewPlaces(panel, [ctx.message, ctx.counted]);
+  clear(ctx.message);
+  ctx.counted.hidden = ctx.list.hidden = false;
+  drawScanPending(ctx);
+  heading.focus();
+  ctx.sheet.body.scrollTop = 0;
+}
+
+function colScanReviewPlaces(panel, nodes) {
+  return nodes.map(node => {
+    const place = document.createTextNode("");
+    node.parentNode.insertBefore(place, node);
+    panel.append(node);
+    return [place, node];
+  });
+}
+
+/** Park later captures after the current read, for either the batch tray or one physical copy. */
+async function colScanOpenCameraReview(ctx, entry = null) {
+  if (ctx.cameraReview || ctx.retryOpening || !ctx.live?.active || ctx.live.draining ||
+      (entry && !colScanRetryExists(ctx, entry))) return;
   const review = ctx.cameraReview = {entry};
   const current = () => ctx.cameraReview === review && colScanHere(ctx) && !document.hidden && location.hash === ctx.route;
   review.loan = await ctx.live.pauseForRetry(current);
-  if (!review.loan || !current() || !ctx.live.active || !colScanRetryExists(ctx, entry)) {
+  if (!review.loan || !current() || !ctx.live.active || (entry && !colScanRetryExists(ctx, entry))) {
     if (ctx.cameraReview === review) ctx.cameraReview = null;
     review.loan?.resume(); return;
   }
+  if (!entry) { colScanDrawTray(ctx, review); return; }
   const name = ctx.reviewPhotos?.get(entry)?.name || entry.footer?.name || entry.card?.name;
   const heading = el("h3", {tabindex: "-1", text: colScanRetryLabel(entry)});
   const panel = review.panel = el("section", {class: "col-scan-card-review", "aria-label": "Check captured card"},
@@ -218,12 +295,7 @@ async function colScanOpenCameraReview(ctx, entry) {
   ctx.workspace.hidden = true;
   ctx.sheet.dialog.classList.add("col-scan-reviewing");
   // Mark each control's original place. Audit and intake order these fields differently.
-  review.places = [ctx.message, ctx.result, ctx.typed].map(node => {
-    const place = document.createTextNode("");
-    node.parentNode.insertBefore(place, node);
-    panel.append(node);
-    return [place, node];
-  });
+  review.places = colScanReviewPlaces(panel, [ctx.message, ctx.result, ctx.typed]);
   const source = entry.source || `Photo ${entry.id}`;
   colScanSay(ctx, "info", colScanReviewPrompt(ctx, entry));
   clear(ctx.result);
@@ -280,7 +352,8 @@ function colScanLeaveCameraReview(ctx, focus = true) {
   }
   review.loan?.resume();
   if (focus && colScanVisible(ctx)) {
-    const next = ctx.liveRetryNode?.isConnected ? ctx.liveRetryNode : ctx.live.element.querySelector("button:not([hidden]):not([disabled])");
+    const next = ctx.trayButton?.isConnected && !ctx.trayButton.hidden ? ctx.trayButton :
+      ctx.live.element.querySelector("button:not([hidden]):not([disabled])");
     next?.focus({preventScroll: true});
     ctx.sheet.body.scrollTop = 0;
   }
@@ -357,6 +430,7 @@ function colScanKeepCount(ctx, entry) {
 }
 
 function colScanEarlierRetries(ctx, card) {
+  if (ctx.cameraReview?.batchPanel) return null;
   const copies = ctx.retryCopies?.get(card);
   if (!copies?.length) return null;
   const details = otherScanPrintings(() => el("div", {}, copies.map(entry => el("div", {class: "col-scan-check"},

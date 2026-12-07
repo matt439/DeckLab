@@ -53,6 +53,81 @@ async function tapInView(page, control) {
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 }
 
+/** Measure the card guide inside the active camera, including any edges behind a floating control. */
+async function phoneCameraLayout(scan) {
+  return scan.evaluate(node => {
+    const rect = selector => node.querySelector(selector).getBoundingClientRect();
+    const coords = ({x, y, width, height}) => [x, y, width, height].map(Math.round);
+    const guide = rect('.col-scan-live-guide'), preview = rect('.col-scan-camera-preview');
+    const frame = node.querySelector('.col-scan-live-frame'), video = rect('.col-scan-live-frame video');
+    const x = Math.max(0, preview.left, video.left), y = Math.max(0, preview.top, video.top);
+    const right = Math.min(innerWidth, preview.right, video.right), bottom = Math.min(innerHeight, preview.bottom, video.bottom);
+    const unobscured = [guide.top + 3, guide.top + guide.height / 2, guide.bottom - 3].every(row =>
+      [guide.left + 3, guide.left + guide.width / 2, guide.right - 3].every(column =>
+        frame.contains(document.elementFromPoint(column, row))));
+    return {
+      viewport: [innerWidth, innerHeight], scrollTop: node.querySelector('.sheet-body').scrollTop,
+      clearVideo: coords({x, y, width: right - x, height: bottom - y}), guide: coords(guide), unobscured,
+      status: coords(rect('.col-scan-live-status')), review: coords(rect('.col-scan-tray-button')),
+      capture: coords(rect('.col-scan-shutter'))
+    };
+  });
+}
+
+function checkPhoneGuide(layout) {
+  const [width, height] = layout.viewport;
+  const [x, y, w, h] = layout.guide, [vx, vy, vw, vh] = layout.clearVideo;
+  const report = JSON.stringify(layout);
+  assert(x >= vx - 1 && y >= vy - 1 && x + w <= vx + vw + 1 && y + h <= vy + vh + 1,
+    'The guide should fit inside the displayed video: ' + report);
+  assert(layout.unobscured, 'The card name, art and collector number must stay clear of controls: ' + report);
+  const minimum = width === 320 ? 200 : height <= 700 ? 265 : 310;
+  assert(w >= minimum, 'The guide should leave room to align a physical card at this phone size: ' + report);
+}
+
+async function checkAlternateCameraLayouts(page, scan, trayButton) {
+  const startingSize = page.viewportSize();
+  const rootFont = await page.evaluate(() => document.documentElement.style.fontSize);
+  try {
+    for (const [width, height, font] of [[740, 360, rootFont], [393, 700, '200%'], [320, 568, '200%']]) {
+      await page.setViewportSize({width, height});
+      await page.evaluate(size => { document.documentElement.style.fontSize = size; }, font);
+      assert(await scan.evaluate(node => node.scrollWidth <= node.clientWidth + 1 &&
+        node.querySelector('.sheet-body').scrollWidth <= node.querySelector('.sheet-body').clientWidth + 1),
+        'Camera controls must fit at ' + width + ' × ' + height + ' with ' + (font || 'normal') + ' text');
+      if (font === '200%') {
+        const topControls = ['.col-scan-auto', '.col-scan-camera-settings', '.col-scan-stop'];
+        for (const selector of topControls) {
+          const control = scan.locator(selector).first();
+          await control.scrollIntoViewIfNeeded();
+          await checkInView(control);
+        }
+        const guide = scan.locator('.col-scan-live-guide').first();
+        await guide.scrollIntoViewIfNeeded();
+        assert(await guide.evaluate((node, selectors) => {
+          const frame = node.closest('.col-scan-camera-view');
+          const boxes = [node, ...selectors.map(selector => frame.querySelector(selector))].map(el => el.getBoundingClientRect());
+          return boxes.every((a, index) => boxes.slice(index + 1).every(b =>
+            Math.min(a.right, b.right) <= Math.max(a.left, b.left) + 1 ||
+            Math.min(a.bottom, b.bottom) <= Math.max(a.top, b.top) + 1));
+        }, topControls), 'At doubled text the camera options and card guide must have separate space at ' + width);
+      }
+      const shutter = button(scan, 'Capture next card');
+      await shutter.scrollIntoViewIfNeeded();
+      await checkInView(shutter);
+      await trayButton.scrollIntoViewIfNeeded();
+      await tapInView(page, trayButton);
+      await scan.locator('.col-scan-batch-review').getByRole('button', {name: /Check Live card 1\b/i}).waitFor();
+      const back = button(scan, 'Back to camera');
+      await back.scrollIntoViewIfNeeded();
+      await tapInView(page, back);
+    }
+  } finally {
+    await page.evaluate(size => { document.documentElement.style.fontSize = size; }, rootFont);
+    await page.setViewportSize(startingSize);
+  }
+}
+
 async function choosePhoto(page, input) {
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), input.click()]);
   await picker.setFiles(PHOTO);
@@ -140,7 +215,8 @@ async function checkHandsFreeReview(review, page, scan, profile) {
   const camera = scan.getByRole('region', {name: 'Live camera', exact: true});
   const status = camera.locator('.col-scan-live-status');
   const tally = camera.locator('.col-scan-tally');
-  const check = camera.locator('.col-scan-live-review');
+  const trayButton = camera.locator('.col-scan-tray-button');
+  const tray = scan.locator('.col-scan-batch-review');
   const releaseGuide = () => page.evaluate(() => { window.auditFixtureCard = false; });
   const presentCard = color => page.evaluate(marker => { window.auditFixtureCard = marker; }, color);
   const captured = number => camera.locator(`.col-scan-captured[data-source="Live card ${number}"]`).waitFor({state: 'attached'});
@@ -148,15 +224,10 @@ async function checkHandsFreeReview(review, page, scan, profile) {
   const captureNext = button(camera, 'Capture next card');
   const scene = profile === 'matt' ? 'intake' : 'storage';
   const layouts = {};
-  const recordLayout = () => scan.evaluate(node => {
-    const bounds = selector => {
-      const {x, y, width, height} = node.querySelector(selector).getBoundingClientRect();
-      return [x, y, width, height].map(Math.round);
-    };
-    return {viewport: [innerWidth, innerHeight], scrollTop: node.querySelector('.sheet-body').scrollTop,
-      status: bounds('.col-scan-live-status'), tally: bounds('.col-scan-tally'), guide: bounds('.col-scan-live-guide'),
-      review: bounds('.col-scan-live-review'), controls: bounds('.col-scan-camera-controls')};
-  });
+  async function reviewFirstCopy() {
+    await tapInView(page, trayButton);
+    await tray.getByRole('button', {name: /Check Live card 1\b/i}).click();
+  }
   const reads = [], comparisons = [];
   const count = request => {
     if (request.method() !== 'POST') return;
@@ -219,40 +290,57 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     await presentCard('blue'); await captured(4);
     assert.equal(reads.length, 1, 'Four copies should be captured while the first result is pending');
     assert.equal(await tally.innerText(), (scene === 'storage' ? '0 counted' : '0 pending') + ' · 0 to check');
-    await checkInView(tally);
+    assert.match(await trayButton.getAttribute('aria-label'), /4 scanned cards.*4 awaiting recognition/i,
+      'The review tray should count every physical presentation, including the three waiting for recognition');
+    await checkInView(trayButton);
     await checkInView(status);
     await saveAuditImage(page, path.join(review.out, 'hands-free-' + scene + '-queued-' + width));
+    await tapInView(page, trayButton);
     await page.evaluate(() => window.releaseScannerResponse());
+    await tray.waitFor();
+    assert.equal(reads.length, 1, 'Review should let the current read settle and hold the three later copies');
+    assert.match(await tray.innerText(), /1 to check.*3 awaiting recognition/i);
+    await tapInView(page, button(scan, 'Back to camera'));
     const outcome = camera.locator('.col-scan-outcome[data-state="added"]');
     await outcome.filter({hasText: 'Live card 4'}).waitFor();
     await captureNext.and(camera.locator('button:enabled')).waitFor();
     await checkInView(status);
     await checkInView(outcome);
     await checkInView(captureNext);
-    await checkInView(check); // The previous card still needs a decision.
     assert.equal(await tally.innerText(), (scene === 'storage' ? '3 counted' : '3 pending') + ' · 1 to check');
-    await checkInView(tally);
+    assert.match(await trayButton.innerText(), /1 to check/i, 'The unresolved earlier card stays visible on the camera');
+    await checkInView(trayButton);
     await checkInView(camera.locator('.col-scan-undo'));
-    layouts.beforeReview = await recordLayout();
-    const minimumGuide = width === 320 ? 128 : 180;
-    assert(layouts.beforeReview.guide[2] >= minimumGuide,
-      'A pending review and Undo must leave room to align a physical card: ' + JSON.stringify(layouts.beforeReview));
-    const previewBounds = await camera.locator('.col-scan-camera-preview').boundingBox();
-    const [guideX, guideY, guideWidth, guideHeight] = layouts.beforeReview.guide;
-    assert(guideX >= previewBounds.x && guideY >= previewBounds.y &&
-      guideX + guideWidth <= previewBounds.x + previewBounds.width + 1 &&
-      guideY + guideHeight <= previewBounds.y + previewBounds.height + 1, 'Keep the whole capture guide in the preview');
+    layouts.beforeReview = await phoneCameraLayout(scan);
+    checkPhoneGuide(layouts.beforeReview);
     await saveAuditImage(page, path.join(review.out, 'hands-free-' + scene + '-next-' + width));
     if (width === 393 && viewport.height !== 700) {
       await page.setViewportSize(viewport);
-      await checkInView(tally);
+      await checkInView(trayButton);
       await checkInView(captureNext);
-      layouts.fullPhone = await recordLayout();
+      layouts.fullPhone = await phoneCameraLayout(scan);
+      checkPhoneGuide(layouts.fullPhone);
       await saveAuditImage(page, path.join(review.out, 'hands-free-' + scene + '-next-393x' + viewport.height));
       await page.setViewportSize({width, height: 700});
+      if (scene === 'storage') await checkAlternateCameraLayouts(page, scan, trayButton);
     }
 
-    await tapInView(page, check);
+    await tapInView(page, trayButton);
+    await tray.waitFor();
+    await saveAuditImage(page, path.join(review.out, 'scan-batch-' + scene + '-' + width));
+    await tapInView(page, button(scan, 'Back to camera'));
+    await checkInView(trayButton);
+    assert.equal(reads.length, 4, 'Returning from the tray must not capture the card held in the guide again');
+    const settings = button(camera, 'Camera settings');
+    await tapInView(page, settings);
+    await camera.getByRole('combobox', {name:'Card position'}).waitFor();
+    const sound = camera.getByRole('checkbox', {name:'Sound cues'});
+    assert(await sound.isChecked(), 'The phone settings should expose the active scanner sound preference');
+    await sound.uncheck();
+    await sound.check();
+    await tapInView(page, button(camera, 'Back to camera'));
+    await checkInView(trayButton);
+    await reviewFirstCopy();
     const reviewCard = scan.locator('.col-scan-card-review');
     await reviewCard.waitFor();
     assert.match(await reviewCard.innerText(), /Live card 1/);
@@ -263,23 +351,24 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     await tapInView(page, back);
     await reviewCard.waitFor({state: 'hidden'});
     await checkInView(status);
-    layouts.afterReview = await recordLayout();
+    layouts.afterReview = await phoneCameraLayout(scan);
+    checkPhoneGuide(layouts.afterReview);
     if (scene === 'intake') {
       assert.equal(comparisons.length, 0, 'An artwork suggestion needs its name confirmed before comparing editions');
-      await tapInView(page, check);
+      await reviewFirstCopy();
       await reviewCard.getByRole('button', {name: /Suggested by artwork/}).first().click();
       await reviewCard.getByRole('button', {name: /Printing details look similar/i}).first().click();
       await reviewCard.waitFor({state: 'hidden'});
-      await check.waitFor({state: 'hidden'});
+      assert.doesNotMatch(await trayButton.innerText(), /1 to check/i);
       await checkInView(status);
       await button(camera, 'Stop camera').click();
       await button(scan, 'Review 4 cards').waitFor();
     } else {
-      await tapInView(page, check);
+      await reviewFirstCopy();
       await button(reviewCard, 'Skip Live card 1').click();
       await reviewCard.waitFor({state: 'hidden'});
       assert.equal(await tally.innerText(), '3 counted · 1 to check (1 skipped)');
-      await checkInView(tally);
+      await checkInView(trayButton);
       await checkInView(captureNext);
       await saveAuditImage(page, path.join(review.out, 'hands-free-storage-skipped-' + width));
       await button(camera, 'Stop camera').click();
@@ -533,7 +622,7 @@ async function checkStorageScanCorrections(review, page, scan) {
     await outcome.filter({hasText: 'Live card 6'}).waitFor();
     review.select('user1', 'scan-missing-set');
     await ready(); await present(7);
-    await camera.locator('.col-scan-live-review').filter({hasText: 'Live card 7'}).waitFor();
+    await camera.locator('.col-scan-tray-button').filter({hasText: /1 to check/i}).waitFor();
     await button(camera, 'Stop camera').click();
     const reviewSkipped = button(scan, 'Review skipped photos');
     const exclude = scan.getByRole('button', {name: 'Exclude Live card 7 from this section', exact: true});
@@ -641,8 +730,13 @@ async function auditStorage(review, context, page, viewport) {
   await page.goto(review.pageUrl('/#/collection'));
   await page.getByRole('link', {name: 'Audit cards', exact: true}).waitFor();
   assert.equal(await button(page, 'Add a card').count(), 0);
-  await page.locator('a[data-route="audit"]:visible').first().click();
+  await page.getByRole('link', {name:'Scan', exact:true}).first().click();
+  await page.getByRole('heading', {name:'Scan', level:1, exact:true}).waitFor();
+  assert.equal(await page.getByText('Add new copies', {exact:true}).count(), 0,
+    'A household auditor should see only the two physical checks');
   const picker = page.getByRole('combobox', {name: 'Storage section', exact: true});
+  const chooseStorage = () => page.locator('summary').filter({hasText:'Check a storage section'}).click();
+  await chooseStorage();
   const section = await picker.locator('option').filter({hasText: 'Household box'}).getAttribute('value');
   await picker.selectOption(section);
   await button(page, 'Scan section').click();
@@ -653,16 +747,19 @@ async function auditStorage(review, context, page, viewport) {
     await scan.getByRole('combobox', {name: 'Finish of this stack'}).selectOption('nonfoil');
     await checkHandsFreeReview(review, page, scan, 'user1');
     await page.goto(review.pageUrl('/#/audit'), {waitUntil: 'domcontentloaded'});
+    await chooseStorage();
     await picker.selectOption(section);
     await button(page, 'Scan section').click();
     corrections = await checkStorageScanCorrections(review, page, dialog(page));
     assert.deepEqual((await inventory()).rows, before.rows, 'Correcting scan mistakes changed the household inventory');
     await page.goto(review.pageUrl('/#/audit'), {waitUntil: 'domcontentloaded'});
+    await chooseStorage();
     await picker.selectOption(section);
     await button(page, 'Scan section').click();
     finishCorrections = await checkStorageScanFinishes(review, page, dialog(page));
     assert.deepEqual((await inventory()).rows, before.rows, 'Correcting scan finishes changed the household inventory');
     await page.goto(review.pageUrl('/#/audit'), {waitUntil: 'domcontentloaded'});
+    await chooseStorage();
     await picker.selectOption(section);
     await button(page, 'Scan section').click();
   }
@@ -707,6 +804,7 @@ async function auditDeck(review, context, page, viewport) {
   const savedList = await intended();
   const collection = await review.readFixture(context, INVENTORY);
   await page.goto(review.pageUrl('/#/audit'));
+  await page.locator('summary').filter({hasText:'Check a deck box'}).click();
   await page.getByRole('combobox', {name: 'Deck box', exact: true}).selectOption(DECK);
   await button(page, 'Scan deck').click();
   await button(page, 'Scan Main deck').click();
@@ -815,7 +913,14 @@ async function checkStorageScanFinishes(review, page, scan) {
     await page.evaluate(() => window.releaseScannerResponse());
     await outcome.and(camera.locator('[data-state="added"][data-source="Live card 3"]')).filter({hasText: 'Non-foil'}).waitFor();
     assert.equal(await camera.locator('.col-scan-tally').innerText(), '3 counted · 0 to check');
-    await tapInView(page, button(camera, 'Stop camera'));
+    // The completed receipts stay correctable even when there are no uncertain cards.
+    const tray = scan.locator('.col-scan-batch-review');
+    if (width === 393) {
+      await tapInView(page, camera.locator('.col-scan-tray-button'));
+      await tray.waitFor();
+    } else {
+      await tapInView(page, button(camera, 'Stop camera'));
+    }
     const countOf = finish => group(finish).getByRole('spinbutton');
     assert.equal(await countOf('nonfoil').inputValue(), '2');
     assert.equal(await countOf('foil').inputValue(), '1');
@@ -830,6 +935,12 @@ async function checkStorageScanFinishes(review, page, scan) {
     await tapFinish('choice', foil);
     assert.equal(await countOf('nonfoil').inputValue(), '1');
     assert.equal(await countOf('foil').inputValue(), '2');
+    if (width === 393) {
+      await button(scan, 'Back to camera').click();
+      await checkInView(camera.locator('.col-scan-tray-button'));
+      await tapInView(page, button(camera, 'Stop camera'));
+      assert.equal(await countOf('foil').inputValue(), '2', 'Keep earlier copy corrections after returning to the camera');
+    }
     assert.equal(reads, 3, 'Correcting a finish must not request another scan');
     return {captures: reads, correctedLiveSource: 'Live card 2', finalCopies: {nonfoil: 1, foil: 2}, bounds};
   } catch (error) {

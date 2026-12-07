@@ -5,6 +5,7 @@
 function colScanSetQuantity(card, count, ctx) {
   const removed = card.quantity - count;
   if (removed > 0) {
+    ctx?.feedback?.clearCounted?.(card);
     ctx?.deckCaptures?.delete(card);
     ctx?.storageCaptures?.delete(card);
     if (ctx?.finishCapture?.card === card) ctx.finishCapture = null;
@@ -24,6 +25,7 @@ function colScanSetQuantity(card, count, ctx) {
 }
 
 function takeScanCard(ctx, card, printing, source) {
+  ctx.feedback?.clearCounted?.(card, source);
   if (source) {
     ctx.deckCaptures?.get(card)?.delete(source);
     ctx.storageCaptures?.get(card)?.delete(source);
@@ -131,6 +133,34 @@ function colScanCountedFinish(ctx, card) {
     (picker || actions.querySelector("button")).focus();
   });
   return [change, panel];
+}
+
+/** "Other printings…": the shared printing picker (GET /api/cards/printings, counting the visitor's own space's
+ * copies, which is the space scanned into); the printing and finish picked become the card's. */
+async function colScanOther(ctx, card, trigger) {
+  if (ctx.busy || ctx.picking || !colScanHere(ctx)) return;
+  const focused = document.activeElement === trigger;
+  const tray = ctx.cameraReview?.batchPanel;
+  if (!tray) ctx.live?.stop();
+  ctx.picking = true;
+  let picker, picked;
+  try {
+    picked = await pickPrinting(card.name, { title: `${card.name}: printing`, exact: true, wakeHop: false,
+      current: { set: card.set, number: card.collector_number, finish: card.finish },
+      onOpen: (sheet) => { picker = sheet; colSheets.add(sheet); } });
+  } finally {
+    ctx.picking = false;
+    if (picker) colSheets.delete(picker);
+  }
+  // A basic land's "Any printing" isn't a printing to add; a card taken out meanwhile stays out.
+  if (!colScanHere(ctx) || !ctx.pending.includes(card) || (tray && ctx.cameraReview?.batchPanel !== tray)) return;
+  if (picked?.set) {
+    const finish = picked.finish || "nonfoil";
+    const finishes = Array.isArray(picked.finish_choices) && picked.finish_choices.length ? picked.finish_choices : null;
+    colScanSetPrinting(ctx, card, { name: card.name, set: picked.set, collector_number: picked.number,
+      set_name: picked.set_name || "", finish, finishes, owned: picked.owned || 0 }, true);
+  }
+  if (focused && colScanVisible(ctx)) colScanFocusEditor(ctx, ctx.pending.includes(card) ? card : colScanSame(ctx, card), "other");
 }
 
 /** Corrections edit only this grouped count in the open batch. */
