@@ -56,7 +56,9 @@ async function tapInView(page, control) {
 /** Swipe up over the live feed, just as a finger can accidentally do while lining up a card. */
 async function checkViewfinderSwipe(page, scan) {
   const guide = scan.locator('.col-scan-live-guide').first();
-  await guide.waitFor();
+  // The guide's border is visible before the first video frame sizes the crop.
+  // A 100px guide gives the swipe from 80% to 20% at least 60px of travel.
+  await page.waitForFunction(node => node.getBoundingClientRect().height >= 100, await guide.elementHandle());
   const box = await guide.boundingBox();
   const x = box.x + box.width / 2;
   const scrollOffsets = () => scan.evaluate(node =>
