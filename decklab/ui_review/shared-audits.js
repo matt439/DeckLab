@@ -338,7 +338,16 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     assert(await sound.isChecked(), 'The phone settings should expose the active scanner sound preference');
     await sound.uncheck();
     await sound.check();
-    await tapInView(page, button(camera, 'Back to camera'));
+    const leaveSettings = button(camera, 'Back to camera');
+    if (scene === 'storage') {
+      await page.goBack();
+      await leaveSettings.waitFor({state: 'hidden'});
+      assert.equal(await settings.getAttribute('aria-expanded'), 'false');
+      assert.equal(await tally.innerText(), '3 counted · 1 to check');
+      assert.equal(await camera.locator('video').evaluate(video => video.srcObject?.getVideoTracks()[0]?.readyState), 'live');
+    } else {
+      await tapInView(page, leaveSettings);
+    }
     await checkInView(trayButton);
     await reviewFirstCopy();
     const reviewCard = scan.locator('.col-scan-card-review');

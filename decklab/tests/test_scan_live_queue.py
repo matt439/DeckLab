@@ -88,6 +88,62 @@ class LiveScanQueueTests(unittest.TestCase):
           assert(!ctx.workspace.hidden && ctx.live.active && !ctx.pending.length);
         """)
 
+    def test_reopening_checks_preserves_room_to_read_parked_captures(self):
+        self.run_js("""
+          as('matt', MAY.admin);
+          const ctx = openAuditScan({title:'Scan Main deck',space:'home',mode:'deck',current:()=>true,finish(){}});
+          const name = 'Llanowar Elves';
+          drawScanResult(ctx, {read:{name,name_exact:true,numbers:['227']},
+            proposals:[proposal(name,'fdn','227','name')]}, 'Photo 1');
+          const optional = ctx.retryCopies.get(ctx.pending[0])[0];
+          const interrupted = Array.from({length:COL_SCAN_UNSURE_MAX - 1}, (_, i) => 'Earlier card ' + (i + 1));
+          colScanCaptureOptions(ctx,'grid').interrupted(interrupted);
+          const skipped = ctx.unsure.at(-1);
+          const skip = ctx.checkList.querySelector(`[aria-label="Skip ${skipped.source}"]`);
+          skip.click();
+          let releaseRead, calls = 0;
+          apiWrite = async () => ++calls === 1 ? new Promise(resolve => {releaseRead = resolve;}) : ELVES;
+          clickText(ctx.live.element,'Start live camera'); await flush(); await frames(mat,5);
+          clickText(ctx.live.element,'Capture card'); await frames(card,5);
+          clickText(ctx.live.element,'Capture card'); await frames(card,5);
+          ctx.trayButton.click(); await flush();
+          releaseRead({...ELVES,proposals:[]}); await flush();
+          const check = entry => ctx.cameraReview.checkRows.get(entry).querySelector('button');
+          assert.equal(ctx.unsure.length, COL_SCAN_UNSURE_MAX - 1);
+          assert(check(skipped).disabled);
+          check(optional).click(); await flush();
+          button(ctx.cameraReview.panel, 'Correct this scan').click();
+          assert.match(ctx.message.textContent, /Resolve another check/);
+          assert(ctx.pending.includes(optional.card) && ctx.cameraReview.entry === optional);
+          foot(ctx,'camera').click(); await flush();
+          assert.equal(calls, 2);
+          assert.equal(ctx.pending.reduce((total, card) => total + card.quantity, 0), 2);
+          assert.equal(ctx.unsure.length, COL_SCAN_UNSURE_MAX - 1);
+          ctx.trayButton.click(); await flush();
+          assert(!check(skipped).disabled);
+          check(skipped).click(); await flush();
+          assert(ctx.cameraReview.entry === skipped && ctx.unsure.includes(skipped));
+        """)
+
+    def test_removing_a_manually_identified_copy_clears_its_partial_count_banner(self):
+        self.run_js("""
+          as('matt', MAY.admin);
+          const ctx = openAuditScan({title:'Scan Main deck',space:'home',mode:'deck',current:()=>true,finish(){}});
+          apiWrite = async () => ({...ELVES, proposals:[
+            proposal('Forest','xyz','12','name'), proposal('Island','xyz','13','name')]});
+          await start(ctx); await frames(card,12);
+          ctx.trayButton.click(); await flush();
+          button(ctx.cameraReview.panel,'Check Live card 1').click(); await flush();
+          ctx.result.querySelector('.col-scan-pick').click(); await flush();
+          assert.match(ctx.feedback.outcome.textContent, /Counted Forest/);
+          assert.equal(ctx.feedback.outcome.dataset.source, 'Live card 1');
+          ctx.trayButton.click(); await flush();
+          button(ctx.cameraReview.panel,'Remove one copy').click();
+          foot(ctx,'camera').click();
+          assert.equal(ctx.pending.length, 0);
+          assert(ctx.live.active && ctx.feedback.outcome.hidden);
+        """)
+
     def test_withdraw_before_encoding_preserves_other_presentations_and_ignores_late_failures(self):
         self.run_js("""
           const encodes = [], events = [], reads = [], errors = [];

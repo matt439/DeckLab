@@ -13,6 +13,27 @@ class DeckOptionalReviewTests(unittest.TestCase):
     def run_js(self, capture, scenario):
         scan_ui.CollectionScanUiTests.run_js(self, capture + VISUAL + BURST + scenario)
 
+    def test_stopping_after_tray_review_restores_the_partial_copy_and_its_photo(self):
+        self.run_js(CAMERA, """
+          const ctx = audit('deck');
+          apiWrite = async () => nameRead;
+          await shoot(ctx);
+          const [row] = ctx.pending, [entry] = ctx.retryCopies.get(row);
+          await start(ctx);
+          ctx.trayButton.click(); await flush();
+          assert(ctx.cameraReview.batchPanel.querySelector('.col-scan-check'));
+          assert(!ctx.list.querySelector('[data-retry-copies]'));
+          foot(ctx,'camera').click();
+          clickText(ctx.live.element,'Stop camera'); await flush();
+          const review = ctx.list.querySelector('[data-retry-copies]');
+          assert(review); review.open = true; review.fire('toggle');
+          assert(review.textContent.includes(entry.source));
+          assert.equal(review.querySelector('img').getAttribute('src'), 'data:image/jpeg;base64,' + jpeg);
+          button(review,'Adjust this copy').click();
+          assert(button(ctx.result,'Choose printing'));
+          assert.equal(ctx.last, row);
+        """)
+
     def test_still_photos_keep_names_and_edition_without_resolving_skipped_or_unknown_names(self):
         self.run_js("", """
           const ctx = audit('deck'), photos = ['photo-1', 'photo-2', 'photo-3', 'photo-4'];

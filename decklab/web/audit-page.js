@@ -26,13 +26,13 @@ function showCardAudits(token) {
   const storage = audit && auditTargetPicker(targets, {
     task: "Check a storage section", label: "Storage section", button: "Scan section", help: "Count loose cards by printing and finish.",
     empty: "No storage sections are available to audit.", path: colPath(COL_STORAGE_MAP_API, space),
+    statusHost: savedDifferences, statusLabel: "storage sections and saved differences",
     choices: data => auditStorageSections(data, space).filter(row => row.auditable !== false).map(row => ({
       label: [`${auditSectionName(row)} (${storageMapCount(row.quantity)})`, storageAuditNeedsReview(row.audit) && "Saved differences"]
         .filter(Boolean).join(" · "), value: row.id,
     })),
     followUp: data => {
       const saved = auditStorageSections(data, space).filter(row => storageAuditNeedsReview(row.audit));
-      clear(savedDifferences);
       if (saved.length) savedDifferences.append(el("section", { class: "audit-saved" }, el("h2", { text: "Saved differences" }),
         el("ul", {}, saved.map(row => el("li", {}, el("a", {
           href: colHash(space, "map") + "&" + new URLSearchParams({ "review-section": row.id }),
@@ -63,23 +63,24 @@ function auditSectionName(row) {
 
 async function auditTargetPicker(parent, spec, current) {
   const content = el("div", { "aria-live": "polite" });
+  const status = spec.statusHost || content, label = spec.statusLabel || spec.label.toLowerCase() + " choices";
   const section = el("details", { class: "scan-task" },
     el("summary", {}, el("strong", { text: spec.task }), el("span", { class: "sub", text: spec.help })), content);
   parent.append(section);
   async function refresh() {
     if (!current()) return;
-    clear(content).append(loadingBox("Loading choices…", { small: true }));
+    clear(status).append(loadingBox(`Loading ${label}…`, { small: true }));
     let data;
     try {
       data = await api(spec.path);
     } catch (error) {
-      if (current()) clear(content).append(errorBox(`Couldn't load ${spec.label.toLowerCase()} choices`, error, refresh, null));
+      if (current()) clear(status).append(errorBox(`Couldn't load ${label}`, error, refresh, null));
       return;
     }
     if (!current()) return;
     const choices = spec.choices(data);
+    clear(status);
     spec.followUp?.(data);
-    clear(content);
     if (data.message) content.append(el("p", { class: "box box-info", text: data.message }));
     if (!choices.length) {
       content.append(el("p", { text: spec.empty }));

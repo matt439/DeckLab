@@ -265,14 +265,15 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     placement.hidden = positionField.hidden = true;
   }
 
-  function closeSettings(focus) {
-    if (back.hidden) return;
+  function closeSettings(focus = true) {
+    if (back.hidden) return false;
     back.hidden = true;
     root.classList.remove("col-scan-show-settings");
     cameraView.inert = false;
     settings.setAttribute("aria-expanded", "false");
     // Rotation can return to the wide layout, where the settings are already inline.
     if (focus) (settings.checkVisibility?.() === false ? end : settings).focus({preventScroll: true});
+    return true;
   }
   settings.addEventListener("click", () => {
     if (!run?.playing || !here()) return;
@@ -283,9 +284,9 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     root.classList.add("col-scan-show-settings");
     back.hidden = false; back.focus({preventScroll: true});
   });
-  back.addEventListener("click", () => closeSettings(true));
+  back.addEventListener("click", () => closeSettings());
   settingsPanel.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !back.hidden) { event.preventDefault(); event.stopPropagation(); closeSettings(true); }
+    if (event.key === "Escape" && closeSettings()) { event.preventDefault(); event.stopPropagation(); }
   });
 
   function stop(reason = "Camera stopped.", finished) {
@@ -400,6 +401,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     run.returnFocus = root.contains(document.activeElement);
     releaseCamera(run);
     finishing(run);
+    onChange?.();
   }
 
   /** An explicitly withdrawn presentation frees its slot immediately. Keep the detector
@@ -711,7 +713,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     });
   }
 
-  return {element: root, previewSlot, settingsPanel, start: begin, stop, withdraw, pauseForRetry, finishQueued() {
+  return {element: root, previewSlot, settingsPanel, start: begin, stop, closeSettings, withdraw, pauseForRetry, finishQueued() {
     if (!run?.queue.length || !here()) return false;
     finishCamera("Camera stopped.");
     return true;
@@ -720,6 +722,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       const queue = run?.queue;
       return queue?.length ? queue.length - Number(queue[0].label === lastSettled) : 0;
     },
+    get canReview() { return Boolean(run?.playing && !run.draining); },
     get active() { return Boolean(run); }, get draining() { return Boolean(run?.draining); }};
 }
 

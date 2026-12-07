@@ -803,6 +803,51 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert(!videos.some(video => video.srcObject));
         """)
 
+    def test_review_waits_for_the_camera_to_open_without_cancelling_permission(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          apiWrite = async () => ELVES;
+          await shoot(ctx);
+          let grant;
+          navigator.mediaDevices.getUserMedia = () => new Promise(resolve => { grant = resolve; });
+          clickText(ctx.sheet.body, 'Start live camera'); await flush();
+          assert(ctx.trayButton.hidden);
+          await colScanOpenCameraReview(ctx);
+          assert(ctx.live.active && !ctx.cameraReview);
+          grant(hardware.stream); await flush();
+          assert.equal(hardware.track.stops, 0);
+          assert(!ctx.trayButton.hidden);
+          ctx.trayButton.click(); await flush();
+          assert.match(ctx.cameraReview.panel.textContent, /1 pending/);
+        """)
+
+    def test_printing_picker_can_finish_after_backgrounding_stops_the_camera(self):
+        self.run_js("""
+          for (const confirm of [false, true]) {
+            const ctx = openScanSheet(draw());
+            apiWrite = async () => ELVES;
+            await shoot(ctx);
+            navigator.mediaDevices.getUserMedia = async () => trackFixture().stream;
+            clickText(ctx.sheet.body, 'Start live camera'); await flush();
+            ctx.trayButton.click(); await flush();
+            let picker, answer;
+            pickPrinting = (name, opts) => new Promise(resolve => {
+              picker = colOpenSheet(name, {onClose: () => resolve(answer)});
+              opts.onOpen(picker);
+            });
+            button(ctx.cameraReview.panel, 'Other printings…').click(); await flush();
+            document.hidden = true; document.fire('visibilitychange');
+            document.hidden = false; document.fire('visibilitychange'); await flush();
+            assert(!ctx.cameraReview && !ctx.live.active && !picker.closed);
+            answer = confirm ? {set:'m19', number:'314', finish:'foil'} : null;
+            picker.close(); await flush();
+            same(ctx.pending.map(c => [c.set, c.finish, c.quantity]),
+              [confirm ? ['m19', 'foil', 1] : ['fdn', 'nonfoil', 1]]);
+            assert(!foot(ctx, 'review').disabled && !ctx.batchToggle.disabled);
+            ctx.sheet.close();
+          }
+        """)
+
     def test_sensor_rotation_waits_for_the_actual_empty_mat_and_track_end_stops_capture(self):
         self.run_js(r"""
           const ctx = openScanSheet(draw());

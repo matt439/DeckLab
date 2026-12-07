@@ -113,6 +113,12 @@ function colScanRetryExists(ctx, entry) {
     : ctx.unsure.includes(entry));
 }
 
+/** Each parked capture still needs a slot in case recognition cannot identify it. */
+function colScanCanReopenCheck(ctx) {
+  const waiting = ctx.live?.waiting?.(ctx.lastLiveSettled) || 0;
+  return ctx.unsure.length + waiting < COL_SCAN_UNSURE_MAX;
+}
+
 function colScanRetryLabel(entry) {
   return [entry.source || `Photo ${entry.id}`, entry.footer?.name].filter(Boolean).join(" · ");
 }
@@ -172,6 +178,7 @@ function colScanShowLiveRetry(ctx, entry = ctx.latestRetry) {
         if (visible) break;
       }
     }
+    if (!ctx.live.canReview) visible = null;
   } else if (!ctx.audit) visible = null;
   const showFooter = colScanCloseupLabel(visible);
   let caption = "";
@@ -202,7 +209,7 @@ function colScanShowLiveRetry(ctx, entry = ctx.latestRetry) {
 
 function colScanUpdateTray(ctx, cards) {
   const button = ctx.trayButton;
-  button.hidden = !ctx.live?.active || ctx.live.draining;
+  button.hidden = !ctx.live?.canReview;
   if (button.hidden) return;
   const required = ctx.unsure.length + (ctx.skippedEntries?.length || 0);
   const queued = ctx.live.waiting?.(ctx.lastLiveSettled) || 0;
@@ -237,15 +244,16 @@ function colScanDrawTray(ctx, review) {
       if (ctx.cameraReview !== review || !colScanControlHere(ctx, event.currentTarget)) return;
       if (skipped) {
         const i = ctx.skippedEntries.indexOf(entry);
-        if (i < 0 || ctx.unsure.length >= COL_SCAN_UNSURE_MAX) return;
+        if (i < 0 || !colScanCanReopenCheck(ctx)) return;
         ctx.unsure.push(...ctx.skippedEntries.splice(i, 1));
         ctx.skipped = ctx.skippedEntries.length;
       }
       if (!colScanRetryExists(ctx, entry)) return;
       colScanLeaveCameraReview(ctx, false);
       colScanOpenCameraReview(ctx, entry);
-    }, disabled: skipped && ctx.unsure.length >= COL_SCAN_UNSURE_MAX});
-    const instruction = skipped ? "Skipped photo" : colScanReviewAction(ctx, entry);
+    }, disabled: skipped && !colScanCanReopenCheck(ctx)});
+    const instruction = action.disabled ? "Resolve another check to reopen this skipped photo."
+      : skipped ? "Skipped photo" : colScanReviewAction(ctx, entry);
     const row = el("li", {class: "col-scan-check"}, action, el("span", {class: "sub", text: instruction}));
     review.checkRows.set(entry, row);
     checks.append(row);
@@ -277,12 +285,12 @@ function colScanReviewPlaces(panel, nodes) {
 
 /** Park later captures after the current read, for either the batch tray or one physical copy. */
 async function colScanOpenCameraReview(ctx, entry = null) {
-  if (ctx.cameraReview || ctx.retryOpening || !ctx.live?.active || ctx.live.draining ||
+  if (ctx.cameraReview || ctx.retryOpening || !ctx.live?.canReview ||
       (entry && !colScanRetryExists(ctx, entry))) return;
   const review = ctx.cameraReview = {entry};
   const current = () => ctx.cameraReview === review && colScanHere(ctx) && !document.hidden && location.hash === ctx.route;
   review.loan = await ctx.live.pauseForRetry(current);
-  if (!review.loan || !current() || !ctx.live.active || (entry && !colScanRetryExists(ctx, entry))) {
+  if (!review.loan || !current() || !ctx.live.canReview || (entry && !colScanRetryExists(ctx, entry))) {
     if (ctx.cameraReview === review) ctx.cameraReview = null;
     review.loan?.resume(); return;
   }
@@ -345,6 +353,8 @@ function colScanLeaveCameraReview(ctx, focus = true) {
     ctx.currentUnsure = ctx.resolving = ctx.last = null;
     clear(ctx.result);
     for (const [place, node] of review.places) place.replaceWith(node);
+    // The tray grouped partial scans together. Restore their per-copy controls when the list next appears.
+    if (review.batchPanel) ctx.pendingRedraw = true;
     review.panel.remove(); ctx.typed.hidden = false;
     ctx.workspace.hidden = false;
     ctx.sheet.dialog.classList.remove("col-scan-reviewing");
@@ -540,7 +550,7 @@ async function retryAuditPhoto(ctx, entry, footerOnly) {
           entry.source, entry.choices || [], entry));
       }
       colScanShowLiveRetry(ctx, entry);
-      colScanSay(ctx, "warn", note); ctx.feedback.result("partial", label + " · " + note, source);
+      colScanSay(ctx, "warn", note); ctx.feedback.result("partial", label + " · " + note, source, entry.card);
       return;
     }
     ctx.seq++;

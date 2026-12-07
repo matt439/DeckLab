@@ -151,9 +151,14 @@ async function colScanOther(ctx, card, trigger) {
   } finally {
     ctx.picking = false;
     if (picker) colSheets.delete(picker);
+    // Backgrounding stops the camera and returns the row to the batch while its picker stays open.
+    if (tray && !ctx.cameraReview && colScanVisible(ctx)) {
+      colScanPhotoDisabled(ctx);
+      drawScanFoot(ctx);
+    }
   }
   // A basic land's "Any printing" isn't a printing to add; a card taken out meanwhile stays out.
-  if (!colScanHere(ctx) || !ctx.pending.includes(card) || (tray && ctx.cameraReview?.batchPanel !== tray)) return;
+  if (!colScanVisible(ctx) || !ctx.pending.includes(card)) return;
   if (picked?.set) {
     const finish = picked.finish || "nonfoil";
     const finishes = Array.isArray(picked.finish_choices) && picked.finish_choices.length ? picked.finish_choices : null;
@@ -389,6 +394,10 @@ function colScanCorrectName(ctx, card, proposal, source, printings, retry = null
     }});
   const correct = el("button", { type: "button", class: "btn btn-quiet", text: "Correct this scan", onclick: event => {
     if (!current(event.currentTarget)) return;
+    if (!colScanCanReopenCheck(ctx)) {
+      colScanSay(ctx, "warn", "Resolve another check before correcting this card's name.");
+      return;
+    }
     const fromCamera = Boolean(ctx.cameraReview?.panel);
     if (!fromCamera) ctx.live?.stop();
     const entry = {id: ++ctx.nextPhoto, source, proposals: [{name: card.name}], message: "Check this card's name."};
@@ -486,7 +495,8 @@ function colScanChoices(ctx, printings, instead, choices = printings, unsure = n
       const current = unsure ? ctx.currentUnsure === unsure : true;
       const picked = replacement && ctx.audit?.mode === "section" && replacement.finish !== originalFinish &&
         !p.explicitFinish && p.finishes?.includes(replacement.finish) ? {...p, finish: replacement.finish, explicitFinish: true} : p;
-      const selected = addScanCard(ctx, picked, choices, replacement, unsure?.source || source);
+      const captureSource = unsure?.source || source || (ctx.nameOnly && unsure ? `Photo ${unsure.id}` : "");
+      const selected = addScanCard(ctx, picked, choices, replacement, captureSource);
       if (!selected) return;
       if (current) {ctx.last = selected; clear(ctx.result);}
       if (unsure) {
@@ -495,11 +505,10 @@ function colScanChoices(ctx, printings, instead, choices = printings, unsure = n
         if (ctx.resolving === unsure) ctx.resolving = null;
         if (ctx.nameOnly) {
           const evidence = unsure.footer?.name === selected.name ? unsure.footer : null;
-          const source = unsure.source || `Photo ${unsure.id}`;
-          const retry = colScanTrackCopy(ctx, selected, p.printingSuggestion, source, evidence);
+          const retry = colScanTrackCopy(ctx, selected, p.printingSuggestion, captureSource, evidence);
           colScanHoldPhoto(ctx, retry, null, null, unsure);
           if (current) {
-            ctx.result.append(colScanCorrectName(ctx, selected, p, source, [], retry));
+            ctx.result.append(colScanCorrectName(ctx, selected, p, captureSource, [], retry));
             colScanShowLiveRetry(ctx, retry);
           }
           drawScanPending(ctx);
@@ -511,9 +520,9 @@ function colScanChoices(ctx, printings, instead, choices = printings, unsure = n
       const printing = p.printingSuggestion;
       if (ctx.nameOnly && !printing?.finish) {
         const check = printing ? colPrinting(printing) + " · Choose the finish." : "Choose the printing and finish.";
-        ctx.feedback?.result("partial", "Counted " + label + " · " + check);
+        ctx.feedback?.result("partial", "Counted " + label + " · " + check, captureSource, selected);
       } else {
-        ctx.feedback?.result(ctx.audit ? "confirmed" : "added", label, unsure?.source || source, selected,
+        ctx.feedback?.result(ctx.audit ? "confirmed" : "added", label, captureSource, selected,
           ctx.nameOnly ? printing : selected);
       }
       if (ctx.cameraReview?.entry === unsure) colScanLeaveCameraReview(ctx);

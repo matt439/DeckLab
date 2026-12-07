@@ -90,6 +90,32 @@ class AuditPageTests(unittest.TestCase):
           assert.equal(location.hash, '#/collection?view=map&scan-section=white');
         """)
 
+    def test_saved_differences_retry_is_visible_without_opening_a_picker(self):
+        self.run_js("""
+          as('user1', MAY.user1); location.hash = '#/audit';
+          let deckReads = 0, storageReads = 0, release;
+          api = async path => {
+            if (path === '/api/decks') { deckReads++; return {decks:[]}; }
+            assert.equal(path, '/api/collection/storage-map');
+            if (++storageReads === 1) throw Error('Storage unavailable');
+            return new Promise(resolve => { release = resolve; });
+          };
+          await showCardAudits(routeToken);
+          const failure = main.querySelector('[role="alert"]');
+          assert(failure && !failure.closest('details'));
+          assert(failure.textContent.includes("Couldn't load storage sections and saved differences"));
+          button(failure, 'Try again').click();
+          assert(!failure.isConnected);
+          assert(main.textContent.includes('Loading storage sections and saved differences'));
+          release({space:'home', can_audit:true, sections:[{...white, audit:{mismatch_rows:1, expected:5, observed:4}}]});
+          await flush();
+          assert.equal(deckReads, 1); assert.equal(storageReads, 2);
+          const saved = main.querySelector('a[href="#/collection?view=map&review-section=white"]');
+          assert(saved && !saved.closest('details') && saved.textContent.includes(white.label));
+          assert.equal(main.querySelector('select[aria-label="Storage section"]').value, 'white');
+          assert(!main.querySelector('[role="alert"]'));
+        """)
+
     def test_scan_tab_opens_one_new_batch_only_for_the_requested_own_editable_space(self):
         self.run_js("""
           const opened = [];

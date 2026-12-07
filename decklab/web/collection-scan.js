@@ -235,6 +235,7 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
     const beforeDismiss = sheet.beforeDismiss;
     sheet.beforeDismiss = () => {
       if (ctx.cameraReview?.panel) { colScanLeaveCameraReview(ctx); return false; }
+      if (ctx.live.closeSettings()) return false;
       if (ctx.live.draining) return beforeDismiss(
         "Cards are still processing. Discarding this batch clears every captured card and unsaved count, including any result that finishes while you decide.");
       if (sheet.confirmingDiscard()) return beforeDismiss();
@@ -264,8 +265,8 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
   ctx.counted = el("div", {tabindex: "-1"},
     el("h3", { text: audit?.unlisted ? "Unlisted printings counted" : audit ? "Counted cards" : "To add" }),
     audit ? el("p", {class: "sub", text: audit.unlisted ? "Check the finish and number of copies for each printing."
-      : ctx.nameOnly ? "If one card or printing is wrong, choose Remove one copy, then rescan it. You can also type its name to count it by name."
-      : "If one card or printing in a group is wrong, choose Remove one copy, type the correct name above and choose its printing."}) : null,
+      : "To replace a wrong card, choose Remove one copy. Scan the replacement, or use the name field with the camera stopped."
+        + (ctx.nameOnly ? "" : " Choose the matching printing.")}) : null,
     ctx.correctionStatus, ctx.list);
   ctx.countsPanel = el("div", {class: "col-scan-counts"}, ctx.checks, ctx.counted);
   ctx.workspace = el("div", {class: "col-scan-workspace"}, capture, ctx.countsPanel);

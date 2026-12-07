@@ -1,7 +1,8 @@
-"""Explicit scan-session defaults and retained unsure proposals, without camera/OCR/network."""
+"""Scan-session settings, retained proposals and navigation with fixture camera and OCR data."""
 import unittest
 
 from decklab.tests import test_collection_scan_ui as scan_ui
+from decklab.tests.test_collection_scan_live_ui import CAMERA
 
 
 @unittest.skipUnless(scan_ui.NODE, "Node.js is not installed")
@@ -19,6 +20,34 @@ class ScanSessionTests(unittest.TestCase):
           const previewed=()=>({token:'t'.repeat(32),format:'collection',rows:[],problems:[],adds:{rows:1,cards:1},
             dropped_basics:0,sha256:'s1',repeat_imports:[]});
         ''' + scenario)
+
+    def test_dismissing_camera_settings_resumes_the_live_batch_before_discard(self):
+        self.run_js(CAMERA + """
+          const ctx = openScanSheet(draw());
+          apiWrite = async () => ELVES;
+          await start(ctx);
+          const settings = ctx.live.element.querySelector('.col-scan-camera-settings');
+          function returnFromSettings() {
+            settings.click();
+            assert.equal(settings.getAttribute('aria-expanded'), 'true');
+            ctx.sheet.dismiss();
+            assert(!ctx.sheet.closed && !ctx.sheet.confirmingDiscard());
+            assert.equal(settings.getAttribute('aria-expanded'), 'false');
+            assert.equal(document.activeElement, settings);
+            assert(ctx.live.active && hardware.track.stops === 0);
+          }
+          returnFromSettings();
+          await frames(card, 8);
+          assert.equal(ctx.pending[0].quantity, 1);
+          returnFromSettings();
+          await frames(card, 8);
+          assert.equal(ctx.pending[0].quantity, 1);
+          await frames(mat, 8); await frames(card, 8);
+          assert.equal(ctx.pending[0].quantity, 2);
+          ctx.sheet.dismiss();
+          assert(ctx.sheet.confirmingDiscard());
+          assert.equal(hardware.track.stops, 1);
+        """)
 
     def test_kept_values_require_explicit_action_only_apply_to_later_cards_and_respect_source_facts(self):
         self.run_js(r'''
