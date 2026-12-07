@@ -31,6 +31,15 @@ class SetModelTransferTests(unittest.TestCase):
         metadata = {"task": task, "version": 1, "sha256": hashlib.sha256(content).hexdigest()}
         (self.source / f"{task}.json").write_text(json.dumps(metadata), encoding="utf-8")
 
+    def add_catalogue(self):
+        raw = json.dumps({"schema": 1, "sets": {"fdn": {"code": "fdn"}}}).encode()
+        (self.source / bundle.CATALOGUE).write_bytes(raw)
+        for task in bundle.TASKS:
+            meta_file = self.source / f"{task}.json"
+            meta = json.loads(meta_file.read_bytes())
+            meta["catalogue_sha256"] = hashlib.sha256(raw).hexdigest()
+            meta_file.write_text(json.dumps(meta), encoding="utf-8")
+
     def test_reproducible_transfer_and_restore(self):
         checksum = bundle.pack(self.source, self.zip)
         copy = self.temp / "second.zip"
@@ -86,6 +95,50 @@ class SetModelTransferTests(unittest.TestCase):
         self.assertEqual(bundle.installed_directory(self.root), new)
         bundle.install(self.zip, root=self.root)
         self.assertEqual(bundle.installed_directory(self.root), old)
+
+    def test_expanded_catalogue_is_bound_to_both_models_and_can_be_repaired_or_rolled_back(self):
+        legacy = self.temp / "prior.zip"
+        bundle.pack(self.source, legacy)
+        old = bundle.install(legacy, root=self.root)
+        with zipfile.ZipFile(legacy) as data:
+            self.assertEqual(json.loads(data.read(bundle.MANIFEST))["format"], 1)
+        self.add_catalogue()
+        expected = (self.source / bundle.CATALOGUE).read_bytes()
+        checksum = bundle.pack(self.source, self.zip)
+        with zipfile.ZipFile(self.zip) as data:
+            manifest = json.loads(data.read(bundle.MANIFEST))
+            self.assertEqual(manifest["format"], 2)
+            self.assertEqual(set(manifest["files"]), set(bundle.EXPANDED_LIMITS))
+            self.assertEqual(manifest["files"][bundle.CATALOGUE]["sha256"], hashlib.sha256(expected).hexdigest())
+        new = bundle.install(self.zip, checksum, self.root)
+        (new / bundle.CATALOGUE).unlink()
+        self.assertIsNone(bundle.installed_directory(self.root))
+        self.assertEqual(bundle.install(self.zip, checksum, self.root), new)
+        self.assertEqual((new / bundle.CATALOGUE).read_bytes(), expected)
+        self.assertEqual(bundle.installed_directory(self.root), new)
+        with patch.object(bundle, "ROOT", self.root), redirect_stdout(StringIO()) as out:
+            self.assertEqual(bundle.main(["status"]), 0)
+            self.assertIn(hashlib.sha256(expected).hexdigest(), out.getvalue())
+        self.assertEqual(bundle.install(legacy, root=self.root), old)
+        self.assertEqual(bundle.installed_directory(self.root), old)
+        (old / bundle.CATALOGUE).write_bytes(expected)
+        self.assertIsNone(bundle.installed_directory(self.root))
+        bundle.install(legacy, root=self.root)
+        self.assertEqual(bundle.installed_directory(self.root), old)
+        self.assertFalse((old / bundle.CATALOGUE).exists())
+
+    def test_rejects_mixed_or_missing_source_catalogue(self):
+        self.add_catalogue()
+        self.graph("code", b"older code graph with no catalogue")
+        with self.assertRaisesRegex(ValueError, "code.json.*source paper-set catalogue"):
+            bundle.pack(self.source, self.zip)
+        self.add_catalogue()
+        (self.source / bundle.CATALOGUE).write_text('{"schema": 1, "sets": {}}', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "source paper-set catalogue"):
+            bundle.pack(self.source, self.zip)
+        (self.source / bundle.CATALOGUE).unlink()
+        with self.assertRaisesRegex(ValueError, "requires the source paper-set catalogue"):
+            bundle.pack(self.source, self.zip)
 
     def test_status_checks_that_both_sessions_load(self):
         bundle.pack(self.source, self.zip)

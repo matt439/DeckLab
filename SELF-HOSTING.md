@@ -202,20 +202,20 @@ Run `python -m decklab.lib.scan_model status` to check the installed files and r
 
 Deck Lab can use two additional CPU models to suggest a printing from its printed set code and expansion symbol. Set up the optional scanner above on the server. The trained pair travels as a separate ZIP, so a server can use it without the training dataset, fonts or a GPU. [How the models are trained and tested](decklab/design/set-recognition.md)
 
-On the training PC, package the folder given to the training command's `--out` option. Keep a copy of the ZIP and the SHA-256 printed by this command.
+On the training PC, package the folder given to the training command's `--out` option. The expanded set models include the paper-set catalogue used during training, which tells printing review which visible marks can belong to each edition. Keep a copy of the ZIP and the SHA-256 printed by this command.
 
 ```
-python -m decklab.lib.set_model_bundle pack decklab/data/set-models decklab/data/set-models.zip
+python -m decklab.lib.set_model_bundle pack decklab/data/set-models-expanded decklab/data/set-models-expanded.zip
 ```
 
 Copy the ZIP to the server. From the repo root, supply its path and replace `CHECKSUM` with the 64-character SHA-256 from the training PC.
 
 ```
-python -m decklab.lib.set_model_bundle install set-models.zip --sha256 CHECKSUM
+python -m decklab.lib.set_model_bundle install set-models-expanded.zip --sha256 CHECKSUM
 python -m decklab.lib.set_model_bundle status
 ```
 
-Installation verifies both graphs and their label files, loads both models on the CPU, then activates the pair under `decklab/data/set-model/` for the next printing review. The offline status check prints **Set models ready (CPU)** when both installed models load. To restore a missing or damaged installation, run the same install command with the saved ZIP.
+Installation checks both graphs, their label files and the catalogue checksum recorded in each expanded model. It loads both models on the CPU before activating them under `decklab/data/set-model/` for the next printing review. The offline status check prints **Set models ready (CPU)** when both installed models load, followed by the expanded catalogue's entry count and source SHA-256 when present. To restore a missing or damaged installation or return to an earlier model pair, run the install command with that pair's saved ZIP and checksum. Original four-file model bundles remain supported.
 
 ## 7. Start it and open it
 

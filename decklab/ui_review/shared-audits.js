@@ -349,6 +349,9 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     }
     review.select(profile, scene === 'intake' ? 'scan-artwork' : 'scan-missing-set');
     await startSyntheticCamera(page, scan, true);
+    const setLookup = scan.locator('.col-scan-inputs > .scan-set-lookup');
+    assert.equal(await setLookup.count(), 1);
+    assert.equal(await setLookup.isVisible(), false, 'Standalone set lookup must not extend the live viewfinder');
     await checkViewfinderSwipe(page, scan);
     if (scene === 'storage') {
       await checkCardDetection(review, page, camera);
@@ -461,6 +464,8 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     const reviewCard = scan.locator('.col-scan-card-review');
     await reviewCard.waitFor();
     assert.match(await reviewCard.innerText(), /Live card 1/);
+    assert.equal(await reviewCard.locator('.scan-set-lookup summary').isVisible(), true,
+      'Review retains the set lookup for this captured photo');
     await checkFirstFrame(reviewCard, true);
     const back = button(scan, 'Back to camera');
     await checkInView(back);
@@ -475,12 +480,13 @@ async function checkHandsFreeReview(review, page, scan, profile) {
       await reviewFirstCopy();
       await reviewCard.getByRole('button', {name: /Suggested by artwork/}).first().click();
       const match = reviewCard.locator('.col-scan-photo-edition').filter({hasText: 'Printing details look similar'});
-      await match.getByRole('button', {name: 'FDN 227 Non-foil', exact: true}).click();
+      await match.getByRole('button', {name: 'Foundations · FDN 227 Non-foil', exact: true}).click();
       await reviewCard.waitFor({state: 'hidden'});
       assert.doesNotMatch(await trayButton.innerText(), /1 to check/i);
       await checkInView(status);
       await button(camera, 'Stop camera').click();
       await button(scan, 'Review 4 cards').waitFor();
+      assert.equal(await setLookup.isVisible(), true, 'Stopping capture restores the standalone set lookup');
     } else {
       await reviewFirstCopy();
       await button(reviewCard, 'Skip Live card 1').click();
@@ -502,7 +508,7 @@ async function checkHandsFreeReview(review, page, scan, profile) {
       const copies = scan.getByRole('spinbutton', {name: 'Copies of Llanowar Elves', exact: true});
       assert.equal(await copies.inputValue(), '3', 'A suggested edition should still await confirmation');
       const match = entry.locator('.col-scan-photo-edition').filter({hasText: 'Printing details look similar'});
-      await match.getByRole('button', {name: 'FDN 227 Non-foil', exact: true}).click();
+      await match.getByRole('button', {name: 'Foundations · FDN 227 Non-foil', exact: true}).click();
       assert.equal(await copies.inputValue(), '4');
     }
     assert.equal(comparisons.length, 1, 'Compare the uncertain copy once automatically');
@@ -598,7 +604,7 @@ async function scanOne(review, page, {retry, live = false, artwork = false} = {}
       assert(sent.photo.length > 0);
     });
     assert.equal(answer.proposals[0].finish, '');
-    await button(scan, 'FDN 227 Non-foil').click();
+    await button(scan, 'Foundations · FDN 227 Non-foil').click();
     review.select('user1');
   }
   if (retry) {

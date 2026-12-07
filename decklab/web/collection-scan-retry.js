@@ -161,7 +161,7 @@ function colScanReviewPrompt(ctx, entry) {
     return `The number read was ${entry.footer.number}. Look for the short set code at the bottom of the card and choose the matching printing.`;
   if (entry.footer?.set && !entry.footer.number)
     return `Set ${entry.footer.set} was read. Check the collector number at the bottom of the card and choose the matching printing.`;
-  return "Match the set code and collector number at the bottom of this card to one of the printings below.";
+  return "Compare the set symbol or printed collector details with the editions below. You can also search by set name.";
 }
 
 /** Keep required checks reachable even if the most recent card read successfully. */
@@ -317,7 +317,7 @@ async function colScanOpenCameraReview(ctx, entry = null) {
   } else {
     const options = entry.needsFinish ? entry.proposals.filter(colScanStrong) : entry.proposals;
     const compare = !ctx.nameOnly && colScanCompareChoices(ctx, entry, name);
-    if (options.length) ctx.result.append(...colScanReviewChoices(ctx, options, false, entry.proposals, entry, "", compare ? [compare] : []));
+    if (options.length || entry.footer?.name) ctx.result.append(...colScanReviewChoices(ctx, options, false, entry.proposals, entry, "", compare ? [compare] : []));
     else if (compare) ctx.result.append(compare);
   }
   const retry = colScanRetryControls(ctx, entry);
@@ -374,8 +374,13 @@ function colScanPhotoActions(ctx, entry, focused = false) {
   const photo = colScanPhotoPreview(ctx, entry, focused);
   const recognize = entry.readFailed && photo && !ctx.grid?.running && (focused || !ctx.live?.active)
     ? colScanRecognizeButton(ctx, [entry]) : null;
-  if (ctx.audit?.mode !== "section" && !recognize) return photo;
-  return el("div", {class: "col-scan-photo-actions"}, photo, recognize,
+  const frame = ctx.reviewPhotos?.get(entry);
+  const setLookup = frame?.photo && photo ? scanSetLookupControl({space: ctx.space,
+    mode: ctx.audit ? "audit" : "collection", label: "Identify the set in this photo",
+    photo: () => frame.photo, corners: () => frame.corners,
+    current: () => colScanVisible(ctx) && ctx.reviewPhotos?.get(entry) === frame}) : null;
+  if (ctx.audit?.mode !== "section" && !recognize && !setLookup) return photo;
+  return el("div", {class: "col-scan-photo-actions"}, photo, recognize, setLookup,
     ctx.audit?.mode === "section" ? colScanSkipButton(ctx, entry, false) : null);
 }
 
@@ -530,6 +535,13 @@ async function retryAuditPhoto(ctx, entry, footerOnly) {
     if (!reading()) return;
     if (answer?.ok !== true || answer.space !== ctx.space || !Array.isArray(answer.proposals) ||
         answer.proposals.some(p => !p?.name || !p.set || !p.collector_number)) throw Error("The retry could not be confirmed.");
+    if (footerOnly) {
+      const frame = ctx.reviewPhotos?.get(entry);
+      const comparison = frame?.name === entry.footer.name ? frame.answer : null;
+      const state = comparison?.symbol_state || entry.symbolState;
+      if (state === "unmarked") answer = {...answer, symbol_state: state,
+        unmarked_choices: comparison?.symbol_state ? comparison.unmarked_choices || [] : entry.unmarkedChoices};
+    }
     const next = colScanFooterEvidence(answer, footerOnly ? entry.footer.name : null);
     // A star observed on this copy still establishes foil if the second full-card photo misses it.
     if (!footerOnly && entry.footer?.foil && next?.name === entry.footer.name &&

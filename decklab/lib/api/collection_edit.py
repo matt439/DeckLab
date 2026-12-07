@@ -1110,13 +1110,16 @@ def printings_view(name=None):
     if exact is None or exact != name.strip() and exact.lower() != name.strip().lower():
         raise ApiError(404, f"No card named {name.strip()!r}")
     from .card_lookup import image_url
+    from decklab.lib import scan_set_model
     found = []
-    for set_code, number in cards.named_printing_keys(exact):
-        p = cards.printing(set_code, number)
-        if not cards.is_paper_printing(p):
-            continue
-        found.append({"set": set_code, "set_name": p.get("set_name") or set_code.upper(),
+    paper = {(code, number): p for code, number in cards.named_printing_keys(exact)
+             if cards.is_paper_printing(p := cards.printing(code, number))}
+    registry = scan_set_model.catalogue()
+    unmarked = set(scan_set_model.unmarked_printings(paper))
+    for (set_code, number), p in paper.items():
+        found.append({"set": set_code, "set_name": scan_set_model.set_name(set_code, p, registry),
                       "collector_number": number, "finishes": list(p["finishes"]), "released": p["released_at"],
+                      **({"unmarked_candidate": True} if (set_code, number) in unmarked else {}),
                       "img_small": image_url(set_code, number, "small") if p.get("image_small") else None})
     found.sort(key=lambda e: e["released"] or "", reverse=True)
     return {"name": exact, "printings": found}

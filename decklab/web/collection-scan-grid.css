@@ -282,6 +282,10 @@ dialog.sheet.card-scan-sheet {
 }
 .col-scan-photo-edition > img { flex: none; width: 3.5rem; height: auto; border-radius: var(--r-sm); }
 .col-scan-photo-edition .col-scan-pick { width: auto; }
+.col-scan-unmarked-actions { display: grid; gap: var(--s-2); }
+.col-scan-unmarked-pick { width: 100%; min-height: var(--tap); justify-content: flex-start; }
+.col-scan-unmarked-pick img { width: 1.875rem; height: auto; }
+.col-scan-unmarked-pick small { display: block; color: var(--ink-2); }
 .col-scan-source-photo { max-width: 100%; }
 .col-scan-photo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .col-scan-photo-actions > details[open] { flex-basis: 100%; }

@@ -15,11 +15,12 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from scripts.set_model_metrics import evaluate, unknown_report
+from scripts.set_model_metrics import assess_rows
 
 
 SIZES = {"code": (128, 48), "symbol": (160, 96)}
 UNKNOWN = "_unreadable"
+ABSENT = "_absent"
 
 
 def sha(path):
@@ -75,6 +76,8 @@ def load_graph(models, task):
             or meta["size"] != [width, height] or not 0 < meta["temperature"] < float("inf")
             or not 0 <= meta["min_confidence"] <= 1):
         raise ValueError(f"Invalid {task} model metadata or graph hash")
+    if ABSENT in labels and not 0 <= meta.get("min_absence_confidence", -1) <= 1:
+        raise ValueError(f"Missing or invalid {task} absence confidence")
     session = ort.InferenceSession(graph, sess_options=opts, providers=["CPUExecutionProvider"])
     source, = session.get_inputs()
     output, = session.get_outputs()
@@ -122,12 +125,21 @@ def score(task, args, dataset):
     size = SIZES[task]
     validation = Split(args.data, task, "validation")
     counts = Counter(row["label"] for row in validation.rows)
-    if set(counts) != set(labels) or set(dataset["classes"][task]) != set(labels) - {UNKNOWN}:
+    if set(counts) != set(labels) or set(dataset["classes"][task]) != set(labels) - {UNKNOWN, ABSENT}:
         raise ValueError(f"Validation and model classes differ for {task}")
     expected = dataset["counts_per_class"]["validation"]
-    unknown_count = dataset.get("unknown_counts", {}).get("validation", expected)
-    if any(count != (unknown_count if label == UNKNOWN else expected) for label, count in counts.items()):
+    special = {UNKNOWN: dataset.get("unknown_counts", {}).get("validation", expected)}
+    if ABSENT in labels:
+        if dataset.get("no_mark_label") != ABSENT:
+            raise ValueError("Fresh dataset does not identify ground-truth absence")
+        special[ABSENT] = dataset["no_mark_counts"]["validation"]
+    if any(count != special.get(label, expected) for label, count in counts.items()):
         raise ValueError(f"{task} validation counts differ from dataset.json")
+    if "catalogue_sha256" in meta:
+        source = dataset["sources"].get("catalogue_registry_sha256")
+        if (source != meta["catalogue_sha256"] or source != sha(args.data / "paper-set-catalogue.json")
+                or source != sha(args.models / "paper-set-catalogue.json")):
+            raise ValueError("Frozen evaluation uses a different paper catalogue from the model")
     if task == "symbol" and load_json(args.data / "symbol-aliases.json") != meta["aliases"]:
         raise ValueError("Validation and model expansion-symbol aliases differ")
     reference = args.models / "evaluation" / f"{task}.json"
@@ -157,24 +169,23 @@ def score(task, args, dataset):
                 raise ValueError(f"Fresh evaluation repeats the original {split} archive or manifest")
             sources[f"original_{split}"] = compare(original, size, validation_pixels)
     truth = [row["label"] for row in validation.rows]
-    conditions = [row["condition"] for row in validation.rows]
-    # Match the trainer's unsupported-identity families and combined blank/fragment group.
-    groups = [("" if row["label"] != UNKNOWN else row["negative_kind"]
-               if row.get("negative_kind", "").startswith("unsupported-") else "blank-or-other")
-              for row in validation.rows]
     temperature, threshold = meta["temperature"], meta["min_confidence"]
-    report = evaluate(logits, truth, labels, conditions, temperature, threshold)
+    absence_threshold = meta.get("min_absence_confidence", 1.)
+    physical_labels = {label for label, codes in meta["aliases"].items() if codes} if "catalogue_sha256" in meta else None
+    report = assess_rows(logits, truth, labels, validation.rows, temperature, threshold, absence_threshold,
+                         task=task, physical_labels=physical_labels)
     report.update({"graph_sha256": meta["sha256"], "metadata_sha256": sha(args.models / f"{task}.json"),
-                   "temperature": temperature, "min_confidence": threshold, "validation_data": validation.digests,
-                   "training_report_sha256": sha(reference) if training else None, "row_pixel_checks": sources,
-                   "unknown_groups": unknown_report(logits, truth, labels, groups, temperature, threshold)})
+                   "temperature": temperature, "min_confidence": threshold, "min_absence_confidence": absence_threshold,
+                   "catalogue_sha256": meta.get("catalogue_sha256"), "visible_class_count": len(dataset["classes"][task]),
+                   "validation_data": validation.digests, "training_report_sha256": sha(reference) if training else None,
+                   "row_pixel_checks": sources})
     return report
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, required=True, help="fresh generated dataset")
-    parser.add_argument("--models", type=Path, default=ROOT / "decklab/data/set-models",
+    parser.add_argument("--models", type=Path, default=ROOT / "decklab/data/set-models-expanded",
                         help="directory of frozen graphs and class maps")
     parser.add_argument("--output", type=Path, required=True, help="new JSON report file")
     parser.add_argument("--task", choices=("both", *SIZES), default="both")

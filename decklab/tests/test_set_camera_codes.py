@@ -1,6 +1,7 @@
 """Procedural camera crops preserve code evidence and the runtime input geometry."""
 import random
 import unittest
+from itertools import groupby
 
 from scripts.set_dataset_codes import render_camera_code, render_code
 
@@ -41,3 +42,14 @@ class TestSetCameraCodes(unittest.TestCase):
             grey = self.render("", seed).convert("L")
             threshold = grey.getpixel((0, 0)) + 50
             self.assertLess(sum(grey.histogram()[threshold:]), 12)
+
+    def test_complete_short_and_long_catalogue_words_fit_the_runtime_crop(self):
+        for word in ("AB", "CON", "PMPS06", "WWWWWW"):
+            for seed in (1, 3, 12, 17):
+                with self.subTest(word=word, seed=seed):
+                    grey = self.render(word, seed).convert("L")
+                    paper = grey.getpixel((0, 0))
+                    threshold = paper + .4 * (grey.getextrema()[1] - paper)
+                    ink = [grey.crop((x, 7, x+1, 41)).getextrema()[1] > threshold for x in range(128)]
+                    self.assertFalse(ink[0] or ink[-1])
+                    self.assertEqual(sum(present for present, _ in groupby(ink)), len(word))

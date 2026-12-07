@@ -41,6 +41,18 @@ def card(*, missing=(), delimiter=True, lower_symbol=False, printed_border=False
 
 @unittest.skipUnless(scan_printing_match.available(), "optional OpenCV set crop extraction")
 class SetCropTests(unittest.TestCase):
+    def test_entire_six_letter_code_survives_the_crop(self):
+        import numpy as np
+
+        with card(missing=(64, 81, 98, 144, 160), delimiter=False) as im:
+            draw = ImageDraw.Draw(im)
+            for x in (64, 81, 98, 115, 132, 149, 182, 198):
+                glyph(draw, x, 1331)
+            draw.ellipse((168, 1336, 173, 1341), fill="white")
+            crop = scan_set_crops.patches(encode(im), None)["code"]
+        ink_columns = np.any(crop[:, :, 0] > 140, axis=0)
+        self.assertEqual(int(np.sum(np.diff(ink_columns.astype(int), prepend=0) == 1)), 6)
+
     def test_guide_filling_printed_border_can_correct_an_inset_outline(self):
         import numpy as np
 

@@ -272,7 +272,10 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
     inputs = [ctx.captureIntro, ctx.live?.element, ctx.photoField, ctx.feedbackSlot, typed, ctx.message, ctx.result,
       audit ? null : colScanBatchTools(ctx, id)];
   }
-  const capture = el("div", {class: "col-scan-inputs"}, ctx.purpose, unavailable, inputs);
+  ctx.setLookup = !audit?.unlisted ? scanSetLookupControl({space, mode: audit ? "audit" : "collection",
+    current: () => colScanVisible(ctx) && !ctx.live?.active && !ctx.grid?.active,
+    label: "Identify a set without adding a card"}) : null;
+  const capture = el("div", {class: "col-scan-inputs"}, ctx.purpose, unavailable, inputs, ctx.setLookup);
   ctx.correctionStatus = el("p", {class: "sub", role: "status", hidden: true});
   ctx.counted = el("div", {tabindex: "-1"},
     el("h3", { text: audit?.unlisted ? "Unlisted printings counted" : audit ? "Counted cards" : "To add" }),
@@ -369,6 +372,10 @@ function colScanCaptureOptions(ctx, other) {
 
 function colScanPhotoDisabled(ctx) {
   const live = ctx.live?.active, grid = ctx.grid?.active;
+  if (ctx.setLookup) {
+    ctx.setLookup.hidden = Boolean(live || grid);
+    if (ctx.setLookup.hidden && ctx.setLookup.open) ctx.setLookup.open = false;
+  }
   if (ctx.stackFinishField) {
     ctx.stackFinishField.hidden = Boolean(live || grid);
     ctx.stackFinish.disabled = Boolean(ctx.busy || live || grid);
@@ -398,24 +405,6 @@ function colScanPhotoDisabled(ctx) {
   if (!ctx.list.hidden && ctx.pendingRedraw) drawScanPending(ctx);
   ctx.live.refresh?.();
   ctx.grid.refresh?.();
-}
-
-/** Batch capture remains in view until the collector stops the camera or finishes the current image. */
-function colScanBatchTools(ctx, id) {
-  ctx.downloadBatch = ctx.audit ? null : el("button", {type: "button", class: "btn btn-quiet", text: "Download pending batch", hidden: true,
-    onclick: event => {
-      if (colScanControlHere(ctx, event.currentTarget)) downloadScanBatch(ctx);
-    }});
-  ctx.batchPanel = el("div", {id: id("batch"), class: "col-scan-batch-panel", hidden: true},
-    ctx.grid?.element, ctx.audit ? null : colScanDefaults(ctx, id), ctx.downloadBatch);
-  ctx.batchToggle = el("button", {type: "button", class: "btn btn-quiet", text: ctx.audit ? "Grid or scanner images" : "Batch tools",
-    "aria-expanded": "false", "aria-controls": ctx.batchPanel.id, onclick: event => {
-      if (!colScanControlHere(ctx, event.currentTarget) || ctx.live?.active || ctx.grid?.active) return;
-      ctx.batchPanel.hidden = !ctx.batchPanel.hidden;
-      ctx.batchToggle.setAttribute("aria-expanded", String(!ctx.batchPanel.hidden));
-      colScanPhotoDisabled(ctx);
-    }});
-  return el("div", {class: "col-scan-batch"}, ctx.batchToggle, ctx.batchPanel);
 }
 
 function colScanControlHere(ctx, node, allowBusy = false) {
@@ -490,7 +479,7 @@ function drawScanUnsure(ctx) {
     const current = ctx.currentUnsure === entry;
     const label = entry.source || `Photo ${entry.id}`;
     const reference = entry.source || `photo ${entry.id}`;
-    const compare = !current && colScanCompareChoices(ctx, entry, ctx.reviewPhotos?.get(entry)?.name);
+    const compare = !current && colScanCompareChoices(ctx, entry, ctx.reviewPhotos?.get(entry)?.name || entry.footer?.name);
     const find = el("button", {type: "button", class: "btn btn-quiet", text: "Find by name…", disabled: ctx.busy,
       "aria-label": `Find ${reference} by name`, onclick: event => {
         if (!colScanControlHere(ctx, event.currentTarget) || !ctx.unsure.includes(entry)) return;
@@ -504,7 +493,7 @@ function drawScanUnsure(ctx) {
     ctx.checkList.append(el("li", {class: "col-scan-check", "data-scan-photo": String(entry.id)},
       el("p", {}, el("strong", {text: label}), ": ", entry.message),
       colScanPhotoActions(ctx, entry),
-      ...(!current && entry.proposals.length ? colScanReviewChoices(ctx, entry.proposals, false, entry.proposals, entry, "", compare ? [compare] : []) : [compare]),
+      ...(!current && (entry.proposals.length || entry.footer?.name) ? colScanReviewChoices(ctx, entry.proposals, false, entry.proposals, entry, "", compare ? [compare] : []) : [compare]),
       ctx.latestRetry === entry ? null : colScanRetryControls(ctx, entry),
       el("div", {class: "actions"}, find, colScanSkipButton(ctx, entry, true),
         ctx.audit && !ctx.audit.unlisted && ctx.audit.mode !== "section" ? colScanSkipButton(ctx, entry, false) : null)));
@@ -677,8 +666,11 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null)
   const footer = previous?.footer ? {...previous.footer, ...observed} : observed;
   if (!sure && !answer.frame_conflict) candidates = colScanRankFooter(candidates, footer);
   const proposals = candidates.slice(0, COL_SCAN_CHOICES).map(colScanProposal);
+  const unmarkedRows = colScanUnmarkedRows(answer.unmarked_choices);
+  const unmarked = unmarkedRows.length ? {unmarkedChoices: unmarkedRows.map(colScanProposal), symbolState: answer.symbol_state} : {};
   const makeEntry = message => ({id: previous?.id ?? ++ctx.nextPhoto, source, message, ...(answer.frame_conflict ? {frameConflict: true} : {}),
     ...(answer.unread ? {readFailed: true} : {}), stackFinish, foil: answer.read?.foil === true || previous?.foil === true, footer, needsFinish, proposals,
+    ...unmarked,
     language: answer.read?.language || previous?.language || proposals.find(p => p.language)?.language || ""});
   const remember = entry => {
     if (previous) ctx.unsure.splice(ctx.unsure.indexOf(previous), 1, entry);
@@ -696,6 +688,12 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null)
   clear(ctx.result);
   if (!proposals.length) {
     colScanSay(ctx, "warn", answer.message || "The card couldn't be read.");
+    if (unsure?.footer?.name && !ctx.nameOnly && !answer.frame_conflict) {
+      const compare = colScanCompareChoices(ctx, unsure, unsure.footer.name);
+      ctx.result.append(...colScanReviewChoices(ctx, [], false, [], unsure, source, compare ? [compare] : []));
+      drawScanUnsure(ctx); drawScanFoot(ctx);
+      return "review";
+    }
     ctx.result.append(el("p", { class: "sub", text: ctx.audit ? "Retry this card in Check these, or find it by name."
       : "Type its name below, or take the photo again closer and sharper." }));
     if (!source) ctx.name.focus();
@@ -720,6 +718,7 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null)
   drawScanUnsure(ctx); drawScanFoot(ctx);
   if (ctx.nameOnly && sure) {
     const retry = colScanTrackCopy(ctx, ctx.last, suggestion?.printing, source, footer, printings);
+    if (retry) Object.assign(retry, unmarked);
     colScanHoldPhoto(ctx, retry, photo, answer.visual?.corners, previous);
     ctx.result.append(colScanCorrectName(ctx, ctx.last, proposals[0], source, printings, retry));
     colScanShowLiveRetry(ctx, retry);
@@ -765,6 +764,7 @@ async function findScanName(ctx, trigger = ctx.name, fromArt = false) {
     if (!colScanHere(ctx, seq) || ctx.name.value.trim() !== name) return;
     let printings = (answer.printings || []).filter((p) => (p.finishes || []).length).map((p) => ({ name: answer.name, canonical_name: answer.name,
       set: p.set, set_name: p.set_name, collector_number: p.collector_number, img_small: p.img_small, language: unsure?.language || "", finishes: [...p.finishes],
+      ...(p.unmarked_candidate ? {unmarked_candidate: true} : {}),
       finish: p.finishes.includes("nonfoil") ? "nonfoil" : p.finishes[0] }));
     if (!printings.length) { colScanSay(ctx, "warn", `${answer.name} has no paper printing to ${ctx.audit ? "count" : "add"}.`); return; }
     printings = sectionScanFinishes(ctx, colSectionPrintingChoices(ctx, printings, answer.name),
@@ -787,11 +787,15 @@ async function findScanName(ctx, trigger = ctx.name, fromArt = false) {
     }
     colScanSay(ctx, "info", "");
     ctx.last = null;
+    if (unsure) {
+      if (!unsure.unmarkedChoices?.some(p => p.canonical_name === answer.name)) delete unsure.symbolState;
+      unsure.unmarkedChoices = printings.filter(p => p.unmarked_candidate).map(colScanProposal);
+    }
     if (ctx.nameOnly) {
       ctx.result.append(colScanChoices(ctx, [{name: answer.name}], false, [], unsure));
     } else {
       if (unsure) colScanQueueComparison(ctx, unsure, answer.name);
-      const compare = colScanCompareChoices(ctx, unsure, answer.name);
+      const compare = colScanCompareChoices(ctx, unsure, answer.name, printings);
       printings = colScanRankFooter(printings, unsure?.footer);
       if (fromArt) printings = colScanVisualFinishes(printings);
       const prompt = el("p", { class: "sub", text: `Choose the printing of ${answer.name}:` });

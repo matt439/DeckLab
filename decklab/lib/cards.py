@@ -370,9 +370,9 @@ def _update_index(force, downloaded, log):
     global _index
     meta = _read_json(BULK_META_FILE, {})
     bulk_dates = {kind: meta.get(kind, {}).get("updated_at", "unknown") for kind in BULK_TYPES}
-    # Existing indexes remain readable. Rebuild once from cached bulk to add the
-    # illustration IDs used for same-art printing review, even if the bulk is fresh.
-    stamp = {"version": INDEX_VERSION, "illustration_ids": True, **bulk_dates}
+    # Older indexes remain readable. Refresh cached printing details once so the
+    # scanner has face illustrations and can distinguish language-specific marks.
+    stamp = {"version": INDEX_VERSION, "illustration_ids": True, "printing_languages": True, **bulk_dates}
     if not force and not downloaded and INDEX_FILE.exists() and meta.get("index") == stamp:
         try:
             _get()          # an index that's damaged on disk is rebuilt, not kept
@@ -416,6 +416,7 @@ class _Loaded:
     search_words: list    # for each search key: (its words joined by spaces, the words), see _words
     token_by_face: dict = field(default_factory=dict)   # fold(token face or full name) -> exact name
     token_names: list = field(default_factory=list)     # every token face and full name, sorted
+    paper_set_headers: dict = field(default_factory=dict, repr=False, compare=False)  # lazily populated per index
 
 
 _index = None
@@ -551,6 +552,24 @@ def printing(set_code, collector_number):
 def has_set(code):
     """Whether the catalogue has printings in this set."""
     return code.lower() in _get().data["printings"]
+
+
+def additional_paper_sets(known_codes):
+    """Public set metadata for paper printings outside a caller's installed catalogue."""
+    loaded = _get()
+    groups = loaded.data["printings"]
+    wanted = groups.keys() - known_codes
+    # A refresh replaces the entire _Loaded object. Both positive and digital-only
+    # lookups stay cached for this generation, including across registry updates.
+    with _index_lock:
+        headers = loaded.paper_set_headers
+        for code in wanted - headers.keys():
+            paper = (p for p in groups[code].values() if not p.get("digital") and "paper" in (p.get("games") or ()))
+            first = min(paper, key=lambda p: p.get("released_at") or "9999-12-31", default=None)
+            headers[code] = ({"name": first.get("set_name") or code.upper(),
+                              "set_type": first.get("set_type") or "",
+                              "released_at": first.get("released_at")} if first else None)
+        return {code: dict(headers[code]) for code in wanted if headers[code] is not None}
 
 
 def printing_card(set_code, collector_number):

@@ -803,14 +803,17 @@ class TestUpdateOffline(unittest.TestCase):
         cards.update(force=False, log=lambda *a: None)      # the index is fresh: still a step
         self.assertEqual(cards._update_combos.call_count, 2)
 
-    def test_an_existing_index_gains_face_art_ids_on_the_next_update(self):
+    def test_an_existing_index_gains_scanner_printing_fields_on_the_next_update(self):
         cards.update(log=lambda *_: None)
         path = self.tmp / "bulk.json"
-        meta = cards._read_json(path, {})
-        del meta["index"]["illustration_ids"]
-        cards._write_json(path, meta)
-        self.assertTrue(cards.update(log=lambda *_: None))
-        self.assertFalse(cards.update(log=lambda *_: None))
+        for field in ("illustration_ids", "printing_languages"):
+            with self.subTest(field=field):
+                meta = cards._read_json(path, {})
+                del meta["index"][field]
+                cards._write_json(path, meta)
+                self.assertTrue(cards.update(log=lambda *_: None))
+                self.assertFalse(cards.update(log=lambda *_: None))
+        self.assertEqual(card_index._printing_entry({"name": "Forest", "lang": "zhs"})["lang"], "zhs")
         p = card_index._printing_entry({"name": "Front // Back", "card_faces": [
             {"illustration_id": "front-art", "image_uris": {"normal": "front.jpg"}},
             {"illustration_id": "back-art", "image_uris": {"normal": "back.jpg"}}]})

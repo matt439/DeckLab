@@ -214,6 +214,7 @@ def _printing_entry(obj):
         "name": obj["name"],
         "oracle_id": _oracle_id(obj),
         "finishes": obj.get("finishes", []),
+        "lang": obj.get("lang"),
         "games": obj.get("games", []),
         "digital": obj.get("digital", False),
         "usd": _price(prices.get("usd")),

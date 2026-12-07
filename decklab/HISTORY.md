@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Identify paper sets and choose an unmarked edition (2026-12-08)
+
+The scanner's expanded set models use a catalogue of physical Magic releases, including promo, token and supplementary sets. When a clear type line has no symbol, review offers the editions actually printed for the recognized card. A set-only lookup can identify a mark or search the catalogue on an item whose title is unknown. The synthetic training and validation now include imperfect straightening and a separate test with inaccurate card corners. [Use set recognition](README.md#scan-a-stack-or-binder-page) · [Training and evaluation](design/set-recognition.md)
+
 ## Recognize the set code and expansion symbol during printing review (2026-12-07)
 
 **Compare printings with photo** can use two locally trained CPU models when several editions of a card remain possible. The review labels a matching letter pattern or expansion symbol, preserves the collector-text evidence, and flags possible same-art reprints for a stamp check. The collector chooses the printing and finish. [Scanner guide](README.md#scan-a-stack-or-binder-page) · [Set-model training and validation](design/set-recognition.md)

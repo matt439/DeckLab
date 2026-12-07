@@ -71,7 +71,15 @@ def evidence(photo, printings, corners):
         return {}
     if not lines:
         return {}
-    codes = {p["set"].upper() for p in printings}
+    from . import scan_set_model
+    registry = scan_set_model.catalogue()
+    codes = set()
+    for p in printings:
+        if "collector_number" in p:
+            words, _ = scan_set_model.footer_identity((p["set"], p["collector_number"]), registry)
+        else:
+            words = (p["set"],)  # the set-only scanner supplies its verified literal vocabulary directly
+        codes.update(word.upper() for word in words)
     read = scan.read_footer([line[:200] for line in lines[:60]], codes)
     if len(read["numbers"]) > 1 or len(read["sets"]) > 1:
         return {}

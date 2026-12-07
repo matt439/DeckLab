@@ -61,3 +61,22 @@ class SetDatasetSymbolsTests(unittest.TestCase):
             self.assertIsNotNone(diff)
             self.assertGreater(diff[0], 10)
             self.assertLess(diff[2], 150)
+
+    def test_catalogue_only_shape_has_no_physical_alias_and_parent_rows_share_a_class(self):
+        def row(code, icon, families, status):
+            return {"code": code, "icon_svg_uri": f"https://svgs.scryfall.io/sets/{icon}.svg",
+                    "symbol": {"status": status, "families": families}}
+        rows = [row("fdn", "fdn", ["fdn"], "own"), row("tfdn", "fdn", ["fdn"], "inherited"),
+                row("xyz", "xyz", [], "uncertain"), row("lea", "lea", [], "unmarked"),
+                row("zzz", "default", [], "uncertain")]
+        registry = {"sets": {r["code"]: r for r in rows}}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            css = root / "keyrune.css"
+            css.write_text(r'.ss-fdn:before {content:"\0041"} .ss-xyz:before {content:"\0042"}')
+            with patch.object(symbols, "load_symbols", return_value={"0041": ("fdn",), "0042": ("xyz",)}):
+                symbols.attach_symbol_assets(registry, css, root / "font.ttf", root)
+                mapping = symbols.load_registry_symbols(registry, css, root / "font.ttf")
+        self.assertEqual(mapping, {"0041": ("fdn", "tfdn"), "0042": ()})
+        self.assertEqual(registry["catalogue_icons"]["lea"]["kind"], "unprinted")
+        self.assertEqual(registry["catalogue_icons"]["default"]["kind"], "generic")

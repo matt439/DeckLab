@@ -29,8 +29,12 @@ def _anchored_code(np, grey, letters):
             continue
         lower = sorted(b for b in letters if 1.12*h <= b[1]-y <= 2.1*h and .65*h <= b[3]-b[1] <= 1.3*h)
         for lang, last in zip(lower, lower[1:]):
-            if not (3.5*h <= lang[0]-x <= 6.8*h and 0 <= last[0]-lang[2] <= .6*h
+            if not (2.8*h <= lang[0]-x <= 9*h and 0 <= last[0]-lang[2] <= .6*h
                     and abs(last[1]-lang[1]) <= .24*h):
+                continue
+            # Adjacent letters inside a long printed code can resemble the
+            # language pair. The separator leaves a wider gap before the pair.
+            if any(0 <= lang[0] - b[2] < .7*h for b in lower if b[0] < lang[0] and b[3]-b[1] >= .85*h):
                 continue
             # Recover the full span even when the first or last letter is gone.
             end = round(lang[0] - 1.62*h)
@@ -67,7 +71,7 @@ def _code_box(cv, np, region):
             continue
         row = sorted((b for b in boxes if b[0] >= x and
                       abs((b[1] + b[3] - y - bottom) / 2) <= h * .32))
-        for index in range(1, min(6, len(row) - 1)):
+        for index in range(1, min(7, len(row) - 1)):
             previous, dot, following = row[index-1:index+2]
             dot_h = dot[3] - dot[1]
             if not (.12 * h <= dot_h <= .85 * h and dot[2] - dot[0] <= 1.02 * h
@@ -78,7 +82,7 @@ def _code_box(cv, np, region):
             word = row[:index]
             if (any(b[3] - b[1] < .62 * h for b in word)
                     or any(after[0] - before[2] > .72 * h for before, after in zip(word, word[1:]))
-                    or not 1.2 * h <= previous[2] - x <= 5 * h):
+                    or not 1.1 * h <= previous[2] - x <= 7 * h):
                 continue
             top = min(b[1] for b in word)
             low = max(b[3] for b in word)
@@ -139,6 +143,149 @@ def _sample(cv, np, source, matrix, box, output):
     return cv.warpPerspective(source, local, output, flags=cv.INTER_CUBIC, borderMode=cv.BORDER_REPLICATE)
 
 
+def _line_rows(cv, np, left, right):
+    """Locate the same pair of long horizontal borders independently at both ends."""
+    starts = np.arange(40, 114)[:, None]
+    heights = np.arange(52, 96)
+    pairs = []
+    for strip in (left, right):
+        grey = cv.cvtColor(strip, cv.COLOR_RGB2GRAY).astype(np.int16)
+        change = np.median(np.abs(grey[2:] - grey[:-2]), axis=1)
+        upper, lower = change[starts], change[starts+heights]
+        weaker = np.minimum(upper, lower)
+        pairs.append(np.where(weaker >= 23, weaker + .15*(upper+lower), 0))
+    # The strongest individual line may belong to the illustration or rules.
+    # Compare complete pairs across the card; a pair on the opposite side can
+    # be higher or lower through tilt and a little taller through perspective.
+    near, far = pairs
+    nearby = cv.dilate(far, np.ones((29, 9), np.uint8))
+    common = np.minimum(near, nearby)
+    if not common.any():
+        return None
+    best = np.where(common > 0, common + .12*(near+nearby), 0)
+    row, col = np.unravel_index(np.argmax(best), best.shape)
+    top = int(starts[row, 0])
+    left_pair = (top, top + int(heights[col]))
+    y, x = max(0, row-14), max(0, col-4)
+    window = far[y:row+15, x:col+5]
+    dy, dx = np.unravel_index(np.argmax(window), window.shape)
+    top = int(starts[y+dy, 0])
+    return left_pair, (top, top + int(heights[x+dx]))
+
+
+def _type_text_end(cv, np, panel):
+    """Right edge of a run of small printed letters on the left part of the type bar."""
+    grey = cv.cvtColor(panel, cv.COLOR_RGB2GRAY)
+    grey = cv.GaussianBlur(grey, (0, 0), 1)
+    residual = cv.absdiff(grey, cv.medianBlur(grey, 17))
+    mask = (residual > 25).astype(np.uint8)
+    _, _, stats, _ = cv.connectedComponentsWithStats(mask)
+    letters = [(int(x), int(x+w), int(y+h)) for x, y, w, h, area in stats[1:]
+               if 3 <= w <= 46 and 13 <= h <= 53 and area >= 14 and x > 4]
+    # A textured paper pattern can produce isolated strokes. Require a run of
+    # aligned letters originating in the expected left part of the type bar.
+    runs = []
+    for x, _, base in letters:
+        if x >= 125:
+            continue
+        row = sorted((start, end) for start, end, baseline in letters if start >= x and abs(baseline-base) <= 6)
+        if sum(start <= x+200 for start, _ in row) < 3:
+            continue
+        run = []
+        for start, end in row:
+            # Touching letters can form larger components between the detected ones.
+            if run and start-run[-1] > 120:
+                break
+            run.append(end)
+        if len(run) >= 3:
+            runs.append((len(run), max(run)))
+    return max(runs)[1] if runs else None
+
+
+def _clear_paper(cv, np, stock, slot):
+    """The expected mark area must be clear stock continuous with its neighbor."""
+    def texture(rgb):
+        smooth = cv.GaussianBlur(rgb, (0, 0), 1.6)
+        grey = cv.cvtColor(smooth, cv.COLOR_RGB2GRAY)
+        grad = cv.magnitude(cv.Sobel(grey, cv.CV_32F, 1, 0), cv.Sobel(grey, cv.CV_32F, 0, 1))
+        return smooth.astype(np.int16), grad
+
+    adjacent, stock_gradient = texture(stock)
+    scene, slot_gradient = texture(slot)
+    background = np.median(adjacent, axis=(0, 1))
+    if np.max(np.abs(np.median(scene, axis=(0, 1)) - background)) > 29:
+        return False
+    contrast = np.max(np.abs(scene-background), axis=2)
+    variation = np.max(np.abs(adjacent-background), axis=2)
+    if (np.percentile(contrast, 98) > min(98, 28 + 1.95*np.percentile(variation, 95))
+            or np.percentile(slot_gradient, 98) > min(98, 22 + 1.9*np.percentile(stock_gradient, 98))):
+        return False
+    # A small remaining printed stroke may occupy less than two percent of
+    # the slot. It still prevents calling the visible area unmarked.
+    ink = ((contrast > 65) & (slot_gradient > 95)).astype(np.uint8)
+    _, _, components, _ = cv.connectedComponentsWithStats(ink)
+    if any(area >= 4 for area in components[1:, cv.CC_STAT_AREA]):
+        return False
+    for part in np.array_split(scene, 4, axis=1):
+        if (part.min(axis=2) > 237).mean() > .18 or (part.max(axis=2) < 15).mean() > .35:
+            return False
+    # A hard blur or flat cover on a textured type line destroys the stock's
+    # detail under the mark while leaving it visible on either side.
+    return np.median(slot_gradient) >= .22 * np.median(stock_gradient)
+
+
+def _type_context(cv, np, source, matrix, region):
+    """Return whether the type line is located and an optional patch of a clear unmarked slot."""
+    left, right = 40, 975
+    upper, lower = region[1], region[3]
+    view = _sample(cv, np, source, matrix, (left, upper, right, lower), (right-left, lower-upper))
+    sides = _line_rows(cv, np, view[:, 110:300], view[:, 610:785])
+    if sides is None:
+        return False, None
+    near, far = sides
+
+    def frame_at(x, index):
+        return upper + near[index] + (far[index]-near[index]) * (x-245)/492.5
+
+    # Use independently detected rails on the two sides to correct a small
+    # residual tilt. Inspect the art, type line and rules box in one coordinate system.
+    frame = np.float32(((left, frame_at(left, 0)), (right, frame_at(right, 0)),
+                        (right, frame_at(right, 1)), (left, frame_at(left, 1))))
+    target = np.float32(((0, 34), (right-left, 34), (right-left, 104), (0, 104)))
+    transform = cv.getPerspectiveTransform(frame, target) @ matrix
+    corners = np.float32([[(0, 0), (right-left, 0), (right-left, 139), (0, 139)]])
+    native = cv.perspectiveTransform(corners, cv.invert(transform)[1])[0]
+    h, w = source.shape[:2]
+    if ((native < 1).any() or (native > (w-2, h-2)).any()
+            or min(np.linalg.norm(native[3]-native[0]), np.linalg.norm(native[2]-native[1])) < 42):
+        return False, None
+    panel = cv.warpPerspective(source, transform, (right-left, 140), flags=cv.INTER_CUBIC)
+    delta = np.max(cv.absdiff(panel[:, 3:], panel[:, :-3]), axis=2)
+    borders = []
+    for strip in (delta[4:30, 845-left:936-left], delta[109:136, 845-left:936-left]):
+        strength = np.median(strip, axis=0)
+        if strength.max() < 23:
+            return False, None
+        borders.append(845 + int(np.argmax(strength)))
+    if abs(borders[0]-borders[1]) > 42:
+        return False, None
+    boundary = max(borders)
+    text_end = _type_text_end(cv, np, panel[41:98, 65-left:620-left])
+    if text_end is None:
+        return False, None
+    if not _clear_paper(cv, np, panel[48:91, 575-left:708-left], panel[48:91, 744-left:boundary-2-left]):
+        return True, None
+    # Keep type letters legible at the left and the art/rules corner at the
+    # right. Compress the intervening stretch of paper, preserving the whole
+    # prospective symbol slot. All spans come from the same type line.
+    text_end += 65
+    context = cv.GaussianBlur(panel[22:117], (0, 0), .9)
+    bounds = (text_end-31, text_end+4, 710, boundary, 960)
+    widths = (32, 18, 94, 16)
+    return True, np.concatenate([cv.resize(context[:, x-left:r-left], (width, 96), interpolation=cv.INTER_AREA)
+                                 for x, r, width in zip(bounds, bounds[1:], widths)], axis=1)
+
+
 def _washout(np, pixels):
     """A near-white rectangle with no remaining printed outline or interior detail."""
     low = pixels.min(axis=2)
@@ -197,19 +344,24 @@ def _even_card_border(np, thumbnail):
             or np.percentile(np.max(np.abs(edges-border), axis=1), 95) > 18):
         return False
     distance = np.max(np.abs(thumb - border), axis=2)
-    # The first persistent colour change across each scanline is the inner
-    # frame edge. A table margin, tilted frame or sleeve lip changes its
-    # thickness, symmetry or straightness. The footer shares the bottom border.
-    bands = (distance[50:219, :18], distance[50:219, ::-1][:, :18], distance[:18, 40:160].T)
-    widths = []
-    for band in bands:
+    def rail(band):
         changed = (band[:, :-1] > 26) & (band[:, 1:] > 26)
         first = np.where(changed.any(axis=1), changed.argmax(axis=1), 18)
         thin, typical, thick = np.percentile(first, (10, 50, 90))
-        if not (5.5 <= typical <= 10 and thick-thin <= 2):
-            return False
-        widths.append(typical)
-    return max(widths) - min(widths) <= 2
+        return typical if thick-thin <= 2 else 0
+
+    # The first persistent colour change across each scanline is the inner
+    # frame edge. A table margin, tilted frame or sleeve lip changes its
+    # thickness, symmetry or straightness. Modern black footers share the
+    # bottom border. Older cards may have a wider printed rim around a
+    # coloured credit panel: require a fourth, equally straight bottom rail.
+    widths = [rail(distance[50:219, :18]), rail(distance[50:219, ::-1][:, :18]),
+              rail(distance[:18, 40:160].T)]
+    if min(widths) >= 5.5 and max(widths) <= 10 and max(widths)-min(widths) <= 2:
+        return True
+    bottom = rail(distance[::-1][:18, 40:160].T)
+    return (min(widths) >= 8.5 and max(widths) <= 13.5 and max(widths)-min(widths) <= 3
+            and 8.5 <= bottom <= 15 and abs(bottom - np.median(widths)) <= 3.5)
 
 
 def _guide_outline(cv, np, source, quad):
@@ -227,43 +379,94 @@ def _guide_outline(cv, np, source, quad):
     return quad if _even_card_border(np, detected) else full
 
 
-def patches(photo, corners):
-    """Return available HWC RGB uint8 patches, or an empty dict for an unusable image."""
+def _absence_frame_visible(cv, np, source, quad):
+    """A clipped detector can report the image boundary as a card edge."""
+    h, w = source.shape[:2]
+    if np.all(quad >= (2, 2)) and np.all(quad <= (w-2, h-2)):
+        return True
+    # A real card can fill a guide. Verify a whole card from its printed rim
+    # in that case, including sideways guides. A clamped side in a larger
+    # scene cannot establish the physical position of a missing cue.
+    normalized = quad/np.float32((w, h))
+    full = np.float32(((0, 0), (1, 0), (1, 1), (0, 1)))
+    offset, turns = min((np.max(np.abs(normalized-np.roll(full, i, axis=0))), i) for i in range(4))
+    if offset > .015:
+        return False
+    native_width = np.linalg.norm(quad[1]-quad[0])
+    native_height = np.linalg.norm(quad[3]-quad[0])
+    if not native_height or abs(native_width/native_height-.716) > .025:
+        return False
+    thumb = cv.resize(np.rot90(source, -turns), (200, 280), interpolation=cv.INTER_AREA)
+    return _even_card_border(np, thumb)
+
+
+def cue_patches(photo, corners, *, consider_absence=True):
+    """Return HWC patches and the tasks whose contextual ROI may support an absent mark."""
     if not isinstance(photo, bytes) or not 0 < len(photo) <= MAX_IMAGE:
-        return {}
+        return {}, set()
     try:
         import cv2 as cv
         import numpy as np
         from PIL import Image
     except (ImportError, OSError):
-        return {}
+        return {}, set()
     try:
         with Image.open(BytesIO(photo), formats=("JPEG", "PNG")) as im:
             if min(im.size) < 64 or max(im.size) > 4000:
-                return {}
+                return {}, set()
             if corners is None:
                 # A scanner guide can supply an already upright, closely cropped
                 # card even when the independent illustration model is absent.
                 left, upper, right, lower = scan_focus.card_bounds(im)
                 if abs((right-left)/(lower-upper) - .716) > .035:
-                    return {}
+                    return {}, set()
                 quad = np.float32(((left, upper), (right, upper), (right, lower), (left, lower)))
             else:
                 quad = scan_printing_match.source_quad(cv, np, corners, im.size)
             if quad is None:
-                return {}
+                return {}, set()
             w, h = CARD_SIZE
             target = np.float32(((0, 0), (w, 0), (w, h), (0, h)))
             with im.convert("RGB") as rgb:
                 source = np.asarray(rgb)
-                matrix = cv.getPerspectiveTransform(_guide_outline(cv, np, source, quad), target)
-                result = {}
-                for task, region in (("code", CODE_REGION), ("symbol", SYMBOL_REGION)):
-                    patch = _patch(cv, np, source, matrix, region, task)
-                    if task == "symbol" and patch is None:
-                        patch = _patch(cv, np, source, matrix, LOWER_SYMBOL_REGION, task)
-                    if patch is not None:
-                        result[task] = patch
-                return result
+                quad = _guide_outline(cv, np, source, quad)
+                matrix = cv.getPerspectiveTransform(quad, target)
+                consider_absence = consider_absence and _absence_frame_visible(cv, np, source, quad)
+                result, contextual = {}, set()
+                code = _patch(cv, np, source, matrix, CODE_REGION, "code")
+                if code is None and consider_absence:
+                    from . import scan_set_footer_absence
+                    code = scan_set_footer_absence.patch(cv, np, source, matrix)
+                    if code is not None:
+                        contextual.add("code")
+                if code is not None:
+                    result["code"] = code
+
+                blank = None
+                for region in (SYMBOL_REGION, LOWER_SYMBOL_REGION):
+                    if consider_absence:
+                        located, clear = _type_context(cv, np, source, matrix, region)
+                        if clear is not None:
+                            blank = clear
+                            continue
+                        if blank is not None and not located:
+                            # A decoration or word in the rules box may look
+                            # like a symbol. A second type line needs its own
+                            # anchors to override a verified regular one.
+                            continue
+                    symbol = _patch(cv, np, source, matrix, region, "symbol")
+                    if symbol is not None:
+                        result["symbol"] = symbol
+                        break
+                else:
+                    if blank is not None:
+                        result["symbol"] = blank
+                        contextual.add("symbol")
+                return result, contextual
     except (Image.DecompressionBombError, OSError, OverflowError, SyntaxError, TypeError, ValueError, cv.error):
-        return {}
+        return {}, set()
+
+
+def patches(photo, corners):
+    """Visible marks only, retaining the original ranked-classification interface."""
+    return cue_patches(photo, corners, consider_absence=False)[0]

@@ -20,6 +20,8 @@ MANIFEST = "bundle.json"
 TASKS = ("code", "symbol")
 LIMITS = {f"{task}.{suffix}": size for task in TASKS
           for suffix, size in (("json", 1024 * 1024), ("onnx", 128 * 1024 * 1024))}
+CATALOGUE = "paper-set-catalogue.json"
+EXPANDED_LIMITS = {**LIMITS, CATALOGUE: 32 * 1024 * 1024}
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 
 
@@ -28,9 +30,13 @@ def _sha(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def _limits(directory):
+    return EXPANDED_LIMITS if (directory / CATALOGUE).exists() else LIMITS
+
+
 def _manifest(directory):
     files = {}
-    for name, limit in LIMITS.items():
+    for name, limit in _limits(directory).items():
         path = directory / name
         size = path.stat().st_size
         if not 0 < size <= limit:
@@ -42,7 +48,17 @@ def _manifest(directory):
                 or metadata.get("task") != task
                 or metadata.get("sha256") != files[f"{task}.onnx"]["sha256"]):
             raise ValueError(f"{task}.json does not identify the corresponding version 1 graph.")
-    return (json.dumps({"format": 1, "files": files}, sort_keys=True, indent=2) + "\n").encode()
+        if CATALOGUE in files and metadata.get("catalogue_sha256") != files[CATALOGUE]["sha256"]:
+            raise ValueError(f"{task}.json does not identify the source paper-set catalogue supplied with the graphs.")
+        if CATALOGUE not in files and "catalogue_sha256" in metadata:
+            raise ValueError(f"{task}.json requires the source paper-set catalogue.")
+    if CATALOGUE in files:
+        catalogue = json.loads((directory / CATALOGUE).read_bytes())
+        if (not isinstance(catalogue, dict) or catalogue.get("schema") != 1
+                or not isinstance(catalogue.get("sets"), dict) or not catalogue["sets"]):
+            raise ValueError("The paper-set catalogue must identify its schema and catalogued sets.")
+    version = 2 if CATALOGUE in files else 1
+    return (json.dumps({"format": version, "files": files}, sort_keys=True, indent=2) + "\n").encode()
 
 
 def _verify(directory, expected_revision):
@@ -81,22 +97,22 @@ def installed_directory(root=None):
     if directory is None:
         return None
     try:
-        stats = [(directory / name).stat() for name in (*LIMITS, MANIFEST)]
+        stats = [(directory / name).stat() for name in (*_limits(directory), MANIFEST)]
     except OSError:
         return None
     return _checked(directory, tuple((s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_ino) for s in stats))
 
 
 def pack(source, destination):
-    """Create a portable ZIP containing just the four runtime assets and their hashes."""
-    if destination.resolve() in {(source / name).resolve() for name in LIMITS}:
+    """Create a verified transfer of the runtime assets and their bound paper-set catalogue."""
+    if destination.resolve() in {(source / name).resolve() for name in EXPANDED_LIMITS}:
         raise ValueError("Choose a ZIP destination separate from the exported model files.")
     manifest = _manifest(source)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
         output = Path(tmp) / "transfer.zip"
         with zipfile.ZipFile(output, "w") as archive:
-            for name in sorted((*LIMITS, MANIFEST)):
+            for name in sorted((*_limits(source), MANIFEST)):
                 # Fixed timestamps and file mode; storing the small graphs directly also
                 # avoids different zlib builds changing the ZIP checksum across operating systems.
                 info = zipfile.ZipInfo(name)
@@ -115,10 +131,11 @@ def pack(source, destination):
 
 
 def _unpack(archive_path, stage):
-    limits = {**LIMITS, MANIFEST: 4096}
     with zipfile.ZipFile(archive_path) as archive:
-        if sorted(archive.namelist()) != sorted(limits):
-            raise ValueError("Expected exactly two graphs, two label files and bundle.json.")
+        names = archive.namelist()
+        limits = {**(EXPANDED_LIMITS if CATALOGUE in names else LIMITS), MANIFEST: 4096}
+        if sorted(names) != sorted(limits):
+            raise ValueError("Expected exactly the two graphs, their label files, bundle.json and any bound catalogue.")
         for info in archive.infolist():
             if not 0 < info.file_size <= limits[info.filename]:
                 raise ValueError(f"Unexpected size for {info.filename}.")
@@ -153,7 +170,7 @@ def _require_cpu(directory):
 def install(archive_path, expected=None, root=None):
     """Stage and verify every file before switching the active revision atomically."""
     root = root if root is not None else ROOT
-    if archive_path.stat().st_size > sum(LIMITS.values()) + 1024 * 1024:
+    if archive_path.stat().st_size > sum(EXPANDED_LIMITS.values()) + 1024 * 1024:
         raise ValueError("Unexpectedly large set model ZIP.")
     root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".install-", dir=root) as tmp:
@@ -175,12 +192,17 @@ def install(archive_path, expected=None, root=None):
             if not directory.is_dir():
                 raise
             # Reapplied archives can repair a damaged copy of the same revision.
-            for name in (*LIMITS, MANIFEST):
+            incoming_files = _limits(stage)
+            for name in (*incoming_files, MANIFEST):
                 path = directory / name
                 incoming = stage / name
                 if (not path.is_file() or path.stat().st_size != incoming.stat().st_size
                         or _sha(path) != _sha(incoming)):
                     os.replace(incoming, path)
+            stray = directory / CATALOGUE
+            if CATALOGUE not in incoming_files and stray.is_file():
+                # A manually copied catalogue must never supply aliases to a legacy pair.
+                os.replace(stray, Path(tmp) / "unbound-catalogue")
             _verify(directory, revision)
         pointer = Path(tmp) / "current"
         pointer.write_text(revision + "\n", encoding="ascii", newline="\n")
@@ -210,6 +232,10 @@ def main(argv=None):
                 raise ValueError("No verified set models installed. Use install with the trained bundle ZIP.")
             _require_cpu(directory)
             print(f"Set models ready (CPU): {directory}")
+            catalogue = directory / CATALOGUE
+            if catalogue.is_file():
+                contents = json.loads(catalogue.read_bytes())
+                print(f"Paper-set catalogue contains {len(contents['sets']):,} entries (SHA-256 {_sha(catalogue)}).")
     except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, zlib.error) as error:
         print(f"Set model {args.command} failed: {error}", file=sys.stderr)
         return 1

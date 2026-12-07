@@ -39,6 +39,223 @@ class ScanVisualUiTests(unittest.TestCase):
     def run_js(self, scenario):
         scan_ui.CollectionScanUiTests.run_js(self, VISUAL + scenario)
 
+    def test_unmarked_review_keeps_all_compatible_early_editions_until_the_collector_chooses(self):
+        self.run_js("""
+          const ctx = intake();
+          const early = [['lea','Limited Edition Alpha'],['leb','Limited Edition Beta'],
+            ['2ed','Unlimited Edition'],['3ed','Revised Edition']].map(([set,set_name], i) =>
+            proposal(cardName,set,String(20+i),'unmarked choice',{canonical_name:cardName,set_name,
+              finishes:['nonfoil'],unmarked_candidate:true}));
+          let respond;
+          apiWrite = async path => path.endsWith('/printings') ? new Promise(resolve => { respond=resolve; }) :
+            {...nameRead,unmarked_choices:early};
+          await shoot(ctx);
+          const panel = ctx.result.querySelector('.col-scan-compare-photo');
+          const choices = panel.querySelector('.col-scan-unmarked');
+          assert(!choices.open && choices.querySelector('summary').textContent.includes('No set symbol'));
+          assert(button(ctx.result, 'Search all printings'));
+          respond({...ranked,symbol_state:'unmarked',proposals:early,unmarked_choices:early}); await flush();
+          assert(choices.open && choices.querySelector('summary').textContent.includes('Editions without'));
+          assert(choices.textContent.includes('Alpha has more rounded corners than Beta. Unlimited has a white border.'));
+          for (const p of early) {
+            const choose = matchingButton(choices, 'Choose ' + p.set_name);
+            const classes=choose.getAttribute('class').split(' ');
+            assert(classes.includes('btn') && !classes.includes('btn-quiet'));
+            assert(choose.textContent.includes(p.set.toUpperCase()+' '+p.collector_number+' · Non-foil'));
+          }
+          assert.equal(choices.querySelectorAll('.col-scan-pick').length,4);
+          same(ctx.pending,[]); assert.equal(ctx.unsure.length,1);
+          matchingButton(choices,'Revised Edition').click();
+          same(ctx.pending.map(p=>[p.set,p.finish,p.quantity]),[['3ed','nonfoil',1]]);
+          same(ctx.unsure,[]); assert(!ctx.sheet.closed);
+        """)
+
+    def test_uncertain_or_unavailable_symbol_reader_keeps_manual_choices_specific_to_the_name(self):
+        self.run_js("""
+          const early = proposal(cardName,'2ed','25','unmarked choice',{canonical_name:cardName,set_name:'Unlimited Edition',
+            finishes:['nonfoil'],unmarked_candidate:true});
+          for (const state of ['uncertain',undefined]) {
+            const ctx=openScanSheet(draw({scan:{available:true,printing_review:false}}));
+            apiWrite=async()=>({...nameRead,proposals:[],unmarked_choices:[early],symbol_state:state});
+            await shoot(ctx);
+            const group=ctx.result.querySelector('.col-scan-unmarked');
+            assert(group && !group.open);
+            assert(!group.textContent.includes('Alpha') && !group.textContent.includes('Beta'));
+            assert(!group.textContent.includes('Unlimited has a white border.'));
+            assert.equal(group.textContent.includes('could not be read'),state==='uncertain');
+            same(ctx.pending,[]); assert(button(ctx.result,'Search all printings'));
+            group.open=true; group.fire('toggle');
+            matchingButton(group,'Unlimited Edition').click();
+            same(ctx.pending.map(p=>p.set),['2ed']);
+            ctx.sheet.close();
+          }
+        """)
+
+    def test_new_artwork_evidence_replaces_initial_unmarked_options_and_groups_same_set_variants(self):
+        self.run_js("""
+          const ctx = intake(), editions = ['lea','leb','2ed','2ed'].map((set,i) =>
+            proposal(cardName,set,String(20+i),'unmarked choice',{canonical_name:cardName,
+              set_name:{lea:'Alpha',leb:'Beta','2ed':'Unlimited Edition'}[set],finishes:['nonfoil']}));
+          let respond;
+          apiWrite=async path=>path.endsWith('/printings') ? new Promise(resolve=>{respond=resolve;})
+            : {...nameRead,unmarked_choices:editions};
+          await shoot(ctx);
+          const panel=ctx.result.querySelector('.col-scan-compare-photo'), family=panel.querySelector('.col-scan-unmarked');
+          family.open=true;
+          const old=matchingButton(family,'Alpha');
+          respond({...ranked,symbol_state:'unmarked',unmarked_choices:editions.slice(2),proposals:editions.slice(2)});
+          await flush(); old.click(); same(ctx.pending,[]);
+          assert(!family.textContent.includes('Alpha') && !family.textContent.includes('Beta'));
+          const variants=family.querySelector('details');
+          assert(variants.querySelector('summary').textContent.includes('Unlimited Edition · 2 printings'));
+          variants.open=true; variants.fire('toggle');
+          matchingButton(variants,'2ED 23').click();
+          same(ctx.pending.map(p=>[p.set,p.collector_number]),[['2ed','23']]);
+        """)
+
+    def test_typed_name_shows_only_its_unmarked_printings_and_valid_finishes_without_a_model(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw({scan:{available:false,printing_review:false}}));
+          api=async()=>({name:cardName,printings:[
+            {set:'lea',set_name:'Limited Edition Alpha',collector_number:'10',finishes:['nonfoil'],unmarked_candidate:true},
+            {set:'c17',set_name:'Commander 2017',collector_number:'222',finishes:['nonfoil','foil']}]});
+          ctx.name.value=cardName; await findScanName(ctx);
+          const group=ctx.result.querySelector('.col-scan-unmarked'); assert(group && !group.open);
+          group.open=true; group.fire('toggle');
+          assert(group.textContent.includes('Alpha') && !group.textContent.includes('Commander 2017'));
+          matchingButton(group,'Alpha').click();
+          same(ctx.pending.map(p=>[p.set,p.finish]),[['lea','nonfoil']]); assert(!ctx.sheet.closed);
+        """)
+
+    def test_corner_clue_shows_without_unlimited_when_only_alpha_and_beta_are_offered(self):
+        self.run_js("""
+          const ctx=intake();
+          const earlyEditions=['lea','leb'].map(set=>({...printed,set,unmarked_candidate:true}));
+          apiWrite=async path=>path.endsWith('/printings') ? {...ranked,symbol_state:'unmarked',
+            unmarked_choices:earlyEditions} : nameRead;
+          await shoot(ctx);
+          const group=ctx.result.querySelector('.col-scan-unmarked');
+          assert(group.textContent.includes('Alpha has more rounded corners than Beta.'));
+          assert(!group.textContent.includes('Unlimited has a white border.'));
+          same(ctx.pending,[]);
+        """)
+
+    def test_deck_name_count_waits_for_an_explicit_unmarked_printing_and_finish(self):
+        self.run_js("""
+          const ctx = audit('deck');
+          const early=proposal(cardName,'leb','12','unmarked choice',{canonical_name:cardName,set_name:'Limited Edition Beta',
+            finishes:['nonfoil'],unmarked_candidate:true});
+          apiWrite=async()=>({...nameRead,unmarked_choices:[early],symbol_state:'unmarked'});
+          await shoot(ctx);
+          same(ctx.pending.map(p=>[p.name,p.quantity]),[[cardName,1]]);
+          assert(!ctx.pending[0].printingSuggestions?.length);
+          const group=ctx.result.querySelector('.col-scan-unmarked'); assert(group.open);
+          group.querySelector('button').click();
+          same(ctx.pending[0].printingSuggestions,[{set:'leb',collector_number:'12',finish:'nonfoil',quantity:1}]);
+          assert.equal(ctx.pending[0].quantity,1); assert(!ctx.sheet.closed);
+        """)
+
+    def test_unmarked_edition_with_two_finishes_exposes_both_visible_actions(self):
+        self.run_js("""
+          const ctx=intake();
+          const option=proposal(cardName,'abc','12','unmarked choice',{canonical_name:cardName,
+            set_name:'Example Edition',finishes:['nonfoil','foil'],unmarked_candidate:true});
+          apiWrite=async path=>path.endsWith('/printings') ? {...ranked,symbol_state:'unmarked',
+            unmarked_choices:[option],proposals:[option]} : nameRead;
+          await shoot(ctx);
+          const picks=ctx.result.querySelector('.col-scan-unmarked').querySelectorAll('button');
+          same(picks.map(b=>b.querySelector('strong').textContent),['Choose Example Edition','Choose Example Edition']);
+          same(picks.map(b=>b.querySelector('small').textContent),['ABC 12 · Non-foil','ABC 12 · Foil']);
+          assert(picks[1].getAttribute('aria-label').includes('Example Edition · ABC 12 · Foil'));
+          same(ctx.pending,[]); picks[1].click();
+          same(ctx.pending.map(p=>[p.set,p.finish,p.quantity]),[['abc','foil',1]]);
+        """)
+
+    def test_tentative_catalogue_matches_stay_review_suggestions(self):
+        self.run_js("""
+          const ctx=intake();
+          const tentative={...printed,set:'pm19',set_name:'Core Set 2019 Promos',catalogue_cues:['code','symbol']};
+          apiWrite=async path=>path.endsWith('/printings') ? {...ranked,proposals:[tentative]} : nameRead;
+          await shoot(ctx);
+          const panel=ctx.result.querySelector('.col-scan-compare-photo');
+          assert(panel.textContent.includes('Lettering resembles this set’s catalogue code'));
+          assert(panel.textContent.includes('Symbol resembles this set’s catalogue icon'));
+          assert(!panel.textContent.includes('Set lettering looks similar'));
+          same(ctx.pending,[]); assert.equal(ctx.unsure.length,1);
+          matchingButton(panel,'Non-foil').click();
+          same(ctx.pending.map(p=>p.set),['pm19']); assert(!ctx.sheet.closed);
+        """)
+
+    def test_conflicting_lettering_and_symbol_remain_separate_manual_choices(self):
+        self.run_js("""
+          const ctx=intake();
+          const editions=[printed, {...printed,set:'c21',set_name:'Commander 2021',conflicting_set_cues:['code']},
+            {...printed,set:'mkc',set_name:'Murders at Karlov Manor Commander',conflicting_set_cues:['symbol']}];
+          apiWrite=async path=>path.endsWith('/printings') ? {...ranked,proposals:editions} : nameRead;
+          await shoot(ctx);
+          const choices=ctx.result.querySelector('.col-scan-compare-photo').querySelectorAll('.col-scan-photo-edition');
+          assert.equal(choices.length,3);
+          assert(choices[0].textContent.includes('C17 222'));
+          assert(choices[1].textContent.includes('The lettering suggests this edition. The symbol suggests another.'));
+          assert(choices[2].textContent.includes('The symbol suggests this edition. The lettering suggests another.'));
+          assert(!choices[1].textContent.includes('catalogue code') && !choices[2].textContent.includes('catalogue icon'));
+          same(ctx.pending,[]); assert.equal(ctx.unsure.length,1);
+          matchingButton(choices[2],'Non-foil').click();
+          same(ctx.pending.map(p=>[p.set,p.quantity]),[['mkc',1]]); assert(!ctx.sheet.closed);
+        """)
+
+    def test_conflicting_exact_footer_and_unmarked_area_require_a_manual_printing(self):
+        self.run_js("""
+          const marked=proposal(cardName,'c17','222','name and number',{canonical_name:cardName,finishes:['nonfoil']});
+          const early=proposal(cardName,'leb','271','unmarked choice',{canonical_name:cardName,finishes:['nonfoil'],
+            set_name:'Limited Edition Beta'});
+          const read={name:cardName,name_exact:true,sets:['C17'],numbers:['222']};
+          const answer={ok:true,space:'home',read,symbol_state:'unmarked',proposals:[marked],unmarked_choices:[early]};
+          for (const mode of ['intake','section','deck']) {
+            const ctx=mode==='intake' ? intake() : audit(mode);
+            apiWrite=async path=>path.endsWith('/printings') ? {...ranked,symbol_state:'unmarked',
+              unmarked_choices:[early],proposals:[marked]} : answer;
+            await shoot(ctx);
+            assert(ctx.feedback.element.textContent.includes('The symbol area appears unmarked.'));
+            if (mode==='deck') {
+              same(ctx.pending.map(p=>[p.name,p.quantity]),[[cardName,1]]);
+              assert(!ctx.pending[0].printingSuggestions?.length);
+              const retry=ctx.retryCopies.get(ctx.pending[0])[0];
+              assert(!retry.printing);
+              colScanRetryPhoto=async()=>jpeg;
+              apiWrite=async()=>({ok:true,space:'home',read,proposals:[marked]});
+              await retryAuditPhoto(ctx,retry,true);
+              assert(!ctx.pending[0].printingSuggestions?.length);
+            } else {
+              same(ctx.pending,[]); assert.equal(ctx.unsure.length,1);
+              assert(!ctx.unsure[0].needsFinish);
+              assert(ctx.unsure[0].message.includes('The symbol area appears unmarked.'));
+            }
+            const choices=ctx.result.querySelector('.col-scan-unmarked');
+            assert(choices.open);
+            choices.querySelector('button').click();
+            if (mode==='deck') same(ctx.pending[0].printingSuggestions,
+              [{set:'leb',collector_number:'271',finish:'nonfoil',quantity:1}]);
+            else same(ctx.pending.map(p=>[p.set,p.quantity]),[['leb',1]]);
+            assert(!ctx.sheet.closed); ctx.sheet.close();
+          }
+        """)
+
+    def test_compatible_unmarked_printing_and_uncertain_symbol_preserve_exact_ocr(self):
+        self.run_js("""
+          const ctx=intake(), row=proposal(cardName,'lea','270','art and number',{finishes:['nonfoil']});
+          const other={...row,set:'leb'};
+          const read={name:cardName,name_exact:true,sets:['LEA'],numbers:['270']};
+          for (const [state,choices] of [['unmarked',[row,other]],['uncertain',[other]],
+              [undefined,[other]],['unmarked',[]],['unmarked',[{...other,name:'Forest'}]]]) {
+            const answer={read,proposals:[row],symbol_state:state,unmarked_choices:choices};
+            assert(colScanAssess(ctx,answer,'').sure);
+            const deck={nameOnly:true};
+            const result=colScanAssess(deck,answer,'');
+            assert(result.sure); assert.equal(result.suggestion.printing.set,'lea');
+          }
+        """)
+
     def test_visual_name_requires_a_click_and_counts_only_the_name_in_a_deck(self):
         self.run_js("""
           const ctx = audit('deck'), calls = [];

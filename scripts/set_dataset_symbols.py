@@ -75,12 +75,14 @@ def _mark(font_path, point):
     return Image.frombytes("L", mask.size, bytes(mask)).crop(mask.getbbox())
 
 
-def load_symbols(css_path, font_path, codes):
+def load_symbols(css_path, font_path, codes, *, admitted=False):
     """Map each printable shape to its sorted code aliases; omit blank and missing glyphs."""
     font_path = Path(font_path)
     if not font_path.is_file():
         raise ValueError(f"Symbol font is missing: {font_path}")
-    wanted = {code.lower() for code in codes} - EXCLUDED
+    wanted = {code.lower() for code in codes}
+    if not admitted:
+        wanted -= EXCLUDED
     groups = defaultdict(list)
     missing = _mark(font_path, 0x10FFFF)
     missing_shape = (missing.size, missing.tobytes()) if missing is not None else None
@@ -93,6 +95,99 @@ def load_symbols(css_path, font_path, codes):
                     groups[shape].append((point, code))
     return {f"{min(entries)[0]:04x}": tuple(sorted(code for _, code in entries))
             for entries in sorted(groups.values(), key=min)}
+
+
+def attach_symbol_assets(registry, css_path, font_path, icon_dir=None, *, fetch=False):
+    """Resolve visible families and catalogue-only silhouettes without granting the latter votes."""
+    from scripts.set_symbol_icon_assets import ICON_DIR, icon_key, prepare_icons
+    directory = Path(icon_dir or ICON_DIR)
+    entries = registry["sets"]
+    families = {family for row in entries.values() for family in row["symbol"]["families"]}
+    css_codes = _base_glyphs(Path(css_path).read_text(encoding="utf-8-sig"))
+    by_name = {name: label for label, names in load_symbols(css_path, font_path, css_codes, admitted=True).items()
+               for name in names}
+    # Some official set IDs differ from Keyrune's spelling for the very same
+    # catalog icon (e.g. Duel Decks Anthology and its original Duel Decks).
+    grouped = defaultdict(list)
+    for code, row in entries.items():
+        if row.get("icon_svg_uri"):
+            grouped[icon_key(row["icon_svg_uri"])].append(code)
+    drawings, pending = {}, {}
+    for key, affiliates in sorted(grouped.items()):
+        affiliates.sort()
+        uri = entries[affiliates[0]]["icon_svg_uri"]
+        physical = sorted(families.intersection(affiliates))
+        if key == "default" or (key in {"star", "planeswalker"} and not physical):
+            drawings[key] = {"kind": "generic", "label": None}
+            continue
+        if not physical and all(entries[code]["symbol"]["status"] == "unmarked" for code in affiliates):
+            drawings[key] = {"kind": "unprinted", "label": None}
+            continue
+        # Prefer the exact icon stem. Where there is no exact match, editions
+        # pointing to this same official SVG may supply an established glyph.
+        names = [name for name in physical if name in by_name]
+        if not names and key not in {"star", "planeswalker"}:
+            names = [name for name in affiliates if name in by_name]
+        name = key if key in by_name else (names[0] if len({by_name[n] for n in names}) == 1 else None)
+        if name:
+            drawings[key] = {"kind": "keyrune", "label": by_name[name], "source_code": name}
+        else:
+            pending[key] = uri
+    if fetch:
+        records = prepare_icons(pending.values(), directory)
+    else:
+        records = {}
+        for uri in set(pending.values()):
+            key = icon_key(uri)
+            record_path = directory / "sources" / f"icon-{key}.json"
+            if record_path.is_file():
+                rec = json.loads(record_path.read_text(encoding="utf8"))
+                if rec.get("label") and rec["uri"] == uri:
+                    records[key] = rec
+    for key, uri in pending.items():
+        record = records.get(key)
+        if record:
+            drawings[key] = {"kind": "scryfall-svg", "label": record["label"], "uri": uri,
+                             "source_sha256": record["source_sha256"], "mask_sha256": record["mask_sha256"]}
+        else:
+            drawings[key] = {"kind": "unavailable", "label": None, "uri": uri}
+    registry["catalogue_icons"] = {key: {**record, "sets": grouped[key]} for key, record in sorted(drawings.items())}
+    resolved = {}
+    for family in sorted(families):
+        uri = entries.get(family, {}).get("icon_svg_uri")
+        # Some paper marks are visually established despite sharing a generic
+        # product icon (e.g. SLX explicitly prints the Secret Lair star).
+        if uri and drawings[icon_key(uri)].get("label"):
+            resolved[family] = drawings[icon_key(uri)].copy()
+        elif family in by_name:
+            resolved[family] = {"kind": "keyrune", "label": by_name[family], "source_code": family}
+        else:
+            resolved[family] = {"kind": "unavailable", "label": None}
+    registry["symbol_assets"] = dict(sorted(resolved.items()))
+
+
+def load_registry_symbols(registry, css_path, font_path, icon_dir=None):
+    """Return each visible model label with all catalog editions compatible with that mark."""
+    if "symbol_assets" not in registry:
+        registry = registry.copy()
+        attach_symbol_assets(registry, css_path, font_path, icon_dir)
+    groups = defaultdict(set)
+    for record in registry.get("catalogue_icons", {}).values():
+        if record.get("label"):
+            groups[record["label"]]  # A recognizable catalogue-only shape has no physical aliases.
+    for code, row in registry["sets"].items():
+        for family in row["symbol"]["families"]:
+            label = registry["symbol_assets"].get(family, {}).get("label")
+            if label:
+                groups[label].add(code)
+    return {label: tuple(sorted(codes)) for label, codes in sorted(groups.items())}
+
+
+def symbol_mask(label, font_path, icon_dir=None):
+    if label.startswith("svg-"):
+        from scripts.set_symbol_icon_assets import ICON_DIR, load_icon_mask
+        return load_icon_mask(label, Path(icon_dir or ICON_DIR))
+    return _mark(Path(font_path), int(label, 16))
 
 
 _BACKGROUNDS = {
@@ -108,7 +203,7 @@ _INKS = (
 _GRADIENT = Image.linear_gradient("L")
 
 
-def render_symbol(glyph_id, font_path, rng, split, *, codes=()):
+def render_symbol(glyph_id, font_path, rng, split, *, codes=(), icon_dir=None):
     """Create a 160 x 96 RGB patch. The caller owns the RNG and applies camera damage."""
     background = rng.choice(_BACKGROUNDS[split])
     patch = Image.new("RGB", (160, 96), background)
@@ -119,7 +214,7 @@ def render_symbol(glyph_id, font_path, rng, split, *, codes=()):
     if glyph_id is None:
         return patch
 
-    mark = _mark(Path(font_path), int(glyph_id, 16))
+    mark = symbol_mask(glyph_id, font_path, icon_dir)
     if mark is None:
         raise ValueError(f"Empty symbol glyph U+{glyph_id}")
     width, height = rng.randint(74, 97), rng.randint(41, 65)

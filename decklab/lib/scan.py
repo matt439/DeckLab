@@ -66,9 +66,10 @@ _OLD_FRACTION = re.compile(r"(?<![\w/])(\d{1,3})(?:\s*/\s*|\s+)\d{3}$")
 # Between the set code and the language: a dot, which OCR may read as another mark ("-", "+", "°",
 # "»"), as a lone "e" or "o" (only with spaces round it) or not at all. Only a star makes the card foil.
 _SET_MARKS = r"[•·*★☆.,+°»«\-]"
-_SET_LINE = re.compile(rf"^([A-Z0-9]{{3,5}})(?:\s*{_SET_MARKS}{{1,3}}\s*|\s+[eo]\s+|\s*)([A-Z]{{2}})\b")
-_SET_FRAGMENT = re.compile(rf"[A-Z0-9]{{3,5}}\s*{_SET_MARKS}?")
-_PARTIAL_SET = re.compile(r"^([A-Z0-9]{3,5})(?:$|\s*[•·★☆*])")
+_SET_LINE = re.compile(rf"^([A-Z0-9]{{3,6}}|[A-Z0-9]{{2}}(?=\s|{_SET_MARKS}))"
+                       rf"(?:\s*{_SET_MARKS}{{1,3}}\s*|\s+[eo]\s+|\s*)([A-Z]{{2}})\b")
+_SET_FRAGMENT = re.compile(rf"[A-Z0-9]{{2,6}}\s*{_SET_MARKS}?")
+_PARTIAL_SET = re.compile(r"^([A-Z0-9]{2,6})(?:$|\s*[•·★☆*])")
 _SPLIT_CODE = re.compile(rf"^([A-Z0-9]{{1,2}}) ([A-Z0-9]{{1,2}})(?=\s*{_SET_MARKS})")
 _LANGUAGE_START = re.compile(r"^(" + "|".join(LANGUAGES) + r")\b")
 _BARE_NUMBER = re.compile(r"(\d{3,4}[a-z]?)", re.IGNORECASE)
@@ -271,7 +272,49 @@ def _list_reprints(proposals, read):
         if _paper(reprint) and p["canonical_name"] and cards.resolve(reprint["name"]) == p["canonical_name"]:
             out.append(_proposal(reprint, p["canonical_name"], p["how"], read))
             seen.add(("plst", number))
-    return out
+    return _shared_footer_choices(out, read)
+
+
+def _shared_footer_choices(proposals, read):
+    """Retain other paper editions that can carry this exact name, footer word and printed number."""
+    if not proposals or len(read["sets"]) != 1 or len(read["numbers"]) != 1:
+        return proposals
+    from . import scan_set_model
+    registry = scan_set_model.catalogue()
+    if not registry:
+        return proposals
+    literal, number = read["sets"][0].lower(), read["numbers"][0].lower()
+    seen = {(p["set"], p["collector_number"]): p for p in proposals}
+    for p in proposals:
+        # A literal catalogue ID with no evidence of that printed footer is
+        # useful for manual review. It cannot by itself authenticate a printing.
+        key = p["set"], p["collector_number"]
+        if key[0] == literal and key[0] in registry:
+            words, _ = scan_set_model.footer_identity(key, registry)
+            if literal not in words:
+                p["how"] = "name"
+    known = {p["canonical_name"]: "number" for p in proposals if p["canonical_name"] and p["how"] == "number"}
+    known.update({p["canonical_name"]: "name and number" for p in proposals
+                  if p["canonical_name"] and p["how"] == "name and number"})
+    for name, how in known.items():
+        for code, num in cards.named_printing_keys(name):
+            key = code, num
+            words, printed_number = scan_set_model.footer_identity(key, registry)
+            if literal not in words or _number(printed_number) != number:
+                continue
+            record = cards.printing(code, num)
+            if not _paper(record):
+                continue
+            if key in seen:
+                if seen[key]["how"] == "name":
+                    seen[key]["how"] = how
+                continue
+            # Multiple number-backed contenders force review, including promo
+            # pack stamps whose catalogue collector number has a p/s suffix.
+            item = _proposal(record, name, how, read)
+            proposals.append(item)
+            seen[key] = item
+    return proposals
 
 
 def read_footer(lines, codes):
@@ -300,8 +343,12 @@ def read_footer(lines, codes):
 
 def propose_footer(lines, name, previous):
     """Read a close-up of the same copy. Its known name constrains the search for printings."""
+    from . import scan_set_model
     printings = [p for p in cards.printings(name) if _paper(p)]
-    read = read_footer(lines, {p["set"].upper() for p in printings})
+    registry = scan_set_model.catalogue()
+    identities = {key: scan_set_model.footer_identity(key, registry)
+                  for key in ((p["set"], p["collector_number"]) for p in printings)}
+    read = read_footer(lines, {word.upper() for words, _ in identities.values() for word in words})
     read.update(name=name, name_exact=False)  # The name came from the earlier scan.
     observed = bool(read["sets"] or read["numbers"])
     for field, key in (("sets", "set"), ("numbers", "number")):
@@ -315,8 +362,12 @@ def propose_footer(lines, name, previous):
     if not observed:
         message = "No set code or collector number was legible in the close-up."
     else:
-        compatible = [p for p in printings if (not sets or p["set"].upper() in sets)
-                      and (not numbers or p["collector_number"] in numbers)]
+        compatible = []
+        for p in printings:
+            words, number = identities[p["set"], p["collector_number"]]
+            if ((not sets or any(word.upper() in sets for word in words)) and
+                    (not numbers or (_number(number) or number.lower()) in numbers)):
+                compatible.append(p)
         # Include The List copies carrying the original footer even when the set
         # or number alone only narrows the choices. Ambiguity stays visible.
         proposals = _list_reprints([_proposal(p, name, "name and number", read)

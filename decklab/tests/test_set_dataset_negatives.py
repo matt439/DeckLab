@@ -23,6 +23,9 @@ class SetDatasetNegativeTests(unittest.TestCase):
             groups = pools["code"][split]
             near, far = set(groups["neighbour"]), set(groups["unrelated"])
             self.assertTrue(near and far)
+            self.assertLessEqual(len(near), 4096)
+            self.assertEqual(len(far), 4096)
+            self.assertEqual({len(code) for code in far}, {2, 3, 4, 5, 6})
             self.assertFalse(near & far)
             self.assertFalse((near | far) & {"I0T", "LOT", "L0T", "AAA"})
             self.assertTrue(all(stress_bucket("code", value) == bucket for value in near | far))
@@ -57,3 +60,57 @@ class SetDatasetNegativeTests(unittest.TestCase):
             self.assertIn(row["unsupported_identity"], ids)
             self.assertEqual(row["negative_kind"], "unfamiliar-ink")
             self.assertGreater(len(image.getcolors()), 2)
+
+    def test_absence_preserves_clear_slot_and_readable_physical_context(self):
+        assets = {"fonts": {split: ["pillow-default"] for split in negatives.SPLITS}}
+        for task, size, slot, context in (
+            ("symbol", (160, 96), (60, 27, 132, 68), (0, 17, 40, 69)),
+            ("code", (128, 48), (8, 23, 67, 37), (69, 0, 127, 35)),
+        ):
+            train_kinds, groups = set(), set()
+            for split in negatives.SPLITS:
+                split_groups = set()
+                for i in range(12):
+                    im, row = negatives.absent_example(task, split, i, assets, random.Random(i))
+                    self.assertEqual((im.mode, im.size), ("RGB", size))
+                    self.assertIn("absence_kind", row)
+                    self.assertNotIn("negative_kind", row)
+                    split_groups.add(row["source_group"])
+                    if split == "train":
+                        train_kinds.add(row["absence_kind"])
+                    # The open surface has paper variation; the adjacent printing
+                    # carries much stronger contrast than the empty slot.
+                    s_low, s_high = im.crop(slot).convert("L").getextrema()
+                    c_low, c_high = im.crop(context).convert("L").getextrema()
+                    if row["absence_kind"] == "classic-type-line":
+                        self.assertTrue(row["contextual_crop"])
+                        # Historical stock has visible print-screen and marble
+                        # texture in the clear slot, including dark card colours.
+                        self.assertGreater(s_high - s_low, 20)
+                        self.assertGreater(c_high - c_low, 43)
+                    else:
+                        self.assertGreater(c_high - c_low, s_high - s_low + 25)
+                    copy, meta = negatives.absent_example(task, split, i, assets, random.Random(i))
+                    self.assertEqual((im.tobytes(), row), (copy.tobytes(), meta))
+                self.assertTrue(groups.isdisjoint(split_groups))
+                groups.update(split_groups)
+            self.assertGreater(len(train_kinds), 1)
+
+    def test_featureless_symbol_remains_unreadable_and_svg_without_masks_does_not_supply_false_negatives(self):
+        assets = {"symbol_font": "unused.ttf"}
+        for index in (4, 9, 14):
+            im, row = negatives.negative_example("symbol", "train", index, assets, random.Random(index))
+            self.assertIn(row["negative_kind"], ("featureless-crop", "fully-obscured"))
+            self.assertEqual(len(im.getcolors()), 1)
+            self.assertNotIn("absence_kind", row)
+        with patch.object(negatives, "unseen_symbols") as discover:
+            pools = negatives.negative_assets(["symbol"], {"symbol": ["e000", "svg-a", "_absent"]},
+                                             bulk_path=None, symbol_css=None, symbol_font=None)
+            discover.assert_not_called()
+        self.assertTrue(all(label.startswith("stain-") for split in negatives.SPLITS
+                            for label in pools["symbol"][split]))
+        with patch.object(negatives, "unseen_symbols", return_value=()) as discover:
+            negatives.negative_assets(["symbol"], {"symbol": ["e000", "svg-a", "_absent", "_unreadable"]},
+                                      bulk_path=None, symbol_css="icons.css", symbol_font="icons.ttf",
+                                      symbol_icons="prepared-masks")
+            discover.assert_called_once_with("icons.css", "icons.ttf", ["e000", "svg-a"], symbol_icons="prepared-masks")

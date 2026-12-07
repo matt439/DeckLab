@@ -57,4 +57,6 @@ def compare(body):
     # The comparison ranks public paper printings. The collector observes the
     # finish and the existing workflow applies their choice to the current copy.
     answer["proposals"] = collection_scan._proposals(answer["proposals"], space, count_owned=False)
+    if "unmarked_choices" in answer:
+        answer["unmarked_choices"] = collection_scan._proposals(answer["unmarked_choices"], space, count_owned=False)
     return {"ok": True, "space": space, **answer}

@@ -8,6 +8,9 @@ function colScanReadFeedback(ctx, answer, result, source) {
   if (answer.frame_conflict && counted && ctx.nameOnly)
     return {status: "partial", label: label("Counted " + ctx.last.name, "The frames disagree on the printing.")};
   if (answer.frame_conflict) return {status: "review", label: label(ctx.currentUnsure?.message || "Check which card was captured.")};
+  const conflict = colScanUnmarkedConflict(answer);
+  if (conflict) return {status: counted && ctx.nameOnly ? "partial" : "review",
+    label: label(counted && ctx.nameOnly ? "Counted " + ctx.last.name : "", conflict)};
   if (!ctx.audit) return {status: result, label: label(counted ? ctx.lastLabel : ctx.currentUnsure?.message || "Identify this card.")};
   const read = answer.read;
   const observed = deckScanPrintingSuggestion(read, answer.proposals);

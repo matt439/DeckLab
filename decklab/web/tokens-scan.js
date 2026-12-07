@@ -24,10 +24,17 @@ const TOK_SCAN_OFF = "Photos can't be read on this server, so type each token's 
 function openTokenScan(view, pending = []) {
   if (!tokensActive(view) || view.busy || !view.canEdit) return null;
   const sheet = colOpenSheet(view.space === HOME_SPACE ? "Scan token cards" : `Scan token cards into ${spaceName(view.space)}'s tokens`,
-    { wide: true, onClose: () => { ctx.readAbort?.abort(); } });
+    { wide: true, onClose: () => {
+      forgetSetPhoto(); document.removeEventListener("visibilitychange", forgetHidden);
+      window.removeEventListener("pagehide", forgetSetPhoto); ctx.readAbort?.abort();
+    } });
   const id = (key) => `tok-scan-${key}-${sheet.heading.id}`;
   const ctx = { view, sheet, owner: state.profile, pending: tokScanCopy(pending), busy: false, seq: 0, last: null, reviewing: false,
     names: (view.data && view.data.face_names) || [], reads: scanAvailable(view.data) };
+  function forgetSetPhoto() { ctx.setPhoto = ""; }
+  function forgetHidden() { if (document.hidden) forgetSetPhoto(); }
+  document.addEventListener("visibilitychange", forgetHidden);
+  window.addEventListener("pagehide", forgetSetPhoto);
   guardScanBatch(sheet, () => tokScanHere(ctx), () => scanBatchDescription(ctx.pending, "token card"),
     () => ctx.reviewing && ctx.busy);
   ctx.input = el("input", { id: id("photo"), type: "file", accept: "image/*", capture: "environment", class: "col-file" });
@@ -51,7 +58,8 @@ function openTokenScan(view, pending = []) {
       : el("p", { class: "box box-warn tok-scan-off", text: TOK_SCAN_OFF }),
     ctx.reads ? el("label", { class: "field col-file-field", for: ctx.input.id },
       el("span", { text: "Take a photo of a token card" }), ctx.input) : null,
-    ctx.result,
+    ctx.result, scanSetLookupControl({space: view.space, mode: "token", label: "Identify a set without adding a token",
+      current: () => tokScanEditing(ctx) && !document.hidden}),
     el("div", { class: "col-scan-typed" },
       el("label", { class: "field", for: ctx.name.id }, el("span", { text: ctx.reads ? "Or type a token's name" : "Type a token's name" }), ctx.name),
       el("button", { type: "button", class: "btn", text: "Add it", onclick: () => addTypedToken(ctx) })),
@@ -88,6 +96,7 @@ async function scanTokenPhoto(ctx, file) {
   ctx.picking.setAttribute("inert", "");
   ctx.input.disabled = true;
   ctx.last = null;
+  ctx.setPhoto = "";
   clear(ctx.result);
   clear(ctx.message).append(loadingBox("Reading the token card…"));
   try {
@@ -102,6 +111,10 @@ async function scanTokenPhoto(ctx, file) {
       throw new Error("The token photo could not be read. Try another photo or type its name.");
     }
     drawTokenScanResult(ctx, answer);
+    ctx.setPhoto = document.hidden ? "" : photo;
+    ctx.result.append(scanSetLookupControl({space: ctx.view.space, mode: "token", photo: () => ctx.setPhoto,
+      label: "Identify the set in this photo",
+      current: () => tokScanHere(ctx, seq) && tokScanEditing(ctx) && !document.hidden}));
   } catch (error) {
     if (tokScanHere(ctx, seq)) tokScanSay(ctx, "crit", error.message);
   } finally {
@@ -398,6 +411,7 @@ function tokScanRows(ctx) {
 function reviewTokenScan(ctx, note = null) {
   if (ctx.busy || ctx.unconfirmed || ctx.sheet.body.hidden || !tokScanHere(ctx) || !ctx.pending.length) return;
   if (ctx.pending.length > TOK_SCAN_MAX || ctx.pending.some((card) => tokScanProblem(ctx, card))) return;
+  ctx.setPhoto = "";
   ctx.reviewing = true;
   ctx.picking.hidden = true;
   ctx.review.hidden = false;

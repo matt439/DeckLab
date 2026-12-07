@@ -566,7 +566,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
             await frames(card, 15);
             await frames(mat, 7);
             if (physical === 0) {
-              assert(ctx.captureIntro.hidden && ctx.photoField.hidden && ctx.grid.element.hidden);
+              assert(ctx.captureIntro.hidden && ctx.photoField.hidden && ctx.grid.element.hidden && ctx.setLookup.hidden);
               assert(!ctx.captureHint.hidden && ctx.captureHint.textContent.includes('1 pending'));
               assert.equal(foot(ctx, 'review'), null);
               assert(ctx.downloadBatch.hidden && ctx.batchToggle.disabled);
@@ -583,7 +583,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           const stop = button(ctx.sheet.body, 'Stop camera');
           stop.focus(); stop.click();
           assert(document.activeElement === ctx.checks, 'Stop opens the waiting physical copy for review');
-          assert(!ctx.captureIntro.hidden && !ctx.photoField.hidden && !ctx.grid.element.hidden);
+          assert(!ctx.captureIntro.hidden && !ctx.photoField.hidden && !ctx.grid.element.hidden && !ctx.setLookup.hidden);
           assert(ctx.captureHint.hidden);
           assert(foot(ctx, 'review') && !ctx.downloadBatch.hidden && !ctx.batchToggle.disabled);
           ctx.sheet.close();

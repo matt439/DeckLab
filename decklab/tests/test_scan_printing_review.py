@@ -113,7 +113,7 @@ class TestPrintingReviewApi(CollectionEditTestCase):
         self.enterContext(patch.object(review, "available", return_value=True))
         self.enterContext(patch.object(review.scan_visual, "identify", return_value=None))
         self.footer = self.enterContext(patch.object(review.scan_printing_footer, "evidence", return_value={}))
-        self.marks = self.enterContext(patch.object(review.scan_set_model, "evidence", return_value={}))
+        self.marks = self.enterContext(patch.object(review.scan_set_model, "inspect_details", return_value=({}, {}, {})))
         self.refs = self.enterContext(patch.object(review, "_references", return_value=([("fdn", "227", Path("ref.jpg"))], True, False)))
         self.rank = self.enterContext(patch.object(review.scan_printing_match, "rank", return_value=([("fdn", "227")], 1)))
 
@@ -169,12 +169,12 @@ class TestPrintingReviewApi(CollectionEditTestCase):
         self.rank.assert_not_called()
 
     def test_model_evidence_ranks_review_candidates_without_choosing_a_printing(self):
-        self.marks.return_value = {"symbol": ("m19",)}
+        self.marks.return_value = ({"symbol": ("m19",)}, {"symbol": "present"}, {})
         answer = self.compare(corners=CORNERS)
         self.assertEqual([p["set"] for p in answer["proposals"]][:2], ["fdn", "m19"])
         self.assertEqual(answer["proposals"][1]["set_model_cues"], ["symbol"])
         self.assertNotIn("set_model_cues", answer["proposals"][0])
-        self.marks.return_value["code"] = ("m19",)
+        self.marks.return_value[0]["code"] = ("m19",)
         answer = self.compare(corners=CORNERS)
         self.assertEqual([p["set"] for p in answer["proposals"]][:2], ["m19", "fdn"])
         self.assertEqual(set(answer["proposals"][0]["set_model_cues"]), {"code", "symbol"})
@@ -188,12 +188,58 @@ class TestPrintingReviewApi(CollectionEditTestCase):
     def test_models_can_suggest_original_and_list_reprint_without_a_reference(self):
         original = {"name": "Test Card", "set": "fdn", "collector_number": "35"}
         self.use_printings([original, dict(original, set="plst", collector_number="FDN-35")])
-        self.marks.return_value = {"code": ("fdn",)}
+        self.marks.return_value = ({"code": ("fdn",)}, {"code": "present"}, {})
         self.refs.return_value = ([], False, True)
         result = review.review(b"photo", "Test Card", CORNERS)
         self.assertEqual([p["set"] for p in result["proposals"]], ["fdn", "plst"])
         self.assertTrue(all(p["set_model_cues"] == ["code"] for p in result["proposals"]))
         self.assertNotIn("matched_footer", result)
+
+    def test_catalogue_only_options_follow_the_aligned_reference_and_remain_explicit(self):
+        self.marks.return_value = ({}, {"code": "present", "symbol": "present"}, {
+            "code": {"label": "m19", "catalogue_matches": ["m19"], "confidence": .99},
+            "symbol": {"label": "abcdef", "catalogue_matches": ["m19"], "confidence": .99}})
+        result = self.compare(corners=CORNERS)
+        base, manual = result["proposals"][:2]
+        self.assertEqual((base["set"], manual["set"]), ("fdn", "m19"))
+        self.assertEqual(set(manual["catalogue_cues"]), {"code", "symbol"})
+        self.assertNotIn("set_model_cues", manual)
+        self.assertEqual(manual["finish"], "")
+        self.assertEqual(result["observed_set_marks"]["code"]["label"], "m19")
+        self.assertFalse(self.writes)
+
+    def test_disagreeing_plausible_learned_marks_keep_both_manual_choices_offline(self):
+        self.marks.return_value = ({"code": ("fdn",), "symbol": ("m19",)},
+                                   {"code": "present", "symbol": "present"}, {})
+        self.refs.return_value = ([], False, True)
+        answer = self.compare(corners=CORNERS)
+        self.assertEqual([p["set"] for p in answer["proposals"][:2]], ["fdn", "m19"])
+        self.assertEqual([p["conflicting_set_cues"] for p in answer["proposals"][:2]], [["code"], ["symbol"]])
+        self.assertTrue(all("set_model_cues" not in p for p in answer["proposals"]))
+        self.assertIn("different editions", answer["message"])
+
+    def test_visible_modern_footer_leads_even_if_older_namesakes_can_be_unmarked(self):
+        old = {"name": "Test Card", "set": "lea", "collector_number": "11"}
+        beta = dict(old, set="leb")
+        newer = dict(old, set="fdn", collector_number="420")
+        self.use_printings([old, beta, newer])
+        self.marks.return_value = ({"code": ("fdn",)}, {"symbol": "absent", "code": "present"},
+                                   {"code": {"label": "fdn", "catalogue_matches": [], "confidence": .99}})
+        self.footer.return_value = {"number": "420", "set": "fdn"}
+        self.refs.return_value = ([], False, True)
+        answer = review.review(b"photo", "Test Card", CORNERS)
+        self.assertEqual(answer["symbol_state"], "unmarked")
+        self.assertEqual([p["set"] for p in answer["proposals"]], ["fdn", "lea", "leb"])
+        self.assertEqual([p["set_name"] for p in answer["unmarked_choices"]],
+                         ["Limited Edition Alpha", "Limited Edition Beta"])
+
+    def test_an_art_hint_reorders_but_never_hides_a_namesakes_manual_unmarked_options(self):
+        keys = {("lea", "2"): {"name": "Test", "illustration_id": "first", "released_at": "1993-08"},
+                ("leb", "2"): {"name": "Test", "illustration_id": "second", "released_at": "1993-10"}}
+        choices = review.unmarked_choices("Test", keys, {"illustration_id": "second"})
+        self.assertEqual([p["set"] for p in choices], ["leb", "lea"])
+        choices = review.unmarked_choices("Test", keys, {"illustration_id": "an unrelated illustration"})
+        self.assertEqual([p["set"] for p in choices], ["lea", "leb"])
 
     def test_partial_footer_offers_original_and_list_editions_even_without_reference_images(self):
         original = {"name": "Test Card", "set": "fdn", "collector_number": "007a"}

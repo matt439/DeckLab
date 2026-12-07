@@ -4,7 +4,7 @@ Run with the training Python (PyTorch, NumPy, Pillow, ONNX and ONNX Runtime).
 The scanner itself only consumes the exported ONNX and its JSON metadata.
 """
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 import hashlib
 import io
 import json
@@ -25,14 +25,19 @@ from torch.nn import functional as F
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from scripts.set_model_metrics import calibrate, evaluate, partition_validation, unknown_report
+from scripts.set_model_metrics import assess_rows, calibrate, calibrate_absence, partition_validation
 
 
 SIZES = {"code": (128, 48), "symbol": (160, 96)}
 UNKNOWN = "_unreadable"
+ABSENT = "_absent"
+SPECIAL = {ABSENT, UNKNOWN}
+CATALOGUE = "paper-set-catalogue.json"
 # The glyph and word classifiers have different open-set error distributions.
 # Selected on development renders, before the frozen synthetic reporting cohort.
 MAX_UNKNOWN_VOTE = {"code": .02, "symbol": .025}
+EXPANDED_UNKNOWN_VOTE = {"code": .04, "symbol": .025}
+MIN_ABSENCE_CONFIDENCE = .70
 
 
 def file_sha(path):
@@ -59,7 +64,7 @@ class Split:
         with manifest.open(encoding="utf-8") as stream:
             self.rows = [json.loads(line) for line in stream if line.strip()]
         counts = Counter(row["label"] for row in self.rows)
-        if UNKNOWN not in counts or len(counts) < 2:
+        if UNKNOWN not in counts or not set(counts) - SPECIAL:
             raise ValueError(f"{stem} needs a visible class and {UNKNOWN}")
         self.labels = sorted(counts) if labels is None else labels
         if set(self.labels) != set(counts):
@@ -114,27 +119,35 @@ class Block(nn.Module):
 class Classifier(nn.Module):
     """Learn glyph shape with a small spatial head that retains character order."""
 
-    def __init__(self, task, classes):
+    def __init__(self, task, classes, *, contextual=False):
         super().__init__()
+        self.contextual = contextual
         self.register_buffer("luma", torch.tensor([.299, .587, .114]).view(1, 3, 1, 1))
         self.features = nn.Sequential(
-            conv(2, 24, stride=2, kernel=5), Block(24),
+            conv(3 if contextual else 2, 24, stride=2, kernel=5), Block(24),
             conv(24, 40, stride=2), Block(40),
             conv(40, 64, stride=2), Block(64),
             conv(64, 96, stride=2), Block(96),
         )
         self.pool = nn.AvgPool2d(2) if task == "symbol" else nn.Identity()
         tiles = 15 if task == "symbol" else 24
-        self.head = nn.Sequential(nn.Flatten(), nn.Linear(96 * tiles, 256), nn.LayerNorm(256),
-                                  nn.ReLU(), nn.Dropout(.1), nn.Linear(256, classes))
+        hidden = 512 if classes > 500 else 256
+        self.head = nn.Sequential(nn.Flatten(), nn.Linear(96 * tiles, hidden), nn.LayerNorm(hidden),
+                                  nn.ReLU(), nn.Dropout(.1), nn.Linear(hidden, classes))
 
     def forward(self, image):
         grey = (image * self.luma).sum(dim=1, keepdim=True)
         # Shape should survive changes in exposure, paper tint and metallic ink colour.
-        mean = grey.mean(dim=(2, 3), keepdim=True)
-        norm = (grey - mean) * torch.rsqrt((grey - mean).square().mean((2, 3), keepdim=True) + .0025)
+        # Refer the reduction to a local pixel first. Uniform exposure or flat
+        # glare should center to zero on both PyTorch and the CPU ONNX backend.
+        relative = grey - grey[:, :, :1, :1] if self.contextual else grey
+        centered = relative - relative.mean(dim=(2, 3), keepdim=True)
+        norm = centered * torch.rsqrt(centered.square().mean((2, 3), keepdim=True) + .0025)
         detail = norm - F.avg_pool2d(norm, 5, stride=1, padding=2, count_include_pad=False)
-        features = self.features(torch.cat((norm, detail), dim=1))
+        # Keep absolute exposure for contextual crops. Centering alone makes a wiped-out
+        # white region identical to a dark footer with no resolved text.
+        cues = (norm, detail, grey - .5) if self.contextual else (norm, detail)
+        features = self.features(torch.cat(cues, dim=1))
         return self.head(self.pool(features))
 
 
@@ -165,8 +178,17 @@ def fit(model, train, val, tune, args, device):
     start = time.monotonic()
     # Equalize visible set classes. The generator intentionally samples many different
     # unseen glyphs, words and washed-out crops into the single rejection class.
-    typical = float(np.median([train.counts[label] for label in train.labels if label != UNKNOWN]))
-    weights = [1. if label == UNKNOWN else typical / train.counts[label] for label in train.labels]
+    visible_counts = [n for label, n in train.counts.items() if label not in SPECIAL]
+    typical = float(np.median(visible_counts))
+    weights = {label: typical / n for label, n in train.counts.items()}
+    weights[UNKNOWN] = 1.
+    if ABSENT in train.counts:
+        # Both special states vary independently of vocabulary size. Keep a larger
+        # catalogue from diluting their training signal to one class in a thousand.
+        visible_count = sum(visible_counts)
+        weights[UNKNOWN] = max(1., .08 * visible_count / train.counts[UNKNOWN])
+        weights[ABSENT] = max(1., .025 * visible_count / train.counts[ABSENT])
+    weights = [weights[label] for label in train.labels]
     loss_fn = nn.CrossEntropyLoss(weight=torch.tensor(weights, device=device), label_smoothing=.015)
     optimizer = torch.optim.AdamW(model.parameters(), lr=.0025, weight_decay=.001)
     best_val, best_epoch, best = -1, 0, None
@@ -221,8 +243,75 @@ def export_verified(model, path, examples):
     session = ort.InferenceSession(str(path), opts, providers=["CPUExecutionProvider"])
     observed, = session.run(None, {"image": examples.numpy()})
     np.testing.assert_allclose(observed, expected, rtol=1e-4, atol=2e-4)
-    return {"cpu_onnx_examples": len(examples), "max_abs_logit_difference":
-            float(np.max(np.abs(observed - expected))), "onnxruntime": ort.__version__}
+    return session, {"cpu_onnx_examples": len(examples), "max_abs_logit_difference":
+                     float(np.max(np.abs(observed - expected))), "onnxruntime": ort.__version__}
+
+
+def validation_policy(task, args, labels, rows, logits, *, aliases, bound_registry):
+    """Select vote gates on the original tuning rows and report the disjoint remainder."""
+    tune, held = partition_validation(rows, args.seed)
+    lookup = {label: i for i, label in enumerate(labels)}
+    truth = np.array([lookup[row["label"]] for row in rows])
+    groups = np.array([negative_group(row) for row in rows])
+    challenge = any(group.startswith("unsupported-") for group in groups)
+    has_absence = ABSENT in labels
+    limits = EXPANDED_UNKNOWN_VOTE if has_absence else MAX_UNKNOWN_VOTE
+    max_false = args.max_unknown_false_vote or limits[task]
+    temperature, threshold = calibrate(logits[tune], truth[tune], labels,
+                                       unknown_groups=groups[tune] if challenge else None, max_false_vote=max_false)
+    if challenge and set(groups) - set(groups[tune]):
+        threshold = 1.
+    absence_threshold = 1.
+    settings = {"temperature": temperature, "min_confidence": threshold}
+    if has_absence:
+        calibrated = calibrate_absence(logits[tune], truth[tune], labels, temperature)
+        absence_threshold = max(MIN_ABSENCE_CONFIDENCE, calibrated)
+        settings["min_absence_confidence"] = absence_threshold
+    physical_labels = {label for label, codes in aliases.items() if codes} if bound_registry else None
+    report = assess_rows(logits[held], truth[held], labels, [rows[i] for i in held],
+                         temperature, threshold, absence_threshold, task=task, physical_labels=physical_labels)
+    report.update(settings)
+    report["calibration_policy"] = {"precision_lower95": .98, "unknown_group_false_vote_upper95": max_false if challenge else None,
+                                    "absence_precision_lower95": .98 if has_absence else None,
+                                    "false_absence_upper95": .02 if has_absence else None,
+                                    "min_absence_floor": MIN_ABSENCE_CONFIDENCE if has_absence else None,
+                                    "backend": "ONNX Runtime CPU" if has_absence else "training device"}
+    return settings, report
+
+
+def exported_policy(task, args, labels, aliases, bound_registry, session, validation_digests):
+    from scripts.evaluate_set_models import Split as Archive, predict as cpu_predict
+
+    validation = Archive(args.data, task, "validation")
+    if validation.digests != validation_digests:
+        raise ValueError("Calibration requires the model's original validation ZIP and manifest")
+    logits, _ = cpu_predict(session, validation, SIZES[task], labels, 64)
+    return validation_policy(task, args, labels, validation.rows, logits, aliases=aliases, bound_registry=bound_registry)
+
+
+def recalibrate(task, args):
+    """Reapply the training policy to intact exported weights and the exact original tuning archive."""
+    from scripts.evaluate_set_models import load_graph
+
+    session, meta = load_graph(args.out, task)
+    path = args.out / "evaluation" / f"{task}.json"
+    report = json.loads(path.read_text(encoding="utf-8"))
+    if (ABSENT not in meta["labels"] or report["graph_sha256"] != meta["sha256"] or report["seed"] != args.seed
+            or report["dataset_metadata_sha256"] != file_sha(args.data / "dataset.json")):
+        raise ValueError("Expected the expanded model and its original fitting seed and corpus")
+    if meta.get("catalogue_sha256") and file_sha(args.out / CATALOGUE) != meta["catalogue_sha256"]:
+        raise ValueError("Model catalogue has changed")
+    settings, scores = exported_policy(task, args, meta["labels"], meta["aliases"], bool(meta.get("catalogue_sha256")),
+                                       session, report["validation_data"])
+    meta.update(settings)
+    report.update(scores)
+    with tempfile.TemporaryDirectory(dir=args.out) as staging:
+        stage = Path(staging)
+        write_json(stage / "metadata.json", meta)
+        write_json(stage / "metrics.json", report)
+        (stage / "metadata.json").replace(args.out / f"{task}.json")
+        (stage / "metrics.json").replace(path)
+    print(f"Calibrated exported {task} graph on its original tuning partition: {settings}", flush=True)
 
 
 def run(task, args):
@@ -235,32 +324,44 @@ def run(task, args):
     val = Split(args.data, task, "validation", labels=train.labels)
     corpus = args.data / "dataset.json"
     generation = json.loads(corpus.read_text(encoding="utf-8"))
+    catalogue_digest = generation.get("sources", {}).get("catalogue_registry_sha256")
+    catalogue_bytes = b""
+    if catalogue_digest:
+        catalogue_bytes = (args.data / CATALOGUE).read_bytes()
+        if hashlib.sha256(catalogue_bytes).hexdigest() != catalogue_digest:
+            raise ValueError("Catalogue fingerprint differs from dataset.json")
+        existing = args.out / CATALOGUE
+        if existing.exists() and file_sha(existing) != catalogue_digest:
+            raise ValueError("Choose a new output directory for a different paper catalogue")
     aliases = {}
+    visible = set(train.labels) - SPECIAL
     if task == "symbol":
         aliases = json.loads((args.data / "symbol-aliases.json").read_text(encoding="utf-8"))
-        if set(aliases) != set(train.labels) - {UNKNOWN}:
+        if set(aliases) != visible:
             raise ValueError("Every visible symbol class needs its list of set-code aliases")
+    elif catalogue_bytes:
+        candidates = defaultdict(set)
+        for code, record in json.loads(catalogue_bytes)["sets"].items():
+            for literal in record["footer"]["families"]:
+                if literal in visible:
+                    candidates[literal].add(code)
+        aliases = {literal: sorted(codes) for literal, codes in candidates.items()}
+    if set(generation["classes"][task]) != visible:
+        raise ValueError(f"{task} class manifest differs from image labels")
+    has_absence = ABSENT in train.labels
+    if has_absence != (generation.get("no_mark_label") == ABSENT):
+        raise ValueError("Dataset must explicitly declare and label contextual absence")
     tune, held = partition_validation(val.rows, args.seed)
     train.cache(device)
     val.cache(device)
-    model = Classifier(task, len(train.labels)).to(device=device, memory_format=torch.channels_last)
+    model = Classifier(task, len(train.labels), contextual=has_absence).to(device=device, memory_format=torch.channels_last)
     print(f"{len(train.labels)} classes, {len(train.rows)} train, {len(tune)} tuning, "
           f"{len(held)} held-out validation", flush=True)
     history, best_epoch = fit(model, train, val, tune, args, device)
-    logits = predict(model, val, np.arange(len(val.rows)), device, args.batch_size)
-    truth = val.targets.cpu().numpy()
-    groups = np.array([negative_group(row) for row in val.rows])
-    challenge = any(group.startswith("unsupported-") for group in groups)
-    calibration_groups = groups[tune] if challenge else None
-    max_false = args.max_unknown_false_vote or MAX_UNKNOWN_VOTE[task]
-    temperature, threshold = calibrate(logits[tune], truth[tune], train.labels,
-                                       unknown_groups=calibration_groups, max_false_vote=max_false)
-    if challenge and set(groups) - set(groups[tune]):
-        threshold = 1.0
-    report = evaluate(logits[held], truth[held], train.labels, [val.rows[i]["condition"] for i in held],
-                      temperature, threshold)
-    report["unknown_groups"] = unknown_report(logits[held], truth[held], train.labels, groups[held],
-                                              temperature, threshold)
+    if not has_absence:
+        logits = predict(model, val, np.arange(len(val.rows)), device, args.batch_size)
+        settings, report = validation_policy(task, args, train.labels, val.rows, logits,
+                                             aliases=aliases, bound_registry=bool(catalogue_digest))
     # Verify a mixture of classes with CPU ORT; the source manifests are often in label order.
     example_indices = held[np.linspace(0, len(held) - 1, min(32, len(held)), dtype=int)]
     examples, _ = val.batch(torch.as_tensor(example_indices), device)
@@ -270,25 +371,33 @@ def run(task, args):
     with tempfile.TemporaryDirectory(dir=args.out) as staging:
         stage = Path(staging)
         graph = stage / f"{task}.onnx"
-        parity = export_verified(model, graph, examples)
+        session, parity = export_verified(model, graph, examples)
+        if has_absence:
+            settings, report = exported_policy(task, args, train.labels, aliases, bool(catalogue_digest),
+                                               session, val.digests)
         meta = {"version": 1, "task": task, "labels": train.labels, "size": list(SIZES[task]),
-                "temperature": temperature, "min_confidence": threshold, "aliases": aliases,
-                "sha256": file_sha(graph)}
+                "temperature": settings["temperature"], "min_confidence": settings["min_confidence"],
+                "aliases": aliases, "sha256": file_sha(graph)}
+        if has_absence:
+            meta["min_absence_confidence"] = settings["min_absence_confidence"]
+        if catalogue_digest:
+            meta["catalogue_sha256"] = catalogue_digest
+            (stage / CATALOGUE).write_bytes(catalogue_bytes)
         write_json(stage / f"{task}.json", meta)
         report.update({"task": task, "seed": args.seed, "epochs": args.epochs, "best_epoch": best_epoch,
                        "dataset_seed": generation["seed"], "dataset_metadata_sha256": file_sha(corpus),
+                       "catalogue_sha256": catalogue_digest, "visible_class_count": len(visible),
                        "batch_size": args.batch_size, "class_count": len(train.labels),
                        "train_count": len(train.rows), "validation_tune_count": len(tune),
                        "validation_report_count": len(held), "train_per_class": dict(train.counts),
-                       "temperature": temperature, "min_confidence": threshold,
-                       "calibration_policy": {"precision_lower95": .98,
-                                              "unknown_group_false_vote_upper95": max_false if challenge else None},
                        "train_data": train.digests, "validation_data": val.digests,
                        "history": history, "export": parity, "graph_sha256": meta["sha256"],
                        "torch": str(torch.__version__), "device": str(device),
                        "device_name": torch.cuda.get_device_name(device) if device.type == "cuda" else "CPU",
                        "elapsed_seconds": round(time.monotonic() - started, 2)})
         write_json(stage / "metrics.json", report)
+        if catalogue_digest:
+            (stage / CATALOGUE).replace(args.out / CATALOGUE)
         graph.replace(args.out / graph.name)
         (stage / f"{task}.json").replace(args.out / f"{task}.json")
         (stage / "metrics.json").replace(evaluation / f"{task}.json")
@@ -297,14 +406,16 @@ def run(task, args):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--data", type=Path, default=ROOT / "decklab/data/set-dataset-v3")
-    p.add_argument("--out", type=Path, default=ROOT / "decklab/data/set-models")
+    p.add_argument("--data", type=Path, default=ROOT / "decklab/data/set-dataset-v4.1-final")
+    p.add_argument("--out", type=Path, default=ROOT / "decklab/data/set-models-expanded")
     p.add_argument("--task", choices=("both", "code", "symbol"), default="both")
     p.add_argument("--epochs", type=int, default=24)
     p.add_argument("--batch-size", type=int, default=192)
     p.add_argument("--seed", type=int, default=20261207)
     p.add_argument("--max-unknown-false-vote", type=float,
-                   help="override the tuning upper bound per unreadable group (code .02, symbol .025)")
+                   help="override the expanded tuning upper bound per unreadable group (code .04, symbol .025)")
+    p.add_argument("--calibrate-only", action="store_true",
+                   help="apply the vote policy to exported CPU graphs on their original tuning rows")
     p.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     args = p.parse_args()
     if args.epochs < 1 or args.batch_size < 1:
@@ -315,7 +426,10 @@ def main():
     torch.set_num_threads(min(6, os.cpu_count() or 1))
     torch.use_deterministic_algorithms(True)
     for task in (SIZES if args.task == "both" else (args.task,)):
-        run(task, args)
+        if args.calibrate_only:
+            recalibrate(task, args)
+        else:
+            run(task, args)
 
 
 if __name__ == "__main__":

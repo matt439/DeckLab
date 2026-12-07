@@ -112,3 +112,61 @@ class SetModelMetricsTests(unittest.TestCase):
         self.assertEqual(report["wrong_coverage"], 2 / 3)
         self.assertEqual(report["unreadable_recall"], 0.5)
         json.dumps(report, allow_nan=False)
+
+    def test_absence_has_separate_precision_and_each_negative_must_be_supported(self):
+        labels = ["a", "_absent", "_unreadable"]
+        # Five medium-confidence false absence votes all belong to unreadable.
+        # Their frequency among unreadable examples rules out the medium threshold.
+        rows = [[0, 10, 0]] * 300 + [[0, 3, 0]] * 305 + [[0, 0, 8]] * 195 + [[8, 0, 0]] * 200
+        truth = ["_absent"] * 600 + ["_unreadable"] * 200 + ["a"] * 200
+        cutoff = metrics.calibrate_absence(rows, truth, labels, 1)
+        self.assertLess(cutoff, 1)
+        report = metrics.absence_report(rows, truth, labels, 1, cutoff)
+        self.assertEqual((report["raw_absent_recall"], report["absent_recall"]), (1, .5))
+        self.assertEqual((report["correct_absent"], report["accepted_count"]), (300, 300))
+        self.assertEqual(report["false_absent_count"], 0)
+        self.assertLess(report["by_truth"]["unreadable"]["false_absent_upper95"], .02)
+        self.assertEqual(metrics.calibrate_absence(rows[:-199], truth[:-199], labels, 1), 1)
+        self.assertEqual(metrics.calibrate_absence([[1000, 0]] * 200, ["a"] * 200,
+                                                   ["a", "_unreadable"], 1), 1)
+        json.dumps(report, allow_nan=False)
+
+    def test_visible_threshold_protects_clear_absence_independently(self):
+        labels = ["a", "_absent", "_unreadable"]
+        rows = [[10, 0, 0]] * 500 + [[3, 0, 0]] * 208 + [[0, 10, 0]] * 192 + [[0, 0, 10]] * 200
+        truth = ["a"] * 700 + ["_absent"] * 200 + ["_unreadable"] * 200
+        temp, cutoff = metrics.calibrate(rows, truth, labels, max_false_vote=.02)
+        self.assertLess(cutoff, 1)
+        report = metrics.evaluate(rows, truth, labels, ["clean"] * len(rows), temp, cutoff)
+        self.assertEqual((report["known_count"], report["known_accepted"]), (700, 500))
+        self.assertEqual((report["absent_count"], report["unreadable_count"]), (200, 200))
+        self.assertEqual((report["absent_as_visible"], report["unreadable_accepted"]), (0, 0))
+        groups = [""] * 900 + ["damaged"] * 200
+        false_votes = metrics.unknown_report(rows, truth, labels, groups, temp, 0)
+        self.assertEqual(false_votes["_absent"]["false_votes"], 8)
+        self.assertEqual(false_votes["damaged"]["false_votes"], 0)
+
+    def test_geometry_reports_separate_false_absence_and_false_visible_votes(self):
+        labels = ["a", "_absent", "_unreadable", "b"]
+        # Last row is a four-way tie; its first class is selected and its true label is fourth.
+        logits = [[10, 0, 0, 0], [0, 10, 0, 0], [0, 10, 0, 1], [0, 10, 0, 0],
+                  [10, 0, 0, 0], [0, 0, 0, 0]]
+        truth = ["a", "_absent", "b", "_unreadable", "_absent", "b"]
+        geometry = ["skew", "skew", "zoom", "zoom", "skew", "zoom"]
+        rows = [dict(label=y, condition="clear", geometry=g, geometry_severity=2) for y, g in zip(truth, geometry)]
+        report = metrics.assess_rows(logits, truth, labels, rows, 1, .5, .9, task="code", physical_labels={"a"})
+        self.assertEqual(report["by_code_length"]["1"]["known_count"], 3)
+        self.assertEqual(report["by_catalogue_evidence"]["catalogue-only"]["known_count"], 2)
+        self.assertEqual(set(report["per_visible_class"]), {"a", "b"})
+        self.assertEqual(report["per_visible_class"]["a"]["correct_votes"], 1)
+        self.assertEqual(report["known_top3"], 2 / 3)
+        self.assertEqual(report["accepted_wrong"], 1)
+        self.assertEqual(report["known_coverage"], 1 / 3)
+        self.assertEqual(report["absent_as_visible"], 1)
+        self.assertEqual((report["absence"]["correct_absent"], report["absence"]["false_absent_count"]), (1, 2))
+        zoom = report["by_geometry"]["zoom"]["absence"]["by_truth"]
+        self.assertEqual((zoom["visible"]["false_absent"], zoom["unreadable"]["false_absent"]), (1, 1))
+        self.assertEqual(report["by_geometry_severity"]["2"]["count"], 6)
+        self.assertEqual(report["by_geometry"], metrics.geometry_report(logits, truth, labels, geometry, 1, .5, .9))
+        self.assertEqual(metrics.absence_report(logits, truth, labels, 1, 1)["accepted_count"], 0)
+        json.dumps(report, allow_nan=False)

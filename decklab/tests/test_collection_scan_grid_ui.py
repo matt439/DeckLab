@@ -250,6 +250,7 @@ class CollectionScanGridTests(unittest.TestCase):
                     adds:{rows:2,cards:3}, dropped_basics:0, sha256:'s1', repeat_imports:[]};
           };
           showBatch(ctx); await loadGridImage(ctx.grid);
+          assert(ctx.setLookup.hidden, 'The standalone set lookup stays out of the grid preview');
           const absent = ctx.grid.element.querySelector('[data-slot="1"]').querySelector('input');
           absent.checked = false; absent.fire('change');
           gridAction(ctx.grid, 'Scan selected slots'); await flush(100);
@@ -261,6 +262,7 @@ class CollectionScanGridTests(unittest.TestCase):
           same(ctx.pending.map(row => [row.name, row.quantity]), [['Llanowar Elves', 2]]);
           assert(ctx.checkList.textContent.includes('Page 1, row 2, column 1'));
           gridAction(ctx.grid, 'Finish page');
+          assert(!ctx.setLookup.hidden, 'Finishing the grid restores the standalone set lookup');
           button(ctx.checkList, 'Ghalta, Primal Hunger (RIX 130) · RIX').click();
           assert.equal(ctx.unsure.length, 0);
           foot(ctx, 'review').click(); await flush();

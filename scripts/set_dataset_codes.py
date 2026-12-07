@@ -14,13 +14,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 from decklab.lib.card_index import _iter_jsonl
 
 
-_CODE = re.compile(r"[A-Z0-9]{3,4}")
-_SET_TYPES = {"core", "expansion", "commander", "masters", "draft_innovation", "duel_deck", "eternal"}
-# Public digital fronts independently verified to print these literal codes, even
-# on borderless or alternate-frame treatments. Other collector products need
-# their own evidence: catalog membership alone does not establish a visible mark.
-_VERIFIED = {"clu", "ddn", "hoc", "j22", "j25", "jmp", "mar", "sld", "tle"}
-_REPRODUCED = {"mb1", "mb2", "mbc", "plst", "slx"}
+_CODE = re.compile(r"[A-Za-z0-9]{2,6}")
 _WEBFONTS = Path(__file__).resolve().parents[1] / "decklab" / "web" / "fonts"
 _DEFAULT_FONTS = {
     "train": (_WEBFONTS / "jetbrains-mono.woff2", "arialbd.ttf", "consolab.ttf",
@@ -31,24 +25,13 @@ _DEFAULT_FONTS = {
 
 
 def code_vocabulary(bulk_path):
-    """Candidate visible codes from sets with at least one conventional paper face."""
+    """Words to render from the paper catalogue. Their physical use varies by printing."""
     codes = set()
     for card in _iter_jsonl(bulk_path):
-        code = card.get("set", "")
-        if code.upper() in codes:
-            continue
-        verified = code in _VERIFIED
-        if not verified and card.get("set_type") not in _SET_TYPES:
-            continue
-        if (code in _REPRODUCED or not _CODE.fullmatch(code.upper())
-                or card.get("frame") != "2015" or card.get("layout") != "normal"
-                or (not verified and (card.get("border_color", "black") not in {"black", "white"}
-                                      or any(effect != "legendary" for effect in card.get("frame_effects", ()))))
-                or card.get("released_at", "") < "2014-07-01"
-                or card.get("lang") != "en" or "paper" not in card.get("games", ())
-                or card.get("promo") or card.get("digital") or card.get("oversized")):
-            continue
-        codes.add(code.upper())
+        code = card.get("set")
+        if (isinstance(code, str) and _CODE.fullmatch(code)
+                and not card.get("digital") and "paper" in (card.get("games") or ())):
+            codes.add(code.upper())
     return codes
 
 
