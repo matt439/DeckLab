@@ -132,4 +132,15 @@ python scripts/eval_set_model_scenes.py --models decklab/data/set-models --cases
 
 ## Physical acceptance
 
-Use **Compare printings with photo** on real cards whose editions you already know. Include same-name, same-art reprints, a partly covered code, a sleeved card with glare, an older card with no footer code, and a card outside the model vocabulary. Record the first suggestion, whether the right printing appears in the first three, and which suggestions you would have had to correct. The collector still chooses the printing and finish before recording a copy. [Existing scanner trial](scanning-spike.md#compare-cards-per-hour)
+**Targets frozen December 8, 2026, before the real-card phone trial.** The baseline is Deck Lab revision `966a8381` with expanded model ZIP SHA-256 `1d7cd64d2ba3c4b16380243ef95cf2863d33e9890b943c60affa9f319ea5c273`. Physical acceptance is pending.
+
+| Decision | Frozen target | How to score it |
+| --- | ---: | --- |
+| Detect an unmarked symbol position | ≥80% sensitivity | Among genuinely unmarked cards with a clear or mildly misaligned first photo, count the fraction the scanner automatically calls unmarked. An uncertain or missing result is a miss. |
+| Avoid a false unmarked call | ≥99% specificity | Among genuinely marked cards, count the fraction receiving no automatic unmarked call. Pool across sets and report abstentions separately. |
+| Handle an obscured symbol position | ≤1% false unmarked calls | Among first photos where glare, clipping or another obstruction prevents inspection of the symbol position, count the fraction the scanner automatically calls unmarked. Report glare and clipping counts separately alongside the pooled rate. |
+| Shortlist the edition | ≥90% top-three set recall | Among ordinary first scans, count the fraction with the actual set among the first three distinct sets suggested, in display order. An empty shortlist or one missing the set is a miss. |
+
+Use **Compare printings with photo** on cards whose physical edition and symbol presence you have checked. Include same-name, same-art reprints, a partly covered code, a sleeved card with glare, an older card with no footer code, and a card outside the model vocabulary. Label the capture conditions before inspecting the result. Score the first photo of each distinct card. Count an unmarked call only when the scanner reports one automatically. Record a collector opening **No set symbol on this card?** as a manual action.
+
+Use the phone scanner's detected corners and record the result before manual intervention. Record the numerator and denominator for each target. A category with no examples stays unmeasured. Log whether a retake recovers a miss, keeping the original first-photo score. [Existing scanner trial](scanning-spike.md#compare-cards-per-hour)
