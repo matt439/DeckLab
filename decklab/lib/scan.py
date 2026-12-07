@@ -66,9 +66,10 @@ _OLD_FRACTION = re.compile(r"(?<![\w/])(\d{1,3})(?:\s*/\s*|\s+)\d{3}$")
 # Between the set code and the language: a dot, which OCR may read as another mark ("-", "+", "°",
 # "»"), as a lone "e" or "o" (only with spaces round it) or not at all. Only a star makes the card foil.
 _SET_MARKS = r"[•·*★☆.,+°»«\-]"
-_SET_LINE = re.compile(rf"^([A-Z0-9]{{3,5}})(?:\s*{_SET_MARKS}{{1,3}}\s*|\s+[eo]\s+|\s*)([A-Z]{{2}})\b")
-_SET_FRAGMENT = re.compile(rf"[A-Z0-9]{{3,5}}\s*{_SET_MARKS}?")
-_PARTIAL_SET = re.compile(r"^([A-Z0-9]{3,5})(?:$|\s*[•·★☆*])")
+_SET_LINE = re.compile(rf"^([A-Z0-9]{{3,6}}|[A-Z0-9]{{2}}(?=\s|{_SET_MARKS}))"
+                       rf"(?:\s*{_SET_MARKS}{{1,3}}\s*|\s+[eo]\s+|\s*)([A-Z]{{2}})\b")
+_SET_FRAGMENT = re.compile(rf"[A-Z0-9]{{2,6}}\s*{_SET_MARKS}?")
+_PARTIAL_SET = re.compile(r"^([A-Z0-9]{2,6})(?:$|\s*[•·★☆*])")
 _SPLIT_CODE = re.compile(rf"^([A-Z0-9]{{1,2}}) ([A-Z0-9]{{1,2}})(?=\s*{_SET_MARKS})")
 _LANGUAGE_START = re.compile(r"^(" + "|".join(LANGUAGES) + r")\b")
 _BARE_NUMBER = re.compile(r"(\d{3,4}[a-z]?)", re.IGNORECASE)
@@ -255,7 +256,7 @@ def title_with_mark(read):
     return observed.startswith(name + " ") and 1 <= len(observed) - len(name) - 1 <= 2
 
 
-def _list_reprints(proposals, read):
+def _list_reprints(proposals, read, exact_title=None):
     """The List reproduces the original set code and number, including its illustration."""
     out, seen = [], set()
     for p in proposals:
@@ -267,17 +268,64 @@ def _list_reprints(proposals, read):
         if p["how"] not in ("name and number", "number"):
             continue
         number = f"{p['set'].upper()}-{p['collector_number']}"
+        if ("plst", number) in seen:
+            continue
         reprint = cards.printing("plst", number)
         if _paper(reprint) and p["canonical_name"] and cards.resolve(reprint["name"]) == p["canonical_name"]:
             out.append(_proposal(reprint, p["canonical_name"], p["how"], read))
             seen.add(("plst", number))
-    return out
+    return _shared_footer_choices(out, read, exact_title)
 
 
-def propose_footer(lines, name, previous):
-    """Read a close-up of the same copy. Its known name constrains the search for printings."""
-    printings = [p for p in cards.printings(name) if _paper(p)]
-    codes = {p["set"].upper() for p in printings}
+def _shared_footer_choices(proposals, read, exact_title=None):
+    """Retain other paper editions that can carry this exact name, footer word and printed number."""
+    if len(read["sets"]) != 1 or len(read["numbers"]) != 1:
+        return proposals
+    from . import scan_set_model
+    registry = scan_set_model.catalogue()
+    if not registry:
+        return proposals
+    literal, number = read["sets"][0].lower(), read["numbers"][0].lower()
+    seen = {(p["set"], p["collector_number"]): p for p in proposals}
+    for p in proposals:
+        # A literal catalogue ID with no evidence of that printed footer is
+        # useful for manual review. It cannot by itself authenticate a printing.
+        key = p["set"], p["collector_number"]
+        if scan_set_model.printed_identity(key)[0] == literal and literal in registry:
+            words, _ = scan_set_model.footer_identity(key, registry)
+            if literal not in words:
+                p["how"] = "name"
+    known = {p["canonical_name"]: "number" for p in proposals if p["canonical_name"] and p["how"] == "number"}
+    known.update({p["canonical_name"]: "name and number" for p in proposals
+                  if p["canonical_name"] and p["how"] == "name and number"})
+    if exact_title:
+        # A printed promo code such as PRM may have no paper catalogue entry of
+        # its own. Use the title to find verified printing-specific footer words.
+        known[exact_title] = "name and number"
+    for name, how in known.items():
+        for code, num in cards.named_printing_keys(name):
+            key = code, num
+            words, printed_number = scan_set_model.footer_identity(key, registry)
+            if literal not in words or re.sub(r"^0+(?=\d)", "", printed_number.lower()) != number:
+                continue
+            record = cards.printing(code, num)
+            if not _paper(record):
+                continue
+            if key in seen:
+                if seen[key]["how"] == "name":
+                    seen[key]["how"] = how
+                continue
+            # Multiple number-backed contenders force review, including promo
+            # pack stamps whose catalogue collector number has a p/s suffix.
+            item = _proposal(record, name, how, read)
+            proposals.append(item)
+            seen[key] = item
+    order = {"name and number": 0, "number": 1, "name": 2}
+    return sorted(proposals, key=lambda p: order[p["how"]])
+
+
+def read_footer(lines, codes):
+    """Read the isolated collector panel, including a single field from a known set."""
     # Windows sometimes reads C15 • EN as "c 15 • EN". Only normalize a known
     # set and language; "C 0015" by itself still means collector number 15.
     normalized = []
@@ -287,7 +335,6 @@ def propose_footer(lines, name, previous):
         match = _SET_LINE.match(tail)
         normalized.append(upper if match and match[1] in codes and match[2] in LANGUAGES else raw)
     read = read_lines(normalized)
-    read.update(name=name, name_exact=False)  # The name came from the earlier scan.
     # A close-up can show just FDN or just 0227. In a whole-card photo an isolated
     # word or number could instead come from the title, rules or power/toughness.
     for raw in normalized:
@@ -298,7 +345,18 @@ def propose_footer(lines, name, previous):
             number = _number(line)
             if number not in read["numbers"]:
                 read["numbers"].append(number)
+    return read
 
+
+def propose_footer(lines, name, previous):
+    """Read a close-up of the same copy. Its known name constrains the search for printings."""
+    from . import scan_set_model
+    printings = [p for code, number in cards.named_printing_keys(name) if _paper(p := cards.printing(code, number))]
+    registry = scan_set_model.catalogue()
+    identities = {key: scan_set_model.footer_identity(key, registry)
+                  for key in ((p["set"], p["collector_number"]) for p in printings)}
+    read = read_footer(lines, {word.upper() for words, _ in identities.values() for word in words})
+    read.update(name=name, name_exact=False)  # The name came from the earlier scan.
     observed = bool(read["sets"] or read["numbers"])
     for field, key in (("sets", "set"), ("numbers", "number")):
         earlier = previous.get(key)
@@ -311,8 +369,12 @@ def propose_footer(lines, name, previous):
     if not observed:
         message = "No set code or collector number was legible in the close-up."
     else:
-        compatible = [p for p in printings if (not sets or p["set"].upper() in sets)
-                      and (not numbers or p["collector_number"] in numbers)]
+        compatible = []
+        for p in printings:
+            words, number = identities[p["set"], p["collector_number"]]
+            if ((not sets or any(word.upper() in sets for word in words)) and
+                    (not numbers or (_number(number) or number.lower()) in numbers)):
+                compatible.append(p)
         # Include The List copies carrying the original footer even when the set
         # or number alone only narrows the choices. Ambiguity stays visible.
         proposals = _list_reprints([_proposal(p, name, "name and number", read)
@@ -412,7 +474,7 @@ def propose(lines):
         preferred = [_proposal(p, name, how, read) for p in others if p["collector_number"] in read["numbers"]]
         rest = [p for p in others if p["collector_number"] not in read["numbers"]]
         numbered += [_proposal(p, name, "name", read) for p in rest[:MAX_NAME_ONLY]]
-    proposals = _list_reprints(preferred + numbered, read)
+    proposals = _list_reprints(preferred + numbered, read, name if name_exact else None)
     return {"read": dict(read, name=name, name_exact=name_exact, name_direct=name_direct),
             "proposals": proposals, "message": _message(read, name, proposals)}
 

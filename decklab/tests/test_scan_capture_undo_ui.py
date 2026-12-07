@@ -13,8 +13,160 @@ class CaptureUndoTests(unittest.TestCase):
         capture = """
           const showCopy = async () => { await frames(mat, 6); await frames(card, 12); };
           const counts = ctx => ctx.pending.map(row => [row.name, row.quantity]);
+          const stepper = ctx => ctx.feedback.indicators.querySelector('.col-scan-copy-stepper');
+          const step = (ctx, label) => {
+            const group = stepper(ctx);
+            assert(group && !group.hidden, 'The displayed live result must offer its copy controls');
+            clickText(group, label);
+          };
         """
         scan_ui.CollectionScanUiTests.run_js(self, live_ui.CAMERA + VISUAL + BURST + capture + scenario)
+
+    def test_intake_can_repeat_the_displayed_copy_and_remove_it_without_rescanning(self):
+        self.run_js("""
+          const ctx = intake(), requests = [];
+          ctx.defaults.condition = 'LP';
+          const foil = {...exact, proposals:[{...exact.proposals[0], finish:'foil',
+            finishes:['nonfoil','foil'], language:'ja'}]};
+          apiWrite = async path => { requests.push(path); return foil; };
+          await start(ctx); await showCopy();
+          const capture = ctx.lastCapture;
+          ctx.defaults.condition = 'NM'; ctx.defaults.language = 'de'; ctx.defaults.finish = 'nonfoil';
+          step(ctx, '+1');
+          const details = () => ctx.pending.map(p => [p.set,p.collector_number,p.finish,p.condition,p.language,p.quantity]);
+          assert.equal(stepper(ctx).querySelector('small').textContent,'#1');
+          same(details(), [['c17','222','foil','LP','ja',2]]);
+          assert(stepper(ctx).textContent.includes('2 copies'));
+          assert.strictEqual(ctx.lastCapture,capture);
+          step(ctx,'−1');
+          same(details(), [['c17','222','foil','LP','ja',1]]);
+          assert.strictEqual(ctx.lastCapture,capture);
+          assert(stepper(ctx).textContent.includes('1 copy'));
+          step(ctx,'−1'); same(ctx.pending,[]);
+          assert(!stepper(ctx) || stepper(ctx).hidden);
+          assert(!colScanUndoCapture(ctx,capture)); same(requests,[scanPath]);
+        """)
+
+    def test_copy_stepper_respects_the_existing_intake_quantity_limit(self):
+        self.run_js("""
+          const ctx = intake();
+          const existing = addScanCard(ctx, exact.proposals[0]);
+          const quantity = pick(ctx,'Copies of ' + cardName);
+          quantity.value='997'; quantity.fire('change');
+          apiWrite = async () => exact;
+          await start(ctx); await showCopy();
+          assert.equal(existing.quantity,998);
+          step(ctx,'+1'); step(ctx,'+1'); assert.equal(existing.quantity,999);
+          step(ctx,'−1'); assert.equal(existing.quantity,998);
+          assert(colScanUndoCapture(ctx,ctx.lastCapture)); assert.equal(existing.quantity,997);
+        """)
+
+    def test_deck_explicit_duplicates_keep_printing_evidence_separate_from_numbered_captures(self):
+        self.run_js("""
+          const ctx = audit('deck');
+          const second = {...exact,read:{...exact.read,sets:['C21'],numbers:['263'],foil:true},
+            proposals:[proposal(cardName,'c21','263','name and number',{finish:'foil', finishes:['nonfoil','foil']})]};
+          const answers = [exact, nameRead, second];
+          apiWrite = async path => path === comparePath ? ranked : answers.shift();
+          await start(ctx); await showCopy();
+          step(ctx,'+1');
+          await showCopy();
+          const row = ctx.pending[0], [partial] = ctx.retryCopies.get(row);
+          step(ctx,'+1');
+          assert(ctx.reviewPhotos.has(partial) && ctx.retryCopies.get(row).length === 1);
+          assert.equal(row.printingSuggestions[0].quantity,2);
+          await showCopy(); step(ctx,'+1');
+          const editions = () => row.printingSuggestions.map(p => [p.set,p.collector_number,p.finish,p.quantity]);
+          same(editions(),[['c17','222','nonfoil',2],['c21','263','foil',2]]);
+          assert.equal(row.quantity,6);
+          assert(colScanUndoCapture(ctx,ctx.lastCapture));
+          same(editions(),[['c17','222','nonfoil',2],['c21','263','foil',1]]);
+          assert.equal(row.quantity,5);
+          assert(ctx.reviewPhotos.has(partial));
+          same([...ctx.deckCaptures.get(row).keys()],['Live card 1','Live card 2']);
+        """)
+
+    def test_storage_stepper_tracks_the_displayed_result_while_the_next_capture_is_unresolved(self):
+        self.run_js("""
+          const ctx = audit('section'), requests=[];
+          let release;
+          apiWrite = async path => {
+            requests.push(path);
+            return requests.length === 1 ? exact : new Promise(resolve => {release=resolve;});
+          };
+          await start(ctx); await showCopy();
+          const oldPlus = button(stepper(ctx),'+1');
+          await showCopy();
+          assert(ctx.busy && ctx.lastCapture.source === 'Live card 2');
+          step(ctx,'+1'); step(ctx,'−1'); step(ctx,'+1');
+          same(ctx.pending.map(row => [row.set,row.collector_number,row.finish,row.quantity]), [['c17','222','nonfoil',2]]);
+          release(GHALTA); await flush();
+          assert.equal(ctx.unsure[0].source,'Live card 2');
+          assert(!stepper(ctx) || stepper(ctx).hidden);
+          oldPlus.click();
+          assert(colScanUndoCapture(ctx,ctx.lastCapture));
+          same(counts(ctx),[[cardName,2]]); same(ctx.unsure,[]);
+          same(requests,[scanPath,scanPath]);
+        """)
+
+    def test_finish_correction_moves_only_the_numbered_copy_and_rebinds_its_stepper(self):
+        for mode in ("deck", "section"):
+            with self.subTest(mode=mode):
+                self.run_js(f"const mode = '{mode}';" + """
+                  const ctx = audit(mode);
+                  if (mode === 'section') ctx.stackFinish.value = 'nonfoil';
+                  const result = {...exact, proposals:[{...exact.proposals[0], finishes:['nonfoil','foil']}]};
+                  if (mode === 'deck') {
+                    // A deck observation establishes its finish from the printed star.
+                    result.read = {...exact.read, foil:true};
+                    result.proposals[0].finish = 'foil';
+                  }
+                  apiWrite = async () => result;
+                  await start(ctx); await showCopy();
+                  step(ctx,'+1');
+                  const earlierMinus = button(stepper(ctx),'−1');
+                  ctx.feedback.indicators.querySelector('.col-scan-finish').click(); await flush();
+                  const corrected = mode === 'deck' ? 'nonfoil' : 'foil';
+                  const original = mode === 'deck' ? 'foil' : 'nonfoil';
+                  const grouped = () => (mode === 'deck' ? ctx.pending[0].printingSuggestions : ctx.pending)
+                    .map(p=>[p.finish,p.quantity]).sort();
+                  const oneEach = [[original,1],[corrected,1]].sort();
+                  earlierMinus.click(); same(grouped(),oneEach);
+                  assert(stepper(ctx).textContent.includes('1 copy'));
+                  step(ctx,'+1'); same(grouped(),[[original,1],[corrected,2]].sort());
+                  step(ctx,'−1'); same(grouped(),oneEach);
+                  step(ctx,'−1'); same(grouped(),[[original,1]]);
+                  assert(!ctx.lastCapture);
+                """)
+
+    def test_correcting_the_manual_duplicates_finish_in_review_leaves_the_camera_copy_removable(self):
+        for mode in ("deck", "section"):
+            with self.subTest(mode=mode):
+                self.run_js(f"const mode = '{mode}';" + """
+                  const ctx = audit(mode);
+                  apiWrite = async () => ({...exact, read:{...exact.read,foil:true},
+                    proposals:[{...exact.proposals[0],finish:'foil',finishes:['nonfoil','foil']}]});
+                  await start(ctx); await showCopy(); step(ctx,'+1');
+                  const row = ctx.pending[0], original = ctx.lastCapture;
+                  ctx.trayButton.click(); await flush();
+                  ctx.list.querySelector('[data-scan-editor="copy-finish"]').click();
+                  if (mode === 'deck') {
+                    const select = pick(ctx,'Which copy of ' + cardName + '?');
+                    const manual = [...select.querySelectorAll('option')].find(o => o.textContent === 'C17 222 · Foil');
+                    assert(manual); select.value=manual.value; select.fire('change');
+                  }
+                  button(ctx.list.querySelector('fieldset'),'Non-foil').click();
+                  foot(ctx,'camera').click(); await flush();
+                  assert(stepper(ctx).textContent.includes('1 copy'));
+                  assert.strictEqual(ctx.lastCapture,original);
+                  step(ctx,'−1');
+                  same(counts(ctx),[[cardName,1]]);
+                  const corrected = mode === 'deck' ? ctx.pending[0].printingSuggestions : ctx.pending;
+                  same(corrected.map(p=>[p.set,p.collector_number,p.finish,p.quantity]),[['c17','222','nonfoil',1]]);
+                  const captures = mode === 'deck' ? ctx.deckCaptures : ctx.storageCaptures;
+                  assert(!captures.get(row)?.has(original.source) && !captures.get(ctx.pending[0])?.has(original.source));
+                  assert(!colScanUndoCapture(ctx,original));
+                """)
 
     def test_one_duplicate_can_be_undone_once_and_the_camera_remains_armed_for_the_next_copy(self):
         for mode in ("intake", "section"):
@@ -200,6 +352,10 @@ class CaptureUndoTests(unittest.TestCase):
           ctx.live.element.querySelector('.col-scan-live-review').click(); await flush();
           matchingButton(ctx.cameraReview.panel, 'RIX 130').click(); await flush();
           same(counts(ctx), [[cardName, 1], ['Ghalta, Primal Hunger', 1]]);
+          assert(!ctx.cameraReview && ctx.live.active);
+          step(ctx, '+1');
+          same(counts(ctx), [[cardName, 1], ['Ghalta, Primal Hunger', 2]]);
+          step(ctx, '−1');
           assert(colScanUndoCapture(ctx, handle));
           same(counts(ctx), [[cardName, 1]]);
           same(ctx.unsure, []);

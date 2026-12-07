@@ -57,19 +57,36 @@ def _lines(path):
     return scan._tsv_lines(tsv, min_conf=0)
 
 
-def evidence(photo, name, corners):
-    """Review-only keys supported by both printed fields, including same-footer reprints."""
+def evidence(photo, printings, corners, *, registry=None):
+    """Unambiguous fields observed on this card. A missing field stays unknown."""
     if corners is None or not isinstance(photo, bytes) or not 0 < len(photo) <= MAX_IMAGE:
-        return []
+        return {}
     try:
         with TemporaryDirectory(prefix="decklab-collector-") as folder:
             path = Path(folder) / "panel.png"
             if not _write_panel(photo, corners, path):
-                return []
+                return {}
             lines = _lines(path)
     except (scan.OcrUnavailable, OSError):
-        return []
+        return {}
     if not lines:
-        return []
-    answer = scan.propose_footer([line[:200] for line in lines[:60]], name, {})
-    return [(p["set"], p["collector_number"]) for p in answer["proposals"] if p["how"] == "name and number"]
+        return {}
+    from . import scan_set_model
+    if registry is None:
+        registry = scan_set_model.catalogue()
+    codes = set()
+    for p in printings:
+        if "collector_number" in p:
+            words, _ = scan_set_model.footer_identity((p["set"], p["collector_number"]), registry)
+        else:
+            words = (p["set"],)  # the set-only scanner supplies its verified literal vocabulary directly
+        codes.update(word.upper() for word in words)
+    read = scan.read_footer([line[:200] for line in lines[:60]], codes)
+    if len(read["numbers"]) > 1 or len(read["sets"]) > 1:
+        return {}
+    fields = {}
+    if read["sets"]:
+        fields["set"] = read["sets"][0].lower()
+    if read["numbers"]:
+        fields["number"] = read["numbers"][0]
+    return fields

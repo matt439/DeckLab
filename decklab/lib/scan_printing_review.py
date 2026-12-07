@@ -1,9 +1,10 @@
 """Compare a single scan against public printing references when the collector asks."""
+import re
 import time
 from collections import OrderedDict
 from urllib.error import HTTPError
 
-from decklab.lib import cards, scan, scan_printing_footer, scan_printing_match, scan_visual
+from decklab.lib import cards, scan, scan_printing_footer, scan_printing_match, scan_set_model, scan_visual
 
 MAX_REFERENCES = 160
 MAX_DOWNLOADS = 12
@@ -14,7 +15,7 @@ _missing_until = OrderedDict()  # transient 404/410 entries for public reference
 
 
 def available():
-    return scan_printing_match.available()
+    return scan_printing_match.available() or scan_set_model.available()
 
 
 def _sample(rows, count):
@@ -42,6 +43,13 @@ def _skip_for_now(code, number, size):
         _missing_until.popitem(last=False)
 
 
+def _matches_footer(key, fields, registry=None):
+    """The List reprints carry the source edition's set code and collector number."""
+    words, number = scan_set_model.footer_identity(key, registry or {})
+    number = re.sub(r"^0+(?=\d)", "", number.lower())
+    return ("set" not in fields or fields["set"] in words) and fields.get("number", number) == number
+
+
 def _references(printings, art, footer=()):
     # Split, flip and adventure cards can have two catalogue faces on one printed side.
     second = art.get("face") == 1
@@ -57,18 +65,18 @@ def _references(printings, art, footer=()):
     illustration_key = "illustration_id"
     if second:
         illustration_key = "illustration_id_back" if has_back else "illustration_id_front_alt"
-    numbered, matched, others = [], [], []
+    corroborated, numbered, matched, others = [], [], [], []
     for p in pictures:
         key = p["set"], p["collector_number"]
-        if key in footer:
-            numbered.append(p)
-            continue
         is_art = art.get("illustration_id") and p.get(illustration_key) == art["illustration_id"]
         representative = key == (art.get("set"), art.get("collector_number"))
-        (matched if is_art or representative else others).append(p)
-    selected = _sample(numbered, MAX_REFERENCES)
-    selected += _sample(matched, MAX_REFERENCES - len(selected))
-    selected += _sample(others, MAX_REFERENCES - len(selected))
+        if key in footer:
+            (corroborated if is_art or representative else numbered).append(p)
+        else:
+            (matched if is_art or representative else others).append(p)
+    selected = []
+    for group in (corroborated, numbered, matched, others):
+        selected += _sample(group, MAX_REFERENCES - len(selected))
 
     references, missing = [], []
     for p in selected:
@@ -117,35 +125,150 @@ def _references(printings, art, footer=()):
     return references, len(missing) > attempted and not offline, offline
 
 
+def _candidate_order(ranked, footer, partial, supported):
+    """Keep collector text and conflicting evidence visible in the bounded review list."""
+    agreed = [k for k in ranked if k in footer]
+    leaders = (agreed or footer)[:1]
+    if partial:
+        leaders.extend(ranked[:1])
+    if not supported:
+        return list(dict.fromkeys([*leaders, *agreed, *footer, *ranked]))
+
+    learned = list(supported)
+    direct = [key for key in learned if supported[key] != ("reprint",)]
+    twins = [key for key, cues in supported.items() if cues == ("reprint",)][:1]
+    if footer:
+        compatible = [k for k in learned if k in footer]
+        return list(dict.fromkeys([*leaders, *compatible, *agreed, *footer, *ranked[:1], *twins, *learned, *ranked]))
+    # One learned crop alone can suggest a missing printing or break a tie below
+    # the first aligned reference. Only corroborated crops can lead on their own.
+    if len(supported[direct[0]]) == 1 or (ranked and ranked[0] in twins):
+        leaders.extend(ranked[:1])
+    return list(dict.fromkeys([*leaders, *direct[:1], *ranked[:1], *twins, *learned, *ranked]))
+
+
+def paper_for(name):
+    return {(code, number): p for code, number in cards.named_printing_keys(name)
+            if scan._paper(p := cards.printing(code, number))}
+
+
+def unmarked_choices(name, by_key=None, art=None):
+    """Complete review choices, even for a title whose early printings fall outside the visual shortlist."""
+    by_key = paper_for(name) if by_key is None else by_key
+    registry = scan_set_model.catalogue()
+    keys = scan_set_model.unmarked_printings(by_key)
+    if (art or {}).get("illustration_id"):
+        preferred = scan_set_model.unmarked_printings(by_key, art)
+        keys = list(dict.fromkeys([*preferred, *keys]))
+    choices = []
+    for code, number in keys:
+        p = by_key[code, number]
+        choices.append({"set": code, "collector_number": number, "set_name": scan_set_model.set_name(code, p, registry),
+                        "canonical_name": name, "name": p["name"], "finish": "", "language": "",
+                        "how": "unmarked choice", "unmarked_candidate": True})
+    return choices
+
+
+def physical_state(states):
+    if "symbol" not in states:
+        return {}
+    return {"symbol_state": {"absent": "unmarked", "unreadable": "uncertain", "present": "present"}[states["symbol"]]}
+
+
 def review(photo, name, corners=None):
     """Rank plausible editions for explicit selection. The API has already resolved the name."""
     detection = scan_visual.identify(photo)
     art = _face_hint(name, detection)
     if corners is None and detection:
         corners = detection["corners"]
-    paper = [p for p in cards.printings(name) if scan._paper(p)]
-    by_key = {(p["set"], p["collector_number"]): p for p in paper}
-    footer = [key for key in scan_printing_footer.evidence(photo, name, corners) if key in by_key]
-    refs, more, offline = _references(paper, art, footer)
+    by_key = paper_for(name)
+    paper = list(by_key.values())
+    fields = scan_printing_footer.evidence(photo, paper, corners)
+    registry = scan_set_model.catalogue()
+    footer = [key for key in by_key if _matches_footer(key, fields, registry)] if fields else []
+    marks, states, observed = scan_set_model.inspect_details(photo, corners)
+    unmarked = unmarked_choices(name, by_key, art)
+    unmarked_keys = {(p["set"], p["collector_number"]) for p in unmarked}
+    absence_matches = unmarked_keys
+    if states.get("code") == "absent":
+        # Both regions were independently localized. A modern symbol-free
+        # treatment with a printed code remains available in the manual list.
+        absence_matches = {key for key in unmarked_keys
+                           if registry.get(scan_set_model.printed_identity(key)[0], {}).get("footer", {}).get("can_be_absent")}
+    refs, more, offline = _references(paper, art, set(footer))
     ranked, compared = scan_printing_match.rank(photo, refs, corners) if refs else ([], 0)
     # An unresolved List sibling stays a choice. Surface collector-text evidence even
     # when the matching reference is missing or other editions score higher visually.
-    order = list(dict.fromkeys([*(k for k in ranked if k in footer), *footer, *ranked]))
+    partial = next(iter(fields)) if len(fields) == 1 else None
+    supported = scan_set_model.promote(ranked, by_key, marks, art, observed=observed, registry=registry)
+    if not supported and states.get("symbol") == "absent" and "code" in marks:
+        # Artwork can suggest one illustration strongly enough to hide a real
+        # differently illustrated namesake. A legible modern code remains an
+        # explicit possibility before the historical unmarked editions.
+        supported = scan_set_model.promote(ranked, by_key, {"code": marks["code"]},
+                                           observed=observed, registry=registry)
+    order = _candidate_order(ranked, footer, partial, supported)
+    conflicts, sides = {}, []
+    if len(marks) == 2 and not supported:
+        for cue, aliases in marks.items():
+            side = scan_set_model.promote(ranked, by_key, {cue: aliases}, art, observed=observed, registry=registry)
+            options = [key for key in side if side[key] != ("reprint",)]
+            if options:
+                sides.append(options[0])
+                conflicts.update((key, [cue]) for key in options)
+        if len(sides) != 2:
+            conflicts, sides = {}, []
+    tentative = {}
+    for cue, mark in observed.items():
+        for key in scan_set_model.promote(ranked, by_key, {cue: mark["catalogue_matches"]}, art):
+            # One possible affiliate cannot substantiate another marked reprint.
+            if key[0] in mark["catalogue_matches"]:
+                tentative.setdefault(key, []).append(cue)
+    if states.get("symbol") == "absent" and unmarked:
+        # An empty symbol is shared by several editions. Keep any direct footer/code
+        # evidence, then show all compatible unmarked editions together for review.
+        preferred = [key for key in order if key in footer or key in supported]
+        unmarked_order = [key for key in dict.fromkeys([*ranked, *((p["set"], p["collector_number"])
+                                                                   for p in unmarked)]) if key in absence_matches]
+        order = list(dict.fromkeys([*preferred, *unmarked_order, *order]))
+    if tentative or conflicts:
+        # Keep any physically supported choices and the best aligned reference
+        # ahead of display-only affiliations, even for a very confident model.
+        physical = [key for key in order if key in supported or key in footer
+                    or (states.get("symbol") == "absent" and key in absence_matches)]
+        order = list(dict.fromkeys([*physical, *order[:1], *sides, *tentative, *order, *conflicts]))
     choices = []
     for key in order[:MAX_CHOICES]:
         p = by_key[key]
         choices.append({"set": p["set"], "collector_number": p["collector_number"], "canonical_name": name,
-                        "name": p["name"], "set_name": p.get("set_name") or p["set"].upper(),
+                        "name": p["name"], "set_name": scan_set_model.set_name(key[0], p, registry),
                         "how": "printing comparison", "finish": "", "language": "",
-                        "footer_match": key in footer, "image_match": key in ranked})
+                        "footer_match": key in footer and not partial, "image_match": key in ranked,
+                        **({"unmarked_candidate": True} if key in unmarked_keys else {}),
+                        **({"set_model_cues": list(supported[key])} if key in supported else {}),
+                        **({"catalogue_cues": tentative[key]} if key in tentative else {}),
+                        **({"conflicting_set_cues": conflicts[key]} if key in conflicts else {}),
+                        **({"footer_part": partial} if partial and key in footer else {})})
     total = len(paper)
-    if choices:
+    if states.get("symbol") == "absent":
+        recommended = "The symbol position appears unmarked. Compare the editions by their corners, border and copyright line."
+    elif states.get("symbol") == "unreadable":
+        recommended = "The set symbol could not be read. Compare the printings by eye or retake the photo."
+    elif choices:
         recommended = "Check the set symbol and collector text before choosing the printing."
     elif compared:
         recommended = "No close visual match. Choose a printing by eye or retake a clear whole-card photo."
     else:
         recommended = "No usable photo comparison. Choose a printing by eye or retake a clear whole-card photo."
     message = f"Compared {compared} of {total} paper printings. {recommended}"
+    if "code" in observed and "code" not in marks:
+        message += f" Lettering looks like {observed['code']['label'].upper()}. Check the printing by eye."
+    if conflicts:
+        message += " The set lettering and expansion symbol suggest different editions."
+    if partial and footer:
+        field_name = "set code" if partial == "set" else "collector number"
+        count = len(footer)
+        message += f" Read {field_name} {fields[partial].upper()}, matching {count} {'printing' if count == 1 else 'printings'}."
     if ranked and footer and ranked[0] not in footer:
         message += " The leading image match and the collector text point to different printings."
     if offline:
@@ -153,4 +276,9 @@ def review(photo, name, corners=None):
     elif more:
         message += " Compare again to check more references."
     return {"name": name, "proposals": choices, "compared": compared, "total": total,
+            **physical_state(states), **({"observed_set_marks": observed} if observed else {}),
+            **({"symbol_state_basis": observed["symbol"]["absence_basis"]}
+               if observed.get("symbol", {}).get("absence_basis") else {}),
+            **({"unmarked_choices": unmarked} if unmarked else {}),
+            **({"matched_footer": fields} if footer else {}),
             "more_references": more, "references_unavailable": offline, "message": message}

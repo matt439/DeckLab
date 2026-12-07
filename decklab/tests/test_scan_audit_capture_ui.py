@@ -548,7 +548,7 @@ class AuditCaptureTests(unittest.TestCase):
           ctx.result.querySelector('[aria-label="ABC 9 Foil"]').click();
           same(ctx.pending[0].printingSuggestions, [{set:'abc', collector_number:'9', finish:'foil', quantity:1}]);
           pickPrinting = async (name, opts) => {
-            assert.equal(name, cardName); assert.equal(opts.current.finish, 'foil');
+            assert.equal(name, cardName); assert.equal(opts.current.finish, 'foil'); assert.equal(opts.preferredFinish,'foil');
             return {set:'xyz', number:'8', finish:'nonfoil'};
           };
           button(ctx.result, 'Choose printing').click(); await flush();
@@ -668,4 +668,22 @@ class AuditCaptureTests(unittest.TestCase):
           assert.equal(ctx.result.querySelectorAll('.col-scan-pick').length, 1);
           ctx.result.querySelector('.col-scan-pick').click();
           same(ctx.pending.map(p => [p.finish,p.quantity]), [['nonfoil',1], ['foil',1]]);
+        """)
+
+    def test_printing_search_keeps_each_photos_stack_finish_and_foil_mark(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target, mode:'section'}), name = 'Forest';
+          const proposals = [proposal(name, 'khc', '104', 'name', {finishes:['nonfoil','foil','etched']})];
+          const preferred = [];
+          pickPrinting = async (card, opts) => {
+            assert.equal(card,name); preferred.push([opts.preferredFinish, opts.fallbackFinish]); return null;
+          };
+          for (const foil of [false,true]) {
+            ctx.stackFinish.value = 'etched';
+            drawScanResult(ctx,{read:{name,name_exact:true,numbers:['104'],foil},proposals});
+            ctx.stackFinish.value = 'nonfoil';
+            button(ctx.result,'Search all printings').click(); await flush();
+          }
+          assert.equal(preferred[0][0],'etched'); same(preferred[1],['foil','etched']);
+          same(ctx.pending,[]); assert.equal(ctx.unsure.length,2);
         """)

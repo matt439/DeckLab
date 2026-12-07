@@ -6,6 +6,8 @@ E7-S32 wants Scan cards on the Collection page: photograph a card with a phone, 
 
 ### Implemented scanner
 
+The optional printed set-code and expansion-symbol models add two visual clues to the printing comparison. [Training and validation](set-recognition.md)
+
 The optional local CPU recognizer runs when the original scan leaves the name unresolved. The scanner presents plausible names for the collector to confirm and preserves confident OCR reads. A separate, on-demand comparison aligns references for the chosen name and ranks the likely editions. It fetches missing public images in bounded batches and shows the number it could compare. [Use the scanner](../README.md#scan-a-stack-or-binder-page) · [Install the model](../../SELF-HOSTING.md#optional-artwork-recognition-for-scanning-cards)
 
 On the 57 public physical card examples below, the integrated Windows scanner ranked the correct name first on all 57, up from 28. The scan sheet required a click on the 39 illustration suggestions. The other 18 names were automatic OCR reads. Under Linux in WSL the correct name ranked first on 55/57, up from 13/57. Windows retained all 32 correct automatic printings across the 307 Sol Ring frames with zero incorrect automatic selections. On the 39 title-only crops it retained 34 correct first names.
@@ -144,6 +146,8 @@ The October spike deferred image matching, a live view and browser OCR. The [col
 - **Which phones:** the file input works on both the iPhone/iPad and Android, at home and through the tunnel; nothing needs the phone's settings changed.
 
 ## Compare cards per hour
+
+**Live outline (2026-12-07).** In desktop Chrome the outline overlapped the labelled card area by at least 80% (intersection over union) on the first frame of all 21 physical Sol Ring copies. Across all 307 frames, 252 of 259 fully inside the search region and 27 of 48 partly outside met that threshold. These frames use a white background and were selected for sharpness. On a separate set of 15 vintage-card close-ups with sleeves and reflections, 12 met the same threshold against corners estimated by aligning reference scans. Two of 13 non-card control images also produced an outline. The outline is a framing cue. Card identification and counting still use the scan result. Try it with the household’s playmat and handheld phone during the physical trial. [Labelled camera frames](https://huggingface.co/datasets/HanClinto/solring-eval/tree/11f4c7ba2201dfc67df88093ed49ca8013f23b14) · [Vintage card photos](https://github.com/amscotti/MTG_identifier/tree/f35629bfde17739778cff80fa218ed0589778e47/Unidentified)
 
 **Two views of one copy (2026-12-06).** The Windows recognizer read the first two chronological public keyframes for each of the same 21 Sol Ring copies described above. Using only the first frame produced four correct strong edition matches, zero wrong matches and 17 unresolved copies. Retrying an uncertain read with the second frame produced six correct matches, zero wrong matches and 15 unresolved copies. Median server recognition time rose from 0.13 to 0.27 seconds. These are OCR and recognition results for one physical copy per edition. The source keyframes were already filtered for blur and the paired frames were a median of 60 source frames apart. A handheld phone trial is still needed to measure how it chooses frames within a short burst and how many reviewed copies a person records per hour. [Public source frames](https://huggingface.co/datasets/HanClinto/solring-eval/tree/11f4c7ba2201dfc67df88093ed49ca8013f23b14)
 

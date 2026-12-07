@@ -5,14 +5,14 @@ from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
-from decklab.lib import cards, scan, scan_printing_footer as footer, scan_printing_match
+from decklab.lib import scan, scan_printing_footer as footer, scan_printing_match
 
 
 CORNERS = ((0., 0.), (1., 0.), (1., 1.), (0., 1.))
 
 
 class FooterEvidenceTests(unittest.TestCase):
-    def test_a_single_read_can_support_the_original_and_list_printing(self):
+    def test_a_single_read_keeps_only_unambiguous_fields(self):
         original = {"name": "Test Card", "set": "fdn", "collector_number": "227", "finishes": ["nonfoil", "foil"]}
         reprint = dict(original, set="plst", collector_number="FDN-227")
         paths = []
@@ -23,27 +23,27 @@ class FooterEvidenceTests(unittest.TestCase):
             return True
 
         with patch.object(footer, "_write_panel", side_effect=write), \
-                patch.object(footer, "_lines", return_value=["R 0227", "FDN * EN"]) as reader, \
-                patch.object(cards, "printings", return_value=[original, reprint]), \
-                patch.object(cards, "printing", return_value=reprint), \
-                patch.object(cards, "resolve", return_value="Test Card"):
-            self.assertEqual(footer.evidence(b"photo", "Test Card", CORNERS), [("fdn", "227"), ("plst", "FDN-227")])
+                patch.object(footer, "_lines", return_value=["R 0227", "FDN * EN"]) as reader:
+            self.assertEqual(footer.evidence(b"photo", [original, reprint], CORNERS), {"set": "fdn", "number": "227"})
             reader.assert_called_once_with(paths[0])
             self.assertFalse(paths[0].parent.exists())
-            for incomplete in (["R 0227"], ["FDN EN"], ["R 0227", "R 0228", "FDN EN"]):
-                reader.return_value = incomplete
-                self.assertEqual(footer.evidence(b"photo", "Test Card", CORNERS), [])
+            for lines, expected in ((["R 0227"], {"number": "227"}), (["FDN EN"], {"set": "fdn"}),
+                                    (["FDN"], {"set": "fdn"}), (["2024"], {}), (["Artist"], {}),
+                                    (["R 0227", "R 0228", "FDN EN"], {}), (["FDN EN", "BLC EN"], {})):
+                with self.subTest(lines=lines):
+                    reader.return_value = lines
+                    self.assertEqual(footer.evidence(b"photo", [original, reprint], CORNERS), expected)
 
     def test_only_usable_input_gets_one_native_read_and_timeouts_drop_the_evidence(self):
         with patch.object(footer, "_lines", side_effect=scan.OcrUnavailable("timeout")) as reader:
             for photo, corners in ((b"", CORNERS), (b"photo", None)):
-                self.assertEqual(footer.evidence(photo, "Test Card", corners), [])
+                self.assertEqual(footer.evidence(photo, [], corners), {})
             reader.assert_not_called()
             with patch.object(footer, "_write_panel", return_value=False):
-                self.assertEqual(footer.evidence(b"invalid", "Test Card", CORNERS), [])
+                self.assertEqual(footer.evidence(b"invalid", [], CORNERS), {})
             reader.assert_not_called()
             with patch.object(footer, "_write_panel", return_value=True):
-                self.assertEqual(footer.evidence(b"photo", "Test Card", CORNERS), [])
+                self.assertEqual(footer.evidence(b"photo", [], CORNERS), {})
             reader.assert_called_once()
 
     def test_windows_and_linux_apply_the_short_printing_review_timeout(self):

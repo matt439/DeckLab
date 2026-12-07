@@ -104,6 +104,12 @@ function colScanChangeOneFinish(ctx, card, printing, nextFinish, source = "") {
     }
   }
   if (ctx.last === card && (ctx.finishCapture?.source === source || !ctx.pending.includes(card))) ctx.last = destination;
+  // A manual duplicate moved to a different finish. The numbered camera copy keeps its finish.
+  const stepper = ctx.copyStepper;
+  if (!source && stepper?.card === card && stepper.copies > 1 && colKey(stepper.printing || {}) === colKey(printing)) {
+    stepper.copies--;
+    colScanDrawCopies(ctx);
+  }
   colScanBindCapture(ctx, source, destination, corrected);
   return destination;
 }

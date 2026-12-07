@@ -1,5 +1,21 @@
 # Deck Lab: history
 
+## Identify paper sets and choose an unmarked edition (2026-12-08)
+
+The scanner's expanded set models use a catalogue of physical Magic releases, including promo, token and supplementary sets. When a clear type line has no symbol, review offers the editions actually printed for the recognized card. A set-only lookup can identify a mark or search the catalogue on an item whose title is unknown. The synthetic training and validation now include imperfect straightening and a separate test with inaccurate card corners. [Use set recognition](README.md#scan-a-stack-or-binder-page) · [Training and evaluation](design/set-recognition.md)
+
+## Recognize the set code and expansion symbol during printing review (2026-12-07)
+
+**Compare printings with photo** can use two locally trained CPU models when several editions of a card remain possible. The review labels a matching letter pattern or expansion symbol, preserves the collector-text evidence, and flags possible same-art reprints for a stamp check. The collector chooses the printing and finish. [Scanner guide](README.md#scan-a-stack-or-binder-page) · [Set-model training and validation](design/set-recognition.md)
+
+## Count duplicate copies from the live camera (2026-12-07)
+
+The live camera outlines the card it detects. Browsers with vibration support can give a short pulse on detection. After a card counts, **+1** repeats that copy and **−1** lowers its count. The controls identify the scan they belong to, so a collector can handle a pile of identical copies without presenting each one to the camera. [Live scanner controls](README.md#scan-a-stack-or-binder-page)
+
+## Find a scanned card’s printing by its footer (2026-12-07)
+
+When a scan leaves several possible editions, the review shows a short list and offers **Search all printings**. Even a lone set code or collector number can move the matching editions to the front. Each photo match shows the finish choices together. Search also works with a set name or a number with leading zeros, including printings outside the initial list. [Scanning a stack](README.md#scan-a-stack-or-binder-page)
+
 ## Scan new cards, deck boxes and storage sections (2026-12-07)
 
 Tap a deck name or storage divider to open its check. Deck names show colour pips. Storage dividers show a colour swatch and card count, grouped by box and row. The audit opens with a short counting instruction and direct access to the live camera and photo capture. Grid uploads, sound and scanning tips open on demand.

@@ -309,3 +309,21 @@ function colScanGrid({isCurrent, canScan, captureWaitReason, submit, onStart, on
   }, get running() { return decoding || scanning; },
     get active() { return decoding || Boolean(picture) || separateFiles; }};
 }
+
+/** Batch capture remains in view until the collector stops the camera or finishes the current image. */
+function colScanBatchTools(ctx, id) {
+  ctx.downloadBatch = ctx.audit ? null : el("button", {type: "button", class: "btn btn-quiet", text: "Download pending batch", hidden: true,
+    onclick: event => {
+      if (colScanControlHere(ctx, event.currentTarget)) downloadScanBatch(ctx);
+    }});
+  ctx.batchPanel = el("div", {id: id("batch"), class: "col-scan-batch-panel", hidden: true},
+    ctx.grid?.element, ctx.audit ? null : colScanDefaults(ctx, id), ctx.downloadBatch);
+  ctx.batchToggle = el("button", {type: "button", class: "btn btn-quiet", text: ctx.audit ? "Grid or scanner images" : "Batch tools",
+    "aria-expanded": "false", "aria-controls": ctx.batchPanel.id, onclick: event => {
+      if (!colScanControlHere(ctx, event.currentTarget) || ctx.live?.active || ctx.grid?.active) return;
+      ctx.batchPanel.hidden = !ctx.batchPanel.hidden;
+      ctx.batchToggle.setAttribute("aria-expanded", String(!ctx.batchPanel.hidden));
+      colScanPhotoDisabled(ctx);
+    }});
+  return el("div", {class: "col-scan-batch"}, ctx.batchToggle, ctx.batchPanel);
+}

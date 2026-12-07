@@ -49,6 +49,7 @@ import threading
 from pathlib import Path
 
 from decklab.lib import accessory_fetch, accessory_upload, cards, inventory, scan, scan_art, scan_burst, scan_focus, scan_visual
+from decklab.lib import scan_printing_review, scan_set_model
 from decklab.lib.inventory import rules
 
 from . import guard
@@ -253,6 +254,19 @@ def _proposals(found, space, *, count_owned=True):
     return out
 
 
+def _unmarked_review(answer, photo):
+    visual = answer.get("visual", {})
+    names = visual.get("names", [])
+    name = answer["read"].get("name") or (names[0] if len(names) == 1 else None)
+    if not name or answer.get("frame_conflict"):
+        return {}
+    choices = scan_printing_review.unmarked_choices(name)
+    if not choices:
+        return {}
+    _, states = scan_set_model.inspect(photo, visual.get("corners"))
+    return {"unmarked_choices": choices, **scan_printing_review.physical_state(states)}
+
+
 def scan_photo(body):
     """POST /api/collection/scan: see the module docstring. Nothing is written."""
     data = _parse_body(body, MAX_BURST_BODY)
@@ -278,6 +292,8 @@ def scan_photo(body):
                 lines, answer = _recognize_burst((photo, ext), alternate)
             else:
                 lines, answer = _recognize(photo, ext, footer)
+            frame = alternate[0] if alternate and answer.get("selected_frame") == "alternate" else photo
+            manual = _unmarked_review(answer, frame) if not footer else {}
         except scan.OcrUnavailable as e:
             return {"ok": True, "space": space, "lines": [], "read": None, "proposals": [],
                     **({"selected_frame": "primary"} if alternate else {}), "message": _public(e), "unread": True}
@@ -289,10 +305,13 @@ def scan_photo(body):
     finally:
         _scan_lock.release()
     read = answer["read"]
+    if "unmarked_choices" in manual:
+        manual["unmarked_choices"] = _proposals(manual["unmarked_choices"], space, count_owned=False)
     return {"ok": True, "space": space, "lines": lines,
             "read": {**{k: read[k] for k in ("name", "numbers", "sets", "foil", "language")},
                      "name_exact": read.get("name_exact") is True},
             "proposals": _proposals(answer["proposals"], space, count_owned=not audit),
+            **manual,
             **({"visual": answer["visual"]} if "visual" in answer else {}),
             **{key: answer[key] for key in ("selected_frame", "frame_conflict", "agreed_name") if key in answer},
             "message": answer["message"], "unread": False}

@@ -108,6 +108,7 @@ function colScanClearPhoto(ctx, entry) {
     for (const panel of colScanComparisonPanels(ctx)) {
       if (panel.scanPhoto !== frame) continue;
       const parent = panel.parentNode;
+      panel.releaseUnmarkedChoices?.();
       panel.remove();
       for (const sibling of parent.children) sibling.updateRankedDuplicates?.();
     }
@@ -202,12 +203,95 @@ function colScanVisualFinishes(printings) {
 }
 
 function colScanComparisonEvidence(p) {
-  return [p.footer_match && "Collector text matches", p.image_match && "Printing details look similar"].filter(Boolean).join(" · ");
+  const footer = p.footer_match ? "Collector text matches" :
+    p.footer_part === "set" ? "Set code matches" : p.footer_part === "number" ? "Collector number matches" : "";
+  const cues = p.set_model_cues || [];
+  const catalogue = p.catalogue_cues || [];
+  const conflicting = p.conflicting_set_cues || [];
+  return [footer, cues.includes("code") && "Set lettering looks similar",
+    cues.includes("symbol") && "Expansion symbol looks similar",
+    cues.includes("reprint") && "Same artwork · check for a reprint mark",
+    catalogue.includes("code") && "Lettering resembles this set’s catalogue code",
+    catalogue.includes("symbol") && "Symbol resembles this set’s catalogue icon",
+    conflicting.includes("code") && "The lettering suggests this edition. The symbol suggests another.",
+    conflicting.includes("symbol") && "The symbol suggests this edition. The lettering suggests another.",
+    p.image_match && "Printing details look similar"].filter(Boolean).join(" · ");
 }
 
-function colScanCompareChoices(ctx, entry, name) {
-  return colScanComparePhoto(ctx, entry, name, hits =>
-    colScanChoices(ctx, colScanVisualFinishes(hits), false, hits, entry));
+function colScanEditionLabel(p) {
+  const code = p.set.toUpperCase(), printing = code + " " + p.collector_number;
+  return p.set_name && p.set_name.toUpperCase() !== code ? p.set_name + " · " + printing : printing;
+}
+
+function colScanUnmarkedRows(rows) {
+  return Array.isArray(rows) ? rows.filter(p => (p?.canonical_name || p?.name) && p.set && p.collector_number &&
+    Array.isArray(p.finishes) && p.finishes.some(f => Object.hasOwn(COL_FINISH_WORDS, f))) : [];
+}
+
+function colScanUnmarkedButtons(printings, select) {
+  return el("div", {class: "col-scan-unmarked-actions"}, colScanVisualFinishes(printings).map(choice => {
+    const code = choice.set.toUpperCase(), finish = COL_FINISH_WORDS[choice.finish];
+    return el("button", {type: "button", class: "btn col-scan-pick col-scan-unmarked-pick",
+      "aria-label": "Choose " + colScanEditionLabel(choice) + " · " + finish,
+      onclick: event => select(choice, event.currentTarget)},
+    colScanCandidateImage(choice), el("span", {}, el("strong", {text: "Choose " + (choice.set_name || code)}),
+      el("small", {text: code + " " + choice.collector_number + " · " + finish})));
+  }));
+}
+
+function colScanCompareChoices(ctx, entry, name, printings = []) {
+  return colScanComparePhoto(ctx, entry, name, (hits, unmarked) => {
+    const apply = colScanSelect(ctx, false, hits, entry);
+    const select = (choice, control) => apply({...choice, language: choice.language || entry?.language || ""}, control);
+    if (unmarked) return colScanUnmarkedButtons(hits, select);
+    return el("div", {}, hits.map(p => {
+      const edition = colScanEditionLabel(p);
+      const finishes = colScanVisualFinishes([p]).map(choice => el("button", {
+        type: "button", class: "btn btn-quiet col-scan-pick", onclick: event => select(choice, event.currentTarget)
+      }, el("span", {class: "sr-only", text: edition + " "}), COL_FINISH_WORDS[choice.finish]));
+      return el("div", {class: "col-scan-photo-edition"}, colScanCandidateImage(p), el("div", {},
+        el("strong", {text: edition}),
+        el("div", {class: "sub", text: colScanComparisonEvidence(p)}), el("div", {class: "actions"}, finishes)));
+    }));
+  }, printings);
+}
+
+/** Only editions actually printed for this name are offered, with an explicit choice even for one. */
+function colScanUnmarkedChoices(name, choices) {
+  const heading = el("summary", {});
+  const hint = el("p", {class: "sub"});
+  const list = el("div", {class: "col-scan-unmarked-actions"});
+  const family = el("details", {class: "col-scan-unmarked", hidden: true}, heading, hint, list);
+  let lastRows, lastState;
+  family.updateChoices = (rows, state) => {
+    if (rows === lastRows && state === lastState) return;
+    const confirmed = state === "unmarked";
+    if (confirmed && state !== lastState) family.open = true;
+    else if (!confirmed && lastState === "unmarked") family.open = false;
+    heading.textContent = confirmed ? "Editions without a set symbol" : "No set symbol on this card?";
+    const sets = new Map();
+    for (const row of colScanUnmarkedRows(rows)) {
+      if ((row.canonical_name || row.name) !== name) continue;
+      if (!sets.has(row.set)) sets.set(row.set, []);
+      sets.get(row.set).push(row);
+    }
+    const clue = sets.has("lea") && sets.has("leb") ? "Alpha has more rounded corners than Beta." +
+      (sets.has("2ed") ? " Unlimited has a white border." : "") :
+      "Compare the border, corners and copyright line, then choose the edition and finish.";
+    hint.textContent = (confirmed ? "The type line appears unmarked. " : state === "uncertain" ?
+      "The symbol could not be read in the photo. Use these choices if the physical card has no symbol. " : "") + clue;
+    lastState = state;
+    if (rows === lastRows) return;
+    lastRows = rows;
+    family.hidden = !sets.size;
+    clear(list);
+    for (const variants of sets.values()) {
+      if (variants.length === 1) list.append(choices(variants, true));
+      else list.append(otherScanPrintings(() => choices(variants, true),
+        [variants[0].set_name || variants[0].set.toUpperCase(), plural(variants.length, "printing", "printings")].join(" · ")));
+    }
+  };
+  return family;
 }
 
 function colScanQueueComparison(ctx, entry, name, again = false) {
@@ -286,9 +370,15 @@ async function colScanRunComparisons(ctx) {
 }
 
 /** Every view of this copy shows the same ranked candidates. Choosing one records the copy. */
-function colScanComparePhoto(ctx, entry, name, choices) {
+function colScanComparePhoto(ctx, entry, name, choices, printings = []) {
+  if (!name || entry?.needsFinish || entry?.printing) return null;
+  const manual = entry?.unmarkedChoices?.filter(p => (p.canonical_name || p.name) === name) || [];
+  const candidates = manual.length ? manual : printings.filter(p => p.unmarked_candidate);
+  const family = colScanUnmarkedChoices(name, choices);
+  const initialState = manual.length ? entry.symbolState : undefined;
+  family.updateChoices(candidates, initialState);
   const frame = ctx.reviewPhotos?.get(entry);
-  if (!ctx.printingReview || !frame || !name || entry.needsFinish || entry.printing) return null;
+  if (!ctx.printingReview || !frame) return family.hidden ? null : family;
   const results = el("div", {});
   const status = el("p", {class: "sub", role: "status"});
   const button = el("button", {type: "button", class: "btn", text: "Compare printings with photo", onclick: () => {
@@ -298,6 +388,10 @@ function colScanComparePhoto(ctx, entry, name, choices) {
   const panel = el("div", {class: "col-scan-compare-photo"}, status, results, button);
   panel.scanPhoto = frame;
   panel.comparisonEntry = entry;
+  panel.releaseUnmarkedChoices = () => {
+    family.updateChoices(candidates, initialState);
+    if (!family.hidden) panel.parentNode.insertBefore(family, panel);
+  };
   panel.refreshComparison = () => {
     const same = name === frame.name, answer = same && frame.answer;
     button.disabled = Boolean(same && (frame.request || frame.queued));
@@ -308,7 +402,19 @@ function colScanComparePhoto(ctx, entry, name, choices) {
       : (same && frame.error) || answer?.message || "";
     clear(results);
     panel.rankedPrintings = answer?.proposals || [];
-    if (answer?.proposals?.length) results.append(choices(answer.proposals));
+    // A new comparison can rule out the initial title-only candidates using the artwork.
+    const unmarked = Array.isArray(answer?.unmarked_choices) ? answer.unmarked_choices : answer?.symbol_state ? [] : candidates;
+    const state = answer?.symbol_state || initialState;
+    family.updateChoices(unmarked, state);
+    if (family.hidden) family.remove();
+    else if (family.parentNode !== panel) panel.insertBefore(family, results);
+    const hits = state === "unmarked" && !family.hidden
+      ? panel.rankedPrintings.filter(p => !unmarked.some(row => row?.set === p.set && row.collector_number === p.collector_number))
+      : panel.rankedPrintings;
+    if (hits.length) results.append(choices(hits.slice(0, COL_SCAN_VISIBLE_EDITIONS)));
+    const remaining = hits.length - COL_SCAN_VISIBLE_EDITIONS;
+    if (remaining > 0) results.append(otherScanPrintings(() => choices(hits.slice(COL_SCAN_VISIBLE_EDITIONS)),
+      `Show ${plural(remaining, "more photo match", "more photo matches")}`));
     for (const sibling of panel.parentNode?.children || []) sibling.updateRankedDuplicates?.();
   };
   panel.refreshComparison();

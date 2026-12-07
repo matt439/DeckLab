@@ -226,7 +226,7 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
                 if counter_kit and self.command == "POST" and path == "/api/dice/save":
                     return super()._route()
                 if first_use and self.command == "POST" and path in {
-                    "/api/collection/scan", "/api/collection/scan/printings",
+                    "/api/collection/scan", "/api/collection/scan/printings", "/api/collection/scan/sets",
                     "/api/collection/import/preview", "/api/collection/import/apply",
                 }:
                     return super()._route()
@@ -344,6 +344,11 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
         if first_use:
             # The scanner fixture presents two physically distinct finishes of this printing.
             next(row for row in rows if row["name"] == "Elvish Mystic")["finishes"] = ["nonfoil", "foil"]
+            for code, name, number in (("lea", "Limited Edition Alpha", "232"),
+                                       ("leb", "Limited Edition Beta", "233"), ("2ed", "Unlimited Edition", "233")):
+                rows.append({"name": "Black Lotus", "id": f"review-lotus-{code}", "oracle_id": "review-lotus",
+                             "set": code, "set_name": name, "set_type": "core", "collector_number": number,
+                             "layout": "normal", "games": ["paper"], "finishes": ["nonfoil"], "type_line": "Artifact"})
         if first_use or card_viewer:
             elf = next(row for row in rows if row["name"] == "Llanowar Elves")
             rows.append(dict(elf, id="review-foundations-227", set="fdn", collector_number="227",

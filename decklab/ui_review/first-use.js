@@ -21,6 +21,46 @@ async function openIntake(page, method) {
   return page.locator('dialog[open]').last();
 }
 
+async function checkUnmarkedSetReview(page, review) {
+  const sheet = await openIntake(page, 'Scan new copies');
+  const lookup = sheet.getByText('Identify a set without adding a card', {exact:true});
+  const catalogue = await post(page, '/api/collection/scan/sets', () => lookup.click());
+  assert.equal(catalogue.source, 'local_index');
+  await sheet.getByRole('searchbox', {name:'Search all paper sets by name or code'}).fill('fdn');
+  await sheet.getByRole('button', {name:'Foundations (FDN)'}).click();
+  await sheet.getByText('Selected Foundations (FDN).').waitFor();
+  assert.equal(await sheet.getByRole('button', {name:'Review 1 card', exact:true}).count(), 0);
+  await lookup.click();
+
+  await sheet.getByPlaceholder("The card's exact name").fill('Black Lotus');
+  await sheet.getByRole('button', {name:'Find its printings', exact:true}).click();
+  const unmarked = sheet.locator('details.col-scan-unmarked');
+  const previousSize = page.viewportSize();
+  await page.setViewportSize({width:393,height:852});
+  await unmarked.getByText('No set symbol on this card?', {exact:true}).click();
+  const beta = unmarked.getByRole('button', {name:/^Choose Limited Edition Beta.*LEB 233.*Non-?foil/i});
+  await beta.waitFor();
+  assert(await unmarked.getByRole('button', {name:/Limited Edition Alpha.*LEA 232/i}).isVisible());
+  assert(await unmarked.getByRole('button', {name:/Unlimited Edition.*2ED 233/i}).isVisible());
+  await unmarked.scrollIntoViewIfNeeded();
+  for (const button of await unmarked.getByRole('button').all()) {
+    assert.match(await button.innerText(), /^Choose .*\n.*Non-?foil/i);
+    const box = await button.boundingBox();
+    assert(box && box.height >= 44 && box.x >= 0 && box.x + box.width <= 393);
+    assert(await button.evaluate(node => {
+      const style = getComputedStyle(node);
+      return parseFloat(style.borderTopWidth) >= 1 && style.borderTopStyle === 'solid' &&
+        style.borderTopColor !== 'transparent' && style.borderTopColor !== 'rgba(0, 0, 0, 0)';
+    }));
+  }
+  await page.screenshot({path:path.join(review.out, 'unmarked-set-choice.png'), animations:'disabled'});
+  await beta.click();
+  await sheet.getByRole('button', {name:'Review 1 card', exact:true}).waitFor();
+  await sheet.getByRole('button', {name:'Cancel', exact:true}).click();
+  await sheet.getByRole('button', {name:'Discard batch', exact:true}).click();
+  await page.setViewportSize(previousSize);
+}
+
 async function collectionEntryPoints(page) {
   const single = page.getByRole('button', {name: 'Add a card', exact: true});
   const intake = page.getByRole('button', {name: 'Add by scan or import…', exact: true});
@@ -266,12 +306,15 @@ run('first-use', async review => {
             assert(await files.evaluate(input=>input.multiple && input.accept==='image/*'));
             await batch.click();
             await page.route('**/api/printings?*', route=>route.fulfill({status:200,json:{
-              name:'Llanowar Elves',printings:Array.from({length:10},(_,index)=>({set:'fdn',
-                collector_number:String(218+index),set_name:'Foundations',finishes:['nonfoil']}))}}));
+              name:'Llanowar Elves',printings:Array.from({length:21},(_,index)=>({set:'fdn',
+                collector_number:String(207+index),set_name:'Foundations',finishes:['nonfoil']}))}}), {times:1});
             await sheet.getByPlaceholder("The card's exact name").fill('Llanowar Elves');
             await sheet.getByRole('button',{name:'Find its printings',exact:true}).click();
-            await sheet.getByText('Other printings…',{exact:true}).click();
-            await sheet.getByRole('button',{name:'Llanowar Elves (FDN 227) · Foundations',exact:true}).click();
+            await sheet.getByRole('button',{name:'Search all printings',exact:true}).click();
+            const picker = page.locator('dialog[open]').last();
+            await picker.getByRole('searchbox',{name:'Set and collector number'}).fill('0227');
+            await picker.getByRole('button',{name:/^FDN 227\b.*Foundations, Nonfoil/i}).click();
+            await sheet.getByRole('button',{name:'Review 1 card',exact:true}).waitFor();
             const download=page.waitForEvent('download');
             assert(!await sheet.getByRole('button',{name:'Download pending batch',exact:true}).isVisible());
             await batch.click();
@@ -279,8 +322,7 @@ run('first-use', async review => {
             const file=await download;
             assert(file.suggestedFilename().startsWith('pending-collection-'));
             const savedText=await fs.readFile(await file.path(),'utf8');
-            assert(savedText.includes('Llanowar Elves'));
-            assert(savedText.includes('fdn'));
+            assert.match(savedText, /^Llanowar Elves,fdn,227,nonfoil,1,/m);
             assert(!savedText.includes('data:image'));
             assert.equal(await file.failure(),null);
             assert((await sheet.innerText()).includes('Nothing was added now'));
@@ -317,6 +359,7 @@ run('first-use', async review => {
             await intake.click();
             await page.locator('dialog[open]').last().locator('[data-action=cancel]').click();
             assert.equal(await page.locator('dialog[open]').count(),0);
+            if (width === 393 && theme === 'light') await checkUnmarkedSetReview(page, review);
           }
           if(mode==='import') {
             await page.getByRole('button',{name:'Import a list',exact:true}).click();

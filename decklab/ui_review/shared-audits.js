@@ -37,12 +37,17 @@ async function checkScannerSize(page, scan) {
 }
 
 async function checkInView(control) {
-  const shown = await control.evaluate(async node => {
+  const covered = await control.evaluate(async node => {
     await new Promise(requestAnimationFrame);
     const b = node.getBoundingClientRect();
-    return [b.top + 2, b.bottom - 2].every(y => node.contains(document.elementFromPoint(b.left + b.width / 2, y)));
+    for (const y of [b.top + 2, b.bottom - 2]) {
+      const hit = document.elementFromPoint(b.left + b.width / 2, y);
+      if (!node.contains(hit)) return {width:innerWidth, height:innerHeight, rootFont:getComputedStyle(document.documentElement).fontSize,
+        top:b.top, bottom:b.bottom, hit:hit?.className || hit?.tagName || 'outside viewport'};
+    }
+    return null;
   });
-  assert(shown, (await control.innerText()) + ' should be in view and clear of the heading and action bar');
+  assert(!covered, (await control.innerText()) + ' should be in view and clear of the heading and action bar: ' + JSON.stringify(covered));
 }
 
 /** Tap where the control is displayed, without Playwright scrolling to it. */
@@ -171,6 +176,12 @@ async function startSyntheticCamera(page, scan, phone = false) {
     window.auditCueNotes = [];
     window.auditDrawnFrames = 0;
     window.auditFixtureCard = false;
+    window.auditCardPose = null;
+    window.auditVibrations = [];
+    Object.defineProperty(navigator, 'vibrate', {configurable: true, value: pattern => {
+      window.auditVibrations.push(pattern);
+      return true;
+    }});
     OscillatorNode.prototype.start = function (...args) {
       window.auditCueNotes.push(this.frequency.value);
       return start.apply(this, args);
@@ -193,7 +204,10 @@ async function startSyntheticCamera(page, scan, phone = false) {
         context.fillStyle = '#888'; context.fillRect(0, 0, surface.width, surface.height);
         if (portrait && !window.auditFixtureCard) return;
         context.save();
-        if (portrait) context.translate(56, 194);
+        if (portrait) {
+          const pose = window.auditCardPose || {x: 56, y: 194, scale: 1};
+          context.translate(pose.x, pose.y); context.rotate((pose.angle || 0) * Math.PI / 180); context.scale(pose.scale, pose.scale);
+        }
         else { context.translate(194, 484); context.rotate(-Math.PI / 2); }
         context.fillStyle = '#e9e5cf'; context.fillRect(0, 0, 428, 572);
         if (portrait) {
@@ -220,6 +234,63 @@ async function startSyntheticCamera(page, scan, phone = false) {
     };
   }, phone);
   await button(scan, 'Start live camera').click();
+}
+
+/** Compare the visible outline with the physical card pixels in the synthetic feed. */
+async function checkCardDetection(review, page, camera) {
+  const outline = camera.locator('.col-scan-detected-outline polygon');
+  const waitForCardAt = async (x, angle = 0) => {
+    await page.evaluate(pose => {
+      window.auditCardPose = pose;
+      window.auditFixtureCard = 'red';
+    }, {x, y: 250, scale: .8, angle});
+    await outline.waitFor();
+    await page.waitForFunction(({node, x, angle}) => {
+      const camera = node.closest('.col-scan-camera-view');
+      const video = camera.querySelector('video').getBoundingClientRect();
+      // Map the rendered SVG back to sensor pixels to verify its placement on
+      // the scaled preview, including all four corners when the card is tilted.
+      const corners = Array.from(node.points, point => {
+        const {x, y} = point.matrixTransform(node.getScreenCTM());
+        return [(x - video.left) / video.width * 540, (y - video.top) / video.height * 960];
+      });
+      const rad = angle * Math.PI / 180;
+      return [[0, 0], [428, 0], [428, 572], [0, 572]].every(([u, v]) => {
+        const left = x + .8 * (u * Math.cos(rad) - v * Math.sin(rad));
+        const top = 250 + .8 * (u * Math.sin(rad) + v * Math.cos(rad));
+        return corners.some(([cx, cy]) => Math.hypot(cx - left, cy - top) < 24);
+      });
+    }, {node: await outline.elementHandle(), x, angle});
+  };
+  const clear = async () => {
+    const last = await page.evaluate(() => {
+      window.auditFixtureCard = false; window.auditCardPose = null;
+      return window.auditDrawnFrames;
+    });
+    await outline.waitFor({state:'hidden'});
+    await page.waitForFunction(frame => window.auditDrawnFrames >= frame + 12, last);
+  };
+  await waitForCardAt(76);
+  await page.waitForFunction(() => window.auditVibrations.length === 1 && window.auditVibrations[0] > 0);
+  await waitForCardAt(118, 7);
+  assert.equal(await page.evaluate(() => window.auditVibrations.length), 1, 'Moving the same card should only move its outline');
+  await saveAuditImage(page, path.join(review.out, 'detected-card-' + page.viewportSize().width));
+  await clear();
+  await waitForCardAt(76);
+  await page.waitForFunction(() => window.auditVibrations.length === 2 && window.auditVibrations[1] > 0);
+  await clear();
+  const settings = button(camera, 'Camera settings');
+  const vibration = camera.getByRole('checkbox', {name: 'Vibrate on detection'});
+  await settings.click();
+  assert(await vibration.isChecked());
+  await vibration.uncheck();
+  await button(camera, 'Back to camera').click();
+  await waitForCardAt(76);
+  assert.equal(await page.evaluate(() => window.auditVibrations.length), 2, 'A muted presentation should still get an outline');
+  await clear();
+  await settings.click();
+  await vibration.check();
+  await button(camera, 'Back to camera').click();
 }
 
 /** Hold the next ordinary fixture reply after recognition, until the test releases it. */
@@ -278,7 +349,14 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     }
     review.select(profile, scene === 'intake' ? 'scan-artwork' : 'scan-missing-set');
     await startSyntheticCamera(page, scan, true);
+    const setLookup = scan.locator('.col-scan-inputs > .scan-set-lookup');
+    assert.equal(await setLookup.count(), 1);
+    assert.equal(await setLookup.isVisible(), false, 'Standalone set lookup must not extend the live viewfinder');
     await checkViewfinderSwipe(page, scan);
+    if (scene === 'storage') {
+      await checkCardDetection(review, page, camera);
+      assert.equal(reads.length, 0, 'Manual capture should wait for the shutter while the outline tracks the card');
+    }
     if (scene === 'storage') assert.equal(await scan.locator('.col-scan-counts').isVisible(), false);
     await button(camera, 'Start auto-capture').click();
     await holdNextScanResponse(page);
@@ -386,6 +464,8 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     const reviewCard = scan.locator('.col-scan-card-review');
     await reviewCard.waitFor();
     assert.match(await reviewCard.innerText(), /Live card 1/);
+    assert.equal(await reviewCard.locator('.scan-set-lookup summary').isVisible(), true,
+      'Review retains the set lookup for this captured photo');
     await checkFirstFrame(reviewCard, true);
     const back = button(scan, 'Back to camera');
     await checkInView(back);
@@ -399,12 +479,14 @@ async function checkHandsFreeReview(review, page, scan, profile) {
       assert.equal(comparisons.length, 0, 'An artwork suggestion needs its name confirmed before comparing editions');
       await reviewFirstCopy();
       await reviewCard.getByRole('button', {name: /Suggested by artwork/}).first().click();
-      await reviewCard.getByRole('button', {name: /Printing details look similar/i}).first().click();
+      const match = reviewCard.locator('.col-scan-photo-edition').filter({hasText: 'Printing details look similar'});
+      await match.getByRole('button', {name: 'Foundations · FDN 227 Non-foil', exact: true}).click();
       await reviewCard.waitFor({state: 'hidden'});
       assert.doesNotMatch(await trayButton.innerText(), /1 to check/i);
       await checkInView(status);
       await button(camera, 'Stop camera').click();
       await button(scan, 'Review 4 cards').waitFor();
+      assert.equal(await setLookup.isVisible(), true, 'Stopping capture restores the standalone set lookup');
     } else {
       await reviewFirstCopy();
       await button(reviewCard, 'Skip Live card 1').click();
@@ -425,7 +507,8 @@ async function checkHandsFreeReview(review, page, scan, profile) {
         document.activeElement.outerHTML.slice(0, 240)), 'review', 'Stopping with a pending decision should focus the review');
       const copies = scan.getByRole('spinbutton', {name: 'Copies of Llanowar Elves', exact: true});
       assert.equal(await copies.inputValue(), '3', 'A suggested edition should still await confirmation');
-      await entry.getByRole('button', {name: /Printing details look similar/i}).first().click();
+      const match = entry.locator('.col-scan-photo-edition').filter({hasText: 'Printing details look similar'});
+      await match.getByRole('button', {name: 'Foundations · FDN 227 Non-foil', exact: true}).click();
       assert.equal(await copies.inputValue(), '4');
     }
     assert.equal(comparisons.length, 1, 'Compare the uncertain copy once automatically');
@@ -521,7 +604,7 @@ async function scanOne(review, page, {retry, live = false, artwork = false} = {}
       assert(sent.photo.length > 0);
     });
     assert.equal(answer.proposals[0].finish, '');
-    await button(scan, 'FDN 227 Non-foil').click();
+    await button(scan, 'Foundations · FDN 227 Non-foil').click();
     review.select('user1');
   }
   if (retry) {
@@ -982,19 +1065,45 @@ async function checkStorageScanFinishes(review, page, scan) {
     await corrected.filter({hasText: /Elvish Mystic.*SFT 2 · Foil/i}).waitFor();
     await checkInView(corrected);
     assert.equal(await camera.locator('.col-scan-tally').innerText(), '2 counted · 0 to check');
+    const tray = scan.locator('.col-scan-batch-review');
+    const stepper = camera.locator('.col-scan-copy-stepper');
+    const plus = stepper.getByRole('button', {name: /^Add one identical copy of /i});
+    const minus = stepper.getByRole('button', {name: /^Remove one copy of /i});
+    const sourceLabel = stepper.getByText('#2', {exact:true});
+    await checkInView(sourceLabel);
+    assert.match(await plus.getAttribute('aria-label'), /Foil.*Live card 2/i);
+    await tapFinish('plusWhileReadingNext', plus);
+    assert.equal(await camera.locator('.col-scan-tally').innerText(), '3 counted · 0 to check');
+    await checkInView(sourceLabel);
+    await tapFinish('minusWhileReadingNext', minus);
+    assert.equal(await camera.locator('.col-scan-tally').innerText(), '2 counted · 0 to check');
     await saveAuditImage(page, path.join(review.out, 'finish-corrected-live-' + width));
     await page.evaluate(() => window.releaseScannerResponse());
     await outcome.and(camera.locator('[data-state="added"][data-source="Live card 3"]')).filter({hasText: 'Non-foil'}).waitFor();
     assert.equal(await camera.locator('.col-scan-tally').innerText(), '3 counted · 0 to check');
+    await checkInView(stepper.getByText('#3', {exact:true}));
+    if (width === 393) await page.setViewportSize(viewport);
+    await tapFinish('duplicatePlus', plus);
+    await tapInView(page, plus);
+    await tapFinish('duplicateMinus', minus);
+    assert.equal(await camera.locator('.col-scan-tally').innerText(), '4 counted · 0 to check');
+    await tapInView(page, camera.locator('.col-scan-tray-button'));
+    await tray.waitFor();
+    const countOf = finish => group(finish).getByRole('spinbutton');
+    assert.equal(await countOf('nonfoil').inputValue(), '3', 'Adding a duplicate should repeat the last nonfoil printing');
+    assert.equal(await countOf('foil').inputValue(), '1', 'The earlier foil copy must retain its finish and count');
+    await tapInView(page, button(scan, 'Back to camera'));
+    await tapInView(page, minus);
+    assert.equal(await camera.locator('.col-scan-tally').innerText(), '3 counted · 0 to check');
+    assert.equal(reads, 3, 'Counting identical copies should use the recognized printing without another scan');
+    if (width === 393) await page.setViewportSize({width, height: 700});
     // The completed receipts stay correctable even when there are no uncertain cards.
-    const tray = scan.locator('.col-scan-batch-review');
     if (width === 393) {
       await tapInView(page, camera.locator('.col-scan-tray-button'));
       await tray.waitFor();
     } else {
       await tapInView(page, button(camera, 'Stop camera'));
     }
-    const countOf = finish => group(finish).getByRole('spinbutton');
     assert.equal(await countOf('nonfoil').inputValue(), '2');
     assert.equal(await countOf('foil').inputValue(), '1');
     const change = group('nonfoil').getByRole('button', {name: /^Change one copy.s finish/i});

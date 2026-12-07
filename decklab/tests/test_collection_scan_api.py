@@ -191,6 +191,11 @@ class ScanApiTests(tce.CollectionEditTestCase):
                          [("fdn", "name and number"), ("plst", "name and number")])
         self.assertIn("reprint", result["message"])
 
+    def test_close_up_includes_same_name_rules_variants(self):
+        self.lines = ["R 0049d", "UST EN"]
+        result = self.scan(audit=True, footer={"name": "Very Cryptic Command"})
+        self.assertEqual([(p["collector_number"], p["how"]) for p in result["proposals"]], [("49d", "name and number")])
+
     def test_close_up_uses_the_unprocessed_image_for_missing_or_conflicting_text(self):
         for prepared_read, expected_how in ((["C 0227"], "name and number"), (["C 0222"], "name"),
                                             (scan.OcrUnavailable("Unreadable crop"), "name and number")):
@@ -547,6 +552,16 @@ class ScanApiTests(tce.CollectionEditTestCase):
         finally:
             cs._scan_lock.release()
         self.assertTrue(self.scan()["ok"])
+
+    def test_one_photo_limit_includes_the_unmarked_model_read(self):
+        names = []
+        def choices(name):
+            names.append(name)
+            self.assertTrue(cs._scan_lock.locked())
+            return []
+        with mock.patch.object(scan_printing_review, "unmarked_choices", side_effect=choices):
+            self.assertTrue(self.scan()["ok"])
+        self.assertEqual(names, ["Llanowar Elves"])
 
     def test_the_lock_is_released_after_an_engine_failure(self):
         self.lines = OSError("disk full")

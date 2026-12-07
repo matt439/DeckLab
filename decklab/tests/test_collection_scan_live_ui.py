@@ -89,6 +89,69 @@ class CollectionLiveCaptureTests(unittest.TestCase):
     def run_js(self, scenario):
         scan_ui.CollectionScanUiTests.run_js(self, CAMERA + scenario)
 
+    def test_manual_preview_outlines_a_moving_card_and_signals_each_presentation_once(self):
+        self.run_js(r"""
+          const width=100, height=140;
+          function sample(offset) {
+            // A tilted card with nested art and text panels, against a mottled mat.
+            const frame = Uint8Array.from({length:width*height}, (_,i)=>174+(i*7%23));
+            for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
+              const dx=x-(45+offset), dy=y-70, u=dx*.985+dy*.174, v=dy*.985-dx*.174;
+              if (Math.abs(u)<28 && Math.abs(v)<39) {
+                frame[y*width+x]=Math.abs(u)>25 || Math.abs(v)>36 ? 25 : 110;
+                if (Math.abs(u)<21 && v>-30 && v<3) frame[y*width+x]=70+(x*5+y*7)%55;
+              }
+            }
+            return frame;
+          }
+          let signals=0, count=0, finishRead;
+          const live=colScanLive({isCurrent:()=>true, canScan:()=>true, canCapture:()=>true,
+            interrupted(){}, captureError(){}, submit(){count++; return new Promise(done=>{finishRead=done;});},
+            feedback:{unlock(){}, capture(){}, detected(){signals++;}}});
+          document.body.append(live.element); await live.start();
+          const outline=live.element.querySelector('.col-scan-detected-outline');
+          const poly=outline.querySelector('polygon'), points=()=>poly.getAttribute('points');
+          await frames(mat,3); assert(outline.getAttribute('hidden') !== null);
+          await frames(sample(0),6);
+          assert(outline.getAttribute('hidden') === null); assert.equal(signals,1); assert.equal(count,0);
+          assert(live.element.querySelector('.col-scan-live-status').textContent.includes('Card detected.'));
+          const first=points().split(' ').map(pair=>pair.split(',').map(Number));
+          assert.equal(first.length,4);
+          // The source video is sideways: moving right in the upright sample moves up on screen.
+          await frames(sample(10),4);
+          const moved=points().split(' ').map(pair=>pair.split(',').map(Number));
+          assert(moved.every((p,i)=>p[1]<first[i][1]-45), JSON.stringify({first,moved}));
+          assert.equal(signals,1);
+          await frames(mat,2); await frames(sample(10),3); assert.equal(signals,1,'Brief glare');
+          await frames(mat,8); assert(outline.getAttribute('hidden') !== null);
+          await frames(sample(0),4); assert.equal(signals,2);
+          clickText(live.element,'Capture card'); await flush();
+          assert.equal(outline.dataset.state,'captured'); assert.equal(count,1);
+          await frames(mat,8); await frames(sample(10),4);
+          const latest=points();
+          finishRead(); await flush(); assert.equal(points(),latest);
+          assert.equal(outline.dataset.state,'detected','Queued results cannot colour a different card.');
+          await frames(sample(0),15,false); assert(outline.getAttribute('hidden') !== null,'Frozen camera');
+          assert.equal(signals,3);
+          live.stop(); assert(outline.getAttribute('hidden') !== null); assert.equal(points(),null);
+        """)
+
+    def test_outline_requires_four_matching_edges_and_returns_measured_corners(self):
+        self.run_js(r"""
+          const width=100,height=140, quad=[[25,16],[86,28],[71,117],[11,104]];
+          const sample=new Uint8Array(width*height).fill(200);
+          for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
+            if (quad.every(([ax,ay],i)=>{
+              const [bx,by]=quad[(i+1)%4];
+              return (bx-ax)*(y-ay)-(by-ay)*(x-ax)>=0;
+            })) sample[y*width+x]=38;
+          }
+          const found=colOutlineCorners(sample,width,height);
+          assert(found && found.every(([x,y],i)=>Math.hypot(x-quad[i][0],y-quad[i][1])<4), JSON.stringify(found));
+          for(let y=0;y<height;y++) for(let x=0;x<width;x++) sample[y*width+x]=((x>>2)%2)*180+40;
+          assert.equal(colOutlineCorners(sample,width,height),null,'Vertical strips are not a card');
+        """)
+
     def test_a_stable_card_counts_once_then_an_identical_physical_replacement_counts(self):
         self.run_js(r"""
           const detector = new ColScanLiveDetector();
@@ -503,7 +566,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
             await frames(card, 15);
             await frames(mat, 7);
             if (physical === 0) {
-              assert(ctx.captureIntro.hidden && ctx.photoField.hidden && ctx.grid.element.hidden);
+              assert(ctx.captureIntro.hidden && ctx.photoField.hidden && ctx.grid.element.hidden && ctx.setLookup.hidden);
               assert(!ctx.captureHint.hidden && ctx.captureHint.textContent.includes('1 pending'));
               assert.equal(foot(ctx, 'review'), null);
               assert(ctx.downloadBatch.hidden && ctx.batchToggle.disabled);
@@ -520,7 +583,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           const stop = button(ctx.sheet.body, 'Stop camera');
           stop.focus(); stop.click();
           assert(document.activeElement === ctx.checks, 'Stop opens the waiting physical copy for review');
-          assert(!ctx.captureIntro.hidden && !ctx.photoField.hidden && !ctx.grid.element.hidden);
+          assert(!ctx.captureIntro.hidden && !ctx.photoField.hidden && !ctx.grid.element.hidden && !ctx.setLookup.hidden);
           assert(ctx.captureHint.hidden);
           assert(foot(ctx, 'review') && !ctx.downloadBatch.hidden && !ctx.batchToggle.disabled);
           ctx.sheet.close();

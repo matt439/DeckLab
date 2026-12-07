@@ -80,7 +80,8 @@ class PrintingPickerUiTests(unittest.TestCase):
           const paths=[];
           api=async path=>{
             paths.push(path);
-            const number=new URL(path,'http://localhost').searchParams.get('number');
+            const params=new URL(path,'http://localhost').searchParams;
+            const number=params.get('number') || (params.get('q')==='UST 49d' ? '49d' : null);
             if(path.startsWith('/api/cards/printings')) return {name,printings:[row('ust',number || '49a')],total:1};
             if(path.startsWith('/api/cards/lookup')) return {card:printed(number,'Different variant text.')};
             if(path.startsWith('/api/cards/rulings')) return {available:true,rulings:[{text:'Ruling for '+number}]};
@@ -100,6 +101,104 @@ class PrintingPickerUiTests(unittest.TestCase):
           assert(viewerDom.text.textContent.includes('Ruling for 49d'));
           assert.equal(viewerDom.text.querySelector('.viewer-reference').querySelector('a').getAttribute('href'),
             'https://scryfall.com/card/ust/49d');
+        """)
+
+    def test_live_filter_replaces_the_grid_and_preserves_focus_and_allowed_finishes(self):
+        self.run_js(r"""
+          const firstPage=Array.from({length:20},(_,i)=>row('base',String(i)));
+          const tail=[row('khc','104'),row('khc','104','foil',{owned:2})];
+          const queries=[];let finishOld, oldSignal;
+          api=async (path,options)=>{
+            const q=new URL(path,'http://localhost').searchParams.get('q');queries.push(q);
+            if(!q)return {printings:firstPage,total:112};
+            if(q==='Early'){oldSignal=options.signal;return new Promise(done=>{finishOld=done;});}
+            return {printings:tail,total:2};
+          };
+          const pending=pickPrinting('Sol Ring',{allowFinish: p=>p.set!=='khc' || p.finish==='foil'});
+          await flush();
+          const input=dialog().querySelector('input');input.focus();
+          const tiles=()=>dialog().querySelectorAll('.card-tile-open');
+          assert.equal(tiles().length,20);assert(dialog().textContent.includes('Narrow by set'));
+          input.value='Early';input.fire('input');flushTimers();await flush();
+          input.value='Kaldheim Commander';input.fire('input');flushTimers();await flush();
+          assert(oldSignal.aborted);finishOld({printings:firstPage,total:20});await flush();
+          same(queries,[null,'Early','Kaldheim Commander']);
+          assert.equal(tiles().length,1);assert.equal(document.activeElement,input);
+          assert(tiles()[0].getAttribute('aria-label').includes('KHC 104'));
+          assert(tiles()[0].getAttribute('aria-label').includes('Foil'));
+          tiles()[0].click();
+          const choice=await pending;assert.equal(choice.number,'104');assert.equal(choice.finish,'foil');
+          same(choice.finish_choices,['foil']);
+        """)
+
+    def test_prefilled_footer_can_be_cleared_after_no_results(self):
+        self.run_js(r"""
+          const queries=[];api=async path=>{
+            const q=new URL(path,'http://localhost').searchParams.get('q');queries.push(q);
+            return q ? {printings:[],total:0} : {printings:[row('khc','104')],total:1};
+          };
+          const pending=pickPrinting('Sol Ring',{initialFilter:'zzz 0104'});await flush();
+          const input=dialog().querySelector('input');assert.equal(input.value,'zzz 0104');
+          assert(dialog().textContent.includes('No matching printings'));assert.equal(dialog().querySelector('.card-tile-open'),null);
+          input.value='';input.fire('input');flushTimers();await flush();
+          same(queries,['zzz 0104',null]);dialog().querySelector('.card-tile-open').click();
+          assert.equal((await pending).set,'khc');
+        """)
+
+    def test_scanner_search_submits_the_printed_footer_and_set_names_as_typed(self):
+        self.run_js(r"""
+          const params=[];api=async path=>{
+            params.push(new URL(path,'http://localhost').searchParams);
+            return {printings:[row('khc','104'),row('plst','KHC-104')],total:2};
+          };
+          const pending=pickPrinting('Sol Ring',{collectionPrintings:true,initialFilter:'KHC 0104'});await flush();
+          const input=dialog().querySelector('input');
+          input.closest('form').fire('submit');await flush();
+          assert.equal(dialog().querySelectorAll('.card-tile-open').length,2);
+          input.value='Modern Horizons';input.closest('form').fire('submit');await flush();
+          assert(params.every(p=>p.get('scope')==='collection' && !p.has('set')));
+          same(params.map(p=>p.get('q')),['KHC 0104','KHC 0104','Modern Horizons']);
+          button(dialog(),'Cancel').click();assert.equal(await pending,null);
+        """)
+
+    def test_set_names_ending_in_a_year_match_on_typing_and_enter(self):
+        self.run_js(r"""
+          const queries=[];
+          api=async path=>{
+            const params=new URL(path,'http://localhost').searchParams;queries.push(params.get('q'));
+            assert(!params.has('set'));
+            return {printings:[row('c21','5')],total:1};
+          };
+          const pending=pickPrinting('Sol Ring');await flush();
+          const input=dialog().querySelector('input');
+          for(const query of ['Commander 2021','Core 2019']){
+            input.value=query;input.fire('input');flushTimers();await flush();
+            input.closest('form').fire('submit');await flush();
+            assert(dialog().querySelector('.card-tile-open'));
+          }
+          same(queries,[null,'Commander 2021','Commander 2021','Core 2019','Core 2019']);
+          button(dialog(),'Cancel').click();assert.equal(await pending,null);
+        """)
+
+    def test_scanner_picture_names_its_finish_and_an_explicit_finish_can_override(self):
+        self.run_js(r"""
+          const name='Sol Ring',rows=[row('m19','1'),row('m19','1','foil',{owned:2})];
+          api=async()=>({name,printings:rows,total:2});
+          async function choose(options,buttonName,expected){
+            const pending=pickPrinting(name,{collectionPrintings:true,preferredFinish:'foil',...options});
+            await flush();
+            const tile=dialog().querySelector('.card-tile-open');
+            assert(tile.textContent.includes('Use '+expected));
+            assert(tile.getAttribute('aria-label').includes('Use '+expected));
+            (buttonName ? button(dialog(),buttonName) : tile).click();
+            return await pending;
+          }
+          const current={set:'m19',number:'1',finish:'nonfoil'};
+          const foil=await choose({},null,'foil');assert.equal(foil.finish,'foil');assert.equal(foil.owned,2);
+          assert.equal((await choose({},'Nonfoil','foil')).finish,'nonfoil');
+          assert.equal((await choose({current},null,'nonfoil')).finish,'nonfoil');
+          assert.equal((await choose({current:{...current,finish:''}},null,'foil')).finish,'foil');
+          assert.equal((await choose({preferredFinish:'etched',fallbackFinish:'foil'},null,'foil')).finish,'foil');
         """)
 
     def test_editor_printing_details_can_retry_and_a_cancelled_reply_cannot_select(self):

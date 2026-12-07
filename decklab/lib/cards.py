@@ -370,9 +370,9 @@ def _update_index(force, downloaded, log):
     global _index
     meta = _read_json(BULK_META_FILE, {})
     bulk_dates = {kind: meta.get(kind, {}).get("updated_at", "unknown") for kind in BULK_TYPES}
-    # Existing indexes remain readable. Rebuild once from cached bulk to add the
-    # illustration IDs used for same-art printing review, even if the bulk is fresh.
-    stamp = {"version": INDEX_VERSION, "illustration_ids": True, **bulk_dates}
+    # Older indexes remain readable. Refresh cached printing details once so the
+    # scanner has face illustrations and can distinguish language-specific marks.
+    stamp = {"version": INDEX_VERSION, "illustration_ids": True, "printing_languages": True, **bulk_dates}
     if not force and not downloaded and INDEX_FILE.exists() and meta.get("index") == stamp:
         try:
             _get()          # an index that's damaged on disk is rebuilt, not kept
@@ -416,6 +416,7 @@ class _Loaded:
     search_words: list    # for each search key: (its words joined by spaces, the words), see _words
     token_by_face: dict = field(default_factory=dict)   # fold(token face or full name) -> exact name
     token_names: list = field(default_factory=list)     # every token face and full name, sorted
+    paper_set_headers: dict = field(default_factory=dict, repr=False, compare=False)  # lazily populated per index
 
 
 _index = None
@@ -548,6 +549,29 @@ def printing(set_code, collector_number):
     return None if entry is None else dict(entry, set=set_code, collector_number=number)
 
 
+def has_set(code):
+    """Whether the catalogue has printings in this set."""
+    return code.lower() in _get().data["printings"]
+
+
+def additional_paper_sets(known_codes):
+    """Public set metadata for paper printings outside a caller's installed catalogue."""
+    loaded = _get()
+    groups = loaded.data["printings"]
+    wanted = groups.keys() - known_codes
+    # A refresh replaces the entire _Loaded object. Both positive and digital-only
+    # lookups stay cached for this generation, including across registry updates.
+    with _index_lock:
+        headers = loaded.paper_set_headers
+        for code in wanted - headers.keys():
+            paper = (p for p in groups[code].values() if not p.get("digital") and "paper" in (p.get("games") or ()))
+            first = min(paper, key=lambda p: p.get("released_at") or "9999-12-31", default=None)
+            headers[code] = ({"name": first.get("set_name") or code.upper(),
+                              "set_type": first.get("set_type") or "",
+                              "released_at": first.get("released_at")} if first else None)
+        return {code: dict(headers[code]) for code in wanted if headers[code] is not None}
+
+
 def printing_card(set_code, collector_number):
     """The card fields of the card a printing is, or None for an unknown
     printing or one that isn't a card you put in a deck (a token, an art card).
@@ -568,6 +592,22 @@ def printing_card(set_code, collector_number):
 def printings(name):
     """Every printing of a card (all games and finishes), newest first."""
     return [printing(s, n) for s, n in _require(name)["printings"]]
+
+
+def is_paper_printing(printing):
+    return printing is not None and not printing["digital"] and "paper" in printing["games"]
+
+
+def named_printing_keys(exact):
+    """Printing keys for a physical card name, including variants with different rules."""
+    main = card(exact)
+    if not main:
+        return []
+    found = list(main["printings"])
+    for variant in _get().data["variants"].values():
+        if variant["name"] == exact:
+            found.extend(variant["printings"])
+    return found
 
 
 def token(oracle_id):
