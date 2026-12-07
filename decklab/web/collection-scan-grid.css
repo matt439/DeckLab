@@ -79,11 +79,16 @@ dialog.sheet.card-scan-sheet {
     width: min(100%, calc((100dvh - 11rem) * var(--col-live-ratio, 1.33)));
   }
 }
-@media (max-width: 599px) {
+@media (max-width: 599px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
   /* Size the guide in the clear space between the controls. The surrounding sensor
    * image can extend behind them; its coordinates still match the uploaded crop. */
   .card-scan-sheet .sheet-body:has(.col-scan-workspace:not([hidden]) .col-scan-live-frame:not([hidden])) {
-    container-type: size; overflow-anchor: none; padding: 0;
+    container-type: size; overflow: clip; padding: 0;
+  }
+  /* Hand counts and token fields belong to the stopped-camera form. */
+  .col-scan-workspace:has(.col-scan-live-frame:not([hidden])) > .col-scan-counts { display: none; }
+  .card-scan-sheet .col-scan-workspace .col-scan-live:has(.col-scan-live-frame:not([hidden])) {
+    display: block; height: 100cqh;
   }
   .card-scan-sheet:has(.col-scan-workspace:not([hidden]) .col-scan-live-frame:not([hidden])) .sheet-head {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-2); row-gap: 0;
@@ -105,7 +110,7 @@ dialog.sheet.card-scan-sheet {
   .col-scan-workspace .col-scan-camera-view:has(.col-scan-live-frame:not([hidden])) {
     display: grid; position: relative; isolation: isolate; overflow: clip;
     grid-template-columns: 1fr 1fr 1.25fr;
-    grid-template-rows: auto minmax(9rem, 1fr) repeat(5, auto);
+    grid-template-rows: auto minmax(min(9rem, 28cqh), 1fr) repeat(5, auto);
     grid-template-areas: "mode settings stop" "preview preview preview" "status status status"
       "capture capture capture" "result result result" "removed removed removed" "undo shutter review";
     align-items: center; height: 100cqh; min-height: min-content;
@@ -121,7 +126,8 @@ dialog.sheet.card-scan-sheet {
     align-self: stretch; place-items: center; container-type: size; z-index: -2;
   }
   .col-scan-workspace .col-scan-camera-preview .col-scan-live-frame {
-    width: min(100cqw, calc(100cqh * var(--col-live-ratio, 1.33) / var(--col-live-view-height, 1))); margin: 0;
+    grid-area: 1 / 1; margin: 0;
+    width: min(100cqw, calc(100cqh * var(--col-live-ratio, 1.33) / var(--col-live-view-height, 1)));
   }
   .col-scan-camera-preview .col-scan-live-snap {
     inset-block-start: max(var(--s-1), calc((100% - 100cqh) / 2 + var(--s-1)));
@@ -155,10 +161,25 @@ dialog.sheet.card-scan-sheet {
   .col-scan-workspace .col-scan-camera-view .col-scan-undo { grid-area: undo; }
   .col-scan-workspace .col-scan-camera-view .col-scan-shutter { grid-area: shutter; }
   .col-scan-workspace .col-scan-camera-view .col-scan-tray-button { grid-area: review; }
+  .col-scan-workspace .col-scan-live:not(.col-scan-show-settings):has(.col-scan-live-frame:not([hidden])) {
+    overflow: auto; overscroll-behavior: none; overflow-anchor: none;
+  }
   .col-scan-workspace .col-scan-live:not(.col-scan-show-settings):has(.col-scan-live-frame:not([hidden]))
     > .col-scan-camera-preferences { display: none; }
-  /* At enlarged text sizes, give every row its intrinsic height. The sheet body
-   * scrolls naturally from the camera options to the complete capture controls. */
+  /* A rotated phone has room beside the guide for the controls and feedback. */
+  @container (min-aspect-ratio: 3 / 2) {
+    .col-scan-workspace .col-scan-camera-view:has(.col-scan-live-frame:not([hidden])) {
+      grid-template-columns: minmax(0, 1fr) repeat(3, minmax(0, .4fr));
+      grid-template-rows: auto minmax(0, 1fr) repeat(5, auto);
+      grid-template-areas: "preview mode settings stop" "preview . . ." "preview status status status"
+        "preview capture capture capture" "preview result result result" "preview removed removed removed"
+        "preview undo shutter review";
+    }
+    .col-scan-workspace .col-scan-camera-view:has(.col-scan-live-frame:not([hidden]))::before {
+      grid-column: 2 / -1;
+    }
+  }
+  /* Enlarged controls can scroll inside the camera when they exceed its height. */
   @container (max-width: 19rem) {
     .col-scan-workspace .col-scan-camera-view:has(.col-scan-live-frame:not([hidden])) {
       height: auto; min-height: 100cqh; grid-template-columns: repeat(2, minmax(0, 1fr));
