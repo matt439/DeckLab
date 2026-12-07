@@ -4,7 +4,7 @@
 
 Tap a deck name or storage divider to open its check. Deck names show colour pips. Storage dividers show a colour swatch and card count, grouped by box and row. The audit opens with a short counting instruction and direct access to the live camera and photo capture. Grid uploads, sound and scanning tips open on demand.
 
-The **Scan** tab opens deck box and storage section checks. Collectors can also choose **Add new copies** and start the live camera directly. The phone view keeps the card guide clear and places capture, undo and review within reach. Open **Review** to check an earlier copy or correct a counted row. **Back to camera** continues the same batch. [Scanning a stack](README.md#scan-a-stack-or-binder-page) · [Physical audits](README.md#scan-to-audit-a-deck-or-storage-section)
+The **Scan** tab opens deck box and storage section checks. Collectors can also choose **Add new copies** and start the live camera directly. The phone viewfinder stays in place in portrait and landscape, with capture, undo and review within reach. **Stop camera** brings back the hand-count fields. Open **Review** to check an earlier copy or correct a counted row. **Back to camera** continues the same batch. [Scanning a stack](README.md#scan-a-stack-or-binder-page) · [Physical audits](README.md#scan-to-audit-a-deck-or-storage-section)
 
 ## Correct a single scanned card’s finish (2026-12-06)
 

@@ -53,6 +53,35 @@ async function tapInView(page, control) {
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 }
 
+/** Swipe up over the live feed, just as a finger can accidentally do while lining up a card. */
+async function checkViewfinderSwipe(page, scan) {
+  const guide = scan.locator('.col-scan-live-guide').first();
+  await guide.waitFor();
+  const box = await guide.boundingBox();
+  const x = box.x + box.width / 2;
+  const scrollOffsets = () => scan.evaluate(node =>
+    [scrollY, node.scrollTop, node.querySelector('.sheet-body').scrollTop, node.querySelector('.col-scan-live').scrollTop]);
+  const before = await scrollOffsets();
+  const session = await page.context().newCDPSession(page);
+  try {
+    for (const [type, position] of [['touchStart', .8], ['touchMove', .7], ['touchMove', .5], ['touchMove', .2]]) {
+      await session.send('Input.dispatchTouchEvent', {type, touchPoints: [{x, y: box.y + box.height * position}]});
+    }
+    await session.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+  } finally {
+    await session.detach();
+  }
+  assert.deepEqual(await scrollOffsets(), before, 'Swiping the viewfinder must leave the page and scanner in place');
+  for (const selector of ['.sheet-body', '.col-scan-live']) {
+    const extraHeight = await scan.locator(selector).first().evaluate(node => node.scrollHeight - node.clientHeight);
+    assert(extraHeight <= 1, selector + ' must fit the viewfinder without vertical overflow (' + extraHeight + 'px)');
+  }
+  for (const selector of ['.col-scan-auto', '.col-scan-camera-settings', '.col-scan-stop', '.col-scan-shutter', '.col-scan-tray-button']) {
+    await checkInView(scan.locator(selector).first());
+  }
+}
+
 /** Measure the card guide inside the active camera, including any edges behind a floating control. */
 async function phoneCameraLayout(scan) {
   return scan.evaluate(node => {
@@ -92,6 +121,7 @@ async function checkAlternateCameraLayouts(page, scan, trayButton) {
     for (const [width, height, font] of [[740, 360, rootFont], [393, 700, '200%'], [320, 568, '200%']]) {
       await page.setViewportSize({width, height});
       await page.evaluate(size => { document.documentElement.style.fontSize = size; }, font);
+      if (width === 740) await checkViewfinderSwipe(page, scan);
       assert(await scan.evaluate(node => node.scrollWidth <= node.clientWidth + 1 &&
         node.querySelector('.sheet-body').scrollWidth <= node.querySelector('.sheet-body').clientWidth + 1),
         'Camera controls must fit at ' + width + ' × ' + height + ' with ' + (font || 'normal') + ' text');
@@ -246,6 +276,8 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     }
     review.select(profile, scene === 'intake' ? 'scan-artwork' : 'scan-missing-set');
     await startSyntheticCamera(page, scan, true);
+    await checkViewfinderSwipe(page, scan);
+    if (scene === 'storage') assert.equal(await scan.locator('.col-scan-counts').isVisible(), false);
     await button(camera, 'Start auto-capture').click();
     await holdNextScanResponse(page);
     await presentCard('red');
@@ -316,8 +348,7 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     await saveAuditImage(page, path.join(review.out, 'hands-free-' + scene + '-next-' + width));
     if (width === 393 && viewport.height !== 700) {
       await page.setViewportSize(viewport);
-      await checkInView(trayButton);
-      await checkInView(captureNext);
+      await checkViewfinderSwipe(page, scan);
       layouts.fullPhone = await phoneCameraLayout(scan);
       checkPhoneGuide(layouts.fullPhone);
       await saveAuditImage(page, path.join(review.out, 'hands-free-' + scene + '-next-393x' + viewport.height));
@@ -381,6 +412,7 @@ async function checkHandsFreeReview(review, page, scan, profile) {
       await checkInView(captureNext);
       await saveAuditImage(page, path.join(review.out, 'hands-free-storage-skipped-' + width));
       await button(camera, 'Stop camera').click();
+      await scan.locator('.col-scan-counts').waitFor();
       await button(scan, 'Review skipped photos').click();
       await button(camera, 'Start live camera').click();
       assert.equal(await tally.innerText(), '3 counted · 1 to check');
