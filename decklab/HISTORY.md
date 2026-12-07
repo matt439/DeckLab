@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Recognize the set code and expansion symbol during printing review (2026-12-07)
+
+**Compare printings with photo** can use two locally trained CPU models when several editions of a card remain possible. The review labels a matching letter pattern or expansion symbol, preserves the collector-text evidence, and flags possible same-art reprints for a stamp check. The collector chooses the printing and finish. [Scanner guide](README.md#scan-a-stack-or-binder-page) · [Set-model training and validation](design/set-recognition.md)
+
 ## Count duplicate copies from the live camera (2026-12-07)
 
 The live camera outlines the card it detects. Browsers with vibration support can give a short pulse on detection. After a card counts, **+1** repeats that copy and **−1** lowers its count. The controls identify the scan they belong to, so a collector can handle a pile of identical copies without presenting each one to the camera. [Live scanner controls](README.md#scan-a-stack-or-binder-page)

@@ -179,12 +179,15 @@ class ScanVisualUiTests(unittest.TestCase):
         self.run_js("""
           const ctx = intake();
           const editions = Array.from({length:8}, (_, i) => ({...printed, collector_number:String(200 + i),
-            footer_part:i === 0 ? 'set' : i === 1 ? 'number' : undefined, image_match:true}));
+            footer_part:i === 0 ? 'set' : i === 1 ? 'number' : undefined, image_match:true,
+            set_model_cues:i === 2 ? ['code','symbol'] : undefined}));
           apiWrite = async path => path.endsWith('/printings') ? {...ranked, proposals:editions} : nameRead;
           await shoot(ctx);
           const panel = ctx.result.querySelector('.col-scan-compare-photo');
           assert(panel.textContent.includes('Set code matches'));
           assert(panel.textContent.includes('Collector number matches'));
+          assert(panel.textContent.includes('Set lettering looks similar'));
+          assert(panel.textContent.includes('Expansion symbol looks similar'));
           assert(!panel.textContent.includes('Collector text matches'));
           assert(panel.textContent.includes('C17 202') && !panel.textContent.includes('C17 203'));
           const more = panel.querySelector('details');

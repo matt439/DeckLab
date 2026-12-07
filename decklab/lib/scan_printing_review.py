@@ -4,7 +4,7 @@ import time
 from collections import OrderedDict
 from urllib.error import HTTPError
 
-from decklab.lib import cards, scan, scan_printing_footer, scan_printing_match, scan_visual
+from decklab.lib import cards, scan, scan_printing_footer, scan_printing_match, scan_set_model, scan_visual
 
 MAX_REFERENCES = 160
 MAX_DOWNLOADS = 12
@@ -15,7 +15,7 @@ _missing_until = OrderedDict()  # transient 404/410 entries for public reference
 
 
 def available():
-    return scan_printing_match.available()
+    return scan_printing_match.available() or scan_set_model.available()
 
 
 def _sample(rows, count):
@@ -45,9 +45,7 @@ def _skip_for_now(code, number, size):
 
 def _matches_footer(key, fields):
     """The List reprints carry the source edition's set code and collector number."""
-    code, number = key
-    if code == "plst" and "-" in number:
-        code, number = number.lower().split("-", 1)
+    code, number = scan_set_model.printed_identity(key)
     number = re.sub(r"^0+(?=\d)", "", number.lower())
     return fields.get("set", code) == code and fields.get("number", number) == number
 
@@ -127,6 +125,28 @@ def _references(printings, art, footer=()):
     return references, len(missing) > attempted and not offline, offline
 
 
+def _candidate_order(ranked, footer, partial, supported):
+    """Keep collector text and conflicting evidence visible in the bounded review list."""
+    agreed = [k for k in ranked if k in footer]
+    leaders = (agreed or footer)[:1]
+    if partial:
+        leaders.extend(ranked[:1])
+    if not supported:
+        return list(dict.fromkeys([*leaders, *agreed, *footer, *ranked]))
+
+    learned = list(supported)
+    direct = [key for key in learned if supported[key] != ("reprint",)]
+    twins = [key for key, cues in supported.items() if cues == ("reprint",)][:1]
+    if footer:
+        compatible = [k for k in learned if k in footer]
+        return list(dict.fromkeys([*leaders, *compatible, *agreed, *footer, *ranked[:1], *twins, *learned, *ranked]))
+    # One learned crop alone can suggest a missing printing or break a tie below
+    # the first aligned reference. Only corroborated crops can lead on their own.
+    if len(supported[direct[0]]) == 1 or (ranked and ranked[0] in twins):
+        leaders.extend(ranked[:1])
+    return list(dict.fromkeys([*leaders, *direct[:1], *ranked[:1], *twins, *learned, *ranked]))
+
+
 def review(photo, name, corners=None):
     """Rank plausible editions for explicit selection. The API has already resolved the name."""
     detection = scan_visual.identify(photo)
@@ -138,17 +158,14 @@ def review(photo, name, corners=None):
     by_key = {(p["set"], p["collector_number"]): p for p in paper}
     fields = scan_printing_footer.evidence(photo, paper, corners)
     footer = [key for key in by_key if _matches_footer(key, fields)] if fields else []
+    marks = scan_set_model.evidence(photo, corners)
     refs, more, offline = _references(paper, art, set(footer))
     ranked, compared = scan_printing_match.rank(photo, refs, corners) if refs else ([], 0)
     # An unresolved List sibling stays a choice. Surface collector-text evidence even
     # when the matching reference is missing or other editions score higher visually.
     partial = next(iter(fields)) if len(fields) == 1 else None
-    # A broad partial clue must leave space for a conflicting first image match.
-    agreed = [k for k in ranked if k in footer]
-    leaders = (agreed or footer)[:1]
-    if partial:
-        leaders.extend(ranked[:1])
-    order = list(dict.fromkeys([*leaders, *agreed, *footer, *ranked]))
+    supported = scan_set_model.promote(ranked, by_key, marks, art)
+    order = _candidate_order(ranked, footer, partial, supported)
     choices = []
     for key in order[:MAX_CHOICES]:
         p = by_key[key]
@@ -156,6 +173,7 @@ def review(photo, name, corners=None):
                         "name": p["name"], "set_name": p.get("set_name") or p["set"].upper(),
                         "how": "printing comparison", "finish": "", "language": "",
                         "footer_match": key in footer and not partial, "image_match": key in ranked,
+                        **({"set_model_cues": list(supported[key])} if key in supported else {}),
                         **({"footer_part": partial} if partial and key in footer else {})})
     total = len(paper)
     if choices:

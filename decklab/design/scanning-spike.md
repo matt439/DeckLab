@@ -6,6 +6,8 @@ E7-S32 wants Scan cards on the Collection page: photograph a card with a phone, 
 
 ### Implemented scanner
 
+The optional printed set-code and expansion-symbol models add two visual clues to the printing comparison. [Training and validation](set-recognition.md)
+
 The optional local CPU recognizer runs when the original scan leaves the name unresolved. The scanner presents plausible names for the collector to confirm and preserves confident OCR reads. A separate, on-demand comparison aligns references for the chosen name and ranks the likely editions. It fetches missing public images in bounded batches and shows the number it could compare. [Use the scanner](../README.md#scan-a-stack-or-binder-page) · [Install the model](../../SELF-HOSTING.md#optional-artwork-recognition-for-scanning-cards)
 
 On the 57 public physical card examples below, the integrated Windows scanner ranked the correct name first on all 57, up from 28. The scan sheet required a click on the 39 illustration suggestions. The other 18 names were automatic OCR reads. Under Linux in WSL the correct name ranked first on 55/57, up from 13/57. Windows retained all 32 correct automatic printings across the 307 Sol Ring frames with zero incorrect automatic selections. On the 39 title-only crops it retained 34 correct first names.

@@ -113,6 +113,7 @@ class TestPrintingReviewApi(CollectionEditTestCase):
         self.enterContext(patch.object(review, "available", return_value=True))
         self.enterContext(patch.object(review.scan_visual, "identify", return_value=None))
         self.footer = self.enterContext(patch.object(review.scan_printing_footer, "evidence", return_value={}))
+        self.marks = self.enterContext(patch.object(review.scan_set_model, "evidence", return_value={}))
         self.refs = self.enterContext(patch.object(review, "_references", return_value=([("fdn", "227", Path("ref.jpg"))], True, False)))
         self.rank = self.enterContext(patch.object(review.scan_printing_match, "rank", return_value=([("fdn", "227")], 1)))
 
@@ -166,6 +167,33 @@ class TestPrintingReviewApi(CollectionEditTestCase):
         self.assertTrue(result["references_unavailable"])
         self.assertFalse(result["more_references"])
         self.rank.assert_not_called()
+
+    def test_model_evidence_ranks_review_candidates_without_choosing_a_printing(self):
+        self.marks.return_value = {"symbol": ("m19",)}
+        answer = self.compare(corners=CORNERS)
+        self.assertEqual([p["set"] for p in answer["proposals"]][:2], ["fdn", "m19"])
+        self.assertEqual(answer["proposals"][1]["set_model_cues"], ["symbol"])
+        self.assertNotIn("set_model_cues", answer["proposals"][0])
+        self.marks.return_value["code"] = ("m19",)
+        answer = self.compare(corners=CORNERS)
+        self.assertEqual([p["set"] for p in answer["proposals"]][:2], ["m19", "fdn"])
+        self.assertEqual(set(answer["proposals"][0]["set_model_cues"]), {"code", "symbol"})
+        self.assertEqual(self.writes, [])
+        self.assertTrue(all(p["finish"] == "" and p["language"] == "" for p in answer["proposals"]))
+        self.footer.return_value = {"set": "fdn", "number": "227"}
+        answer = self.compare(corners=CORNERS)
+        self.assertEqual(answer["proposals"][0]["set"], "fdn")
+        self.assertTrue(answer["proposals"][0]["footer_match"])
+
+    def test_models_can_suggest_original_and_list_reprint_without_a_reference(self):
+        original = {"name": "Test Card", "set": "fdn", "collector_number": "35"}
+        self.use_printings([original, dict(original, set="plst", collector_number="FDN-35")])
+        self.marks.return_value = {"code": ("fdn",)}
+        self.refs.return_value = ([], False, True)
+        result = review.review(b"photo", "Test Card", CORNERS)
+        self.assertEqual([p["set"] for p in result["proposals"]], ["fdn", "plst"])
+        self.assertTrue(all(p["set_model_cues"] == ["code"] for p in result["proposals"]))
+        self.assertNotIn("matched_footer", result)
 
     def test_partial_footer_offers_original_and_list_editions_even_without_reference_images(self):
         original = {"name": "Test Card", "set": "fdn", "collector_number": "007a"}

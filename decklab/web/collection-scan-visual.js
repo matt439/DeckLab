@@ -204,7 +204,11 @@ function colScanVisualFinishes(printings) {
 function colScanComparisonEvidence(p) {
   const footer = p.footer_match ? "Collector text matches" :
     p.footer_part === "set" ? "Set code matches" : p.footer_part === "number" ? "Collector number matches" : "";
-  return [footer, p.image_match && "Printing details look similar"].filter(Boolean).join(" · ");
+  const cues = p.set_model_cues || [];
+  return [footer, cues.includes("code") && "Set lettering looks similar",
+    cues.includes("symbol") && "Expansion symbol looks similar",
+    cues.includes("reprint") && "Same artwork · check for a reprint mark",
+    p.image_match && "Printing details look similar"].filter(Boolean).join(" · ");
 }
 
 function colScanCompareChoices(ctx, entry, name) {
