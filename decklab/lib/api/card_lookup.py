@@ -243,7 +243,7 @@ def _pool_counts():
 
 def _pickable(p):
     """A printing a deck line may name: paper, not oversized or gold-bordered."""
-    return (p is not None and not p["digital"] and "paper" in p["games"] and not p["oversized"]
+    return (cards.is_paper_printing(p) and not p["oversized"]
             and p["set_type"] not in cards.UNPLAYABLE_PRICE_SET_TYPES)
 
 
@@ -340,8 +340,50 @@ def _printing_shortlist(rows):
     return [row for row, key in zip(rows, keys) if key in admitted]
 
 
-def printings(name, set_code=None, number=None):
-    """GET /api/cards/printings?name=<name>[&set=<code>&number=<number>]: the printing picker.
+def _printed_footer_keys(printing, collection):
+    code, number = printing["set"], printing["collector_number"]
+    yield code, cards.fold(printing.get("set_name") or code), number
+    if collection and code == "plst":
+        # The List keeps the source set and number on the card (e.g. M19 314).
+        source, dash, original_number = number.partition("-")
+        if dash and original_number:
+            original = cards.printing(source, original_number) or {}
+            yield source.lower(), cards.fold(original.get("set_name") or source), original_number
+
+
+def _filter_printings(sources, terms, collection):
+    """Recognize set codes and set names before interpreting a trailing collector number."""
+    entries = [(p, list(_printed_footer_keys(p, collection))) for p in sources]
+    keys = [key for _, variants in entries for key in variants]
+    set_code, number = None, None
+    if len(terms) <= 2 and not terms[0].isdigit() and (
+            cards.has_set(terms[0]) or any(terms[0] == code for code, _, _ in keys)):
+        set_code, *terms = terms
+    if terms:
+        last = terms[-1]
+        # A number can belong to the set name itself (Modern Horizons 3, Core Set
+        # 2019). An explicit #number always refers to the actual collector number.
+        phrase = " ".join(terms)
+        if len(terms) > 1 and last.isdigit():
+            exact = [p for p, variants in entries if any(label == phrase for _, label, _ in variants)]
+            if exact:
+                return exact
+        if set_code or last.startswith("#") or any(c.isdigit() for c in last):
+            number = re.sub(r"^0+(?=\d)", "", last.removeprefix("#"))
+            terms = terms[:-1]
+
+    def matches(code, label, printed):
+        if set_code and set_code != code:
+            return False
+        if number is not None and number != re.sub(r"^0+(?=\d)", "", printed.casefold()):
+            return False
+        return all(word in label for word in terms)
+
+    return [p for p, variants in entries if any(matches(*key) for key in variants)]
+
+
+def printings(name, set_code=None, number=None, q=None, scope=None):
+    """GET /api/cards/printings?name=<name>[&q=<filter> | &set=<code>&number=<number>]: the printing picker.
 
     Returns name (exact), basic, default (_default_printing; None for basic
     lands, whose lines name no set), printings (one per paper printing and
@@ -352,10 +394,21 @@ def printings(name, set_code=None, number=None):
     owned and on_the_way count home's
     pool, or for a visitor outside the home their own space's: _pool_counts), total, and rate, rate_date,
     price_date and price_error, which go with every AUD figure. Supplying set and number selects only
-    that eligible printing, with all its finishes, their total, and no default."""
+    that eligible printing, with all its finishes, their total, and no default. A filter searches every
+    same-name paper variant by set code, set name and collector number before applying the cap.
+    scope=collection includes oversized and memorabilia paper printings and The List's original footer."""
     if not isinstance(name, str) or not name.strip() or len(name) > MAX_NAME or _CONTROL_RE.search(name):
         raise ApiError(400, f"Give a card name of at most {MAX_NAME} characters")
     requested = set_code is not None or number is not None
+    if scope not in (None, "collection"):
+        raise ApiError(400, "Unknown printing scope")
+    collection = scope == "collection"
+    eligible = cards.is_paper_printing if collection else _pickable
+    if q is not None and (not isinstance(q, str) or len(q) > MAX_SEARCH or _CONTROL_RE.search(q)):
+        raise ApiError(400, f"The printing filter must be at most {MAX_SEARCH} characters, with no control characters")
+    terms = cards.fold(q or "").replace("#", " #").split()
+    if requested and terms:
+        raise ApiError(400, "Choose either a printing filter or an exact set and collector number")
     if requested:
         set_code = set_code.strip().lower() if isinstance(set_code, str) else ""
         number = number.strip() if isinstance(number, str) else ""
@@ -367,12 +420,16 @@ def printings(name, set_code=None, number=None):
         raise ApiError(404, f"No card named {name.strip()!r}")
     if requested:
         printing = cards.printing(set_code, number)
-        printed = cards.printing_card(set_code, number) if _pickable(printing) else None
+        printed = cards.printing_card(set_code, number) if eligible(printing) else None
         if printed is None or printed["name"] != exact or not any(f in LINE_FINISHES for f in printing["finishes"]):
             raise ApiError(404, "That paper printing isn't listed for this card")
         sources = (printing,)
     else:
-        sources = (cards.printing(s, n) for s, n in _card_printings(exact))
+        keys = cards.named_printing_keys(exact) if (collection or terms) else _card_printings(exact)
+        sources = (cards.printing(s, n) for s, n in keys)
+    sources = filter(eligible, sources)
+    if terms:
+        sources = _filter_printings(sources, terms, collection)
     counts = _pool_counts()
     answer = {"name": exact, "basic": decks.is_basic_land(exact), "default": None, "printings": [], "total": 0,
               "rate": None, "rate_date": None, "price_date": None, "price_error": None}
@@ -390,8 +447,6 @@ def printings(name, set_code=None, number=None):
         answer["price_error"] = _public(e)
     found = []
     for p in sources:
-        if not _pickable(p):
-            continue
         set_code, number = p["set"], p["collector_number"]
         for finish in p["finishes"]:
             if finish not in LINE_FINISHES:
@@ -409,7 +464,7 @@ def printings(name, set_code=None, number=None):
     found.sort(key=lambda e: e["released"] or "", reverse=True)
     found.sort(key=lambda e: (-((e["owned"] or 0) + (e["on_the_way"] or 0)), e["usd"] is None, e["usd"] or 0))
     answer.update(printings=found if requested else _printing_shortlist(found), total=len(found),
-                  default=None if requested or answer["basic"] else _default_printing(exact, counts))
+                  default=None if requested or collection or terms or answer["basic"] else _default_printing(exact, counts))
     return answer
 
 

@@ -202,12 +202,24 @@ function colScanVisualFinishes(printings) {
 }
 
 function colScanComparisonEvidence(p) {
-  return [p.footer_match && "Collector text matches", p.image_match && "Printing details look similar"].filter(Boolean).join(" · ");
+  const footer = p.footer_match ? "Collector text matches" :
+    p.footer_part === "set" ? "Set code matches" : p.footer_part === "number" ? "Collector number matches" : "";
+  return [footer, p.image_match && "Printing details look similar"].filter(Boolean).join(" · ");
 }
 
 function colScanCompareChoices(ctx, entry, name) {
-  return colScanComparePhoto(ctx, entry, name, hits =>
-    colScanChoices(ctx, colScanVisualFinishes(hits), false, hits, entry));
+  return colScanComparePhoto(ctx, entry, name, hits => {
+    const select = colScanSelect(ctx, false, hits, entry);
+    return el("div", {}, hits.map(p => {
+      const edition = `${p.set.toUpperCase()} ${p.collector_number}`;
+      const finishes = colScanVisualFinishes([p]).map(choice => el("button", {
+        type: "button", class: "btn btn-quiet col-scan-pick", onclick: event => select(choice, event.currentTarget)
+      }, el("span", {class: "sr-only", text: edition + " "}), COL_FINISH_WORDS[choice.finish]));
+      return el("div", {class: "col-scan-photo-edition"}, colScanCandidateImage(p), el("div", {},
+        el("strong", {text: [edition, p.set_name].filter(Boolean).join(" · ")}),
+        el("div", {class: "sub", text: colScanComparisonEvidence(p)}), el("div", {class: "actions"}, finishes)));
+    }));
+  });
 }
 
 function colScanQueueComparison(ctx, entry, name, again = false) {
@@ -308,7 +320,11 @@ function colScanComparePhoto(ctx, entry, name, choices) {
       : (same && frame.error) || answer?.message || "";
     clear(results);
     panel.rankedPrintings = answer?.proposals || [];
-    if (answer?.proposals?.length) results.append(choices(answer.proposals));
+    const hits = panel.rankedPrintings;
+    if (hits.length) results.append(choices(hits.slice(0, COL_SCAN_VISIBLE_EDITIONS)));
+    const remaining = hits.length - COL_SCAN_VISIBLE_EDITIONS;
+    if (remaining > 0) results.append(otherScanPrintings(() => choices(hits.slice(COL_SCAN_VISIBLE_EDITIONS)),
+      `Show ${plural(remaining, "more photo match", "more photo matches")}`));
     for (const sibling of panel.parentNode?.children || []) sibling.updateRankedDuplicates?.();
   };
   panel.refreshComparison();

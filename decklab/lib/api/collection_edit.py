@@ -486,19 +486,6 @@ def download_view(space=None):
 
 # ---- matching a row to Scryfall
 
-def _card_printings(exact):
-    card = cards.card(exact)
-    if not card:
-        return []
-    found = list(card["printings"])
-    # Different rules under the same name (e.g. Very Cryptic Command) still
-    # make distinct physical printings when deciding whether a number is needed.
-    for variant in cards._get().data["variants"].values():
-        if variant["name"] == exact:
-            found.extend(variant["printings"])
-    return found
-
-
 def _set_name_matches(wanted, qualified, code, label):
     return wanted == label or (qualified and qualified[2] == code and (not label or qualified[1] == label))
 
@@ -527,7 +514,7 @@ def match(row, set_name=None):
     if exact is None:
         return row, f"Scryfall has no card named {row['name']!r}" if row["name"] else "No card name"
     row["name"] = exact
-    found = _card_printings(exact)
+    found = cards.named_printing_keys(exact)
     if wanted and (not set_code or qualified):
         named = [(s, n, ((cards.printing(s, n) or {}).get("set_name") or "").casefold())
                  for s, n in found if not set_code or s == set_code]
@@ -1124,9 +1111,9 @@ def printings_view(name=None):
         raise ApiError(404, f"No card named {name.strip()!r}")
     from .card_lookup import image_url
     found = []
-    for set_code, number in _card_printings(exact):
+    for set_code, number in cards.named_printing_keys(exact):
         p = cards.printing(set_code, number)
-        if p is None or p["digital"] or "paper" not in p["games"]:
+        if not cards.is_paper_printing(p):
             continue
         found.append({"set": set_code, "set_name": p.get("set_name") or set_code.upper(),
                       "collector_number": number, "finishes": list(p["finishes"]), "released": p["released_at"],

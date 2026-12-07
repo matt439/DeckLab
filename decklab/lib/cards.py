@@ -548,6 +548,11 @@ def printing(set_code, collector_number):
     return None if entry is None else dict(entry, set=set_code, collector_number=number)
 
 
+def has_set(code):
+    """Whether the catalogue has printings in this set."""
+    return code.lower() in _get().data["printings"]
+
+
 def printing_card(set_code, collector_number):
     """The card fields of the card a printing is, or None for an unknown
     printing or one that isn't a card you put in a deck (a token, an art card).
@@ -568,6 +573,22 @@ def printing_card(set_code, collector_number):
 def printings(name):
     """Every printing of a card (all games and finishes), newest first."""
     return [printing(s, n) for s, n in _require(name)["printings"]]
+
+
+def is_paper_printing(printing):
+    return printing is not None and not printing["digital"] and "paper" in printing["games"]
+
+
+def named_printing_keys(exact):
+    """Printing keys for a physical card name, including variants with different rules."""
+    main = card(exact)
+    if not main:
+        return []
+    found = list(main["printings"])
+    for variant in _get().data["variants"].values():
+        if variant["name"] == exact:
+            found.extend(variant["printings"])
+    return found
 
 
 def token(oracle_id):

@@ -811,8 +811,9 @@ class Handler(BaseHTTPRequestHandler):
                                                        params.get("detail")))
             if route == ["cards", "printings"]:
                 self._allow(*GET)
-                params = self._query(query, ("name", "set", "number"))
-                return self._send_json(200, api.printings(params.get("name", ""), params.get("set"), params.get("number")))
+                params = self._query(query, ("name", "set", "number", "q", "scope"))
+                return self._send_json(200, api.printings(params.get("name", ""), params.get("set"),
+                                                          params.get("number"), params.get("q"), params.get("scope")))
             if route == ["cards", "rulings"]:
                 self._allow(*GET)
                 from decklab.lib.api.card_rulings import card_rulings

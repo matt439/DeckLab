@@ -223,14 +223,21 @@ class PrintingsTests(EditorTestCase):
         sources = {}
         for _, number in keys:
             sources[number] = {**template, "set": "tst", "collector_number": number,
+                               "set_name": "Fixture Commander" if number == "100" else "Fixture",
                                "usd": float(number), "usd_foil": 120.0,
                                "finishes": ["nonfoil", "foil"] if number == "100" else ["nonfoil"]}
         with mock.patch.object(card_lookup, "_card_printings", return_value=keys), \
+                mock.patch.object(cards, "named_printing_keys", return_value=keys), \
                 mock.patch.object(cards, "printing", side_effect=lambda _set, number: sources[number]), \
                 mock.patch.object(card_lookup, "_pool_counts", return_value={}):
             answer = api.printings("Forest")
             self.assertEqual(answer["total"], 102)
             self.assertEqual([row["number"] for row in answer["printings"]], [str(n) for n in range(1, 100)])
+            for query in ("TST #0100", "0100", "fixture comm"):
+                filtered = api.printings("Forest", q=query)
+                self.assertEqual((filtered["total"], filtered["default"]), (2, None))
+                self.assertEqual([(row["number"], row["finish"]) for row in filtered["printings"]],
+                                 [("100", "nonfoil"), ("100", "foil")])
             # A high-ranked foil printing may also have a lower-ranked, unowned nonfoil.
             sources["100"]["usd"] = 0.50
             answer = api.printings("Forest")
@@ -247,12 +254,60 @@ class PrintingsTests(EditorTestCase):
                          [("fdn", "227", "nonfoil", 5), ("fdn", "227", "foil", 0)])
         variant = api.printings("Very Cryptic Command", "ust", "49d")
         self.assertEqual({(row["set"], row["number"]) for row in variant["printings"]}, {("ust", "49d")})
+        self.assertEqual(api.printings("Very Cryptic Command", q="UST #0049D")["printings"], variant["printings"])
+        self.assertEqual({p["number"] for p in api.printings("Very Cryptic Command", q="ust")["printings"]},
+                         {"49a", "49d"})
+        self.assertEqual(api.printings("Very Cryptic Command", q="#49")["total"], 0)
 
     def test_exact_printing_refuses_bad_identity_and_non_deck_printings(self):
         for set_code, number in (("fdn", None), (None, "227"), ("../fdn", "227"), ("fdn", "227/")):
             self.assertApiError(400, api.printings, "Llanowar Elves", set_code, number)
         for set_code, number in (("fdn", "zzz"), ("pana", "4"), ("wc00", "nl239"), ("ttsr", "12"), ("sld", "1124")):
             self.assertApiError(404, api.printings, "Llanowar Elves", set_code, number)
+        for query in ("fdn\n", "x" * 101, 123):
+            self.assertApiError(400, api.printings, "Llanowar Elves", None, None, query)
+        self.assertApiError(400, api.printings, "Llanowar Elves", "fdn", "227", "m19")
+        self.assertApiError(400, api.printings, "Llanowar Elves", None, None, None, "other")
+
+    def test_collection_catalogue_shows_physical_printings_and_the_lists_printed_footer(self):
+        name = "Llanowar Elves"
+        lookup = cards.printing
+        original = lookup("m19", "314")
+        reprint = {**original, "set": "plst", "collector_number": "M19-314", "set_name": "The List"}
+        oversized = {**original, "set": "tst", "oversized": True}
+        additions = {("plst", "M19-314"): reprint, ("tst", "314"): oversized}
+        keys = [*cards.named_printing_keys(name), *additions]
+        with mock.patch.object(cards, "named_printing_keys", return_value=keys), \
+                mock.patch.object(cards, "printing", side_effect=lambda s, n: additions.get((s, n)) or lookup(s, n)):
+            full = api.printings(name, scope="collection")
+            self.assertIsNone(full["default"])
+            sets = {p["set"] for p in full["printings"]}
+            self.assertTrue({"wc00", "tst", "plst"} <= sets)
+            self.assertTrue(sets.isdisjoint({"ttsr", "pana"}))     # same-name token and digital-only promo
+            self.assertFalse(api.printings(name, q="tst")["printings"])
+            self.assertFalse(api.printings(name, q="wc00")["printings"])
+            for query in ("M19 0314", "m19", "PLST M19-314"):
+                hits = {p["set"] for p in api.printings(name, q=query, scope="collection")["printings"]}
+                self.assertEqual(hits, {"plst"} if query.startswith("PLST") else {"m19", "plst"})
+            self.assertEqual({p["set"] for p in api.printings(name, q="M19 0314")["printings"]}, {"m19"})
+
+    def test_printing_filter_distinguishes_codes_collector_numbers_and_set_years(self):
+        sample = cards.printing("m19", "314")
+        editions = [("m19", "Core Set 2019", "314"), ("c21", "Commander 2021", "20"),
+                    ("c20", "Commander 2020", "2021"), ("one", "All Will Be One", "19"),
+                    ("eld", "Throne of Eldraine", "19"), ("tst", "Original FDN Promos", "19"),
+                    ("mh3", "Modern Horizons 3", "104"), ("mh2", "Modern Horizons 2", "3")]
+        catalog = {(s, n): dict(sample, set=s, collector_number=n, set_name=label) for s, label, n in editions}
+        with mock.patch.object(cards, "named_printing_keys", return_value=list(catalog)), \
+                mock.patch.object(cards, "printing", side_effect=lambda s, n: catalog[s, n]):
+            for query, expected in (("M19 19", set()), ("20", {"c21"}), ("Core Set 2019", {"m19"}),
+                                    ("Commander 2021", {"c21"}), ("Commander #2021", {"c20"}),
+                                    ("one", {"one"}), ("ONE 0019", {"one"}), ("ThrONE", {"eld"}),
+                                    ("FDN", set()), ("FDN 19", set()), ("Modern Horizons 3", {"mh3"}),
+                                    ("Modern Horizons #3", {"mh2"})):
+                with self.subTest(query=query):
+                    rows = api.printings("Llanowar Elves", q=query, scope="collection")["printings"]
+                    self.assertEqual({row["set"] for row in rows}, expected)
 
     def test_errors(self):
         self.assertApiError(404, api.printings, "Llanowar Elfs", contains="No card named")

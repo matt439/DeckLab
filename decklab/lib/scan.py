@@ -274,10 +274,8 @@ def _list_reprints(proposals, read):
     return out
 
 
-def propose_footer(lines, name, previous):
-    """Read a close-up of the same copy. Its known name constrains the search for printings."""
-    printings = [p for p in cards.printings(name) if _paper(p)]
-    codes = {p["set"].upper() for p in printings}
+def read_footer(lines, codes):
+    """Read the isolated collector panel, including a single field from a known set."""
     # Windows sometimes reads C15 • EN as "c 15 • EN". Only normalize a known
     # set and language; "C 0015" by itself still means collector number 15.
     normalized = []
@@ -287,7 +285,6 @@ def propose_footer(lines, name, previous):
         match = _SET_LINE.match(tail)
         normalized.append(upper if match and match[1] in codes and match[2] in LANGUAGES else raw)
     read = read_lines(normalized)
-    read.update(name=name, name_exact=False)  # The name came from the earlier scan.
     # A close-up can show just FDN or just 0227. In a whole-card photo an isolated
     # word or number could instead come from the title, rules or power/toughness.
     for raw in normalized:
@@ -298,7 +295,14 @@ def propose_footer(lines, name, previous):
             number = _number(line)
             if number not in read["numbers"]:
                 read["numbers"].append(number)
+    return read
 
+
+def propose_footer(lines, name, previous):
+    """Read a close-up of the same copy. Its known name constrains the search for printings."""
+    printings = [p for p in cards.printings(name) if _paper(p)]
+    read = read_footer(lines, {p["set"].upper() for p in printings})
+    read.update(name=name, name_exact=False)  # The name came from the earlier scan.
     observed = bool(read["sets"] or read["numbers"])
     for field, key in (("sets", "set"), ("numbers", "number")):
         earlier = previous.get(key)

@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Find a scanned card’s printing by its footer (2026-12-07)
+
+When a scan leaves several possible editions, the review shows a short list and offers **Search all printings**. Even a lone set code or collector number can move the matching editions to the front. Each photo match shows the finish choices together. Search also works with a set name or a number with leading zeros, including printings outside the initial list. [Scanning a stack](README.md#scan-a-stack-or-binder-page)
+
 ## Scan new cards, deck boxes and storage sections (2026-12-07)
 
 Tap a deck name or storage divider to open its check. Deck names show colour pips. Storage dividers show a colour swatch and card count, grouped by box and row. The audit opens with a short counting instruction and direct access to the live camera and photo capture. Grid uploads, sound and scanning tips open on demand.

@@ -22,6 +22,7 @@ const COL_SCAN_SMALL_SIDE = 2000;       // retry at the previous upload size whe
 const COL_SCAN_QUALITY = 0.85;          // JPEG quality of the photo sent
 const COL_SCAN_MAX = 4 * 1024 * 1024;   // bytes: the server's limit (collection_scan.MAX_PHOTO)
 const COL_SCAN_CHOICES = 8;             // initial choices and retained proposals per unresolved photo
+const COL_SCAN_VISIBLE_EDITIONS = 3;    // distinct editions before expanding a printing review
 const COL_SCAN_UNSURE_MAX = 50;         // upper bound on unresolved presentations
 const COL_AUDIT_UNLISTED_MAX = 2000;    // distinct unlisted printings and finishes in a storage audit
 const COL_SCAN_OFF = "Photos can't be read on this server, so type each card's name instead.";
@@ -488,6 +489,7 @@ function drawScanUnsure(ctx) {
     const current = ctx.currentUnsure === entry;
     const label = entry.source || `Photo ${entry.id}`;
     const reference = entry.source || `photo ${entry.id}`;
+    const compare = !current && colScanCompareChoices(ctx, entry, ctx.reviewPhotos?.get(entry)?.name);
     const find = el("button", {type: "button", class: "btn btn-quiet", text: "Find by name…", disabled: ctx.busy,
       "aria-label": `Find ${reference} by name`, onclick: event => {
         if (!colScanControlHere(ctx, event.currentTarget) || !ctx.unsure.includes(entry)) return;
@@ -501,8 +503,7 @@ function drawScanUnsure(ctx) {
     ctx.checkList.append(el("li", {class: "col-scan-check", "data-scan-photo": String(entry.id)},
       el("p", {}, el("strong", {text: label}), ": ", entry.message),
       colScanPhotoActions(ctx, entry),
-      !current && colScanCompareChoices(ctx, entry, ctx.reviewPhotos?.get(entry)?.name),
-      ...(!current && entry.proposals.length ? [colScanChoices(ctx, entry.proposals, false, entry.proposals, entry)] : []),
+      ...(!current && entry.proposals.length ? colScanReviewChoices(ctx, entry.proposals, false, entry.proposals, entry, "", compare ? [compare] : []) : [compare]),
       ctx.latestRetry === entry ? null : colScanRetryControls(ctx, entry),
       el("div", {class: "actions"}, find, colScanSkipButton(ctx, entry, true),
         ctx.audit && !ctx.audit.unlisted && ctx.audit.mode !== "section" ? colScanSkipButton(ctx, entry, false) : null)));
@@ -573,7 +574,7 @@ async function scanPhoto(ctx, file) {
   }
   const result = await colScanRead(ctx, () => colScanShrink(file), () => ctx.audit ? colScanVisible(ctx) : colScanHere(ctx), "", label);
   if (label && colScanVisible(ctx) && !ctx.live?.active && !ctx.grid?.active)
-    ctx.feedback.indicators.scrollIntoView({block: "nearest"});
+    (ctx.result.querySelector(".col-scan-search-printings") || ctx.feedback.indicators).scrollIntoView({block: "nearest"});
   return result;
 }
 
@@ -668,12 +669,13 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null)
   const stackFinish = previous?.stackFinish ?? ctx.stackFinish?.value ?? "";
   const assessment = colScanAssess(ctx, answer, stackFinish);
   const {printings, suggestion, message, needsFinish, sure: identified} = assessment;
-  const candidates = previous && !identified && !needsFinish && answer.visual?.names?.length
+  let candidates = previous && !identified && !needsFinish && answer.visual?.names?.length
     ? colScanMergeChoices(assessment.candidates, previous.proposals) : assessment.candidates;
-  const proposals = candidates.slice(0, COL_SCAN_CHOICES).map(colScanProposal);
   let sure = identified;
   const observed = answer.frame_conflict ? null : colScanFooterEvidence(answer, previous?.footer?.name);
   const footer = previous?.footer ? {...previous.footer, ...observed} : observed;
+  if (!sure && !answer.frame_conflict) candidates = colScanRankFooter(candidates, footer);
+  const proposals = candidates.slice(0, COL_SCAN_CHOICES).map(colScanProposal);
   const makeEntry = message => ({id: previous?.id ?? ++ctx.nextPhoto, source, message, ...(answer.frame_conflict ? {frameConflict: true} : {}),
     ...(answer.unread ? {readFailed: true} : {}), stackFinish, foil: answer.read?.foil === true || previous?.foil === true, footer, needsFinish, proposals,
     language: answer.read?.language || previous?.language || proposals.find(p => p.language)?.language || ""});
@@ -713,7 +715,7 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null)
     if (ctx.nameOnly) ctx.lastLabel += suggestion ? " · " + colPrinting(suggestion.printing) : " · printing unread";
   }
   colScanSay(ctx, sure ? "info" : "warn", sure ? `${ctx.audit ? "Counted" : "Added"} ${ctx.lastLabel}.` : unsure?.message || message);
-  const others = sure ? proposals.slice(1) : proposals;
+  const others = sure ? candidates.slice(1) : candidates;
   drawScanUnsure(ctx); drawScanFoot(ctx);
   if (ctx.nameOnly && sure) {
     const retry = colScanTrackCopy(ctx, ctx.last, suggestion?.printing, source, footer, printings);
@@ -725,13 +727,8 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null)
   if (!others.length) return sure ? "added" : "review";
   const compareName = !answer.frame_conflict && footer?.name;
   const compare = !ctx.nameOnly && colScanCompareChoices(ctx, unsure, compareName);
-  if (compare) ctx.result.append(compare);
-  ctx.result.append(el("p", { class: "sub", text: ctx.nameOnly || others.every(p => p.how === "illustration") ? "Choose the card name:" : sure ? "Not that one? Choose the printing instead:" : "Choose its printing:" }),
-    colScanChoices(ctx, others, sure, proposals, unsure, source));
-  if (candidates.length > COL_SCAN_CHOICES) {
-    const rest = candidates.slice(COL_SCAN_CHOICES).map(colScanProposal);
-    ctx.result.append(otherScanPrintings(() => colScanChoices(ctx, rest, sure, proposals, unsure, source), ctx.nameOnly ? "Other card names…" : undefined));
-  }
+  const prompt = el("p", { class: "sub", text: ctx.nameOnly || others.every(p => p.how === "illustration") ? "Choose the card name:" : sure ? "Not that one? Choose the printing instead:" : "Choose its printing:" });
+  ctx.result.append(...colScanReviewChoices(ctx, others, sure, proposals, unsure, source, compare ? [compare, prompt] : [prompt]));
   return sure ? "added" : "review";
 }
 
@@ -794,16 +791,14 @@ async function findScanName(ctx, trigger = ctx.name, fromArt = false) {
     } else {
       if (unsure) colScanQueueComparison(ctx, unsure, answer.name);
       const compare = colScanCompareChoices(ctx, unsure, answer.name);
-      if (compare) ctx.result.append(compare);
+      printings = colScanRankFooter(printings, unsure?.footer);
       if (fromArt) printings = colScanVisualFinishes(printings);
-      ctx.result.append(el("p", { class: "sub", text: `Choose the printing of ${answer.name}:` }),
-        colScanChoices(ctx, printings.slice(0, COL_SCAN_CHOICES), false, printings, unsure));
-      if (printings.length > COL_SCAN_CHOICES) {
-        ctx.result.append(otherScanPrintings(() => colScanChoices(ctx, printings.slice(COL_SCAN_CHOICES), false, printings, unsure)));
-      }
+      const prompt = el("p", { class: "sub", text: `Choose the printing of ${answer.name}:` });
+      ctx.result.append(...colScanReviewChoices(ctx, printings, false, printings, unsure, "", compare ? [compare, prompt] : [prompt]));
     }
     ctx.name.value = "";
-    if (document.activeElement === trigger && colScanVisible(ctx)) ctx.result.querySelector(".col-scan-pick")?.focus();
+    if (document.activeElement === trigger && colScanVisible(ctx))
+      (ctx.result.querySelector(".col-scan-search-printings") || ctx.result.querySelector(".col-scan-pick"))?.focus();
   } catch (error) {
     if (colScanHere(ctx, seq)) colScanSay(ctx, "warn", error.status === 404
       ? `There's no card named "${name}": check the spelling (the exact name, as printed).` : error.message);

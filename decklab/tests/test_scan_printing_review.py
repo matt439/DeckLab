@@ -77,6 +77,18 @@ class TestPrintingReferences(unittest.TestCase):
             self.assertEqual(len(review._references(self.rows, {})[0]), 3)
         self.assertEqual(len(self.fetched), 3)
 
+    def test_partial_set_and_art_together_find_a_reference_beyond_the_limit(self):
+        self.rows += [dict(self.rows[0], collector_number=str(i)) for i in range(6, 80)]
+        self.rows[-2]["illustration_id"] = "observed"
+        with patch.object(review, "MAX_REFERENCES", 8), patch.object(review, "MAX_DOWNLOADS", 1), \
+                patch.object(cards, "image_path", side_effect=self.put):
+            fields = {"set": "fdn"}
+            keys = {(p["set"], p["collector_number"]) for p in self.rows}
+            footer = {key for key in keys if review._matches_footer(key, fields)}
+            refs, more, _ = review._references(self.rows, {"illustration_id": "observed"}, footer)
+            self.assertTrue(more)
+            self.assertEqual([r[:2] for r in refs], [("fdn", "78")])
+
     def test_second_illustration_on_a_single_side_uses_front_reference_pictures(self):
         self.rows[-1]["illustration_id_front_alt"] = "second-art"
         art = {"set": "fdn", "collector_number": "5", "face": 1, "illustration_id": "second-art"}
@@ -100,12 +112,17 @@ class TestPrintingReviewApi(CollectionEditTestCase):
         super().setUp()
         self.enterContext(patch.object(review, "available", return_value=True))
         self.enterContext(patch.object(review.scan_visual, "identify", return_value=None))
-        self.footer = self.enterContext(patch.object(review.scan_printing_footer, "evidence", return_value=[]))
+        self.footer = self.enterContext(patch.object(review.scan_printing_footer, "evidence", return_value={}))
         self.refs = self.enterContext(patch.object(review, "_references", return_value=([("fdn", "227", Path("ref.jpg"))], True, False)))
         self.rank = self.enterContext(patch.object(review.scan_printing_match, "rank", return_value=([("fdn", "227")], 1)))
 
     def compare(self, profile="matt", **data):
         return self.call(scan_printings.compare, profile, **{"space": "home", "name": "Llanowar Elves", "photo": PHOTO, **data})
+
+    def use_printings(self, rows):
+        index = {(p["set"], p["collector_number"]): p for p in rows}
+        self.enterContext(patch.object(cards, "named_printing_keys", return_value=list(index)))
+        self.enterContext(patch.object(cards, "printing", side_effect=lambda s, n: index[(s, n)]))
 
     def test_a_playable_reversible_card_keeps_its_back_face_for_review(self):
         art = {"name": "Ghalta, Primal Hunger", "layout": "reversible_card", "face": 1,
@@ -129,15 +146,16 @@ class TestPrintingReviewApi(CollectionEditTestCase):
         self.assertEqual(self.writes, [])
 
     def test_conflicting_image_and_footer_stay_separate_choices(self):
-        self.footer.return_value = [("m19", "314")]
+        self.footer.return_value = {"set": "m19", "number": "314"}
         result = self.compare(corners=CORNERS)
         self.assertEqual([(p["set"], p["footer_match"], p["image_match"]) for p in result["proposals"]],
                          [("m19", True, False), ("fdn", False, True)])
         self.assertIn("different printings", result["message"])
+        self.assertEqual(result["matched_footer"], {"set": "m19", "number": "314"})
         self.assertTrue(all(p["how"] == "printing comparison" and p["finish"] == "" for p in result["proposals"]))
 
     def test_cold_offline_still_offers_the_rectified_collector_text(self):
-        self.footer.return_value = [("fdn", "227")]
+        self.footer.return_value = {"set": "fdn", "number": "227"}
         self.refs.return_value = ([], False, True)
         result = self.compare(corners=CORNERS)
         self.assertEqual(result["compared"], 0)
@@ -148,6 +166,51 @@ class TestPrintingReviewApi(CollectionEditTestCase):
         self.assertTrue(result["references_unavailable"])
         self.assertFalse(result["more_references"])
         self.rank.assert_not_called()
+
+    def test_partial_footer_offers_original_and_list_editions_even_without_reference_images(self):
+        original = {"name": "Test Card", "set": "fdn", "collector_number": "007a"}
+        sibling = dict(original, set="plst", collector_number="FDN-007a")
+        other = dict(original, set="blc", collector_number="22")
+        self.refs.return_value = ([], False, True)
+        self.use_printings([other, original, sibling])
+        for fields in ({"set": "fdn"}, {"number": "7a"}, {"set": "fdn", "number": "7a"}):
+            with self.subTest(fields=fields):
+                self.footer.return_value = fields
+                answer = review.review(b"fixture", "Test Card", CORNERS)
+                result = answer["proposals"]
+                self.assertEqual(answer["matched_footer"], fields)
+                self.assertEqual([p["set"] for p in result], ["fdn", "plst"])
+                self.assertTrue(all(p["footer_match"] == (len(fields) == 2) for p in result))
+                self.assertTrue(all(p.get("footer_part") == (next(iter(fields)) if len(fields) == 1 else None)
+                                    for p in result))
+                self.assertTrue(all(p["finish"] == "" and p["how"] == "printing comparison" for p in result))
+        self.footer.return_value = {"set": "fdn", "number": "22"}
+        answer = review.review(b"fixture", "Test Card", CORNERS)
+        self.assertEqual(answer["proposals"], [])
+        self.assertNotIn("matched_footer", answer)
+
+    def test_broad_partial_clue_keeps_a_conflicting_image_choice_in_the_shortlist(self):
+        paper = [{"name": "Test Card", "set": "fdn", "collector_number": str(i)} for i in range(18)]
+        paper.append(dict(paper[0], set="blc"))
+        self.footer.return_value = {"set": "fdn"}
+        self.rank.return_value = ([("blc", "0"), *(("fdn", str(i)) for i in range(13))], 14)
+        self.use_printings(paper)
+        result = review.review(b"fixture", "Test Card", CORNERS)
+        self.assertEqual(len(result["proposals"]), review.MAX_CHOICES)
+        self.assertIn("Read set code FDN", result["message"])
+        self.assertIn("different printings", result["message"])
+        alternative = next(p for p in result["proposals"] if p["set"] == "blc")
+        self.assertTrue(alternative["image_match"])
+        self.assertFalse(alternative["footer_match"])
+        self.assertNotIn("footer_part", alternative)
+
+    def test_collector_number_can_find_a_same_name_rules_variant(self):
+        self.footer.return_value = {"number": "49d"}
+        self.rank.return_value = ([], 0)
+        result = self.compare(name="Very Cryptic Command", corners=CORNERS)
+        p, = result["proposals"]
+        self.assertEqual((p["set"], p["collector_number"], p["footer_part"]), ("ust", "49d", "number"))
+        self.assertEqual(result["matched_footer"], {"number": "49d"})
 
     def test_permissions_checked_before_photo_model_or_catalogue(self):
         with self.as_("user1"):

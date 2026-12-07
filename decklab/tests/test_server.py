@@ -1020,6 +1020,10 @@ class WriteTests(ServerTestCase):
         exact = self.get_json("/api/cards/printings?name=Llanowar%20Elves&set=PDmu&number=1%E2%98%85")
         self.assertEqual([(row["set"], row["number"], row["finish"]) for row in exact["printings"]],
                          [("pdmu", "1★", "foil")])
+        filtered = self.get_json("/api/cards/printings?name=Llanowar%20Elves&q=PDmu%20%23001%E2%98%85")
+        self.assertEqual(filtered["printings"], exact["printings"])
+        physical = self.get_json("/api/cards/printings?name=Llanowar%20Elves&q=wc00&scope=collection")
+        self.assertEqual({p["set"] for p in physical["printings"]}, {"wc00"})
         self.assertError("/api/cards/printings?name=Llanowar%20Elves&set=fdn", 400)
         self.assertError("/api/cards/printings?name=Nonsense%20Card", 404)
         self.assertError("/api/cards/printings?name=x&extra=1", 400)

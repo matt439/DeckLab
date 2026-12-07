@@ -399,7 +399,8 @@ async function checkHandsFreeReview(review, page, scan, profile) {
       assert.equal(comparisons.length, 0, 'An artwork suggestion needs its name confirmed before comparing editions');
       await reviewFirstCopy();
       await reviewCard.getByRole('button', {name: /Suggested by artwork/}).first().click();
-      await reviewCard.getByRole('button', {name: /Printing details look similar/i}).first().click();
+      const match = reviewCard.locator('.col-scan-photo-edition').filter({hasText: 'Printing details look similar'});
+      await match.getByRole('button', {name: 'FDN 227 Non-foil', exact: true}).click();
       await reviewCard.waitFor({state: 'hidden'});
       assert.doesNotMatch(await trayButton.innerText(), /1 to check/i);
       await checkInView(status);
@@ -425,7 +426,8 @@ async function checkHandsFreeReview(review, page, scan, profile) {
         document.activeElement.outerHTML.slice(0, 240)), 'review', 'Stopping with a pending decision should focus the review');
       const copies = scan.getByRole('spinbutton', {name: 'Copies of Llanowar Elves', exact: true});
       assert.equal(await copies.inputValue(), '3', 'A suggested edition should still await confirmation');
-      await entry.getByRole('button', {name: /Printing details look similar/i}).first().click();
+      const match = entry.locator('.col-scan-photo-edition').filter({hasText: 'Printing details look similar'});
+      await match.getByRole('button', {name: 'FDN 227 Non-foil', exact: true}).click();
       assert.equal(await copies.inputValue(), '4');
     }
     assert.equal(comparisons.length, 1, 'Compare the uncertain copy once automatically');

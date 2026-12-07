@@ -505,6 +505,16 @@ dialog.viewer.show-text[open] {
   .pp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .pp > .actions { margin-bottom: var(--s-3); }
+.pp > form.actions input { flex: 1 1 8em; min-width: 0; }
+@media (max-width: 599px) and (max-height: 650px) {
+  .pp-matches { grid-template-columns: minmax(0, 1fr); }
+  .pp-matches .card-tile-open {
+    display: grid; grid-template-columns: 68px minmax(0, 1fr);
+    align-items: end; gap: var(--s-1) var(--s-3);
+  }
+  .pp-matches .card-tile-pic { grid-row: span 2; }
+  .pp-matches .card-tile-meta { align-self: start; white-space: normal; }
+}
 .pp-finishes { display: flex; flex-wrap: wrap; gap: var(--s-1); width: 100%; }
 .pp-finishes .btn { padding: 0 var(--s-2); font-size: var(--fs-sm); }
 /* The chosen finish: the toggle chip's on look (components.css .filter-chip). */

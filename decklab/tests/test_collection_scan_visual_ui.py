@@ -175,6 +175,29 @@ class ScanVisualUiTests(unittest.TestCase):
           same(ctx.pending.map(p => [p.set,p.finish,p.quantity]), [['c17','foil',1]]);
         """)
 
+    def test_ranked_photo_matches_show_three_editions_and_keep_later_matches_selectable(self):
+        self.run_js("""
+          const ctx = intake();
+          const editions = Array.from({length:8}, (_, i) => ({...printed, collector_number:String(200 + i),
+            footer_part:i === 0 ? 'set' : i === 1 ? 'number' : undefined, image_match:true}));
+          apiWrite = async path => path.endsWith('/printings') ? {...ranked, proposals:editions} : nameRead;
+          await shoot(ctx);
+          const panel = ctx.result.querySelector('.col-scan-compare-photo');
+          assert(panel.textContent.includes('Set code matches'));
+          assert(panel.textContent.includes('Collector number matches'));
+          assert(!panel.textContent.includes('Collector text matches'));
+          assert(panel.textContent.includes('C17 202') && !panel.textContent.includes('C17 203'));
+          const more = panel.querySelector('details');
+          assert.equal(more.querySelector('summary').textContent, 'Show 5 more photo matches');
+          more.open = true; more.fire('toggle');
+          same(ctx.pending, []);
+          const last = more.querySelectorAll('.col-scan-pick').find(b =>
+            b.textContent.includes('C17 207') && b.textContent.includes('Foil'));
+          assert(last); last.click();
+          same(ctx.pending.map(p => [p.set,p.collector_number,p.finish,p.quantity]), [['c17','207','foil',1]]);
+          same(ctx.unsure, []);
+        """)
+
     def test_failed_batch_reuses_the_saved_photos_and_replaces_each_check_once(self):
         self.run_js("""
           const ctx = audit('deck'), uploads = [];

@@ -256,6 +256,12 @@ dialog.sheet.card-scan-sheet {
 .col-scan-card-review .col-scan-pick {
   width: 100%; justify-content: start; border-color: var(--btn-border); color: var(--ink);
 }
+.col-scan-photo-edition {
+  display: flex; align-items: start; gap: var(--s-2); margin-block: var(--s-2);
+  overflow-wrap: anywhere;
+}
+.col-scan-photo-edition > img { flex: none; width: 3.5rem; height: auto; border-radius: var(--r-sm); }
+.col-scan-photo-edition .col-scan-pick { width: auto; }
 .col-scan-source-photo { max-width: 100%; }
 .col-scan-photo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .col-scan-photo-actions > details[open] { flex-basis: 100%; }

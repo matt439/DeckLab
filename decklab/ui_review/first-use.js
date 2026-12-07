@@ -266,12 +266,15 @@ run('first-use', async review => {
             assert(await files.evaluate(input=>input.multiple && input.accept==='image/*'));
             await batch.click();
             await page.route('**/api/printings?*', route=>route.fulfill({status:200,json:{
-              name:'Llanowar Elves',printings:Array.from({length:10},(_,index)=>({set:'fdn',
-                collector_number:String(218+index),set_name:'Foundations',finishes:['nonfoil']}))}}));
+              name:'Llanowar Elves',printings:Array.from({length:21},(_,index)=>({set:'fdn',
+                collector_number:String(207+index),set_name:'Foundations',finishes:['nonfoil']}))}}));
             await sheet.getByPlaceholder("The card's exact name").fill('Llanowar Elves');
             await sheet.getByRole('button',{name:'Find its printings',exact:true}).click();
-            await sheet.getByText('Other printings…',{exact:true}).click();
-            await sheet.getByRole('button',{name:'Llanowar Elves (FDN 227) · Foundations',exact:true}).click();
+            await sheet.getByRole('button',{name:'Search all printings',exact:true}).click();
+            const picker = page.locator('dialog[open]').last();
+            await picker.getByRole('searchbox',{name:'Set and collector number'}).fill('0227');
+            await picker.getByRole('button',{name:/^FDN 227\b.*Foundations, Nonfoil/i}).click();
+            await sheet.getByRole('button',{name:'Review 1 card',exact:true}).waitFor();
             const download=page.waitForEvent('download');
             assert(!await sheet.getByRole('button',{name:'Download pending batch',exact:true}).isVisible());
             await batch.click();
@@ -279,8 +282,7 @@ run('first-use', async review => {
             const file=await download;
             assert(file.suggestedFilename().startsWith('pending-collection-'));
             const savedText=await fs.readFile(await file.path(),'utf8');
-            assert(savedText.includes('Llanowar Elves'));
-            assert(savedText.includes('fdn'));
+            assert.match(savedText, /^Llanowar Elves,fdn,227,nonfoil,1,/m);
             assert(!savedText.includes('data:image'));
             assert.equal(await file.failure(),null);
             assert((await sheet.innerText()).includes('Nothing was added now'));

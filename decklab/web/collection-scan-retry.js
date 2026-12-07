@@ -317,8 +317,8 @@ async function colScanOpenCameraReview(ctx, entry = null) {
   } else {
     const options = entry.needsFinish ? entry.proposals.filter(colScanStrong) : entry.proposals;
     const compare = !ctx.nameOnly && colScanCompareChoices(ctx, entry, name);
-    if (compare) ctx.result.append(compare);
-    if (options.length) ctx.result.append(colScanChoices(ctx, options, false, entry.proposals, entry));
+    if (options.length) ctx.result.append(...colScanReviewChoices(ctx, options, false, entry.proposals, entry, "", compare ? [compare] : []));
+    else if (compare) ctx.result.append(compare);
   }
   const retry = colScanRetryControls(ctx, entry);
   if (retry) {

@@ -145,8 +145,9 @@ async function colScanOther(ctx, card, trigger) {
   ctx.picking = true;
   let picker, picked;
   try {
-    picked = await pickPrinting(card.name, { title: `${card.name}: printing`, exact: true, wakeHop: false,
+    picked = await pickPrinting(card.name, { title: `${card.name}: printing`, exact: true, wakeHop: false, collectionPrintings: true,
       current: { set: card.set, number: card.collector_number, finish: card.finish },
+      preferredFinish: card.finish,
       onOpen: (sheet) => { picker = sheet; colSheets.add(sheet); } });
   } finally {
     ctx.picking = false;
@@ -265,6 +266,33 @@ function colScanStrong(printing) {
   return printing?.how === "name and number" || printing?.how === "art and number";
 }
 
+function colScanFooterFilter(ctx, entry, name) {
+  const first = entry?.footer?.name === name ? entry.footer : {};
+  const frame = ctx.reviewPhotos?.get(entry);
+  const later = frame?.name === name ? frame.answer?.matched_footer : null;
+  const number = value => String(value || "").toLowerCase().replace(/^0+(?=\d)/, "");
+  if ((first.set && later?.set && first.set.toLowerCase() !== later.set.toLowerCase()) ||
+      (first.number && later?.number && number(first.number) !== number(later.number))) return "";
+  return [(first.set || later?.set)?.toUpperCase(), first.number || later?.number].filter(Boolean).join(" ");
+}
+
+/** Rank partial text only among printings of the same card. It cannot establish the printing. */
+function colScanRankFooter(printings, footer) {
+  if (!footer?.name || !(footer.set || footer.number) ||
+      !printings.every(p => p.set && (p.canonical_name || p.name) === footer.name)) return printings;
+  const number = value => String(value || "").toLowerCase().replace(/^0+(?=\d)/, "");
+  function rank(p) {
+    if (colScanStrong(p)) return 0;
+    const setMatch = footer.set && p.set.toLowerCase() === footer.set.toLowerCase();
+    const numberMatch = footer.number && number(p.collector_number) === number(footer.number);
+    if (setMatch && numberMatch) return 1;
+    if (p.similar_art) return 2;
+    if (setMatch || numberMatch) return 3;
+    return 4;
+  }
+  return [...printings].sort((a, b) => rank(a) - rank(b));
+}
+
 /** Put this section's recorded editions within reach when reading a name did not settle its printing. */
 function colSectionPrintingChoices(ctx, printings, name) {
   if (ctx.audit?.mode !== "section" || !name) return printings;
@@ -381,7 +409,9 @@ function colScanCorrectName(ctx, card, proposal, source, printings, retry = null
       let picker, picked;
       try {
         const observed = currentPrinting();
-        picked = await pickPrinting(card.name, {title: "Printing of this " + card.name, exact: true, wakeHop: false,
+        picked = await pickPrinting(card.name, {title: "Printing of this " + card.name, exact: true, wakeHop: false, collectionPrintings: true,
+          initialFilter: colScanFooterFilter(ctx, retry, card.name),
+          preferredFinish: observed?.finish || (retry?.footer?.foil ? "foil" : ""),
           current: observed && {set: observed.set, number: observed.collector_number, finish: observed.finish},
           onOpen: sheet => { picker = sheet; colSheets.add(sheet); }});
       } finally {
@@ -469,68 +499,127 @@ function countDeckScanPrinting(card, printing, change) {
   }
 }
 
-/** Buttons for printings: each adds its card (replacing the one just added, when instead), with choices (the
- * printings offered, these by default) as its pending row's printing choices. */
-function colScanChoices(ctx, printings, instead, choices = printings, unsure = null, source = "") {
+/** Apply a shortcut or catalogue selection to precisely the physical copy being reviewed. */
+function colScanSelect(ctx, instead, choices, unsure, source) {
   const seq = ctx.seq, replaced = ctx.last;
   const originalFinish = replaced?.finish;
+  return (p, control) => {
+    if (!colScanControlHere(ctx, control) || (unsure ? !ctx.unsure.includes(unsure) : seq !== ctx.seq)) return;
+    const focused = document.activeElement === control;
+    if (!ctx.nameOnly && p.how === "illustration") {
+      if (!unsure) return;
+      ctx.resolving = unsure;
+      ctx.name.value = p.name;
+      findScanName(ctx, control, true);
+      return;
+    }
+    let replacement = instead ? replaced : null;
+    if (replacement && ctx.audit?.mode === "section" && source) {
+      replacement = ctx.pending.find(row => ctx.storageCaptures?.get(row)?.has(source));
+      if (!replacement) return;
+    }
+    if (replacement && ((ctx.last !== replaced && ctx.last !== replacement) || !ctx.pending.includes(replacement))) return;
+    const current = unsure ? ctx.currentUnsure === unsure : true;
+    const picked = replacement && ctx.audit?.mode === "section" && replacement.finish !== originalFinish &&
+      !p.explicitFinish && p.finishes?.includes(replacement.finish) ? {...p, finish: replacement.finish, explicitFinish: true} : p;
+    const captureSource = unsure?.source || source || (ctx.nameOnly && unsure ? `Photo ${unsure.id}` : "");
+    const selected = addScanCard(ctx, picked, choices, replacement, captureSource);
+    if (!selected) return;
+    if (current) {ctx.last = selected; clear(ctx.result);}
+    if (unsure) {
+      ctx.unsure.splice(ctx.unsure.indexOf(unsure), 1);
+      if (ctx.currentUnsure === unsure) ctx.currentUnsure = null;
+      if (ctx.resolving === unsure) ctx.resolving = null;
+      if (ctx.nameOnly) {
+        const evidence = unsure.footer?.name === selected.name ? unsure.footer : null;
+        const retry = colScanTrackCopy(ctx, selected, p.printingSuggestion, captureSource, evidence);
+        colScanHoldPhoto(ctx, retry, null, null, unsure);
+        if (current) {
+          ctx.result.append(colScanCorrectName(ctx, selected, p, captureSource, [], retry));
+          colScanShowLiveRetry(ctx, retry);
+        }
+        drawScanPending(ctx);
+      } else colScanClearPhoto(ctx, unsure);
+      drawScanUnsure(ctx); drawScanFoot(ctx);
+    }
+    const label = colScanLabel(selected, ctx.audit?.mode);
+    colScanSay(ctx, "info", `${ctx.audit ? "Counted" : "Added"} ${label}.`);
+    const printing = p.printingSuggestion;
+    if (ctx.nameOnly && !printing?.finish) {
+      const check = printing ? colPrinting(printing) + " · Choose the finish." : "Choose the printing and finish.";
+      ctx.feedback?.result("partial", "Counted " + label + " · " + check, captureSource, selected);
+    } else {
+      ctx.feedback?.result(ctx.audit ? "confirmed" : "added", label, captureSource, selected,
+        ctx.nameOnly ? printing : selected);
+    }
+    if (ctx.cameraReview?.entry === unsure) colScanLeaveCameraReview(ctx);
+    else if (focused) (unsure && ctx.unsure.length ? ctx.checks : ctx.name).focus();
+  };
+}
+
+function colScanChoices(ctx, printings, instead, choices = printings, unsure = null, source = "") {
+  const select = colScanSelect(ctx, instead, choices, unsure, source);
   const options = sectionScanChoices(ctx, printings);
   const group = el("div", { class: "col-scan-choices", role: "group", "aria-label": ctx.nameOnly ? "Card names" : "Printings" }, options.map((p) =>
-    el("button", { type: "button", class: "btn btn-quiet col-scan-pick", onclick: event => {
-      if (!colScanControlHere(ctx, event.currentTarget) || (unsure ? !ctx.unsure.includes(unsure) : seq !== ctx.seq)) return;
-      const focused = document.activeElement === event.currentTarget;
-      if (!ctx.nameOnly && p.how === "illustration") {
-        if (!unsure) return;
-        ctx.resolving = unsure;
-        ctx.name.value = p.name;
-        findScanName(ctx, event.currentTarget, true);
-        return;
-      }
-      let replacement = instead ? replaced : null;
-      if (replacement && ctx.audit?.mode === "section" && source) {
-        replacement = ctx.pending.find(row => ctx.storageCaptures?.get(row)?.has(source));
-        if (!replacement) return;
-      }
-      if (replacement && ((ctx.last !== replaced && ctx.last !== replacement) || !ctx.pending.includes(replacement))) return;
-      const current = unsure ? ctx.currentUnsure === unsure : true;
-      const picked = replacement && ctx.audit?.mode === "section" && replacement.finish !== originalFinish &&
-        !p.explicitFinish && p.finishes?.includes(replacement.finish) ? {...p, finish: replacement.finish, explicitFinish: true} : p;
-      const captureSource = unsure?.source || source || (ctx.nameOnly && unsure ? `Photo ${unsure.id}` : "");
-      const selected = addScanCard(ctx, picked, choices, replacement, captureSource);
-      if (!selected) return;
-      if (current) {ctx.last = selected; clear(ctx.result);}
-      if (unsure) {
-        ctx.unsure.splice(ctx.unsure.indexOf(unsure), 1);
-        if (ctx.currentUnsure === unsure) ctx.currentUnsure = null;
-        if (ctx.resolving === unsure) ctx.resolving = null;
-        if (ctx.nameOnly) {
-          const evidence = unsure.footer?.name === selected.name ? unsure.footer : null;
-          const retry = colScanTrackCopy(ctx, selected, p.printingSuggestion, captureSource, evidence);
-          colScanHoldPhoto(ctx, retry, null, null, unsure);
-          if (current) {
-            ctx.result.append(colScanCorrectName(ctx, selected, p, captureSource, [], retry));
-            colScanShowLiveRetry(ctx, retry);
-          }
-          drawScanPending(ctx);
-        } else colScanClearPhoto(ctx, unsure);
-        drawScanUnsure(ctx); drawScanFoot(ctx);
-      }
-      const label = colScanLabel(selected, ctx.audit?.mode);
-      colScanSay(ctx, "info", `${ctx.audit ? "Counted" : "Added"} ${label}.`);
-      const printing = p.printingSuggestion;
-      if (ctx.nameOnly && !printing?.finish) {
-        const check = printing ? colPrinting(printing) + " · Choose the finish." : "Choose the printing and finish.";
-        ctx.feedback?.result("partial", "Counted " + label + " · " + check, captureSource, selected);
-      } else {
-        ctx.feedback?.result(ctx.audit ? "confirmed" : "added", label, captureSource, selected,
-          ctx.nameOnly ? printing : selected);
-      }
-      if (ctx.cameraReview?.entry === unsure) colScanLeaveCameraReview(ctx);
-      else if (focused) (unsure && ctx.unsure.length ? ctx.checks : ctx.name).focus();
-    } }, colScanCandidateImage(p), el("span", {}, [colScanLabel(p, ctx.audit?.mode), p.set_name, p.owned ? `${num(p.owned)} listed` : "",
+    el("button", { type: "button", class: "btn btn-quiet col-scan-pick", onclick: event => select(p, event.currentTarget) }, colScanCandidateImage(p), el("span", {}, [colScanLabel(p, ctx.audit?.mode), p.set_name, p.owned ? `${num(p.owned)} listed` : "",
       p.how === "illustration" ? "Suggested by artwork" : "", p.similar_art ? "Similar art · check set and number" : "",
       p.expectedHere ? "Recorded in this section" : "", colScanComparisonEvidence(p)]
       .filter(Boolean).join(" · ")))));
   if (ctx.reviewPhotos?.has(unsure) && !ctx.nameOnly) colScanHideRankedDuplicates(ctx, group, unsure, options);
   return group;
+}
+
+/** A short, directly selectable list, with the complete catalogue reachable before the first edition. */
+function colScanReviewChoices(ctx, printings, instead, choices, unsure, source = "", before = []) {
+  const draw = rows => colScanChoices(ctx, rows, instead, choices, unsure, source);
+  const name = printings[0]?.canonical_name || printings[0]?.name;
+  const oneCard = !ctx.nameOnly && name && printings.every(p => p.set && (p.canonical_name || p.name) === name);
+  if (!oneCard) {
+    const visible = [...before, draw(printings.slice(0, COL_SCAN_CHOICES))];
+    if (printings.length > COL_SCAN_CHOICES) visible.push(otherScanPrintings(() => draw(printings.slice(COL_SCAN_CHOICES)),
+      ctx.nameOnly ? "Other card names…" : "Other printings…"));
+    return visible;
+  }
+  const editions = new Set(printings.map(p => p.set + " " + p.collector_number));
+  if (editions.size <= COL_SCAN_VISIBLE_EDITIONS && unsure?.footer?.name !== name) return [...before, draw(printings)];
+  const first = new Set([...editions].slice(0, COL_SCAN_VISIBLE_EDITIONS));
+  const select = colScanSelect(ctx, instead, choices, unsure, source);
+  const unlisted = ctx.audit?.unlisted;
+  const eligible = row => !unlisted || (!unlisted.excluded.has(name) &&
+    !unlisted.listed.has(colKey({set: row.set, collector_number: row.number, finish: row.finish})));
+  const search = el("button", {type: "button", class: "btn col-scan-search-printings", text: "Search all printings", "aria-haspopup": "dialog",
+    onclick: async () => {
+      if (!colScanControlHere(ctx, search)) return;
+      if (!ctx.cameraReview?.panel) ctx.live?.stop();
+      const section = ctx.audit?.mode === "section";
+      const recorded = instead && (section && source ?
+        ctx.pending.find(row => ctx.storageCaptures?.get(row)?.has(source)) : ctx.last);
+      const stackFinish = section ? unsure?.stackFinish ?? ctx.stackFinish?.value : ctx.defaults?.finish;
+      const foil = unsure?.foil || unsure?.footer?.foil ? "foil" : "";
+      ctx.picking = true;
+      let picker, picked;
+      try {
+        picked = await pickPrinting(name, {title: "Printings of " + name, exact: true, wakeHop: false, collectionPrintings: true,
+          initialFilter: colScanFooterFilter(ctx, unsure, name), allowFinish: eligible,
+          preferredFinish: recorded?.finish || (section ? foil || stackFinish : stackFinish || foil),
+          fallbackFinish: section ? stackFinish : foil,
+          onOpen: sheet => { picker = sheet; colSheets.add(sheet); }});
+      } finally {
+        ctx.picking = false;
+        if (picker) colSheets.delete(picker);
+      }
+      if (!colScanControlHere(ctx, search)) return;
+      if (!picked?.set || !picked.number || !Object.hasOwn(COL_FINISH_WORDS, picked.finish) || !eligible(picked)) {
+        search.focus({preventScroll: true}); return;
+      }
+      const original = choices.find(p => p.set === picked.set && p.collector_number === picked.number);
+      select({...original, name: original?.name || name, canonical_name: name, set: picked.set,
+        collector_number: picked.number, set_name: picked.set_name || original?.set_name || "",
+        finishes: picked.finish_choices, finish: picked.finish, explicitFinish: true, owned: picked.owned || 0,
+        language: original?.language || unsure?.language || printings[0].language || ""}, search);
+    }});
+  const visible = [search, ...before, draw(printings.filter(p => first.has(p.set + " " + p.collector_number)))];
+  if (editions.size > first.size) visible.push(otherScanPrintings(() =>
+    draw(printings.filter(p => !first.has(p.set + " " + p.collector_number)))));
+  return visible;
 }

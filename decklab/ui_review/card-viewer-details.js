@@ -95,6 +95,11 @@ async function exactPrintingFromShortlist(review, page, result) {
   await editor.getByRole('button', {name: 'Bigger pictures…', exact: true}).click();
   const picker = page.getByRole('dialog', {name: 'Llanowar Elves: printing', exact: true});
   const search = picker.getByRole('searchbox', {name: 'Set and collector number', exact: true});
+  await search.fill('Foundations');
+  const finishes = picker.getByRole('group', {name: /^Finish of FDN 227/});
+  await finishes.waitFor();
+  assert(await search.evaluate(node => node === document.activeElement));
+  assert.equal(await picker.getByRole('button', {name: /^SFT 1,/}).count(), 0);
   await search.fill('FDN #227');
   const found = page.waitForResponse(response => {
     const url = new URL(response.url());
@@ -107,7 +112,6 @@ async function exactPrintingFromShortlist(review, page, result) {
   const exact = await response.json();
   assert.deepEqual(exact.printings.map(row => [row.set, row.number, row.finish]).sort(),
     [['fdn', '227', 'foil'], ['fdn', '227', 'nonfoil']]);
-  const finishes = picker.getByRole('group', {name: /^Finish of FDN 227/});
   await finishes.getByRole('button', {name: 'Foil', exact: true}).waitFor();
   result.png = 'find-outside-printing-shortlist.png';
   await page.screenshot({path: path.join(review.out, result.png), animations: 'disabled'});

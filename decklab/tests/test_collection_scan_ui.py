@@ -193,18 +193,109 @@ class CollectionScanUiTests(unittest.TestCase):
           assert([...colSheets].at(-1).body.textContent.includes('Llanowar Elves (FDN 227)'));
         """)
 
-    def test_manual_lookup_can_pick_the_tenth_printing_first(self):
+    def test_manual_lookup_offers_the_full_catalogue_before_its_shortlist(self):
         self.run_js("""
           const ctx = openScanSheet(draw());
-          api = async () => ({name:'Llanowar Elves', printings:Array.from({length:10}, (_,i) => ({
-            set:'fdn', set_name:'Foundations', collector_number:String(i+1), finishes:['nonfoil']}))});
+          ctx.defaults.finish = 'etched';
+          api = async () => ({name:'Llanowar Elves', printings:Array.from({length:20}, (_,i) => ({
+            set:'fdn', set_name:'Foundations', collector_number:String(i+1), finishes:['nonfoil','foil','etched']}))});
           ctx.name.value = 'Llanowar Elves'; await findScanName(ctx);
-          assert.equal(ctx.result.querySelectorAll('.col-scan-pick').length, 8);
-          const other = ctx.result.querySelector('details');
-          assert.equal(other.textContent,'Other printings…'); assert.equal(ctx.pending.length,0);
-          other.open = true; other.fire('toggle');
-          button(other, 'Llanowar Elves (FDN 10) · Foundations').click();
-          same(ctx.pending.map(c=>[c.set, c.collector_number, c.quantity]), [['fdn','10',1]]);
+          const choices = ctx.result.querySelectorAll('.col-scan-pick');
+          assert.equal(choices.length, 3);
+          const search = button(ctx.result, 'Search all printings');
+          const buttons = ctx.result.querySelectorAll('button');
+          assert(search && buttons.indexOf(search) < buttons.indexOf(choices[0]));
+          let result = null;
+          pickPrinting = async (name, opts) => {
+            assert.equal(name,'Llanowar Elves'); assert(opts.exact); assert(!opts.initialFilter);
+            assert.equal(opts.preferredFinish,'etched');
+            return result;
+          };
+          search.click(); await flush(); same(ctx.pending, []);
+          result = {set:'fdn', number:'20', finish:'foil', finish_choices:['nonfoil','foil','etched'], set_name:'Foundations'};
+          search.click(); await flush();
+          same(ctx.pending.map(c=>[c.set, c.collector_number, c.finish, c.quantity]), [['fdn','20','foil',1]]);
+        """)
+
+    def test_partial_number_surfaces_a_late_match_and_can_find_an_edition_outside_the_scan_suggestions(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw()), name = 'Llanowar Elves';
+          const proposals = Array.from({length:12}, (_,i) =>
+            proposal(name, 'fdn', String(i + 1), 'name', {finishes:['nonfoil','foil']}));
+          apiWrite = async () => ({ok:true, space:'home', read:{name, name_exact:true, numbers:['12']}, proposals});
+          await shoot(ctx);
+          same(ctx.pending, []); assert.equal(ctx.unsure.length, 1);
+          const choices = ctx.result.querySelectorAll('.col-scan-pick');
+          assert.equal(choices.length, 3);
+          assert(choices[0].textContent.includes('FDN 12'), choices[0].textContent);
+          pickPrinting = async (card, opts) => {
+            assert.equal(card,name); assert.equal(opts.initialFilter,'12'); assert(opts.exact);
+            return {set:'m19', number:'12', finish:'foil', finish_choices:['nonfoil','foil'], set_name:'Core Set 2019'};
+          };
+          button(ctx.result,'Search all printings').click(); await flush();
+          same(ctx.pending.map(c=>[c.name,c.set,c.collector_number,c.finish,c.quantity]), [[name,'m19','12','foil',1]]);
+          same(ctx.unsure, []);
+        """)
+
+    def test_corrected_name_does_not_inherit_the_old_names_printed_set(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw()), name = 'Llanowar Elves';
+          const prints = Array.from({length:16}, (_,i) => proposal(name,'fdn',String(i+1),'name',{finishes:['nonfoil']}));
+          // OCR can return only a few proposals even when the catalogue has many editions of this card.
+          drawScanResult(ctx,{ok:true,space:'home',read:{name,name_exact:true,sets:['FDN']},proposals:prints.slice(0,2)});
+          const queries = [];
+          pickPrinting = async (card, opts) => { queries.push([card, opts.initialFilter || '']); return null; };
+          button(ctx.result,'Search all printings').click(); await flush();
+          const corrected = 'Forest';
+          api = async () => ({name:corrected, printings:prints.map(p=>({...p, name:corrected}))});
+          ctx.name.value = corrected; await findScanName(ctx);
+          button(ctx.result,'Search all printings').click(); await flush();
+          same(queries,[[name,'FDN'],[corrected,'']]); same(ctx.pending, []);
+        """)
+
+    def test_opening_search_uses_the_set_read_by_the_later_photo_comparison(self):
+        self.run_js("""
+          const name = 'Sol Ring';
+          const ctx = openScanSheet(draw({scan:{available:true,printing_review:true}}));
+          let compare;
+          apiWrite = async path => {
+            if (path === '/api/collection/scan/printings') return new Promise(resolve => { compare = resolve; });
+            assert.equal(path,'/api/collection/scan');
+            return {ok:true,space:'home',read:{name,name_exact:true},proposals:[
+              proposal(name,'c17','222','name',{finishes:['nonfoil','foil']})]};
+          };
+          await shoot(ctx);
+          const search = button(ctx.result,'Search all printings'), filters = [];
+          pickPrinting = async (card, opts) => { assert.equal(card,name); filters.push(opts.initialFilter || ''); return null; };
+          search.click(); await flush();
+          compare({ok:true, space:'home', name, matched_footer:{set:'khc'}, proposals:[
+            proposal(name,'khc','104','visual',{footer_part:'set',finishes:['nonfoil','foil']})]});
+          await flush(); button(ctx.result,'Search all printings').click(); await flush();
+          same(filters,['','KHC']); same(ctx.pending, []); assert.equal(ctx.unsure.length,1);
+        """)
+
+    def test_full_catalogue_respects_unlisted_audit_finishes_and_a_retired_scan(self):
+        self.run_js("""
+          draw();
+          let current = true;
+          const name = 'Llanowar Elves';
+          const ctx = openStorageAuditUnlisted({space:'home',rows,excludedNames:[],current:()=>current,finish:()=>{}});
+          api = async () => ({name,printings:Array.from({length:18}, (_,i) => ({
+            set:'fdn', collector_number:String(220+i), finishes:['nonfoil','foil']}))});
+          ctx.name.value = name; await findScanName(ctx);
+          const search = button(ctx.result,'Search all printings');
+          let resolveChoice;
+          const selected = {set:'fdn',number:'227',finish:'foil',finish_choices:['foil']};
+          pickPrinting = (card, opts) => {
+            assert.equal(card,name); assert(opts.exact);
+            assert.equal(opts.allowFinish({...selected,finish:'nonfoil'}),false);
+            assert.equal(opts.allowFinish(selected),true);
+            return new Promise(resolve => {resolveChoice=resolve;});
+          };
+          search.click(); resolveChoice({...selected,finish:'nonfoil'}); await flush();
+          same(ctx.pending, []);
+          search.click(); current = false; resolveChoice(selected); await flush();
+          same(ctx.pending, []);
         """)
 
     def test_editing_the_manual_lookup_name_retires_its_reply_and_printing_choices(self):
@@ -497,6 +588,7 @@ class CollectionScanUiTests(unittest.TestCase):
           const asked = [];
           let answer = null;
           pickPrinting = async (name, opts) => { asked.push([name, opts.current, opts.exact, opts.wakeHop]);
+            assert.equal(opts.preferredFinish, opts.current.finish);
             const sheet = {closed: false}; opts.onOpen(sheet); assert(colSheets.has(sheet)); return answer; };
           button(ctx.list, 'Other printings…').click(); await flush();
           same(asked[0], ['Llanowar Elves', {set: 'fdn', number: '227', finish: 'nonfoil'}, true, false]);

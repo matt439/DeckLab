@@ -1,4 +1,5 @@
 """Compare a single scan against public printing references when the collector asks."""
+import re
 import time
 from collections import OrderedDict
 from urllib.error import HTTPError
@@ -42,6 +43,15 @@ def _skip_for_now(code, number, size):
         _missing_until.popitem(last=False)
 
 
+def _matches_footer(key, fields):
+    """The List reprints carry the source edition's set code and collector number."""
+    code, number = key
+    if code == "plst" and "-" in number:
+        code, number = number.lower().split("-", 1)
+    number = re.sub(r"^0+(?=\d)", "", number.lower())
+    return fields.get("set", code) == code and fields.get("number", number) == number
+
+
 def _references(printings, art, footer=()):
     # Split, flip and adventure cards can have two catalogue faces on one printed side.
     second = art.get("face") == 1
@@ -57,18 +67,18 @@ def _references(printings, art, footer=()):
     illustration_key = "illustration_id"
     if second:
         illustration_key = "illustration_id_back" if has_back else "illustration_id_front_alt"
-    numbered, matched, others = [], [], []
+    corroborated, numbered, matched, others = [], [], [], []
     for p in pictures:
         key = p["set"], p["collector_number"]
-        if key in footer:
-            numbered.append(p)
-            continue
         is_art = art.get("illustration_id") and p.get(illustration_key) == art["illustration_id"]
         representative = key == (art.get("set"), art.get("collector_number"))
-        (matched if is_art or representative else others).append(p)
-    selected = _sample(numbered, MAX_REFERENCES)
-    selected += _sample(matched, MAX_REFERENCES - len(selected))
-    selected += _sample(others, MAX_REFERENCES - len(selected))
+        if key in footer:
+            (corroborated if is_art or representative else numbered).append(p)
+        else:
+            (matched if is_art or representative else others).append(p)
+    selected = []
+    for group in (corroborated, numbered, matched, others):
+        selected += _sample(group, MAX_REFERENCES - len(selected))
 
     references, missing = [], []
     for p in selected:
@@ -123,21 +133,30 @@ def review(photo, name, corners=None):
     art = _face_hint(name, detection)
     if corners is None and detection:
         corners = detection["corners"]
-    paper = [p for p in cards.printings(name) if scan._paper(p)]
+    catalogue = (cards.printing(code, number) for code, number in cards.named_printing_keys(name))
+    paper = [p for p in catalogue if scan._paper(p)]
     by_key = {(p["set"], p["collector_number"]): p for p in paper}
-    footer = [key for key in scan_printing_footer.evidence(photo, name, corners) if key in by_key]
-    refs, more, offline = _references(paper, art, footer)
+    fields = scan_printing_footer.evidence(photo, paper, corners)
+    footer = [key for key in by_key if _matches_footer(key, fields)] if fields else []
+    refs, more, offline = _references(paper, art, set(footer))
     ranked, compared = scan_printing_match.rank(photo, refs, corners) if refs else ([], 0)
     # An unresolved List sibling stays a choice. Surface collector-text evidence even
     # when the matching reference is missing or other editions score higher visually.
-    order = list(dict.fromkeys([*(k for k in ranked if k in footer), *footer, *ranked]))
+    partial = next(iter(fields)) if len(fields) == 1 else None
+    # A broad partial clue must leave space for a conflicting first image match.
+    agreed = [k for k in ranked if k in footer]
+    leaders = (agreed or footer)[:1]
+    if partial:
+        leaders.extend(ranked[:1])
+    order = list(dict.fromkeys([*leaders, *agreed, *footer, *ranked]))
     choices = []
     for key in order[:MAX_CHOICES]:
         p = by_key[key]
         choices.append({"set": p["set"], "collector_number": p["collector_number"], "canonical_name": name,
                         "name": p["name"], "set_name": p.get("set_name") or p["set"].upper(),
                         "how": "printing comparison", "finish": "", "language": "",
-                        "footer_match": key in footer, "image_match": key in ranked})
+                        "footer_match": key in footer and not partial, "image_match": key in ranked,
+                        **({"footer_part": partial} if partial and key in footer else {})})
     total = len(paper)
     if choices:
         recommended = "Check the set symbol and collector text before choosing the printing."
@@ -146,6 +165,10 @@ def review(photo, name, corners=None):
     else:
         recommended = "No usable photo comparison. Choose a printing by eye or retake a clear whole-card photo."
     message = f"Compared {compared} of {total} paper printings. {recommended}"
+    if partial and footer:
+        field_name = "set code" if partial == "set" else "collector number"
+        count = len(footer)
+        message += f" Read {field_name} {fields[partial].upper()}, matching {count} {'printing' if count == 1 else 'printings'}."
     if ranked and footer and ranked[0] not in footer:
         message += " The leading image match and the collector text point to different printings."
     if offline:
@@ -153,4 +176,5 @@ def review(photo, name, corners=None):
     elif more:
         message += " Compare again to check more references."
     return {"name": name, "proposals": choices, "compared": compared, "total": total,
+            **({"matched_footer": fields} if footer else {}),
             "more_references": more, "references_unavailable": offline, "message": message}
