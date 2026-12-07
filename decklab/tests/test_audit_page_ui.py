@@ -105,6 +105,24 @@ class AuditPageTests(unittest.TestCase):
           assert(groups[0].contains(targetLink('#/collection?view=map&scan-section=red')));
         """)
 
+    def test_divider_matching_its_physical_row_stays_with_its_neighbours(self):
+        self.run_js("""
+          const sections = [
+            {...black, id:'artifacts', place:'Artifacts', label:'Artifacts', colour:'artifact'},
+            {...black, id:'blue', place:'Artifacts', label:'Blue spells', colour:'blue'},
+            {...black, id:'tokens', place:null, label:'Token cards', colour:null},
+            {...white, id:'first', container:'Binder', place:'Front', label:'Front', colour:null},
+            {...white, id:'last', container:'Binder', place:'Back', label:'Back', colour:null},
+          ];
+          api = async path => path === '/api/decks' ? {decks:[]} : {space:'home', can_audit:true, sections};
+          location.hash = '#/audit'; await showCardAudits(routeToken);
+          const groups = main.querySelectorAll('.audit-target-group');
+          same(groups.map(group => group.querySelector('h2').textContent),
+            ['Storage box · Artifacts', 'Storage box', 'Binder']);
+          same(groups.map(group => group.querySelectorAll('.audit-target-name').map(name => name.textContent)),
+            [['Artifacts', 'Blue spells'], ['Token cards'], ['Front', 'Back']]);
+        """)
+
     def test_targets_arriving_after_a_profile_switch_are_discarded(self):
         self.run_js("""
           location.hash = '#/audit';
@@ -143,6 +161,32 @@ class AuditPageTests(unittest.TestCase):
           assert(choices.fire('click', {target:link}).defaultPrevented);
         """)
 
+    def test_slow_pickers_announce_the_number_of_links_or_an_empty_result_after_retry(self):
+        self.run_js("""
+          location.hash = '#/audit';
+          const reads = new Map();
+          api = path => new Promise((resolve, reject) => reads.set(path, {resolve, reject}));
+          const pending = showCardAudits(routeToken);
+          const [decks, storage] = main.querySelectorAll('details');
+          decks.open = storage.open = true;
+          const [deckStatus, storageStatus] = main.querySelectorAll('.sr-only[role="status"]');
+          same([deckStatus.textContent, storageStatus.textContent], ['', '']);
+          assert(decks.contains(deckStatus) && storage.contains(storageStatus));
+          reads.get('/api/collection/storage-map').resolve({space:'home', can_audit:true, sections:[white, red, unknown]});
+          await flush();
+          assert.equal(storageStatus.textContent, '2 storage sections available to audit.');
+          assert.equal(deckStatus.textContent, '');
+          reads.get('/api/decks').reject(Error('Unavailable')); await pending;
+          button(decks, 'Try again').click();
+          assert(decks.textContent.includes('Loading deck box choices'));
+          reads.get('/api/decks').resolve({decks:[]}); await flush();
+          assert.equal(deckStatus.textContent, 'No built deck boxes are available to audit.');
+          assert(!deckStatus.classList.contains('sr-only'));
+          assert.equal(decks.textContent.split(deckStatus.textContent).length, 2);
+          assert.equal(storageStatus.textContent, '2 storage sections available to audit.');
+          assert(deckStatus.isConnected && storageStatus.isConnected);
+        """)
+
     def test_saved_differences_retry_is_visible_without_opening_a_picker(self):
         self.run_js("""
           as('user1', MAY.user1); location.hash = '#/audit';
@@ -165,8 +209,13 @@ class AuditPageTests(unittest.TestCase):
           assert.equal(deckReads, 1); assert.equal(storageReads, 2);
           const saved = main.querySelector('a[href="#/collection?view=map&review-section=white"]');
           assert(saved && !saved.closest('details') && saved.textContent.includes(white.label));
+          const completion = main.querySelectorAll('.sr-only[role="status"]').find(node => !node.closest('details'));
+          assert.equal(completion.textContent, '1 storage section available to audit.');
           const link = targetLink('#/collection?view=map&scan-section=white');
           assert(link.closest('details') && link.textContent.includes('Saved differences'));
+          const picker = link.closest('details');
+          picker.open = true; picker.fire('toggle');
+          assert(!completion.isConnected);
           assert(!main.querySelector('[role="alert"]'));
         """)
 

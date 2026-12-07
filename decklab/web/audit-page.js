@@ -18,6 +18,7 @@ function showCardAudits(token) {
   root.append(targets);
   const decks = audit && auditTargetPicker(targets, {
     task: "Check a deck box", icon: "decks", loading: "deck box choices",
+    count: n => plural(n, "deck box", "deck boxes"),
     empty: "No built deck boxes are available to audit.", path: "/api/decks",
     choices: data => (data.decks || []).filter(libBoxDeckScope).sort((a, b) => a.title.localeCompare(b.title))
       .map(deck => el("a", { class: "audit-target-link", href: boxCheckAddress(deck.id, true, true) },
@@ -25,6 +26,7 @@ function showCardAudits(token) {
   }, current);
   const storage = audit && auditTargetPicker(targets, {
     task: "Check a storage section", icon: "collection", loading: "storage sections and saved differences",
+    count: n => plural(n, "storage section"),
     empty: "No storage sections are available to audit.", path: colPath(COL_STORAGE_MAP_API, space),
     statusHost: savedDifferences,
     choices: data => auditStorageChoices(auditStorageSections(data, space), space),
@@ -56,49 +58,67 @@ function auditSectionName(row) {
 }
 
 function auditStorageChoices(sections, space) {
-  const groups = new Map();
-  for (const row of sections) {
-    if (row.auditable === false) continue;
-    const parts = [...new Set([row.container, row.place].filter(part => part && part !== row.label))];
-    const key = JSON.stringify(parts);
-    if (!groups.has(key)) groups.set(key, el("div", { class: "audit-target-group" },
-      parts.length ? el("h2", { text: parts.join(" · ") }) : null));
-    const count = storageMapCount(row.quantity), review = storageAuditNeedsReview(row.audit) && "Saved differences";
-    groups.get(key).append(el("a", { class: "audit-target-link", "data-colour": row.colour,
-      href: colHash(space, "map") + "&" + new URLSearchParams({ "scan-section": row.id }),
-      "aria-label": [auditSectionName(row), count, review].filter(Boolean).join(", ") },
-      el("span", { class: "col-map-swatch", "aria-hidden": true }),
-      el("span", { class: "audit-target-name" }, row.label,
-        review ? el("small", { class: "col-map-needs-review", text: review }) : null),
-      el("span", { class: "col-map-section-count", text: count })));
+  const groups = [];
+  for (const [container, rows] of storageMapGroup(sections.filter(row => row.auditable !== false))) {
+    // Undivided rows are the choices themselves and can share one box heading.
+    const divided = rows.some(row => row.colour || row.label !== (row.place || container));
+    const places = new Map();
+    for (const row of rows) {
+      const place = divided ? row.place : null;
+      if (!places.has(place)) {
+        const heading = divided || row.place || rows.length > 1 ? auditSectionName({ container, place }) : "";
+        const group = el("div", { class: "audit-target-group" }, heading ? el("h2", { text: heading }) : null);
+        places.set(place, group);
+        groups.push(group);
+      }
+      const count = storageMapCount(row.quantity), review = storageAuditNeedsReview(row.audit) && "Saved differences";
+      places.get(place).append(el("a", { class: "audit-target-link", "data-colour": row.colour,
+        href: colHash(space, "map") + "&" + new URLSearchParams({ "scan-section": row.id }),
+        "aria-label": [auditSectionName(row), count, review].filter(Boolean).join(", ") },
+        el("span", { class: "col-map-swatch", "aria-hidden": true }),
+        el("span", { class: "audit-target-name" }, row.label,
+          review ? el("small", { class: "col-map-needs-review", text: review }) : null),
+        el("span", { class: "col-map-section-count", text: count })));
+    }
   }
-  return [...groups.values()];
+  return groups;
 }
 
 async function auditTargetPicker(parent, spec, current) {
   const content = el("div", { class: "audit-choices", onclick: event => {
     if (!current()) event.preventDefault();
   } });
-  const status = spec.statusHost || content;
+  const status = el("div");
+  const completion = el("p", { class: "sr-only", role: "status" });
+  (spec.statusHost || content).append(status);
+  content.append(completion);
   const section = el("details", { class: "scan-task" },
     el("summary", {}, shellIcon(spec.icon), el("strong", { text: spec.task })), content);
   parent.append(section);
-  async function refresh() {
+  async function refresh(retry = false) {
     if (!current()) return;
-    clear(status).append(loadingBox(`Loading ${spec.loading}…`, { small: true }));
+    const loading = loadingBox(`Loading ${spec.loading}…`, { small: true });
+    clear(status).append(loading);
     let data;
     try {
       data = await api(spec.path);
     } catch (error) {
-      if (current()) clear(status).append(errorBox(`Couldn't load ${spec.loading}`, error, refresh, null));
+      if (current()) clear(status).append(errorBox(`Couldn't load ${spec.loading}`, error, () => refresh(true), null));
       return;
     }
     if (!current()) return;
     const choices = spec.choices(data);
-    clear(status);
     spec.followUp?.(data);
     if (data.message) content.append(el("p", { class: "box box-info", text: data.message }));
-    content.append(...(choices.length ? choices : [el("p", { text: spec.empty })]));
+    content.append(...choices);
+    completion.classList.toggle("sr-only", Boolean(choices.length));
+    completion.textContent = choices.length
+      ? `${spec.count(content.querySelectorAll(".audit-target-link").length)} available to audit.` : spec.empty;
+    if (retry && spec.statusHost && !section.open) {
+      loading.setAttribute("class", "sr-only");
+      loading.textContent = completion.textContent;
+      section.addEventListener("toggle", () => { if (section.open) loading.remove(); });
+    } else clear(status);
   }
   return refresh();
 }
