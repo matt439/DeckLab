@@ -57,7 +57,7 @@ def _lines(path):
     return scan._tsv_lines(tsv, min_conf=0)
 
 
-def evidence(photo, printings, corners):
+def evidence(photo, printings, corners, *, registry=None):
     """Unambiguous fields observed on this card. A missing field stays unknown."""
     if corners is None or not isinstance(photo, bytes) or not 0 < len(photo) <= MAX_IMAGE:
         return {}
@@ -72,7 +72,8 @@ def evidence(photo, printings, corners):
     if not lines:
         return {}
     from . import scan_set_model
-    registry = scan_set_model.catalogue()
+    if registry is None:
+        registry = scan_set_model.catalogue()
     codes = set()
     for p in printings:
         if "collector_number" in p:

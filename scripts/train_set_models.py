@@ -319,12 +319,12 @@ def run(task, args):
     device = torch.device(("cuda" if torch.cuda.is_available() else "cpu")
                           if args.device == "auto" else args.device)
     torch.manual_seed(args.seed)
-    print(f"Loading {task} archives on {device}", flush=True)
-    train = Split(args.data, task, "train")
-    val = Split(args.data, task, "validation", labels=train.labels)
     corpus = args.data / "dataset.json"
     generation = json.loads(corpus.read_text(encoding="utf-8"))
     catalogue_digest = generation.get("sources", {}).get("catalogue_registry_sha256")
+    if generation.get("no_mark_label") == ABSENT and not catalogue_digest:
+        raise ValueError("The scanner needs a paper catalogue for models with an absence class. "
+                         "Generate the dataset with --registry before training.")
     catalogue_bytes = b""
     if catalogue_digest:
         catalogue_bytes = (args.data / CATALOGUE).read_bytes()
@@ -333,6 +333,9 @@ def run(task, args):
         existing = args.out / CATALOGUE
         if existing.exists() and file_sha(existing) != catalogue_digest:
             raise ValueError("Choose a new output directory for a different paper catalogue")
+    print(f"Loading {task} archives on {device}", flush=True)
+    train = Split(args.data, task, "train")
+    val = Split(args.data, task, "validation", labels=train.labels)
     aliases = {}
     visible = set(train.labels) - SPECIAL
     if task == "symbol":

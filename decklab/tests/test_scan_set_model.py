@@ -79,6 +79,13 @@ class TestSetModel(unittest.TestCase):
         self.assertEqual(found, {("lea", "1"), ("leb", "1"), ("2ed", "1"), ("3ed", "1"),
                                  ("mb1", "3"), ("plst", "LEB-1")})
 
+    def test_unmarked_choices_follow_the_catalogues_absence_flag_for_inherited_marks(self):
+        paper = {("pfdn", "30s"): {}, ("h1r", "27"): {}}
+        registry = {code: {"symbol": {"status": "inherited", "can_be_absent": code == "pfdn"}}
+                    for code, _ in paper}
+        with patch.object(model, "catalogue", return_value=registry):
+            self.assertEqual(model.unmarked_printings(paper), [("pfdn", "30s")])
+
     def test_literal_code_shared_with_a_promo_retains_the_manual_choice(self):
         name = "Test Card"
         rows = {("fdn", "30"): {"set": "fdn", "collector_number": "30", "name": name},

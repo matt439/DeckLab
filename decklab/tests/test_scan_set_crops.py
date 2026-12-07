@@ -56,14 +56,19 @@ class SetCropTests(unittest.TestCase):
     def test_guide_filling_printed_border_can_correct_an_inset_outline(self):
         import numpy as np
 
-        full = ((0, 0), (1, 0), (1, 1), (0, 1))
-        inset = ((.045, .023), (.96, .038), (.959, .962), (.041, .972))
+        full = np.float32(((0, 0), (1, 0), (1, 1), (0, 1)))
+        inset = np.float32(((.045, .023), (.96, .038), (.959, .962), (.041, .972)))
         with card(printed_border=True) as original:
-            photo = encode(original)
-        correct = scan_set_crops.patches(photo, full)
-        measured = scan_set_crops.patches(photo, inset)
-        for task in ("code", "symbol"):
-            np.testing.assert_array_equal(measured[task], correct[task])
+            pixels = np.asarray(original)
+            for turns in range(4):
+                with self.subTest(turns=turns), Image.fromarray(np.rot90(pixels, turns)) as frame:
+                    photo = encode(frame)
+                    correct = scan_set_crops.patches(photo, full)
+                    measured = scan_set_crops.patches(photo, inset)
+                    for task in ("code", "symbol"):
+                        np.testing.assert_array_equal(measured[task], correct[task])
+                full = np.column_stack((full[:, 1], 1-full[:, 0]))
+                inset = np.column_stack((inset[:, 1], 1-inset[:, 0]))
 
     def test_real_margins_and_perspective_keep_the_detected_outline(self):
         import cv2 as cv

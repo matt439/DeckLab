@@ -84,6 +84,13 @@ class SetModelTransferTests(unittest.TestCase):
         self.assertFalse((self.root / "outside").exists())
         self.assertEqual(bundle.installed_directory(self.root), original)
 
+    def test_packing_an_active_revision_preserves_its_manifest(self):
+        bundle.pack(self.source, self.zip)
+        active = bundle.install(self.zip, root=self.root)
+        with self.assertRaisesRegex(ValueError, "separate"):
+            bundle.pack(active, active / bundle.MANIFEST)
+        self.assertEqual(bundle.installed_directory(self.root), active)
+
     def test_previous_archive_can_restore_a_prior_pair(self):
         bundle.pack(self.source, self.zip)
         old = bundle.install(self.zip, root=self.root)

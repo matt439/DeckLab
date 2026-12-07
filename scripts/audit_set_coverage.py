@@ -109,10 +109,13 @@ def coverage(registry, api, counts, flows, code_meta, symbol_meta, runtime_resul
     footer_labels, weak_codes, seen_codes = route_labels("code", models, sets, runtime_result, issues)
     glyph_labels, weak_symbols, seen_glyphs = route_labels("symbol", models, sets, runtime_result, issues)
     code_vocab, glyph_vocab = set(code_meta["labels"]), set(symbol_meta["labels"])
-    missing_words = sorted(sets.keys() - code_vocab)
+    printed_words = {word for row in sets.values() for word in row["footer"]["families"]}
+    missing_words = sorted((sets.keys() | printed_words) - code_vocab)
     if missing_words:
-        issues.append("Catalogue identifiers missing from the code vocabulary: " + ", ".join(missing_words))
-    catalog_icons = {r["label"] for r in registry.get("catalogue_icons", {}).values() if r.get("label")}
+        issues.append("Catalogue identifiers or printed words missing from the code vocabulary: " +
+                      ", ".join(missing_words))
+    catalog_icons = {r["label"] for table in ("catalogue_icons", "symbol_assets")
+                     for r in registry.get(table, {}).values() if r.get("label")}
     missing_icons = sorted(catalog_icons - glyph_vocab)
     if missing_icons:
         issues.append("Available catalogue icon shapes missing from the symbol vocabulary: " + ", ".join(missing_icons))

@@ -340,7 +340,7 @@ def _printing_shortlist(rows):
     return [row for row, key in zip(rows, keys) if key in admitted]
 
 
-def _printed_footer_keys(printing, collection):
+def _printed_footer_keys(printing, collection, registry):
     code, number = printing["set"], printing["collector_number"]
     yield code, cards.fold(printing.get("set_name") or code), number
     if collection and code == "plst":
@@ -349,11 +349,18 @@ def _printed_footer_keys(printing, collection):
         if dash and original_number:
             original = cards.printing(source, original_number) or {}
             yield source.lower(), cards.fold(original.get("set_name") or source), original_number
+    if collection and registry:
+        from decklab.lib import scan_set_model
+        words, visible_number = scan_set_model.footer_identity((code, number), registry)
+        for word in words:
+            yield word, cards.fold(registry.get(word, {}).get("name") or word), visible_number
 
 
 def _filter_printings(sources, terms, collection):
     """Recognize set codes and set names before interpreting a trailing collector number."""
-    entries = [(p, list(_printed_footer_keys(p, collection))) for p in sources]
+    from decklab.lib import scan_set_model
+    registry = scan_set_model.catalogue() if collection else {}
+    entries = [(p, list(_printed_footer_keys(p, collection, registry))) for p in sources]
     keys = [key for _, variants in entries for key in variants]
     set_code, number = None, None
     if len(terms) <= 2 and not terms[0].isdigit() and (

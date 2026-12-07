@@ -557,7 +557,7 @@ def evaluate(args):
                                 "localized_visible": int(bool(ranked and target)),
                                 "raw_top1_correct_visible": int(bool(target and top == target)),
                                 "raw_top3_correct_visible": int(bool(target and raw_rank is not None and raw_rank <= 3)),
-                                "recognized_visible_label": int(bool(target and observed.get(task, {}).get("label") == target)),
+                                "recognized_visible_label": int(bool(target and state == "present" and top == target)),
                                 "accepted_correct": int(correct_vote), "accepted_wrong": int(bool(vote and not correct_vote)),
                                 "accepted_on_hidden": int(bool(vote and not target)), "no_vote": int(not vote),
                                 "genuine_empty": int(truth == "empty"),

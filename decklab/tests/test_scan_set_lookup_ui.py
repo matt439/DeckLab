@@ -175,6 +175,20 @@ class ScanSetLookupUiTests(unittest.TestCase):
           assert.equal(calls.length,2);
         """)
 
+    def test_backgrounding_during_photo_preparation_does_not_upload_it_on_return(self):
+        self.run_js("""
+          reply(); const panel=await show({current:()=>!document.hidden});
+          let finishShrink; colScanShrink=()=>new Promise(done=>{finishShrink=done;});
+          const file=panel.querySelector('input[type="file"]'); file.files=[{}]; file.fire('change');
+          document.hidden=true; document.fire('visibilitychange');
+          document.hidden=false; document.fire('visibilitychange');
+          finishShrink('stale-photo'); await flush();
+          assert.equal(calls.length,1);
+          assert(panel.textContent.includes('interrupted'));
+          colScanShrink=async()=>'new-photo'; file.files=[{}]; file.fire('change'); await flush();
+          assert.equal(calls[1].body.photo,'new-photo');
+        """)
+
     def test_wrong_space_and_network_failure_offer_a_clean_catalogue_retry(self):
         self.run_js("""
           reply({...answer,space:'other',suggestions:[{code:'blb',reasons:['symbol']}]});

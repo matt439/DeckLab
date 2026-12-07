@@ -147,6 +147,10 @@ def _prepare(uri, directory, refresh):
         if missing["uri"] == uri:
             return None
     record = json.loads(record_path.read_text(encoding="utf-8")) if record_path.is_file() else {}
+    # A refreshed catalogue can change the SVG while keeping the same basename.
+    # Its source bytes and ETag belong to the exact published URL.
+    if record.get("uri") != uri:
+        record = {}
     svg = None
     if record:
         digest = record["source_sha256"]
@@ -174,7 +178,7 @@ def _prepare(uri, directory, refresh):
             if exc.code not in (404, 410):
                 raise
             exc.close()
-            if svg is None or uri != record.get("uri"):
+            if svg is None:
                 reason = {"uri": uri, "http_status": exc.code}
                 _write(missing_path, (json.dumps(reason, indent=2) + "\n").encode())
                 return None
@@ -200,7 +204,12 @@ def _prepare(uri, directory, refresh):
 
 def prepare_icons(uris, directory=ICON_DIR, *, refresh=False):
     """Return source records by basename, fetching each required outline at most once."""
-    selected = {icon_key(uri): uri for uri in sorted(set(uris))}
+    selected = {}
+    for uri in sorted(set(uris)):
+        key = icon_key(uri)
+        revision = int(urlsplit(uri).query or 0)
+        if key not in selected or revision > int(urlsplit(selected[key]).query or 0):
+            selected[key] = uri
     directory = Path(directory)
     records = {}
     for key, uri in selected.items():

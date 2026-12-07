@@ -14,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from decklab.lib import cards, scan
+from decklab.lib import cards, scan, scan_set_model
 from decklab.lib import scan_image
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -86,6 +86,15 @@ class ReadLinesTests(unittest.TestCase):
 
 
 class ProposeTests(unittest.TestCase):
+    def test_named_card_with_a_verified_promo_word_and_no_literal_paper_set(self):
+        registry = {"m19": {"footer": {"families": ["prm"], "general_families": [],
+                                        "printing_families": {"314": ["prm"]}}}}
+        with mock.patch.object(scan_set_model, "catalogue", return_value=registry):
+            answer, first = top(["Llanowar Elves", "R 0314", "PRM • EN"])
+            self.assertEqual(first, ("m19", "314", "name and number"))
+            self.assertFalse(any(p["how"] == "name and number" for p in
+                                 scan.propose(["Llanowar Elves", "R 0227", "PRM • EN"])["proposals"]))
+
     def test_language_can_be_lost_when_title_code_and_number_still_agree(self):
         for footer in (["C 0227", "Artist name", "FDN"], ["C 0227", "FDN •Unreadable"]):
             answer, first = top(["Llanowar Elves", *footer])

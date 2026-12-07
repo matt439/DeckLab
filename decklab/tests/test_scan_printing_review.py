@@ -241,6 +241,19 @@ class TestPrintingReviewApi(CollectionEditTestCase):
         choices = review.unmarked_choices("Test", keys, {"illustration_id": "an unrelated illustration"})
         self.assertEqual([p["set"] for p in choices], ["lea", "leb"])
 
+    def test_automatic_unmarked_suggestions_respect_a_separately_blank_footer(self):
+        original = {"name": "Test Card", "set": "leb", "collector_number": "24"}
+        self.use_printings([original, dict(original, set="new")])
+        registry = {code: {"footer": {"can_be_absent": code == "leb"},
+                           "symbol": {"can_be_absent": True, "status": "conditional"}}
+                    for code in ("leb", "new")}
+        self.marks.return_value = ({}, {"symbol": "absent", "code": "absent"}, {})
+        self.refs.return_value = ([], False, True)
+        with patch.object(review.scan_set_model, "catalogue", return_value=registry):
+            result = review.review(b"photo", "Test Card", CORNERS)
+        self.assertEqual([p["set"] for p in result["proposals"]], ["leb"])
+        self.assertEqual({p["set"] for p in result["unmarked_choices"]}, {"leb", "new"})
+
     def test_partial_footer_offers_original_and_list_editions_even_without_reference_images(self):
         original = {"name": "Test Card", "set": "fdn", "collector_number": "007a"}
         sibling = dict(original, set="plst", collector_number="FDN-007a")

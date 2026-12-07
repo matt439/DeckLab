@@ -186,6 +186,24 @@ class ScanVisualUiTests(unittest.TestCase):
           same(ctx.pending.map(p=>p.set),['pm19']); assert(!ctx.sheet.closed);
         """)
 
+    def test_photo_choices_keep_the_language_read_from_this_copy(self):
+        self.run_js("""
+          for (const unmarked of [false,true]) {
+            const ctx=intake();
+            ctx.defaults.language='en';
+            const option={...printed,language:'',set_name:'Example Edition'};
+            const first={...nameRead,read:{...nameRead.read,language:'fr'}};
+            const comparison={...ranked,proposals:[option],...(unmarked ?
+              {symbol_state:'unmarked',unmarked_choices:[option]} : {})};
+            apiWrite=async path=>path.endsWith('/printings') ? comparison : first;
+            await shoot(ctx);
+            const panel=ctx.result.querySelector('.col-scan-compare-photo');
+            matchingButton(panel,unmarked ? 'Choose Example Edition' : 'Non-foil').click();
+            same(ctx.pending.map(p=>[p.set,p.language]),[['c17','fr']]);
+            ctx.sheet.close();
+          }
+        """)
+
     def test_conflicting_lettering_and_symbol_remain_separate_manual_choices(self):
         self.run_js("""
           const ctx=intake();

@@ -300,8 +300,7 @@ def unmarked_printings(by_key, art=None, *, directory=None):
         symbol = sets.get(code, {}).get("symbol", {})
         if code in STAMPED_REPRINTS:
             continue  # the source face matters for a stamped reprint
-        if code in EARLY_NAMES or (symbol.get("can_be_absent") is True
-                                      and symbol.get("status") in {"unmarked", "conditional", "reproduced"}):
+        if code in EARLY_NAMES or symbol.get("can_be_absent") is True:
             found.add(key)
     illustrations = {by_key[key].get("illustration_id") for key in found} - {None}
     found.update(key for key, p in by_key.items() if key[0] in STAMPED_REPRINTS

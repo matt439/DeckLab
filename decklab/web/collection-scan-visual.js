@@ -241,7 +241,8 @@ function colScanUnmarkedButtons(printings, select) {
 
 function colScanCompareChoices(ctx, entry, name, printings = []) {
   return colScanComparePhoto(ctx, entry, name, (hits, unmarked) => {
-    const select = colScanSelect(ctx, false, hits, entry);
+    const apply = colScanSelect(ctx, false, hits, entry);
+    const select = (choice, control) => apply({...choice, language: choice.language || entry?.language || ""}, control);
     if (unmarked) return colScanUnmarkedButtons(hits, select);
     return el("div", {}, hits.map(p => {
       const edition = colScanEditionLabel(p);

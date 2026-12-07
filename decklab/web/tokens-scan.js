@@ -31,7 +31,10 @@ function openTokenScan(view, pending = []) {
   const id = (key) => `tok-scan-${key}-${sheet.heading.id}`;
   const ctx = { view, sheet, owner: state.profile, pending: tokScanCopy(pending), busy: false, seq: 0, last: null, reviewing: false,
     names: (view.data && view.data.face_names) || [], reads: scanAvailable(view.data) };
-  function forgetSetPhoto() { ctx.setPhoto = ""; }
+  function forgetSetPhoto() {
+    ctx.photoRead = null;
+    ctx.result?.querySelector(".scan-set-lookup")?.remove();
+  }
   function forgetHidden() { if (document.hidden) forgetSetPhoto(); }
   document.addEventListener("visibilitychange", forgetHidden);
   window.addEventListener("pagehide", forgetSetPhoto);
@@ -96,7 +99,7 @@ async function scanTokenPhoto(ctx, file) {
   ctx.picking.setAttribute("inert", "");
   ctx.input.disabled = true;
   ctx.last = null;
-  ctx.setPhoto = "";
+  ctx.photoRead = document.hidden ? null : read;
   clear(ctx.result);
   clear(ctx.message).append(loadingBox("Reading the token card…"));
   try {
@@ -111,13 +114,15 @@ async function scanTokenPhoto(ctx, file) {
       throw new Error("The token photo could not be read. Try another photo or type its name.");
     }
     drawTokenScanResult(ctx, answer);
-    ctx.setPhoto = document.hidden ? "" : photo;
-    ctx.result.append(scanSetLookupControl({space: ctx.view.space, mode: "token", photo: () => ctx.setPhoto,
-      label: "Identify the set in this photo",
-      current: () => tokScanHere(ctx, seq) && tokScanEditing(ctx) && !document.hidden}));
+    if (ctx.photoRead === read && !document.hidden) {
+      ctx.result.append(scanSetLookupControl({space: ctx.view.space, mode: "token", photo: () => photo,
+        label: "Identify the set in this photo",
+        current: () => tokScanHere(ctx, seq) && tokScanEditing(ctx) && !document.hidden}));
+    }
   } catch (error) {
     if (tokScanHere(ctx, seq)) tokScanSay(ctx, "crit", error.message);
   } finally {
+    if (ctx.photoRead === read) ctx.photoRead = null;
     if (ctx.readAbort === read) ctx.readAbort = null;
     if (seq === ctx.seq) {
       ctx.busy = false;
@@ -411,7 +416,7 @@ function tokScanRows(ctx) {
 function reviewTokenScan(ctx, note = null) {
   if (ctx.busy || ctx.unconfirmed || ctx.sheet.body.hidden || !tokScanHere(ctx) || !ctx.pending.length) return;
   if (ctx.pending.length > TOK_SCAN_MAX || ctx.pending.some((card) => tokScanProblem(ctx, card))) return;
-  ctx.setPhoto = "";
+  ctx.result.querySelector(".scan-set-lookup")?.remove();
   ctx.reviewing = true;
   ctx.picking.hidden = true;
   ctx.review.hidden = false;

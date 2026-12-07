@@ -100,7 +100,9 @@ def absent_example(task, split, index, assets, rng):
     # Use readable physical context that legitimately occurs on the card. A flat
     # crop has no evidence of where on the card it came from and remains unreadable.
     if task == "symbol":
-        if index % 3:
+        # Only every ninth symbol reaches this block. Choose the style by
+        # its ordinal among those samples so each split includes both frames.
+        if (index // 9) % 3 != 2:
             name = "legacy-type-line"
             image = texture
             draw = ImageDraw.Draw(image)

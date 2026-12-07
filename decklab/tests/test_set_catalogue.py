@@ -60,11 +60,18 @@ class SetCatalogueTests(unittest.TestCase):
 
     def test_release_cutoff_applies_to_both_sources_and_includes_the_cutoff_day(self):
         api = [set_row("now", released_at=AS_OF), set_row("nxt", released_at="2026-12-09")]
-        cards = [card_row("fut", released_at="2027-01-01")]
+        cards = [card_row("fut", released_at="2027-01-01"),
+                 card_row("now", "1", released_at=AS_OF, frame="1997"),
+                 card_row("now", "2", released_at="2027-01-01"),
+                 card_row("now", "3", released_at=AS_OF, digital=True)]
         released = build_registry(api, cards, as_of=AS_OF)["sets"]
         with_future = build_registry(api, cards, as_of=AS_OF, include_future=True)["sets"]
         self.assertEqual(set(released), {"now"})
         self.assertEqual(set(with_future), {"now", "nxt", "fut"})
+        self.assertEqual(released["now"]["paper_printings"], 1)
+        self.assertEqual(released["now"]["footer"]["families"], [])
+        self.assertEqual(with_future["now"]["paper_printings"], 2)
+        self.assertEqual(with_future["now"]["footer"]["families"], ["now"])
 
     def test_distinguishes_visible_symbol_from_catalogue_icon_and_parent(self):
         api = [set_row("lea", "core"), set_row("5ed", "core"), set_row("fdn", "core"),

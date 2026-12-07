@@ -125,6 +125,28 @@ class TokenScanUiTests(unittest.TestCase):
           same(tokScanRows(ctx)[0].set, '');
         """)
 
+    def test_backgrounding_forgets_the_token_photo_even_if_recognition_finishes_after_resume(self):
+        self.run_js("""
+          const ctx = openTokenScan(draw({scan:{available:true}}));
+          let finish;
+          apiWrite = () => new Promise(resolve => { finish = resolve; });
+          await shoot(ctx);
+          const hideAndResume = () => {
+            document.hidden = true; document.fire('visibilitychange');
+            document.hidden = false; document.fire('visibilitychange');
+          };
+          hideAndResume();
+          finish(FISH); await flush();
+          assert.equal(ctx.pending[0].quantity, 1);
+          assert(!ctx.result.querySelector('.scan-set-lookup'));
+          apiWrite = async () => FISH;
+          await shoot(ctx);
+          assert(ctx.result.querySelector('.scan-set-lookup'));
+          hideAndResume();
+          assert(!ctx.result.querySelector('.scan-set-lookup'));
+          assert.equal(ctx.pending[0].quantity, 2);
+        """)
+
     def test_copies_of_one_card_join_whatever_their_single_sided_tick(self):
         self.run_js("""
           const ctx = openTokenScan(draw());

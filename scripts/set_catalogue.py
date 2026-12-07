@@ -37,13 +37,15 @@ def _rule(status, families, note, *sources, absent=False):
             "note": note, "sources": list(sources)}
 
 
-def _observe(cards, evidence):
+def _observe(cards, evidence, cutoff):
     fallback, observations = {}, {}
     originals, stamped = set(), defaultdict(list)
     printed_words = defaultdict(list)
     for card in cards:
         code = card.get("set")
-        if not code or "paper" not in card.get("games", ()):
+        released = card.get("released_at")
+        if (not code or card.get("digital") or "paper" not in card.get("games", ())
+                or (cutoff and released and released > cutoff)):
             continue
         if evidence:
             word = verified_word(card, evidence)
@@ -51,7 +53,6 @@ def _observe(cards, evidence):
                 printed_words[code].append((card["collector_number"], word))
         fallback.setdefault(code, {"code": code, "name": card.get("set_name", code),
                                    "set_type": card.get("set_type", "unknown"), "released_at": None})
-        released = card.get("released_at")
         if released and (not fallback[code]["released_at"] or released < fallback[code]["released_at"]):
             fallback[code]["released_at"] = released
         item = observations.setdefault(code, {"paper_printings": 0, "layouts": Counter(), "frames": Counter(),
@@ -122,7 +123,8 @@ def build_registry(set_rows, cards, *, as_of, include_future=False, footer_evide
     """Union the official non-digital set namespace with printings explicitly marked paper."""
     cutoff = date.fromisoformat(str(as_of)).isoformat()
     api = {row["code"]: row for row in set_rows}
-    bulk, observations, originals, stamped, printed_words = _observe(cards, footer_evidence)
+    bulk, observations, originals, stamped, printed_words = _observe(
+        cards, footer_evidence, None if include_future else cutoff)
     sets = {}
     for code in sorted(api.keys() | bulk.keys()):
         row = api.get(code) or bulk[code]

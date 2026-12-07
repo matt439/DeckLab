@@ -28,7 +28,7 @@ class SetSymbolIconAssetsTests(unittest.TestCase):
         with TemporaryDirectory() as tmp, patch.object(icons, "render_icon", return_value=mask) as render:
             directory = Path(tmp)
             with patch.object(icons, "_download", return_value=(b"test SVG", '"abc"')) as fetch:
-                first = icons.prepare_icons([self.uri, self.uri.replace("123", "122")], directory)
+                first = icons.prepare_icons([self.uri, self.uri.replace("123", "99")], directory)
             label = first["test"]["label"]
             fetch.assert_called_once_with(self.uri, None)
             self.assertEqual(icons.load_icon_mask(label, directory).size, mask.size)
@@ -42,6 +42,20 @@ class SetSymbolIconAssetsTests(unittest.TestCase):
             with patch.object(icons, "_download", return_value=(None, '"abc"')) as fetch:
                 self.assertEqual(icons.prepare_icons([self.uri], directory, refresh=True), first)
                 fetch.assert_called_once_with(self.uri, '"abc"')
+
+    def test_new_catalogue_revision_fetches_its_own_bytes_and_provenance(self):
+        newer = self.uri.replace("123", "124")
+        def render(svg):
+            return Image.new("L", (192, 180), svg[0])
+        with TemporaryDirectory() as tmp, patch.object(icons, "render_icon", side_effect=render):
+            with patch.object(icons, "_download", return_value=(b"old", '"v1"')):
+                previous = icons.prepare_icons([self.uri], tmp)["test"]
+            with patch.object(icons, "_download", return_value=(b"new", '"v2"')) as download:
+                current = icons.prepare_icons([newer], tmp)["test"]
+            download.assert_called_once_with(newer, None)
+            self.assertEqual(current["uri"], newer)
+            self.assertNotEqual(previous["source_sha256"], current["source_sha256"])
+            self.assertNotEqual(previous["label"], current["label"])
 
     def test_missing_catalogue_icon_does_not_block_other_icons_or_retry_in_same_snapshot(self):
         missing_uri = self.uri.replace("test", "absent")

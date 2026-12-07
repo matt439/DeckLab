@@ -256,7 +256,7 @@ def title_with_mark(read):
     return observed.startswith(name + " ") and 1 <= len(observed) - len(name) - 1 <= 2
 
 
-def _list_reprints(proposals, read):
+def _list_reprints(proposals, read, exact_title=None):
     """The List reproduces the original set code and number, including its illustration."""
     out, seen = [], set()
     for p in proposals:
@@ -268,16 +268,18 @@ def _list_reprints(proposals, read):
         if p["how"] not in ("name and number", "number"):
             continue
         number = f"{p['set'].upper()}-{p['collector_number']}"
+        if ("plst", number) in seen:
+            continue
         reprint = cards.printing("plst", number)
         if _paper(reprint) and p["canonical_name"] and cards.resolve(reprint["name"]) == p["canonical_name"]:
             out.append(_proposal(reprint, p["canonical_name"], p["how"], read))
             seen.add(("plst", number))
-    return _shared_footer_choices(out, read)
+    return _shared_footer_choices(out, read, exact_title)
 
 
-def _shared_footer_choices(proposals, read):
+def _shared_footer_choices(proposals, read, exact_title=None):
     """Retain other paper editions that can carry this exact name, footer word and printed number."""
-    if not proposals or len(read["sets"]) != 1 or len(read["numbers"]) != 1:
+    if len(read["sets"]) != 1 or len(read["numbers"]) != 1:
         return proposals
     from . import scan_set_model
     registry = scan_set_model.catalogue()
@@ -289,18 +291,22 @@ def _shared_footer_choices(proposals, read):
         # A literal catalogue ID with no evidence of that printed footer is
         # useful for manual review. It cannot by itself authenticate a printing.
         key = p["set"], p["collector_number"]
-        if key[0] == literal and key[0] in registry:
+        if scan_set_model.printed_identity(key)[0] == literal and literal in registry:
             words, _ = scan_set_model.footer_identity(key, registry)
             if literal not in words:
                 p["how"] = "name"
     known = {p["canonical_name"]: "number" for p in proposals if p["canonical_name"] and p["how"] == "number"}
     known.update({p["canonical_name"]: "name and number" for p in proposals
                   if p["canonical_name"] and p["how"] == "name and number"})
+    if exact_title:
+        # A printed promo code such as PRM may have no paper catalogue entry of
+        # its own. Use the title to find verified printing-specific footer words.
+        known[exact_title] = "name and number"
     for name, how in known.items():
         for code, num in cards.named_printing_keys(name):
             key = code, num
             words, printed_number = scan_set_model.footer_identity(key, registry)
-            if literal not in words or _number(printed_number) != number:
+            if literal not in words or re.sub(r"^0+(?=\d)", "", printed_number.lower()) != number:
                 continue
             record = cards.printing(code, num)
             if not _paper(record):
@@ -314,7 +320,8 @@ def _shared_footer_choices(proposals, read):
             item = _proposal(record, name, how, read)
             proposals.append(item)
             seen[key] = item
-    return proposals
+    order = {"name and number": 0, "number": 1, "name": 2}
+    return sorted(proposals, key=lambda p: order[p["how"]])
 
 
 def read_footer(lines, codes):
@@ -344,7 +351,7 @@ def read_footer(lines, codes):
 def propose_footer(lines, name, previous):
     """Read a close-up of the same copy. Its known name constrains the search for printings."""
     from . import scan_set_model
-    printings = [p for p in cards.printings(name) if _paper(p)]
+    printings = [p for code, number in cards.named_printing_keys(name) if _paper(p := cards.printing(code, number))]
     registry = scan_set_model.catalogue()
     identities = {key: scan_set_model.footer_identity(key, registry)
                   for key in ((p["set"], p["collector_number"]) for p in printings)}
@@ -467,7 +474,7 @@ def propose(lines):
         preferred = [_proposal(p, name, how, read) for p in others if p["collector_number"] in read["numbers"]]
         rest = [p for p in others if p["collector_number"] not in read["numbers"]]
         numbered += [_proposal(p, name, "name", read) for p in rest[:MAX_NAME_ONLY]]
-    proposals = _list_reprints(preferred + numbered, read)
+    proposals = _list_reprints(preferred + numbered, read, name if name_exact else None)
     return {"read": dict(read, name=name, name_exact=name_exact, name_direct=name_direct),
             "proposals": proposals, "message": _message(read, name, proposals)}
 

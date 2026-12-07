@@ -176,12 +176,6 @@ def cue_observation(cue, truth, votes, states, ranked=(), visible=(), observed=N
             "wrong_identity": bool(accepted_label and (wanted == "absent" or (visible and accepted_label not in visible)))}
 
 
-@lru_cache(maxsize=512)
-def cached_digest(path, mtime_ns, size):
-    with path.open("rb") as image:
-        return hashlib.file_digest(image, "sha256").hexdigest()
-
-
 def printing_workflow(photo, card, available, models, detected, digest):
     """Run the ordinary named review, restricting its image search to cached siblings."""
     key = card["set"], card["collector_number"]
@@ -198,8 +192,7 @@ def printing_workflow(photo, card, available, models, detected, digest):
             path = available.get(candidate)
             if not path or candidate == key:
                 continue
-            stat = path.stat()
-            if cached_digest(path, stat.st_mtime_ns, stat.st_size) == digest:
+            if refs.same_front(path, len(photo), digest):
                 identical.append(candidate)  # another physical product can reuse the exact front
             else:
                 found.append((*candidate, path))

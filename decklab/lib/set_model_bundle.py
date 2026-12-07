@@ -105,7 +105,7 @@ def installed_directory(root=None):
 
 def pack(source, destination):
     """Create a verified transfer of the runtime assets and their bound paper-set catalogue."""
-    if destination.resolve() in {(source / name).resolve() for name in EXPANDED_LIMITS}:
+    if destination.resolve() in {(source / name).resolve() for name in (*EXPANDED_LIMITS, MANIFEST)}:
         raise ValueError("Choose a ZIP destination separate from the exported model files.")
     manifest = _manifest(source)
     destination.parent.mkdir(parents=True, exist_ok=True)

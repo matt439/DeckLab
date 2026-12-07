@@ -309,6 +309,16 @@ class PrintingsTests(EditorTestCase):
                     rows = api.printings("Llanowar Elves", q=query, scope="collection")["printings"]
                     self.assertEqual({row["set"] for row in rows}, expected)
 
+    def test_collection_filter_can_find_a_verified_promo_by_its_printed_code(self):
+        registry = {"m19": {"footer": {"families": ["prm"], "general_families": [],
+                                        "printing_families": {"314": ["prm"]}}}}
+        with mock.patch("decklab.lib.scan_set_model.catalogue", return_value=registry):
+            for query in ("prm", "PRM 0314"):
+                found = api.printings("Llanowar Elves", q=query, scope="collection")
+                self.assertEqual({(p["set"], p["number"]) for p in found["printings"]}, {("m19", "314")})
+            self.assertFalse(api.printings("Llanowar Elves", q="PRM 227", scope="collection")["printings"])
+            self.assertFalse(api.printings("Llanowar Elves", q="PRM 314")["printings"])
+
     def test_errors(self):
         self.assertApiError(404, api.printings, "Llanowar Elfs", contains="No card named")
         for bad in ("", "  ", "x" * 151, "Opt\n", None):

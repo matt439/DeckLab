@@ -6,7 +6,7 @@ function scanSetLookupControl({space, mode = "collection", current = () => true,
   const panel = el("details", {class: "col-scan-more-actions scan-set-lookup"}, el("summary", {text: label}));
   const content = el("div", {});
   panel.append(content);
-  let request, observer, dialog;
+  let request, observer, dialog, visibility;
   const here = () => panel.open && panel.isConnected && profile && state.profile?.id === profile &&
     route === routeToken && hash === location.hash && current();
 
@@ -15,6 +15,7 @@ function scanSetLookupControl({space, mode = "collection", current = () => true,
     request = null;
     observer?.disconnect(); observer = null;
     dialog?.removeEventListener("close", close); dialog = null;
+    document.removeEventListener("visibilitychange", visibility);
     window.removeEventListener("hashchange", close);
     window.removeEventListener("pagehide", close);
     clear(content);
@@ -29,7 +30,7 @@ function scanSetLookupControl({space, mode = "collection", current = () => true,
     window.addEventListener("hashchange", close);
     window.addEventListener("pagehide", close);
     if (typeof MutationObserver === "function") {
-      observer = new MutationObserver(() => { if (!here()) close(); });
+      observer = new MutationObserver(() => { if (!panel.isConnected || (!document.hidden && !here())) close(); });
       observer.observe(document.body, {childList: true, subtree: true});
     }
 
@@ -51,6 +52,22 @@ function scanSetLookupControl({space, mode = "collection", current = () => true,
       if (file && here()) read(() => colScanShrink(file));
     }});
     retry.hidden = retryPhoto.hidden = true;
+    let interrupted = false;
+    visibility = () => {
+      if (document.hidden) {
+        if (request) {
+          request.abort();
+          request = null;
+          interrupted = true;
+        }
+      } else if (!here()) close();
+      else if (interrupted) {
+        interrupted = false;
+        status.textContent = "Set lookup interrupted. Take a new photo or retry the catalogue.";
+        retry.hidden = false;
+      }
+    };
+    document.addEventListener("visibilitychange", visibility);
     content.append(el("label", {class: "field col-file-field"}, el("span", {text: "Photograph a card to identify its set"}), camera),
       status, retryPhoto, retry, evidence, selected,
       el("label", {class: "field"}, el("span", {text: "Search all paper sets by name or code"}), search), results);

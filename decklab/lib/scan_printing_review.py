@@ -189,6 +189,12 @@ def review(photo, name, corners=None):
     marks, states, observed = scan_set_model.inspect_details(photo, corners)
     unmarked = unmarked_choices(name, by_key, art)
     unmarked_keys = {(p["set"], p["collector_number"]) for p in unmarked}
+    absence_matches = unmarked_keys
+    if states.get("code") == "absent":
+        # Both regions were independently localized. A modern symbol-free
+        # treatment with a printed code remains available in the manual list.
+        absence_matches = {key for key in unmarked_keys
+                           if registry.get(scan_set_model.printed_identity(key)[0], {}).get("footer", {}).get("can_be_absent")}
     refs, more, offline = _references(paper, art, set(footer))
     ranked, compared = scan_printing_match.rank(photo, refs, corners) if refs else ([], 0)
     # An unresolved List sibling stays a choice. Surface collector-text evidence even
@@ -223,13 +229,13 @@ def review(photo, name, corners=None):
         # evidence, then show all compatible unmarked editions together for review.
         preferred = [key for key in order if key in footer or key in supported]
         unmarked_order = [key for key in dict.fromkeys([*ranked, *((p["set"], p["collector_number"])
-                                                                   for p in unmarked)]) if key in unmarked_keys]
+                                                                   for p in unmarked)]) if key in absence_matches]
         order = list(dict.fromkeys([*preferred, *unmarked_order, *order]))
     if tentative or conflicts:
         # Keep any physically supported choices and the best aligned reference
         # ahead of display-only affiliations, even for a very confident model.
         physical = [key for key in order if key in supported or key in footer
-                    or (states.get("symbol") == "absent" and key in unmarked_keys)]
+                    or (states.get("symbol") == "absent" and key in absence_matches)]
         order = list(dict.fromkeys([*physical, *order[:1], *sides, *tentative, *order, *conflicts]))
     choices = []
     for key in order[:MAX_CHOICES]:

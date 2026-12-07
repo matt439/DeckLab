@@ -70,12 +70,15 @@ class SetDatasetNegativeTests(unittest.TestCase):
             train_kinds, groups = set(), set()
             for split in negatives.SPLITS:
                 split_groups = set()
-                for i in range(12):
+                indices = (*range(12), 17, 26) if task == "symbol" else range(12)
+                split_kinds = set()
+                for i in indices:
                     im, row = negatives.absent_example(task, split, i, assets, random.Random(i))
                     self.assertEqual((im.mode, im.size), ("RGB", size))
                     self.assertIn("absence_kind", row)
                     self.assertNotIn("negative_kind", row)
                     split_groups.add(row["source_group"])
+                    split_kinds.add(row["absence_kind"])
                     if split == "train":
                         train_kinds.add(row["absence_kind"])
                     # The open surface has paper variation; the adjacent printing
@@ -94,6 +97,8 @@ class SetDatasetNegativeTests(unittest.TestCase):
                     self.assertEqual((im.tobytes(), row), (copy.tobytes(), meta))
                 self.assertTrue(groups.isdisjoint(split_groups))
                 groups.update(split_groups)
+                if task == "symbol":
+                    self.assertEqual(split_kinds, {"classic-type-line", "legacy-type-line", "clear-type-line"})
             self.assertGreater(len(train_kinds), 1)
 
     def test_featureless_symbol_remains_unreadable_and_svg_without_masks_does_not_supply_false_negatives(self):

@@ -364,14 +364,28 @@ def _even_card_border(np, thumbnail):
             and 8.5 <= bottom <= 15 and abs(bottom - np.median(widths)) <= 3.5)
 
 
+def _frame_alignment(np, quad, w, h):
+    """Put the image corners in the detector's upright card order."""
+    full = np.float32(((0, 0), (w, 0), (w, h), (0, h)))
+    size = np.float32((w, h))
+    turns = min(range(4), key=lambda i: np.max(np.abs(quad - np.roll(full, i, axis=0)) / size))
+    full = np.roll(full, turns, axis=0)
+    return turns, full, np.abs(quad - full) / size
+
+
+def _frame_thumbnail(cv, np, source, turns):
+    size = (280, 200) if turns % 2 else (200, 280)
+    return np.rot90(cv.resize(source, size, interpolation=cv.INTER_AREA), -turns)
+
+
 def _guide_outline(cv, np, source, quad):
     """Correct a slightly inset detector only when the photo resolves the entire printed border."""
     h, w = source.shape[:2]
-    full = np.float32(((0, 0), (w, 0), (w, h), (0, h)))
-    offset = np.abs(quad - full) / np.float32((w, h))
-    if abs(w/h - .716) > .015 or offset.max() < .003 or offset.max() > .14 or np.median(offset) > .075:
+    turns, full, offset = _frame_alignment(np, quad, w, h)
+    aspect = h/w if turns % 2 else w/h
+    if abs(aspect - .716) > .015 or offset.max() < .003 or offset.max() > .14 or np.median(offset) > .075:
         return quad
-    if not _even_card_border(np, cv.resize(source, (200, 280), interpolation=cv.INTER_AREA)):
+    if not _even_card_border(np, _frame_thumbnail(cv, np, source, turns)):
         return quad
     target = np.float32(((0, 0), (200, 0), (200, 280), (0, 280)))
     detected = cv.warpPerspective(source, cv.getPerspectiveTransform(quad, target), (200, 280),
@@ -387,17 +401,14 @@ def _absence_frame_visible(cv, np, source, quad):
     # A real card can fill a guide. Verify a whole card from its printed rim
     # in that case, including sideways guides. A clamped side in a larger
     # scene cannot establish the physical position of a missing cue.
-    normalized = quad/np.float32((w, h))
-    full = np.float32(((0, 0), (1, 0), (1, 1), (0, 1)))
-    offset, turns = min((np.max(np.abs(normalized-np.roll(full, i, axis=0))), i) for i in range(4))
-    if offset > .015:
+    turns, _, offset = _frame_alignment(np, quad, w, h)
+    if offset.max() > .015:
         return False
     native_width = np.linalg.norm(quad[1]-quad[0])
     native_height = np.linalg.norm(quad[3]-quad[0])
     if not native_height or abs(native_width/native_height-.716) > .025:
         return False
-    thumb = cv.resize(np.rot90(source, -turns), (200, 280), interpolation=cv.INTER_AREA)
-    return _even_card_border(np, thumb)
+    return _even_card_border(np, _frame_thumbnail(cv, np, source, turns))
 
 
 def cue_patches(photo, corners, *, consider_absence=True):

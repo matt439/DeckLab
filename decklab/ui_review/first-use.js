@@ -23,27 +23,15 @@ async function openIntake(page, method) {
 
 async function checkUnmarkedSetReview(page, review) {
   const sheet = await openIntake(page, 'Scan new copies');
-  const catalogue = [
-    {code:'lea', name:'Limited Edition Alpha'}, {code:'leb', name:'Limited Edition Beta'},
-    {code:'2ed', name:'Unlimited Edition'}, {code:'aznr', name:'Zendikar Rising Art Series'},
-  ];
-  await page.route('**/api/collection/scan/sets', route => route.fulfill({status:200, json:{
-    ok:true, space:'home', catalogue, source:'registry', suggestions:[],
-  }}), {times:1});
   const lookup = sheet.getByText('Identify a set without adding a card', {exact:true});
-  await lookup.click();
-  await sheet.getByRole('searchbox', {name:'Search all paper sets by name or code'}).fill('aznr');
-  await sheet.getByRole('button', {name:'Zendikar Rising Art Series (AZNR)'}).click();
-  await sheet.getByText('Selected Zendikar Rising Art Series (AZNR).').waitFor();
+  const catalogue = await post(page, '/api/collection/scan/sets', () => lookup.click());
+  assert.equal(catalogue.source, 'local_index');
+  await sheet.getByRole('searchbox', {name:'Search all paper sets by name or code'}).fill('fdn');
+  await sheet.getByRole('button', {name:'Foundations (FDN)'}).click();
+  await sheet.getByText('Selected Foundations (FDN).').waitFor();
   assert.equal(await sheet.getByRole('button', {name:'Review 1 card', exact:true}).count(), 0);
   await lookup.click();
 
-  await page.route('**/api/printings?*', route => route.fulfill({status:200, json:{
-    name:'Black Lotus', printings:catalogue.slice(0, 3).map((set, index) => ({
-      set:set.code, set_name:set.name, collector_number:index ? '233' : '232',
-      finishes:['nonfoil'], unmarked_candidate:true,
-    })),
-  }}), {times:1});
   await sheet.getByPlaceholder("The card's exact name").fill('Black Lotus');
   await sheet.getByRole('button', {name:'Find its printings', exact:true}).click();
   const unmarked = sheet.locator('details.col-scan-unmarked');
@@ -319,7 +307,7 @@ run('first-use', async review => {
             await batch.click();
             await page.route('**/api/printings?*', route=>route.fulfill({status:200,json:{
               name:'Llanowar Elves',printings:Array.from({length:21},(_,index)=>({set:'fdn',
-                collector_number:String(207+index),set_name:'Foundations',finishes:['nonfoil']}))}}));
+                collector_number:String(207+index),set_name:'Foundations',finishes:['nonfoil']}))}}), {times:1});
             await sheet.getByPlaceholder("The card's exact name").fill('Llanowar Elves');
             await sheet.getByRole('button',{name:'Find its printings',exact:true}).click();
             await sheet.getByRole('button',{name:'Search all printings',exact:true}).click();

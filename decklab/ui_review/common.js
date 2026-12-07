@@ -254,7 +254,7 @@ class Review {
       const precon = this.suite === 'precon-ideas' && same && method === 'POST'
         && ['/api/decks', '/api/precons/add', '/api/precons/start', '/api/precons/trial/keep'].includes(url.pathname);
       const firstUse = this.suite === 'first-use' && same && method === 'POST'
-        && ['/api/collection/scan', '/api/collection/scan/printings',
+        && ['/api/collection/scan', '/api/collection/scan/printings', '/api/collection/scan/sets',
           '/api/collection/import/preview', '/api/collection/import/apply'].includes(url.pathname);
       const dice = this.suite === 'assembly-counters' && same && method === 'POST' && url.pathname === '/api/dice/save';
       const wishlist = this.suite === 'wishlist-checks' && same && method === 'POST'

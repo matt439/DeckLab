@@ -103,3 +103,12 @@ class SetCoverageTests(unittest.TestCase):
         self.assertTrue(any("declared catalogue aliases" in issue for issue in missing["issues"]))
         symbol_missing = measure(symbol | {"aliases": {}})
         self.assertTrue(any("runtime symbol votes differ" in issue for issue in symbol_missing["issues"]))
+
+    def test_missing_physical_mark_labels_outside_catalogue_identifiers_fail_audit(self):
+        sets = {"abc": entry("abc", ["prm"], ["physical"])}
+        registry = {"sets": sets, "as_of": "2026-12-08", "symbol_assets": {"physical": {"label": "e000"}}}
+        code = {"labels": ["abc", "_unreadable"], "min_confidence": .8, "catalogue_sha256": "fixture"}
+        symbol = {"labels": ["_unreadable"], "min_confidence": .8}
+        result = audit.coverage(registry, set(sets), Counter({"abc": 1}), {}, code, symbol, resolver)
+        self.assertTrue(any("prm" in issue for issue in result["issues"]))
+        self.assertTrue(any("e000" in issue for issue in result["issues"]))

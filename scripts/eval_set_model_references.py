@@ -13,6 +13,7 @@ import hashlib
 import json
 import sys
 from collections import Counter, defaultdict
+from functools import lru_cache
 from itertools import islice
 from pathlib import Path
 
@@ -55,6 +56,17 @@ def cached_fronts(image_dir, bulk_path):
 
 def stable_seed(*parts):
     return int.from_bytes(hashlib.sha256("/".join(map(str, parts)).encode()).digest()[:8], "big")
+
+
+@lru_cache(maxsize=512)
+def _cached_digest(path, mtime_ns, size):
+    with path.open("rb") as image:
+        return hashlib.file_digest(image, "sha256").hexdigest()
+
+
+def same_front(path, size, digest):
+    stat = path.stat()
+    return stat.st_size == size and _cached_digest(path, stat.st_mtime_ns, size) == digest
 
 
 def select_sources(cache, cohort, seed, limit, bulk_path):
@@ -144,12 +156,23 @@ def measure(card, cache, models, meta, with_ocr=False):
     art_sets = {k[0] for k in art_keys}
     path = cache[key]
     photo = path.read_bytes()
+    digest = hashlib.sha256(photo).hexdigest()
+    withheld, identical = [], []
+    for reference in references:
+        if reference[:2] == key:
+            continue
+        if same_front(reference[2], len(photo), digest):
+            identical.append(reference[:2])
+        else:
+            withheld.append(reference)
     source = {"id": card["id"], "oracle_id": card["oracle_id"], "set": key[0], "number": key[1],
               "name": card["name"], "frame": card["frame"], "rarity": card["rarity"],
-              "image_sha256": hashlib.sha256(photo).hexdigest(),
+              "image_sha256": digest, "identical_reference_siblings_withheld": identical,
               "paper_printings": len(by_key), "cached_references": len(references),
               "same_art_printings": len(art_keys), "same_art_sets": len(art_sets)}
-    code_labels = {label for label in meta["code"]["labels"] if label.lower() == key[0]}
+    registry = scan_set_model.catalogue(models)
+    words, _ = scan_set_model.footer_identity(key, registry)
+    code_labels = {label for label in meta["code"]["labels"] if label.lower() in words}
     # Treat the conventional 2015-frame catalogue code as a target, and keep
     # old-frame photos in the ranking and out-of-scope cue counts.
     code_expected = code_labels if card["frame"] == "2015" else set()
@@ -161,21 +184,23 @@ def measure(card, cache, models, meta, with_ocr=False):
     row = {"condition": "original", "detected": bool(detected), "name_art_hint": bool(art),
            "cues": {}, "ranking": {}}
     if with_ocr:
-        fields = scan_printing_footer.evidence(photo, by_key.values(), detected)
-        footer = [k for k in by_key if scan_printing_review._matches_footer(k, fields)] if fields else []
+        # The OCR vocabulary and the model must use the same bundle, even if the
+        # workstation has a different bundle installed for normal scanner use.
+        fields = scan_printing_footer.evidence(photo, by_key.values(), detected, registry=registry)
+        footer = [k for k in by_key if scan_printing_review._matches_footer(k, fields, registry)] if fields else []
         partial = next(iter(fields)) if len(fields) == 1 else None
         row["ocr_fields"] = fields
     for method, corners in (("known", exact_corners), ("detected", detected)):
-        predictions = scan_set_model.predict(photo, corners, directory=models)
-        supported = scan_set_model.evidence(photo, corners, directory=models)
+        predictions, heads, slots = scan_set_model._predict(photo, corners, models)
+        supported, _, observed = scan_set_model.classify_scores(predictions, heads, slots)
         row["cues"][method] = {
             task: cue_result(predictions.get(task, ()), supported.get(task, ()), truth)
             for task, truth in (("code", code_expected), ("symbol", symbol_expected))}
         if method == "known":
             continue
-        for gallery, refs in (("all", references), ("withheld", [r for r in references if r[:2] != key])):
+        for gallery, refs in (("all", references), ("withheld", withheld)):
             baseline, _ = scan_printing_match.rank(photo, refs, detected) if refs else ([], 0)
-            promoted = scan_set_model.promote(baseline, by_key, supported, art)
+            promoted = scan_set_model.promote(baseline, by_key, supported, art, observed=observed, registry=registry)
             fused = scan_printing_review._candidate_order(baseline, [], None, promoted)
             row["ranking"][gallery] = {"baseline": ranking(baseline, key), "fused": ranking(fused, key)}
             if with_ocr:
@@ -197,7 +222,7 @@ def summarize(sources):
             entries = [(s, v["cues"][method][cue]) for s, v in views]
             scores = [e for _, e in entries if e["expected"]]
             accepted = [(s, e) for s, e in entries if e["accepted"]]
-            correct = sum(bool(e["expected"]) and s["set"] in e["accepted"] for s, e in accepted)
+            correct = sum(e["rank"] == 1 and s["set"] in e["accepted"] for s, e in accepted)
             cues[method + "_" + cue] = {
                 "label_in_scope": len(scores),
                 "localized": sum(e["top_label"] is not None for _, e in entries),
@@ -266,8 +291,9 @@ def main():
               "excluded_holdout_sets": sorted(DEVELOPMENT_SETS),
               "frame_counts": dict(Counter(c["frame"] for c in cohort)), "sources": rows,
               "scope": ("Original cached conventional English Scryfall fronts, read byte-for-byte. "
-                        "Known-name ranking, visual-only and an additional paired footer-OCR subgroup; matching reference "
-                        "allowed or deliberately withheld. Same-art ranks condition on the true illustration. "
+                        "Known-name ranking, visual-only and an additional paired footer-OCR subgroup; the withheld "
+                        "gallery omits the query printing and every byte-identical sibling front. "
+                        "Same-art ranks condition on the true illustration. "
                         "Physical-camera acceptance is a separate test."),
               "summary": summarize(rows)}
     out = args.out or DEFAULT_REPORTS / f"digital-{args.cohort}.json"
