@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Count duplicate copies from the live camera (2026-12-07)
+
+The live camera outlines the card it detects. Browsers with vibration support can give a short pulse on detection. After a card counts, **+1** repeats that copy and **−1** lowers its count. The controls identify the scan they belong to, so a collector can handle a pile of identical copies without presenting each one to the camera. [Live scanner controls](README.md#scan-a-stack-or-binder-page)
+
 ## Find a scanned card’s printing by its footer (2026-12-07)
 
 When a scan leaves several possible editions, the review shows a short list and offers **Search all printings**. Even a lone set code or collector number can move the matching editions to the front. Each photo match shows the finish choices together. Search also works with a set name or a number with leading zeros, including printings outside the initial list. [Scanning a stack](README.md#scan-a-stack-or-binder-page)

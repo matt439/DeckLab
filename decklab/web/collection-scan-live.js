@@ -58,6 +58,7 @@ function colLivePlainFrame(frame) {
 class ColScanLiveDetector {
   reset(emptyLuma = null) {
     this.empty = emptyLuma?.slice();
+    this.atBackground = Boolean(emptyLuma);
     this.latched = false;
     this.clearSince = null;
     this.anchor = null;
@@ -73,6 +74,7 @@ class ColScanLiveDetector {
     if (!this.empty) return "calibrate";
     const background = colLiveDifference(frame, this.empty);
     const empty = background.fraction <= 0.10 && background.mean < 10;
+    this.atBackground = empty;
     if (this.latched) {
       // With a handheld phone the original background can move out of view.
       // Require a longer clear interval for this gesture to ignore momentary blur.
@@ -218,8 +220,11 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   const video = el("video", {muted: true, autoplay: true, playsinline: true, "aria-label": "Live card preview"});
   video.muted = true;
   const guide = el("span", {class: "col-scan-live-guide", "aria-hidden": "true"});
+  const polygon = svgEl("polygon", {"vector-effect": "non-scaling-stroke"});
+  const outline = svgEl("svg", {class: "col-scan-detected-outline", viewBox: "0 0 1000 1000",
+    preserveAspectRatio: "none", "aria-hidden": "true", hidden: true}, polygon);
   const snap = el("span", {class: "col-scan-live-snap", hidden: true, "aria-hidden": "true", text: "✓"});
-  const preview = el("div", {class: "col-scan-live-frame", hidden: true}, video, guide, snap);
+  const preview = el("div", {class: "col-scan-live-frame", hidden: true}, video, guide, outline, snap);
   const placement = el("p", {class: "sub", hidden: true});
   const status = el("p", {class: "col-scan-live-status", role: "status", "aria-atomic": "true"});
   const previewSlot = el("div", {class: "col-scan-camera-preview"}, preview);
@@ -249,6 +254,35 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     ? "Live camera needs HTTPS or localhost. You can still take a photo."
     : !devices?.getUserMedia ? "Live camera is unavailable in this browser. You can still take a photo." : "";
 
+  function clearOutline(session) {
+    session.outline?.interrupt();
+    outline.setAttribute("hidden", "");
+    polygon.removeAttribute("points");
+    delete outline.dataset.state;
+  }
+
+  function trackOutline(session, crop, now) {
+    if (!session.outline) return;
+    try {
+      session.outlineCanvas ||= document.createElement("canvas");
+      const quad = session.detector?.atBackground ? null : colOutlineFrame(session.outlineCanvas, video, crop);
+      const visible = session.outline.update(quad, now, feedback.detected);
+      if (visible) {
+        polygon.setAttribute("points", visible.map(([x, y]) => Math.round(x*1000) + "," + Math.round(y*1000)).join(" "));
+        // A reading for a previously queued card never changes the outline on the live preview.
+        outline.dataset.state = "detected";
+        outline.removeAttribute("hidden");
+      } else {
+        outline.setAttribute("hidden", "");
+        outline.dataset.state = "detected";
+      }
+    } catch (_) {
+      // Capture can still work if the optional low-resolution preview analysis fails.
+      clearOutline(session);
+      session.outline = null;
+    }
+  }
+
   function releaseCamera(session) {
     closeSettings(false);
     session.track?.removeEventListener("ended", session.ended);
@@ -259,6 +293,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     session.sample.width = session.still.width = 0;
     if (session.alternateStill) session.alternateStill.width = 0;
     if (session.qualityCanvas) session.qualityCanvas.width = 0;
+    clearOutline(session);
+    if (session.outlineCanvas) session.outlineCanvas.width = 0;
     session.best = session.second = null;
     snap.hidden = true;
     end.hidden = shutter.hidden = preview.hidden = autoCapture.hidden = picker.hidden = true;
@@ -279,6 +315,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     if (!run?.playing || !here()) return;
     run.detector?.interrupt();
     run.detectionState = null; run.best = run.second = null;
+    clearOutline(run);
     cameraView.inert = true;
     settings.setAttribute("aria-expanded", "true");
     root.classList.add("col-scan-show-settings");
@@ -325,6 +362,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     if (!w || !h) return null;
     const sideways = !footer && (cardPosition.value === "sideways" || (cardPosition.value !== "upright" && w > h));
     if (session.w !== w || session.h !== h || session.crop?.sideways !== sideways) {
+      clearOutline(session);
       session.w = w; session.h = h;
       session.crop = footer ? colScanFooterCrop(w, h) : colScanLiveCrop(w, h, sideways);
       placement.textContent = footer ? "Bring the bottom of the card close enough to fill the guide. Keep the text left to right and move back slightly if it blurs."
@@ -467,6 +505,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     });
     session.queue.push(item);
     session.lastCapture = performance.now();
+    if (session.outline?.visible) outline.dataset.state = "captured";
     focusStop(camera);
     camera.disabled = shutter.disabled = true;
     guide.dataset.state = "captured";
@@ -493,6 +532,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       // A stalled or muted stream cannot prove that the card was removed.
       session.detector?.interrupt();
       session.detectionState = null;
+      clearOutline(session);
       guide.dataset.state = "waiting";
       focusStop(autoCapture, shutter);
       autoCapture.disabled = shutter.disabled = true;
@@ -505,6 +545,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     if (now - session.lastFrameAt > 1200) {
       session.detector?.interrupt();
       session.detectionState = null;
+      clearOutline(session);
       guide.dataset.state = "waiting";
       shutter.disabled = true;
       if (session.detector && !session.detector.empty) autoCapture.disabled = true;
@@ -528,14 +569,17 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         if (!session.detector?.latched) session.detector?.interrupt();
         if (session.detector) session.signalReady = true;
         session.detectionState = null;
+        clearOutline(session);
         guide.dataset.state = "waiting";
         say(wait);
         return;
       }
+      if (fresh) trackOutline(session, crop, now);
       if (!session.detector) {
         if (!shutter.disabled) {
           guide.dataset.state = "waiting";
-          say(retry ? (footer ? "When the text is sharp, tap " + captureText + "." : "Tap Capture card to retry this copy.") : manualHint);
+          say(retry ? (footer ? "When the text is sharp, tap " + captureText + "." : "Tap Capture card to retry this copy.")
+            : session.outline?.visible ? "Card detected. Tap Capture card." : manualHint);
         }
         return;
       }
@@ -579,7 +623,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   async function begin() {
     if (run || !here() || !canScan() || unsupported) return;
     const session = {playing: false, reading: false, lastCapture: -Infinity, queue: [], sample: document.createElement("canvas"),
-      still: document.createElement("canvas"), stream: null};
+      still: document.createElement("canvas"), outline: footer ? null : new ColScanOutline(), stream: null};
     run = session;
     setAutoCapture(session, null);
     session.sample.width = COL_LIVE_WIDTH; session.sample.height = COL_LIVE_HEIGHT;
@@ -708,6 +752,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         }
       }};
       session.pause = pause;
+      clearOutline(session);
       if (session.reading) say("Finishing the current card before review…");
       pause.ready();
     });
@@ -773,7 +818,7 @@ async function colScanRetryPhoto(ctx, {footer, name, source, evidence, current, 
       live = colScanLive({isCurrent: here, canScan: () => here() && !encoding, canCapture: () => here() && !encoding,
         captureError: () => failed("The camera image could not be read. Capture this copy again or take a photo."),
         interrupted: () => { message.textContent = "Capture interrupted. Try this copy again."; },
-        feedback: {unlock: ctx.feedback.unlock, capture},
+        feedback: {unlock: ctx.feedback.unlock, detected: ctx.feedback.detected, capture},
         submit: (photo, valid) => { if (here() && valid()) sheet.close(photo); },
         retry: footer ? "footer" : "card", borrowed, captureText: prompt?.capture});
       const fileLabel = footer ? "Take a close-up photo of the " + prompt.subject : "Take a new photo of the whole card";

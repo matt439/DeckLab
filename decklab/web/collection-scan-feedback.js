@@ -44,13 +44,17 @@ function colScanFeedback(audit, onResult) {
   const sound = el("input", {type: "checkbox", checked: true});
   sound.checked = true;
   const Audio = window.AudioContext || window.webkitAudioContext;
+  const vibration = typeof navigator.vibrate === "function" ? el("input", {type: "checkbox", checked: true}) : null;
+  if (vibration) vibration.checked = true;
   let audio = null, captureEnd = 0;
   let outcomeCard = null;
   const indicators = el("div", {class: "col-scan-indicators"}, captured, resultRow, corrections, removal);
   const test = el("button", {type: "button", class: "btn btn-quiet", text: "Test sound",
     onclick: async () => { await unlock(); cue("added"); }});
-  const soundControls = Audio ? el("div", {class: "actions col-scan-sound"}, el("label", {class: "check"}, sound, " Sound cues"), test) : null;
-  const element = el("div", {class: "col-scan-feedback"}, indicators, soundControls);
+  const cueControls = Audio || vibration ? el("div", {class: "actions col-scan-sound"},
+    Audio ? el("label", {class: "check"}, sound, " Sound cues") : null, Audio ? test : null,
+    vibration ? el("label", {class: "check"}, vibration, " Vibrate on detection") : null) : null;
+  const element = el("div", {class: "col-scan-feedback"}, indicators, cueControls);
 
   // Mobile browsers require a user gesture before audio can play. Unlock on the
   // camera/file control itself, before any permissions prompt or image decoding.
@@ -88,7 +92,11 @@ function colScanFeedback(audit, onResult) {
     test.disabled = !sound.checked;
     if (sound.checked) unlock(); else close();
   });
-  return {element, indicators, soundControls, outcome, resultRow, corrections, unlock, ready: () => cue("ready"),
+  return {element, indicators, cueControls, outcome, resultRow, corrections, unlock, ready: () => cue("ready"),
+    detected() {
+      if (!vibration?.checked || document.hidden) return;
+      try { navigator.vibrate(25); } catch (_) { /* Browser or device policy may disable vibration. */ }
+    },
     capture(label, instruction = "You can move the card.") {
       removal.hidden = true;
       captured.hidden = false;
@@ -160,6 +168,71 @@ function colScanDrawUndo(ctx) {
     ctx.feedback.corrections.append(button);
   }
   button.setAttribute("aria-label", "Undo last scan · " + label);
+}
+
+/** Manual duplicates belong to the displayed live read. They do not create camera captures or new photos. */
+function colScanShowCopies(ctx, source, card) {
+  const previous = ctx.copyStepper;
+  const available = ctx.live?.active && card && ctx.pending.includes(card) && /^Live card \d+$/.test(source);
+  const printing = available && (ctx.nameOnly ? ctx.deckCaptures?.get(card)?.get(source) : colScanCopyPrinting(card));
+  if (available && previous?.source === source && previous.card === card &&
+      colKey(previous.printing || {}) === colKey(printing || {})) {
+    colScanDrawCopies(ctx);
+    return;
+  }
+  previous?.group.remove();
+  ctx.copyStepper = null;
+  if (!available) return;
+  const identity = [card.name, printing?.set && colPrinting(printing), printing?.finish === "nonfoil" && COL_FINISH_WORDS.nonfoil,
+    source].filter(Boolean).join(" · ");
+  const count = el("span", {role: "status", "aria-atomic": "true"});
+  const button = (text, label, delta) => el("button", {type: "button", class: "btn", text,
+    "aria-label": label + identity, onclick: event => change(delta, event.currentTarget)});
+  const minus = button("−1", "Remove one copy of ", -1), plus = button("+1", "Add one identical copy of ", 1);
+  const number = source.replace("Live card ", "#");
+  const group = el("div", {class: "col-scan-copy-stepper", role: "group", "aria-label": "Copies of " + identity},
+    minus, el("div", {class: "col-scan-copy-label"}, el("small", {text: number}), count), plus);
+  const target = ctx.copyStepper = {source, card, printing, count, group, minus, plus, copies: 1};
+  ctx.feedback.corrections.insertBefore(group, ctx.feedback.corrections.firstChild);
+  colScanDrawCopies(ctx);
+
+  function change(delta, control) {
+    if (ctx.copyStepper !== target || control.disabled || !ctx.live?.active || ctx.retryOpening || ctx.cameraReview ||
+        !ctx.pending.includes(card) || !colScanControlHere(ctx, control, true)) return;
+    if (delta < 0 && target.copies === 1) {
+      const focused = document.activeElement === control;
+      if (ctx.lastCapture?.source === source) ctx.lastCapture = null;
+      if (ctx.last === card) { ctx.last = null; clear(ctx.result); }
+      takeScanCard(ctx, card, printing, source);
+      ctx.feedback.removed(source, `${identity} removed from this ${ctx.audit ? "count" : "batch"}.`, focused);
+      return;
+    }
+    if (delta < 0 && ctx.audit) {
+      const unnumbered = ctx.nameOnly ? colScanDeckCopyOptions(ctx, card).some(copy =>
+        !copy.source && colKey(copy.printing || {}) === colKey(printing || {})) : colScanStorageFinishSources(ctx, card).includes("");
+      if (!unnumbered) { target.copies = 1; colScanDrawCopies(ctx); return; }
+    }
+    if (!colScanCount(ctx, card.quantity + delta)) return;
+    card.quantity += delta;
+    target.copies += delta;
+    if (ctx.nameOnly) countDeckScanPrinting(card, printing, delta);
+    drawScanPending(ctx);
+  }
+}
+
+function colScanDrawCopies(ctx) {
+  const target = ctx.copyStepper;
+  if (!target) return;
+  if (!ctx.live?.active || !ctx.pending.includes(target.card)) {
+    target.group.remove();
+    ctx.copyStepper = null;
+    return;
+  }
+  const disabled = Boolean(ctx.picking || ctx.cameraReview || ctx.retryOpening);
+  target.minus.disabled = disabled;
+  target.plus.disabled = disabled || target.card.quantity >= (ctx.audit ? Number.MAX_SAFE_INTEGER : 999);
+  const label = plural(target.copies, "copy", "copies");
+  if (target.count.textContent !== label) target.count.textContent = label;
 }
 
 /** A finish correction belongs to the displayed recognition result. Undo belongs to the latest presentation. */

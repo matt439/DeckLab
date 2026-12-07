@@ -80,6 +80,32 @@ class CollectionScanUiTests(unittest.TestCase):
           assert.equal(capture.dataset.settled, 'true');
         """)
 
+    def test_detection_pulses_only_on_supported_visible_scanners_with_vibration_enabled(self):
+        self.run_js("""
+          const unsupported = colScanFeedback(false);
+          assert(!unsupported.element.textContent.includes('Vibrate on detection'));
+          unsupported.detected();
+          const pulses = [];
+          navigator.vibrate = duration => { pulses.push(duration); return true; };
+          const feedback = colScanFeedback(false);
+          const checkbox = feedback.cueControls.querySelector('input');
+          assert(feedback.cueControls.textContent.includes('Vibrate on detection') && checkbox.checked);
+          feedback.detected();
+          feedback.capture('Live card 1');
+          feedback.result('added', 'Sol Ring', 'Live card 1');
+          feedback.ready();
+          same(pulses, [25]);
+          checkbox.checked = false; feedback.detected();
+          checkbox.checked = true; document.hidden = true; feedback.detected();
+          same(pulses, [25]);
+          document.hidden = false; feedback.detected();
+          same(pulses, [25,25]);
+          navigator.vibrate = () => { throw Error('Vibration blocked'); };
+          feedback.detected();
+          feedback.capture('Live card 3');
+          assert(feedback.element.textContent.includes('Live card 3 captured'));
+        """)
+
     def test_hand_count_picks_only_unlisted_paper_finishes_and_preserves_edits(self):
         self.run_js("""
           draw();

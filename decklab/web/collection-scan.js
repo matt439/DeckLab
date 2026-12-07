@@ -211,6 +211,7 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
       ctx.finishCapture = audit && source && card && printing?.finish ? {source, card,
         printing: {set: printing.set, collector_number: printing.collector_number, finish: printing.finish}} : null;
       colScanDrawFinish(ctx);
+      colScanShowCopies(ctx, source, card);
     });
     if (typeof ResizeObserver === "function") {
       // A long diagnosis at large text sizes must scroll away to expose the camera and controls.
@@ -261,10 +262,10 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
   const unavailable = !audit?.unlisted && !ctx.reads ? el("p", {class: "box box-warn col-scan-off", text: COL_SCAN_OFF}) : null;
   let inputs;
   if (physicalAudit) {
-    const sound = ctx.feedback?.soundControls, tips = audit.tips || [];
+    const cues = ctx.feedback?.cueControls, tips = audit.tips || [];
     ctx.auditTips = (ctx.reads || tips.length) ? el("details", {class: "col-audit-tips"},
-      el("summary", {text: sound ? "Sound and scanning tips" : "Scanning tips"}),
-      sound, ctx.captureIntro, tips.map(text => el("p", {text}))) : null;
+      el("summary", {text: cues ? "Camera feedback and scanning tips" : "Scanning tips"}),
+      cues, ctx.captureIntro, tips.map(text => el("p", {text}))) : null;
     inputs = [sectionStackFinishField(ctx), ctx.reads ? el("div", {class: "col-audit-camera-actions"}, ctx.live.element, ctx.photoField) : null,
       ctx.feedbackSlot, ctx.reads ? colScanBatchTools(ctx, id) : null, ctx.message, ctx.result, typed, ctx.auditTips];
   } else {
@@ -382,8 +383,8 @@ function colScanPhotoDisabled(ctx) {
   ctx.purpose.hidden = Boolean(live || grid);
   if (ctx.auditTips) {
     ctx.auditTips.hidden = Boolean(live || grid);
-    const sound = ctx.feedback.soundControls, parent = live || grid ? ctx.feedback.element : ctx.auditTips;
-    if (sound && sound.parentNode !== parent) parent.append(sound);
+    const cues = ctx.feedback.cueControls, parent = live || grid ? ctx.feedback.element : ctx.auditTips;
+    if (cues && cues.parentNode !== parent) parent.append(cues);
     ctx.batchToggle.hidden = Boolean(live);
   }
   const host = live ? ctx.live.settingsPanel : grid ? ctx.grid.element : ctx.feedbackSlot;
@@ -1063,6 +1064,7 @@ function drawScanPending(ctx) {
 function updateScanCount(ctx) {
   colScanDrawUndo(ctx);
   colScanDrawFinish(ctx);
+  colScanDrawCopies(ctx);
   colScanUpdateKeepNames(ctx);
   const cards = ctx.pending.reduce((n, c) => n + c.quantity, 0);
   if (ctx.trayButton) colScanUpdateTray(ctx, cards);
