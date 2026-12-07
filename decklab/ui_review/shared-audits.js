@@ -731,6 +731,24 @@ async function stickyBoxAction(page, label) {
   return action;
 }
 
+async function checkScanStart(review, page, name) {
+  const scan = dialog(page);
+  const camera = button(scan, 'Start live camera');
+  await camera.waitFor();
+  await checkInView(camera);
+  await checkInView(button(scan, 'Finish audit'));
+  const tips = scan.locator('details').filter({has: page.locator('summary').filter({hasText: /scanning tips/i})});
+  assert.equal(await tips.evaluate(node => node.open), false, 'Detailed instructions should start folded');
+  const grid = button(scan, 'Grid or scanner images');
+  const files = scan.getByLabel('Choose grid or scanner images', {exact:true});
+  assert.equal(await files.isVisible(), false, 'Batch inputs should stay tucked away on opening');
+  await saveAuditImage(page, path.join(review.out, name + '-' + page.viewportSize().width));
+  await grid.click();
+  await files.waitFor();
+  await grid.click();
+  assert.equal(await files.isVisible(), false);
+}
+
 async function auditStorage(review, context, page, viewport) {
   const {width, commit} = viewport;
   const inventory = () => review.readFixture(context, INVENTORY);
@@ -743,12 +761,27 @@ async function auditStorage(review, context, page, viewport) {
   await page.getByRole('heading', {name:'Scan', level:1, exact:true}).waitFor();
   assert.equal(await page.getByText('Add new copies', {exact:true}).count(), 0,
     'A household auditor should see only the two physical checks');
-  const picker = page.getByRole('combobox', {name: 'Storage section', exact: true});
-  const chooseStorage = () => page.locator('summary').filter({hasText:'Check a storage section'}).click();
-  await chooseStorage();
-  const section = await picker.locator('option').filter({hasText: 'Household box'}).getAttribute('value');
-  await picker.selectOption(section);
-  await button(page, 'Scan section').click();
+  const storageTask = page.locator('details.scan-task').filter({has: page.locator('summary').filter({hasText: 'Check a storage section'})});
+  const household = storageTask.getByRole('link', {name: /Household box/i});
+  const openHousehold = async () => {
+    await storageTask.locator('summary').first().click();
+    await household.click();
+  };
+  await storageTask.locator('summary').first().click();
+  const white = storageTask.getByRole('link', {name: /White creatures/i});
+  const blue = storageTask.getByRole('link', {name: /Blue creatures/i});
+  const swatch = link => link.locator('.col-map-swatch').evaluate(node => getComputedStyle(node).backgroundColor);
+  assert.notEqual(await swatch(white), await swatch(blue), 'The divider rows need distinguishable colours');
+  await storageTask.getByRole('heading', {name: /Row 1/}).first().waitFor();
+  await white.scrollIntoViewIfNeeded();
+  await saveAuditImage(page, path.join(review.out, 'scan-storage-choices-' + width));
+  const section = new URLSearchParams((await household.getAttribute('href')).split('?')[1]).get('scan-section');
+  assert(section);
+  await white.press('Enter');
+  await dialog(page).getByRole('heading', {name: /White creatures/}).waitFor();
+  await checkScanStart(review, page, 'scan-storage-start');
+  await page.goto(review.pageUrl('/#/audit'), {waitUntil: 'domcontentloaded'});
+  await openHousehold();
   let corrections, finishCorrections;
   if (width < 500 && context.browser().browserType().name() === 'chromium') {
     // Test the scanner on a separate audit, then discard that unsaved count.
@@ -756,21 +789,15 @@ async function auditStorage(review, context, page, viewport) {
     await scan.getByRole('combobox', {name: 'Finish of this stack'}).selectOption('nonfoil');
     await checkHandsFreeReview(review, page, scan, 'user1');
     await page.goto(review.pageUrl('/#/audit'), {waitUntil: 'domcontentloaded'});
-    await chooseStorage();
-    await picker.selectOption(section);
-    await button(page, 'Scan section').click();
+    await openHousehold();
     corrections = await checkStorageScanCorrections(review, page, dialog(page));
     assert.deepEqual((await inventory()).rows, before.rows, 'Correcting scan mistakes changed the household inventory');
     await page.goto(review.pageUrl('/#/audit'), {waitUntil: 'domcontentloaded'});
-    await chooseStorage();
-    await picker.selectOption(section);
-    await button(page, 'Scan section').click();
+    await openHousehold();
     finishCorrections = await checkStorageScanFinishes(review, page, dialog(page));
     assert.deepEqual((await inventory()).rows, before.rows, 'Correcting scan finishes changed the household inventory');
     await page.goto(review.pageUrl('/#/audit'), {waitUntil: 'domcontentloaded'});
-    await chooseStorage();
-    await picker.selectOption(section);
-    await button(page, 'Scan section').click();
+    await openHousehold();
   }
   const scanResult = await scanOne(review, page, {retry: width === 320 ? 'whole' : undefined});
   const scan = dialog(page);
@@ -814,9 +841,12 @@ async function auditDeck(review, context, page, viewport) {
   const collection = await review.readFixture(context, INVENTORY);
   await page.goto(review.pageUrl('/#/audit'));
   await page.locator('summary').filter({hasText:'Check a deck box'}).click();
-  await page.getByRole('combobox', {name: 'Deck box', exact: true}).selectOption(DECK);
-  await button(page, 'Scan deck').click();
+  const deck = page.getByRole('link', {name: /Fixture token kit deck/i});
+  await deck.getByRole('img', {name: 'Colours: green', exact: true}).waitFor();
+  await saveAuditImage(page, path.join(review.out, 'scan-deck-choices-' + viewport.width));
+  await deck.click();
   await button(page, 'Scan Main deck').click();
+  await checkScanStart(review, page, 'scan-deck-start');
   const scanResult = await scanOne(review, page, {retry: viewport.width >= 393 ? 'footer' : undefined,
     artwork: viewport.width === 320,
     live: viewport.width >= 1000 && context.browser().browserType().name() === 'chromium'});

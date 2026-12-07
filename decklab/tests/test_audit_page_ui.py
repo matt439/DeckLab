@@ -7,17 +7,25 @@ from decklab.tests.test_collection_storage_map_ui import FIXTURE
 from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 
+PICKERS = FIXTURE + """
+  const targetLink = href => main.querySelector('.audit-target-link[href="' + href + '"]');
+  const targetUrls = host => host.querySelectorAll('.audit-target-link').map(link => link.getAttribute('href'));
+"""
+
+
 @unittest.skipUnless(NODE, "Node.js isn't installed")
 class AuditPageTests(unittest.TestCase):
     def run_js(self, scenario):
-        result = subprocess.run([NODE, str(RUNNER)], input=json.dumps([str(WEB), FIXTURE + scenario, True]),
+        result = subprocess.run([NODE, str(RUNNER)], input=json.dumps([str(WEB), PICKERS + scenario, True]),
                                 capture_output=True, text=True, encoding="utf-8", timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "ok")
 
     def test_section_picker_enters_audit_without_opening_an_intake_batch(self):
         self.run_js("""
           const index = {space: 'home', editable: true, ready: true, sections: [white, red, unknown]};
-          const deck = {id: 'casual/box', space: 'home', kind: 'casual', title: 'Built box', status: 'built'};
+          const deck = {id: 'casual/box', space: 'home', kind: 'casual', title: 'Built box', status: 'built',
+            colors: ['U', 'R'], card_count: 60};
           history.replaceState = (_, __, hash) => { location.hash = hash; };
           const requested = [];
           api = async path => {
@@ -31,14 +39,19 @@ class AuditPageTests(unittest.TestCase):
           apiWrite = () => { throw new Error('An audit launch cannot write'); };
           location.hash = '#/audit';
           await showCardAudits(routeToken);
-          const deckSelect = main.querySelector('select[aria-label="Deck box"]');
-          same(deckSelect.querySelectorAll('option').map(o => o.getAttribute('value')), ['', 'casual/box']);
-          const storage = main.querySelector('select[aria-label="Storage section"]');
-          same(storage.querySelectorAll('option').map(o => o.getAttribute('value')), ['', 'white', 'red']);
-          assert(button(main, 'Scan section').disabled);
+          const deckLink = targetLink('#/box-review?id=casual%2Fbox&scan=1');
+          same(targetUrls(deckLink.closest('details')), [deckLink.getAttribute('href')]);
+          assert(deckLink.textContent.includes(deck.title));
+          const pips = deckLink.querySelector('.id-pips');
+          assert.equal(pips.getAttribute('aria-label'), 'Colours: blue, red');
+          const section = targetLink('#/collection?view=map&scan-section=white');
+          same(targetUrls(section.closest('details')),
+            ['#/collection?view=map&scan-section=white', '#/collection?view=map&scan-section=red']);
+          assert(section.querySelector('.col-map-swatch'));
+          assert.equal(section.dataset.colour, 'white');
+          assert(section.textContent.includes('5 cards'));
           assert(main.querySelector('a[href="#/activity?kind=scans"]'));
-          storage.value = 'white'; storage.fire('change'); button(main, 'Scan section').click();
-          assert.equal(location.hash, '#/collection?view=map&scan-section=white');
+          location.hash = section.getAttribute('href');
           let target = null;
           globalThis.startCardAudit = value => { target = value; };
           await showCollection(parseHash().params, routeToken); await flush();
@@ -62,12 +75,68 @@ class AuditPageTests(unittest.TestCase):
           await showCardAudits(routeToken);
           assert(calls.includes('/api/collection/storage-map?space=user2'));
           assert(button(main, 'Try again'));
-          button(main, 'Scan deck').click();
-          assert.equal(location.hash, '#/box-review?id=user2%2Fcasual%2Ftest&scan=1');
+          assert(targetLink('#/box-review?id=user2%2Fcasual%2Ftest&scan=1'));
           as('user1', {...MAY.user1, audit_spaces: []}); location.hash = '#/audit'; calls.length = 0;
           await showCardAudits(routeToken);
-          assert.equal(calls.length,0); assert(!main.querySelector('select'));
+          assert.equal(calls.length,0); same(targetUrls(main), []);
           assert(main.textContent.includes('scanning access'));
+        """)
+
+    def test_deck_pips_distinguish_colourless_from_unknown_and_sections_share_location_headings(self):
+        self.run_js("""
+          const box = {id:'casual/colourless', title:'An entirely colourless deck with a long title',
+            kind:'casual', status:'built', space:'home', card_count:60, colors:[]};
+          const unread = {...box, id:'casual/unread', title:'Unread deck', colors:null};
+          const upstairs = {...white, container:'Upstairs storage box', id:'upstairs-white'};
+          api = async path => path === '/api/decks' ? {decks:[unread, box]} :
+            {space:'home', can_audit:true, sections:[white, red, upstairs]};
+          location.hash = '#/audit'; await showCardAudits(routeToken);
+          const colourless = targetLink('#/box-review?id=casual%2Fcolourless&scan=1');
+          assert(colourless.textContent.includes(box.title));
+          assert.equal(colourless.querySelector('.id-pips').getAttribute('aria-label'), 'Colourless');
+          assert(!targetLink('#/box-review?id=casual%2Funread&scan=1').querySelector('.id-pips'));
+          const groups = main.querySelectorAll('.audit-target-group').filter(group => group.querySelector('h2'));
+          same(groups.map(group => group.querySelector('h2').textContent), ['Storage box · Row 1', 'Upstairs storage box · Row 1']);
+          for (const [group, section] of [[groups[0], white], [groups[1], upstairs]]) {
+            const link = targetLink('#/collection?view=map&scan-section=' + section.id);
+            assert(group.contains(link) && link.textContent.includes('White creatures'));
+            assert(link.getAttribute('aria-label').includes(section.container + ' · Row 1 · White creatures'));
+          }
+          assert(groups[0].contains(targetLink('#/collection?view=map&scan-section=red')));
+        """)
+
+    def test_divider_matching_its_physical_row_stays_with_its_neighbours(self):
+        self.run_js("""
+          const sections = [
+            {...black, id:'artifacts', place:'Artifacts', label:'Artifacts', colour:'artifact'},
+            {...black, id:'blue', place:'Artifacts', label:'Blue spells', colour:'blue'},
+            {...black, id:'tokens', place:null, label:'Token cards', colour:null},
+            {...white, id:'first', container:'Binder', place:'Front', label:'Front', colour:null},
+            {...white, id:'last', container:'Binder', place:'Back', label:'Back', colour:null},
+          ];
+          api = async path => path === '/api/decks' ? {decks:[]} : {space:'home', can_audit:true, sections};
+          location.hash = '#/audit'; await showCardAudits(routeToken);
+          const groups = main.querySelectorAll('.audit-target-group');
+          same(groups.map(group => group.querySelector('h2').textContent),
+            ['Storage box · Artifacts', 'Storage box', 'Binder']);
+          same(groups.map(group => group.querySelectorAll('.audit-target-name').map(name => name.textContent)),
+            [['Artifacts', 'Blue spells'], ['Token cards'], ['Front', 'Back']]);
+        """)
+
+    def test_targets_arriving_after_a_profile_switch_are_discarded(self):
+        self.run_js("""
+          location.hash = '#/audit';
+          const waiting = new Map();
+          api = path => new Promise(resolve => waiting.set(path, resolve));
+          const pending = showCardAudits(routeToken);
+          const original = main.querySelector('.audit-page');
+          state.profile = PROFILES.find(p => p.id === 'user2'); state.may = MAY.user2;
+          waiting.get('/api/decks')({decks:[{id:'casual/box', space:'home', kind:'casual', status:'built', title:'Home box'}]});
+          waiting.get('/api/collection/storage-map')({space:'home', can_audit:true, sections:[{...white,
+            audit:{mismatch_rows:1, expected:5, observed:4}}]});
+          await pending;
+          same(targetUrls(original), []);
+          assert(!original.textContent.includes(white.label) && !original.textContent.includes('Home box'));
         """)
 
     def test_second_home_account_sees_both_targets_and_no_import_undo(self):
@@ -82,12 +151,40 @@ class AuditPageTests(unittest.TestCase):
           await showCardAudits(routeToken);
           assert(!canEditSpace('home') && !canPackCollection('home'));
           assert(canAuditCollection('home') && !canAuditCollection('user2'));
-          assert.equal(main.querySelector('select[aria-label="Deck box"]').value, 'casual/box');
-          assert.equal(main.querySelector('select[aria-label="Storage section"]').value, 'white');
+          same(targetUrls(main), ['#/box-review?id=casual%2Fbox&scan=1', '#/collection?view=map&scan-section=white']);
           assert(!main.querySelector('.scan-intake'));
           assert(!main.querySelector('a[href="#/activity?kind=scans"]'));
-          button(main, 'Scan section').click();
-          assert.equal(location.hash, '#/collection?view=map&scan-section=white');
+          const link = targetLink('#/box-review?id=casual%2Fbox&scan=1');
+          const choices = link.closest('.audit-choices');
+          assert(!choices.fire('click', {target:link}).defaultPrevented);
+          state.profile = PROFILES.find(p => p.id === 'user2'); state.may = MAY.user2;
+          assert(choices.fire('click', {target:link}).defaultPrevented);
+        """)
+
+    def test_slow_pickers_announce_the_number_of_links_or_an_empty_result_after_retry(self):
+        self.run_js("""
+          location.hash = '#/audit';
+          const reads = new Map();
+          api = path => new Promise((resolve, reject) => reads.set(path, {resolve, reject}));
+          const pending = showCardAudits(routeToken);
+          const [decks, storage] = main.querySelectorAll('details');
+          decks.open = storage.open = true;
+          const [deckStatus, storageStatus] = main.querySelectorAll('.sr-only[role="status"]');
+          same([deckStatus.textContent, storageStatus.textContent], ['', '']);
+          assert(decks.contains(deckStatus) && storage.contains(storageStatus));
+          reads.get('/api/collection/storage-map').resolve({space:'home', can_audit:true, sections:[white, red, unknown]});
+          await flush();
+          assert.equal(storageStatus.textContent, '2 storage sections available to audit.');
+          assert.equal(deckStatus.textContent, '');
+          reads.get('/api/decks').reject(Error('Unavailable')); await pending;
+          button(decks, 'Try again').click();
+          assert(decks.textContent.includes('Loading deck box choices'));
+          reads.get('/api/decks').resolve({decks:[]}); await flush();
+          assert.equal(deckStatus.textContent, 'No built deck boxes are available to audit.');
+          assert(!deckStatus.classList.contains('sr-only'));
+          assert.equal(decks.textContent.split(deckStatus.textContent).length, 2);
+          assert.equal(storageStatus.textContent, '2 storage sections available to audit.');
+          assert(deckStatus.isConnected && storageStatus.isConnected);
         """)
 
     def test_saved_differences_retry_is_visible_without_opening_a_picker(self):
@@ -112,7 +209,13 @@ class AuditPageTests(unittest.TestCase):
           assert.equal(deckReads, 1); assert.equal(storageReads, 2);
           const saved = main.querySelector('a[href="#/collection?view=map&review-section=white"]');
           assert(saved && !saved.closest('details') && saved.textContent.includes(white.label));
-          assert.equal(main.querySelector('select[aria-label="Storage section"]').value, 'white');
+          const completion = main.querySelectorAll('.sr-only[role="status"]').find(node => !node.closest('details'));
+          assert.equal(completion.textContent, '1 storage section available to audit.');
+          const link = targetLink('#/collection?view=map&scan-section=white');
+          assert(link.closest('details') && link.textContent.includes('Saved differences'));
+          const picker = link.closest('details');
+          picker.open = true; picker.fire('toggle');
+          assert(!completion.isConnected);
           assert(!main.querySelector('[role="alert"]'));
         """)
 
@@ -136,7 +239,7 @@ class AuditPageTests(unittest.TestCase):
           assert.equal(opened.length, 1);
           as('user2', {...MAY.user2, audit_spaces:[]});
           await showCardAudits(routeToken);
-          assert(main.querySelector('.scan-intake')); assert(!main.querySelector('select'));
+          assert(main.querySelector('.scan-intake')); same(targetUrls(main), []);
           for (const [id, may, hash] of [
             ['user1', MAY.user1, '#/collection?open=scan'],
             ['user2', MAY.user2, '#/collection?open=scan&space=home'],

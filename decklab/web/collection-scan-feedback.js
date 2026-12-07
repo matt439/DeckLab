@@ -49,8 +49,8 @@ function colScanFeedback(audit, onResult) {
   const indicators = el("div", {class: "col-scan-indicators"}, captured, resultRow, corrections, removal);
   const test = el("button", {type: "button", class: "btn btn-quiet", text: "Test sound",
     onclick: async () => { await unlock(); cue("added"); }});
-  const element = el("div", {class: "col-scan-feedback"}, indicators,
-    Audio ? el("div", {class: "actions col-scan-sound"}, el("label", {class: "check"}, sound, " Sound cues"), test) : null);
+  const soundControls = Audio ? el("div", {class: "actions col-scan-sound"}, el("label", {class: "check"}, sound, " Sound cues"), test) : null;
+  const element = el("div", {class: "col-scan-feedback"}, indicators, soundControls);
 
   // Mobile browsers require a user gesture before audio can play. Unlock on the
   // camera/file control itself, before any permissions prompt or image decoding.
@@ -88,7 +88,7 @@ function colScanFeedback(audit, onResult) {
     test.disabled = !sound.checked;
     if (sound.checked) unlock(); else close();
   });
-  return {element, indicators, outcome, resultRow, corrections, unlock, ready: () => cue("ready"),
+  return {element, indicators, soundControls, outcome, resultRow, corrections, unlock, ready: () => cue("ready"),
     capture(label, instruction = "You can move the card.") {
       removal.hidden = true;
       captured.hidden = false;

@@ -32,7 +32,11 @@ def seed(fixture):
         space = "home" if player == "matt" else player
         container = dict(id="box", name="Household box" if space == "home" else "Personal box",
                          kind="box", capacity=2, sections=[], order="name")
-        fixture.state.space_storage_put(space, {"default": "box", "containers": [container]},
+        containers = [container]
+        if space == "home":
+            containers.append(dict(id="dividers", name="Divider box", kind="box", order="colour-type",
+                                   sections=["Row 1", "Row 2"], holds={"Row 1": "creatures", "Row 2": "spells"}))
+        fixture.state.space_storage_put(space, {"default": "box", "containers": containers},
                                         0, Actor(player, player), "Seed fixture storage capacity")
         with (root / "collection.csv").open("a", encoding="utf-8", newline="") as file:
             file.write("Synthetic spare Elf,sft,11,nonfoil,1,,,\n")

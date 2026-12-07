@@ -14,6 +14,16 @@ dialog.sheet.card-scan-sheet {
 }
 .col-scan-inputs, .col-scan-counts { min-width: 0; }
 .col-scan-inputs > :first-child { margin-top: 0; }
+.col-audit-camera-actions:has(.col-audit-photo:not([hidden])) {
+  display: flex; flex-wrap: wrap; align-items: start; gap: var(--s-2); margin-block: var(--s-3) var(--s-1);
+}
+.col-audit-photo { position: relative; }
+.col-audit-photo input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.col-audit-photo:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.col-audit-photo:has(:disabled) { opacity: .55; }
+.col-audit-tips > summary { min-height: var(--tap); padding-block: var(--s-2); cursor: pointer; color: var(--ink-2); }
+.col-audit-tips p { margin-block: var(--s-1); }
+.col-scan-counts > .col-audit-empty:not(:has([role="status"]:not([hidden]))) { display: none; }
 @media (max-width: 599px), (max-height: 500px) {
   dialog.sheet.card-scan-sheet { width: 100%; height: 100vh; height: 100dvh; border-radius: 0; }
   dialog.sheet.card-scan-sheet > .sheet-inner::before { display: none; }

@@ -256,7 +256,7 @@ class SectionScanUiTests(unittest.TestCase):
           same(spec.excludedNames, ['Forest', 'Wastes']); assert(spec.instructions.includes('Set basic lands aside'));
           same(spec.rows.map(row => row.manual), [false, false, true]);
           assert.equal(spec.rows[2].manualLabel, token.manualLabel);
-          assert(spec.instructions.includes('both faces') && spec.instructions.includes('estimates'));
+          assert(spec.tips.some(tip => tip.includes('estimates')));
           const child = colOpenSheet('Read cards');
           assert(spec.current()); trigger.click(); manual.click(); assert.equal(starts.length, 1);
           child.close(); assert(spec.current());

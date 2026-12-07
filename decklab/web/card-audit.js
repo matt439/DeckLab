@@ -86,15 +86,16 @@ function startCardAudit(target) {
     return { row, input, node: el("label", { class: "field" },
       el("span", { text: label }), el("span", { class: "sub", text: `${num(row.quantity)} expected` }), input) };
   });
-  const persistence = target.persistence || (target.review ? "Save the audit after reviewing the count." : CARD_AUDIT_TEMPORARY);
-  const instructions = [target.instructions, persistence].filter(Boolean).join(" ");
-  const ctx = openAuditScan({ ...target, instructions, finish, manualDescription: () =>
+  const tips = [...(target.tips || [])];
+  if (target.review) tips.push(target.persistence || "Review the count before saving the audit.");
+  const ctx = openAuditScan({ ...target, tips, notice: target.review ? null : CARD_AUDIT_TEMPORARY, finish, manualDescription: () =>
     fields.some(({ input, row }) => input.value.trim() !== (row.quantity === 0 ? "0" : ""))
       ? "Closing clears your hand counts." : "" });
   if (ctx && fields.length) {
     const group = el(onlyUnlisted ? "details" : "section", {},
       el(onlyUnlisted ? "summary" : "h3", { text: onlyUnlisted ? "Found a token card?" : "Count by hand" }),
-      !onlyUnlisted ? el("p", { class: "sub", text: "Set these aside while scanning. Enter the number you found for each, including zero." }) : null,
+      el("p", { class: "sub", text: target.mode === "section" ? "Check both faces of each printed token. Enter a count for each, including zero."
+        : "Set marked placeholders aside. Enter the number you found for each, including zero." }),
       fields.map(field => field.node));
     ctx.countsPanel.append(group);
   }

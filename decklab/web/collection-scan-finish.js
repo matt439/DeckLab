@@ -5,7 +5,7 @@
 function sectionStackFinishField(ctx) {
   if (ctx.audit?.mode !== "section") return null;
   ctx.stackFinish = el("select", {"aria-label": "Finish of this stack"},
-    el("option", {value: "", text: "Mixed or unknown — check each finish"}),
+    el("option", {value: "", text: "Mixed or unknown"}),
     Object.entries(COL_FINISH_WORDS).map(([value, words]) => el("option", {value, text: words})));
   ctx.stackFinish.value = "";
   ctx.stackFinishField = el("label", {class: "field"}, el("span", {text: "Finish of this stack"}), ctx.stackFinish);
