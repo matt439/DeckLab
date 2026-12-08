@@ -102,6 +102,7 @@ class ScanApiTests(tce.CollectionEditTestCase):
 
     def test_scan_distinguishes_disputed_marks_from_a_missing_read_on_retry(self):
         clean = self.scan()["read"]
+        self.assertTrue(clean["nonfoil"])
         self.assertNotIn("foil_conflict", clean)
         self.assertNotIn("language_conflict", clean)
         self.lines = [*ELVES, "FDN ★ FR"]
@@ -109,7 +110,19 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertIs(disputed["foil_conflict"], True)
         self.assertIs(disputed["language_conflict"], True)
         self.assertIs(disputed["foil"], False)
+        self.assertNotIn("nonfoil", disputed)
         self.assertEqual(disputed["language"], "")
+
+    def test_close_up_preserves_an_observed_dot_until_it_reads_a_star(self):
+        previous = {"name": "Llanowar Elves", "number": "227", "nonfoil": True}
+        for code, conflict in (("FDN", False), ("FDN • EN", False), ("FDN ★ EN", True)):
+            with self.subTest(code=code):
+                self.lines = [code]
+                result = self.scan(audit=True, footer=previous)
+                self.assertEqual(result["proposals"][0]["how"], "name and number")
+                self.assertEqual(result["read"].get("nonfoil", False), not conflict)
+                self.assertEqual(result["read"].get("foil_conflict", False), conflict)
+                self.assertFalse(result["read"]["foil"])
 
     def test_owned_copies_are_the_scanning_space_s_own(self):
         with self.as_("user2"):
@@ -242,7 +255,8 @@ class ScanApiTests(tce.CollectionEditTestCase):
             self.assertApiError(403, self.scan, profile="user2", audit=True, footer={})
         self.assertApiError(400, self.scan, footer=known)
         for footer in (None, "name", {}, {"name": "unknown card"}, known | {"number": []},
-                       known | {"set": "bad code"}, known | {"foil": "false"}, known | {"language": ["en"]}):
+                       known | {"set": "bad code"}, known | {"foil": "false"}, known | {"language": ["en"]},
+                       known | {"nonfoil": "true"}, known | {"nonfoil": True, "foil": True}):
             self.assertApiError(400, self.scan, audit=True, footer=footer)
         self.assertFalse(self.read)
         with self.as_("user1"):
@@ -298,6 +312,15 @@ class ScanApiTests(tce.CollectionEditTestCase):
             self.assertEqual(result["read"]["name"], "Llanowar Elves")
             self.assertFalse(result["read"]["name_exact"])
             self.assertEqual(result["proposals"][0]["how"], "name")
+
+    def test_a_better_crop_of_a_photo_keeps_any_finish_dispute(self):
+        with mock.patch.object(cs.scan_focus, "_write_strips", return_value=True), \
+                mock.patch.object(cs, "OCR", side_effect=[["Llanowar Elves", "FDN ★ EN"], ELVES]):
+            result = self.scan(audit=True)
+        self.assertEqual(result["proposals"][0]["how"], "name and number")
+        self.assertTrue(result["read"]["foil_conflict"])
+        self.assertFalse(result["read"]["foil"])
+        self.assertNotIn("nonfoil", result["read"])
 
     def test_windows_retries_the_enlarged_collector_panel_if_the_set_is_missing(self):
         from PIL import Image
@@ -504,7 +527,8 @@ class ScanApiTests(tce.CollectionEditTestCase):
 
     def test_burst_returns_one_result_from_the_stronger_frame_with_its_own_finish_and_lines(self):
         foil_footer = ["Llanowar Elves", "R 0227", "FDN ★ EN"]
-        with mock.patch.object(cs, "OCR", side_effect=[ELVES, foil_footer]) as ocr:
+        no_mark = ["Llanowar Elves", "R 0227", "FDN EN"]
+        with mock.patch.object(cs, "OCR", side_effect=[no_mark, foil_footer]) as ocr:
             answer = self.scan(alternate_photo=ALTERNATE)
         self.assertEqual(answer["selected_frame"], "alternate")
         self.assertTrue(answer["read"]["foil"])
@@ -519,6 +543,39 @@ class ScanApiTests(tce.CollectionEditTestCase):
         with mock.patch.object(cs, "OCR", side_effect=[["Llanowar Elves"]]) as ocr:
             self.assertEqual(self.scan(alternate_photo=PHOTO)["selected_frame"], "primary")
             self.assertEqual(ocr.call_count, 1, "Repeating the same pixels is not independent evidence")
+
+    def test_burst_uses_a_matching_title_and_literal_collector_fields_from_separate_frames(self):
+        name = "Llanowar Elves"
+        for a, b in (([name], ["R 0227", "FDN • EN"]), ([name, "R 0227"], [name, "FDN • EN"])):
+            for observations in ((a, b), (b, a)):
+                with self.subTest(observations=observations), mock.patch.object(cs, "OCR", side_effect=observations):
+                    result = self.scan(audit=True, alternate_photo=ALTERNATE)
+                    self.assertNotIn("frame_conflict", result)
+                    self.assertEqual(result["lines"], observations[result["selected_frame"] == "alternate"])
+                    self.assertEqual(result["lines"][0], name)
+                    self.assertTrue(result["read"]["name_exact"])
+                    self.assertTrue(result["read"]["nonfoil"])
+                    self.assertEqual((result["read"]["sets"], result["read"]["numbers"]), (["FDN"], ["227"]))
+                    choice, = result["proposals"]
+                    self.assertEqual((choice["set"], choice["collector_number"], choice["how"], choice["finish"]),
+                                     ("fdn", "227", "name and number", "nonfoil"))
+        self.assertFalse(self.writes)
+
+    def test_burst_does_not_borrow_a_lone_number_or_disagreeing_footer_to_confirm_a_printing(self):
+        title = ["Llanowar Elves", "FDN EN"]
+        for footer in (["R 0227"], ["R 0648", "CMM • EN"], ["R 0227", "FDN EN", "M19 EN"]):
+            with self.subTest(footer=footer), mock.patch.object(cs, "OCR", side_effect=[title, footer]):
+                result = self.scan(audit=True, alternate_photo=ALTERNATE)
+                self.assertTrue(all(p["how"] not in scan_burst.EDITION_MATCHES for p in result["proposals"]))
+
+    def test_burst_disputed_finish_preserves_the_edition_and_requires_choosing_the_treatment(self):
+        second = ["Llanowar Elves", "R 0227", "FDN ★ EN"]
+        with mock.patch.object(cs, "OCR", side_effect=[ELVES, second]):
+            answer = self.scan(audit=True, alternate_photo=ALTERNATE)
+        self.assertTrue(answer["read"]["foil_conflict"])
+        self.assertFalse(answer["read"]["foil"])
+        self.assertFalse(answer["read"].get("nonfoil"))
+        self.assertEqual(answer["proposals"][0]["how"], "name and number")
 
     def test_burst_frame_failure_keeps_the_other_read_and_its_exact_visual_geometry(self):
         fail = scan.OcrUnavailable("Camera frame unreadable")
@@ -551,8 +608,9 @@ class ScanApiTests(tce.CollectionEditTestCase):
                 self.assertEqual(selected["read"][field], [])
                 _, selected = scan_burst.choose(frame, (ELVES, whole))
                 self.assertEqual(selected["selected_frame"], "alternate")
-                result["read"]["foil"] = True
-                _, selected = scan_burst.choose(frame, (ELVES, whole))
+                result["read"].update(foil=True, nonfoil=False)
+                unmarked = ["Llanowar Elves", "FDN EN", "R 0227"]
+                _, selected = scan_burst.choose(frame, (unmarked, scan.propose(unmarked)))
                 self.assertEqual(selected["selected_frame"], "primary", "This frame also established foil")
                 other = title + [conflict]
                 _, selected = scan_burst.choose(frame, (other, scan.propose(other)))
@@ -562,7 +620,7 @@ class ScanApiTests(tce.CollectionEditTestCase):
 
     def test_burst_keeps_the_confirmed_foil_frame_when_its_title_needed_a_spelling_correction(self):
         foil_footer = ["Llanowar Elvcs", "R 0227", "FDN ★ EN"]
-        with mock.patch.object(cs, "OCR", side_effect=[ELVES, foil_footer]):
+        with mock.patch.object(cs, "OCR", side_effect=[["Llanowar Elves", "R 0227", "FDN EN"], foil_footer]):
             answer = self.scan(audit=True, alternate_photo=ALTERNATE)
         self.assertNotIn("frame_conflict", answer)
         self.assertEqual(answer["selected_frame"], "alternate")

@@ -1,7 +1,61 @@
-"""Scan throughput uses the saved import receipt and the whole session's elapsed time."""
+"""Measure first-pass live storage checks and completed scan-to-import throughput."""
 import unittest
 
 from decklab.tests import test_collection_scan_ui as scan_ui
+from decklab.tests import test_collection_scan_live_ui as live_ui
+from decklab.tests.test_collection_scan_visual_ui import VISUAL
+from decklab.tests.test_scan_burst_ui import BURST
+
+
+@unittest.skipUnless(scan_ui.NODE, "Node.js is not installed")
+class LiveStorageCheckRateTests(unittest.TestCase):
+    def run_js(self, scenario):
+        scan_ui.CollectionScanUiTests.run_js(self, live_ui.CAMERA + VISUAL + BURST + scenario)
+
+    def test_only_settled_live_captures_count_and_the_original_check_survives_retry(self):
+        self.run_js("""
+          const ctx = audit('section');
+          const unclear = {ok:true, space:'home', read:null, proposals:[]};
+          let finishSecond, reads = 0;
+          apiWrite = async () => ++reads === 1 ? exact : new Promise(resolve => {finishSecond=resolve;});
+          await start(ctx); await frames(card, 12);
+          const pass = '0 of 1 live scan needed checking on the first pass (0%).';
+          assert.equal(colScanFirstPassSummary(ctx),pass);
+          button(ctx.feedback.corrections,'+1').click();
+          await frames(mat, 6); await frames(card, 12);
+          assert(ctx.busy); assert.equal(colScanFirstPassSummary(ctx),pass);
+          finishSecond(unclear); await flush();
+          const half = '1 of 2 live scans needed checking on the first pass (50%).';
+          ctx.trayButton.click(); await flush();
+          assert(ctx.cameraReview.summary.textContent.includes(half),ctx.cameraReview.summary.textContent);
+          foot(ctx,'camera').click(); await flush();
+          clickText(ctx.live.element, 'Stop camera'); await flush();
+          assert(!ctx.captureHint.hidden && ctx.captureHint.textContent.includes(half));
+          const held = ctx.unsure[0];
+          assert.equal(drawScanResult(ctx,exact,held.source,held),'added');
+          assert.equal(ctx.unsure.length,0); assert.equal(ctx.pending[0].quantity,3);
+          drawScanResult(ctx,exact,'Photo 1'); drawScanResult(ctx,exact,'Page 1 · Card 2');
+          assert.equal(colScanFirstPassSummary(ctx),half);
+          assert(colScanUndoCapture(ctx,ctx.lastCapture));
+          assert.equal(ctx.captureHint.textContent,pass);
+        """)
+
+    def test_interrupted_failed_skipped_and_excluded_captures_have_one_outcome_each(self):
+        self.run_js("""
+          const ctx = audit('section'), camera = colScanCaptureOptions(ctx,'grid');
+          camera.interrupted(['Live card 1']); camera.interrupted(['Live card 1']);
+          camera.captureError('Live card 2','No JPEG was encoded.');
+          colScanRememberCapture(ctx,'Live card 2');
+          assert(colScanUndoCapture(ctx,ctx.lastCapture));
+          const entry = ctx.unsure[0];
+          const skip = colScanSkipButton(ctx,entry,true); ctx.checks.append(skip); skip.click();
+          assert.equal(ctx.skipped,1);
+          assert.equal(colScanFirstPassSummary(ctx),'1 of 1 live scan needed checking on the first pass (100%).');
+          cardAuditReviewSkipped(ctx);
+          const exclude = colScanSkipButton(ctx,entry,false); ctx.checks.append(exclude); exclude.click();
+          assert.equal(ctx.unsure.length,0); assert.equal(colScanFirstPassSummary(ctx),'');
+          assert(ctx.captureHint.hidden);
+        """)
 
 
 @unittest.skipUnless(scan_ui.NODE, "Node.js is not installed")

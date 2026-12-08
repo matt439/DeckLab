@@ -245,9 +245,9 @@ class CaptureUndoTests(unittest.TestCase):
     def test_correcting_a_deck_photo_preserves_the_count_and_supplies_the_chosen_printing(self):
         self.run_js("""
           const ctx = audit('deck'), reads = [];
-          const foil = {...exact,read:{...exact.read,foil:true},
-            proposals:[{...exact.proposals[0],finish:'foil',finishes:['nonfoil','foil','etched']}]};
-          apiWrite = async path => {reads.push(path); return foil;};
+          const nonfoil = {...exact,read:{...exact.read,nonfoil:true},
+            proposals:[{...exact.proposals[0],finish:'nonfoil',finishes:['nonfoil','foil','etched']}]};
+          apiWrite = async path => {reads.push(path); return nonfoil;};
           await shoot(ctx); await shoot(ctx);
           const select = ctx.feedback.indicators.querySelector('.col-scan-finish');
           assert(select && select.tag === 'select',ctx.feedback.indicators.textContent);
@@ -257,7 +257,7 @@ class CaptureUndoTests(unittest.TestCase):
           ctx.audit.finish = cards => { result=cards; };
           reviewScan(ctx);
           assert.equal(result.length,1); assert.equal(result[0].quantity,2);
-          same(result[0].printingSuggestions.map(p=>[p.finish,p.quantity]).sort(),[['etched',1],['foil',1]]);
+          same(result[0].printingSuggestions.map(p=>[p.finish,p.quantity]).sort(),[['etched',1],['nonfoil',1]]);
           same(reads,[scanPath,scanPath]);
           ctx.sheet.close();
         """)

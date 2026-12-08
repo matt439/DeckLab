@@ -4,11 +4,14 @@
 // and URLs in the ordinary API response do not belong in a portable camera recording.
 function colScanDebugRecognition(answer) {
   const printings = rows => Array.isArray(rows) ? rows.slice(0, 36).map(p =>
-    ({name: p?.name, set: p?.set, collector_number: p?.collector_number, how: p?.how, finishes: p?.finishes})) : null;
+    ({name: p?.name, set: p?.set, collector_number: p?.collector_number, how: p?.how,
+      finish: p?.finish, finishes: p?.finishes})) : null;
   const read = answer?.read, visual = answer?.visual;
   return {ok: answer?.ok, unread: answer?.unread, message: answer?.message, lines: answer?.lines,
     read: read && {name: read.name, name_exact: read.name_exact, sets: read.sets, numbers: read.numbers,
-      language: read.language, foil: read.foil}, selected_frame: answer?.selected_frame, frame_conflict: answer?.frame_conflict,
+      language: read.language, language_conflict: read.language_conflict, foil: read.foil,
+      nonfoil: read.nonfoil, foil_conflict: read.foil_conflict},
+    selected_frame: answer?.selected_frame, frame_conflict: answer?.frame_conflict,
     agreed_name: answer?.agreed_name, visual: visual && {names: visual.names, corners: visual.corners, confidence: visual.confidence},
     symbol_state: answer?.symbol_state,
     proposal_count: answer?.proposals?.length, proposals: printings(answer?.proposals),
@@ -16,7 +19,8 @@ function colScanDebugRecognition(answer) {
 }
 
 /** All capture paths use the existing one-photo recognition route and the same pending batch. */
-async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = "", alternate = null, previous = null) {
+async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = "", alternate = null, previous = null,
+    stackFinish = previous?.stackFinish ?? ctx.stackFinish?.value ?? "") {
   if (ctx.busy || !ctx.reads || !current()) return "failed";
   if (!previous && ctx.unsure.length >= COL_SCAN_UNSURE_MAX) {
     colScanSay(ctx, "warn", `Check these holds ${COL_SCAN_UNSURE_MAX} photos. Resolve or skip some before taking another photo.`); return "failed";
@@ -26,7 +30,7 @@ async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = 
   // A collector can discard one recording and start another while this read is queued or retrying.
   const recording = () => {
     const debug = ctx.live?.debug;
-    return source && !previous && debug?.active && debug.source === source ? debug : null;
+    return source && !previous && debug?.owns(source) ? debug : null;
   };
   let stage = "image";
   ctx.captureRead = read;
@@ -43,7 +47,7 @@ async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = 
     if (!current() || !colScanHere(ctx, seq)) return "failed";
     stage = "request";
     recording()?.event("request", {source, alternate: Boolean(alternate)});
-    const answer = await colScanReadRequest({space: ctx.space, photo,
+    let answer = await colScanReadRequest({space: ctx.space, photo,
       ...(alternate ? {alternate_photo: alternate} : {}), ...(ctx.audit ? {audit: true} : {})},
     {retryBusy: Boolean(previous || ctx.live?.active), signal: read.controller.signal, current: () => current() && colScanHere(ctx, seq),
       onRetry: details => recording()?.event("request-retry", {source, ...details})});
@@ -56,10 +60,11 @@ async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = 
     }
     recording()?.recognition(source, colScanDebugRecognition(answer));
     if (previous && answer.unread) throw Error(answer.message || "Photo recognition is unavailable.");
+    if (previous && !answer.frame_conflict) answer = colScanMergeRetryMarks(ctx, previous, answer);
     const selectedPhoto = answer.selected_frame === "alternate" ? alternate : photo;
     if (ctx.live?.active && !previous) ctx.lastLiveSettled = source;
     stage = "review";
-    const result = drawScanResult(ctx, answer, source || (ctx.audit ? singlePhoto : ""), previous, read.forgetPhoto ? null : selectedPhoto);
+    const result = drawScanResult(ctx, answer, source || (ctx.audit ? singlePhoto : ""), previous, read.forgetPhoto ? null : selectedPhoto, stackFinish);
     const feedback = colScanReadFeedback(ctx, answer, result, source || singlePhoto);
     ctx.feedback.result(feedback.status, feedback.label, source || singlePhoto, ctx.last, feedback.printing);
     recording()?.outcome(source, {status: feedback.status, result, label: feedback.label});
@@ -77,7 +82,7 @@ async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = 
         previous.message = error.message;
         ctx.feedback.result("failed", source + " · " + error.message, source);
       } else if ((ctx.live?.active && source) || (singlePhoto && ctx.audit))
-        colScanLiveFailure(ctx, source || singlePhoto, error.message, read.forgetPhoto ? null : photo);
+        colScanLiveFailure(ctx, source || singlePhoto, error.message, read.forgetPhoto ? null : photo, stackFinish);
       else ctx.feedback.result("failed", error.message);
     }
     return "failed";

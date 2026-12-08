@@ -101,8 +101,8 @@ function restore(row) {
 }
 
 function replay(recording) {
-  if (recording?.format !== "decklab-scan-debug" || recording.version !== 1)
-    throw Error("Expected a Deck Lab scan debug recording (version 1).");
+  if (recording?.format !== "decklab-scan-debug" || ![1, 2].includes(recording.version))
+    throw Error("Expected a Deck Lab scan debug recording (version 1 or 2).");
   const rows = recording.motion ?? [];
   if (!Array.isArray(rows) || rows.length > 2000) throw Error("Invalid motion trace length.");
   const counts = Object.fromEntries(states.map(state => [state, 0]));
@@ -178,7 +178,7 @@ if (process.argv.length === 3 && ["--help", "-h"].includes(process.argv[2])) {
 } else {
   try {
     const filename = process.argv[2];
-    if (fs.statSync(filename).size > 32 * 1024 * 1024) throw Error("Recording exceeds the 32 MiB replay limit.");
+    if (fs.statSync(filename).size > 64 * 1024 * 1024) throw Error("Recording exceeds the 64 MiB replay limit.");
     const recording = JSON.parse(fs.readFileSync(filename, "utf8"));
     console.log([...replay(recording), ...replayOutlines(recording)].join("\n"));
   } catch (error) {

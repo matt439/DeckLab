@@ -123,7 +123,7 @@ class TestPrintingReferences(unittest.TestCase):
         self.assertEqual(confirm(numbers=["23"]), rows[keys[0]])
         self.assertIsNone(confirm(numbers=["23"], sets=["ONE"]))
         self.assertIsNone(confirm(numbers=["23", "24"]))
-        for twin in [("plst", "ONE-23"), ("mb2", "81"), ("pone", "23p")]:
+        for twin in [("plst", "ONE-23"), ("mb1", "81"), ("pone", "23p")]:
             with self.subTest(twin=twin):
                 rows[twin] = dict(rows[keys[0]], set=twin[0], collector_number=twin[1])
                 self.assertIsNone(confirm(numbers=["23"]))

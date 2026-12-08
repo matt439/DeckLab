@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## Resolve a scan on the live camera and record a stack (2026-12-08)
+
+The live scanner shows which numbered copy needs a name, printing or finish. A collector can supply the missing detail beside the preview or retry that copy with the camera. Storage audits report the proportion of live captures that needed a first-pass check. Auto-capture is the main control, with a manual shutter available in Settings and a recovery action for a missed swap. **Record scans** keeps the results of multiple cards in one downloadable recording. [Live scanning and recording](README.md#scan-a-stack-or-binder-page)
+
+Recognition can combine compatible collector details from two frames and read a printed non-foil dot. It also distinguishes Mystery Booster 2’s newly framed printings from stamped reproductions that can share an earlier card’s footer. [Recognition measurements and household target](design/scanning-spike.md#compare-cards-per-hour)
+
 ## Identify the printing before asking for a set (2026-12-08)
 
 A scan with an uncertain title or printing can now straighten the card and reread its small print. A strong illustration match can confirm the name alongside a literal set code and collector number. When only one collector detail is legible, a comparison with reference pictures can distinguish same-art reprints by their printed lettering and expansion symbol. The separate set lookup can also show a code read from a photo when the server has only the local card index. [Scanner guide](README.md#scan-a-stack-or-binder-page)

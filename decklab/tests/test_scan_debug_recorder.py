@@ -1,4 +1,4 @@
-"""Bound the one-attempt diagnostic recording and keep each download with its owner."""
+"""Bound multi-card diagnostic recordings and keep each download with its owner."""
 import unittest
 
 from decklab.tests import test_collection_scan_ui as scan_ui
@@ -17,12 +17,12 @@ class ScanDebugRecorderTests(unittest.TestCase):
             onStart: () => debug.motion('snapshot', {samples:0})});
           main.append(debug.element);
           const click = words => button(debug.element, words).click();
-          const start = () => click('Record next scan');
+          const start = () => click('Record scans');
           const save = () => click('Download scan recording');
           const stats = () => downloads.at(-1);
         """ + scenario)
 
-    def test_first_presentation_retains_exact_payload_and_result(self):
+    def test_multiple_queued_presentations_retain_their_own_payload_and_result(self):
         self.run_js("""
           debug.event('off'); let sampled = 0;
           debug.sample({}, () => { sampled++; }); assert.equal(sampled, 0);
@@ -30,17 +30,18 @@ class ScanDebugRecorderTests(unittest.TestCase):
           debug.capture('Live card 1', {mode:'auto'});
           debug.images('Live card 1', 'first', 'alternate');
           debug.recognition('Live card 1', {selected_frame:'alternate'});
-          debug.capture('Live card 2'); debug.images('Live card 2', 'wrong');
+          debug.capture('Live card 2'); debug.images('Live card 2', 'second');
           debug.outcome('Live card 2', {status:'partial'});
-          assert(debug.active); assert.equal(debug.source, 'Live card 1'); now += 42.5;
-          debug.outcome('Live card 1', {status:'added'}); assert(!debug.active);
-          debug.error('Live card 1', {message:'late'}); save(); save();
+          assert(debug.active); now += 42.5;
+          debug.outcome('Live card 1', {status:'added'}); assert(debug.active);
+          debug.error('Live card 1', {message:'late'}); click('Stop recording'); save(); save();
           assert.equal(downloads.length, 2); same(downloads[0], downloads[1]);
           same(stats().captures, [{source:'Live card 1', mode:'auto', ms:0, photo:'first',
-            alternate_photo:'alternate', recognition:{selected_frame:'alternate'}, outcome:{status:'added'}}]);
+            alternate_photo:'alternate', recognition:{selected_frame:'alternate'}, outcome:{status:'added'}},
+            {source:'Live card 2', ms:0, photo:'second', outcome:{status:'partial'}}]);
           same(stats().events, []); same(stats().motion, [{ms:0,action:'snapshot',samples:0}]);
-          assert.equal(stats().duration_ms, 43); assert.equal(stats().end_reason, 'recognition-finished');
-          assert.equal(stats().format, 'decklab-scan-debug'); assert.equal(stats().version, 1);
+          assert.equal(stats().duration_ms, 43); assert.equal(stats().end_reason, 'manual');
+          assert.equal(stats().format, 'decklab-scan-debug'); assert.equal(stats().version, 2);
           same(changes, ['recording','ready']);
           current = false; save(); assert.equal(downloads.length, 2);
           debug.discard(); current = true; save(); assert.equal(downloads.length, 2);
@@ -54,14 +55,14 @@ class ScanDebugRecorderTests(unittest.TestCase):
           sample('empty', true); now += 1500; sample('card1', false);
           sample('too soon', false); now += 1500; sample('card2', false);
           now += 1500; sample('card3', false); now += 1500; sample('empty again', true);
-          for (let i=0; i<430; i++) { debug.event('state', {i}); debug.motion('frame', {i}, now + i + .25); }
-          now += 24000; flushTimers(); save();
+          for (let i=0; i<1230; i++) { debug.event('state', {i}); debug.motion('frame', {i}, now + i + .25); }
+          now += 600000; flushTimers(); save();
           same(stats().samples.map(s => s.photo), ['card1','card2','card3']);
-          same(stats().events.map(e => e.i), Array.from({length:160}, (_, i) => i+270));
-          assert.equal(stats().dropped_events,270); assert.equal(stats().motion.length,400);
+          same(stats().events.map(e => e.i), Array.from({length:160}, (_, i) => i+1070));
+          assert.equal(stats().dropped_events,1070); assert.equal(stats().motion.length,1200);
           assert.equal(stats().motion[1].ms, 6000.25);
           assert.equal(stats().dropped_motion,31); same(stats().captures, []);
-          assert.equal(stats().end_reason,'no-capture-timeout');
+          assert.equal(stats().end_reason,'time-limit');
         """)
 
     def test_failed_encoding_stalled_read_and_discarded_timer(self):
@@ -70,17 +71,61 @@ class ScanDebugRecorderTests(unittest.TestCase):
           globalThis.setTimeout = (fn, ms) => { timers.set(++key, [fn, ms]); return key; };
           globalThis.clearTimeout = id => timers.delete(id);
           start();
-          const [stale, delay] = [...timers.values()][0]; assert.equal(delay, 30000);
+          const [stale, delay] = [...timers.values()][0]; assert.equal(delay, 600000);
           click('Discard recording'); start(); stale(); assert(debug.active);
           debug.capture('Live card 4'); assert.equal(timers.size,1);
-          const [timeout, grace] = [...timers.values()][0]; assert.equal(grace,45000);
-          debug.images('Live card 4', 'saved'); timeout(); save();
-          assert.equal(stats().end_reason, 'recognition-timeout'); assert.equal(stats().captures[0].photo,'saved');
+          const [timeout, grace] = [...timers.values()][0]; assert.equal(grace,600000);
+          debug.images('Live card 4', 'saved'); timeout();
+          const [giveUp, wait] = [...timers.values()][0]; assert.equal(wait, 45000);
+          giveUp(); save();
+          assert.equal(stats().capture_end_reason, 'time-limit'); assert.equal(stats().end_reason, 'recognition-timeout');
+          assert.equal(stats().captures[0].photo,'saved');
           click('Discard recording'); start(); debug.capture('Live card 5');
-          debug.error('Live card 5', {stage:'encoding'}); save(); assert.equal(stats().end_reason,'scan-error');
+          debug.error('Live card 5', {stage:'encoding'}); assert(debug.active); click('Stop recording'); save();
           same(stats().captures[0].error, {stage:'encoding'}); assert.equal(stats().captures[0].photo,undefined);
           click('Discard recording'); start(); current=false;
-          debug.stop(); current=true; save(); assert.equal(downloads.length,2); assert(!debug.source);
+          debug.stop(); current=true; save(); assert.equal(downloads.length,2); assert(!debug.owns('Live card 5'));
+        """)
+
+    def test_capture_and_image_limits_retain_the_last_result_and_omit_whole_bursts(self):
+        self.run_js("""
+          start();
+          const frame = 'A'.repeat(4 * 1024 * 1024);
+          for (let i = 1; i <= 100; i++) {
+            const source = 'Live card ' + i;
+            debug.capture(source);
+            if (i <= 7) debug.images(source, frame, frame);
+            if (i !== 7) debug.outcome(source, {status:'added'});
+          }
+          assert(!debug.active && debug.owns('Live card 7'), 'Finishing the accepted cards');
+          debug.capture('Live card 101'); assert(!debug.owns('Live card 101'));
+          debug.error('Live card 7', {stage:'request'}); assert(!debug.active); save();
+          assert.equal(stats().end_reason,'capture-limit'); assert.equal(stats().captures.length,100);
+          assert(stats().captures.slice(0, 6).every(c => c.photo === frame && c.alternate_photo === frame));
+          const skipped = stats().captures[6];
+          assert(skipped.images_omitted && !skipped.photo && !skipped.alternate_photo && skipped.error);
+          same(stats().captures[6].error, {stage:'request'});
+        """)
+
+    def test_stop_freezes_presentations_and_offers_an_immediate_partial_download(self):
+        self.run_js("""
+          start(); debug.capture('Live card 1'); debug.capture('Live card 2');
+          debug.outcome('Live card 1', {status:'added'});
+          click('Stop recording'); same(changes, ['recording','finishing']);
+          debug.capture('Live card 3'); assert(!debug.owns('Live card 3'));
+          debug.sample({}, () => assert.fail('Guide sampling continued after Stop'));
+          debug.images('Live card 2', 'queued');
+          debug.event('request', {source:'Live card 2'});
+          debug.event('request', {source:'Live card 3'});
+          save(); same(changes, ['recording','finishing']);
+          assert.equal(stats().end_reason, 'download-before-results');
+          same(stats().events.map(e => e.source), ['Live card 2']);
+          same(stats().captures.map(c => c.source), ['Live card 1', 'Live card 2']);
+          assert.equal(stats().captures[1].photo, 'queued');
+          debug.outcome('Live card 2', {status:'added'}); same(changes, ['recording','finishing','ready']);
+          save(); assert.equal(stats().end_reason, 'manual');
+          assert.equal(downloads[0].captures[1].outcome, undefined);
+          same(stats().captures[1].outcome, {status:'added'});
         """)
 
     def test_manual_recording_keeps_the_seen_outline_after_the_card_is_removed(self):
@@ -101,7 +146,7 @@ class ScanDebugRecorderTests(unittest.TestCase):
 
     def test_keyboard_focus_follows_explicit_recorder_actions(self):
         self.run_js("""
-          const record = button(debug.element, 'Record next scan'), stop = button(debug.element, 'Stop recording'),
+          const record = button(debug.element, 'Record scans'), stop = button(debug.element, 'Stop recording'),
             download = button(debug.element, 'Download scan recording'), discard = button(debug.element, 'Discard recording');
           record.focus(); record.click(); assert.equal(document.activeElement, stop);
           stop.click(); assert.equal(document.activeElement, download);

@@ -77,11 +77,9 @@ def _fields(lines, codes, include_marks):
     if fields and include_marks:
         if read["language"]:
             fields["language"] = read["language"]
-        if read["foil"]:
-            fields["foil"] = True
-        for conflict in ("language_conflict", "foil_conflict"):
-            if read.get(conflict):
-                fields[conflict] = True
+        for mark in ("foil", "nonfoil", "language_conflict", "foil_conflict"):
+            if read.get(mark):
+                fields[mark] = True
     return fields
 
 
@@ -126,7 +124,7 @@ def _code_line(source, output, code, positions):
     return True
 
 
-def evidence(photo, printings, corners, *, registry=None, include_marks=False):
+def evidence(photo, printings, corners, *, registry=None, include_marks=False, first_pass_only=False):
     """Unambiguous text on the panel. Automatic capture also needs to know about conflicting reads."""
     if corners is None or not isinstance(photo, bytes) or not 0 < len(photo) <= MAX_IMAGE:
         return {}
@@ -147,7 +145,8 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False):
             code = first.get("set", "").upper()
             if code not in codes:
                 first.pop("foil", None)
-            if code in codes and "number" in first:
+                first.pop("nonfoil", None)
+            if first_pass_only or (code in codes and "number" in first):
                 return first
             isolated = path.with_name("code-and-language.png")
             single = code not in codes and _code_line(path, isolated, code, positions)
@@ -163,9 +162,15 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False):
         return first or {}
     if second is None:
         return disputed
-    # Sharpening a soft dot can make it look star-shaped. Keep foil evidence
-    # from the original greyscale panel.
+    # Sharpening a soft dot can make it look star-shaped. Only the original
+    # panel can establish a treatment. A contrary read of the same mark
+    # still leaves its treatment unresolved.
+    if code in codes and second.get("set") == first.get("set") and scan.merged_finish_marks(first, second)["foil_conflict"]:
+        first.pop("foil", None)
+        first.pop("nonfoil", None)
+        first["foil_conflict"] = True
     second.pop("foil", None)
+    second.pop("nonfoil", None)
     second.pop("foil_conflict", None)
     for key in ("number", "set"):
         if key in first and key in second and first[key] != second[key]:

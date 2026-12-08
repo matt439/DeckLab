@@ -41,6 +41,7 @@ class ScanDetectorReplayTests(unittest.TestCase):
           await start(ctx);
           beginRecording(ctx);
           await frames(mat, 2); await frames(card, 6);
+          await frames(mat, 6); await frames(card, 6);
           clickText(ctx.live.element, 'Stop camera'); await flush();
           console.log(JSON.stringify(download(ctx)));
         """
@@ -48,13 +49,13 @@ class ScanDetectorReplayTests(unittest.TestCase):
                                  text=True, encoding="utf-8", capture_output=True, timeout=15, check=False)
         self.assertEqual(capture.returncode, 0, capture.stderr)
         recording = json.loads(capture.stdout.splitlines()[0])
-        self.assertEqual(len(recording["captures"]), 1)
+        self.assertEqual([item["source"] for item in recording["captures"]], ["Live card 1", "Live card 2"])
         frame_count = sum(row["action"] == "frame" for row in recording["motion"])
         self.assertGreaterEqual(frame_count, 3)
         result = self.run_replay(recording)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"{frame_count}/{frame_count} recorded states matched", result.stdout)
-        self.assertIn("Auto-captures: 1", result.stdout)
+        self.assertIn("Auto-captures: 2", result.stdout)
 
     def test_capture_then_latch_and_clear_reports_state_disagreement(self):
         result = self.replay([

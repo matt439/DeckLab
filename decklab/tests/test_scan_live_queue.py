@@ -17,6 +17,7 @@ class LiveScanQueueTests(unittest.TestCase):
           let releaseRead, calls = 0;
           apiWrite = async () => ++calls === 1 ? new Promise(r => {releaseRead = r;}) : GHALTA;
           clickText(ctx.sheet.body, 'Start live camera'); await flush(); await frames(mat, 5);
+          manualShutter(ctx.live.element);
           clickText(ctx.live.element, 'Capture card'); await frames(card, 5);
           clickText(ctx.live.element, 'Capture card'); await frames(card, 5);
           assert.match(ctx.trayButton.getAttribute('aria-label'), /2 scanned cards.*2 awaiting recognition/);
@@ -104,6 +105,7 @@ class LiveScanQueueTests(unittest.TestCase):
           let releaseRead, calls = 0;
           apiWrite = async () => ++calls === 1 ? new Promise(resolve => {releaseRead = resolve;}) : ELVES;
           clickText(ctx.live.element,'Start live camera'); await flush(); await frames(mat,5);
+          manualShutter(ctx.live.element);
           clickText(ctx.live.element,'Capture card'); await frames(card,5);
           clickText(ctx.live.element,'Capture card'); await frames(card,5);
           ctx.trayButton.click(); await flush();
@@ -159,6 +161,7 @@ class LiveScanQueueTests(unittest.TestCase):
           });
           document.body.append(camera.element);
           await camera.start(); await frames(mat, 4);
+          manualShutter(camera.element);
           for (let i = 0; i < 3; i++) {
             clickText(camera.element, 'Capture card'); await frames(card, 5);
           }
@@ -232,6 +235,7 @@ class LiveScanQueueTests(unittest.TestCase):
           });
           document.body.append(camera.element);
           await camera.start(); await frames(mat, 4);
+          manualShutter(camera.element);
           const shutter = button(camera.element, 'Capture card');
           const max = Math.floor(COL_LIVE_QUEUE_BYTES / COL_SCAN_IMAGE_CHARS);
           for (let i = 0; i < max; i++) {
@@ -274,6 +278,7 @@ class LiveScanQueueTests(unittest.TestCase):
           });
           document.body.append(camera.element);
           await camera.start(); await frames(mat, 4);
+          manualShutter(camera.element);
           for (let i = 0; i < 3; i++) {
             clickText(camera.element, 'Capture card'); await frames(card, 5);
           }
@@ -301,7 +306,7 @@ class LiveScanQueueTests(unittest.TestCase):
           await flush();
           assert(!ctx.workspace.hidden);
           finishActive(ELVES); await flush();
-          assert(ctx.workspace.hidden && ctx.cameraReview.panel);
+          assert(!ctx.workspace.hidden && ctx.live.element.contains(ctx.cameraReview.panel));
           assert.equal(ctx.cameraReview.entry.source, 'Live card 1');
           assert.equal(requests, 2, 'Review is usable before the rest of the queue starts');
           foot(ctx, 'camera').click(); await frames(mat, 8);

@@ -181,7 +181,7 @@ def confirm_partial(photo, name, read, corners=None):
 
 def may_share_marks(winner, by_key, registry):
     """A reproduced front can need a stamp check even with an aligned symbol and footer."""
-    return (winner[0] == "plst" or winner[0] in scan_set_model.STAMPED_REPRINTS
+    return (winner[0] == "plst" or scan_set_model.may_reproduce_front(winner)
             or next(reproduced_fronts(winner, by_key, registry), None) is not None)
 
 
@@ -189,6 +189,7 @@ def reproduced_fronts(winner, by_key, registry):
     """Other catalogue rows whose stamp may be the only difference visible on this front."""
     code, number = winner
     art = by_key[winner].get("illustration_id")
+    stamped = scan_set_model.may_reproduce_front(winner)
     # Mystery Booster numbers need not encode the source edition they reproduce.
     # Without a verified registry a promo pack sibling can also carry this footer.
     for key, p in by_key.items():
@@ -196,7 +197,7 @@ def reproduced_fronts(winner, by_key, registry):
             continue
         if scan_set_model.printed_identity(key) == scan_set_model.printed_identity(winner):
             yield key
-        elif (key[0] in scan_set_model.STAMPED_REPRINTS or code in scan_set_model.STAMPED_REPRINTS) and scan_set_model._same_art(p, art):
+        elif (stamped or scan_set_model.may_reproduce_front(key)) and scan_set_model._same_art(p, art):
             yield key
         elif (key[0] == "p" + code and key[1].lower() in (number.lower() + "p", number.lower() + "s")
                 and (not registry.get(key[0]) or code in scan_set_model.footer_identity(key, registry)[0])):

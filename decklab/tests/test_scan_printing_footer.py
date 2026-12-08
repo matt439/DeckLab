@@ -70,7 +70,7 @@ class FooterEvidenceTests(unittest.TestCase):
                 patch.object(scan.cards, "has_set", return_value=False):
             for first, second, expected in (
                     (["R 0253", "OSC • EN"], ["DSC • EN"], {"set": "dsc", "number": "253", "language": "en"}),
-                    (["DSC • EN"], ["R 0253", "OSC • EN"], {"set": "dsc", "number": "253", "language": "en"}),
+                    (["DSC • EN"], ["R 0253", "OSC • EN"], {"set": "dsc", "number": "253", "language": "en", "nonfoil": True}),
                     (["DSC ★ EN"], ["R 0253"], {"set": "dsc", "number": "253", "language": "en", "foil": True}),
                     (["R 0253", "OSC ★ EN"], ["DSC ★ EN"], {"set": "dsc", "number": "253", "language": "en"}),
                     (["R 0253", "OSC • EN"], ["R 0254", "DSC • EN"], {"conflict": True}),
@@ -92,6 +92,12 @@ class FooterEvidenceTests(unittest.TestCase):
                     self.assertEqual(footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True),
                                      {"conflict": True})
 
+    def test_finish_only_recovery_takes_just_one_greyscale_read_even_if_the_number_is_unread(self):
+        with patch.object(footer, "_write_panel", return_value=True), patch.object(footer, "_lines", return_value=["DSC · EN"]) as ocr:
+            fields = footer.evidence(b"photo", [{"set": "dsc"}], CORNERS, registry={}, include_marks=True, first_pass_only=True)
+        self.assertEqual(fields, {"set": "dsc", "language": "en", "nonfoil": True})
+        ocr.assert_called_once()
+
     def test_disputed_language_and_finish_keep_agreed_printing_fields(self):
         candidates = [{"set": "dsc"}]
         with patch.object(footer, "_write_panel", return_value=True), \
@@ -99,8 +105,10 @@ class FooterEvidenceTests(unittest.TestCase):
             for passes, expected in (
                     ([["DSC ★ EN", "DSC • FR", "R 0253"]], {"foil_conflict": True, "language_conflict": True}),
                     ([["DSC ★ EN", "DSC EN", "R 0253"]], {"language": "en", "foil": True}),
-                    ([["DSC • FR"], ["DSC • EN", "R 0253"]], {"language_conflict": True}),
-                    ([["DSC • FR", "DSC • EN"], ["DSC • EN", "R 0253"]], {"language_conflict": True})):
+                    ([["DSC • EN"], ["DSC ★ EN", "R 0253"]], {"language": "en", "foil_conflict": True}),
+                    ([["DSC EN"], ["DSC • EN", "R 0253"]], {"language": "en"}),
+                    ([["DSC • FR"], ["DSC • EN", "R 0253"]], {"language_conflict": True, "nonfoil": True}),
+                    ([["DSC • FR", "DSC • EN"], ["DSC • EN", "R 0253"]], {"language_conflict": True, "nonfoil": True})):
                 with self.subTest(passes=passes):
                     reader.side_effect = passes
                     self.assertEqual(footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True),

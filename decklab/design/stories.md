@@ -3291,7 +3291,7 @@ The optional local illustration model recovers names for intake and physical aud
 
 Gap: Real household phone and webcam capture, printed card and token photos on those devices, reflection through sleeves and binder pockets, and end-to-end physical throughput await a hands-on check.
 
-Next slice: try 10–20 real photos per household phone, including old cards, foils, sleeves and tokens. Run the [100-card comparison](scanning-spike.md#compare-cards-per-hour) with the physical stack and check exact printing, finish and quantity against the saved copies.
+In the next household trial, aim for fewer than 10% of live storage scans to need a first-pass check. Use the numbered correction or retry on the camera feed and record the stack for replay. Try 10–20 real photos per phone, including old cards, foils, sleeves and tokens. Run the [100-card comparison](scanning-spike.md#compare-cards-per-hour) and check exact printing, finish and quantity against the physical copies.
 
 **E7-S33** · Matt · should · S · built
 

@@ -1,6 +1,22 @@
 /* The capture cue means the physical card can move. The result arrives separately after recognition. */
 "use strict";
 
+/** Keep the original outcome of each live storage capture, independently of edits to the count. */
+function colScanRecordFirstRead(ctx, source, neededCheck) {
+  if (ctx.audit?.mode !== "section" || !/^Live card \d+$/.test(source)) return;
+  ctx.firstLiveChecks ||= new Map();
+  if (!ctx.firstLiveChecks.has(source)) ctx.firstLiveChecks.set(source, neededCheck);
+}
+
+function colScanFirstPassSummary(ctx) {
+  const total = ctx.firstLiveChecks?.size;
+  if (!total) return "";
+  let checks = 0;
+  for (const neededCheck of ctx.firstLiveChecks.values()) if (neededCheck) checks++;
+  const percent = (100 * checks / total).toLocaleString(undefined, {maximumFractionDigits: 1});
+  return `${checks} of ${plural(total, "live scan")} needed checking on the first pass (${percent}%).`;
+}
+
 /** Counting a deck copy by name and identifying its physical printing are separate outcomes. */
 function colScanReadFeedback(ctx, answer, result, source) {
   const label = (...parts) => [source, ...parts].filter(Boolean).join(" · ");
@@ -136,7 +152,12 @@ function colScanFeedback(audit, onResult) {
       const action = status === "partial" ? "◐ Partial scan" : status === "confirmed" ? "✓ Printing confirmed" :
         status === "added" ? audit ? "✓ Card counted" : "✓ Staged to add"
         : status === "review" ? "? Check this card" : status === "skipped" ? "Photo skipped" : "! Scan failed";
-      clear(outcome).append(el("strong", {text: action}), " · " + label);
+      const numbered = /^Live card (\d+)$/.exec(source || "");
+      if (numbered && status === "added" && label.startsWith(source + " · ")) {
+        const brief = (audit ? "✓ Counted #" : "✓ Staged #") + numbered[1];
+        clear(outcome).append(el("strong", {class: "col-scan-outcome-brief", text: brief}),
+          el("strong", {class: "col-scan-outcome-full", text: action + " · " + source}), label.slice(source.length));
+      } else clear(outcome).append(el("strong", {text: action}), " · " + label);
       onResult?.(source, card, printing);
       if (status !== "skipped") cue(status);
     },
@@ -203,6 +224,7 @@ function colScanShowCopies(ctx, source, card) {
     if (ctx.copyStepper !== target || control.disabled || !ctx.live?.active || ctx.retryOpening || ctx.cameraReview ||
         !ctx.pending.includes(card) || !colScanControlHere(ctx, control, true)) return;
     if (delta < 0 && target.copies === 1) {
+      ctx.firstLiveChecks?.delete(source);
       const focused = document.activeElement === control;
       if (ctx.lastCapture?.source === source) ctx.lastCapture = null;
       if (ctx.last === card) { ctx.last = null; clear(ctx.result); }
