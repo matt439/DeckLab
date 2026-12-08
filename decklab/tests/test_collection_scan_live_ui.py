@@ -251,12 +251,18 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           await flush();
           assert.equal(document.querySelectorAll('dialog[open]').length, 1, 'let the active read settle first');
           release(ELVES); await frames(card, 7);
-          const popup = [...document.querySelectorAll('dialog[open]')].at(-1);
-          assert.notEqual(popup,ctx.sheet.dialog);
-          assert(popup.classList.contains('card-scan-sheet'));
+          const popup = ctx.live.element.querySelector('.col-scan-inline-retry');
+          assert.equal(document.querySelectorAll('dialog[open]').length, 1);
+          assert.equal(videos.length, 1, 'The retry keeps the same video element');
+          const shutter = button(popup,'Capture set text');
+          assert(shutter.disabled && !button(popup,'Start auto-capture'));
+          assert.match(popup.textContent, /Remove Live card 2 and leave the corners empty/);
+          shutter.click(); await flush(); same(calls,['card'], 'The newer copy cannot supply the older card’s set');
+          await frames(mat, 16, false);
+          assert(shutter.disabled, 'A frozen feed cannot prove the newer copy left');
+          await frames(mat, 4); await frames(card, 4);
           assert.match(popup.textContent, /Frame just the set code\. Deck Lab already has collector number #227/);
-          assert.match(popup.textContent, /Take a close-up photo of the set code/);
-          assert(!button(popup,'Capture set text').disabled && !button(popup,'Start auto-capture'));
+          assert(!shutter.disabled);
           assert.equal(devices, 1); assert.equal(ctx.pending[0].quantity, 2);
           clickText(popup, 'Capture set text'); await frames(card,8);
           same(calls,['card','retry'], 'keep the remaining card parked until the retry settles');
@@ -307,29 +313,6 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           for (let i = 0; i < 6; i++) await deliver(card);
           assert.equal(ctx.pending[0].quantity, 2);
           ctx.sheet.close(); assert.equal(callback, null);
-        """)
-
-    def test_cancel_retry_after_releasing_camera_still_processes_the_parked_pile(self):
-        self.run_js("""
-          as('matt', MAY.admin);
-          const ctx = openAuditScan({title:'Audit',space:'home',mode:'deck',current:()=>true,finish(){}});
-          const name = 'Forest';
-          drawScanResult(ctx,{read:{name,name_exact:true},proposals:[proposal(name,'fdn','1','name')]},'Photo 1');
-          const entry = ctx.retryCopies.get(ctx.pending[0])[0];
-          let calls = 0, release;
-          apiWrite = async () => ++calls === 1 ? new Promise(r => { release = r; }) : ELVES;
-          await start(ctx);
-          await frames(card,6); await frames(mat,4); await frames(card,6);
-          const retry = retryAuditPhoto(ctx,entry,false); await flush();
-          release(ELVES); await flush();
-          const popup = [...document.querySelectorAll('dialog[open]')].at(-1);
-          clickText(popup,'Stop camera'); await flush();
-          assert.equal(hardware.track.stops,1); assert.equal(calls,1);
-          clickText(popup,'Cancel retry'); await retry; await flush();
-          assert.equal(calls,2); assert(!ctx.live.active); assert(colScanRetryExists(ctx,entry));
-          same(ctx.pending.map(c=>[c.name,c.quantity]),[['Forest',1],['Llanowar Elves',2]]);
-          assert.equal(ctx.unsure.length,0);
-          ctx.sheet.close();
         """)
 
     def test_older_copy_retry_while_stopping_camera_keeps_queued_images(self):
@@ -441,15 +424,16 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           const status = ctx.live.element.querySelector('.col-scan-live-status');
           const preview = ctx.live.element.querySelector('.col-scan-camera-preview');
           const view = [...ctx.live.element.querySelector('.col-scan-camera-view').children];
-          assert(ctx.live.tray.contains(status) && ctx.live.tray.contains(ctx.feedback.indicators));
-          assert(view.indexOf(preview) >= 0 && view.indexOf(preview) < view.indexOf(ctx.live.tray));
+          assert(ctx.live.tray.contains(ctx.feedback.indicators));
+          assert(view.indexOf(preview) >= 0 && view.indexOf(preview) < view.indexOf(status));
+          assert(view.indexOf(status) < view.indexOf(ctx.live.tray));
           assert(status.textContent.includes('Move the card out'));
           await frames(plain, 3);
           await frames(card, 8);
           assert.equal(encoded.length, 1, 'Momentary loss of detail must not count the same card twice');
           await frames(plain, 12);
           assert.equal(encoded.length, 1, 'The new background itself must never be captured');
-          assert(status.textContent.includes('Ready for the next card'));
+          assert(status.textContent.includes('Place the next card inside the corners'));
           await frames(card, 12);
           assert.equal(ctx.pending[0].quantity, 2, 'An identical second copy can follow the new background');
         """)
@@ -530,7 +514,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           let encodedRetry;
           colScanEncodeCanvas = () => new Promise(r => { encodedRetry = r; });
           const retry = retryAuditPhoto(ctx,entry,false); await flush();
-          const popup = [...document.querySelectorAll('dialog[open]')].at(-1);
+          const popup = ctx.live.element.querySelector('.col-scan-inline-retry');
           clickText(popup,'Capture card');
           ctx.sheet.close();
           await retry; assert(!popup.isConnected);
@@ -544,19 +528,25 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           const ctx = openAuditScan({title:'Audit', space:'home', mode:'deck', current:()=>true, finish(){}});
           const forest = {ok:true, space:'home', read:{name:'Forest',name_exact:true,sets:['FDN'],numbers:['1']},
             proposals:[proposal('Forest','fdn','1','name and number',{finishes:['nonfoil']})]};
-          const replies = [{ok:true,space:'home',read:null,proposals:[]}, forest, ELVES];
-          let reads = 0; apiWrite = async () => replies[reads++];
+          let reads = 0, release;
+          apiWrite = async () => ++reads === 1 ? new Promise(r => { release = r; }) : reads === 2 ? ELVES : forest;
           await start(ctx); await frames(card, 8); await frames(mat, 8); await frames(card, 8);
-          assert.equal(reads, 2); assert.equal(ctx.unsure[0].source, 'Live card 1');
-          const retry = retryAuditPhoto(ctx,ctx.unsure[0],false);
+          release({ok:true,space:'home',read:null,proposals:[]}); await flush();
+          assert.equal(reads, 1); assert.equal(ctx.cameraReview.entry.source, 'Live card 1');
+          clickText(ctx.cameraReview.panel,'Retry card');
           await frames(card, 18);
-          assert.equal(reads, 2, 'The second card still in view cannot replace the first scan');
-          assert.equal(document.querySelectorAll('dialog[open]').length, 2);
+          assert.equal(reads, 1, 'The second card still in view cannot replace the first scan');
+          assert.equal(document.querySelectorAll('dialog[open]').length, 1);
+          const retake = ctx.live.element.querySelector('.col-scan-inline-retry');
+          const shutter = button(retake,'Capture card');
+          assert(shutter.disabled); shutter.click(); await flush(); assert.equal(reads,1);
           await frames(mat, 14); await frames(card, 9);
-          await retry; await frames(card, 15);
+          assert.equal(reads,1,'The camera waits until the collector has framed the replacement');
+          assert(!shutter.disabled); shutter.click(); shutter.click();
+          await frames(card, 15);
           assert.equal(reads, 3, 'The retry counts once and the parent waits for that card to leave');
           assert.equal(ctx.unsure.length,0);
-          assert.deepEqual(ctx.pending.map(p=>[p.name,p.quantity]), [['Forest',1],['Llanowar Elves',1]]);
+          assert.deepEqual(ctx.pending.map(p=>[p.name,p.quantity]), [['Llanowar Elves',1],['Forest',1]]);
           assert.equal(hardware.track.stops,0);
         """)
 
@@ -658,6 +648,8 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert(ctx.checkList.textContent.includes('Live card 3'));
           const crop = colScanLiveCrop(1280, 720);
           same(encoded, Array(3).fill(['image/jpeg', crop.height, crop.width]));
+          assert.strictEqual(ctx.cameraReview.entry, ctx.unsure[0]);
+          foot(ctx, 'camera').click(); await flush();
           const stop = ctx.live.element.querySelector('[aria-label="Stop camera"]');
           stop.focus(); stop.click();
           assert(document.activeElement === ctx.checks, 'Stop opens the waiting physical copy for review');
@@ -705,6 +697,8 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           const [entry] = ctx.unsure;
           assert.equal(ctx.unsure.length, 1); assert.equal(entry.source, 'Live card 1');
           assert.equal(ctx.reviewPhotos.get(entry).photo, bodies[0].photo);
+          assert.strictEqual(ctx.cameraReview.entry, entry);
+          assert(ctx.cameraReview.panel.contains(ctx.name) && !ctx.typed.hidden);
           assert.match(ctx.feedback.outcome.textContent, /Scanner busy.*Identify card or Retry scan/);
         """)
 
@@ -842,7 +836,11 @@ class CollectionLiveCaptureTests(unittest.TestCase):
             navigator.mediaDevices.getUserMedia = async () => trackFixture().stream;
             await start(ctx);
             await frames(card, 6);
-            if (!stopWhileProcessing) { finishRead(GHALTA); await flush(); }
+            if (!stopWhileProcessing) {
+              finishRead(GHALTA); await flush();
+              assert.strictEqual(ctx.cameraReview.entry, ctx.unsure[0]);
+              foot(ctx, 'camera').click(); await flush();
+            }
             clickText(ctx.live.element, 'Stop camera');
             if (stopWhileProcessing) {
               assert(ctx.live.active && !ctx.checks.scrolled);

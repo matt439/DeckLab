@@ -19,8 +19,8 @@
 }
 .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-view {
   position: relative; isolation: isolate; overflow: clip; display: grid; height: 100%;
-  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
-  grid-template-areas: "tools" "preview" "tray";
+  grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr);
+  grid-template-areas: "tools" "preview" "status" "tray";
   color: var(--on-scrim);
 }
 .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-preview {
@@ -42,7 +42,7 @@
   inset-inline-end: max(var(--s-2), calc((100% - 100cqw) / 2 + var(--s-2)));
   background: var(--camera-glass); border-color: var(--camera-mark); color: var(--camera-mark);
 }
-.col-scan-main-camera .col-scan-live-guide {
+.col-scan-main-camera .col-scan-live-frame .col-scan-live-guide {
   --corner: linear-gradient(var(--on-scrim), var(--on-scrim));
   background: var(--corner) left top / 14px 2px, var(--corner) left top / 2px 14px,
     var(--corner) right top / 14px 2px, var(--corner) right top / 2px 14px,
@@ -51,7 +51,12 @@
   border: none; box-shadow: none; background-repeat: no-repeat; filter: drop-shadow(0 1px 1px var(--scrim-edge));
 }
 .col-scan-main-camera .col-scan-live-guide[data-state="captured"] { --corner: linear-gradient(var(--camera-mark), var(--camera-mark)); }
-.col-scan-main-camera .col-scan-detected-outline { stroke: var(--camera-mark); stroke-width: 2; }
+.col-scan-main-camera .col-scan-detected-outline {
+  stroke: var(--on-scrim); stroke-width: 2; stroke-dasharray: 5 4;
+}
+.col-scan-main-camera .col-scan-live-guide[data-state="captured"] + .col-scan-detected-outline {
+  stroke: var(--camera-mark); stroke-width: 3; stroke-dasharray: none;
+}
 .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-controls {
   display: grid; grid-area: tools; grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap);
   align-items: start; gap: var(--s-2); justify-items: center; margin: 0;
@@ -92,8 +97,8 @@
   border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
 }
 .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray {
-  grid-area: tray; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  grid-template-areas: "status status status" "queued queued queued" "latest latest latest" "fix fix fix" "copies copies undo"
+  grid-area: tray; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-areas: "queued queued queued" "latest latest latest" "fix fix fix" "copies copies undo"
     "retry retry retry" "room room room" "removed removed removed" "mode shutter review";
   align-items: center; width: min(100%, 36rem); justify-self: center; position: relative;
   max-height: 58cqh; overflow: auto; overscroll-behavior: contain;
@@ -107,14 +112,27 @@
 .col-scan-camera-tray :is(.col-scan-captured, .col-scan-outcome) {
   position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px; padding: 0; border: 0;
 }
-.col-scan-camera-tray .col-scan-live-status {
-  grid-area: status; margin: 0; color: var(--on-scrim); line-height: var(--lh-tight); font-size: var(--fs-sm);
+.col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-view > .col-scan-live-status {
+  grid-area: status; justify-self: center; max-width: 100%; margin: var(--s-1) 0; text-align: center;
+  color: var(--on-scrim); background: var(--camera-glass); border-radius: var(--r-md);
+  padding: var(--s-1) var(--s-3); font-size: var(--fs-md); line-height: var(--lh-tight);
 }
-.col-scan-camera-tray .col-scan-live-status:not(:empty) { padding-block: var(--s-1) var(--s-2); }
-.col-scan-camera-tray:has(.col-scan-latest-toggle:not([hidden]))
-  .col-scan-live-status:is([data-state="ready"], [data-state="captured"], [data-state="steady"], [data-state="align"]) {
-  position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; padding: 0;
+.col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-live-status[data-state="captured"] {
+  color: var(--camera-mark);
 }
+@media (max-height: 40rem) {
+  .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-view > .col-scan-live-status {
+    margin-block: 0; padding-block: 2px;
+  }
+}
+.card-scan-sheet .col-scan-retaking:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray { display: block; }
+.col-scan-retaking .col-scan-camera-view > .col-scan-live-status,
+.col-scan-retaking .col-scan-camera-view > .col-scan-camera-controls .col-scan-camera-settings,
+.col-scan-main-camera.col-scan-retaking .col-scan-camera-tray > :not(.col-scan-inline-retry),
+.col-scan-main-camera.col-scan-retaking .col-scan-camera-controls > :not(.col-scan-stop) { display: none; }
+.col-scan-inline-retry { display: grid; gap: var(--s-2); }
+.col-scan-inline-retry p { margin: 0; }
+.col-scan-camera-tray .col-scan-inline-retry .btn-primary { color: var(--camera-base); background: var(--camera-mark); }
 .col-scan-camera-tray .col-scan-latest-toggle {
   display: flex; grid-area: latest; align-items: center; gap: var(--s-3); width: 100%; min-height: var(--tap);
   padding: var(--s-1) 0 var(--s-2); margin-bottom: var(--s-1); border: 0; border-bottom: 1px solid var(--camera-rule);
@@ -157,8 +175,14 @@
 .col-scan-camera-tray .col-scan-shutter::after {
   content: ""; position: absolute; inset: 3px; background: var(--on-scrim); border-radius: 50%;
 }
+.col-scan-camera-tray .col-scan-shutter.col-scan-next-card {
+  width: auto; max-width: 8em; height: auto; padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--camera-rule); border-radius: var(--r-md); text-indent: 0; white-space: normal;
+  color: var(--on-scrim); background: var(--camera-control);
+}
+.col-scan-camera-tray .col-scan-next-card::after { display: none; }
 .col-scan-camera-tray .col-scan-tray-button {
-  grid-area: review; justify-self: end; flex-direction: column; gap: 1px; align-items: flex-start;
+  grid-area: review; place-self: end; flex-direction: column; gap: 1px; align-items: flex-start;
   font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; padding: var(--s-1) var(--s-2);
 }
 .col-scan-tray-check { color: var(--camera-attention); font-size: var(--fs-sm); }
@@ -182,13 +206,19 @@
 }
 .col-scan-main-camera.col-scan-show-settings .col-scan-camera-preferences select option { background: var(--camera-base); }
 .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-view.col-scan-editing {
-  grid-template: minmax(0, 1fr) minmax(0, 70%) / minmax(0, 1fr); grid-template-areas: "preview" "editor";
+  grid-template: minmax(0, 1fr) fit-content(70%) / minmax(0, 1fr); grid-template-areas: "preview" "editor";
 }
 .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden]))
-  .col-scan-camera-view.col-scan-editing > :is(.col-scan-camera-controls, .col-scan-camera-tray) { display: none; }
+  .col-scan-camera-view.col-scan-editing > :is(.col-scan-camera-controls, .col-scan-camera-tray, .col-scan-live-status) { display: none; }
 .col-scan-editing .col-scan-card-review {
-  grid-area: editor; align-self: stretch; overflow: auto; overscroll-behavior: contain; padding: var(--s-3);
+  grid-area: editor; justify-self: center; width: min(100%, 36rem); overflow: auto;
+  overscroll-behavior: contain; padding: var(--s-3); border-radius: var(--r-lg) var(--r-lg) 0 0;
   background: var(--surface); color: var(--ink);
+}
+.col-scan-card-identity { margin: 0; }
+.col-scan-card-review .col-scan-finish-options { display: flex; flex-wrap: wrap; margin: 0; }
+.col-scan-card-review .col-scan-finish-options .col-scan-pick {
+  flex: 1 1 6rem; width: auto; min-height: var(--tap); justify-content: center;
 }
 .card-scan-sheet .sheet-inner:has(.scan-target-overlay) { position: relative; }
 .scan-target-overlay {
@@ -226,5 +256,5 @@
 .scan-mode-fallback .scan-target-button { color: var(--ink); background: var(--surface-2); border: 1px solid var(--border); }
 @media (forced-colors: active) {
   .col-scan-mode-slot button[aria-pressed="true"] { border-bottom: 2px solid ButtonText; }
-  .col-scan-main-camera .col-scan-live-guide { border: 2px dashed CanvasText; }
+  .col-scan-main-camera .col-scan-live-frame .col-scan-live-guide { border: 2px dashed CanvasText; }
 }

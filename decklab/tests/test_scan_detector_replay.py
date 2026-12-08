@@ -37,7 +37,7 @@ class ScanDetectorReplayTests(unittest.TestCase):
         ui = debug_ui.scan_ui
         scenario = ui.FIXTURE + debug_ui.live_ui.CAMERA + debug_ui.RECORDING + r"""
           const ctx = open();
-          apiWrite = async () => ELVES;
+          apiWrite = async () => ({...ELVES, proposals: [{...ELVES.proposals[0], finishes: ['nonfoil']}]});
         """ + start_recording + r"""
           await frames(mat, 9); await frames(card, 6);
           await frames(mat, 6); await frames(card, 6);

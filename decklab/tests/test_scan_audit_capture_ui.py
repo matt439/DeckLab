@@ -36,6 +36,32 @@ class AuditCaptureTests(unittest.TestCase):
           assert(colScanControlHere(ctx, ctx.name));
         """)
 
+    def test_camera_name_lookup_restores_focus_if_its_suggestion_was_removed(self):
+        self.run_js("""
+          for (const outcome of ['printing', 'moved', 'error']) {
+            navigator.mediaDevices.getUserMedia = async () => trackFixture().stream;
+            const ctx = openAuditScan({...target, mode:'section', scan:{available:true}});
+            const name = 'Ghalta, Primal Hunger';
+            let resolve, reject;
+            apiWrite = async () => GHALTA;
+            api = () => new Promise((done, failed) => { resolve = done; reject = failed; });
+            await start(ctx); await frames(card, 12);
+            const suggestion = button(ctx.result, name);
+            suggestion.focus(); suggestion.click();
+            assert(!suggestion.isConnected, 'Lookup removes the focused suggestion');
+            const elsewhere = foot(ctx, 'camera');
+            // A browser falls back to the body when the focused node is removed.
+            (outcome === 'moved' ? elsewhere : document.body).focus();
+            if (outcome === 'error') reject(Error('Lookup failed'));
+            else resolve({name, printings:[{set:'rix', collector_number:'130', finishes:['nonfoil']}]});
+            await flush();
+            const expected = outcome === 'moved' ? elsewhere : outcome === 'error' ? ctx.name :
+              ctx.result.querySelector('.col-scan-printing-tile');
+            assert(expected); assert.equal(document.activeElement, expected, outcome);
+            ctx.sheet.close();
+          }
+        """)
+
     def test_correct_finish_of_an_earlier_identified_deck_copy(self):
         self.run_js("""
           const name = 'Llanowar Elves', ctx = openAuditScan({...target, mode:'deck',scan:{available:true}});
@@ -43,6 +69,7 @@ class AuditCaptureTests(unittest.TestCase):
             colScanRememberCapture(ctx,source);
             drawScanResult(ctx,{read:{name,name_exact:true,sets:[set.toUpperCase()],numbers:[number],foil:true},
               proposals:[proposal(name,set,number,'name and number',{finishes})]},source);
+            if (finishes.length > 1) button(ctx.result,'Foil').click();
           }
           capture('Live card 1','fdn','227',['nonfoil','foil']);
           capture('Live card 2','fdn','227',['nonfoil','foil']);
@@ -117,7 +144,7 @@ class AuditCaptureTests(unittest.TestCase):
           const row = ctx.pending[0], copies = ctx.retryCopies.get(row), first = copies[0], second = copies[1];
           colScanRetryPhoto = async (_ctx, options) => { assert(options.current()); return 'newPhoto'; };
           const answers = [response({name_exact:false,sets:['FDN']},'name'),
-            response({name_exact:false,sets:['FDN'],numbers:['227'],foil:true},'name and number')];
+            response({name_exact:false,sets:['FDN'],numbers:['227'],foil:true,finish_confirmed:true},'name and number')];
           apiWrite = async (path,body) => { requests.push(body); return answers.shift(); };
           await retryAuditPhoto(ctx,first,true);
           assert.equal(first.footer.set,'FDN'); assert.equal(row.quantity,2); assert.equal(row.printingSuggestions,undefined);
@@ -135,7 +162,7 @@ class AuditCaptureTests(unittest.TestCase):
           assert(!colScanRetryExists(ctx,second));
         """)
 
-    def test_whole_retry_preserves_known_foil_and_rejects_different_names_and_late_replies(self):
+    def test_whole_retry_keeps_a_foil_read_for_confirmation_and_rejects_other_names_and_late_replies(self):
         self.run_js("""
           const ctx = openAuditScan({...target, mode:'deck'}), name = 'Llanowar Elves';
           const answer = card => ({ok:true,space:'home',read:{name:card,name_exact:true,sets:['FDN'],numbers:['227']},
@@ -159,6 +186,9 @@ class AuditCaptureTests(unittest.TestCase):
           same(ctx.pending,[{name,quantity:1}]);
           apiWrite = async () => answer(name);
           await retryAuditPhoto(ctx,entry,false);
+          same(row.printingSuggestions,[{set:'fdn',collector_number:'227',finish:'',quantity:1}]);
+          assert(colScanRetryExists(ctx,entry));
+          button(ctx.result,'Foil').click();
           same(row.printingSuggestions,[{set:'fdn',collector_number:'227',finish:'foil',quantity:1}]);
         """)
 
@@ -214,7 +244,7 @@ class AuditCaptureTests(unittest.TestCase):
           const waiting = openAuditScan({...target,mode:'section'});
           drawScanResult(waiting,first,'Photo 1');
           const [entry] = waiting.unsure;
-          assert.equal(entry.proposals[0].finish,'foil');
+          assert.equal(entry.proposals[0].finish,'');
           apiWrite = async () => ({ok:true,space:'home',read:{name,name_exact:true,foil_conflict:true,language_conflict:true},
             proposals:[p]});
           await retryAuditPhoto(waiting,entry,false);
@@ -306,9 +336,10 @@ class AuditCaptureTests(unittest.TestCase):
           const read = {name, name_exact:true, sets:['FDN'], numbers:['227']};
           await check([p], {...read,sets:[]}, 'partial', ['Partial scan','Counted Llanowar Elves','Number read as 227','set code'], [620,390]);
           await check([p], read, 'partial', ['FDN 227','Choose the finish'], [620,390]);
-          await check([p], {...read,foil:true}, 'added', ['Card counted','FDN 227','Foil'], [660,990]);
+          await check([p], {...read,foil:true}, 'partial', ['FDN 227','Choose the finish'], [620,390]);
+          await check([p], {...read,foil:true,finish_confirmed:true}, 'added', ['Card counted','FDN 227','Foil'], [660,990]);
           await check([], null, 'failed', ['Scan failed','No card identified'], [240,240,240]);
-          assert.equal(ctx.pending[0].quantity, 3);
+          assert.equal(ctx.pending[0].quantity, 4);
         """)
 
     def test_live_finish_choice_survives_a_later_count_and_resumes_the_same_camera(self):
@@ -319,7 +350,13 @@ class AuditCaptureTests(unittest.TestCase):
           const answers = [exact('Forest',['nonfoil','foil']),exact('Mountain',['nonfoil'])];
           apiWrite = async () => answers.shift();
           await start(ctx);
-          await frames(card,12); await frames(mat,6); await frames(card,12);
+          await frames(card,12);
+          assert.equal(ctx.cameraReview.entry, ctx.unsure[0], 'The missing finish prompts immediately');
+          assert(ctx.cameraReview.panel.querySelectorAll('.col-scan-pick').some(b => b.textContent.includes('Non-foil')));
+          await frames(mat,6); await frames(card,12);
+          assert.equal(encoded.length,1,'An open finish prompt pauses capture');
+          foot(ctx,'camera').click(); await flush();
+          await frames(mat,6); await frames(card,12);
           assert(!ctx.live.element.querySelector('.col-scan-live-review'), 'The earlier finish is not a correction for card 2.');
           assert(ctx.live.element.querySelector('.col-scan-outcome').textContent.includes('Card counted · Live card 2'));
           ctx.trayButton.click(); await flush();
@@ -327,7 +364,7 @@ class AuditCaptureTests(unittest.TestCase):
           button(ctx.cameraReview.panel,'Check Live card 1 · Forest').click(); await flush();
           const panel = ctx.cameraReview.panel;
           assert(!ctx.workspace.hidden && ctx.live.element.contains(panel) && !ctx.live.previewSlot.hidden);
-          assert(panel.textContent.includes('Forest') && panel.textContent.includes('choose its finish'));
+          assert(panel.textContent.includes('Forest') && panel.textContent.includes('Choose finish'));
           assert.equal(hardware.track.stops,0);
           const foilChoice = panel.querySelectorAll('.col-scan-pick').find(b => b.textContent.includes('Foil') && !b.textContent.includes('Non-foil'));
           foilChoice.click(); await flush();
@@ -345,8 +382,11 @@ class AuditCaptureTests(unittest.TestCase):
           const ctx = openScanSheet(draw());
           let release, requests = 0;
           apiWrite = async () => ++requests === 1 ? GHALTA : new Promise(resolve => {release=resolve;});
-          await start(ctx); await frames(card,12); await frames(mat,6); await frames(card,12);
+          await start(ctx); await frames(card,12);
           const first = ctx.unsure[0];
+          assert.equal(ctx.cameraReview.entry,first);
+          foot(ctx,'camera').click(); await flush();
+          await frames(mat,6); await frames(card,12);
           ctx.live.element.querySelector('.col-scan-live-review').click(); await flush();
           assert(!ctx.workspace.hidden,'The queued read finishes before review opens');
           release(GHALTA); await flush();
@@ -358,9 +398,12 @@ class AuditCaptureTests(unittest.TestCase):
           const lookup = findScanName(ctx); await flush();
           foot(ctx,'camera').click();
           finishLookup({name:'Forest',printings:[{set:'abc',collector_number:'12',finishes:['nonfoil']}]}); await lookup;
-          assert.equal(ctx.unsure.length,2); assert(!ctx.cameraReview && ctx.live.active);
+          assert.equal(ctx.unsure.length,2);
+          assert.equal(ctx.cameraReview.entry,ctx.unsure[1], 'The second correction waits for the first editor to close');
           assert.equal(ctx.pending.length,0);
           assert(!ctx.result.textContent.includes('Forest'));
+          foot(ctx,'camera').click(); await flush();
+          assert(!ctx.cameraReview && ctx.live.active);
           assert(ctx.trayButton.textContent.includes('2 to check')); ctx.trayButton.click(); await flush();
           button(ctx.cameraReview.panel,'Check Live card 1').click(); await flush();
           const chosen = ctx.cameraReview.entry;
@@ -382,18 +425,17 @@ class AuditCaptureTests(unittest.TestCase):
             };
             await start(ctx); await frames(card,12);
             const entry = ctx.unsure[0], capture = ctx.lastCapture;
-            const retry = ctx.live.element.querySelector('.col-scan-retry-feed');
-            assert(retry.getAttribute('aria-label').includes('Live card 1'));
+            assert.equal(ctx.cameraReview.entry,entry);
             colScanRetryPhoto = async (_ctx, options) => {
               assert(options.borrowed.stream && options.current());
               assert(!ctx.cameraReview && !ctx.workspace.hidden);
               assert.equal(options.source, entry.source);
               return null;
             };
-            retry.click(); await flush();
-            assert.equal(ctx.unsure[0],entry); assert.equal(requests,1);
+            button(ctx.cameraReview.panel,'Retry card').click(); await flush();
+            assert.equal(ctx.unsure[0],entry); assert.equal(ctx.cameraReview.entry,entry); assert.equal(requests,1);
             colScanRetryPhoto = async () => 'replacement';
-            retry.click(); await flush();
+            button(ctx.cameraReview.panel,'Retry card').click(); await flush();
             assert.equal(requests,2);
             assert(ctx.live.active && !ctx.cameraReview && ctx.lastCapture === capture);
             assert.equal(ctx.unsure.length,0);
@@ -429,15 +471,20 @@ class AuditCaptureTests(unittest.TestCase):
           const ctx = openAuditScan({...target,mode:'deck'}), name='Forest';
           apiWrite = async () => ({ok:true,space:'home',read:{name,name_exact:true},
             proposals:[proposal(name,'abc','12','name',{finishes:['nonfoil','foil']})]});
+          api = async () => ({name,printings:[{set:'abc',collector_number:'12',finishes:['nonfoil','foil']}]});
           await start(ctx); await frames(card,12);
-          const openCheck = async () => { ctx.live.element.querySelector('.col-scan-live-review').click(); await flush(); };
+          const openCheck = async () => {
+            assert(!ctx.cameraReview, 'An optional deck printing can be checked later');
+            ctx.live.element.querySelector('.col-scan-live-review').click(); await flush();
+          };
           await openCheck();
-          let selected = null;
-          pickPrinting = async () => selected;
-          button(ctx.cameraReview.panel,'Choose printing').click(); await flush();
-          assert(ctx.cameraReview?.panel && ctx.live.active && !ctx.picking);
-          selected = {set:'abc',number:'12',finish:'foil'};
-          button(ctx.cameraReview.panel,'Choose printing').click(); await flush();
+          const panel = ctx.cameraReview.panel;
+          const printing = panel.querySelector('.col-scan-printing-tile');
+          printing.click();
+          button(panel,'Change printing').click();
+          assert(ctx.cameraReview.panel === panel && ctx.live.active && !ctx.picking);
+          printing.click();
+          button(panel,'Foil').click(); await flush();
           assert(!ctx.cameraReview && ctx.live.active);
           same(ctx.pending[0].printingSuggestions,[{set:'abc',collector_number:'12',finish:'foil',quantity:1}]);
           await frames(mat,6); await frames(card,12); await openCheck();
@@ -460,6 +507,8 @@ class AuditCaptureTests(unittest.TestCase):
             await frames(card, 12);
             await frames(mat, 6);
           }
+          assert.equal(ctx.cameraReview.entry.source,'Live card 3');
+          foot(ctx,'camera').click(); await flush();
           assert.equal(foot(ctx, 'finish'), null);
           clickText(ctx.sheet.body, 'Stop camera');
           assert(hardware.track.stops > 0);
@@ -586,7 +635,9 @@ class AuditCaptureTests(unittest.TestCase):
           assert(!section.checkList.textContent.includes('OLD 5'));
           section.sheet.close();
           const intake = openScanSheet(draw());
-          assert.equal(drawScanResult(intake,answer), 'added');
+          assert.equal(drawScanResult(intake,answer), 'review');
+          assert(intake.unsure[0].needsFinish);
+          intake.result.querySelectorAll('.col-scan-pick').find(button => button.textContent.includes('Non-foil')).click();
           const shared = {...p,set:'plst',collector_number:'FDN-227'};
           for (const uncertain of [{...answer,proposals:[p,shared]}, {...answer,frame_conflict:true},
                {...answer,read:{...answer.read,sets:[]}}, {...answer,read:{...answer.read,sets:['FDN','M19']}}])
@@ -686,7 +737,7 @@ class AuditCaptureTests(unittest.TestCase):
           ctx.result.querySelector('[aria-label="ABC 9 Foil"]').click();
           same(ctx.pending[0].printingSuggestions, [{set:'abc', collector_number:'9', finish:'foil', quantity:1}]);
           pickPrinting = async (name, opts) => {
-            assert.equal(name, cardName); assert.equal(opts.current.finish, 'foil'); assert.equal(opts.preferredFinish,'foil');
+            assert.equal(name, cardName); assert.equal(opts.current.finish, 'foil'); assert(!opts.preferredFinish);
             return {set:'xyz', number:'8', finish:'nonfoil'};
           };
           button(ctx.result, 'Choose printing').click(); await flush();
@@ -724,6 +775,7 @@ class AuditCaptureTests(unittest.TestCase):
           });
           const foundation = confirmed('fdn', '227', 'nonfoil', ['nonfoil', 'foil']);
           const modern = confirmed('m19', '314', 'foil', ['nonfoil', 'foil'], true);
+          modern.read.finish_confirmed = true;
           const suggestion = (set, collector_number, finish) => ({set, collector_number, finish, quantity: 1});
           const fdn = suggestion('fdn', '227', '');
           const m19 = suggestion('m19', '314', 'foil');
@@ -754,7 +806,7 @@ class AuditCaptureTests(unittest.TestCase):
           const ctx = openAuditScan({...target, mode: 'section'});
           const raw = 'Forest // Forest';
           const first = proposal(raw, 'rex', '1', 'name and number', {canonical_name: 'Forest', finishes: ['nonfoil']});
-          const second = proposal(raw, 'a25', '2', 'name', {canonical_name: 'Forest'});
+          const second = proposal(raw, 'a25', '2', 'name', {canonical_name: 'Forest', finishes: ['nonfoil']});
           drawScanResult(ctx, {proposals: [first, second]});
           foot(ctx, 'finish').click();
           assert.equal(results[0].cards[0].canonical_name, 'Forest');
@@ -782,14 +834,18 @@ class AuditCaptureTests(unittest.TestCase):
           assert.equal(drawScanResult(ctx, forest, 'Live card 2'), 'added');
           const premium = {...forest, read:{...read, foil:true},
             proposals:[{...forest.proposals[0],finishes:['nonfoil','foil']}]};
-          assert.equal(drawScanResult(ctx, premium, 'Live card 3'), 'added');
+          assert.equal(drawScanResult(ctx, premium, 'Live card 3'), 'review');
+          const checkFinish = ctx.result.querySelectorAll('.col-scan-pick');
+          assert.equal(checkFinish.length,2);
+          checkFinish.find(p => p.textContent.includes('Non-foil')).click();
+          ctx.stackFinish.value = '';
           const other = {...forest.proposals[0], set:'abc', finishes:['etched']};
           assert.equal(drawScanResult(ctx, {read, proposals:[other]}, 'Live card 4'), 'added');
           const chooseEtched = ctx.checkList.querySelectorAll('.col-scan-pick').find(p => p.textContent.includes('Etched'));
           assert(chooseEtched, 'The earlier mixed-stack card keeps all its choices');
           chooseEtched.click(); chooseEtched.click();
           same(ctx.pending.map(p => [p.set,p.finish,p.quantity]),
-            [['rex','nonfoil',1], ['rex','foil',1], ['abc','etched',1], ['rex','etched',1]]);
+            [['rex','nonfoil',2], ['abc','etched',1], ['rex','etched',1]]);
           assert.equal(ctx.unsure.length, 0);
         """)
 
@@ -810,20 +866,20 @@ class AuditCaptureTests(unittest.TestCase):
           same(ctx.pending.map(p => [p.finish,p.quantity]), [['nonfoil',1], ['foil',1]]);
         """)
 
-    def test_printing_search_keeps_each_photos_stack_finish_and_foil_mark(self):
+    def test_printing_search_prefers_a_declared_stack_finish_and_leaves_a_lone_foil_read_for_review(self):
         self.run_js("""
           const ctx = openAuditScan({...target, mode:'section'}), name = 'Forest';
           const proposals = [proposal(name, 'khc', '104', 'name', {finishes:['nonfoil','foil','etched']})];
           const preferred = [];
           pickPrinting = async (card, opts) => {
-            assert.equal(card,name); preferred.push([opts.preferredFinish, opts.fallbackFinish]); return null;
+            assert.equal(card,name); preferred.push(opts.preferredFinish || ''); return null;
           };
-          for (const foil of [false,true]) {
-            ctx.stackFinish.value = 'etched';
+          for (const [stack,foil] of [['etched',false],['etched',true],['',true]]) {
+            ctx.stackFinish.value = stack;
             drawScanResult(ctx,{read:{name,name_exact:true,numbers:['104'],foil},proposals});
             ctx.stackFinish.value = 'nonfoil';
             button(ctx.result,'Search all printings').click(); await flush();
           }
-          assert.equal(preferred[0][0],'etched'); same(preferred[1],['foil','etched']);
-          same(ctx.pending,[]); assert.equal(ctx.unsure.length,2);
+          same(preferred,['etched','etched','']);
+          same(ctx.pending,[]); assert.equal(ctx.unsure.length,3);
         """)

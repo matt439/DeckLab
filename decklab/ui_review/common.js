@@ -210,7 +210,8 @@ class Review {
     this.checkCancelled();
     assert(['matt', 'user1', 'user2'].includes(profile), 'Unknown synthetic profile');
     assert(['complete', 'stale', 'failed', 'running', 'unknown-counts', 'library-failed',
-      'scan-missing-set', 'scan-set-only', 'scan-artwork', 'scan-burst-conflict', 'scan-mystic'].includes(fixtureCase), 'Unknown synthetic case');
+      'scan-missing-set', 'scan-set-only', 'scan-artwork', 'scan-burst-conflict', 'scan-mystic',
+      'scan-name-only', 'scan-missing-finish', 'scan-mystic-star'].includes(fixtureCase), 'Unknown synthetic case');
     fs.writeFileSync(this.config.profileControl, profile, 'utf8');
     fs.writeFileSync(this.config.caseControl, fixtureCase, 'utf8');
   }

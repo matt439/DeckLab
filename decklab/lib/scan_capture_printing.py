@@ -94,7 +94,7 @@ def refine(photo, answer):
     confirmed = [p for p in answer["proposals"] if p["how"] in ("name and number", "art and number")]
     finish_only = len(previous) == 2 and bool(confirmed)
     if finish_only:
-        if len(confirmed) != 1 or any(read.get(k) for k in ("foil", "nonfoil", "foil_conflict", "language_conflict")):
+        if len(confirmed) != 1 or any(read.get(k) for k in ("finish_confirmed", "foil_conflict", "language_conflict")):
             return answer
         printing = cards.printing(confirmed[0]["set"], confirmed[0]["collector_number"]) or {}
         if len(printing.get("finishes") or ()) < 2:
@@ -117,8 +117,8 @@ def refine(photo, answer):
                                             first_pass_only=finish_only)
     panel = {key: evidence[key] for key in ("set", "number") if key in evidence}
     if finish_only:
-        # A single greyscale read can resolve the treatment on an otherwise
-        # complete card. A partial, noisy or unrelated footer supplies no mark.
+        # An unsharpened matching panel can resolve or dispute the first OCR
+        # observation. Re-reading weak punctuation on the same pixels supplies no confirmation.
         if len(panel) != 2 or not any(scan_printing_review._matches_footer(k, panel, registry) for k in paper):
             return answer
         if panel == previous:

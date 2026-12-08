@@ -47,9 +47,11 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     picker.base.forEach(node => { node.inert = false; });
     picker = null;
   }
-  function focusMode(ctx) {
-    const button = ctx.targetButton || ctx.modeButtons?.querySelector('[data-scan-mode="add"]');
+  function returnToBatch(ctx, mode = "add") {
+    const button = ctx.targetButton || ctx.modeButtons?.querySelector(`[data-scan-mode="${mode}"]`);
     button?.focus({preventScroll:true});
+    // An in-flight read can settle while the target picker has the focus.
+    colScanPromptForCapture(ctx);
   }
   function cancel() {
     generation++;
@@ -59,10 +61,7 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     if (active.neutral) {
       if (canScanNewCopies(space)) selectAdd();
       else shell.native.close();
-    } else {
-      const focus = active.audit ? active.targetButton : active.modeButtons?.querySelector('[data-scan-mode="audit"]');
-      focus?.focus({preventScroll:true});
-    }
+    } else returnToBatch(active, "audit");
   }
   function onDismiss() {
     if (!here()) return true;
@@ -171,7 +170,7 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     if (!ctx) { problem("This scan target could not be opened. Choose it again."); return; }
     waiting = null;
     removePicker();
-    if (ctx === active) { focusMode(ctx); return; }
+    if (ctx === active) { returnToBatch(ctx); return; }
     const previous = active;
     // Keep the same hardware through the synchronous handoff, including a pending permission prompt.
     const release = camera.hold();
@@ -247,7 +246,7 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     const id = ++generation;
     const owns = () => here() && id === generation && canScanNewCopies(space);
     waiting = null;
-    if (active.sessionKey === "add") { removePicker(); focusMode(active); return; }
+    if (active.sessionKey === "add") { removePicker(); returnToBatch(active); return; }
     if (!cv && !batches.has("add")) {
       if (!active.neutral) showWait("Opening your collection…");
       try {

@@ -98,6 +98,65 @@ class FooterEvidenceTests(unittest.TestCase):
         self.assertEqual(fields, {"set": "dsc", "language": "en", "nonfoil": True})
         ocr.assert_called_once()
 
+    def test_confirmed_mark_requires_original_complete_footer_in_the_candidate_set(self):
+        with patch.object(footer, "_write_panel", return_value=True), patch.object(footer, "_lines") as ocr:
+            for text, confirmed in (("DSC ★ EN", True), ("DSC • EN", True), ("DSC * EN", False),
+                                    ("DSC-EN", False), ("OSC ★ EN", False)):
+                with self.subTest(text=text):
+                    ocr.return_value = ["R 0253", text]
+                    result = footer.evidence(b"photo", [{"set": "dsc"}], CORNERS, registry={},
+                                             include_marks=True, first_pass_only=True)
+                    self.assertEqual(bool(result.get("finish_confirmed")), confirmed)
+
+    def test_linux_footer_shape_can_recover_a_dot_between_known_letters(self):
+        import math
+        from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "panel.png"
+            # Tesseract can read the set and language separately or as one word.
+            positions = [("TST", 40, 70, 76, 28), ("+EN", 126, 70, 66, 28)]
+            joined = [("TST-EN", 40, 70, 152, 28)]
+            for mark in ("dot", "low dot", "minus", "plus", "ring", "missing", "star", "blurred star"):
+                image = Image.new("L", (300, 170), "white")
+                draw = ImageDraw.Draw(image)
+                font = ImageFont.load_default(size=39)
+                for x, ch in zip((40, 68, 96, 140, 168), "TSTEN"):
+                    draw.text((x, 70), ch, font=font, fill=25, anchor="lt")
+                if mark in ("dot", "low dot", "ring"):
+                    y = 84 if mark != "low dot" else 95
+                    draw.ellipse((124, y - 5, 134, y + 5), outline=25, fill=None if mark == "ring" else 25)
+                if mark in ("minus", "plus"):
+                    draw.rectangle((124, 83, 134, 85), fill=25)
+                    if mark == "plus":
+                        draw.rectangle((128, 79, 130, 89), fill=25)
+                if "star" in mark:
+                    points = [(129 + r * math.sin(i * math.pi / 5), 84 - r * math.cos(i * math.pi / 5))
+                              for i, r in enumerate([13, 5] * 5)]
+                    draw.polygon(points, fill=25)
+                    if mark == "blurred star":
+                        image = image.filter(ImageFilter.GaussianBlur(2))
+                image.save(path)
+                for boxes in (positions, joined):
+                    with self.subTest(mark=mark, boxes=boxes):
+                        self.assertEqual(footer._centered_dot(path, boxes, "TST", "en"), mark == "dot")
+                        self.assertFalse(footer._centered_dot(path, boxes, "TST", "de"))
+
+    def test_shape_on_one_view_is_only_an_observation_and_can_dispute_an_ocr_star(self):
+        positions = [("TST", 40, 70, 76, 28), ("EN", 140, 70, 53, 28)]
+        for separator, expected in (("+", {"nonfoil": True, "finish_mark_near_number": True}),
+                                    ("*", {"foil_conflict": True}), ("detached", {})):
+            def ocr(path, **kwargs):
+                kwargs["positions"].extend(positions)
+                if separator == "detached":
+                    return ["R 0227", "no collector text", "still no footer", "TST + EN"]
+                return ["R 0227", "TST " + separator + " EN"]
+
+            with self.subTest(separator=separator), patch.object(footer, "_lines", side_effect=ocr), \
+                    patch.object(footer, "_write_panel", return_value=True), patch.object(footer, "_centered_dot", return_value=True):
+                result = footer.evidence(b"photo", [{"set": "tst"}], CORNERS, registry={}, include_marks=True)
+                self.assertEqual(result, {"set": "tst", "number": "227", "language": "en", **expected})
+
     def test_disputed_language_and_finish_keep_agreed_printing_fields(self):
         candidates = [{"set": "dsc"}]
         with patch.object(footer, "_write_panel", return_value=True), \

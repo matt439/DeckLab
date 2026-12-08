@@ -134,6 +134,9 @@ function checkPhoneGuide(layout) {
   assert(x >= vx - 1 && y >= vy - 1 && x + w <= vx + vw + 1 && y + h <= vy + vh + 1,
     'The guide should fit inside the displayed video: ' + report);
   assert(layout.unobscured, 'The card name, art and collector number must stay clear of controls: ' + report);
+  const [sx, sy, sw, sh] = layout.status;
+  assert(sw > 80 && sh >= 16 && sx >= -1 && sy >= 0 && sx + sw <= width + 1 && sy + sh <= height + 1,
+    'Keep the physical instruction readable after the latest result arrives: ' + report);
   const minimum = width === 320 ? 200 : height <= 700 ? 265 : 310;
   assert(w >= minimum, 'The guide should leave room to align a physical card at this phone size: ' + report);
 }
@@ -170,19 +173,18 @@ async function checkAlternateCameraLayouts(page, scan, trayButton) {
       await shutter.scrollIntoViewIfNeeded();
       await checkInView(shutter);
       if (width === 320 && font === '200%') {
-        // Exercise the two-second hint change while the collector is about to tap Review.
+        // The recovery shutter appears after two seconds while a card stays in view.
         const movement = await trayButton.evaluate(node => {
-          const status = node.closest('.col-scan-camera-view').querySelector('.col-scan-live-status');
-          const original = status.textContent;
+          const shutter = node.closest('.col-scan-camera-view').querySelector('.col-scan-shutter');
           try {
-            status.textContent = 'Move the card out.';
+            shutter.hidden = true;
             node.scrollIntoView({block: 'end'});
             const before = node.getBoundingClientRect().top;
-            status.textContent = 'Move card out, or capture next.';
+            shutter.hidden = false;
             return node.getBoundingClientRect().top - before;
-          } finally { status.textContent = original; }
+          } finally { shutter.hidden = false; }
         });
-        assert(Math.abs(movement) <= 1, 'The longer camera hint moved Review by ' + movement + 'px');
+        assert(Math.abs(movement) <= 1, 'Showing the recovery shutter moved Review by ' + movement + 'px');
       }
       await trayButton.scrollIntoViewIfNeeded();
       await tapInView(page, trayButton);
@@ -303,6 +305,8 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     assert(reads[0].alternate_photo && reads[0].alternate_photo !== reads[0].photo, 'Expected two distinct images from one presentation');
     const firstFrame = first.selected_frame === 'alternate' ? reads[0].alternate_photo : reads[0].photo;
     await captured(1);
+    await status.filter({hasText:/move the card out/i}).waitFor();
+    await checkInView(status);
     if (scene === 'storage') {
       await checkCardDetection(review, page, camera);
       assert.match(await trayButton.getAttribute('aria-label'), /1 scanned card\b/,
@@ -325,6 +329,7 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     await releaseGuide();
     await ready();
     await camera.locator('.col-scan-live-guide[data-state="ready"]').waitFor();
+    assert.match(await status.innerText(), /place the next card/i);
     assert.deepEqual(await page.evaluate(() => window.auditReadyShutter), {label: 'Capture card', hidden: true},
       'A ready auto-capture feed leaves the shutter out of the normal controls');
     assert.equal(await readyTones(), beforeClear + 1, 'Rearming must produce one distinct ready tone');
@@ -375,6 +380,10 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     assert.equal(reads.length, 1, 'Review should let the current read settle and hold the three later copies');
     assert.match(await tray.innerText(), /1 to check.*3 awaiting recognition/i);
     await tapInView(page, button(scan, 'Back to camera'));
+    const deferred = camera.getByRole('region', {name: 'Check captured card'});
+    await deferred.waitFor();
+    assert.match(await deferred.innerText(), /Live card 1/);
+    await tapInView(page, button(scan, 'Check later and continue scanning'));
     const outcome = camera.locator('.col-scan-outcome[data-state="added"]');
     await outcome.filter({hasText: 'Live card 4'}).waitFor();
     await captureNext.and(camera.locator('button:enabled')).waitFor();
@@ -449,20 +458,22 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     await latestActions(camera, false);
     const reviewCard = camera.locator('.col-scan-card-review');
     await reviewFirstCopy();
+    await releaseGuide();
     await button(reviewCard, 'Retry card').click();
-    const retryCamera = dialog(page);
-    await retryCamera.getByRole('heading', {name: 'Rescan whole card'}).waitFor();
+    const retryCamera = camera.locator('.col-scan-inline-retry');
+    await retryCamera.waitFor();
+    assert.equal(await page.locator('dialog[open]').count(), 1, 'A live retry stays in the scanner');
     await button(retryCamera, 'Cancel retry').click();
     assert.equal(reads.length, 4, 'Cancel retry keeps the same four presentations');
-    await reviewFirstCopy();
     await reviewCard.waitFor();
+    await presentCard('blue');
     await checkInView(camera.locator('.col-scan-camera-preview'));
     assert.equal(await camera.locator('video').evaluate(video => video.srcObject?.getVideoTracks()[0]?.readyState), 'live');
     assert.match(await reviewCard.innerText(), /Live card 1/);
     assert.equal(await reviewCard.locator('.scan-set-lookup summary').isVisible(), true,
       'Review retains the set lookup for this captured photo');
     await checkFirstFrame(reviewCard, true);
-    const back = button(scan, 'Continue scanning');
+    const back = button(scan, 'Check later and continue scanning');
     await checkInView(back);
     await saveAuditImage(page, path.join(review.out, 'hands-free-' + scene + '-review-' + width));
     await tapInView(page, back);
@@ -473,9 +484,9 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     if (scene === 'intake') {
       assert.equal(comparisons.length, 0, 'An artwork suggestion needs its name confirmed before comparing editions');
       await reviewFirstCopy();
-      await reviewCard.getByRole('button', {name: /Suggested by artwork/}).first().click();
-      const match = reviewCard.locator('.col-scan-photo-edition').filter({hasText: 'Printing details look similar'});
-      await match.getByRole('button', {name: 'Foundations · FDN 227 Non-foil', exact: true}).click();
+      await reviewCard.getByRole('group', {name:'Card names'}).getByRole('button', {name:'Llanowar Elves'}).click();
+      await reviewCard.getByRole('group', {name:'Printings of Llanowar Elves'})
+        .getByRole('button', {name:/Choose .*FDN 227/i}).click();
       await reviewCard.waitFor({state: 'hidden'});
       await resumeResolvedBatch();
       assert.doesNotMatch(await trayButton.innerText(), /1 to check/i);
@@ -485,8 +496,8 @@ async function checkHandsFreeReview(review, page, scan, profile) {
       assert.equal(await setLookup.isVisible(), true, 'Stopping capture restores the standalone set lookup');
     } else if (width === 393) {
       await reviewFirstCopy();
-      const match = reviewCard.locator('.col-scan-photo-edition').filter({hasText: 'Printing details look similar'});
-      await match.getByRole('button', {name: 'Foundations · FDN 227 Non-foil', exact: true}).click();
+      await reviewCard.getByRole('group', {name:'Printings of Llanowar Elves'})
+        .getByRole('button', {name:/Choose .*FDN 227/i}).click();
       await reviewCard.waitFor({state: 'hidden'});
       await resumeResolvedBatch();
       assert.equal(await tally.innerText(), '4 counted · 0 to check');
@@ -631,22 +642,23 @@ async function scanOne(review, page, {retry, live = false, artwork = false} = {}
     await saveAuditImage(page, path.join(review.out, 'partial-' + retry + '-' + page.viewportSize().width));
     await primary.click();
     if (live) await button(scan.locator('.col-scan-card-review'), footer ? 'Read set close-up' : 'Retry card').click();
-    const closeup = dialog(page);
+    const closeup = live ? scan.locator('.col-scan-inline-retry') : dialog(page);
     if (footer) {
-      await closeup.getByRole('heading', {name: 'Rescan set code', exact: true}).waitFor();
+      await closeup.waitFor();
       assert.match(await closeup.innerText(), /Frame just the set code/);
       assert.match(await closeup.innerText(), /#227/);
     }
     if (live) {
       await page.evaluate(() => { window.auditFixtureCloseup = true; });
       await page.waitForFunction(() => window.auditFooterDrawn);
-      await closeup.locator('video').evaluate(video => new Promise(resolve => video.requestVideoFrameCallback(resolve)));
-      const guide = await closeup.locator('.col-scan-live-guide').boundingBox();
+      assert.equal(await page.locator('dialog[open]').count(), 1);
+      await scan.locator('.col-scan-main-camera video').evaluate(video => new Promise(resolve => video.requestVideoFrameCallback(resolve)));
+      const guide = await scan.locator('.col-scan-main-camera .col-scan-live-guide').boundingBox();
       assert(guide && guide.width > 3 * guide.height, 'Collector text should use a wide close-up guide');
       await saveAuditImage(page, path.join(review.out, 'live-footer-guide-' + page.viewportSize().width));
     }
     review.select('user1', footer ? 'scan-set-only' : 'complete');
-    answer = await submit(page, SCAN, () => live ? button(closeup, 'Capture set text').click() :
+    answer = await submit(page, SCAN, () => live ? closeup.getByRole('button', {name:/^Capture set text\b/}).click() :
       choosePhoto(page, closeup.getByLabel(footer ? 'Take a close-up photo of the set code' :
         'Take a new photo of the whole card', {exact: true})), sent => {
       assert.equal(sent.audit, true);
@@ -754,6 +766,8 @@ async function checkStorageScanCorrections(review, page, scan) {
     await outcome.filter({hasText: 'Live card 6'}).waitFor();
     review.select('user1', 'scan-missing-set');
     await ready(); await present(7);
+    await camera.locator('.col-scan-card-review').waitFor();
+    await button(scan, 'Check later and continue scanning').click();
     await camera.locator('.col-scan-tray-button').filter({hasText: /1 to check/i}).waitFor();
     await button(camera, 'Stop camera').click();
     const reviewSkipped = button(scan, 'Review skipped photos');

@@ -14,7 +14,11 @@ class AuditFinishCorrectionTests(unittest.TestCase):
           const normal = {...old, finish:'nonfoil'};
           const p = {...printed, ...old, finishes, how:'name and number'};
           const answer = {read:{name:cardName,name_exact:true,sets:['C17'],numbers:['222'],foil:true},proposals:[p]};
-          const shootDeck = (ctx,source) => { colScanRememberCapture(ctx,source); drawScanResult(ctx,answer,source); };
+          const shootDeck = (ctx,source) => {
+            colScanRememberCapture(ctx,source);
+            drawScanResult(ctx,answer,source);
+            button(ctx.result,'Foil').click();
+          };
           const add = (ctx,source,finish) => { colScanRememberCapture(ctx,source);
             return addScanCard(ctx,{...p,finish,explicitFinish:true},[p],null,source); };
           const change = colScanChangeOneFinish;

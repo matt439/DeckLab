@@ -102,6 +102,44 @@ class DeckOptionalReviewTests(unittest.TestCase):
           assert(button(ctx.grid.element,'Finish batch')); assert(ctx.grid.active && !ctx.grid.running);
         """)
 
+    def test_cancelled_retake_with_an_empty_guide_accepts_the_next_copy_immediately(self):
+        self.run_js(CAMERA, """
+          as('matt', MAY.admin);
+          const ctx = openAuditScan({title:'Audit',space:'home',mode:'deck',current:()=>true,finish(){}});
+          apiWrite = async () => ({...ELVES,read:{name:'Llanowar Elves',name_exact:true,numbers:['227']}});
+          await start(ctx); await frames(card,7); await frames(mat,8);
+          const entry = ctx.retryCopies.get(ctx.pending[0])[0];
+          assert(!ctx.live.holdingCard);
+          const retry = retryAuditPhoto(ctx,entry,false); await flush();
+          clickText(ctx.live.element.querySelector('.col-scan-inline-retry'),'Cancel retry');
+          await retry; assert(!ctx.live.holdingCard);
+          await frames(card,7);
+          assert.equal(ctx.pending[0].quantity,2,'There is no phantom previous card to remove');
+          ctx.sheet.close();
+        """)
+
+    def test_stopping_camera_during_inline_retry_still_processes_the_parked_pile(self):
+        self.run_js(CAMERA, """
+          as('matt', MAY.admin);
+          const ctx = openAuditScan({title:'Audit',space:'home',mode:'deck',current:()=>true,finish(){}});
+          const name = 'Forest';
+          drawScanResult(ctx,{read:{name,name_exact:true},proposals:[proposal(name,'fdn','1','name')]},'Photo 1');
+          const entry = ctx.retryCopies.get(ctx.pending[0])[0];
+          let calls = 0, release;
+          apiWrite = async () => ++calls === 1 ? new Promise(r => { release = r; }) : ELVES;
+          await start(ctx);
+          await frames(card,6); await frames(mat,4); await frames(card,6);
+          const retry = retryAuditPhoto(ctx,entry,false); await flush();
+          release(ELVES); await flush();
+          assert(ctx.live.element.querySelector('.col-scan-inline-retry'));
+          clickText(ctx.live.element,'Stop camera'); await retry; await flush();
+          assert.equal(hardware.track.stops,1);
+          assert.equal(calls,2); assert(!ctx.live.active); assert(colScanRetryExists(ctx,entry));
+          same(ctx.pending.map(c=>[c.name,c.quantity]),[['Forest',1],['Llanowar Elves',2]]);
+          assert.equal(ctx.unsure.length,0);
+          ctx.sheet.close();
+        """)
+
     def test_cancelling_a_camera_retry_reenables_bulk_release_at_capacity(self):
         self.run_js(CAMERA, """
           const ctx = audit('deck');
@@ -113,8 +151,8 @@ class DeckOptionalReviewTests(unittest.TestCase):
           await start(ctx); await frames(card,8);
           const retry = retryAuditPhoto(ctx,entry,false);
           finishLast(nameRead); await flush();
-          const popup = [...document.querySelectorAll('dialog[open]')].at(-1);
-          assert.notEqual(popup,ctx.sheet.dialog); assert.equal(ctx.reviewPhotos.size,50);
+          const popup = ctx.live.element.querySelector('.col-scan-inline-retry');
+          assert.equal(document.querySelectorAll('dialog[open]').length,1); assert.equal(ctx.reviewPhotos.size,50);
           clickText(popup,'Cancel retry'); await retry;
           const keep = button(ctx.feedback.indicators,'Keep counted names and continue');
           assert(keep && !keep.disabled); keep.click();

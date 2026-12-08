@@ -59,11 +59,25 @@ async function checkScannerModes(review) {
     await page.evaluate(() => window.releaseScannerResponse());
     await checkMode('Audit');
     await reviewCount(0, 'counted').waitFor();
-    review.select('matt', 'scan-mystic');
+    review.select('matt', 'scan-mystic-star');
+    const uncertainRead = page.waitForResponse(reply =>
+      reply.request().method() === 'POST' && new URL(reply.url()).pathname === '/api/collection/scan');
     await page.evaluate(() => { window.auditFixtureCard = 'mystic'; });
+    const observedFinish = (await (await uncertainRead).json()).read;
+    assert.equal(observedFinish.foil, true);
+    assert(!observedFinish.finish_confirmed, 'A single ambiguous mark is weak finish evidence');
+    const finish = page.getByRole('group', {name:'Finish of this copy'});
+    await finish.waitFor();
+    assert.deepEqual(await finish.getByRole('button').allTextContents(), ['Non-foil', 'Foil']);
+    assert.equal(await page.locator('.col-scan-card-review').getByRole('textbox').count(), 0,
+      'The card and edition are already identified');
+    assert.equal(await page.locator('.col-scan-card-review .col-scan-source-photo:visible').count(), 0);
+    await finish.getByRole('button', {name:'Non-foil', exact:true}).click();
     await reviewCount(1, 'counted').waitFor();
     const active = page.locator('.col-scan-latest-name:visible');
     assert.match(await active.innerText(), /Elvish Mystic/);
+    assert.match(await page.locator('.col-scan-latest-toggle:visible').innerText(), /SFT 2.*Non-foil/i,
+      'An incorrect foil mark must yield to the physical finish chosen by the user');
     await page.screenshot({path:path.join(review.out, 'scanner-storage-bottom-tray-393.png'), animations:'disabled'});
     await page.evaluate(() => { window.auditFixtureCard = false; });
     await waitFrames();
@@ -94,10 +108,43 @@ async function checkScannerModes(review) {
     assert.match(await active.innerText(), /Elvish Mystic/, 'The same section recovers its own audit batch');
     assert.equal(await page.evaluate(() => window.firstCameraTrack.readyState), 'live');
     assert.equal(observed.filter(p => p === '/api/collection/scan').length, 2);
-    // Keep an older partial read pending while scanning two complete printings in the resumed audit.
+    // An incomplete read asks for its missing detail without opening the batch.
+    // Defer it deliberately, then continue with two complete printings.
     for (const [fixtureCase, total] of [['scan-missing-set', 2], ['complete', 3], ['complete', 4]]) {
       review.select('matt', fixtureCase);
       await page.evaluate(() => { window.auditFixtureCard = true; });
+      if (fixtureCase === 'scan-missing-set') {
+        const prompt = page.getByRole('region', {name:'Check captured card'});
+        await prompt.waitFor();
+        assert.match(await prompt.innerText(), /set code/i);
+        assert.match(await prompt.innerText(), /Live card 2/);
+        const feed = page.locator('.col-scan-main-camera video:visible');
+        await feed.evaluate(video => { window.promptVideo = video; });
+        const beforeRetry = observed.filter(p => p === '/api/collection/scan').length;
+        await prompt.getByRole('button', {name:'Retry card', exact:true}).click();
+        const retry = page.locator('.col-scan-inline-retry');
+        await retry.waitFor();
+        assert.equal(await page.locator('dialog[open]').count(), 1);
+        assert(await feed.evaluate(video => video === window.promptVideo &&
+          video.srcObject?.getVideoTracks()[0] === window.firstCameraTrack), 'Retry must keep the same video and camera track');
+        for (const [width, height] of [[320, 568], [393, 852]]) {
+          await page.setViewportSize({width, height});
+          for (const label of ['Capture card', 'Cancel retry']) {
+            const control = retry.getByRole('button', {name:new RegExp('^' + label + '\\b')});
+            assert(await control.evaluate(node => {
+              const rect = node.getBoundingClientRect();
+              return rect.left >= 0 && rect.right <= innerWidth + 1 && rect.top >= 0 && rect.bottom <= innerHeight + 1 &&
+                node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+            }), label + ' should be on screen in the camera at ' + width);
+          }
+          await page.screenshot({path:path.join(review.out, 'scanner-retry-in-place-' + width + '.png'), animations:'disabled'});
+        }
+        await retry.getByRole('button', {name:'Cancel retry'}).click();
+        await prompt.waitFor();
+        assert.match(await prompt.innerText(), /Live card 2/);
+        assert.equal(observed.filter(p => p === '/api/collection/scan').length, beforeRetry);
+        await page.getByRole('button', {name:'Check later and continue scanning'}).click();
+      }
       const count = total - 1;
       await page.getByRole('button', {name:new RegExp('^Review ' + total + ' scanned cards. ' + count + ' counted · 1 to check')}).waitFor();
       if (total < 4) {
@@ -110,7 +157,16 @@ async function checkScannerModes(review) {
     await page.screenshot({path:path.join(review.out, 'collector-storage-4-scans-1-to-check-393.png'), animations:'disabled'});
     await page.evaluate(() => { window.auditFixtureCard = false; });
     await waitFrames();
+    review.select('matt', 'scan-mystic');
+    const clearRead = page.waitForResponse(reply =>
+      reply.request().method() === 'POST' && new URL(reply.url()).pathname === '/api/collection/scan');
+    await page.evaluate(() => { window.auditFixtureCard = 'mystic'; });
+    const corroborated = (await (await clearRead).json()).read;
+    assert(corroborated.nonfoil && corroborated.finish_confirmed, 'A clear, repeated mark supports automatic finish');
+    await page.getByRole('button', {name:/^Review 5 scanned cards\. 4 counted · 1 to check/}).waitFor();
+    assert.equal(await page.getByRole('region', {name:'Check captured card'}).count(), 0);
     assert.equal((await inventory()).sha256, before.sha256, 'Switching modes must never write the inventory');
+    await page.evaluate(() => { window.auditFixtureCard = false; });
     await page.keyboard.press('Escape');
     await button('Discard batch').click();
     await page.waitForFunction(() => !document.querySelector('dialog[open]') && window.firstCameraTrack.readyState === 'ended');
@@ -119,8 +175,28 @@ async function checkScannerModes(review) {
     await checkMode('Add');
     await reviewCount(0, 'pending').waitFor();
     assert.equal((await inventory()).sha256, before.sha256, 'Discarding the session clears Add and Audit without saving either batch');
+
+    review.select('matt', 'scan-mystic-star');
+    await holdNextScanResponse(page);
+    await page.evaluate(() => { window.auditFixtureCard = 'mystic'; });
+    await page.waitForFunction(() => Boolean(window.firstBurstAnswer));
+    await button('Audit').click();
+    const chooser = page.getByRole('region', {name:'Scan options'});
+    await chooser.waitFor();
+    await page.evaluate(() => {
+      window.auditFixtureCard = false;
+      window.releaseScannerResponse();
+    });
+    await page.locator('.col-scan-tray-button[aria-label="Review 1 scanned card. 0 pending · 1 to check"]').waitFor();
+    const deferred = page.getByRole('region', {name:'Check captured card'});
+    assert.equal(await deferred.count(), 0, 'The target picker keeps the deferred card prompt closed');
+    await chooser.getByRole('button', {name:'Cancel', exact:true}).click();
+    await deferred.getByRole('heading', {name:'Choose finish · Live card 1', exact:true}).waitFor();
+    await page.getByRole('button', {name:'Check later and continue scanning'}).click();
     await page.keyboard.press('Escape');
+    await button('Discard batch').click();
     await page.locator('dialog[open]').waitFor({state:'hidden'});
+    review.select('matt');
     await page.getByRole('link', {name:'Collection', exact:true}).first().click();
     await button('Collection tools').click();
     await page.getByRole('menuitem', {name:'Storage map', exact:true}).click();

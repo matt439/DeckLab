@@ -152,6 +152,9 @@ def read_lines(lines):
     lines = list(_footer_lines(lines))
     languages, finish_marks = set(), set()
     centered_dot = False
+    glyphs = {}
+    set_lines = []
+    number_lines = []
     last_number = -3
     for i, line in enumerate(lines):
         number, tail = _collector_prefix(line)
@@ -166,10 +169,13 @@ def read_lines(lines):
         m = _SET_LINE.match(tail)
         has_set = m and m[2] in LANGUAGES
         if has_set:
+            set_lines.append(i)
             if m[1] not in found["sets"]:
                 found["sets"].append(m[1])
             languages.add(LANGUAGES[m[2]])
             separator = tail[m.end(1):m.start(2)].strip()
+            if separator in ("★", "☆", "•", "·"):
+                glyphs[i] = separator
             if separator in _STARS:
                 finish_marks.add("star")
             elif separator in ("•", "·", "."):
@@ -186,6 +192,7 @@ def read_lines(lines):
                 number = _number(fraction[1])
         if number:
             last_number = i
+            number_lines.append(i)
             if number not in found["numbers"]:
                 found["numbers"].append(number)
         # A detached code without a language could also be an artist's name.
@@ -205,6 +212,17 @@ def read_lines(lines):
     found["nonfoil"] = centered_dot and finish_marks == {"dot"}
     if len(finish_marks) > 1:
         found["foil_conflict"] = True
+    if len(found["sets"]) == len(found["numbers"]) == 1 and found["language"]:
+        adjacent = {n + offset for n in number_lines for offset in (-1, 0, 1)}
+        if adjacent.intersection(set_lines):
+            found["set_near_number"] = True
+        nearby_glyphs = {glyph for i, glyph in glyphs.items() if i in adjacent}
+        if len(finish_marks) == 1 and nearby_glyphs:
+            found["finish_mark_near_number"] = True
+            # The outlined star needs a second physical view. An OCR asterisk
+            # or detached punctuation never qualifies as a literal finish glyph.
+            if nearby_glyphs - {"☆"}:
+                found["finish_confirmed"] = True
     return found
 
 
@@ -213,7 +231,10 @@ def merged_finish_marks(*reads):
     foil = any(read.get("foil") for read in reads)
     nonfoil = any(read.get("nonfoil") for read in reads)
     conflict = (foil and nonfoil) or any(read.get("foil_conflict") for read in reads)
-    return {"foil": foil and not conflict, "nonfoil": nonfoil and not conflict, "foil_conflict": conflict}
+    usable = (foil or nonfoil) and not conflict
+    return {"foil": foil and not conflict, "nonfoil": nonfoil and not conflict, "foil_conflict": conflict,
+            **{key: usable and any(r.get(key) for r in reads)
+               for key in ("finish_mark_near_number", "finish_confirmed")}}
 
 
 def _set_variants(code):

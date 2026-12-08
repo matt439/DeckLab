@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## Choose missing scan details beside the camera (2026-12-08)
+
+When a live capture needs a name, printing or finish to count, the camera pauses on that numbered copy. Swipe through the card’s paper printings or tap its finish when the edition is already known. **Check later** keeps the copy in the batch. **Retry card** uses the same viewfinder and waits for you to reframe the card and take the replacement photo. The instruction beside the preview tells you when to hold still, take the card out and present the next one. [Scanner guide](README.md#scan-a-stack-or-binder-page)
+
+The scanner can identify a finish from a clear collector mark on an identified printing or from agreeing physical marks in two distinct views of that printing. OCR can mistake a printed dot for an asterisk in both photos. Asterisks alone leave a foil-capable printing open for a choice, as do conflicting marks. [Physical audit scanning](README.md#scan-to-audit-a-deck-or-storage-section)
+
 ## Open Scan directly into the camera (2026-12-08)
 
 The camera’s bottom tray shows the latest card, Add or Audit, and the batch awaiting review. Collectors start in Add. Switching to Audit pauses capture while you choose a deck box or storage section. Each target keeps its count while you switch, and the Add batch increases owned quantities only when you confirm its import. Audit-only profiles start at the target picker. [Scanner guide](README.md#scan-a-stack-or-binder-page) · [Interactive design comparison](design/scanner-camera-2026-12-08/index.html)

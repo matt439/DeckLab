@@ -147,6 +147,23 @@ dialog.sheet.card-scan-sheet {
 }
 .col-scan-batch-review .col-scan-check .btn { max-width: 100%; text-align: start; overflow-wrap: anywhere; }
 .col-scan-card-review .col-scan-result { display: grid; gap: var(--s-2); }
+.col-scan-card-review, .col-scan-card-review .col-scan-result,
+.col-scan-camera-printings, .col-scan-printing-browser { min-width: 0; }
+.col-scan-printing-browser, .col-scan-strip-finish { display: grid; gap: var(--s-2); }
+.col-scan-printing-browser .sub:empty { display: none; }
+.col-scan-printing-strip {
+  display: flex; gap: var(--s-2); overflow-x: auto; overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity; padding: 2px 2px var(--s-1);
+}
+.col-scan-printing-strip .col-scan-printing-tile {
+  flex: 0 0 6.5rem; display: grid; grid-template-rows: 1fr auto auto; justify-items: center;
+  align-items: end; gap: var(--s-1); white-space: normal; overflow-wrap: anywhere; align-content: end;
+  padding: var(--s-2); scroll-snap-align: start; font-size: var(--fs-sm); line-height: var(--lh-tight);
+}
+.col-scan-printing-tile img { width: 3.75rem; height: 5.25rem; object-fit: contain; border-radius: var(--r-sm); }
+.col-scan-printing-tile strong { grid-row: 2; }
+.col-scan-printing-tile small { color: inherit; }
+.col-scan-strip-finish .actions { margin: 0; }
 .col-scan-card-review .col-scan-pick {
   width: 100%; justify-content: start; border-color: var(--btn-border); color: var(--ink);
 }

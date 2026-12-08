@@ -25,18 +25,18 @@ def _names(answer):
     return names
 
 
-def _settled_finish(code, number, read, recheck_dot=False):
+def _settled_finish(code, number, read):
     finishes = (cards.printing(code, number) or {}).get("finishes", ())
     if read.get("foil_conflict") or (read["foil"] and read.get("nonfoil")):
         return False
     if read["foil"]:
         return len({"foil", "etched"}.intersection(finishes)) == 1
     if read.get("nonfoil"):
-        return "nonfoil" in finishes and (not recheck_dot or len(finishes) == 1)
+        return "nonfoil" in finishes
     return len(finishes) == 1
 
 
-def _fully_identified(answer, recheck_dot=False):
+def _fully_identified(answer):
     read = answer["read"]
     editions = _editions(answer)
     if len(editions) != 1 or len(read["sets"]) != 1 or len(read["numbers"]) != 1:
@@ -44,12 +44,34 @@ def _fully_identified(answer, recheck_dot=False):
     code, number = next(iter(editions))
     if code != read["sets"][0].lower() or number != read["numbers"][0]:
         return False
-    return _settled_finish(code, number, read, recheck_dot)
+    return _settled_finish(code, number, read)
 
 
 def complete(answer):
-    """Recheck an OCR dot on the alternate frame if the card could be premium."""
-    return _fully_identified(answer, recheck_dot=True)
+    """Read the second physical frame if the same printing can be foil and nonfoil."""
+    if not _fully_identified(answer):
+        return False
+    key, = _editions(answer)
+    return len((cards.printing(*key) or {}).get("finishes", ())) == 1
+
+
+def _matches_observed_footer(answer):
+    """Bind a physical finish observation to one complete literal printing identity."""
+    read = answer["read"]
+    editions = _editions(answer)
+    if (len(editions) != 1 or len(read["sets"]) != 1 or len(read["numbers"]) != 1 or
+            not read.get("language") or read.get("language_conflict") or answer.get("collector_conflict")):
+        return False
+    key, = editions
+    code, number = read["sets"][0].lower(), read["numbers"][0]
+    return key == (code, number) or scan_printing_review._matches_footer(
+        key, {"set": code, "number": number}, scan_set_model.catalogue())
+
+
+def confirmed_finish(answer):
+    read = answer["read"]
+    return (read.get("finish_confirmed") is True and not read.get("foil_conflict") and
+            bool(read.get("foil")) != bool(read.get("nonfoil")) and _matches_observed_footer(answer))
 
 
 def _quality(result):
@@ -216,5 +238,14 @@ def choose(primary, alternate):
     # A stronger edition match cannot settle marks that the camera read inconsistently.
     marks = scan.merged_finish_marks(*reads)
     if marks["foil_conflict"] or compatible:
+        # The caller has excluded identical JPEGs. Two readings of a crop
+        # from the same JPEG never count as a second observation here.
+        # Both observations need the mark beside their collector details.
+        # Tesseract can read a dot as an ASCII asterisk on two distinct photos.
+        repeated_mark = (marks["foil"] or marks["nonfoil"]) and all(r.get("finish_mark_near_number") for r in reads)
+        if (compatible and repeated_mark and all(_matches_observed_footer(a) for a in (primary[1], alternate[1]))
+                and _editions(primary[1]) == _editions(alternate[1])
+                and reads[0]["language"] == reads[1]["language"]):
+            marks["finish_confirmed"] = True
         answer = scan.apply_finish_marks(answer, marks)
     return lines, scan.merge_language(answer, *reads, compatible=compatible)

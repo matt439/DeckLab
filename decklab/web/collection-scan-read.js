@@ -10,7 +10,7 @@ function colScanDebugRecognition(answer) {
   return {ok: answer?.ok, unread: answer?.unread, message: answer?.message, lines: answer?.lines,
     read: read && {name: read.name, name_exact: read.name_exact, sets: read.sets, numbers: read.numbers,
       language: read.language, language_conflict: read.language_conflict, foil: read.foil,
-      nonfoil: read.nonfoil, foil_conflict: read.foil_conflict},
+      nonfoil: read.nonfoil, finish_confirmed: read.finish_confirmed, foil_conflict: read.foil_conflict},
     selected_frame: answer?.selected_frame, frame_conflict: answer?.frame_conflict,
     agreed_name: answer?.agreed_name, visual: visual && {names: visual.names, corners: visual.corners, confidence: visual.confidence},
     symbol_state: answer?.symbol_state,

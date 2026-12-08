@@ -201,6 +201,22 @@ class PrintingPickerUiTests(unittest.TestCase):
           assert.equal((await choose({preferredFinish:'etched',fallbackFinish:'foil'},null,'foil')).finish,'foil');
         """)
 
+    def test_picture_of_uncertain_scanned_finish_leaves_the_choice_to_the_collector(self):
+        self.run_js(r"""
+          const name='Sol Ring', rows=[row('m19','1'),row('m19','1','foil')];
+          api=async()=>({name,printings:rows,total:2});
+          for (const preferredFinish of ['', 'etched']) {
+            const pending=pickPrinting(name,{collectionPrintings:true,preferredFinish}); await flush();
+            const sheet = dialog(), tile = sheet.querySelector('.card-tile-open');
+            assert(tile.getAttribute('aria-label').includes('Choose finish'));
+            tile.click(); await flush();
+            assert.strictEqual(dialog(),sheet);
+            assert(sheet.querySelector('.pp-finishes').contains(document.activeElement));
+            button(sheet,'Nonfoil').click();
+            assert.equal((await pending).finish,'nonfoil');
+          }
+        """)
+
     def test_editor_printing_details_can_retry_and_a_cancelled_reply_cannot_select(self):
         self.run_js(r"""
           const name='Llanowar Elves'; let finish, request;

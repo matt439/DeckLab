@@ -52,8 +52,10 @@ async function installSyntheticCamera(page, portrait = false, initialCard = fals
         context.fillStyle = '#283529'; context.font = '19px sans-serif';
         context.fillText('Creature — Elf Druid', 18, 422);
         const mystic = portrait && window.auditFixtureCard === 'mystic';
-        context.fillStyle = '#283529'; context.font = '25px sans-serif'; context.fillText(mystic ? 'Elvish Mystic' : 'Llanowar Elves', 20, 36);
-        context.font = '16px sans-serif'; context.fillText(mystic ? '0002' : '0227', 18, 547);
+        const name = window.auditFixtureCard?.name ?? (mystic ? 'Elvish Mystic' : 'Llanowar Elves');
+        const collector = window.auditFixtureCard?.collector ?? (mystic ? '0002' : '0227');
+        context.fillStyle = '#283529'; context.font = '25px sans-serif'; context.fillText(name, 20, 36);
+        context.font = '16px sans-serif'; context.fillText(collector, 18, 547);
         context.restore();
       }
       // A camera opened over a card must contain its face even in the first frame.

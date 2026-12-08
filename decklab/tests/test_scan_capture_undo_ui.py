@@ -14,6 +14,12 @@ class CaptureUndoTests(unittest.TestCase):
           const showCopy = async () => { await frames(mat, 6); await frames(card, 12); };
           const counts = ctx => ctx.pending.map(row => [row.name, row.quantity]);
           const stepper = ctx => ctx.feedback.indicators.querySelector('.col-scan-copy-stepper');
+          const confirmFoilEdition = async ctx => {
+            api = async () => ({name:cardName, printings:[{...printed,finishes:['nonfoil','foil']}]});
+            ctx.live.element.querySelector('.col-scan-live-review').click(); await flush();
+            matchingButton(ctx.result.querySelector('.col-scan-printing-strip'),'C17 222').click();
+            button(ctx.result.querySelector('.col-scan-strip-finish'),'Foil').click(); await flush();
+          };
           const step = (ctx, label) => {
             const latest = ctx.feedback.indicators.querySelector('.col-scan-latest-toggle');
             if (latest.getAttribute('aria-expanded') === 'false') latest.click();
@@ -68,6 +74,7 @@ class CaptureUndoTests(unittest.TestCase):
         self.run_js("""
           const ctx = intake(), requests = [];
           ctx.defaults.condition = 'LP';
+          ctx.defaults.finish = 'foil';
           const foil = {...exact, proposals:[{...exact.proposals[0], finish:'foil',
             finishes:['nonfoil','foil'], language:'ja'}]};
           apiWrite = async path => { requests.push(path); return foil; };
@@ -106,7 +113,7 @@ class CaptureUndoTests(unittest.TestCase):
     def test_deck_explicit_duplicates_keep_printing_evidence_separate_from_numbered_captures(self):
         self.run_js("""
           const ctx = audit('deck');
-          const second = {...exact,read:{...exact.read,sets:['C21'],numbers:['263'],foil:true},
+          const second = {...exact,read:{...exact.read,sets:['C21'],numbers:['263'],foil:true,finish_confirmed:true},
             proposals:[proposal(cardName,'c21','263','name and number',{finish:'foil', finishes:['nonfoil','foil']})]};
           const answers = [exact, nameRead, second];
           apiWrite = async path => path === comparePath ? ranked : answers.shift();
@@ -146,6 +153,8 @@ class CaptureUndoTests(unittest.TestCase):
           assert.equal(ctx.unsure[0].source,'Live card 2');
           assert(!stepper(ctx) || stepper(ctx).hidden);
           oldPlus.click();
+          assert.equal(ctx.cameraReview.entry,ctx.unsure[0]);
+          foot(ctx,'camera').click();
           assert(colScanUndoCapture(ctx,ctx.lastCapture));
           same(counts(ctx),[[cardName,2]]); same(ctx.unsure,[]);
           same(requests,[scanPath,scanPath]);
@@ -159,8 +168,7 @@ class CaptureUndoTests(unittest.TestCase):
                   if (mode === 'section') ctx.stackFinish.value = 'nonfoil';
                   const result = {...exact, proposals:[{...exact.proposals[0], finishes:['nonfoil','foil']}]};
                   if (mode === 'deck') {
-                    // A deck observation establishes its finish from the printed star.
-                    result.read = {...exact.read, foil:true};
+                    result.read = {...exact.read, foil:true, finish_confirmed:true};
                     result.proposals[0].finish = 'foil';
                   }
                   apiWrite = async () => result;
@@ -186,7 +194,7 @@ class CaptureUndoTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.run_js(f"const mode = '{mode}';" + """
                   const ctx = audit(mode);
-                  apiWrite = async () => ({...exact, read:{...exact.read,foil:true},
+                  apiWrite = async () => ({...exact, read:{...exact.read,foil:true,finish_confirmed:true},
                     proposals:[{...exact.proposals[0],finish:'foil',finishes:['nonfoil','foil']}]});
                   await start(ctx); await showCopy(); step(ctx,'+1');
                   const row = ctx.pending[0], original = ctx.lastCapture;
@@ -257,7 +265,7 @@ class CaptureUndoTests(unittest.TestCase):
     def test_correct_the_displayed_foil_while_the_next_copy_is_still_reading(self):
         self.run_js("""
           const ctx = audit('section'), seen = [];
-          const foil = {...exact,read:{...exact.read,foil:true},
+          const foil = {...exact,read:{...exact.read,foil:true,finish_confirmed:true},
             proposals:[{...exact.proposals[0],finish:'foil',finishes:['nonfoil','foil']}]};
           let finishSecond;
           apiWrite = async (path,body) => {
@@ -287,7 +295,7 @@ class CaptureUndoTests(unittest.TestCase):
     def test_correcting_a_deck_photo_preserves_the_count_and_supplies_the_chosen_printing(self):
         self.run_js("""
           const ctx = audit('deck'), reads = [];
-          const nonfoil = {...exact,read:{...exact.read,nonfoil:true},
+          const nonfoil = {...exact,read:{...exact.read,nonfoil:true,finish_confirmed:true},
             proposals:[{...exact.proposals[0],finish:'nonfoil',finishes:['nonfoil','foil','etched']}]};
           apiWrite = async path => {reads.push(path); return nonfoil;};
           await shoot(ctx); await shoot(ctx);
@@ -307,7 +315,7 @@ class CaptureUndoTests(unittest.TestCase):
     def test_correcting_the_name_after_a_finish_edit_replaces_only_that_copy(self):
         self.run_js("""
           const ctx = audit('deck');
-          apiWrite = async () => ({...exact, read:{...exact.read,foil:true},
+          apiWrite = async () => ({...exact, read:{...exact.read,foil:true,finish_confirmed:true},
             proposals:[{...exact.proposals[0],finish:'foil',finishes:['nonfoil','foil']}]});
           await shoot(ctx); await shoot(ctx);
           ctx.feedback.indicators.querySelector('.col-scan-finish').click();
@@ -326,9 +334,7 @@ class CaptureUndoTests(unittest.TestCase):
           apiWrite = async path => path === comparePath ? ranked : answers.shift();
           await start(ctx); await showCopy(); await showCopy();
           const handle = ctx.lastCapture;
-          ctx.live.element.querySelector('.col-scan-live-review').click(); await flush();
-          pickPrinting = async () => ({set:'c17',number:'222',finish:'foil'});
-          button(ctx.cameraReview.panel, 'Choose printing').click(); await flush();
+          await confirmFoilEdition(ctx);
           const row = ctx.pending[0];
           assert.equal(row.printingSuggestions.length, 2);
           assert(colScanUndoCapture(ctx, handle));
@@ -352,18 +358,41 @@ class CaptureUndoTests(unittest.TestCase):
           };
           await start(ctx); await showCopy();
           const capture = ctx.lastCapture;
-          async function retry() {
-            ctx.live.element.querySelector('.col-scan-live-review').click(); await flush();
-            button(ctx.cameraReview.panel,'Retry saved photo').click(); await flush();
-          }
-          await retry();
+          assert.equal(ctx.cameraReview.entry,ctx.unsure[0]);
+          button(ctx.cameraReview.panel,'Retry saved photo').click(); await flush();
           foot(ctx,'camera').click(); await flush();
           assert(signal.aborted && !ctx.busy && ctx.live.active);
-          await retry(); release(exact); await flush();
+          ctx.live.element.querySelector('.col-scan-live-review').click(); await flush();
+          button(ctx.cameraReview.panel,'Retry saved photo').click(); await flush();
+          release(exact); await flush();
           assert.equal(captures.length,3); assert(captures.every(photo=>photo===captures[0]));
           same(counts(ctx),[[cardName,1]]); same(ctx.unsure,[]);
           assert(!ctx.cameraReview && ctx.lastCapture === capture);
           assert(colScanUndoCapture(ctx,capture)); same(counts(ctx),[]);
+        """)
+
+    def test_saved_photo_retry_prompts_for_its_remaining_finish_in_the_camera(self):
+        self.run_js("""
+          const ctx = audit('section'), photos = [];
+          apiWrite = async (path, body) => {
+            assert.equal(path, scanPath);
+            photos.push(body.photo);
+            if (photos.length === 1) throw Error('Disconnected');
+            return {...exact, proposals:[{...exact.proposals[0], finishes:['nonfoil','foil'], finish:''}]};
+          };
+          await start(ctx); await showCopy();
+          const capture = ctx.lastCapture, previous = ctx.cameraReview.entry;
+          assert(previous.readFailed);
+          button(ctx.cameraReview.panel, 'Retry saved photo').click(); await flush();
+          const next = ctx.cameraReview.entry;
+          assert(next.needsFinish && !next.readFailed && next.source === previous.source);
+          assert.strictEqual(next, ctx.unsure[0]);
+          same(photos, [photos[0], photos[0]]);
+          same(counts(ctx), []);
+          button(ctx.cameraReview.panel, 'Foil').click(); await flush();
+          same(ctx.pending.map(c => [c.name,c.finish,c.quantity]), [[cardName,'foil',1]]);
+          assert(!ctx.cameraReview && ctx.live.active && ctx.lastCapture === capture);
+          assert(colScanUndoCapture(ctx, capture)); same(counts(ctx), []);
         """)
 
     def test_undo_follows_a_name_correction_without_removing_the_other_copy_of_the_original(self):
@@ -389,10 +418,12 @@ class CaptureUndoTests(unittest.TestCase):
           const ctx = audit('section');
           const answers = [exact, GHALTA];
           apiWrite = async path => path === comparePath ? ranked : answers.shift();
+          api = async () => ({name:GHALTA.proposals[0].name,printings:GHALTA.proposals.map(p=>({...p,finishes:['nonfoil']}))});
           await start(ctx); await showCopy(); await showCopy();
           const handle = ctx.lastCapture;
-          ctx.live.element.querySelector('.col-scan-live-review').click(); await flush();
-          matchingButton(ctx.cameraReview.panel, 'RIX 130').click(); await flush();
+          assert.equal(ctx.cameraReview.entry,ctx.unsure[0]);
+          button(ctx.result,'Ghalta, Primal Hunger').click(); await flush();
+          matchingButton(ctx.result.querySelector('.col-scan-printing-strip'),'RIX 130').click(); await flush();
           same(counts(ctx), [[cardName, 1], ['Ghalta, Primal Hunger', 1]]);
           assert(!ctx.cameraReview && ctx.live.active);
           step(ctx, '+1');
@@ -425,7 +456,7 @@ class CaptureUndoTests(unittest.TestCase):
           apiWrite = async () => answers.shift();
           await start(ctx); await showCopy(); await showCopy();
           const handle = ctx.lastCapture;
-          ctx.live.element.querySelector('.col-scan-live-review').click(); await flush();
+          assert.equal(ctx.cameraReview.entry,ctx.unsure[0]);
           button(ctx.cameraReview.panel, 'Skip this photo').click(); await flush();
           assert.equal(ctx.skipped, 1);
           const skipped = ctx.skippedEntries[0];
@@ -445,7 +476,7 @@ class CaptureUndoTests(unittest.TestCase):
           apiWrite = async () => answers.shift();
           await start(ctx); await showCopy(); await showCopy();
           const handle = ctx.lastCapture;
-          ctx.live.element.querySelector('.col-scan-live-review').click(); await flush();
+          assert.equal(ctx.cameraReview.entry,ctx.unsure[0]);
           button(ctx.cameraReview.panel, 'Exclude from this section').click(); await flush();
           assert.equal(colScanUndoCapture(ctx, handle), false);
           same(counts(ctx), [[cardName, 1]]);
@@ -504,9 +535,7 @@ class CaptureUndoTests(unittest.TestCase):
           const ctx = audit('deck'), answers = [exact,nameRead];
           apiWrite = async path => path === comparePath ? ranked : answers.shift();
           await start(ctx); await showCopy(); await showCopy();
-          ctx.live.element.querySelector('.col-scan-live-review').click(); await flush();
-          pickPrinting = async () => ({set:'c17',number:'222',finish:'foil'});
-          button(ctx.cameraReview.panel, 'Choose printing').click(); await flush();
+          await confirmFoilEdition(ctx);
           clickText(ctx.live.element,'Stop camera'); await flush();
           const row = ctx.pending[0], qty = ctx.list.querySelector('input[type="number"]');
           qty.value='3'; qty.fire('change');

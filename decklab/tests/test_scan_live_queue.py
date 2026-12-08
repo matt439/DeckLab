@@ -34,15 +34,15 @@ class LiveScanQueueTests(unittest.TestCase):
     def test_intake_retry_preserves_observed_marks_and_language_and_reviews_disagreement(self):
         self.run_js("""
           const ctx = openScanSheet(draw()), name = 'Llanowar Elves';
-          const read = {name,name_exact:true,numbers:[],sets:[],foil:true,language:'ja'};
+          const read = {name,name_exact:true,numbers:[],sets:[],foil:true,finish_confirmed:true,language:'ja'};
           const p = proposal(name,'fdn','227','name',{finish:'foil',finishes:['nonfoil','foil'],language:'ja'});
           apiWrite = async () => ({...ELVES,read,proposals:[p]});
           await start(ctx); await frames(card, 9);
           assert.equal(ctx.unsure.length, 1);
           colScanRetryPhoto = async () => 'QUJD';
-          apiWrite = async () => ({...ELVES,read:{...read,numbers:['227'],sets:['FDN'],foil:false,language:''},
+          apiWrite = async () => ({...ELVES,read:{...read,numbers:['227'],sets:['FDN'],foil:false,finish_confirmed:false,language:''},
             proposals:[{...p,how:'name and number',finish:'nonfoil',language:''}]});
-          await retryAuditPhoto(ctx,ctx.unsure[0],false);
+          button(ctx.cameraReview.panel,'Retry card').click(); await flush();
           assert.equal(ctx.unsure.length, 0);
           assert.equal(ctx.pending[0].finish, 'foil');
           assert.equal(ctx.pending[0].language, 'ja');
@@ -51,11 +51,10 @@ class LiveScanQueueTests(unittest.TestCase):
           await frames(mat, 9); await frames(card, 9);
           apiWrite = async () => ({...ELVES,read:{...read,numbers:['227'],sets:['FDN'],foil:false,nonfoil:true,language:'en'},
             proposals:[{...p,how:'name and number',finish:'nonfoil',language:'en'}]});
-          await retryAuditPhoto(ctx,ctx.unsure[0],false);
+          button(ctx.cameraReview.panel,'Retry card').click(); await flush();
           assert.equal(ctx.pending[0].quantity, 1, 'Disputed marks must not stage another foil');
           assert(ctx.unsure[0].needsFinish);
-          ctx.trayButton.click(); await flush();
-          ctx.cameraReview.checkRows.get(ctx.unsure[0]).querySelector('button').click(); await flush();
+          assert.equal(ctx.cameraReview.entry, ctx.unsure[0]);
           const choices = ctx.result.querySelectorAll('.col-scan-pick');
           assert.equal(choices.length, 2);
           choices[0].click(); await flush();
@@ -91,13 +90,12 @@ class LiveScanQueueTests(unittest.TestCase):
           assert.deepEqual([ctx.pending[0].set, ctx.pending[0].finish], ['m19','foil']);
           assert(ctx.feedback.outcome.hidden, 'The prior printing no longer describes this card.');
           foot(ctx,'camera').click(); await flush();
-          assert(ctx.live.active && !ctx.cameraReview && !ctx.workspace.hidden);
+          assert(ctx.live.active && !ctx.workspace.hidden);
           assert.equal(hardware.track.stops, 0); assert.equal(calls,2);
           assert.match(ctx.trayButton.getAttribute('aria-label'), /2 scanned cards.*1 pending.*1 to check$/);
-          ctx.trayButton.click(); await flush();
           const earlier = ctx.unsure[0];
-          button(ctx.cameraReview.panel, 'Check Live card 2').click(); await flush();
           assert.equal(ctx.cameraReview.entry, earlier);
+          assert.equal(earlier.source, 'Live card 2');
           foot(ctx,'camera').click();
           assert.equal(document.activeElement,ctx.trayButton);
           assert.equal(ctx.unsure.length,1);
@@ -170,6 +168,8 @@ class LiveScanQueueTests(unittest.TestCase):
           assert.equal(calls, 2);
           assert.equal(ctx.pending.reduce((total, card) => total + card.quantity, 0), 2);
           assert.equal(ctx.unsure.length, COL_SCAN_UNSURE_MAX - 1);
+          assert.equal(ctx.cameraReview.entry.source,'Live card 1');
+          foot(ctx,'camera').click(); await flush();
           ctx.trayButton.click(); await flush();
           assert(!check(skipped).disabled);
           check(skipped).click(); await flush();
@@ -183,8 +183,7 @@ class LiveScanQueueTests(unittest.TestCase):
           apiWrite = async () => ({...ELVES, proposals:[
             proposal('Forest','xyz','12','name'), proposal('Island','xyz','13','name')]});
           await start(ctx); await frames(card,12);
-          ctx.trayButton.click(); await flush();
-          button(ctx.cameraReview.panel,'Check Live card 1').click(); await flush();
+          assert.equal(ctx.cameraReview.entry, ctx.unsure[0]);
           ctx.result.querySelector('.col-scan-pick').click(); await flush();
           assert.match(ctx.feedback.outcome.textContent, /Counted Forest/);
           assert.equal(ctx.feedback.outcome.dataset.source, 'Live card 1');
@@ -344,23 +343,55 @@ class LiveScanQueueTests(unittest.TestCase):
             return ELVES;
           };
           await start(ctx);
-          for (let copy = 0; copy < 5; copy++) {
+          await frames(card, 10);
+          assert.equal(ctx.cameraReview.entry.source, 'Live card 1');
+          foot(ctx,'camera').click(); await frames(mat, 4);
+          for (let copy = 1; copy < 5; copy++) {
             await frames(card, 10); await frames(mat, 4);
           }
           assert.equal(requests, 2);
           ctx.live.element.querySelector('.col-scan-live-review').click();
           await flush();
           assert(!ctx.workspace.hidden);
-          finishActive(ELVES); await flush();
+          finishActive(GHALTA); await flush();
           assert(!ctx.workspace.hidden && ctx.live.element.contains(ctx.cameraReview.panel));
           assert.equal(ctx.cameraReview.entry.source, 'Live card 1');
           assert.equal(requests, 2, 'Review is usable before the rest of the queue starts');
+          foot(ctx, 'camera').click(); await flush();
+          assert.equal(ctx.cameraReview.entry.source, 'Live card 2', 'The read that settled behind review also needs a prompt');
+          assert.equal(requests, 2);
           foot(ctx, 'camera').click(); await frames(mat, 8);
           assert.equal(requests, 5, 'Back processes all remaining copies once');
           assert(ctx.live.active);
-          assert.equal(ctx.pending[0].quantity, 4);
-          assert.equal(ctx.unsure.length, 1);
+          assert.equal(ctx.pending[0].quantity, 3);
+          same(ctx.unsure.map(entry => entry.source), ['Live card 1','Live card 2']);
           ctx.sheet.close();
+        """)
+
+    def test_each_required_queued_capture_prompts_before_the_next_read(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          let release, reads = 0;
+          api = async () => ({name:GHALTA.proposals[0].name,printings:GHALTA.proposals.map(p=>({...p,finishes:['nonfoil']}))});
+          apiWrite = async () => {
+            if (++reads === 1) return new Promise(resolve => { release = resolve; });
+            return reads === 2 ? GHALTA : ELVES;
+          };
+          await start(ctx);
+          for (let i = 0; i < 3; i++) { await frames(card, 10); await frames(mat, 6); }
+          release(GHALTA); await flush();
+          assert.equal(reads, 1);
+          assert.equal(ctx.cameraReview.entry.source, 'Live card 1');
+          foot(ctx,'camera').click(); await flush();
+          assert.equal(reads, 2);
+          assert.equal(ctx.cameraReview.entry.source, 'Live card 2');
+          button(ctx.result,'Ghalta, Primal Hunger').click(); await flush();
+          ctx.result.querySelector('.col-scan-printing-tile').click(); await flush();
+          assert.equal(reads, 3);
+          assert(!ctx.cameraReview && ctx.live.active);
+          same(ctx.unsure.map(entry => entry.source), ['Live card 1']);
+          same(ctx.pending.map(row => [row.name, row.quantity]), [['Ghalta, Primal Hunger',1],['Llanowar Elves',1]]);
+          assert.equal(hardware.track.stops, 0);
         """)
 
     def test_keep_a_draining_batch_before_or_after_the_last_read(self):

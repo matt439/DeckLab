@@ -2,6 +2,10 @@
  * A short handoff hold covers the interval between stopping one reader and opening the next. */
 "use strict";
 
+function colLiveRelease(stream) {
+  for (const track of stream?.getTracks() || []) track.stop();
+}
+
 function createScannerCameraLease() {
   let active = null;
 
