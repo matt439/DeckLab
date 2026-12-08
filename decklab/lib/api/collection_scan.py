@@ -21,7 +21,8 @@ The photo is written to a temporary folder only while OCR reads its title and co
 (Windows' native OCR or Tesseract). Locally cached reference illustrations can corroborate a
 literal footer when the title is hard to read, or rank the printing choices for a known name.
 If the text leaves the name unresolved, an installed local illustration model can also suggest
-card names. Its representative image is never evidence of the physical copy's edition or finish.
+card names. A strong name match corroborates a unique printing identified by its literal footer.
+The representative image supplies no evidence of the physical copy's edition or finish.
 One photo is read at a time (429 while another is). The temporary images are deleted after each read.
 Its lines are cut to MAX_LINES keeping the top and the bottom (cut_lines). Whether this server
 has an engine at all is the Collection and Tokens views' scan.available (collection.scan_flag), so
@@ -49,7 +50,7 @@ import threading
 from pathlib import Path
 
 from decklab.lib import accessory_fetch, accessory_upload, cards, inventory, scan, scan_art, scan_burst, scan_focus, scan_visual
-from decklab.lib import scan_printing_review, scan_set_model
+from decklab.lib import scan_capture_printing, scan_printing_review, scan_set_model
 from decklab.lib.inventory import rules
 
 from . import guard
@@ -154,10 +155,13 @@ def _recognize_text(photo, ext, footer):
     if not any(p["how"] in ("art and number", "number") for p in answer["proposals"]):
         answer["proposals"] = review_choices(answer)
     if answer["proposals"] and answer["proposals"][0]["how"] == "art and number":
-        printing = answer["proposals"][0]
-        answer["message"] = (f"Matched {printing['name']}, {printing['set'].upper()} {printing['collector_number']}, "
-                             "by its collector details and illustration.")
+        answer["message"] = _art_match_message(answer["proposals"][0])
     return lines, answer
+
+
+def _art_match_message(printing):
+    return (f"Matched {printing['name']}, {printing['set'].upper()} {printing['collector_number']}, "
+            "by its collector details and illustration.")
 
 
 def _illustration_choices(photo):
@@ -199,21 +203,32 @@ def _recognize(photo, ext, footer=None):
     if visual:
         answer["visual"] = visual
         answer["message"] = "Check the suggested card name against the illustration."
+        if visual["confidence"] == "strong":
+            printing = scan_art.unique_footer(answer["proposals"], answer["read"])
+            if (printing and visual["names"] == [printing["canonical_name"]]
+                    and answer["read"]["name"] in (None, printing["canonical_name"])):
+                answer["proposals"] = [dict(printing, how="art and number")]
+                answer["message"] = _art_match_message(printing)
     return lines, answer
+
+
+def _read_frame(photo, ext):
+    lines, answer = _recognize(photo, ext)
+    return lines, scan_capture_printing.check_reprints(scan_capture_printing.refine(photo, answer))
 
 
 def _recognize_burst(primary, alternate):
     """One physical copy. Keep usable evidence if either frame cannot be read."""
     try:
-        first = _recognize(*primary)
+        first = _read_frame(*primary)
     except scan.OcrUnavailable:
         if alternate == primary:
             raise
-        lines, answer = _recognize(*alternate)
+        lines, answer = _read_frame(*alternate)
         return lines, dict(answer, selected_frame="alternate")
     if alternate != primary and not scan_burst.complete(first[1]):
         try:
-            second = _recognize(*alternate)
+            second = _read_frame(*alternate)
         except scan.OcrUnavailable:
             pass
         else:
@@ -283,8 +298,11 @@ def recognize_capture(primary, alternate=None, footer=None):
     try:
         if alternate:
             lines, answer = _recognize_burst(primary, alternate)
-        else:
+        elif footer:
             lines, answer = _recognize(photo, ext, footer)
+            answer = scan_capture_printing.check_reprints(answer)
+        else:
+            lines, answer = _read_frame(photo, ext)
         frame = alternate[0] if alternate and answer.get("selected_frame") == "alternate" else photo
         manual = _unmarked_review(answer, frame) if not footer else {}
     except scan.OcrUnavailable as e:

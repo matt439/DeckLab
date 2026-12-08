@@ -1,6 +1,8 @@
 /* Physical printing evidence and per-copy printing corrections during a card audit. */
 "use strict";
 
+const COL_SCAN_REFERENCE_MATCH = "collector detail and reference";
+
 /** A hand-edited total cannot establish which printing was removed. */
 function colScanSetQuantity(card, count, ctx) {
   const removed = card.quantity - count;
@@ -263,7 +265,8 @@ function colScanCountControls(ctx, card, identity) {
 }
 
 function colScanStrong(printing) {
-  return printing?.how === "name and number" || printing?.how === "art and number";
+  return printing?.how === "name and number" || printing?.how === "art and number" ||
+    printing?.how === COL_SCAN_REFERENCE_MATCH;
 }
 
 function colScanUnmarkedConflict(answer) {
@@ -320,13 +323,15 @@ function colSectionPrintingChoices(ctx, printings, name) {
   return candidates.sort((a, b) => rank(a) - rank(b));
 }
 
-/** Evidence for one photo. A number-only match or a fallback nonfoil finish isn't an observation. */
+/** A unique edition can come from the footer or a partial footer confirmed against a printing reference. */
 function deckScanPrintingSuggestion(read, printings) {
-  if (!read?.sets?.length || !read.numbers?.length) return null;
-  // With a set on the card this confidence also covers a validated OCR spelling correction.
   const exact = printings.filter(colScanStrong);
-  if (exact.length !== 1 || !read.numbers.includes(exact[0].collector_number)) return null;
+  if (!read || exact.length !== 1) return null;
   const { name, canonical_name, set, collector_number, finishes = [] } = exact[0];
+  if (exact[0].how === COL_SCAN_REFERENCE_MATCH) {
+    // The catalogue knows about alternate printed codes and numbers. Only the field actually read goes in retry evidence.
+    if ((read.sets?.length || 0) + (read.numbers?.length || 0) !== 1) return null;
+  } else if (!read.sets?.length || !read.numbers?.includes(collector_number)) return null;
   const finish = finishes.length === 1 ? finishes[0] : read.foil && finishes.includes("foil") ? "foil" : "";
   return {name: canonical_name || name, printing: {set, collector_number, finish}};
 }
@@ -374,7 +379,8 @@ function colScanAssess(ctx, answer, stackFinish) {
   let sure = ctx.nameOnly ? textChoices.length === 1 && printings.every(p => p.how === "name" || colScanStrong(p))
     && (printings.some(colScanStrong) || (answer.read?.name_exact && answer.read.name === textChoices[0].name))
     : !unmarkedConflict && colScanStrong(textChoices[0]) && textChoices.filter(colScanStrong).length === 1 &&
-      (ctx.audit?.mode !== "section" || !answer.read || Boolean(observed));
+      (Boolean(observed) || (textChoices[0].how !== COL_SCAN_REFERENCE_MATCH &&
+        (ctx.audit?.mode !== "section" || !answer.read)));
   if (answer.frame_conflict) sure = false;
   const needsFinish = sure && ctx.audit?.mode === "section" && !textChoices[0]?.finish;
   const fromArt = sure ? [] : visualNames.filter(name => !(answer.read?.name_exact && name === answer.read.name))

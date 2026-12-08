@@ -68,7 +68,8 @@ function scanSetLookupControl({space, mode = "collection", current = () => true,
       }
     };
     document.addEventListener("visibilitychange", visibility);
-    content.append(el("label", {class: "field col-file-field"}, el("span", {text: "Photograph a card to identify its set"}), camera),
+    const photoLabel = photo ? "Try another photo" : "Photograph a card to identify its set";
+    content.append(el("label", {class: "field col-file-field"}, el("span", {text: photoLabel}), camera),
       status, retryPhoto, retry, evidence, selected,
       el("label", {class: "field"}, el("span", {text: "Search all paper sets by name or code"}), search), results);
 

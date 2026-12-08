@@ -144,6 +144,81 @@ def _detail_score(image, matrix, patches):
     return symbol + footer + .18 * (art + rules)
 
 
+@lru_cache(maxsize=MAX_REFERENCES)
+def _printed_marks(path, mtime_ns, size):
+    """Locate just the ink of the set code and symbol on a public reference."""
+    from decklab.lib import scan_set_crops as crops
+
+    cv, np, _ = _libraries()
+    image = _image(path)
+    if image is None:
+        return {}
+    guide = cv.resize(cv.cvtColor(image, cv.COLOR_GRAY2RGB), crops.CARD_SIZE)
+    scale = SIZE[0] / crops.CARD_SIZE[0]
+    regions = (("code", crops.CODE_REGION, crops._code_box),
+               ("symbol", crops.SYMBOL_REGION, crops._symbol_box),
+               ("symbol", crops.LOWER_SYMBOL_REGION, crops._symbol_box))
+    patches = {}
+    for task, (left, top, right, bottom), locate in regions:
+        if task in patches:
+            continue
+        local = locate(cv, np, guide[top:bottom, left:right])
+        if local is None:
+            continue
+        x0, y0, x1, y1 = local
+        x0, y0, x1, y1 = (round(v * scale) for v in (left+x0-2, top+y0-2, left+x1+2, top+y1+2))
+        patch = image[y0:y1, x0:x1]
+        if patch.size and np.ptp(patch) >= 25:
+            patches[task] = (x0, y0, x1, y1), cv.GaussianBlur(patch, (3, 3), .7)
+    return patches
+
+
+def confirm_marks(photo, references, corners=None):
+    """Identify an edition by *both* aligned marks, only among a complete set of candidates.
+
+    The review ranking deliberately includes approximate matches. Its broad frame, footer
+    and art scores can be high even on the wrong edition. Here the reference defines two
+    small ink patches. Compare those same positions in the photograph after registration.
+    """
+    if not references or not available():
+        return None
+    cv, np, _ = _libraries()
+    image = _image(BytesIO(photo), corners, locate=corners is None)
+    if image is None:
+        return None
+    query = _features(image)
+    if query[1] is None or len(query[1]) < 10:
+        return None
+    scores = []
+    for code, number, path in references:
+        try:
+            stat = path.stat()
+            ref = _reference(path, stat.st_mtime_ns, stat.st_size)
+            marks = _printed_marks(path, stat.st_mtime_ns, stat.st_size) if ref is not None else {}
+        except OSError:
+            return None
+        if len(marks) != 2:
+            return None
+        alignment = _alignment(query, ref)
+        if alignment is None:
+            return None
+        _, matrix = alignment
+        aligned = cv.warpPerspective(image, matrix, SIZE)
+        agreement = []
+        for (x0, y0, x1, y1), patch in marks.values():
+            sample = aligned[max(0, y0-4):y1+4, max(0, x0-4):x1+4]
+            if np.ptp(sample) < 25:
+                agreement.append(0.)
+                continue
+            sample = cv.GaussianBlur(sample, (3, 3), .7)
+            agreement.append(float(cv.matchTemplate(sample, patch, cv.TM_CCOEFF_NORMED).max()))
+        scores.append((min(agreement), (code, number)))
+    scores.sort(reverse=True)
+    if scores[0][0] >= .90 and (len(scores) == 1 or scores[0][0] - scores[1][0] >= .08):
+        return scores[0][1]
+    return None
+
+
 def rank(photo, references, corners=None):
     """(Ordered (set, collector number) suggestions, count of readable references compared).
 

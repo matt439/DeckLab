@@ -456,6 +456,39 @@ class AuditCaptureTests(unittest.TestCase):
           assert.equal(drawScanResult(intake, {read,proposals:[exact]}), 'added');
         """)
 
+    def test_partial_footer_and_confirmed_reference_settle_the_printing_across_scan_modes(self):
+        self.run_js("""
+          const name = 'Llanowar Elves', how = 'collector detail and reference';
+          const p = proposal(name, 'fdn', '227', how, {finishes:['nonfoil','foil']});
+          const answer = {read:{name,name_exact:true,sets:['FDN'],numbers:[]}, proposals:[p]};
+          const numberOnly = {...answer,read:{name,name_exact:true,sets:[],numbers:['227']}};
+          const deck = openAuditScan({...target,mode:'deck',scan:{available:true}});
+          assert.equal(drawScanResult(deck,answer), 'added');
+          const counted = deck.pending[0];
+          same(counted.printingSuggestions.map(p=>[p.set,p.collector_number,p.finish]), [['fdn','227','']]);
+          const [copy] = deck.retryCopies.get(counted);
+          same(copy.footer,{name,set:'FDN'});
+          assert.equal(colScanReadFeedback(deck,answer,'added','Photo 1').status,'partial');
+          deck.sheet.close();
+          const section = openAuditScan({...target,mode:'section',rows:[{name,set:'old',collector_number:'5',finish:'foil'}]});
+          assert.equal(drawScanResult(section,numberOnly), 'review');
+          assert(section.unsure[0].needsFinish);
+          same(section.unsure[0].footer,{name,number:'227'});
+          assert(section.result.textContent.includes('Choose its finish.'));
+          assert(!section.result.textContent.includes('OLD 5'));
+          section.stackFinish.value='foil';
+          assert.equal(drawScanResult(section,numberOnly), 'added');
+          same(section.pending.map(p=>[p.set,p.finish]),[['fdn','foil']]);
+          section.sheet.close();
+          const intake = openScanSheet(draw());
+          assert.equal(drawScanResult(intake,answer), 'added');
+          const shared = {...p,set:'plst',collector_number:'FDN-227'};
+          for (const uncertain of [{...answer,proposals:[p,shared]}, {...answer,frame_conflict:true},
+               {...answer,read:{...answer.read,sets:[]}}, {...answer,read:{...answer.read,sets:['FDN','M19']}}])
+            assert.equal(drawScanResult(intake,uncertain), 'review');
+          assert.equal(intake.pending[0].quantity, 1);
+        """)
+
     def test_section_offers_expected_edition_and_art_for_confirmation_after_name_only_read(self):
         self.run_js("""
           const name = 'Llanowar Elves', expected = {name,set:'old',collector_number:'3'};

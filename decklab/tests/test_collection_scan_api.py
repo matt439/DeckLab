@@ -11,11 +11,11 @@ import base64
 from io import BytesIO
 from unittest import mock
 
-from decklab.lib import scan, scan_printing_review, scan_visual
+from decklab.lib import scan, scan_printing_footer, scan_printing_review, scan_visual
 from decklab.lib.api import card_lookup
 from decklab.lib.api import collection_edit as ce
 from decklab.lib.api import collection_scan as cs
-from decklab.lib import scan_image
+from decklab.lib import scan_burst, scan_image
 from decklab.tests import test_collection_edit as tce
 
 PNG = scan_image.png(["FDN EN"], scale=2)
@@ -42,6 +42,8 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.visual = self.enterContext(mock.patch.object(scan_visual, "identify", return_value=None))
         self.enterContext(mock.patch.object(scan_visual, "available", return_value=False))
         self.enterContext(mock.patch.object(scan_printing_review, "available", return_value=False))
+        self.enterContext(mock.patch.object(scan_printing_footer, "evidence", return_value={}))
+        self.enterContext(mock.patch.object(scan_printing_review, "confirm_partial", return_value=None))
 
     def scan(self, space="home", profile="matt", **data):
         data.setdefault("photo", PHOTO)
@@ -413,6 +415,43 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertFalse(result["read"]["name_exact"])
         self.assertEqual(result["visual"]["names"], ["Ghalta, Primal Hunger"])
 
+    def test_strong_illustration_name_confirms_a_unique_literal_footer_from_a_different_edition(self):
+        self.lines = ["M 0227", "FDN • EN"]
+        self.visual.return_value = {"confidence": "strong", "corners": [],
+                                    "candidates": [{"name": "Llanowar Elves", "set": "m19",
+                                                    "collector_number": "314", "layout": "normal"}]}
+        answer = self.scan(audit=True)
+        self.assertIsNone(answer["read"]["name"])
+        self.assertEqual(answer["visual"]["names"], ["Llanowar Elves"])
+        proposal, = answer["proposals"]
+        self.assertEqual((proposal["how"], proposal["set"], proposal["collector_number"]),
+                         ("art and number", "fdn", "227"))
+        self.assertIn("FDN 227", answer["message"])
+
+    def test_illustration_cannot_confirm_uncertain_or_conflicting_footer_evidence(self):
+        literal = ["M 0227", "FDN • EN"]
+        for lines, confidence, names in (
+                (literal, "review", ["Llanowar Elves"]),
+                (literal, "strong", ["Elvish Mystic"]),
+                (["Elvish Mystic", *literal], "strong", ["Llanowar Elves"]),
+                (["M 0227", "FON • EN"], "strong", ["Llanowar Elves"]),
+                (["M 0228", *literal], "strong", ["Llanowar Elves"]),
+                (["M19 • EN", *literal], "strong", ["Llanowar Elves"])):
+            with self.subTest(lines=lines, confidence=confidence, names=names), mock.patch.object(
+                    cs, "_illustration_choices", return_value={"names": names, "corners": [], "confidence": confidence}):
+                self.lines = lines
+                self.assertNotIn("art and number", [p["how"] for p in self.scan(audit=True)["proposals"]])
+
+        self.lines = literal
+        lookup = cs.cards.printing
+        reprint = dict(lookup("fdn", "227"), set="plst", collector_number="FDN-227")
+        with mock.patch.object(cs.cards, "printing", side_effect=lambda code, number:
+                               reprint if (code, number) == ("plst", "FDN-227") else lookup(code, number)), \
+                mock.patch.object(cs, "_illustration_choices", return_value={
+                    "names": ["Llanowar Elves"], "corners": [], "confidence": "strong"}):
+            self.assertEqual([(p["set"], p["how"]) for p in self.scan(audit=True)["proposals"]],
+                             [("fdn", "number"), ("plst", "number")])
+
     def test_an_illustrated_token_does_not_promote_a_playing_card_runner_up(self):
         self.lines = []
         self.visual.return_value = {"confidence": "review", "corners": [],
@@ -472,6 +511,29 @@ class ScanApiTests(tce.CollectionEditTestCase):
             self.assertTrue(answer["unread"])
             self.assertEqual(answer["selected_frame"], "primary")
 
+    def test_burst_uses_a_reference_confirmed_edition_and_checks_the_other_printed_field(self):
+        title = ["Llanowar Elves"]
+        whole = scan.propose(ELVES)
+        for partial, conflict, field in (("R 0227", "M19 • EN", "sets"), ("FDN • EN", "R 0314", "numbers")):
+            with self.subTest(partial=partial):
+                result = scan.propose(title + [partial])
+                result["proposals"] = [dict(whole["proposals"][0], how=scan.REFERENCE_MATCH)]
+                frame = (title + [partial], result)
+                self.assertFalse(scan_burst.complete(result), "A second frame can still read the missing field")
+                _, selected = scan_burst.choose((title, scan.propose(title)), frame)
+                self.assertEqual(selected["selected_frame"], "alternate")
+                self.assertEqual(selected["read"][field], [])
+                _, selected = scan_burst.choose(frame, (ELVES, whole))
+                self.assertEqual(selected["selected_frame"], "alternate")
+                result["read"]["foil"] = True
+                _, selected = scan_burst.choose(frame, (ELVES, whole))
+                self.assertEqual(selected["selected_frame"], "primary", "This frame also established foil")
+                other = title + [conflict]
+                _, selected = scan_burst.choose(frame, (other, scan.propose(other)))
+                self.assertTrue(selected["frame_conflict"])
+                self.assertEqual(selected["agreed_name"], title[0])
+                self.assertTrue(all(p["how"] == "name" for p in selected["proposals"]))
+
     def test_burst_keeps_the_confirmed_foil_frame_when_its_title_needed_a_spelling_correction(self):
         foil_footer = ["Llanowar Elvcs", "R 0227", "FDN ★ EN"]
         with mock.patch.object(cs, "OCR", side_effect=[ELVES, foil_footer]):
@@ -512,6 +574,20 @@ class ScanApiTests(tce.CollectionEditTestCase):
         answer["proposals"].append(dict(answer["proposals"][0], set="plst", collector_number="FDN-227"))
         with mock.patch.object(cs, "_recognize", side_effect=[(typo, scan.propose(typo)), (ELVES, answer)]):
             self.assertTrue(self.scan(audit=True, alternate_photo=ALTERNATE)["frame_conflict"])
+
+    def test_burst_resolves_an_unknown_code_only_when_the_number_has_one_physical_printing(self):
+        typo = ["Llanowar Elves", "0227 C", "FDM • EN"]
+        partial, exact = (typo, scan.propose(typo)), (ELVES, scan.propose(ELVES))
+        self.assertTrue(all(p["how"] == "name" for p in partial[1]["proposals"]))
+        for frames in ((partial, exact), (exact, partial)):
+            self.assertEqual(scan_burst.choose(*frames)[0], ELVES)
+        paper = scan_printing_review.paper_for("Llanowar Elves")
+        for code, number in (("new", "227"), ("plst", "FDN-227"), ("pfdn", "227p")):
+            with self.subTest(code=code), mock.patch.object(scan_printing_review, "paper_for", return_value={
+                    **paper, (code, number): dict(paper["fdn", "227"], set=code, collector_number=number)}):
+                self.assertTrue(scan_burst.choose(partial, exact)[1]["frame_conflict"])
+        with mock.patch.object(cs.scan_set_model, "catalogue", return_value={"promo": {"footer": {"families": ["fdm"]}}}):
+            self.assertTrue(scan_burst.choose(partial, exact)[1]["frame_conflict"])
 
     def test_burst_conflicting_reads_require_a_choice_in_deck_and_printing_audits(self):
         different_card = ["Elvish Mystic", "R 0648", "CMM • EN"]

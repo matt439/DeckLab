@@ -38,6 +38,7 @@ class ScanSetLookupUiTests(unittest.TestCase):
           same(calls[0].body,{profile:'matt',space:'home',mode:'collection'});
           assert.equal(calls[0].method,'POST'); assert(calls[0].options.signal);
           assert(panel.querySelector('input[type="file"]'));
+          assert(panel.textContent.includes('Photograph a card to identify its set'));
           assert(panel.textContent.includes('local card index'));
           assert(!select(panel,'e29')); button(panel,'Show more sets').click();
           lookup(panel,'beta'); assert.equal(select(panel,'lea'),null);
@@ -55,6 +56,7 @@ class ScanSetLookupUiTests(unittest.TestCase):
           const corners = [[0,0],[1,0],[1,1],[0,1]];
           const panel = await show({mode:'token', photo:()=> 'QUJD', corners:()=>corners});
           same(calls[0].body,{profile:'matt',space:'home',mode:'token',photo:'QUJD',corners});
+          assert(panel.textContent.includes('Try another photo'));
           assert(panel.textContent.includes('point to different sets'));
           assert(panel.textContent.includes('Printed set code')); assert(panel.textContent.includes('Expansion symbol'));
           reply({...answer,cues:{code:'unreadable',symbol:'absent'},

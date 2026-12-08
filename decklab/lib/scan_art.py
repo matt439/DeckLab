@@ -83,7 +83,7 @@ def _references(candidates):
             break
 
 
-def _unique_footer(original, read):
+def unique_footer(original, read):
     """One paper printing agrees with the literal set and number and no title contradicts it.
 
     scan.propose includes List reprints that carry their source printing's footer
@@ -104,7 +104,7 @@ def review_choices(photo, answer):
     """Rank art for review, or corroborate a unique literal footer with a near-identical image."""
     original = answer["proposals"]
     read = answer["read"]
-    footer = _unique_footer(original, read)
+    footer = unique_footer(original, read)
     if not original or not (footer or read.get("name_exact") or scan.title_with_mark(read)):
         return original
     numbered = [p for p in original if p["how"] == "name and number"]

@@ -9,6 +9,7 @@ from unittest.mock import patch
 from PIL import Image, ImageDraw
 
 from decklab.lib import scan_printing_match as match
+from decklab.tests.test_scan_set_crops import card as marked_card
 
 
 def card_image(edition):
@@ -62,6 +63,26 @@ class PrintingMatchTests(unittest.TestCase):
         ranked, compared = match.rank(jpeg(photo.rotate(7)), self.refs)
         self.assertEqual(compared, 2)
         self.assertEqual(ranked, [("tst", "2"), ("tst", "1")])
+
+    def test_aligned_printed_marks_distinguish_same_number_and_art_and_abstain_on_a_tie(self):
+        with marked_card() as first, card_image(1) as art:
+            first.paste(art.resize((750, 520)), (120, 130))
+            with first.copy() as second:
+                draw = ImageDraw.Draw(second)
+                draw.rectangle((866, 797, 923, 850), fill=(220, 210, 180))
+                draw.polygon(((870, 845), (917, 845), (894, 803)), fill="black")
+                for x in (64, 81, 98):
+                    draw.rectangle((x, 1331, x+10, 1346), fill="black")
+                    draw.rectangle((x+4, 1331, x+7, 1346), fill="white")
+                refs = []
+                for code, example in (("one", first), ("two", second)):
+                    path = self.root / (code + ".jpg")
+                    path.write_bytes(jpeg(example))
+                    refs.append((code, "23", path))
+                photo = jpeg(second)
+                self.assertEqual(match.confirm_marks(photo, refs), ("two", "23"))
+                self.assertIsNone(match.confirm_marks(photo, refs[:1]))
+                self.assertIsNone(match.confirm_marks(photo, [refs[1], ("twin", "23", refs[1][2])]))
 
     def test_oriented_quad_and_replaced_reference(self):
         with card_image(2) as im:

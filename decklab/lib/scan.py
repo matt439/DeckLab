@@ -43,6 +43,7 @@ OCR_TIMEOUT = 60            # seconds; Windows' engine takes about one on a phon
 TESSERACT_MEMORY = 512 * 1024 * 1024  # Linux address-space cap, enforced without preexec_fn in server threads
 TESSERACT_LIMITER_HELP = "Install util-linux so prlimit can bound Tesseract's memory."
 MAX_NAME_ONLY = 12          # printings offered when only the name could be read
+REFERENCE_MATCH = "collector detail and reference"
 NAME_LINES = 2              # the card's name is one of the first lines read (a type line may come first)
 TOKEN_CUTOFF = 0.8          # how close a misread token name must be to a face name to be proposed
 
@@ -691,7 +692,7 @@ def _printing_text(words):
     return bool(read["sets"] or read["numbers"])
 
 
-def _tsv_lines(text, *, min_conf=MIN_CONF):
+def _tsv_lines(text, *, min_conf=MIN_CONF, positions=None):
     """The lines in Tesseract's TSV output, in reading order, as Windows' engine gives them.
 
     Its words (level 5) of confidence MIN_CONF or more, with a letter, digit or one of _MARKS
@@ -723,6 +724,8 @@ def _tsv_lines(text, *, min_conf=MIN_CONF):
             continue
         if not word or not any(ch.isalnum() or ch in _MARKS for ch in word):
             continue
+        if positions is not None:
+            positions.append((word, left, top, width, height))
         line = groups.setdefault(key, {"page": key[0], "left": left, "top": top, "right": left + width, "bottom": top + height,
                                        "words": [], "faint": []})
         line.update(left=min(line["left"], left), top=min(line["top"], top),

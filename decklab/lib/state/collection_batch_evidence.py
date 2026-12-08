@@ -29,7 +29,8 @@ def _choices(value):
         for key, text in candidate.items():
             if key != "finishes":
                 _text(text)
-        if "how" in candidate and candidate["how"] not in ("name", "number", "name and number"):
+        if "how" in candidate and candidate["how"] not in (
+                "name", "number", "name and number", "art and number", "collector detail and reference"):
             raise Invalid("Unknown scanner evidence kind.")
         if "finish" in candidate and candidate["finish"] not in ("", "nonfoil", "foil", "etched"):
             raise Invalid("Invalid scanner candidate finish.")

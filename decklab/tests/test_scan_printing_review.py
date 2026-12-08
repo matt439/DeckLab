@@ -106,6 +106,35 @@ class TestPrintingReferences(unittest.TestCase):
                     cards._download("test", dest, max_bytes=10)
                 self.assertEqual(list(dest.parent.iterdir()), [])
 
+    def test_partial_number_requires_complete_reference_coverage_and_preserves_twins(self):
+        self.enterContext(patch.object(review.scan_printing_match, "available", return_value=True))
+        self.enterContext(patch.object(review.scan_set_model, "catalogue", return_value={}))
+        keys = [("one", "23"), ("two", "23")]
+        rows = {k: {"set": k[0], "collector_number": k[1], "illustration_id": "shared"} for k in keys}
+        self.enterContext(patch.object(review, "paper_for", return_value=rows))
+        refs = self.enterContext(patch.object(review, "_references"))
+        marks = self.enterContext(patch.object(review.scan_printing_match, "confirm_marks", return_value=keys[0]))
+        def confirm(**fields):
+            return review.confirm_partial(b"photo", "Named Card", fields, CORNERS)
+        refs.return_value = ([(*keys[0], Path("one.jpg"))], False, True)
+        self.assertIsNone(confirm(numbers=["23"]))
+        marks.assert_not_called()
+        refs.return_value = (refs.return_value[0] + [(*keys[1], Path("two.jpg"))], False, False)
+        self.assertEqual(confirm(numbers=["23"]), rows[keys[0]])
+        self.assertIsNone(confirm(numbers=["23"], sets=["ONE"]))
+        self.assertIsNone(confirm(numbers=["23", "24"]))
+        for twin in [("plst", "ONE-23"), ("mb2", "81"), ("pone", "23p")]:
+            with self.subTest(twin=twin):
+                rows[twin] = dict(rows[keys[0]], set=twin[0], collector_number=twin[1])
+                self.assertIsNone(confirm(numbers=["23"]))
+                if twin[0] != "plst":
+                    refs.return_value = ([(*twin, Path("twin.jpg"))], False, False)
+                    marks.return_value = twin
+                    self.assertIsNone(confirm(numbers=[twin[1]]))
+                    refs.return_value = ([(*key, Path("ref.jpg")) for key in keys], False, False)
+                    marks.return_value = keys[0]
+                del rows[twin]
+
 
 class TestPrintingReviewApi(CollectionEditTestCase):
     def setUp(self):
