@@ -478,6 +478,7 @@ function drawScanUnsure(ctx) {
   clear(ctx.checkList);
   for (const entry of ctx.unsure) {
     const current = ctx.currentUnsure === entry;
+    const options = entry.needsFinish ? entry.proposals.filter(colScanStrong) : entry.proposals;
     const label = entry.source || `Photo ${entry.id}`;
     const reference = entry.source || `photo ${entry.id}`;
     const compare = !current && colScanCompareChoices(ctx, entry, ctx.reviewPhotos?.get(entry)?.name || entry.footer?.name);
@@ -494,7 +495,7 @@ function drawScanUnsure(ctx) {
     ctx.checkList.append(el("li", {class: "col-scan-check", "data-scan-photo": String(entry.id)},
       el("p", {}, el("strong", {text: label}), ": ", entry.message),
       colScanPhotoActions(ctx, entry),
-      ...(!current && (entry.proposals.length || entry.footer?.name) ? colScanReviewChoices(ctx, entry.proposals, false, entry.proposals, entry, "", compare ? [compare] : []) : [compare]),
+      ...(!current && (options.length || entry.footer?.name) ? colScanReviewChoices(ctx, options, false, entry.proposals, entry, "", compare ? [compare] : []) : [compare]),
       ctx.latestRetry === entry ? null : colScanRetryControls(ctx, entry),
       el("div", {class: "actions"}, find, colScanSkipButton(ctx, entry, true),
         ctx.audit && !ctx.audit.unlisted && ctx.audit.mode !== "section" ? colScanSkipButton(ctx, entry, false) : null)));
@@ -605,9 +606,10 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null)
   const unmarkedRows = colScanUnmarkedRows(answer.unmarked_choices);
   const unmarked = unmarkedRows.length ? {unmarkedChoices: unmarkedRows.map(colScanProposal), symbolState: answer.symbol_state} : {};
   const makeEntry = message => ({id: previous?.id ?? ++ctx.nextPhoto, source, message, ...(answer.frame_conflict ? {frameConflict: true} : {}),
-    ...(answer.unread ? {readFailed: true} : {}), stackFinish, foil: answer.read?.foil === true || previous?.foil === true, footer, needsFinish, proposals,
+    ...(answer.unread ? {readFailed: true} : {}), stackFinish, footer, needsFinish, proposals,
+    foil: !answer.read?.foil_conflict && (answer.read?.foil === true || previous?.foil === true),
     ...unmarked,
-    language: answer.read?.language || previous?.language || proposals.find(p => p.language)?.language || ""});
+    language: answer.read?.language_conflict ? "" : answer.read?.language || previous?.language || proposals.find(p => p.language)?.language || ""});
   const remember = entry => {
     if (previous) ctx.unsure.splice(ctx.unsure.indexOf(previous), 1, entry);
     else ctx.unsure.push(entry);
@@ -650,7 +652,7 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null)
     if (ctx.nameOnly) ctx.lastLabel += suggestion ? " · " + colPrinting(suggestion.printing) : " · printing unread";
   }
   colScanSay(ctx, sure ? "info" : "warn", sure ? `${ctx.audit ? "Counted" : "Added"} ${ctx.lastLabel}.` : unsure?.message || message);
-  const others = sure ? candidates.slice(1) : candidates;
+  const others = needsFinish ? candidates.filter(colScanStrong) : sure ? candidates.slice(1) : candidates;
   drawScanUnsure(ctx); drawScanFoot(ctx);
   if (ctx.nameOnly && sure) {
     const retry = colScanTrackCopy(ctx, ctx.last, suggestion?.printing, source, footer, printings);
@@ -663,7 +665,9 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null)
   if (!others.length) return sure ? "added" : "review";
   const compareName = !answer.frame_conflict && footer?.name;
   const compare = !ctx.nameOnly && colScanCompareChoices(ctx, unsure, compareName);
-  const prompt = el("p", { class: "sub", text: ctx.nameOnly || others.every(p => p.how === "illustration") ? "Choose the card name:" : sure ? "Not that one? Choose the printing instead:" : "Choose its printing:" });
+  const prompt = el("p", { class: "sub", text: needsFinish ? "Choose its finish." :
+    ctx.nameOnly || others.every(p => p.how === "illustration") ? "Choose the card name:" :
+    sure ? "Not that one? Choose the printing instead:" : "Choose its printing:" });
   ctx.result.append(...colScanReviewChoices(ctx, others, sure, proposals, unsure, source, compare ? [compare, prompt] : [prompt]));
   return sure ? "added" : "review";
 }

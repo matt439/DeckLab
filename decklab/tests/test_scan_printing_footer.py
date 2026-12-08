@@ -5,7 +5,7 @@ from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
-from decklab.lib import scan, scan_printing_footer as footer, scan_printing_match
+from decklab.lib import scan, scan_frame, scan_printing_footer as footer
 
 
 CORNERS = ((0., 0.), (1., 0.), (1., 1.), (0., 1.))
@@ -25,7 +25,7 @@ class FooterEvidenceTests(unittest.TestCase):
         with patch.object(footer, "_write_panel", side_effect=write), \
                 patch.object(footer, "_lines", return_value=["R 0227", "FDN * EN"]) as reader:
             self.assertEqual(footer.evidence(b"photo", [original, reprint], CORNERS), {"set": "fdn", "number": "227"})
-            reader.assert_called_once_with(paths[0])
+            reader.assert_called_once_with(paths[0], positions=[])
             self.assertFalse(paths[0].parent.exists())
             for lines, expected in ((["R 0227"], {"number": "227"}), (["FDN EN"], {"set": "fdn"}),
                                     (["FDN"], {"set": "fdn"}), (["2024"], {}), (["Artist"], {}),
@@ -63,9 +63,113 @@ class FooterEvidenceTests(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["memory_limit"], scan.TESSERACT_MEMORY)
             self.assertEqual(run.call_args.kwargs["env"]["OMP_THREAD_LIMIT"], "1")
 
+    def test_second_contrast_pass_requires_observed_catalogue_letters_and_compatible_number(self):
+        codes = [{"set": "dsc"}, {"set": "c20"}]
+        with patch.object(footer, "_write_panel", return_value=True), \
+                patch.object(footer, "_isolated_panel", return_value=True), patch.object(footer, "_lines") as reader, \
+                patch.object(scan.cards, "has_set", return_value=False):
+            for first, second, expected in (
+                    (["R 0253", "OSC • EN"], ["DSC • EN"], {"set": "dsc", "number": "253", "language": "en"}),
+                    (["DSC • EN"], ["R 0253", "OSC • EN"], {"set": "dsc", "number": "253", "language": "en"}),
+                    (["DSC ★ EN"], ["R 0253"], {"set": "dsc", "number": "253", "language": "en", "foil": True}),
+                    (["R 0253", "OSC ★ EN"], ["DSC ★ EN"], {"set": "dsc", "number": "253", "language": "en"}),
+                    (["R 0253", "OSC • EN"], ["R 0254", "DSC • EN"], {"conflict": True}),
+                    (["C20 • EN"], ["R 0253", "DSC • EN"], {"conflict": True}),
+                    (["R 0253", "ABC • EN"], ["R 0253", "DSC • EN"], {"conflict": True})):
+                with self.subTest(first=first, second=second):
+                    reader.side_effect = [first, second]
+                    self.assertEqual(footer.evidence(b"photo", codes, CORNERS, registry={}, include_marks=True),
+                                     expected)
+
+    def test_a_real_set_code_outside_the_named_candidates_still_disputes_a_similar_code(self):
+        candidates = [{"set": "dom"}]
+        with patch.object(footer, "_write_panel", return_value=True), \
+                patch.object(footer, "_isolated_panel", return_value=True), patch.object(footer, "_lines") as reader, \
+                patch.object(scan.cards, "has_set", side_effect=lambda code: code in {"ddm", "dom"}):
+            for first, second in (("DOM", "DDM"), ("DDM", "DOM")):
+                with self.subTest(first=first):
+                    reader.side_effect = [[first + " • EN"], ["R 0253", second + " • EN"]]
+                    self.assertEqual(footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True),
+                                     {"conflict": True})
+
+    def test_disputed_language_and_finish_keep_agreed_printing_fields(self):
+        candidates = [{"set": "dsc"}]
+        with patch.object(footer, "_write_panel", return_value=True), \
+                patch.object(footer, "_isolated_panel", return_value=True), patch.object(footer, "_lines") as reader:
+            for passes, expected in (
+                    ([["DSC ★ EN", "DSC • FR", "R 0253"]], {"foil_conflict": True, "language_conflict": True}),
+                    ([["DSC ★ EN", "DSC EN", "R 0253"]], {"language": "en", "foil": True}),
+                    ([["DSC • FR"], ["DSC • EN", "R 0253"]], {"language_conflict": True}),
+                    ([["DSC • FR", "DSC • EN"], ["DSC • EN", "R 0253"]], {"language_conflict": True})):
+                with self.subTest(passes=passes):
+                    reader.side_effect = passes
+                    self.assertEqual(footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True),
+                                     {"set": "dsc", "number": "253", **expected})
+
+    def test_targeted_word_with_a_competing_code_is_kept_for_review(self):
+        with patch.object(footer, "_write_panel", return_value=True), patch.object(footer, "_code_line", return_value=True), \
+                patch.object(footer, "_isolated_panel") as wider, patch.object(footer, "_lines") as reader:
+            reader.side_effect = [["R 0253", "OSC • EN"], ["DOM • EN"]]
+            self.assertEqual(footer.evidence(b"photo", [{"set": "dsc"}], CORNERS, registry={}, include_marks=True),
+                             {"conflict": True})
+            wider.assert_not_called()
+
+    def test_manual_close_up_preserves_the_printing_when_language_or_finish_disagrees(self):
+        original = {"name": "Test Card", "set": "dsc", "collector_number": "253", "finishes": ["nonfoil", "foil"]}
+        previous = {"number": "253", "language": "en", "foil": True}
+        with patch.object(scan.cards, "named_printing_keys", return_value=[("dsc", "253")]), \
+                patch.object(scan.cards, "printing", side_effect=lambda code, number: original if code == "dsc" else None), \
+                patch.object(footer.scan_set_model, "catalogue", return_value={}):
+            for lines, foil in ((["DSC ★ FR"], True), (["DSC ★ EN", "DSC • FR"], False)):
+                with self.subTest(lines=lines):
+                    result = scan.propose_footer(lines, "Test Card", previous)
+                    self.assertEqual((result["read"]["language"], result["read"]["foil"]), ("", foil))
+                    self.assertTrue(result["read"]["language_conflict"])
+                    self.assertEqual(result["proposals"][0]["how"], "name and number")
+
+    def test_unknown_tesseract_word_is_reread_on_its_own_line_at_native_type_size(self):
+        from PIL import Image, ImageDraw
+
+        def panel(photo, corners, path):
+            with Image.new("L", (925, 246), "white") as image:
+                ImageDraw.Draw(image).rectangle((100, 145, 180, 175), fill="black")
+                image.save(path)
+            return True
+
+        def recognize(path, *, positions=None, single_line=False):
+            if positions is not None:
+                positions.append(("OSC", 100, 145, 81, 31))
+                return ["R 0253", "OSC • EN"]
+            self.assertTrue(single_line)
+            with Image.open(path) as image:
+                self.assertLess(image.width, 250)
+                self.assertLess(image.height, 115)
+                self.assertEqual(image.getextrema(), (0, 255))
+            return ["DsC-EN"]
+
+        with patch.object(footer, "_write_panel", side_effect=panel), patch.object(footer, "_lines", side_effect=recognize), \
+                patch.object(scan.cards, "has_set", return_value=False):
+            self.assertEqual(footer.evidence(b"photo", [{"set": "dsc"}], CORNERS, registry={}),
+                             {"set": "dsc", "number": "253"})
+
+    def test_dark_rim_locates_card_inside_tall_photo_and_ignores_an_unframed_surface(self):
+        from PIL import Image, ImageDraw
+        with Image.new("RGB", (500, 900), "white") as scene:
+            draw = ImageDraw.Draw(scene)
+            draw.rectangle((16, 70, 486, 725), fill=(205, 190, 165))
+            draw.rectangle((16, 380, 486, 725), fill=(167, 132, 109))
+            self.assertIsNone(scan_frame.printed_corners(scene))
+            outer = ((64, 185), (422, 178), (419, 678), (72, 682))
+            draw.polygon(outer, fill=(30, 30, 29))
+            draw.polygon(((78, 198), (409, 192), (405, 645), (86, 649)), fill=(203, 213, 198))
+            draw.polygon(((83, 241), (402, 235), (401, 436), (88, 442)), fill=(181, 142, 87))
+            actual = scan_frame.printed_corners(scene)
+            self.assertIsNotNone(actual)
+            for point, expected in zip(actual, outer):
+                self.assertAlmostEqual(point[0], expected[0] / scene.width, delta=.025)
+                self.assertAlmostEqual(point[1], expected[1] / scene.height, delta=.025)
+
     def test_camera_image_warps_only_the_collector_region(self):
-        if not scan_printing_match.available():
-            self.skipTest("printing comparison libraries unavailable")
         from PIL import Image, ImageDraw
         with tempfile.TemporaryDirectory() as folder, Image.new("L", (600, 840), "white") as image:
             draw = ImageDraw.Draw(image)

@@ -186,6 +186,42 @@ class AuditCaptureTests(unittest.TestCase):
           same(ctx.unsure,[second]);
         """)
 
+    def test_retries_clear_disputed_marks_and_leave_the_finish_for_review(self):
+        self.run_js("""
+          const name = 'Llanowar Elves', p = proposal(name,'fdn','227','name',{finishes:['nonfoil','foil']});
+          const first = {read:{name,name_exact:true,foil:true,language:'en'},proposals:[{...p,language:'en'}]};
+          const settled = {ok:true,space:'home',read:{name,name_exact:true,sets:['FDN'],numbers:['227'],foil:false,language:''},
+            proposals:[{...p,how:'name and number'}]};
+          colScanRetryPhoto = async () => 'jpeg';
+          for (const mode of ['deck','section']) {
+            const ctx = openAuditScan({...target,mode});
+            drawScanResult(ctx,first,'Photo 1');
+            const entry = mode === 'deck' ? ctx.retryCopies.get(ctx.pending[0])[0] : ctx.unsure[0];
+            same(entry.footer,{name,foil:true,language:'en'});
+            apiWrite = async () => ({...settled,read:{...settled.read,foil_conflict:true,language_conflict:true}});
+            await retryAuditPhoto(ctx,entry,false);
+            const pending = mode === 'deck' ? entry : ctx.unsure[0];
+            same(pending.footer,{name,set:'FDN',number:'227'});
+            apiWrite = async () => settled;
+            await retryAuditPhoto(ctx,pending,false);
+            if (mode === 'deck') same(ctx.pending[0].printingSuggestions,[{set:'fdn',collector_number:'227',finish:'',quantity:1}]);
+            else {
+              assert(ctx.unsure[0].needsFinish); assert.equal(ctx.unsure[0].foil,false);
+              assert.equal(ctx.unsure[0].language,''); same(ctx.pending,[]);
+            }
+            ctx.sheet.close();
+          }
+          const waiting = openAuditScan({...target,mode:'section'});
+          drawScanResult(waiting,first,'Photo 1');
+          const [entry] = waiting.unsure;
+          assert.equal(entry.proposals[0].finish,'foil');
+          apiWrite = async () => ({ok:true,space:'home',read:{name,name_exact:true,foil_conflict:true,language_conflict:true},
+            proposals:[p]});
+          await retryAuditPhoto(waiting,entry,false);
+          same(entry.footer,{name}); assert.equal(entry.proposals[0].finish,''); assert.equal(entry.proposals[0].language,'');
+          assert(waiting.checkList.querySelectorAll('.col-scan-pick').some(b => b.textContent.includes('Non-foil')));
+        """)
+
     def test_confirming_an_uncertain_name_makes_that_copy_eligible_for_a_set_closeup(self):
         self.run_js("""
           const ctx = openAuditScan({...target, mode:'deck'});
@@ -213,6 +249,35 @@ class AuditCaptureTests(unittest.TestCase):
           same(ctx.pending,[{name,quantity:1}]); assert.equal(entry.footer.set,'FDN');
           assert(ctx.message.textContent.includes('M19 (previously FDN)'));
           assert(button(ctx.result,'Choose printing')); assert(colScanRetryExists(ctx,entry));
+        """)
+
+    def test_reference_retry_checks_the_first_photos_other_detail_against_the_printed_footer(self):
+        self.run_js("""
+          const name = 'Llanowar Elves', reference = proposal(name,'pabc','12p','collector detail and reference',
+            {finishes:['foil'],footer_codes:['abc'],footer_number:'12'});
+          colScanRetryPhoto = async () => 'jpeg';
+          for (const [oldRead, retryRead, conflict] of [
+              [{sets:['OLD']},{numbers:['12']},true], [{numbers:['99']},{sets:['ABC']},true],
+              [{sets:['ABC']},{numbers:['12']},false], [{numbers:['12']},{sets:['ABC']},false]]) {
+            const ctx = openAuditScan({...target,mode:'deck'});
+            drawScanResult(ctx,{read:{name,name_exact:true,...oldRead},proposals:[{...reference,how:'name'}]},'Photo 1');
+            const row = ctx.pending[0], entry = ctx.retryCopies.get(row)[0];
+            apiWrite = async () => ({ok:true,space:'home',read:{name,name_exact:true,...retryRead},proposals:[reference]});
+            await retryAuditPhoto(ctx,entry,false);
+            assert.equal(ctx.pending.length,1); assert.equal(row.quantity,1);
+            if (conflict) {
+              assert.equal(row.printingSuggestions,undefined); assert(colScanRetryExists(ctx,entry));
+              assert(ctx.message.textContent.includes('disagrees with the earlier'));
+            } else {
+              same(row.printingSuggestions,[{set:'pabc',collector_number:'12p',finish:'foil',quantity:1}]);
+              assert(!colScanRetryExists(ctx,entry));
+            }
+            ctx.sheet.close();
+          }
+          const section = openAuditScan({...target,mode:'section'});
+          assert.equal(drawScanResult(section,{read:{name,name_exact:true,sets:['ABC'],numbers:['12']},
+            proposals:[{...reference,how:'name and number'}]},'Photo 1'),'added');
+          same(section.pending.map(p=>[p.set,p.collector_number]),[['pabc','12p']]);
         """)
 
     def test_scan_feedback_distinguishes_counting_a_name_from_identifying_the_physical_copy(self):
@@ -454,6 +519,40 @@ class AuditCaptureTests(unittest.TestCase):
           assert.equal(drawScanResult(intake, {read,proposals:[exact,reprint]}), 'review');
           same(intake.pending, []);
           assert.equal(drawScanResult(intake, {read,proposals:[exact]}), 'added');
+        """)
+
+    def test_partial_footer_and_confirmed_reference_settle_the_printing_across_scan_modes(self):
+        self.run_js("""
+          const name = 'Llanowar Elves', how = 'collector detail and reference';
+          const p = proposal(name, 'fdn', '227', how, {finishes:['nonfoil','foil']});
+          const answer = {read:{name,name_exact:true,sets:['FDN'],numbers:[]}, proposals:[p]};
+          const numberOnly = {...answer,read:{name,name_exact:true,sets:[],numbers:['227']}};
+          const deck = openAuditScan({...target,mode:'deck',scan:{available:true}});
+          assert.equal(drawScanResult(deck,answer), 'added');
+          const counted = deck.pending[0];
+          same(counted.printingSuggestions.map(p=>[p.set,p.collector_number,p.finish]), [['fdn','227','']]);
+          const [copy] = deck.retryCopies.get(counted);
+          same(copy.footer,{name,set:'FDN'});
+          assert.equal(colScanReadFeedback(deck,answer,'added','Photo 1').status,'partial');
+          deck.sheet.close();
+          const section = openAuditScan({...target,mode:'section',rows:[{name,set:'old',collector_number:'5',finish:'foil'}]});
+          assert.equal(drawScanResult(section,numberOnly), 'review');
+          assert(section.unsure[0].needsFinish);
+          same(section.unsure[0].footer,{name,number:'227'});
+          assert(section.result.textContent.includes('Choose its finish.'));
+          assert(!section.result.textContent.includes('OLD 5'));
+          section.stackFinish.value='foil';
+          assert.equal(drawScanResult(section,numberOnly), 'added');
+          same(section.pending.map(p=>[p.set,p.finish]),[['fdn','foil']]);
+          assert(!section.checkList.textContent.includes('OLD 5'));
+          section.sheet.close();
+          const intake = openScanSheet(draw());
+          assert.equal(drawScanResult(intake,answer), 'added');
+          const shared = {...p,set:'plst',collector_number:'FDN-227'};
+          for (const uncertain of [{...answer,proposals:[p,shared]}, {...answer,frame_conflict:true},
+               {...answer,read:{...answer.read,sets:[]}}, {...answer,read:{...answer.read,sets:['FDN','M19']}}])
+            assert.equal(drawScanResult(intake,uncertain), 'review');
+          assert.equal(intake.pending[0].quantity, 1);
         """)
 
     def test_section_offers_expected_edition_and_art_for_confirmation_after_name_only_read(self):

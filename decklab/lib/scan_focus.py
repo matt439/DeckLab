@@ -1,4 +1,5 @@
 """Read the title and the small collector block together on an upright card photo."""
+from io import BytesIO
 
 from decklab.lib import scan, scan_tesseract_card
 
@@ -36,6 +37,24 @@ def card_bounds(image):
         return whole
     return (round(left * image.width / w), round(top * image.height / h),
             round(right * image.width / w), round(bottom * image.height / h))
+
+
+def guide_corners(photo):
+    """Locate the card's printed frame, falling back to an upright card-shaped guide."""
+    try:
+        from PIL import Image
+        from . import scan_frame
+        with Image.open(BytesIO(photo), formats=("JPEG", "PNG")) as image:
+            corners = scan_frame.printed_corners(image)
+            if corners is not None:
+                return corners
+            left, top, right, bottom = card_bounds(image)
+            if abs((right - left) / (bottom - top) - .716) <= .035:
+                return [[x / image.width, y / image.height] for x, y in
+                        ((left, top), (right, top), (right, bottom), (left, bottom))]
+    except (ImportError, OSError, ValueError):
+        pass
+    return None
 
 
 def _strip(image, box, width):
@@ -145,6 +164,30 @@ def _has_complementary_evidence(whole, focused):
                for p in focused["proposals"])
 
 
+def _rectified_title(path, ocr):
+    """Reread the name bar of an off-centre handheld card at a consistent size."""
+    try:
+        from PIL import Image, ImageOps
+        from . import scan_frame
+        with Image.open(path, formats=("JPEG", "PNG")) as image:
+            if min(image.size) < 220 or max(image.size) > 4000:
+                return []
+            corners = scan_frame.printed_corners(image)
+            if not corners:
+                return []
+            matrix = scan_frame.panel_transform(corners, image.size, 1000, 1395, 58, 67)
+            if matrix is None:
+                return []
+            with image.convert("L") as grey, grey.transform((752, 82), Image.Transform.PERSPECTIVE, matrix,
+                                                            Image.Resampling.BICUBIC) as title, \
+                    ImageOps.autocontrast(title) as contrast, ImageOps.expand(contrast, 12, fill=255) as sheet:
+                title_path = path.with_name("rectified-title.png")
+                sheet.save(title_path, "PNG")
+        return ocr(title_path)
+    except (ImportError, OSError, ValueError, scan.OcrUnavailable):
+        return []
+
+
 def read_card(path, ocr, cut_lines, review_choices=None):
     """(bounded OCR lines, proposals), reading the original if the strips aren't conclusive."""
     def interpret(raw_lines):
@@ -161,6 +204,17 @@ def read_card(path, ocr, cut_lines, review_choices=None):
             return lines, scan.propose(lines)
         return max((original, enlarged), key=lambda result: _quality(result[1]))
 
+    def with_title(result):
+        lines, answer = result
+        if not native_engines or answer["read"]["name_exact"] or _quality(answer)[0]:
+            return result
+        title = _rectified_title(path, ocr)
+        if title:
+            reread = interpret([*title, *lines])
+            if reread[1]["read"]["name_exact"]:
+                return reread
+        return result
+
     native_engines = scan.platform_engines() if ocr is scan.ocr else ()
     if native_engines == ("tesseract",):
         # Native block recognition can read three separate pages in one process.
@@ -173,7 +227,7 @@ def read_card(path, ocr, cut_lines, review_choices=None):
         strips = path.with_name("title-footer.png")
         focused_lines = ocr(strips) if _write_strips(path, strips) else None
     if focused_lines is None:
-        return interpret(ocr(path))
+        return with_title(interpret(ocr(path)))
     focused = interpret(focused_lines)
     if _quality(focused[1])[0]:
         return focused
@@ -193,9 +247,9 @@ def read_card(path, ocr, cut_lines, review_choices=None):
         try:
             closer = interpret(ocr(strips))
         except scan.OcrUnavailable:
-            return best
+            return with_title(best)
         read, close_read = best[1]["read"], closer[1]["read"]
         if read["name_exact"] and close_read["name_direct"] and read["name"] != close_read["name"]:
             return best
-        return best_read(best, closer)
-    return best
+        best = best_read(best, closer)
+    return with_title(best)

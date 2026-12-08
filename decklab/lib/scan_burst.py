@@ -2,27 +2,34 @@
 
 from itertools import zip_longest
 
-from . import cards, scan, scan_set_model
+from . import cards, scan, scan_printing_review, scan_set_model
+
+EDITION_MATCHES = {"name and number", "art and number", scan.REFERENCE_MATCH}
 
 
 def _editions(answer):
     return {(p["set"], p["collector_number"]) for p in answer["proposals"]
-            if p["how"] in ("name and number", "art and number")}
+            if p["how"] in EDITION_MATCHES}
 
 
 def _names(answer):
     read = answer["read"]
     names = {read["name"]} if read["name_exact"] else set()
     names.update(p["canonical_name"] for p in answer["proposals"]
-                 if p["how"] in ("name and number", "art and number"))
+                 if p["how"] in EDITION_MATCHES)
     visual = answer.get("visual", {})
     if visual.get("confidence") == "strong":
         names.update(visual["names"][:1])
     return names
 
 
+def _settled_finish(code, number, read):
+    finishes = (cards.printing(code, number) or {}).get("finishes", ())
+    return len(finishes) == 1 or (read["foil"] and "foil" in finishes)
+
+
 def complete(answer):
-    """An edition with observed collector details and a settled finish needs only one read."""
+    """Use a second frame when a collector field or the physical finish can still be read."""
     read = answer["read"]
     editions = _editions(answer)
     if len(editions) != 1 or len(read["sets"]) != 1 or len(read["numbers"]) != 1:
@@ -30,8 +37,7 @@ def complete(answer):
     code, number = next(iter(editions))
     if code != read["sets"][0].lower() or number != read["numbers"][0]:
         return False
-    finishes = (cards.printing(code, number) or {}).get("finishes", ())
-    return len(finishes) == 1 or (read["foil"] and "foil" in finishes)
+    return _settled_finish(code, number, read)
 
 
 def _quality(result):
@@ -39,37 +45,49 @@ def _quality(result):
     read = answer["read"]
     editions = _editions(answer)
     visual = answer.get("visual", {})
-    return (complete(answer), bool(editions and read["sets"]), len(editions) == 1, bool(editions),
+    reference = len(editions) == 1 and any(p["how"] == scan.REFERENCE_MATCH for p in answer["proposals"])
+    reference_finish = reference and _settled_finish(*next(iter(editions)), read)
+    return (complete(answer), reference_finish, bool(len(editions) == 1 and read["sets"] and read["numbers"]),
+            reference, bool(editions and read["sets"]), len(editions) == 1, bool(editions),
             bool(read["name_exact"]), visual.get("confidence") == "strong", bool(visual.get("names")),
             bool(read["name"]), bool(answer["proposals"]),
             len(read["sets"]) == 1, len(read["numbers"]) == 1, bool(read["foil"]))
 
 
 def _literal_frame(primary, alternate):
-    """Prefer the literal set when both frames independently identify the same single printing."""
+    """Resolve a one-letter disagreement when title and number independently identify one printing."""
     reads = [result[1]["read"] for result in (primary, alternate)]
     if any(not r["name_exact"] or len(r["sets"]) != 1 or len(r["numbers"]) != 1 for r in reads):
         return None
     if any(reads[0][field] != reads[1][field] for field in ("name", "numbers", "foil", "language")):
         return None
     codes = [r["sets"][0].lower() for r in reads]
-    if codes[0] == codes[1]:
+    if len(codes[0]) != len(codes[1]) or sum(a != b for a, b in zip(*codes)) != 1:
         return None
-    editions = []
-    for _, answer in (primary, alternate):
+    name, number = reads[0]["name"], reads[0]["numbers"][0]
+    if any(_names(answer) != {name} for _, answer in (primary, alternate)):
+        return None
+    for frame, other in ((primary, alternate), (alternate, primary)):
+        answer, rival = frame[1], other[1]
+        code, unknown = answer["read"]["sets"][0].lower(), rival["read"]["sets"][0].lower()
         choices = answer["proposals"]
         if len(choices) != 1 or choices[0]["how"] != "name and number":
-            return None
-        editions.append((choices[0]["set"], choices[0]["collector_number"]))
-    code, number = editions[0]
-    if editions[1] != (code, number) or number != reads[0]["numbers"][0] or code not in codes:
-        return None
-    other = codes[1] if code == codes[0] else codes[0]
-    # A different real set is conflicting evidence, even when this catalogue
-    # lacks its copy. Only forgive a known OCR substitution into an unknown code.
-    if code not in scan._set_variants(other) or cards.has_set(other) or other in scan_set_model.catalogue():
-        return None
-    return primary if code == codes[0] else alternate
+            continue
+        key = code, number
+        if (choices[0]["set"], choices[0]["collector_number"]) != key:
+            continue
+        # The other frame must at least point to the same printing by its number.
+        candidates = {(p["set"], p["collector_number"]): p["how"] for p in rival["proposals"]}
+        if key not in candidates or any(k != key and how != "name" for k, how in candidates.items()):
+            continue
+        registry = scan_set_model.catalogue()
+        if scan.known_set_code(unknown, registry):
+            continue
+        paper = scan_printing_review.paper_for(name)
+        matches = {k for k in paper if scan_printing_review._matches_footer(k, {"number": number}, registry)}
+        if matches == {key} and not scan_printing_review.may_share_marks(key, paper, registry):
+            return frame
+    return None
 
 
 def _conflict(primary, alternate):
@@ -89,36 +107,70 @@ def _conflict(primary, alternate):
             left, right = primary["read"][field], alternate["read"][field]
             if left and right and set(left).isdisjoint(right):
                 return True
+    # The alternate may read only the footer. Its literal fields still have to
+    # agree with an edition confirmed against the other frame's reference.
+    for answer, other in ((primary, second_read), (alternate, first_read)):
+        for p in answer["proposals"]:
+            if p["how"] == scan.REFERENCE_MATCH:
+                key = p["set"], p["collector_number"]
+                registry = scan_set_model.catalogue()
+                if any(not scan_printing_review._matches_footer(key, {"set": code.lower()}, registry)
+                       for code in other["sets"]):
+                    return True
+                if any(not scan_printing_review._matches_footer(key, {"number": number}, registry)
+                       for number in other["numbers"]):
+                    return True
     return False
+
+
+def _disputed(answer, other):
+    # Include both leading possibilities even for heavily reprinted cards.
+    # Neither disputed footer can settle the edition automatically.
+    choices = {}
+    for a, b in zip_longest(answer["proposals"], other["proposals"]):
+        for p in (a, b):
+            if p:
+                choices.setdefault((p["set"], p["collector_number"]), dict(p, how="name"))
+    review = scan.propose([])
+    review.update(proposals=list(choices.values()), frame_conflict=True,
+                  message="The two camera frames disagree. Check the pictured card before counting this copy.")
+    name = answer["read"]["name"]
+    if name and all(observation["read"]["name_exact"] and _names(observation) == {name}
+                    for observation in (answer, other)):
+        review["agreed_name"] = name
+        review["message"] = f"Both frames read {name}. Check the printing and finish on this copy."
+    names = list(dict.fromkeys(name for observation in (answer, other)
+                               for name in observation.get("visual", {}).get("names", ())))
+    if names:
+        review["visual"] = {"confidence": "review", "names": names[:3]}
+    return review
 
 
 def choose(primary, alternate):
     """Keep the chosen frame's OCR and geometry together. Conflicting frames require a human choice."""
     literal = _literal_frame(primary, alternate)
     better = literal or max((primary, alternate), key=_quality)
-    selected = "primary" if better is primary else "alternate"
     lines, answer = better
-    if literal is not None or not _conflict(primary[1], alternate[1]):
-        return lines, dict(answer, selected_frame=selected)
+    other = alternate[1] if better is primary else primary[1]
+    reads = answer["read"], other["read"]
+    if literal is None and _conflict(answer, other):
+        answer = _disputed(answer, other)
+    answer = dict(answer, selected_frame="primary" if better is primary else "alternate")
 
-    # Include both leading possibilities even for heavily reprinted cards.
-    # Neither disputed footer can settle the edition automatically.
-    other = alternate if better is primary else primary
-    choices = {}
-    for a, b in zip_longest(answer["proposals"], other[1]["proposals"]):
-        for p in (a, b):
-            if p:
-                choices.setdefault((p["set"], p["collector_number"]), dict(p, how="name"))
-    review = scan.propose([])
-    review.update(proposals=list(choices.values()), frame_conflict=True, selected_frame=selected,
-                  message="The two camera frames disagree. Check the pictured card before counting this copy.")
-    name = answer["read"]["name"]
-    if name and all(observation["read"]["name_exact"] and _names(observation) == {name}
-                    for observation in (answer, other[1])):
-        review["agreed_name"] = name
-        review["message"] = f"Both frames read {name}. Check the printing and finish on this copy."
-    names = list(dict.fromkeys(name for observation in (answer, other[1])
-                               for name in observation.get("visual", {}).get("names", ())))
-    if names:
-        review["visual"] = {"confidence": "review", "names": names[:3]}
-    return lines, review
+    # A stronger edition match cannot settle marks that the camera read inconsistently.
+    languages = {r["language"] for r in reads if r["language"]}
+    language_conflict = len(languages) > 1 or any(r.get("language_conflict") for r in reads)
+    foil_conflict = any(r.get("foil_conflict") for r in reads)
+    if language_conflict or foil_conflict:
+        answer["read"] = dict(answer["read"])
+        answer["proposals"] = [dict(p) for p in answer["proposals"]]
+        if language_conflict:
+            answer["read"].update(language="", language_conflict=True)
+            for p in answer["proposals"]:
+                p["language"] = ""
+        if foil_conflict:
+            answer["read"].update(foil=False, foil_conflict=True)
+            for p in answer["proposals"]:
+                printing = cards.printing(p["set"], p["collector_number"]) or {}
+                p["finish"] = scan._finish(printing, False)
+    return lines, answer

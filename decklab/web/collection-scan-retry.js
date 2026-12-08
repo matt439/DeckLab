@@ -492,15 +492,39 @@ function colScanRetryImproves(entry, assessment, answer, next, wholePhoto) {
   return gain && ["set", "number"].every(key => !entry.footer[key] || next[key] === entry.footer[key]);
 }
 
-function colScanRetryConflict(entry, read) {
+function colScanRetryConflict(entry, answer) {
+  const read = answer.read;
   if (!entry.footer || !read) return "";
+  const [hit] = answer.proposals;
+  const reference = hit?.how === COL_SCAN_REFERENCE_MATCH && deckScanPrintingSuggestion(read, answer.proposals);
   const changes = [];
   for (const [key, readings, label] of [["set", read.sets, "set"], ["number", read.numbers, "collector number"]]) {
     const before = entry.footer[key];
     const other = before && readings?.find(value => value.toUpperCase() !== before.toUpperCase());
     if (other) changes.push(`the ${label} as ${other} (previously ${before})`);
+    else if (before && reference && !readings?.length && !colScanMatchesPrintedDetail(hit, key, before))
+      changes.push(`a printing that disagrees with the earlier ${label} ${before}`);
   }
   return changes.join(" and ");
+}
+
+function colScanClearDisputedMarks(ctx, entry, read) {
+  const loseFoil = read?.foil_conflict && (entry.foil || entry.footer.foil);
+  const loseLanguage = read?.language_conflict && (entry.language || entry.footer.language);
+  if (!loseFoil && !loseLanguage) return;
+  if (loseFoil) { delete entry.footer.foil; entry.foil = false; }
+  if (loseLanguage) { delete entry.footer.language; entry.language = ""; }
+  if (!entry.proposals) return;
+  for (const p of entry.proposals) {
+    if (loseLanguage) p.language = "";
+    if (loseFoil && p.finish === "foil" && p.finishes?.length > 1)
+      p.finish = p.finishes.includes(entry.stackFinish) ? entry.stackFinish : "";
+  }
+  // The current result's buttons captured the old finish. The checklist will render fresh choices.
+  if (ctx.currentUnsure === entry) {
+    ctx.currentUnsure = ctx.resolving = null;
+    clear(ctx.result);
+  }
 }
 
 async function retryAuditPhoto(ctx, entry, footerOnly) {
@@ -543,13 +567,13 @@ async function retryAuditPhoto(ctx, entry, footerOnly) {
         unmarked_choices: comparison?.symbol_state ? comparison.unmarked_choices || [] : entry.unmarkedChoices};
     }
     const next = colScanFooterEvidence(answer, footerOnly ? entry.footer.name : null);
-    // A star observed on this copy still establishes foil if the second full-card photo misses it.
-    if (!footerOnly && entry.footer?.foil && next?.name === entry.footer.name &&
-        ["set", "number"].every(key => !entry.footer[key] || !next[key] || entry.footer[key] === next[key])) {
-      answer = {...answer, read: {...answer.read, foil: true}};
+    const conflict = colScanRetryConflict(entry, answer);
+    if (entry.footer && next?.name === entry.footer.name && !answer.frame_conflict && !conflict) {
+      // A dispute supersedes the earlier observation, even when this retry adds no printing detail.
+      colScanClearDisputedMarks(ctx, entry, answer.read);
+      if (!footerOnly && entry.footer.foil) answer = {...answer, read: {...answer.read, foil: true}};
     }
     const assessment = colScanAssess(ctx, answer, entry.stackFinish);
-    const conflict = colScanRetryConflict(entry, answer.read);
     if (conflict || !colScanRetryImproves(entry, assessment, answer, next, !footerOnly)) {
       const different = !footerOnly && entry.footer && next && entry.footer.name !== next.name;
       const action = entry.card ? "Use Correct this scan to change the counted name." : "Use Find by name to change it.";

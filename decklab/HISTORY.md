@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Identify the printing before asking for a set (2026-12-08)
+
+A scan with an uncertain title or printing can now straighten the card and reread its small print. A strong illustration match can confirm the name alongside a literal set code and collector number. When only one collector detail is legible, a comparison with reference pictures can distinguish same-art reprints by their printed lettering and expansion symbol. The separate set lookup can also show a code read from a photo when the server has only the local card index. [Scanner guide](README.md#scan-a-stack-or-binder-page)
+
 ## Keep scanning when a handheld camera changes background (2026-12-08)
 
 Auto-capture can now recognize that a card left the guide even when the phone points at a different textured surface. It checks for a card outline before capturing the next copy there. Small movements of the card can still produce a capture when its corners and the light and dark areas inside the guide stay in place. [Live scanner controls](README.md#scan-a-stack-or-binder-page)

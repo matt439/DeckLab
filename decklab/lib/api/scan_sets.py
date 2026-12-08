@@ -1,6 +1,5 @@
 """Identify a set or consult its catalogue independently of card, token or inventory identity."""
 from datetime import date
-from io import BytesIO
 
 from decklab.lib import cards, scan_focus, scan_printing_footer, scan_set_model, scan_visual
 
@@ -19,9 +18,10 @@ def _index_sets(registry):
         extra = cards.additional_paper_sets(registry.keys())
     except (OSError, RuntimeError, ValueError, EOFError, KeyError):
         return {}
-    if registry:
-        return {code: {**row, "catalogue_source": "local_index"} for code, row in extra.items()}
-    return extra
+    # The index knows the set ID but does not verify which code its cards bear.
+    # A literal OCR match should still surface the set in "Catalogue matches to check".
+    source = {"catalogue_source": "local_index"} if registry else {}
+    return {code: {**row, **source, "footer": {"status": "uncertain"}} for code, row in extra.items()}
 
 
 def _catalogue_row(code, row, today):
@@ -52,9 +52,7 @@ def result(entries, votes, states, observed=None, *, footer_code=None):
                     and (states.get("code") != "absent" or footer.get("can_be_absent") is True)):
                 reasons[code] = ["unmarked"]
     def order(code):
-        # Alpha and Beta are familiar alternatives when the symbol region is confirmed blank.
-        early = {"lea": 0, "leb": 1}.get(code, 2) if reasons[code] == ["unmarked"] else 2
-        return -len(reasons[code]), early, entries[code]["name"].casefold(), code
+        return -len(reasons[code]), entries[code]["name"].casefold(), code
     observations, matches = {}, {}
     for task in ("code", "symbol"):
         cue = (observed or {}).get(task, {})
@@ -90,16 +88,7 @@ def _corners(photo):
     if detection and detection.get("corners"):
         return detection["corners"]
     # A tightly framed token, art card or insert may lack an illustration-index entry.
-    # Accept a card-shaped upright guide also supported by the scanner's cropper.
-    try:
-        from PIL import Image
-        with Image.open(BytesIO(photo)) as im:
-            x, y, r, b = scan_focus.card_bounds(im)
-            if abs((r - x) / (b - y) - .716) <= .035:
-                return [[cx / im.width, cy / im.height] for cx, cy in ((x, y), (r, y), (r, b), (x, b))]
-    except (ImportError, OSError, ValueError):
-        pass
-    return None
+    return scan_focus.guide_corners(photo)
 
 
 def lookup(body):

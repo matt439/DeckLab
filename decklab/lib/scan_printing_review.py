@@ -152,6 +152,60 @@ def paper_for(name):
             if scan._paper(p := cards.printing(code, number))}
 
 
+def confirm_partial(photo, name, read, corners=None):
+    """Corroborate one literal collector field with both printed marks on a known card.
+
+    Every compatible paper printing needs a readable reference. Marks shared by named
+    variants, The List and stamped reprints cannot distinguish those physical copies.
+    """
+    sets, numbers = read.get("sets", []), read.get("numbers", [])
+    if (len(sets), len(numbers)) not in ((1, 0), (0, 1)) or not scan_printing_match.available():
+        return None
+    fields = {"set": sets[0].lower()} if sets else {"number": numbers[0].lower()}
+    by_key = paper_for(name)
+    registry = scan_set_model.catalogue()
+    possible = {key: p for key, p in by_key.items() if _matches_footer(key, fields, registry)}
+    if not 0 < len(possible) <= MAX_DOWNLOADS:
+        return None
+    sources = [scan_set_model.printed_identity(key)[0] for key in possible]
+    if len(set(sources)) != len(sources):
+        return None
+    refs, _, _ = _references(list(possible.values()), {})
+    if {r[:2] for r in refs} != possible.keys():
+        return None
+    winner = scan_printing_match.confirm_marks(photo, refs, corners)
+    if winner is None or may_share_marks(winner, by_key, registry):
+        return None
+    return possible[winner]
+
+
+def may_share_marks(winner, by_key, registry):
+    """A reproduced front can need a stamp check even with an aligned symbol and footer."""
+    return (winner[0] == "plst" or winner[0] in scan_set_model.STAMPED_REPRINTS
+            or next(reproduced_fronts(winner, by_key, registry), None) is not None)
+
+
+def reproduced_fronts(winner, by_key, registry):
+    """Other catalogue rows whose stamp may be the only difference visible on this front."""
+    code, number = winner
+    art = by_key[winner].get("illustration_id")
+    # Mystery Booster numbers need not encode the source edition they reproduce.
+    # Without a verified registry a promo pack sibling can also carry this footer.
+    for key, p in by_key.items():
+        if key == winner:
+            continue
+        if scan_set_model.printed_identity(key) == scan_set_model.printed_identity(winner):
+            yield key
+        elif (key[0] in scan_set_model.STAMPED_REPRINTS or code in scan_set_model.STAMPED_REPRINTS) and scan_set_model._same_art(p, art):
+            yield key
+        elif (key[0] == "p" + code and key[1].lower() in (number.lower() + "p", number.lower() + "s")
+                and (not registry.get(key[0]) or code in scan_set_model.footer_identity(key, registry)[0])):
+            yield key
+        elif (code == "p" + key[0] and number.lower() in (key[1].lower() + "p", key[1].lower() + "s")
+                and (not registry.get(code) or key[0] in scan_set_model.footer_identity(winner, registry)[0])):
+            yield key
+
+
 def unmarked_choices(name, by_key=None, art=None):
     """Complete review choices, even for a title whose early printings fall outside the visual shortlist."""
     by_key = paper_for(name) if by_key is None else by_key

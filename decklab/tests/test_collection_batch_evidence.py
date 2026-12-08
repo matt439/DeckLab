@@ -43,6 +43,13 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaises(Invalid):
                 content(value)
 
+    def test_printings_confirmed_by_collector_text_and_reference_can_resume(self):
+        value = value_with_evidence()
+        for how in ("art and number", "collector detail and reference"):
+            value["evidence"]["provenance"][0]["choices"][0]["how"] = how
+            value["evidence"]["ambiguities"][0]["proposals"][0]["how"] = how
+            self.assertEqual(content(value), value)
+
     def test_ids_labels_versions_and_size_fail_closed(self):
         for key, invalid in (("next_scan_id", 7), ("version", True), ("version", 2)):
             value = value_with_evidence()

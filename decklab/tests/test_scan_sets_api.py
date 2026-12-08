@@ -64,8 +64,9 @@ class TestSetLookup(CollectionEditTestCase):
         # A modern unmarked treatment retaining the printed footer fits an unreadable
         # code, but a positively blank code rules out that treatment.
         self.entries["emp"]["symbol"] = {"status": "unmarked", "can_be_absent": True}
+        self.entries["4ed"] = entry("Fourth Edition", "core", blank=True)
         answer = self.lookup(photo=PHOTO, corners=CORNERS)
-        self.assertEqual([row["code"] for row in answer["suggestions"]], ["lea", "leb"])
+        self.assertEqual([row["code"] for row in answer["suggestions"]], ["4ed", "lea", "leb"])
         self.assertEqual(answer["suggestions"][0]["reasons"], ["unmarked"])
         self.inspect.return_value = ({}, {"symbol": "absent", "code": "unreadable"}, {})
         self.assertIn("emp", {hit["code"] for hit in self.lookup(photo=PHOTO, corners=CORNERS)["suggestions"]})
@@ -104,6 +105,21 @@ class TestSetLookup(CollectionEditTestCase):
             answer = self.lookup()
         self.assertEqual(answer["source"], "local_index")
         self.assertEqual(answer["catalogue"][0]["name"], "Foundations Art Series")
+
+    def test_ocr_set_word_finds_an_index_only_set_without_verified_face_data(self):
+        self.loaded.return_value = scan_sets.cards._prepare({"cards": {}, "printings": {
+            "dsc": {"253": {"set_name": "Duskmourn: House of Horror Commander", "games": ["paper"]}}}})
+        for registry in ({}, self.entries):
+            with self.subTest(installed_registry=bool(registry)):
+                self.catalogue.return_value = registry
+                self.footer.return_value = {"set": "dsc", "number": "253"}
+                answer = self.lookup(photo=PHOTO, corners=CORNERS)
+                self.assertEqual(answer["observed"]["code"]["labels"], ["dsc"])
+                self.assertEqual(answer["catalogue_matches"], [{"code": "dsc", "reasons": ["code"]}])
+                self.assertEqual(answer["suggestions"], [])
+                self.footer.return_value = {"number": "253"}
+                number_only = self.lookup(photo=PHOTO, corners=CORNERS)
+                self.assertEqual((number_only["suggestions"], number_only["catalogue_matches"]), ([], []))
 
     def test_refreshed_index_adds_only_paper_set_ids_without_inventing_face_matches(self):
         class CountReads(dict):

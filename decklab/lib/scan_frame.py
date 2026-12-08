@@ -1,0 +1,135 @@
+"""Locate the dark printed rim of an upright card in a handheld photo."""
+from itertools import product
+from math import hypot
+
+
+def _lines(grey, inset):
+    """Vote for a near-vertical dark rail, by slope and intercept at mid-height."""
+    across, along = grey.size
+    pixels = grey.load()
+    points = []
+    for v in range(1, along - 1, 2):
+        for u in range(2, across - 2):
+            outer, inner = pixels[u - inset, v], pixels[u + inset, v]
+            if outer < 110 and inner - outer >= 35:
+                points.append((u, v - along / 2))
+    peaks = []
+    for i in range(-5, 6):
+        slope = i / 32
+        bins = [0] * across
+        for u, v in points:
+            intercept = round(u - v * slope)
+            if 1 <= intercept < across - 1:
+                bins[intercept] += 1
+        for u in range(1, across - 1):
+            votes = bins[u-1] + bins[u] + bins[u+1]
+            if votes > along * .10:
+                peaks.append((votes, u, slope))
+    kept = []
+    for _, u, slope in sorted(peaks, reverse=True):
+        if any(abs(u - pos) < 4 and abs(slope - angle) < .10 for pos, angle in kept):
+            continue
+        kept.append((u, slope))
+        if len(kept) == 10:
+            break
+    return [(pos - slope * along / 2, slope) for pos, slope in kept]
+
+
+def _cross(vertical, horizontal):
+    x0, dx = vertical
+    y0, dy = horizontal
+    x = (x0 + dx * y0) / (1 - dx * dy)
+    return x, y0 + dy * x
+
+
+def _rim(grey, quad, lengths):
+    pixels = grey.load()
+    w, h = grey.size
+    score = 0
+    def sample(x, y):
+        return pixels[min(w - 1, max(0, round(x))), min(h - 1, max(0, round(y)))]
+
+    for (x, y), (xx, yy), length in zip(quad, quad[1:] + quad[:1], lengths):
+        dx, dy = xx - x, yy - y
+        nx, ny = -dy / length, dx / length
+        # A printed frame is light inside each edge, with a continuous dark
+        # rail immediately outside. Text and a table edge rarely show all four.
+        support = 0
+        for i in range(12):
+            t = .08 + .84 * (i + .5) / 12
+            cx, cy = x + t * dx, y + t * dy
+            inner, rail = sample(cx + 2 * nx, cy + 2 * ny), sample(cx - 2 * nx, cy - 2 * ny)
+            if rail < 110 and inner - rail >= 24:
+                support += 1
+        if support < 6:
+            return 0
+        score += support
+    return score
+
+
+def printed_corners(image):
+    """Normalized outer corners from the printed inner frame, or None for an uncertain fit."""
+    from PIL import Image
+
+    scale = min(1., 320 / max(image.size))
+    size = tuple(max(1, round(n * scale)) for n in image.size)
+    if min(size) < 70:
+        return None
+    with image.convert("L") as original, original.resize(size, Image.Resampling.LANCZOS) as grey:
+        w, h = grey.size
+        with grey.transpose(Image.Transpose.TRANSPOSE) as transposed:
+            sides = [_lines(grey, 1), _lines(grey, -1), _lines(transposed, 1), _lines(transposed, -1)]
+        best = None
+        for left, right, top, bottom in product(*sides):
+            quad = [_cross(left, top), _cross(right, top), _cross(right, bottom), _cross(left, bottom)]
+            if any(not (0 < x < w and 0 < y < h) for x, y in quad):
+                continue
+            if quad[1][0] - quad[0][0] < w * .35 or quad[3][1] - quad[0][1] < h * .32:
+                continue
+            lengths = [hypot(b[0]-a[0], b[1]-a[1]) for a, b in zip(quad, quad[1:] + quad[:1])]
+            ratio = (lengths[0]+lengths[2]) / (lengths[1]+lengths[3])
+            if not .61 < ratio < .85:
+                continue
+            support = _rim(grey, quad, lengths)
+            if support:
+                merit = support - 50 * abs(ratio - .75)
+                if best is None or merit > best[0]:
+                    best = merit, quad
+    if best is None:
+        return None
+    # Extend the inner frame across its black top/side rails and the modern
+    # collector panel. Each edge follows the photographed card's perspective.
+    _, (tl, tr, br, bl) = best
+    result = []
+    for u, v in ((-.041, -.032), (1.041, -.032), (1.041, 1.071), (-.041, 1.071)):
+        upper = [(1 - u) * a + u * b for a, b in zip(tl, tr)]
+        lower = [(1 - u) * a + u * b for a, b in zip(bl, br)]
+        result.append([((1 - v) * a + v * b) / dimension for a, b, dimension in zip(upper, lower, size)])
+    if all(0 <= n <= 1 for p in result for n in p):
+        return result
+    return None
+
+
+def panel_transform(corners, image_size, width, height, left, top):
+    """Map an enlarged upright panel into the camera quad for Pillow's inverse warp."""
+    if len(corners) != 4 or any(len(p) != 2 or not all(-.15 <= c <= 1.15 for c in p) for p in corners):
+        return None
+    pts = [(x * image_size[0], y * image_size[1]) for x, y in corners]
+    area = sum(ax * by - ay * bx for (ax, ay), (bx, by) in zip(corners, corners[1:] + corners[:1])) / 2
+    if area < .01:
+        return None
+    edges = [(bx - ax, by - ay) for (ax, ay), (bx, by) in zip(pts, pts[1:] + pts[:1])]
+    if any(dx * ey - dy * ex <= 0 for (dx, dy), (ex, ey) in zip(edges, edges[1:] + edges[:1])):
+        return None
+    # Perspective transform of the unit square. Offsets then map destination
+    # pixel (0, 0) to the upper left of the footer, not the top of the card.
+    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = pts
+    dx, dy = x0-x1+x2-x3, y0-y1+y2-y3
+    det = (x1-x2)*(y3-y2) - (x3-x2)*(y1-y2)
+    g = (dx*(y3-y2) - (x3-x2)*dy) / det
+    h = ((x1-x2)*dy - dx*(y1-y2)) / det
+    a, b = (x1*(1+g)-x0) / width, (x3*(1+h)-x0) / height
+    d, e = (y1*(1+g)-y0) / width, (y3*(1+h)-y0) / height
+    g, h = g / width, h / height
+    denom = 1 + g*left + h*top
+    return tuple(v / denom for v in (a, b, x0+a*left+b*top, d, e, y0+d*left+e*top, g, h))
