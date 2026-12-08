@@ -13,7 +13,7 @@ import hashlib
 import json
 from unittest import mock
 
-from decklab.lib import access, config, inventory, pool
+from decklab.lib import access, config, inventory, pool, set_model_bundle
 from decklab.lib.api import collection, collection_edit as ce
 from decklab.lib.inventory.files import FileInventory
 from decklab.tests.test_api import ApiTestCase, _write
@@ -62,6 +62,7 @@ class CollectionEditTestCase(ApiTestCase):
         _write(box.root / "config.json", json.dumps(ROLES))
         _write(box.magic / "people" / "user2" / "collection.csv", USER2)
         for target, name, value in ((config, "REPO", box.root), (config, "DATA", box.data),
+                                    (set_model_bundle, "ROOT", box.data / "set-model"),
                                     (ce, "IMPORTS_DIR", box.data / "collection-imports"),
                                     (ce, "_upload_date", lambda: "2026-10-10")):
             patcher = mock.patch.object(target, name, value)

@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const assert = require('node:assert/strict');
 const {run} = require('./common.js');
 const {checkHandsFreeReview} = require('./shared-audits.js');
+const {installSyntheticCamera} = require('./shared-audit-camera.js');
 
 async function post(page, endpoint, action) {
   const [response] = await Promise.all([
@@ -19,6 +20,14 @@ async function openIntake(page, method) {
   await page.getByRole('button', {name: 'Add by scan or import…', exact: true}).click();
   await page.getByRole('dialog').getByRole('button', {name: method, exact: true}).click();
   return page.locator('dialog[open]').last();
+}
+
+async function denyCamera(page) {
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new DOMException('Declined in disposable camera fixture', 'NotAllowedError');
+    };
+  });
 }
 
 async function checkUnmarkedSetReview(page, review) {
@@ -72,7 +81,7 @@ async function collectionEntryPoints(page) {
     assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height,
       'The audit and intake actions should fit in the first viewport');
   }
-  assert.equal(await audit.getAttribute('href'), '#/audit');
+  assert.equal(await audit.getAttribute('href'), '#/audit?mode=audit');
   assert.equal(await page.getByRole('button', {name: 'Collection tools', exact: true}).getAttribute('aria-expanded'), 'false');
   assert.equal(await page.locator('dialog[open]').count(), 0);
   return {single, intake};
@@ -84,35 +93,51 @@ function checkedRow(answer, set, number) {
   return [row.name, Number(row.quantity), row.condition, row.language];
 }
 
+async function verifyLiveIntake(review, context, page) {
+  const rowsPath = '/api/collection/rows?space=home';
+  const before = await review.readFixture(context, rowsPath);
+  await installSyntheticCamera(page, true);
+  await page.getByRole('link', {name: 'Scan', exact: true}).click();
+  const batch = page.locator('dialog[open]').last();
+  const camera = batch.getByRole('region', {name:'Live camera', exact:true});
+  const add = batch.getByRole('button', {name:'Add', exact:true, pressed:true});
+  const audit = batch.getByRole('button', {name:'Audit', exact:true});
+  await add.waitFor();
+  await camera.locator('video').waitFor();
+  await page.waitForFunction(video => video.readyState >= 2 && video.srcObject?.active, await camera.locator('video').elementHandle());
+  const originalSize = page.viewportSize();
+  for (const [width, height] of [[320, 568], [393, 852]]) {
+    await page.setViewportSize({width, height});
+    for (const task of [add, audit]) {
+      const box = await task.boundingBox();
+      assert(box && box.height >= 44 && box.width >= 44 && box.x >= 0 && box.x + box.width <= width
+        && box.y >= 0 && box.y + box.height <= height, 'Camera modes must fit at ' + width);
+    }
+    await page.screenshot({path:path.join(review.out, 'scan-add-live-' + width + '.png'), animations:'disabled'});
+  }
+  await page.setViewportSize(originalSize);
+  await checkHandsFreeReview(review, page, batch, 'matt');
+  await page.evaluate(() => { window.auditFixtureCard = false; });
+  await camera.getByRole('button', {name:'Start live camera', exact:true}).click();
+  await camera.locator('.col-scan-tray-button').click();
+  const staged = await post(page, '/api/collection/import/preview', () =>
+    batch.getByRole('button', {name:'Review import', exact:true}).click());
+  assert.equal(staged.adds.cards, 4);
+  assert.equal((await review.readFixture(context, rowsPath)).sha256, before.sha256);
+  await batch.getByRole('button', {name:'Back to the scanned list', exact:true}).click();
+  await batch.getByRole('button', {name:'Cancel', exact:true}).click();
+  await batch.getByRole('button', {name:'Discard batch', exact:true}).click();
+}
+
 async function verifyScannedImport(review, context, page) {
   const rowsPath = '/api/collection/rows?space=home';
   const before = await review.readFixture(context, rowsPath);
-  if (context.browser().browserType().name() === 'chromium') {
-    await page.getByRole('link', {name: 'Scan', exact: true}).click();
-    const add = page.getByRole('link', {name: 'Add new copies', exact: true});
-    const originalSize = page.viewportSize();
-    for (const [width, height] of [[320, 568], [393, 852]]) {
-      await page.setViewportSize({width, height});
-      await add.waitFor();
-      const tabbar = await page.locator('#tabbar').boundingBox();
-      for (const task of [page.locator('summary').filter({hasText:'Check a deck box'}),
-                          page.locator('summary').filter({hasText:'Check a storage section'}), add]) {
-        const box = await task.boundingBox();
-        assert(box && box.height >= 44 && box.y >= 0 && box.y + box.height <= tabbar.y,
-          'All three Scan tasks should fit above the tab bar at ' + width);
-      }
-      await page.screenshot({path:path.join(review.out, 'scan-tasks-' + width + '.png'), animations:'disabled'});
-    }
-    await page.setViewportSize(originalSize);
-    await add.click();
-    const batch = page.locator('dialog[open]').last();
-    await batch.getByRole('button', {name: 'Start live camera', exact: true}).waitFor();
-    assert.equal(await batch.getByRole('button', {name: 'Batch tools', exact: true}).getAttribute('aria-expanded'), 'false');
-    await checkHandsFreeReview(review, page, batch, 'matt');
-    await page.reload({waitUntil:'domcontentloaded'});
-    assert.equal((await review.readFixture(context, rowsPath)).sha256, before.sha256);
-  }
-  const sheet = await openIntake(page, 'Scan new copies');
+  await denyCamera(page);
+  await page.getByRole('link', {name:'Scan', exact:true}).click();
+  const sheet = page.locator('dialog[open]').last();
+  // The first permission decision can arrive while the collection is still loading.
+  await sheet.getByPlaceholder("The card's exact name").waitFor();
+  await sheet.getByText(/Camera access was declined/).waitFor();
   const photo = await fs.readFile(path.join(__dirname, '..', 'safari', 'card.jpg'));
   const result = await post(page, '/api/collection/scan', () => sheet.getByLabel('Take a photo of a card').setInputFiles({
     name: 'disposable-card.jpg', mimeType: 'image/jpeg', buffer: photo,
@@ -143,6 +168,7 @@ async function verifyScannedImport(review, context, page) {
   await page.locator('#main').getByText(/Imported 2 cards/).waitFor();
 
   const duplicate = await openIntake(page, 'Scan new copies');
+  await duplicate.getByText(/Camera access was declined/).waitFor();
   await post(page, '/api/collection/scan', () => duplicate.getByLabel('Take a photo of a card').setInputFiles({
     name: 'previously-owned.jpg', mimeType: 'image/jpeg', buffer: photo,
   }));
@@ -152,8 +178,12 @@ async function verifyScannedImport(review, context, page) {
     [['fdn', '227', 1, 2]]);
   assert(await duplicate.getByRole('button', {name: 'Add 1 copy to collection', exact: true}).isDisabled());
   await duplicate.getByRole('button', {name: 'Open audits', exact: true}).click();
+  const targets = duplicate.locator('.scan-target-panel');
+  await targets.getByRole('heading', {name:'What are you auditing?'}).waitFor();
+  await targets.getByRole('button', {name:'Cancel', exact:true}).click();
+  await duplicate.getByRole('button', {name:'Review 1 card', exact:true}).waitFor();
+  await duplicate.getByRole('button', {name:'Cancel', exact:true}).click();
   await duplicate.getByRole('button', {name: 'Discard batch', exact: true}).click();
-  await page.getByRole('heading', {name: 'Scan', level: 1, exact: true}).waitFor();
   assert.equal((await review.readFixture(context, rowsPath)).sha256, after.sha256);
   return after.sha256;
 }
@@ -210,8 +240,10 @@ async function verifyFileImport(review, context, page) {
 
 async function qualifyIntake(review) {
   let savedHome;
-  for (const [profile, operation] of [['matt', verifyScannedImport], ['user2', verifyFileImport]]) {
-    const spec = {mode: profile === 'matt' ? 'scan-save' : 'file-save', width:393, height:900, coarse:true, theme:'light'};
+  const operations = [['scan-save', 'matt', verifyScannedImport], ['file-save', 'user2', verifyFileImport]];
+  if (review.browser.browserType().name() === 'chromium') operations.unshift(['scan-live', 'matt', verifyLiveIntake]);
+  for (const [mode, profile, operation] of operations) {
+    const spec = {mode, width:393, height:900, coarse:true, theme:'light'};
     const result = {spec, status:'failed', page_errors:[], http_errors:[]};
     review.select(profile);
     const context = await review.context(spec);
@@ -222,7 +254,7 @@ async function qualifyIntake(review) {
       await page.goto(review.pageUrl('/#/collection'), {waitUntil:'domcontentloaded'});
       await collectionEntryPoints(page);
       const sha = await operation(review, context, page);
-      if (profile === 'matt') savedHome = sha;
+      if (mode === 'scan-save') savedHome = sha;
       assert.deepEqual(result.page_errors, []);
       assert.deepEqual(result.http_errors, []);
       result.png = spec.mode + '.png';
@@ -288,10 +320,12 @@ run('first-use', async review => {
             let sheet=page.locator('dialog[open]').last();
             for(const name of methods) assert.equal(await sheet.getByRole('button',{name,exact:true}).count(),1);
             assert.match(await sheet.innerText(), /adds copies to the collection/i);
-            assert.equal(await sheet.locator('a[href="#/audit"]').count(), 1);
+            assert.equal(await sheet.locator('a[href="#/audit?mode=audit"]').count(), 1);
             await page.screenshot({path:path.join(review.out,`guide-${width}-${theme}.png`),fullPage:false});
+            await denyCamera(page);
             await sheet.getByRole('button',{name:'Scan new copies',exact:true}).click();
             sheet=page.locator('dialog[open]').last();
+            await sheet.getByText(/Camera access was declined/).waitFor();
             await sheet.getByRole('button',{name:'Find its printings',exact:true}).waitFor();
             assert(await sheet.getByLabel('Take a photo of a card',{exact:true}).isVisible());
             const batch = sheet.getByRole('button',{name:'Batch tools',exact:true});

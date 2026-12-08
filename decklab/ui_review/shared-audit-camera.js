@@ -1,8 +1,8 @@
 'use strict';
 
-async function startSyntheticCamera(page, scan, portrait = false, initialCard = false) {
+async function installSyntheticCamera(page, portrait = false, initialCard = false) {
   await page.evaluate(({portrait, initialCard}) => {
-    const start = OscillatorNode.prototype.start;
+    const start = window.auditOriginalOscillatorStart ||= OscillatorNode.prototype.start;
     window.auditCueNotes = [];
     window.auditDrawnFrames = 0;
     window.auditFixtureCard = initialCard;
@@ -66,6 +66,10 @@ async function startSyntheticCamera(page, scan, portrait = false, initialCard = 
       return stream;
     };
   }, {portrait, initialCard});
+}
+
+async function startSyntheticCamera(page, scan, portrait = false, initialCard = false) {
+  await installSyntheticCamera(page, portrait, initialCard);
   await scan.getByRole('button', {name: 'Start live camera', exact: true}).click();
 }
 
@@ -87,4 +91,4 @@ async function holdNextScanResponse(page) {
   });
 }
 
-module.exports = {startSyntheticCamera, holdNextScanResponse};
+module.exports = {installSyntheticCamera, startSyntheticCamera, holdNextScanResponse};

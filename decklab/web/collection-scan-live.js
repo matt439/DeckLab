@@ -506,7 +506,7 @@ function colLiveRelease(stream) {
 
 /** The page owns each accepted still. Keep permission requests, streams and callbacks local to this sheet. */
 function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, captureError, interrupted, submit, onStart, onChange, onCapture, onBatchStopped, feedback, audit,
-  scanMode, getStackFinish, recordingOwner = isCurrent, retry = null, retrySource, borrowed = null, captureText = "Capture card"}) {
+  scanMode, getStackFinish, recordingOwner = isCurrent, retry = null, retrySource, borrowed = null, acquireCamera, captureText = "Capture card"}) {
   const start = el("button", {type: "button", class: audit ? "btn btn-primary" : "btn", text: "Start live camera"});
   const end = el("button", {type: "button", class: "btn col-scan-stop", hidden: true, text: "Stop camera"});
   const footer = retry === "footer";
@@ -535,9 +535,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     text: "Settings", "aria-label": "Camera settings", "aria-expanded": "false"});
   const back = el("button", {type: "button", class: "btn col-scan-settings-back", text: "Back to camera", hidden: true});
   const settingsPanel = el("div", {class: "col-scan-camera-preferences"}, back, placement, picker, positionField, manualOption);
-  const controls = el("div", {class: "actions col-scan-camera-controls"}, shutter, settings, end);
-  const cameraView = el("div", {class: "col-scan-camera-view"}, status, previewSlot, controls);
-  const root = el("section", {class: "col-scan-live", "aria-label": "Live camera"},
+  const {cameraView, modeSlot, targetSlot, tray, ambient} = colScanCameraChrome(retry, status, previewSlot, shutter, settings, end);
+  const root = el("section", {class: "col-scan-live" + (retry ? "" : " col-scan-main-camera"), "aria-label": "Live camera"},
     start, cameraView, settingsPanel);
   const devices = navigator.mediaDevices;
   let run = null, presentation = 0;
@@ -564,7 +563,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     if (!run) begin();
   }, onChange(phase) {
     const label = {recording: "Recording…", finishing: "Finishing recording…", ready: "Recording ready", idle: "Settings"}[phase];
-    settings.textContent = label;
+    if (phase === "idle") delete settings.dataset.diagnostic;
+    else settings.dataset.diagnostic = phase;
     settings.setAttribute("aria-label", "Camera settings" + (phase === "idle" ? "" : " · " + label));
   }});
   if (debug) settingsPanel.append(debug.element);
@@ -650,9 +650,12 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   }
 
   function releaseCamera(session) {
+    feedback.closeLatest?.();
     closeSettings(false);
+    if (ambient) ambient.width = 0;
     session.track?.removeEventListener("ended", session.ended);
-    if (!session.usingBorrowed) colLiveRelease(session.stream);
+    if (session.lease) session.lease.release();
+    else if (!session.usingBorrowed) colLiveRelease(session.stream);
     session.stream = null;
     if (session.frameCallback != null) video.cancelVideoFrameCallback?.(session.frameCallback);
     video.srcObject = null;
@@ -735,6 +738,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       const c = session.crop;
       // On short phones the preview can crop empty space outside the guide.
       preview.style.setProperty("--col-live-view-height", String(Math.min(1, c.height / h + .08)));
+      preview.style.setProperty("--col-live-view-width", String(Math.min(1, c.width / w + .05)));
+      if (ambient) { ambient.width = 32; ambient.height = Math.max(1, Math.round(32 * h / w)); }
       guide.style.left = (100 * c.x / w) + "%"; guide.style.top = (100 * c.y / h) + "%";
       guide.style.width = (100 * c.width / w) + "%"; guide.style.height = (100 * c.height / h) + "%";
       if (session.detector) {
@@ -910,7 +915,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     if (!session.playing || session.draining) return;
     if (session.track.readyState === "ended") { session.ended(); return; }
     camera.disabled = session.reading;
-    if (!back.hidden) return;
+    if (!back.hidden || feedback.latestToggle?.getAttribute("aria-expanded") === "true") return;
     if (!frameReady(session)) {
       // A stalled or muted stream cannot prove that the card was removed.
       interruptDetector(session);
@@ -939,6 +944,10 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     if (fresh) { session.lastFrame = stamp; session.lastFrameAt = now; }
     try {
       const crop = geometry(session, now);
+      if (ambient && fresh && (session.ambientAt == null || now - session.ambientAt >= 250)) {
+        session.ambientAt = now;
+        ambient.getContext("2d")?.drawImage(video, 0, 0, ambient.width, ambient.height);
+      }
       const wait = captureWait(session);
       shutter.disabled = Boolean(wait) || now - session.lastCapture < 350;
       let frame, outlineRead = false, observation;
@@ -1046,14 +1055,18 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     session.timer = setInterval(() => tick(session), 90);
     feedback.unlock(); onChange?.();
     try {
+      if (!current(session)) { if (run === session) stop(); return; }
       const selection = camera.value ? {deviceId: {exact: camera.value}} : {facingMode: {ideal: "environment"}};
       // Preserve collector text on a 4K webcam or phone. The detector samples only a tiny guide.
       const loan = borrowed?.stream;
       session.usingBorrowed = Boolean(loan);
-      const stream = loan || await devices.getUserMedia({audio: false, video: {...selection,
-        width: {ideal: 3840}, height: {ideal: 2160}, frameRate: {ideal: 15}, focusMode: {ideal: "continuous"}}});
+      const constraints = {audio: false, video: {...selection,
+        width: {ideal: 3840}, height: {ideal: 2160}, frameRate: {ideal: 15}, focusMode: {ideal: "continuous"}}};
+      if (!loan && acquireCamera) session.lease = acquireCamera(devices, constraints);
+      const stream = loan || await (session.lease?.promise || devices.getUserMedia(constraints));
       if (!current(session)) {
-        if (!loan) colLiveRelease(stream);
+        if (session.lease) session.lease.release();
+        else if (!loan) colLiveRelease(stream);
         if (run === session) stop();
         return;
       }
@@ -1065,6 +1078,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       await video.play();
       if (!current(session)) { if (run === session) stop(); return; }
       session.playing = true;
+      say(footer ? "Line up the collector text." : "Hold a card still in the guide.", "waiting");
       session.lastFrameAt = performance.now();
       watchFrames(session);
       shutter.hidden = !retry && !manual.checked;
@@ -1098,7 +1112,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   cardPosition.addEventListener("change", () => { if (run) tick(run); });
   manual.addEventListener("change", () => { if (run) tick(run); });
   shutter.addEventListener("click", () => {
-    if (!run || run.draining || shutter.hidden || !back.hidden || !here() || !frameReady(run) || captureWait(run)
+    if (!run || run.draining || shutter.hidden || !back.hidden || feedback.latestToggle?.getAttribute("aria-expanded") === "true"
+        || !here() || !frameReady(run) || captureWait(run)
         || performance.now() - run.lastCapture < 350 || performance.now() - run.lastFrameAt > 1200) return;
     try {
       const crop = geometry(run);
@@ -1161,7 +1176,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     });
   }
 
-  return {element: root, previewSlot, settingsPanel, debug, start: begin, stop, closeSettings, withdraw, pauseForRetry, finishQueued() {
+  return {element: root, previewSlot, modeSlot, targetSlot, tray, settingsPanel, debug, start: begin, stop, closeSettings, withdraw, pauseForRetry,
+    finish: finished => finishCamera("Camera stopped.", finished), finishQueued() {
     if (!run?.queue.length || !here()) return false;
     finishCamera("Camera stopped.");
     return true;
@@ -1170,6 +1186,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       const queue = run?.queue;
       return queue?.length ? queue.length - Number(queue[0].label === lastSettled) : 0;
     },
+    get holdingCard() { return Boolean(run?.detector?.latched); },
     get canReview() { return Boolean(run?.playing && !run.draining); },
     get active() { return Boolean(run); }, get draining() { return Boolean(run?.draining); }};
 }

@@ -51,7 +51,7 @@ class StorageMapUiTests(unittest.TestCase):
           as('user1', {...MAY.user1, audit_spaces: ['home']});
           const cv = render({can_audit:true, editable:false});
           assert.equal(cv.editable,false);
-          assert(main.querySelector('a[href="#/audit"]'));
+          assert(main.querySelector('a[href="#/audit?mode=audit"]'));
           assert(!button(main,'Add a card'));
           button(main,'Collection tools').click();
           assert(!main.textContent.includes('Storage setup'));

@@ -41,11 +41,12 @@ function openCollectionAddSheet(cv) {
     }}), el("span", {class: "lib-start-line", text: help}));
   sheet.body.append(
     el("p", {text: "Use this for newly acquired cards. Saving a batch adds copies to the collection."}),
-    el("p", {}, el("a", {href: "#/audit", text: "Audit cards you already own"})),
+    el("p", {}, el("a", {href: "#/audit?mode=audit", text: "Audit cards you already own"})),
     el("ul", {class: "lib-start-ways"},
       choose("Scan new copies", scanAvailable(cv.data)
         ? "Use a camera, image files or typed names. Check the printings and review the batch together."
-        : "Photo reading is unavailable on this server. Type names and review the batch together.", openScanSheet),
+        : "Photo reading is unavailable on this server. Type names and review the batch together.",
+        view => openScanCamera({cv:view, space:view.space, current:() => colActive(view)})),
       choose("Import a list", "Preview a collection export, typed list or a saved pending batch.", openImportSheet),
       choose("Add a precon", "Check the published list against the precon you own before adding its cards.", openPreconSheet)));
   sheetActions(sheet, [{text: "Close", value: "cancel", onclick: () => sheet.close()}]);
@@ -123,6 +124,8 @@ function openScanSheet(cv, pending = [], scanStartedAt = Date.now()) {
 /** A physical count belongs to the page that supplies its expectation and reviews its observations. */
 function openAuditScan(target) {
   if (!state.profile || !target.current() || target.space !== ownSpace()) return null;
+  if (target.sessionKey && !constructingScanCamera)
+    return openScanCamera({space:target.space, current:target.current, initialAudit:target})?.active || null;
   return openCardScan(null, target, [], Date.now());
 }
 
@@ -150,11 +153,12 @@ function openStorageAuditUnlisted({ space, rows, excludedNames, initial = [], cu
 }
 
 function openCardScan(cv, audit, pending, scanStartedAt) {
+  const cameraSession = constructingScanCamera;
   const viewer = state.profile, token = routeToken, route = location.hash, space = audit ? audit.space : cv.space;
   const physicalAudit = audit && !audit.unlisted;
   const current = audit ? () => state.profile === viewer && routeToken === token && location.hash === route && audit.current()
     : () => colActive(cv) && cv.profile === viewer.id && cv.space === space && cv.editable && !cv.unsupported && !cv.busy;
-  const sheet = colOpenSheet(audit ? audit.title : "Scan new cards to add", { wide: true,
+  const sheet = (cameraSession ? cameraSession.makeSheet : colOpenSheet)(audit ? audit.title : "Scan new cards to add", { wide: true,
     onClose: () => {
       document.removeEventListener("visibilitychange", refreshOnReturn);
       window.removeEventListener("pagehide", forgetPhoto);
@@ -170,7 +174,7 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
     reads: scanAvailable(audit ? {scan: audit.scan} : cv.data), defaults: {condition: "", language: "", finish: ""},
     printingReview: (audit ? audit.scan : cv.data?.scan)?.printing_review === true,
     unsure: [], nextPhoto: 0, currentUnsure: null, resolving: null, skipped: 0, auditReview: false, nameOnly: audit?.mode === "deck",
-    space, route, scanStartedAt };
+    space, route, scanStartedAt, cameraSession };
   guardScanBatch(sheet, () => colScanHere(ctx), () => audit?.unlisted
     ? (JSON.stringify(ctx.pending) === JSON.stringify(pending) ? "" : "Discarding returns to your previous choice of unlisted printings.")
     : scanBatchDescription(ctx.pending, "card", ctx.unsure.length)
@@ -212,6 +216,7 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
         printing: {set: printing.set, collector_number: printing.collector_number, finish: printing.finish}} : null;
       colScanDrawFinish(ctx);
       colScanShowCopies(ctx, source, card);
+      if (ctx.live?.active) colScanShowLiveRetry(ctx);
     });
     if (typeof ResizeObserver === "function") {
       // A long diagnosis at large text sizes must scroll away to expose the camera and controls.
@@ -236,7 +241,7 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
     ctx.live = colScanLive(colScanCaptureOptions(ctx, "grid"));
     ctx.grid = colScanGrid(colScanCaptureOptions(ctx, "live"));
     const beforeDismiss = sheet.beforeDismiss;
-    sheet.beforeDismiss = () => {
+    sheet.beforeDismiss = (wholeBatchNotice = "") => {
       if (ctx.cameraReview?.panel) { colScanLeaveCameraReview(ctx); return false; }
       if (ctx.live.closeSettings()) return false;
       if (ctx.live.draining) return beforeDismiss(
@@ -244,7 +249,7 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
       if (sheet.confirmingDiscard()) return beforeDismiss();
       if (ctx.live.finishQueued()) return false;
       ctx.live.stop();
-      return beforeDismiss();
+      return beforeDismiss(wholeBatchNotice);
     };
     document.addEventListener("visibilitychange", refreshOnReturn);
     window.addEventListener("pagehide", forgetPhoto);
@@ -256,8 +261,9 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
   ctx.purpose = audit ? el("p", {}, audit.instructions, audit.notice ? " " + audit.notice : "") : el("div", {class: "box box-warn"},
       el("p", {text: `Saving this batch increases quantities in ${colWhose(space)}, including printings you already own.`}),
       el("button", {type: "button", class: "btn", text: "Audit cards already recorded", onclick: event => {
-        if (colScanControlHere(ctx, event.currentTarget) && !ctx.live?.active && !ctx.grid?.active)
-          sheet.discardScanThen(() => { location.hash = "#/audit"; });
+        if (!colScanControlHere(ctx, event.currentTarget) || ctx.live?.active || ctx.grid?.active) return;
+        if (cameraSession) cameraSession.chooseAudit();
+        else sheet.discardScanThen(() => { location.hash = "#/audit?mode=audit"; });
       }}));
   const unavailable = !audit?.unlisted && !ctx.reads ? el("p", {class: "box box-warn col-scan-off", text: COL_SCAN_OFF}) : null;
   let inputs;
@@ -286,6 +292,7 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
   ctx.countsPanel = el("div", {class: "col-scan-counts"}, ctx.checks, ctx.counted);
   ctx.workspace = el("div", {class: "col-scan-workspace"}, capture, ctx.countsPanel);
   sheet.body.append(ctx.workspace);
+  cameraSession?.attach(ctx);
   drawScanPending(ctx);
   return ctx;
 
@@ -309,7 +316,8 @@ function colScanSay(ctx, kind, text) {
 }
 
 function colScanHere(ctx, seq) {
-  return !ctx.sheet.closed && ctx.current() && (seq === undefined || seq === ctx.seq);
+  return !ctx.sheet.closed && (ctx.cameraSession ? ctx.cameraSession.active === ctx && ctx.cameraSession.permitted(ctx) : ctx.current())
+    && (seq === undefined || seq === ctx.seq);
 }
 
 function colScanVisible(ctx) {
@@ -332,15 +340,17 @@ function colScanCaptureOptions(ctx, other) {
       else colScanPhotoDisabled(ctx);
       drawScanFoot(ctx);
     }
+    ctx.cameraSession?.changed(ctx);
   };
-  const canCapture = (outstanding, reservedPhotoBytes) => isCurrent() && !ctx.picking && !ctx[other]?.active
+  const canCapture = (outstanding, reservedPhotoBytes) => isCurrent() && !ctx.cameraSession?.choosing && !ctx.picking && !ctx[other]?.active
     && (!ctx.busy || ctx.live?.active) && ctx.unsure.length + outstanding < COL_SCAN_UNSURE_MAX
     && colScanCanHoldPhoto(ctx, outstanding, reservedPhotoBytes);
-  const captureWaitReason = (outstanding, reservedPhotoBytes) => colScanPhotoRoomHint(ctx, outstanding, reservedPhotoBytes);
+  const captureWaitReason = (outstanding, reservedPhotoBytes) => ctx.cameraSession?.choosing
+    ? "Capture paused while choosing a scan target." : colScanPhotoRoomHint(ctx, outstanding, reservedPhotoBytes);
   return {isCurrent, canScan, canCapture, captureWaitReason, onChange, onStart: onChange, feedback: ctx.feedback, audit: Boolean(ctx.audit),
     // Previously accepted images and deadlines still belong to this scan while its retry or printing dialog is open.
     recordingOwner: () => colScanHere(ctx) && location.hash === ctx.route,
-    scanMode: ctx.audit?.mode || (ctx.audit ? "audit" : "intake"),
+    scanMode: ctx.audit?.mode || (ctx.audit ? "audit" : "intake"), acquireCamera:ctx.cameraSession?.acquireCamera,
     getStackFinish: () => ctx.stackFinish?.value || "",
     onCapture: source => { colScanRememberCapture(ctx, source); updateScanCount(ctx); },
     onBatchStopped: () => {
@@ -408,7 +418,8 @@ function colScanPhotoDisabled(ctx) {
   if (ctx.feedback.element.parentNode !== host) host.append(ctx.feedback.element);
   const indicators = ctx.feedback.indicators;
   const slot = ctx.live.previewSlot;
-  if (live && indicators.parentNode !== slot.parentNode) slot.parentNode.insertBefore(indicators, slot);
+  const tray = ctx.live.tray || slot.parentNode;
+  if (live && indicators.parentNode !== tray) tray.insertBefore(indicators, tray.firstChild);
   if (!live && indicators.parentNode !== ctx.feedback.element) ctx.feedback.element.insertBefore(indicators, ctx.feedback.element.firstChild);
   colScanShowLiveRetry(ctx);
   ctx.counted.hidden = ctx.list.hidden = Boolean((live && !ctx.cameraReview?.batchPanel) || grid);
@@ -418,7 +429,7 @@ function colScanPhotoDisabled(ctx) {
 }
 
 function colScanControlHere(ctx, node, allowBusy = false) {
-  if (!colScanHere(ctx) || document.hidden || location.hash !== ctx.route || ctx.auditReview ||
+  if (!colScanHere(ctx) || ctx.cameraSession?.choosing || document.hidden || location.hash !== ctx.route || ctx.auditReview ||
       (ctx.busy && !allowBusy) || ctx.picking ||
       !node?.isConnected || !ctx.sheet.dialog.contains(node)
       || [...document.querySelectorAll("dialog[open]")].at(-1) !== ctx.sheet.dialog) return false;
@@ -1021,6 +1032,7 @@ function drawScanPending(ctx) {
 
 /** A quantity edit fires change on blur. Keep the pressed button mounted until its click. */
 function updateScanCount(ctx) {
+  ctx.cameraSession?.changed(ctx);
   colScanDrawUndo(ctx);
   colScanDrawFinish(ctx);
   colScanDrawCopies(ctx);
@@ -1106,11 +1118,12 @@ function reviewScan(ctx) {
   const cv = ctx.cv, text = colScanCsv(ctx.pending);
   const d = new Date();
   const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  ctx.sheet.close();
+  if (!ctx.cameraSession) ctx.sheet.close();
   const importing = openImportSheet(cv, colScanCopy(ctx.pending));
   if (importing) {
     importing.scanStartedAt = ctx.scanStartedAt;
-    guardScanBatch(importing.sheet, () => colActive(cv) && !importing.sheet.closed,
+    if (ctx.cameraSession) ctx.cameraSession.importing(ctx, importing);
+    else guardScanBatch(importing.sheet, () => colActive(cv) && !importing.sheet.closed,
       () => scanBatchDescription(importing.scanned, "card"), () => importing.busy);
     previewImport(importing, `scan-${day}.csv`, text, ctx.scanStartedAt);
   }
@@ -1123,7 +1136,7 @@ function colScanBack(importing) {
   return { text: "Back to the scanned list", value: "back", onclick: () => {
     if (importing.busy || importing.sheet.closed) return;
     importing.sheet.close();
-    openScanSheet(importing.cv, importing.scanned, importing.scanStartedAt);
+    if (!importing.scanCapture) openScanSheet(importing.cv, importing.scanned, importing.scanStartedAt);
   } };
 }
 

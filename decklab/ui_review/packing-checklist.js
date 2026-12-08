@@ -181,6 +181,8 @@ async function reviewStorageAudit(review, result) {
     await dialog.getByRole('button', {name: 'Keep for later', exact: true}).click();
     assert.match(await section.innerText(), /Needs review/);
     await page.getByRole('link', {name: 'Scan', exact: true}).click();
+    await page.locator('dialog.card-scan-sheet[open]').waitFor();
+    await page.keyboard.press('Escape');
     const savedSection = page.getByRole('link', {name: home ? /^Review Household box/ : /^Review Personal box/});
     await savedSection.click();
     await history.waitFor();
@@ -295,8 +297,8 @@ async function reviewBuiltBox(review, result, deckId, packingSelections) {
 
     await page.getByRole('link', {name: 'Audit box', exact: true}).click();
     await page.waitForURL(url => url.hash === '#/box-review?id=' + encodeURIComponent(deckId) + '&scan=1');
-    await box.getByRole('button', {name: 'Scan Main deck', exact: true}).click();
     const scan = page.locator('dialog[open]');
+    await scan.getByRole('heading', {name:/Main deck/i}).waitFor();
     await scan.getByRole('button', {name: 'Finish audit', exact: true}).click();
     await scan.getByRole('heading', {name: 'Missing (1)', exact: true}).waitFor();
     await scan.getByRole('button', {name: 'Use this count', exact: true}).click();

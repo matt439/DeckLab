@@ -93,9 +93,20 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
         self.run_js(r"""
           const ctx = open();
           apiWrite = () => assert.fail('An empty guide does not submit a scan');
-          await start(ctx); beginRecording(ctx); await frames(mat, 18);
+          await start(ctx);
+          const control = ctx.live.element.querySelector('.col-scan-camera-settings');
+          const settingsIcon = control.textContent;
+          assert(!settingsIcon.toLowerCase().includes('recording'));
+          assert(!/recording/i.test(control.getAttribute('aria-label')));
+          beginRecording(ctx);
+          assert.equal(control.textContent, settingsIcon);
+          assert.equal(control.dataset.diagnostic, 'recording');
+          assert.match(control.getAttribute('aria-label'), /recording/i);
+          await frames(mat, 18);
           settings(ctx);
           clickText(ctx.live.element, 'Stop recording');
+          assert.equal(control.textContent, settingsIcon);
+          assert.equal(control.dataset.diagnostic, 'ready');
           const recording = download(ctx);
           assert.equal(recording.captures.length, 0);
           assert(recording.samples.some(sample => sample.photo === 'QUJD'));
@@ -105,6 +116,8 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
             'The empty-guide gate must be replayable even though OCR was never requested');
           assert.equal(ctx.pending.length, 0);
           clickText(ctx.sheet.body, 'Discard recording');
+          assert.equal(control.dataset.diagnostic, undefined);
+          assert.equal(control.getAttribute('aria-label'), 'Camera settings');
           assert.equal(saved.length, 1);
           const action = button(ctx.sheet.body, 'Download scan recording');
           assert(!action || action.disabled || action.hidden);

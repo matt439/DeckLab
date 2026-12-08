@@ -115,7 +115,7 @@ if (viewport) {
   window.matchMedia("(pointer: coarse)").matches = !!viewport.coarse;
   document.documentElement.style.setProperty = function (name, value) { this[name] = value; };
 }
-const context = { Node, document, window, console, URL, URLSearchParams, assert,
+const context = { Node, document, window, console, URL, URLSearchParams, assert, queueMicrotask,
   navigator: {}, location: { hash: "#/library", search: "", href: "http://localhost/" },
   history: { state: {}, length: 1, replaceState() {} },
   setTimeout: (fn) => { const id = ++nextTimer; timers.set(id, fn); return id; },

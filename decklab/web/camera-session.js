@@ -1,0 +1,293 @@
+/* A physical scan session owns one camera and one modal. Each mode and audit target
+ * keeps its own scan context, including pending photos, hand counts and undo history. */
+"use strict";
+
+// A target opens synchronously through the existing deck or storage scan constructor.
+// Only the context constructed by that call joins the session.
+let constructingScanCamera = null;
+
+function openScanCamera({space, current, initialMode = "add", cv = null, initialAudit = null}) {
+  if (!current() || !state.profile || space !== ownSpace() ||
+      !(canScanNewCopies(space) || canAuditCollection(space)) || (initialAudit && !canAuditCollection(space))) return null;
+  const profile = state.profile, token = routeToken, hash = location.hash;
+  if (cv && !cv.scannerCurrent) {
+    const source = cv;
+    cv = {...source, scannerCurrent: () => colActive(source) && profile === state.profile &&
+      location.hash === hash && canScanNewCopies(space)};
+  }
+  const camera = createScannerCameraLease();
+  const batches = new Map();
+  let active, picker, generation = 0, waiting, closed = false, leaving = false;
+  const here = () => !closed && profile === state.profile && token === routeToken && hash === location.hash &&
+    space === ownSpace() && current() && (canScanNewCopies(space) || canAuditCollection(space));
+  const session = {get active() { return active; }, get choosing() { return Boolean(picker || waiting); },
+    acquireCamera: camera.acquire, here, permitted, selectAdd, chooseAudit, choose, hasOtherWork,
+    attach, changed, importing, savedImport, leaveFor, makeSheet: (title, opts) => shell.create(title, opts)};
+  const shell = createCameraSessionSheet({onDismiss, onBatchClose, onClose});
+  shell.native.dialog.classList.add("card-scan-sheet");
+
+  function permitted(ctx) {
+    if (!here()) return false;
+    return ctx.neutral || (ctx.audit ? canAuditCollection(space) : canScanNewCopies(space)) && ctx.current();
+  }
+  function attachedAction(ctx) {
+    return ctx === active && here() && !document.hidden && !ctx.sheet.body.hidden &&
+      !ctx.sheet.closed && !ctx.sheet.confirmingDiscard?.() && !ctx.auditReview &&
+      [...document.querySelectorAll("dialog[open]")].at(-1) === ctx.sheet.dialog;
+  }
+  function work(ctx) {
+    return !ctx.neutral && (ctx.pending.length || ctx.unsure.length || ctx.skipped || ctx.live?.waiting() ||
+      ctx.audit?.manualDescription?.());
+  }
+  function hasOtherWork() { return [...batches.values()].some(ctx => ctx !== active && work(ctx)); }
+  function removePicker() {
+    if (!picker) return;
+    picker.overlay.remove();
+    picker.base.forEach(node => { node.inert = false; });
+    picker = null;
+  }
+  function focusMode(ctx) {
+    const button = ctx.targetButton || ctx.modeButtons?.querySelector('[data-scan-mode="add"]');
+    button?.focus({preventScroll:true});
+  }
+  function cancel() {
+    generation++;
+    waiting = null;
+    removePicker();
+    if (!active || !here()) return;
+    if (active.neutral) {
+      if (canScanNewCopies(space)) selectAdd();
+      else shell.native.close();
+    } else {
+      const focus = active.audit ? active.targetButton : active.modeButtons?.querySelector('[data-scan-mode="audit"]');
+      focus?.focus({preventScroll:true});
+    }
+  }
+  function onDismiss() {
+    if (!here()) return true;
+    if (picker || waiting) {
+      if (active?.neutral) return true;
+      cancel(); return false;
+    }
+    const warning = hasOtherWork() ? "Closing clears the unsaved cards and counts in every scan batch in this camera session." : "";
+    return active?.sheet.beforeDismiss?.(warning) !== false;
+  }
+  function onClose() {
+    closed = true;
+    generation++;
+    waiting = null;
+    removePicker();
+    for (const ctx of batches.values()) shell.dispose(ctx.sheet);
+    batches.clear();
+  }
+  function onBatchClose(sheet) {
+    const ctx = [...batches.values()].find(row => row.sheet === sheet);
+    if (ctx !== active || ctx?.sheet.confirmingDiscard?.() || leaving || !hasOtherWork() || !here()) {
+      shell.native.close(); return;
+    }
+    const next = [...batches.values()].find(row => row !== active && work(row) && permitted(row));
+    if (!next) { shell.native.close(); return; }
+    batches.delete(ctx.sessionKey);
+    shell.dispose(sheet);
+    activate(next);
+  }
+  function makeContext(key, open) {
+    const previous = constructingScanCamera;
+    constructingScanCamera = session;
+    try {
+      const ctx = open();
+      if (ctx) { ctx.sessionKey = key; batches.set(key, ctx); }
+      return ctx;
+    } finally { constructingScanCamera = previous; }
+  }
+  function attach(ctx) {
+    ctx.cameraSession = session;
+    const mode = ctx.modeButtons = el("div", {class:"scan-mode-switch", role:"group", "aria-label":"Scan mode"});
+    const addMode = canScanNewCopies(space), auditMode = canAuditCollection(space);
+    function action(name, label, pressed, click) {
+      return el("button", {type:"button", "data-scan-mode":name, "aria-pressed":String(pressed), text:label,
+        onclick: () => { if (attachedAction(ctx) && !picker) click(); }});
+    }
+    const auditSelected = ctx.neutral ? initialMode === "audit" || !addMode : Boolean(ctx.audit);
+    if (addMode) mode.append(action("add", "Add", !auditSelected, selectAdd));
+    if (auditMode) mode.append(action("audit", "Audit", auditSelected, chooseAudit));
+    if (ctx.audit && !ctx.neutral) {
+      const label = ctx.audit.sessionLabel || [ctx.audit.deckTitle, ctx.audit.title].filter(Boolean).join(" · ");
+      ctx.targetButton = el("button", {type:"button", class:"scan-target-button", "data-scan-target":"",
+        text:label, "aria-label":"Change audit target, " + label,
+        onclick: () => { if (attachedAction(ctx) && !picker) chooseAudit(); }});
+    }
+    ctx.modeFallback = el("div", {class:"scan-mode-fallback"});
+    ctx.sheet.body.insertBefore(ctx.modeFallback, ctx.sheet.body.firstChild);
+    positionControls(ctx);
+  }
+  function positionControls(ctx) {
+    const live = ctx.live?.active;
+    const modeHost = live && ctx.live.modeSlot ? ctx.live.modeSlot : ctx.modeFallback;
+    if (ctx.modeButtons.parentNode !== modeHost) modeHost.append(ctx.modeButtons);
+    if (ctx.targetButton) {
+      const targetHost = live && ctx.live.targetSlot ? ctx.live.targetSlot : ctx.modeFallback;
+      if (ctx.targetButton.parentNode !== targetHost) targetHost.append(ctx.targetButton);
+    }
+    ctx.modeFallback.hidden = Boolean(live || ctx.grid?.active || ctx.neutral);
+  }
+  function changed(ctx) {
+    if (ctx !== active || !ctx.modeFallback) return;
+    positionControls(ctx);
+    if (waiting && !ctx.busy && !ctx.live?.waiting()) {
+      const operation = waiting;
+      queueMicrotask(() => { if (waiting === operation) transition(operation); });
+    }
+  }
+  function activate(ctx, start = true) {
+    active = ctx;
+    shell.show(ctx.sheet);
+    positionControls(ctx);
+    if (start && permitted(ctx) && !document.hidden) ctx.live?.start(Boolean(ctx.resumeAfterCapture));
+  }
+  function transition(operation) {
+    if (operation !== waiting || operation.id !== generation || !attachedAction(active)) return;
+    if (active.busy || active.live?.waiting()) return;
+    let ctx = batches.get(operation.key);
+    if (ctx && !permitted(ctx)) { problem("This scan target is no longer available."); return; }
+    if (!ctx) {
+      try { ctx = makeContext(operation.key, operation.open); }
+      catch (_) { problem("This scan target could not be opened. Choose it again."); return; }
+    }
+    if (!ctx) { problem("This scan target could not be opened. Choose it again."); return; }
+    waiting = null;
+    removePicker();
+    if (ctx === active) { focusMode(ctx); return; }
+    const previous = active;
+    // Keep the same hardware through the synchronous handoff, including a pending permission prompt.
+    const release = camera.hold();
+    try {
+      const wasRunning = Boolean(previous.live?.active);
+      const cameraFailure = previous.neutral && previous.cameraFailed &&
+        previous.live.element.querySelector(".col-scan-live-status")?.textContent;
+      previous.resumeAfterCapture = previous.live?.holdingCard;
+      previous.live?.stop();
+      activate(ctx, wasRunning || previous.neutral && !previous.cameraFailed);
+      if (cameraFailure && ctx.reads) colScanSay(ctx, "warn", cameraFailure);
+      if (previous.neutral) { batches.delete(previous.sessionKey); shell.dispose(previous.sheet); }
+    } finally { release(); }
+  }
+  function choose(descriptor) {
+    if (!attachedAction(active) || !canAuditCollection(space) || !descriptor?.key || !descriptor.open) return;
+    schedule(descriptor);
+  }
+  function schedule(descriptor) {
+    if (!attachedAction(active)) return;
+    waiting = {id:++generation, ...descriptor};
+    if (active.busy || active.live?.waiting()) showWait("Finishing the cards already captured…");
+    transition(waiting);
+  }
+  function showPanel() {
+    if (picker) return picker.panel;
+    const panel = el("section", {class:"scan-target-panel", role:"region", "aria-label":"Scan options"});
+    const overlay = el("div", {class:"scan-target-overlay"}, panel);
+    const inner = active.sheet.body.parentNode;
+    const base = [...inner.children].filter(node => !node.inert);
+    base.forEach(node => { node.inert = true; });
+    inner.append(overlay);
+    picker = {overlay, panel, base};
+    return panel;
+  }
+  function showWait(message) {
+    const panel = showPanel();
+    clear(panel).append(el("p", {role:"status", text:message}),
+      el("button", {class:"btn", type:"button", text:"Cancel", onclick:cancel}));
+    panel.querySelector("button").focus({preventScroll:true});
+  }
+  function problem(message) {
+    waiting = null;
+    const panel = showPanel();
+    clear(panel).append(el("p", {role:"alert", text:message}));
+    if (canScanNewCopies(space)) panel.append(el("button", {class:"btn", type:"button", text:"Try Add again", onclick:selectAdd}));
+    if (canAuditCollection(space)) panel.append(el("button", {class:"btn", type:"button", text:"Choose an audit", onclick:chooseAudit}));
+    panel.append(el("button", {class:"btn", type:"button", text:"Close", onclick:() => active.neutral ? shell.native.close() : cancel()}));
+    panel.querySelector("button").focus({preventScroll:true});
+  }
+  function chooseAudit() {
+    if (!attachedAction(active) || !canAuditCollection(space)) return;
+    const id = ++generation;
+    waiting = null;
+    const panel = showPanel();
+    const owns = () => here() && id === generation && picker?.panel === panel && attachedAction(active);
+    clear(panel);
+    drawScannerAuditTargets(panel, {space, current:owns, cancel, choose:target => { if (owns()) choose(target); }});
+  }
+  async function selectAdd() {
+    if (!attachedAction(active) || !canScanNewCopies(space)) return;
+    const id = ++generation;
+    const owns = () => here() && id === generation && canScanNewCopies(space);
+    waiting = null;
+    if (active.sessionKey === "add") { removePicker(); focusMode(active); return; }
+    if (!cv && !batches.has("add")) {
+      if (!active.neutral) showWait("Opening your collection…");
+      try {
+        const loaded = await loadScannerAddView(space, owns);
+        if (!owns()) return;
+        if (!loaded) { problem("The collection is unavailable."); return; }
+        cv = loaded;
+      } catch (error) { if (owns()) problem(error?.message || "The collection could not be loaded."); return; }
+    }
+    if (owns()) schedule({key:"add", open:() => openScanSheet(cv)});
+  }
+  function importing(ctx, form) {
+    form.scanCapture = ctx;
+    form.openAudit = () => {
+      if (form.busy || form.sheet.closed || !here()) return;
+      form.sheet.close();
+      if (!form.sheet.dialog.open && active === ctx) chooseAudit();
+    };
+  }
+  function savedImport(ctx) {
+    // An acquisition that successfully saved is never restored when returning from an audit.
+    if (active === ctx && here()) onBatchClose(ctx.sheet);
+  }
+  async function leaveFor(action) {
+    const owner = active;
+    const owns = () => here() && active === owner && !owner.sheet.closed &&
+      [...document.querySelectorAll("dialog[open]")].at(-1) === owner.sheet.dialog;
+    if (!owns()) return;
+    if (hasOtherWork()) {
+      const choice = await askCollectionChoice("Leave the scanner?", [
+        "Leaving clears unsaved cards and counts in your other scan batches."], [
+        {text:"Stay here", value:"stay"}, {text:"Discard other batches and leave", value:"leave", kind:"discard"}]);
+      if (choice !== "leave" || !owns()) return;
+    }
+    leaving = true;
+    try { await action(); } finally { leaving = false; }
+  }
+
+  if (initialAudit) {
+    const ctx = makeContext(initialAudit.sessionKey, () => openAuditScan(initialAudit));
+    if (!ctx) { shell.native.close(); return null; }
+    activate(ctx);
+  } else if (initialMode !== "audit" && cv && canScanNewCopies(space)) {
+    const ctx = makeContext("add", () => openScanSheet(cv));
+    if (!ctx) { shell.native.close(); return null; }
+    activate(ctx);
+  } else {
+    // The empty viewfinder never submits an image. Ask for the camera while loading
+    // the collection or choosing an audit, and transfer it to the selected batch.
+    const ctx = {neutral:true, sessionKey:"preview", current:here};
+    const sheet = ctx.sheet = shell.create("Scan", {onClose:() => {
+      ctx.live.stop(); ctx.live.debug?.discard(); ctx.feedback.close();
+    }});
+    ctx.feedback = colScanFeedback(false);
+    ctx.live = colScanLive({isCurrent:() => active === ctx && here(), canScan:() => true, canCapture:() => false,
+      captureWaitReason:() => initialMode === "audit" ? "Choose what to audit." : "Opening your collection…",
+      onChange:() => { if (!ctx.live?.active) ctx.cameraFailed = true; changed(ctx); },
+      feedback:ctx.feedback, acquireCamera:camera.acquire, scanMode:"preview", interrupted:() => {}});
+    const inputs = el("div", {class:"col-scan-inputs"}, ctx.live.element);
+    sheet.body.append(el("div", {class:"col-scan-workspace"}, inputs));
+    batches.set(ctx.sessionKey, ctx);
+    attach(ctx);
+    activate(ctx);
+    if (initialMode === "audit" || !canScanNewCopies(space)) chooseAudit();
+    else selectAdd();
+  }
+  return session;
+}

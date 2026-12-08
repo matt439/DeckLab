@@ -214,7 +214,7 @@ function showCardAuditResult(ctx, result, skipped, review, apply) {
     ...content, result.outside.size ? el("section", {}, el("h3", { text: "Outside this audit" }),
       el("p", { class: "sub", text: "Loose quantities are unknown for these basic lands." }),
       el("ul", {}, [...result.outside].map(([name, qty]) => el("li", { text: `${num(qty)} × ${name}` })))) : null]);
-  sheet.beforeDismiss = () => !ctx.busy && beforeDismiss?.() !== false;
+  sheet.beforeDismiss = warning => !ctx.busy && beforeDismiss?.(warning) !== false;
   let next;
   if (skipped && ctx.skippedEntries?.length) {
     next = { text: ctx.audit.mode === "deck" ? "Identify skipped photos" : "Review skipped photos",

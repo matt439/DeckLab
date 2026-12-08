@@ -228,10 +228,18 @@ function drawShell() {
 /** A nav link to a route: the Shopping link carries the deliveries badge. The badge is a picture of the count
  * (aria-hidden); the words are in the link's name (showDeliveries), as screen readers skip a span's label. */
 function navLink(route, cls, icon = false) {
-  return el("a", { class: cls, href: `#/${route.path}`, "data-route": route.path },
+  const link = el("a", { class: cls, href: `#/${route.path}`, "data-route": route.path },
     icon ? shellIcon(route.icon) : null,
     el("span", { class: icon ? "tab-label" : null, text: route.label }),
     route.path === "shopping" && seesHomeInventory(state.may) ? el("span", { class: "nav-badge", "data-deliveries": "", "aria-hidden": "true", hidden: true }) : null);
+  // Closing the camera leaves Scan selected. Tapping that tab again has no hashchange.
+  if (route.path === "audit") link.addEventListener("click", event => {
+    if (event.defaultPrevented || event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+        || location.hash !== link.getAttribute("href")) return;
+    const open = document.querySelector("#main [data-open-scanner]");
+    if (open) { event.preventDefault(); open.click(); }
+  });
+  return link;
 }
 
 /** The "Who are you?" screen: no navigation, no avatar. */

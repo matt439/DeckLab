@@ -151,7 +151,7 @@ class ScanRateTests(unittest.TestCase):
           drawScanResult(next, ELVES); reviewScan(next); await flush();
           button(lastImport.sheet.body,'Open audits').click();
           button(lastImport.sheet.dialog,'Discard batch').click();
-          assert.equal(location.hash,'#/audit'); assert.equal(applies,1);
+          assert.equal(location.hash,'#/audit?mode=audit'); assert.equal(applies,1);
         """)
 
     def test_missing_count_or_clock_reversal_never_claims_a_rate(self):

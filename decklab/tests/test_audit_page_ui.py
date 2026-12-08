@@ -8,8 +8,17 @@ from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 
 PICKERS = FIXTURE + """
+  // Keep the real entry route and its return page. Camera session behavior is exercised separately.
+  const launches = [], launchCamera = globalThis.openScanCamera;
+  globalThis.openScanCamera = options => { launches.push(options); };
   const targetLink = href => main.querySelector('.audit-target-link[href="' + href + '"]');
   const targetUrls = host => host.querySelectorAll('.audit-target-link').map(link => link.getAttribute('href'));
+  function chooseCameraOption(host, label) {
+    const choices = host.querySelectorAll('button').filter(node =>
+      (node.getAttribute('aria-label') || node.textContent).includes(label));
+    assert.equal(choices.length, 1, 'Expected one button for ' + label + ' in ' + host.textContent);
+    choices[0].click();
+  }
 """
 
 
@@ -20,6 +29,142 @@ class AuditPageTests(unittest.TestCase):
                                 capture_output=True, text=True, encoding="utf-8", timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
+
+    def test_camera_opens_immediately_in_the_mode_allowed_for_this_entry(self):
+        self.run_js("""
+          const reads = [];
+          api = path => new Promise(resolve => reads.push({path, resolve}));
+          for (const [profile, may, hash, expected] of [
+            ['matt', MAY.admin, '#/audit', 'add'],
+            ['matt', MAY.admin, '#/audit?mode=audit', 'audit'],
+            ['user1', MAY.user1, '#/audit', 'audit'],
+            ['user2', MAY.user2, '#/audit', 'add'],
+            ['user1', {...MAY.user1, audit_spaces:[]}, '#/audit', null],
+          ]) {
+            as(profile, may);
+            location.hash = hash;
+            const launchesBefore = launches.length;
+            const pending = showCardAudits(routeToken);
+            assert.equal(launches.length, launchesBefore + Number(Boolean(expected)));
+            if (expected) {
+              const launch = launches.at(-1);
+              assert.equal(launch.initialMode, expected);
+              assert.equal(launch.space, ownSpace());
+              assert(launch.current());
+              location.hash = '#/library';
+              assert(!launch.current(), 'The open camera belongs to the launching route');
+              location.hash = hash;
+            } else assert.equal(reads.length, 0);
+            for (const {path, resolve} of reads.splice(0))
+              resolve(path === '/api/decks' ? {decks:[]} : {space:ownSpace(), can_audit:true, sections:[]});
+            await pending;
+          }
+        """)
+
+    def test_camera_intake_checks_the_fresh_collection_before_returning_an_editor(self):
+        self.run_js("""
+          location.hash = '#/audit';
+          const reads = [];
+          api = path => new Promise(resolve => reads.push({path, resolve}));
+          as('user1', MAY.user1);
+          assert.equal(await loadScannerAddView('home', () => true), null);
+          as('user2', MAY.user2);
+          assert.equal(await loadScannerAddView('home', () => true), null);
+          assert.equal(reads.length, 0);
+          for (const data of [{space:'home', editable:true}, {space:'user2', editable:false}]) {
+            const loading = loadScannerAddView('user2', () => true);
+            const read = reads.pop(), url = new URL(read.path, 'https://example.com');
+            assert.equal(url.pathname, '/api/collection');
+            assert.equal(url.searchParams.get('space'), 'user2');
+            read.resolve(data);
+            await assert.rejects(loading, /editing access/);
+          }
+          let loading = loadScannerAddView('user2', () => true);
+          as('user4', {...MAY.user2, spaces:['user4']});
+          reads.pop().resolve({space:'user2', editable:true});
+          assert.equal(await loading, null);
+          as('user2', MAY.user2);
+          loading = loadScannerAddView('user2', () => true);
+          reads.pop().resolve({space:'user2', editable:true, ready:true, scan:{available:true}});
+          const cv = await loading;
+          assert(colActive(cv) && cv.editable && cv.space === 'user2');
+          state.may = {...MAY.user2, spaces:[]};
+          assert(!colActive(cv), 'Import loses its authority if collection-edit permission is revoked');
+        """)
+
+    def test_camera_audit_picker_checks_own_storage_detail_before_starting_a_count(self):
+        self.run_js("""
+          as('matt', MAY.admin); location.hash = '#/audit';
+          const requested = [], writes = [];
+          const cv = colView({space:'home', editable:true, scan:{available:false}}, 'home', routeToken, 'scan');
+          cv.root = main;
+          const session = launchCamera({space:'home', current:()=>true, initialMode:'add', cv});
+          const add = session.active;
+          addScanCard(add,{name:'New acquisition',set:'fdn',collector_number:'100',finish:'nonfoil'});
+          let detailReads = 0;
+          api = async path => {
+            requested.push(path);
+            if (path === '/api/collection/storage-map')
+              return {space:'home', can_audit:true, sections:[white, unknown]};
+            assert.equal(path, '/api/collection/storage-map?section=white');
+            return detail({space:++detailReads === 1 ? 'user2' : 'home',
+              can_audit:true, editable:true, excluded_names:[], scan:{available:false}});
+          };
+          apiWrite = (path,body) => {
+            writes.push([path,body]);
+            return {section:{...white,audit:{expected:5,observed:5,mismatch_rows:0,extra:0,missing:0,surplus:0,
+              revision:1,differences:[],current:true}},expect:'next'};
+          };
+          session.chooseAudit();
+          const host = add.sheet.dialog.querySelector('.scan-target-panel');
+          assert.equal(requested.length, 0);
+          chooseCameraOption(host,'Storage section'); await flush();
+          assert(!host.textContent.includes(unknown.label));
+          chooseCameraOption(host,white.label); await flush();
+          assert.equal(session.active, add, 'A response for a different collection must never start a count');
+          assert(host.querySelector('[role="alert"]') && !host.textContent.includes(rows[0].name));
+          chooseCameraOption(host,'Try again'); await flush();
+          same(requested, ['/api/collection/storage-map', '/api/collection/storage-map?section=white',
+            '/api/collection/storage-map?section=white']);
+          const scan = session.active, sheet = scan.sheet;
+          assert.equal(scan.audit.title, 'Storage box · Row 1 · White creatures');
+          same(scan.audit.rows.map(row => row.key), rows.map(row => row.key));
+          for (const row of rows) for (let i=0; i<row.quantity; i++) addScanCard(scan,row);
+          button(sheet.foot,'Finish audit').click(); assert.equal(writes.length,0);
+          button(sheet.foot,'Save audit').click(); await flush();
+          same(writes, [['/api/collection/storage-map', {space:'home', section:'white', expect:'proof',
+            counts:{'fdn|1|nonfoil':3, 'fdn|1|foil':2}, extra:0}]]);
+          assert(sheet.body.textContent.includes('Last audited'));
+          button(sheet.foot,'Done').click(); await flush();
+          assert.equal(session.active,add);
+          same(add.pending.map(row => [row.name,row.quantity]), [['New acquisition',1]]);
+          assert.equal(document.querySelectorAll('dialog[open]').length,1);
+        """)
+
+    def test_back_and_losing_ownership_invalidate_an_in_flight_camera_picker(self):
+        self.run_js("""
+          for (const exit of ['back','profile']) {
+            as('matt', MAY.admin); location.hash = '#/audit';
+            let resolve, choices = 0;
+            const profile = state.profile, host = el('div');
+            main.append(host);
+            api = async path => {
+              if (path === '/api/collection/storage-map')
+                return {space:'home', can_audit:true, sections:[white]};
+              assert.equal(path, '/api/collection/storage-map?section=white');
+              return new Promise(complete => { resolve = complete; });
+            };
+            drawScannerAuditTargets(host, {space:'home', current:() => state.profile === profile,
+              choose:() => choices++, cancel(){}});
+            chooseCameraOption(host,'Storage section'); await flush();
+            chooseCameraOption(host,white.label); await flush();
+            assert(resolve);
+            if (exit === 'back') chooseCameraOption(host,'Back');
+            else as('user2', MAY.user2);
+            resolve(detail({can_audit:true, excluded_names:[], scan:{available:true}})); await flush();
+            assert.equal(choices, 0, exit + ' must keep the old target from opening');
+          }
+        """)
 
     def test_section_picker_enters_audit_without_opening_an_intake_batch(self):
         self.run_js("""
@@ -223,7 +368,9 @@ class AuditPageTests(unittest.TestCase):
         self.run_js("""
           const opened = [];
           history.replaceState = (_, __, hash) => { location.hash = hash; };
-          globalThis.openCardScan = (cv, audit, pending) => opened.push([cv.space, audit, pending]);
+          globalThis.openScanCamera = options => {
+            if (options.cv) opened.push([options.space, options.initialMode, options.cv.space, options.current()]);
+          };
           api = async path => path === '/api/decks' ? {decks:[]} :
             {space:'user2', editable:true, ready:true, rows:[], sections:[]};
           as('user2', MAY.user2);
@@ -233,7 +380,7 @@ class AuditPageTests(unittest.TestCase):
           assert.equal(link.getAttribute('href'), '#/collection?open=scan&space=user2');
           location.hash = link.getAttribute('href');
           await showCollection(parseHash().params, routeToken); flushTimers();
-          same(opened, [['user2', null, []]]);
+          same(opened, [['user2', 'add', 'user2', true]]);
           assert.equal(location.hash, '#/collection?space=user2');
           await showCollection(parseHash().params, routeToken); flushTimers();
           assert.equal(opened.length, 1);

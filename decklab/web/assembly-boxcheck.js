@@ -39,9 +39,10 @@ function showBoxReview(id, token) {
     const body = el("div"), progress = el("span"), bar = actionBar({ status: progress });
     bar.node.classList.add("box-check-bar");
     root.append(body, bar.node);
-    packReviewBoxCheck(view, deck, { body, foot: bar.node.querySelector(".actions"), progress,
+    const check = packReviewBoxCheck(view, deck, { body, foot: bar.node.querySelector(".actions"), progress,
       scan: parseHash().params.get("scan") === "1", close: () => { location.hash = deckBack[0]; },
       reload: () => { window.scrollTo(0, 0); showBoxReview(selectedId, token); } });
+    if (parseHash().params.get("scan") === "1") check.scanMainDeck?.();
   }, { title: "Couldn't load the box", back });
 }
 
@@ -120,12 +121,13 @@ function boxCheckSectionLabel(section) {
 }
 
 /** Count physical placeholders explicitly, so a scanned card is never assigned a stand-in role by name. */
-function startBoxSectionScan(section, rows, { space, deckTitle, scan, current, useCount, maxExtras }) {
+function startBoxSectionScan(section, rows, { space, deckId, deckTitle, scan, current, useCount, maxExtras, reviewInCamera, nested }) {
   const label = boxCheckSectionLabel(section);
   const auditRows = rows.map(({ index, physical }) => physical.kind === "marker"
     ? { key: String(index), name: packBoxRowWords(physical), manual: true, quantity: physical.quantity }
     : { name: physical.name, quantity: physical.quantity });
   return startCardAudit({ title: `Scan ${label}`, deckTitle, space, mode: "deck", scan, rows: auditRows, current,
+    sessionKey: deckId && JSON.stringify(["deck", deckId, section]), sessionLabel: [deckTitle, label].filter(Boolean).join(" · "),
     instructions: `Count only ${label.toLowerCase()} cards. Set tokens aside.`
       + (auditRows.some(row => row.manual) ? " Count marked placeholders by hand." : ""),
     tips: ["The box check compares card names and quantities."],
@@ -148,7 +150,14 @@ function startBoxSectionScan(section, rows, { space, deckTitle, scan, current, u
       if (extra.length > maxExtras || quantities.some(quantity => !Number.isInteger(quantity) || quantity > 9999)
           || extra.some(row => row.quantity > 9999)) return { message: "These counts exceed what a box check can record. Review the quantities and extras." };
       const printings = scanned.filter(row => row.printingSuggestions?.length);
-      return { label: "Use this count", save: () => boxCollectionAfterSheet(capture.sheet, current, () => useCount(quantities, extra, printings)) };
+      return { label: "Use this count", save: () => {
+        if (!current()) return;
+        if (reviewInCamera) useCount(quantities, extra, printings, capture);
+        else if (nested || capture.cameraSession?.hasOtherWork()) {
+          useCount(quantities, extra, printings);
+          capture.sheet.close();
+        } else boxCollectionAfterSheet(capture.sheet, current, () => useCount(quantities, extra, printings));
+      } };
     },
   });
 }
@@ -257,7 +266,7 @@ function packReviewBoxCheck(view, deck, page = null) {
     if (saved || needsRefresh) afterClose();
     else if (!pending) { view.reviewing = false; packProgress(view); }
   } });
-  ctx.sheet.dialog?.classList.add("box-check-sheet");
+  if (!page) ctx.sheet.dialog.classList.add("box-check-sheet");
   if (!page) ctx.sheet.beforeDismiss = () => !editorReading;
   const owner = () => assemblyActive(view) && ctx.token === routeToken && ctx.profile === state.profile?.id
     && view.hash === location.hash && view.root === root && view.data === data && view.seq === seq && data.decks.includes(deck)
@@ -359,12 +368,17 @@ function packReviewBoxCheck(view, deck, page = null) {
     view.boxCheckRefresh = { data };
   }
   function leaveForRepair(go) {
-    leavingForRepair = true; lock();
     if (page) {
-      if (!repaired) keepCount();
-      go(view.hash);
+      const leave = () => {
+        leavingForRepair = true; lock();
+        if (!repaired) keepCount();
+        go(page.returnHash || view.hash);
+      };
+      if (page.leaveScan) page.leaveScan(leave);
+      else leave();
       return;
     }
+    leavingForRepair = true; lock();
     boxCollectionAfterSheet(ctx.sheet, () => owner() && leavingForRepair, () => {
       if (!repaired) keepCount();
       go(boxCheckAddress(deck.id));
@@ -672,6 +686,7 @@ function packReviewBoxCheck(view, deck, page = null) {
       }
     }
   }
+  const applySectionScan = new Map();
   function addSectionScans() {
     const nextScan = new Map();
     const ordered = ["Deck", "Commander", "Companion", "Sideboard"];
@@ -680,28 +695,35 @@ function packReviewBoxCheck(view, deck, page = null) {
       const total = sectionRows.reduce((sum, row) => sum + row.physical.quantity, 0);
       const carried = el("span", { class: "sub", text: scannedSections.has(section) ? "Count carried over" :
         total ? `${num(total)} expected` : "Only if you find cards here" });
-      const button = el("button", { type: "button", class: "btn", text: `Scan ${label}`, onclick: event => {
-        if (!actionable(event) || stage !== "edit") return;
+      function openScan() {
         const active = () => current() && stage === "edit" && !pending && !needsRefresh && button.isConnected;
-        startBoxSectionScan(section, sectionRows, { space: deckSpaceOf(deck.id), deckTitle: deck.title, scan: evidence.meta.scan, current: active,
+        if (!active()) return;
+        return startBoxSectionScan(section, sectionRows, { space: deckSpaceOf(deck.id), deckId: deck.id,
+          deckTitle: deck.title, scan: evidence.meta.scan, current: active,
           maxExtras: 200 - extras.filter(row => row.section.value !== section).length,
-          useCount(quantities, extra, printings) {
-            for (const key of choices.keys()) {
-              const [kind, subject] = JSON.parse(key);
-              if (kind === "printing" || subject === section) choices.delete(key);
-            }
-            sectionRows.forEach((row, index) => setCount(row, quantities[index]));
-            clearExtras(section); extra.forEach(appendExtra);
-            scannedSections.add(section);
-            const counted = quantities.reduce((sum, qty) => sum + qty, 0) + extra.reduce((sum, row) => sum + row.quantity, 0);
-            carried.textContent = `Last scan ${num(counted)} counted · ${num(total)} expected`;
-            scannedPrintings.set(section, printings);
-            error.textContent = ""; syncTicks(); actions();
-            const next = ordered.find(name => nextScan.has(name) && expected.some(row => row.section === name && quantity(row.input, 0) === null));
-            const printing = printingReview && !printingReview.hidden ? printingReview.querySelector("button") : null;
-            (nextScan.get(next) || printing || ctx.sheet.foot.querySelector(".btn-primary") || button).focus();
-          } });
+          useCount, nested: Boolean(page?.dialog) });
+      }
+      function useCount(quantities, extra, printings) {
+        for (const key of choices.keys()) {
+          const [kind, subject] = JSON.parse(key);
+          if (kind === "printing" || subject === section) choices.delete(key);
+        }
+        sectionRows.forEach((row, index) => setCount(row, quantities[index]));
+        clearExtras(section); extra.forEach(appendExtra);
+        scannedSections.add(section);
+        const counted = quantities.reduce((sum, qty) => sum + qty, 0) + extra.reduce((sum, row) => sum + row.quantity, 0);
+        carried.textContent = `Last scan ${num(counted)} counted · ${num(total)} expected`;
+        scannedPrintings.set(section, printings);
+        error.textContent = ""; syncTicks(); actions();
+        const next = ordered.find(name => nextScan.has(name) && expected.some(row => row.section === name && quantity(row.input, 0) === null));
+        const printing = printingReview && !printingReview.hidden ? printingReview.querySelector("button") : null;
+        (nextScan.get(next) || printing || ctx.sheet.foot.querySelector(".btn-primary") || button).focus();
+      }
+      const button = el("button", { type: "button", class: "btn", text: `Scan ${label}`, onclick: event => {
+        if (actionable(event)) openScan();
       } });
+      applySectionScan.set(section, useCount);
+      if (section === "Deck") ctx.scanMainDeck = openScan;
       controls.push(button);
       if (total) nextScan.set(section, button);
       return el("div", { class: "box-check-scan-choice" }, button, carried);
@@ -782,7 +804,7 @@ function packReviewBoxCheck(view, deck, page = null) {
         || JSON.stringify(snapshot()) !== JSON.stringify(review)) return;
     const trigger = document.activeElement;
     const focusOwned = () => document.activeElement === trigger || document.activeElement === document.body || !document.activeElement?.isConnected;
-    pending = true; error.textContent = ""; if (!page) packSaving(view, true); actions();
+    pending = true; page?.saving?.(true); error.textContent = ""; if (!page) packSaving(view, true); actions();
     try {
       const answer = await apiWrite("/api/deck/box-check", { id: deck.id, expect: evidence.meta.expect,
         recipe_sha256: evidence.meta.recipe_sha256, rows: checked.rows, extras: checked.extras,
@@ -815,7 +837,7 @@ function packReviewBoxCheck(view, deck, page = null) {
       }
       if (here() && focusOwned()) error.focus();
     } finally {
-      pending = false;
+      pending = false; page?.saving?.(false);
       if (owner()) {
         if (!page) packSaving(view, false);
         if (current()) actions();
@@ -839,6 +861,12 @@ function packReviewBoxCheck(view, deck, page = null) {
     if (review && returning.stage !== "edit") {
       stage = "review"; guidance.hidden = true; editing.hidden = true; reviewing.hidden = false; differences();
     }
+  }
+  if (page?.received) {
+    stage = "edit";
+    guidance.hidden = false; editing.hidden = false; reviewing.hidden = true;
+    const { section, quantities, extra, printings } = page.received;
+    applySectionScan.get(section)?.(quantities, extra, printings);
   }
   actions();
   if (stage === "review") reviewing.querySelector(page ? "h2" : "h3").focus();

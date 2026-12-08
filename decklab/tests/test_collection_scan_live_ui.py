@@ -441,7 +441,8 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           const status = ctx.live.element.querySelector('.col-scan-live-status');
           const preview = ctx.live.element.querySelector('.col-scan-camera-preview');
           const view = [...ctx.live.element.querySelector('.col-scan-camera-view').children];
-          assert(view.indexOf(status) >= 0 && view.indexOf(status) < view.indexOf(preview));
+          assert(ctx.live.tray.contains(status) && ctx.live.tray.contains(ctx.feedback.indicators));
+          assert(view.indexOf(preview) >= 0 && view.indexOf(preview) < view.indexOf(ctx.live.tray));
           assert(status.textContent.includes('Move the card out'));
           await frames(plain, 3);
           await frames(card, 8);
@@ -657,7 +658,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert(ctx.checkList.textContent.includes('Live card 3'));
           const crop = colScanLiveCrop(1280, 720);
           same(encoded, Array(3).fill(['image/jpeg', crop.height, crop.width]));
-          const stop = button(ctx.sheet.body, 'Stop camera');
+          const stop = ctx.live.element.querySelector('[aria-label="Stop camera"]');
           stop.focus(); stop.click();
           assert(document.activeElement === ctx.checks, 'Stop opens the waiting physical copy for review');
           assert(!ctx.captureIntro.hidden && !ctx.photoField.hidden && !ctx.grid.element.hidden && !ctx.setLookup.hidden);

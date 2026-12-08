@@ -239,7 +239,11 @@ function colOpenAsked(cv, open, precon = null) {
     if (!colActive(cv) || location.hash !== hash) return;
     history.replaceState(history.state, "", colHash(cv.space, "find", cv.query));
     if (open === "scan") {
-      if (canScanNewCopies(cv.space)) openScanSheet(cv);
+      const profile = state.profile, destination = location.hash;
+      const current = () => colActive(cv) && state.profile === profile && location.hash === destination && canScanNewCopies(cv.space);
+      if (cv.editable && !cv.unsupported && current()) {
+        openScanCamera({space: cv.space, current, initialMode: "add", cv: {...cv, scannerCurrent: current}});
+      }
       return;
     }
     const sheet = { precon: openPreconSheet, import: openImportSheet, start: openCollectionAddSheet }[open];
@@ -315,7 +319,7 @@ function colTakeRows(cv, data) {
 
 function colActive(cv) {
   return cv.token === routeToken && state.profile && state.profile.id === cv.profile
-    && (!cv.root || cv.root.isConnected);
+    && (!cv.root || cv.root.isConnected) && (!cv.scannerCurrent || cv.scannerCurrent());
 }
 
 /** Page keys belong to one current view and yield to text composition, menus and dialogs. */
@@ -373,7 +377,7 @@ function colHead(cv, query) {
     el("button", { type: "button", class: "btn btn-secondary col-mutate", text: "Add by scan or import…",
       "aria-haspopup": "dialog", onclick: edit(openCollectionAddSheet) }),
   ] : [];
-  if (canAudit) cardEntry.push(el("a", { class: "btn", href: "#/audit", text: "Audit cards" }));
+  if (canAudit) cardEntry.push(el("a", { class: "btn", href: "#/audit?mode=audit", text: "Audit cards" }));
   const explore = open => event => {
     if (event.currentTarget.isConnected && colActive(cv) && seesInventory(cv.space)) open(cv);
   };
@@ -521,7 +525,8 @@ function colChanged(cv, answer, words, filing = null) {
  * list after an import, come from the server. */
 function colReload(cv, words, filing = null, changed = false, scanned = false) {
   state.colNotice = { space: cv.space, profile: cv.profile, words, filing, changed, scanned };
-  route();
+  if (cv.kind === "scan" && location.hash !== colHash(cv.space)) location.hash = colHash(cv.space);
+  else route();
 }
 
 /** The message a change left for the view drawn after it (colReload), once. */

@@ -165,7 +165,8 @@ class PageSourceTests(unittest.TestCase):
         # The Collection page (collection.js, with precon-add.js): spaces, the endpoints of the accounts milestone, writes tied to
         # the page that started them, conflicts put back on top field by field, and a phone-first layout.
         script = "\n".join(_text(name) for name in ("collection.js", "collection-import-sheet.js", "collection-import-groups.js", "collection-rows.js", "collection-cards.js", "collection-bulk.js",
-                                                     "collection-guards.js", "collection-scan.js", "collection-scan-visual.js",
+                                                     "collection-guards.js", "collection-scan.js", "camera-stream.js",
+                                                     "camera-session-sheet.js", "camera-session.js", "scan-targets.js", "collection-scan-visual.js",
                                                      "precon-add.js", "precon-coverage.js"))
         self.assertIn('if (path === "collection") return showCollection(params, token);', _function(_text("app.js"), "route"))
         for path in ('"/api/collection"', '"/api/collection/rows"', '"/api/collection/save"', '"/api/collection/bulk"',
@@ -175,7 +176,7 @@ class PageSourceTests(unittest.TestCase):
                      "/api/precons/coverage?", "/api/precons/coverage/deck?", '"/api/precons/start"'):
             with self.subTest(path=path):
                 self.assertIn(path, script)
-        for choice in ("openPreconSheet", "openImportSheet", "openScanSheet"):
+        for choice in ("openPreconSheet", "openImportSheet", "openScanCamera"):
             self.assertIn(choice, _function(script, "openCollectionAddSheet"))
         self.assertIn("onclick: edit(openCollectionSheet)", _function(script, "colHead"))
         self.assertNotIn("openCollectionSheet", _function(script, "openCollectionAddSheet"))

@@ -1,0 +1,230 @@
+/* The live feed keeps its sensor proportions. The guide and tracker remain in
+ * sensor coordinates while the glass tray sits over the unused picture edges. */
+.col-scan-latest-toggle, .col-scan-mode-slot:empty, .col-scan-target-slot:empty { display: none; }
+.col-scan-camera-tray { display: contents; }
+.card-scan-sheet:has(.col-scan-workspace:not([hidden]) .col-scan-main-camera .col-scan-stop:not([hidden])) {
+  --camera-pad: max(var(--s-2), env(safe-area-inset-bottom));
+}
+.card-scan-sheet:has(.col-scan-workspace:not([hidden]) .col-scan-main-camera .col-scan-stop:not([hidden]))
+  :is(.sheet-head, .sheet-foot:has(> [data-action="cancel"]:only-child)) { display: none; }
+.card-scan-sheet .sheet-body:has(.col-scan-workspace:not([hidden]) .col-scan-main-camera .col-scan-stop:not([hidden])) {
+  container-type: size; padding: 0; overflow: clip;
+}
+.col-scan-workspace:has(.col-scan-main-camera .col-scan-stop:not([hidden])) { display: block; }
+.col-scan-workspace:has(.col-scan-main-camera .col-scan-stop:not([hidden])) > .col-scan-counts,
+.col-scan-inputs:has(.col-scan-main-camera .col-scan-stop:not([hidden]))
+  > :is(.col-scan-typed, .col-sheet-message, .col-scan-result, .col-scan-batch) { display: none; }
+.card-scan-sheet .col-scan-workspace .col-scan-main-camera:has(.col-scan-stop:not([hidden])) {
+  display: block; position: relative; height: 100cqh; isolation: isolate; background: var(--camera-base);
+}
+.col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-view {
+  position: relative; isolation: isolate; overflow: clip; display: grid; height: 100%;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  grid-template-areas: "tools" "preview" "tray";
+  color: var(--on-scrim);
+}
+.col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-preview {
+  grid-area: preview; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center; container-type: size; z-index: -1;
+}
+.col-scan-camera-ambient { display: none; }
+.col-scan-main-camera:has(.col-scan-live-frame:not([hidden])) .col-scan-camera-ambient {
+  display: block; position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; pointer-events: none;
+  object-fit: cover; filter: blur(14px); transform: scale(1.07);
+}
+.card-scan-sheet .col-scan-main-camera .col-scan-camera-preview .col-scan-live-frame {
+  grid-area: 1 / 1; align-self: center; justify-self: center; margin: 0;
+  width: min(calc(100cqw / var(--col-live-view-width, 1)), calc(100cqh * var(--col-live-ratio, 1.33) / var(--col-live-view-height, 1)));
+}
+.col-scan-main-camera .col-scan-camera-preview video { border-radius: 0; }
+.col-scan-main-camera .col-scan-camera-preview .col-scan-live-snap {
+  inset-block-start: max(var(--s-2), calc((100% - 100cqh) / 2 + var(--s-1)));
+  inset-inline-end: max(var(--s-2), calc((100% - 100cqw) / 2 + var(--s-2)));
+  background: var(--camera-glass); border-color: var(--camera-mark); color: var(--camera-mark);
+}
+.col-scan-main-camera .col-scan-live-guide {
+  --corner: linear-gradient(var(--on-scrim), var(--on-scrim));
+  background: var(--corner) left top / 14px 2px, var(--corner) left top / 2px 14px,
+    var(--corner) right top / 14px 2px, var(--corner) right top / 2px 14px,
+    var(--corner) left bottom / 14px 2px, var(--corner) left bottom / 2px 14px,
+    var(--corner) right bottom / 14px 2px, var(--corner) right bottom / 2px 14px;
+  border: none; box-shadow: none; background-repeat: no-repeat; filter: drop-shadow(0 1px 1px var(--scrim-edge));
+}
+.col-scan-main-camera .col-scan-live-guide[data-state="captured"] { --corner: linear-gradient(var(--camera-mark), var(--camera-mark)); }
+.col-scan-main-camera .col-scan-detected-outline { stroke: var(--camera-mark); stroke-width: 2; }
+.col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-controls {
+  display: grid; grid-area: tools; grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap);
+  align-items: start; gap: var(--s-2); justify-items: center; margin: 0;
+  padding: max(var(--s-2), env(safe-area-inset-top)) max(var(--s-3), env(safe-area-inset-right)) var(--s-1)
+    max(var(--s-3), env(safe-area-inset-left));
+}
+.col-scan-main-camera .col-scan-camera-controls :is(.col-scan-stop, .col-scan-camera-settings),
+.col-scan-main-camera .scan-target-button {
+  border: 1px solid var(--camera-rule); color: var(--on-scrim); background: var(--camera-glass);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  box-shadow: none; font-family: var(--font); cursor: pointer;
+}
+.col-scan-main-camera .col-scan-camera-controls .btn:is(.col-scan-stop, .col-scan-camera-settings) {
+  position: relative; width: var(--tap); height: var(--tap); min-width: var(--tap); min-height: var(--tap);
+  padding: 0; border-radius: 50%; overflow: visible;
+}
+.col-scan-main-camera .col-scan-camera-controls .col-scan-stop { grid-column: 1; }
+.col-scan-main-camera .col-scan-camera-controls .col-scan-camera-settings { grid-column: 3; }
+.col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-settings { display: inline-flex; }
+.col-scan-camera-settings[data-diagnostic]::after {
+  content: ""; position: absolute; top: 0; right: 0; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--camera-attention); border: 2px solid var(--camera-base);
+}
+.col-scan-camera-settings[data-diagnostic="ready"]::after { background: var(--camera-mark); }
+.col-scan-main-camera .col-scan-camera-controls .col-scan-stop::before { content: "×"; }
+.col-scan-main-camera .col-scan-camera-controls .col-scan-camera-settings::before { content: "⋯"; }
+.col-scan-main-camera .col-scan-camera-controls .btn::before { font-size: var(--fs-xl); line-height: 1; }
+.col-scan-main-camera .col-scan-camera-controls .col-scan-camera-label {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.col-scan-target-slot { grid-column: 2; min-width: 0; text-align: center; }
+.scan-target-button {
+  min-height: var(--tap); max-width: 100%; padding: var(--s-1) var(--s-3); border-radius: var(--r-lg);
+  font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere;
+}
+.col-scan-target-slot .scan-target-button::after {
+  content: ""; display: inline-block; width: .4em; height: .4em; margin: 0 .1em .18em .6em;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+.card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray {
+  grid-area: tray; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas: "status status status" "queued queued queued" "latest latest latest" "fix fix fix" "copies copies undo"
+    "retry retry retry" "room room room" "removed removed removed" "mode shutter review";
+  align-items: center; width: min(100%, 36rem); justify-self: center; position: relative;
+  max-height: 58cqh; overflow: auto; overscroll-behavior: contain;
+  padding: var(--s-2) max(var(--s-3), env(safe-area-inset-right)) var(--camera-pad)
+    max(var(--s-3), env(safe-area-inset-left));
+  color: var(--on-scrim); background: var(--camera-tray); border-top: 1px solid var(--camera-rule);
+  border-radius: var(--r-lg) var(--r-lg) 0 0; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+}
+.col-scan-camera-tray :is(.col-scan-indicators, .col-scan-live-actions, .col-scan-outcome-row) { display: contents; }
+.col-scan-camera-tray .col-scan-tally { display: none; }
+.col-scan-camera-tray :is(.col-scan-captured, .col-scan-outcome) {
+  position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px; padding: 0; border: 0;
+}
+.col-scan-camera-tray .col-scan-live-status {
+  grid-area: status; margin: 0; color: var(--on-scrim); line-height: var(--lh-tight); font-size: var(--fs-sm);
+}
+.col-scan-camera-tray .col-scan-live-status:not(:empty) { padding-block: var(--s-1) var(--s-2); }
+.col-scan-camera-tray:has(.col-scan-latest-toggle:not([hidden]))
+  .col-scan-live-status:is([data-state="ready"], [data-state="captured"], [data-state="steady"], [data-state="align"]) {
+  position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; padding: 0;
+}
+.col-scan-camera-tray .col-scan-latest-toggle {
+  display: flex; grid-area: latest; align-items: center; gap: var(--s-3); width: 100%; min-height: var(--tap);
+  padding: var(--s-1) 0 var(--s-2); margin-bottom: var(--s-1); border: 0; border-bottom: 1px solid var(--camera-rule);
+  background: transparent; color: var(--on-scrim); font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer;
+}
+.col-scan-latest-toggle::after {
+  content: ""; flex: none; width: .48em; height: .48em; margin-inline: auto var(--s-1);
+  border: solid var(--on-scrim-2); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg);
+}
+.col-scan-latest-toggle[aria-expanded="true"]::after { transform: rotate(135deg); }
+.col-scan-latest-copy { display: grid; gap: 1px; min-width: 0; line-height: var(--lh-tight); }
+.col-scan-latest-copy .col-scan-latest-name { color: var(--on-scrim); font-size: var(--fs-md); }
+.col-scan-latest-copy small { color: var(--on-scrim-2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.col-scan-latest-copy .col-scan-latest-state { color: var(--camera-mark); }
+.col-scan-outcome-row:has(.col-scan-outcome:is([data-state="review"],[data-state="failed"],[data-state="partial"])) .col-scan-latest-state { color: var(--camera-attention); }
+.col-scan-latest-image { flex: none; width: 32px; height: 45px; object-fit: contain; border-radius: var(--r-sm); }
+.col-scan-camera-tray .col-scan-indicators:not(.col-scan-show-corrections)
+  :is(.col-scan-finish, .col-scan-copy-stepper, .col-scan-undo, .col-scan-on-feed) { display: none; }
+.col-scan-camera-tray :is(.col-scan-finish, .col-scan-copy-stepper, .col-scan-undo, .col-scan-on-feed) { margin-block-end: var(--s-1); }
+.col-scan-camera-tray .col-scan-finish { grid-area: fix; justify-self: start; }
+.col-scan-camera-tray .col-scan-copy-stepper { grid-area: copies; justify-self: start; }
+.col-scan-camera-tray .col-scan-undo { grid-area: undo; justify-self: end; }
+.col-scan-camera-tray > .col-scan-undo { grid-area: queued; }
+.col-scan-camera-tray .col-scan-on-feed { grid-area: retry; }
+.col-scan-camera-tray .col-scan-review-full { display: none; }
+.col-scan-camera-tray .col-scan-review-brief { display: inline; }
+.col-scan-camera-tray .col-scan-removal { grid-area: removed; color: var(--on-scrim); }
+.col-scan-camera-tray .col-scan-live-actions > :not(.col-scan-undo, .col-scan-on-feed, .col-scan-copy-stepper, .col-scan-tray-button) { grid-area: room; }
+.col-scan-camera-tray .btn, .col-scan-camera-tray select, .col-scan-mode-slot button {
+  min-height: var(--tap); max-width: 100%; box-shadow: none; color: var(--on-scrim); background: var(--camera-control);
+  border: 0; border-radius: var(--r-md); font: inherit; font-size: var(--fs-btn); line-height: var(--lh-tight);
+  overflow-wrap: anywhere; white-space: normal;
+}
+.col-scan-camera-tray select option { color: var(--ink); background: var(--surface); }
+.col-scan-camera-tray .col-scan-shutter {
+  grid-area: shutter; justify-self: center; position: relative; padding: 0; margin-inline: var(--s-2);
+  width: var(--tap); height: var(--tap); overflow: hidden; white-space: nowrap; text-indent: -9999px;
+  border: 2px solid var(--on-scrim); border-radius: 50%; background: transparent;
+}
+.col-scan-camera-tray .col-scan-shutter::after {
+  content: ""; position: absolute; inset: 3px; background: var(--on-scrim); border-radius: 50%;
+}
+.col-scan-camera-tray .col-scan-tray-button {
+  grid-area: review; justify-self: end; flex-direction: column; gap: 1px; align-items: flex-start;
+  font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; padding: var(--s-1) var(--s-2);
+}
+.col-scan-tray-check { color: var(--camera-attention); font-size: var(--fs-sm); }
+.col-scan-mode-slot { grid-area: mode; min-width: 0; }
+.scan-mode-switch { display: inline-flex; flex-wrap: wrap; gap: var(--s-1); }
+.col-scan-mode-slot button {
+  padding: var(--s-1); min-width: var(--tap); border-radius: 0;
+  color: var(--on-scrim-2); background: none; cursor: pointer;
+}
+.col-scan-mode-slot button[aria-pressed="true"] { color: var(--on-scrim); font-weight: var(--fw-bold); box-shadow: inset 0 -2px var(--camera-mark); }
+.col-scan-main-camera:has(.col-scan-stop:not([hidden])) > .col-scan-camera-preferences { display: none; }
+.col-scan-main-camera.col-scan-show-settings:has(.col-scan-stop:not([hidden])) > .col-scan-camera-preferences {
+  display: grid; position: absolute; z-index: 2; inset: auto 0 0; gap: var(--s-3); margin: auto;
+  width: min(100%, 36rem); max-height: 85%; padding: var(--s-4) var(--s-4) var(--camera-pad); overflow: auto;
+  border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--camera-base); color: var(--on-scrim); box-shadow: var(--shadow-2);
+}
+.col-scan-main-camera .col-scan-camera-preferences > * { grid-column: 1; }
+.col-scan-main-camera.col-scan-show-settings .col-scan-camera-preferences :is(.sub, .field, .check) { color: var(--on-scrim-2); }
+.col-scan-main-camera.col-scan-show-settings .col-scan-camera-preferences :is(.btn, select) {
+  background: var(--camera-control); border-color: var(--camera-rule); box-shadow: none; color: var(--on-scrim); min-height: var(--tap);
+}
+.col-scan-main-camera.col-scan-show-settings .col-scan-camera-preferences select option { background: var(--camera-base); }
+.card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-view.col-scan-editing {
+  grid-template: minmax(0, 1fr) minmax(0, 70%) / minmax(0, 1fr); grid-template-areas: "preview" "editor";
+}
+.card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden]))
+  .col-scan-camera-view.col-scan-editing > :is(.col-scan-camera-controls, .col-scan-camera-tray) { display: none; }
+.col-scan-editing .col-scan-card-review {
+  grid-area: editor; align-self: stretch; overflow: auto; overscroll-behavior: contain; padding: var(--s-3);
+  background: var(--surface); color: var(--ink);
+}
+.card-scan-sheet .sheet-inner:has(.scan-target-overlay) { position: relative; }
+.scan-target-overlay {
+  position: absolute; inset: 0; z-index: 4; display: grid; align-items: end; justify-items: center; background: var(--scrim);
+}
+.scan-target-panel {
+  width: min(100%, 36rem); max-height: 80%; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--camera-base); color: var(--on-scrim); border-radius: var(--r-lg) var(--r-lg) 0 0;
+  box-shadow: var(--shadow-2); padding: var(--s-4) var(--s-4) max(var(--s-4), env(safe-area-inset-bottom));
+}
+.scan-target-panel h3 { margin: 0 0 var(--s-3); color: inherit; font-size: var(--fs-lg); }
+.scan-target-panel h4 { margin: var(--s-3) 0 var(--s-1); color: var(--on-scrim-2); }
+.scan-target-panel :is(.sub, .loading, .audit-target-group) { color: var(--on-scrim-2); }
+.scan-target-panel > .actions { margin-block-start: var(--s-3); }
+.scan-target-panel .btn {
+  min-height: var(--tap); background: var(--camera-control); color: var(--on-scrim);
+  border: 0; box-shadow: none; border-radius: var(--r-md);
+}
+.scan-target-panel .scan-target-option {
+  display: flex; align-items: center; justify-content: start; gap: var(--s-2); padding: var(--s-2) var(--s-1);
+  width: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere;
+  background: none; border-radius: 0; border-top: 1px solid var(--camera-rule);
+}
+.scan-target-panel .scan-target-option::after {
+  content: ""; flex: none; width: .45em; height: .45em; border: solid var(--on-scrim-2); border-width: 1.5px 1.5px 0 0;
+  margin-inline: auto var(--s-1); transform: rotate(45deg);
+}
+.scan-mode-fallback { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); margin-block-end: var(--s-2); }
+.scan-target-copy { display: grid; gap: var(--s-1); text-align: start; }
+.scan-mode-fallback .scan-mode-switch button {
+  min-height: var(--tap); min-width: var(--tap); background: var(--surface); color: var(--ink-2);
+  border: 0; border-bottom: 2px solid transparent; font: inherit; cursor: pointer;
+}
+.scan-mode-fallback .scan-mode-switch button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.scan-mode-fallback .scan-target-button { color: var(--ink); background: var(--surface-2); border: 1px solid var(--border); }
+@media (forced-colors: active) {
+  .col-scan-mode-slot button[aria-pressed="true"] { border-bottom: 2px solid ButtonText; }
+  .col-scan-main-camera .col-scan-live-guide { border: 2px dashed CanvasText; }
+}

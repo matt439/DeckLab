@@ -1,0 +1,274 @@
+"""Changing the camera's purpose keeps each physical stack and its outstanding reads together."""
+import unittest
+
+from decklab.tests import test_collection_scan_live_ui as live
+from decklab.tests import test_collection_scan_ui as scan
+
+
+@unittest.skipUnless(scan.NODE, "Node.js is not installed")
+class ScannerModeTests(unittest.TestCase):
+    def run_js(self, code):
+        scan.CollectionScanUiTests.run_js(self, live.CAMERA + """
+          const cv = draw(), viewer = state.profile, route = routeToken;
+          const current = () => cv.root.isConnected && state.profile === viewer && routeToken === route;
+          let starts = 0;
+          navigator.mediaDevices.getUserMedia = async () => { starts++; return hardware.stream; };
+          const finishes = [];
+          const storage = id => ({key:'storage/' + id, label:id, open:() =>
+            openAuditScan({title:id, mode:'section', instructions:'Count this section.', space:'home',
+              current, scan:{available:true}, finish:cards => finishes.push({id, cards})})});
+          async function launch() {
+            const session = openScanCamera({space:'home', current, initialMode:'add', cv});
+            await flush();
+            return session;
+          }
+          async function choose(session, target) {
+            session.chooseAudit();
+            await flush();
+            await session.choose(target);
+            await flush();
+          }
+        """ + code)
+
+    def test_add_is_selected_while_the_collection_is_loading(self):
+        self.run_js("""
+          let loaded;
+          loadScannerAddView = () => new Promise(resolve => { loaded = resolve; });
+          const session = openScanCamera({space:'home', current});
+          await flush();
+          assert.equal(starts, 1, 'Open the camera before the collection lookup finishes.');
+          const selected = () => session.active.modeButtons.querySelector('[aria-pressed="true"]').textContent;
+          assert.equal(selected(), 'Add');
+          loaded(cv);
+          await flush();
+          assert.equal(selected(), 'Add');
+          assert.equal(starts, 1);
+          session.active.sheet.close();
+        """)
+
+    def test_pending_recognition_stays_with_add_while_selecting_storage(self):
+        self.run_js("""
+          const calls = [];
+          let finishFirst;
+          apiWrite = (path) => {
+            calls.push(path);
+            assert.equal(path, '/api/collection/scan');
+            return calls.length === 1 ? new Promise(resolve => { finishFirst=resolve; }) : Promise.resolve(GHALTA);
+          };
+          const session = await launch(), add = session.active;
+          await frames(card, 12);
+          assert.equal(typeof finishFirst, 'function');
+          await frames(mat, 8); await frames(card, 12);
+          assert.equal(calls.length, 1, 'Second image is queued behind the first read.');
+          session.chooseAudit();
+          await flush();
+          const switching = session.choose(storage('Row 1'));
+          await flush();
+          assert.equal(hardware.track.stops, 0);
+          finishFirst(ELVES);
+          await switching; await flush();
+          const audit = session.active;
+          assert.equal(audit.audit.mode, 'section');
+          assert.equal(audit.pending.length, 0);
+          assert.equal(audit.unsure.length, 0);
+          assert.equal(calls.length, 2, 'Both images queued in Add were recognized.');
+          await session.selectAdd(); await flush();
+          assert.deepEqual(session.active.pending.map(row => [row.name, row.quantity]), [['Llanowar Elves', 1]]);
+          assert.equal(session.active.unsure.length, 1, 'The ambiguous printing also follows its batch.');
+          assert.equal(finishes.length, 0);
+          assert.equal(starts, 1);
+          assert.equal(hardware.track.stops, 0);
+        """)
+
+    def test_two_storage_targets_and_an_add_batch_reopen_with_distinct_counts(self):
+        self.run_js("""
+          const session = await launch(), one = storage('Row 1'), two = storage('Row 2');
+          const printing = ELVES.proposals[0];
+          apiWrite = async path => { throw Error('Switching modes wrote to ' + path); };
+          addScanCard(session.active, printing);
+          await choose(session, one);
+          addScanCard(session.active, printing); addScanCard(session.active, printing);
+          await choose(session, two);
+          assert.equal(session.active.pending.length, 0);
+          addScanCard(session.active, printing); addScanCard(session.active, printing); addScanCard(session.active, printing);
+          await choose(session, one);
+          assert.deepEqual(session.active.pending.map(row => row.quantity), [2]);
+          await session.selectAdd(); await flush();
+          assert.deepEqual(session.active.pending.map(row => row.quantity), [1]);
+          await choose(session, two);
+          assert.deepEqual(session.active.pending.map(row => row.quantity), [3]);
+          assert.equal(finishes.length, 0);
+          assert.equal(starts, 1, 'The same permitted camera covers the whole scanning session.');
+        """)
+
+    def test_returning_to_add_requires_another_presentation_before_counting_the_same_card(self):
+        self.run_js("""
+          const session = await launch(), reads = [];
+          apiWrite = async path => { reads.push(path); return ELVES; };
+          await frames(card, 18);
+          assert.equal(session.active.pending[0].quantity, 1);
+          await choose(session, storage('Row 1'));
+          await frames(card, 18);
+          assert.equal(session.active.unsure.length, 1, 'A new target reads the first card and asks for its finish.');
+          assert(session.active.unsure[0].needsFinish);
+          await session.selectAdd(); await flush();
+          await frames(card, 18);
+          assert.equal(session.active.pending[0].quantity, 1, 'Returning to Add does not duplicate its held card.');
+          await frames(mat, 12); await frames(card, 18);
+          assert.equal(session.active.pending[0].quantity, 2);
+          same(reads, Array(3).fill('/api/collection/scan'));
+        """)
+
+    def test_add_import_back_save_and_uncertain_recovery_keep_the_parked_audit(self):
+        self.run_js("""
+          const session = await launch(), printing = ELVES.proposals[0];
+          addScanCard(session.active, printing);
+          await choose(session, storage('Row 1'));
+          const audit = session.active;
+          addScanCard(audit, printing); addScanCard(audit, printing);
+          await session.selectAdd(); await flush();
+          const add = session.active;
+          add.live.stop();
+          let applies = 0;
+          apiWrite = async (path, body) => {
+            if (path === '/api/collection/import/preview') {
+              assert(body.scanned && body.space === 'home');
+              return {token:'preview-1', sha256:'s1', adds:{rows:1, cards:1}, rows:[printing], problems:[],
+                scan_changes:[{...printing, before_quantity:0, after_quantity:1, changed_fields:[]}],
+                repeat_imports:applies > 1 ? [{name:'matched.csv', imported_at:'2026-12-08T12:00:00Z'}] : []};
+            }
+            assert.equal(path, '/api/collection/import/apply');
+            if (++applies > 1) throw new ApiError(0, 'Disconnected');
+            return {ok:true, sha256:'s2', added:{cards:1, rows:1}};
+          };
+          let form = reviewScan(add); await flush();
+          form.sheet.dialog.querySelector('.sheet-close').click();
+          assert.equal(session.active, add); assert.equal(add.pending[0].quantity,1);
+          form = reviewScan(add); await flush();
+          form.sheet.foot.querySelector('[data-action="back"]').click();
+          assert.equal(session.active, add);
+          assert.equal(add.pending[0].quantity,1); assert.equal(applies,0);
+          await choose(session, storage('Row 1'));
+          assert.equal(session.active, audit); assert.equal(audit.pending[0].quantity,2);
+          await session.selectAdd(); await flush();
+          form = reviewScan(add); await flush();
+          await applyImport(form, false);
+          assert.equal(applies,1);
+          assert.equal(session.active,audit); assert.equal(audit.pending[0].quantity,2);
+          await session.selectAdd(); await flush();
+          assert.equal(session.active.pending.length,0, 'The successful import consumes only Add');
+
+          // A new batch loses its confirmation response while the same audit is still parked.
+          const next = session.active;
+          addScanCard(next, printing); next.live.stop();
+          form = reviewScan(next); await flush();
+          await applyImport(form, false);
+          button(form.sheet.foot,'Check import history').click(); await flush();
+          const link = form.area.querySelector('a[target="_blank"]');
+          assert.equal(link.getAttribute('href'),'#/collection');
+          assert.equal(form.sheet.foot.querySelector('[data-action="import"]'), null);
+          form.sheet.foot.querySelector('[data-action="back"]').click();
+          assert.equal(session.active, next); assert.equal(next.pending[0].quantity,1);
+          await choose(session, storage('Row 1'));
+          assert.equal(session.active, audit); assert.equal(audit.pending[0].quantity,2);
+          assert.equal(applies,2,'Checking import history must not resubmit a batch');
+        """)
+
+    def test_a_late_read_cannot_reopen_a_target_for_a_departed_viewer(self):
+        self.run_js("""
+          let finishRead, opened = 0, writes = 0;
+          apiWrite = async path => {
+            assert.equal(path, '/api/collection/scan');
+            writes++; return new Promise(resolve => { finishRead=resolve; });
+          };
+          const session = await launch();
+          await frames(card, 12);
+          assert.equal(typeof finishRead, 'function');
+          session.chooseAudit(); await flush();
+          const target = storage('Row 1');
+          const switching = session.choose({...target, open:() => { opened++; return target.open(); }});
+          state.profile = PROFILES[1];
+          routeToken++;
+          colCloseSheets();
+          finishRead(ELVES); await switching; await flush();
+          assert.equal(opened, 0);
+          assert.equal(document.querySelectorAll('dialog').length, 0);
+          assert.equal(hardware.track.stops, 1);
+          assert.equal(writes, 1, 'Only the original recognition request was sent.');
+          assert.equal(finishes.length, 0);
+        """)
+
+    def test_handoff_tracks_physical_removal_even_when_the_last_scan_was_undone(self):
+        self.run_js("""
+          const session = await launch(), other = storage('Row 1');
+          apiWrite = async () => ELVES;
+          await frames(card, 18);
+          const add = session.active;
+          assert(colScanUndoCapture(add, add.lastCapture));
+          await choose(session, other);
+          await session.selectAdd(); await flush(); await frames(card, 18);
+          assert.equal(session.active.pending.length, 0, 'Returning does not reinstate an undone card still in view.');
+          await frames(mat, 16); await frames(card, 18);
+          assert.equal(session.active.pending[0].quantity, 1);
+          await frames(mat, 16);  // Physically remove it before switching.
+          await choose(session, other);
+          await session.selectAdd(); await flush(); await frames(card, 18);
+          assert.equal(session.active.pending[0].quantity, 2, 'An already-cleared viewfinder accepts the next card.');
+        """)
+
+    def test_dismissing_an_empty_target_still_protects_a_staged_add_batch(self):
+        self.run_js("""
+          const session = await launch();
+          addScanCard(session.active, ELVES.proposals[0]);
+          await choose(session, storage('Empty section'));
+          const ctx = session.active;
+          assert.equal(ctx.pending.length, 0);
+          ctx.sheet.dismiss(); await flush();
+          assert(!ctx.sheet.closed);
+          const keep = button(ctx.sheet.dialog, 'Keep scanning');
+          assert(keep, 'Leaving an empty mode must still account for the parked new acquisition.');
+          keep.click(); await flush();
+          await session.selectAdd(); await flush();
+          assert.deepEqual(session.active.pending.map(row => [row.name, row.quantity]), [['Llanowar Elves', 1]]);
+          assert.equal(finishes.length, 0);
+        """)
+
+    def test_losing_add_permission_drops_its_late_result_but_keeps_audit_available(self):
+        self.run_js("""
+          const session = await launch(), add = session.active;
+          let finish;
+          apiWrite = async path => {
+            assert.equal(path, '/api/collection/scan');
+            return new Promise(resolve => { finish=resolve; });
+          };
+          await frames(card, 18);
+          assert.equal(typeof finish, 'function');
+          state.may = {...MAY.admin, spaces:[], audit_spaces:['home']};
+          finish(ELVES); await flush();
+          assert.deepEqual(add.pending, []);
+          assert.equal(add.unsure.length, 0);
+          await choose(session, storage('Row 1'));
+          assert.equal(session.active.audit.mode, 'section');
+          await session.selectAdd(); await flush();
+          assert.equal(session.active.audit.mode, 'section');
+          assert.equal(finishes.length, 0);
+        """)
+
+    def test_late_camera_permission_cannot_replace_a_reopened_sessions_stream(self):
+        self.run_js("""
+          const requests = [];
+          navigator.mediaDevices.getUserMedia = () => new Promise(resolve => requests.push(resolve));
+          const first = await launch();
+          assert.equal(requests.length, 1);
+          colCloseSheets();
+          const next = await launch(), secondCamera = trackFixture();
+          assert.equal(requests.length, 2);
+          requests[1](secondCamera.stream); await flush();
+          requests[0](hardware.stream); await flush();
+          assert.equal(hardware.track.stops, 1);
+          assert.equal(secondCamera.track.stops, 0);
+          assert(next.active.live.active);
+          assert(!first.active?.live?.active);
+          colCloseSheets();
+          assert.equal(secondCamera.track.stops, 1);
+        """)
