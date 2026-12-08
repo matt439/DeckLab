@@ -15,12 +15,54 @@ class CaptureUndoTests(unittest.TestCase):
           const counts = ctx => ctx.pending.map(row => [row.name, row.quantity]);
           const stepper = ctx => ctx.feedback.indicators.querySelector('.col-scan-copy-stepper');
           const step = (ctx, label) => {
+            const latest = ctx.feedback.indicators.querySelector('.col-scan-latest-toggle');
+            if (latest.getAttribute('aria-expanded') === 'false') latest.click();
             const group = stepper(ctx);
             assert(group && !group.hidden, 'The displayed live result must offer its copy controls');
             clickText(group, label);
+            if (!latest.hidden && latest.getAttribute('aria-expanded') === 'true') latest.click();
           };
         """
         scan_ui.CollectionScanUiTests.run_js(self, live_ui.CAMERA + VISUAL + BURST + capture + scenario)
+
+    def test_latest_disclosure_labels_the_physical_copy_and_collapses_when_another_is_read(self):
+        self.run_js("""
+          for (const mode of ['intake', 'section']) {
+            const ctx = mode === 'intake' ? intake() : audit(mode);
+            const device = trackFixture();
+            navigator.mediaDevices.getUserMedia = async () => device.stream;
+            let reads = 0, settle;
+            apiWrite = async path => {
+              assert.equal(path, scanPath);
+              return ++reads === 2 ? new Promise(done => { settle = done; }) : exact;
+            };
+            await start(ctx); await showCopy();
+            const {indicators} = ctx.feedback;
+            const latest = indicators.querySelector('.col-scan-latest-toggle');
+            const stateLabel = latest.querySelector('.col-scan-latest-state');
+            assert.equal(latest.querySelector('.col-scan-latest-name').textContent, cardName);
+            assert.match(latest.querySelector('.col-scan-latest-detail').textContent, /C17 222.*Non-foil/);
+            assert.match(stateLabel.textContent, mode === 'section' ? /Counted #1/ : /Staged #1/);
+            assert.equal(latest.getAttribute('aria-expanded'), 'false');
+            await showCopy(); assert.equal(reads, 2);
+            latest.click();
+            assert.equal(latest.getAttribute('aria-expanded'), 'true');
+            assert(indicators.classList.contains('col-scan-show-corrections'));
+            const plus = button(stepper(ctx), '+1');
+            plus.focus(); plus.click();
+            assert.equal(ctx.pending[0].quantity, 2);
+            const photographs = encoded.length;
+            await showCopy();
+            assert.equal(encoded.length, photographs, 'Opening the corrections pauses image capture');
+            settle(exact); await flush();
+            assert.match(stateLabel.textContent, /#2/);
+            assert.equal(ctx.pending[0].quantity, 3);
+            assert.equal(latest.getAttribute('aria-expanded'), 'false');
+            assert(!indicators.classList.contains('col-scan-show-corrections'));
+            assert.equal(document.activeElement, latest);
+            ctx.sheet.close();
+          }
+        """)
 
     def test_intake_can_repeat_the_displayed_copy_and_remove_it_without_rescanning(self):
         self.run_js("""
@@ -245,9 +287,9 @@ class CaptureUndoTests(unittest.TestCase):
     def test_correcting_a_deck_photo_preserves_the_count_and_supplies_the_chosen_printing(self):
         self.run_js("""
           const ctx = audit('deck'), reads = [];
-          const foil = {...exact,read:{...exact.read,foil:true},
-            proposals:[{...exact.proposals[0],finish:'foil',finishes:['nonfoil','foil','etched']}]};
-          apiWrite = async path => {reads.push(path); return foil;};
+          const nonfoil = {...exact,read:{...exact.read,nonfoil:true},
+            proposals:[{...exact.proposals[0],finish:'nonfoil',finishes:['nonfoil','foil','etched']}]};
+          apiWrite = async path => {reads.push(path); return nonfoil;};
           await shoot(ctx); await shoot(ctx);
           const select = ctx.feedback.indicators.querySelector('.col-scan-finish');
           assert(select && select.tag === 'select',ctx.feedback.indicators.textContent);
@@ -257,7 +299,7 @@ class CaptureUndoTests(unittest.TestCase):
           ctx.audit.finish = cards => { result=cards; };
           reviewScan(ctx);
           assert.equal(result.length,1); assert.equal(result[0].quantity,2);
-          same(result[0].printingSuggestions.map(p=>[p.finish,p.quantity]).sort(),[['etched',1],['foil',1]]);
+          same(result[0].printingSuggestions.map(p=>[p.finish,p.quantity]).sort(),[['etched',1],['nonfoil',1]]);
           same(reads,[scanPath,scanPath]);
           ctx.sheet.close();
         """)

@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scanner comparison · Deck Lab</title>
+  <link rel="stylesheet" href="./camera.css">
+  <style>
+    @font-face {
+      font-family: Bench Figtree;
+      src: url("../../web/fonts/figtree.woff2") format("woff2");
+      font-weight: 300 900;
+      font-display: swap;
+    }
+    .bench-body {
+      margin: 0;
+      min-height: 100vh;
+      background: #f4f3ee;
+      color: #222a29;
+      font-family: "Bench Figtree", system-ui, sans-serif;
+      color-scheme: light;
+    }
+    .bench {
+      max-width: 1227px;
+      margin: 0 auto;
+      padding: clamp(22px, 3vw, 42px) clamp(12px, 1.6vw, 24px) 36px;
+    }
+    .bench-header {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 14px 24px;
+      padding-bottom: clamp(14px, 2vw, 24px);
+      margin-bottom: clamp(15px, 2vw, 24px);
+      border-bottom: 1px solid #c8cbc3;
+    }
+    .bench-title {
+      font-size: clamp(1.65rem, 3.3vw, 2.75rem);
+      font-weight: 650;
+      line-height: 1.04;
+      letter-spacing: -.052em;
+      margin: 0;
+    }
+    .bench-tools { display: flex; align-items: end; flex-wrap: wrap; gap: 10px 14px; }
+    .bench-control { display: grid; gap: 5px; }
+    .bench-label { font-size: .78rem; font-weight: 650; color: #4f5954; }
+    .bench-positions {
+      display: inline-flex;
+      width: fit-content;
+      border-radius: 8px;
+      padding: 3px;
+      border: 1px solid #bfc5bc;
+      background: #e7e9e2;
+    }
+    .bench-position, .bench-select {
+      box-sizing: border-box;
+      font: 600 .86rem/1.15 "Bench Figtree", system-ui, sans-serif;
+      cursor: pointer;
+      color: #36403b;
+    }
+    .bench-position {
+      background: transparent;
+      border: 0;
+      border-radius: 5px;
+      padding: 8px 13px;
+      min-height: 32px;
+    }
+    .bench-position:hover { background: #d9ddd3; }
+    .bench-position[aria-pressed="true"] {
+      background: #263c32;
+      color: white;
+    }
+    .bench-position:focus-visible, .bench-select:focus-visible {
+      outline: 3px solid #006846;
+      outline-offset: 2px;
+    }
+    .bench-mobile { display: none; }
+    .bench-select {
+      background: #fcfcf8;
+      border: 1px solid #bfc5bc;
+      border-radius: 8px;
+      padding: 7px 5px;
+      min-height: 40px;
+      max-width: 100%;
+    }
+    .bench-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 393px));
+      justify-content: space-between;
+      gap: clamp(12px, 2vw, 24px);
+    }
+    .bench-panel { min-width: 0; }
+    .bench-lead { min-height: 4.55rem; }
+    .bench-heading {
+      font-size: clamp(1.08rem, 1.55vw, 1.3rem);
+      line-height: 1.2;
+      font-weight: 670;
+      letter-spacing: -.027em;
+      margin: 0 0 4px;
+    }
+    .bench-caption { font-size: .89rem; line-height: 1.35; color: #4f5954; margin: 0; }
+    .bench-frame {
+      position: relative;
+      isolation: isolate;
+      box-sizing: border-box;
+      width: 100%;
+      max-width: 393px;
+      aspect-ratio: 393 / 852;
+      overflow: hidden;
+      border-radius: 18px;
+      box-shadow: 0 0 0 1px #1f2b292b, 0 6px 20px #27332b16;
+    }
+    @media (min-width: 1024px) and (max-width: 1090px) {
+      .bench { padding-inline: 12px; }
+      .bench-grid { gap: 12px; }
+    }
+    @media (max-width: 1023px) {
+      .bench { max-width: 620px; }
+      .bench-header { align-items: center; }
+      .bench-mobile { display: grid; }
+      .bench-grid { display: block; width: min(100%, 393px); margin: 0 auto; }
+      .bench-lead { min-height: 0; margin-bottom: 12px; }
+      .bench-panel:not([data-selected]) { display: none; }
+    }
+    @media (max-width: 425px) {
+      .bench { padding: 18px 0 0; }
+      .bench-header { padding: 0 12px 12px; margin: 0 0 12px; }
+      .bench-tools { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+      .bench-start { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
+      .bench-lead { padding: 0 12px; }
+      .bench-position { padding-inline: 9px; min-height: 36px; }
+      .bench-select { min-height: 44px; }
+      .bench-frame { border-radius: 0; }
+    }
+  </style>
+  <script src="./current.js" defer></script>
+  <script src="./camera-view.js" defer></script>
+  <script src="./camera-flow.js" defer></script>
+</head>
+<body class="bench-body">
+  <main class="bench">
+    <header class="bench-header">
+      <h1 class="bench-title">Scanner comparison</h1>
+      <div class="bench-tools">
+        <div class="bench-control bench-start" role="group" aria-labelledby="start-label">
+          <span class="bench-label" id="start-label">Start previews</span>
+          <div class="bench-positions">
+            <button type="button" class="bench-position" data-start="camera" aria-pressed="true">Mid-batch</button>
+            <button type="button" class="bench-position" data-start="entry" aria-pressed="false">From Scan</button>
+          </div>
+        </div>
+        <label class="bench-control bench-mobile">
+          <span class="bench-label">Design</span>
+          <select class="bench-select" id="bench-design">
+            <option value="float">Floating controls</option>
+            <option value="tray">Bottom tray</option>
+            <option value="current">Earlier screen</option>
+          </select>
+        </label>
+        <label class="bench-control">
+          <span class="bench-label">Backdrop</span>
+          <select class="bench-select" id="bench-scene" aria-controls="float-preview tray-preview">
+            <option value="fixture">Fixture card</option>
+            <option value="mat">Dark playmat</option>
+            <option value="light">Light tabletop</option>
+          </select>
+        </label>
+        <label class="bench-control">
+          <span class="bench-label">Overlay opacity</span>
+          <select class="bench-select" id="bench-opacity" aria-controls="float-preview tray-preview">
+            <option value="55">Light · 55%</option>
+            <option value="70" selected>Medium · 70%</option>
+            <option value="85">Dense · 85%</option>
+          </select>
+        </label>
+      </div>
+    </header>
+    <div class="bench-grid">
+      <section class="bench-panel" data-variant="float" data-selected aria-labelledby="float-label">
+        <div class="bench-lead">
+          <h2 class="bench-heading" id="float-label">Floating controls</h2>
+          <p class="bench-caption">Compact controls sit directly over the feed.</p>
+        </div>
+        <div class="bench-frame" id="float-preview"></div>
+      </section>
+      <section class="bench-panel" data-variant="tray" aria-labelledby="tray-label">
+        <div class="bench-lead">
+          <h2 class="bench-heading" id="tray-label">Bottom tray</h2>
+          <p class="bench-caption">One translucent tray groups the card and controls.</p>
+        </div>
+        <div class="bench-frame" id="tray-preview"></div>
+      </section>
+      <section class="bench-panel" data-variant="current" aria-labelledby="current-label">
+        <div class="bench-lead">
+          <h2 class="bench-heading" id="current-label">Earlier screen</h2>
+          <p class="bench-caption">The task picker and camera controls before the bottom tray.</p>
+        </div>
+        <div class="bench-frame" id="current-preview"></div>
+      </section>
+    </div>
+  </main>
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      const bench = document.querySelector(".bench");
+      const startButtons = bench.querySelectorAll(".bench-position");
+      const design = document.getElementById("bench-design");
+      const scene = document.getElementById("bench-scene");
+      const opacity = document.getElementById("bench-opacity");
+      const panels = bench.querySelectorAll(".bench-panel");
+      let disposePreviews = [];
+
+      function startPreviews(initialView) {
+        for (const dispose of disposePreviews) dispose();
+        disposePreviews = [];
+        for (const button of startButtons) {
+          button.setAttribute("aria-pressed", String(button.dataset.start === initialView));
+        }
+        for (const panel of panels) {
+          const root = panel.querySelector(".bench-frame");
+          const variant = panel.dataset.variant;
+          if (variant === "current") {
+            mountCurrentScanner(root, initialView);
+          } else {
+            root.dataset.scene = scene.value;
+            disposePreviews.push(mountCameraConcept(root, variant, initialView));
+          }
+        }
+      }
+
+      for (const button of startButtons) {
+        button.addEventListener("click", () => startPreviews(button.dataset.start));
+      }
+      design.addEventListener("change", () => {
+        for (const panel of panels) {
+          panel.toggleAttribute("data-selected", panel.dataset.variant === design.value);
+        }
+      });
+      scene.addEventListener("change", () => {
+        for (const root of bench.querySelectorAll(".bench-frame[data-scene]")) {
+          root.dataset.scene = scene.value;
+        }
+      });
+      opacity.addEventListener("change", () => {
+        bench.style.setProperty("--sc-opacity", opacity.value + "%");
+      });
+      startPreviews("camera");
+    });
+  </script>
+</body>
+</html>

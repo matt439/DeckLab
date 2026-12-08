@@ -24,16 +24,20 @@ function openStorageAuditCorrection(ctx, row) {
   const section = ctx.data?.section;
   if (!kind || !section?.audit?.differences?.includes(row) || ctx.busy || cv.busy || !storageMapSheetHere(ctx) ||
       !storageAuditCorrectionScope(cv.space) || [...document.querySelectorAll("dialog[open]")].at(-1) !== sheet.dialog) return;
-  const profile = state.profile, origin = location.hash;
+  const profile = state.profile, source = location.hash;
+  const origin = ctx.cameraSession ? colHash(cv.space, "map") : source;
   const destination = kind === "card" ? colHash(cv.space, "rows") : colPath("#/tokens", cv.space);
   const here = () => storageMapHere(cv) && state.profile === profile && storageAuditCorrectionScope(cv.space) &&
-    location.hash === origin && ctx.data?.section === section;
-  boxCollectionAfterSheet(sheet, here, () => {
+    location.hash === source && ctx.data?.section === section;
+  const navigate = () => {
+    if (!here()) return;
     const differences = section.audit.differences.filter(storageAuditCorrectionKind);
     storageAuditCorrection = { kind, profile, space: cv.space, origin, destination, id, label: section.label,
       differences, index: differences.indexOf(row), difference: row, token: null, returning: false };
     location.hash = destination;
-  });
+  };
+  if (ctx.cameraSession) ctx.cameraSession.leaveFor(navigate);
+  else boxCollectionAfterSheet(sheet, here, navigate);
 }
 
 function storageAuditCorrectionRoute(token) {

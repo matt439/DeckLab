@@ -2,7 +2,7 @@
 
 from itertools import zip_longest
 
-from . import cards, scan, scan_printing_review, scan_set_model
+from . import cards, scan, scan_art, scan_capture_printing, scan_printing_review, scan_set_model
 
 EDITION_MATCHES = {"name and number", "art and number", scan.REFERENCE_MATCH}
 
@@ -17,19 +17,26 @@ def _names(answer):
     names = {read["name"]} if read["name_exact"] else set()
     names.update(p["canonical_name"] for p in answer["proposals"]
                  if p["how"] in EDITION_MATCHES)
+    if footer := scan_art.unique_footer(answer["proposals"], read):
+        names.add(footer["canonical_name"])
     visual = answer.get("visual", {})
     if visual.get("confidence") == "strong":
         names.update(visual["names"][:1])
     return names
 
 
-def _settled_finish(code, number, read):
+def _settled_finish(code, number, read, recheck_dot=False):
     finishes = (cards.printing(code, number) or {}).get("finishes", ())
-    return len(finishes) == 1 or (read["foil"] and "foil" in finishes)
+    if read.get("foil_conflict") or (read["foil"] and read.get("nonfoil")):
+        return False
+    if read["foil"]:
+        return len({"foil", "etched"}.intersection(finishes)) == 1
+    if read.get("nonfoil"):
+        return "nonfoil" in finishes and (not recheck_dot or len(finishes) == 1)
+    return len(finishes) == 1
 
 
-def complete(answer):
-    """Use a second frame when a collector field or the physical finish can still be read."""
+def _fully_identified(answer, recheck_dot=False):
     read = answer["read"]
     editions = _editions(answer)
     if len(editions) != 1 or len(read["sets"]) != 1 or len(read["numbers"]) != 1:
@@ -37,7 +44,12 @@ def complete(answer):
     code, number = next(iter(editions))
     if code != read["sets"][0].lower() or number != read["numbers"][0]:
         return False
-    return _settled_finish(code, number, read)
+    return _settled_finish(code, number, read, recheck_dot)
+
+
+def complete(answer):
+    """Recheck an OCR dot on the alternate frame if the card could be premium."""
+    return _fully_identified(answer, recheck_dot=True)
 
 
 def _quality(result):
@@ -47,7 +59,7 @@ def _quality(result):
     visual = answer.get("visual", {})
     reference = len(editions) == 1 and any(p["how"] == scan.REFERENCE_MATCH for p in answer["proposals"])
     reference_finish = reference and _settled_finish(*next(iter(editions)), read)
-    return (complete(answer), reference_finish, bool(len(editions) == 1 and read["sets"] and read["numbers"]),
+    return (_fully_identified(answer), reference_finish, bool(len(editions) == 1 and read["sets"] and read["numbers"]),
             reference, bool(editions and read["sets"]), len(editions) == 1, bool(editions),
             bool(read["name_exact"]), visual.get("confidence") == "strong", bool(visual.get("names")),
             bool(read["name"]), bool(answer["proposals"]),
@@ -146,6 +158,41 @@ def _disputed(answer, other):
     return review
 
 
+def _combine_footer(answer, other):
+    """Use complementary literal fields only when both observations identify the same card."""
+    observations = (answer, other)
+    reads = [a["read"] for a in observations]
+    if not reads[0]["name_exact"] or any(a.get("collector_conflict") for a in observations):
+        return None
+    name = reads[0]["name"]
+    for a, r in zip(observations, reads):
+        if r["name"] not in (None, name) or _names(a) - {name}:
+            return None
+        if r["sets"] and r["numbers"] and _editions(a):
+            return None  # this observation already read its own title and collector details
+        if not r["name_exact"]:
+            # A footer with no title must independently identify the same name.
+            # A lone number (or a weak illustration) could belong to the next card.
+            literal_names = {p["canonical_name"] for p in a["proposals"] if p["how"] == "number"}
+            if not r["sets"] or not r["numbers"] or literal_names != {name}:
+                return None
+    sets = {code.lower() for r in reads for code in r["sets"]}
+    numbers = {number for r in reads for number in r["numbers"]}
+    if len(sets) != 1 or len(numbers) != 1:
+        return None
+    code, number = sets.pop(), numbers.pop()
+    fields = {"set": code, "number": number}
+    registry = scan_set_model.catalogue()
+    paper = scan_printing_review.paper_for(name)
+    read = dict(answer["read"], sets=[code.upper()], numbers=[number])
+    choices = [scan._proposal(p, name, "name and number", read) for key, p in paper.items()
+               if scan_printing_review._matches_footer(key, fields, registry)]
+    if not choices:
+        return None
+    combined = dict(answer, read=read, proposals=choices, message=scan._message(read, name, choices))
+    return scan_capture_printing.check_reprints(combined)
+
+
 def choose(primary, alternate):
     """Keep the chosen frame's OCR and geometry together. Conflicting frames require a human choice."""
     literal = _literal_frame(primary, alternate)
@@ -153,24 +200,21 @@ def choose(primary, alternate):
     lines, answer = better
     other = alternate[1] if better is primary else primary[1]
     reads = answer["read"], other["read"]
+    names = _names(answer)
+    compatible = (len(names) == 1 and names == _names(other)
+                  and not any(a.get("collector_conflict") for a in (answer, other))
+                  and all((not r["name"] or r["name"] in names) and len(r["sets"]) <= 1 and len(r["numbers"]) <= 1
+                          for r in reads))
     if literal is None and _conflict(answer, other):
         answer = _disputed(answer, other)
+        compatible = False
+    elif literal is None and (combined := _combine_footer(answer, other)):
+        answer = combined
+        compatible = True
     answer = dict(answer, selected_frame="primary" if better is primary else "alternate")
 
     # A stronger edition match cannot settle marks that the camera read inconsistently.
-    languages = {r["language"] for r in reads if r["language"]}
-    language_conflict = len(languages) > 1 or any(r.get("language_conflict") for r in reads)
-    foil_conflict = any(r.get("foil_conflict") for r in reads)
-    if language_conflict or foil_conflict:
-        answer["read"] = dict(answer["read"])
-        answer["proposals"] = [dict(p) for p in answer["proposals"]]
-        if language_conflict:
-            answer["read"].update(language="", language_conflict=True)
-            for p in answer["proposals"]:
-                p["language"] = ""
-        if foil_conflict:
-            answer["read"].update(foil=False, foil_conflict=True)
-            for p in answer["proposals"]:
-                printing = cards.printing(p["set"], p["collector_number"]) or {}
-                p["finish"] = scan._finish(printing, False)
-    return lines, answer
+    marks = scan.merged_finish_marks(*reads)
+    if marks["foil_conflict"] or compatible:
+        answer = scan.apply_finish_marks(answer, marks)
+    return lines, scan.merge_language(answer, *reads, compatible=compatible)

@@ -1,4 +1,4 @@
-/* Capture on tap, or detect a settled card against a calibrated background.
+/* Detect a settled card in the camera guide and wait for that copy to leave.
  * Cropped stills go through the same one-photo review flow in capture order. */
 "use strict";
 
@@ -169,11 +169,15 @@ function colLivePatchVisible(frame, captured) {
 
 /** At motion resolution, intersecting lines in the scene can outline a steep
  * trapezoid. An upright card held near the guide has similar opposite sides. */
-function colLiveCardCorners(frame, guideCorners) {
+function colLiveCardCorners(frame, guideCorners, allowOuterBorder = false) {
   // The preview includes a narrow margin outside the motion sample. A partly
   // clipped corner is usable when most of the measured perimeter still has a
   // consistent inside/outside contrast in the motion pixels themselves.
-  const verified = guideCorners && colOutlineHasBorder(frame, COL_LIVE_WIDTH, COL_LIVE_HEIGHT, guideCorners);
+  // The wider preview already verified this rim on both sides. At the very
+  // edge of the motion guide its outside pixels are unavailable to recheck.
+  const outer = allowOuterBorder && guideCorners?.some(([x,y]) =>
+    x < 3 || x >= COL_LIVE_WIDTH-3 || y < 3 || y >= COL_LIVE_HEIGHT-3);
+  const verified = guideCorners && (outer || colOutlineHasBorder(frame, COL_LIVE_WIDTH, COL_LIVE_HEIGHT, guideCorners));
   const corners = verified ? guideCorners : colOutlineCorners(frame, COL_LIVE_WIDTH, COL_LIVE_HEIGHT);
   if (!corners) return null;
   const sides = corners.map(([x, y], i) => {
@@ -183,8 +187,58 @@ function colLiveCardCorners(frame, guideCorners) {
   return sides.every((length, i) => length >= .64 * sides[(i + 2) % 4]) ? corners : null;
 }
 
+/** The play surface must still be visible around a weakly outlined foreground
+ * object. A new scene can yield a rectangular patch in the difference image. */
+function colLiveChangedCard(frame, empty) {
+  let border = 0, unchanged = 0;
+  const change = frame.map((pixel, i) => {
+    const delta = Math.abs(pixel - empty[i]);
+    const x = i % COL_LIVE_WIDTH, y = Math.floor(i / COL_LIVE_WIDTH);
+    if (x < 2 || x >= COL_LIVE_WIDTH - 2 || y < 2 || y >= COL_LIVE_HEIGHT - 2) {
+      border++;
+      if (delta <= 16) unchanged++;
+    }
+    return Math.min(255, 3 * delta);
+  });
+  return unchanged >= .8 * border && colLiveCardCorners(change);
+}
+
+/** A physical copy can tilt or clip before it leaves a plain play surface.
+ * Blocks with printed detail next to blocks of exposed mat are still occupied. */
+function colLiveMayBeOccupied(frame) {
+  let plain = 0, printed = 0;
+  for (let top = 0; top < COL_LIVE_HEIGHT; top += 8) for (let left = 0; left < COL_LIVE_WIDTH; left += 8) {
+    let low = 255, high = 0, across = 0, down = 0;
+    for (let y = top + 1; y < top + 8; y++) for (let x = left + 1; x < left + 8; x++) {
+      const i = y * COL_LIVE_WIDTH + x, v = frame[i];
+      low = Math.min(low, v); high = Math.max(high, v);
+      if (Math.abs(v - frame[i - 1]) > 18) across++;
+      if (Math.abs(v - frame[i - COL_LIVE_WIDTH]) > 18) down++;
+    }
+    if (high - low < 18) plain++;
+    if (across >= 3 && down >= 3) printed++;
+  }
+  return plain >= 6 && printed >= 3;
+}
+
+function colLiveInGuide(corners) {
+  // An object beyond the guide on all four corners cannot be framed for OCR.
+  if (corners.every(([x, y]) => x < 0 || y < 0 || x >= COL_LIVE_WIDTH || y >= COL_LIVE_HEIGHT)) return false;
+  // Compare the average directions of the horizontal and vertical sides.
+  // A rotation preserves right angles. A strong shear can line up four edges
+  // in a scene while compressing the collector text.
+  const [a, b, c, d] = corners;
+  const wx = b[0] - a[0] + c[0] - d[0], wy = b[1] - a[1] + c[1] - d[1];
+  const hx = d[0] - a[0] + c[0] - b[0], hy = d[1] - a[1] + c[1] - b[1];
+  const doubleWidth = Math.hypot(wx, wy);
+  // Below half the guide width, a four-edge patch in the mat resembles a
+  // distant card and the camera gets little detail for the title or footer.
+  return doubleWidth >= COL_LIVE_WIDTH && Math.abs(wx * hx + wy * hy) <= .30 * doubleWidth * Math.hypot(hx, hy);
+}
+
 class ColScanLiveDetector {
-  reset(emptyLuma = null) {
+  reset(emptyLuma = null, outlineFirst = emptyLuma == null) {
+    this.outlineFirst = outlineFirst;
     this.empty = emptyLuma?.slice();
     this.atBackground = Boolean(emptyLuma);
     this.latched = false;
@@ -193,7 +247,7 @@ class ColScanLiveDetector {
   }
 
   interrupt() {
-    this.clearSince = this.surfaceSince = this.anchor = null;
+    this.clearSince = this.surfaceSince = this.anchor = this.emptyCandidate = null;
     this.surfaceSamples = this.surfaceOutlines = 0;
     this.anchorCorners = this.anchorTiles = this.anchorGuideCorners = undefined;
     this.outlineSettling = false;
@@ -212,14 +266,29 @@ class ColScanLiveDetector {
       && !(this.capturedPatch && colLivePatchVisible(frame, this.capturedPatch));
   }
 
+  learnSurface(frame, now) {
+    const tiles = colLiveTiles(frame);
+    const difference = this.emptyCandidate && colLiveDifference(tiles, this.emptyCandidate);
+    if (!difference || difference.mean > 5 || difference.fraction > .1) {
+      this.emptyCandidate = tiles;
+      this.surfaceSince = now;
+      this.surfaceSamples = 0;
+    }
+    if (++this.surfaceSamples >= 3 && now - this.surfaceSince >= 160) {
+      this.empty = frame.slice();
+      this.atBackground = true;
+      this.interrupt();
+    }
+  }
+
   settle(frame, now, corners, tiles, guideCorners) {
     const movement = this.anchor && colLiveDifference(frame, this.anchor);
     const rawSteady = movement && movement.mean <= 6 && movement.fraction <= .12;
     let matches = rawSteady;
     if (this.anchor && (this.clearedScene || !rawSteady)) {
-      corners ??= colLiveCardCorners(frame, guideCorners);
+      corners ??= colLiveCardCorners(frame, guideCorners, this.outlineFirst);
       if (corners && this.anchorCorners === undefined)
-        this.anchorCorners = colLiveCardCorners(this.anchor, this.anchorGuideCorners);
+        this.anchorCorners = colLiveCardCorners(this.anchor, this.anchorGuideCorners, this.outlineFirst);
       if (corners && this.anchorCorners) {
         // A low-resolution corner can jump between the rim and printed panel.
         // Three matching corners and one nearby corner still locate the card.
@@ -254,11 +323,9 @@ class ColScanLiveDetector {
   }
 
   advance(frame, now, observeGuide) {
-    // A rotated guide can show a stationary card or a patterned mat. The collector
-    // confirms the actual empty working surface before automatic capture resumes.
-    if (!this.empty) return "calibrate";
-    const background = colLiveDifference(frame, this.empty);
-    const empty = background.fraction <= 0.10 && background.mean < 10;
+    if (!this.empty && !this.outlineFirst) return "calibrate"; // Older manually calibrated recordings.
+    const background = this.empty && colLiveDifference(frame, this.empty);
+    const empty = Boolean(background && background.fraction <= 0.10 && background.mean < 10);
     this.atBackground = empty;
     const plain = !empty && colLivePlainFrame(frame);
     // Live supplies a lazy measurement so the preview and the motion decision
@@ -274,9 +341,12 @@ class ColScanLiveDetector {
         this.clearSince = null;
         // A handheld camera may point at a different textured surface between
         // cards. Only a positively outlined card can complete this kind of swap.
-        if (!this.previousCardMayHaveLeft(frame)) this.surfaceSince = null;
+        const lostGeometry = this.outlineFirst && !this.empty && !this.capturedScene;
+        if ((!lostGeometry && !this.previousCardMayHaveLeft(frame)) ||
+            (this.outlineFirst && colLiveMayBeOccupied(frame))) this.surfaceSince = null;
         else {
-          const outlined = Boolean(colLiveCardCorners(frame, measureGuide()));
+          const seen = colLiveCardCorners(frame, measureGuide(), this.outlineFirst);
+          const outlined = seen && (!this.outlineFirst || colLiveInGuide(seen));
           if (this.surfaceSince === null) {
             this.surfaceSince = now;
             this.surfaceSamples = this.surfaceOutlines = 0;
@@ -293,9 +363,9 @@ class ColScanLiveDetector {
           }
         }
       }
+      if (!this.latched && this.outlineFirst && !this.empty) this.empty = frame.slice();
       return this.latched ? "clear" : "waiting";
     }
-    const detail = colLiveDetail(frame);
     if (this.clearedScene) {
       // One frame of the original mat can pass through a moving guide.
       // Restore ordinary capture only after the calibrated surface stays in view.
@@ -303,15 +373,31 @@ class ColScanLiveDetector {
       else if (this.clearSince === null) this.clearSince = now;
       else if (now - this.clearSince >= 80) this.clearedScene = null;
     }
-    if (empty || background.fraction < 0.20 || detail < 2.5 || plain) {
+    if (empty || (background && background.fraction < .20) || plain || (!this.outlineFirst && colLiveDetail(frame) < 2.5)) {
       this.anchor = null;
+      if (plain && !this.empty) this.learnSurface(frame, now);
       return "waiting";
     }
     const guideCorners = measureGuide();
+    if (this.outlineFirst) {
+      corners = colLiveCardCorners(frame, guideCorners, true);
+      if (!corners && this.empty && !this.clearedScene) {
+        // A low-contrast rim can disappear on patterned mats. Check the shape
+        // of the *changed pixels* against the stationary learned surface.
+        corners = colLiveChangedCard(frame, this.empty);
+      }
+      if (!corners || !colLiveInGuide(corners)) {
+        this.anchor = null;
+        if (!this.empty && !corners && !colLiveMayBeOccupied(frame)) this.learnSurface(frame, now);
+        else this.emptyCandidate = this.surfaceSince = null;
+        return corners ? "align" : "waiting";
+      }
+      this.emptyCandidate = this.surfaceSince = null;
+    }
     if (this.clearedScene) {
       tiles = colLiveTiles(frame);
       if (!colLiveOtherScene(tiles, this.clearedScene) ||
-          !(corners = colLiveCardCorners(frame, guideCorners))) {
+          !(corners ??= colLiveCardCorners(frame, guideCorners))) {
         this.anchor = null;
         return "waiting";
       }
@@ -407,9 +493,9 @@ function colLiveConsiderFrame(session, video, crop, motion) {
 }
 
 /** toBlob snapshots both canvases before the next presentation may reuse them. */
-function encodePresentation(session) {
+function encodePresentation(session, includeAlternate) {
   const best = colScanEncodeCanvas(session.still).catch(() => null);
-  const alternate = session.second ? colScanEncodeCanvas(session.alternateStill).catch(() => null) : null;
+  const alternate = includeAlternate && session.second ? colScanEncodeCanvas(session.alternateStill).catch(() => null) : null;
   session.best = session.second = null;
   return {best, alternate};
 }
@@ -420,13 +506,14 @@ function colLiveRelease(stream) {
 
 /** The page owns each accepted still. Keep permission requests, streams and callbacks local to this sheet. */
 function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, captureError, interrupted, submit, onStart, onChange, onCapture, onBatchStopped, feedback, audit,
-  scanMode, retry = null, borrowed = null, captureText = "Capture card"}) {
+  scanMode, getStackFinish, recordingOwner = isCurrent, retry = null, retrySource, borrowed = null, acquireCamera, captureText = "Capture card"}) {
   const start = el("button", {type: "button", class: audit ? "btn btn-primary" : "btn", text: "Start live camera"});
   const end = el("button", {type: "button", class: "btn col-scan-stop", hidden: true, text: "Stop camera"});
   const footer = retry === "footer";
   const shutter = el("button", {type: "button", class: "btn btn-primary col-scan-shutter", hidden: true,
     text: captureText});
-  const autoCapture = el("button", {type: "button", class: "btn col-scan-auto", text: "Start auto-capture", hidden: true});
+  const manual = el("input", {type: "checkbox", class: "col-scan-manual"});
+  const manualOption = el("label", {class: "check", hidden: true}, manual, " Show manual capture button");
   const camera = el("select", {}, el("option", {value: "", text: "Automatic camera"}));
   const picker = el("label", {class: "field", hidden: true}, el("span", {text: "Camera"}), camera);
   const cardPosition = el("select", {}, el("option", {value: "auto", text: "Fit camera frame"}),
@@ -447,26 +534,26 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   const settings = el("button", {type: "button", class: "btn col-scan-camera-settings",
     text: "Settings", "aria-label": "Camera settings", "aria-expanded": "false"});
   const back = el("button", {type: "button", class: "btn col-scan-settings-back", text: "Back to camera", hidden: true});
-  const settingsPanel = el("div", {class: "col-scan-camera-preferences"}, back, placement, picker, positionField);
-  const controls = el("div", {class: "actions col-scan-camera-controls"}, shutter, autoCapture, settings, end);
-  const cameraView = el("div", {class: "col-scan-camera-view"}, status, previewSlot, controls);
-  const root = el("section", {class: "col-scan-live", "aria-label": "Live camera"},
+  const settingsPanel = el("div", {class: "col-scan-camera-preferences"}, back, placement, picker, positionField, manualOption);
+  const {cameraView, modeSlot, targetSlot, tray, ambient} = colScanCameraChrome(retry, status, previewSlot, shutter, settings, end);
+  const root = el("section", {class: "col-scan-live" + (retry ? "" : " col-scan-main-camera"), "aria-label": "Live camera"},
     start, cameraView, settingsPanel);
   const devices = navigator.mediaDevices;
   let run = null, presentation = 0;
-  const here = () => root.isConnected && !document.hidden && isCurrent();
+  const attached = () => root.isConnected && !document.hidden;
+  const here = () => attached() && isCurrent();
   const current = session => run === session && here();
-  const debug = retry ? null : colScanDebug({current: here, onStart() {
+  const debug = retry ? null : colScanDebug({current: here, ownerCurrent: () => attached() && recordingOwner(), onStart() {
     closeSettings();
     debug.event("session", {mode: scanMode, pageRevision: PAGE_WEB_REVISION,
       serverRevision: state.status?.build?.web_revision, runningCommit: state.status?.build?.running_commit});
     if (run) debug.event("camera", {instruction, state: status.dataset.state, queue: run.queue.length,
       auto: Boolean(run.detector), ...cameraInfo(run)});
     const d = run?.detector, now = performance.now();
-    if (d) debug.motion("snapshot", {luma: luma64(d.empty), anchor: luma64(d.anchor), latched: d.latched,
+    if (d) debug.motion("snapshot", {autoStart: true, luma: luma64(d.empty), anchor: luma64(d.anchor), latched: d.latched,
       samples: d.samples, stableAge: d.anchor ? now - d.stableSince : undefined,
       capturedScene: luma64(d.capturedScene) ?? null, clearedScene: luma64(d.clearedScene),
-      capturedPatch: luma64(d.capturedPatch),
+      capturedPatch: luma64(d.capturedPatch), emptyCandidate: luma64(d.emptyCandidate),
       anchorGuideCorners: d.anchor ? d.anchorGuideCorners : undefined,
       surfaceAge: d.surfaceSince == null ? undefined : now - d.surfaceSince, outlineSettling: d.outlineSettling,
       surfaceSamples: d.surfaceSince == null ? undefined : d.surfaceSamples,
@@ -475,9 +562,10 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     else debug.motion("off");
     if (!run) begin();
   }, onChange(phase) {
-    const label = phase === "recording" ? "Recording…" : phase === "ready" ? "Recording ready" : "Settings";
-    settings.textContent = label;
-    settings.setAttribute("aria-label", "Camera settings" + (phase === "idle" ? "" : phase === "ready" ? " · recording ready" : " · recording"));
+    const label = {recording: "Recording…", finishing: "Finishing recording…", ready: "Recording ready", idle: "Settings"}[phase];
+    if (phase === "idle") delete settings.dataset.diagnostic;
+    else settings.dataset.diagnostic = phase;
+    settings.setAttribute("aria-label", "Camera settings" + (phase === "idle" ? "" : " · " + label));
   }});
   if (debug) settingsPanel.append(debug.element);
   function luma64(frame) {
@@ -489,7 +577,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       frameRate: camera.frameRate, facingMode: camera.facingMode, focusMode: camera.focusMode};
   }
   function sampleGuide(session, crop, state, outlineInput) {
-    if (!debug?.active || debug.source) return;
+    if (!debug?.active) return;
     debug.sample({background: session.detector?.atBackground === true, state,
       crop, videoWidth: session.w, videoHeight: session.h, outline: session.outline?.visible || null}, () => {
       const canvas = session.debugCanvas ||= document.createElement("canvas");
@@ -509,7 +597,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   }
   let instruction = "";
   function say(words = instruction, state = (words === instruction ? status.dataset.state : "")) {
-    if (debug?.active && !debug.source && (words !== instruction || state !== status.dataset.state))
+    if (debug?.active && (words !== instruction || state !== status.dataset.state))
       debug.event("instruction", {words, state});
     instruction = words;
     if (status.dataset.state !== state) status.dataset.state = state || "";
@@ -517,8 +605,6 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     const progress = count && !retry && !run.draining ? " 1 processing" + (count > 1 ? ` · ${count - 1} queued.` : ".") : "";
     if (status.textContent !== words + progress) status.textContent = words + progress;
   }
-  const manualHint = "Manual capture. Tap Capture card, or clear the guide to start auto-capture.";
-  const autoHint = "Auto-capture is on. Hold one card still in the outline.";
   const unsupported = window.isSecureContext === false
     ? "Live camera needs HTTPS or localhost. You can still take a photo."
     : !devices?.getUserMedia ? "Live camera is unavailable in this browser. You can still take a photo." : "";
@@ -535,7 +621,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     try {
       session.outlineCanvas ||= document.createElement("canvas");
       let input;
-      const observe = debug?.active && !debug.source ? (luma, width, height, corners, region) => {
+      const observe = debug?.active ? (luma, width, height, corners, region) => {
         input = {luma, width, height, corners, region};
       } : null;
       const quad = session.detector?.atBackground ? null : colOutlineFrame(session.outlineCanvas, video, crop, observe);
@@ -564,9 +650,12 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   }
 
   function releaseCamera(session) {
+    feedback.closeLatest?.();
     closeSettings(false);
+    if (ambient) ambient.width = 0;
     session.track?.removeEventListener("ended", session.ended);
-    if (!session.usingBorrowed) colLiveRelease(session.stream);
+    if (session.lease) session.lease.release();
+    else if (!session.usingBorrowed) colLiveRelease(session.stream);
     session.stream = null;
     if (session.frameCallback != null) video.cancelVideoFrameCallback?.(session.frameCallback);
     video.srcObject = null;
@@ -577,8 +666,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     if (session.outlineCanvas) session.outlineCanvas.width = 0;
     session.best = session.second = null;
     snap.hidden = true;
-    end.hidden = shutter.hidden = preview.hidden = autoCapture.hidden = picker.hidden = true;
-    placement.hidden = positionField.hidden = true;
+    end.hidden = shutter.hidden = preview.hidden = picker.hidden = true;
+    placement.hidden = positionField.hidden = manualOption.hidden = true;
   }
 
   function closeSettings(focus = true) {
@@ -618,25 +707,17 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     document.removeEventListener("visibilitychange", session.visibility);
     releaseCamera(session);
     const remaining = session.queue.map(item => item.label);
+    const finishes = session.queue.map(item => item.stackFinish);
     for (const item of session.queue) item.cancelEncoding();
     session.queue.length = 0;
     start.hidden = false; camera.disabled = false;
     if (remaining.length) {
-      interrupted(remaining);
+      interrupted(remaining, finishes);
       say(reason + " Interrupted captures need checking.");
     } else say(reason);
     onChange?.();
     if (here() && !remaining.length && finished?.()) return;
     if (restoreFocus && here()) start.focus();
-  }
-
-  function setAutoCapture(session, detector, now) {
-    if (debug?.active) debug.motion(detector ? "reset" : "off", detector ? {luma: luma64(detector.empty)} : {}, now);
-    session.detector = detector;
-    session.detectionState = null;
-    session.signalReady = Boolean(detector);
-    session.best = session.second = null;
-    autoCapture.textContent = !detector ? "Start auto-capture" : detector.empty ? "Stop auto-capture" : "Use empty guide";
   }
 
   function geometry(session, now) {
@@ -647,7 +728,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       clearOutline(session);
       session.w = w; session.h = h;
       session.crop = footer ? colScanFooterCrop(w, h) : colScanLiveCrop(w, h, sideways);
-      if (debug?.active && !debug.source) debug.event("camera-geometry", cameraInfo(session));
+      if (debug?.active) debug.event("camera-geometry", cameraInfo(session));
       placement.textContent = footer ? "Bring the bottom of the card close enough to fill the guide. Keep the text left to right and move back slightly if it blurs."
         : sideways ? "Fill the guide with the top of the card pointing left."
         : "Fill the guide with the card upright.";
@@ -657,11 +738,21 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       const c = session.crop;
       // On short phones the preview can crop empty space outside the guide.
       preview.style.setProperty("--col-live-view-height", String(Math.min(1, c.height / h + .08)));
+      preview.style.setProperty("--col-live-view-width", String(Math.min(1, c.width / w + .05)));
+      if (ambient) { ambient.width = 32; ambient.height = Math.max(1, Math.round(32 * h / w)); }
       guide.style.left = (100 * c.x / w) + "%"; guide.style.top = (100 * c.y / h) + "%";
       guide.style.width = (100 * c.width / w) + "%"; guide.style.height = (100 * c.height / h) + "%";
       if (session.detector) {
+        // Rotation invalidates the old background. A card already counted
+        // before the turn still has to leave before it can count again.
+        const held = session.detector.latched || session.waitForRemoval;
         session.detector.reset();
-        setAutoCapture(session, session.detector, now);
+        if (debug?.active) debug.motion("reset", {autoStart: true}, now);
+        if (held) interruptDetector(session, "latch");
+        session.waitForRemoval = false;
+        session.signalReady = true;
+        session.detectionState = null;
+        session.best = session.second = null;
       }
     }
     return session.crop;
@@ -753,22 +844,22 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         if (!ownsRead()) continue;
         if (best || alternate) {
           try {
-            const result = await submit(best || alternate, ownsRead, label, best ? alternate : null);
+            const result = await submit(best || alternate, ownsRead, label, best ? alternate : null, item.stackFinish);
             if (result === "failed" && ownsRead()) {
               debug?.error(label, {stage: "submit", message: "The read did not complete."});
-              interrupted([label]);
+              interrupted([label], [item.stackFinish]);
             }
           } catch (error) {
             // A reader can fail after staging its result. The owner checks whether
             // this presentation already settled before adding a review entry.
             if (ownsRead()) {
               debug?.error(label, {stage: "submit", message: error?.message});
-              interrupted([label]);
+              interrupted([label], [item.stackFinish]);
             }
           }
         } else {
           debug?.error(label, {stage: "encode", message: "Both camera images failed to encode."});
-          captureError(label, "The camera image could not be encoded. Identify this card or scan it again.");
+          captureError(label, "The camera image could not be encoded. Identify this card or scan it again.", item.stackFinish);
         }
         if (!ownsRead()) continue;
         session.queue.shift();
@@ -789,8 +880,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     if (debug?.active) debug.capture(label, {method, videoWidth: video.videoWidth, videoHeight: video.videoHeight,
       crop: session.crop, outline: session.outline?.visible, imageWidth: session.still.width, imageHeight: session.still.height,
       primaryQuality: session.best?.score, alternateQuality: session.second?.score, queuedAhead: session.queue.length});
-    const {best, alternate} = encodePresentation(session);
-    const item = {label, bytes: COL_SCAN_IMAGE_CHARS * (alternate ? 2 : 1), reviewBytes: COL_SCAN_IMAGE_CHARS};
+    const {best, alternate} = encodePresentation(session, !retry);
+    const item = {label, stackFinish: getStackFinish?.(), bytes: COL_SCAN_IMAGE_CHARS * (alternate ? 2 : 1), reviewBytes: COL_SCAN_IMAGE_CHARS};
     item.images = new Promise(resolve => {
       item.cancelEncoding = () => resolve([]);
       Promise.all([best, alternate]).then(images => {
@@ -824,15 +915,15 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     if (!session.playing || session.draining) return;
     if (session.track.readyState === "ended") { session.ended(); return; }
     camera.disabled = session.reading;
-    if (!back.hidden) return;
+    if (!back.hidden || feedback.latestToggle?.getAttribute("aria-expanded") === "true") return;
     if (!frameReady(session)) {
       // A stalled or muted stream cannot prove that the card was removed.
       interruptDetector(session);
       session.detectionState = null;
       clearOutline(session);
       guide.dataset.state = "waiting";
-      focusStop(autoCapture, shutter);
-      autoCapture.disabled = shutter.disabled = true;
+      focusStop(shutter);
+      shutter.disabled = true;
       say("Waiting for a camera image. If it stays blank, restart the camera or take a photo.");
       return;
     }
@@ -846,15 +937,17 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       if (!fresh) {
         guide.dataset.state = "waiting";
         shutter.disabled = true;
-        if (session.detector && !session.detector.empty) autoCapture.disabled = true;
         say("Waiting for a new camera frame. If the preview stays frozen, restart the camera.");
         return;
       }
     }
     if (fresh) { session.lastFrame = stamp; session.lastFrameAt = now; }
-    autoCapture.disabled = !session.detector && !canScan();
     try {
       const crop = geometry(session, now);
+      if (ambient && fresh && (session.ambientAt == null || now - session.ambientAt >= 250)) {
+        session.ambientAt = now;
+        ambient.getContext("2d")?.drawImage(video, 0, 0, ambient.width, ambient.height);
+      }
       const wait = captureWait(session);
       shutter.disabled = Boolean(wait) || now - session.lastCapture < 350;
       let frame, outlineRead = false, observation;
@@ -867,11 +960,15 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         frame = colLiveSample(session.sample, video, crop);
         session.detectionState = session.detector.advance(frame, now, observeGuide);
         session.debugInterrupted = false;
-        if (debug?.active && !debug.source) debug.motion("frame", {luma: luma64(frame),
+        if (debug?.active) debug.motion("frame", {luma: luma64(frame),
           state: session.detectionState, guideCorners: observation?.guideCorners}, now);
       }
-      const label = session.detector?.latched ? "Capture next card" : captureText;
+      const label = !retry && session.detector?.latched ? "Capture next card" : captureText;
       if (shutter.textContent !== label) shutter.textContent = label;
+      const stalled = session.detector?.latched && now - session.lastCapture >= 2000;
+      const hideShutter = !retry && !manual.checked && !stalled;
+      if (hideShutter && !shutter.hidden) focusStop(shutter);
+      shutter.hidden = hideShutter;
       if (wait) {
         if (!session.detector?.latched) interruptDetector(session);
         if (session.detector) session.signalReady = true;
@@ -886,11 +983,10 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         observeGuide();
         sampleGuide(session, crop, session.detectionState || "manual", observation?.input);
       }
-      if (!session.detector) {
+      if (footer) {
         if (!shutter.disabled) {
           guide.dataset.state = "waiting";
-          say(retry ? (footer ? "When the text is sharp, tap " + captureText + "." : "Tap Capture card to retry this copy.")
-            : session.outline?.visible ? "Card detected. Tap Capture card." : manualHint);
+          say("When the text is sharp, tap " + captureText + ".");
         }
         return;
       }
@@ -904,13 +1000,14 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       const ready = state === "waiting" && !shutter.disabled;
       guide.dataset.state = ready ? "ready" : state === "clear" ? "captured" : state;
       if (ready) snap.hidden = true;
-      say(state === "clear" ? (performance.now() - session.lastCapture < 2000
-        ? "Move the card out."
-        : "Move the card out. Already swapped? Tap Capture next card.")
-        : state === "calibrate" ? "Guide changed. Clear the guide over your play surface, then tap Use empty guide to resume auto-capture."
-        : state === "steady" ? "Hold still for auto-capture."
-          : ready ? "Ready for the next card."
-            : "Guide clear. Getting ready for the next card.", guide.dataset.state);
+      let hint = "Guide clear. Getting ready for the next card.";
+      if (state === "clear") {
+        hint = retry ? "Move the previous card out, then present the copy to retry."
+          : now - session.lastCapture < 2000 ? "Move the card out." : "Move card out, or capture next.";
+      } else if (state === "align") hint = "Line up the card’s edges with the guide.";
+      else if (state === "steady") hint = "Hold still for auto-capture.";
+      else if (ready) hint = session.lastCapture === -Infinity ? "Hold a card still in the guide." : "Ready for the next card.";
+      say(hint, guide.dataset.state);
       if (session.signalReady && ready) {
         session.signalReady = false;
         feedback.ready?.();
@@ -931,16 +1028,17 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     } catch (_) { /* Browsers can grant video while withholding device enumeration. */ }
   }
 
-  async function begin() {
+  async function begin(waitForRemoval = false) {
     if (run || !here()) return;
     if (unsupported || !canScan()) {
       debug?.stop(unsupported || captureWaitReason?.(0, 0) || "The scanner is busy. Finish the current review first.");
       return;
     }
     const session = {playing: false, reading: false, lastCapture: -Infinity, queue: [], sample: document.createElement("canvas"),
-      still: document.createElement("canvas"), outline: footer ? null : new ColScanOutline(), stream: null};
+      still: document.createElement("canvas"), outline: footer ? null : new ColScanOutline(), stream: null,
+      detector: footer ? null : new ColScanLiveDetector(),
+      waitForRemoval: waitForRemoval || (retry === "card" && Boolean(borrowed?.stream) && borrowed.heldSource !== retrySource)};
     run = session;
-    setAutoCapture(session, null);
     session.sample.width = COL_LIVE_WIDTH; session.sample.height = COL_LIVE_HEIGHT;
     session.leave = () => { if (run === session) stop("Camera stopped."); };
     session.visibility = () => { if (document.hidden) session.leave(); };
@@ -957,14 +1055,18 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     session.timer = setInterval(() => tick(session), 90);
     feedback.unlock(); onChange?.();
     try {
+      if (!current(session)) { if (run === session) stop(); return; }
       const selection = camera.value ? {deviceId: {exact: camera.value}} : {facingMode: {ideal: "environment"}};
       // Preserve collector text on a 4K webcam or phone. The detector samples only a tiny guide.
       const loan = borrowed?.stream;
       session.usingBorrowed = Boolean(loan);
-      const stream = loan || await devices.getUserMedia({audio: false, video: {...selection,
-        width: {ideal: 3840}, height: {ideal: 2160}, frameRate: {ideal: 15}, focusMode: {ideal: "continuous"}}});
+      const constraints = {audio: false, video: {...selection,
+        width: {ideal: 3840}, height: {ideal: 2160}, frameRate: {ideal: 15}, focusMode: {ideal: "continuous"}}};
+      if (!loan && acquireCamera) session.lease = acquireCamera(devices, constraints);
+      const stream = loan || await (session.lease?.promise || devices.getUserMedia(constraints));
       if (!current(session)) {
-        if (!loan) colLiveRelease(stream);
+        if (session.lease) session.lease.release();
+        else if (!loan) colLiveRelease(stream);
         if (run === session) stop();
         return;
       }
@@ -976,9 +1078,11 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       await video.play();
       if (!current(session)) { if (run === session) stop(); return; }
       session.playing = true;
+      say(footer ? "Line up the collector text." : "Hold a card still in the guide.", "waiting");
       session.lastFrameAt = performance.now();
       watchFrames(session);
-      shutter.hidden = false; autoCapture.hidden = Boolean(retry); autoCapture.disabled = shutter.disabled = true;
+      shutter.hidden = !retry && !manual.checked;
+      manualOption.hidden = Boolean(retry); shutter.disabled = true;
       tick(session);
       onStart?.(); showDevices(session);
       const body = root.closest(".sheet-body");
@@ -994,21 +1098,28 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     }
   }
 
-  start.addEventListener("click", begin);
+  start.addEventListener("click", () => begin());
   end.addEventListener("click", () => {
     finishCamera("Camera stopped.", onBatchStopped);
     if (borrowed) { borrowed.stop(); borrowed = null; }
   });
-  camera.addEventListener("change", () => { if (run && !run.reading && !run.pause && here()) { stop(); begin(); } });
+  camera.addEventListener("change", () => {
+    if (!run || run.reading || run.pause || !here()) return;
+    const held = Boolean(run.detector?.latched);
+    stop();
+    begin(held);
+  });
   cardPosition.addEventListener("change", () => { if (run) tick(run); });
+  manual.addEventListener("change", () => { if (run) tick(run); });
   shutter.addEventListener("click", () => {
-    if (!run || run.draining || !here() || !frameReady(run) || captureWait(run)
+    if (!run || run.draining || shutter.hidden || !back.hidden || feedback.latestToggle?.getAttribute("aria-expanded") === "true"
+        || !here() || !frameReady(run) || captureWait(run)
         || performance.now() - run.lastCapture < 350 || performance.now() - run.lastFrameAt > 1200) return;
     try {
       const crop = geometry(run);
       colLiveKeepStill(run.still, video, crop);
       run.best = run.second = null;
-      if (run.detector?.empty) {
+      if (run.detector) {
         let capturedScene, capturedPatch;
         try {
           const frame = colLiveSample(run.sample, video, crop);
@@ -1022,26 +1133,9 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       capture(run, "manual");
     } catch (_) { stop("The video frame couldn't be read. Restart the camera or take a photo."); }
   });
-  autoCapture.addEventListener("click", () => {
-    if (retry || !run || run.pause || !here() || !frameReady(run)) return;
-    if (run.detector?.empty) {
-      setAutoCapture(run, null);
-      tick(run);
-      return;
-    }
-    if (performance.now() - run.lastFrameAt > 1200 || (!run.detector && !canScan())) return;
-    try {
-      const crop = geometry(run);
-      if (!crop) return;
-      const detector = new ColScanLiveDetector();
-      detector.reset(colLiveSample(run.sample, video, crop));
-      setAutoCapture(run, detector);
-      say(autoHint);
-    } catch (_) { stop("The video frame couldn't be read. Restart the camera or take a photo."); }
-  });
   if (unsupported) { start.disabled = true; say(unsupported); }
   /** Let the active read finish, then park later captures while the collector checks one copy. */
-  function pauseForRetry(ownerCurrent) {
+  function pauseForRetry(ownerCurrent, borrowCamera = true) {
     const session = run;
     if (!session) return null;
     if (!session.stream && !session.queue.length) { stop(); return null; }
@@ -1049,10 +1143,10 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       function resume() {
         if (run !== session || session.pause !== pause) return;
         session.pause = null;
-        // The retry card can still fill the old guide. Wait for it to be removed.
+        // A retry can put another copy in the guide. Reviewing the batch alone preserves its last observed state.
         if (session.detector) {
-          interruptDetector(session, "latch"); session.signalReady = true;
-          session.detectionState = "clear";
+          interruptDetector(session, borrowCamera ? "latch" : "interrupt"); session.signalReady = true;
+          session.detectionState = session.detector.latched ? "clear" : null;
         }
         // Returning from review can immediately open a retry for that copy. Allow the
         // replacement pause to take ownership before resuming the rest of the queue.
@@ -1065,7 +1159,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       const pause = {current: ownerCurrent, cancel() { resume(); resolve(null); }, ready() {
         if (!session.reading) {
           resolve({get stream() { return run === session && session.track?.readyState === "live" ? session.stream : null; },
-            position: cardPosition.value, resume,
+            position: cardPosition.value, heldSource: session.detector?.latched ? "Live card " + presentation : null, resume,
             stop() {
               if (run !== session || !session.stream) return;
               // The retry may hand the hardware to the phone's camera app. Keep
@@ -1082,7 +1176,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     });
   }
 
-  return {element: root, previewSlot, settingsPanel, debug, start: begin, stop, closeSettings, withdraw, pauseForRetry, finishQueued() {
+  return {element: root, previewSlot, modeSlot, targetSlot, tray, settingsPanel, debug, start: begin, stop, closeSettings, withdraw, pauseForRetry,
+    finish: finished => finishCamera("Camera stopped.", finished), finishQueued() {
     if (!run?.queue.length || !here()) return false;
     finishCamera("Camera stopped.");
     return true;
@@ -1091,91 +1186,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       const queue = run?.queue;
       return queue?.length ? queue.length - Number(queue[0].label === lastSettled) : 0;
     },
+    get holdingCard() { return Boolean(run?.detector?.latched); },
     get canReview() { return Boolean(run?.playing && !run.draining); },
     get active() { return Boolean(run); }, get draining() { return Boolean(run?.draining); }};
-}
-
-function colScanCloseupPrompt(evidence) {
-  const {set, number} = evidence || {};
-  if (number && !set) return {title: "Rescan set code", subject: "set code", capture: "Capture set text",
-    instruction: "Frame just the set code. Deck Lab already has collector number #" + number + "."};
-  if (set && !number) return {title: "Rescan collector number", subject: "collector number", capture: "Capture collector number",
-    instruction: "Frame just the collector number. Deck Lab already has the set code " + set.toUpperCase() + "."};
-  return {title: "Rescan set and collector number", subject: "set code and collector number", capture: "Capture collector text",
-    instruction: "Frame the set code and collector number together."};
-}
-
-/** Acquire one replacement image. The parent retains the counted copy until it accepts that image. */
-async function colScanRetryPhoto(ctx, {footer, name, source, evidence, current, borrowed}) {
-  const owner = () => colScanHere(ctx) && !ctx.auditReview && location.hash === ctx.route && current();
-  if (!ctx.audit || ctx.retryCaptureOpen || ctx.grid?.running || !owner() || !colScanVisible(ctx)) return null;
-  ctx.retryCaptureOpen = true;
-  try {
-    return await new Promise(resolve => {
-      let live, encoding = false;
-      const prompt = footer ? colScanCloseupPrompt(evidence) : null;
-      const sheet = colOpenSheet(prompt?.title || "Rescan whole card", {
-        wide: true, onClose: photo => {
-          ctx.retryCaptureSheet = null;
-          live.stop();
-          resolve(owner() ? photo || null : null);
-        }
-      });
-      ctx.retryCaptureSheet = sheet;
-      sheet.dialog.classList.add("card-scan-sheet");
-      const here = () => owner() && !document.hidden && !sheet.closed &&
-        [...document.querySelectorAll("dialog[open]")].at(-1) === sheet.dialog;
-      const label = footer ? "Collector close-up" : "Card retry";
-      const captureLabel = [source, label].filter(Boolean).join(" · ");
-      const message = el("p", {class: "sub", role: "status"});
-      const file = el("input", {type: "file", accept: "image/*", capture: "environment", class: "col-file col-scan-photo"});
-      function capture() {
-        message.className = "sub";
-        message.textContent = captureLabel + " captured.";
-        ctx.feedback.capture(captureLabel);
-      }
-      function failed(reason) {
-        message.className = "box box-warn";
-        message.textContent = reason;
-        ctx.feedback.result("failed", captureLabel + " · " + reason, captureLabel);
-      }
-      live = colScanLive({isCurrent: here, canScan: () => here() && !encoding, canCapture: () => here() && !encoding,
-        captureError: () => failed("The camera image could not be read. Capture this copy again or take a photo."),
-        interrupted: () => { message.textContent = "Capture interrupted. Try this copy again."; },
-        feedback: {unlock: ctx.feedback.unlock, detected: ctx.feedback.detected, capture},
-        submit: (photo, valid) => { if (here() && valid()) sheet.close(photo); },
-        retry: footer ? "footer" : "card", borrowed, captureText: prompt?.capture});
-      const fileLabel = footer ? "Take a close-up photo of the " + prompt.subject : "Take a new photo of the whole card";
-      file.addEventListener("click", () => {
-        if (!here()) return;
-        ctx.feedback.unlock();
-        // Hand the hardware to the phone's native camera when that input opens it.
-        live.stop();
-        borrowed?.stop();
-      });
-      file.addEventListener("change", async () => {
-        const picked = file.files?.[0];
-        if (!picked || !here() || encoding) return;
-        encoding = true; file.disabled = true;
-        capture();
-        try {
-          const photo = await colScanShrink(picked);
-          if (here()) sheet.close(photo);
-        } catch (error) {
-          if (here()) failed(error.message || "This photo couldn't be read. Try this copy again.");
-        } finally {
-          encoding = false; file.disabled = false; file.value = ""; live.refresh();
-        }
-      });
-      sheet.body.append(el("p", {text: [source, name].filter(Boolean).join(" · ") || "Retry this copy"}),
-        el("p", {text: footer ? prompt.instruction + " Keep the text upright and in focus."
-          + (evidence?.set ? "" : " If the card has only a set symbol, cancel the retry and choose its printing in the audit.")
-          : "Frame the whole card with the name and collector details in focus."}),
-        live.element, el("label", {class: "field col-file-field"}, el("span", {text: fileLabel}), file), message);
-      sheetActions(sheet, [{text: "Cancel retry", value: "cancel", onclick: () => sheet.close()}]);
-      if (borrowed?.stream) live.start();
-    });
-  } finally {
-    ctx.retryCaptureOpen = false;
-  }
 }

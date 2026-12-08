@@ -198,11 +198,25 @@ def read_card(path, ocr, cut_lines, review_choices=None):
         return lines, answer
 
     def best_read(original, enlarged):
-        if not _quality(original[1])[0] and _has_complementary_evidence(original[1], enlarged[1]):
+        whole, crop = original[1], enlarged[1]
+        if not _quality(whole)[0] and _has_complementary_evidence(whole, crop):
             title = next(line for line in original[0] if line.strip())
             lines = cut_lines([title, *enlarged[0]])
-            return lines, scan.propose(lines)
-        return max((original, enlarged), key=lambda result: _quality(result[1]))
+            answer = scan.propose(lines)
+        else:
+            lines, answer = max((original, enlarged), key=lambda result: _quality(result[1]))
+        first, second = whole["read"], crop["read"]
+        marks = scan.merged_finish_marks(first, second)
+        # Transfer a physical mark between crops only on the same literal set
+        # line. A dispute still invalidates both treatments on this photograph.
+        same_footer = (len(first["sets"]) == 1 and first["sets"] == second["sets"]
+                       and not (first["numbers"] and second["numbers"] and first["numbers"] != second["numbers"])
+                       and not (first["name_direct"] and second["name_direct"] and first["name"] != second["name"]))
+        if marks["foil_conflict"] or same_footer:
+            answer = scan.apply_finish_marks(answer, marks)
+        if same_footer:
+            answer = scan.merge_language(answer, first, second)
+        return lines, answer
 
     def with_title(result):
         lines, answer = result
@@ -212,7 +226,9 @@ def read_card(path, ocr, cut_lines, review_choices=None):
         if title:
             reread = interpret([*title, *lines])
             if reread[1]["read"]["name_exact"]:
-                return reread
+                marks = scan.merged_finish_marks(answer["read"], reread[1]["read"])
+                titled = scan.merge_language(reread[1], answer["read"], reread[1]["read"])
+                return reread[0], scan.apply_finish_marks(titled, marks)
         return result
 
     native_engines = scan.platform_engines() if ocr is scan.ocr else ()

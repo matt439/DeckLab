@@ -77,6 +77,41 @@ class ScanReplayTests(tce.CollectionEditTestCase):
             self.assertEqual(scan_replay.main([str(self.path)]), 1)
         self.assertIn("python -m decklab.lib.cards update", err.getvalue())
 
+    def test_replays_every_submitted_card_in_order_and_can_select_one(self):
+        self.recording.update(version=2, captures=[
+            {"source": "Live card 1", "error": {"stage": "encode"}},
+            {"source": "Live card 2", "photo": frames.PHOTO, "alternate_photo": frames.ALTERNATE},
+            {"source": "Live card 3", "images_omitted": True, "outcome": {"status": "review"}},
+            {"source": "Invalid upload", "photo": "not base64"},
+            {"source": "Live card 4", "photo": frames.ALTERNATE},
+        ], samples=[{"ms": 700, "photo": frames.PHOTO}])
+        self.path.write_text(json.dumps(self.recording), encoding="utf-8")
+        with mock.patch.object(cs, "recognize_capture", wraps=cs.recognize_capture) as recognize:
+            with redirect_stdout(StringIO()) as output:
+                self.assertEqual(scan_replay.main([str(self.path)]), 0)
+            batch = json.loads(output.getvalue())["captures"]
+            self.assertEqual([item["recorded"]["source"] for item in batch],
+                             [item["source"] for item in self.recording["captures"]])
+            self.assertIsNone(batch[0]["input"])
+            self.assertEqual(batch[0]["recorded"]["error"], {"stage": "encode"})
+            self.assertEqual(batch[1]["replay"]["read"]["name"], "Llanowar Elves")
+            self.assertIsNone(batch[2]["replay"])
+            self.assertIn("image limit", batch[2]["message"])
+            self.assertEqual(batch[2]["recorded"]["outcome"], {"status": "review"})
+            self.assertIn("base64", batch[3]["message"])
+            self.assertEqual(batch[4]["replay"]["read"]["name"], "Llanowar Elves")
+            self.assertEqual(recognize.call_count, 2)
+            self.assertEqual(recognize.call_args_list[0].args[:2], (cs._photo(frames.PHOTO), cs._photo(frames.ALTERNATE)))
+            self.assertEqual(recognize.call_args_list[1].args[:2], (cs._photo(frames.ALTERNATE), None))
+            with redirect_stdout(StringIO()) as output:
+                self.assertEqual(scan_replay.main([str(self.path), "--capture", "3"]), 0)
+            self.assertIn("image limit", json.loads(output.getvalue())["message"])
+            self.assertEqual(recognize.call_count, 2)
+            with redirect_stderr(StringIO()) as err:
+                self.assertEqual(scan_replay.main([str(self.path), "--capture", "6"]), 1)
+            self.assertIn("5 captures", err.getvalue())
+            self.assertEqual(scan_replay.replay(self.recording, sample=1)["recorded"], {})
+
     def test_timeline_survives_when_neither_camera_nor_ocr_received_an_image(self):
         self.recording["events"] = [{"ms": 420, "message": "No fresh frame"}]
         self.recording["captures"].append({"error": {"stage": "encode"}})
@@ -86,8 +121,22 @@ class ScanReplayTests(tce.CollectionEditTestCase):
         self.assertEqual(report["events"], self.recording["events"])
         self.assertEqual(report["recorded"]["error"]["stage"], "encode")
 
+    def test_stack_recording_does_not_attribute_a_later_guide_photo_to_its_only_capture(self):
+        self.recording.update(version=2, events=[{"ms": 2100, "type": "camera-geometry"}],
+                              captures=[{"source": "Live card 1", "error": {"stage": "encode"}}],
+                              samples=[{"ms": 3000, "photo": frames.PHOTO}])
+        with mock.patch.object(cs, "recognize_capture", wraps=cs.recognize_capture) as recognize:
+            result = scan_replay.replay(self.recording)
+            self.assertIsNone(result["replay"])
+            self.assertEqual(result["recorded"]["source"], "Live card 1")
+            self.assertEqual(result["events"], self.recording["events"])
+            recognize.assert_not_called()
+            sample = scan_replay.replay(self.recording, sample=1)
+            self.assertEqual(sample["recorded"], {})
+            self.assertEqual(sample["replay"]["read"]["name"], "Llanowar Elves")
+
     def test_rejects_unknown_versions_and_invalid_photos(self):
-        self.path.write_text(json.dumps(self.recording | {"version": 2}), encoding="utf-8")
+        self.path.write_text(json.dumps(self.recording | {"version": 3}), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "version 1"):
             scan_replay.load_recording(self.path)
         self.recording["captures"].append({"photo": "not base64"})

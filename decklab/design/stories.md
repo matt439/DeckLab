@@ -262,8 +262,6 @@ As a newer player reading a card, I want its official rulings under its rules te
 - Given a card with no rulings, when it is open, then nothing extra shows.
 - Given card data without the rulings file, when a card is open, then the viewer says rulings aren't available yet.
 
-The **Scan** tab offers deck box and storage section checks. Collectors can also choose **Add new copies** to start an acquisition. The intake preview shows the increase to each existing printing and asks the collector to confirm the physical copies are additional. [Scan and audit guide](../README.md#scan-to-audit-a-deck-or-storage-section)
-
 Decided (Matt, 2026-10-27): added from the comparison with ManaBox and Dragon Shield. Rulings are Scryfall's, not explanations (E4-S07 stays not wanted).
 
 Evidence:
@@ -3264,7 +3262,7 @@ As a person adding a stack of new cards, I want to scan them with my phone's cam
 - Given already-cropped scanner files, selecting up to 100 together lets the player review one physical card per file.
 - Given a successful scan import, then the player sees the saved physical copies per hour including time spent reviewing the batch.
 
-The **Scan** tab offers deck box and storage section checks. Collectors can also choose **Add new copies** to start an acquisition. The intake preview shows the increase to each existing printing and asks the collector to confirm the physical copies are additional. [Scan and audit guide](../README.md#scan-to-audit-a-deck-or-storage-section)
+The **Scan** tab opens the camera in **Add** for collectors. Choosing **Audit** pauses capture until the player picks a deck box and deck section, or a storage section. An audit-only profile starts with that picker. Each target keeps its own batch while the player switches modes. The intake preview shows the increase to each existing printing and asks the collector to confirm the physical copies are additional. [Scan and audit guide](../README.md#scan-to-audit-a-deck-or-storage-section)
 
 Decided (Matt, 2026-10-27): added from the comparison with ManaBox, Dragon Shield and Delver Lens. Scanning in ManaBox and importing (E7-S02) remains the route until this is built.
 
@@ -3291,7 +3289,7 @@ The optional local illustration model recovers names for intake and physical aud
 
 Gap: Real household phone and webcam capture, printed card and token photos on those devices, reflection through sleeves and binder pockets, and end-to-end physical throughput await a hands-on check.
 
-Next slice: try 10–20 real photos per household phone, including old cards, foils, sleeves and tokens. Run the [100-card comparison](scanning-spike.md#compare-cards-per-hour) with the physical stack and check exact printing, finish and quantity against the saved copies.
+In the next household trial, aim for fewer than 10% of live storage scans to need a first-pass check. Use the numbered correction or retry on the camera feed and record the stack for replay. Try 10–20 real photos per phone, including old cards, foils, sleeves and tokens. Run the [100-card comparison](scanning-spike.md#compare-cards-per-hour) and check exact printing, finish and quantity against the physical copies.
 
 **E7-S33** · Matt · should · S · built
 
@@ -3691,8 +3689,6 @@ As a player pulling cards from the 4-row storage box, I want each storage copy t
 - Given a collection row, when a location is set (such as row 2, section G-K, or a binder), then it is saved with the row.
 - Given the packing plan, when it lists a card to pull from storage, then its location shows beside it.
 - Given cards put back from a deck, when the put-back steps show, then each card's location shows too.
-
-The **Scan** tab offers deck box and storage section checks. Collectors can also choose **Add new copies** to start an acquisition. The intake preview shows the increase to each existing printing and asks the collector to confirm the physical copies are additional. [Scan and audit guide](../README.md#scan-to-audit-a-deck-or-storage-section)
 
 Decided (Matt, 2026-10-27): added from the comparison with ManaBox's card locations. It pairs with E8-S19 (how full the box is).
 

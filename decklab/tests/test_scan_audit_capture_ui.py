@@ -320,16 +320,20 @@ class AuditCaptureTests(unittest.TestCase):
           apiWrite = async () => answers.shift();
           await start(ctx);
           await frames(card,12); await frames(mat,6); await frames(card,12);
-          const nearCamera = ctx.live.element.querySelector('.col-scan-live-review');
-          assert(nearCamera.textContent.includes('Choose finish · Live card 1'));
+          assert(!ctx.live.element.querySelector('.col-scan-live-review'), 'The earlier finish is not a correction for card 2.');
           assert(ctx.live.element.querySelector('.col-scan-outcome').textContent.includes('Card counted · Live card 2'));
-          nearCamera.click(); await flush();
+          ctx.trayButton.click(); await flush();
+          assert(ctx.cameraReview.panel.textContent.includes('Choose finish'));
+          button(ctx.cameraReview.panel,'Check Live card 1 · Forest').click(); await flush();
           const panel = ctx.cameraReview.panel;
-          assert(ctx.workspace.hidden); assert(panel.textContent.includes('Forest') && panel.textContent.includes('choose its finish'));
+          assert(!ctx.workspace.hidden && ctx.live.element.contains(panel) && !ctx.live.previewSlot.hidden);
+          assert(panel.textContent.includes('Forest') && panel.textContent.includes('choose its finish'));
           assert.equal(hardware.track.stops,0);
           const foilChoice = panel.querySelectorAll('.col-scan-pick').find(b => b.textContent.includes('Foil') && !b.textContent.includes('Non-foil'));
           foilChoice.click(); await flush();
-          assert.equal(ctx.unsure.length,0); assert(!ctx.cameraReview); assert(!ctx.workspace.hidden);
+          assert.equal(ctx.unsure.length,0); assert(ctx.cameraReview.batchPanel);
+          foot(ctx,'camera').click(); await flush();
+          assert(!ctx.cameraReview); assert(!ctx.workspace.hidden);
           assert.equal(hardware.track.stops,0); assert(ctx.live.active);
           same(ctx.pending.map(p=>[p.name,p.quantity,p.finish]),[['Mountain',1,'nonfoil'],['Forest',1,'foil']]);
           await frames(card,15);
@@ -357,11 +361,46 @@ class AuditCaptureTests(unittest.TestCase):
           assert.equal(ctx.unsure.length,2); assert(!ctx.cameraReview && ctx.live.active);
           assert.equal(ctx.pending.length,0);
           assert(!ctx.result.textContent.includes('Forest'));
-          const reviewButton = ctx.live.element.querySelector('.col-scan-live-review');
-          assert(reviewButton.textContent.includes('2 waiting')); reviewButton.click(); await flush();
+          assert(ctx.trayButton.textContent.includes('2 to check')); ctx.trayButton.click(); await flush();
+          button(ctx.cameraReview.panel,'Check Live card 1').click(); await flush();
           const chosen = ctx.cameraReview.entry;
           button(ctx.cameraReview.panel,'Skip this photo').click();
           assert.equal(ctx.unsure.length,1); assert(!ctx.unsure.includes(chosen)); assert(ctx.live.active);
+        """)
+
+    def test_live_retry_replaces_one_copy_without_opening_the_tray_for_intake_or_storage(self):
+        self.run_js("""
+          for (const audit of [false,true]) {
+            navigator.mediaDevices.getUserMedia = async () => trackFixture().stream;
+            const ctx = audit ? openAuditScan({...target,mode:'section'}) : openScanSheet(draw());
+            let requests = 0;
+            apiWrite = async (_path, body) => {
+              assert.equal(Boolean(body.audit), audit);
+              if (++requests === 1) return {ok:true,space:'home',proposals:[]};
+              return {...ELVES,read:{name:'Llanowar Elves',name_exact:true,sets:['FDN'],numbers:['227']},
+                proposals:[{...ELVES.proposals[0],finishes:['nonfoil']}]};
+            };
+            await start(ctx); await frames(card,12);
+            const entry = ctx.unsure[0], capture = ctx.lastCapture;
+            const retry = ctx.live.element.querySelector('.col-scan-retry-feed');
+            assert(retry.getAttribute('aria-label').includes('Live card 1'));
+            colScanRetryPhoto = async (_ctx, options) => {
+              assert(options.borrowed.stream && options.current());
+              assert(!ctx.cameraReview && !ctx.workspace.hidden);
+              assert.equal(options.source, entry.source);
+              return null;
+            };
+            retry.click(); await flush();
+            assert.equal(ctx.unsure[0],entry); assert.equal(requests,1);
+            colScanRetryPhoto = async () => 'replacement';
+            retry.click(); await flush();
+            assert.equal(requests,2);
+            assert(ctx.live.active && !ctx.cameraReview && ctx.lastCapture === capture);
+            assert.equal(ctx.unsure.length,0);
+            same(ctx.pending.map(r=>[r.name,r.quantity]),[['Llanowar Elves',1]]);
+            await frames(card,12); assert.equal(requests,2);
+            ctx.sheet.close();
+          }
         """)
 
     def test_section_missing_fields_are_named_without_counting_an_inferred_set(self):
@@ -741,7 +780,9 @@ class AuditCaptureTests(unittest.TestCase):
           assert.equal(ctx.pending.length, 0);
           ctx.stackFinish.value = 'nonfoil';
           assert.equal(drawScanResult(ctx, forest, 'Live card 2'), 'added');
-          assert.equal(drawScanResult(ctx, {...forest, read:{...read, foil:true}}, 'Live card 3'), 'added');
+          const premium = {...forest, read:{...read, foil:true},
+            proposals:[{...forest.proposals[0],finishes:['nonfoil','foil']}]};
+          assert.equal(drawScanResult(ctx, premium, 'Live card 3'), 'added');
           const other = {...forest.proposals[0], set:'abc', finishes:['etched']};
           assert.equal(drawScanResult(ctx, {read, proposals:[other]}, 'Live card 4'), 'added');
           const chooseEtched = ctx.checkList.querySelectorAll('.col-scan-pick').find(p => p.textContent.includes('Etched'));

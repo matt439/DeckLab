@@ -91,30 +91,53 @@ def refine(photo, answer):
     if not name or len(read["sets"]) > 1 or len(read["numbers"]) > 1:
         return answer
     previous = _literal(read)
-    if len(previous) == 2 and any(p["how"] in ("name and number", "art and number") for p in answer["proposals"]):
-        return answer
+    confirmed = [p for p in answer["proposals"] if p["how"] in ("name and number", "art and number")]
+    finish_only = len(previous) == 2 and bool(confirmed)
+    if finish_only:
+        if len(confirmed) != 1 or any(read.get(k) for k in ("foil", "nonfoil", "foil_conflict", "language_conflict")):
+            return answer
+        printing = cards.printing(confirmed[0]["set"], confirmed[0]["collector_number"]) or {}
+        if len(printing.get("finishes") or ()) < 2:
+            return answer
     paper = scan_printing_review.paper_for(name)
     if not paper:
         return answer
+    registry = scan_set_model.catalogue()
+    if finish_only:
+        key = confirmed[0]["set"], confirmed[0]["collector_number"]
+        if not scan_printing_review._matches_footer(key, previous, registry):
+            return answer
     corners = answer.get("visual", {}).get("corners") or scan_focus.guide_corners(photo)
-    if not corners and not answer.get("visual") and scan_visual.available():
+    if not corners and not finish_only and not answer.get("visual") and scan_visual.available():
         detection = scan_visual.identify(photo)
         corners = (detection or {}).get("corners")
     if not corners:
         return answer
-    registry = scan_set_model.catalogue()
-    evidence = scan_printing_footer.evidence(photo, paper.values(), corners, registry=registry, include_marks=True)
+    evidence = scan_printing_footer.evidence(photo, paper.values(), corners, registry=registry, include_marks=True,
+                                            first_pass_only=finish_only)
     panel = {key: evidence[key] for key in ("set", "number") if key in evidence}
+    if finish_only:
+        # A single greyscale read can resolve the treatment on an otherwise
+        # complete card. A partial, noisy or unrelated footer supplies no mark.
+        if len(panel) != 2 or not any(scan_printing_review._matches_footer(k, panel, registry) for k in paper):
+            return answer
+        if panel == previous:
+            answer = scan.merge_language(answer, read, evidence)
+            if answer["read"].get("language_conflict"):
+                # An inconsistent panel cannot supply a treatment.
+                if evidence.get("foil_conflict"):
+                    return scan.apply_finish_marks(answer, scan.merged_finish_marks(read, evidence))
+                return answer
+            return scan.apply_finish_marks(answer, scan.merged_finish_marks(read, evidence))
+        evidence = panel  # A different known printing can dispute the edition, but cannot supply its finish.
     fields = None if evidence.get("conflict") else _merge(previous, panel, paper, registry)
     languages = {lang for lang in (read["language"], evidence.get("language") if panel else None) if lang}
     language_conflict = read.get("language_conflict") or evidence.get("language_conflict") or len(languages) > 1
-    foil_conflict = read.get("foil_conflict") or evidence.get("foil_conflict")
-    updated = dict(read, foil=bool(not foil_conflict and (read["foil"] or (panel and evidence.get("foil")))),
+    marks = scan.merged_finish_marks(read, evidence if panel else {"foil_conflict": evidence.get("foil_conflict")})
+    updated = dict(read, **marks,
                    language=next(iter(languages), "") if not language_conflict else "")
     if language_conflict:
         updated["language_conflict"] = True
-    if foil_conflict:
-        updated["foil_conflict"] = True
     if fields is None:
         # If the panel itself yielded several incompatible values, none can seed
         # the next close-up or reference check. Keep the known card title.
@@ -124,8 +147,9 @@ def refine(photo, answer):
             elif key in panel:
                 value = panel[key].upper() if key == "set" else panel[key]
                 updated[column] = list(dict.fromkeys([*read[column], value]))
-        return _pending(answer, updated, paper, require_choice=True,
-                        message="Two reads of the collector panel disagree. Check the printing on this copy.")
+        review = _pending(answer, updated, paper, require_choice=True,
+                          message="Two reads of the collector panel disagree. Check the printing on this copy.")
+        return dict(review, collector_conflict=True)
     updated.update(sets=[fields["set"].upper()] if "set" in fields else [],
                    numbers=[fields["number"]] if "number" in fields else [])
     if len(fields) == 2:

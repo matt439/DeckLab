@@ -14,7 +14,12 @@ CAMERA = r"""
   globalThis.performance = { now: () => now };
   globalThis.isSecureContext = window.isSecureContext = true;
   const mat = new Uint8Array(40 * 56).fill(205);
-  const card = Uint8Array.from(mat, (_, i) => (Math.floor(i / 40) + i) % 2 ? 35 : 105);
+  const card = Uint8Array.from(mat, (_, i) => {
+    const x = i % 40, y = Math.floor(i / 40);
+    if (x < 5 || x >= 35 || y < 7 || y >= 49) return 205;
+    if (x < 8 || x >= 32 || y < 10 || y >= 46) return 28;
+    return (x + y) % 2 ? 35 : 105;
+  });
   let image = mat;
   const videos = [], encoded = [];
   globalThis.FileReader = class {
@@ -38,8 +43,11 @@ CAMERA = r"""
         setTransform() {}, drawImage() {}, resetTransform() {},
         getImageData(_, __, w, h) {
           const rgba = new Uint8ClampedArray(w * h * 4);
+          const sceneWidth = image.length === mat.length ? 40 : 100;
+          const sceneHeight = image.length / sceneWidth;
           for (let i = 0; i < w * h; i++) {
-            rgba.fill(image[i % image.length], i * 4, i * 4 + 3);
+            const x = Math.floor(i % w * sceneWidth / w), y = Math.floor(Math.floor(i / w) * sceneHeight / h);
+            rgba.fill(image[y * sceneWidth + x], i * 4, i * 4 + 3);
             rgba[i * 4 + 3] = 255;
           }
           return {data: rgba};
@@ -73,13 +81,15 @@ CAMERA = r"""
     assert(action, 'Missing ' + label);
     action.click();
   }
+  function manualShutter(host) {
+    const option = host.querySelector('.col-scan-manual');
+    option.checked = true; option.fire('change');
+  }
   async function start(ctx) {
     if (!ctx.audit) showBatch(ctx);
     clickText(ctx.sheet.body, 'Start live camera');
     await flush();
-    await frames(mat, 3);
-    clickText(ctx.sheet.body, 'Start auto-capture');
-    await frames(mat, 6);
+    await frames(mat, 9);
   }
 """
 
@@ -89,7 +99,23 @@ class CollectionLiveCaptureTests(unittest.TestCase):
     def run_js(self, scenario):
         scan_ui.CollectionScanUiTests.run_js(self, CAMERA + scenario)
 
-    def test_manual_preview_outlines_a_moving_card_and_signals_each_presentation_once(self):
+    def test_camera_opens_on_a_card_and_counts_it_once_without_a_control_tap(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          apiWrite = async () => ELVES;
+          image = card;
+          clickText(ctx.sheet.body, 'Start live camera'); await flush();
+          await frames(card, 18);
+          assert.equal(ctx.pending[0].quantity, 1);
+          assert(!button(ctx.live.element, 'Start auto-capture'));
+          assert(!button(ctx.live.element, 'Stop auto-capture'));
+          await frames(mat, 14); await frames(card, 8);
+          assert.equal(ctx.pending[0].quantity, 2, 'A second identical copy after removal is a new presentation');
+          clickText(ctx.live.element, 'Stop camera');
+          assert.equal(hardware.track.stops, 1);
+        """)
+
+    def test_live_preview_outlines_a_moving_card_and_signals_each_presentation_once(self):
         self.run_js(r"""
           const width=100, height=140;
           function sample(offset) {
@@ -112,9 +138,8 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           const outline=live.element.querySelector('.col-scan-detected-outline');
           const poly=outline.querySelector('polygon'), points=()=>poly.getAttribute('points');
           await frames(mat,3); assert(outline.getAttribute('hidden') !== null);
-          await frames(sample(0),6);
-          assert(outline.getAttribute('hidden') === null); assert.equal(signals,1); assert.equal(count,0);
-          assert(live.element.querySelector('.col-scan-live-status').textContent.includes('Card detected.'));
+          await frames(sample(0),8);
+          assert(outline.getAttribute('hidden') === null); assert.equal(signals,1); assert.equal(count,1);
           const first=points().split(' ').map(pair=>pair.split(',').map(Number));
           assert.equal(first.length,4);
           // The source video is sideways: moving right in the upright sample moves up on screen.
@@ -125,8 +150,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           await frames(mat,2); await frames(sample(10),3); assert.equal(signals,1,'Brief glare');
           await frames(mat,8); assert(outline.getAttribute('hidden') !== null);
           await frames(sample(0),4); assert.equal(signals,2);
-          clickText(live.element,'Capture card'); await flush();
-          assert.equal(outline.dataset.state,'captured'); assert.equal(count,1);
+          assert.equal(count,1, 'The first read is still in flight');
           await frames(mat,8); await frames(sample(10),4);
           const latest=points();
           finishRead(); await flush(); assert.equal(points(),latest);
@@ -232,7 +256,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert(popup.classList.contains('card-scan-sheet'));
           assert.match(popup.textContent, /Frame just the set code\. Deck Lab already has collector number #227/);
           assert.match(popup.textContent, /Take a close-up photo of the set code/);
-          assert(!button(popup,'Capture set text').disabled && button(popup,'Start auto-capture').hidden);
+          assert(!button(popup,'Capture set text').disabled && !button(popup,'Start auto-capture'));
           assert.equal(devices, 1); assert.equal(ctx.pending[0].quantity, 2);
           clickText(popup, 'Capture set text'); await frames(card,8);
           same(calls,['card','retry'], 'keep the remaining card parked until the retry settles');
@@ -265,7 +289,8 @@ class CollectionLiveCaptureTests(unittest.TestCase):
             callback(now, {presentedFrames: ++frameNumber});
             await frames(scene, 1);
           }
-          await deliver(mat); assert.equal(ready, 1);
+          for (let i = 0; i < 9; i++) await deliver(mat);
+          assert.equal(ready, 1);
           await deliver(card); await frames(card, 20);
           assert.equal(encoded.length, 0, 'Timer ticks and currentTime cannot count a frozen frame');
           assert(ctx.live.element.textContent.includes('Waiting for a new camera frame'));
@@ -361,7 +386,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
             feedback:{unlock(){}, capture(){}},
             submit:(best,current,source,alternate)=>results.push([best,alternate,source])});
           document.body.append(live.element); await live.start();
-          await frames(mat,2); clickText(live.element,'Start auto-capture');
+          await frames(mat,9);
           for (const detail of [20,180,80]) { contrast=detail; await frames(card,1); }
           same(results,[['Yg==','Yw==','Live card 1']]);
           await frames(mat,4);
@@ -389,8 +414,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           const status = live.element.querySelector('.col-scan-live-status');
           const snap = live.element.querySelector('.col-scan-live-snap');
           document.body.append(live.element);
-          await live.start(); await frames(mat,2); clickText(live.element,'Start auto-capture');
-          await frames(mat,1); assert.equal(ready,1);
+          await live.start(); await frames(mat,9); assert.equal(ready,1);
           await frames(card,3); assert.equal(copies,1);
           await frames(mat,2);
           assert.equal(ready,1,'Clearing the guide early cannot bypass the double-tap guard');
@@ -417,7 +441,8 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           const status = ctx.live.element.querySelector('.col-scan-live-status');
           const preview = ctx.live.element.querySelector('.col-scan-camera-preview');
           const view = [...ctx.live.element.querySelector('.col-scan-camera-view').children];
-          assert(view.indexOf(status) >= 0 && view.indexOf(status) < view.indexOf(preview));
+          assert(ctx.live.tray.contains(status) && ctx.live.tray.contains(ctx.feedback.indicators));
+          assert(view.indexOf(preview) >= 0 && view.indexOf(preview) < view.indexOf(ctx.live.tray));
           assert(status.textContent.includes('Move the card out'));
           await frames(plain, 3);
           await frames(card, 8);
@@ -432,18 +457,20 @@ class CollectionLiveCaptureTests(unittest.TestCase):
     def test_capture_next_card_can_recover_when_the_original_background_never_returns(self):
         self.run_js(r"""
           const ctx = openScanSheet(draw());
-          const second = Uint8Array.from(card, pixel => 200 - pixel);
+          const second = Uint8Array.from(card, pixel => pixel + 4);
           apiWrite = async () => ELVES;
           await start(ctx);
           await frames(card, 8);
           await frames(second, 10);
           assert.equal(encoded.length, 1, 'A changing view alone must not trigger another capture');
           const next = button(ctx.live.element, 'Capture next card');
-          assert(next && !next.disabled);
+          assert(next.hidden, 'Auto-capture gives the card time to leave the guide');
+          await frames(second, 12);
+          assert(!next.hidden && !next.disabled);
           next.click(); next.click();
           await frames(second, 12);
           assert.equal(encoded.length, 2, 'One deliberate capture, despite double tap and the held card');
-          assert(!button(ctx.live.element, 'Stop auto-capture').disabled);
+          assert(!button(ctx.live.element, 'Stop auto-capture'));
           await frames(mat, 4); await frames(card, 8);
           assert.equal(ctx.pending[0].quantity, 3, 'Automatic capture is still active');
         """)
@@ -511,6 +538,28 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert.equal(hardware.track.stops,1); assert.equal(ctx.pending[0].quantity,1);
         """)
 
+    def test_whole_card_retry_waits_for_a_different_held_copy_to_leave_then_captures_once(self):
+        self.run_js("""
+          as('matt', MAY.admin);
+          const ctx = openAuditScan({title:'Audit', space:'home', mode:'deck', current:()=>true, finish(){}});
+          const forest = {ok:true, space:'home', read:{name:'Forest',name_exact:true,sets:['FDN'],numbers:['1']},
+            proposals:[proposal('Forest','fdn','1','name and number',{finishes:['nonfoil']})]};
+          const replies = [{ok:true,space:'home',read:null,proposals:[]}, forest, ELVES];
+          let reads = 0; apiWrite = async () => replies[reads++];
+          await start(ctx); await frames(card, 8); await frames(mat, 8); await frames(card, 8);
+          assert.equal(reads, 2); assert.equal(ctx.unsure[0].source, 'Live card 1');
+          const retry = retryAuditPhoto(ctx,ctx.unsure[0],false);
+          await frames(card, 18);
+          assert.equal(reads, 2, 'The second card still in view cannot replace the first scan');
+          assert.equal(document.querySelectorAll('dialog[open]').length, 2);
+          await frames(mat, 14); await frames(card, 9);
+          await retry; await frames(card, 15);
+          assert.equal(reads, 3, 'The retry counts once and the parent waits for that card to leave');
+          assert.equal(ctx.unsure.length,0);
+          assert.deepEqual(ctx.pending.map(p=>[p.name,p.quantity]), [['Forest',1],['Llanowar Elves',1]]);
+          assert.equal(hardware.track.stops,0);
+        """)
+
     def test_guide_uses_the_long_axis_and_turns_the_left_title_edge_upright_for_recognition(self):
         self.run_js(r"""
           for (const [width, height] of [[1920,1080], [1080,1920], [640,480]]) {
@@ -544,7 +593,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert.equal(transform, null);
         """)
 
-    def test_upright_override_updates_the_guide_and_releases_its_previous_calibration(self):
+    def test_upright_override_updates_the_guide_and_automatically_reads_the_next_card(self):
         self.run_js(r"""
           const ctx = openScanSheet(draw());
           let reads = 0;
@@ -555,11 +604,9 @@ class CollectionLiveCaptureTests(unittest.TestCase):
             label => label.textContent.includes('Card position')).querySelector('select');
           position.value = 'upright'; position.fire('change');
           assert(ctx.live.element.textContent.includes('Fill the guide with the card upright'));
+          await frames(mat, 9);
+          assert.equal(reads, 0);
           await frames(card, 12);
-          assert.equal(reads, 0, 'The previous empty area no longer matches the new guide');
-          assert(!button(ctx.live.element, 'Use empty guide').disabled);
-          clickText(ctx.live.element, 'Capture card');
-          await frames(card, 5);
           assert.equal(reads, 1);
           const crop = colScanLiveCrop(1280,720,false);
           same(encoded[0], ['image/jpeg',crop.width,crop.height]);
@@ -611,7 +658,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert(ctx.checkList.textContent.includes('Live card 3'));
           const crop = colScanLiveCrop(1280, 720);
           same(encoded, Array(3).fill(['image/jpeg', crop.height, crop.width]));
-          const stop = button(ctx.sheet.body, 'Stop camera');
+          const stop = ctx.live.element.querySelector('[aria-label="Stop camera"]');
           stop.focus(); stop.click();
           assert(document.activeElement === ctx.checks, 'Stop opens the waiting physical copy for review');
           assert(!ctx.captureIntro.hidden && !ctx.photoField.hidden && !ctx.grid.element.hidden && !ctx.setLookup.hidden);
@@ -658,7 +705,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           const [entry] = ctx.unsure;
           assert.equal(ctx.unsure.length, 1); assert.equal(entry.source, 'Live card 1');
           assert.equal(ctx.reviewPhotos.get(entry).photo, bodies[0].photo);
-          assert.match(ctx.feedback.outcome.textContent, /Scanner busy.*Open Review to retry the saved photo/);
+          assert.match(ctx.feedback.outcome.textContent, /Scanner busy.*Identify card or Retry scan/);
         """)
 
     def test_live_connection_failure_retries_saved_bytes_once_without_recapturing(self):
@@ -686,7 +733,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert.equal(ctx.pending[0].quantity, 1);
           assert.equal(ctx.unsure.length, 1);
           assert.equal(ctx.unsure[0].source, 'Live card 2');
-          assert.match(ctx.feedback.outcome.textContent, /Recognition timed out.*Open Review to retry the saved photo/);
+          assert.match(ctx.feedback.outcome.textContent, /Recognition timed out.*Identify card or Retry scan/);
           assert.equal(ctx.reviewPhotos.get(ctx.unsure[0]).photo, calls[2].photo);
           same(retries, [{status:0, attempt:2, delayMs:1000}, {status:504, attempt:2, delayMs:1000}]);
         """)
@@ -736,17 +783,18 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert.equal(hardware.track.stops, 1);
         """)
 
-    def test_manual_shutter_captures_without_calibration_and_rejects_a_double_tap(self):
+    def test_optional_shutter_rejects_a_double_tap_and_auto_capture_stays_active(self):
         self.run_js(r"""
           const ctx = openScanSheet(draw());
           apiWrite = async () => ELVES;
-          showBatch(ctx);
-          clickText(ctx.sheet.body, 'Start live camera');
-          await frames(card, 4);
+          await start(ctx);
           const shutter = button(ctx.live.element, 'Capture card');
+          assert(shutter.hidden && !ctx.live.element.querySelector('.col-scan-manual').checked);
+          assert(!button(ctx.sheet.body, 'Start auto-capture') && !button(ctx.sheet.body, 'Stop auto-capture'));
+          shutter.click(); await frames(card, 1);
+          manualShutter(ctx.live.element);
           assert(!shutter.hidden && !shutter.disabled);
-          assert.equal(encoded.length, 0, 'Starting the preview waits for an explicit capture choice');
-          assert(ctx.live.element.textContent.includes('Manual capture.'));
+          assert.equal(encoded.length, 0, 'One frame has not yet settled');
           shutter.click(); shutter.click();
           const snap = ctx.live.element.querySelector('.col-scan-live-snap');
           assert(!snap.hidden); assert(ctx.feedback.indicators.textContent.includes('Live card 1 captured'));
@@ -754,21 +802,10 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           await frames(card, 7);
           assert(snap.hidden);
           assert.equal(ctx.pending[0].quantity, 1);
-          await frames(mat, 3);
-          clickText(ctx.sheet.body, 'Start auto-capture');
-          assert(ctx.live.element.textContent.includes('Auto-capture is on.'));
-          await frames(card, 1);
-          shutter.click();
-          assert(!snap.hidden); assert(ctx.feedback.indicators.textContent.includes('Live card 2 captured'));
-          await frames(card, 10);
-          assert.equal(ctx.pending[0].quantity, 2, 'Auto capture cannot count the manually captured card again');
-          assert(!shutter.disabled && shutter.textContent === 'Capture next card');
-          clickText(ctx.sheet.body, 'Stop auto-capture');
           await frames(mat, 4);
-          await frames(card, 6);
-          assert.equal(encoded.length, 2, 'Returning to manual leaves a steady card waiting for a tap');
-          assert(!shutter.disabled && ctx.live.active);
-          assert(ctx.live.element.textContent.includes('Manual capture.'));
+          await frames(card, 10);
+          assert.equal(ctx.pending[0].quantity, 2, 'The next copy is automatic with the manual shutter still enabled');
+          assert(ctx.live.active);
         """)
 
     def test_camera_settings_keep_the_current_read_and_pause_new_presentations(self):
@@ -973,42 +1010,32 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           }
         """)
 
-    def test_sensor_rotation_waits_for_the_actual_empty_mat_and_track_end_stops_capture(self):
+    def test_sensor_rotation_rearms_automatically_and_track_end_stops_capture(self):
         self.run_js(r"""
           const ctx = openScanSheet(draw());
           const texturedMat = Uint8Array.from(mat, (_, i) => (Math.floor(i / 40) + i) % 2 ? 100 : 165);
           let seen = 0;
           apiWrite = async () => { seen++; return ELVES; };
           showBatch(ctx);
+          image = texturedMat;
           clickText(ctx.sheet.body, 'Start live camera'); await flush();
-          await frames(texturedMat, 3); clickText(ctx.sheet.body, 'Start auto-capture');
-          await frames(texturedMat, 6);
+          await frames(texturedMat, 12);
+          assert.equal(seen, 0, 'A patterned play surface must never be captured');
+          await frames(card, 12);
+          assert.equal(seen, 1);
           const video = videos.find(node => node.srcObject);
           assert(video);
           video.videoWidth = 720;
           video.videoHeight = 1280;
           video.fire('resize');
           await frames(card, 15);
-          assert.equal(seen, 0, 'A rotated view cannot reuse the old background');
-          assert(ctx.live.element.textContent.includes('Clear the guide over your play surface'));
-          assert(!button(ctx.live.element,'Capture card').disabled);
-          // Passing a blank surface while repositioning the phone must not arm the
-          // detector and cause a photo of the playmat when it comes back into view.
+          assert.equal(seen, 1, 'Rotating with the counted card still in view must not count it again');
+          assert(!button(ctx.live.element,'Use empty guide'));
           await frames(mat, 8);
-          await frames(texturedMat, 8);
-          assert.equal(seen, 0);
-          assert(!ctx.live.element.textContent.includes('Ready for the next card'));
-          const confirm = button(ctx.live.element, 'Use empty guide');
-          await frames(texturedMat, 16, false);
-          assert(confirm.disabled, 'Cannot calibrate against a stalled preview');
-          await frames(texturedMat, 2); assert(!confirm.disabled);
-          confirm.click(); await frames(texturedMat, 8);
-          assert.equal(seen, 0, 'The confirmed empty playmat must never be captured');
-          assert(ctx.live.element.textContent.includes('Ready for the next card'));
+          await frames(texturedMat, 16);
+          assert.equal(seen, 1, 'Returning to a patterned surface after a blank glimpse is not a card');
           await frames(card, 15);
-          assert.equal(seen, 1);
-          await frames(texturedMat, 8); await frames(card, 15);
-          assert.equal(seen, 2, 'Removing the first copy to the same mat rearms the second');
+          assert.equal(seen, 2, 'The new guide accepts the next presentation without an empty-guide button');
           hardware.track.readyState = 'ended';
           hardware.track.fire('ended');
           await frames(mat, 5);
@@ -1025,18 +1052,19 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           apiWrite = async () => { reads++; return ELVES; };
           await start(ctx);
           const video = videos.find(node => node.srcObject);
-          const autoCapture = button(ctx.live.element, 'Stop auto-capture');
-          autoCapture.focus();
+          manualShutter(ctx.live.element);
+          const shutter = button(ctx.live.element, 'Capture card');
+          shutter.focus();
           video.readyState = 1;
           await frames(card, 10);
           assert.equal(reads, 0, 'Metadata alone must not capture a card');
-          assert(autoCapture.disabled && ctx.live.active);
+          assert(shutter.disabled && ctx.live.active);
           assert(document.activeElement === button(ctx.live.element, 'Stop camera'));
           assert(ctx.live.element.textContent.includes('Waiting for a camera image'));
           video.readyState = 4;
           await frames(card, 10);
           assert.equal(reads, 1);
-          assert(!autoCapture.disabled);
+          assert(!shutter.disabled);
         """)
 
     def test_a_muted_track_does_not_rearm_a_card_that_remains_in_view(self):
@@ -1100,9 +1128,15 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           await flush();
           assert.equal(openings, 2);
           assert.equal(hardware.track.stops, 1);
+          await frames(card, 15);
+          assert.equal(encoded.length, 1, 'Switching cameras with the same card in view cannot count it twice');
+          await frames(mat, 14); await frames(card, 10);
+          assert.equal(encoded.length, 2, 'The next card counts after the new camera sees the guide clear');
+          finish(ELVES); await flush();
+          assert.equal(ctx.pending[0].quantity,2);
         """)
 
-    def test_a_chosen_webcam_replaces_the_initial_stream_and_requires_calibration(self):
+    def test_a_chosen_webcam_reads_a_card_already_in_its_view_without_setup(self):
         self.run_js(r"""
           const next = trackFixture(), requested = [];
           hardware.track.getSettings = () => ({deviceId: 'phone'});
@@ -1120,16 +1154,16 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           apiWrite = async () => { reads++; return ELVES; };
           await start(ctx);
           assert.equal(picker.value,'phone');
+          image = card;
           picker.value = 'webcam'; picker.fire('change');
           await frames(card, 10);
           assert.equal(hardware.track.stops, 1);
           assert.equal(requested[1].video.deviceId.exact, 'webcam');
           assert.equal(requested[1].audio, false);
-          assert.equal(reads, 0);
-          await frames(mat, 5);
-          clickText(ctx.sheet.body, 'Start auto-capture');
+          assert.equal(reads, 1, 'The card already in view on the new camera counted');
+          await frames(mat, 12);
           await frames(card, 10);
-          assert.equal(reads, 1);
+          assert.equal(reads, 2);
           document.hidden = true;
           document.fire('visibilitychange');
           assert.equal(next.track.stops, 1);

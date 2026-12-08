@@ -340,7 +340,7 @@ function deckScanPrintingSuggestion(read, printings) {
     if (!matches) return null;
   } else if (!read.sets?.length ||
       !read.numbers?.some(n => n === collector_number || colScanMatchesPrintedDetail(hit, "number", n))) return null;
-  const finish = finishes.length === 1 ? finishes[0] : read.foil && finishes.includes("foil") ? "foil" : "";
+  const finish = colScanObservedFinish(read, finishes);
   return {name: canonical_name || name, printing: {set, collector_number, finish}};
 }
 
@@ -390,7 +390,8 @@ function colScanAssess(ctx, answer, stackFinish) {
       (Boolean(observed) || (textChoices[0].how !== COL_SCAN_REFERENCE_MATCH &&
         (ctx.audit?.mode !== "section" || !answer.read)));
   if (answer.frame_conflict) sure = false;
-  const needsFinish = sure && ctx.audit?.mode === "section" && !textChoices[0]?.finish;
+  const needsFinish = sure && !textChoices[0]?.finish && (ctx.audit?.mode === "section" ||
+    (!ctx.audit && Boolean(textChoices[0]?.finishes?.length)));
   const fromArt = sure ? [] : visualNames.filter(name => !(answer.read?.name_exact && name === answer.read.name))
     .map(name => ({name, how: "illustration"}));
   const textFirst = answer.read?.name_exact || printings.some(colScanStrong);
@@ -437,7 +438,7 @@ function colScanCorrectName(ctx, card, proposal, source, printings, retry = null
         const observed = currentPrinting();
         picked = await pickPrinting(card.name, {title: "Printing of this " + card.name, exact: true, wakeHop: false, collectionPrintings: true,
           initialFilter: colScanFooterFilter(ctx, retry, card.name),
-          preferredFinish: observed?.finish || (retry?.footer?.foil ? "foil" : ""),
+          preferredFinish: observed?.finish || colScanMarkedFinish(retry?.footer),
           current: observed && {set: observed.set, number: observed.collector_number, finish: observed.finish},
           onOpen: sheet => { picker = sheet; colSheets.add(sheet); }});
       } finally {
@@ -628,14 +629,14 @@ function colScanReviewChoices(ctx, printings, instead, choices, unsure, source =
       const recorded = instead && (section && source ?
         ctx.pending.find(row => ctx.storageCaptures?.get(row)?.has(source)) : ctx.last);
       const stackFinish = section ? unsure?.stackFinish ?? ctx.stackFinish?.value : ctx.defaults?.finish;
-      const foil = unsure?.foil || unsure?.footer?.foil ? "foil" : "";
+      const marked = colScanMarkedFinish(unsure) || colScanMarkedFinish(unsure?.footer);
       ctx.picking = true;
       let picker, picked;
       try {
         picked = await pickPrinting(name, {title: "Printings of " + name, exact: true, wakeHop: false, collectionPrintings: true,
           initialFilter: colScanFooterFilter(ctx, unsure, name), allowFinish: eligible,
-          preferredFinish: recorded?.finish || (section ? foil || stackFinish : stackFinish || foil),
-          fallbackFinish: section ? stackFinish : foil,
+          preferredFinish: recorded?.finish || (section ? marked || stackFinish : stackFinish || marked),
+          fallbackFinish: section ? stackFinish : marked,
           onOpen: sheet => { picker = sheet; colSheets.add(sheet); }});
       } finally {
         ctx.picking = false;

@@ -1,4 +1,4 @@
-"""Record a synthetic storage-audit attempt through the live camera controls."""
+"""Record synthetic storage-audit batches through the live camera controls."""
 import unittest
 
 from decklab.tests import test_collection_scan_live_ui as live_ui
@@ -22,14 +22,14 @@ RECORDING = r"""
   const settings = ctx => ctx.live.element.querySelector('.col-scan-camera-settings').click();
   function beginRecording(ctx) {
     settings(ctx);
-    clickText(ctx.live.element, 'Record next scan');
+    clickText(ctx.live.element, 'Record scans');
   }
   function download(ctx) {
     clickText(ctx.sheet.body, 'Download scan recording');
     const recording = saved.at(-1);
     assert(recording);
     assert.equal(recording.format, 'decklab-scan-debug');
-    assert.equal(recording.version, 1);
+    assert.equal(recording.version, 2);
     assert(recording.events.length, 'Recording lost the camera state transitions');
     assert(!JSON.stringify(recording).includes('Private storage fixture'));
     return recording;
@@ -46,7 +46,7 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
         self.run_js(r"""
           window.isSecureContext = false;
           const ctx = open();
-          clickText(ctx.sheet.body, 'Record next scan');
+          clickText(ctx.sheet.body, 'Record scans');
           const recording = download(ctx);
           assert.match(recording.end_reason, /HTTPS or localhost/);
           assert.equal(recording.captures.length, 0);
@@ -93,9 +93,20 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
         self.run_js(r"""
           const ctx = open();
           apiWrite = () => assert.fail('An empty guide does not submit a scan');
-          await start(ctx); beginRecording(ctx); await frames(mat, 18);
+          await start(ctx);
+          const control = ctx.live.element.querySelector('.col-scan-camera-settings');
+          const settingsIcon = control.textContent;
+          assert(!settingsIcon.toLowerCase().includes('recording'));
+          assert(!/recording/i.test(control.getAttribute('aria-label')));
+          beginRecording(ctx);
+          assert.equal(control.textContent, settingsIcon);
+          assert.equal(control.dataset.diagnostic, 'recording');
+          assert.match(control.getAttribute('aria-label'), /recording/i);
+          await frames(mat, 18);
           settings(ctx);
           clickText(ctx.live.element, 'Stop recording');
+          assert.equal(control.textContent, settingsIcon);
+          assert.equal(control.dataset.diagnostic, 'ready');
           const recording = download(ctx);
           assert.equal(recording.captures.length, 0);
           assert(recording.samples.some(sample => sample.photo === 'QUJD'));
@@ -105,13 +116,15 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
             'The empty-guide gate must be replayable even though OCR was never requested');
           assert.equal(ctx.pending.length, 0);
           clickText(ctx.sheet.body, 'Discard recording');
+          assert.equal(control.dataset.diagnostic, undefined);
+          assert.equal(control.getAttribute('aria-label'), 'Camera settings');
           assert.equal(saved.length, 1);
           const action = button(ctx.sheet.body, 'Download scan recording');
           assert(!action || action.disabled || action.hidden);
           ctx.sheet.close();
         """)
 
-    def test_replacement_recording_excludes_the_previous_retry_and_next_queued_card(self):
+    def test_replacement_recording_excludes_the_previous_retry_and_records_two_queued_cards(self):
         self.run_js(r"""
           const ctx = open();
           let rejectFirst, retryFirst, calls = 0;
@@ -123,21 +136,22 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           };
           apiWrite = async () => ++calls === 1 ? new Promise((_, reject) => { rejectFirst = reject; }) : ELVES;
           await start(ctx); beginRecording(ctx); await frames(card, 5);
-          assert.equal(ctx.live.debug.source, 'Live card 1');
+          assert(ctx.live.debug.owns('Live card 1'));
           settings(ctx); clickText(ctx.live.element, 'Discard recording');
-          clickText(ctx.live.element, 'Record next scan');
+          clickText(ctx.live.element, 'Record scans');
           await frames(mat, 6); await frames(card, 5);
-          assert.equal(ctx.live.debug.source, 'Live card 2');
+          assert(ctx.live.debug.owns('Live card 2'));
           await frames(mat, 6); await frames(card, 5);
+          settings(ctx); clickText(ctx.live.element, 'Stop recording');
+          assert(!ctx.live.debug.active && ctx.live.debug.owns('Live card 3'));
           rejectFirst(new ApiError(429, 'Scanner busy')); await flush();
           retryFirst(); await flush();
-          settings(ctx);
           const recording = download(ctx);
+          assert.equal(recording.end_reason, 'manual');
           same(recording.events.filter(e => e.type.startsWith('request')).map(e => [e.type, e.source]),
-            [['request', 'Live card 2']]);
-          assert(!JSON.stringify(recording).includes('Live card 3'));
-          assert.equal(recording.captures[0].source, 'Live card 2');
-          assert(recording.captures[0].outcome);
+            [['request', 'Live card 2'], ['request', 'Live card 3']]);
+          same(recording.captures.map(c => c.source), ['Live card 2', 'Live card 3']);
+          assert(recording.captures.every(c => c.outcome && c.recognition && c.photo));
           ctx.sheet.close();
         """)
 
@@ -146,7 +160,7 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           const ctx = open();
           apiWrite = async () => ({...ELVES, space:'user2', lines:['Unrelated OCR text']});
           await start(ctx); beginRecording(ctx); await frames(card, 6);
-          settings(ctx);
+          settings(ctx); clickText(ctx.live.element, 'Stop recording');
           const recording = download(ctx);
           assert.equal(recording.captures[0].error.stage, 'response');
           assert(!recording.captures[0].recognition);
@@ -154,14 +168,49 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           ctx.sheet.close();
         """)
 
+    def test_recording_can_finish_behind_its_retry_camera_with_parked_jpegs(self):
+        self.run_js(r"""
+          const timers = new Map(), schedule = globalThis.setTimeout;
+          globalThis.setTimeout = (fn, delay) => {
+            if (delay === 600000 || delay === 45000) timers.set(delay, fn);
+            return schedule(fn, delay);
+          };
+          const ctx = open(); drawScanResult(ctx, GHALTA, 'Photo 1', null, 'earlier');
+          let release, parkImages = false;
+          const queuedEncodings = [], Reader = globalThis.FileReader;
+          globalThis.FileReader = class extends Reader {
+            readAsDataURL(blob) {
+              if (parkImages) queuedEncodings.push(() => super.readAsDataURL(blob));
+              else super.readAsDataURL(blob);
+            }
+          };
+          apiWrite = async () => release ? ELVES : new Promise(resolve => { release = resolve; });
+          await start(ctx); beginRecording(ctx); await frames(card, 6);
+          parkImages = true; await frames(mat, 6); await frames(card, 6);
+          const retry = retryAuditPhoto(ctx, ctx.unsure[0], false); await flush();
+          release(ELVES); await flush();
+          const popup = [...document.querySelectorAll('dialog[open]')].at(-1);
+          assert.notEqual(popup, ctx.sheet.dialog);
+          assert(queuedEncodings.length); queuedEncodings.forEach(encode => encode()); await flush();
+          timers.get(600000)(); timers.get(45000)();
+          clickText(ctx.sheet.body, 'Download scan recording'); assert.equal(saved.length, 0);
+          clickText(popup, 'Cancel retry'); await retry; await flush();
+          const result = download(ctx);
+          assert.equal(result.capture_end_reason, 'time-limit'); assert.equal(result.end_reason, 'recognition-timeout');
+          same(result.captures.map(c => c.source), ['Live card 1','Live card 2']);
+          assert(result.captures[0].outcome && result.captures[1].photo === 'QUJD');
+          assert(!result.captures[1].outcome);
+          ctx.sheet.close();
+        """)
+
     def test_manual_shutter_during_stabilization_does_not_claim_an_auto_quality_score(self):
         self.run_js(r"""
           const ctx = open();
           apiWrite = async () => ELVES;
-          await start(ctx); beginRecording(ctx); await frames(card, 1);
+          await start(ctx); manualShutter(ctx.live.element); beginRecording(ctx); await frames(card, 1);
           assert.match(ctx.live.element.querySelector('.col-scan-live-status').textContent, /Hold still/);
           clickText(ctx.live.element, 'Capture card'); await flush();
-          settings(ctx);
+          settings(ctx); clickText(ctx.live.element, 'Stop recording');
           const [capture] = download(ctx).captures;
           assert.equal(capture.method, 'manual'); assert(capture.photo);
           assert.equal(capture.primaryQuality, undefined); assert.equal(capture.alternateQuality, undefined);
@@ -172,7 +221,9 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
         self.run_js(r"""
           const ctx = open();
           const hits = [];
+          const findCorners = colOutlineCorners;
           colOutlineCorners = (pixels, width, height) => {
+            if (width !== 100) return findCorners(pixels, width, height);
             const corners = hits.length ? [[6,5],[width-8,6],[width-7,height-10],[5,height-9]] : null;
             hits.push({width, height, corners, luma:btoa(String.fromCharCode(...pixels))});
             return corners;
@@ -212,9 +263,9 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           apiWrite = async () => ({...ELVES, lines:['Llanowar Elves','FDN 227'],
             read:{name:'Llanowar Elves',name_exact:true,sets:['FDN'],numbers:['227']},
             selected_frame:'primary'});
-          clickText(ctx.sheet.body, 'Record next scan'); await flush(); await frames(card, 6);
-          clickText(ctx.live.element, 'Capture card'); await frames(card, 3);
-          settings(ctx);
+          clickText(ctx.sheet.body, 'Record scans'); await flush();
+          await frames(mat, 9); await frames(card, 6);
+          settings(ctx); clickText(ctx.live.element, 'Stop recording');
           const [capture] = download(ctx).captures;
           assert.equal(capture.source, 'Live card 1');
           assert.equal(capture.recognition.read.name, 'Llanowar Elves');

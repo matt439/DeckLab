@@ -63,7 +63,12 @@ class FirstUseUiTests(unittest.TestCase):
         self.run_js("""
           as('matt',MAY.admin);
           const calls=[];openImportSheet=()=>calls.push('import');openPreconSheet=()=>calls.push('precon');
-          openScanSheet=()=>calls.push('scan');openCollectionSheet=()=>calls.push('one');
+          openScanCamera=options=>{
+            assert.equal(options.cv,cv);assert.equal(options.space,'home');
+            assert.equal(options.initialMode ?? 'add','add');assert(options.current());
+            calls.push('scan');
+          };
+          openCollectionSheet=()=>calls.push('one');
           const data={space:'home',cards:[],total:0,editable:true};
           const cv=drawCollection(data,new URLSearchParams(),'home');
           assert(!cv.results.querySelector('button'));
@@ -110,7 +115,8 @@ class FirstUseUiTests(unittest.TestCase):
             'Check copies at home','Purchase list','Archived availability table','choose Analysis',
             'before you own its cards','Forge gauntlet','Test this change','XMage'])assert(main.textContent.includes(word));
           const helpLinks=main.querySelectorAll('dd').flatMap(entry=>entry.querySelectorAll('a').map(link=>link.getAttribute('href')));
-          same(helpLinks,['#/collection','#/collection?view=map','#/collection?view=rows','#/library?status=built','#/shopping','#/library']);
+          same(helpLinks,['#/collection','#/audit','#/audit?mode=audit','#/collection?view=map','#/collection?view=rows',
+            '#/library?status=built','#/shopping','#/library']);
           const missing=forgeBox({ready:false,installed:false,problem:'private local error'}).textContent;
           assert(missing.includes('Simulations are optional'));assert(missing.includes('SELF-HOSTING.md step 8'));
           assert(!missing.includes('private local error'));assert(!missing.includes("until it's fixed"));

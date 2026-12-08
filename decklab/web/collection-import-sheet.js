@@ -47,17 +47,19 @@ async function readImportFile(file) {
 }
 
 /** Review either an uploaded collection file or the rows just captured in the scan sheet. */
-function openImportSheet(cv, scanned = null) {
+function openImportSheet(cv, scanned = null, {history = true} = {}) {
   if (!colActive(cv) || cv.busy || !cv.editable) return null;
   const title = scanned ? "Add scanned copies to the collection?" : `Import cards into ${colWhose(cv.space)}`;
-  const sheet = colOpenSheet(title, { wide: true });
+  const sheet = colOpenSheet(title, { wide: true, history });
   const ctx = { cv, sheet, scanned, preview: null, busy: false, seq: 0 };
   sheet.beforeDismiss = () => !ctx.busy;
   ctx.message = el("div", { class: "col-sheet-message", role: "status", "aria-live": "polite" });
   ctx.area = el("div", { class: "col-import-preview" });
   if (scanned) {
     const audits = el("button", {type: "button", class: "btn", text: "Open audits", onclick: () => {
-      if (colImportHere(ctx) && !ctx.busy) sheet.discardScanThen?.(() => { location.hash = "#/audit"; });
+      if (!colImportHere(ctx) || ctx.busy) return;
+      if (ctx.openAudit) ctx.openAudit();
+      else sheet.discardScanThen?.(() => { location.hash = "#/audit?mode=audit"; });
     }});
     sheet.body.append(el("div", {class: "box box-info"}, el("p", {text:
       "Scan to add increases the quantity you own. To check cards already in a deck or storage section, open an audit."}), audits),
@@ -127,6 +129,13 @@ async function previewImport(ctx, filename, text, scanStartedAt = null, previous
       clear(ctx.message).append(el("p", { class: "box box-info", role: "status",
         text: "A new matching upload is in the import history. Check the current collection before importing these copies again." }));
       add(ctx.area, [colRepeatImportWarning(repeats)]);
+      if (ctx.scanCapture) {
+        const view = el("a", {href: colHash(cv.space), target: "_blank", rel: "noopener", text: "View collection in a new tab"});
+        ctx.area.append(el("p", {}, view));
+        sheetActions(ctx.sheet, [colImportBack(ctx)]);
+        view.focus();
+        return;
+      }
       sheetActions(ctx.sheet, [{ text: "Close", onclick: () => ctx.sheet.dismiss() },
         { text: "View collection", kind: "primary", onclick: () => {
           if (!colImportHere(ctx)) return;
@@ -322,6 +331,11 @@ async function applyImport(ctx, skipProblems) {
   const words = `Imported ${plural(added.cards, "card")} (${plural(added.rows, "row")}).`
     + (answer.skipped ? ` ${plural(answer.skipped, "row")} with problems skipped.` : "")
     + colImportExcludedWords(answer) + colScanImportRate(ctx.source?.scanStartedAt, answer);
-  if (current && !document.querySelector("dialog[open]")) colReload(cv, words, colFilingSnapshot(answer, cv), true, !!ctx.scanned);
+  const refresh = () => {
+    if (colActive(cv) && !document.querySelector("dialog[open]"))
+      colReload(cv, words, colFilingSnapshot(answer, cv), true, !!ctx.scanned);
+  };
+  if (current && ctx.scanCapture) ctx.scanCapture.cameraSession.savedImport(ctx.scanCapture, refresh);
+  if (current && !document.querySelector("dialog[open]")) refresh();
   else if (state.profile?.id === cv.profile) toast(words);
 }

@@ -283,6 +283,18 @@ def printed_identity(key):
     return code, number
 
 
+def may_reproduce_front(key):
+    """Whether a Mystery Booster printing may preserve another edition's printed marks."""
+    code, number = key
+    # Wizards' MB2 checklist numbers 1–264 are the white-border, Future Sight
+    # and acorn slots. They have their own printed edition, even with reused art.
+    # https://magic.wizards.com/en/news/feature/whats-inside-mystery-booster-2
+    # https://media.wizards.com/2024/downloads/card-sets/MB2_Cardlist_08192024.pdf
+    if code == "mb2" and number.isdecimal() and 1 <= int(number) <= 264:
+        return False
+    return code in STAMPED_REPRINTS
+
+
 def _same_art(p, illustration):
     known = {p.get(field) for field in ("illustration_id", "illustration_id_back", "illustration_id_front_alt")} - {None}
     return not illustration or not known or illustration in known
@@ -299,11 +311,11 @@ def unmarked_printings(by_key, art=None, *, directory=None):
             continue
         symbol = sets.get(code, {}).get("symbol", {})
         if code in STAMPED_REPRINTS:
-            continue  # the source face matters for a stamped reprint
+            continue  # This set's mixed treatments alone cannot establish an unmarked front.
         if code in EARLY_NAMES or symbol.get("can_be_absent") is True:
             found.add(key)
     illustrations = {by_key[key].get("illustration_id") for key in found} - {None}
-    found.update(key for key, p in by_key.items() if key[0] in STAMPED_REPRINTS
+    found.update(key for key, p in by_key.items() if may_reproduce_front(key)
                  and p.get("illustration_id") in illustrations and _same_art(p, illustration))
     return sorted(found, key=lambda key: (by_key[key].get("released_at") or "", key))
 
@@ -348,7 +360,7 @@ def promote(ranked, by_key, cues, art=None, *, observed=None, registry=None):
     compatible = set.intersection(*applicable.values())
     direct = {key: tuple(applicable) for key in candidates if key in compatible}
     images = {by_key[key].get("illustration_id") for key in direct} - {None}
-    twins = {key: ("reprint",) for key in candidates if key[0] in STAMPED_REPRINTS
+    twins = {key: ("reprint",) for key in candidates if may_reproduce_front(key)
              and key not in direct and by_key[key].get("illustration_id") in images}
     matches = {**direct, **twins}
     return {key: matches[key] for key in dict.fromkeys([*ranked, *matches]) if key in matches}

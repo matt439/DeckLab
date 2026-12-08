@@ -57,6 +57,15 @@ class ReadLinesTests(unittest.TestCase):
         self.assertEqual((read["sets"], read["language"], read["foil"]), (["DSK"], "ja", True))
         self.assertEqual(scan.read_lines(["FDN EN"])["sets"], ["FDN"])   # the dot often goes unread
 
+    def test_only_an_uncontested_centered_dot_identifies_nonfoil(self):
+        for separator in ("•", "·", "", ".", "-", "+", "e", "*", "★", "**", "•."):
+            with self.subTest(separator=separator):
+                read = scan.read_lines([f"FDN {separator} EN"])
+                self.assertEqual(read["nonfoil"], separator in ("•", "·"))
+        disputed = scan.read_lines(["FDN • EN", "FDN ★ EN"])
+        self.assertTrue(disputed["foil_conflict"])
+        self.assertFalse(disputed["nonfoil"])
+
     def test_rules_text_in_capitals_is_not_a_set_line(self):
         read = scan.read_lines(["LORD OF THE PIT", "Mentor (Whenever t • creature attacks"])
         self.assertEqual(read["sets"], [])

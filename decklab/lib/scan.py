@@ -151,6 +151,7 @@ def read_lines(lines):
              "year": "", "set_fragments": []}
     lines = list(_footer_lines(lines))
     languages, finish_marks = set(), set()
+    centered_dot = False
     last_number = -3
     for i, line in enumerate(lines):
         number, tail = _collector_prefix(line)
@@ -173,6 +174,7 @@ def read_lines(lines):
                 finish_marks.add("star")
             elif separator in ("•", "·", "."):
                 finish_marks.add("dot")
+                centered_dot |= separator in ("•", "·")
             # Some engines read both footer rows as one line, in either order.
             if not number:
                 number, _ = _collector_prefix(tail[m.end():].lstrip())
@@ -198,9 +200,20 @@ def read_lines(lines):
     elif len(languages) > 1:
         found["language_conflict"] = True
     found["foil"] = finish_marks == {"star"}
+    # A missing mark, period or noisy separator can locate the language without
+    # establishing the treatment. A centered dot is positive nonfoil evidence.
+    found["nonfoil"] = centered_dot and finish_marks == {"dot"}
     if len(finish_marks) > 1:
         found["foil_conflict"] = True
     return found
+
+
+def merged_finish_marks(*reads):
+    """Combine observed treatment marks from compatible views of one physical copy."""
+    foil = any(read.get("foil") for read in reads)
+    nonfoil = any(read.get("nonfoil") for read in reads)
+    conflict = (foil and nonfoil) or any(read.get("foil_conflict") for read in reads)
+    return {"foil": foil and not conflict, "nonfoil": nonfoil and not conflict, "foil_conflict": conflict}
 
 
 def _set_variants(code):
@@ -246,11 +259,40 @@ def _disputed_footer(read):
 
 def _finish(printing, foil):
     finishes = printing.get("finishes") or []
-    if foil and "foil" in finishes:
-        return "foil"
+    if foil:
+        if "foil" in finishes:
+            return "foil"
+        if "etched" in finishes:
+            return "etched"
     if "nonfoil" in finishes:
         return "nonfoil"
     return finishes[0] if finishes else ""
+
+
+def apply_finish_marks(answer, marks):
+    """Carry physical mark evidence into both the read and its printing suggestions."""
+    read = answer["read"]
+    if all(bool(read.get(key)) == value for key, value in marks.items()):
+        return answer
+    choices = answer["proposals"]
+    if read["foil"] != marks["foil"]:
+        choices = [dict(p, finish=_finish(cards.printing(p["set"], p["collector_number"]) or {}, marks["foil"]))
+                   for p in choices]
+    return dict(answer, read=read | marks, proposals=choices)
+
+
+def merge_language(answer, *reads, compatible=True):
+    """Keep the language seen on this copy, clearing it wherever the observations disagree."""
+    languages = {r["language"] for r in reads if r.get("language")}
+    conflict = len(languages) > 1 or any(r.get("language_conflict") for r in reads)
+    read = answer["read"]
+    language = next(iter(languages), "") if compatible else read["language"]
+    if conflict:
+        language = ""
+    if language == read["language"] and conflict == bool(read.get("language_conflict")):
+        return answer
+    read = dict(read, language=language, language_conflict=conflict)
+    return dict(answer, read=read, proposals=[dict(p, language=language) for p in answer["proposals"]])
 
 
 def _proposal(printing, canonical_name, how, read):
@@ -403,7 +445,7 @@ def propose_footer(lines, name, previous):
         earlier = previous.get(key)
         if earlier and earlier not in read[field]:
             read[field].append(earlier)
-    read["foil"] = not read.get("foil_conflict") and (read["foil"] or previous.get("foil", False))
+    read.update(merged_finish_marks(read, previous))
     languages = {lang for lang in (read["language"], previous.get("language")) if lang}
     if len(languages) > 1:
         read["language_conflict"] = True

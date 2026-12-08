@@ -400,9 +400,10 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
             adapters.enter_context(mock.patch.object(collection_scan, "OCR", side_effect=scan_lines))
             adapters.enter_context(mock.patch.object(scan_visual, "identify", side_effect=artwork))
             adapters.enter_context(mock.patch.object(scan_printing_review, "available", return_value=True))
-            adapters.enter_context(mock.patch.object(scan_printing_footer, "evidence", return_value=[]))
+            adapters.enter_context(mock.patch.object(scan_printing_footer, "evidence", return_value={}))
             adapters.enter_context(mock.patch.object(scan_printing_review, "_references",
                                                      return_value=([("fdn", "227", "fixture-reference")], False, False)))
+            adapters.enter_context(mock.patch.object(scan_printing_match, "confirm_marks", return_value=None))
             adapters.enter_context(mock.patch.object(scan_printing_match, "rank", return_value=([("fdn", "227")], 1)))
         if lifecycle is not None:
             lifecycle["root"] = fixture.root

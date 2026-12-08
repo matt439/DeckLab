@@ -37,7 +37,7 @@ class BoxCheckUiTests(unittest.TestCase):
             const choice=sheet.body.querySelectorAll('select').at(-1);choice.value=section;choice.fire('change');return{named,input,choice};
           };
           const openBoxScan=async(meta={},physical=contents({sections:{Deck:[real('Recorded Elf',2),real('Forest',1,true)],
-            Sideboard:[real('Recorded Elf',1)]},card_count:4}))=>{
+            Sideboard:[real('Recorded Elf',1)]},card_count:4}),direct=false)=>{
             reset();state.may=null;
             const data=boxPlan(physical,boxMeta({scan:{available:false},...meta}));
             load=(path,token,draw)=>{
@@ -51,9 +51,12 @@ class BoxCheckUiTests(unittest.TestCase):
               return {name:decodeURIComponent(path.slice(prefix.length)),
                 printings:[{set:'fdn',collector_number:'1',finishes:['nonfoil']}]};
             };
-            location.hash='#/box-review?id=casual%2Fa&scan=1';
+            location.hash=boxCheckAddress('casual/a',true,direct);
             showBoxReview('casual/a',routeToken);await settle();
-            return main.querySelector('.box-check-page');
+            const page=main.querySelector('.box-check-page');
+            if (!direct) page.querySelectorAll('details').find(group=>
+              group.querySelector('summary')?.textContent==='Scan box by section').open=true;
+            return page;
           };
           const countScan=async(page,section,names)=>{
             button(page,'Scan '+section).click();
@@ -111,6 +114,93 @@ class BoxCheckUiTests(unittest.TestCase):
             assert(differenceRow(page,'Sideboard','Recorded Elf'));
           };
         ''' + scenario)
+
+    def test_box_scan_shortcut_starts_its_main_deck_audit_on_entry(self):
+        self.run_js(r'''
+          let scan;
+          const start = startCardAudit;
+          globalThis.startCardAudit = target => { scan = start(target); return scan; };
+          await openBoxScan({}, undefined, true);
+          assert(scan && scan.cameraSession.active === scan);
+          assert.equal(scan.audit.mode, 'deck');
+          assert.equal(scan.audit.title, 'Scan Main deck');
+          assert.equal(scan.audit.space, 'home');
+          assert.equal(scan.modeButtons.querySelector('[data-scan-mode="audit"]').getAttribute('aria-pressed'), 'true');
+          assert.equal(document.querySelectorAll('dialog[open]').length, 1);
+          assert(!scan.sheet.dialog.querySelector('.scan-target-panel'), 'A known deck bypasses the target picker');
+        ''')
+
+    def test_camera_picker_scans_the_selected_section_of_an_owned_built_box(self):
+        self.run_js(r'''
+          reset(); state.may = {spaces:[], audit_spaces:['home']};
+          const host = el('div'), reads = [], picked = [];
+          main.append(host);
+          const data = boxPlan(contents({sections:{Deck:[real('Forest',1,true)],Sideboard:[real('Packed sideboard card',3)]},card_count:4}),
+            boxMeta({scan:{available:false}}));
+          const deck = {id:'casual/a', kind:'casual', status:'built', title:'Home box', space:'home'};
+          data.decks[0].title = deck.title;
+          api = async path => {
+            reads.push(path);
+            if (path === '/api/decks') return {decks:[deck, {...deck, status:'idea', id:'casual/idea', title:'Idea'},
+              {...deck, id:'user2/casual/box', space:'user2', title:'Other collection'}]};
+            assert.equal(path, '/api/deck/box-check?id=casual%2Fa');
+            return data;
+          };
+          apiWrite = () => { throw Error('Choosing a box must not save it'); };
+          drawScannerAuditTargets(host,{space:'home',current:() => true,choose:item => picked.push(item),cancel(){}});
+          host.querySelector('button[aria-label="Deck box"]').click(); await settle();
+          assert(!host.textContent.includes('Idea') && !host.textContent.includes('Other collection'));
+          host.querySelector('button[aria-label="Home box"]').click(); await settle();
+          assert.equal(picked.length,0);
+          const side = host.querySelector('button[aria-label="Sideboard"]');
+          assert(side.textContent.includes('3 expected'));
+          side.click();
+          same(reads, ['/api/decks','/api/deck/box-check?id=casual%2Fa']);
+          assert.equal(picked.length,1); assert(picked[0].label.includes('Sideboard'));
+          const scan = picked[0].open(), dialog = scan.sheet.dialog, writes = [];
+          assert.equal(scan.audit.mode,'deck');
+          same(scan.audit.rows.map(row => [row.name,row.quantity]), [['Packed sideboard card',3]]);
+          for (let i=0; i<2; i++) addScanCard(scan,{name:'Packed sideboard card'});
+          button(dialog,'Finish audit').click();
+          button(dialog,'Use this count').click(); await settle();
+          assert.equal(document.querySelectorAll('dialog[open]').length,1);
+          same(nums(scan.sheet).map(input=>input.value),['','2']);
+          found(scan.sheet,0,'1');
+          button(dialog,'Review scan findings').click();
+          selectCount(dialog,'Sideboard','Packed sideboard card','current');
+          apiWrite = async (path,body) => { writes.push([path,body]); return boxAnswer({expected_cards:4,found_cards:4}); };
+          button(dialog,'Save check date').click(); await settle();
+          assert.equal(writes.length,1); assert.equal(writes[0][0],'/api/deck/box-check');
+          assert.equal(writes[0][1].expect,data.decks[0].box_check.expect);
+          same(writes[0][1].rows,[{section:'Deck',row:0,quantity:1},{section:'Sideboard',row:0,quantity:3}]);
+          assert(button(dialog,'Done'));
+        ''')
+
+    def test_camera_box_review_waits_for_a_corrected_box_save_before_dismissal(self):
+        self.run_js(r'''
+          reset(); state.may = {spaces:[], audit_spaces:['home']};
+          const data = boxPlan(contents({sections:{Deck:[real('Forest',2,true)]},card_count:2}),
+            boxMeta({scan:{available:false}})), deck = data.decks[0];
+          const scan = openScannerBoxSection(data, deck, packBoxCheckEvidence(deck), 'Deck', () => true);
+          const {sheet} = scan;
+          addScanCard(scan, {name:'Forest'});
+          button(sheet.foot,'Finish audit').click();
+          button(sheet.foot,'Use this count').click();
+          button(sheet.foot,'Review scan findings').click();
+          selectCount(sheet.body,'Main deck','Forest','scanned');
+          const preview = {id:deck.id, recipe_sha256:deck.box_check.recipe_sha256, result_sha256:'e'.repeat(64),
+            preview:true,version:'owned',card_count:1,sections:{Deck:[real('Forest',1,true)]},
+            freed:[],held:[],tokens:{cards:[]}};
+          let finish;
+          apiWrite = async (_path,body) => body.confirm ? new Promise(resolve => { finish = resolve; }) : preview;
+          button(sheet.foot,'Preview corrected box').click(); await settle();
+          button(sheet.foot,'Save corrected box').click(); await settle();
+          assert(finish);
+          sheet.dismiss();
+          assert(scan.busy && !sheet.closed && !sheet.confirmingDiscard());
+          finish({...preview,saved:true,sha256:'c'.repeat(64),checked_on:'2026-10-27'}); await settle();
+          assert(!scan.busy && button(sheet.foot,'Done'));
+        ''')
 
     def test_every_recorded_section_basic_and_installed_marker_starts_unreviewed(self):
         self.run_js(r'''

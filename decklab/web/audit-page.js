@@ -1,7 +1,7 @@
-/* The Scan tab. Physical checks and new acquisitions lead to their own review flows. */
+/* The Scan tab opens the camera. Closing it exposes checks, saved differences and scan activity. */
 "use strict";
 
-function showCardAudits(token) {
+function showCardAudits(token, params = parseHash().params) {
   const root = el("div", { class: "audit-page" });
   clear($("#main")).append(root);
   add(root, pageHead({ title: routeH1("audit") }));
@@ -11,11 +11,32 @@ function showCardAudits(token) {
     root.append(el("p", { class: "empty", text: "Choose a profile with scanning access to this collection." }));
     return afterRender();
   }
-  const current = () => root.isConnected && profile === state.profile && space === ownSpace() && hash === location.hash &&
-    token === routeToken && canAuditCollection(space);
-  const targets = el("div", { class: "audit-targets" });
-  const savedDifferences = el("div", {});
-  root.append(targets);
+  const here = () => root.isConnected && profile === state.profile && space === ownSpace() && hash === location.hash && token === routeToken;
+  const start = () => {
+    if (!here() || document.querySelector("dialog[open]")) return;
+    const mayAdd = canScanNewCopies(space), mayAudit = canAuditCollection(space);
+    if (!mayAdd && !mayAudit) return;
+    const initialMode = mayAudit && (!mayAdd || params.get("mode") === "audit") ? "audit" : "add";
+    return openScanCamera({ space, current: here, initialMode, onClosed: () => { if (here()) refresh(); } });
+  };
+  const reopen = el("button", {type: "button", class: "btn btn-primary", "data-open-scanner": "", text: "Open camera", onclick: start});
+  const targets = el("div", { class: "audit-targets" }), savedDifferences = el("div");
+  root.append(reopen, targets, savedDifferences);
+  if (intake) root.append(el("p", {}, el("a", { href: "#/activity?kind=scans", text: "Review or undo a scan-to-add batch" })));
+  afterRender();
+  let generation = 0;
+  function refresh() {
+    const seq = ++generation;
+    clear(targets); clear(savedDifferences);
+    return drawAuditTargets(targets, savedDifferences, space, () => here() && seq === generation && canAuditCollection(space));
+  }
+  // The camera may change both the card counts and the saved differences.
+  // Read the landing page when it becomes visible, including after a later session.
+  if (!start()) return refresh();
+}
+
+function drawAuditTargets(targets, savedDifferences, space, current) {
+  const audit = canAuditCollection(space);
   const decks = audit && auditTargetPicker(targets, {
     task: "Check a deck box", icon: "decks", loading: "deck box choices",
     count: n => plural(n, "deck box", "deck boxes"),
@@ -39,14 +60,34 @@ function showCardAudits(token) {
         }))))));
     },
   }, current);
-  root.append(savedDifferences);
-  if (intake) {
+  if (canScanNewCopies(space)) {
     targets.append(el("a", { class: "scan-task scan-intake", href: colHash(space, "find", { open: "scan" }) },
       shellIcon("scan"), el("strong", { text: "Add new copies" })));
-    root.append(el("p", {}, el("a", { href: "#/activity?kind=scans", text: "Review or undo a scan-to-add batch" })));
   }
-  afterRender();
   return Promise.all([storage, decks]);
+}
+
+/** Acquire the collector's real scan capabilities before offering intake or its import preview. */
+async function loadScannerAddView(space, current) {
+  const profile = state.profile, token = routeToken, hash = location.hash;
+  const owner = () => state.profile === profile && routeToken === token && location.hash === hash && canScanNewCopies(space);
+  const requested = () => owner() && current();
+  if (!requested()) return null;
+  let data;
+  try {
+    data = await api(colPath("/api/collection", space, {limit: "1"}), {wakeHop: requested});
+  } catch (error) {
+    if (!requested()) return null;
+    throw error;
+  }
+  if (!requested()) return null;
+  if (data?.space !== space || data.editable !== true) {
+    throw new Error("Adding new copies requires editing access to your own collection.");
+  }
+  const cv = colView(data, space, token, "scan");
+  cv.root = $("#main");
+  cv.scannerCurrent = owner; // The import preview outlives the camera sheet that supplied its rows.
+  return cv;
 }
 
 function auditStorageSections(data, space) {

@@ -208,8 +208,9 @@ function openStorageMapSection(cv, section, trigger, { auditOpen = false, startS
 }
 
 function storageMapSheetActions(ctx, ...items) {
-  const text = !items.length && storageAuditNeedsReview(ctx.data?.section.audit) ? "Keep for later" : "Close";
-  const actions = [{ text, value: "close", onclick: () => ctx.sheet.dismiss(), disabled: ctx.busy }, ...items];
+  const completed = ctx.scannerDetail && ctx.saved && !items.length;
+  const text = !items.length && storageAuditNeedsReview(ctx.data?.section.audit) ? "Keep for later" : completed ? "Done" : "Close";
+  const actions = [{ text, value: "close", onclick: () => completed ? ctx.sheet.close() : ctx.sheet.dismiss(), disabled: ctx.busy }, ...items];
   sheetActions(ctx.sheet, actions.filter(Boolean).map(action => ({ ...action, onclick: event => {
     if (storageMapSheetHere(ctx) && !ctx.busy && event.currentTarget.isConnected && ctx.sheet.foot.contains(event.currentTarget)
         && [...document.querySelectorAll("dialog[open]")].at(-1) === ctx.sheet.dialog) action.onclick(event.currentTarget);
@@ -377,16 +378,23 @@ function storageMapCheckOptions(ctx, canAudit, canScan) {
 function scanStorageMapSection(ctx, trigger) {
   const data = ctx.data;
   const current = () => storageMapCheckHere(ctx, trigger) && ctx.data === data;
+  const review = data.ready && storageMapCanAudit(ctx.cv, data) && data.expect
+    ? (observations, capture) => reviewStorageMapScan(ctx, data, observations, capture) : null;
+  // Saving redraws the section and retires its scan button. Other batches still
+  // belong to this open map sheet and must survive that redraw.
+  return startStorageSectionCapture(data, current, review, () => storageMapSheetHere(ctx) && ctx.cv.mapSheet === ctx.sheet);
+}
+
+function startStorageSectionCapture(data, current, review, sessionCurrent) {
   const rows = data.rows.map(row => ({ ...row, manual: row.key.startsWith("token-") }));
   const instructions = "Check each printing and finish. Set basic lands aside."
     + (rows.some(row => row.manual) ? " Count tokens by hand." : "");
   const tips = ["Deck Lab does not track loose basic land quantities."];
   if (rows.some(row => row.estimated)) tips.push("Some counts are estimates because the printing held elsewhere is uncertain.");
-  const review = data.ready && storageMapCanAudit(ctx.cv, data) && data.expect
-    ? (observations, capture) => reviewStorageMapScan(ctx, data, observations, capture) : null;
-  startCardAudit({ title: [data.section.container, data.section.place, data.section.label].filter((part, index, all) =>
-    part && all.indexOf(part) === index).join(" · "), instructions, tips, mode: "section",
-    space: data.space, scan: data.scan, excludedNames: data.excluded_names, rows, current, review });
+  const title = [...new Set([data.section.container, data.section.place, data.section.label].filter(Boolean))].join(" · ");
+  return startCardAudit({ title, sessionLabel: title, sessionKey: JSON.stringify(["section", data.space, data.section.id]),
+    instructions, tips, mode: "section",
+    space: data.space, scan: data.scan, excludedNames: data.excluded_names, rows, current, review, sessionCurrent });
 }
 
 function storageMapAuditHistory(ctx, audit) {
@@ -659,7 +667,8 @@ function reloadStorageMapChoices(ctx, review, { capture }) {
   const resume = review.saved ? null : { expect: ctx.data.expect, review, rows: ctx.data.rows, recompare: true, canEdit: false };
   ctx.auditOpen = true;
   const reload = () => { if (storageMapSheetHere(ctx)) loadStorageMapSection(ctx, resume); };
-  if (capture) { capture.afterClose = reload; capture.sheet.close(); }
+  if (capture && ctx.sheet === capture.sheet) { mountScannerStorageDetail(ctx); reload(); }
+  else if (capture) { capture.afterClose = reload; capture.sheet.close(); }
   else reload();
 }
 
@@ -830,12 +839,14 @@ async function saveStorageMapAudit(ctx, review, { capture, status = ctx.status, 
     if (capture) capture.busy = false;
     ctx.saved = true;
     ctx.data = { ...data, section: answer.section, rows: answer.rows || data.rows, expect: answer.expect || null };
+    const cameraSheet = capture && ctx.sheet === capture.sheet;
+    if (cameraSheet) mountScannerStorageDetail(ctx);
     syncStorageMapSection(cv, answer.section);
     drawStorageMapDetail(ctx);
     storageMapReport(ctx, selection.receipt ? "Audit choices saved." : storageAuditNeedsReview(answer.section.audit) ?
       "Audit saved. Review the differences below to correct any collection records." : "Audit saved.", "good");
     const focusHistory = () => { if (storageMapSheetHere(ctx)) ctx.content.querySelector(".col-map-history h3")?.focus(); };
-    if (capture) {
+    if (capture && !cameraSheet) {
       capture.afterClose = focusHistory;
       controls.close();
     } else focusHistory();
@@ -854,7 +865,10 @@ async function saveStorageMapAudit(ctx, review, { capture, status = ctx.status, 
       const reload = { text: "Reload section", value: "reload", kind: "primary", onclick: () => {
         if (!here() || ctx.busy || [...document.querySelectorAll("dialog[open]")].at(-1) !== controls.dialog) return;
         ctx.auditOpen = true;
-        if (capture) {
+        if (capture && ctx.sheet === capture.sheet) {
+          mountScannerStorageDetail(ctx);
+          loadStorageMapSection(ctx, resume);
+        } else if (capture) {
           capture.afterClose = () => { if (storageMapSheetHere(ctx)) loadStorageMapSection(ctx, resume); };
           controls.close();
         } else loadStorageMapSection(ctx, resume);

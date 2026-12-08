@@ -64,7 +64,8 @@ class RealForgeTests(MatchupTestCase):
 
     def run_red_green(self, games=200, profile="matt"):
         answer = seed_matchup(profile=profile, a=self.RED_ID, b=self.GREEN_ID, games=games)
-        self.assertIn(answer["status"], ("queued", "running"))
+        # The fixture worker can finish between submission and the matchup read.
+        self.assertIn(answer["status"], ("queued", "running", "done"))
         return answer["key"]
 
     def wait_for(self, key, games, timeout=20):
@@ -224,7 +225,8 @@ class RealForgeTests(MatchupTestCase):
         self.assertEqual(next(s for s in sides if s["id"] == self.GREEN_ID)["ai"]["cannot_play"], never)
 
     def test_a_stop_keeps_every_finished_game_and_says_who(self):
-        os.environ["FAKE_FORGE"] = "delay=0.01"
+        # Each fixture worker completes 20 games, then waits for the stop.
+        os.environ["FAKE_FORGE"] = "hang#21"
         key = self.run_red_green(games=400)
         self.wait_for(key, 20)
         answer = api.stop_matchup(body(profile="user1", key=key, a=self.RED_ID, b=self.GREEN_ID))

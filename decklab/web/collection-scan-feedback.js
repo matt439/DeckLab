@@ -1,9 +1,30 @@
 /* The capture cue means the physical card can move. The result arrives separately after recognition. */
 "use strict";
 
+/** Keep the original outcome of each live storage capture, independently of edits to the count. */
+function colScanRecordFirstRead(ctx, source, neededCheck) {
+  if (ctx.audit?.mode !== "section" || !/^Live card \d+$/.test(source)) return;
+  ctx.firstLiveChecks ||= new Map();
+  if (!ctx.firstLiveChecks.has(source)) ctx.firstLiveChecks.set(source, neededCheck);
+}
+
+function colScanFirstPassSummary(ctx) {
+  const total = ctx.firstLiveChecks?.size;
+  if (!total) return "";
+  let checks = 0;
+  for (const neededCheck of ctx.firstLiveChecks.values()) if (neededCheck) checks++;
+  const percent = thousands(100 * checks / total, {maximumFractionDigits: 1});
+  return `${checks} of ${plural(total, "live scan")} needed checking on the first pass (${percent}%).`;
+}
+
 /** Counting a deck copy by name and identifying its physical printing are separate outcomes. */
 function colScanReadFeedback(ctx, answer, result, source) {
   const label = (...parts) => [source, ...parts].filter(Boolean).join(" · ");
+  // The pending list keeps quantities and editions. The catalog response supplies the thumbnail.
+  const displayPrinting = card => {
+    const image = answer.proposals.find(p => p.set === card.set && p.collector_number === card.collector_number)?.img_small;
+    return {...colScanCopyPrinting(card), img_small: image};
+  };
   const counted = result === "added";
   if (answer.frame_conflict && counted && ctx.nameOnly)
     return {status: "partial", label: label("Counted " + ctx.last.name, "The frames disagree on the printing.")};
@@ -11,7 +32,8 @@ function colScanReadFeedback(ctx, answer, result, source) {
   const conflict = colScanUnmarkedConflict(answer);
   if (conflict) return {status: counted && ctx.nameOnly ? "partial" : "review",
     label: label(counted && ctx.nameOnly ? "Counted " + ctx.last.name : "", conflict)};
-  if (!ctx.audit) return {status: result, label: label(counted ? ctx.lastLabel : ctx.currentUnsure?.message || "Identify this card.")};
+  if (!ctx.audit) return {status: result, label: label(counted ? ctx.lastLabel : ctx.currentUnsure?.message || "Identify this card."),
+    printing: counted ? displayPrinting(ctx.last) : null};
   const read = answer.read;
   const observed = deckScanPrintingSuggestion(read, answer.proposals);
   const printing = counted && !ctx.nameOnly ? ctx.last : observed?.printing;
@@ -20,7 +42,7 @@ function colScanReadFeedback(ctx, answer, result, source) {
     COL_FINISH_WORDS[printing.finish]].filter(Boolean).join(" · ") :
     [read?.sets?.length === 1 && "Set read as " + read.sets[0], read?.numbers?.length === 1 && "Number read as " + read.numbers[0]]
       .filter(Boolean).join(" · ");
-  if (counted && printing?.finish) return {status: "added", label: label(name, details), printing};
+  if (counted && printing?.finish) return {status: "added", label: label(name, details), printing: displayPrinting(printing)};
   if (!counted && !name && answer.visual?.names?.length)
     return {status: "review", label: label("Artwork suggests " + answer.visual.names[0] + ". Check the card name.")};
   if (!answer.proposals.length && !name && !read?.sets?.length && !read?.numbers?.length) {
@@ -41,7 +63,15 @@ function colScanReadFeedback(ctx, answer, result, source) {
 function colScanFeedback(audit, onResult) {
   const captured = el("p", {class: "col-scan-captured", role: "status", "aria-atomic": "true", hidden: true});
   const outcome = el("p", {class: "col-scan-outcome", role: "status", "aria-atomic": "true", hidden: true});
-  const resultRow = el("div", {class: "col-scan-outcome-row"}, outcome);
+  const latestState = el("small", {class: "col-scan-latest-state"});
+  const latestName = el("strong", {class: "col-scan-latest-name"});
+  const latestDetail = el("small", {class: "col-scan-latest-detail"});
+  const latestText = el("span", {class: "col-scan-latest-copy"}, latestState, latestName, latestDetail);
+  const latestToggle = el("button", {type: "button", class: "col-scan-latest-toggle",
+    hidden: true, "aria-expanded": "false", onclick: () => {
+      if (!latestToggle.hidden) disclose(latestToggle.getAttribute("aria-expanded") !== "true");
+    }}, latestText);
+  const resultRow = el("div", {class: "col-scan-outcome-row"}, outcome, latestToggle);
   const corrections = el("div", {class: "col-scan-live-actions"});
   const removal = el("p", {class: "col-scan-removal", role: "status", tabindex: "-1", hidden: true});
   const sound = el("input", {type: "checkbox", checked: true});
@@ -58,6 +88,53 @@ function colScanFeedback(audit, onResult) {
     Audio ? el("label", {class: "check"}, sound, " Sound cues") : null, Audio ? test : null,
     vibration ? el("label", {class: "check"}, vibration, " Vibrate on detection") : null) : null;
   const element = el("div", {class: "col-scan-feedback"}, indicators, cueControls);
+
+  function disclose(expanded) {
+    indicators.classList.toggle("col-scan-show-corrections", expanded);
+    latestToggle.setAttribute("aria-expanded", String(expanded));
+  }
+
+  function showLatest(source, status, name, detail, edition) {
+    if (latestToggle.dataset.source !== source) {
+      const editing = latestToggle.getAttribute("aria-expanded") === "true" && indicators.contains(document.activeElement);
+      disclose(false);
+      if (editing && !latestToggle.hidden) latestToggle.focus({preventScroll: true});
+    }
+    latestToggle.dataset.source = source;
+    latestToggle.hidden = false;
+    latestState.textContent = status;
+    latestName.textContent = name;
+    latestDetail.textContent = detail;
+    latestDetail.hidden = !detail;
+    latestToggle.setAttribute("aria-label", [status, name, detail, "Scan controls"].filter(Boolean).join(" · "));
+    const oldImage = latestToggle.querySelector("img");
+    if (oldImage && edition && oldImage.dataset.set === edition.set &&
+        oldImage.dataset.number === String(edition.collector_number)) return;
+    oldImage?.remove();
+    if (edition?.img_small) {
+      const image = colScanCandidateImage(edition);
+      if (image) {
+        image.classList.add("col-scan-latest-image");
+        image.dataset.set = edition.set;
+        image.dataset.number = edition.collector_number;
+        image.addEventListener("error", () => image.remove(), {once: true});
+        latestToggle.insertBefore(image, latestText);
+      }
+    }
+  }
+
+  function clearLatest() {
+    disclose(false);
+    latestToggle.hidden = true;
+    delete latestToggle.dataset.source;
+  }
+
+  function focusTrayAction() {
+    const review = indicators.closest(".col-scan-camera-view")?.querySelector(".col-scan-tray-button");
+    if (!latestToggle.hidden) latestToggle.focus({preventScroll: true});
+    else if (review && !review.hidden) review.focus({preventScroll: true});
+    else if (!removal.hidden) removal.focus({preventScroll: true});
+  }
 
   // Mobile browsers require a user gesture before audio can play. Unlock on the
   // camera/file control itself, before any permissions prompt or image decoding.
@@ -95,7 +172,8 @@ function colScanFeedback(audit, onResult) {
     test.disabled = !sound.checked;
     if (sound.checked) unlock(); else close();
   });
-  return {element, indicators, cueControls, outcome, resultRow, corrections, unlock, ready: () => cue("ready"),
+  return {element, indicators, cueControls, outcome, resultRow, corrections, latestToggle, unlock, ready: () => cue("ready"),
+    closeLatest: () => disclose(false),
     detected() {
       if (!vibration?.checked || document.hidden) return;
       try { navigator.vibrate(25); } catch (_) { /* Browser or device policy may disable vibration. */ }
@@ -106,6 +184,7 @@ function colScanFeedback(audit, onResult) {
       captured.dataset.source = label;
       delete captured.dataset.settled;
       clear(captured).append(el("strong", {text: label + " captured"}), el("span", {class: "col-scan-capture-help", text: ". " + instruction}));
+      if (latestToggle.hidden) showLatest(label, label.replace(/^Live card (\d+)$/, "Captured #$1"), "Reading card…", "");
       cue("capture");
     },
     removed(source, text, focus) {
@@ -115,14 +194,18 @@ function colScanFeedback(audit, onResult) {
         outcome.hidden = true;
         onResult?.();
       }
+      if (belongs(latestToggle.dataset.source)) clearLatest();
       removal.hidden = false;
       removal.textContent = text;
-      if (focus) removal.focus({preventScroll: true});
+      if (focus) focusTrayAction();
     },
     clearCounted(card, source) {
       if (outcome.hidden || card !== outcomeCard || (source && source !== outcome.dataset.source)) return;
       if (captured.dataset.source === outcome.dataset.source) captured.hidden = true;
       outcome.hidden = true; outcomeCard = null;
+      const focused = indicators.contains(document.activeElement) && latestToggle.getAttribute("aria-expanded") === "true";
+      clearLatest();
+      if (focused) focusTrayAction();
       onResult?.();
     },
     result(status, label, source, card, printing) {
@@ -136,7 +219,24 @@ function colScanFeedback(audit, onResult) {
       const action = status === "partial" ? "◐ Partial scan" : status === "confirmed" ? "✓ Printing confirmed" :
         status === "added" ? audit ? "✓ Card counted" : "✓ Staged to add"
         : status === "review" ? "? Check this card" : status === "skipped" ? "Photo skipped" : "! Scan failed";
-      clear(outcome).append(el("strong", {text: action}), " · " + label);
+      const numbered = /^Live card (\d+)$/.exec(source || "");
+      if (numbered && status === "added" && label.startsWith(source + " · ")) {
+        const brief = (audit ? "✓ Counted #" : "✓ Staged #") + numbered[1];
+        clear(outcome).append(el("strong", {class: "col-scan-outcome-brief", text: brief}),
+          el("strong", {class: "col-scan-outcome-full", text: action + " · " + source}), label.slice(source.length));
+      } else clear(outcome).append(el("strong", {text: action}), " · " + label);
+      const compactStatus = status === "added" ? audit ? "✓ Counted" : "✓ Staged" : action;
+      const statusLine = [compactStatus, numbered ? "#" + numbered[1] : source].filter(Boolean).join(" ");
+      const message = source && label.startsWith(source + " · ") ? label.slice(source.length + 3) : label;
+      const edition = printing?.set ? printing : card?.set ? card : null;
+      const [first, ...rest] = message.split(" · ");
+      const name = card?.name || first || action;
+      let detail = card?.name && first !== card.name && first !== "Counted " + card.name ? message : rest.join(" · ");
+      if (edition && (status === "added" || status === "confirmed")) {
+        detail = [edition.set.toUpperCase() + " " + edition.collector_number, COL_FINISH_WORDS[edition.finish]]
+          .filter(Boolean).join(" · ");
+      }
+      showLatest(source || "", statusLine, name, detail, edition);
       onResult?.(source, card, printing);
       if (status !== "skipped") cue(status);
     },
@@ -156,8 +256,7 @@ function colScanDrawUndo(ctx) {
   }
   if (!label) return;
   if (!button) {
-    button = ctx.captureUndo = el("button", {type: "button", class: "btn col-scan-undo",
-      text: "Undo last scan · " + capture.source.replace(/^Live card /, ""), onclick: event => {
+    button = ctx.captureUndo = el("button", {type: "button", class: "btn col-scan-undo", onclick: event => {
         const control = event.currentTarget;
         if (capture !== ctx.lastCapture || !colScanControlHere(ctx, control, ctx.live?.active)) return;
         const focused = document.activeElement === control;
@@ -168,13 +267,22 @@ function colScanDrawUndo(ctx) {
         }
       }});
     button.capture = capture;
-    ctx.feedback.corrections.append(button);
   }
+  // A newer capture may still be in the queue while an earlier result is being corrected.
+  // Its withdrawal is a separately named action above the displayed copy's controls.
+  const latest = ctx.feedback.latestToggle;
+  const other = ctx.live.tray && !latest.hidden && capture.source !== latest.dataset.source;
+  const host = other ? ctx.live.tray : ctx.feedback.corrections;
+  const text = other ? "Undo scan " + capture.source.replace(/^Live card /, "#")
+    : "Undo last scan · " + capture.source.replace(/^Live card /, "");
+  if (button.textContent !== text) button.textContent = text;
+  if (button.parentNode !== host) host.append(button);
   button.setAttribute("aria-label", "Undo last scan · " + label);
 }
 
 /** Manual duplicates belong to the displayed live read. They do not create camera captures or new photos. */
 function colScanShowCopies(ctx, source, card) {
+  colScanDrawUndo(ctx);
   const previous = ctx.copyStepper;
   const available = ctx.live?.active && card && ctx.pending.includes(card) && /^Live card \d+$/.test(source);
   const printing = available && (ctx.nameOnly ? ctx.deckCaptures?.get(card)?.get(source) : colScanCopyPrinting(card));
@@ -203,6 +311,7 @@ function colScanShowCopies(ctx, source, card) {
     if (ctx.copyStepper !== target || control.disabled || !ctx.live?.active || ctx.retryOpening || ctx.cameraReview ||
         !ctx.pending.includes(card) || !colScanControlHere(ctx, control, true)) return;
     if (delta < 0 && target.copies === 1) {
+      ctx.firstLiveChecks?.delete(source);
       const focused = document.activeElement === control;
       if (ctx.lastCapture?.source === source) ctx.lastCapture = null;
       if (ctx.last === card) { ctx.last = null; clear(ctx.result); }
@@ -289,4 +398,30 @@ function colScanDrawFinish(ctx) {
         el("option", {value: "", text: label}), alternatives.map(value => el("option", {value, text: COL_FINISH_WORDS[value]})));
   ctx.finishAction = {capture, card, version, control};
   feedback.resultRow.append(control);
+}
+
+/** The sensor image, top tools and bottom tray have separate layout areas. A
+ * close-up retry borrows the stream and only needs its dedicated shutter. */
+function colScanCameraChrome(retry, status, previewSlot, shutter, settings, end) {
+  const controls = el("div", {class: "actions col-scan-camera-controls"});
+  const cameraView = el("div", {class: "col-scan-camera-view"});
+  if (retry) {
+    controls.append(shutter, settings, end);
+    cameraView.append(status, previewSlot, controls);
+    return {cameraView};
+  }
+  for (const button of [end, settings]) {
+    const label = el("span", {class: "col-scan-camera-label", text: button.textContent});
+    clear(button).append(label);
+  }
+  end.setAttribute("aria-label", "Stop camera");
+  const modeSlot = el("div", {class: "col-scan-mode-slot"});
+  const targetSlot = el("div", {class: "col-scan-target-slot"});
+  // Only the unused margins of mismatched sensor/screen ratios need a soft fill.
+  // Sample the same playing video at low resolution; no additional camera/decoder.
+  const ambient = el("canvas", {class: "col-scan-camera-ambient", "aria-hidden": "true"});
+  const tray = el("div", {class: "col-scan-camera-tray"}, status, modeSlot, shutter);
+  controls.append(end, targetSlot, settings);
+  cameraView.append(ambient, previewSlot, controls, tray);
+  return {cameraView, modeSlot, targetSlot, tray, ambient};
 }

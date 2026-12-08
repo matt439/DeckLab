@@ -16,7 +16,7 @@ class CollectionStartTests(unittest.TestCase):
           const guide=openCollectionAddSheet(cv);
           assert.equal(guide.heading.textContent,'Add new cards');
           assert(guide.body.textContent.includes('Saving a batch adds copies to the collection.'));
-          assert.equal(guide.body.querySelector('a[href="#/audit"]').textContent,'Audit cards you already own');
+          assert.equal(guide.body.querySelector('a[href="#/audit?mode=audit"]').textContent,'Audit cards you already own');
           assert(guide.body.textContent.includes('Photo reading is unavailable'));
           button(guide.body,'Scan new copies').click();
           assert(guide.closed); assert.equal(writes,0);

@@ -10,15 +10,67 @@ class LiveScanQueueTests(unittest.TestCase):
     def run_js(self, code):
         scan.CollectionScanUiTests.run_js(self, live.CAMERA + code)
 
+    def test_return_from_batch_review_respects_the_last_observed_card_removal(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          apiWrite = async () => ELVES;
+          await start(ctx);
+          const review = async () => {
+            ctx.trayButton.click(); await flush();
+            foot(ctx,'camera').click(); await flush();
+          };
+          await review();
+          await frames(card, 9);
+          assert.equal(ctx.pending[0]?.quantity, 1, 'Reviewing an empty tray must leave the first capture armed');
+          await review();
+          await frames(card, 9);
+          assert.equal(ctx.pending[0].quantity, 1, 'A card still in the guide must stay latched');
+          await frames(mat, 9);
+          await review();
+          await frames(card, 9);
+          assert.equal(ctx.pending[0].quantity, 2, 'The previous card already left before the tray opened');
+        """)
+
+    def test_intake_retry_preserves_observed_marks_and_language_and_reviews_disagreement(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw()), name = 'Llanowar Elves';
+          const read = {name,name_exact:true,numbers:[],sets:[],foil:true,language:'ja'};
+          const p = proposal(name,'fdn','227','name',{finish:'foil',finishes:['nonfoil','foil'],language:'ja'});
+          apiWrite = async () => ({...ELVES,read,proposals:[p]});
+          await start(ctx); await frames(card, 9);
+          assert.equal(ctx.unsure.length, 1);
+          colScanRetryPhoto = async () => 'QUJD';
+          apiWrite = async () => ({...ELVES,read:{...read,numbers:['227'],sets:['FDN'],foil:false,language:''},
+            proposals:[{...p,how:'name and number',finish:'nonfoil',language:''}]});
+          await retryAuditPhoto(ctx,ctx.unsure[0],false);
+          assert.equal(ctx.unsure.length, 0);
+          assert.equal(ctx.pending[0].finish, 'foil');
+          assert.equal(ctx.pending[0].language, 'ja');
+
+          apiWrite = async () => ({...ELVES,read,proposals:[p]});
+          await frames(mat, 9); await frames(card, 9);
+          apiWrite = async () => ({...ELVES,read:{...read,numbers:['227'],sets:['FDN'],foil:false,nonfoil:true,language:'en'},
+            proposals:[{...p,how:'name and number',finish:'nonfoil',language:'en'}]});
+          await retryAuditPhoto(ctx,ctx.unsure[0],false);
+          assert.equal(ctx.pending[0].quantity, 1, 'Disputed marks must not stage another foil');
+          assert(ctx.unsure[0].needsFinish);
+          ctx.trayButton.click(); await flush();
+          ctx.cameraReview.checkRows.get(ctx.unsure[0]).querySelector('button').click(); await flush();
+          const choices = ctx.result.querySelectorAll('.col-scan-pick');
+          assert.equal(choices.length, 2);
+          choices[0].click(); await flush();
+          same(ctx.pending.map(c=>[c.finish,c.quantity]), [['foil',1],['nonfoil',1]]);
+          assert.equal(ctx.pending[1].language, '');
+        """)
+
     def test_batch_tray_corrects_a_counted_printing_and_keeps_queued_intake_in_order(self):
         self.run_js("""
           const ctx = openScanSheet(draw());
           assert(ctx.batchPanel.hidden && !ctx.batchPanel.contains(ctx.live.element));
           let releaseRead, calls = 0;
           apiWrite = async () => ++calls === 1 ? new Promise(r => {releaseRead = r;}) : GHALTA;
-          clickText(ctx.sheet.body, 'Start live camera'); await flush(); await frames(mat, 5);
-          clickText(ctx.live.element, 'Capture card'); await frames(card, 5);
-          clickText(ctx.live.element, 'Capture card'); await frames(card, 5);
+          await start(ctx);
+          await frames(card, 8); await frames(mat, 6); await frames(card, 8);
           assert.match(ctx.trayButton.getAttribute('aria-label'), /2 scanned cards.*2 awaiting recognition/);
           ctx.trayButton.click(); await flush();
           assert(!ctx.workspace.hidden);
@@ -103,9 +155,8 @@ class LiveScanQueueTests(unittest.TestCase):
           skip.click();
           let releaseRead, calls = 0;
           apiWrite = async () => ++calls === 1 ? new Promise(resolve => {releaseRead = resolve;}) : ELVES;
-          clickText(ctx.live.element,'Start live camera'); await flush(); await frames(mat,5);
-          clickText(ctx.live.element,'Capture card'); await frames(card,5);
-          clickText(ctx.live.element,'Capture card'); await frames(card,5);
+          await start(ctx);
+          await frames(card, 8); await frames(mat, 6); await frames(card, 8);
           ctx.trayButton.click(); await flush();
           releaseRead({...ELVES,proposals:[]}); await flush();
           const check = entry => ctx.cameraReview.checkRows.get(entry).querySelector('button');
@@ -158,9 +209,9 @@ class LiveScanQueueTests(unittest.TestCase):
             interrupted: labels => errors.push(...labels), captureError: label => errors.push(label),
           });
           document.body.append(camera.element);
-          await camera.start(); await frames(mat, 4);
+          await camera.start(); await frames(mat, 12);
           for (let i = 0; i < 3; i++) {
-            clickText(camera.element, 'Capture card'); await frames(card, 5);
+            await frames(card, 8); await frames(mat, 6);
           }
           same(events, [1, 2, 3].flatMap(i => ['shutter Live card ' + i, 'cue Live card ' + i]));
           assert(camera.withdraw('Live card 3'));
@@ -231,22 +282,22 @@ class LiveScanQueueTests(unittest.TestCase):
             },
           });
           document.body.append(camera.element);
-          await camera.start(); await frames(mat, 4);
-          const shutter = button(camera.element, 'Capture card');
-          const max = Math.floor(COL_LIVE_QUEUE_BYTES / COL_SCAN_IMAGE_CHARS);
+          await camera.start(); await frames(mat, 12);
+          // Identical synthetic frames produce one JPEG per presentation. The next
+          // burst reserves space for two encodes until the camera has chosen its frames.
+          const max = Math.floor(COL_LIVE_QUEUE_BYTES / COL_SCAN_IMAGE_CHARS) - 1;
           for (let i = 0; i < max; i++) {
-            assert(!shutter.disabled);
-            shutter.click(); await frames(card, 5);
+            await frames(card, 8); await frames(mat, 6);
+            assert.equal(encode.length, i + 1);
           }
-          assert(shutter.disabled, 'Incomplete JPEGs must reserve their maximum size');
-          shutter.click(); assert.equal(encode.length, max);
+          await frames(card, 8);
+          assert.equal(encode.length, max, 'Incomplete JPEGs must reserve their maximum size');
           // Finish encoding in reverse order. No later capture can overtake the first.
           for (let i = max - 1; i > 0; i--) encode[i]('photo' + i);
-          await frames(card, 5);
-          assert(!shutter.disabled, 'Small encodings release unused reservations');
+          await frames(card, 8);
+          assert.equal(encode.length, max + 1, 'Small encodings free room for the waiting card');
           assert.equal(reads.length, 0);
           assert(reservations.some(([n, bytes]) => n === max && bytes === COL_SCAN_IMAGE_CHARS + 6 * (max - 1)));
-          shutter.click();
           encode[max]('photo' + max);
           encode[0]('photo0'); await frames(card, 5);
           clickText(camera.element, 'Stop camera');
@@ -273,9 +324,9 @@ class LiveScanQueueTests(unittest.TestCase):
             },
           });
           document.body.append(camera.element);
-          await camera.start(); await frames(mat, 4);
+          await camera.start(); await frames(mat, 12);
           for (let i = 0; i < 3; i++) {
-            clickText(camera.element, 'Capture card'); await frames(card, 5);
+            await frames(card, 8); await frames(mat, 6);
           }
           same(reads, ['Live card 1','Live card 2','Live card 3']);
           same(checks, ['Live card 1','Live card 2']);
@@ -301,7 +352,7 @@ class LiveScanQueueTests(unittest.TestCase):
           await flush();
           assert(!ctx.workspace.hidden);
           finishActive(ELVES); await flush();
-          assert(ctx.workspace.hidden && ctx.cameraReview.panel);
+          assert(!ctx.workspace.hidden && ctx.live.element.contains(ctx.cameraReview.panel));
           assert.equal(ctx.cameraReview.entry.source, 'Live card 1');
           assert.equal(requests, 2, 'Review is usable before the rest of the queue starts');
           foot(ctx, 'camera').click(); await frames(mat, 8);

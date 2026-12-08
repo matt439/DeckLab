@@ -51,7 +51,7 @@ class StorageMapUiTests(unittest.TestCase):
           as('user1', {...MAY.user1, audit_spaces: ['home']});
           const cv = render({can_audit:true, editable:false});
           assert.equal(cv.editable,false);
-          assert(main.querySelector('a[href="#/audit"]'));
+          assert(main.querySelector('a[href="#/audit?mode=audit"]'));
           assert(!button(main,'Add a card'));
           button(main,'Collection tools').click();
           assert(!main.textContent.includes('Storage setup'));
@@ -72,6 +72,34 @@ class StorageMapUiTests(unittest.TestCase):
           assert.equal(writes[0][0],'/api/collection/storage-map');
           same(writes[0][1].counts,{'fdn|1|nonfoil':3,'fdn|1|foil':2});
           assert(openDialog().textContent.includes('Last audited'));
+        """)
+
+    def test_saving_a_direct_storage_scan_preserves_other_camera_batches(self):
+        self.run_js("""
+          render();
+          let session, finishSave;
+          const launch = openScanCamera;
+          globalThis.openScanCamera = options => (session = launch(options));
+          api = async path => path.includes('/storage-map?') ?
+            detail({scan:{available:false}, excluded_names:[]}) : {space:'home', editable:true, scan:{available:false}};
+          apiWrite = () => new Promise(resolve => { finishSave = resolve; });
+          chooseSection('white').click(); await flush(); action('Look up cards').click();
+          const audit = session.active;
+          for (const row of rows) for (let i=0; i<row.quantity; i++) addScanCard(audit,row);
+          await session.selectAdd(); await flush();
+          const add = session.active;
+          addScanCard(add, rows[0]);
+          session.choose({key:audit.sessionKey, open:() => { throw Error('Lost the audit'); }});
+          button(audit.sheet.foot,'Finish audit').click();
+          button(audit.sheet.foot,'Save audit').click(); await flush();
+          assert(finishSave);
+          audit.sheet.dismiss();
+          assert(!audit.sheet.closed && audit.busy, 'The in-flight audit owns the dialog until its receipt arrives');
+          finishSave({section:{...white,audit:{expected:5,observed:5,mismatch_rows:0,extra:0,missing:0,surplus:0,
+            revision:1,differences:[],current:true}},expect:'next'}); await flush();
+          assert.equal(session.active, add);
+          assert(!add.sheet.closed && add.sheet.body.isConnected);
+          same(add.pending.map(row => [row.name,row.quantity]), [['Alpha',1]]);
         """)
 
     def test_expected_loose_cards_match_physical_rows_including_empty_rows(self):
