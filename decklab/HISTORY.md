@@ -2,7 +2,7 @@
 
 ## Discard a mistaken scan from the camera (2026-12-08)
 
-**Undo last scan** stays visible beside the camera result, including while recognition is still running. A capture awaiting identification has **Discard scan** beside **Check later**. Discard removes that capture and returns you to the camera or batch review. Audit photos deliberately kept for later now say **Keep for review**. The **Scan tools** page under the camera puts **Open camera** in the page header with space before the audit choices. [Scanner guide](README.md#scan-a-stack-or-binder-page)
+The numbered **Undo** button stays visible beside the camera result, including while recognition is still running. A capture awaiting identification has **Discard scan** beside **Check later**. Discard removes that capture and returns you to the camera or batch review. Use **Keep for review** to identify an audit photo later. The **Scan tools** page under the camera puts **Open camera** in the page header with space before the audit choices. [Scanner guide](README.md#scan-a-stack-or-binder-page)
 
 ## Choose missing scan details beside the camera (2026-12-08)
 

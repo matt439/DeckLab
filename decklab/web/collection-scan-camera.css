@@ -158,7 +158,7 @@
 .col-scan-camera-tray .col-scan-undo {
   grid-area: undo; justify-self: end; margin-inline-start: var(--s-2); padding-inline: var(--s-2);
 }
-.col-scan-camera-tray > .col-scan-undo { grid-area: queued; }
+.col-scan-camera-tray .col-scan-undo-queued { grid-area: queued; }
 .col-scan-camera-tray .col-scan-on-feed { grid-area: retry; }
 .col-scan-camera-tray .col-scan-review-full { display: none; }
 .col-scan-camera-tray .col-scan-review-brief { display: inline; }

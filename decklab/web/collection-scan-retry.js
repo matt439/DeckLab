@@ -31,11 +31,10 @@ function colScanBindCapture(ctx, source, card, printing) {
   }
 }
 
-function colScanUndoLabel(ctx) {
-  const capture = ctx.lastCapture;
-  if (!capture || (capture.card && !ctx.pending.includes(capture.card))) return "";
+function colScanUndoCardName(ctx, capture) {
+  if (capture.card) return capture.card.name;
   const entry = ctx.unsure.find(e => e.source === capture.source) || ctx.skippedEntries?.find(e => e.source === capture.source);
-  return [capture.source, capture.card?.name || entry?.footer?.name].filter(Boolean).join(" · ");
+  return entry?.footer?.name || "";
 }
 
 function colScanDropUnresolved(ctx, entry, keepPhoto = false) {
@@ -282,8 +281,8 @@ function colScanDrawTray(ctx, review) {
       colScanLeaveCameraReview(ctx, false);
       colScanOpenCameraReview(ctx, entry, true);
     }, disabled: skipped && !colScanCanReopenCheck(ctx)});
-    const instruction = action.disabled ? "Resolve another check to reopen this skipped photo."
-      : skipped ? "Skipped photo" : colScanReviewAction(ctx, entry);
+    const instruction = action.disabled ? "Resolve another check to reopen this photo."
+      : skipped ? "Kept for review" : colScanReviewAction(ctx, entry);
     const row = el("li", {class: "col-scan-check"}, action, el("span", {class: "sub", text: instruction}));
     review.checkRows.set(entry, row);
     checks.append(row);
@@ -571,10 +570,8 @@ function colScanUnresolvedButton(ctx, entry, revisit) {
   const section = ctx.audit?.mode === "section";
   const keep = Boolean(revisit && ctx.audit);
   const text = keep ? "Keep for review" : revisit ? "Discard scan" : section ? "Exclude from this section" : "Empty or duplicate photo";
-  const label = keep ? `Keep ${reference} for review` : revisit ? `Discard ${reference}` : section ? `Exclude ${reference} from this section`
-    : `Exclude ${reference} as an empty or duplicate photo`;
   return el("button", {type: "button", class: "btn btn-quiet", disabled: ctx.busy,
-    text, "aria-label": label, onclick: event => colScanDismissUnresolved(ctx, entry, keep, event.currentTarget)});
+    text, "aria-label": `${text} · ${reference}`, onclick: event => colScanDismissUnresolved(ctx, entry, keep, event.currentTarget)});
 }
 
 function colScanKeepCount(ctx, entry) {

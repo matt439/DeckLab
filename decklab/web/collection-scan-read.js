@@ -23,7 +23,9 @@ async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = 
     stackFinish = previous?.stackFinish ?? ctx.stackFinish?.value ?? "") {
   if (ctx.busy || !ctx.reads || !current()) return "failed";
   if (!previous && ctx.unsure.length >= COL_SCAN_UNSURE_MAX) {
-    colScanSay(ctx, "warn", `Check these holds ${COL_SCAN_UNSURE_MAX} photos. Resolve or discard some before taking another photo.`); return "failed";
+    const action = ctx.audit ? "Identify a photo, choose Keep for review, or discard it" : "Resolve or discard some";
+    colScanSay(ctx, "warn", `Check these holds ${COL_SCAN_UNSURE_MAX} photos. ${action} before taking another photo.`);
+    return "failed";
   }
   const seq = ++ctx.seq;
   const read = {current, controller: new AbortController(), previous};

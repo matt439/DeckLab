@@ -161,10 +161,10 @@ class SectionScanUiTests(unittest.TestCase):
           drawScanResult(capture, {proposals:[], message:'Unreadable'});
           action('Keep for review').click();
           action('Finish audit').click();
-          assert(openDialog().textContent.includes('1 photo skipped'));
+          assert(openDialog().textContent.includes('1 photo kept for review'));
           assert(!action('Save audit'));
           assert(!action('Done'));
-          action('Review skipped photos').click();
+          action('Review unidentified photos').click();
           assert.equal(capture.unsure.length,1);
           action('Cancel').click(); action('Discard batch').click();
           assert(action('Count by hand'));

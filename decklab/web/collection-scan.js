@@ -178,7 +178,7 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
   guardScanBatch(sheet, () => colScanHere(ctx), () => audit?.unlisted
     ? (JSON.stringify(ctx.pending) === JSON.stringify(pending) ? "" : "Discarding returns to your previous choice of unlisted printings.")
     : scanBatchDescription(ctx.pending, "card", ctx.unsure.length)
-      || (ctx.skipped ? `Discarding this audit clears ${plural(ctx.skipped, "skipped photo")}.` : audit?.manualDescription?.()));
+      || (ctx.skipped ? `Discarding this audit clears ${plural(ctx.skipped, "photo")} kept for review.` : audit?.manualDescription?.()));
   ctx.input = el("input", { id: id("photo"), type: "file", accept: "image/*", capture: "environment",
     class: "col-file col-scan-photo" });
   ctx.input.addEventListener("click", () => ctx.feedback?.unlock());
@@ -1072,7 +1072,7 @@ function updateScanCount(ctx) {
       const partials = ctx.nameOnly ? ctx.pending.reduce((n, card) => n + (ctx.retryCopies?.get(card)?.length || 0), 0) : 0;
       const count = ctx.audit ? `${cards} counted` : `${cards} pending`;
       const skipped = ctx.skippedEntries?.length || 0;
-      const checks = `${ctx.unsure.length + skipped} to check` + (skipped ? ` (${skipped} skipped)` : "");
+      const checks = `${ctx.unsure.length + skipped} to check` + (skipped ? ` (${skipped} kept for review)` : "");
       const prints = partials ? ` · ${plural(partials, "optional printing")}` : "";
       const gridHint = ctx.grid?.active ? ". Finish or discard the images to review." : "";
       ctx.captureHint.textContent = `${count} · ${checks}${prints}${gridHint}`;
@@ -1100,7 +1100,7 @@ function drawScanFoot(ctx) {
   const capturing = ctx.live?.active || ctx.grid?.active;
   sheetActions(ctx.sheet, [{ text: "Cancel", value: "cancel", onclick: () => ctx.sheet.dismiss() },
     ctx.audit && ctx.skippedEntries?.length && !ctx.live?.active && !ctx.grid?.running ?
-      { text: ctx.nameOnly ? "Identify skipped photos" : "Review skipped photos", value: "skipped",
+      { text: "Review unidentified photos", value: "skipped",
         disabled: ctx.busy || ctx.picking || ctx.unsure.length >= COL_SCAN_UNSURE_MAX,
         onclick: event => { if (colScanControlHere(ctx, event.currentTarget)) cardAuditReviewSkipped(ctx); } } : null,
     !capturing && (ctx.audit || cards || ctx.unsure.length) ? { text: ctx.audit?.unlisted ? "Use these printings"
@@ -1128,8 +1128,9 @@ function reviewScan(ctx) {
   if (ctx.busy || ctx.picking || ctx.live?.active || ctx.grid?.active || !colScanHere(ctx)
       || (ctx.audit && !colScanVisible(ctx))) return null;
   if (ctx.unsure.length) {
-    const next = ctx.audit ? "before finishing the audit." : "before Review. Nothing was sent to the import preview.";
-    colScanSay(ctx, "warn", `Resolve or discard ${plural(ctx.unsure.length, "photo")} in Check these ${next}`);
+    colScanSay(ctx, "warn", ctx.audit
+      ? "For each photo in Check these, identify it, choose Keep for review, or discard it before finishing the audit."
+      : `Resolve or discard ${plural(ctx.unsure.length, "photo")} in Check these before Review. Nothing was sent to the import preview.`);
     ctx.checks.focus(); return null;
   }
   if (ctx.audit) {

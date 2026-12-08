@@ -76,7 +76,7 @@ class CardAuditResultTests(unittest.TestCase):
           drawScanResult(ctx, {proposals:[], message:'Unreadable'});
           finish(ctx); assert(!foot(ctx,'done'));
           button(ctx.sheet.body,'Keep for review').click(); finish(ctx);
-          assert(words(ctx).includes('1 photo skipped') && !words(ctx).includes('All expected cards accounted for.'));
+          assert(words(ctx).includes('1 photo kept for review') && !words(ctx).includes('All expected cards accounted for.'));
           assert(!foot(ctx,'done'));
           const identify = foot(ctx,'skipped');
           as('user2', MAY.user2); identify.click(); assert(ctx.auditReview); assert(!ctx.sheet.closed);
@@ -132,7 +132,7 @@ class CardAuditResultTests(unittest.TestCase):
           button(ctx.sheet.body, 'Keep for review').click(); finish(ctx);
           assert(!foot(ctx, 'save-audit'));
           assert(!foot(ctx,'done')); assert.equal(ctx.sheet.foot.querySelector('.btn-primary'),foot(ctx,'skipped'));
-          button(ctx.sheet.foot, 'Identify skipped photos').click();
+          button(ctx.sheet.foot, 'Review unidentified photos').click();
           assert.equal(ctx.unsure.length,1); assert.equal(ctx.pending[0].quantity,1);
           ctx.checkList.querySelector('.col-scan-pick').click();
           drawScanResult(ctx, {proposals:[], message:'No card in frame'});
@@ -178,12 +178,12 @@ class CardAuditResultTests(unittest.TestCase):
           drawScanResult(ctx, {proposals:[], message:'Read failed'}, 'Photo 2');
           button(ctx.checks, 'Keep for review').click(); finish(ctx);
           assert.equal(ctx.skipped, 1);
-          button(ctx.sheet.foot, 'Review skipped photos').click();
+          button(ctx.sheet.foot, 'Review unidentified photos').click();
           button(ctx.checks, 'Exclude from this section').click();
           assert.equal(ctx.skipped, 0); same(ctx.skippedEntries, []); same(ctx.unsure, []);
           finish(ctx);
           assert(words(ctx).includes('1 counted · 1 expected'));
-          assert(!words(ctx).includes('photo skipped'));
+          assert(!words(ctx).includes('photo kept for review'));
           same(writes, []);
         """)
 
@@ -277,7 +277,7 @@ class CardAuditResultTests(unittest.TestCase):
               if (!hideTab && entry === first) assert.equal(ctx.reviewPhotos.get(second).photo,photos[1]);
             }
             finish(ctx); assert.equal(ctx.reviewPhotos.size,0);
-            assert(words(ctx).includes('0 counted · 0 expected')); assert(!words(ctx).includes('photo skipped'));
+            assert(words(ctx).includes('0 counted · 0 expected')); assert(!words(ctx).includes('photo kept for review'));
             ctx.sheet.close();
           }
           same(writes,[]);

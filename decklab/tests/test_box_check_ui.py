@@ -709,10 +709,10 @@ class BoxCheckUiTests(unittest.TestCase):
           drawScanResult(scan,{proposals:[],message:'Unreadable photo'});
           button(dialog,'Keep for review').click();
           button(dialog,'Finish audit').click();
-          assert(dialog.textContent.includes('1 photo skipped'));
+          assert(dialog.textContent.includes('1 photo kept for review'));
           assert(!button(dialog,'Use this count'));
           assert(!button(dialog,'Done'));
-          button(dialog,'Identify skipped photos').click();
+          button(dialog,'Review unidentified photos').click();
           assert.equal(scan.unsure.length,1);
           button(dialog,'Cancel').click();button(dialog,'Discard batch').click();await settle();
           const review=button(page,'Review scan findings');

@@ -53,7 +53,7 @@ function colScanPhotoRoomHint(ctx, outstanding, reservedPhotoBytes) {
     return "Choose Keep counted names and continue to release their optional printing photos.";
   if (ctx.audit && ctx.skippedEntries?.length && ctx.unsure.length < COL_SCAN_UNSURE_MAX)
     return (ctx.live?.active ? "Stop the camera, then choose " : "Choose ") +
-      (ctx.nameOnly ? "Identify skipped photos" : "Review skipped photos") + ". Identify or exclude a card to free photo space.";
+      "Review unidentified photos. Identify or exclude a card to free photo space.";
   return "Review a captured card to free photo space, then continue scanning.";
 }
 
