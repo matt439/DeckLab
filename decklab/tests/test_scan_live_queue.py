@@ -16,10 +16,8 @@ class LiveScanQueueTests(unittest.TestCase):
           assert(ctx.batchPanel.hidden && !ctx.batchPanel.contains(ctx.live.element));
           let releaseRead, calls = 0;
           apiWrite = async () => ++calls === 1 ? new Promise(r => {releaseRead = r;}) : GHALTA;
-          clickText(ctx.sheet.body, 'Start live camera'); await flush(); await frames(mat, 5);
-          manualShutter(ctx.live.element);
-          clickText(ctx.live.element, 'Capture card'); await frames(card, 5);
-          clickText(ctx.live.element, 'Capture card'); await frames(card, 5);
+          await start(ctx);
+          await frames(card, 8); await frames(mat, 6); await frames(card, 8);
           assert.match(ctx.trayButton.getAttribute('aria-label'), /2 scanned cards.*2 awaiting recognition/);
           ctx.trayButton.click(); await flush();
           assert(!ctx.workspace.hidden);
@@ -104,10 +102,8 @@ class LiveScanQueueTests(unittest.TestCase):
           skip.click();
           let releaseRead, calls = 0;
           apiWrite = async () => ++calls === 1 ? new Promise(resolve => {releaseRead = resolve;}) : ELVES;
-          clickText(ctx.live.element,'Start live camera'); await flush(); await frames(mat,5);
-          manualShutter(ctx.live.element);
-          clickText(ctx.live.element,'Capture card'); await frames(card,5);
-          clickText(ctx.live.element,'Capture card'); await frames(card,5);
+          await start(ctx);
+          await frames(card, 8); await frames(mat, 6); await frames(card, 8);
           ctx.trayButton.click(); await flush();
           releaseRead({...ELVES,proposals:[]}); await flush();
           const check = entry => ctx.cameraReview.checkRows.get(entry).querySelector('button');
@@ -160,10 +156,9 @@ class LiveScanQueueTests(unittest.TestCase):
             interrupted: labels => errors.push(...labels), captureError: label => errors.push(label),
           });
           document.body.append(camera.element);
-          await camera.start(); await frames(mat, 4);
-          manualShutter(camera.element);
+          await camera.start(); await frames(mat, 12);
           for (let i = 0; i < 3; i++) {
-            clickText(camera.element, 'Capture card'); await frames(card, 5);
+            await frames(card, 8); await frames(mat, 6);
           }
           same(events, [1, 2, 3].flatMap(i => ['shutter Live card ' + i, 'cue Live card ' + i]));
           assert(camera.withdraw('Live card 3'));
@@ -234,23 +229,22 @@ class LiveScanQueueTests(unittest.TestCase):
             },
           });
           document.body.append(camera.element);
-          await camera.start(); await frames(mat, 4);
-          manualShutter(camera.element);
-          const shutter = button(camera.element, 'Capture card');
-          const max = Math.floor(COL_LIVE_QUEUE_BYTES / COL_SCAN_IMAGE_CHARS);
+          await camera.start(); await frames(mat, 12);
+          // Identical synthetic frames produce one JPEG per presentation. The next
+          // burst reserves space for two encodes until the camera has chosen its frames.
+          const max = Math.floor(COL_LIVE_QUEUE_BYTES / COL_SCAN_IMAGE_CHARS) - 1;
           for (let i = 0; i < max; i++) {
-            assert(!shutter.disabled);
-            shutter.click(); await frames(card, 5);
+            await frames(card, 8); await frames(mat, 6);
+            assert.equal(encode.length, i + 1);
           }
-          assert(shutter.disabled, 'Incomplete JPEGs must reserve their maximum size');
-          shutter.click(); assert.equal(encode.length, max);
+          await frames(card, 8);
+          assert.equal(encode.length, max, 'Incomplete JPEGs must reserve their maximum size');
           // Finish encoding in reverse order. No later capture can overtake the first.
           for (let i = max - 1; i > 0; i--) encode[i]('photo' + i);
-          await frames(card, 5);
-          assert(!shutter.disabled, 'Small encodings release unused reservations');
+          await frames(card, 8);
+          assert.equal(encode.length, max + 1, 'Small encodings free room for the waiting card');
           assert.equal(reads.length, 0);
           assert(reservations.some(([n, bytes]) => n === max && bytes === COL_SCAN_IMAGE_CHARS + 6 * (max - 1)));
-          shutter.click();
           encode[max]('photo' + max);
           encode[0]('photo0'); await frames(card, 5);
           clickText(camera.element, 'Stop camera');
@@ -277,10 +271,9 @@ class LiveScanQueueTests(unittest.TestCase):
             },
           });
           document.body.append(camera.element);
-          await camera.start(); await frames(mat, 4);
-          manualShutter(camera.element);
+          await camera.start(); await frames(mat, 12);
           for (let i = 0; i < 3; i++) {
-            clickText(camera.element, 'Capture card'); await frames(card, 5);
+            await frames(card, 8); await frames(mat, 6);
           }
           same(reads, ['Live card 1','Live card 2','Live card 3']);
           same(checks, ['Live card 1','Live card 2']);

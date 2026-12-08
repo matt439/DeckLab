@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Capture cards as soon as the live camera opens (2026-12-08)
+
+Open the live camera and hold the first card in the guide. The camera counts a steady card automatically and stays ready for the stack, including after rotation. Move each counted copy out before presenting the next one. **Stop camera** ends the session. [Live scanner guide](README.md#scan-a-stack-or-binder-page)
+
 ## Resolve a scan on the live camera and record a stack (2026-12-08)
 
 The live scanner shows which numbered copy needs a name, printing or finish. A collector can supply the missing detail beside the preview or retry that copy with the camera. Storage audits report the proportion of live captures that needed a first-pass check. Auto-capture is the main control, with a manual shutter available in Settings and a recovery action for a missed swap. **Record scans** keeps the results of multiple cards in one downloadable recording. [Live scanning and recording](README.md#scan-a-stack-or-binder-page)

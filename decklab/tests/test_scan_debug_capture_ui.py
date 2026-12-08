@@ -208,7 +208,9 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
         self.run_js(r"""
           const ctx = open();
           const hits = [];
+          const findCorners = colOutlineCorners;
           colOutlineCorners = (pixels, width, height) => {
+            if (width !== 100) return findCorners(pixels, width, height);
             const corners = hits.length ? [[6,5],[width-8,6],[width-7,height-10],[5,height-9]] : null;
             hits.push({width, height, corners, luma:btoa(String.fromCharCode(...pixels))});
             return corners;
@@ -249,8 +251,7 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
             read:{name:'Llanowar Elves',name_exact:true,sets:['FDN'],numbers:['227']},
             selected_frame:'primary'});
           clickText(ctx.sheet.body, 'Record scans'); await flush();
-          await frames(mat, 3); clickText(ctx.live.element, 'Start auto-capture');
-          await frames(mat, 6); await frames(card, 6);
+          await frames(mat, 9); await frames(card, 6);
           settings(ctx); clickText(ctx.live.element, 'Stop recording');
           const [capture] = download(ctx).captures;
           assert.equal(capture.source, 'Live card 1');

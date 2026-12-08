@@ -1,11 +1,11 @@
 'use strict';
 
-async function startSyntheticCamera(page, scan, phone = false) {
-  await page.evaluate(portrait => {
+async function startSyntheticCamera(page, scan, portrait = false, initialCard = false) {
+  await page.evaluate(({portrait, initialCard}) => {
     const start = OscillatorNode.prototype.start;
     window.auditCueNotes = [];
     window.auditDrawnFrames = 0;
-    window.auditFixtureCard = false;
+    window.auditFixtureCard = initialCard;
     window.auditCardPose = null;
     window.auditVibrations = [];
     Object.defineProperty(navigator, 'vibrate', {configurable: true, value: pattern => {
@@ -20,9 +20,7 @@ async function startSyntheticCamera(page, scan, phone = false) {
       const surface = document.createElement('canvas');
       surface.width = portrait ? 540 : 960; surface.height = portrait ? 960 : 540;
       const context = surface.getContext('2d');
-      const stream = surface.captureStream(15);
-      const timer = setInterval(() => {
-        if (stream.getVideoTracks()[0].readyState === 'ended') { clearInterval(timer); return; }
+      function paint() {
         const serial = ++window.auditDrawnFrames;
         if (window.auditFixtureCloseup) {
           context.fillStyle = '#262b28'; context.fillRect(0, 0, surface.width, surface.height);
@@ -40,29 +38,34 @@ async function startSyntheticCamera(page, scan, phone = false) {
         }
         else { context.translate(194, 484); context.rotate(-Math.PI / 2); }
         context.fillStyle = '#e9e5cf'; context.fillRect(0, 0, 428, 572);
-        if (portrait) {
-          context.fillStyle = '#557151'; context.fillRect(18, 50, 392, 340);
-          context.strokeStyle = '#c8d5bb'; context.lineWidth = 6;
-          for (let x = 40; x < 400; x += 24) {
-            context.beginPath(); context.moveTo(x, 365); context.lineTo(410 - x, 70); context.stroke();
-          }
-          // Two visually distinct stacks. The central marker identifies which stack a retained
-          // frame came from. The tiny frame counter makes distinct exposures observable in a burst.
-          context.fillStyle = window.auditFixtureCard === 'red' ? '#c02b32' : '#385bc7';
-          context.fillRect(164, 162, 100, 90);
-          context.fillStyle = '#fff'; context.font = '14px monospace';
-          context.fillText(String(serial), 323, 374);
-          context.fillStyle = '#283529'; context.font = '19px sans-serif';
-          context.fillText('Creature — Elf Druid', 18, 422);
+        context.fillStyle = '#557151'; context.fillRect(18, 50, 392, 340);
+        context.strokeStyle = '#c8d5bb'; context.lineWidth = 6;
+        for (let x = 40; x < 400; x += 24) {
+          context.beginPath(); context.moveTo(x, 365); context.lineTo(410 - x, 70); context.stroke();
         }
+        // Two visually distinct stacks. The central marker identifies which stack a retained
+        // frame came from. The tiny frame counter makes distinct exposures observable in a burst.
+        context.fillStyle = window.auditFixtureCard === 'red' ? '#c02b32' : '#385bc7';
+        context.fillRect(164, 162, 100, 90);
+        context.fillStyle = '#fff'; context.font = '14px monospace';
+        context.fillText(String(serial), 323, 374);
+        context.fillStyle = '#283529'; context.font = '19px sans-serif';
+        context.fillText('Creature — Elf Druid', 18, 422);
         const mystic = portrait && window.auditFixtureCard === 'mystic';
         context.fillStyle = '#283529'; context.font = '25px sans-serif'; context.fillText(mystic ? 'Elvish Mystic' : 'Llanowar Elves', 20, 36);
         context.font = '16px sans-serif'; context.fillText(mystic ? '0002' : '0227', 18, 547);
         context.restore();
+      }
+      // A camera opened over a card must contain its face even in the first frame.
+      paint();
+      const stream = surface.captureStream(15);
+      const timer = setInterval(() => {
+        if (stream.getVideoTracks()[0].readyState === 'ended') clearInterval(timer);
+        else paint();
       }, 65);
       return stream;
     };
-  }, phone);
+  }, {portrait, initialCard});
   await scan.getByRole('button', {name: 'Start live camera', exact: true}).click();
 }
 

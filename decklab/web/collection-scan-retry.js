@@ -676,3 +676,88 @@ async function retryAuditPhoto(ctx, entry, footerOnly) {
     }
   }
 }
+
+function colScanCloseupPrompt(evidence) {
+  const {set, number} = evidence || {};
+  if (number && !set) return {title: "Rescan set code", subject: "set code", capture: "Capture set text",
+    instruction: "Frame just the set code. Deck Lab already has collector number #" + number + "."};
+  if (set && !number) return {title: "Rescan collector number", subject: "collector number", capture: "Capture collector number",
+    instruction: "Frame just the collector number. Deck Lab already has the set code " + set.toUpperCase() + "."};
+  return {title: "Rescan set and collector number", subject: "set code and collector number", capture: "Capture collector text",
+    instruction: "Frame the set code and collector number together."};
+}
+
+/** Acquire one replacement image. The parent retains the counted copy until it accepts that image. */
+async function colScanRetryPhoto(ctx, {footer, name, source, evidence, current, borrowed}) {
+  const owner = () => colScanHere(ctx) && !ctx.auditReview && location.hash === ctx.route && current();
+  if ((footer && !ctx.audit) || ctx.retryCaptureOpen || ctx.grid?.running || !owner() || !colScanVisible(ctx)) return null;
+  ctx.retryCaptureOpen = true;
+  try {
+    return await new Promise(resolve => {
+      let live, encoding = false;
+      const prompt = footer ? colScanCloseupPrompt(evidence) : null;
+      const sheet = colOpenSheet(prompt?.title || "Rescan whole card", {
+        wide: true, onClose: photo => {
+          ctx.retryCaptureSheet = null;
+          live.stop();
+          resolve(owner() ? photo || null : null);
+        }
+      });
+      ctx.retryCaptureSheet = sheet;
+      sheet.dialog.classList.add("card-scan-sheet");
+      const here = () => owner() && !document.hidden && !sheet.closed &&
+        [...document.querySelectorAll("dialog[open]")].at(-1) === sheet.dialog;
+      const label = footer ? "Collector close-up" : "Card retry";
+      const captureLabel = [source, label].filter(Boolean).join(" · ");
+      const message = el("p", {class: "sub", role: "status"});
+      const file = el("input", {type: "file", accept: "image/*", capture: "environment", class: "col-file col-scan-photo"});
+      function capture() {
+        message.className = "sub";
+        message.textContent = captureLabel + " captured.";
+        ctx.feedback.capture(captureLabel);
+      }
+      function failed(reason) {
+        message.className = "box box-warn";
+        message.textContent = reason;
+        ctx.feedback.result("failed", captureLabel + " · " + reason, captureLabel);
+      }
+      live = colScanLive({isCurrent: here, canScan: () => here() && !encoding, canCapture: () => here() && !encoding,
+        captureError: () => failed("The camera image could not be read. Capture this copy again or take a photo."),
+        interrupted: () => { message.textContent = "Capture interrupted. Try this copy again."; },
+        feedback: {unlock: ctx.feedback.unlock, detected: ctx.feedback.detected, capture},
+        submit: (photo, valid) => { if (here() && valid()) sheet.close(photo); },
+        retry: footer ? "footer" : "card", retrySource: source, borrowed, captureText: prompt?.capture});
+      const fileLabel = footer ? "Take a close-up photo of the " + prompt.subject : "Take a new photo of the whole card";
+      file.addEventListener("click", () => {
+        if (!here()) return;
+        ctx.feedback.unlock();
+        // Hand the hardware to the phone's native camera when that input opens it.
+        live.stop();
+        borrowed?.stop();
+      });
+      file.addEventListener("change", async () => {
+        const picked = file.files?.[0];
+        if (!picked || !here() || encoding) return;
+        encoding = true; file.disabled = true;
+        capture();
+        try {
+          const photo = await colScanShrink(picked);
+          if (here()) sheet.close(photo);
+        } catch (error) {
+          if (here()) failed(error.message || "This photo couldn't be read. Try this copy again.");
+        } finally {
+          encoding = false; file.disabled = false; file.value = ""; live.refresh();
+        }
+      });
+      sheet.body.append(el("p", {text: [source, name].filter(Boolean).join(" · ") || "Retry this copy"}),
+        el("p", {text: footer ? prompt.instruction + " Keep the text upright and in focus."
+          + (evidence?.set ? "" : " If the card has only a set symbol, cancel the retry and choose its printing in the audit.")
+          : "Frame the whole card with the name and collector details in focus."}),
+        live.element, el("label", {class: "field col-file-field"}, el("span", {text: fileLabel}), file), message);
+      sheetActions(sheet, [{text: "Cancel retry", value: "cancel", onclick: () => sheet.close()}]);
+      if (borrowed?.stream) live.start();
+    });
+  } finally {
+    ctx.retryCaptureOpen = false;
+  }
+}

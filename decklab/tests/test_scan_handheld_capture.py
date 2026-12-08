@@ -6,6 +6,65 @@ from decklab.tests import test_collection_scan_live_ui as live
 from decklab.tests import test_collection_scan_ui as scan
 
 
+@unittest.skipUnless(scan.NODE, "Node.js is not installed")
+class AutomaticStartupTests(unittest.TestCase):
+    def run_detector(self, scenario):
+        scan.CollectionScanUiTests.run_js(self, live.CAMERA + """
+          const detector = new ColScanLiveDetector();
+          detector.reset();
+          function present(frame, count) {
+            let captures = 0;
+            for (let i=0; i<count; ++i) {
+              now += 90;
+              if (detector.advance(frame,now) === 'capture') captures++;
+            }
+            return captures;
+          }
+          const stripes = mat.map((_,i) => Math.floor((i % 40) / 3) % 2 ? 175 : 86);
+        """ + scenario)
+
+    def test_first_observation_can_be_a_card_and_rotation_does_not_repeat_it(self):
+        self.run_detector("""
+          assert.equal(present(card,20),1);
+          assert(detector.latched);
+          assert(!detector.empty);
+          detector.reset();
+          detector.latch();  // Same copy, but its old coordinates no longer apply.
+          assert.equal(present(card,18),0);
+          assert.equal(present(stripes,16),0);
+          assert.equal(present(card,20),1);
+          assert.equal(present(card,20),0);
+        """)
+
+    def test_weak_border_can_be_measured_against_the_learned_patterned_surface(self):
+        self.run_detector("""
+          assert.equal(present(stripes,4),0);
+          assert(detector.empty);
+          // A print with vertical lines the same colour as the mat has no steady
+          // signed border. Both sides of its silhouette appear in the changed pixels.
+          const weak = stripes.map((v,i) => {
+            const x=i%40,y=Math.floor(i/40);
+            return x>=6 && x<34 && y>=8 && y<48 ? 261-v : v;
+          });
+          assert(!colLiveCardCorners(weak));
+          assert.equal(present(weak,12),1);
+          assert.equal(present(stripes,4),0);
+          assert.equal(present(weak,12),1);
+          assert.equal(present(stripes,4),0);
+          assert.equal(present(stripes.map(v => 261-v),14),0,'A changed play surface is not a card');
+        """)
+
+    def test_a_rectangular_scene_must_be_framed_for_the_whole_card(self):
+        self.run_detector("""
+          const filled = mat.map((_,i) => (Math.floor(i/40)+i) % 2 ? 60 : 160);
+          const oversized = [[-1,-1],[41,-1],[41,58],[-1,58]];
+          for (let i=0; i<15; i++)
+            assert.equal(detector.advance(filled,now+=90,oversized),'align');
+          assert(!colLiveInGuide([[5,5],[24,5],[37,42],[18,42]]),'Strong sideways shear');
+          assert(colLiveInGuide([[6,-1],[30,-1],[32,38],[6,36]]),'A single edge can cross the guide');
+        """)
+
+
 SCENE = """
   // Scene coordinates are relative to the upright motion guide. The outline
   // search samples a wider camera region and can see beyond that guide.

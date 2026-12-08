@@ -93,8 +93,7 @@ function colScanDebug({current = () => true, ownerCurrent = current, onStart, on
     // Retain the latest views of the presented card if it is taken out again.
     let replace = samples.findIndex(frame => frame.background);
     if (samples.length === 3 && replace < 0 && details.background) return;
-    // Manual capture has no calibrated background. Keep at least one frame
-    // showing the reported outline if the collector moves the card away.
+    // Keep an outlined view of the card when a later frame only shows the play surface.
     if (replace < 0 && !outlineInput?.corners) replace = samples.findIndex(frame => !frame.outline_input?.corners);
     const entry = {...details, ms};
     try {

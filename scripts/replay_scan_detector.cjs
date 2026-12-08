@@ -13,7 +13,7 @@ for (const file of ["collection-scan-outline.js", "collection-scan-live.js"]) {
 }
 const {Detector, pixels, findOutline, detail} = vm.runInContext(
   "({Detector: ColScanLiveDetector, pixels: COL_LIVE_WIDTH * COL_LIVE_HEIGHT, findOutline: colOutlineCorners, detail: colLiveDetail})", camera);
-const states = ["calibrate", "waiting", "steady", "capture", "clear"];
+const states = ["calibrate", "waiting", "align", "steady", "capture", "clear"];
 
 function corners(value) {
   if (value == null) return value;
@@ -73,7 +73,8 @@ function restore(row) {
   const legacy = row.action === "snapshot" && row.latched === true &&
     row.capturedScene === undefined && row.outlineSettling === undefined;
   const detector = legacy ? new LegacySnapshotDetector() : new Detector();
-  detector.reset(row.luma == null ? null : gray(row.luma));
+  // Older resets with no luma waited for the collector to confirm an empty guide.
+  detector.reset(row.luma == null ? null : gray(row.luma), row.autoStart === true);
   if (row.action === "snapshot") {
     detector.latched = row.latched === true;
     if (row.clearAge != null) detector.clearSince = row.ms - elapsed(row.clearAge);
@@ -86,6 +87,7 @@ function restore(row) {
       detector.surfaceOutlines = row.surfaceOutlines;
     }
     if (row.clearedScene != null) detector.clearedScene = gray(row.clearedScene, 35, "scene");
+    if (row.emptyCandidate != null) detector.emptyCandidate = gray(row.emptyCandidate, 35, "scene");
     if (row.capturedScene != null) detector.capturedScene = gray(row.capturedScene, 35, "scene");
     if (row.capturedPatch != null) detector.capturedPatch = gray(row.capturedPatch, 35, "card patch");
     if (row.anchor != null) {
@@ -162,7 +164,8 @@ function replay(recording) {
   if (!frames) return [...report, "The detector received no recorded motion samples. Check the recording's camera and capture events."];
   report.push(`Auto-captures: ${captureTimes.length}` + (captureTimes.length
     ? ` (at ${captureTimes.slice(0, 12).map(ms => ms.toFixed(1) + " ms").join(", ")}${captureTimes.length > 12 ? ", …" : ""}).` : "."));
-  report.push(`Waiting for empty-guide calibration: ${counts.calibrate} frames. Waiting for removal of a captured card: ${counts.clear}.`,
+  if (counts.calibrate) report.push(`Waiting for empty-guide calibration: ${counts.calibrate} frames.`);
+  report.push(`Waiting for card alignment: ${counts.align} frames. Waiting for removal of a captured card: ${counts.clear}.`,
     `Guide matched the background: ${background} frames. Too little change or detail: ${lowSignal}. Card removed: ${releases}.`,
     `Waiting for an outlined card after the surface changed: ${changedSurface} frames.`,
     `Settling: ${counts.steady} frames. Movement restarted stabilization ${stabilityRestarts} times. Detector interruptions: ${interrupts}.`);

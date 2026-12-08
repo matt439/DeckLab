@@ -112,7 +112,7 @@ dialog.sheet.card-scan-sheet {
     display: grid; position: relative; isolation: isolate; overflow: clip;
     grid-template-columns: 1fr 1fr 1.25fr;
     grid-template-rows: auto minmax(min(9rem, 28cqh), 1fr) repeat(7, auto);
-    grid-template-areas: "mode settings stop" "preview preview preview" "status status status"
+    grid-template-areas: "settings settings stop" "preview preview preview" "status status status"
       "capture capture capture" "result result result" "fix fix fix" "copies copies copies" "removed removed removed" "undo shutter review";
     align-items: center; height: 100cqh; min-height: min-content;
     padding: var(--s-1) var(--s-1) max(var(--s-1), env(safe-area-inset-bottom));
@@ -135,14 +135,13 @@ dialog.sheet.card-scan-sheet {
   }
   .col-scan-workspace .col-scan-camera-view:has(.col-scan-live-frame:not([hidden]))
     :is(.col-scan-camera-controls, .col-scan-indicators, .col-scan-live-actions) { display: contents; }
-  .col-scan-workspace .col-scan-camera-view :is(.col-scan-auto, .col-scan-camera-settings, .col-scan-stop) {
+  .col-scan-workspace .col-scan-camera-view :is(.col-scan-camera-settings, .col-scan-stop) {
     justify-self: center; max-width: 100%; min-width: 0; overflow-wrap: anywhere;
     padding-inline: var(--s-2); font-size: var(--fs-sm); line-height: var(--lh-tight);
   }
-  .col-scan-workspace .col-scan-camera-view .col-scan-auto { grid-area: mode; justify-self: start; }
   .col-scan-workspace .col-scan-camera-view .col-scan-stop { grid-area: stop; justify-self: end; }
   .col-scan-workspace .col-scan-camera-view:has(.col-scan-live-frame:not([hidden])) .col-scan-camera-settings {
-    display: inline-flex; grid-area: settings;
+    display: inline-flex; grid-area: settings; justify-self: start;
   }
   .col-scan-workspace .col-scan-camera-view:has(.col-scan-live-frame:not([hidden])) .col-scan-live-status {
     grid-area: status; color: var(--on-scrim); margin: 0; padding: var(--s-1) var(--s-2); line-height: var(--lh-tight);
@@ -183,7 +182,7 @@ dialog.sheet.card-scan-sheet {
     .col-scan-workspace .col-scan-camera-view:has(.col-scan-live-frame:not([hidden])):has(.col-scan-copy-stepper) {
       grid-template-columns: repeat(6, minmax(0, 1fr));
       grid-template-rows: auto minmax(min(9rem, 28cqh), 1fr) repeat(6, auto);
-      grid-template-areas: "mode mode settings settings stop stop" "preview preview preview preview preview preview"
+      grid-template-areas: "settings settings settings stop stop stop" "preview preview preview preview preview preview"
         "status status status copies copies copies" "capture capture capture capture capture capture"
         "result result result result result result" "fix fix fix fix fix fix" "removed removed removed removed removed removed"
         "undo undo shutter shutter review review";
@@ -195,7 +194,7 @@ dialog.sheet.card-scan-sheet {
       grid-template-columns: repeat(12, minmax(0, 1fr));
       grid-template-rows: auto minmax(min(9rem, 28cqh), 1fr) repeat(5, auto);
       grid-template-areas:
-        "mode mode mode mode settings settings settings settings stop stop stop stop"
+        "settings settings settings settings settings settings stop stop stop stop stop stop"
         "preview preview preview preview preview preview preview preview preview preview preview preview"
         "status status status status status status copies copies copies copies copies copies"
         "capture capture capture capture capture capture capture capture capture capture capture capture"
@@ -222,7 +221,7 @@ dialog.sheet.card-scan-sheet {
     .col-scan-workspace .col-scan-camera-view:has(.col-scan-live-frame:not([hidden])) {
       grid-template-columns: minmax(0, 1fr) repeat(3, minmax(0, .4fr));
       grid-template-rows: auto minmax(0, 1fr) repeat(7, auto);
-      grid-template-areas: "preview mode settings stop" "preview . . ." "preview status status status"
+      grid-template-areas: "preview settings settings stop" "preview . . ." "preview status status status"
         "preview capture capture capture" "preview result result result" "preview fix fix fix" "preview copies copies copies" "preview removed removed removed"
         "preview undo shutter review";
     }
@@ -234,8 +233,8 @@ dialog.sheet.card-scan-sheet {
   @container (max-width: 19rem) {
     .col-scan-workspace .col-scan-camera-view:has(.col-scan-live-frame:not([hidden])) {
       height: auto; min-height: 100cqh; grid-template-columns: repeat(2, minmax(0, 1fr));
-      grid-template-rows: auto auto clamp(9rem, 55cqh, 15rem) repeat(8, auto);
-      grid-template-areas: "mode stop" "settings settings" "preview preview" "shutter shutter" "undo review"
+      grid-template-rows: auto clamp(9rem, 55cqh, 15rem) repeat(8, auto);
+      grid-template-areas: "settings stop" "preview preview" "shutter shutter" "undo review"
         "fix fix" "status status" "capture capture" "result result" "copies copies" "removed removed";
     }
     .col-scan-workspace .col-scan-camera-view .btn { white-space: normal; overflow-wrap: anywhere; }
