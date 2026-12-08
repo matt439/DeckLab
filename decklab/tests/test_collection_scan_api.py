@@ -227,6 +227,12 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertNotIn("finish_confirmed", self.scan(audit=True, footer=known)["read"])
         known["finish_confirmed"] = True
         self.assertTrue(self.scan(audit=True, footer=known)["read"]["finish_confirmed"])
+        for missing in ("set", "number", "language"):
+            with self.subTest(missing=missing):
+                partial = {key: value for key, value in known.items() if key != missing}
+                read = self.scan(audit=True, footer=partial)["read"]
+                self.assertTrue(read["foil"])
+                self.assertNotIn("finish_confirmed", read)
         self.lines = ["C 0227", "FDN • EN"]
         read = self.scan(audit=True, footer=known)["read"]
         self.assertTrue(read["foil_conflict"])
@@ -585,10 +591,26 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertNotIn("finish_confirmed", self.scan(alternate_photo=PHOTO)["read"])
         self.lines = ["Llanowar Elves", "R 0227", "FDN EN", "An ability can have a ★ in its text."]
         self.assertFalse(self.scan()["read"]["foil"])
-        self.lines = ["Llanowar Elves", "R 0227", "no collector text", "still no footer", "FDN ★ EN"]
-        read = self.scan()["read"]
-        self.assertTrue(read["foil"])
-        self.assertNotIn("finish_confirmed", read)
+        for separator, mark in (("★", "foil"), ("☆", "foil"), ("•", "nonfoil")):
+            with self.subTest(detached=separator):
+                self.lines = ["Llanowar Elves", "R 0227", "no collector text", "still no footer", f"FDN {separator} EN"]
+                for photos in ({}, {"alternate_photo": ALTERNATE}):
+                    read = self.scan(**photos)["read"]
+                    self.assertTrue(read[mark])
+                    self.assertNotIn("finish_confirmed", read)
+
+    def test_matching_dot_shapes_on_distinct_frames_can_confirm_nonfoil(self):
+        self.lines = ["Llanowar Elves", "R 0227", "FDN + EN"]
+        panel = {"set": "fdn", "number": "227", "language": "en", "nonfoil": True, "finish_mark_near_number": True}
+        corners = [(0, 0), (1, 0), (1, 1), (0, 1)]
+        with mock.patch.object(cs.scan_focus, "guide_corners", return_value=corners), \
+                mock.patch.object(scan_printing_footer, "evidence", return_value=panel):
+            first = self.scan()["read"]
+            self.assertTrue(first["nonfoil"])
+            self.assertNotIn("finish_confirmed", first)
+            second = self.scan(alternate_photo=ALTERNATE)["read"]
+            self.assertTrue(second["nonfoil"])
+            self.assertTrue(second["finish_confirmed"])
 
     def test_burst_uses_a_matching_title_and_literal_collector_fields_from_separate_frames(self):
         name = "Llanowar Elves"

@@ -66,7 +66,7 @@ def _codes(printings, registry):
     return codes
 
 
-def _fields(lines, codes, include_marks):
+def _fields(lines, codes, include_marks, *, locate_separator=False):
     read = scan.read_footer([line[:200] for line in lines[:60]], codes)
     if len(read["numbers"]) > 1 or len(read["sets"]) > 1:
         return None
@@ -78,9 +78,11 @@ def _fields(lines, codes, include_marks):
     if fields and include_marks:
         if read["language"]:
             fields["language"] = read["language"]
-        for mark in ("foil", "nonfoil", "language_conflict", "foil_conflict", "finish_confirmed"):
+        for mark in ("foil", "nonfoil", "language_conflict", "foil_conflict", "finish_mark_near_number", "finish_confirmed"):
             if read.get(mark):
                 fields[mark] = True
+        if locate_separator and read.get("set_near_number"):
+            fields["set_near_number"] = True
     return fields
 
 
@@ -204,23 +206,27 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                 registry = scan_set_model.catalogue()
             codes = _codes(printings, registry)
             positions = []
-            first = _fields(_lines(path, positions=positions), codes, include_marks)
+            lines = _lines(path, positions=positions)
+            first = _fields(lines, codes, include_marks, locate_separator=bool(positions))
             if first is None:
                 return disputed
             code = first.get("set", "").upper()
+            adjacent = first.pop("set_near_number", False)
             if code not in codes:
                 first.pop("foil", None)
                 first.pop("nonfoil", None)
+                first.pop("finish_mark_near_number", None)
                 first.pop("finish_confirmed", None)
-            elif (include_marks and positions and "number" in first and first.get("language")
+            elif (adjacent and "number" in first and first.get("language")
                   and not first.get("nonfoil") and not first.get("foil_conflict")):
                 if _centered_dot(path, positions, code, first["language"]):
                     if first.pop("foil", False):
+                        first.pop("finish_mark_near_number", None)
                         first.pop("finish_confirmed", None)
                         first["foil_conflict"] = True
                     else:
                         # This is one physical observation. A second frame can corroborate it.
-                        first["nonfoil"] = True
+                        first.update(nonfoil=True, finish_mark_near_number=True)
             if first_pass_only or (code in codes and "number" in first):
                 return first
             isolated = path.with_name("code-and-language.png")
@@ -243,11 +249,13 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
     if code in codes and second.get("set") == first.get("set") and scan.merged_finish_marks(first, second)["foil_conflict"]:
         first.pop("foil", None)
         first.pop("nonfoil", None)
+        first.pop("finish_mark_near_number", None)
         first.pop("finish_confirmed", None)
         first["foil_conflict"] = True
     second.pop("foil", None)
     second.pop("nonfoil", None)
     second.pop("foil_conflict", None)
+    second.pop("finish_mark_near_number", None)
     second.pop("finish_confirmed", None)
     for key in ("number", "set"):
         if key in first and key in second and first[key] != second[key]:

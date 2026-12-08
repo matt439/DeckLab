@@ -36,6 +36,32 @@ class AuditCaptureTests(unittest.TestCase):
           assert(colScanControlHere(ctx, ctx.name));
         """)
 
+    def test_camera_name_lookup_restores_focus_if_its_suggestion_was_removed(self):
+        self.run_js("""
+          for (const outcome of ['printing', 'moved', 'error']) {
+            navigator.mediaDevices.getUserMedia = async () => trackFixture().stream;
+            const ctx = openAuditScan({...target, mode:'section', scan:{available:true}});
+            const name = 'Ghalta, Primal Hunger';
+            let resolve, reject;
+            apiWrite = async () => GHALTA;
+            api = () => new Promise((done, failed) => { resolve = done; reject = failed; });
+            await start(ctx); await frames(card, 12);
+            const suggestion = button(ctx.result, name);
+            suggestion.focus(); suggestion.click();
+            assert(!suggestion.isConnected, 'Lookup removes the focused suggestion');
+            const elsewhere = foot(ctx, 'camera');
+            // A browser falls back to the body when the focused node is removed.
+            (outcome === 'moved' ? elsewhere : document.body).focus();
+            if (outcome === 'error') reject(Error('Lookup failed'));
+            else resolve({name, printings:[{set:'rix', collector_number:'130', finishes:['nonfoil']}]});
+            await flush();
+            const expected = outcome === 'moved' ? elsewhere : outcome === 'error' ? ctx.name :
+              ctx.result.querySelector('.col-scan-printing-tile');
+            assert(expected); assert.equal(document.activeElement, expected, outcome);
+            ctx.sheet.close();
+          }
+        """)
+
     def test_correct_finish_of_an_earlier_identified_deck_copy(self):
         self.run_js("""
           const name = 'Llanowar Elves', ctx = openAuditScan({...target, mode:'deck',scan:{available:true}});

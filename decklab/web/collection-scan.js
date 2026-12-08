@@ -723,6 +723,7 @@ async function findScanName(ctx, trigger = ctx.name, fromArt = false) {
     ctx.name.focus();
     return;
   }
+  const restoreFocus = document.activeElement === trigger;
   if (!ctx.cameraReview?.panel) ctx.live?.stop();
   const seq = ++ctx.seq;
   ctx.nameRequest = seq;
@@ -782,14 +783,19 @@ async function findScanName(ctx, trigger = ctx.name, fromArt = false) {
       ctx.result.append(...colScanReviewChoices(ctx, printings, false, printings, unsure, "", compare ? [compare, prompt] : [prompt]));
     }
     ctx.name.value = "";
-    if (document.activeElement === trigger && colScanVisible(ctx))
-      (ctx.result.querySelector(".col-scan-printing-tile") || ctx.result.querySelector(".col-scan-search-printings") ||
-        ctx.result.querySelector(".col-scan-pick"))?.focus();
   } catch (error) {
     if (colScanHere(ctx, seq)) colScanSay(ctx, "warn", error.status === 404
       ? `There's no card named "${name}": check the spelling (the exact name, as printed).` : error.message);
   } finally {
     if (ctx.nameRequest === seq) ctx.nameRequest = null;
+    const active = document.activeElement;
+    if (restoreFocus && colScanHere(ctx, seq) && colScanVisible(ctx) &&
+        (active === trigger || active === document.body || active === ctx.sheet.dialog)) {
+      const next = ctx.result.querySelector(".col-scan-printing-tile") ||
+        ctx.result.querySelector(".col-scan-search-printings") || ctx.result.querySelector(".col-scan-pick");
+      if (next) next.focus();
+      else if (!trigger.isConnected && !ctx.typed.hidden) ctx.name.focus();
+    }
   }
 }
 

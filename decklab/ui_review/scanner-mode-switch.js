@@ -166,6 +166,7 @@ async function checkScannerModes(review) {
     await page.getByRole('button', {name:/^Review 5 scanned cards\. 4 counted · 1 to check/}).waitFor();
     assert.equal(await page.getByRole('region', {name:'Check captured card'}).count(), 0);
     assert.equal((await inventory()).sha256, before.sha256, 'Switching modes must never write the inventory');
+    await page.evaluate(() => { window.auditFixtureCard = false; });
     await page.keyboard.press('Escape');
     await button('Discard batch').click();
     await page.waitForFunction(() => !document.querySelector('dialog[open]') && window.firstCameraTrack.readyState === 'ended');
@@ -174,8 +175,28 @@ async function checkScannerModes(review) {
     await checkMode('Add');
     await reviewCount(0, 'pending').waitFor();
     assert.equal((await inventory()).sha256, before.sha256, 'Discarding the session clears Add and Audit without saving either batch');
+
+    review.select('matt', 'scan-mystic-star');
+    await holdNextScanResponse(page);
+    await page.evaluate(() => { window.auditFixtureCard = 'mystic'; });
+    await page.waitForFunction(() => Boolean(window.firstBurstAnswer));
+    await button('Audit').click();
+    const chooser = page.getByRole('region', {name:'Scan options'});
+    await chooser.waitFor();
+    await page.evaluate(() => {
+      window.auditFixtureCard = false;
+      window.releaseScannerResponse();
+    });
+    await page.locator('.col-scan-tray-button[aria-label="Review 1 scanned card. 0 pending · 1 to check"]').waitFor();
+    const deferred = page.getByRole('region', {name:'Check captured card'});
+    assert.equal(await deferred.count(), 0, 'The target picker keeps the deferred card prompt closed');
+    await chooser.getByRole('button', {name:'Cancel', exact:true}).click();
+    await deferred.getByRole('heading', {name:'Choose finish · Live card 1', exact:true}).waitFor();
+    await page.getByRole('button', {name:'Check later and continue scanning'}).click();
     await page.keyboard.press('Escape');
+    await button('Discard batch').click();
     await page.locator('dialog[open]').waitFor({state:'hidden'});
+    review.select('matt');
     await page.getByRole('link', {name:'Collection', exact:true}).first().click();
     await button('Collection tools').click();
     await page.getByRole('menuitem', {name:'Storage map', exact:true}).click();

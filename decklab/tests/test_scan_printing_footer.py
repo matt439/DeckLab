@@ -144,9 +144,12 @@ class FooterEvidenceTests(unittest.TestCase):
 
     def test_shape_on_one_view_is_only_an_observation_and_can_dispute_an_ocr_star(self):
         positions = [("TST", 40, 70, 76, 28), ("EN", 140, 70, 53, 28)]
-        for separator, expected in (("+", {"nonfoil": True}), ("*", {"foil_conflict": True})):
+        for separator, expected in (("+", {"nonfoil": True, "finish_mark_near_number": True}),
+                                    ("*", {"foil_conflict": True}), ("detached", {})):
             def ocr(path, **kwargs):
                 kwargs["positions"].extend(positions)
+                if separator == "detached":
+                    return ["R 0227", "no collector text", "still no footer", "TST + EN"]
                 return ["R 0227", "TST " + separator + " EN"]
 
             with self.subTest(separator=separator), patch.object(footer, "_lines", side_effect=ocr), \

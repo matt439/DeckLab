@@ -70,22 +70,26 @@ class PrintingStripTests(unittest.TestCase):
           same(copies(), [['5','etched',1]]);
         """)
 
-    def test_catalogue_replaces_provisional_finish_choices_for_the_same_scan(self):
+    def test_unknown_finish_waits_for_verified_catalogue_data(self):
         self.run_js("""
-          let reply;
-          api = () => new Promise(resolve => { reply = resolve; });
+          const replies = [];
+          api = () => new Promise((resolve, reject) => { replies.push({resolve, reject}); });
           Object.assign(readName.proposals[0], {finishes:[], finish:'nonfoil'});
           await start(ctx); await frames(card, 12);
           edition(5).click(); await flush();
           const finishes = () => ctx.cameraReview.panel.querySelector('[aria-label="Choose finish"]');
-          const provisional = button(finishes(), 'Non-foil');
-          assert(provisional && button(finishes(), 'Foil'), 'Unknown finishes require a physical choice');
-          same(copies(), []);
-          reply({name, printings:[printing(5, ['foil'])]}); await flush();
-          assert(!button(finishes(), 'Non-foil') && button(finishes(), 'Foil'));
-          provisional.click(); await flush();
+          const noFinish = () => assert(!button(finishes(), 'Non-foil') && !button(finishes(), 'Foil'));
+          noFinish();
+          replies[0].reject(Error('Catalogue temporarily unavailable')); await flush();
+          noFinish();
+          button(finishes(), 'Retry finish lookup').click();
+          replies[1].resolve({name, printings:[printing(1)]}); await flush();
+          noFinish();
           same(copies(), []);
           assert.equal(ctx.unsure.length, 1);
+          button(finishes(), 'Retry finish lookup').click();
+          replies[2].resolve({name, printings:[printing(5, ['foil'])]}); await flush();
+          assert(!button(finishes(), 'Non-foil') && button(finishes(), 'Foil'));
           button(finishes(), 'Foil').click(); await flush();
           same(copies(), [['5','foil',1]]);
           assert(!ctx.cameraReview && ctx.live.active);

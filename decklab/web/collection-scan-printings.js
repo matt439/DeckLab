@@ -521,6 +521,7 @@ function colScanCameraPrintings(ctx, entry, name, catalogue = null, savePrinting
   const candidates = entry.proposals || entry.choices || [];
   const save = savePrinting || colScanSelect(ctx, false, candidates, entry, entry.source);
   const tiles = new Map();
+  const editionKey = p => p.set + " " + p.collector_number;
   const strip = el("div", {class: "col-scan-printing-strip", role: "group", "aria-label": "Printings of " + name});
   const filter = el("input", {type: "search", "aria-label": "Filter printings by set or number",
     placeholder: "Filter by set or number", hidden: true});
@@ -537,48 +538,62 @@ function colScanCameraPrintings(ctx, entry, name, catalogue = null, savePrinting
   }
 
   let pendingPrinting, loadingCatalogue = false;
+  function showBrowse(button) {
+    pendingPrinting = null;
+    finishes.hidden = true;
+    browse.hidden = false;
+    const next = button || strip.querySelector("button:not([hidden])") || (reload.hidden ? review.panel.querySelector("h3") : reload);
+    next?.focus({preventScroll: true});
+  }
   function showFinishes(p, button) {
     pendingPrinting = p;
-    const waiting = loadingCatalogue && p.recordedFinishesOnly;
+    const focus = finishes.hidden || finishes.contains(document.activeElement);
+    const waiting = loadingCatalogue && (p.recordedFinishesOnly || !p.finishes.length);
     browse.hidden = true;
-    clear(finishes).append(el("strong", {text: colScanEditionLabel(p) + (waiting ? " · Checking available finishes…" : " · Choose finish")}),
+    const heading = waiting ? "Checking available finishes…" : p.finishes.length ? "Choose finish" : "Finishes unavailable";
+    clear(finishes).append(el("strong", {text: colScanEditionLabel(p) + " · " + heading, role: "status"}),
       el("div", {class: "actions"}, p.finishes.map(finish => el("button", {type: "button", class: "btn", disabled: waiting, text: COL_FINISH_WORDS[finish],
         onclick: event => {
           if (!waiting && current() && colScanControlHere(ctx, event.currentTarget))
             save({...p, finish, explicitFinish: true}, event.currentTarget);
         }}))),
-      el("button", {type: "button", class: "btn btn-quiet", text: "Change printing", onclick: () => {
-        pendingPrinting = null;
-        finishes.hidden = true; browse.hidden = false; button.focus({preventScroll: true});
+      el("button", {type: "button", class: "btn btn-quiet", text: "Change printing", onclick: event => {
+        if (current() && colScanControlHere(ctx, event.currentTarget)) showBrowse(button);
       }}));
+    if (!waiting && !p.finishes.length)
+      finishes.append(el("button", {type: "button", class: "btn btn-quiet", text: "Retry finish lookup",
+        onclick: event => { if (current() && colScanControlHere(ctx, event.currentTarget)) load(); }}));
     finishes.hidden = false;
-    finishes.querySelector("button:not(:disabled)")?.focus({preventScroll: true});
+    if (focus) finishes.querySelector("button:not(:disabled)")?.focus({preventScroll: true});
   }
 
   function choose(p, button) {
-    if (!current() || !colScanControlHere(ctx, button)) return;
+    if (!p || !current() || !colScanControlHere(ctx, button)) return;
     const finish = !p.recordedFinishesOnly && colScanFinishForChoice({...entry.footer, ...entry}, p,
       ctx.audit ? entry.stackFinish : ctx.defaults?.finish);
     if (finish) save({...p, finish, explicitFinish: true}, button);
     else showFinishes(p, button);
   }
 
-  function add(rows) {
+  function add(rows, fullCatalogue = false) {
     for (const row of rows) {
       if (!row.set || !row.collector_number || (row.canonical_name || row.name || name) !== name) continue;
-      const key = row.set + " " + row.collector_number, existing = tiles.get(key);
-      const catalogued = row.finishes?.length && !row.recordedFinishesOnly;
-      const available = catalogued ? row.finishes : [...new Set(["nonfoil", "foil", ...(row.finishes || []), row.finish])];
-      const allowed = available.filter(f =>
-        Object.hasOwn(COL_FINISH_WORDS, f) && !(ctx.audit?.unlisted?.excluded.has(name) ||
-        ctx.audit?.unlisted?.listed.has(colKey({set: row.set, collector_number: row.collector_number, finish: f}))));
-      if (!allowed.length) continue;
+      const key = editionKey(row), existing = tiles.get(key);
+      const catalogued = !row.recordedFinishesOnly && (fullCatalogue || Boolean(row.finishes?.length));
+      if (existing && !existing.printing.recordedFinishesOnly && !catalogued) continue;
+      const supported = [...new Set(row.finishes || [])].filter(f => Object.hasOwn(COL_FINISH_WORDS, f));
+      const allowed = supported.filter(f => !ctx.audit?.unlisted?.listed.has(colKey({...row, finish: f})));
+      if (ctx.audit?.unlisted?.excluded.has(name) || (supported.length && !allowed.length)) {
+        existing?.button.remove();
+        tiles.delete(key);
+        continue;
+      }
       const p = {...existing?.printing, ...row, name, canonical_name: name, finishes: allowed,
         language: row.language || entry.language || "", set_name: row.set_name || existing?.printing.set_name || "",
         recordedFinishesOnly: !catalogued,
         img_small: row.img_small || existing?.printing.img_small};
       const button = existing?.button || el("button", {type: "button", class: "btn col-scan-printing-tile",
-        onclick: event => choose(tiles.get(key).printing, event.currentTarget)});
+        onclick: event => choose(tiles.get(key)?.printing, event.currentTarget)});
       const label = colScanEditionLabel(p);
       button.setAttribute("aria-label", "Choose " + label);
       // Keep the original button in place as its picture and catalogue metadata arrive.
@@ -606,11 +621,12 @@ function colScanCameraPrintings(ctx, entry, name, catalogue = null, savePrinting
     loadingCatalogue = true;
     reload.hidden = true;
     note.textContent = "Loading printings…";
+    if (pendingPrinting) showFinishes(pendingPrinting, tiles.get(editionKey(pendingPrinting)).button);
     try {
       const answer = await api("/api/printings?name=" + encodeURIComponent(name), {wakeHop: false});
       if (!current()) return;
       if (answer.name !== name || !Array.isArray(answer.printings)) throw Error();
-      add(answer.printings);
+      add(answer.printings, true);
       if (filter.value) filterTiles();
       else note.textContent = tiles.size ? "" : "No paper printings available.";
     } catch (_) {
@@ -618,15 +634,17 @@ function colScanCameraPrintings(ctx, entry, name, catalogue = null, savePrinting
     } finally {
       loadingCatalogue = false;
       if (pendingPrinting && current()) {
-        const selected = tiles.get(pendingPrinting.set + " " + pendingPrinting.collector_number);
-        if (pendingPrinting.recordedFinishesOnly || pendingPrinting.finishes.join() !== selected.printing.finishes.join())
+        const selected = tiles.get(editionKey(pendingPrinting));
+        if (!selected) showBrowse();
+        else if (pendingPrinting.recordedFinishesOnly || !pendingPrinting.finishes.length ||
+            pendingPrinting.finishes.join() !== selected.printing.finishes.join())
           showFinishes(selected.printing, selected.button);
       }
     }
   }
   const matched = ctx.reviewPhotos?.get(entry)?.answer?.proposals || [];
   add([...matched, ...candidates]);
-  if (catalogue) add(catalogue);
+  if (catalogue) add(catalogue, true);
   else load();
   return root;
 }
@@ -744,8 +762,8 @@ function colScanReviewChoices(ctx, printings, instead, choices, unsure, source =
       if (!colScanControlHere(ctx, search)) return;
       if (!ctx.cameraReview?.panel) ctx.live?.stop();
       const section = ctx.audit?.mode === "section";
-      const recorded = instead && (section && source ?
-        ctx.pending.find(row => ctx.storageCaptures?.get(row)?.has(source)) : ctx.last);
+      const recorded = instead ? (section && source ?
+        ctx.pending.find(row => ctx.storageCaptures?.get(row)?.has(source)) : ctx.last) : null;
       const stackFinish = section ? unsure?.stackFinish ?? ctx.stackFinish?.value : ctx.defaults?.finish;
       const preferred = unsure?.finish_confirmed ? (printing, finishes) => colScanFinishForChoice(unsure,
         {name, set: printing.set, collector_number: printing.number, finishes}, stackFinish)

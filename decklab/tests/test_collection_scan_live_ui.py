@@ -254,8 +254,15 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           const popup = ctx.live.element.querySelector('.col-scan-inline-retry');
           assert.equal(document.querySelectorAll('dialog[open]').length, 1);
           assert.equal(videos.length, 1, 'The retry keeps the same video element');
+          const shutter = button(popup,'Capture set text');
+          assert(shutter.disabled && !button(popup,'Start auto-capture'));
+          assert.match(popup.textContent, /Remove Live card 2 and leave the corners empty/);
+          shutter.click(); await flush(); same(calls,['card'], 'The newer copy cannot supply the older card’s set');
+          await frames(mat, 16, false);
+          assert(shutter.disabled, 'A frozen feed cannot prove the newer copy left');
+          await frames(mat, 4); await frames(card, 4);
           assert.match(popup.textContent, /Frame just the set code\. Deck Lab already has collector number #227/);
-          assert(!button(popup,'Capture set text').disabled && !button(popup,'Start auto-capture'));
+          assert(!shutter.disabled);
           assert.equal(devices, 1); assert.equal(ctx.pending[0].quantity, 2);
           clickText(popup, 'Capture set text'); await frames(card,8);
           same(calls,['card','retry'], 'keep the remaining card parked until the retry settles');

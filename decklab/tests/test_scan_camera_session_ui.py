@@ -80,6 +80,32 @@ class ScannerModeTests(unittest.TestCase):
           assert.equal(hardware.track.stops, 0);
         """)
 
+    def test_staying_in_the_same_batch_after_target_selection_opens_a_deferred_prompt(self):
+        for action in ("cancel", "same target"):
+            with self.subTest(action=action):
+                self.run_js(f"const action = '{action}';" + """
+                  let finishRead;
+                  apiWrite = () => new Promise(resolve => { finishRead = resolve; });
+                  const session = await launch(), target = storage('Row 1');
+                  if (action === 'same target') await choose(session, target);
+                  const batch = session.active;
+                  await frames(card, 12);
+                  assert.equal(typeof finishRead, 'function');
+                  session.chooseAudit(); await flush();
+                  finishRead(GHALTA); await flush();
+                  assert(session.choosing && !batch.cameraReview);
+                  assert.equal(batch.unsure[0].source, 'Live card 1');
+                  if (action === 'cancel') {
+                    button(batch.sheet.dialog.querySelector('.scan-target-panel'), 'Cancel').click();
+                  } else await session.choose(target);
+                  await flush();
+                  assert.equal(session.active, batch);
+                  assert.strictEqual(batch.cameraReview?.entry, batch.unsure[0]);
+                  assert(batch.cameraReview.panel);
+                  assert.equal(starts, 1);
+                  assert.equal(hardware.track.stops, 0);
+                """)
+
     def test_backgrounding_during_collection_or_audit_lookup_keeps_the_result(self):
         self.run_js("""
           let loaded;

@@ -240,10 +240,9 @@ def choose(primary, alternate):
     if marks["foil_conflict"] or compatible:
         # The caller has excluded identical JPEGs. Two readings of a crop
         # from the same JPEG never count as a second observation here.
-        # Tesseract can report the same ASCII asterisk for the dot on two
-        # distinct photographs. Foil needs an actual star glyph in both reads.
-        repeated_mark = ((marks["foil"] and all(r.get("star_glyph") for r in reads)) or
-                         (marks["nonfoil"] and all(r.get("nonfoil") for r in reads)))
+        # Both observations need the mark beside their collector details.
+        # Tesseract can read a dot as an ASCII asterisk on two distinct photos.
+        repeated_mark = (marks["foil"] or marks["nonfoil"]) and all(r.get("finish_mark_near_number") for r in reads)
         if (compatible and repeated_mark and all(_matches_observed_footer(a) for a in (primary[1], alternate[1]))
                 and _editions(primary[1]) == _editions(alternate[1])
                 and reads[0]["language"] == reads[1]["language"]):

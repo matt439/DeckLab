@@ -128,7 +128,8 @@ def _footer_context(value):
     context = dict(value, name=name.strip(), foil=_flag(value, "foil"), nonfoil=_flag(value, "nonfoil"))
     if context["foil"] and context["nonfoil"]:
         raise ApiError(400, "The previous finish cannot be both foil and nonfoil")
-    if _flag(value, "finish_confirmed") and not (context["foil"] or context["nonfoil"]):
+    confirmed = _flag(value, "finish_confirmed")
+    if confirmed and not (context["foil"] or context["nonfoil"]):
         raise ApiError(400, "A confirmed finish needs a mark from the earlier scan")
     if "set" in value:
         if not isinstance(value["set"], str) or not SET_RE.fullmatch(value["set"].lower()):
@@ -138,6 +139,9 @@ def _footer_context(value):
         raise ApiError(400, "The previous collector number must be a number read on the card")
     if "language" in value and value["language"] not in scan.LANGUAGES.values():
         raise ApiError(400, "The previous language must be a language read on the card")
+    if confirmed and not all(key in context for key in ("set", "number", "language")):
+        # A retained mark can outlive a disputed collector field. Keep it tentative.
+        context.pop("finish_confirmed")
     return context
 
 

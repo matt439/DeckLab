@@ -849,11 +849,13 @@ function colScanInlineRetry({ctx, footer, source, name, evidence, current, inter
       "aria-label": captureText + " for " + source});
     const cancel = el("button", {type: "button", class: "btn", text: "Cancel retry"});
     const heading = el("strong", {tabindex: "-1", text: "Retry " + [source, name].filter(Boolean).join(" · ")});
+    const previousCard = camera.heldSource && camera.heldSource !== source;
+    const instruction = prompt && el("p", {text: prompt.instruction, hidden: Boolean(previousCard)});
     const panel = el("section", {class: "col-scan-inline-retry", "aria-label": "Retry this scan"}, heading,
-      prompt ? el("p", {text: prompt.instruction}) : null, status, el("div", {class: "actions"}, capture, cancel));
+      instruction, status, el("div", {class: "actions"}, capture, cancel));
     const root = ctx.live.element;
-    const previousCard = !footer && camera.heldSource && camera.heldSource !== source;
     const view = {outline: footer ? null : new ColScanOutline()};
+    const removalView = footer && previousCard ? {outline: new ColScanOutline()} : view;
     let lastStamp = camera.lastFrame, lastFrameAt = camera.lastFrameAt, encoding = false, delivered = false, closed = false;
     function say(words) { if (status.textContent !== words) status.textContent = words; }
     function cancelRetry(abort = true) {
@@ -901,20 +903,22 @@ function colScanInlineRetry({ctx, footer, source, name, evidence, current, inter
       if (!current()) { cancelRetry(); return; }
       const now = performance.now(), stamp = camera.stamp();
       const fresh = stamp != null && stamp !== lastStamp;
-      if (now - lastFrameAt > 1200 && previousCard) camera.detector.interrupt();
+      const waitingForRemoval = previousCard && camera.detector.latched;
+      const observing = waitingForRemoval ? removalView : view;
+      if (now - lastFrameAt > 1200 && waitingForRemoval) camera.detector.interrupt();
       if (fresh) { lastStamp = stamp; lastFrameAt = now; }
       if (!camera.ready() || now - lastFrameAt > 1200) {
-        if (previousCard) camera.detector.interrupt();
-        camera.clearOutline(view);
+        if (waitingForRemoval) camera.detector.interrupt();
+        camera.clearOutline(observing);
         capture.disabled = true; say("Waiting for a new camera frame."); return;
       }
       capture.disabled = false;
       try {
-        const crop = camera.geometry(view, now, footer);
-        if (footer) { say("Hold the text in the guide, then tap " + prompt.capture + "."); return; }
-        let outline;
-        if (fresh) outline = camera.trackOutline(view, crop, now, false);
-        if (previousCard && camera.detector.latched) {
+        // A close-up is read as the older card's name. Prove the newer copy
+        // left using the same whole-card crop that was used to detect it.
+        const crop = camera.geometry(observing, now, footer && !waitingForRemoval);
+        const outline = fresh && camera.trackOutline(observing, crop, now, false);
+        if (waitingForRemoval) {
           if (fresh) camera.detector.advance(colLiveSample(camera.sample, camera.video, crop), now, () => outline?.guideCorners);
           if (camera.detector.latched) {
             capture.disabled = true;
@@ -923,6 +927,12 @@ function colScanInlineRetry({ctx, footer, source, name, evidence, current, inter
           }
         }
         camera.guide.dataset.state = "waiting";
+        if (footer) {
+          if (waitingForRemoval) camera.geometry(view, now, true);
+          instruction.hidden = false;
+          say("Hold the text in the guide, then tap " + prompt.capture + ".");
+          return;
+        }
         say("Frame this card " + (crop.sideways ? "with its top to the left" : "upright") +
           ". Tap Capture card when its text is sharp.");
       } catch (_) {
