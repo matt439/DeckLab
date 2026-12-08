@@ -194,17 +194,17 @@ dialog.sheet.card-scan-sheet {
       grid-column: 2 / -1;
     }
   }
-  /* Enlarged controls can scroll inside the camera when they exceed its height. */
+  /* At large text sizes, keep the actions above feedback that can wrap to more lines mid-tap. */
   @container (max-width: 19rem) {
     .col-scan-workspace .col-scan-camera-view:has(.col-scan-live-frame:not([hidden])) {
       height: auto; min-height: 100cqh; grid-template-columns: repeat(2, minmax(0, 1fr));
       grid-template-rows: auto auto clamp(9rem, 55cqh, 15rem) repeat(7, auto);
-      grid-template-areas: "mode stop" "settings settings" "preview preview" "shutter shutter" "status status"
-        "capture capture" "result result" "copies copies" "removed removed" "undo review";
+      grid-template-areas: "mode stop" "settings settings" "preview preview" "shutter shutter" "undo review"
+        "status status" "capture capture" "result result" "copies copies" "removed removed";
     }
     .col-scan-workspace .col-scan-camera-view .btn { white-space: normal; overflow-wrap: anywhere; }
     .col-scan-workspace .col-scan-camera-view:has(.col-scan-live-frame:not([hidden]))::before {
-      grid-area: shutter / shutter / review / review; grid-column: 1 / -1;
+      grid-row: shutter / -1; grid-column: 1 / -1;
     }
   }
 }

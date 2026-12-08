@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const {writeFile} = require('node:fs/promises');
+const {readFile, writeFile} = require('node:fs/promises');
 const path = require('node:path');
 const {run} = require('./common.js');
 
@@ -152,6 +152,21 @@ async function checkAlternateCameraLayouts(page, scan, trayButton) {
       const shutter = button(scan, 'Capture next card');
       await shutter.scrollIntoViewIfNeeded();
       await checkInView(shutter);
+      if (width === 320 && font === '200%') {
+        // Exercise the two-second hint change while the collector is about to tap Review.
+        const movement = await trayButton.evaluate(node => {
+          const status = node.closest('.col-scan-camera-view').querySelector('.col-scan-live-status');
+          const original = status.textContent;
+          try {
+            status.textContent = 'Move the card out.';
+            node.scrollIntoView({block: 'end'});
+            const before = node.getBoundingClientRect().top;
+            status.textContent = 'Move the card out. Already swapped? Tap Capture next card.';
+            return node.getBoundingClientRect().top - before;
+          } finally { status.textContent = original; }
+        });
+        assert(Math.abs(movement) <= 1, 'The longer camera hint moved Review by ' + movement + 'px');
+      }
       await trayButton.scrollIntoViewIfNeeded();
       await tapInView(page, trayButton);
       await scan.locator('.col-scan-batch-review').getByRole('button', {name: /Check Live card 1\b/i}).waitFor();
@@ -326,6 +341,7 @@ async function checkHandsFreeReview(review, page, scan, profile) {
   const ready = () => status.filter({hasText: /ready for (?:the )?next card/i}).waitFor();
   const captureNext = button(camera, 'Capture next card');
   const scene = profile === 'matt' ? 'intake' : 'storage';
+  const recordScan = scene === 'storage' && width === 393;
   const layouts = {};
   async function reviewFirstCopy() {
     await tapInView(page, trayButton);
@@ -359,6 +375,11 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     }
     if (scene === 'storage') assert.equal(await scan.locator('.col-scan-counts').isVisible(), false);
     await button(camera, 'Start auto-capture').click();
+    if (recordScan) {
+      await button(camera, 'Camera settings').click();
+      await button(camera, 'Record next scan').click();
+      await button(camera, 'Back to camera').waitFor({state: 'hidden'});
+    }
     await holdNextScanResponse(page);
     await presentCard('red');
     await page.waitForFunction(() => window.firstBurstAnswer);
@@ -442,9 +463,25 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     await tapInView(page, button(scan, 'Back to camera'));
     await checkInView(trayButton);
     assert.equal(reads.length, 4, 'Returning from the tray must not capture the card held in the guide again');
-    const settings = button(camera, 'Camera settings');
+    const settings = camera.getByRole('button', {name: /^Camera settings/});
     await tapInView(page, settings);
     await camera.getByRole('combobox', {name:'Card position'}).waitFor();
+    if (recordScan) {
+      const [download] = await Promise.all([page.waitForEvent('download'), button(camera, 'Download scan recording').click()]);
+      const replayFile = path.join(review.out, 'synthetic-scan-recording.json');
+      await download.saveAs(replayFile);
+      const recording = JSON.parse(await readFile(replayFile, 'utf8'));
+      assert.equal(recording.format, 'decklab-scan-debug');
+      assert.equal(recording.captures.length, 1, 'Later queued presentations must stay outside this recording');
+      const [capture] = recording.captures;
+      assert.equal(capture.source, 'Live card 1');
+      assert.equal(capture.photo, reads[0].photo, 'Replay must use the uploaded JPEG');
+      assert.equal(capture.alternate_photo, reads[0].alternate_photo, 'Retain both burst exposures');
+      assert.equal(capture.recognition.selected_frame, first.selected_frame);
+      assert(capture.outcome.status && recording.events.length);
+      layouts.scanRecording = {selectedFrame: first.selected_frame, exposures: 2, outcome: capture.outcome.status};
+      await button(camera, 'Discard recording').click();
+    }
     const sound = camera.getByRole('checkbox', {name:'Sound cues'});
     assert(await sound.isChecked(), 'The phone settings should expose the active scanner sound preference');
     await sound.uncheck();
@@ -1002,7 +1039,8 @@ async function auditDeck(review, context, page, viewport) {
 
 async function runSharedAudit(review, viewport) {
   review.select('user1');
-  const context = await review.context({width: viewport.width, height: viewport.height, coarse: viewport.width < 500});
+  const context = await review.context({width: viewport.width, height: viewport.height,
+    coarse: viewport.width < 500, acceptDownloads: viewport.width === 393});
   const page = await context.newPage();
   page.setDefaultTimeout(8500);
   const result = {profile: 'user1', ...viewport, page_errors: [], http_errors: []};

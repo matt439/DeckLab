@@ -7,15 +7,23 @@ const COL_SCAN_IMAGE_CHARS = 4 * Math.ceil(COL_SCAN_MAX / 3);
 const COL_SCAN_BUSY_DELAYS = [350, 1000, 2500, 4000]; // allow another scanner's OCR or cold comparison to finish
 
 /** Only these two scan POSTs are read-only. Keep the camera copy and its request body fixed while waiting. */
-async function colScanReadRequest(body, {printing = false, retryBusy = false, signal, current}) {
+async function colScanReadRequest(body, {printing = false, retryBusy = false, signal, current, onRetry}) {
   const path = printing ? "/api/collection/scan/printings" : "/api/collection/scan";
-  for (let attempt = 0; ; attempt++) {
+  let busyRetries = 0, retriedConnection = false;
+  for (let attempt = 1; ; attempt++) {
     if (signal.aborted || !current()) throw Error("This scan is no longer open.");
+    let delay;
     try {
       return await apiWrite(path, body, "POST", {signal});
     } catch (error) {
-      if (error.status !== 429 || !retryBusy || attempt >= COL_SCAN_BUSY_DELAYS.length || signal.aborted || !current())
-        throw error;
+      if (!retryBusy || signal.aborted || !current()) throw error;
+      if (error.status === 429 && busyRetries < COL_SCAN_BUSY_DELAYS.length) {
+        delay = COL_SCAN_BUSY_DELAYS[busyRetries++];
+      } else if (!retriedConnection && [0, 408, 502, 503, 504, 522, 524].includes(error.status)) {
+        retriedConnection = true;
+        delay = 1000;
+      } else throw error;
+      onRetry?.({status: error.status, attempt: attempt + 1, delayMs: delay});
     }
     await new Promise(resolve => {
       const done = () => {
@@ -23,7 +31,7 @@ async function colScanReadRequest(body, {printing = false, retryBusy = false, si
         signal.removeEventListener("abort", done);
         resolve();
       };
-      const timer = setTimeout(done, COL_SCAN_BUSY_DELAYS[attempt]);
+      const timer = setTimeout(done, delay);
       signal.addEventListener("abort", done, {once: true});
     });
   }

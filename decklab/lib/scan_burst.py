@@ -2,7 +2,7 @@
 
 from itertools import zip_longest
 
-from . import cards, scan
+from . import cards, scan, scan_set_model
 
 
 def _editions(answer):
@@ -45,6 +45,33 @@ def _quality(result):
             len(read["sets"]) == 1, len(read["numbers"]) == 1, bool(read["foil"]))
 
 
+def _literal_frame(primary, alternate):
+    """Prefer the literal set when both frames independently identify the same single printing."""
+    reads = [result[1]["read"] for result in (primary, alternate)]
+    if any(not r["name_exact"] or len(r["sets"]) != 1 or len(r["numbers"]) != 1 for r in reads):
+        return None
+    if any(reads[0][field] != reads[1][field] for field in ("name", "numbers", "foil", "language")):
+        return None
+    codes = [r["sets"][0].lower() for r in reads]
+    if codes[0] == codes[1]:
+        return None
+    editions = []
+    for _, answer in (primary, alternate):
+        choices = answer["proposals"]
+        if len(choices) != 1 or choices[0]["how"] != "name and number":
+            return None
+        editions.append((choices[0]["set"], choices[0]["collector_number"]))
+    code, number = editions[0]
+    if editions[1] != (code, number) or number != reads[0]["numbers"][0] or code not in codes:
+        return None
+    other = codes[1] if code == codes[0] else codes[0]
+    # A different real set is conflicting evidence, even when this catalogue
+    # lacks its copy. Only forgive a known OCR substitution into an unknown code.
+    if code not in scan._set_variants(other) or cards.has_set(other) or other in scan_set_model.catalogue():
+        return None
+    return primary if code == codes[0] else alternate
+
+
 def _conflict(primary, alternate):
     # An illustration can resemble the other frame's card. It must not overrule
     # the fact that OCR read two different, known titles in the same presentation.
@@ -67,10 +94,11 @@ def _conflict(primary, alternate):
 
 def choose(primary, alternate):
     """Keep the chosen frame's OCR and geometry together. Conflicting frames require a human choice."""
-    better = max((primary, alternate), key=_quality)
+    literal = _literal_frame(primary, alternate)
+    better = literal or max((primary, alternate), key=_quality)
     selected = "primary" if better is primary else "alternate"
     lines, answer = better
-    if not _conflict(primary[1], alternate[1]):
+    if literal is not None or not _conflict(primary[1], alternate[1]):
         return lines, dict(answer, selected_frame=selected)
 
     # Include both leading possibilities even for heavily reprinted cards.

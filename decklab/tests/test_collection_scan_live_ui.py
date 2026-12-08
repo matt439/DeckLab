@@ -152,6 +152,37 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert.equal(colOutlineCorners(sample,width,height),null,'Vertical strips are not a card');
         """)
 
+    def test_outline_follows_the_physical_rim_below_the_printed_panel(self):
+        self.run_js(r"""
+          const width = 100, height = 140, top = 17, bottom = 122;
+          const corners = [[15, top], [91, top], [88, bottom], [17, bottom]];
+          function sample(trim, footer, split) {
+            const frame = new Uint8Array(width * height);
+            for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+              const v = (y - top) / (bottom - top);
+              const left = 15 + 2 * v, right = 91 - 3 * v, u = (x - left) / (right - left);
+              // A dark object behind the top-right corner blends into part of the rim.
+              let gray = y < 58 && x > split ? 30 : 170 + (x * 3 + y) % 9;
+              if (v >= 0 && v <= 1 && u >= 0 && u <= 1) {
+                gray = 21;
+                if (v > .944 && v < .959 && u > .04 && u < .3 && x % 3) gray = 195;
+                if (u >= trim && u <= 1 - trim && v >= trim && v <= 1 - footer) {
+                  gray = u > .066 && u < .943 && v > .105 && v < .575 ? 90 + (x * 5 + y * 7) % 37 : 202;
+                }
+              }
+              frame[y * width + x] = gray;
+            }
+            return frame;
+          }
+          // The right and left edges converge slightly. A fixed amount of padding on
+          // the printed panel cannot fit both this wide footer and the narrower rim.
+          for (const [trim, footer, split] of [[.045, .06, 65], [.025, .035, width]]) {
+            const found = colOutlineCorners(sample(trim, footer, split), width, height);
+            assert(found && found.every(([x, y], i) => Math.hypot(x - corners[i][0], y - corners[i][1]) < 4),
+              'Expected the four physical corners: ' + JSON.stringify(found));
+          }
+        """)
+
     def test_a_stable_card_counts_once_then_an_identical_physical_replacement_counts(self):
         self.run_js(r"""
           const detector = new ColScanLiveDetector();
@@ -627,6 +658,37 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           const [entry] = ctx.unsure;
           assert.equal(ctx.unsure.length, 1); assert.equal(entry.source, 'Live card 1');
           assert.equal(ctx.reviewPhotos.get(entry).photo, bodies[0].photo);
+          assert.match(ctx.feedback.outcome.textContent, /Scanner busy.*Open Review to retry the saved photo/);
+        """)
+
+    def test_live_connection_failure_retries_saved_bytes_once_without_recapturing(self):
+        self.run_js(r"""
+          as('matt', MAY.admin);
+          const ctx = openAuditScan({title:'Audit storage', space:'home', mode:'section', current:()=>true, finish(){}});
+          const calls = [], retries = [];
+          const read = colScanReadRequest;
+          colScanReadRequest = (body, options) => read(body, {...options, onRetry: event => retries.push(event)});
+          apiWrite = async (_path, body) => {
+            calls.push(body);
+            if (calls.length === 1) throw new ApiError(0, 'Connection lost');
+            if (calls.length === 2) return {...ELVES, proposals:[{...ELVES.proposals[0], finishes:['nonfoil']}]};
+            throw new ApiError(504, 'Recognition timed out');
+          };
+          await start(ctx);
+          await frames(card, 16); flushTimers(); await flush();
+          assert.equal(calls.length, 2);
+          assert.strictEqual(calls[0], calls[1]);
+          assert.equal(ctx.pending[0].quantity, 1);
+          await frames(mat, 7); await frames(card, 25);
+          for (let i = 0; i < 5; i++) { flushTimers(); await frames(card, 10); }
+          assert.equal(calls.length, 4);
+          assert.strictEqual(calls[2], calls[3]);
+          assert.equal(ctx.pending[0].quantity, 1);
+          assert.equal(ctx.unsure.length, 1);
+          assert.equal(ctx.unsure[0].source, 'Live card 2');
+          assert.match(ctx.feedback.outcome.textContent, /Recognition timed out.*Open Review to retry the saved photo/);
+          assert.equal(ctx.reviewPhotos.get(ctx.unsure[0]).photo, calls[2].photo);
+          same(retries, [{status:0, attempt:2, delayMs:1000}, {status:504, attempt:2, delayMs:1000}]);
         """)
 
     def test_leaving_a_live_session_cancels_a_waiting_recognition_retry(self):

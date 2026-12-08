@@ -77,6 +77,77 @@ function colOutlineHasBorder(luma, width, height, corners) {
   return Math.max(lighter, darker) >= 51;
 }
 
+/** A printed frame can be a much stronger rectangle than the card on a dark mat.
+ * When a side runs along the start of a dark rim, look across the rim for its
+ * other edge. A dark foreground or a fixed amount of padding cannot locate it. */
+function colOutlineOuterEdges(luma, width, height, corners) {
+  const cardWidth = (Math.hypot(corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]) +
+    Math.hypot(corners[2][0] - corners[3][0], corners[2][1] - corners[3][1])) / 2;
+  function pixel(x, y) {
+    if (x < 0 || x >= width - 1 || y < 0 || y >= height - 1) return NaN;
+    const ix = Math.floor(x), iy = Math.floor(y), at = iy * width + ix, u = x - ix, v = y - iy;
+    return (1-v) * ((1-u)*luma[at] + u*luma[at+1]) + v * ((1-u)*luma[at+width] + u*luma[at+width+1]);
+  }
+  const sides = corners.map(([x, y], side) => {
+    const [bx, by] = corners[(side + 1) % 4], dx = bx - x, dy = by - y;
+    const length = Math.hypot(dx, dy), nx = dy / length, ny = -dx / length;
+    const limit = Math.ceil(cardWidth * (side === 2 ? .12 : .075));
+    const strips = [];
+    let lightBorder = 0;
+    for (let i = 0; i < 20; i++) {
+      const t = .08 + .84 * (i + .5) / 20, sx = x + t * dx, sy = y + t * dy;
+      const at = d => pixel(sx + d * nx, sy + d * ny);
+      const inner = at(-1.5), rim = at(1.5);
+      if (inner > 175 && inner - rim > 24 && inner - at(-cardWidth * .1) > 24) lightBorder++;
+      if (rim < 142 && inner - rim > 24) {
+        const values = [];
+        for (let d = 0; d <= limit + 3; d++) values.push(at(d));
+        strips.push({t, values, inner});
+      }
+    }
+    let best = 0, offset = 0, tilt = 0, first = 0;
+    if (strips.length >= 10) {
+      // A playmat seam beyond an already visible rim can make a stronger line.
+      // Refine the first supported transition instead of following it to the seam.
+      for (let mid = 2; mid <= limit && (!first || mid <= first + 2); mid++) for (const slope of [0, -1, 1, -2, 2, -3, 3]) {
+        let votes = 0, score = 0;
+        for (const {t, values, inner} of strips) {
+          const d = Math.round(mid + (t - .5) * slope);
+          if (d < 2 || d > limit) continue;
+          const dark = values[d-1], contrast = Math.abs(values[d+1] - dark);
+          if (!Number.isFinite(contrast) || dark > 142 || inner - dark < 20 || contrast < 18) continue;
+          // A blurred fall from the pale panel into the rim is still the inner
+          // edge. A darker surface beyond the rim needs a distinct second fall.
+          if (values[d+1] < dark && values[d-2] - dark > .45 * contrast) continue;
+          // The support must be at the end of the same dark band that began at
+          // the printed edge. Gaps for the lettering in a footer are expected.
+          const middle = values[Math.round(d/2)];
+          if (middle > 142 || inner - middle < 16) continue;
+          votes++;
+          score += Math.min(contrast, 105);
+        }
+        if (votes >= 10) {
+          first ||= mid;
+          if (score > best) { best = score; offset = mid; tilt = slope; }
+        }
+      }
+    }
+    const start = offset - tilt/2, end = offset + tilt/2;
+    return {x: x + start*nx, y: y + start*ny, dx: dx + (end-start)*nx, dy: dy + (end-start)*ny,
+      lightBorder: lightBorder >= 14, offset};
+  });
+  // A white-bordered card can cast a dark shadow on just one or two sides.
+  // The bright band around the print continues along the unshadowed edges.
+  const lightSides = sides.filter(side => side.lightBorder);
+  if (lightSides.length >= 3 && lightSides.filter(side => !side.offset).length >= 2) return corners;
+  return sides.map((b, i) => {
+    const a = sides[(i + 3) % 4];
+    const t = ((b.x-a.x)*b.dy - (b.y-a.y)*b.dx) / (a.dx*b.dy - a.dy*b.dx);
+    const x = a.x + t*a.dx, y = a.y + t*a.dy;
+    return x >= 0 && x < width && y >= 0 && y < height ? [x, y] : corners[i];
+  });
+}
+
 function colOutlineCorners(luma, width, height) {
   const dx = new Int8Array(luma.length), dy = new Int8Array(luma.length);
   for (let y = 1; y < height - 1; y++) {
@@ -121,13 +192,14 @@ function colOutlineCorners(luma, width, height) {
   // rectangle within seven sample pixels; a different shape elsewhere on the
   // mat should not become a detection when that rectangle fails its border check.
   for (const {corners} of candidates) {
-    if (corners.every((p, i) => length(strongest[i], p) <= 7) && colOutlineHasBorder(luma, width, height, corners)) return corners;
+    if (corners.every((p, i) => length(strongest[i], p) <= 7) && colOutlineHasBorder(luma, width, height, corners))
+      return colOutlineOuterEdges(luma, width, height, corners);
   }
   return null;
 }
 
 /** Convert an upright, bordered search region back into normalized video coordinates. */
-function colOutlineFrame(canvas, video, crop) {
+function colOutlineFrame(canvas, video, crop, observe) {
   const scale = Math.min(1.12, video.videoWidth / crop.width, video.videoHeight / crop.height);
   const width = Math.round(crop.width * scale), height = Math.round(crop.height * scale);
   const region = {width, height, x: (video.videoWidth - width) / 2, y: (video.videoHeight - height) / 2,
@@ -135,7 +207,9 @@ function colOutlineFrame(canvas, video, crop) {
   if (canvas.width !== 100) canvas.width = 100;
   const sampleHeight = Math.round(100 * (crop.sideways ? width / height : height / width));
   if (canvas.height !== sampleHeight) canvas.height = sampleHeight;
-  const quad = colOutlineCorners(colLiveSample(canvas, video, region), canvas.width, canvas.height);
+  const luma = colLiveSample(canvas, video, region);
+  const quad = colOutlineCorners(luma, canvas.width, canvas.height);
+  observe?.(luma, canvas.width, canvas.height, quad, region);
   return quad?.map(([x, y]) => {
     const u = x / canvas.width, v = y / canvas.height;
     return [(region.x + width * (crop.sideways ? v : u)) / video.videoWidth,
