@@ -64,8 +64,9 @@ class TestSetLookup(CollectionEditTestCase):
         # A modern unmarked treatment retaining the printed footer fits an unreadable
         # code, but a positively blank code rules out that treatment.
         self.entries["emp"]["symbol"] = {"status": "unmarked", "can_be_absent": True}
+        self.entries["4ed"] = entry("Fourth Edition", "core", blank=True)
         answer = self.lookup(photo=PHOTO, corners=CORNERS)
-        self.assertEqual([row["code"] for row in answer["suggestions"]], ["lea", "leb"])
+        self.assertEqual([row["code"] for row in answer["suggestions"]], ["4ed", "lea", "leb"])
         self.assertEqual(answer["suggestions"][0]["reasons"], ["unmarked"])
         self.inspect.return_value = ({}, {"symbol": "absent", "code": "unreadable"}, {})
         self.assertIn("emp", {hit["code"] for hit in self.lookup(photo=PHOTO, corners=CORNERS)["suggestions"]})

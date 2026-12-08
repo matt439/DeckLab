@@ -134,6 +134,8 @@ python scripts/eval_set_model_scenes.py --models decklab/data/set-models --cases
 
 ## Physical acceptance
 
+The priority for automatic set identification is cards people play, especially Commander staples, precon reprints with the same artwork, and older expansions with a visible set symbol. On the [known physical stack](scanning-spike.md#compare-cards-per-hour), report how many first presentations filled in the correct set without a tap, how many filled in the wrong set, and how many left the set unresolved. A finish-only question can still count as a correct set identification. Report Alpha and Beta separately if tested; they are low-priority checks for ambiguous fronts.
+
 **Targets frozen December 8, 2026, before the real-card phone trial.** The baseline is Deck Lab revision `966a8381` with expanded model ZIP SHA-256 `1d7cd64d2ba3c4b16380243ef95cf2863d33e9890b943c60affa9f319ea5c273`. Physical acceptance is pending.
 
 | Decision | Frozen target | How to score it |

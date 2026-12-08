@@ -52,9 +52,7 @@ def result(entries, votes, states, observed=None, *, footer_code=None):
                     and (states.get("code") != "absent" or footer.get("can_be_absent") is True)):
                 reasons[code] = ["unmarked"]
     def order(code):
-        # Alpha and Beta are familiar alternatives when the symbol region is confirmed blank.
-        early = {"lea": 0, "leb": 1}.get(code, 2) if reasons[code] == ["unmarked"] else 2
-        return -len(reasons[code]), early, entries[code]["name"].casefold(), code
+        return -len(reasons[code]), entries[code]["name"].casefold(), code
     observations, matches = {}, {}
     for task in ("code", "symbol"):
         cue = (observed or {}).get(task, {})
