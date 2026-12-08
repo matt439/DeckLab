@@ -97,7 +97,9 @@ function colScanFeedback(audit, onResult) {
 
   function showLatest(source, status, name, detail, edition) {
     if (latestToggle.dataset.source !== source) {
-      const editing = latestToggle.getAttribute("aria-expanded") === "true" && indicators.contains(document.activeElement);
+      const focused = document.activeElement;
+      const editing = latestToggle.getAttribute("aria-expanded") === "true" && indicators.contains(focused) &&
+        !focused.classList.contains("col-scan-undo");
       disclose(false);
       if (editing && !latestToggle.hidden) latestToggle.focus({preventScroll: true});
     }
@@ -219,7 +221,7 @@ function colScanFeedback(audit, onResult) {
       outcome.dataset.state = status;
       const action = status === "partial" ? "◐ Partial scan" : status === "confirmed" ? "✓ Printing confirmed" :
         status === "added" ? audit ? "✓ Card counted" : "✓ Staged to add"
-        : status === "review" ? "? Check this card" : status === "skipped" ? "Photo skipped" : "! Scan failed";
+        : status === "review" ? "? Check this card" : status === "skipped" ? "Kept for review" : "! Scan failed";
       const numbered = /^Live card (\d+)$/.exec(source || "");
       if (numbered && status === "added" && label.startsWith(source + " · ")) {
         const brief = (audit ? "✓ Counted #" : "✓ Staged #") + numbered[1];
@@ -241,7 +243,7 @@ function colScanFeedback(audit, onResult) {
       onResult?.(source, card, printing);
       if (status !== "skipped") cue(status);
     },
-    close,
+    close, focusTrayAction,
   };
 }
 
@@ -249,36 +251,35 @@ function colScanFeedback(audit, onResult) {
 function colScanDrawUndo(ctx) {
   if (!ctx.feedback?.corrections) return;
   const capture = ctx.live?.active && ctx.lastCapture;
-  const label = capture && colScanUndoLabel(ctx);
+  const available = capture && (!capture.card || ctx.pending.includes(capture.card));
   let button = ctx.captureUndo;
-  if (button && (!label || button.capture !== capture)) {
+  if (button && (!available || button.capture !== capture)) {
+    const focused = document.activeElement === button;
     button.remove();
     ctx.captureUndo = button = null;
+    if (focused && ctx.live?.active) ctx.feedback.focusTrayAction();
   }
-  if (!label) return;
+  if (!available) return;
+  const text = `Undo ${capture.source.replace(/^Live card /, "#")}`;
   if (!button) {
-    button = ctx.captureUndo = el("button", {type: "button", class: "btn col-scan-undo", onclick: event => {
+    button = ctx.captureUndo = el("button", {type: "button", class: "btn col-scan-undo", text, onclick: event => {
         const control = event.currentTarget;
         if (capture !== ctx.lastCapture || !colScanControlHere(ctx, control, ctx.live?.active)) return;
         const focused = document.activeElement === control;
-        const name = colScanUndoLabel(ctx);
+        const name = [capture.source, colScanUndoCardName(ctx, capture)].filter(Boolean).join(" · ");
         if (colScanUndoCapture(ctx, capture)) {
           const scope = ctx.audit?.mode === "section" ? "this section count" : ctx.audit ? "this count" : "this batch";
           ctx.feedback.removed(capture.source, `${name} removed from ${scope}.`, focused && ctx.live?.active && colScanVisible(ctx));
         }
       }});
     button.capture = capture;
+    ctx.feedback.corrections.append(button);
   }
   // A newer capture may still be in the queue while an earlier result is being corrected.
-  // Its withdrawal is a separately named action above the displayed copy's controls.
+  // Move the control visually so focus stays on the same button as its result arrives.
   const latest = ctx.feedback.latestToggle;
-  const other = ctx.live.tray && !latest.hidden && capture.source !== latest.dataset.source;
-  const host = other ? ctx.live.tray : ctx.feedback.corrections;
-  const text = other ? "Undo scan " + capture.source.replace(/^Live card /, "#")
-    : "Undo last scan · " + capture.source.replace(/^Live card /, "");
-  if (button.textContent !== text) button.textContent = text;
-  if (button.parentNode !== host) host.append(button);
-  button.setAttribute("aria-label", "Undo last scan · " + label);
+  button.classList.toggle("col-scan-undo-queued", !latest.hidden && capture.source !== latest.dataset.source);
+  button.setAttribute("aria-label", [text, colScanUndoCardName(ctx, capture)].filter(Boolean).join(" · "));
 }
 
 /** Manual duplicates belong to the displayed live read. They do not create camera captures or new photos. */

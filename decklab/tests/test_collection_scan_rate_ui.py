@@ -48,11 +48,11 @@ class LiveStorageCheckRateTests(unittest.TestCase):
           colScanRememberCapture(ctx,'Live card 2');
           assert(colScanUndoCapture(ctx,ctx.lastCapture));
           const entry = ctx.unsure[0];
-          const skip = colScanSkipButton(ctx,entry,true); ctx.checks.append(skip); skip.click();
+          const keep = colScanUnresolvedButton(ctx,entry,true); ctx.checks.append(keep); keep.click();
           assert.equal(ctx.skipped,1);
           assert.equal(colScanFirstPassSummary(ctx),'1 of 1 live scan needed checking on the first pass (100%).');
           cardAuditReviewSkipped(ctx);
-          const exclude = colScanSkipButton(ctx,entry,false); ctx.checks.append(exclude); exclude.click();
+          const exclude = colScanUnresolvedButton(ctx,entry,false); ctx.checks.append(exclude); exclude.click();
           assert.equal(ctx.unsure.length,0); assert.equal(colScanFirstPassSummary(ctx),'');
           assert(ctx.captureHint.hidden);
         """)

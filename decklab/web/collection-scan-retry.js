@@ -31,11 +31,10 @@ function colScanBindCapture(ctx, source, card, printing) {
   }
 }
 
-function colScanUndoLabel(ctx) {
-  const capture = ctx.lastCapture;
-  if (!capture || (capture.card && !ctx.pending.includes(capture.card))) return "";
+function colScanUndoCardName(ctx, capture) {
+  if (capture.card) return capture.card.name;
   const entry = ctx.unsure.find(e => e.source === capture.source) || ctx.skippedEntries?.find(e => e.source === capture.source);
-  return [capture.source, capture.card?.name || entry?.footer?.name].filter(Boolean).join(" · ");
+  return entry?.footer?.name || "";
 }
 
 function colScanDropUnresolved(ctx, entry, keepPhoto = false) {
@@ -51,7 +50,7 @@ function colScanDropUnresolved(ctx, entry, keepPhoto = false) {
 
 function colScanUndoCapture(ctx, capture) {
   if (!capture || ctx.lastCapture !== capture || !colScanVisible(ctx) || ctx.sheet.body.hidden ||
-      ctx.picking || ctx.retryOpening || ctx.cameraReview) return false;
+      ctx.picking || ctx.retryOpening || ctx.cameraReview?.panel) return false;
   const {source, card, printing} = capture;
   const waiting = ctx.unsure.find(e => e.source === source);
   const skipped = ctx.skippedEntries?.find(e => e.source === source);
@@ -282,8 +281,8 @@ function colScanDrawTray(ctx, review) {
       colScanLeaveCameraReview(ctx, false);
       colScanOpenCameraReview(ctx, entry, true);
     }, disabled: skipped && !colScanCanReopenCheck(ctx)});
-    const instruction = action.disabled ? "Resolve another check to reopen this skipped photo."
-      : skipped ? "Skipped photo" : colScanReviewAction(ctx, entry);
+    const instruction = action.disabled ? "Resolve another check to reopen this photo."
+      : skipped ? "Kept for review" : colScanReviewAction(ctx, entry);
     const row = el("li", {class: "col-scan-check"}, action, el("span", {class: "sub", text: instruction}));
     review.checkRows.set(entry, row);
     checks.append(row);
@@ -453,8 +452,7 @@ async function colScanOpenCameraReview(ctx, entry = null, fromBatch = false, ret
   const photo = colScanPhotoActions(ctx, entry, true);
   if (photo) actions.append(photo);
   if (entry.card) actions.append(colScanKeepCount(ctx, entry));
-  else actions.append(el("div", {class: "actions"}, colScanSkipButton(ctx, entry, true),
-    ctx.audit && ctx.audit.mode !== "section" ? colScanSkipButton(ctx, entry, false) : null));
+  else if (ctx.audit) actions.append(colScanUnresolvedButton(ctx, entry, true));
   actions.append(backToBatch);
   drawScanFoot(ctx);
   heading.focus();
@@ -511,9 +509,10 @@ function colScanPhotoActions(ctx, entry, focused = false) {
     mode: ctx.audit ? "audit" : "collection", label: "Identify the set in this photo",
     photo: () => frame.photo, corners: () => frame.corners,
     current: () => colScanVisible(ctx) && ctx.reviewPhotos?.get(entry) === frame}) : null;
-  if (ctx.audit?.mode !== "section" && !recognize && !setLookup) return photo;
+  const exclude = !focused && ctx.audit?.mode === "section";
+  if (!exclude && !recognize && !setLookup) return photo;
   return el("div", {class: "col-scan-photo-actions"}, photo, recognize, setLookup,
-    ctx.audit?.mode === "section" ? colScanSkipButton(ctx, entry, false) : null);
+    exclude ? colScanUnresolvedButton(ctx, entry, false) : null);
 }
 
 /** Re-read the failed presentations in place, using the same bytes and capture identities. */
@@ -542,34 +541,37 @@ function colScanRecognizeButton(ctx, entries) {
   return button;
 }
 
-function colScanSkipButton(ctx, entry, revisit) {
+function colScanDismissUnresolved(ctx, entry, keep, control) {
+  const review = ctx.cameraReview?.entry === entry;
+  if (!colScanControlHere(ctx, control, review && !keep) || !ctx.unsure.includes(entry)) return;
+  const focused = document.activeElement === control;
+  const reference = entry.source || `photo ${entry.id}`;
+  colScanDropUnresolved(ctx, entry, keep);
+  if (keep) {
+    (ctx.skippedEntries ||= []).push(entry);
+    ctx.skipped = ctx.skippedEntries.length;
+  } else {
+    ctx.firstLiveChecks?.delete(entry.source);
+    if (ctx.lastCapture?.source === entry.source) ctx.lastCapture = null;
+  }
+  const scope = ctx.audit?.mode === "section" ? "this section count" : ctx.audit ? "this count" : "this batch";
+  const message = keep ? `Kept ${reference} for review. Identify it before saving the audit.` : `Removed ${reference} from ${scope}.`;
+  drawScanUnsure(ctx); drawScanFoot(ctx);
+  colScanSay(ctx, "info", message);
+  if (review) {
+    if (keep) ctx.feedback.result("skipped", reference, reference);
+    else ctx.feedback.removed(reference, message, false);
+    colScanLeaveCameraReview(ctx);
+  } else if (focused) (ctx.unsure.length ? ctx.checks : ctx.name).focus();
+}
+
+function colScanUnresolvedButton(ctx, entry, revisit) {
   const reference = entry.source || `photo ${entry.id}`;
   const section = ctx.audit?.mode === "section";
-  const exclude = section ? "Exclude from this section" : "Empty or duplicate photo";
+  const keep = Boolean(revisit && ctx.audit);
+  const text = keep ? "Keep for review" : revisit ? "Discard scan" : section ? "Exclude from this section" : "Empty or duplicate photo";
   return el("button", {type: "button", class: "btn btn-quiet", disabled: ctx.busy,
-    text: revisit ? "Skip this photo" : exclude,
-    "aria-label": revisit ? `Skip ${reference}` : section ? `Exclude ${reference} from this section`
-      : `Exclude ${reference} as an empty or duplicate photo`, onclick: event => {
-      if (!colScanControlHere(ctx, event.currentTarget) || !ctx.unsure.includes(entry)) return;
-      const focused = document.activeElement === event.currentTarget;
-      colScanDropUnresolved(ctx, entry, Boolean(ctx.audit && revisit));
-      if (ctx.audit && revisit) {
-        (ctx.skippedEntries ||= []).push(entry);
-        ctx.skipped = ctx.skippedEntries.length;
-      } else {
-        ctx.firstLiveChecks?.delete(entry.source);
-        if (ctx.lastCapture?.source === entry.source) ctx.lastCapture = null;
-      }
-      drawScanUnsure(ctx); drawScanFoot(ctx);
-      colScanSay(ctx, "info", ctx.audit && revisit ? `Skipped ${reference}. Identify it in review before saving the audit.` :
-        section ? `Excluded ${reference} from this section count.` : `Skipped ${reference}. No card was added for it.`);
-      if (ctx.cameraReview?.entry === entry) {
-        if (revisit) ctx.feedback.result("skipped", reference, reference);
-        else ctx.feedback.removed(reference, `Excluded ${reference} from ${section ? "this section count" : "this batch"}.`, false);
-        colScanLeaveCameraReview(ctx);
-      }
-      else if (focused) (ctx.unsure.length ? ctx.checks : ctx.name).focus();
-    }});
+    text, "aria-label": `${text} · ${reference}`, onclick: event => colScanDismissUnresolved(ctx, entry, keep, event.currentTarget)});
 }
 
 function colScanKeepCount(ctx, entry) {

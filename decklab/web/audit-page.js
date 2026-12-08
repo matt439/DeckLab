@@ -4,10 +4,10 @@
 function showCardAudits(token, params = parseHash().params) {
   const root = el("div", { class: "audit-page" });
   clear($("#main")).append(root);
-  add(root, pageHead({ title: routeH1("audit") }));
   const space = ownSpace(), profile = state.profile, hash = location.hash;
   const audit = canAuditCollection(space), intake = canScanNewCopies(space);
   if (!audit && !intake) {
+    add(root, pageHead({ title: routeH1("audit") }));
     root.append(el("p", { class: "empty", text: "Choose a profile with scanning access to this collection." }));
     return afterRender();
   }
@@ -21,7 +21,8 @@ function showCardAudits(token, params = parseHash().params) {
   };
   const reopen = el("button", {type: "button", class: "btn btn-primary", "data-open-scanner": "", text: "Open camera", onclick: start});
   const targets = el("div", { class: "audit-targets" }), savedDifferences = el("div");
-  root.append(reopen, targets, savedDifferences);
+  add(root, pageHead({ title: routeH1("audit"), primary: reopen }));
+  root.append(targets, savedDifferences);
   if (intake) root.append(el("p", {}, el("a", { href: "#/activity?kind=scans", text: "Review or undo a scan-to-add batch" })));
   afterRender();
   let generation = 0;

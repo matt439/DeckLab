@@ -482,7 +482,7 @@ Pages refine the tab title with their subject (setTitle). */
 const ROUTES = [
   { path: "library", label: "Decks", h1: "Decks", title: "Decks", icon: "decks", nav: "main" },
   { path: "collection", label: "Collection", h1: "Collection", title: "Collection", icon: "collection", nav: "main" },
-  { path: "audit", label: "Scan", h1: "Scan", title: "Scan", icon: "scan", nav: "main",
+  { path: "audit", label: "Scan", h1: "Scan tools", title: "Scan", icon: "scan", nav: "main",
     visible: (profile, may) => canAuditCollection(profile?.space || HOME_SPACE, profile, may)
       || canScanNewCopies(profile?.space || HOME_SPACE, profile, may) },
   { path: "shopping", label: "Shopping", h1: "Shopping", title: "Shopping", icon: "shopping", nav: "main",

@@ -603,7 +603,7 @@ function storageMapReviewContent(ctx, review, skipped, canSave, controls) {
   return [storageMapAuditSummary(audit, Boolean(skipped)), storageMapPrintingSwaps(audit.differences),
     choose ? storageMapResolution(ctx, review, controls) : storageMapDifferenceList(audit.differences), choose ? null : storageMapUnidentified(audit),
     audit.estimated ? el("p", { class: "sub", text: "Some expected counts are estimates. Check which printings are held elsewhere before correcting inventory." }) : null,
-    skipped ? el("p", { class: "box box-warn", text: `${plural(skipped, "photo")} skipped. Identify the skipped photos to save the audit.` }) : null,
+    skipped ? el("p", { class: "box box-warn", text: `${plural(skipped, "photo")} kept for review. Identify or discard them before saving the audit.` }) : null,
     canSave && !choose ? el("p", { class: "sub", text: storageAuditNeedsReview(audit) ?
       "Save audit records what you found. You can then review each difference against your owned copies." :
       "Save audit records this count for the section." }) : null];

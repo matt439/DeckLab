@@ -599,7 +599,7 @@ class ScanVisualUiTests(unittest.TestCase):
           assert.equal(ctx.reviewPhotos.get(first).photo,largePhoto);
           assert.equal(ctx.reviewPhotos.get(last).photo,largePhoto);
           const row = ctx.checkList.querySelector('[data-scan-photo="' + first.id + '"]');
-          matchingButton(row,'Skip this photo').click();
+          matchingButton(row,'Discard scan').click();
           assert(!ctx.reviewPhotos.has(first)); assert(ctx.reviewPhotos.has(last));
           assert(colScanCanHoldPhoto(ctx)); assert(!ctx.input.disabled);
           ctx.sheet.close(); assert.equal(photoCount(ctx),0);

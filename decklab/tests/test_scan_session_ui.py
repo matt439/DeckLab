@@ -101,14 +101,14 @@ class ScanSessionTests(unittest.TestCase):
           same(ctx.pending.map(row=>[row.name,row.set,row.quantity]),[['Ghalta, Primal Hunger','rix',1],['Llanowar Elves','m19',1]]);
         ''')
 
-    def test_review_never_sends_unresolved_photos_and_skip_is_an_explicit_local_action(self):
+    def test_review_never_sends_unresolved_photos_and_discard_is_an_explicit_local_action(self):
         self.run_js(r'''
           const ctx=openScanSheet(draw());const calls=[],answers=[ELVES,GHALTA];
           apiWrite=async(path,body)=>{calls.push([path,body]);return path==='/api/collection/scan'?answers.shift():previewed();};
           await shoot(ctx);await shoot(ctx);const before=calls.length;
           foot(ctx,'review').click();await flush();assert.equal(calls.length,before);assert(!ctx.sheet.closed);
           assert(ctx.message.textContent.includes('Nothing was sent to the import preview'));assert.equal(reviewScan(ctx),null);
-          button(uncertain(ctx,1),'Skip this photo').click();assert.equal(ctx.unsure.length,0);assert.equal(calls.length,before);
+          button(uncertain(ctx,1),'Discard scan').click();assert.equal(ctx.unsure.length,0);assert.equal(calls.length,before);
           foot(ctx,'review').click();await flush();assert.equal(calls.at(-1)[0],'/api/collection/import/preview');
           assert(calls.at(-1)[1].text.includes('Llanowar Elves'));assert(!calls.at(-1)[1].text.includes('Ghalta'));
         ''')
@@ -154,8 +154,8 @@ class ScanSessionTests(unittest.TestCase):
         self.run_js(r'''
           const ctx=openScanSheet(draw());for(let i=0;i<COL_SCAN_UNSURE_MAX;i++)drawScanResult(ctx,GHALTA);
           let writes=0;apiWrite=async()=>{writes++;return ELVES;};await shoot(ctx);
-          assert.equal(writes,0);assert.equal(ctx.unsure.length,COL_SCAN_UNSURE_MAX);assert(ctx.message.textContent.includes('Resolve or skip some'));
-          assert(ctx.input.disabled);button(uncertain(ctx,1),'Skip this photo').click();assert(!ctx.input.disabled);
+          assert.equal(writes,0);assert.equal(ctx.unsure.length,COL_SCAN_UNSURE_MAX);assert(ctx.message.textContent.includes('Resolve or discard some'));
+          assert(ctx.input.disabled);button(uncertain(ctx,1),'Discard scan').click();assert(!ctx.input.disabled);
           await shoot(ctx);assert.equal(writes,1);
           assert.equal(ctx.unsure.length,COL_SCAN_UNSURE_MAX-1);assert.equal(ctx.pending.length,1);
         ''')

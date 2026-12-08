@@ -198,7 +198,7 @@ function showCardAuditResult(ctx, result, skipped, review, apply) {
   const content = review?.content ?? [
     el("p", { text: `${num(result.observed)} counted · ${num(result.expected)} expected` }),
     el("p", { class: "sub", text: ctx.audit.persistence || CARD_AUDIT_TEMPORARY }),
-    skipped ? el("p", { class: "box box-warn", text: `${plural(skipped, "photo")} skipped. Only identified cards and hand counts are included.` }) : null,
+    skipped ? el("p", { class: "box box-warn", text: `${plural(skipped, "photo")} kept for review. Only identified cards and hand counts are included.` }) : null,
     result.estimated ? el("p", { class: "sub", text: "Some expected loose counts are estimates because the copies held elsewhere are uncertain." }) : null,
     noDiff ? el("p", { class: skipped || result.estimated ? "box box-info" : "box box-good",
       text: skipped || result.estimated ? "The counted quantities match the expected quantities shown." : "All expected cards accounted for. No extras." }) : null,
@@ -217,7 +217,7 @@ function showCardAuditResult(ctx, result, skipped, review, apply) {
   sheet.beforeDismiss = warning => !ctx.busy && beforeDismiss?.(warning) !== false;
   let next;
   if (skipped && ctx.skippedEntries?.length) {
-    next = { text: ctx.audit.mode === "deck" ? "Identify skipped photos" : "Review skipped photos",
+    next = { text: "Review unidentified photos",
       value: "skipped", kind: "primary", onclick: event => {
         if (!here(event)) return;
         restoreCapture();

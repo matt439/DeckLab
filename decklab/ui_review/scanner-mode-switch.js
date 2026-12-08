@@ -32,6 +32,16 @@ async function checkScannerModes(review) {
   const reviewCount = (count, bucket) => page.getByRole('button', {
     name:new RegExp('^Review ' + count + ' scanned cards?\\. ' + count + ' ' + bucket + '\\b'),
   });
+  async function checkBottomControl(control, width, height) {
+    const bounds = await control.boundingBox();
+    assert(bounds && bounds.x >= 0 && bounds.y >= height / 2 &&
+      bounds.x + bounds.width <= width + 1 && bounds.y + bounds.height <= height + 1,
+      'Bottom tray control should fit before any scroll at ' + width + ': ' + JSON.stringify(bounds));
+    assert(await control.evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    }), 'Bottom tray control was obscured at ' + width);
+  }
   try {
     await page.goto(review.pageUrl('/#/collection'));
     const before = await inventory();
@@ -158,19 +168,93 @@ async function checkScannerModes(review) {
     await page.evaluate(() => { window.auditFixtureCard = false; });
     await waitFrames();
     review.select('matt', 'scan-mystic');
-    const clearRead = page.waitForResponse(reply =>
-      reply.request().method() === 'POST' && new URL(reply.url()).pathname === '/api/collection/scan');
+    await holdNextScanResponse(page);
     await page.evaluate(() => { window.auditFixtureCard = 'mystic'; });
-    const corroborated = (await (await clearRead).json()).read;
+    await page.waitForFunction(() => Boolean(window.firstBurstAnswer));
+    const corroborated = await page.evaluate(() => window.firstBurstAnswer.read);
     assert(corroborated.nonfoil && corroborated.finish_confirmed, 'A clear, repeated mark supports automatic finish');
-    await page.getByRole('button', {name:/^Review 5 scanned cards\. 4 counted · 1 to check/}).waitFor();
+    await button('Undo #5').focus();
+    await page.evaluate(() => window.releaseScannerResponse());
+    const previousAudit = page.getByRole('button', {name:/^Review 5 scanned cards\. 4 counted · 1 to check/});
+    await previousAudit.waitFor();
     assert.equal(await page.getByRole('region', {name:'Check captured card'}).count(), 0);
+    const latest = page.locator('.col-scan-latest-toggle:visible');
+    const undo = button('Undo #5 · Elvish Mystic');
+    assert(await undo.evaluate(node => document.activeElement === node), 'The same Undo should retain focus after recognition');
+    assert.equal(await latest.getAttribute('aria-expanded'), 'false');
+    for (const [width, height] of [[320, 568], [393, 852]]) {
+      await page.setViewportSize({width, height});
+      await checkBottomControl(undo, width, height);
+      await checkBottomControl(previousAudit, width, height);
+    }
+    try {
+      for (const [width, height] of [[320, 568], [393, 700]]) {
+        await page.setViewportSize({width, height});
+        await undo.evaluate(node => {
+          document.documentElement.style.fontSize = '200%';
+          node.closest('.col-scan-camera-tray').scrollTop = 0;
+        });
+        await checkBottomControl(undo, width, height);
+        await previousAudit.scrollIntoViewIfNeeded();
+        await checkBottomControl(previousAudit, width, height);
+      }
+    } finally {
+      await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+      await page.setViewportSize({width:393, height:852});
+    }
+    await page.evaluate(() => { window.auditFixtureCard = false; });
+    await waitFrames();
+    await page.route('**/api/collection/scan', route => route.fulfill({json:{
+      ok:true, space:'home', read:null, proposals:[], message:'No card name or set code could be read.',
+    }}), {times:1});
+    await undo.focus();
+    await holdNextScanResponse(page);
+    await page.evaluate(() => { window.auditFixtureCard = 'red'; });
+    await page.waitForFunction(() => Boolean(window.firstBurstAnswer));
+    assert(await latest.evaluate(node => document.activeElement === node), 'A new capture should move focus to the result, away from Undo');
+    await page.evaluate(() => window.releaseScannerResponse());
+    const noncard = page.getByRole('region', {name:'Check captured card'});
+    await noncard.waitFor();
+    assert.match(await noncard.innerText(), /Live card 6/);
+    const discard = button('Discard scan');
+    for (const [width, height] of [[320, 568], [393, 852]]) {
+      await page.setViewportSize({width, height});
+      await checkBottomControl(discard, width, height);
+      await checkBottomControl(button('Check later and continue scanning'), width, height);
+      await page.screenshot({path:path.join(review.out, 'scanner-discard-review-' + width + '.png'), animations:'disabled'});
+    }
+    await discard.click();
+    await noncard.waitFor({state:'hidden'});
+    await previousAudit.waitFor();
+    assert.equal(await page.evaluate(() => window.firstCameraTrack.readyState), 'live');
     assert.equal((await inventory()).sha256, before.sha256, 'Switching modes must never write the inventory');
     await page.evaluate(() => { window.auditFixtureCard = false; });
     await page.keyboard.press('Escape');
     await button('Discard batch').click();
     await page.waitForFunction(() => !document.querySelector('dialog[open]') && window.firstCameraTrack.readyState === 'ended');
     assert.equal(new URL(page.url()).hash.split('?')[0], '#/audit');
+    const tools = page.getByRole('heading', {name:'Scan tools', exact:true});
+    const reopen = button('Open camera');
+    const deckBox = page.locator('.audit-targets summary').filter({hasText:'Check a deck box'});
+    const undoBatch = page.getByRole('link', {name:'Review or undo a scan-to-add batch', exact:true});
+    await tools.waitFor();
+    await deckBox.waitFor();
+    await undoBatch.waitFor();
+    for (const [width, height] of [[320, 568], [393, 852]]) {
+      await page.setViewportSize({width, height});
+      const area = await reopen.boundingBox();
+      const firstTask = await deckBox.boundingBox();
+      assert(area && firstTask && firstTask.y - area.y - area.height >= 8,
+        'Open camera needs room above the first audit choice at ' + width);
+      await page.screenshot({path:path.join(review.out, 'scan-tools-' + width + '.png'), animations:'disabled'});
+    }
+    await reopen.click();
+    await checkMode('Add');
+    await reviewCount(0, 'pending').waitFor();
+    await page.goBack();
+    await page.locator('dialog[open]').waitFor({state:'hidden'});
+    assert.equal(new URL(page.url()).hash, '#/audit', 'Back from the camera shows Scan tools');
+    await tools.waitFor();
     await page.getByRole('link', {name:'Scan', exact:true}).first().click();
     await checkMode('Add');
     await reviewCount(0, 'pending').waitFor();

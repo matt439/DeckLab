@@ -393,8 +393,8 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     assert.equal(await tally.innerText(), (scene === 'storage' ? '3 counted' : '3 pending') + ' · 1 to check');
     assert.match(await trayButton.innerText(), /1 to check/i, 'The unresolved earlier card stays visible on the camera');
     await checkInView(trayButton);
-    assert.equal(await camera.locator('.col-scan-undo').isVisible(), false,
-      'Undo belongs to the latest scan details');
+    assert.equal(await camera.locator('.col-scan-latest-toggle').getAttribute('aria-expanded'), 'false');
+    await checkInView(camera.locator('.col-scan-undo'));
     layouts.beforeReview = await phoneCameraLayout(scan);
     checkPhoneGuide(layouts.beforeReview);
     await saveAuditImage(page, path.join(review.out, 'hands-free-' + scene + '-next-' + width));
@@ -505,16 +505,16 @@ async function checkHandsFreeReview(review, page, scan, profile) {
       await button(camera, 'Stop camera').click();
     } else {
       await reviewFirstCopy();
-      await button(reviewCard, 'Skip Live card 1').click();
+      await button(reviewCard, 'Keep for review · Live card 1').click();
       await reviewCard.waitFor({state: 'hidden'});
       await resumeResolvedBatch();
-      assert.equal(await tally.innerText(), '3 counted · 1 to check (1 skipped)');
+      assert.equal(await tally.innerText(), '3 counted · 1 to check (1 kept for review)');
       await checkInView(trayButton);
       await checkInView(captureNext);
       await saveAuditImage(page, path.join(review.out, 'hands-free-storage-skipped-' + width));
       await button(camera, 'Stop camera').click();
       await scan.locator('.col-scan-counts').waitFor();
-      await button(scan, 'Review skipped photos').click();
+      await button(scan, 'Review unidentified photos').click();
       await button(camera, 'Start live camera').click();
       assert.equal(await tally.innerText(), '3 counted · 1 to check');
       await button(camera, 'Stop camera').click();
@@ -700,7 +700,7 @@ async function choose(page, card, radio, printing) {
 async function checkStorageScanCorrections(review, page, scan) {
   const viewport = page.viewportSize(), width = viewport.width;
   const camera = scan.getByRole('region', {name: 'Live camera', exact: true});
-  const undo = camera.getByRole('button', {name: /^Undo last scan/i});
+  const undo = camera.getByRole('button', {name: /^Undo #/i});
   const outcome = camera.locator('.col-scan-outcome[data-state="added"]');
   const countOf = name => scan.getByRole('spinbutton', {name: 'Copies of ' + name, exact: true});
   const finish = async () => {
@@ -725,15 +725,14 @@ async function checkStorageScanCorrections(review, page, scan) {
     await camera.locator(`.col-scan-captured[data-source="Live card ${number}"]`).waitFor({state: 'attached'});
   };
   const undoLast = async (number, stage) => {
-    await latestActions(camera);
-    assert((await undo.getAttribute('aria-label')).includes('Live card ' + number));
+    assert.equal(await camera.locator('.col-scan-latest-toggle').getAttribute('aria-expanded'), 'false');
+    assert.match(await undo.getAttribute('aria-label'), new RegExp(`^Undo #${number}\\b`));
     await saveAuditImage(page, path.join(review.out, 'undo-' + stage + '-' + width));
     await tapInView(page, undo);
     const notice = camera.locator('.col-scan-removal').filter({hasText: `Live card ${number}`});
     await notice.waitFor();
     await checkInView(notice);
     await undo.waitFor({state: 'hidden'});
-    await latestActions(camera, false);
   };
   try {
     if (width === 393) await page.setViewportSize({width, height: 700});
@@ -770,8 +769,8 @@ async function checkStorageScanCorrections(review, page, scan) {
     await button(scan, 'Check later and continue scanning').click();
     await camera.locator('.col-scan-tray-button').filter({hasText: /1 to check/i}).waitFor();
     await button(camera, 'Stop camera').click();
-    const reviewSkipped = button(scan, 'Review skipped photos');
-    const exclude = scan.getByRole('button', {name: 'Exclude Live card 7 from this section', exact: true});
+    const reviewSkipped = button(scan, 'Review unidentified photos');
+    const exclude = scan.getByRole('button', {name: 'Exclude from this section · Live card 7', exact: true});
     if (width === 393) {
       const skipped = scan.locator('.col-scan-check[data-scan-photo]').filter({hasText: 'Live card 7'});
       const thumbnail = async () => {
@@ -785,7 +784,7 @@ async function checkStorageScanCorrections(review, page, scan) {
         });
       };
       const evidence = await thumbnail();
-      await button(skipped, 'Skip Live card 7').click();
+      await button(skipped, 'Keep for review · Live card 7').click();
       await finish();
       await reviewSkipped.click();
       await checkInView(exclude);
@@ -1094,7 +1093,7 @@ async function checkStorageScanFinishes(review, page, scan) {
     }
     await page.waitForFunction(() => window.firstBurstAnswer);
     await latestActions(camera);
-    await camera.getByRole('button', {name: /^Undo last scan.*Live card 3/i}).waitFor();
+    await camera.getByRole('button', {name: 'Undo #3', exact: true}).waitFor();
     const mark = camera.getByRole('button', {name: /^Mark foil.*Live card 2/i});
     await tapFinish('live', mark);
     const corrected = outcome.and(camera.locator('[data-state="confirmed"][data-source="Live card 2"]'));

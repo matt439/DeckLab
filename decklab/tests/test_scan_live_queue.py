@@ -149,8 +149,8 @@ class LiveScanQueueTests(unittest.TestCase):
           const interrupted = Array.from({length:COL_SCAN_UNSURE_MAX - 1}, (_, i) => 'Earlier card ' + (i + 1));
           colScanCaptureOptions(ctx,'grid').interrupted(interrupted);
           const skipped = ctx.unsure.at(-1);
-          const skip = ctx.checkList.querySelector(`[aria-label="Skip ${skipped.source}"]`);
-          skip.click();
+          const keep = ctx.checkList.querySelector(`[aria-label="Keep for review · ${skipped.source}"]`);
+          keep.click();
           let releaseRead, calls = 0;
           apiWrite = async () => ++calls === 1 ? new Promise(resolve => {releaseRead = resolve;}) : ELVES;
           await start(ctx);
