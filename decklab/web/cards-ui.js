@@ -224,8 +224,9 @@ function tokenTile(token, opts = {}) {
  * {set: null, number: null, finish: "nonfoil"}, hidden with opts.exact), or null when the sheet is closed.
  * opts.initialFilter searches for a set or collector number when the sheet opens. opts.collectionPrintings
  * includes collectible paper editions and searches their printed footers. opts.allowFinish(row)
- * limits the offered finishes for callers such as a storage audit. The picture first uses the
- * current printing's finish, then opts.preferredFinish, then opts.fallbackFinish, when offered.
+ * limits the offered finishes for callers such as a storage audit. A scan picture with several
+ * finishes focuses its finish buttons unless a supported choice is known. A scanner can supply
+ * preferredFinish(printing, finishes) when the observed finish is specific to one edition.
  * opts.withCard returns the selected printing's full card details for the editor's viewer.
  * opts.wakeHop can keep an unreachable server from leaving the page. opts.actions adds buttons to
  * the sheet's foot (an editor line's Move and Remove): [{text, value, kind}], resolving with {action: value}. */
@@ -377,8 +378,11 @@ function printingChoices(answer, name, {current, allowFinish, preferredFinish, f
     const marked = current?.set === printing.set && current.number === printing.number;
     const currentFinish = marked ? current.finish || (collectionPrintings ? null : "nonfoil") : null;
     const chosen = row => currentFinish === row.finish;
-    const order = [currentFinish, preferredFinish, fallbackFinish, "nonfoil"];
-    const first = order.map(finish => printing.finishes.find(row => row.finish === finish)).find(Boolean) || printing.finishes[0];
+    const suggested = typeof preferredFinish === "function"
+      ? preferredFinish(printing, printing.finishes.map(row => row.finish)) : preferredFinish;
+    const preferred = [currentFinish, suggested, fallbackFinish]
+      .map(finish => printing.finishes.find(row => row.finish === finish)).find(Boolean);
+    const first = preferred || printing.finishes.find(row => row.finish === "nonfoil") || printing.finishes[0];
     const key = `${printing.set.toUpperCase()} ${printing.number}`;
     const year = printing.released?.slice(0, 4);
     const words = [key, year].filter(Boolean).join(" · ");
@@ -390,7 +394,8 @@ function printingChoices(answer, name, {current, allowFinish, preferredFinish, f
         el("button", { type: "button", class: "btn btn-quiet", "aria-pressed": String(chosen(row)),
           onclick: () => pick(printing, row.finish) }, capitalise(row.finish), row.owned ? el("small", { text: ` ${row.owned}` }) : null)))
       : null;
-    const action = collectionPrintings && finishes ? `Use ${first.finish}` : "";
+    const askFinish = collectionPrintings && finishes && !preferred;
+    const action = collectionPrintings && finishes ? (askFinish ? "Choose finish" : `Use ${first.finish}`) : "";
     return cardTile({ name, type_line: printing.set_name, img: printing.img, img_small: printing.img_small }, {
       name: action ? `${key} · ${action}` : words,
       meta: action ? [printing.set_name, year].filter(Boolean).join(" · ") : printing.set_name || null,
@@ -399,7 +404,7 @@ function printingChoices(answer, name, {current, allowFinish, preferredFinish, f
       sizes: "(max-width: 599px) 33vw, 146px",
       chips: [counts ? el("span", { class: "chip chip-info", text: counts }) : null, finishes].filter(Boolean),
       state: marked ? el("span", { class: "card-tile-tick", "aria-hidden": "true" }) : null,
-      onclick: () => pick(printing, first.finish),
+      onclick: () => askFinish ? finishes.querySelector("button").focus() : pick(printing, first.finish),
     });
   });
 }

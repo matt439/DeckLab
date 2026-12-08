@@ -26,7 +26,7 @@ class LiveStorageCheckRateTests(unittest.TestCase):
           assert(ctx.busy); assert.equal(colScanFirstPassSummary(ctx),pass);
           finishSecond(unclear); await flush();
           const half = '1 of 2 live scans needed checking on the first pass (50%).';
-          ctx.trayButton.click(); await flush();
+          button(ctx.cameraReview.panel,'View batch').click(); await flush();
           assert(ctx.cameraReview.summary.textContent.includes(half),ctx.cameraReview.summary.textContent);
           foot(ctx,'camera').click(); await flush();
           clickText(ctx.live.element, 'Stop camera'); await flush();

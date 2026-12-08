@@ -242,6 +242,7 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
     ctx.grid = colScanGrid(colScanCaptureOptions(ctx, "live"));
     const beforeDismiss = sheet.beforeDismiss;
     sheet.beforeDismiss = (wholeBatchNotice = "") => {
+      if (ctx.cancelInlineRetry) { ctx.cancelInlineRetry(); return false; }
       if (ctx.cameraReview?.panel) { colScanLeaveCameraReview(ctx); return false; }
       if (ctx.live.closeSettings()) return false;
       if (ctx.live.draining) return beforeDismiss(
@@ -341,6 +342,7 @@ function colScanCaptureOptions(ctx, other) {
       drawScanFoot(ctx);
     }
     ctx.cameraSession?.changed(ctx);
+    colScanPromptForCapture(ctx);
   };
   const canCapture = (outstanding, reservedPhotoBytes) => isCurrent() && !ctx.cameraSession?.choosing && !ctx.picking && !ctx[other]?.active
     && (!ctx.busy || ctx.live?.active) && ctx.unsure.length + outstanding < COL_SCAN_UNSURE_MAX
@@ -353,6 +355,7 @@ function colScanCaptureOptions(ctx, other) {
     scanMode: ctx.audit?.mode || (ctx.audit ? "audit" : "intake"), acquireCamera:ctx.cameraSession?.acquireCamera,
     getStackFinish: () => ctx.stackFinish?.value || "",
     onCapture: source => { colScanRememberCapture(ctx, source); updateScanCount(ctx); },
+    onSettled: source => colScanPromptForCapture(ctx, source),
     onBatchStopped: () => {
       if (!isCurrent() || (!ctx.unsure.length && !ctx.pending.length)) return false;
       // After a stack, keep every unresolved copy's photo and choices together in the list.
@@ -627,9 +630,12 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null,
   const unmarkedRows = colScanUnmarkedRows(answer.unmarked_choices);
   const unmarked = unmarkedRows.length ? {unmarkedChoices: unmarkedRows.map(colScanProposal), symbolState: answer.symbol_state} : {};
   const marked = colScanMarkedFinish(answer.read);
-  const makeEntry = message => ({id: previous?.id ?? ++ctx.nextPhoto, source, message, ...(answer.frame_conflict ? {frameConflict: true} : {}),
+  const agreedName = answer.frame_conflict && printings.some(p => (p.canonical_name || p.name) === answer.agreed_name) && answer.agreed_name;
+  const makeEntry = message => ({id: previous?.id ?? ++ctx.nextPhoto, source, message,
+    ...(answer.frame_conflict ? {frameConflict: true, agreedName} : {}),
     ...(answer.unread ? {readFailed: true} : {}), stackFinish, footer, needsFinish, proposals,
     foil: marked === "foil", ...(marked === "nonfoil" ? {nonfoil: true} : {}),
+    ...(marked && answer.read.finish_confirmed === true ? {finish_confirmed: true, finishEdition: colScanFinishEdition(answer)} : {}),
     ...(answer.read?.foil_conflict ? {foil_conflict: true} : {}),
     ...unmarked,
     language: answer.read?.language_conflict ? "" : answer.read?.language || previous?.language || proposals.find(p => p.language)?.language || ""});
@@ -682,6 +688,7 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null,
   if (ctx.nameOnly && sure) {
     const retry = colScanTrackCopy(ctx, ctx.last, suggestion?.printing, source, footer, printings);
     if (retry) Object.assign(retry, unmarked);
+    if (retry && answer.read?.finish_confirmed) retry.finishEdition = colScanFinishEdition(answer);
     if (retry && answer.read?.foil_conflict) retry.foil_conflict = true;
     colScanHoldPhoto(ctx, retry, photo, answer.visual?.corners, previous);
     ctx.result.append(colScanCorrectName(ctx, ctx.last, proposals[0], source, printings, retry));
@@ -759,6 +766,13 @@ async function findScanName(ctx, trigger = ctx.name, fromArt = false) {
     }
     if (ctx.nameOnly) {
       ctx.result.append(colScanChoices(ctx, [{name: answer.name}], false, [], unsure));
+    } else if (ctx.cameraReview?.entry === unsure && unsure) {
+      colScanQueueComparison(ctx, unsure, answer.name);
+      ctx.cameraReview.panel.querySelector("h3").textContent = "Choose printing · " + (unsure.source || `Photo ${unsure.id}`);
+      ctx.typed.hidden = true;
+      ctx.cameraReview.changeName.hidden = false;
+      colScanSay(ctx, "info", answer.name);
+      ctx.result.append(colScanCameraPrintings(ctx, unsure, answer.name, colScanRankFooter(printings, unsure.footer)));
     } else {
       if (unsure) colScanQueueComparison(ctx, unsure, answer.name);
       const compare = colScanCompareChoices(ctx, unsure, answer.name, printings);
@@ -769,7 +783,8 @@ async function findScanName(ctx, trigger = ctx.name, fromArt = false) {
     }
     ctx.name.value = "";
     if (document.activeElement === trigger && colScanVisible(ctx))
-      (ctx.result.querySelector(".col-scan-search-printings") || ctx.result.querySelector(".col-scan-pick"))?.focus();
+      (ctx.result.querySelector(".col-scan-printing-tile") || ctx.result.querySelector(".col-scan-search-printings") ||
+        ctx.result.querySelector(".col-scan-pick"))?.focus();
   } catch (error) {
     if (colScanHere(ctx, seq)) colScanSay(ctx, "warn", error.status === 404
       ? `There's no card named "${name}": check the spelling (the exact name, as printed).` : error.message);
@@ -1067,7 +1082,9 @@ function drawScanFoot(ctx) {
   if (ctx.auditReview) return;
   if (ctx.cameraReview?.panel) {
     if (ctx.cameraReview.batchPanel) updateScanCount(ctx);
-    sheetActions(ctx.sheet, [{text: ctx.cameraReview.entry ? "Continue scanning" : "Back to camera", kind: "primary", value: "camera",
+    const back = ctx.unsure.includes(ctx.cameraReview.entry) ? ["Check later", el("span", {class: "sr-only", text: " and continue scanning"})]
+      : ctx.cameraReview.entry ? "Continue scanning" : "Back to camera";
+    sheetActions(ctx.sheet, [{text: back, value: "camera",
       onclick: () => colScanLeaveCameraReview(ctx)}]);
     return;
   }

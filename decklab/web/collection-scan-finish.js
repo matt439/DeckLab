@@ -24,21 +24,41 @@ function colScanMarkedFinish(read) {
 function colScanObservedFinish(read, finishes, stackFinish = "") {
   if (read?.foil_conflict || (read?.foil && read?.nonfoil)) return "";
   const marked = colScanMarkedFinish(read);
-  // A star marks a premium treatment. It cannot distinguish foil from etched.
+  // A star can indicate foil or etched. Even a weak mark can flag a
+  // contradiction, but only a verified mark can settle a choice of finishes.
   const compatible = marked === "foil" ? finishes.filter(f => f === "foil" || f === "etched") :
     marked === "nonfoil" ? finishes.filter(f => f === "nonfoil") : finishes;
-  if (compatible.length === 1) return compatible[0];
-  return compatible.includes(stackFinish) ? stackFinish : "";
+  if (stackFinish && finishes.includes(stackFinish)) return compatible.includes(stackFinish) ? stackFinish : "";
+  if (compatible.length === 1 && (finishes.length === 1 || read?.finish_confirmed === true)) return compatible[0];
+  return "";
 }
 
-/** Apply a stack choice only when supported. A printed mark or a single possible
- * finish takes precedence. An expected row alone never establishes a treatment. */
+/** The verified glyph belongs to the edition identified in that image. */
+function colScanFinishEdition(answer) {
+  if (!answer.read?.finish_confirmed || !colScanMarkedFinish(answer.read) || answer.frame_conflict) return null;
+  const strong = (answer.proposals || []).filter(colScanStrong);
+  if (strong.length !== 1) return null;
+  const [printing] = strong;
+  return {name: printing.canonical_name || printing.name, set: printing.set, collector_number: printing.collector_number};
+}
+
+function colScanFinishForChoice(read, printing, stackFinish) {
+  const edition = read?.finishEdition;
+  if (read?.finish_confirmed && (edition?.name !== (printing.canonical_name || printing.name) ||
+      edition?.set !== printing.set || edition?.collector_number !== printing.collector_number))
+    read = {...read, finish_confirmed: false};
+  return colScanObservedFinish(read, printing.finishes, stackFinish);
+}
+
+/** Apply catalogue, observed and collector-supplied evidence to this copy. */
 function sectionScanFinishes(ctx, printings, read, stackFinish = ctx.stackFinish?.value || "") {
-  if (!ctx.audit && (read?.foil || read?.nonfoil || read?.foil_conflict)) {
-    // The retry may have supplied the edition while an earlier frame supplied the mark.
+  if (!ctx.audit && (ctx.live?.active || read)) {
+    // The catalogue's default finish is useful for manual entry. It says
+    // nothing about which physical copy was just presented to the camera.
     return printings.map(p => {
-      if (!p.finishes?.length) return p;
-      const finish = colScanObservedFinish(read, p.finishes, ctx.defaults?.finish);
+      if (!Array.isArray(p.finishes)) return p;
+      if (!p.finishes.length) return {...p, finish: "", owned: null};
+      const finish = colScanFinishForChoice(read, p, ctx.defaults?.finish);
       return finish === p.finish ? p : {...p, finish, owned: null};
     });
   }
@@ -48,10 +68,10 @@ function sectionScanFinishes(ctx, printings, read, stackFinish = ctx.stackFinish
     if (!finishes.length) {
       // A supplemental expected row has no catalog metadata. Offer its recorded
       // finish for explicit confirmation. Find by name gets full catalog choices.
-      const recorded = (p.expectedFinishes || [p.finish]).filter(finish => Object.hasOwn(COL_FINISH_WORDS, finish));
-      return {...p, finish: "", finishes: recorded, recordedFinishesOnly: true};
+      const recorded = (p.expectedFinishes || []).filter(finish => Object.hasOwn(COL_FINISH_WORDS, finish));
+      return {...p, finish: "", finishes: recorded, recordedFinishesOnly: Boolean(recorded.length)};
     }
-    const finish = colScanObservedFinish(read, finishes, stackFinish);
+    const finish = colScanFinishForChoice(read, {...p, finishes}, stackFinish);
     return {...p, finishes, finish};
   });
 }
@@ -60,7 +80,7 @@ function sectionScanFinishes(ctx, printings, read, stackFinish = ctx.stackFinish
  * photo still has only one place in the batch, however many buttons it offers. */
 function sectionScanChoices(ctx, printings) {
   if (ctx.audit && ctx.audit.mode !== "section") return printings;
-  return printings.flatMap(p => p.finish || p.how === "illustration" || (!ctx.audit && !p.finishes?.length) ? [p] :
+  return printings.flatMap(p => p.finish || p.how === "illustration" || (!ctx.audit && !Array.isArray(p.finishes)) ? [p] :
     (p.finishes || []).map(finish => ({...p, finish, explicitFinish: true})));
 }
 

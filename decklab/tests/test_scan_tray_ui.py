@@ -68,6 +68,8 @@ class ScanTrayTests(unittest.TestCase):
           let reads = 0;
           apiWrite = async () => ++reads === 1 ? GHALTA : ELVES;
           await start(ctx); await frames(card, 9);
+          assert.equal(ctx.cameraReview.entry, ctx.unsure[0]);
+          foot(ctx, 'camera').click(); await flush();
           const staleRetry = button(ctx.feedback.corrections, 'Retry #1');
           assert(staleRetry);
           for (let i = 0; i < 3; i++) { await frames(mat, 6); await frames(card, 9); }

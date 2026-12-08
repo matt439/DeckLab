@@ -1,5 +1,6 @@
 """Read collector text on a straightened card for on-demand printing suggestions."""
 from io import BytesIO
+from itertools import groupby
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -77,10 +78,74 @@ def _fields(lines, codes, include_marks):
     if fields and include_marks:
         if read["language"]:
             fields["language"] = read["language"]
-        for mark in ("foil", "nonfoil", "language_conflict", "foil_conflict"):
+        for mark in ("foil", "nonfoil", "language_conflict", "foil_conflict", "finish_confirmed"):
             if read.get(mark):
                 fields[mark] = True
     return fields
+
+
+def _centered_dot(path, positions, code, language):
+    """Check the separator missed by Tesseract, using its set/language word boxes on the original panel."""
+    from PIL import Image, ImageChops, ImageDraw
+
+    # OCR may merge the line, split it around the mark, or omit the separator.
+    # Match both ends of the actual OCR line before inspecting any pixels.
+    suffixes = {word for word, tag in scan.LANGUAGES.items() if tag == language}
+    if not suffixes:
+        return False
+    boxes = []
+    for index, (word, x, y, w, h) in enumerate(positions):
+        letters = "".join(ch for ch in word.upper() if ch.isalnum())
+        if letters[:-2] == code and letters[-2:] in suffixes:
+            boxes.append((x, y, x + w, y + h))
+        elif letters == code:
+            for tail, tx, ty, tw, th in positions[index + 1:index + 3]:
+                if ("".join(ch for ch in tail.upper() if ch.isalnum()) in suffixes
+                        and x + w <= tx <= x + w + 3 * h and abs(y - ty) < h / 3):
+                    boxes.append((x, min(y, ty), tx + tw, max(y + h, ty + th)))
+    if len(boxes) != 1:
+        return False
+    left, top, right, bottom = boxes[0]
+    height = bottom - top
+    if not (0 <= left <= 250 and 18 <= height <= 60 and 3 * height <= right - left <= 9 * height):
+        return False
+    with Image.open(path) as image, image.crop((left - 3, top - 3, right + 3, bottom + 3)) as row:
+        # A faint or blurred star can resemble a round center at one threshold.
+        # Require a small, compact disc surrounded by full-height capitals at both ink levels.
+        core_width = 0
+        for level in (110, 165):
+            ink = row.point(lambda value: 255 if value < level else 0)
+            runs = []
+            for occupied, group in groupby(enumerate(ink.getprojection()[0]), key=lambda item: bool(item[1])):
+                if occupied:
+                    columns = list(group)
+                    runs.append((columns[0][0], columns[-1][0] + 1))
+            if len(runs) != len(code) + 3:
+                return False
+            glyphs = [ink.crop((lo, 0, hi, row.height)) for lo, hi in runs]
+            centers = []
+            for i, glyph in enumerate(glyphs):
+                _, first, _, last = glyph.getbbox()
+                size = last - first
+                if i == len(code):
+                    mid = (first + last) / 2
+                    if not (.23 * height <= size <= .48 * height and .77 <= glyph.width / size <= 1.28):
+                        return False
+                    shape = glyph.crop(glyph.getbbox())
+                    ellipse = Image.new("L", shape.size)
+                    ImageDraw.Draw(ellipse).ellipse((0, 0, shape.width - 1, shape.height - 1), fill=255)
+                    common = ImageChops.darker(shape, ellipse).histogram()[255]
+                    union = ImageChops.lighter(shape, ellipse).histogram()[255]
+                    if common < .83 * union or (core_width and glyph.width > 1.5 * core_width):
+                        return False
+                    core_width = glyph.width
+                else:
+                    if not (.68 * height <= size <= 1.2 * height):
+                        return False
+                    centers.append((first + last) / 2)
+            if any(abs(m - mid) > .16 * height for m in (centers[len(code)-1], centers[len(code)])):
+                return False
+    return True
 
 
 def _isolated_panel(source, output):
@@ -146,6 +211,16 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
             if code not in codes:
                 first.pop("foil", None)
                 first.pop("nonfoil", None)
+                first.pop("finish_confirmed", None)
+            elif (include_marks and positions and "number" in first and first.get("language")
+                  and not first.get("nonfoil") and not first.get("foil_conflict")):
+                if _centered_dot(path, positions, code, first["language"]):
+                    if first.pop("foil", False):
+                        first.pop("finish_confirmed", None)
+                        first["foil_conflict"] = True
+                    else:
+                        # This is one physical observation. A second frame can corroborate it.
+                        first["nonfoil"] = True
             if first_pass_only or (code in codes and "number" in first):
                 return first
             isolated = path.with_name("code-and-language.png")
@@ -168,10 +243,12 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
     if code in codes and second.get("set") == first.get("set") and scan.merged_finish_marks(first, second)["foil_conflict"]:
         first.pop("foil", None)
         first.pop("nonfoil", None)
+        first.pop("finish_confirmed", None)
         first["foil_conflict"] = True
     second.pop("foil", None)
     second.pop("nonfoil", None)
     second.pop("foil_conflict", None)
+    second.pop("finish_confirmed", None)
     for key in ("number", "set"):
         if key in first and key in second and first[key] != second[key]:
             # One OCR pass can confuse O and D (or another common pair).

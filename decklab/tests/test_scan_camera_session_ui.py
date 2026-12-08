@@ -180,6 +180,8 @@ class ScannerModeTests(unittest.TestCase):
           await frames(card, 18);
           assert.equal(session.active.unsure.length, 1, 'A new target reads the first card and asks for its finish.');
           assert(session.active.unsure[0].needsFinish);
+          assert.strictEqual(session.active.cameraReview.entry, session.active.unsure[0]);
+          foot(session.active, 'camera').click(); await flush();
           await session.selectAdd(); await flush();
           await frames(card, 18);
           assert.equal(session.active.pending[0].quantity, 1, 'Returning to Add does not duplicate its held card.');

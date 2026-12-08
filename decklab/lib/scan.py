@@ -152,6 +152,9 @@ def read_lines(lines):
     lines = list(_footer_lines(lines))
     languages, finish_marks = set(), set()
     centered_dot = False
+    star_glyph = False
+    clear_marks = []
+    number_lines = []
     last_number = -3
     for i, line in enumerate(lines):
         number, tail = _collector_prefix(line)
@@ -170,8 +173,11 @@ def read_lines(lines):
                 found["sets"].append(m[1])
             languages.add(LANGUAGES[m[2]])
             separator = tail[m.end(1):m.start(2)].strip()
+            if separator in ("★", "•", "·"):
+                clear_marks.append(i)
             if separator in _STARS:
                 finish_marks.add("star")
+                star_glyph |= separator in ("★", "☆")
             elif separator in ("•", "·", "."):
                 finish_marks.add("dot")
                 centered_dot |= separator in ("•", "·")
@@ -186,6 +192,7 @@ def read_lines(lines):
                 number = _number(fraction[1])
         if number:
             last_number = i
+            number_lines.append(i)
             if number not in found["numbers"]:
                 found["numbers"].append(number)
         # A detached code without a language could also be an artist's name.
@@ -200,11 +207,18 @@ def read_lines(lines):
     elif len(languages) > 1:
         found["language_conflict"] = True
     found["foil"] = finish_marks == {"star"}
+    if found["foil"] and star_glyph:
+        found["star_glyph"] = True
     # A missing mark, period or noisy separator can locate the language without
     # establishing the treatment. A centered dot is positive nonfoil evidence.
     found["nonfoil"] = centered_dot and finish_marks == {"dot"}
     if len(finish_marks) > 1:
         found["foil_conflict"] = True
+    # A complete, adjacent collector footer can distinguish the literal glyph
+    # in one photograph. Asterisks and noisy punctuation lack that specificity.
+    if (len(found["sets"]) == len(found["numbers"]) == 1 and found["language"]
+            and len(finish_marks) == 1 and any(abs(m - n) <= 1 for m in clear_marks for n in number_lines)):
+        found["finish_confirmed"] = True
     return found
 
 
@@ -213,7 +227,9 @@ def merged_finish_marks(*reads):
     foil = any(read.get("foil") for read in reads)
     nonfoil = any(read.get("nonfoil") for read in reads)
     conflict = (foil and nonfoil) or any(read.get("foil_conflict") for read in reads)
-    return {"foil": foil and not conflict, "nonfoil": nonfoil and not conflict, "foil_conflict": conflict}
+    return {"foil": foil and not conflict, "nonfoil": nonfoil and not conflict, "foil_conflict": conflict,
+            "finish_confirmed": bool((foil or nonfoil) and not conflict and
+                                     any(r.get("finish_confirmed") for r in reads))}
 
 
 def _set_variants(code):

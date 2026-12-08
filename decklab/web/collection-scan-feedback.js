@@ -36,7 +36,8 @@ function colScanReadFeedback(ctx, answer, result, source) {
     printing: counted ? displayPrinting(ctx.last) : null};
   const read = answer.read;
   const observed = deckScanPrintingSuggestion(read, answer.proposals);
-  const printing = counted && !ctx.nameOnly ? ctx.last : observed?.printing;
+  const printing = counted && !ctx.nameOnly ? ctx.last : ctx.currentUnsure?.needsFinish && observed
+    ? {...observed.printing, finish: ""} : observed?.printing;
   const name = (counted && ctx.last?.name) || observed?.name || (read?.name_exact && read.name);
   const details = printing ? [printing.set.toUpperCase() + " " + printing.collector_number,
     COL_FINISH_WORDS[printing.finish]].filter(Boolean).join(" · ") :
@@ -400,6 +401,29 @@ function colScanDrawFinish(ctx) {
   feedback.resultRow.append(control);
 }
 
+/** The detector can lose an edge for a frame while the phone moves. Keep the
+ * physical instruction readable without delaying a capture or a release. */
+function colScanMovementPrompt(session, state, ready, retry, now) {
+  const captured = Number.isFinite(session.lastCapture);
+  if (state !== "align") session.alignSince = null;
+  if (state === "clear") {
+    session.holdUntil = 0;
+    const clear = retry || !captured || session.rearmAfterRetry;
+    return {state: "captured", words: clear ? "Move the previous card out. Leave the corners empty." :
+      "Captured. Move the card out."};
+  }
+  if (state === "waiting" && !ready) return {state, words: "Leave the corners empty for a moment."};
+  if (state === "steady") session.holdUntil = now + 350;
+  if (now < session.holdUntil) return {state: "steady", words: "Hold still until the check mark."};
+  if (state === "align") {
+    session.alignSince ??= now;
+    if (now - session.alignSince >= 200) return {state, words: "Fit all four card edges inside the corners."};
+  }
+  const card = retry ? "this card" : captured ? "the next card" : "a card";
+  const words = "Place " + card + " inside the corners" + (session.crop?.sideways ? ", top to the left." : ", upright.");
+  return {state: ready ? "ready" : state, words};
+}
+
 /** The sensor image, top tools and bottom tray have separate layout areas. A
  * close-up retry borrows the stream and only needs its dedicated shutter. */
 function colScanCameraChrome(retry, status, previewSlot, shutter, settings, end) {
@@ -420,8 +444,8 @@ function colScanCameraChrome(retry, status, previewSlot, shutter, settings, end)
   // Only the unused margins of mismatched sensor/screen ratios need a soft fill.
   // Sample the same playing video at low resolution; no additional camera/decoder.
   const ambient = el("canvas", {class: "col-scan-camera-ambient", "aria-hidden": "true"});
-  const tray = el("div", {class: "col-scan-camera-tray"}, status, modeSlot, shutter);
+  const tray = el("div", {class: "col-scan-camera-tray"}, modeSlot, shutter);
   controls.append(end, targetSlot, settings);
-  cameraView.append(ambient, previewSlot, controls, tray);
+  cameraView.append(ambient, previewSlot, controls, status, tray);
   return {cameraView, modeSlot, targetSlot, tray, ambient};
 }

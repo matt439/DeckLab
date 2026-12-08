@@ -131,6 +131,81 @@ async function verifyLiveIntake(review, context, page) {
   await batch.getByRole('button', {name:'Discard batch', exact:true}).click();
 }
 
+async function verifyLiveDecisions(review, context, page) {
+  const inventory = () => review.readFixture(context, '/api/collection/rows?space=home');
+  const before = await inventory();
+  await installSyntheticCamera(page, true);
+  review.select('matt', 'scan-name-only');
+  await page.getByRole('link', {name:'Scan', exact:true}).click();
+  const batch = page.locator('dialog[open]').last();
+  const camera = batch.getByRole('region', {name:'Live camera', exact:true});
+  const editor = camera.getByRole('region', {name:'Check captured card', exact:true});
+  const ready = camera.locator('.col-scan-live-guide[data-state="ready"]');
+  await ready.waitFor();
+  const cameraUrl = page.url();
+  const track = await camera.locator('video').evaluateHandle(video => video.srcObject.getVideoTracks()[0]);
+  const dialogCount = await page.locator('dialog[open]').count();
+  await page.evaluate(() => { window.auditFixtureCard = {name:'Printing Witness', collector:''}; });
+  const strip = editor.getByRole('group', {name:'Printings of Printing Witness', exact:true});
+  await strip.waitFor();
+  await page.waitForFunction(node => node.querySelectorAll('button').length === 12, await strip.elementHandle());
+  await strip.locator('img').first().evaluate(img => img.decode());
+  const last = strip.getByRole('button').last();
+  const number = /TST (\d+)/.exec(await last.getAttribute('aria-label'))[1];
+  // The actual selection comes from the full paper catalogue, beyond the recognition shortlist.
+  const firstView = await last.boundingBox();
+  assert(firstView && (firstView.x >= 320 || firstView.x + firstView.width > 320));
+  await page.screenshot({path:path.join(review.out, 'scan-choose-printing-320.png'), animations:'disabled'});
+  const touch = await context.newCDPSession(page);
+  try {
+    const box = await strip.boundingBox();
+    for (const [type, fraction] of [['touchStart', .9], ['touchMove', .7], ['touchMove', .5], ['touchMove', .1]]) {
+      await touch.send('Input.dispatchTouchEvent', {type, touchPoints:[
+        {x:box.x + box.width * fraction, y:box.y + box.height / 2}
+      ]});
+    }
+    await touch.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+    await page.waitForFunction(node => node.scrollLeft > 0, await strip.elementHandle());
+  } finally { await touch.detach(); }
+  await page.evaluate(() => { window.auditFixtureCard = false; });
+  await editor.getByRole('button', {name:'Retry card', exact:true}).click();
+  const cancel = camera.getByRole('button', {name:'Cancel retry', exact:true});
+  await cancel.waitFor();
+  assert.equal(page.url(), cameraUrl);
+  assert.equal(await page.locator('dialog[open]').count(), dialogCount);
+  assert(await camera.locator('video').evaluate((video, original) =>
+    video.srcObject?.getVideoTracks()[0] === original && original.readyState === 'live', track));
+  await cancel.click();
+  await strip.waitFor();
+  await last.scrollIntoViewIfNeeded();
+  await last.click();
+  const foil = editor.getByRole('button', {name:'Foil', exact:true});
+  await foil.click();
+  await editor.waitFor({state:'hidden'});
+  await ready.waitFor();
+
+  review.select('matt', 'scan-missing-finish');
+  await page.evaluate(() => { window.auditFixtureCard = {name:'Printing Witness', collector:'0101 TST EN'}; });
+  const regular = editor.getByRole('button', {name:'Non-foil', exact:true});
+  await regular.waitFor();
+  assert(await foil.isVisible());
+  assert.equal(await editor.getByRole('button', {name:'Etched', exact:true}).count(), 0);
+  assert.equal(await strip.count(), 0);
+  assert.equal(await editor.getByRole('searchbox').count(), 0);
+  assert.equal(await editor.getByRole('textbox').count(), 0);
+  await page.screenshot({path:path.join(review.out, 'scan-choose-finish-320.png'), animations:'disabled'});
+  await regular.click();
+  await camera.getByRole('button', {name:/^Review 2 scanned cards\. 2 pending/}).click();
+  const preview = await post(page, '/api/collection/import/preview', () =>
+    batch.getByRole('button', {name:'Review import', exact:true}).click());
+  assert.deepEqual(preview.scan_changes.map(row => [row.collector_number, row.finish, row.after_quantity]).sort(),
+    [['101', 'nonfoil', 1], [number, 'foil', 1]].sort());
+  await batch.getByRole('button', {name:'Back to the scanned list', exact:true}).click();
+  await batch.getByRole('button', {name:'Cancel', exact:true}).click();
+  await batch.getByRole('button', {name:'Discard batch', exact:true}).click();
+  assert.equal((await inventory()).sha256, before.sha256);
+}
+
 async function verifyScannedImport(review, context, page) {
   const rowsPath = '/api/collection/rows?space=home';
   const before = await review.readFixture(context, rowsPath);
@@ -253,9 +328,11 @@ async function verifyFileImport(review, context, page) {
 async function qualifyIntake(review) {
   let savedHome;
   const operations = [['scan-save', 'matt', verifyScannedImport], ['file-save', 'user2', verifyFileImport]];
-  if (review.browser.browserType().name() === 'chromium') operations.unshift(['scan-live', 'matt', verifyLiveIntake]);
+  if (review.browser.browserType().name() === 'chromium')
+    operations.unshift(['scan-decisions', 'matt', verifyLiveDecisions], ['scan-live', 'matt', verifyLiveIntake]);
   for (const [mode, profile, operation] of operations) {
-    const spec = {mode, width:393, height:900, coarse:true, theme:'light'};
+    const spec = {mode, width:mode === 'scan-decisions' ? 320 : 393, height:mode === 'scan-decisions' ? 568 : 900,
+      coarse:true, theme:'light'};
     const result = {spec, status:'failed', page_errors:[], http_errors:[]};
     review.select(profile);
     const context = await review.context(spec);

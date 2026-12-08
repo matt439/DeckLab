@@ -64,6 +64,31 @@ class AutomaticStartupTests(unittest.TestCase):
           assert(colLiveInGuide([[6,-1],[30,-1],[32,38],[6,36]]),'A single edge can cross the guide');
         """)
 
+    def test_momentary_edge_loss_keeps_the_current_physical_instruction(self):
+        scan.CollectionScanUiTests.run_js(self, live.CAMERA + """
+          let phase = 'waiting';
+          ColScanLiveDetector.prototype.advance = () => phase;
+          const live = colScanLive({isCurrent:()=>true, canScan:()=>true, canCapture:()=>true,
+            interrupted(){}, captureError(){}, submit(){}, feedback:{unlock(){}, capture(){}}});
+          document.body.append(live.element); await live.start(); await frames(mat, 2);
+          const status = live.element.querySelector('.col-scan-live-status');
+          const placement = status.textContent;
+          assert.match(placement, /Place a card inside the corners, top to the left/);
+          for (const alignment of ['align', 'waiting', 'align', 'waiting']) {
+            phase = alignment; await frames(mat, 1);
+            assert.equal(status.textContent, placement, 'A single noisy frame cannot change the instruction');
+          }
+          phase = 'align'; await frames(mat, 4);
+          assert.match(status.textContent, /Fit all four card edges/);
+          phase = 'steady'; await frames(mat, 1);
+          phase = 'waiting'; await frames(mat, 2);
+          assert.match(status.textContent, /Hold still/);
+          assert.equal(status.dataset.state, 'steady');
+          await frames(mat, 4);
+          assert.equal(status.textContent, placement, 'Persistent loss returns to the placement prompt');
+          live.stop();
+        """)
+
 
 SCENE = """
   // Scene coordinates are relative to the upright motion guide. The outline
@@ -126,10 +151,12 @@ class HandheldCaptureTests(unittest.TestCase):
           assert.equal(submissions, 1);
           const retry = retryAuditPhoto(ctx,ctx.unsure[0],false);
           await flush();
-          const popup = [...document.querySelectorAll('dialog[open]')].at(-1);
-          assert.notEqual(popup, ctx.sheet.dialog);
+          const popup = ctx.live.element.querySelector('.col-scan-inline-retry');
+          assert.equal(document.querySelectorAll('dialog[open]').length, 1);
           clickText(popup,'Cancel retry');
-          await retry;
+          await retry; await flush();
+          assert.equal(ctx.cameraReview.entry.source,'Photo 1');
+          clickText(ctx.cameraReview.panel,'Skip this photo');
           await observe(heldCard(0, -.4), 16);
           await observe(heldCard(0, -.1), 10);
           assert.equal(submissions, 1, 'The retry card is still partly in the guide');

@@ -68,7 +68,7 @@ class CapturePrintingTests(unittest.TestCase):
                 self.assertTrue(self.ocr.call_args.kwargs["first_pass_only"])
 
     def test_settled_or_disputed_finishes_do_not_add_an_ocr_pass(self):
-        for finishes, read in ((["foil"], {}), (["foil", "nonfoil"], {"nonfoil": True}),
+        for finishes, read in ((["foil"], {}), (["foil", "nonfoil"], {"nonfoil": True, "finish_confirmed": True}),
                                (["foil", "nonfoil"], {"foil_conflict": True})):
             with self.subTest(finishes=finishes, read=read), patch.object(scan.cards, "printing", return_value={"finishes": finishes}):
                 initial = self.initial(["DSC"], ["253"])
@@ -76,6 +76,17 @@ class CapturePrintingTests(unittest.TestCase):
                 initial["proposals"] = [dict(initial["proposals"][0], how="name and number")]
                 self.assertIs(capture.refine(b"photo", initial), initial)
                 self.ocr.assert_not_called()
+
+    def test_a_tentative_star_checks_the_matching_panel_without_counting_the_crop_as_another_frame(self):
+        with patch.object(scan.cards, "printing", side_effect=lambda *key: self.paper.get(key)):
+            for glyph in ("foil", "nonfoil"):
+                initial = self.initial(["DSC"], ["253"])
+                initial["read"].update(foil=True, language="en")
+                initial["proposals"] = [dict(initial["proposals"][0], how="name and number", finish="foil")]
+                self.ocr.return_value = {"set": "dsc", "number": "253", glyph: True}
+                result = capture.refine(b"photo", initial)
+                self.assertFalse(result["read"].get("finish_confirmed"))
+                self.assertIs(bool(result["read"].get("foil_conflict")), glyph == "nonfoil")
 
     def test_matching_finish_panel_can_read_a_previously_missing_language(self):
         initial = self.initial(["DSC"], ["253"])
@@ -267,7 +278,7 @@ class CapturePrintingTests(unittest.TestCase):
     def test_burst_may_skip_a_second_read_only_for_one_supported_finish(self):
         for finishes, marks, skip in [
                 (["nonfoil"], {"nonfoil": True}, True), (["nonfoil", "foil"], {"nonfoil": True}, False),
-                (["etched", "nonfoil"], {"foil": True}, True), (["etched", "foil"], {"foil": True}, False),
+                (["etched", "nonfoil"], {"foil": True}, False), (["etched", "foil"], {"foil": True}, False),
                 (["nonfoil"], {"foil": True}, False), (["foil"], {"foil_conflict": True}, False)]:
             with self.subTest(finishes=finishes, marks=marks), patch.object(scan.cards, "printing", return_value={"finishes": finishes}):
                 result = self.initial(["DSC"], ["253"])

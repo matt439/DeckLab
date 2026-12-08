@@ -9,7 +9,7 @@ and sends it as a JPEG, decklab/design/scanning-spike.md). An audit needs cards.
 space. Intake needs collection.edit, as its import does. For both modes the
 refusal for anyone else is the same 403 a hidden collection gets, before the photo is looked at.
 For a close-up of a known audit card's collector text, footer holds its name and the optional
-set, number, foil or nonfoil mark and language observed on the earlier photo of that copy. The close-up is read
+set, number, foil or nonfoil mark, finish_confirmed flag and language observed on the earlier photo of that copy. The close-up is read
 as text and matched only against that name's paper printings.
 
 A live presentation may also supply one alternate whole-card frame of the same size limit.
@@ -29,14 +29,16 @@ has an engine at all is the Collection and Tokens views' scan.available (collect
 a page can say so before a photo is taken.
 
 The answer is {ok, space, lines (what was read, at most MAX_LINES lines of MAX_LINE characters),
-read ({name, name_exact, numbers, sets, foil, nonfoil?, language}, or null when nothing could be read), proposals
+read ({name, name_exact, numbers, sets, foil, nonfoil?, finish_confirmed?, language}, or null when nothing could be read), proposals
 [{name, canonical_name, set, collector_number, set_name, finish, finishes, language, how, img_small, owned, similar_art?}] best
 first (scan.propose's, with the printing's paper finishes, its small picture and the copies of that
 printing and finish the space's collection has now, or null when counts are unavailable or audit is true), message (one plain sentence)
 and unread (true when the OCR engine
 couldn't read the photo at all: missing on this host, too slow, or not a picture it can open;
 the page then offers the card's name typed in instead)}. read.name_exact means the first nonblank
-OCR line resolved directly to the card. Unknown condition stays blank: it's the
+OCR line resolved directly to the card. A foil or nonfoil mark can be tentative.
+finish_confirmed is true when the glyph and collector footer support the observation on one identified printing.
+Unknown condition stays blank: it's the
 person holding the card who says; language is the one printed on the card when it was read, else
 blank (never assumed English). The pending list offers each card's proposals as its printing
 choices, with the shared printing picker (GET /api/cards/printings) for its other printings.
@@ -119,13 +121,15 @@ def cut_lines(lines):
 def _footer_context(value):
     if not isinstance(value, dict):
         raise ApiError(400, "footer must describe the card whose collector details you are scanning")
-    _keys(value, ("name",), ("set", "number", "foil", "nonfoil", "language"))
+    _keys(value, ("name",), ("set", "number", "foil", "nonfoil", "finish_confirmed", "language"))
     name = value["name"]
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= MAX_NAME:
         raise ApiError(400, "A collector close-up needs a card name")
     context = dict(value, name=name.strip(), foil=_flag(value, "foil"), nonfoil=_flag(value, "nonfoil"))
     if context["foil"] and context["nonfoil"]:
         raise ApiError(400, "The previous finish cannot be both foil and nonfoil")
+    if _flag(value, "finish_confirmed") and not (context["foil"] or context["nonfoil"]):
+        raise ApiError(400, "A confirmed finish needs a mark from the earlier scan")
     if "set" in value:
         if not isinstance(value["set"], str) or not SET_RE.fullmatch(value["set"].lower()):
             raise ApiError(400, "The previous set code must be a set code read on the card")
@@ -268,7 +272,7 @@ def _proposals(found, space, *, count_owned=True):
     for p in found:
         printing = cards.printing(p["set"], p["collector_number"]) or {}
         finishes = [f for f in printing.get("finishes") or [] if f in rules.FINISHES]
-        row = {**p, "finishes": finishes or [f for f in (p["finish"],) if f]}
+        row = {**p, "finishes": finishes}
         if p["how"] in scan_burst.EDITION_MATCHES:
             # Retry evidence is read from the card. A promo or List printing can
             # show its source's lettering and number under a different catalogue ID.
@@ -327,6 +331,7 @@ def recognize_capture(primary, alternate=None, footer=None):
     return {"lines": lines,
             "read": {**{k: read[k] for k in ("name", "numbers", "sets", "foil", "language")},
                      **{k: True for k in ("nonfoil", "foil_conflict", "language_conflict") if read.get(k)},
+                     **({"finish_confirmed": True} if scan_burst.confirmed_finish(answer) else {}),
                      "name_exact": read.get("name_exact") is True},
             "proposals": answer["proposals"], **manual,
             **{k: answer[k] for k in ("visual", "selected_frame", "frame_conflict", "agreed_name") if k in answer},

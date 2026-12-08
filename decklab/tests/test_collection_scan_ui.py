@@ -252,7 +252,7 @@ class CollectionScanUiTests(unittest.TestCase):
           await shoot(ctx);
           same(ctx.pending, []); assert.equal(ctx.unsure.length, 1);
           const choices = ctx.result.querySelectorAll('.col-scan-pick');
-          assert.equal(choices.length, 3);
+          assert.equal(choices.length, 6, 'Three suggested editions each have two possible finishes');
           assert(choices[0].textContent.includes('FDN 12'), choices[0].textContent);
           pickPrinting = async (card, opts) => {
             assert.equal(card,name); assert.equal(opts.initialFilter,'12'); assert(opts.exact);
@@ -545,7 +545,7 @@ class CollectionScanUiTests(unittest.TestCase):
           ctx.name.value = 'arcane signet';
           button(ctx.sheet.body, 'Find its printings').click(); await flush();
           assert.equal(asked[1], '/api/printings?name=arcane%20signet');
-          button(ctx.result, 'Arcane Signet (M3C 283) · Modern Horizons 3 Commander').click();
+          button(ctx.result, 'Arcane Signet (M3C 283 · Non-foil) · Modern Horizons 3 Commander').click();
           same(ctx.pending.map((c) => [c.name, c.finish, c.language, c.condition]), [['Arcane Signet', 'nonfoil', '', '']]);
         """)
 
@@ -614,7 +614,7 @@ class CollectionScanUiTests(unittest.TestCase):
           const asked = [];
           let answer = null;
           pickPrinting = async (name, opts) => { asked.push([name, opts.current, opts.exact, opts.wakeHop]);
-            assert.equal(opts.preferredFinish, opts.current.finish);
+            assert(!opts.preferredFinish, "The old edition's finish does not preselect a different printing's finish");
             const sheet = {closed: false}; opts.onOpen(sheet); assert(colSheets.has(sheet)); return answer; };
           button(ctx.list, 'Other printings…').click(); await flush();
           same(asked[0], ['Llanowar Elves', {set: 'fdn', number: '227', finish: 'nonfoil'}, true, false]);

@@ -221,6 +221,17 @@ class ScanApiTests(tce.CollectionEditTestCase):
                 self.assertTrue(all(p["how"] == "name" for p in result["proposals"]))
                 self.assertEqual(result["read"]["name"], "Llanowar Elves")
 
+    def test_close_up_only_preserves_qualified_previous_finish_when_the_new_read_agrees(self):
+        known = {"name": "Llanowar Elves", "set": "FDN", "number": "227", "language": "en", "foil": True}
+        self.lines = ["C 0227", "FDN * EN"]
+        self.assertNotIn("finish_confirmed", self.scan(audit=True, footer=known)["read"])
+        known["finish_confirmed"] = True
+        self.assertTrue(self.scan(audit=True, footer=known)["read"]["finish_confirmed"])
+        self.lines = ["C 0227", "FDN • EN"]
+        read = self.scan(audit=True, footer=known)["read"]
+        self.assertTrue(read["foil_conflict"])
+        self.assertNotIn("finish_confirmed", read)
+
     def test_close_up_preserves_the_list_alternative_despite_both_footer_fields(self):
         lookup = cs.cards.printing
         reprint = dict(lookup("fdn", "227"), set="plst", collector_number="FDN-227")
@@ -547,12 +558,37 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertEqual(ocr.call_count, 2)
         self.assertFalse(any(call.args[0].exists() for call in ocr.call_args_list))
         self.assertEqual(self.writes, [])
-        with mock.patch.object(cs, "OCR", side_effect=[foil_footer]) as ocr:
+        with mock.patch.object(cs, "OCR", side_effect=[foil_footer, foil_footer]) as ocr:
             self.assertEqual(self.scan(alternate_photo=ALTERNATE)["selected_frame"], "primary")
-            self.assertEqual(ocr.call_count, 1, "An already settled edition and finish need no second read")
+            self.assertEqual(ocr.call_count, 2, "A second physical view can dispute even a clear star")
         with mock.patch.object(cs, "OCR", side_effect=[["Llanowar Elves"]]) as ocr:
             self.assertEqual(self.scan(alternate_photo=PHOTO)["selected_frame"], "primary")
             self.assertEqual(ocr.call_count, 1, "Repeating the same pixels is not independent evidence")
+
+    def test_a_finish_needs_a_clear_printed_glyph_or_agreeing_physical_frames(self):
+        def footer(separator):
+            return ["Llanowar Elves", "R 0227", f"FDN {separator} EN"]
+
+        for separator, confirmed in (("★", True), ("•", True), ("·", True), ("*", False), (".", False), ("-", False)):
+            with self.subTest(single=separator):
+                self.lines = footer(separator)
+                self.assertIs(bool(self.scan()["read"].get("finish_confirmed")), confirmed)
+        for first, second, expected in (("*", "*", False), ("*", "☆", False), ("☆", "☆", True),
+                                        ("*", "", False), ("*", "•", False)):
+            with self.subTest(marks=(first, second)), mock.patch.object(cs, "OCR", side_effect=[footer(first), footer(second)]):
+                read = self.scan(alternate_photo=ALTERNATE)["read"]
+                self.assertIs(bool(read.get("finish_confirmed")), expected)
+                self.assertIs(bool(read.get("foil_conflict")), second == "•")
+                if first == second == "*":
+                    self.assertTrue(read["foil"], "A repeated OCR asterisk is only a tentative observation")
+        self.lines = footer("*")
+        self.assertNotIn("finish_confirmed", self.scan(alternate_photo=PHOTO)["read"])
+        self.lines = ["Llanowar Elves", "R 0227", "FDN EN", "An ability can have a ★ in its text."]
+        self.assertFalse(self.scan()["read"]["foil"])
+        self.lines = ["Llanowar Elves", "R 0227", "no collector text", "still no footer", "FDN ★ EN"]
+        read = self.scan()["read"]
+        self.assertTrue(read["foil"])
+        self.assertNotIn("finish_confirmed", read)
 
     def test_burst_uses_a_matching_title_and_literal_collector_fields_from_separate_frames(self):
         name = "Llanowar Elves"
@@ -580,12 +616,14 @@ class ScanApiTests(tce.CollectionEditTestCase):
 
     def test_burst_disputed_finish_preserves_the_edition_and_requires_choosing_the_treatment(self):
         second = ["Llanowar Elves", "R 0227", "FDN ★ EN"]
-        with mock.patch.object(cs, "OCR", side_effect=[ELVES, second]):
-            answer = self.scan(audit=True, alternate_photo=ALTERNATE)
-        self.assertTrue(answer["read"]["foil_conflict"])
-        self.assertFalse(answer["read"]["foil"])
-        self.assertFalse(answer["read"].get("nonfoil"))
-        self.assertEqual(answer["proposals"][0]["how"], "name and number")
+        for observations in ((ELVES, second), (second, ELVES)):
+            with mock.patch.object(cs, "OCR", side_effect=observations):
+                answer = self.scan(audit=True, alternate_photo=ALTERNATE)
+            self.assertTrue(answer["read"]["foil_conflict"])
+            self.assertFalse(answer["read"]["foil"])
+            self.assertFalse(answer["read"].get("nonfoil"))
+            self.assertNotIn("finish_confirmed", answer["read"])
+            self.assertEqual(answer["proposals"][0]["how"], "name and number")
 
     def test_burst_cannot_count_a_printing_when_the_other_literal_footer_identifies_a_different_copy(self):
         for footer in (["R 0648", "CMM • EN"], ["314/280 C", "M19 • EN"]):

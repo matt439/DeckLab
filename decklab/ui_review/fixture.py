@@ -27,7 +27,8 @@ MEMBER_TEST = "b" * 64
 PAIR_KEY = "d" * 64
 PROFILES = ("matt", "user1", "user2")
 CASES = ("complete", "stale", "failed", "running", "unknown-counts", "library-failed",
-         "scan-missing-set", "scan-set-only", "scan-artwork", "scan-burst-conflict", "scan-mystic")
+         "scan-missing-set", "scan-set-only", "scan-artwork", "scan-burst-conflict", "scan-mystic",
+         "scan-name-only", "scan-missing-finish", "scan-mystic-star")
 FORGE = {"ok": True, "installed": True, "version": "synthetic-review", "error": None, "workers": 1}
 
 
@@ -338,12 +339,23 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
         original_seed(root)
         if evaluation:
             composition_data.seed_role_tags(root)
+        if first_use:
+            folder = root / "decklab/data/images/small/tst"
+            folder.mkdir(parents=True, exist_ok=True)
+            thumbnail = Path(fixture_data.__file__).with_name("card.jpg").read_bytes()
+            for number in range(101, 113):
+                (folder / f"{number}.jpg").write_bytes(thumbnail)
 
     def card_rows():
         rows = composition_data.card_rows(original_rows, evaluation=evaluation)
         if first_use:
             # The scanner fixture presents two physically distinct finishes of this printing.
             next(row for row in rows if row["name"] == "Elvish Mystic")["finishes"] = ["nonfoil", "foil"]
+            for number in range(101, 113):
+                rows.append({"name": "Printing Witness", "id": f"review-witness-{number}", "oracle_id": "review-witness",
+                             "set": "tst", "set_name": "Scanner Fixture", "set_type": "expansion", "collector_number": str(number),
+                             "layout": "normal", "games": ["paper"], "finishes": ["nonfoil", "foil"], "type_line": "Creature",
+                             "image_uris": {"small": "https://invalid.example/small/fixture.jpg"}})
             for code, name, number in (("lea", "Limited Edition Alpha", "232"),
                                        ("leb", "Limited Edition Beta", "233"), ("2ed", "Unlimited Edition", "233")):
                 rows.append({"name": "Black Lotus", "id": f"review-lotus-{code}", "oracle_id": "review-lotus",
@@ -370,15 +382,20 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
             from decklab.lib.api import collection_scan
 
             first_burst_folder = None
+            first_burst_case = None
 
             def scan_lines(path):
-                nonlocal first_burst_folder
+                nonlocal first_burst_folder, first_burst_case
                 case = _control(runtime / "case.txt", CASES, "complete")
-                if case == "scan-burst-conflict":
+                if case in ("scan-burst-conflict", "scan-mystic-star"):
                     # One temporary directory per image, even when OCR retries a title/footer strip.
-                    first_burst_folder = first_burst_folder or path.parent
+                    if case != first_burst_case:
+                        first_burst_case, first_burst_folder = case, path.parent
+                    if case == "scan-mystic-star":
+                        footer = "SFT * EN" if path.parent == first_burst_folder else "SFT EN"
+                        return ["Elvish Mystic", "R 0002", footer]
                     return ["Llanowar Elves"] if path.parent == first_burst_folder else ["Elvish Mystic"]
-                first_burst_folder = None
+                first_burst_case = first_burst_folder = None
                 if case == "scan-missing-set":
                     return ["Llanowar Elves", "R 0227"]
                 if case == "scan-set-only":
@@ -387,6 +404,10 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
                     return []
                 if case == "scan-mystic":
                     return ["Elvish Mystic", "R 0002", "SFT • EN"]
+                if case == "scan-name-only":
+                    return ["Printing Witness"]
+                if case == "scan-missing-finish":
+                    return ["Printing Witness", "R 0101", "TST EN"]
                 return ["Llanowar Elves", "R 0227", "FDN • EN"]
 
             def artwork(_photo):
@@ -396,13 +417,17 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
                                             "layout": "normal", "illustration_id": "fixture-elf", "face": 0}]}
                 return None
 
+            def references(printings, art, footer=()):
+                available = [("fdn", "227", "fixture-reference") for p in printings
+                             if (p["set"], p["collector_number"]) == ("fdn", "227")]
+                return available, False, False
+
             adapters.enter_context(mock.patch.object(scan, "engine_status", return_value={"available": True}))
             adapters.enter_context(mock.patch.object(collection_scan, "OCR", side_effect=scan_lines))
             adapters.enter_context(mock.patch.object(scan_visual, "identify", side_effect=artwork))
             adapters.enter_context(mock.patch.object(scan_printing_review, "available", return_value=True))
             adapters.enter_context(mock.patch.object(scan_printing_footer, "evidence", return_value={}))
-            adapters.enter_context(mock.patch.object(scan_printing_review, "_references",
-                                                     return_value=([("fdn", "227", "fixture-reference")], False, False)))
+            adapters.enter_context(mock.patch.object(scan_printing_review, "_references", side_effect=references))
             adapters.enter_context(mock.patch.object(scan_printing_match, "confirm_marks", return_value=None))
             adapters.enter_context(mock.patch.object(scan_printing_match, "rank", return_value=([("fdn", "227")], 1)))
         if lifecycle is not None:
