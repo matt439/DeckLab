@@ -266,7 +266,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     return {videoWidth: video.videoWidth, videoHeight: video.videoHeight, crop: session.crop,
       frameRate: camera.frameRate, facingMode: camera.facingMode, focusMode: camera.focusMode};
   }
-  function sampleGuide(session, crop, state) {
+  function sampleGuide(session, crop, state, outlineInput) {
     if (!debug?.active || debug.source) return;
     debug.sample({background: session.detector?.atBackground === true, state,
       crop, videoWidth: session.w, videoHeight: session.h, outline: session.outline?.visible || null}, () => {
@@ -274,7 +274,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       canvas.width = 320; canvas.height = Math.round(320 * 88 / 63);
       colLiveDrawCard(canvas.getContext("2d"), video, crop, canvas.width, canvas.height);
       return canvas.toDataURL("image/jpeg", .8);
-    });
+    }, outlineInput);
   }
   function interruptDetector(session, action = "interrupt") {
     if (!session.detector) return;
@@ -310,7 +310,11 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     if (!session.outline) return;
     try {
       session.outlineCanvas ||= document.createElement("canvas");
-      const quad = session.detector?.atBackground ? null : colOutlineFrame(session.outlineCanvas, video, crop);
+      let input;
+      const observe = debug?.active && !debug.source ? (luma, width, height, corners, region) => {
+        input = {luma, width, height, corners, region};
+      } : null;
+      const quad = session.detector?.atBackground ? null : colOutlineFrame(session.outlineCanvas, video, crop, observe);
       const visible = session.outline.update(quad, now, feedback.detected);
       if (visible) {
         polygon.setAttribute("points", visible.map(([x, y]) => Math.round(x*1000) + "," + Math.round(y*1000)).join(" "));
@@ -321,6 +325,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         outline.setAttribute("hidden", "");
         outline.dataset.state = "detected";
       }
+      return input;
     } catch (_) {
       // Capture can still work if the optional low-resolution preview analysis fails.
       clearOutline(session);
@@ -640,8 +645,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         return;
       }
       if (fresh) {
-        trackOutline(session, crop, now);
-        sampleGuide(session, crop, session.detectionState || "manual");
+        const input = trackOutline(session, crop, now);
+        sampleGuide(session, crop, session.detectionState || "manual", input);
       }
       if (!session.detector) {
         if (!shutter.disabled) {

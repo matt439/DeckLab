@@ -1,4 +1,4 @@
-/* Run the browser's auto-capture detector on a saved scan debug recording.
+/* Run the browser's auto-capture and card outline detectors on a saved scan debug recording.
  * Usage: node scripts/replay_scan_detector.cjs RECORDING.json */
 "use strict";
 
@@ -10,15 +10,36 @@ const detectorPath = path.join(__dirname, "../decklab/web/collection-scan-live.j
 const {Detector, pixels} = vm.runInNewContext(
   fs.readFileSync(detectorPath, "utf8") + "\n({Detector: ColScanLiveDetector, pixels: COL_LIVE_WIDTH * COL_LIVE_HEIGHT})",
   {}, {filename: detectorPath});
+const outlinePath = path.join(__dirname, "../decklab/web/collection-scan-outline.js");
+const findOutline = vm.runInNewContext(fs.readFileSync(outlinePath, "utf8") + "\ncolOutlineCorners",
+  {}, {filename: outlinePath});
 const states = ["calibrate", "waiting", "steady", "capture", "clear"];
 
-function gray(value) {
-  if (typeof value !== "string" || value.length !== Math.ceil(pixels / 3) * 4)
-    throw Error("Expected a full grayscale motion sample.");
+function gray(value, size = pixels) {
+  if (typeof value !== "string" || value.length !== Math.ceil(size / 3) * 4)
+    throw Error(size === pixels ? "Expected a full grayscale motion sample." : "Expected a full grayscale outline sample.");
   const bytes = Buffer.from(value, "base64");
-  if (bytes.length !== pixels || bytes.toString("base64") !== value)
+  if (bytes.length !== size || bytes.toString("base64") !== value)
     throw Error("Invalid grayscale sample encoding.");
   return Uint8Array.from(bytes);
+}
+
+function replayOutlines(recording) {
+  const samples = recording.samples || [];
+  if (!Array.isArray(samples) || samples.length > 3) throw Error("Invalid guide sample count.");
+  const report = [];
+  for (const [index, sample] of samples.entries()) {
+    if (!sample?.outline_input) continue; // Earlier recordings only have the displayed polygon.
+    const {width, height, luma, corners} = sample.outline_input;
+    if (![width, height].every(n => Number.isSafeInteger(n) && n >= 3 && n <= 256))
+      throw Error("Invalid outline sample dimensions.");
+    if (corners !== null && !(Array.isArray(corners) && corners.length === 4 && corners.every(p =>
+      Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)))) throw Error("Invalid recorded outline corners.");
+    const replayed = findOutline(gray(luma, width * height), width, height) || null;
+    const describe = quad => quad ? quad.map(([x, y]) => `(${x.toFixed(1)}, ${y.toFixed(1)})`).join(" ") : "none";
+    report.push(`Outline sample ${index + 1} (${width} × ${height} pixels): recorded ${describe(corners)}; replayed ${describe(replayed)}.`);
+  }
+  return report;
 }
 
 function elapsed(value) {
@@ -114,7 +135,7 @@ if (process.argv.length === 3 && ["--help", "-h"].includes(process.argv[2])) {
     const filename = process.argv[2];
     if (fs.statSync(filename).size > 32 * 1024 * 1024) throw Error("Recording exceeds the 32 MiB replay limit.");
     const recording = JSON.parse(fs.readFileSync(filename, "utf8"));
-    console.log(replay(recording).join("\n"));
+    console.log([...replay(recording), ...replayOutlines(recording)].join("\n"));
   } catch (error) {
     console.error(error instanceof SyntaxError ? "Invalid recording JSON." : error.message);
     process.exitCode = 1;

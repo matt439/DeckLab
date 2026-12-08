@@ -82,3 +82,19 @@ class ScanDebugRecorderTests(unittest.TestCase):
           click('Discard recording'); start(); current=false;
           debug.stop(); current=true; save(); assert.equal(downloads.length,2); assert(!debug.source);
         """)
+
+    def test_manual_recording_keeps_the_seen_outline_after_the_card_is_removed(self):
+        self.run_js("""
+          start();
+          const seen = {width:2, height:2, luma:new Uint8Array(4), corners:[[0,0],[1,0],[1,1],[0,1]]};
+          const sample = (photo, corners) => {
+            now += 1500;
+            debug.sample({background:false, state:'manual'}, () => photo, {...seen, corners});
+          };
+          sample('seen', seen.corners);
+          for (let i=0; i<5; i++) sample('empty'+i, null);
+          click('Stop recording'); save();
+          assert.equal(stats().samples.length,3);
+          assert(stats().samples.some(frame => frame.photo === 'seen' && frame.outline_input.corners));
+          assert.equal(stats().samples.at(-1).photo,'empty4');
+        """)

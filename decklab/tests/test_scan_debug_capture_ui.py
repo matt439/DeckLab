@@ -95,6 +95,8 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           const recording = download(ctx);
           assert.equal(recording.captures.length, 0);
           assert(recording.samples.some(sample => sample.photo === 'QUJD'));
+          assert(recording.samples.every(sample => !sample.outline_input),
+            'An empty calibrated guide skips the search, so it cannot supply an outline input');
           assert(recording.motion.some(step => step.luma && atob(step.luma).length === mat.length),
             'The empty-guide gate must be replayable even though OCR was never requested');
           assert.equal(ctx.pending.length, 0);
@@ -102,6 +104,44 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           assert.equal(saved.length, 1);
           const action = button(ctx.sheet.body, 'Download scan recording');
           assert(!action || action.disabled || action.hidden);
+          ctx.sheet.close();
+        """)
+
+    def test_records_the_exact_outline_pixels_and_raw_corners_as_a_quick_capture_settles(self):
+        self.run_js(r"""
+          const ctx = open();
+          const hits = [];
+          colOutlineCorners = (pixels, width, height) => {
+            const corners = hits.length ? [[6,5],[width-8,6],[width-7,height-10],[5,height-9]] : null;
+            hits.push({width, height, corners, luma:btoa(String.fromCharCode(...pixels))});
+            return corners;
+          };
+          const normalSample = colLiveSample;
+          let outlineReads = 0;
+          colLiveSample = (canvas, video, crop) => {
+            const pixels = normalSample(canvas, video, crop);
+            if (canvas.width === 100) pixels[0] = ++outlineReads;
+            return pixels;
+          };
+          apiWrite = async () => ELVES;
+          await start(ctx); hits.length = 0; outlineReads = 0;
+          beginRecording(ctx);
+          await frames(mat, 1); await frames(card, 5);
+          assert.equal(hits.length, outlineReads, 'No second camera read to reconstruct an outline sample');
+          clickText(ctx.live.element, 'Stop camera'); await flush();
+          const recording = download(ctx);
+          assert.equal(recording.captures.length, 1);
+          const inputs = recording.samples.map(sample => sample.outline_input).filter(Boolean);
+          assert.equal(inputs.length, 3);
+          for (const [i, input] of inputs.entries()) {
+            const {region, ...read} = input;
+            same(read, hits[i]);
+            const sample = recording.samples.find(s => s.outline_input === input);
+            assert(region.width > sample.crop.width && region.height > sample.crop.height);
+            assert.equal(region.sideways, true);
+          }
+          assert.equal(inputs[0].corners, null);
+          assert.equal(recording.samples.at(-1).state, 'capture');
           ctx.sheet.close();
         """)
 

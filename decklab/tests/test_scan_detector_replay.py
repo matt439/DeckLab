@@ -67,6 +67,20 @@ class ScanDetectorReplayTests(unittest.TestCase):
         self.assertIn("Auto-captures: 1", result.stdout)
         self.assertIn("Card removed: 1", result.stdout)
 
+    def test_replay_outline_uses_lossless_detector_input_when_manual_capture_is_idle(self):
+        width, height = 100, 140
+        frame = bytes(24 if 18 <= x < 82 and 25 <= y < 115 else 200
+                      for y in range(height) for x in range(width))
+        observed = {"width": width, "height": height, "luma": base64.b64encode(frame).decode("ascii"), "corners": None}
+        recording = {"format": "decklab-scan-debug", "version": 1, "motion": [], "samples": [{"outline_input": observed}]}
+        result = self.run_replay(recording)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Outline sample 1 (100 × 140 pixels): recorded none; replayed (", result.stdout)
+        observed["width"] = 4000
+        invalid = self.run_replay(recording)
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn("Invalid outline sample dimensions", invalid.stderr)
+
     def test_snapshot_preserves_in_progress_stability_and_removal(self):
         result = self.replay([
             {"ms": 0, "action": "snapshot", "luma": MAT, "anchor": CARD, "latched": False,

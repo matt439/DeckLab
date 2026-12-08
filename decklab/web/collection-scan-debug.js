@@ -2,7 +2,7 @@
 "use strict";
 
 function colScanDebug({current = () => true, onStart, onChange} = {}) {
-  const info = el("p", {class: "sub", text: "To diagnose a missed scan, record one attempt. The file includes pictures inside the guide, camera decisions and the result. Download it here to share it."});
+  const info = el("p", {class: "sub", text: "Record one attempt to diagnose a missed scan or misplaced outline. The file includes pictures inside the guide, small grayscale images extending just outside it, camera decisions and the result. Download it here to share it."});
   const status = el("p", {class: "sub", role: "status", "aria-atomic": "true", hidden: true});
   const control = (label, onclick, hidden = true) => el("button", {type: "button", class: "btn", text: label, onclick, hidden});
   const record = control("Record next scan", begin, false);
@@ -12,7 +12,7 @@ function colScanDebug({current = () => true, onStart, onChange} = {}) {
   const element = el("section", {class: "col-scan-debug", "aria-label": "Scan diagnostics"},
     info, el("div", {class: "actions"}, record, end, save, forget), status);
 
-  let report = null, started = 0, timer, lastSample = -Infinity;
+  let report = null, started = 0, timer, lastSample = -Infinity, sampledSearch = false, sampledCorners = false;
   const active = () => Boolean(report && report.duration_ms === undefined);
   const elapsed = () => Math.max(0, Math.round(performance.now() - started));
   const ownCapture = source => active() && current() && source && report.captures[0]?.source === source;
@@ -43,6 +43,7 @@ function colScanDebug({current = () => true, onStart, onChange} = {}) {
     if (report || !current()) return;
     started = performance.now();
     lastSample = -Infinity;
+    sampledSearch = sampledCorners = false;
     report = {format: "decklab-scan-debug", version: 1, events: [], dropped_events: 0,
       motion: [], dropped_motion: 0, samples: [], captures: []};
     deadline(30000, "no-capture-timeout");
@@ -64,19 +65,29 @@ function colScanDebug({current = () => true, onStart, onChange} = {}) {
     report.motion.push({...details, ms: at - started, action});
   }
 
-  function sample(details, makePhoto) {
+  function sample(details, makePhoto, outlineInput) {
     if (!active() || !current() || report.captures.length) return;
     const ms = elapsed(), samples = report.samples;
-    if (ms - lastSample < 1500) return;
+    // A quick auto-capture may finish before the ordinary sampling interval.
+    // Retain the first search, the first detected border and the capture tick.
+    if (ms - lastSample < 1500 && details.state !== "capture" &&
+        !(outlineInput && !sampledSearch) && !(outlineInput?.corners && !sampledCorners)) return;
     lastSample = ms;
+    sampledSearch ||= Boolean(outlineInput);
+    sampledCorners ||= Boolean(outlineInput?.corners);
     // Retain the latest views of the presented card if it is taken out again.
-    const background = samples.findIndex(frame => frame.background);
-    if (samples.length === 3 && background < 0 && details.background) return;
+    let replace = samples.findIndex(frame => frame.background);
+    if (samples.length === 3 && replace < 0 && details.background) return;
+    // Manual capture has no calibrated background. Keep at least one frame
+    // showing the reported outline if the collector moves the card away.
+    if (replace < 0 && !outlineInput?.corners) replace = samples.findIndex(frame => !frame.outline_input?.corners);
     try {
       const photo = makePhoto()?.replace(/^data:image\/jpeg;base64,/, "");
       if (!photo || photo.length > 192 * 1024) return;
-      if (samples.length === 3) samples.splice(background >= 0 ? background : 0, 1);
-      samples.push({...details, ms, photo});
+      if (samples.length === 3) samples.splice(Math.max(0, replace), 1);
+      const entry = {...details, ms, photo};
+      if (outlineInput) entry.outline_input = {...outlineInput, luma: btoa(String.fromCharCode(...outlineInput.luma))};
+      samples.push(entry);
     } catch (_) {
       // Some browsers drop a preview frame while switching cameras. The scan continues.
       event("sample-unavailable");
