@@ -281,6 +281,20 @@ def apply_finish_marks(answer, marks):
     return dict(answer, read=read | marks, proposals=choices)
 
 
+def merge_language(answer, *reads, compatible=True):
+    """Keep the language seen on this copy, clearing it wherever the observations disagree."""
+    languages = {r["language"] for r in reads if r.get("language")}
+    conflict = len(languages) > 1 or any(r.get("language_conflict") for r in reads)
+    read = answer["read"]
+    language = next(iter(languages), "") if compatible else read["language"]
+    if conflict:
+        language = ""
+    if language == read["language"] and conflict == bool(read.get("language_conflict")):
+        return answer
+    read = dict(read, language=language, language_conflict=conflict)
+    return dict(answer, read=read, proposals=[dict(p, language=language) for p in answer["proposals"]])
+
+
 def _proposal(printing, canonical_name, how, read):
     return {"name": printing["name"], "canonical_name": canonical_name,
             "set": printing["set"], "collector_number": printing["collector_number"],

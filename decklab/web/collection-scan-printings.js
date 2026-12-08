@@ -390,7 +390,8 @@ function colScanAssess(ctx, answer, stackFinish) {
       (Boolean(observed) || (textChoices[0].how !== COL_SCAN_REFERENCE_MATCH &&
         (ctx.audit?.mode !== "section" || !answer.read)));
   if (answer.frame_conflict) sure = false;
-  const needsFinish = sure && ctx.audit?.mode === "section" && !textChoices[0]?.finish;
+  const needsFinish = sure && !textChoices[0]?.finish && (ctx.audit?.mode === "section" ||
+    (!ctx.audit && Boolean(textChoices[0]?.finishes?.length)));
   const fromArt = sure ? [] : visualNames.filter(name => !(answer.read?.name_exact && name === answer.read.name))
     .map(name => ({name, how: "illustration"}));
   const textFirst = answer.read?.name_exact || printings.some(colScanStrong);

@@ -100,11 +100,16 @@ def replay(recording, sample=None, capture=None):
                 submitted = {"kind": "submitted capture", "source": item.get("source", "")}
                 results.append({"recorded": _recorded(item), "input": submitted, "replay": None, "message": str(error)})
         return {**report, "captures": results}
-    elif captures and (captures[0].get("photo") or captures[0].get("images_omitted")):
-        return {**report, **_capture_report(captures[0])}
+    elif captures:
+        item = captures[0]
+        if item.get("photo") or item.get("images_omitted"):
+            return {**report, **_capture_report(item)}
+        if recording.get("version") == 2:
+            return {**report, **_capture_report(item), "events": recording.get("events", [])}
 
-    # A guide sample in a multi-card session may belong to any of its captures.
-    observation = captures[0] if len(captures) == 1 else {}
+    # Version 1 stopped sampling at its sole capture. Version 2 keeps sampling
+    # the guide until stopped, even after a card has been removed or replaced.
+    observation = captures[0] if recording.get("version") == 1 and len(captures) == 1 else {}
     report["recorded"] = _recorded(observation)
     report["events"] = recording.get("events", [])
     index = sample or _sample_index(samples)

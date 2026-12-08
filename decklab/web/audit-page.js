@@ -12,21 +12,31 @@ function showCardAudits(token, params = parseHash().params) {
     return afterRender();
   }
   const here = () => root.isConnected && profile === state.profile && space === ownSpace() && hash === location.hash && token === routeToken;
-  const current = () => here() && canAuditCollection(space);
   const start = () => {
     if (!here() || document.querySelector("dialog[open]")) return;
     const mayAdd = canScanNewCopies(space), mayAudit = canAuditCollection(space);
     if (!mayAdd && !mayAudit) return;
     const initialMode = mayAudit && (!mayAdd || params.get("mode") === "audit") ? "audit" : "add";
-    return openScanCamera({ space, current: () => here() && (canScanNewCopies(space) || canAuditCollection(space)), initialMode });
+    return openScanCamera({ space, current: here, initialMode, onClosed: () => { if (here()) refresh(); } });
   };
   const reopen = el("button", {type: "button", class: "btn btn-primary", "data-open-scanner": "", text: "Open camera", onclick: start});
-  root.append(reopen);
+  const targets = el("div", { class: "audit-targets" }), savedDifferences = el("div");
+  root.append(reopen, targets, savedDifferences);
+  if (intake) root.append(el("p", {}, el("a", { href: "#/activity?kind=scans", text: "Review or undo a scan-to-add batch" })));
   afterRender();
-  start();
-  const targets = el("div", { class: "audit-targets" });
-  const savedDifferences = el("div", {});
-  root.append(targets);
+  let generation = 0;
+  function refresh() {
+    const seq = ++generation;
+    clear(targets); clear(savedDifferences);
+    return drawAuditTargets(targets, savedDifferences, space, () => here() && seq === generation && canAuditCollection(space));
+  }
+  // The camera may change both the card counts and the saved differences.
+  // Read the landing page when it becomes visible, including after a later session.
+  if (!start()) return refresh();
+}
+
+function drawAuditTargets(targets, savedDifferences, space, current) {
+  const audit = canAuditCollection(space);
   const decks = audit && auditTargetPicker(targets, {
     task: "Check a deck box", icon: "decks", loading: "deck box choices",
     count: n => plural(n, "deck box", "deck boxes"),
@@ -50,11 +60,9 @@ function showCardAudits(token, params = parseHash().params) {
         }))))));
     },
   }, current);
-  root.append(savedDifferences);
-  if (intake) {
+  if (canScanNewCopies(space)) {
     targets.append(el("a", { class: "scan-task scan-intake", href: colHash(space, "find", { open: "scan" }) },
       shellIcon("scan"), el("strong", { text: "Add new copies" })));
-    root.append(el("p", {}, el("a", { href: "#/activity?kind=scans", text: "Review or undo a scan-to-add batch" })));
   }
   return Promise.all([storage, decks]);
 }

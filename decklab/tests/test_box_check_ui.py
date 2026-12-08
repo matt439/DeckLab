@@ -176,6 +176,32 @@ class BoxCheckUiTests(unittest.TestCase):
           assert(button(dialog,'Done'));
         ''')
 
+    def test_camera_box_review_waits_for_a_corrected_box_save_before_dismissal(self):
+        self.run_js(r'''
+          reset(); state.may = {spaces:[], audit_spaces:['home']};
+          const data = boxPlan(contents({sections:{Deck:[real('Forest',2,true)]},card_count:2}),
+            boxMeta({scan:{available:false}})), deck = data.decks[0];
+          const scan = openScannerBoxSection(data, deck, packBoxCheckEvidence(deck), 'Deck', () => true);
+          const {sheet} = scan;
+          addScanCard(scan, {name:'Forest'});
+          button(sheet.foot,'Finish audit').click();
+          button(sheet.foot,'Use this count').click();
+          button(sheet.foot,'Review scan findings').click();
+          selectCount(sheet.body,'Main deck','Forest','scanned');
+          const preview = {id:deck.id, recipe_sha256:deck.box_check.recipe_sha256, result_sha256:'e'.repeat(64),
+            preview:true,version:'owned',card_count:1,sections:{Deck:[real('Forest',1,true)]},
+            freed:[],held:[],tokens:{cards:[]}};
+          let finish;
+          apiWrite = async (_path,body) => body.confirm ? new Promise(resolve => { finish = resolve; }) : preview;
+          button(sheet.foot,'Preview corrected box').click(); await settle();
+          button(sheet.foot,'Save corrected box').click(); await settle();
+          assert(finish);
+          sheet.dismiss();
+          assert(scan.busy && !sheet.closed && !sheet.confirmingDiscard());
+          finish({...preview,saved:true,sha256:'c'.repeat(64),checked_on:'2026-10-27'}); await settle();
+          assert(!scan.busy && button(sheet.foot,'Done'));
+        ''')
+
     def test_every_recorded_section_basic_and_installed_marker_starts_unreviewed(self):
         self.run_js(r'''
           const {sheet}=await openBox();assert.equal(localChecks(sheet).length,7);assert(localChecks(sheet).every(input=>!input.checked));

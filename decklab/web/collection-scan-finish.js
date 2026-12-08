@@ -34,6 +34,14 @@ function colScanObservedFinish(read, finishes, stackFinish = "") {
 /** Apply a stack choice only when supported. A printed mark or a single possible
  * finish takes precedence. An expected row alone never establishes a treatment. */
 function sectionScanFinishes(ctx, printings, read, stackFinish = ctx.stackFinish?.value || "") {
+  if (!ctx.audit && (read?.foil || read?.nonfoil || read?.foil_conflict)) {
+    // The retry may have supplied the edition while an earlier frame supplied the mark.
+    return printings.map(p => {
+      if (!p.finishes?.length) return p;
+      const finish = colScanObservedFinish(read, p.finishes, ctx.defaults?.finish);
+      return finish === p.finish ? p : {...p, finish, owned: null};
+    });
+  }
   if (ctx.audit?.mode !== "section") return printings;
   return printings.map(p => {
     const finishes = p.finishes?.filter(finish => Object.hasOwn(COL_FINISH_WORDS, finish)) || [];
@@ -51,8 +59,8 @@ function sectionScanFinishes(ctx, printings, read, stackFinish = ctx.stackFinish
 /** The click chooses both the printing and the physical finish. One unresolved
  * photo still has only one place in the batch, however many buttons it offers. */
 function sectionScanChoices(ctx, printings) {
-  if (ctx.audit?.mode !== "section") return printings;
-  return printings.flatMap(p => p.finish || p.how === "illustration" ? [p] :
+  if (ctx.audit && ctx.audit.mode !== "section") return printings;
+  return printings.flatMap(p => p.finish || p.how === "illustration" || (!ctx.audit && !p.finishes?.length) ? [p] :
     (p.finishes || []).map(finish => ({...p, finish, explicitFinish: true})));
 }
 

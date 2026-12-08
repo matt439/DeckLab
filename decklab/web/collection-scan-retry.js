@@ -325,7 +325,7 @@ async function colScanOpenCameraReview(ctx, entry = null, fromBatch = false) {
   ctx.feedback.closeLatest?.();
   const review = ctx.cameraReview = {entry, fromBatch};
   const current = () => ctx.cameraReview === review && colScanHere(ctx) && !document.hidden && location.hash === ctx.route;
-  review.loan = await ctx.live.pauseForRetry(current);
+  review.loan = await ctx.live.pauseForRetry(current, false);
   if (!review.loan || !current() || !ctx.live.canReview || (entry && !colScanRetryExists(ctx, entry))) {
     if (ctx.cameraReview === review) ctx.cameraReview = null;
     review.loan?.resume(); return;
@@ -594,6 +594,12 @@ function colScanMergeRetryMarks(ctx, entry, answer) {
       answer = {...answer, read: {...read, foil: false, nonfoil: false, foil_conflict: true}};
     else if (!marked)
       answer = {...answer, read: {...read, [previous]: true}};
+  }
+  const previousLanguage = entry.footer?.language || entry.language;
+  if (read && previousLanguage && !read.language_conflict && previousLanguage !== read.language) {
+    const language = read.language ? "" : previousLanguage;
+    answer = {...answer, read: {...answer.read, language, language_conflict: Boolean(read.language)},
+      proposals: answer.proposals.map(p => ({...p, language}))};
   }
   colScanClearDisputedMarks(ctx, entry, answer.read);
   return answer;

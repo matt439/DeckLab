@@ -61,6 +61,32 @@ class AuditPageTests(unittest.TestCase):
           }
         """)
 
+    def test_closing_the_camera_reads_the_latest_storage_counts_and_saved_differences(self):
+        self.run_js("""
+          as('user1', MAY.user1); location.hash = '#/audit';
+          let session, reads = 0, audited = false;
+          globalThis.openScanCamera = options => (session = launchCamera(options));
+          api = async path => {
+            if (path === '/api/decks') return {decks:[]};
+            assert.equal(path, '/api/collection/storage-map'); reads++;
+            return {space:'home', can_audit:true,
+              sections:[{...white, quantity:audited ? 4 : 5, audit:audited ? {needs_review:true} : null}]};
+          };
+          await showCardAudits(routeToken);
+          assert.equal(reads, 0);
+          session.active.sheet.close(); await flush();
+          assert.equal(reads,1);
+          const href='#/collection?view=map&scan-section=white';
+          assert(targetLink(href).textContent.includes('5 cards'));
+          assert(!main.querySelector('.audit-saved'));
+          button(main,'Open camera').click(); audited = true;
+          session.active.sheet.close(); await flush();
+          assert.equal(reads,2);
+          assert(targetLink(href).textContent.includes('4 cards'));
+          assert(main.querySelector('.audit-saved').querySelector('a[href="#/collection?view=map&review-section=white"]'));
+          assert.equal(main.querySelectorAll('.audit-target-link').length, 1);
+        """)
+
     def test_camera_intake_checks_the_fresh_collection_before_returning_an_editor(self):
         self.run_js("""
           location.hash = '#/audit';

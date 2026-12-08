@@ -121,6 +121,20 @@ class ScanReplayTests(tce.CollectionEditTestCase):
         self.assertEqual(report["events"], self.recording["events"])
         self.assertEqual(report["recorded"]["error"]["stage"], "encode")
 
+    def test_stack_recording_does_not_attribute_a_later_guide_photo_to_its_only_capture(self):
+        self.recording.update(version=2, events=[{"ms": 2100, "type": "camera-geometry"}],
+                              captures=[{"source": "Live card 1", "error": {"stage": "encode"}}],
+                              samples=[{"ms": 3000, "photo": frames.PHOTO}])
+        with mock.patch.object(cs, "recognize_capture", wraps=cs.recognize_capture) as recognize:
+            result = scan_replay.replay(self.recording)
+            self.assertIsNone(result["replay"])
+            self.assertEqual(result["recorded"]["source"], "Live card 1")
+            self.assertEqual(result["events"], self.recording["events"])
+            recognize.assert_not_called()
+            sample = scan_replay.replay(self.recording, sample=1)
+            self.assertEqual(sample["recorded"], {})
+            self.assertEqual(sample["replay"]["read"]["name"], "Llanowar Elves")
+
     def test_rejects_unknown_versions_and_invalid_photos(self):
         self.path.write_text(json.dumps(self.recording | {"version": 3}), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "version 1"):

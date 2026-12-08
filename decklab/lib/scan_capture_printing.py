@@ -122,13 +122,12 @@ def refine(photo, answer):
         if len(panel) != 2 or not any(scan_printing_review._matches_footer(k, panel, registry) for k in paper):
             return answer
         if panel == previous:
-            language = evidence.get("language")
-            if evidence.get("language_conflict") or (language and read["language"] and language != read["language"]):
-                unsettled = dict(read, language="", language_conflict=True)
+            answer = scan.merge_language(answer, read, evidence)
+            if answer["read"].get("language_conflict"):
+                # An inconsistent panel cannot supply a treatment.
                 if evidence.get("foil_conflict"):
-                    unsettled["foil_conflict"] = True
-                return _pending(answer, unsettled, paper,
-                                require_choice=False, message=answer["message"])
+                    return scan.apply_finish_marks(answer, scan.merged_finish_marks(read, evidence))
+                return answer
             return scan.apply_finish_marks(answer, scan.merged_finish_marks(read, evidence))
         evidence = panel  # A different known printing can dispute the edition, but cannot supply its finish.
     fields = None if evidence.get("conflict") else _merge(previous, panel, paper, registry)

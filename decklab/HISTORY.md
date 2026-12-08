@@ -2,11 +2,11 @@
 
 ## Open Scan directly into the camera (2026-12-08)
 
-The camera’s bottom tray shows the latest card, Add or Audit, and the batch awaiting review. Collectors start in Add. Switching to Audit pauses capture while you choose a deck box or storage section. Each target keeps its count while you switch, and the Add batch increases owned quantities only when you confirm its import. Audit-only profiles start at the target picker. [Scanner guide](README.md#scan-a-stack-or-binder-page)
+The camera’s bottom tray shows the latest card, Add or Audit, and the batch awaiting review. Collectors start in Add. Switching to Audit pauses capture while you choose a deck box or storage section. Each target keeps its count while you switch, and the Add batch increases owned quantities only when you confirm its import. Audit-only profiles start at the target picker. [Scanner guide](README.md#scan-a-stack-or-binder-page) · [Interactive design comparison](design/scanner-camera-2026-12-08/index.html)
 
 ## Capture cards as soon as the live camera opens (2026-12-08)
 
-Open the live camera and hold the first card in the guide. The camera counts a steady card automatically and stays ready for the stack, including after rotation. Move each counted copy out before presenting the next one. **Stop camera** ends the session. [Live scanner guide](README.md#scan-a-stack-or-binder-page)
+Open the live camera and hold the first card in the guide. The camera captures a steady card automatically and stays ready for the stack, including after rotation. Move each captured copy out before presenting the next one. **Stop camera** returns to the open batch for review. [Live scanner guide](README.md#scan-a-stack-or-binder-page)
 
 ## Resolve a scan on the live camera and record a stack (2026-12-08)
 

@@ -103,8 +103,10 @@ async function verifyLiveIntake(review, context, page) {
   const add = batch.getByRole('button', {name:'Add', exact:true, pressed:true});
   const audit = batch.getByRole('button', {name:'Audit', exact:true});
   await add.waitFor();
-  await camera.locator('video').waitFor();
-  await page.waitForFunction(video => video.readyState >= 2 && video.srcObject?.active, await camera.locator('video').elementHandle());
+  // The initial preview has its own video while the collection loads. The Add
+  // batch's review control and ready guide appear after the camera handoff.
+  await camera.locator('.col-scan-tray-button').waitFor();
+  await camera.locator('.col-scan-live-guide[data-state="ready"]').waitFor();
   const originalSize = page.viewportSize();
   for (const [width, height] of [[320, 568], [393, 852]]) {
     await page.setViewportSize({width, height});
@@ -132,10 +134,10 @@ async function verifyLiveIntake(review, context, page) {
 async function verifyScannedImport(review, context, page) {
   const rowsPath = '/api/collection/rows?space=home';
   const before = await review.readFixture(context, rowsPath);
+  await page.goto(review.pageUrl('/#/library'));
   await denyCamera(page);
-  await page.getByRole('link', {name:'Scan', exact:true}).click();
+  await page.goto(review.pageUrl('/#/collection?open=scan'));
   const sheet = page.locator('dialog[open]').last();
-  // The first permission decision can arrive while the collection is still loading.
   await sheet.getByPlaceholder("The card's exact name").waitFor();
   await sheet.getByText(/Camera access was declined/).waitFor();
   const photo = await fs.readFile(path.join(__dirname, '..', 'safari', 'card.jpg'));
@@ -152,12 +154,18 @@ async function verifyScannedImport(review, context, page) {
   await sheet.getByPlaceholder("The card's exact name").fill('Elvish Mystic');
   await sheet.getByRole('button', {name: 'Find its printings', exact: true}).click();
   await sheet.getByRole('button', {name: /Elvish Mystic \(SFT 2\)/}).click();
-  const preview = await post(page, '/api/collection/import/preview', () =>
+  const openPreview = () => post(page, '/api/collection/import/preview', () =>
     sheet.getByRole('button', {name: 'Review 2 cards', exact: true}).click());
+  const preview = await openPreview();
   assert.equal(preview.adds.cards, 2);
   assert.equal(preview.sha256, before.sha256);
   assert.equal((await review.readFixture(context, rowsPath)).sha256, before.sha256);
   await sheet.getByRole('heading', {name: 'Add scanned copies to the collection?', exact: true}).waitFor();
+  await page.goBack();
+  await sheet.getByRole('button', {name: 'Review 2 cards', exact: true}).waitFor();
+  assert.deepEqual((await sheet.locator('.col-scan-pending .col-scan-what').allTextContents()).sort(),
+    ['Elvish Mystic (SFT 2)', 'Llanowar Elves (FDN 227)']);
+  assert.equal((await openPreview()).adds.cards, 2);
   const saved = await post(page, '/api/collection/import/apply', () =>
     sheet.getByRole('button', {name: 'Add 2 copies to collection', exact: true}).press('Enter'));
   assert.equal(saved.added.cards, 2);
@@ -166,6 +174,10 @@ async function verifyScannedImport(review, context, page) {
   assert.deepEqual(checkedRow(after, 'fdn', '227'), ['Llanowar Elves', 1, '', 'en']);
   assert.deepEqual(checkedRow(after, 'sft', '2'), ['Elvish Mystic', 1, '', '']);
   await page.locator('#main').getByText(/Imported 2 cards/).waitFor();
+  await page.waitForFunction(() => !history.state?.sheet && !document.querySelector('dialog[open]'));
+  await page.goBack();
+  assert.equal(new URL(page.url()).hash, '#/library', 'Back should return to the page before the scan link');
+  await page.goto(review.pageUrl('/#/collection'));
 
   const duplicate = await openIntake(page, 'Scan new copies');
   await duplicate.getByText(/Camera access was declined/).waitFor();

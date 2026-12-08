@@ -15,7 +15,7 @@ function drawScannerAuditTargets(host, { space, current, choose, cancel }) {
     const action = (label, click, props = {}, ...children) => el("button", {
       type: "button", class: "btn scan-target-option", "aria-label": label, ...props,
       onclick: event => {
-        if (here(seq) && host.contains(event.currentTarget) && event.currentTarget.isConnected) click();
+        if (!document.hidden && here(seq) && host.contains(event.currentTarget) && event.currentTarget.isConnected) click();
       },
     }, ...(children.length ? children : [label]));
     clear(host).append(heading, list, el("div", { class: "actions" },

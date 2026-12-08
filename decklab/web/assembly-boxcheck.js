@@ -441,7 +441,7 @@ function packReviewBoxCheck(view, deck, page = null) {
                 host: editorChoices, sourceSha: () => sourceSha,
                 here: () => here() && !pending && !needsRefresh && !leavingForRepair && ["review", "saved"].includes(stage)
                   && editorChoices.isConnected && reviewing.contains(editorChoices) && JSON.stringify(snapshot()) === JSON.stringify(review),
-                busy: value => { editorReading = value; if (current()) actions(); }, leave: leaveForRepair });
+                busy: editorBusy, leave: leaveForRepair });
             } });
           repairButtons.push(button); item.append(button);
         }
@@ -461,12 +461,17 @@ function packReviewBoxCheck(view, deck, page = null) {
       },
       here: () => here() && !pending && !needsRefresh && !leavingForRepair && !repaired && ["review", "saved"].includes(stage)
         && host.isConnected && reviewing.contains(host) && JSON.stringify(snapshot()) === JSON.stringify(review),
-      busy: value => { editorReading = value; if (current()) actions(); },
+      busy: editorBusy,
       payload: () => ({ id: deck.id, expect: sourceSha, recipe_sha256: evidence.meta.recipe_sha256,
         rows: selected.rows, extras: selected.extras, ...(selected.printings ? { printings: selected.printings } : {}) }),
       saved: answer => { repaired = true; saved = true; stage = "saved"; sourceSha = answer.sha256;
         view.boxCheckRefresh = { data }; if (current()) actions(); },
       stale: () => { if (current()) { requireBoxReload(); actions(); } } });
+  }
+  function editorBusy(value) {
+    editorReading = value;
+    page?.saving?.(value);
+    if (current()) actions();
   }
   function resolveBoxDifferences(diffs) {
     const counted = !page?.scan && !scannedSections.size;

@@ -322,6 +322,16 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertFalse(result["read"]["foil"])
         self.assertNotIn("nonfoil", result["read"])
 
+    def test_agreeing_collector_fields_keep_language_from_the_clearer_crop(self):
+        whole = ["Llanowar Elves", "0227 C", "FDN"]
+        for cropped, expected, conflict in ((["FDN • FR"], "fr", False), (["FDN • FR", "FDN • EN"], "", True)):
+            with self.subTest(cropped=cropped), mock.patch.object(cs.scan_focus, "_write_strips", return_value=True), \
+                    mock.patch.object(cs, "OCR", side_effect=[cropped, whole]):
+                result = self.scan(audit=True)
+            self.assertEqual(result["read"]["language"], expected)
+            self.assertEqual(result["read"].get("language_conflict", False), conflict)
+            self.assertEqual(result["proposals"][0]["language"], expected)
+
     def test_windows_retries_the_enlarged_collector_panel_if_the_set_is_missing(self):
         from PIL import Image
 
@@ -576,6 +586,14 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertFalse(answer["read"]["foil"])
         self.assertFalse(answer["read"].get("nonfoil"))
         self.assertEqual(answer["proposals"][0]["how"], "name and number")
+
+    def test_burst_cannot_count_a_printing_when_the_other_literal_footer_identifies_a_different_copy(self):
+        for footer in (["R 0648", "CMM • EN"], ["314/280 C", "M19 • EN"]):
+            for observations in ((ELVES, footer), (footer, ELVES)):
+                with self.subTest(observations=observations), mock.patch.object(cs, "OCR", side_effect=observations):
+                    answer = self.scan(audit=True, alternate_photo=ALTERNATE)
+                self.assertTrue(answer.get("frame_conflict"))
+                self.assertTrue(all(p["how"] == "name" for p in answer["proposals"]))
 
     def test_burst_frame_failure_keeps_the_other_read_and_its_exact_visual_geometry(self):
         fail = scan.OcrUnavailable("Camera frame unreadable")

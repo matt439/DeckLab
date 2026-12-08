@@ -2,7 +2,7 @@
 
 from itertools import zip_longest
 
-from . import cards, scan, scan_capture_printing, scan_printing_review, scan_set_model
+from . import cards, scan, scan_art, scan_capture_printing, scan_printing_review, scan_set_model
 
 EDITION_MATCHES = {"name and number", "art and number", scan.REFERENCE_MATCH}
 
@@ -17,6 +17,8 @@ def _names(answer):
     names = {read["name"]} if read["name_exact"] else set()
     names.update(p["canonical_name"] for p in answer["proposals"]
                  if p["how"] in EDITION_MATCHES)
+    if footer := scan_art.unique_footer(answer["proposals"], read):
+        names.add(footer["canonical_name"])
     visual = answer.get("visual", {})
     if visual.get("confidence") == "strong":
         names.update(visual["names"][:1])
@@ -199,7 +201,10 @@ def choose(primary, alternate):
     other = alternate[1] if better is primary else primary[1]
     reads = answer["read"], other["read"]
     names = _names(answer)
-    compatible = len(names) == 1 and names == _names(other) and all(not r["name"] or r["name"] in names for r in reads)
+    compatible = (len(names) == 1 and names == _names(other)
+                  and not any(a.get("collector_conflict") for a in (answer, other))
+                  and all((not r["name"] or r["name"] in names) and len(r["sets"]) <= 1 and len(r["numbers"]) <= 1
+                          for r in reads))
     if literal is None and _conflict(answer, other):
         answer = _disputed(answer, other)
         compatible = False
@@ -209,15 +214,7 @@ def choose(primary, alternate):
     answer = dict(answer, selected_frame="primary" if better is primary else "alternate")
 
     # A stronger edition match cannot settle marks that the camera read inconsistently.
-    languages = {r["language"] for r in reads if r["language"]}
-    language_conflict = len(languages) > 1 or any(r.get("language_conflict") for r in reads)
     marks = scan.merged_finish_marks(*reads)
     if marks["foil_conflict"] or compatible:
         answer = scan.apply_finish_marks(answer, marks)
-    language = next(iter(languages)) if compatible and len(languages) == 1 else answer["read"]["language"]
-    if language_conflict or language != answer["read"]["language"]:
-        answer["read"] = dict(answer["read"], language=language)
-        if language_conflict:
-            answer["read"].update(language="", language_conflict=True)
-        answer["proposals"] = [dict(p, language=answer["read"]["language"]) for p in answer["proposals"]]
-    return lines, answer
+    return lines, scan.merge_language(answer, *reads, compatible=compatible)

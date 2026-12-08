@@ -1,4 +1,4 @@
-/* Self-contained comparison of the existing Scan entry and a captured phone session. */
+/* Recreate the previous Scan entry and its four-card fixture session. */
 function mountCurrentScanner(root, initialView = "camera") {
   const document = root.ownerDocument;
   const imagePath = root.dataset.currentImage || "current-camera.webp";
@@ -6,7 +6,7 @@ function mountCurrentScanner(root, initialView = "camera") {
   const storageName = "Fixture box · Row 1 · Artifact creatures";
   const screen = make("section");
   screen.className = "scanner-baseline";
-  screen.setAttribute("aria-label", "Current Deck Lab scanner");
+  screen.setAttribute("aria-label", "Earlier Deck Lab scanner");
   const style = make("style");
   style.textContent = `
     .scanner-baseline { box-sizing:border-box; height:100%; width:100%; min-height:0; overflow:auto; position:relative; background:#fafbf9; color:#232923; font:400 15px/1.42 system-ui,sans-serif; text-align:left; }
@@ -105,7 +105,7 @@ function mountCurrentScanner(root, initialView = "camera") {
     return image;
   }
   function showOriginal() {
-    const image = previewImage(imagePath, "Current storage audit camera at scan four, with one copy to check. The Recording, Stop camera, quantity, retry, undo, capture and review controls surround the card.");
+    const image = previewImage(imagePath, "Earlier storage audit camera at scan four, with one copy to check. The Recording, Stop camera, quantity, retry, undo, capture and review controls surround the card.");
     image.className = "cb-shot";
     screen.replaceChildren(image);
   }

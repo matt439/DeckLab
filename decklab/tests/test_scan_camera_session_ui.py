@@ -80,6 +80,28 @@ class ScannerModeTests(unittest.TestCase):
           assert.equal(hardware.track.stops, 0);
         """)
 
+    def test_backgrounding_during_collection_or_audit_lookup_keeps_the_result(self):
+        self.run_js("""
+          let loaded;
+          loadScannerAddView = () => new Promise(resolve => { loaded = resolve; });
+          const session = openScanCamera({space:'home', current});
+          await flush();
+          document.hidden = true; document.fire('visibilitychange');
+          loaded(cv); await flush();
+          document.hidden = false; document.fire('visibilitychange'); await flush();
+          assert.equal(session.active.sessionKey, 'add');
+          assert(!session.active.live.active);
+          session.chooseAudit(); await flush();
+          const panel = session.active.sheet.dialog.querySelector('.scan-target-panel');
+          api = () => new Promise(resolve => { loaded = resolve; });
+          panel.querySelector('[aria-label="Storage section"]').click();
+          document.hidden = true; document.fire('visibilitychange');
+          loaded({space:'home', can_audit:true, sections:[]}); await flush();
+          document.hidden = false; document.fire('visibilitychange'); await flush();
+          assert.match(panel.textContent, /No storage sections are available/);
+          assert.equal(starts, 1, 'Resolving a lookup cannot reopen backgrounded camera hardware.');
+        """)
+
     def test_two_storage_targets_and_an_add_batch_reopen_with_distinct_counts(self):
         self.run_js("""
           const session = await launch(), one = storage('Row 1'), two = storage('Row 2');
@@ -99,6 +121,53 @@ class ScannerModeTests(unittest.TestCase):
           assert.deepEqual(session.active.pending.map(row => row.quantity), [3]);
           assert.equal(finishes.length, 0);
           assert.equal(starts, 1, 'The same permitted camera covers the whole scanning session.');
+        """)
+
+    def test_parked_name_lookup_preserves_input_and_can_be_retried(self):
+        self.run_js("""
+          const session = await launch(), add = session.active;
+          add.live.stop();
+          const normalApi = api, lookups = [];
+          api = (path, ...args) => path.startsWith('/api/printings?')
+            ? new Promise(resolve => lookups.push(resolve)) : normalApi(path, ...args);
+          const name = 'Llanowar Elves';
+          const printing = {set:'fdn', collector_number:'227', finishes:['nonfoil']};
+          add.name.value = name;
+          const first = findScanName(add);
+          assert.equal(lookups.length, 1);
+          await choose(session, storage('Row 1'));
+          await session.selectAdd(); await flush();
+          assert.equal(session.active, add);
+          assert.equal(add.name.value, name);
+          assert(!add.message.textContent.includes('Finding'));
+          assert.equal(add.nameRequest, null);
+          lookups[0]({name, printings:[printing]});
+          await first;
+          assert.equal(add.result.querySelector('button'), null, 'A parked lookup must not change the restored form.');
+          const second = findScanName(add);
+          lookups[1]({name, printings:[printing]});
+          await second;
+          assert(add.result.querySelector('.col-scan-pick'));
+        """)
+
+    def test_switching_and_finishing_manual_batches_keeps_the_camera_stopped(self):
+        self.run_js("""
+          navigator.mediaDevices.getUserMedia = async () => { starts++; return trackFixture().stream; };
+          const session = await launch(), add = session.active;
+          add.live.stop();
+          await choose(session, storage('Row 1'));
+          const audit = session.active;
+          assert.equal(audit.audit.mode, 'section');
+          assert(!audit.live.active);
+          addScanCard(audit, ELVES.proposals[0]);
+          await session.selectAdd(); await flush();
+          assert.equal(session.active, add);
+          assert(!add.live.active);
+          session.savedImport(add);
+          await flush();
+          assert.equal(session.active, audit);
+          assert(!audit.live.active);
+          assert.equal(starts, 1, 'Manual batches must not request the camera again.');
         """)
 
     def test_returning_to_add_requires_another_presentation_before_counting_the_same_card(self):
@@ -122,6 +191,8 @@ class ScannerModeTests(unittest.TestCase):
     def test_add_import_back_save_and_uncertain_recovery_keep_the_parked_audit(self):
         self.run_js("""
           const session = await launch(), printing = ELVES.proposals[0];
+          const reloads = [];
+          colReload = (view, words) => reloads.push([view.space, words]);
           addScanCard(session.active, printing);
           await choose(session, storage('Row 1'));
           const audit = session.active;
@@ -172,6 +243,12 @@ class ScannerModeTests(unittest.TestCase):
           await choose(session, storage('Row 1'));
           assert.equal(session.active, audit); assert.equal(audit.pending[0].quantity,2);
           assert.equal(applies,2,'Checking import history must not resubmit a batch');
+          assert.equal(reloads.length, 0, 'Refreshing early would dismiss the audit');
+          audit.sheet.dismiss(); await flush();
+          button(audit.sheet.dialog, 'Discard batch').click(); await flush();
+          assert.equal(reloads.length, 1, 'Closing the camera refreshes the underlying collection');
+          assert.equal(reloads[0][0], 'home');
+          assert.match(reloads[0][1], /Imported 1 card/);
         """)
 
     def test_a_late_read_cannot_reopen_a_target_for_a_departed_viewer(self):
@@ -271,4 +348,21 @@ class ScannerModeTests(unittest.TestCase):
           assert(!first.active?.live?.active);
           colCloseSheets();
           assert.equal(secondCamera.track.stops, 1);
+        """)
+
+    def test_dismiss_after_losing_edit_access_protects_the_parked_audit(self):
+        self.run_js("""
+          const session = await launch();
+          await choose(session, storage('Row 1'));
+          const audit = session.active;
+          addScanCard(audit, ELVES.proposals[0]);
+          await session.selectAdd(); await flush();
+          const add = session.active;
+          state.may = {...MAY.admin, spaces:[], audit_spaces:['home']};
+          add.sheet.dismiss(); await flush();
+          assert(add.sheet.dialog.isConnected);
+          assert.equal(session.active, audit);
+          assert(!audit.live.active, 'Dismissing a sheet should not reopen the camera.');
+          button(audit.sheet.dialog, 'Keep scanning').click(); await flush();
+          assert.equal(audit.pending[0].quantity, 1);
         """)

@@ -214,6 +214,8 @@ def read_card(path, ocr, cut_lines, review_choices=None):
                        and not (first["name_direct"] and second["name_direct"] and first["name"] != second["name"]))
         if marks["foil_conflict"] or same_footer:
             answer = scan.apply_finish_marks(answer, marks)
+        if same_footer:
+            answer = scan.merge_language(answer, first, second)
         return lines, answer
 
     def with_title(result):
@@ -225,7 +227,8 @@ def read_card(path, ocr, cut_lines, review_choices=None):
             reread = interpret([*title, *lines])
             if reread[1]["read"]["name_exact"]:
                 marks = scan.merged_finish_marks(answer["read"], reread[1]["read"])
-                return reread[0], scan.apply_finish_marks(reread[1], marks)
+                titled = scan.merge_language(reread[1], answer["read"], reread[1]["read"])
+                return reread[0], scan.apply_finish_marks(titled, marks)
         return result
 
     native_engines = scan.platform_engines() if ocr is scan.ocr else ()

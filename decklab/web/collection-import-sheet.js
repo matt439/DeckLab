@@ -47,10 +47,10 @@ async function readImportFile(file) {
 }
 
 /** Review either an uploaded collection file or the rows just captured in the scan sheet. */
-function openImportSheet(cv, scanned = null) {
+function openImportSheet(cv, scanned = null, {history = true} = {}) {
   if (!colActive(cv) || cv.busy || !cv.editable) return null;
   const title = scanned ? "Add scanned copies to the collection?" : `Import cards into ${colWhose(cv.space)}`;
-  const sheet = colOpenSheet(title, { wide: true });
+  const sheet = colOpenSheet(title, { wide: true, history });
   const ctx = { cv, sheet, scanned, preview: null, busy: false, seq: 0 };
   sheet.beforeDismiss = () => !ctx.busy;
   ctx.message = el("div", { class: "col-sheet-message", role: "status", "aria-live": "polite" });
@@ -324,7 +324,6 @@ async function applyImport(ctx, skipProblems) {
   }
   const current = here();
   ctx.sheet.close();
-  if (current && ctx.scanCapture) ctx.scanCapture.cameraSession.savedImport(ctx.scanCapture);
   cv.rows = null;
   cv.sha256 = answer.sha256;
   invalidateLibrary();
@@ -332,6 +331,11 @@ async function applyImport(ctx, skipProblems) {
   const words = `Imported ${plural(added.cards, "card")} (${plural(added.rows, "row")}).`
     + (answer.skipped ? ` ${plural(answer.skipped, "row")} with problems skipped.` : "")
     + colImportExcludedWords(answer) + colScanImportRate(ctx.source?.scanStartedAt, answer);
-  if (current && !document.querySelector("dialog[open]")) colReload(cv, words, colFilingSnapshot(answer, cv), true, !!ctx.scanned);
+  const refresh = () => {
+    if (colActive(cv) && !document.querySelector("dialog[open]"))
+      colReload(cv, words, colFilingSnapshot(answer, cv), true, !!ctx.scanned);
+  };
+  if (current && ctx.scanCapture) ctx.scanCapture.cameraSession.savedImport(ctx.scanCapture, refresh);
+  if (current && !document.querySelector("dialog[open]")) refresh();
   else if (state.profile?.id === cv.profile) toast(words);
 }

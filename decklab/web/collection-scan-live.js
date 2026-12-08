@@ -1135,7 +1135,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   });
   if (unsupported) { start.disabled = true; say(unsupported); }
   /** Let the active read finish, then park later captures while the collector checks one copy. */
-  function pauseForRetry(ownerCurrent) {
+  function pauseForRetry(ownerCurrent, borrowCamera = true) {
     const session = run;
     if (!session) return null;
     if (!session.stream && !session.queue.length) { stop(); return null; }
@@ -1143,10 +1143,10 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       function resume() {
         if (run !== session || session.pause !== pause) return;
         session.pause = null;
-        // The retry card can still fill the old guide. Wait for it to be removed.
+        // A retry can put another copy in the guide. Reviewing the batch alone preserves its last observed state.
         if (session.detector) {
-          interruptDetector(session, "latch"); session.signalReady = true;
-          session.detectionState = "clear";
+          interruptDetector(session, borrowCamera ? "latch" : "interrupt"); session.signalReady = true;
+          session.detectionState = session.detector.latched ? "clear" : null;
         }
         // Returning from review can immediately open a retry for that copy. Allow the
         // replacement pause to take ownership before resuming the rest of the queue.

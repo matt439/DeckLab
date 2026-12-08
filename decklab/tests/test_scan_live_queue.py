@@ -10,6 +10,59 @@ class LiveScanQueueTests(unittest.TestCase):
     def run_js(self, code):
         scan.CollectionScanUiTests.run_js(self, live.CAMERA + code)
 
+    def test_return_from_batch_review_respects_the_last_observed_card_removal(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          apiWrite = async () => ELVES;
+          await start(ctx);
+          const review = async () => {
+            ctx.trayButton.click(); await flush();
+            foot(ctx,'camera').click(); await flush();
+          };
+          await review();
+          await frames(card, 9);
+          assert.equal(ctx.pending[0]?.quantity, 1, 'Reviewing an empty tray must leave the first capture armed');
+          await review();
+          await frames(card, 9);
+          assert.equal(ctx.pending[0].quantity, 1, 'A card still in the guide must stay latched');
+          await frames(mat, 9);
+          await review();
+          await frames(card, 9);
+          assert.equal(ctx.pending[0].quantity, 2, 'The previous card already left before the tray opened');
+        """)
+
+    def test_intake_retry_preserves_observed_marks_and_language_and_reviews_disagreement(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw()), name = 'Llanowar Elves';
+          const read = {name,name_exact:true,numbers:[],sets:[],foil:true,language:'ja'};
+          const p = proposal(name,'fdn','227','name',{finish:'foil',finishes:['nonfoil','foil'],language:'ja'});
+          apiWrite = async () => ({...ELVES,read,proposals:[p]});
+          await start(ctx); await frames(card, 9);
+          assert.equal(ctx.unsure.length, 1);
+          colScanRetryPhoto = async () => 'QUJD';
+          apiWrite = async () => ({...ELVES,read:{...read,numbers:['227'],sets:['FDN'],foil:false,language:''},
+            proposals:[{...p,how:'name and number',finish:'nonfoil',language:''}]});
+          await retryAuditPhoto(ctx,ctx.unsure[0],false);
+          assert.equal(ctx.unsure.length, 0);
+          assert.equal(ctx.pending[0].finish, 'foil');
+          assert.equal(ctx.pending[0].language, 'ja');
+
+          apiWrite = async () => ({...ELVES,read,proposals:[p]});
+          await frames(mat, 9); await frames(card, 9);
+          apiWrite = async () => ({...ELVES,read:{...read,numbers:['227'],sets:['FDN'],foil:false,nonfoil:true,language:'en'},
+            proposals:[{...p,how:'name and number',finish:'nonfoil',language:'en'}]});
+          await retryAuditPhoto(ctx,ctx.unsure[0],false);
+          assert.equal(ctx.pending[0].quantity, 1, 'Disputed marks must not stage another foil');
+          assert(ctx.unsure[0].needsFinish);
+          ctx.trayButton.click(); await flush();
+          ctx.cameraReview.checkRows.get(ctx.unsure[0]).querySelector('button').click(); await flush();
+          const choices = ctx.result.querySelectorAll('.col-scan-pick');
+          assert.equal(choices.length, 2);
+          choices[0].click(); await flush();
+          same(ctx.pending.map(c=>[c.finish,c.quantity]), [['foil',1],['nonfoil',1]]);
+          assert.equal(ctx.pending[1].language, '');
+        """)
+
     def test_batch_tray_corrects_a_counted_printing_and_keeps_queued_intake_in_order(self):
         self.run_js("""
           const ctx = openScanSheet(draw());

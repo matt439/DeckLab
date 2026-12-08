@@ -380,10 +380,12 @@ function scanStorageMapSection(ctx, trigger) {
   const current = () => storageMapCheckHere(ctx, trigger) && ctx.data === data;
   const review = data.ready && storageMapCanAudit(ctx.cv, data) && data.expect
     ? (observations, capture) => reviewStorageMapScan(ctx, data, observations, capture) : null;
-  return startStorageSectionCapture(data, current, review);
+  // Saving redraws the section and retires its scan button. Other batches still
+  // belong to this open map sheet and must survive that redraw.
+  return startStorageSectionCapture(data, current, review, () => storageMapSheetHere(ctx) && ctx.cv.mapSheet === ctx.sheet);
 }
 
-function startStorageSectionCapture(data, current, review) {
+function startStorageSectionCapture(data, current, review, sessionCurrent) {
   const rows = data.rows.map(row => ({ ...row, manual: row.key.startsWith("token-") }));
   const instructions = "Check each printing and finish. Set basic lands aside."
     + (rows.some(row => row.manual) ? " Count tokens by hand." : "");
@@ -392,7 +394,7 @@ function startStorageSectionCapture(data, current, review) {
   const title = [...new Set([data.section.container, data.section.place, data.section.label].filter(Boolean))].join(" · ");
   return startCardAudit({ title, sessionLabel: title, sessionKey: JSON.stringify(["section", data.space, data.section.id]),
     instructions, tips, mode: "section",
-    space: data.space, scan: data.scan, excludedNames: data.excluded_names, rows, current, review });
+    space: data.space, scan: data.scan, excludedNames: data.excluded_names, rows, current, review, sessionCurrent });
 }
 
 function storageMapAuditHistory(ctx, audit) {

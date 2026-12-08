@@ -6,7 +6,7 @@
 // Only the context constructed by that call joins the session.
 let constructingScanCamera = null;
 
-function openScanCamera({space, current, initialMode = "add", cv = null, initialAudit = null}) {
+function openScanCamera({space, current, initialMode = "add", cv = null, initialAudit = null, onClosed}) {
   if (!current() || !state.profile || space !== ownSpace() ||
       !(canScanNewCopies(space) || canAuditCollection(space)) || (initialAudit && !canAuditCollection(space))) return null;
   const profile = state.profile, token = routeToken, hash = location.hash;
@@ -17,7 +17,7 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
   }
   const camera = createScannerCameraLease();
   const batches = new Map();
-  let active, picker, generation = 0, waiting, closed = false, leaving = false;
+  let active, picker, generation = 0, waiting, closed = false, leaving = false, refreshCollection, importSheet;
   const here = () => !closed && profile === state.profile && token === routeToken && hash === location.hash &&
     space === ownSpace() && current() && (canScanNewCopies(space) || canAuditCollection(space));
   const session = {get active() { return active; }, get choosing() { return Boolean(picker || waiting); },
@@ -30,11 +30,12 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     if (!here()) return false;
     return ctx.neutral || (ctx.audit ? canAuditCollection(space) : canScanNewCopies(space)) && ctx.current();
   }
-  function attachedAction(ctx) {
-    return ctx === active && here() && !document.hidden && !ctx.sheet.body.hidden &&
+  function attached(ctx) {
+    return ctx === active && here() && !ctx.sheet.body.hidden &&
       !ctx.sheet.closed && !ctx.sheet.confirmingDiscard?.() && !ctx.auditReview &&
       [...document.querySelectorAll("dialog[open]")].at(-1) === ctx.sheet.dialog;
   }
+  function attachedAction(ctx) { return !document.hidden && attached(ctx); }
   function work(ctx) {
     return !ctx.neutral && (ctx.pending.length || ctx.unsure.length || ctx.skipped || ctx.live?.waiting() ||
       ctx.audit?.manualDescription?.());
@@ -65,9 +66,18 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
   }
   function onDismiss() {
     if (!here()) return true;
+    // Back from the import preview returns to the same camera batch. Keeping one
+    // history entry also lets a successful save close both sheets in one step.
+    if (importSheet?.dialog.open) { importSheet.dismiss(); return false; }
     if (picker || waiting) {
       if (active?.neutral) return true;
       cancel(); return false;
+    }
+    // An obsolete batch cannot present its own discard prompt. Ask from a
+    // still-permitted batch before closing the user's unsaved work.
+    if (!permitted(active)) {
+      if (active.busy) return false;
+      if (!restoreOtherBatch(active, false)) return true;
     }
     const warning = hasOtherWork() ? "Closing clears the unsaved cards and counts in every scan batch in this camera session." : "";
     return active?.sheet.beforeDismiss?.(warning) !== false;
@@ -79,17 +89,21 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     removePicker();
     for (const ctx of batches.values()) shell.dispose(ctx.sheet);
     batches.clear();
+    if (refreshCollection) queueMicrotask(refreshCollection);
+    onClosed?.();
   }
   function onBatchClose(sheet) {
     const ctx = [...batches.values()].find(row => row.sheet === sheet);
-    if (ctx !== active || ctx?.sheet.confirmingDiscard?.() || leaving || !hasOtherWork() || !here()) {
-      shell.native.close(); return;
-    }
-    const next = [...batches.values()].find(row => row !== active && work(row) && permitted(row));
-    if (!next) { shell.native.close(); return; }
+    if (ctx === active && !ctx.sheet.confirmingDiscard?.() && !leaving && here() && restoreOtherBatch(ctx)) return;
+    shell.native.close();
+  }
+  function restoreOtherBatch(ctx, start = true) {
+    const next = [...batches.values()].find(row => row !== ctx && work(row) && permitted(row));
+    if (!next) return false;
     batches.delete(ctx.sessionKey);
-    shell.dispose(sheet);
-    activate(next);
+    shell.dispose(ctx.sheet);
+    activate(next, start && next.resumeCamera === true);
+    return true;
   }
   function makeContext(key, open) {
     const previous = constructingScanCamera;
@@ -146,7 +160,7 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     if (start && permitted(ctx) && !document.hidden) ctx.live?.start(Boolean(ctx.resumeAfterCapture));
   }
   function transition(operation) {
-    if (operation !== waiting || operation.id !== generation || !attachedAction(active)) return;
+    if (operation !== waiting || operation.id !== generation || !attached(active)) return;
     if (active.busy || active.live?.waiting()) return;
     let ctx = batches.get(operation.key);
     if (ctx && !permitted(ctx)) { problem("This scan target is no longer available."); return; }
@@ -165,19 +179,30 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
       const wasRunning = Boolean(previous.live?.active);
       const cameraFailure = previous.neutral && previous.cameraFailed &&
         previous.live.element.querySelector(".col-scan-live-status")?.textContent;
+      // The parked form keeps its typed name. Retire the old lookup so returning
+      // to this batch cannot leave a spinner or accept its late response.
+      if (previous.nameRequest != null && previous.nameRequest === previous.seq) {
+        previous.seq++;
+        previous.nameRequest = null;
+        previous.lookingUpName = false;
+        clear(previous.message);
+      }
+      previous.resumeCamera = wasRunning;
       previous.resumeAfterCapture = previous.live?.holdingCard;
       previous.live?.stop();
-      activate(ctx, wasRunning || previous.neutral && !previous.cameraFailed);
+      activate(ctx, wasRunning || (previous.neutral === true && !previous.cameraFailed));
       if (cameraFailure && ctx.reads) colScanSay(ctx, "warn", cameraFailure);
       if (previous.neutral) { batches.delete(previous.sessionKey); shell.dispose(previous.sheet); }
     } finally { release(); }
   }
   function choose(descriptor) {
-    if (!attachedAction(active) || !canAuditCollection(space) || !descriptor?.key || !descriptor.open) return;
+    if (!canAuditCollection(space) || !descriptor?.key || !descriptor.open) return;
     schedule(descriptor);
   }
   function schedule(descriptor) {
-    if (!attachedAction(active)) return;
+    // A lookup may finish in a background tab. Keep the selected batch ready;
+    // activate() starts a camera only while the document is visible.
+    if (!attached(active)) return;
     waiting = {id:++generation, ...descriptor};
     if (active.busy || active.live?.waiting()) showWait("Finishing the cards already captured…");
     transition(waiting);
@@ -213,7 +238,7 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     const id = ++generation;
     waiting = null;
     const panel = showPanel();
-    const owns = () => here() && id === generation && picker?.panel === panel && attachedAction(active);
+    const owns = () => id === generation && picker?.panel === panel && attached(active);
     clear(panel);
     drawScannerAuditTargets(panel, {space, current:owns, cancel, choose:target => { if (owns()) choose(target); }});
   }
@@ -236,15 +261,21 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
   }
   function importing(ctx, form) {
     form.scanCapture = ctx;
+    importSheet = form.sheet;
+    importSheet.dialog.addEventListener("close", () => {
+      if (importSheet === form.sheet) importSheet = null;
+    }, {once:true});
     form.openAudit = () => {
       if (form.busy || form.sheet.closed || !here()) return;
       form.sheet.close();
       if (!form.sheet.dialog.open && active === ctx) chooseAudit();
     };
   }
-  function savedImport(ctx) {
+  function savedImport(ctx, refresh) {
     // An acquisition that successfully saved is never restored when returning from an audit.
-    if (active === ctx && here()) onBatchClose(ctx.sheet);
+    if (active !== ctx || !here()) return;
+    refreshCollection = hasOtherWork() && ctx.cv.kind !== "scan" ? refresh : null;
+    onBatchClose(ctx.sheet);
   }
   async function leaveFor(action) {
     const owner = active;

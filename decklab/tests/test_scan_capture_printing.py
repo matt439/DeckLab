@@ -77,6 +77,16 @@ class CapturePrintingTests(unittest.TestCase):
                 self.assertIs(capture.refine(b"photo", initial), initial)
                 self.ocr.assert_not_called()
 
+    def test_matching_finish_panel_can_read_a_previously_missing_language(self):
+        initial = self.initial(["DSC"], ["253"])
+        initial["proposals"] = [dict(initial["proposals"][0], how="name and number")]
+        self.ocr.return_value = {"set": "dsc", "number": "253", "language": "fr", "foil": True}
+        with patch.object(scan.cards, "printing", side_effect=lambda *key: self.paper.get(key)):
+            result = capture.refine(b"photo", initial)
+        self.assertEqual((result["read"]["foil"], result["read"]["language"]), (True, "fr"))
+        choice, = result["proposals"]
+        self.assertEqual((choice["finish"], choice["language"]), ("foil", "fr"))
+
     def test_well_read_pair_can_correct_an_unknown_code_with_same_number(self):
         self.ocr.return_value = {"set": "dsc", "number": "253"}
         with patch.object(scan.cards, "has_set", return_value=False):
@@ -240,6 +250,19 @@ class CapturePrintingTests(unittest.TestCase):
             self.assertEqual((result["read"]["language"], result["read"]["foil"]), ("", False))
             choice, = result["proposals"]
             self.assertEqual((choice["set"], choice["language"], choice["finish"]), ("dsc", "", "nonfoil"))
+
+    def test_burst_cannot_attach_marks_from_a_disputed_number_to_the_stronger_edition(self):
+        self.ocr.return_value = {"set": "dsc", "number": "254", "foil": True, "language": "fr"}
+        disputed = capture.refine(b"first", self.initial(numbers=["253"]))
+        self.assertTrue(disputed["collector_conflict"])
+        edition = self.initial(["DSC"], ["253"])
+        edition["proposals"] = [dict(edition["proposals"][0], how="name and number")]
+        for frames in ((disputed, edition), (edition, disputed)):
+            with patch.object(scan.cards, "printing", side_effect=lambda *key: self.paper.get(key)):
+                _, result = scan_burst.choose(([], frames[0]), ([], frames[1]))
+            self.assertFalse(result["read"]["foil"])
+            self.assertEqual(result["read"]["language"], "")
+            self.assertEqual(result["proposals"][0]["finish"], "nonfoil")
 
     def test_burst_may_skip_a_second_read_only_for_one_supported_finish(self):
         for finishes, marks, skip in [

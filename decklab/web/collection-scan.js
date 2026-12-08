@@ -125,7 +125,7 @@ function openScanSheet(cv, pending = [], scanStartedAt = Date.now()) {
 function openAuditScan(target) {
   if (!state.profile || !target.current() || target.space !== ownSpace()) return null;
   if (target.sessionKey && !constructingScanCamera)
-    return openScanCamera({space:target.space, current:target.current, initialAudit:target})?.active || null;
+    return openScanCamera({space:target.space, current:target.sessionCurrent || target.current, initialAudit:target})?.active || null;
   return openCardScan(null, target, [], Date.now());
 }
 
@@ -1119,7 +1119,7 @@ function reviewScan(ctx) {
   const d = new Date();
   const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   if (!ctx.cameraSession) ctx.sheet.close();
-  const importing = openImportSheet(cv, colScanCopy(ctx.pending));
+  const importing = openImportSheet(cv, colScanCopy(ctx.pending), {history: !ctx.cameraSession});
   if (importing) {
     importing.scanStartedAt = ctx.scanStartedAt;
     if (ctx.cameraSession) ctx.cameraSession.importing(ctx, importing);
