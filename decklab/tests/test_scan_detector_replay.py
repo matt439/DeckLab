@@ -102,6 +102,7 @@ class ScanDetectorReplayTests(unittest.TestCase):
         signature = base64.b64encode(tiles).decode("ascii")
         result = self.replay([
             {"ms": 0, "action": "snapshot", "luma": MAT, "latched": True,
+             "capturedScene": base64.b64encode(bytes([205]) * 35).decode("ascii"),
              "surfaceAge": 850, "surfaceSamples": 9, "surfaceOutlines": 1},
             frame(100, surface, "waiting"),
             {"ms": 200, "action": "snapshot", "luma": MAT, "clearedScene": signature},
@@ -112,6 +113,24 @@ class ScanDetectorReplayTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("17/17 recorded states matched", result.stdout)
         self.assertIn("Auto-captures: 0", result.stdout)
+        self.assertIn("Waiting for an outlined card after the surface changed: 4 frames.", result.stdout)
+        self.assertIn("Too little change or detail: 0.", result.stdout)
+
+    def test_legacy_removal_inference_only_applies_to_a_snapshot_from_before_signatures(self):
+        surface = base64.b64encode(bytes(60 + x * 2 for _ in range(56) for x in range(40))).decode("ascii")
+        snapshot = {"ms": 0, "action": "snapshot", "luma": MAT, "latched": True}
+        frames = [frame(ms, surface, "clear") for ms in range(10, 910, 100)]
+        legacy = self.replay([snapshot, *frames, frame(910, surface, "waiting"),
+                              {"ms": 1000, "action": "latch"},
+                              *[frame(ms, surface, "clear") for ms in range(1010, 2010, 100)]])
+        self.assertEqual(legacy.returncode, 0, legacy.stderr)
+        self.assertIn("20/20 recorded states matched", legacy.stdout)
+        self.assertIn("Replay infers its removal", legacy.stdout)
+        current = self.replay([{**snapshot, "capturedScene": None}, *frames, frame(910, surface, "clear"),
+                               frame(1010, MAT, "clear"), frame(1110, MAT, "waiting")])
+        self.assertEqual(current.returncode, 0, current.stderr)
+        self.assertIn("12/12 recorded states matched", current.stdout)
+        self.assertNotIn("Replay infers its removal", current.stdout)
 
     def test_handheld_burst_uses_the_preview_corners_saved_with_the_anchor_and_frame(self):
         # Moving the fine stripes one pixel changes the raw motion reading. The same
@@ -132,6 +151,33 @@ class ScanDetectorReplayTests(unittest.TestCase):
         without_outline = self.replay([anchor, frame(75, striped(1), "steady")])
         self.assertEqual(without_outline.returncode, 0, without_outline.stderr)
         self.assertIn("1/1 recorded states matched", without_outline.stdout)
+
+    def test_snapshot_and_latch_preserve_the_patch_of_a_card_sliding_off_the_guide(self):
+        # A checkerboard card moves toward the bottom-right corner over a darker surface.
+        # Its whole-guide signature changes while the fine pattern is still visible.
+        def render(left, top, background):
+            return bytes(60 + 80 * (((x - left) // 4 + (y - top) // 4) % 2)
+                         if left <= x < left + 20 and top <= y < top + 28 else background
+                         for y in range(56) for x in range(40))
+
+        original = render(8, 12, 205)
+        clipped = base64.b64encode(render(20, 28, 25)).decode("ascii")
+        coarse = bytes((sum(original[(y + j) * 40 + x + i] for j in range(8) for i in range(8)) + 32) // 64
+                       for y in range(0, 56, 8) for x in range(0, 40, 8))
+        patch = bytes(original[y * 40 + x] for y in range(12, 40, 4) for x in range(8, 28, 4))
+        signatures = {"capturedScene": base64.b64encode(coarse).decode("ascii"),
+                      "capturedPatch": base64.b64encode(patch).decode("ascii")}
+        snapshot = {"ms": 0, "action": "snapshot", "luma": MAT, "latched": True}
+        latch = {"ms": 1, "action": "latch", **signatures}
+        frames = [frame(ms, clipped, "clear") for ms in range(10, 1010, 100)]
+        for start in [[{**snapshot, **signatures}], [{"ms": 0, "action": "reset", "luma": MAT}, latch],
+                      [snapshot, latch]]:
+            result = self.replay([*start, *frames])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("10/10 recorded states matched", result.stdout)
+        without_patch = self.replay([{**snapshot, "capturedScene": signatures["capturedScene"]}, *frames])
+        self.assertEqual(without_patch.returncode, 0, without_patch.stderr)
+        self.assertIn("Card removed: 1", without_patch.stdout)
 
     def test_white_card_border_keeps_its_edge_over_a_dark_cast_shadow(self):
         width, height = 100, 140

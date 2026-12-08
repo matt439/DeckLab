@@ -7,14 +7,20 @@ from decklab.tests import test_collection_scan_ui as scan
 
 
 SCENE = """
-  // Render the same view at the two independent camera sample sizes.
+  // Scene coordinates are relative to the upright motion guide. The outline
+  // search samples a wider camera region and can see beyond that guide.
   let scene;
   const sampleCamera = colLiveSample;
   colLiveSample = (canvas, video, crop) => {
     if (!scene) return sampleCamera(canvas, video, crop);
     const {width, height} = canvas;
-    return Uint8Array.from({length: width * height}, (_, i) =>
-      scene((i % width + .5) / width, (Math.floor(i / width) + .5) / height));
+    const guide = colScanLiveCrop(video.videoWidth, video.videoHeight, crop.sideways);
+    return Uint8Array.from({length: width * height}, (_, i) => {
+      const u = (i % width + .5) / width, v = (Math.floor(i / width) + .5) / height;
+      const x = (crop.x + crop.width * (crop.sideways ? v : u) - guide.x) / guide.width;
+      const y = (crop.y + crop.height * (crop.sideways ? 1 - u : v) - guide.y) / guide.height;
+      return crop.sideways ? scene(1 - y, x) : scene(x, y);
+    });
   };
 
   // The handset turns toward a shaded wall. It has no card-shaped edges and
@@ -54,6 +60,58 @@ class HandheldCaptureTests(unittest.TestCase):
     def run_js(self, scenario):
         scan.CollectionScanUiTests.run_js(self, live.CAMERA + SCENE + scenario)
 
+    def test_returning_from_an_older_copys_retry_requires_a_clear_guide(self):
+        self.run_js("""
+          drawScanResult(ctx,GHALTA,'Photo 1',null,'earlier');
+          await observe(heldCard(.10), 8);
+          assert.equal(submissions, 1);
+          const retry = retryAuditPhoto(ctx,ctx.unsure[0],false);
+          await flush();
+          const popup = [...document.querySelectorAll('dialog[open]')].at(-1);
+          assert.notEqual(popup, ctx.sheet.dialog);
+          clickText(popup,'Cancel retry');
+          await retry;
+          await observe(heldCard(0, -.4), 16);
+          await observe(heldCard(0, -.1), 10);
+          assert.equal(submissions, 1, 'The retry card is still partly in the guide');
+          scene = null;
+          await frames(mat, 8);
+          await observe(heldCard(0, -.1), 10);
+          assert.equal(submissions, 2, 'The empty guide allows another copy');
+        """)
+
+    def test_wider_preview_recovers_a_jittering_card_with_one_edge_outside_the_guide(self):
+        self.run_js("""
+          // The top edge is visible in the outline search but outside the 40×56
+          // motion sample. Fine stripes shift by one motion pixel on each frame.
+          const clipped = offset => (x, y) => x >= .15 && x < .85 && y >= -.02 && y < .68
+            ? (Math.floor(x * 40 + offset) % 2 ? 35 : 105) : 195;
+          const preview = colOutlineFrame;
+          colOutlineFrame = () => null;
+          for (let i = 0; i < 8; i++) await observe(clipped(i % 2));
+          assert.equal(submissions, 0, 'The motion sample alone cannot locate the top edge');
+          colOutlineFrame = preview;
+          for (let i = 0; i < 10; i++) await observe(clipped(i % 2));
+          assert.equal(submissions, 1);
+          assert.equal(ctx.pending[0].quantity, 1);
+        """)
+
+    def test_a_background_glimpse_does_not_clear_the_outline_requirement(self):
+        self.run_js("""
+          await observe(heldCard(0), 8);
+          await observe(turnedWall, 16);
+          for (let i = 0; i < 2; i++) {
+            scene = null;
+            await frames(mat, 1);
+            await observe(slats, 8);
+          }
+          assert.equal(submissions, 1, 'One matching frame cannot confirm the original play surface');
+          scene = null;
+          await frames(mat, 4);
+          await frames(card, 8);
+          assert.equal(submissions, 2, 'Confirmed calibration restores ordinary capture');
+        """)
+
     def test_first_card_can_jitter_without_triggering_duplicate_submissions(self):
         self.run_js("""
           await jitter(12);
@@ -70,6 +128,20 @@ class HandheldCaptureTests(unittest.TestCase):
           await jitter(12);
           assert.equal(submissions, 1, 'One held card is still one physical copy');
           assert.equal(ctx.pending[0].quantity, 1);
+        """)
+
+    def test_a_suspended_camera_timer_cannot_finish_proving_removal(self):
+        self.run_js("""
+          await observe(heldCard(0), 8);
+          await observe(turnedWall, 5);
+          // The browser resumes with a fresh frame before a timer saw the stall.
+          now += 1600;
+          await observe(turnedWall);
+          await jitter(12);
+          assert.equal(submissions, 1, 'Time with no observations cannot confirm removal');
+          await observe(turnedWall, 16);
+          await jitter(12);
+          assert.equal(submissions, 2);
         """)
 
     def test_new_background_rearms_and_only_a_fresh_card_counts(self):
@@ -111,4 +183,44 @@ class HandheldCaptureTests(unittest.TestCase):
           await observe(centered, 10);
           assert.equal(ctx.pending[0].quantity, 2);
           assert.equal(submissions, 2, 'A complete removal allows the next identical copy');
+        """)
+
+    def test_diagonally_clipped_card_is_still_the_same_copy(self):
+        self.run_js("""
+          const centered = heldCard(0);
+          await observe(centered, 8);
+          assert.equal(submissions, 1);
+          for (const shift of [.1, .2, .3]) await observe(heldCard(shift, shift));
+          await observe(heldCard(.35, .35), 18);
+          for (const shift of [.3, .2, .1]) await observe(heldCard(shift, shift));
+          await observe(centered, 10);
+          assert.equal(submissions, 1, 'The card stayed visible in the lower-right corner');
+          await observe(turnedWall, 16);
+          await observe(centered, 10);
+          assert.equal(submissions, 2);
+          assert.equal(ctx.pending[0].quantity, 2);
+        """)
+
+    def test_rotating_card_in_place_counts_once_until_it_leaves(self):
+        self.run_js("""
+          const centered = heldCard(0);
+          function rotated(degrees) {
+            const angle = degrees * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
+            return (x, y) => {
+              const u = c * (x - .5) + s * (y - .5) * 1.4;
+              const v = c * (y - .5) - s * (x - .5) / 1.4;
+              return Math.abs(u) <= .35 && Math.abs(v) <= .35 ? centered(.5 + u, .5 + v) : wall(x, y);
+            };
+          }
+          await observe(centered, 8);
+          assert.equal(submissions, 1);
+          for (const angle of [10, 20, 30]) await observe(rotated(angle));
+          await observe(rotated(40), 18);
+          for (const angle of [30, 20, 10]) await observe(rotated(angle));
+          await observe(centered, 10);
+          assert.equal(submissions, 1, 'Rotating the centered card never exposed an empty guide');
+          await observe(turnedWall, 16);
+          await observe(centered, 10);
+          assert.equal(submissions, 2);
+          assert.equal(ctx.pending[0].quantity, 2);
         """)

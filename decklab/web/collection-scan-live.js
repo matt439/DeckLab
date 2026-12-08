@@ -57,16 +57,16 @@ function colLivePlainFrame(frame) {
 
 /** Average the 40×56 guide into 5×7 tiles. Fine print can move a pixel in a
  * handheld shot even when the card itself stays in the same position. */
-function colLiveTiles(frame) {
+function colLiveTiles(frame, size = 8, left = 0, top = 0) {
   const tiles = new Uint8Array(35);
   for (let i = 0; i < tiles.length; i++) {
-    const start = (i % 5) * 8 + Math.floor(i / 5) * 8 * COL_LIVE_WIDTH;
+    const start = left + i % 5 * size + (top + Math.floor(i / 5) * size) * COL_LIVE_WIDTH;
     let sum = 0;
-    for (let y = 0; y < 8; y++) {
+    for (let y = 0; y < size; y++) {
       const row = start + y * COL_LIVE_WIDTH;
-      for (let x = 0; x < 8; x++) sum += frame[row + x];
+      for (let x = 0; x < size; x++) sum += frame[row + x];
     }
-    tiles[i] = Math.round(sum / 64);
+    tiles[i] = Math.round(sum / (size * size));
   }
   return tiles;
 }
@@ -110,6 +110,63 @@ function colLiveCardLeft(current, captured) {
   return true;
 }
 
+// The smaller 4×4 tiles sample the card's interior when the surrounding mat
+// dominates what remains of the whole-guide pattern after a turn or slide.
+const COL_PATCH_LEFT = 8, COL_PATCH_TOP = 12;
+function colLiveCardPatch(frame) {
+  return colLiveTiles(frame, 4, COL_PATCH_LEFT, COL_PATCH_TOP);
+}
+
+/** Precompute which interior tiles remain visible after each shift or rotation. */
+function colLivePatchPoses() {
+  const poses = [];
+  function addPose(dx, dy, angle) {
+    const cos = Math.cos(angle), sin = Math.sin(angle), pairs = [];
+    for (let i = 0; i < 35; i++) {
+      const x = COL_PATCH_LEFT + 2 + 4*(i % 5) - COL_LIVE_WIDTH/2;
+      const y = COL_PATCH_TOP + 2 + 4*Math.floor(i/5) - COL_LIVE_HEIGHT/2;
+      const left = Math.round(COL_LIVE_WIDTH/2 - 2 + dx + x*cos - y*sin);
+      const top = Math.round(COL_LIVE_HEIGHT/2 - 2 + dy + x*sin + y*cos);
+      if (left >= 0 && left <= COL_LIVE_WIDTH-4 && top >= 0 && top <= COL_LIVE_HEIGHT-4)
+        pairs.push([i, top * (COL_LIVE_WIDTH + 1) + left]);
+    }
+    if (pairs.length >= 18) poses.push(pairs);
+  }
+  for (let degrees = 15; degrees < 360; degrees += 15) addPose(0, 0, degrees * Math.PI/180);
+  for (let dx = -20; dx <= 20; dx += 4) for (let dy = -24; dy <= 24; dy += 4)
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) addPose(dx, dy, 0);
+  return poses;
+}
+
+let colLivePoses;
+function colLivePatchVisible(frame, captured) {
+  colLivePoses ??= colLivePatchPoses();
+  // One summed-area table gives the sum of any 4×4 box in four reads.
+  const stride = COL_LIVE_WIDTH + 1, down = 4 * stride;
+  const table = new Uint32Array(stride * (COL_LIVE_HEIGHT + 1));
+  for (let y = 0; y < COL_LIVE_HEIGHT; y++) {
+    let row = 0;
+    for (let x = 0; x < COL_LIVE_WIDTH; x++) {
+      row += frame[y * COL_LIVE_WIDTH + x];
+      const i = y * stride + x + 1;
+      table[i + stride] = table[i] + row;
+    }
+  }
+  for (const pose of colLivePoses) {
+    let sumA = 0, sumB = 0, aa = 0, bb = 0, error = 0;
+    for (const [j, i] of pose) {
+      const a = captured[j], b = Math.round((table[i+down+4] - table[i+down] - table[i+4] + table[i]) / 16);
+      sumA += a; sumB += b;
+      aa += a*a; bb += b*b;
+      error += (a-b)*(a-b);
+    }
+    // Require contrast in both patches and error small relative to their pattern.
+    const n = pose.length, variation = Math.min(aa - sumA*sumA/n, bb - sumB*sumB/n);
+    if (variation >= 12*12*n && error <= 18*18*n && error <= .25*variation) return true;
+  }
+  return false;
+}
+
 /** At motion resolution, intersecting lines in the scene can outline a steep
  * trapezoid. An upright card held near the guide has similar opposite sides. */
 function colLiveCardCorners(frame, guideCorners) {
@@ -131,7 +188,7 @@ class ColScanLiveDetector {
     this.empty = emptyLuma?.slice();
     this.atBackground = Boolean(emptyLuma);
     this.latched = false;
-    this.capturedScene = this.clearedScene = null;
+    this.capturedScene = this.capturedPatch = this.clearedScene = null;
     this.interrupt();
   }
 
@@ -142,11 +199,17 @@ class ColScanLiveDetector {
     this.outlineSettling = false;
   }
 
-  latch(capturedScene = null) {
+  latch(capturedScene = null, capturedPatch = null) {
     this.latched = true;
     this.capturedScene = capturedScene;
+    this.capturedPatch = capturedPatch;
     this.clearedScene = null;
     this.interrupt();
+  }
+
+  previousCardMayHaveLeft(frame) {
+    return this.capturedScene && colLiveCardLeft(colLiveTiles(frame), this.capturedScene)
+      && !(this.capturedPatch && colLivePatchVisible(frame, this.capturedPatch));
   }
 
   settle(frame, now, corners, tiles, guideCorners) {
@@ -184,7 +247,7 @@ class ColScanLiveDetector {
     this.samples++;
     if (this.samples >= (this.outlineSettling ? 4 : 3) &&
         now - this.stableSince >= (this.outlineSettling ? 250 : 160)) {
-      this.latch(tiles ?? colLiveTiles(frame));
+      this.latch(tiles ?? colLiveTiles(frame), colLiveCardPatch(frame));
       return "capture";
     }
     return "steady";
@@ -211,9 +274,7 @@ class ColScanLiveDetector {
         this.clearSince = null;
         // A handheld camera may point at a different textured surface between
         // cards. Only a positively outlined card can complete this kind of swap.
-        tiles = colLiveTiles(frame);
-        const possibleSurface = this.capturedScene ? colLiveCardLeft(tiles, this.capturedScene) : colLiveDetail(frame) < 13;
-        if (!possibleSurface) this.surfaceSince = null;
+        if (!this.previousCardMayHaveLeft(frame)) this.surfaceSince = null;
         else {
           const outlined = Boolean(colLiveCardCorners(frame, measureGuide()));
           if (this.surfaceSince === null) {
@@ -226,7 +287,7 @@ class ColScanLiveDetector {
             // Texture occasionally yields four spurious lines for a single frame.
             if (!outlined && this.surfaceOutlines * 3 <= this.surfaceSamples) {
               this.latched = false;
-              this.clearedScene = tiles;
+              this.clearedScene = colLiveTiles(frame);
             }
             this.surfaceSince = null;
           }
@@ -235,7 +296,13 @@ class ColScanLiveDetector {
       return this.latched ? "clear" : "waiting";
     }
     const detail = colLiveDetail(frame);
-    if (empty) this.clearedScene = null;
+    if (this.clearedScene) {
+      // One frame of the original mat can pass through a moving guide.
+      // Restore ordinary capture only after the calibrated surface stays in view.
+      if (!empty) this.clearSince = null;
+      else if (this.clearSince === null) this.clearSince = now;
+      else if (now - this.clearSince >= 80) this.clearedScene = null;
+    }
     if (empty || background.fraction < 0.20 || detail < 2.5 || plain) {
       this.anchor = null;
       return "waiting";
@@ -398,7 +465,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     const d = run?.detector, now = performance.now();
     if (d) debug.motion("snapshot", {luma: luma64(d.empty), anchor: luma64(d.anchor), latched: d.latched,
       samples: d.samples, stableAge: d.anchor ? now - d.stableSince : undefined,
-      capturedScene: luma64(d.capturedScene), clearedScene: luma64(d.clearedScene),
+      capturedScene: luma64(d.capturedScene) ?? null, clearedScene: luma64(d.clearedScene),
+      capturedPatch: luma64(d.capturedPatch),
       anchorGuideCorners: d.anchor ? d.anchorGuideCorners : undefined,
       surfaceAge: d.surfaceSince == null ? undefined : now - d.surfaceSince, outlineSettling: d.outlineSettling,
       surfaceSamples: d.surfaceSince == null ? undefined : d.surfaceSamples,
@@ -430,13 +498,13 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       return canvas.toDataURL("image/jpeg", .8);
     }, outlineInput);
   }
-  function interruptDetector(session, action = "interrupt", capturedScene) {
+  function interruptDetector(session, action = "interrupt", capturedScene, capturedPatch) {
     if (!session.detector) return;
-    if (action === "latch") session.detector.latch(capturedScene);
+    if (action === "latch") session.detector.latch(capturedScene, capturedPatch);
     else session.detector.interrupt();
     // Repeated waiting ticks can only interrupt once until another frame advances.
     if (debug?.active && (action === "latch" || !session.debugInterrupted))
-      debug.motion(action, capturedScene ? {capturedScene: luma64(capturedScene)} : {});
+      debug.motion(action, capturedScene ? {capturedScene: luma64(capturedScene), capturedPatch: luma64(capturedPatch)} : {});
     session.debugInterrupted = true;
   }
   let instruction = "";
@@ -770,17 +838,20 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     }
     const now = performance.now(), stamp = frameStamp(session);
     const fresh = stamp != null && stamp !== session.lastFrame;
-    if (fresh) { session.lastFrame = stamp; session.lastFrameAt = now; }
     if (now - session.lastFrameAt > 1200) {
+      // Timers can pause too. A fresh frame after a gap starts a new observation.
       interruptDetector(session);
       session.detectionState = null;
       clearOutline(session);
-      guide.dataset.state = "waiting";
-      shutter.disabled = true;
-      if (session.detector && !session.detector.empty) autoCapture.disabled = true;
-      say("Waiting for a new camera frame. If the preview stays frozen, restart the camera.");
-      return;
+      if (!fresh) {
+        guide.dataset.state = "waiting";
+        shutter.disabled = true;
+        if (session.detector && !session.detector.empty) autoCapture.disabled = true;
+        say("Waiting for a new camera frame. If the preview stays frozen, restart the camera.");
+        return;
+      }
     }
+    if (fresh) { session.lastFrame = stamp; session.lastFrameAt = now; }
     autoCapture.disabled = !session.detector && !canScan();
     try {
       const crop = geometry(session, now);
@@ -938,10 +1009,15 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       colLiveKeepStill(run.still, video, crop);
       run.best = run.second = null;
       if (run.detector?.empty) {
-        let capturedScene;
-        try { capturedScene = colLiveTiles(colLiveSample(run.sample, video, crop)); }
+        let capturedScene, capturedPatch;
+        try {
+          const frame = colLiveSample(run.sample, video, crop);
+          capturedScene = colLiveTiles(frame);
+          capturedPatch = colLiveCardPatch(frame);
+        }
         catch (_) { /* The captured still can be submitted without a motion signature. */ }
-        interruptDetector(run, "latch", capturedScene); run.signalReady = true; run.detectionState = "clear";
+        interruptDetector(run, "latch", capturedScene, capturedPatch);
+        run.signalReady = true; run.detectionState = "clear";
       }
       capture(run, "manual");
     } catch (_) { stop("The video frame couldn't be read. Restart the camera or take a photo."); }

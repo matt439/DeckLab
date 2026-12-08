@@ -11,8 +11,8 @@ for (const file of ["collection-scan-outline.js", "collection-scan-live.js"]) {
   const filename = path.join(__dirname, "../decklab/web", file);
   vm.runInContext(fs.readFileSync(filename, "utf8"), camera, {filename});
 }
-const {Detector, pixels, findOutline} = vm.runInContext(
-  "({Detector: ColScanLiveDetector, pixels: COL_LIVE_WIDTH * COL_LIVE_HEIGHT, findOutline: colOutlineCorners})", camera);
+const {Detector, pixels, findOutline, detail} = vm.runInContext(
+  "({Detector: ColScanLiveDetector, pixels: COL_LIVE_WIDTH * COL_LIVE_HEIGHT, findOutline: colOutlineCorners, detail: colLiveDetail})", camera);
 const states = ["calibrate", "waiting", "steady", "capture", "clear"];
 
 function corners(value) {
@@ -55,8 +55,24 @@ function elapsed(value) {
   return value;
 }
 
+// Some older recordings start while waiting for a card whose appearance was never saved.
+class LegacySnapshotDetector extends Detector {
+  initialCapture = true;
+
+  previousCardMayHaveLeft(frame) {
+    return this.initialCapture ? detail(frame) < 13 : super.previousCardMayHaveLeft(frame);
+  }
+
+  latch(capturedScene, capturedPatch) {
+    this.initialCapture = false;
+    super.latch(capturedScene, capturedPatch);
+  }
+}
+
 function restore(row) {
-  const detector = new Detector();
+  const legacy = row.action === "snapshot" && row.latched === true &&
+    row.capturedScene === undefined && row.outlineSettling === undefined;
+  const detector = legacy ? new LegacySnapshotDetector() : new Detector();
   detector.reset(row.luma == null ? null : gray(row.luma));
   if (row.action === "snapshot") {
     detector.latched = row.latched === true;
@@ -71,6 +87,7 @@ function restore(row) {
     }
     if (row.clearedScene != null) detector.clearedScene = gray(row.clearedScene, 35, "scene");
     if (row.capturedScene != null) detector.capturedScene = gray(row.capturedScene, 35, "scene");
+    if (row.capturedPatch != null) detector.capturedPatch = gray(row.capturedPatch, 35, "card patch");
     if (row.anchor != null) {
       detector.anchor = gray(row.anchor);
       detector.anchorGuideCorners = corners(row.anchorGuideCorners);
@@ -90,19 +107,23 @@ function replay(recording) {
   if (!Array.isArray(rows) || rows.length > 2000) throw Error("Invalid motion trace length.");
   const counts = Object.fromEntries(states.map(state => [state, 0]));
   const captureTimes = [], differences = [];
-  let frames = 0, compared = 0, mismatches = 0, background = 0, lowSignal = 0, releases = 0;
-  let stabilityRestarts = 0, interrupts = 0, previousFrame = 0, detector = null;
+  let frames = 0, compared = 0, mismatches = 0, background = 0, lowSignal = 0, changedSurface = 0, releases = 0;
+  let stabilityRestarts = 0, interrupts = 0, previousFrame = 0, detector = null, legacyCapture = false;
   for (const row of rows) {
     const ms = elapsed(row?.ms);
     switch (row.action) {
       case "snapshot":
-      case "reset": detector = restore(row); break;
+      case "reset":
+        detector = restore(row);
+        if (detector instanceof LegacySnapshotDetector) legacyCapture = true;
+        break;
       case "off": detector = null; break;
       case "interrupt":
         if (detector) { detector.interrupt(); interrupts++; }
         break;
       case "latch":
-        detector?.latch(row.capturedScene == null ? null : gray(row.capturedScene, 35, "scene"));
+        detector?.latch(row.capturedScene == null ? null : gray(row.capturedScene, 35, "scene"),
+          row.capturedPatch == null ? null : gray(row.capturedPatch, 35, "card patch"));
         break;
       case "frame": {
         if (!detector) throw Error("A motion frame precedes its detector's reset or snapshot.");
@@ -118,6 +139,7 @@ function replay(recording) {
         if (state === "waiting") {
           if (wasLatched) releases++;
           else if (detector.atBackground) background++;
+          else if (detector.clearedScene) changedSurface++;
           else lowSignal++;
         }
         if (row.state != null) {
@@ -133,6 +155,8 @@ function replay(recording) {
     }
   }
   const report = [`Replayed ${frames} detector frames. ${compared - mismatches}/${compared} recorded states matched.`, ...differences];
+  if (legacyCapture)
+    report.push("An older snapshot omitted the captured card. Replay infers its removal from low-detail frames without an outline.");
   if (Number.isSafeInteger(recording.dropped_motion) && recording.dropped_motion > 0)
     report.push(`The recording reached its limit and omitted ${recording.dropped_motion} later detector events.`);
   if (!frames) return [...report, "The detector received no recorded motion samples. Check the recording's camera and capture events."];
@@ -140,6 +164,7 @@ function replay(recording) {
     ? ` (at ${captureTimes.slice(0, 12).map(ms => ms.toFixed(1) + " ms").join(", ")}${captureTimes.length > 12 ? ", …" : ""}).` : "."));
   report.push(`Waiting for empty-guide calibration: ${counts.calibrate} frames. Waiting for removal of a captured card: ${counts.clear}.`,
     `Guide matched the background: ${background} frames. Too little change or detail: ${lowSignal}. Card removed: ${releases}.`,
+    `Waiting for an outlined card after the surface changed: ${changedSurface} frames.`,
     `Settling: ${counts.steady} frames. Movement restarted stabilization ${stabilityRestarts} times. Detector interruptions: ${interrupts}.`);
   return report;
 }
