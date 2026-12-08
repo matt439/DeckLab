@@ -339,21 +339,21 @@ class CollectionScanUiTests(unittest.TestCase):
           assert.equal(ctx.pending.length,0); assert.equal(ctx.result.textContent,'');
         """)
 
-    def test_skipping_a_photo_retires_the_pending_lookup_and_keeps_its_status(self):
+    def test_discarding_a_photo_retires_the_pending_lookup_and_keeps_its_status(self):
         self.run_js("""
           const ctx = openScanSheet(draw()); let respond;
           api = () => new Promise(resolve => respond = resolve);
           drawScanResult(ctx, GHALTA);
           button(ctx.checkList, 'Find by name…').click();
           const lookup = findScanName(ctx);
-          const skip = button(ctx.checkList, 'Skip this photo');
-          skip.focus(); skip.click();
+          const discard = button(ctx.checkList, 'Discard scan');
+          discard.focus(); discard.click();
           respond({name: 'Ghalta, Primal Hunger', printings: [{set: 'rix', collector_number: '130', finishes: ['nonfoil']}]});
           await lookup;
           assert.equal(ctx.pending.length, 0);
           assert.equal(ctx.unsure.length, 0);
           assert.equal(ctx.result.textContent, '');
-          assert(ctx.message.textContent.includes('Skipped photo 1'));
+          assert(ctx.message.textContent.includes('Removed photo 1 from this batch.'));
           assert(document.activeElement === ctx.name);
         """)
 

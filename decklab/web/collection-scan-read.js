@@ -23,7 +23,7 @@ async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = 
     stackFinish = previous?.stackFinish ?? ctx.stackFinish?.value ?? "") {
   if (ctx.busy || !ctx.reads || !current()) return "failed";
   if (!previous && ctx.unsure.length >= COL_SCAN_UNSURE_MAX) {
-    colScanSay(ctx, "warn", `Check these holds ${COL_SCAN_UNSURE_MAX} photos. Resolve or skip some before taking another photo.`); return "failed";
+    colScanSay(ctx, "warn", `Check these holds ${COL_SCAN_UNSURE_MAX} photos. Resolve or discard some before taking another photo.`); return "failed";
   }
   const seq = ++ctx.seq;
   const read = {current, controller: new AbortController(), previous};
@@ -94,7 +94,7 @@ async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = 
         if (!previous && !current()) {
           clear(ctx.message);
           if (ctx.audit && singlePhoto && location.hash === ctx.route) {
-            const entry = {id: ++ctx.nextPhoto, source: singlePhoto, message: "Photo interrupted. Identify this card or skip it.", proposals: []};
+            const entry = {id: ++ctx.nextPhoto, source: singlePhoto, message: "Photo interrupted. Identify this card or discard the capture.", proposals: []};
             ctx.unsure.push(entry);
             colScanShowLiveRetry(ctx, entry);
             ctx.feedback.result("review", singlePhoto + " was interrupted.");

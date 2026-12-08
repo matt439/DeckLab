@@ -407,7 +407,7 @@ class AuditCaptureTests(unittest.TestCase):
           assert(ctx.trayButton.textContent.includes('2 to check')); ctx.trayButton.click(); await flush();
           button(ctx.cameraReview.panel,'Check Live card 1').click(); await flush();
           const chosen = ctx.cameraReview.entry;
-          button(ctx.cameraReview.panel,'Skip this photo').click();
+          foot(ctx,'discard-scan').click();
           assert.equal(ctx.unsure.length,1); assert(!ctx.unsure.includes(chosen)); assert(ctx.live.active);
         """)
 
@@ -516,7 +516,7 @@ class AuditCaptureTests(unittest.TestCase):
           foot(ctx, 'finish').click();
           assert.equal(results.length, 0);
           assert.equal(document.activeElement, ctx.checks);
-          button(ctx.checks, 'Skip this photo').click();
+          button(ctx.checks, 'Keep for review').click();
           foot(ctx, 'finish').click();
           same(results[0].cards.map(row => [row.name, row.quantity]), [['Llanowar Elves', 2]]);
           assert.equal(results[0].skipped, 1);
@@ -673,7 +673,7 @@ class AuditCaptureTests(unittest.TestCase):
           assert.equal(ctx.unsure[0].source, 'Photo 1');
           foot(ctx,'finish').click();
           same(results, []);
-          button(ctx.checkList,'Skip this photo').click();
+          button(ctx.checkList,'Keep for review').click();
           foot(ctx,'finish').click();
           same(results[0], {cards:[],skipped:1});
         """)

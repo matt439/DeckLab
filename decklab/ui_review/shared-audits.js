@@ -393,8 +393,8 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     assert.equal(await tally.innerText(), (scene === 'storage' ? '3 counted' : '3 pending') + ' · 1 to check');
     assert.match(await trayButton.innerText(), /1 to check/i, 'The unresolved earlier card stays visible on the camera');
     await checkInView(trayButton);
-    assert.equal(await camera.locator('.col-scan-undo').isVisible(), false,
-      'Undo belongs to the latest scan details');
+    assert.equal(await camera.locator('.col-scan-latest-toggle').getAttribute('aria-expanded'), 'false');
+    await checkInView(camera.locator('.col-scan-undo'));
     layouts.beforeReview = await phoneCameraLayout(scan);
     checkPhoneGuide(layouts.beforeReview);
     await saveAuditImage(page, path.join(review.out, 'hands-free-' + scene + '-next-' + width));
@@ -505,7 +505,7 @@ async function checkHandsFreeReview(review, page, scan, profile) {
       await button(camera, 'Stop camera').click();
     } else {
       await reviewFirstCopy();
-      await button(reviewCard, 'Skip Live card 1').click();
+      await button(reviewCard, 'Keep Live card 1 for review').click();
       await reviewCard.waitFor({state: 'hidden'});
       await resumeResolvedBatch();
       assert.equal(await tally.innerText(), '3 counted · 1 to check (1 skipped)');
@@ -725,7 +725,7 @@ async function checkStorageScanCorrections(review, page, scan) {
     await camera.locator(`.col-scan-captured[data-source="Live card ${number}"]`).waitFor({state: 'attached'});
   };
   const undoLast = async (number, stage) => {
-    await latestActions(camera);
+    assert.equal(await camera.locator('.col-scan-latest-toggle').getAttribute('aria-expanded'), 'false');
     assert((await undo.getAttribute('aria-label')).includes('Live card ' + number));
     await saveAuditImage(page, path.join(review.out, 'undo-' + stage + '-' + width));
     await tapInView(page, undo);
@@ -733,7 +733,6 @@ async function checkStorageScanCorrections(review, page, scan) {
     await notice.waitFor();
     await checkInView(notice);
     await undo.waitFor({state: 'hidden'});
-    await latestActions(camera, false);
   };
   try {
     if (width === 393) await page.setViewportSize({width, height: 700});
@@ -785,7 +784,7 @@ async function checkStorageScanCorrections(review, page, scan) {
         });
       };
       const evidence = await thumbnail();
-      await button(skipped, 'Skip Live card 7').click();
+      await button(skipped, 'Keep Live card 7 for review').click();
       await finish();
       await reviewSkipped.click();
       await checkInView(exclude);

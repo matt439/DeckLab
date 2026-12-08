@@ -58,7 +58,7 @@ class ScanTrayTests(unittest.TestCase):
           assert(!ctx.sheet.closed && !ctx.live.active && !ctx.cameraReview);
           assert.equal(ctx.unsure.length, 1);
           assert.equal(ctx.pending[0].quantity, 1);
-          assert.match(ctx.message.textContent, /Resolve or skip/);
+          assert.match(ctx.message.textContent, /Resolve or discard/);
           assert.equal(document.activeElement, ctx.checks);
         """)
 
@@ -90,7 +90,7 @@ class ScanTrayTests(unittest.TestCase):
           button(ctx.cameraReview.panel, 'Back to batch').click(); await flush();
           assert(ctx.cameraReview.batchPanel && button(ctx.cameraReview.panel, 'Check Live card 1'));
           button(ctx.cameraReview.panel, 'Check Live card 1').click(); await flush();
-          button(ctx.cameraReview.panel, 'Skip this photo').click(); await flush();
+          foot(ctx, 'discard-scan').click(); await flush();
           assert(ctx.cameraReview.batchPanel && !ctx.unsure.length);
           assert(!button(ctx.cameraReview.panel, 'Review import').disabled);
           foot(ctx,'camera').click(); await flush();

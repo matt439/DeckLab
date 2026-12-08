@@ -159,7 +159,7 @@ class SectionScanUiTests(unittest.TestCase):
           chooseSection('green').click(); await flush();
           action('Look up cards').click();
           drawScanResult(capture, {proposals:[], message:'Unreadable'});
-          action('Skip this photo').click();
+          action('Keep for review').click();
           action('Finish audit').click();
           assert(openDialog().textContent.includes('1 photo skipped'));
           assert(!action('Save audit'));

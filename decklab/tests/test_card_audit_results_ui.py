@@ -75,7 +75,7 @@ class CardAuditResultTests(unittest.TestCase):
           count(ctx, ELVES.proposals[0], 3);
           drawScanResult(ctx, {proposals:[], message:'Unreadable'});
           finish(ctx); assert(!foot(ctx,'done'));
-          button(ctx.sheet.body,'Skip this photo').click(); finish(ctx);
+          button(ctx.sheet.body,'Keep for review').click(); finish(ctx);
           assert(words(ctx).includes('1 photo skipped') && !words(ctx).includes('All expected cards accounted for.'));
           assert(!foot(ctx,'done'));
           const identify = foot(ctx,'skipped');
@@ -129,7 +129,7 @@ class CardAuditResultTests(unittest.TestCase):
             review: ({skipped}) => ({save: skipped ? null : () => {}})});
           count(ctx, ELVES.proposals[0], 1);
           drawScanResult(ctx, {proposals:[{...ELVES.proposals[0],how:'name'}]});
-          button(ctx.sheet.body, 'Skip this photo').click(); finish(ctx);
+          button(ctx.sheet.body, 'Keep for review').click(); finish(ctx);
           assert(!foot(ctx, 'save-audit'));
           assert(!foot(ctx,'done')); assert.equal(ctx.sheet.foot.querySelector('.btn-primary'),foot(ctx,'skipped'));
           button(ctx.sheet.foot, 'Identify skipped photos').click();
@@ -176,7 +176,7 @@ class CardAuditResultTests(unittest.TestCase):
           const ctx = open('section', [{...elves,quantity:1}]);
           count(ctx, elves, 1);
           drawScanResult(ctx, {proposals:[], message:'Read failed'}, 'Photo 2');
-          button(ctx.checks, 'Skip this photo').click(); finish(ctx);
+          button(ctx.checks, 'Keep for review').click(); finish(ctx);
           assert.equal(ctx.skipped, 1);
           button(ctx.sheet.foot, 'Review skipped photos').click();
           button(ctx.checks, 'Exclude from this section').click();
@@ -255,7 +255,7 @@ class CardAuditResultTests(unittest.TestCase):
             const [first,second] = ctx.unsure;
             for (const entry of [first,second]) {
               const row = ctx.checkList.querySelector('[data-scan-photo="' + entry.id + '"]');
-              button(row,'Skip this photo').click();
+              button(row,'Keep for review').click();
             }
             assert.equal(ctx.skipped,2); finish(ctx); assert(ctx.auditReview);
             assert.equal(ctx.reviewPhotos.get(first).photo,photos[0]); assert.equal(ctx.reviewPhotos.get(second).photo,photos[1]);
@@ -291,7 +291,7 @@ class CardAuditResultTests(unittest.TestCase):
             let number = 0;
             while (!ctx.input.disabled && number < 14) {
               drawScanResult(ctx,{proposals:[],message:'Unreadable'},'Photo ' + (++number),null,image);
-              button(ctx.checks,'Skip this photo').click();
+              button(ctx.checks,'Keep for review').click();
             }
             assert(ctx.input.disabled && number > 0 && number < 14);
             assert.equal(ctx.unsure.length,0); assert.equal(ctx.skipped,number); assert.equal(ctx.reviewPhotos.size,number);

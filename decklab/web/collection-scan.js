@@ -374,7 +374,7 @@ function colScanCaptureOptions(ctx, other) {
       if (!colScanHere(ctx) || ctx.auditReview || location.hash !== ctx.route) return;
       for (const [index, source] of labels.entries()) {
         if (source !== ctx.lastLiveSettled && !ctx.unsure.some(entry => entry.source === source)) {
-          ctx.unsure.push({id: ++ctx.nextPhoto, source, message: "Camera interrupted. Identify this card or skip it.",
+          ctx.unsure.push({id: ++ctx.nextPhoto, source, message: "Camera interrupted. Identify this card or discard the capture.",
             stackFinish: finishes[index] || "", proposals: []});
           colScanRecordFirstRead(ctx, source, true);
         }
@@ -488,12 +488,11 @@ function drawScanUnsure(ctx) {
   colScanPhotoDisabled(ctx);
   ctx.checks.hidden = !ctx.unsure.length;
   ctx.checkTitle.textContent = `Check these (${ctx.unsure.length})`;
-  const next = ctx.audit ? "finishing the audit" : "Review";
   const identity = ctx.nameOnly ? "card" : "printing";
-  ctx.checkCurrent.textContent = ctx.currentUnsure ? `The current photo needs a ${identity} choice above. Resolve or skip every photo before ${next}.`
-    : `Choose a ${identity}, find it by name or explicitly skip each photo before ${next}.`;
-  if (ctx.audit?.mode === "section") ctx.checkCurrent.textContent +=
-    " Skip saves an unidentified card for review. Exclude a duplicate capture or a card from another section.";
+  ctx.checkCurrent.textContent = ctx.currentUnsure ? `The current photo needs a ${identity} choice above.`
+    : `Choose a ${identity} or find it by name.`;
+  ctx.checkCurrent.textContent += ctx.audit ? " Keep unidentified cards for review. Exclude empty or duplicate captures."
+    : " Identify or discard each photo before reviewing the batch.";
   if (!ctx.live?.active && !ctx.grid?.running) {
     const failed = ctx.unsure.filter(entry => entry.readFailed && ctx.reviewPhotos?.has(entry));
     if (failed.length > 1) ctx.checkCurrent.append(" ", colScanRecognizeButton(ctx, failed));
@@ -520,8 +519,8 @@ function drawScanUnsure(ctx) {
       colScanPhotoActions(ctx, entry),
       ...(!current && (options.length || entry.footer?.name) ? colScanReviewChoices(ctx, options, false, entry.proposals, entry, "", compare ? [compare] : []) : [compare]),
       ctx.latestRetry === entry ? null : colScanRetryControls(ctx, entry),
-      el("div", {class: "actions"}, find, colScanSkipButton(ctx, entry, true),
-        ctx.audit && !ctx.audit.unlisted && ctx.audit.mode !== "section" ? colScanSkipButton(ctx, entry, false) : null)));
+      el("div", {class: "actions"}, find, colScanUnresolvedButton(ctx, entry, true),
+        ctx.audit && !ctx.audit.unlisted && ctx.audit.mode !== "section" ? colScanUnresolvedButton(ctx, entry, false) : null)));
   }
 }
 
@@ -1087,10 +1086,13 @@ function updateScanCount(ctx) {
 function drawScanFoot(ctx) {
   if (ctx.auditReview) return;
   if (ctx.cameraReview?.panel) {
+    const {entry} = ctx.cameraReview;
     if (ctx.cameraReview.batchPanel) updateScanCount(ctx);
-    const back = ctx.unsure.includes(ctx.cameraReview.entry) ? ["Check later", el("span", {class: "sr-only", text: " and continue scanning"})]
-      : ctx.cameraReview.entry ? "Continue scanning" : "Back to camera";
-    sheetActions(ctx.sheet, [{text: back, value: "camera",
+    const unresolved = ctx.unsure.includes(entry);
+    const back = unresolved ? ["Check later", el("span", {class: "sr-only", text: " and continue scanning"})]
+      : entry ? "Continue scanning" : "Back to camera";
+    sheetActions(ctx.sheet, [unresolved ? {text: "Discard scan", value: "discard-scan", kind: "danger btn-quiet",
+      onclick: event => colScanDismissUnresolved(ctx, entry, false, event.currentTarget)} : null, {text: back, value: "camera",
       onclick: () => colScanLeaveCameraReview(ctx)}]);
     return;
   }
@@ -1127,7 +1129,7 @@ function reviewScan(ctx) {
       || (ctx.audit && !colScanVisible(ctx))) return null;
   if (ctx.unsure.length) {
     const next = ctx.audit ? "before finishing the audit." : "before Review. Nothing was sent to the import preview.";
-    colScanSay(ctx, "warn", `Resolve or skip ${plural(ctx.unsure.length, "photo")} in Check these ${next}`);
+    colScanSay(ctx, "warn", `Resolve or discard ${plural(ctx.unsure.length, "photo")} in Check these ${next}`);
     ctx.checks.focus(); return null;
   }
   if (ctx.audit) {
@@ -1167,7 +1169,7 @@ function colScanBack(importing) {
 function downloadScanBatch(ctx) {
   if (ctx.audit || !colScanHere(ctx) || ctx.busy || ctx.picking || ctx.live?.active || ctx.grid?.active || !ctx.pending.length) return;
   if (ctx.unsure.length) {
-    colScanSay(ctx, "warn", "Resolve or skip the photos in Check these before downloading. Nothing was downloaded.");
+    colScanSay(ctx, "warn", "Resolve or discard the photos in Check these before downloading. Nothing was downloaded.");
     return;
   }
   let url;

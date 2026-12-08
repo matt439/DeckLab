@@ -395,6 +395,31 @@ class CaptureUndoTests(unittest.TestCase):
           assert(colScanUndoCapture(ctx, capture)); same(counts(ctx), []);
         """)
 
+    def test_discard_during_a_saved_photo_retry_ignores_its_late_result(self):
+        self.run_js("""
+          const ctx = audit('section');
+          let requests = 0, release, signal;
+          apiWrite = async (path, body, method, options) => {
+            assert.equal(path, scanPath);
+            if (++requests === 1) return exact;
+            if (requests === 2) throw Error('Disconnected');
+            signal = options.signal;
+            return new Promise(resolve => { release = resolve; });
+          };
+          await start(ctx); await showCopy(); await showCopy();
+          const entry = ctx.cameraReview.entry;
+          assert(entry.readFailed && ctx.reviewPhotos.has(entry));
+          button(ctx.cameraReview.panel, 'Retry saved photo').click(); await flush();
+          assert(ctx.busy && !signal.aborted);
+          foot(ctx, 'discard-scan').click(); await flush();
+          assert(signal.aborted && !ctx.busy && ctx.live.active && !ctx.cameraReview);
+          assert(!ctx.reviewPhotos.has(entry));
+          release(exact); await flush();
+          same(counts(ctx), [[cardName, 1]]);
+          same(ctx.unsure, []);
+          assert.equal(ctx.skipped, 0);
+        """)
+
     def test_undo_follows_a_name_correction_without_removing_the_other_copy_of_the_original(self):
         self.run_js("""
           const ctx = audit('deck');
@@ -457,7 +482,7 @@ class CaptureUndoTests(unittest.TestCase):
           await start(ctx); await showCopy(); await showCopy();
           const handle = ctx.lastCapture;
           assert.equal(ctx.cameraReview.entry,ctx.unsure[0]);
-          button(ctx.cameraReview.panel, 'Skip this photo').click(); await flush();
+          button(ctx.cameraReview.panel, 'Keep for review').click(); await flush();
           assert.equal(ctx.skipped, 1);
           const skipped = ctx.skippedEntries[0];
           assert(ctx.reviewPhotos.get(skipped).photo);
@@ -469,20 +494,41 @@ class CaptureUndoTests(unittest.TestCase):
           same(ctx.unsure, []);
         """)
 
-    def test_excluded_capture_cannot_be_removed_a_second_time(self):
-        self.run_js("""
-          const ctx = audit('section');
-          const answers = [exact, GHALTA];
-          apiWrite = async () => answers.shift();
-          await start(ctx); await showCopy(); await showCopy();
-          const handle = ctx.lastCapture;
-          assert.equal(ctx.cameraReview.entry,ctx.unsure[0]);
-          button(ctx.cameraReview.panel, 'Exclude from this section').click(); await flush();
-          assert.equal(colScanUndoCapture(ctx, handle), false);
-          same(counts(ctx), [[cardName, 1]]);
-          same(ctx.unsure, []);
-          assert.equal(ctx.skipped, 0);
-        """)
+    def test_discard_a_noncard_from_live_review_keeps_earlier_counts_and_photos(self):
+        for mode in ("intake", "deck", "section"):
+            with self.subTest(mode=mode):
+                self.run_js(f"const mode = '{mode}';" + """
+                  const ctx = mode === 'intake' ? intake() : audit(mode);
+                  const noMatch = {ok:true, space:'home', read:null, proposals:[],
+                    message:'No card name or set code could be read.'};
+                  const answers = [exact, noMatch, noMatch, exact];
+                  apiWrite = async path => { assert.equal(path, scanPath); return answers.shift(); };
+                  await start(ctx); await showCopy(); await showCopy();
+                  const [earlier] = ctx.unsure;
+                  const earlierPhoto = ctx.reviewPhotos.get(earlier);
+                  assert(earlierPhoto?.photo);
+                  foot(ctx, 'camera').click(); await flush();
+                  await showCopy();
+                  const [previous, unwanted] = ctx.unsure;
+                  assert.strictEqual(previous, earlier);
+                  assert.strictEqual(ctx.cameraReview.entry, unwanted);
+                  assert(ctx.reviewPhotos.get(unwanted)?.photo);
+                  const handle = ctx.lastCapture;
+                  const discard = foot(ctx, 'discard-scan');
+                  assert.equal(discard.textContent, 'Discard scan');
+                  discard.click(); await flush();
+                  assert(!ctx.cameraReview && ctx.live.active);
+                  assert.equal(colScanUndoCapture(ctx, handle), false);
+                  same(counts(ctx), [[cardName, 1]]);
+                  same(ctx.unsure, [earlier]);
+                  assert.strictEqual(ctx.reviewPhotos.get(earlier), earlierPhoto);
+                  assert(!ctx.reviewPhotos.has(unwanted));
+                  assert.equal(ctx.skipped || 0, 0);
+                  if (mode === 'section') same([...ctx.firstLiveChecks], [['Live card 1', false], ['Live card 2', true]]);
+                  await showCopy();
+                  same(counts(ctx), [[cardName, 2]]);
+                  same(ctx.unsure, [earlier]);
+                """)
 
     def test_undoing_the_newest_capture_preserves_an_earlier_in_flight_result(self):
         self.run_js("""
@@ -500,6 +546,26 @@ class CaptureUndoTests(unittest.TestCase):
           releaseEarlier(exact); await flush(); await frames(mat, 5);
           assert.equal(calls, 1);
           same(counts(ctx), [[cardName, 1]]);
+          same(ctx.unsure, []);
+        """)
+
+    def test_undo_can_withdraw_a_read_while_the_batch_tray_is_opening(self):
+        self.run_js("""
+          const ctx = intake();
+          let release, signal;
+          apiWrite = async (path, data, method, options) => {
+            assert.equal(path, scanPath);
+            signal = options.signal;
+            return new Promise(resolve => { release = resolve; });
+          };
+          await start(ctx); await showCopy();
+          ctx.trayButton.click(); await flush();
+          assert(ctx.cameraReview && !ctx.cameraReview.panel && !signal.aborted);
+          ctx.captureUndo.click(); await flush();
+          assert(signal.aborted && !ctx.lastCapture);
+          release(exact); await flush();
+          assert(ctx.cameraReview?.batchPanel);
+          same(counts(ctx), []);
           same(ctx.unsure, []);
         """)
 

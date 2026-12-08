@@ -707,7 +707,7 @@ class BoxCheckUiTests(unittest.TestCase):
           button(page,'Scan Main deck').click();
           const dialog=scan.sheet.dialog;
           drawScanResult(scan,{proposals:[],message:'Unreadable photo'});
-          button(dialog,'Skip this photo').click();
+          button(dialog,'Keep for review').click();
           button(dialog,'Finish audit').click();
           assert(dialog.textContent.includes('1 photo skipped'));
           assert(!button(dialog,'Use this count'));

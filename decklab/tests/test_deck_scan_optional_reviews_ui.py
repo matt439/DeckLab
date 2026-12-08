@@ -43,7 +43,7 @@ class DeckOptionalReviewTests(unittest.TestCase):
           colScanShrink = async () => photos.shift();
           await shoot(ctx);
           const skipped = ctx.unsure[0];
-          matchingButton(ctx.checks, 'Skip this photo').click();
+          matchingButton(ctx.checks, 'Keep for review').click();
           await shoot(ctx);
           const unidentified = ctx.unsure[0];
           await shoot(ctx); await shoot(ctx);

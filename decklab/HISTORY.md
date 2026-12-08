@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Discard a mistaken scan from the camera (2026-12-08)
+
+**Undo last scan** stays visible beside the camera result, including while recognition is still running. A capture awaiting identification has **Discard scan** beside **Check later**. Discard removes that capture and returns you to the camera or batch review. Audit photos deliberately kept for later now say **Keep for review**. The **Scan tools** page under the camera puts **Open camera** in the page header with space before the audit choices. [Scanner guide](README.md#scan-a-stack-or-binder-page)
+
 ## Choose missing scan details beside the camera (2026-12-08)
 
 When a live capture needs a name, printing or finish to count, the camera pauses on that numbered copy. Swipe through the card’s paper printings or tap its finish when the edition is already known. **Check later** keeps the copy in the batch. **Retry card** uses the same viewfinder and waits for you to reframe the card and take the replacement photo. The instruction beside the preview tells you when to hold still, take the card out and present the next one. [Scanner guide](README.md#scan-a-stack-or-binder-page)

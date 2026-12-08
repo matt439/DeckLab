@@ -219,7 +219,7 @@ function colScanFeedback(audit, onResult) {
       outcome.dataset.state = status;
       const action = status === "partial" ? "◐ Partial scan" : status === "confirmed" ? "✓ Printing confirmed" :
         status === "added" ? audit ? "✓ Card counted" : "✓ Staged to add"
-        : status === "review" ? "? Check this card" : status === "skipped" ? "Photo skipped" : "! Scan failed";
+        : status === "review" ? "? Check this card" : status === "skipped" ? "Kept for review" : "! Scan failed";
       const numbered = /^Live card (\d+)$/.exec(source || "");
       if (numbered && status === "added" && label.startsWith(source + " · ")) {
         const brief = (audit ? "✓ Counted #" : "✓ Staged #") + numbered[1];

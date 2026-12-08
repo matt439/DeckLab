@@ -98,9 +98,10 @@
 }
 .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray {
   grid-area: tray; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
-  grid-template-areas: "queued queued queued" "latest latest latest" "fix fix fix" "copies copies undo"
+  grid-template-areas: "queued queued queued" "latest latest undo" "fix fix fix" "copies copies copies"
     "retry retry retry" "room room room" "removed removed removed" "mode shutter review";
-  align-items: center; width: min(100%, 36rem); justify-self: center; position: relative;
+  grid-auto-rows: max-content; align-content: start; align-items: center;
+  width: min(100%, 36rem); justify-self: center; position: relative;
   max-height: 58cqh; overflow: auto; overscroll-behavior: contain;
   padding: var(--s-2) max(var(--s-3), env(safe-area-inset-right)) var(--camera-pad)
     max(var(--s-3), env(safe-area-inset-left));
@@ -150,11 +151,13 @@
 .col-scan-outcome-row:has(.col-scan-outcome:is([data-state="review"],[data-state="failed"],[data-state="partial"])) .col-scan-latest-state { color: var(--camera-attention); }
 .col-scan-latest-image { flex: none; width: 32px; height: 45px; object-fit: contain; border-radius: var(--r-sm); }
 .col-scan-camera-tray .col-scan-indicators:not(.col-scan-show-corrections)
-  :is(.col-scan-finish, .col-scan-copy-stepper, .col-scan-undo, .col-scan-on-feed) { display: none; }
+  :is(.col-scan-finish, .col-scan-copy-stepper, .col-scan-on-feed) { display: none; }
 .col-scan-camera-tray :is(.col-scan-finish, .col-scan-copy-stepper, .col-scan-undo, .col-scan-on-feed) { margin-block-end: var(--s-1); }
 .col-scan-camera-tray .col-scan-finish { grid-area: fix; justify-self: start; }
 .col-scan-camera-tray .col-scan-copy-stepper { grid-area: copies; justify-self: start; }
-.col-scan-camera-tray .col-scan-undo { grid-area: undo; justify-self: end; }
+.col-scan-camera-tray .col-scan-undo {
+  grid-area: undo; justify-self: end; margin-inline-start: var(--s-2); padding-inline: var(--s-2);
+}
 .col-scan-camera-tray > .col-scan-undo { grid-area: queued; }
 .col-scan-camera-tray .col-scan-on-feed { grid-area: retry; }
 .col-scan-camera-tray .col-scan-review-full { display: none; }
