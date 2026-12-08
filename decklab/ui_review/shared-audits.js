@@ -152,6 +152,21 @@ async function checkAlternateCameraLayouts(page, scan, trayButton) {
       const shutter = button(scan, 'Capture next card');
       await shutter.scrollIntoViewIfNeeded();
       await checkInView(shutter);
+      if (width === 320 && font === '200%') {
+        // Exercise the two-second hint change while the collector is about to tap Review.
+        const movement = await trayButton.evaluate(node => {
+          const status = node.closest('.col-scan-camera-view').querySelector('.col-scan-live-status');
+          const original = status.textContent;
+          try {
+            status.textContent = 'Move the card out.';
+            node.scrollIntoView({block: 'end'});
+            const before = node.getBoundingClientRect().top;
+            status.textContent = 'Move the card out. Already swapped? Tap Capture next card.';
+            return node.getBoundingClientRect().top - before;
+          } finally { status.textContent = original; }
+        });
+        assert(Math.abs(movement) <= 1, 'The longer camera hint moved Review by ' + movement + 'px');
+      }
       await trayButton.scrollIntoViewIfNeeded();
       await tapInView(page, trayButton);
       await scan.locator('.col-scan-batch-review').getByRole('button', {name: /Check Live card 1\b/i}).waitFor();
