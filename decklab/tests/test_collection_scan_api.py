@@ -100,6 +100,17 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.scan(photo=base64.b64encode(jpeg).decode("ascii"))
         self.assertEqual(self.read[-1][0].suffix, ".jpg")
 
+    def test_scan_distinguishes_disputed_marks_from_a_missing_read_on_retry(self):
+        clean = self.scan()["read"]
+        self.assertNotIn("foil_conflict", clean)
+        self.assertNotIn("language_conflict", clean)
+        self.lines = [*ELVES, "FDN ★ FR"]
+        disputed = self.scan()["read"]
+        self.assertIs(disputed["foil_conflict"], True)
+        self.assertIs(disputed["language_conflict"], True)
+        self.assertIs(disputed["foil"], False)
+        self.assertEqual(disputed["language"], "")
+
     def test_owned_copies_are_the_scanning_space_s_own(self):
         with self.as_("user2"):
             answer = self.scan("user2", "user2")
@@ -141,6 +152,21 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertIsNone(answer["proposals"][0]["owned"])
         self.assertEqual(answer["proposals"][0]["collector_number"], "227")
         self.assertApiError(400, self.scan, audit="true", contains="must be true or false")
+
+    def test_retries_can_compare_printed_details_to_a_different_catalogue_identity(self):
+        observed = scan.propose(ELVES)
+        ordinary = observed["proposals"][0]
+        promo = dict(ordinary, set="pfdn", collector_number="227p")
+        registry = {"pfdn": {"set_type": "promo", "parent": "fdn", "footer": {"families": ["fdn"]}}}
+        with mock.patch.object(cs.scan_set_model, "catalogue", return_value=registry):
+            for how in ("name and number", "art and number", scan.REFERENCE_MATCH):
+                answer = dict(observed, proposals=[dict(promo, how=how), ordinary])
+                with self.subTest(how=how), mock.patch.object(cs, "_read_frame", return_value=(ELVES, answer)):
+                    first, second = self.scan(audit=True)["proposals"]
+                    self.assertEqual((first["set"], first["collector_number"]), ("pfdn", "227p"))
+                    self.assertEqual((first["footer_codes"], first["footer_number"]), (["fdn"], "227"))
+                    self.assertNotIn("footer_codes", second)
+                    self.assertNotIn("footer_number", second)
 
     def test_close_up_combines_only_observed_details_for_the_known_audit_card(self):
         footer = {"name": "llanowar elves", "number": "227", "foil": True, "language": "de"}

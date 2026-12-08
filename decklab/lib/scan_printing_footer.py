@@ -3,7 +3,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from decklab.lib import scan, scan_frame
+from decklab.lib import scan, scan_frame, scan_set_model
 from decklab.lib.accessory_fetch import MAX_IMAGE
 
 OCR_SECONDS = 3
@@ -55,9 +55,6 @@ def _lines(path, *, positions=None, single_line=False):
 
 
 def _codes(printings, registry):
-    from . import scan_set_model
-    if registry is None:
-        registry = scan_set_model.catalogue()
     codes = set()
     for p in printings:
         if "collector_number" in p:
@@ -82,6 +79,9 @@ def _fields(lines, codes, include_marks):
             fields["language"] = read["language"]
         if read["foil"]:
             fields["foil"] = True
+        for conflict in ("language_conflict", "foil_conflict"):
+            if read.get(conflict):
+                fields[conflict] = True
     return fields
 
 
@@ -127,20 +127,23 @@ def _code_line(source, output, code, positions):
 
 
 def evidence(photo, printings, corners, *, registry=None, include_marks=False):
-    """Unambiguous text on the photographed panel. A missing field stays unknown."""
+    """Unambiguous text on the panel. Automatic capture also needs to know about conflicting reads."""
     if corners is None or not isinstance(photo, bytes) or not 0 < len(photo) <= MAX_IMAGE:
         return {}
     first = {}
+    disputed = {"conflict": True} if include_marks else {}
     try:
         with TemporaryDirectory(prefix="decklab-collector-") as folder:
             path = Path(folder) / "panel.png"
             if not _write_panel(photo, corners, path):
                 return {}
+            if registry is None:
+                registry = scan_set_model.catalogue()
             codes = _codes(printings, registry)
             positions = []
             first = _fields(_lines(path, positions=positions), codes, include_marks)
             if first is None:
-                return {}
+                return disputed
             code = first.get("set", "").upper()
             if code not in codes:
                 first.pop("foil", None)
@@ -151,24 +154,35 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False):
             if not single and not _isolated_panel(path, isolated):
                 return first
             second = _fields(_lines(isolated, single_line=single), codes, include_marks)
-            if single and second is not None and second.get("set", "").upper() not in codes:
+            # Try the wider crop when the isolated word was unreadable or merely
+            # repeated the first read. Keep any new evidence, including a competing code.
+            if single and second is not None and second.items() <= first.items():
                 if _isolated_panel(path, isolated):
                     second = _fields(_lines(isolated), codes, include_marks)
     except (scan.OcrUnavailable, OSError):
         return first or {}
     if second is None:
-        return {}
+        return disputed
     # Sharpening a soft dot can make it look star-shaped. Keep foil evidence
     # from the original greyscale panel.
     second.pop("foil", None)
-    for key in ("number", "set", "language"):
+    second.pop("foil_conflict", None)
+    for key in ("number", "set"):
         if key in first and key in second and first[key] != second[key]:
             # One OCR pass can confuse O and D (or another common pair).
             # Require an independent literal reading from the catalogue and
             # agreement on any collector number; never generate a set by substitution.
             if (key == "set" and (first[key].upper() in codes) != (second[key].upper() in codes)
                     and second[key] in scan._set_variants(first[key])):
-                second[key] = first[key] if first[key].upper() in codes else second[key]
+                known, other = (first[key], second[key]) if first[key].upper() in codes else (second[key], first[key])
+                if scan.known_set_code(other, registry):
+                    return disputed
+                second[key] = known
             else:
-                return {}
-    return first | second
+                return disputed
+    merged = first | second
+    if (merged.get("language_conflict") or ("language" in first and "language" in second
+                                            and first["language"] != second["language"])):
+        merged.pop("language", None)
+        merged["language_conflict"] = True
+    return merged

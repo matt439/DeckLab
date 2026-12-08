@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from decklab.lib import scan, scan_capture_printing as capture
+from decklab.lib import scan, scan_burst, scan_capture_printing as capture
 from decklab.lib.api import collection_scan
 
 
@@ -47,7 +47,7 @@ class CapturePrintingTests(unittest.TestCase):
 
     def test_well_read_pair_can_correct_an_unknown_code_with_same_number(self):
         self.ocr.return_value = {"set": "dsc", "number": "253"}
-        with patch.object(capture.cards, "has_set", return_value=False):
+        with patch.object(scan.cards, "has_set", return_value=False):
             result = capture.refine(b"photo", self.initial(["OSC"], ["253"]))
         self.assertEqual(result["read"]["sets"], ["DSC"])
         self.assertEqual(result["proposals"][0]["how"], "name and number")
@@ -56,11 +56,12 @@ class CapturePrintingTests(unittest.TestCase):
         initial = self.initial(["DSC"])
         initial["read"]["language"] = "ja"
         self.ocr.return_value = {"set": "osc", "number": "253", "language": "en"}
-        with patch.object(capture.cards, "has_set", return_value=False):
+        with patch.object(scan.cards, "has_set", return_value=False):
             result = capture.refine(b"photo", initial)
         self.assertEqual(result["read"]["sets"], ["DSC"])
         self.assertEqual(result["proposals"][0]["how"], "name and number")
         self.assertEqual(result["proposals"][0]["language"], "")
+        self.assertTrue(result["read"]["language_conflict"])
 
     def test_no_set_registry_still_checks_for_promo_pack_siblings(self):
         self.paper["pdsc", "253p"] = dict(self.paper["dsc", "253"], set="pdsc", collector_number="253p")
@@ -74,19 +75,58 @@ class CapturePrintingTests(unittest.TestCase):
             self.assertEqual([p["set"] for p in result["proposals"]], ["dsc", "pdsc"])
             self.assertIn("stamp", result["message"])
 
+    def test_list_reprint_already_in_review_does_not_hide_another_stamped_sibling(self):
+        for code, number in (("plst", "DSC-253"), ("mb2", "58")):
+            self.paper[code, number] = dict(self.paper["dsc", "253"], set=code, collector_number=number,
+                                           illustration_id="same-art")
+        self.paper["dsc", "253"]["illustration_id"] = "same-art"
+        self.paper["c20", "253"]["illustration_id"] = "different-art"
+        self.ocr.return_value = {"set": "dsc", "number": "253"}
+        result = capture.check_reprints(capture.refine(b"photo", self.initial()))
+        self.assertEqual([p["set"] for p in result["proposals"]], ["dsc", "plst", "mb2"])
+        self.assertIn("stamp", result["message"])
+
     def test_conflicting_real_codes_or_numbers_cannot_settle_the_edition(self):
         self.ocr.return_value = {"set": "dsc", "number": "253"}
         for sets, numbers in ((["C20"], ["253"]), (["DSC"], ["252"])):
-            with self.subTest(sets=sets, numbers=numbers), patch.object(capture.cards, "has_set", return_value=True):
+            with self.subTest(sets=sets, numbers=numbers), patch.object(scan.cards, "has_set", return_value=True):
                 result = capture.refine(b"photo", self.initial(sets, numbers))
                 self.assertTrue(all(p["how"] == "name" for p in result["proposals"]))
                 self.assertIn("disagree", result["message"])
         self.reference.assert_not_called()
 
+    def test_divided_panel_cannot_confirm_or_seed_a_retry_from_an_earlier_number(self):
+        initial = self.initial(numbers=["253"])
+        initial["proposals"][0]["how"] = "name and number"
+        self.ocr.return_value = {"conflict": True}
+        result = capture.refine(b"photo", initial)
+        self.assertEqual(result["read"]["numbers"], [])
+        self.assertTrue(all(p["how"] == "name" for p in result["proposals"]))
+        self.assertIn("disagree", result["message"])
+        self.reference.assert_not_called()
+
+    def test_conflicting_marks_stay_unknown_after_another_read_identifies_the_edition(self):
+        for conflicts_on_panel in (True, False):
+            initial = self.initial(numbers=["253"])
+            panel = {"set": "dsc", "language": "en", "foil": True}
+            if conflicts_on_panel:
+                initial["read"].update(foil=True, language="en")
+            source = panel if conflicts_on_panel else initial["read"]
+            source.update(language_conflict=True, foil_conflict=True)
+            self.ocr.return_value = panel
+            with self.subTest(conflicts_on_panel=conflicts_on_panel):
+                result = capture.refine(b"photo", initial)
+                self.assertEqual(result["read"]["language"], "")
+                self.assertFalse(result["read"]["foil"])
+                self.assertTrue(result["read"]["language_conflict"])
+                self.assertTrue(result["read"]["foil_conflict"])
+                choice, = result["proposals"]
+                self.assertEqual((choice["set"], choice["language"], choice["finish"]), ("dsc", "", "nonfoil"))
+
     def test_rectified_ocr_spelling_correction_requires_title_number_and_an_unknown_code(self):
         self.ocr.return_value = {"set": "osc", "number": "253"}
         for existing, how in ((False, "name and number"), (True, "name")):
-            with self.subTest(existing=existing), patch.object(capture.cards, "has_set", return_value=existing):
+            with self.subTest(existing=existing), patch.object(scan.cards, "has_set", return_value=existing):
                 result = capture.refine(b"photo", self.initial())
                 self.assertEqual(result["proposals"][0]["how"], how)
                 self.assertEqual(result["read"]["sets"], ["OSC"])
@@ -99,7 +139,7 @@ class CapturePrintingTests(unittest.TestCase):
         initial["read"].update(name=None, name_exact=False)
         initial["visual"] = {"names": [self.name], "confidence": "strong", "corners": self.corners}
         self.ocr.return_value = {"set": "osc", "number": "253"}
-        with patch.object(capture.cards, "has_set", return_value=False):
+        with patch.object(scan.cards, "has_set", return_value=False):
             unchecked = capture.refine(b"photo", initial)
             self.assertTrue(all(p["how"] == "name" for p in unchecked["proposals"]))
             self.reference.return_value = self.paper["dsc", "253"]
@@ -114,6 +154,49 @@ class CapturePrintingTests(unittest.TestCase):
         self.assertEqual(result["read"]["sets"], [])
         self.assertEqual(result["proposals"][0]["how"], scan.REFERENCE_MATCH)
         self.assertEqual(result["proposals"][0]["set"], "dsc")
+
+    def test_pending_printing_choices_retain_observed_finish_and_agreed_language(self):
+        for old_sets in ([], ["DSC"]):
+            with self.subTest(old_sets=old_sets):
+                initial = self.initial(old_sets)
+                initial["read"]["language"] = "ja"
+                for proposal in initial["proposals"]:
+                    proposal["language"] = "ja"
+                self.ocr.return_value = {"set": "dsc", "language": "en", "foil": True}
+                result = capture.refine(b"photo", initial)
+                self.assertEqual(result["read"]["sets"], ["DSC"])
+                self.assertTrue(result["read"]["foil"])
+                self.assertEqual(result["read"]["language"], "")
+                self.assertTrue(all((p["how"], p["finish"], p["language"]) == ("name", "foil", "")
+                                    for p in result["proposals"]))
+
+    def test_untitled_alternate_frame_can_dispute_a_reference_confirmed_printing(self):
+        self.ocr.return_value = {"number": "253"}
+        self.reference.return_value = self.paper["dsc", "253"]
+        confirmed = ([], capture.refine(b"primary", self.initial()))
+        for other_set, conflict in (("DSC", False), ("C20", True)):
+            alternate = self.initial([other_set])
+            alternate["read"].update(name=None, name_exact=False)
+            alternate["proposals"] = []
+            for frames in ((confirmed, ([], alternate)), (([], alternate), confirmed)):
+                with self.subTest(other_set=other_set), patch.object(scan_burst.cards, "printing", return_value={}):
+                    _, result = scan_burst.choose(*frames)
+                    self.assertEqual(bool(result.get("frame_conflict")), conflict)
+
+    def test_burst_keeps_mark_disagreements_when_it_selects_a_stronger_printing(self):
+        self.ocr.return_value = {"set": "dsc", "number": "253", "foil": True, "language": "en"}
+        confirmed = capture.refine(b"photo", self.initial())
+        partial = self.initial(numbers=["253"])
+        partial["read"].update(foil_conflict=True, language="ja")
+        for frames in ((confirmed, partial), (partial, confirmed)):
+            with patch.object(scan.cards, "printing", return_value=self.paper["dsc", "253"]):
+                _, result = scan_burst.choose(([], frames[0]), ([], frames[1]))
+            self.assertNotIn("frame_conflict", result)
+            self.assertTrue(result["read"]["language_conflict"])
+            self.assertTrue(result["read"]["foil_conflict"])
+            self.assertEqual((result["read"]["language"], result["read"]["foil"]), ("", False))
+            choice, = result["proposals"]
+            self.assertEqual((choice["set"], choice["language"], choice["finish"]), ("dsc", "", "nonfoil"))
 
     def test_only_an_independently_identified_name_can_trigger_reference_confirmation(self):
         initial = self.initial(numbers=["253"])

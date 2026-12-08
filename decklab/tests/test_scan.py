@@ -170,6 +170,14 @@ class ProposeTests(unittest.TestCase):
         self.assertEqual(top(["R 0227", "FON EN"])[1], ("fdn", "227", "number"))
         self.assertEqual(top(["Llanowar Elves", "314/280 C", "MI9 • EN"])[1], ("m19", "314", "name and number"))
 
+    def test_a_known_code_or_printed_alias_cannot_be_corrected_into_another_edition(self):
+        for index_has_code, registry in ((True, {}), (False, {"prm": {"footer": {"families": ["fon"]}}})):
+            with self.subTest(index_has_code=index_has_code), mock.patch.object(cards, "has_set", return_value=index_has_code), \
+                    mock.patch.object(scan_set_model, "catalogue", return_value=registry):
+                answer, first = top(["Llanowar Elves", "R 0227", "FON • EN"])
+                self.assertEqual(answer["read"]["sets"], ["FON"])
+                self.assertEqual(first, ("fdn", "227", "name"))
+
     def test_a_misread_name_is_matched_closely(self):
         self.assertEqual(top(["Llanowar Elvcs", "0227 C", "FDN • EN"])[1], ("fdn", "227", "name and number"))
 
@@ -202,6 +210,14 @@ class ProposeTests(unittest.TestCase):
         answer, first = top(["Llanowar Elves", "0227 C", "FON • EN", "FDN • EN"])
         self.assertEqual(first, ("fdn", "227", "name and number"))
         self.assertEqual(len(answer["proposals"]), 1)
+
+    def test_disagreeing_collector_fields_require_a_printing_choice_even_with_an_exact_title(self):
+        for footer in (["C 0227", "FDN • EN", "M19 • EN"], ["C 0227", "C 0314", "FDN • EN"]):
+            with self.subTest(footer=footer):
+                answer, _ = top(["Llanowar Elves", *footer])
+                self.assertTrue(answer["read"]["name_exact"])
+                self.assertIn(("fdn", "227"), [(p["set"], p["collector_number"]) for p in answer["proposals"]])
+                self.assertFalse(any(p["how"] == "name and number" for p in answer["proposals"]))
 
     def test_reprints_sharing_the_number_read_are_not_taken_as_certain(self):
         printings = [{"name": "Llanowar Elves", "set": set_code, "collector_number": "314", "finishes": ["nonfoil"]}

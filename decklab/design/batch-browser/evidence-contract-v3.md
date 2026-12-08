@@ -20,8 +20,9 @@ Evidence version 1 contains only:
   origin or physical-copy ownership.
 
 Each proposal/choice accepts only name, set, collector_number, set_name, finish,
-language, known recognition-kind (`name`, `number`, `name and number`) and allowed
-finish alternatives. Text is bounded to 160 characters without newline/NUL; choices
+language, recognition kind (`name`, `number`, `name and number`, `art and number`
+or `collector detail and reference`) and allowed finish alternatives.
+Text is bounded to 160 characters without newline/NUL; choices
 are at most 200 per source. Evidence is at most **64 KiB**, within the unchanged
 256 KiB total-content limit. Excess input is rejected, never truncated. Unknown keys,
 photos, raw OCR, error-message blobs, URLs, prices and arbitrary provenance are refused.

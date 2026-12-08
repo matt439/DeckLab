@@ -40,11 +40,14 @@ OCR line resolved directly to the card. Unknown condition stays blank: it's the
 person holding the card who says; language is the one printed on the card when it was read, else
 blank (never assumed English). The pending list offers each card's proposals as its printing
 choices, with the shared printing picker (GET /api/cards/printings) for its other printings.
+For confirmed editions, optional footer_codes and footer_number give the printed forms when
+they differ from the catalogue ID. A retry can compare a previous observation to those forms.
 Counting for an audit uses the deck or section's snapshot. Scanning new copies stages a separate
 collection import that the collector previews and saves.
 """
 import base64
 import binascii
+import re
 import tempfile
 import threading
 from pathlib import Path
@@ -258,11 +261,21 @@ def _proposals(found, space, *, count_owned=True):
     if not found:
         return []
     owned = _owned_counts(space) if space is not None and count_owned else None
+    registry = scan_set_model.catalogue() if any(p["how"] in scan_burst.EDITION_MATCHES for p in found) else {}
     out = []
     for p in found:
         printing = cards.printing(p["set"], p["collector_number"]) or {}
         finishes = [f for f in printing.get("finishes") or [] if f in rules.FINISHES]
         row = {**p, "finishes": finishes or [f for f in (p["finish"],) if f]}
+        if p["how"] in scan_burst.EDITION_MATCHES:
+            # Retry evidence is read from the card. A promo or List printing can
+            # show its source's lettering and number under a different catalogue ID.
+            codes, number = scan_set_model.footer_identity((p["set"], p["collector_number"]), registry)
+            number = re.sub(r"^0+(?=\d)", "", number.lower())
+            if codes != (p["set"],):
+                row["footer_codes"] = list(codes)
+            if number != p["collector_number"]:
+                row["footer_number"] = number
         if space is not None:
             key = (p["set"], p["collector_number"], p["finish"])
             row["img_small"] = image_url(p["set"], p["collector_number"], "small") if printing.get("image_small") else None
@@ -311,6 +324,7 @@ def recognize_capture(primary, alternate=None, footer=None):
     read = answer["read"]
     return {"lines": lines,
             "read": {**{k: read[k] for k in ("name", "numbers", "sets", "foil", "language")},
+                     **{k: True for k in ("foil_conflict", "language_conflict") if read.get(k)},
                      "name_exact": read.get("name_exact") is True},
             "proposals": answer["proposals"], **manual,
             **{k: answer[k] for k in ("visual", "selected_frame", "frame_conflict", "agreed_name") if k in answer},

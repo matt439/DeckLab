@@ -81,8 +81,7 @@ def _literal_frame(primary, alternate):
         if key not in candidates or any(k != key and how != "name" for k, how in candidates.items()):
             continue
         registry = scan_set_model.catalogue()
-        if (cards.has_set(unknown) or unknown in registry
-                or any(unknown in row.get("footer", {}).get("families", ()) for row in registry.values())):
+        if scan.known_set_code(unknown, registry):
             continue
         paper = scan_printing_review.paper_for(name)
         matches = {k for k in paper if scan_printing_review._matches_footer(k, {"number": number}, registry)}
@@ -108,47 +107,70 @@ def _conflict(primary, alternate):
             left, right = primary["read"][field], alternate["read"][field]
             if left and right and set(left).isdisjoint(right):
                 return True
-        # A partial footer confirmed by a reference can leave a blank in OCR that
-        # the other frame actually reads. Check that observation against the edition.
-        for answer, other in ((primary, second_read), (alternate, first_read)):
-            for p in answer["proposals"]:
-                if p["how"] == scan.REFERENCE_MATCH:
-                    key = p["set"], p["collector_number"]
-                    words, number = scan_set_model.footer_identity(key, scan_set_model.catalogue())
-                    printed_number = scan._number(number) or number.lower()
-                    if (any(code.lower() not in words for code in other["sets"]) or
-                            any(value != printed_number for value in other["numbers"])):
-                        return True
+    # The alternate may read only the footer. Its literal fields still have to
+    # agree with an edition confirmed against the other frame's reference.
+    for answer, other in ((primary, second_read), (alternate, first_read)):
+        for p in answer["proposals"]:
+            if p["how"] == scan.REFERENCE_MATCH:
+                key = p["set"], p["collector_number"]
+                registry = scan_set_model.catalogue()
+                if any(not scan_printing_review._matches_footer(key, {"set": code.lower()}, registry)
+                       for code in other["sets"]):
+                    return True
+                if any(not scan_printing_review._matches_footer(key, {"number": number}, registry)
+                       for number in other["numbers"]):
+                    return True
     return False
+
+
+def _disputed(answer, other):
+    # Include both leading possibilities even for heavily reprinted cards.
+    # Neither disputed footer can settle the edition automatically.
+    choices = {}
+    for a, b in zip_longest(answer["proposals"], other["proposals"]):
+        for p in (a, b):
+            if p:
+                choices.setdefault((p["set"], p["collector_number"]), dict(p, how="name"))
+    review = scan.propose([])
+    review.update(proposals=list(choices.values()), frame_conflict=True,
+                  message="The two camera frames disagree. Check the pictured card before counting this copy.")
+    name = answer["read"]["name"]
+    if name and all(observation["read"]["name_exact"] and _names(observation) == {name}
+                    for observation in (answer, other)):
+        review["agreed_name"] = name
+        review["message"] = f"Both frames read {name}. Check the printing and finish on this copy."
+    names = list(dict.fromkeys(name for observation in (answer, other)
+                               for name in observation.get("visual", {}).get("names", ())))
+    if names:
+        review["visual"] = {"confidence": "review", "names": names[:3]}
+    return review
 
 
 def choose(primary, alternate):
     """Keep the chosen frame's OCR and geometry together. Conflicting frames require a human choice."""
     literal = _literal_frame(primary, alternate)
     better = literal or max((primary, alternate), key=_quality)
-    selected = "primary" if better is primary else "alternate"
     lines, answer = better
-    if literal is not None or not _conflict(primary[1], alternate[1]):
-        return lines, dict(answer, selected_frame=selected)
+    other = alternate[1] if better is primary else primary[1]
+    reads = answer["read"], other["read"]
+    if literal is None and _conflict(answer, other):
+        answer = _disputed(answer, other)
+    answer = dict(answer, selected_frame="primary" if better is primary else "alternate")
 
-    # Include both leading possibilities even for heavily reprinted cards.
-    # Neither disputed footer can settle the edition automatically.
-    other = alternate if better is primary else primary
-    choices = {}
-    for a, b in zip_longest(answer["proposals"], other[1]["proposals"]):
-        for p in (a, b):
-            if p:
-                choices.setdefault((p["set"], p["collector_number"]), dict(p, how="name"))
-    review = scan.propose([])
-    review.update(proposals=list(choices.values()), frame_conflict=True, selected_frame=selected,
-                  message="The two camera frames disagree. Check the pictured card before counting this copy.")
-    name = answer["read"]["name"]
-    if name and all(observation["read"]["name_exact"] and _names(observation) == {name}
-                    for observation in (answer, other[1])):
-        review["agreed_name"] = name
-        review["message"] = f"Both frames read {name}. Check the printing and finish on this copy."
-    names = list(dict.fromkeys(name for observation in (answer, other[1])
-                               for name in observation.get("visual", {}).get("names", ())))
-    if names:
-        review["visual"] = {"confidence": "review", "names": names[:3]}
-    return lines, review
+    # A stronger edition match cannot settle marks that the camera read inconsistently.
+    languages = {r["language"] for r in reads if r["language"]}
+    language_conflict = len(languages) > 1 or any(r.get("language_conflict") for r in reads)
+    foil_conflict = any(r.get("foil_conflict") for r in reads)
+    if language_conflict or foil_conflict:
+        answer["read"] = dict(answer["read"])
+        answer["proposals"] = [dict(p) for p in answer["proposals"]]
+        if language_conflict:
+            answer["read"].update(language="", language_conflict=True)
+            for p in answer["proposals"]:
+                p["language"] = ""
+        if foil_conflict:
+            answer["read"].update(foil=False, foil_conflict=True)
+            for p in answer["proposals"]:
+                printing = cards.printing(p["set"], p["collector_number"]) or {}
+                p["finish"] = scan._finish(printing, False)
+    return lines, answer

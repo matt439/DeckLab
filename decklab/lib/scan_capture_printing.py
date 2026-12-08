@@ -24,8 +24,7 @@ def _literal(read):
 
 
 def _known_code(code, paper, registry):
-    return (code in registry or cards.has_set(code)
-            or any(code in row.get("footer", {}).get("families", ()) for row in registry.values())
+    return (scan.known_set_code(code, registry)
             or any(code in scan_set_model.footer_identity(key, registry)[0] for key in paper))
 
 
@@ -71,6 +70,20 @@ def _numbered_matches(photo, name, read, paper, registry, fields, corners):
     return [winner] if winner in possible else []
 
 
+def _pending(answer, read, paper, *, require_choice, message):
+    choices = []
+    for p in answer["proposals"]:
+        choice = dict(p, language=read["language"])
+        if require_choice:
+            choice["how"] = "name"
+        key = p["set"], p["collector_number"]
+        printing = paper.get(key) or cards.printing(*key)
+        if printing:
+            choice["finish"] = scan._finish(printing, read["foil"])
+        choices.append(choice)
+    return dict(answer, read=read, proposals=choices, message=message)
+
+
 def refine(photo, answer):
     """Keep title, footer and any reference confirmation tied to one physical copy."""
     read = answer["read"]
@@ -92,20 +105,29 @@ def refine(photo, answer):
     registry = scan_set_model.catalogue()
     evidence = scan_printing_footer.evidence(photo, paper.values(), corners, registry=registry, include_marks=True)
     panel = {key: evidence[key] for key in ("set", "number") if key in evidence}
-    fields = _merge(previous, panel, paper, registry)
-    if fields is None:
-        disputed = dict(read)
-        for key, column in (("set", "sets"), ("number", "numbers")):
-            if key in panel:
-                value = panel[key].upper() if key == "set" else panel[key]
-                disputed[column] = list(dict.fromkeys([*read[column], value]))
-        return dict(answer, read=disputed, proposals=[dict(p, how="name") for p in answer["proposals"]],
-                    message="Two reads of the collector panel disagree. Check the printing on this copy.")
+    fields = None if evidence.get("conflict") else _merge(previous, panel, paper, registry)
     languages = {lang for lang in (read["language"], evidence.get("language") if panel else None) if lang}
-    updated = dict(read, sets=[fields["set"].upper()] if "set" in fields else [],
-                   numbers=[fields["number"]] if "number" in fields else [],
-                   foil=read["foil"] or bool(panel and evidence.get("foil")),
-                   language=languages.pop() if len(languages) == 1 else "")
+    language_conflict = read.get("language_conflict") or evidence.get("language_conflict") or len(languages) > 1
+    foil_conflict = read.get("foil_conflict") or evidence.get("foil_conflict")
+    updated = dict(read, foil=bool(not foil_conflict and (read["foil"] or (panel and evidence.get("foil")))),
+                   language=next(iter(languages), "") if not language_conflict else "")
+    if language_conflict:
+        updated["language_conflict"] = True
+    if foil_conflict:
+        updated["foil_conflict"] = True
+    if fields is None:
+        # If the panel itself yielded several incompatible values, none can seed
+        # the next close-up or reference check. Keep the known card title.
+        for key, column in (("set", "sets"), ("number", "numbers")):
+            if evidence.get("conflict"):
+                updated[column] = []
+            elif key in panel:
+                value = panel[key].upper() if key == "set" else panel[key]
+                updated[column] = list(dict.fromkeys([*read[column], value]))
+        return _pending(answer, updated, paper, require_choice=True,
+                        message="Two reads of the collector panel disagree. Check the printing on this copy.")
+    updated.update(sets=[fields["set"].upper()] if "set" in fields else [],
+                   numbers=[fields["number"]] if "number" in fields else [])
     if len(fields) == 2:
         matches = _numbered_matches(photo, name, updated, paper, registry, fields, corners)
         if matches:
@@ -121,28 +143,30 @@ def refine(photo, answer):
             return dict(answer, read=updated, proposals=[choice],
                         message=f"Matched {name}, {choice['set'].upper()} {choice['collector_number']}, "
                                 "by its collector detail and printing reference.")
-    if fields != previous:
-        # An additional observation can rule out an earlier number-only choice.
-        return dict(answer, read=updated, proposals=[dict(p, how="name") for p in answer["proposals"]],
-                    message=f"Check the printing of {name} against the collector details.")
-    return answer
+    if updated == read:
+        return answer
+    # An additional observation can rule out an earlier number-only choice.
+    message = f"Check the printing of {name} against the collector details." if fields != previous else answer["message"]
+    return _pending(answer, updated, paper, require_choice=fields != previous, message=message)
 
 
 def check_reprints(answer):
-    """Keep plausible stamped editions next to an otherwise unique footer match."""
+    """Keep stamped editions alongside the matching collector text, including other reprints."""
     confirmed = [p for p in answer["proposals"] if p["how"] in ("name and number", "art and number")]
-    if len(confirmed) != 1:
+    if not confirmed:
         return answer
-    choice = confirmed[0]
-    name, key = choice["canonical_name"], (choice["set"], choice["collector_number"])
+    name = confirmed[0]["canonical_name"]
     paper = scan_printing_review.paper_for(name)
-    if key not in paper:
+    registry = scan_set_model.catalogue()
+    matches = {(p["set"], p["collector_number"]): p for p in confirmed}
+    for p in confirmed:
+        key = p["set"], p["collector_number"]
+        if key in paper:
+            for twin in scan_printing_review.reproduced_fronts(key, paper, registry):
+                if twin not in matches:
+                    matches[twin] = scan._proposal(paper[twin], name, p["how"], answer["read"])
+    if len(matches) == len(confirmed):
         return answer
-    twins = list(scan_printing_review.reproduced_fronts(key, paper, scan_set_model.catalogue()))
-    if not twins:
-        return answer
-    options = [choice, *(scan._proposal(paper[k], name, choice["how"], answer["read"]) for k in twins)]
-    selected = {key, *twins}
-    options.extend(p for p in answer["proposals"] if (p["set"], p["collector_number"]) not in selected)
+    options = [*matches.values(), *(p for p in answer["proposals"] if (p["set"], p["collector_number"]) not in matches)]
     return dict(answer, proposals=options, message=f"A reprint of {name} can carry the same collector text. "
                                                    "Check for a reprint stamp before choosing the printing.")

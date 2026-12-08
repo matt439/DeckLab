@@ -66,19 +66,66 @@ class FooterEvidenceTests(unittest.TestCase):
     def test_second_contrast_pass_requires_observed_catalogue_letters_and_compatible_number(self):
         codes = [{"set": "dsc"}, {"set": "c20"}]
         with patch.object(footer, "_write_panel", return_value=True), \
-                patch.object(footer, "_isolated_panel", return_value=True), patch.object(footer, "_lines") as reader:
+                patch.object(footer, "_isolated_panel", return_value=True), patch.object(footer, "_lines") as reader, \
+                patch.object(scan.cards, "has_set", return_value=False):
             for first, second, expected in (
                     (["R 0253", "OSC • EN"], ["DSC • EN"], {"set": "dsc", "number": "253", "language": "en"}),
                     (["DSC • EN"], ["R 0253", "OSC • EN"], {"set": "dsc", "number": "253", "language": "en"}),
                     (["DSC ★ EN"], ["R 0253"], {"set": "dsc", "number": "253", "language": "en", "foil": True}),
                     (["R 0253", "OSC ★ EN"], ["DSC ★ EN"], {"set": "dsc", "number": "253", "language": "en"}),
-                    (["R 0253", "OSC • EN"], ["R 0254", "DSC • EN"], {}),
-                    (["C20 • EN"], ["R 0253", "DSC • EN"], {}),
-                    (["R 0253", "ABC • EN"], ["R 0253", "DSC • EN"], {})):
+                    (["R 0253", "OSC • EN"], ["R 0254", "DSC • EN"], {"conflict": True}),
+                    (["C20 • EN"], ["R 0253", "DSC • EN"], {"conflict": True}),
+                    (["R 0253", "ABC • EN"], ["R 0253", "DSC • EN"], {"conflict": True})):
                 with self.subTest(first=first, second=second):
                     reader.side_effect = [first, second]
                     self.assertEqual(footer.evidence(b"photo", codes, CORNERS, registry={}, include_marks=True),
                                      expected)
+
+    def test_a_real_set_code_outside_the_named_candidates_still_disputes_a_similar_code(self):
+        candidates = [{"set": "dom"}]
+        with patch.object(footer, "_write_panel", return_value=True), \
+                patch.object(footer, "_isolated_panel", return_value=True), patch.object(footer, "_lines") as reader, \
+                patch.object(scan.cards, "has_set", side_effect=lambda code: code in {"ddm", "dom"}):
+            for first, second in (("DOM", "DDM"), ("DDM", "DOM")):
+                with self.subTest(first=first):
+                    reader.side_effect = [[first + " • EN"], ["R 0253", second + " • EN"]]
+                    self.assertEqual(footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True),
+                                     {"conflict": True})
+
+    def test_disputed_language_and_finish_keep_agreed_printing_fields(self):
+        candidates = [{"set": "dsc"}]
+        with patch.object(footer, "_write_panel", return_value=True), \
+                patch.object(footer, "_isolated_panel", return_value=True), patch.object(footer, "_lines") as reader:
+            for passes, expected in (
+                    ([["DSC ★ EN", "DSC • FR", "R 0253"]], {"foil_conflict": True, "language_conflict": True}),
+                    ([["DSC ★ EN", "DSC EN", "R 0253"]], {"language": "en", "foil": True}),
+                    ([["DSC • FR"], ["DSC • EN", "R 0253"]], {"language_conflict": True}),
+                    ([["DSC • FR", "DSC • EN"], ["DSC • EN", "R 0253"]], {"language_conflict": True})):
+                with self.subTest(passes=passes):
+                    reader.side_effect = passes
+                    self.assertEqual(footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True),
+                                     {"set": "dsc", "number": "253", **expected})
+
+    def test_targeted_word_with_a_competing_code_is_kept_for_review(self):
+        with patch.object(footer, "_write_panel", return_value=True), patch.object(footer, "_code_line", return_value=True), \
+                patch.object(footer, "_isolated_panel") as wider, patch.object(footer, "_lines") as reader:
+            reader.side_effect = [["R 0253", "OSC • EN"], ["DOM • EN"]]
+            self.assertEqual(footer.evidence(b"photo", [{"set": "dsc"}], CORNERS, registry={}, include_marks=True),
+                             {"conflict": True})
+            wider.assert_not_called()
+
+    def test_manual_close_up_preserves_the_printing_when_language_or_finish_disagrees(self):
+        original = {"name": "Test Card", "set": "dsc", "collector_number": "253", "finishes": ["nonfoil", "foil"]}
+        previous = {"number": "253", "language": "en", "foil": True}
+        with patch.object(scan.cards, "named_printing_keys", return_value=[("dsc", "253")]), \
+                patch.object(scan.cards, "printing", side_effect=lambda code, number: original if code == "dsc" else None), \
+                patch.object(footer.scan_set_model, "catalogue", return_value={}):
+            for lines, foil in ((["DSC ★ FR"], True), (["DSC ★ EN", "DSC • FR"], False)):
+                with self.subTest(lines=lines):
+                    result = scan.propose_footer(lines, "Test Card", previous)
+                    self.assertEqual((result["read"]["language"], result["read"]["foil"]), ("", foil))
+                    self.assertTrue(result["read"]["language_conflict"])
+                    self.assertEqual(result["proposals"][0]["how"], "name and number")
 
     def test_unknown_tesseract_word_is_reread_on_its_own_line_at_native_type_size(self):
         from PIL import Image, ImageDraw
@@ -100,7 +147,8 @@ class FooterEvidenceTests(unittest.TestCase):
                 self.assertEqual(image.getextrema(), (0, 255))
             return ["DsC-EN"]
 
-        with patch.object(footer, "_write_panel", side_effect=panel), patch.object(footer, "_lines", side_effect=recognize):
+        with patch.object(footer, "_write_panel", side_effect=panel), patch.object(footer, "_lines", side_effect=recognize), \
+                patch.object(scan.cards, "has_set", return_value=False):
             self.assertEqual(footer.evidence(b"photo", [{"set": "dsc"}], CORNERS, registry={}),
                              {"set": "dsc", "number": "253"})
 

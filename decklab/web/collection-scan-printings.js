@@ -323,15 +323,23 @@ function colSectionPrintingChoices(ctx, printings, name) {
   return candidates.sort((a, b) => rank(a) - rank(b));
 }
 
+function colScanMatchesPrintedDetail(printing, key, value) {
+  const values = key === "set" ? printing.footer_codes || [printing.set] : [printing.footer_number || printing.collector_number];
+  return values.some(v => v.toLowerCase() === value.toLowerCase());
+}
+
 /** A unique edition can come from the footer or a partial footer confirmed against a printing reference. */
 function deckScanPrintingSuggestion(read, printings) {
   const exact = printings.filter(colScanStrong);
   if (!read || exact.length !== 1) return null;
-  const { name, canonical_name, set, collector_number, finishes = [] } = exact[0];
-  if (exact[0].how === COL_SCAN_REFERENCE_MATCH) {
-    // The catalogue knows about alternate printed codes and numbers. Only the field actually read goes in retry evidence.
+  const hit = exact[0], { name, canonical_name, set, collector_number, finishes = [] } = hit;
+  if (hit.how === COL_SCAN_REFERENCE_MATCH) {
     if ((read.sets?.length || 0) + (read.numbers?.length || 0) !== 1) return null;
-  } else if (!read.sets?.length || !read.numbers?.includes(collector_number)) return null;
+    const matches = read.sets?.length ? colScanMatchesPrintedDetail(hit, "set", read.sets[0])
+      : colScanMatchesPrintedDetail(hit, "number", read.numbers[0]);
+    if (!matches) return null;
+  } else if (!read.sets?.length ||
+      !read.numbers?.some(n => n === collector_number || colScanMatchesPrintedDetail(hit, "number", n))) return null;
   const finish = finishes.length === 1 ? finishes[0] : read.foil && finishes.includes("foil") ? "foil" : "";
   return {name: canonical_name || name, printing: {set, collector_number, finish}};
 }

@@ -150,6 +150,7 @@ def read_lines(lines):
     found = {"names": [], "numbers": [], "sets": [], "foil": False, "language": "",
              "year": "", "set_fragments": []}
     lines = list(_footer_lines(lines))
+    languages, finish_marks = set(), set()
     last_number = -3
     for i, line in enumerate(lines):
         number, tail = _collector_prefix(line)
@@ -166,9 +167,12 @@ def read_lines(lines):
         if has_set:
             if m[1] not in found["sets"]:
                 found["sets"].append(m[1])
-            found["language"] = found["language"] or LANGUAGES[m[2]]
+            languages.add(LANGUAGES[m[2]])
             separator = tail[m.end(1):m.start(2)].strip()
-            found["foil"] = found["foil"] or separator in _STARS
+            if separator in _STARS:
+                finish_marks.add("star")
+            elif separator in ("•", "·", "."):
+                finish_marks.add("dot")
             # Some engines read both footer rows as one line, in either order.
             if not number:
                 number, _ = _collector_prefix(tail[m.end():].lstrip())
@@ -189,6 +193,13 @@ def read_lines(lines):
                 found["set_fragments"].append(partial[1])
         if not number and not has_set and any(ch.isalpha() for ch in line) and len(line) <= 60:
             found["names"].append(line)
+    if len(languages) == 1:
+        found["language"] = languages.pop()
+    elif len(languages) > 1:
+        found["language_conflict"] = True
+    found["foil"] = finish_marks == {"star"}
+    if len(finish_marks) > 1:
+        found["foil_conflict"] = True
     return found
 
 
@@ -202,6 +213,35 @@ def _set_variants(code):
             if variant not in seen:
                 seen.append(variant)
     return seen
+
+
+def known_set_code(code, registry=None):
+    """Protect a literal catalogue code or printed alias from OCR spelling corrections."""
+    code = code.lower()
+    if registry is None:
+        from . import scan_set_model
+        registry = scan_set_model.catalogue()
+    if code in registry:
+        return True
+    try:
+        if cards.has_set(code):
+            return True
+    except cards.INDEX_ERRORS:
+        return True  # Without the index we cannot rule out a real competing edition.
+    return any(code in row.get("footer", {}).get("families", ()) for row in registry.values())
+
+
+def _disputed_footer(read):
+    if len(read["numbers"]) > 1:
+        return True
+    codes = [code.lower() for code in read["sets"]]
+    if len(codes) < 2:
+        return False
+    from . import scan_set_model
+    registry = scan_set_model.catalogue()
+    known = [code for code in codes if known_set_code(code, registry)]
+    # Two readings such as FDN and FON can still identify the same printed word.
+    return len(known) != 1 or any(known[0] not in _set_variants(code) for code in codes)
 
 
 def _finish(printing, foil):
@@ -363,8 +403,11 @@ def propose_footer(lines, name, previous):
         earlier = previous.get(key)
         if earlier and earlier not in read[field]:
             read[field].append(earlier)
-    read["foil"] = read["foil"] or previous.get("foil", False)
-    read["language"] = read["language"] or previous.get("language", "")
+    read["foil"] = not read.get("foil_conflict") and (read["foil"] or previous.get("foil", False))
+    languages = {lang for lang in (read["language"], previous.get("language")) if lang}
+    if len(languages) > 1:
+        read["language_conflict"] = True
+    read["language"] = languages.pop() if len(languages) == 1 and not read.get("language_conflict") else ""
     sets, numbers = read["sets"], read["numbers"]
     proposals = []
     if not observed:
@@ -445,7 +488,10 @@ def propose(lines):
                 break
     confirmed, numbered, seen = [], [], set()
     for code in read["sets"]:
-        for variant in _set_variants(code):
+        variants = _set_variants(code)
+        if len(variants) > 1 and known_set_code(code):
+            variants = variants[:1]
+        for variant in variants:
             matches_name = False
             for number in read["numbers"]:
                 printing = cards.printing(variant, number)
@@ -476,6 +522,10 @@ def propose(lines):
         rest = [p for p in others if p["collector_number"] not in read["numbers"]]
         numbered += [_proposal(p, name, "name", read) for p in rest[:MAX_NAME_ONLY]]
     proposals = _list_reprints(preferred + numbered, read, name if name_exact else None)
+    if _disputed_footer(read):
+        for proposal in proposals:
+            if proposal["how"] == "name and number":
+                proposal["how"] = "name"
     return {"read": dict(read, name=name, name_exact=name_exact, name_direct=name_direct),
             "proposals": proposals, "message": _message(read, name, proposals)}
 
