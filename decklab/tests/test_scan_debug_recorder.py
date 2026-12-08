@@ -89,7 +89,7 @@ class ScanDebugRecorderTests(unittest.TestCase):
           const seen = {width:2, height:2, luma:new Uint8Array(4), corners:[[0,0],[1,0],[1,1],[0,1]]};
           const sample = (photo, corners) => {
             now += 1500;
-            debug.sample({background:false, state:'manual'}, () => photo, {...seen, corners});
+            debug.sample({background:false, state:'manual'}, () => 'data:image/jpeg;base64,' + photo, {...seen, corners});
           };
           sample('seen', seen.corners);
           for (let i=0; i<5; i++) sample('empty'+i, null);
@@ -97,4 +97,36 @@ class ScanDebugRecorderTests(unittest.TestCase):
           assert.equal(stats().samples.length,3);
           assert(stats().samples.some(frame => frame.photo === 'seen' && frame.outline_input.corners));
           assert.equal(stats().samples.at(-1).photo,'empty4');
+        """)
+
+    def test_keyboard_focus_follows_explicit_recorder_actions(self):
+        self.run_js("""
+          const record = button(debug.element, 'Record next scan'), stop = button(debug.element, 'Stop recording'),
+            download = button(debug.element, 'Download scan recording'), discard = button(debug.element, 'Discard recording');
+          record.focus(); record.click(); assert.equal(document.activeElement, stop);
+          stop.click(); assert.equal(document.activeElement, download);
+          discard.focus(); discard.click(); assert.equal(document.activeElement, record);
+          record.click(); discard.focus(); discard.click(); assert.equal(document.activeElement, record);
+          record.click(); main.focus(); debug.capture('Live card 1'); debug.outcome('Live card 1', {});
+          assert.equal(document.activeElement, main); debug.discard(); assert.equal(document.activeElement, main);
+        """)
+
+    def test_guide_jpeg_failure_preserves_detector_pixels_and_the_last_usable_photo(self):
+        self.run_js("""
+          start();
+          const outline = {width:3, height:3, luma:new Uint8Array(9), corners:null};
+          debug.sample({background:true}, () => 'data:image/jpeg;base64,QUJD');
+          const failures = [() => { throw Error('snapshot lost'); }, () => 'data:,',
+            () => 'data:image/jpeg;base64,' + 'A'.repeat(192 * 1024 + 1)];
+          for (let i=0; i<failures.length; i++) {
+            now += 1500;
+            outline.luma[0] = i+1;
+            debug.sample({background:false}, failures[i], outline);
+          }
+          click('Stop recording'); save();
+          const {samples, events} = stats();
+          assert.equal(samples.length, 3);
+          same(samples.map(sample => sample.photo || null), ['QUJD',null,null]);
+          same(samples.slice(1).map(s => atob(s.outline_input.luma).charCodeAt(0)), [2,3]);
+          assert.equal(events.filter(e => e.type === 'sample-unavailable').length, 3);
         """)

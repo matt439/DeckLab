@@ -503,6 +503,10 @@ class ScanApiTests(tce.CollectionEditTestCase):
         typo = ["Llanowar Elves", "0227 C", "FON • EN"]
         with mock.patch.object(cs.cards, "has_set", return_value=True), mock.patch.object(cs, "OCR", side_effect=[typo, ELVES]):
             self.assertTrue(self.scan(audit=True, alternate_photo=ALTERNATE)["frame_conflict"])
+        # The installed set registry can know a release before the local card index contains it.
+        with mock.patch.object(cs.scan_set_model, "catalogue", return_value={"fon": {}}), mock.patch.object(
+                cs, "OCR", side_effect=[typo, ELVES]):
+            self.assertTrue(self.scan(audit=True, alternate_photo=ALTERNATE)["frame_conflict"])
         # A shared physical footer such as a List reprint can resolve to two paper editions.
         answer = scan.propose(ELVES)
         answer["proposals"].append(dict(answer["proposals"][0], set="plst", collector_number="FDN-227"))

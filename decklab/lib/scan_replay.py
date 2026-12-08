@@ -28,8 +28,21 @@ def load_recording(path):
     return data
 
 
+def _sample_index(samples):
+    # Manual mode has no calibrated background. A retained outline can be the
+    # last evidence of the card after the collector has removed it.
+    def priority(index):
+        frame = samples[index - 1]
+        occupied = frame.get("background") is not True
+        outline = frame.get("outline_input")
+        corners = outline.get("corners") if isinstance(outline, dict) else frame.get("outline")
+        return occupied, occupied and bool(corners), index
+
+    return max((i for i, frame in enumerate(samples, 1) if frame.get("photo")), key=priority, default=None)
+
+
 def replay(recording, sample=None):
-    """Default to the submitted capture or the newest occupied guide sample when possible."""
+    """Default to the submitted capture or a guide sample showing the card when possible."""
     captures = recording.get("captures", [])
     capture = next((c for c in captures if c.get("photo")), None)
     observation = capture or (captures[0] if captures else {})
@@ -40,12 +53,12 @@ def replay(recording, sample=None):
     samples = recording.get("samples", [])
     if sample is not None and not 1 <= sample <= len(samples):
         raise ValueError(f"Sample {sample} is outside the recorded range ({len(samples)} samples).")
+    if sample is not None and not samples[sample - 1].get("photo"):
+        raise ValueError(f"Sample {sample} has no guide photo for recognition.")
     if capture is not None and sample is None:
         item = capture
         report["input"] = {"kind": "submitted capture", "source": item.get("source", "")}
-    elif samples:
-        index = sample or next((i for i in range(len(samples), 0, -1)
-                                if samples[i - 1].get("background") is not True), len(samples))
+    elif (index := sample or _sample_index(samples)) is not None:
         item = samples[index - 1]
         report["input"] = {"kind": "lower-resolution camera guide sample", "sample": index, "ms": item.get("ms")}
         report["events"] = recording.get("events", [])
@@ -59,10 +72,13 @@ def replay(recording, sample=None):
     footer = collection_scan._footer_context(item["footer"]) if "footer" in item else None
     if alternate and footer:
         raise ValueError("A collector close-up can contain only one photo.")
-    cards.info()  # The same local card index the web route requires before OCR.
+    try:
+        cards.info()  # The same local card index the web route requires before OCR.
+    except cards.INDEX_ERRORS as error:
+        raise ValueError("Could not load the card index. Run python -m decklab.lib.cards update.") from error
     report["engine"] = scan.engine_status()
     started = time.monotonic()
-    report["replay"] = collection_scan.recognize_capture(primary, alternate, footer)
+    report["replay"] = collection_scan.describe_capture(collection_scan.recognize_capture(primary, alternate, footer))
     report["replay_ms"] = round((time.monotonic() - started) * 1000)
     return report
 

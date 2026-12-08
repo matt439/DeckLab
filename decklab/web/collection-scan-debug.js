@@ -4,7 +4,14 @@
 function colScanDebug({current = () => true, onStart, onChange} = {}) {
   const info = el("p", {class: "sub", text: "Record one attempt to diagnose a missed scan or misplaced outline. The file includes pictures inside the guide, small grayscale images extending just outside it, camera decisions and the result. Download it here to share it."});
   const status = el("p", {class: "sub", role: "status", "aria-atomic": "true", hidden: true});
-  const control = (label, onclick, hidden = true) => el("button", {type: "button", class: "btn", text: label, onclick, hidden});
+  const control = (label, action, hidden = true) => el("button", {type: "button", class: "btn", text: label, hidden,
+    onclick({currentTarget: button}) {
+      const focused = document.activeElement === button;
+      action();
+      // Camera startup and the phone settings panel may already have moved focus.
+      if (focused && button.hidden && current() && (document.activeElement === button || document.activeElement === document.body))
+        [record, end, save].find(next => !next.hidden)?.focus({preventScroll: true});
+    }});
   const record = control("Record next scan", begin, false);
   const end = control("Stop recording", () => stop("manual"));
   const save = control("Download scan recording", download);
@@ -73,25 +80,37 @@ function colScanDebug({current = () => true, onStart, onChange} = {}) {
     if (ms - lastSample < 1500 && details.state !== "capture" &&
         !(outlineInput && !sampledSearch) && !(outlineInput?.corners && !sampledCorners)) return;
     lastSample = ms;
-    sampledSearch ||= Boolean(outlineInput);
-    sampledCorners ||= Boolean(outlineInput?.corners);
     // Retain the latest views of the presented card if it is taken out again.
     let replace = samples.findIndex(frame => frame.background);
     if (samples.length === 3 && replace < 0 && details.background) return;
     // Manual capture has no calibrated background. Keep at least one frame
     // showing the reported outline if the collector moves the card away.
     if (replace < 0 && !outlineInput?.corners) replace = samples.findIndex(frame => !frame.outline_input?.corners);
+    const entry = {...details, ms};
     try {
-      const photo = makePhoto()?.replace(/^data:image\/jpeg;base64,/, "");
-      if (!photo || photo.length > 192 * 1024) return;
-      if (samples.length === 3) samples.splice(Math.max(0, replace), 1);
-      const entry = {...details, ms, photo};
-      if (outlineInput) entry.outline_input = {...outlineInput, luma: btoa(String.fromCharCode(...outlineInput.luma))};
-      samples.push(entry);
-    } catch (_) {
-      // Some browsers drop a preview frame while switching cameras. The scan continues.
+      const url = makePhoto(), prefix = "data:image/jpeg;base64,";
+      if (url?.startsWith(prefix) && url.length > prefix.length && url.length <= prefix.length + 192 * 1024)
+        entry.photo = url.slice(prefix.length);
+    } catch (_) { /* A camera switch can interrupt the JPEG snapshot. */ }
+    if (!entry.photo) {
       event("sample-unavailable");
+      if (!outlineInput) return;
+      // Keep a usable recognition input alongside grayscale-only detector samples.
+      if (samples.length === 3 && samples.filter(frame => frame.photo).length === 1 && samples[Math.max(0, replace)].photo)
+        replace = samples.findIndex(frame => !frame.photo);
     }
+    if (outlineInput) {
+      try {
+        entry.outline_input = {...outlineInput, luma: btoa(String.fromCharCode(...outlineInput.luma))};
+        sampledSearch = true;
+        sampledCorners ||= Boolean(outlineInput.corners);
+      } catch (_) {
+        event("outline-sample-unavailable");
+        if (!entry.photo) return;
+      }
+    }
+    if (samples.length === 3) samples.splice(Math.max(0, replace), 1);
+    samples.push(entry);
   }
 
   function capture(source, details = {}) {

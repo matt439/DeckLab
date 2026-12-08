@@ -1,7 +1,7 @@
 """Captured bytes reach the same recognition code as the web scanner without opening a collection."""
 
 import json
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from unittest import mock
 
@@ -37,7 +37,9 @@ class ScanReplayTests(tce.CollectionEditTestCase):
         self.assertEqual(result["replay"]["read"], web["read"])
         first, = result["replay"]["proposals"]
         self.assertEqual(first["collector_number"], web["proposals"][0]["collector_number"])
+        self.assertEqual(first["finishes"], web["proposals"][0]["finishes"])
         self.assertNotIn("owned", first)
+        self.assertNotIn("img_small", first)
         self.assertNotIn(frames.PHOTO, output.getvalue())
         self.assertEqual(self.writes, [])
 
@@ -55,6 +57,25 @@ class ScanReplayTests(tce.CollectionEditTestCase):
         self.assertEqual(scan_replay.replay(self.recording, 1)["input"]["ms"], 10)
         with self.assertRaisesRegex(ValueError, "outside the recorded range"):
             scan_replay.replay(self.recording, 0)
+
+    def test_manual_replay_uses_a_photo_showing_the_card_even_after_it_was_removed(self):
+        outlined = {"corners": [[2, 2], [10, 2], [10, 14], [2, 14]]}
+        self.recording["samples"] = [{"ms": 1, "background": False, "photo": frames.PHOTO, "outline_input": outlined},
+                                     {"ms": 2, "background": False, "photo": frames.ALTERNATE},
+                                     {"ms": 3, "background": False, "outline_input": outlined}]
+        self.assertEqual(scan_replay.replay(self.recording)["input"]["sample"], 1)
+        self.assertEqual(scan_replay.replay(self.recording, 2)["input"]["sample"], 2)
+        with self.assertRaisesRegex(ValueError, "Sample 3 has no guide photo"):
+            scan_replay.replay(self.recording, 3)
+        self.recording["samples"] = self.recording["samples"][2:]
+        self.assertIsNone(scan_replay.replay(self.recording)["input"])
+
+    def test_truncated_card_index_reports_how_to_restore_recognition(self):
+        self.recording["captures"] = [{"photo": frames.PHOTO}]
+        self.path.write_text(json.dumps(self.recording), encoding="utf-8")
+        with mock.patch.object(scan_replay.cards, "info", side_effect=EOFError), redirect_stderr(StringIO()) as err:
+            self.assertEqual(scan_replay.main([str(self.path)]), 1)
+        self.assertIn("python -m decklab.lib.cards update", err.getvalue())
 
     def test_timeline_survives_when_neither_camera_nor_ocr_received_an_image(self):
         self.recording["events"] = [{"ms": 420, "message": "No fresh frame"}]

@@ -23,7 +23,11 @@ async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = 
   }
   const seq = ++ctx.seq;
   const read = {current, controller: new AbortController(), previous};
-  const debug = source && !previous && ctx.live?.debug?.source === source ? ctx.live.debug : null;
+  // A collector can discard one recording and start another while this read is queued or retrying.
+  const recording = () => {
+    const debug = ctx.live?.debug;
+    return source && !previous && debug?.active && debug.source === source ? debug : null;
+  };
   let stage = "image";
   ctx.captureRead = read;
   ctx.lookingUpName = false;
@@ -38,19 +42,19 @@ async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = 
     photo = await photoBytes();
     if (!current() || !colScanHere(ctx, seq)) return "failed";
     stage = "request";
-    debug?.event("request", {source, alternate: Boolean(alternate)});
+    recording()?.event("request", {source, alternate: Boolean(alternate)});
     const answer = await colScanReadRequest({space: ctx.space, photo,
       ...(alternate ? {alternate_photo: alternate} : {}), ...(ctx.audit ? {audit: true} : {})},
     {retryBusy: Boolean(previous || ctx.live?.active), signal: read.controller.signal, current: () => current() && colScanHere(ctx, seq),
-      onRetry: details => debug?.event("request-retry", {source, ...details})});
+      onRetry: details => recording()?.event("request-retry", {source, ...details})});
     if (!current() || !colScanHere(ctx, seq)) return "failed";
     stage = "response";
-    if (debug?.active) debug.recognition(source, colScanDebugRecognition(answer));
     if (answer?.ok !== true || answer.space !== ctx.space || !Array.isArray(answer.proposals)
         || answer.proposals.some(p => !p?.name || !p.set || !p.collector_number)
         || (answer.selected_frame != null && !(answer.selected_frame === "primary" || (alternate && answer.selected_frame === "alternate")))) {
       throw new Error("The card could not be confirmed for this collection. Scan it again.");
     }
+    recording()?.recognition(source, colScanDebugRecognition(answer));
     if (previous && answer.unread) throw Error(answer.message || "Photo recognition is unavailable.");
     const selectedPhoto = answer.selected_frame === "alternate" ? alternate : photo;
     if (ctx.live?.active && !previous) ctx.lastLiveSettled = source;
@@ -58,12 +62,16 @@ async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = 
     const result = drawScanResult(ctx, answer, source || (ctx.audit ? singlePhoto : ""), previous, read.forgetPhoto ? null : selectedPhoto);
     const feedback = colScanReadFeedback(ctx, answer, result, source || singlePhoto);
     ctx.feedback.result(feedback.status, feedback.label, source || singlePhoto, ctx.last, feedback.printing);
-    debug?.outcome(source, {status: feedback.status, result, label: feedback.label});
+    recording()?.outcome(source, {status: feedback.status, result, label: feedback.label});
     return result;
   } catch (error) {
     if (current() && colScanHere(ctx, seq)) {
-      const file = /\b([a-z0-9-]+\.js:\d+:\d+)\b/i.exec(error?.stack || "")?.[1];
-      debug?.error(source, {stage, name: error?.name, message: error?.message, status: error?.status, file});
+      const debug = recording();
+      if (debug) {
+        const match = /\b([a-z0-9-]+\.js)(?:\?v=[\w.-]+)?(:\d+:\d+)\b/i.exec(error?.stack || "");
+        const file = match ? match[1] + match[2] : undefined;
+        debug.error(source, {stage, name: error?.name, message: error?.message, status: error?.status, file});
+      }
       colScanSay(ctx, "crit", error.message);
       if (previous) {
         previous.message = error.message;

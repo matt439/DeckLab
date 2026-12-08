@@ -286,7 +286,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   }
   let instruction = "";
   function say(words = instruction, state = (words === instruction ? status.dataset.state : "")) {
-    if (debug?.active && (words !== instruction || state !== status.dataset.state)) debug.event("instruction", {words, state});
+    if (debug?.active && !debug.source && (words !== instruction || state !== status.dataset.state))
+      debug.event("instruction", {words, state});
     instruction = words;
     if (status.dataset.state !== state) status.dataset.state = state || "";
     const count = run?.queue.length || 0;
@@ -417,7 +418,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       clearOutline(session);
       session.w = w; session.h = h;
       session.crop = footer ? colScanFooterCrop(w, h) : colScanLiveCrop(w, h, sideways);
-      if (debug?.active) debug.event("camera-geometry", cameraInfo(session));
+      if (debug?.active && !debug.source) debug.event("camera-geometry", cameraInfo(session));
       placement.textContent = footer ? "Bring the bottom of the card close enough to fill the guide. Keep the text left to right and move back slightly if it blurs."
         : sideways ? "Fill the guide with the top of the card pointing left."
         : "Fill the guide with the card upright.";
@@ -768,7 +769,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         || performance.now() - run.lastCapture < 350 || performance.now() - run.lastFrameAt > 1200) return;
     try {
       colLiveKeepStill(run.still, video, geometry(run));
-      run.second = null;
+      run.best = run.second = null;
       if (run.detector?.empty) {
         interruptDetector(run, "latch"); run.signalReady = true; run.detectionState = "clear";
       }

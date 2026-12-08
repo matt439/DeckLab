@@ -60,7 +60,9 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           apiWrite = async (path, body) => {
             assert.equal(path, '/api/collection/scan');
             requests.push(body);
-            throw new ApiError(413, 'The submitted photo exceeded the request limit.');
+            const error = new ApiError(413, 'The submitted photo exceeded the request limit.');
+            error.stack = 'apiWrite@https://decklab.example.com/api.js?v=7250cf5a:30:19';
+            throw error;
           };
           await start(ctx);
           await frames(card, 6); await frames(mat, 6);
@@ -76,6 +78,8 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           assert.equal(read.photo, requests[1].photo);
           assert.equal(read.error.stage, 'request');
           assert.equal(read.error.status, 413);
+          assert.equal(read.error.file, 'api.js:30:19');
+          assert(!JSON.stringify(read).includes('decklab.example.com'));
           assert.match(read.error.message, /request limit/);
           assert.equal(ctx.pending.length, 0);
           assert.equal(requests.length, 2, 'Recording must not issue its own recognition request');
@@ -104,6 +108,63 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           assert.equal(saved.length, 1);
           const action = button(ctx.sheet.body, 'Download scan recording');
           assert(!action || action.disabled || action.hidden);
+          ctx.sheet.close();
+        """)
+
+    def test_replacement_recording_excludes_the_previous_retry_and_next_queued_card(self):
+        self.run_js(r"""
+          const ctx = open();
+          let rejectFirst, retryFirst, calls = 0;
+          const schedule = globalThis.setTimeout;
+          globalThis.setTimeout = (fn, ms) => {
+            if (ms !== 350) return schedule(fn, ms);
+            retryFirst = fn;
+            return -1;
+          };
+          apiWrite = async () => ++calls === 1 ? new Promise((_, reject) => { rejectFirst = reject; }) : ELVES;
+          await start(ctx); beginRecording(ctx); await frames(card, 5);
+          assert.equal(ctx.live.debug.source, 'Live card 1');
+          settings(ctx); clickText(ctx.live.element, 'Discard recording');
+          clickText(ctx.live.element, 'Record next scan');
+          await frames(mat, 6); await frames(card, 5);
+          assert.equal(ctx.live.debug.source, 'Live card 2');
+          await frames(mat, 6); await frames(card, 5);
+          rejectFirst(new ApiError(429, 'Scanner busy')); await flush();
+          retryFirst(); await flush();
+          settings(ctx);
+          const recording = download(ctx);
+          same(recording.events.filter(e => e.type.startsWith('request')).map(e => [e.type, e.source]),
+            [['request', 'Live card 2']]);
+          assert(!JSON.stringify(recording).includes('Live card 3'));
+          assert.equal(recording.captures[0].source, 'Live card 2');
+          assert(recording.captures[0].outcome);
+          ctx.sheet.close();
+        """)
+
+    def test_rejected_response_is_excluded_from_the_recording(self):
+        self.run_js(r"""
+          const ctx = open();
+          apiWrite = async () => ({...ELVES, space:'user2', lines:['Unrelated OCR text']});
+          await start(ctx); beginRecording(ctx); await frames(card, 6);
+          settings(ctx);
+          const recording = download(ctx);
+          assert.equal(recording.captures[0].error.stage, 'response');
+          assert(!recording.captures[0].recognition);
+          assert(!JSON.stringify(recording).includes('Unrelated OCR text'));
+          ctx.sheet.close();
+        """)
+
+    def test_manual_shutter_during_stabilization_does_not_claim_an_auto_quality_score(self):
+        self.run_js(r"""
+          const ctx = open();
+          apiWrite = async () => ELVES;
+          await start(ctx); beginRecording(ctx); await frames(card, 1);
+          assert.match(ctx.live.element.querySelector('.col-scan-live-status').textContent, /Hold still/);
+          clickText(ctx.live.element, 'Capture card'); await flush();
+          settings(ctx);
+          const [capture] = download(ctx).captures;
+          assert.equal(capture.method, 'manual'); assert(capture.photo);
+          assert.equal(capture.primaryQuality, undefined); assert.equal(capture.alternateQuality, undefined);
           ctx.sheet.close();
         """)
 

@@ -1,6 +1,7 @@
 """Run the local detector replay against the motion rows the camera records."""
 import base64
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -93,6 +94,26 @@ class ScanDetectorReplayTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("4/4 recorded states matched", result.stdout)
         self.assertIn("Waiting for empty-guide calibration: 1", result.stdout)
+
+    def test_white_card_border_keeps_its_edge_over_a_dark_cast_shadow(self):
+        width, height = 100, 140
+        pixels = bytearray([120]) * (width * height)
+        # Simulate a 71 x 99 card raised above the mat, with a shadow offset by five pixels.
+        for left, top, right, bottom, gray in [(20, 25, 91, 124, 60), (15, 20, 86, 119, 235),
+                                                (19, 24, 82, 115, 90)]:
+            for y in range(top, bottom):
+                pixels[y * width + left:y * width + right] = bytes([gray]) * (right - left)
+        corners = [(15, 20), (85, 20), (85, 118), (15, 118)]
+        observed = {"width": width, "height": height, "luma": base64.b64encode(pixels).decode("ascii"),
+                    "corners": corners}
+        result = self.run_replay({"format": "decklab-scan-debug", "version": 1,
+                                  "samples": [{"outline_input": observed}]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        points = re.findall(r"\(([\d.]+), ([\d.]+)\)", result.stdout.rsplit("replayed ", 1)[1])
+        self.assertEqual(len(points), 4)
+        for (x, y), (expected_x, expected_y) in zip(points, corners):
+            self.assertAlmostEqual(float(x), expected_x, delta=2)
+            self.assertAlmostEqual(float(y), expected_y, delta=2)
 
     def test_unsupported_input_does_not_pass_as_a_detector_result(self):
         no_capture = self.replay([])

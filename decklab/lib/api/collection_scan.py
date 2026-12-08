@@ -239,19 +239,29 @@ def _owned_counts(space):
 
 
 def _proposals(found, space, *, count_owned=True):
-    """scan.propose's proposals with each printing's finishes, small picture and available owned counts."""
+    """Add catalogue finishes. A web response also carries its pictures and available owned counts."""
     if not found:
         return []
-    owned = _owned_counts(space) if count_owned else None
+    owned = _owned_counts(space) if space is not None and count_owned else None
     out = []
     for p in found:
         printing = cards.printing(p["set"], p["collector_number"]) or {}
         finishes = [f for f in printing.get("finishes") or [] if f in rules.FINISHES]
-        key = (p["set"], p["collector_number"], p["finish"])
-        out.append({**p, "finishes": finishes or [f for f in (p["finish"],) if f], "img_small": image_url(p["set"], p["collector_number"], "small")
-                    if printing.get("image_small") else None,
-                    "owned": owned.get(key, 0) if owned is not None else None})
+        row = {**p, "finishes": finishes or [f for f in (p["finish"],) if f]}
+        if space is not None:
+            key = (p["set"], p["collector_number"], p["finish"])
+            row["img_small"] = image_url(p["set"], p["collector_number"], "small") if printing.get("image_small") else None
+            row["owned"] = owned.get(key, 0) if owned is not None else None
+        out.append(row)
     return out
+
+
+def describe_capture(answer, space=None, *, count_owned=False):
+    """Include the printing choices the phone uses to resolve the observed finish."""
+    result = dict(answer, proposals=_proposals(answer["proposals"], space, count_owned=count_owned))
+    if "unmarked_choices" in answer:
+        result["unmarked_choices"] = _proposals(answer["unmarked_choices"], space, count_owned=False)
+    return result
 
 
 def _unmarked_review(answer, photo):
@@ -317,7 +327,4 @@ def scan_photo(body):
         raise ApiError(500, f"The photo couldn't be read on the PC: {_public(e)}") from None
     finally:
         _scan_lock.release()
-    if "unmarked_choices" in answer:
-        answer["unmarked_choices"] = _proposals(answer["unmarked_choices"], space, count_owned=False)
-    answer["proposals"] = _proposals(answer["proposals"], space, count_owned=not audit)
-    return {"ok": True, "space": space, **answer}
+    return {"ok": True, "space": space, **describe_capture(answer, space, count_owned=not audit)}

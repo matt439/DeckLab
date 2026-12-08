@@ -2,7 +2,7 @@
 
 ## Follow the physical card border in the live camera (2026-12-08)
 
-The purple outline could stop at the bottom of the printed rules box and leave the collector text outside it. The camera now checks for the outside edge of the dark rim before drawing the outline. Recognition continues to receive the full rectangular guide. A scan recording can replay the outline on the exact grayscale image the phone searched. [Recording and replay](README.md#record-a-missed-live-scan) · [Camera frame evaluation](design/scanning-spike.md#compare-cards-per-hour)
+The purple outline could stop at the bottom of the printed rules box and leave the collector text outside it. The camera now checks for the outside edge of the dark rim before drawing the outline. On white-bordered cards it checks for the light border so a cast shadow does not extend the outline. Recognition continues to receive the full rectangular guide. A scan recording can replay the outline on the exact grayscale image the phone searched. [Recording and replay](README.md#record-a-missed-live-scan) · [Camera frame evaluation](design/scanning-spike.md#compare-cards-per-hour)
 
 ## Replay a missed live scan (2026-12-08)
 

@@ -93,10 +93,12 @@ function colOutlineOuterEdges(luma, width, height, corners) {
     const length = Math.hypot(dx, dy), nx = dy / length, ny = -dx / length;
     const limit = Math.ceil(cardWidth * (side === 2 ? .12 : .075));
     const strips = [];
+    let lightBorder = 0;
     for (let i = 0; i < 20; i++) {
       const t = .08 + .84 * (i + .5) / 20, sx = x + t * dx, sy = y + t * dy;
       const at = d => pixel(sx + d * nx, sy + d * ny);
       const inner = at(-1.5), rim = at(1.5);
+      if (inner > 175 && inner - rim > 24 && inner - at(-cardWidth * .1) > 24) lightBorder++;
       if (rim < 142 && inner - rim > 24) {
         const values = [];
         for (let d = 0; d <= limit + 3; d++) values.push(at(d));
@@ -131,8 +133,13 @@ function colOutlineOuterEdges(luma, width, height, corners) {
       }
     }
     const start = offset - tilt/2, end = offset + tilt/2;
-    return {x: x + start*nx, y: y + start*ny, dx: dx + (end-start)*nx, dy: dy + (end-start)*ny};
+    return {x: x + start*nx, y: y + start*ny, dx: dx + (end-start)*nx, dy: dy + (end-start)*ny,
+      lightBorder: lightBorder >= 14, offset};
   });
+  // A white-bordered card can cast a dark shadow on just one or two sides.
+  // The bright band around the print continues along the unshadowed edges.
+  const lightSides = sides.filter(side => side.lightBorder);
+  if (lightSides.length >= 3 && lightSides.filter(side => !side.offset).length >= 2) return corners;
   return sides.map((b, i) => {
     const a = sides[(i + 3) % 4];
     const t = ((b.x-a.x)*b.dy - (b.y-a.y)*b.dx) / (a.dx*b.dy - a.dy*b.dx);

@@ -2,7 +2,7 @@
 
 from itertools import zip_longest
 
-from . import cards, scan
+from . import cards, scan, scan_set_model
 
 
 def _editions(answer):
@@ -67,7 +67,7 @@ def _literal_frame(primary, alternate):
     other = codes[1] if code == codes[0] else codes[0]
     # A different real set is conflicting evidence, even when this catalogue
     # lacks its copy. Only forgive a known OCR substitution into an unknown code.
-    if cards.has_set(other) or code not in scan._set_variants(other):
+    if code not in scan._set_variants(other) or cards.has_set(other) or other in scan_set_model.catalogue():
         return None
     return primary if code == codes[0] else alternate
 
