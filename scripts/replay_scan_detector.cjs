@@ -6,18 +6,26 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const detectorPath = path.join(__dirname, "../decklab/web/collection-scan-live.js");
-const {Detector, pixels} = vm.runInNewContext(
-  fs.readFileSync(detectorPath, "utf8") + "\n({Detector: ColScanLiveDetector, pixels: COL_LIVE_WIDTH * COL_LIVE_HEIGHT})",
-  {}, {filename: detectorPath});
-const outlinePath = path.join(__dirname, "../decklab/web/collection-scan-outline.js");
-const findOutline = vm.runInNewContext(fs.readFileSync(outlinePath, "utf8") + "\ncolOutlineCorners",
-  {}, {filename: outlinePath});
+const camera = vm.createContext({});
+for (const file of ["collection-scan-outline.js", "collection-scan-live.js"]) {
+  const filename = path.join(__dirname, "../decklab/web", file);
+  vm.runInContext(fs.readFileSync(filename, "utf8"), camera, {filename});
+}
+const {Detector, pixels, findOutline} = vm.runInContext(
+  "({Detector: ColScanLiveDetector, pixels: COL_LIVE_WIDTH * COL_LIVE_HEIGHT, findOutline: colOutlineCorners})", camera);
 const states = ["calibrate", "waiting", "steady", "capture", "clear"];
 
-function gray(value, size = pixels) {
+function corners(value) {
+  if (value == null) return value;
+  if (!(Array.isArray(value) && value.length === 4 && value.every(point =>
+      Array.isArray(point) && point.length === 2 && point.every(Number.isFinite))))
+    throw Error("Invalid recorded outline corners.");
+  return value;
+}
+
+function gray(value, size = pixels, kind = "motion") {
   if (typeof value !== "string" || value.length !== Math.ceil(size / 3) * 4)
-    throw Error(size === pixels ? "Expected a full grayscale motion sample." : "Expected a full grayscale outline sample.");
+    throw Error(`Expected a full grayscale ${kind} sample.`);
   const bytes = Buffer.from(value, "base64");
   if (bytes.length !== size || bytes.toString("base64") !== value)
     throw Error("Invalid grayscale sample encoding.");
@@ -30,14 +38,14 @@ function replayOutlines(recording) {
   const report = [];
   for (const [index, sample] of samples.entries()) {
     if (!sample?.outline_input) continue; // Earlier recordings only have the displayed polygon.
-    const {width, height, luma, corners} = sample.outline_input;
+    const {width, height, luma} = sample.outline_input;
     if (![width, height].every(n => Number.isSafeInteger(n) && n >= 3 && n <= 256))
       throw Error("Invalid outline sample dimensions.");
-    if (corners !== null && !(Array.isArray(corners) && corners.length === 4 && corners.every(p =>
-      Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)))) throw Error("Invalid recorded outline corners.");
-    const replayed = findOutline(gray(luma, width * height), width, height) || null;
+    if (sample.outline_input.corners === undefined) throw Error("Missing recorded outline corners.");
+    const recorded = corners(sample.outline_input.corners);
+    const replayed = findOutline(gray(luma, width * height, "outline"), width, height) || null;
     const describe = quad => quad ? quad.map(([x, y]) => `(${x.toFixed(1)}, ${y.toFixed(1)})`).join(" ") : "none";
-    report.push(`Outline sample ${index + 1} (${width} × ${height} pixels): recorded ${describe(corners)}; replayed ${describe(replayed)}.`);
+    report.push(`Outline sample ${index + 1} (${width} × ${height} pixels): recorded ${describe(recorded)}; replayed ${describe(replayed)}.`);
   }
   return report;
 }
@@ -53,8 +61,20 @@ function restore(row) {
   if (row.action === "snapshot") {
     detector.latched = row.latched === true;
     if (row.clearAge != null) detector.clearSince = row.ms - elapsed(row.clearAge);
+    if (row.surfaceAge != null) {
+      if (!Number.isSafeInteger(row.surfaceSamples) || row.surfaceSamples < 1 ||
+          !Number.isSafeInteger(row.surfaceOutlines) || row.surfaceOutlines < 0 || row.surfaceOutlines > row.surfaceSamples)
+        throw Error("Invalid handheld removal sample count.");
+      detector.surfaceSince = row.ms - elapsed(row.surfaceAge);
+      detector.surfaceSamples = row.surfaceSamples;
+      detector.surfaceOutlines = row.surfaceOutlines;
+    }
+    if (row.clearedScene != null) detector.clearedScene = gray(row.clearedScene, 35, "scene");
+    if (row.capturedScene != null) detector.capturedScene = gray(row.capturedScene, 35, "scene");
     if (row.anchor != null) {
       detector.anchor = gray(row.anchor);
+      detector.anchorGuideCorners = corners(row.anchorGuideCorners);
+      detector.outlineSettling = row.outlineSettling === true;
       detector.stableSince = row.ms - elapsed(row.stableAge);
       if (!Number.isSafeInteger(row.samples) || row.samples < 1) throw Error("Invalid stabilization sample count.");
       detector.samples = row.samples;
@@ -82,7 +102,7 @@ function replay(recording) {
         if (detector) { detector.interrupt(); interrupts++; }
         break;
       case "latch":
-        if (detector) { detector.latched = true; detector.interrupt(); }
+        detector?.latch(row.capturedScene == null ? null : gray(row.capturedScene, 35, "scene"));
         break;
       case "frame": {
         if (!detector) throw Error("A motion frame precedes its detector's reset or snapshot.");
@@ -91,7 +111,7 @@ function replay(recording) {
         if (ms < previousFrame) throw Error("Motion frame timestamps must be in order.");
         previousFrame = ms;
         const wasLatched = detector.latched, anchor = detector.anchor;
-        const state = detector.advance(gray(row.luma), ms);
+        const state = detector.advance(gray(row.luma), ms, corners(row.guideCorners));
         frames++; counts[state]++;
         if (state === "capture") captureTimes.push(ms);
         if (state === "steady" && anchor && detector.samples === 1) stabilityRestarts++;

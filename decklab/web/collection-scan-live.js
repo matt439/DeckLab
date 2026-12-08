@@ -55,52 +55,201 @@ function colLivePlainFrame(frame) {
   return true;
 }
 
+/** Average the 40×56 guide into 5×7 tiles. Fine print can move a pixel in a
+ * handheld shot even when the card itself stays in the same position. */
+function colLiveTiles(frame) {
+  const tiles = new Uint8Array(35);
+  for (let i = 0; i < tiles.length; i++) {
+    const start = (i % 5) * 8 + Math.floor(i / 5) * 8 * COL_LIVE_WIDTH;
+    let sum = 0;
+    for (let y = 0; y < 8; y++) {
+      const row = start + y * COL_LIVE_WIDTH;
+      for (let x = 0; x < 8; x++) sum += frame[row + x];
+    }
+    tiles[i] = Math.round(sum / 64);
+  }
+  return tiles;
+}
+
+/** Defocus and exposure can erase edges while preserving the broad arrangement
+ * of light and dark. Require a change in both appearance and spatial pattern. */
+function colLiveOtherScene(a, b, partial = false) {
+  const difference = colLiveDifference(a, b);
+  const similarLevels = difference.mean < 15 || difference.fraction < .3;
+  if (!partial && similarLevels) return false;
+  const average = tiles => tiles.reduce((sum, value) => sum + value, 0) / tiles.length;
+  const meanA = average(a), meanB = average(b);
+  let aa = 0, bb = 0, ab = 0, distance = 0;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i] - meanA, y = b[i] - meanB;
+    aa += x*x; bb += y*y; ab += x*y;
+    distance += Math.abs(a[i] - b[i]);
+  }
+  // A small overlap must contain a pattern and have comparable brightness.
+  // Two untextured areas alone give little evidence of the same moving card.
+  if (partial && (distance > 45 * a.length || Math.min(aa, bb) < 64 * a.length)) return true;
+  return !similarLevels && (ab < .65 * Math.sqrt(aa * bb) || Math.min(aa, bb) < a.length * 9);
+}
+
+/** A clipped card can lose its outline before it leaves the guide. Compare
+ * overlapping portions after a shift of up to eight horizontal or sixteen
+ * vertical motion pixels, retaining at least twenty of the 35 tiles. */
+function colLiveCardLeft(current, captured) {
+  if (!colLiveOtherScene(current, captured)) return false;
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -1; dx <= 1; dx++) {
+    if (dx === 0 && dy === 0) continue;
+    const a = [], b = [];
+    for (let y = Math.max(0, -dy); y < Math.min(7, 7 - dy); y++) {
+      for (let x = Math.max(0, -dx); x < Math.min(5, 5 - dx); x++) {
+        a.push(current[y * 5 + x]);
+        b.push(captured[(y + dy) * 5 + x + dx]);
+      }
+    }
+    if (!colLiveOtherScene(a, b, true)) return false;
+  }
+  return true;
+}
+
+/** At motion resolution, intersecting lines in the scene can outline a steep
+ * trapezoid. An upright card held near the guide has similar opposite sides. */
+function colLiveCardCorners(frame, guideCorners) {
+  // The preview includes a narrow margin outside the motion sample. A partly
+  // clipped corner is usable when most of the measured perimeter still has a
+  // consistent inside/outside contrast in the motion pixels themselves.
+  const verified = guideCorners && colOutlineHasBorder(frame, COL_LIVE_WIDTH, COL_LIVE_HEIGHT, guideCorners);
+  const corners = verified ? guideCorners : colOutlineCorners(frame, COL_LIVE_WIDTH, COL_LIVE_HEIGHT);
+  if (!corners) return null;
+  const sides = corners.map(([x, y], i) => {
+    const next = corners[(i + 1) % 4];
+    return Math.hypot(x - next[0], y - next[1]);
+  });
+  return sides.every((length, i) => length >= .64 * sides[(i + 2) % 4]) ? corners : null;
+}
+
 class ColScanLiveDetector {
   reset(emptyLuma = null) {
     this.empty = emptyLuma?.slice();
     this.atBackground = Boolean(emptyLuma);
     this.latched = false;
-    this.clearSince = null;
-    this.anchor = null;
+    this.capturedScene = this.clearedScene = null;
+    this.interrupt();
   }
 
   interrupt() {
-    this.clearSince = this.anchor = null;
+    this.clearSince = this.surfaceSince = this.anchor = null;
+    this.surfaceSamples = this.surfaceOutlines = 0;
+    this.anchorCorners = this.anchorTiles = this.anchorGuideCorners = undefined;
+    this.outlineSettling = false;
   }
 
-  advance(frame, now) {
+  latch(capturedScene = null) {
+    this.latched = true;
+    this.capturedScene = capturedScene;
+    this.clearedScene = null;
+    this.interrupt();
+  }
+
+  settle(frame, now, corners, tiles, guideCorners) {
+    const movement = this.anchor && colLiveDifference(frame, this.anchor);
+    const rawSteady = movement && movement.mean <= 6 && movement.fraction <= .12;
+    let matches = rawSteady;
+    if (this.anchor && (this.clearedScene || !rawSteady)) {
+      corners ??= colLiveCardCorners(frame, guideCorners);
+      if (corners && this.anchorCorners === undefined)
+        this.anchorCorners = colLiveCardCorners(this.anchor, this.anchorGuideCorners);
+      if (corners && this.anchorCorners) {
+        // A low-resolution corner can jump between the rim and printed panel.
+        // Three matching corners and one nearby corner still locate the card.
+        const offsets = corners.map(([x, y], i) =>
+          Math.hypot(x - this.anchorCorners[i][0], y - this.anchorCorners[i][1]));
+        matches = Math.max(...offsets) <= 10 && offsets.filter(d => d <= 5).length >= 3;
+      } else matches = false;
+      if (matches) {
+        this.anchorTiles ??= colLiveTiles(this.anchor);
+        tiles ??= colLiveTiles(frame);
+        const coarse = colLiveDifference(this.anchorTiles, tiles);
+        matches = coarse.mean <= 8 && coarse.fraction <= .12;
+        if (matches) this.outlineSettling = true;
+      }
+    }
+    if (!matches) {
+      this.anchor = frame.slice();
+      this.anchorGuideCorners = guideCorners;
+      this.anchorCorners = corners;
+      this.anchorTiles = tiles;
+      this.stableSince = now;
+      this.samples = 0;
+      this.outlineSettling = Boolean(this.clearedScene);
+    }
+    this.samples++;
+    if (this.samples >= (this.outlineSettling ? 4 : 3) &&
+        now - this.stableSince >= (this.outlineSettling ? 250 : 160)) {
+      this.latch(tiles ?? colLiveTiles(frame));
+      return "capture";
+    }
+    return "steady";
+  }
+
+  advance(frame, now, observeGuide) {
     // A rotated guide can show a stationary card or a patterned mat. The collector
     // confirms the actual empty working surface before automatic capture resumes.
     if (!this.empty) return "calibrate";
     const background = colLiveDifference(frame, this.empty);
     const empty = background.fraction <= 0.10 && background.mean < 10;
     this.atBackground = empty;
+    const plain = !empty && colLivePlainFrame(frame);
+    // Live supplies a lazy measurement so the preview and the motion decision
+    // share one search. Recordings can supply its corners directly.
+    const measureGuide = () => typeof observeGuide === "function" ? observeGuide() : observeGuide;
+    let tiles, corners;
     if (this.latched) {
-      // With a handheld phone the original background can move out of view.
-      // Require a longer clear interval for this gesture to ignore momentary blur.
-      if (!empty && !colLivePlainFrame(frame)) this.clearSince = null;
-      else if (this.clearSince === null) this.clearSince = now;
-      else if (now - this.clearSince >= (empty ? 80 : 450)) this.latched = false;
+      if (empty || plain) {
+        this.surfaceSince = null;
+        if (this.clearSince === null) this.clearSince = now;
+        else if (now - this.clearSince >= (empty ? 80 : 450)) this.latched = false;
+      } else {
+        this.clearSince = null;
+        // A handheld camera may point at a different textured surface between
+        // cards. Only a positively outlined card can complete this kind of swap.
+        tiles = colLiveTiles(frame);
+        const possibleSurface = this.capturedScene ? colLiveCardLeft(tiles, this.capturedScene) : colLiveDetail(frame) < 13;
+        if (!possibleSurface) this.surfaceSince = null;
+        else {
+          const outlined = Boolean(colLiveCardCorners(frame, measureGuide()));
+          if (this.surfaceSince === null) {
+            this.surfaceSince = now;
+            this.surfaceSamples = this.surfaceOutlines = 0;
+          }
+          this.surfaceSamples++;
+          if (outlined) this.surfaceOutlines++;
+          if (this.surfaceSamples >= 6 && now - this.surfaceSince >= 900) {
+            // Texture occasionally yields four spurious lines for a single frame.
+            if (!outlined && this.surfaceOutlines * 3 <= this.surfaceSamples) {
+              this.latched = false;
+              this.clearedScene = tiles;
+            }
+            this.surfaceSince = null;
+          }
+        }
+      }
       return this.latched ? "clear" : "waiting";
     }
     const detail = colLiveDetail(frame);
-    if (empty || background.fraction < 0.20 || detail < 2.5 || colLivePlainFrame(frame)) {
+    if (empty) this.clearedScene = null;
+    if (empty || background.fraction < 0.20 || detail < 2.5 || plain) {
       this.anchor = null;
       return "waiting";
     }
-    const movement = this.anchor && colLiveDifference(frame, this.anchor);
-    if (!movement || movement.mean > 6 || movement.fraction > 0.12) {
-      this.anchor = frame.slice();
-      this.stableSince = now;
-      this.samples = 0;
+    const guideCorners = measureGuide();
+    if (this.clearedScene) {
+      tiles = colLiveTiles(frame);
+      if (!colLiveOtherScene(tiles, this.clearedScene) ||
+          !(corners = colLiveCardCorners(frame, guideCorners))) {
+        this.anchor = null;
+        return "waiting";
+      }
     }
-    this.samples++;
-    if (this.samples >= 3 && now - this.stableSince >= 160) {
-      this.latched = true;
-      this.clearSince = this.anchor = null;
-      return "capture";
-    }
-    return "steady";
+    return this.settle(frame, now, corners, tiles, guideCorners);
   }
 }
 
@@ -249,6 +398,11 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     const d = run?.detector, now = performance.now();
     if (d) debug.motion("snapshot", {luma: luma64(d.empty), anchor: luma64(d.anchor), latched: d.latched,
       samples: d.samples, stableAge: d.anchor ? now - d.stableSince : undefined,
+      capturedScene: luma64(d.capturedScene), clearedScene: luma64(d.clearedScene),
+      anchorGuideCorners: d.anchor ? d.anchorGuideCorners : undefined,
+      surfaceAge: d.surfaceSince == null ? undefined : now - d.surfaceSince, outlineSettling: d.outlineSettling,
+      surfaceSamples: d.surfaceSince == null ? undefined : d.surfaceSamples,
+      surfaceOutlines: d.surfaceSince == null ? undefined : d.surfaceOutlines,
       clearAge: d.clearSince == null ? undefined : now - d.clearSince}, now);
     else debug.motion("off");
     if (!run) begin();
@@ -276,12 +430,13 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       return canvas.toDataURL("image/jpeg", .8);
     }, outlineInput);
   }
-  function interruptDetector(session, action = "interrupt") {
+  function interruptDetector(session, action = "interrupt", capturedScene) {
     if (!session.detector) return;
-    if (action === "latch") session.detector.latched = true;
-    session.detector.interrupt();
+    if (action === "latch") session.detector.latch(capturedScene);
+    else session.detector.interrupt();
     // Repeated waiting ticks can only interrupt once until another frame advances.
-    if (debug?.active && (action === "latch" || !session.debugInterrupted)) debug.motion(action);
+    if (debug?.active && (action === "latch" || !session.debugInterrupted))
+      debug.motion(action, capturedScene ? {capturedScene: luma64(capturedScene)} : {});
     session.debugInterrupted = true;
   }
   let instruction = "";
@@ -307,7 +462,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     delete outline.dataset.state;
   }
 
-  function trackOutline(session, crop, now) {
+  function trackOutline(session, crop, now, blocked) {
     if (!session.outline) return;
     try {
       session.outlineCanvas ||= document.createElement("canvas");
@@ -316,7 +471,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         input = {luma, width, height, corners, region};
       } : null;
       const quad = session.detector?.atBackground ? null : colOutlineFrame(session.outlineCanvas, video, crop, observe);
-      const visible = session.outline.update(quad, now, feedback.detected);
+      const visible = !blocked && session.outline.update(quad, now, feedback.detected);
       if (visible) {
         polygon.setAttribute("points", visible.map(([x, y]) => Math.round(x*1000) + "," + Math.round(y*1000)).join(" "));
         // A reading for a previously queued card never changes the outline on the live preview.
@@ -326,7 +481,13 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         outline.setAttribute("hidden", "");
         outline.dataset.state = "detected";
       }
-      return input;
+      // Map normalized video coordinates into the upright 40×56 motion guide.
+      // The preview can see a rim just outside the guide; keep that position.
+      const guideCorners = quad?.map(([x, y]) => {
+        const u = (x * video.videoWidth - crop.x) / crop.width, v = (y * video.videoHeight - crop.y) / crop.height;
+        return [(crop.sideways ? 1 - v : u) * COL_LIVE_WIDTH, (crop.sideways ? u : v) * COL_LIVE_HEIGHT];
+      }) || null;
+      return {input, guideCorners};
     } catch (_) {
       // Capture can still work if the optional low-resolution preview analysis fails.
       clearOutline(session);
@@ -625,13 +786,18 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       const crop = geometry(session, now);
       const wait = captureWait(session);
       shutter.disabled = Boolean(wait) || now - session.lastCapture < 350;
-      let frame;
+      let frame, outlineRead = false, observation;
+      function observeGuide() {
+        if (!outlineRead) { observation = trackOutline(session, crop, now, wait); outlineRead = true; }
+        return observation?.guideCorners;
+      }
       // Even with a full queue, keep watching for the previous card to leave the guide.
       if (session.detector && fresh && (!wait || session.detector.latched)) {
         frame = colLiveSample(session.sample, video, crop);
-        session.detectionState = session.detector.advance(frame, now);
+        session.detectionState = session.detector.advance(frame, now, observeGuide);
         session.debugInterrupted = false;
-        if (debug?.active && !debug.source) debug.motion("frame", {luma: luma64(frame), state: session.detectionState}, now);
+        if (debug?.active && !debug.source) debug.motion("frame", {luma: luma64(frame),
+          state: session.detectionState, guideCorners: observation?.guideCorners}, now);
       }
       const label = session.detector?.latched ? "Capture next card" : captureText;
       if (shutter.textContent !== label) shutter.textContent = label;
@@ -646,8 +812,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         return;
       }
       if (fresh) {
-        const input = trackOutline(session, crop, now);
-        sampleGuide(session, crop, session.detectionState || "manual", input);
+        observeGuide();
+        sampleGuide(session, crop, session.detectionState || "manual", observation?.input);
       }
       if (!session.detector) {
         if (!shutter.disabled) {
@@ -768,10 +934,14 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     if (!run || run.draining || !here() || !frameReady(run) || captureWait(run)
         || performance.now() - run.lastCapture < 350 || performance.now() - run.lastFrameAt > 1200) return;
     try {
-      colLiveKeepStill(run.still, video, geometry(run));
+      const crop = geometry(run);
+      colLiveKeepStill(run.still, video, crop);
       run.best = run.second = null;
       if (run.detector?.empty) {
-        interruptDetector(run, "latch"); run.signalReady = true; run.detectionState = "clear";
+        let capturedScene;
+        try { capturedScene = colLiveTiles(colLiveSample(run.sample, video, crop)); }
+        catch (_) { /* The captured still can be submitted without a motion signature. */ }
+        interruptDetector(run, "latch", capturedScene); run.signalReady = true; run.detectionState = "clear";
       }
       capture(run, "manual");
     } catch (_) { stop("The video frame couldn't be read. Restart the camera or take a photo."); }

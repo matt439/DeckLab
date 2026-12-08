@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Keep scanning when a handheld camera changes background (2026-12-08)
+
+Auto-capture can now recognize that a card left the guide even when the phone points at a different textured surface. It checks for a card outline before capturing the next copy there. Small movements of the card can still produce a capture when its corners and the light and dark areas inside the guide stay in place. [Live scanner controls](README.md#scan-a-stack-or-binder-page)
+
 ## Follow the physical card border in the live camera (2026-12-08)
 
 The purple outline could stop at the bottom of the printed rules box and leave the collector text outside it. The camera now checks for the outside edge of the dark rim before drawing the outline. On white-bordered cards it checks for the light border so a cast shadow does not extend the outline. Recognition continues to receive the full rectangular guide. A scan recording can replay the outline on the exact grayscale image the phone searched. [Recording and replay](README.md#record-a-missed-live-scan) · [Camera frame evaluation](design/scanning-spike.md#compare-cards-per-hour)
