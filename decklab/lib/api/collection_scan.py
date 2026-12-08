@@ -267,6 +267,28 @@ def _unmarked_review(answer, photo):
     return {"unmarked_choices": choices, **scan_printing_review.physical_state(states)}
 
 
+def recognize_capture(primary, alternate=None, footer=None):
+    """Read one validated capture for the phone or a local diagnostic replay, without inventory."""
+    photo, ext = primary
+    try:
+        if alternate:
+            lines, answer = _recognize_burst(primary, alternate)
+        else:
+            lines, answer = _recognize(photo, ext, footer)
+        frame = alternate[0] if alternate and answer.get("selected_frame") == "alternate" else photo
+        manual = _unmarked_review(answer, frame) if not footer else {}
+    except scan.OcrUnavailable as e:
+        return {"lines": [], "read": None, "proposals": [], "unread": True, "message": _public(e),
+                **({"selected_frame": "primary"} if alternate else {})}
+    read = answer["read"]
+    return {"lines": lines,
+            "read": {**{k: read[k] for k in ("name", "numbers", "sets", "foil", "language")},
+                     "name_exact": read.get("name_exact") is True},
+            "proposals": answer["proposals"], **manual,
+            **{k: answer[k] for k in ("visual", "selected_frame", "frame_conflict", "agreed_name") if k in answer},
+            "message": answer["message"], "unread": False}
+
+
 def scan_photo(body):
     """POST /api/collection/scan: see the module docstring. Nothing is written."""
     data = _parse_body(body, MAX_BURST_BODY)
@@ -281,37 +303,21 @@ def scan_photo(body):
     if "footer" in data and "alternate_photo" in data:
         raise ApiError(400, "A collector close-up takes one photo. Use an alternate only with a whole-card capture.")
     footer = _footer_context(data["footer"]) if "footer" in data else None
-    photo, ext = _photo(data["photo"])
+    primary = _photo(data["photo"])
     alternate = _photo(data["alternate_photo"]) if "alternate_photo" in data else None
     _require_cards()
     if not _scan_lock.acquire(blocking=False):
         raise ApiError(429, "Another photo is being read right now; try again in a moment.")
     try:
-        try:
-            if alternate:
-                lines, answer = _recognize_burst((photo, ext), alternate)
-            else:
-                lines, answer = _recognize(photo, ext, footer)
-            frame = alternate[0] if alternate and answer.get("selected_frame") == "alternate" else photo
-            manual = _unmarked_review(answer, frame) if not footer else {}
-        except scan.OcrUnavailable as e:
-            return {"ok": True, "space": space, "lines": [], "read": None, "proposals": [],
-                    **({"selected_frame": "primary"} if alternate else {}), "message": _public(e), "unread": True}
-        except (FileNotFoundError, RuntimeError):
-            _require_cards()
-            raise ApiError(503, "The card data couldn't be read; try again shortly.") from None
-        except OSError as e:
-            raise ApiError(500, f"The photo couldn't be read on the PC: {_public(e)}") from None
+        answer = recognize_capture(primary, alternate, footer)
+    except (FileNotFoundError, RuntimeError):
+        _require_cards()
+        raise ApiError(503, "The card data couldn't be read; try again shortly.") from None
+    except OSError as e:
+        raise ApiError(500, f"The photo couldn't be read on the PC: {_public(e)}") from None
     finally:
         _scan_lock.release()
-    read = answer["read"]
-    if "unmarked_choices" in manual:
-        manual["unmarked_choices"] = _proposals(manual["unmarked_choices"], space, count_owned=False)
-    return {"ok": True, "space": space, "lines": lines,
-            "read": {**{k: read[k] for k in ("name", "numbers", "sets", "foil", "language")},
-                     "name_exact": read.get("name_exact") is True},
-            "proposals": _proposals(answer["proposals"], space, count_owned=not audit),
-            **manual,
-            **({"visual": answer["visual"]} if "visual" in answer else {}),
-            **{key: answer[key] for key in ("selected_frame", "frame_conflict", "agreed_name") if key in answer},
-            "message": answer["message"], "unread": False}
+    if "unmarked_choices" in answer:
+        answer["unmarked_choices"] = _proposals(answer["unmarked_choices"], space, count_owned=False)
+    answer["proposals"] = _proposals(answer["proposals"], space, count_owned=not audit)
+    return {"ok": True, "space": space, **answer}

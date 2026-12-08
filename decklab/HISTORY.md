@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Replay a missed live scan (2026-12-08)
+
+The collection and audit cameras can record one attempt, including a card that stays in view without triggering auto-capture. The collector can download its guide samples, motion readings, submitted images and result for replay on the PC. A failed live request shows the reason beside the camera and retries a temporary connection failure once with the captured image. When both frames uniquely identify the same printing and one reads its set literally, a known OCR letter substitution in the other can now preserve that match. [Recording and replay instructions](README.md#record-a-missed-live-scan)
+
 ## Identify paper sets and choose an unmarked edition (2026-12-08)
 
 The scanner's expanded set models use a catalogue of physical Magic releases, including promo, token and supplementary sets. When a clear type line has no symbol, review offers the editions actually printed for the recognized card. A set-only lookup can identify a mark or search the catalogue on an item whose title is unknown. The synthetic training and validation now include imperfect straightening and a separate test with inaccurate card corners. [Use set recognition](README.md#scan-a-stack-or-binder-page) · [Training and evaluation](design/set-recognition.md)

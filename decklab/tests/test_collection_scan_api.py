@@ -485,6 +485,30 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertEqual((printing["canonical_name"], printing["set"], printing["collector_number"], printing["finish"]),
                          ("Llanowar Elves", "fdn", "227", "foil"))
 
+    def test_burst_keeps_the_literal_frame_when_only_the_other_set_code_was_misread(self):
+        typo = ["Llanowar Elves", "0227 C", "FON • EN Artist"]
+        for observations, selected in (([typo, ELVES], "alternate"), ([ELVES, typo], "primary")):
+            with self.subTest(selected=selected), mock.patch.object(cs, "OCR", side_effect=observations):
+                answer = self.scan(audit=True, alternate_photo=ALTERNATE)
+                self.assertNotIn("frame_conflict", answer)
+                self.assertEqual((answer["selected_frame"], answer["lines"]), (selected, ELVES))
+                first, = answer["proposals"]
+                self.assertEqual((first["set"], first["collector_number"], first["how"]), ("fdn", "227", "name and number"))
+
+    def test_correctable_set_spelling_cannot_override_a_second_edition_or_conflicting_fields(self):
+        for number, footer in (("0227", "FON ★ EN"), ("0227", "FON • DE"), ("0314", "FON • EN")):
+            first = ["Llanowar Elves", number + " C", footer]
+            with self.subTest(first=first), mock.patch.object(cs, "OCR", side_effect=[first, ELVES]):
+                self.assertTrue(self.scan(audit=True, alternate_photo=ALTERNATE)["frame_conflict"])
+        typo = ["Llanowar Elves", "0227 C", "FON • EN"]
+        with mock.patch.object(cs.cards, "has_set", return_value=True), mock.patch.object(cs, "OCR", side_effect=[typo, ELVES]):
+            self.assertTrue(self.scan(audit=True, alternate_photo=ALTERNATE)["frame_conflict"])
+        # A shared physical footer such as a List reprint can resolve to two paper editions.
+        answer = scan.propose(ELVES)
+        answer["proposals"].append(dict(answer["proposals"][0], set="plst", collector_number="FDN-227"))
+        with mock.patch.object(cs, "_recognize", side_effect=[(typo, scan.propose(typo)), (ELVES, answer)]):
+            self.assertTrue(self.scan(audit=True, alternate_photo=ALTERNATE)["frame_conflict"])
+
     def test_burst_conflicting_reads_require_a_choice_in_deck_and_printing_audits(self):
         different_card = ["Elvish Mystic", "R 0648", "CMM • EN"]
         different_edition = ["Llanowar Elves", "314/280 C", "M19 • EN"]

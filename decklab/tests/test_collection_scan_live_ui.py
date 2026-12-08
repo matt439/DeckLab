@@ -627,6 +627,37 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           const [entry] = ctx.unsure;
           assert.equal(ctx.unsure.length, 1); assert.equal(entry.source, 'Live card 1');
           assert.equal(ctx.reviewPhotos.get(entry).photo, bodies[0].photo);
+          assert.match(ctx.feedback.outcome.textContent, /Scanner busy.*Open Review to retry the saved photo/);
+        """)
+
+    def test_live_connection_failure_retries_saved_bytes_once_without_recapturing(self):
+        self.run_js(r"""
+          as('matt', MAY.admin);
+          const ctx = openAuditScan({title:'Audit storage', space:'home', mode:'section', current:()=>true, finish(){}});
+          const calls = [], retries = [];
+          const read = colScanReadRequest;
+          colScanReadRequest = (body, options) => read(body, {...options, onRetry: event => retries.push(event)});
+          apiWrite = async (_path, body) => {
+            calls.push(body);
+            if (calls.length === 1) throw new ApiError(0, 'Connection lost');
+            if (calls.length === 2) return {...ELVES, proposals:[{...ELVES.proposals[0], finishes:['nonfoil']}]};
+            throw new ApiError(504, 'Recognition timed out');
+          };
+          await start(ctx);
+          await frames(card, 16); flushTimers(); await flush();
+          assert.equal(calls.length, 2);
+          assert.strictEqual(calls[0], calls[1]);
+          assert.equal(ctx.pending[0].quantity, 1);
+          await frames(mat, 7); await frames(card, 25);
+          for (let i = 0; i < 5; i++) { flushTimers(); await frames(card, 10); }
+          assert.equal(calls.length, 4);
+          assert.strictEqual(calls[2], calls[3]);
+          assert.equal(ctx.pending[0].quantity, 1);
+          assert.equal(ctx.unsure.length, 1);
+          assert.equal(ctx.unsure[0].source, 'Live card 2');
+          assert.match(ctx.feedback.outcome.textContent, /Recognition timed out.*Open Review to retry the saved photo/);
+          assert.equal(ctx.reviewPhotos.get(ctx.unsure[0]).photo, calls[2].photo);
+          same(retries, [{status:0, attempt:2, delayMs:1000}, {status:504, attempt:2, delayMs:1000}]);
         """)
 
     def test_leaving_a_live_session_cancels_a_waiting_recognition_retry(self):

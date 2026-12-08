@@ -122,7 +122,7 @@ const context = { Node, document, window, console, URL, URLSearchParams, assert,
   clearTimeout: (id) => timers.delete(id),
   requestAnimationFrame: (fn) => { const id = ++nextTimer; timers.set(id, fn); return id; },
   fetch: () => Promise.reject(new Error("network is disabled in this test")),
-  AbortController, structuredClone, TextDecoder, TextEncoder, CSS: { escape: (s) => String(s) },
+  AbortController, structuredClone, TextDecoder, TextEncoder, btoa, atob, CSS: { escape: (s) => String(s) },
   flushTimers: () => { const current = [...timers.values()]; timers.clear(); current.forEach((fn) => fn()); },
 };
 vm.createContext(context);
