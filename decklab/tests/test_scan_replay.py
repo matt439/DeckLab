@@ -5,7 +5,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from unittest import mock
 
-from decklab.lib import scan, scan_replay
+from decklab.lib import scan, scan_diagnostics, scan_replay
 from decklab.lib.api import collection_scan as cs
 from decklab.tests import test_collection_edit as tce
 from decklab.tests import test_collection_scan_api as frames
@@ -35,6 +35,8 @@ class ScanReplayTests(tce.CollectionEditTestCase):
         self.assertEqual(result["replay"]["selected_frame"], web["selected_frame"])
         self.assertEqual(result["replay"]["lines"], web["lines"])
         self.assertEqual(result["replay"]["read"], web["read"])
+        self.assertTrue(any(row["stage"] == "frame-result" and row["frame"] == "primary"
+                            for row in result["replay"]["diagnostics"]))
         first, = result["replay"]["proposals"]
         self.assertEqual(first["collector_number"], web["proposals"][0]["collector_number"])
         self.assertEqual(first["finishes"], web["proposals"][0]["finishes"])
@@ -142,3 +144,96 @@ class ScanReplayTests(tce.CollectionEditTestCase):
         self.recording["captures"].append({"photo": "not base64"})
         with self.assertRaises(cs.ApiError):
             scan_replay.replay(self.recording)
+
+    def test_summary_reads_latest_recorded_evidence_without_running_recognition(self):
+        self.recording.update(version=2, transfer="compact", duration_ms=3500, end_reason="manual",
+                              events=[{"type": "instruction", "words": "Place the next card", "space": "private"}],
+                              motion=[{"action": "frame", "state": "capture", "luma": "motion-pixels"}],
+                              samples=[{"photo": "guide-pixels"}])
+        self.recording["captures"] = [{
+            "source": "Live card 1", "ms": 320, "method": "auto", "photo": frames.PHOTO,
+            "alternate_omitted_reason": "compact", "outcome": {"status": "review", "label": "Check this copy"},
+            "recognition": {"selected_frame": "primary", "frame_conflict": True,
+                            "read": {"name": "Llanowar Elves", "name_exact": True, "sets": ["fdn"], "numbers": ["227"]},
+                            "visual": {"confidence": "review", "names": ["Raise the Alarm"]},
+                            "proposals": [{"name": "Llanowar Elves", "set": "fdn", "collector_number": "227",
+                                           "how": "name and number", "owned": 400}],
+                            "lines": ["Creature Elf Druid"], "diagnostics_abbreviated": True,
+                            "diagnostics": [{"stage": "title-resolution", "outcome": "similar-title", "ms": 40,
+                                             "name": "Raise the Alarm", "similarity": 0.87},
+                                            {"stage": "artwork-search", "frame": "alternate", "ms": 55,
+                                             "top_margin": 0.02, "candidates": [{"name": "Raise the Alarm", "score": 0.7}],
+                                             "raw_payload": "private"}]},
+            "shown_choices": [{"name": "Raise the Alarm"}],
+            "review": [{"action": "identified", "name": "Llanowar Elves"}],
+        }, {"source": "Live card 2", "outcome": {"status": "added"}}]
+        self.path.write_text(json.dumps(self.recording), encoding="utf-8")
+        with (mock.patch.object(scan_diagnostics, "latest_recording", return_value=self.path) as latest,
+              mock.patch.object(cs, "recognize_capture", side_effect=AssertionError("recognition ran")),
+              redirect_stdout(StringIO()) as output):
+            self.assertEqual(scan_replay.main(["--summary", "--capture", "1"]), 0)
+        latest.assert_called_once_with()
+        rendered = output.getvalue()
+        for snippet in ("diagnostics (compact)", "capture 1", "Place the next card", "primary frame selected",
+                        "frames disagree", "title Llanowar Elves (exact), sets fdn, numbers 227",
+                        "Artwork review: Raise the Alarm", "FDN/227 [name and number]",
+                        "Choices shown: Raise the Alarm", "Review: identified Llanowar Elves", "Creature Elf Druid",
+                        "similar-title | 40 ms | Raise the Alarm | similarity 0.87",
+                        "left out the alternate photo", "shortened this capture's recognition trace",
+                        "alternate | artwork-search | 55 ms", "score 0.7", "top margin 0.02"):
+            with self.subTest(snippet=snippet):
+                self.assertIn(snippet, rendered)
+        for snippet in ("Live card 2", "private", "owned", "guide-pixels", "motion-pixels", frames.PHOTO):
+            self.assertNotIn(snippet, rendered)
+        self.assertIn("2. Live card 2", scan_replay.summarize(self.recording))
+        self.assertNotIn("artwork-search", scan_replay.summarize(self.recording))
+        with self.assertRaisesRegex(ValueError, "outside the recorded range"):
+            scan_replay.summarize(self.recording, capture=3)
+
+    def test_photo_export_uses_recorded_frame_and_never_overwrites(self):
+        self.recording["captures"] = [{"photo": frames.PHOTO, "alternate_photo": frames.ALTERNATE,
+                                      "recognition": {"selected_frame": "alternate"}}]
+        self.recording["samples"] = [{"photo": frames.PHOTO}]
+        self.path.write_text(json.dumps(self.recording), encoding="utf-8")
+        original = self.path.read_bytes()
+        export = self.box.root / "capture.png"
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(scan_replay.main([str(self.path), "--capture", "1", "--export-photo", str(export)]), 0)
+        self.assertIn("Recorded alternate frame saved", output.getvalue())
+        self.assertEqual(export.read_bytes(), cs._photo(frames.ALTERNATE)[0])
+        with self.assertRaises(FileExistsError):
+            scan_replay.export_photo(self.recording, export, sample=1)
+        self.assertEqual(export.read_bytes(), cs._photo(frames.ALTERNATE)[0])
+        self.assertEqual(self.path.read_bytes(), original)
+        self.recording["captures"][0].pop("alternate_photo")
+        with self.assertRaisesRegex(ValueError, "Recorded alternate frame is missing"):
+            scan_replay.export_photo(self.recording, export, capture=1)
+        with self.assertRaisesRegex(ValueError, "needs a .png destination"):
+            scan_replay.export_photo(self.recording, export.with_suffix(".jpg"), sample=1)
+        guide = export.with_name("guide.png")
+        scan_replay.export_photo(self.recording, guide, sample=1)
+        self.assertEqual(guide.read_bytes(), cs._photo(frames.PHOTO)[0])
+
+    def test_replay_reports_compact_capture_and_alternate_omissions(self):
+        self.recording.update(version=2, transfer="compact", captures=[
+            {"images_omitted": True, "images_omitted_reason": "compact"},
+            {"photo": frames.PHOTO, "alternate_omitted_reason": "compact"},
+            {"photo": frames.ALTERNATE, "photo_source": "alternate", "primary_omitted_reason": "compact",
+             "recognition": {"selected_frame": "alternate", "diagnostics_omitted_reason": "compact",
+                             "detail_abbreviated": True}},
+        ])
+        with mock.patch.object(cs, "recognize_capture", wraps=cs.recognize_capture) as recognize:
+            results = scan_replay.replay(self.recording)["captures"]
+        self.assertIn("compact recording left out the photos", results[0]["message"])
+        self.assertIn("Replaying the primary only", results[1]["input"]["message"])
+        self.assertEqual(results[1]["replay"]["read"]["name"], "Llanowar Elves")
+        self.assertEqual(results[2]["input"]["retained_frame"], "alternate")
+        self.assertIn("Replaying the alternate only", results[2]["input"]["message"])
+        self.assertEqual(recognize.call_args.args[:2], (cs._photo(frames.ALTERNATE), None))
+        summary = scan_replay.summarize(self.recording, capture=3)
+        for value in ("alternate photo", "left out the primary photo", "left out this capture's detailed recognition trace",
+                      "shortened this capture's OCR details"):
+            self.assertIn(value, summary)
+        export = self.box.root / "alternate.png"
+        self.assertIn("Recorded alternate frame saved", scan_replay.export_photo(self.recording, export, capture=3))
+        self.assertEqual(export.read_bytes(), cs._photo(frames.ALTERNATE)[0])

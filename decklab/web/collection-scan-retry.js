@@ -57,6 +57,7 @@ function colScanUndoCapture(ctx, capture) {
   const counted = card && ctx.pending.includes(card);
   const withdrawn = ctx.live?.withdraw?.(source);
   if (!waiting && !skipped && !counted && !withdrawn) return false;
+  ctx.live?.debug?.review(source, "undone", card, printing);
   ctx.firstLiveChecks?.delete(source);
   ctx.lastCapture = null;
   if (waiting) colScanDropUnresolved(ctx, waiting);
@@ -546,6 +547,7 @@ function colScanDismissUnresolved(ctx, entry, keep, control) {
   if (!colScanControlHere(ctx, control, review && !keep) || !ctx.unsure.includes(entry)) return;
   const focused = document.activeElement === control;
   const reference = entry.source || `photo ${entry.id}`;
+  ctx.live?.debug?.review(entry.source, keep ? "kept" : "discarded");
   colScanDropUnresolved(ctx, entry, keep);
   if (keep) {
     (ctx.skippedEntries ||= []).push(entry);

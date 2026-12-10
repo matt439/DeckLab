@@ -1,7 +1,7 @@
 """Read the title and the small collector block together on an upright card photo."""
 from io import BytesIO
 
-from decklab.lib import scan, scan_tesseract_card
+from decklab.lib import scan, scan_tesseract_card, scan_trace
 
 
 def card_bounds(image):
@@ -89,16 +89,21 @@ def _write_footer(path, prepared):
 
 
 def read_footer(path, ocr, interpret):
+    def observe(raw_lines, source):
+        lines, answer = interpret(raw_lines)
+        scan_trace.read("ocr-pass", lines, answer, source=source)
+        return lines, answer
+
     prepared = path.with_name("collector-text.png")
     if not _write_footer(path, prepared):
-        return interpret(ocr(path))
+        return observe(ocr(path), "footer-original")
     try:
         prepared_lines = ocr(prepared)
     except scan.OcrMissing:
         raise
     except scan.OcrUnavailable:
-        return interpret(ocr(path))
-    lines, answer = interpret(prepared_lines)
+        return observe(ocr(path), "footer-original")
+    lines, answer = observe(prepared_lines, "footer-focused")
     if any(p["how"] == "name and number" for p in answer["proposals"]):
         return lines, answer
     try:
@@ -107,7 +112,7 @@ def read_footer(path, ocr, interpret):
         return lines, answer
     # A second look can supply a missing field. Keep conflicting observations
     # from either pass so a disagreement still goes to manual review.
-    return interpret(list(dict.fromkeys([*lines, *original])))
+    return observe(list(dict.fromkeys([*lines, *original])), "footer-combined")
 
 
 def _write_strips(path, destination, *, collector_panel=False):
@@ -190,11 +195,12 @@ def _rectified_title(path, ocr):
 
 def read_card(path, ocr, cut_lines, review_choices=None):
     """(bounded OCR lines, proposals), reading the original if the strips aren't conclusive."""
-    def interpret(raw_lines):
+    def interpret(raw_lines, source):
         lines = cut_lines(raw_lines)
         answer = scan.propose(lines)
         if review_choices and any(p["how"] == "number" for p in answer["proposals"]):
             answer["proposals"] = review_choices(answer)
+        scan_trace.read("ocr-pass", lines, answer, source=source)
         return lines, answer
 
     def best_read(original, enlarged):
@@ -224,7 +230,7 @@ def read_card(path, ocr, cut_lines, review_choices=None):
             return result
         title = _rectified_title(path, ocr)
         if title:
-            reread = interpret([*title, *lines])
+            reread = interpret([*title, *lines], "rectified-title")
             if reread[1]["read"]["name_exact"]:
                 marks = scan.merged_finish_marks(answer["read"], reread[1]["read"])
                 titled = scan.merge_language(reread[1], answer["read"], reread[1]["read"])
@@ -239,16 +245,18 @@ def read_card(path, ocr, cut_lines, review_choices=None):
             focused_lines = scan_tesseract_card.focused_lines(path, card_bounds)
         except scan.OcrUnavailable:
             focused_lines = None
+        scan_trace.event("ocr-engine", engine="tesseract-blocks",
+                         outcome="unavailable" if focused_lines is None else "read" if focused_lines else "empty")
     else:
         strips = path.with_name("title-footer.png")
         focused_lines = ocr(strips) if _write_strips(path, strips) else None
     if focused_lines is None:
-        return with_title(interpret(ocr(path)))
-    focused = interpret(focused_lines)
+        return with_title(interpret(ocr(path), "whole"))
+    focused = interpret(focused_lines, "focused")
     if _quality(focused[1])[0]:
         return focused
     try:
-        whole = interpret(ocr(path))
+        whole = interpret(ocr(path), "whole")
     except scan.OcrUnavailable:
         if not focused[1]["proposals"]:
             raise
@@ -261,7 +269,7 @@ def read_card(path, ocr, cut_lines, review_choices=None):
     if ("windows" in native_engines and not _quality(best[1])[0]
             and _write_strips(path, strips, collector_panel=True)):
         try:
-            closer = interpret(ocr(strips))
+            closer = interpret(ocr(strips), "collector-panel")
         except scan.OcrUnavailable:
             return with_title(best)
         read, close_read = best[1]["read"], closer[1]["read"]

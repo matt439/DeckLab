@@ -252,7 +252,8 @@ function showSettings(params, token) {
         settingsRestartPart()),
       settingsMaintenancePanel(token),
       typeof settingsDataSources === "function" ? settingsDataSources() : null,
-      settingsErrorReferences()]],
+      settingsErrorReferences(),
+      settingsScanDiagnostics()]],
   ].filter(([, , panels]) => panels.some(Boolean));
   const nav = el("nav", { id: "settings-sections", class: "actions settings-jumps", "aria-label": "Administration sections" });
   const sections = groups.map(([part, title, panels]) => {

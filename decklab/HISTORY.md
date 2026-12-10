@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Send scan diagnostics to the PC (2026-12-10)
+
+The household scanner can send a compact recording directly to Deck Lab. It retains capture decisions, recognition evidence and review choices, with a selection of the original images. Home admins can retrieve the latest recording in Settings. The local replay command can summarize the camera and recognizer’s decisions as text before replaying a particular photo. [Recording and replay](README.md#record-a-missed-live-scan)
+
 ## Discard a mistaken scan from the camera (2026-12-08)
 
 The numbered **Undo** button stays visible beside the camera result, including while recognition is still running. A capture awaiting identification has **Discard scan** beside **Check later**. Discard removes that capture and returns you to the camera or batch review. Use **Keep for review** to identify an audit photo later. The **Scan tools** page under the camera puts **Open camera** in the page header with space before the audit choices. [Scanner guide](README.md#scan-a-stack-or-binder-page)

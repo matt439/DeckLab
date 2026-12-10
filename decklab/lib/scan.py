@@ -37,7 +37,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from decklab.lib import cards, scan_windows
+from decklab.lib import cards, scan_trace, scan_windows
 
 OCR_TIMEOUT = 60            # seconds; Windows' engine takes about one on a phone photo
 TESSERACT_MEMORY = 512 * 1024 * 1024  # Linux address-space cap, enforced without preexec_fn in server threads
@@ -518,6 +518,7 @@ def propose(lines):
     title = next(filter(None, map(_clean, lines)), None)
     name = None
     name_exact = False
+    source, similarity = "no-title-match", None
     for line in read["names"][:NAME_LINES]:     # lower down, "Vigilance" is a keyword, not the card
         name = cards.resolve(line)
         if not name and (mana := _MANA_TAIL.search(line)):
@@ -525,6 +526,7 @@ def propose(lines):
         if name:
             # A later exact match may be rules or flavour text when OCR missed the title.
             name_exact = line == title
+            source = "first-line" if name_exact else "later-line"
             break
     name_direct = name is not None
     if name_direct and not read["sets"]:
@@ -534,11 +536,15 @@ def propose(lines):
                 read["sets"].append(code)
     if name is None:
         name = _numbered_title(read)
+        if name is not None:
+            source = "partial-title-and-footer"
     if name is None and read["names"]:
         prefix, _, mark = read["names"][0].rpartition(" ")
         if prefix and 1 <= len(mark) <= 2:
             name = cards.resolve(prefix)
             name_direct = name is not None
+            if name_direct:
+                source = "trimmed-title"
     if name is None and read["names"] and sum(ch.isalnum() for ch in read["names"][0]) >= 3:
         # The name is the card's first line; OCR may misread a letter ("Éowynt Lady of Rohan").
         # The catalog's autocomplete also matches small interior fragments. A
@@ -546,9 +552,12 @@ def propose(lines):
         observed = cards.fold(read["names"][0])
         for possible in cards.close_names(read["names"][0], limit=3):
             printed_names = cards.fold(possible).split(" // ")
-            if max(difflib.SequenceMatcher(None, observed, face).ratio() for face in printed_names) >= .75:
+            score = max(difflib.SequenceMatcher(None, observed, face).ratio() for face in printed_names)
+            if score >= .75:
                 name = possible
+                source, similarity = "similar-title", round(score, 4)
                 break
+    scan_trace.event("title-resolution", outcome=source, name=name, similarity=similarity)
     confirmed, numbered, seen = [], [], set()
     for code in read["sets"]:
         variants = _set_variants(code)
@@ -917,12 +926,15 @@ def ocr(path, engine="auto"):
     for name in names:
         try:
             lines = ENGINES[name](path)
+            scan_trace.event("ocr-engine", engine=name, outcome="read" if lines else "empty")
             if lines:
                 return lines
             read_empty = True
         except OcrMissing as e:
+            scan_trace.event("ocr-engine", engine=name, outcome="missing")
             problems.append(str(e))
         except OcrUnavailable as e:
+            scan_trace.event("ocr-engine", engine=name, outcome="failed")
             problems.append(str(e))
             failed = True
     if read_empty:

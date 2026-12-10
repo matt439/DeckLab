@@ -349,7 +349,7 @@ function colScanCaptureOptions(ctx, other) {
     && colScanCanHoldPhoto(ctx, outstanding, reservedPhotoBytes);
   const captureWaitReason = (outstanding, reservedPhotoBytes) => ctx.cameraSession?.choosing
     ? "Capture paused while choosing a scan target." : colScanPhotoRoomHint(ctx, outstanding, reservedPhotoBytes);
-  return {isCurrent, canScan, canCapture, captureWaitReason, onChange, onStart: onChange, feedback: ctx.feedback, audit: Boolean(ctx.audit),
+  return {isCurrent, canScan, canCapture, captureWaitReason, onChange, onStart: onChange, feedback: ctx.feedback, audit: Boolean(ctx.audit), space: ctx.space,
     // Previously accepted images and deadlines still belong to this scan while its retry or printing dialog is open.
     recordingOwner: () => colScanHere(ctx) && location.hash === ctx.route,
     scanMode: ctx.audit?.mode || (ctx.audit ? "audit" : "intake"), acquireCamera:ctx.cameraSession?.acquireCamera,
@@ -683,6 +683,7 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null,
   }
   colScanSay(ctx, sure ? "info" : "warn", sure ? `${ctx.audit ? "Counted" : "Added"} ${ctx.lastLabel}.` : unsure?.message || message);
   const others = needsFinish ? candidates.filter(colScanStrong) : sure ? candidates.slice(1) : candidates;
+  if (!previous) ctx.live?.debug?.choices(source, others.slice(0, COL_SCAN_CHOICES));
   drawScanUnsure(ctx); drawScanFoot(ctx);
   if (ctx.nameOnly && sure) {
     const retry = colScanTrackCopy(ctx, ctx.last, suggestion?.printing, source, footer, printings);

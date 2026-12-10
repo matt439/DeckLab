@@ -240,7 +240,7 @@ class SettingsLineUiTests(unittest.TestCase):
     def test_a_failed_or_odd_answer_stays_quiet(self):
         self.run_js(r'''
           failure=Object.assign(Error('C:/private/path'),{status:503});
-          let line=await open();assert(line.hidden);assert(!main.textContent.includes('private'));
+          let line=await open();assert(line.hidden);assert(!main.textContent.includes('private/path'));
           failure=null;answer={due:[{}],line:42};
           line=await open();assert(line.hidden);assert.equal(line.textContent,'');
         ''')

@@ -85,6 +85,8 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           assert.match(read.error.message, /request limit/);
           assert.equal(ctx.pending.length, 0);
           assert.equal(requests.length, 2, 'Recording must not issue its own recognition request');
+          assert.equal(requests[0].diagnostics, undefined);
+          assert.equal(requests[1].diagnostics, true);
           const staleDownload = button(ctx.sheet.body, 'Download scan recording');
           ctx.sheet.close();
           staleDownload.click();
@@ -168,6 +170,84 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           assert(!recording.captures[0].recognition);
           assert(!JSON.stringify(recording).includes('Unrelated OCR text'));
           ctx.sheet.close();
+        """)
+
+    def test_send_retries_and_includes_a_card_identified_after_recording_stops(self):
+        self.run_js(r"""
+          const ctx = open(), uploads = [];
+          apiWrite = async (path, body, method) => {
+            if (path === '/api/collection/scan') {
+              assert.equal(body.diagnostics, true);
+              return {...GHALTA, diagnostics:[{stage:'recognition', text_name:null}]};
+            }
+            assert.equal(path, '/api/collection/scan-diagnostics');
+            assert.equal(method, 'POST');
+            assert.equal(body.space, 'home');
+            uploads.push(body.recording);
+            if (uploads.length === 1) throw new Error('PC temporarily unavailable.');
+            return {ok:true, id:'fixture-123'};
+          };
+          await start(ctx); beginRecording(ctx); await frames(card, 6);
+          clickText(ctx.live.element, 'Stop camera'); await flush();
+          assert.equal(uploads.length, 0);
+          const send = button(ctx.sheet.body, 'Send diagnostics to PC');
+          assert(!send.hidden && !send.disabled);
+          send.click(); await flush();
+          assert(ctx.live.debug.element.textContent.includes('PC temporarily unavailable.'));
+          assert(!send.disabled);
+          send.click(); await flush();
+          assert(send.disabled && ctx.live.debug.element.textContent.includes('fixture-123'));
+          assert.equal(uploads[1].captures[0].recognition.diagnostics[0].stage, 'recognition');
+          same(uploads[1].captures[0].shown_choices.map(p => p.name), GHALTA.proposals.map(p => p.name));
+
+          clickText(ctx.checks, 'Find by name…');
+          ctx.name.value = 'Forest';
+          api = async () => ({name:'Forest', printings:[{set:'fdn', collector_number:'275', finishes:['nonfoil']}]});
+          await findScanName(ctx);
+          ctx.result.querySelector('.col-scan-pick').click();
+          assert(!send.disabled, 'A corrected recording can be sent again');
+          send.click(); await flush();
+          const latest = uploads[2].captures[0].review.at(-1), {ms, ...selected} = latest;
+          assert(ms >= 0);
+          same(selected, {action:'identified', name:'Forest', set:'fdn', collector_number:'275', finish:'nonfoil'});
+          assert(!JSON.stringify(uploads).includes('Private storage fixture'));
+          ctx.sheet.close();
+        """)
+
+    def test_send_is_available_for_home_intake_and_both_home_audits(self):
+        self.run_js(r"""
+          const audit = (mode, space = 'home') => openAuditScan({title:'Audit', mode, space,
+            current:()=>true, finish(){throw Error('Saved audit');}});
+          const transfers = [];
+          apiWrite = async (path, body) => {
+            assert.equal(path, '/api/collection/scan-diagnostics');
+            transfers.push(body.recording.events[0].mode);
+            return {ok:true, id:'fixture'};
+          };
+          for (const make of [() => openScanSheet(draw()), () => audit('deck'), () => audit('section')]) {
+            const ctx = make();
+            clickText(ctx.sheet.body, 'Record scans'); await flush();
+            clickText(ctx.live.element, 'Stop camera');
+            const send = button(ctx.sheet.body, 'Send diagnostics to PC');
+            assert(!send.hidden && !send.disabled);
+            send.click(); await flush();
+            ctx.sheet.close();
+          }
+          same(transfers, ['intake','deck','section']);
+
+          as('user1', MAY.user1);
+          const shared = audit('section');
+          clickText(shared.sheet.body, 'Record scans'); await flush();
+          clickText(shared.live.element, 'Stop camera');
+          assert(!button(shared.sheet.body, 'Send diagnostics to PC').hidden);
+          shared.sheet.close();
+          as('user2', MAY.user2);
+          const own = audit('section', 'user2');
+          clickText(own.sheet.body, 'Record scans'); await flush();
+          clickText(own.live.element, 'Stop camera');
+          assert(button(own.sheet.body, 'Send diagnostics to PC').hidden);
+          assert(!button(own.sheet.body, 'Download scan recording').hidden);
+          own.sheet.close();
         """)
 
     def test_recording_can_finish_behind_its_retry_camera_with_parked_jpegs(self):

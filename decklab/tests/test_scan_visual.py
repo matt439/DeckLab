@@ -7,7 +7,7 @@ from io import BytesIO
 from pathlib import Path
 from unittest import mock
 
-from decklab.lib import scan_model, scan_visual
+from decklab.lib import scan_model, scan_trace, scan_visual
 
 
 class IllustrationEvidence(unittest.TestCase):
@@ -46,6 +46,19 @@ class IllustrationEvidence(unittest.TestCase):
         result = scan_visual._answer(self.arts, [0, 1], [.72, .62], self.quad)
         self.assertEqual(result["confidence"], "review")
         self.assertEqual([r["name"] for r in result["candidates"]], ["First card"])
+
+    def test_diagnostics_keep_art_scores_and_explain_why_candidates_are_hidden(self):
+        with scan_trace.capture() as trace, scan_trace.frame("alternate"):
+            result = scan_visual._answer(self.arts, [0, 1], [.72, .62], self.quad)
+            rejected = scan_visual._answer(self.arts, [0, 1], [.59, .55], self.quad)
+        self.assertEqual([r["name"] for r in result["candidates"]], ["First card"])
+        self.assertIsNone(rejected)
+        first, second = trace
+        self.assertEqual((first["stage"], first["frame"], first["top_margin"]), ("artwork-search", "alternate", .1))
+        self.assertEqual([(c["name"], c["score"], c["eligible"]) for c in first["candidates"]],
+                         [("First card", .72, True), ("Second card", .62, False)])
+        self.assertEqual(second["outcome"], "score-below-review")
+        self.assertTrue(all(not c["eligible"] for c in second["candidates"]))
 
     def test_pinned_graph_contract_works_in_scene_pixels_and_returns_normalized_corners(self):
         try:

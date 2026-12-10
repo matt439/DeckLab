@@ -421,6 +421,7 @@ function colScanCorrectName(ctx, card, proposal, source, printings, retry = null
     colScanRememberFinishes(ctx, recorded, finishes);
     countDeckScanPrinting(card, recorded, 1);
     colScanBindCapture(ctx, source, card, recorded);
+    ctx.live?.debug?.review(source, "printing", card, recorded);
     colScanForgetCopy(ctx, retry);
     ctx.lastLabel = card.name + " · " + set.toUpperCase() + " " + number + " · " + COL_FINISH_WORDS[finish];
     drawScanPending(ctx);
@@ -459,6 +460,7 @@ function colScanCorrectName(ctx, card, proposal, source, printings, retry = null
     const entry = {id: ++ctx.nextPhoto, source, proposals: [{name: card.name}], message: "Check this card's name."};
     if (retry) colScanHoldPhoto(ctx, entry, null, null, retry);
     colScanForgetCopy(ctx, retry);
+    ctx.live?.debug?.review(source, "reopened", card, currentPrinting());
     takeScanCard(ctx, card, currentPrinting(), source); ctx.last = null;
     colScanBindCapture(ctx, source, null, null);
     ctx.unsure.push(entry); ctx.currentUnsure = ctx.resolving = entry;
@@ -689,6 +691,7 @@ function colScanSelect(ctx, instead, choices, unsure, source) {
     const captureSource = unsure?.source || source || (ctx.nameOnly && unsure ? `Photo ${unsure.id}` : "");
     const selected = addScanCard(ctx, picked, choices, replacement, captureSource);
     if (!selected) return;
+    ctx.live?.debug?.review(captureSource, replacement ? "replaced" : "identified", selected, ctx.nameOnly ? p.printingSuggestion : selected);
     if (current) {ctx.last = selected; clear(ctx.result);}
     if (unsure) {
       ctx.unsure.splice(ctx.unsure.indexOf(unsure), 1);

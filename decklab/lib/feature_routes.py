@@ -5,7 +5,8 @@ Use the server's normal query, method and same-origin write guards. Each
 part of the API is imported when first asked for. A POST takes at most
 api.MAX_EDIT_BODY bytes, except routes with their explicit bound, including
 import previews (collection_edit.MAX_IMPORT_BODY), card captures (collection_scan.MAX_BURST_BODY),
-single token or printing photos (collection_scan.MAX_SCAN_BODY), scanned token lists (tokens_scan.MAX_ADD_BODY), editor drafts
+single token or printing photos (collection_scan.MAX_SCAN_BODY), compact diagnostics (scan_diagnostics.MAX_BODY),
+scanned token lists (tokens_scan.MAX_ADD_BODY), editor drafts
 kept for later (deck_drafts.MAX_BODY), a restart (server_restart.MAX_BODY)
 and accessory saves with a local picture (accessories.MAX_SAVE_BODY). A queued or running
 simulation answers 202.
@@ -33,6 +34,7 @@ ACCESS = MappingProxyType({
     # Enum-only operational reports are an anonymous same-origin exception, never inventory authority.
     ('POST', 'errors/report'): 'open',
     ('GET', 'settings/errors'): 'home-admin',
+    ('GET', 'settings/scan-diagnostics'): 'home-admin',
     ('GET', 'settings/maintenance'): 'admin',
     ('GET', 'settings/reference-facts'): 'admin',
     # Public card data; the decks named are only those the viewer may see (api/official_changes.py, E9-S36).
@@ -140,6 +142,7 @@ ACCESS = MappingProxyType({
     ('POST', 'collection/import/preview'): 'inventory-edit',
     ('POST', 'collection/import/apply'): 'inventory-edit',
     ('POST', 'collection/scan'): 'cards-audit',  # Intake additionally needs collection.edit.
+    ('POST', 'collection/scan-diagnostics'): 'cards-audit',  # Named household scans only.
     ('POST', 'collection/scan/printings'): 'cards-audit',  # Same own-space intake/audit guard as a scan.
     ('POST', 'collection/scan/sets'): 'cards-audit',      # Own-space intake, audit or token scanner.
     ('POST', 'precons/add'): 'inventory-edit',
@@ -336,7 +339,7 @@ def route_tables():
     """Fresh handler bindings, so request-time patches and lazy imports retain one owner."""
     from decklab.lib.api import role_ranges
     from decklab.lib.api import space_download
-    from decklab.lib.api import scan_printings, scan_sets
+    from decklab.lib.api import scan_diagnostics, scan_printings, scan_sets
     from decklab.lib.api import (accessories, accessory_undo, activity, arrivals, activity_mixed_undo, activity_undo, assembly, commander_candidates, assembly_checklist, assembly_completion, assembly_standins, box_check, box_repair, collection, compare, comparison_lists, considering, collection_edit, collection_locations, collection_scan, cover, deck_drafts, deck_printings, dice, edhrec, editor, history,
                                  maintenance, opponents, play_records, precon_coverage, precons, products, product_tokens, receipts, reference_facts, rename, retirement, role_cards, server_restart, shopping, shopping_order_changes, shopping_orders, shopping_queue, shopping_queue_combined, shopping_queue_missing, swaps, token_cards, token_plan, tokens, tokens_scan, variant_queue, visits, wishlist_ideas, wishlist_undo)
     from decklab.lib.api.common import MAX_BODY
@@ -356,6 +359,7 @@ def route_tables():
     from decklab.lib.api import forge_pods
 
     gets = {
+        ("settings", "scan-diagnostics"): (scan_diagnostics.download, ()),
         ("forge", "pods"): (forge_pods.pods_view, ("key", "deck")),
         ("activity", "product-kit-undo"): (product_kit_undo.view, ("id",)),
         ("forge", "unfinished"): (run_recovery.view, ()),
@@ -477,6 +481,7 @@ def route_tables():
         ("collection", "import", "preview"): (collection_edit.import_preview, collection_edit.MAX_IMPORT_BODY),
         ("collection", "import", "apply"): collection_edit.import_apply,
         ("collection", "scan"): (collection_scan.scan_photo, collection_scan.MAX_BURST_BODY),    # nothing is written
+        ("collection", "scan-diagnostics"): (scan_diagnostics.receive, scan_diagnostics.MAX_BODY),
         ("collection", "scan", "printings"): (scan_printings.compare, collection_scan.MAX_SCAN_BODY),
         ("collection", "scan", "sets"): (scan_sets.lookup, collection_scan.MAX_SCAN_BODY),
         ("precons", "add"): precons.add_precon,
