@@ -54,6 +54,57 @@ class AutomaticStartupTests(unittest.TestCase):
           assert.equal(present(stripes.map(v => 261-v),14),0,'A changed play surface is not a card');
         """)
 
+    def test_a_previously_clear_textured_background_rearms_the_shutter_after_focus_changes(self):
+        self.run_detector("""
+          detector.reset(mat, true);
+          // A light wall over a dark patterned table. Refocusing reveals the
+          // grain on the table without changing the overall scene.
+          function background(sharp, offset = 0) {
+            return mat.map((_, i) => {
+              const x = i % 40 + offset, y = Math.floor(i / 40);
+              if (y < 17) return 230;
+              const shade = x < 23 ? 160 : 185;
+              return shade + ((x + y) % 2 ? sharp : 0);
+            });
+          }
+          const soft = background(6), clear = background(28, 1);
+          assert(!colLiveMayBeOccupied(soft));
+          assert(colLiveMayBeOccupied(clear));
+          assert.equal(present(card, 12), 1);
+          assert.equal(present(soft, 20), 0);
+          assert(!detector.latched, 'The first removal establishes this empty scene');
+          assert.equal(present(card, 12), 1);
+          const unfamiliar = clear.map(value => 255 - value);
+          assert.equal(present(unfamiliar, 20), 0);
+          assert(detector.latched, 'Unrecognized occupied-looking scenery could be the same partly visible card');
+          assert.equal(present(clear, 2), 0);
+          detector.interrupt();
+          now += 5000;  // The scanner paused while a review was open.
+          assert.equal(present(card, 12), 0, 'A brief glimpse cannot count the same card twice');
+          assert.equal(present(clear, 20), 0);
+          assert.equal(present(card, 12), 1, 'The next copy should not need a manual capture');
+          assert.equal(present(card, 20), 0);
+        """)
+
+    def test_return_from_review_requires_repeated_bare_views_of_the_known_surface(self):
+        self.run_detector("""
+          detector.reset(mat, true);
+          detector.verifiedSurface = colLiveSurfaceSignature(stripes);
+          const edge = [[1,4],[38,4],[38,52],[1,52]];
+          function observe(rim) {
+            return detector.advance(stripes, now += 90, rim ? edge : null);
+          }
+          detector.latch();
+          for (let i = 0; i < 18; i++) assert.equal(observe(true), 'clear');
+          assert.equal(observe(false), 'clear', 'One missed border cannot establish a removal');
+          for (let i = 0; i < 8; i++) assert.equal(observe(true), 'clear');
+          assert.equal(observe(false), 'clear', 'Two isolated misses cannot establish a removal either');
+          detector.latch();
+          for (const rim of [false, false, false, true, true, true]) assert.equal(observe(rim), 'clear');
+          assert.equal(observe(false), 'waiting', 'A background edge can flicker inside the observation window');
+          assert.equal(present(card, 12), 1);
+        """)
+
     def test_a_rectangular_scene_must_be_framed_for_the_whole_card(self):
         self.run_detector("""
           const filled = mat.map((_,i) => (Math.floor(i/40)+i) % 2 ? 60 : 160);

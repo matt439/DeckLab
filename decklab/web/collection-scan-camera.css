@@ -99,7 +99,7 @@
 .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray {
   grid-area: tray; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
   grid-template-areas: "queued queued queued" "latest latest undo" "earlier earlier earlier" "fix fix fix" "copies copies copies"
-    "retry retry retry" "room room room" "removed removed removed" "mode shutter review";
+    "retry retry retry" "room room room" "removed removed removed" "empty empty empty" "mode shutter review";
   grid-auto-rows: max-content; align-content: start; align-items: center;
   width: min(100%, 36rem); justify-self: center; position: relative;
   max-height: 58cqh; overflow: auto; overscroll-behavior: contain;
@@ -185,6 +185,10 @@
   color: var(--on-scrim); background: var(--camera-control);
 }
 .col-scan-camera-tray .col-scan-next-card::after { display: none; }
+.col-scan-camera-tray .col-scan-empty-guide {
+  grid-area: empty; justify-self: center; min-height: var(--tap); padding: var(--s-1) var(--s-3);
+  color: var(--on-scrim); background: transparent; border-color: var(--camera-rule);
+}
 .col-scan-camera-tray .col-scan-tray-button {
   grid-area: review; place-self: end; flex-direction: column; gap: 1px; align-items: flex-start;
   font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; padding: var(--s-1) var(--s-2);

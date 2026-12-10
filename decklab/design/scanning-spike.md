@@ -147,6 +147,10 @@ The October spike deferred image matching, a live view and browser OCR. The [col
 
 ## Compare cards per hour
 
+**Storage audit stuck after the eighth card (2026-12-10).** The phone captured the first eight presentations automatically. After the eighth, it kept asking for removal while the camera showed the empty tabletop. The first manual shutter press at 111.1 seconds photographed the background. The last card also needed the manual shutter. The tabletop had already appeared between cards, but refocusing exposed enough texture for the detector to treat it as a possible partial card.
+
+On the recorded motion, the revised detector kept the first eight shutter times. It recognized the empty guide at 82.8 seconds, 3.1 seconds after the eighth automatic shutter, and captured the next presentation at 93.7 seconds. The same card left the guide and was presented again during troubleshooting, producing another shutter in replay. The final card triggered at 180.5 seconds, before its recorded manual press at 182.6 seconds. This measures shutter decisions on the retained frames. A new phone run is needed to measure the resulting photos and recognition. The 21-copy pose trial and 420-pair swap trial below retained their previous results.
+
 **Repeat ten-card phone run (2026-12-10).** The same labelled stack went through intake in 127 seconds. The phone captured ten copies and automatically staged two. On the earlier storage run it captured ten and automatically counted four in 124 seconds. Feeding the recorded responses into either interface gave the same first-pass results. Running the earlier and deployed Linux recognizers on the newer photos also produced the same two automatic decisions.
 
 With the revised recognizer, Linux and Windows each automatically identified eight of the ten newer captures with the correct name, printing and finish. Both engines correctly counted all ten earlier captures in replay and sent deliberately mismatched frames to review. They retained every first-pass decision and automatic finish on the 21 physical copies, 20 reference images and six promo checks described below.

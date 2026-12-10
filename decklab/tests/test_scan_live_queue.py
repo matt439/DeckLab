@@ -10,6 +10,43 @@ class LiveScanQueueTests(unittest.TestCase):
     def run_js(self, code):
         scan.CollectionScanUiTests.run_js(self, live.CAMERA + code)
 
+    def test_confirming_an_empty_guide_rearms_without_staging_a_capture(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          let uploads = 0;
+          apiWrite = async () => { uploads++; return ELVES; };
+          await start(ctx);
+          const empty = button(ctx.live.element, 'Guide is empty');
+          const status = ctx.live.element.querySelector('.col-scan-live-status');
+          assert(empty.hidden);
+          await frames(card, 8);
+          assert.equal(uploads, 1); assert(empty.hidden);
+          await frames(card, 24);
+          assert(!empty.hidden && !button(ctx.live.element,'Capture next card').hidden);
+          // A stale confirmation cannot calibrate a frozen image. Neither can a
+          // tap while the camera is parked for review.
+          now += 1400; empty.click(); assert(!empty.hidden);
+          await frames(card, 1);
+          const pause = await ctx.live.pauseForRetry(() => true);
+          assert(empty.hidden); empty.click();
+          pause.resume(); await frames(card, 1); assert(!empty.hidden);
+          // The user clears the view and confirms before the next automatic sample.
+          const background = sharp => mat.map((_, i) => Math.floor(i / 40) < 17 ? 230 :
+            (i % 40 < 23 ? 160 : 185) + ((i % 40 + Math.floor(i / 40)) % 2 ? sharp : 0));
+          image = background(6); empty.click();
+          assert(empty.hidden); assert(status.textContent.includes('Place the next card'));
+          empty.click();
+          await frames(image, 10);
+          assert.equal(uploads, 1); assert.equal(encoded.length, 1);
+          assert.equal(ctx.unsure.length, 0); assert.equal(ctx.pending[0].quantity, 1);
+          await frames(card, 12);
+          assert.equal(uploads, 2); assert.equal(ctx.pending[0].quantity, 2);
+          // The now-sharper table would ordinarily look partly occupied.
+          await frames(background(28), 20);
+          await frames(card, 16);
+          assert.equal(uploads, 3); assert.equal(ctx.pending[0].quantity, 3);
+        """)
+
     def test_return_from_batch_review_respects_the_last_observed_card_removal(self):
         self.run_js("""
           const ctx = openScanSheet(draw());

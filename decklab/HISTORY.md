@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Resume automatic capture when a card leaves the guide (2026-12-10)
+
+The camera remembers an empty surface it has seen between cards, so refocusing on a textured tabletop can clear the removal prompt. If the prompt persists while the guide is empty, **Guide is empty** resumes automatic scanning without taking a photo or changing the count. [Scanner guide](README.md#scan-a-stack-or-binder-page) · [Storage audit replay](design/scanning-spike.md#compare-cards-per-hour)
+
 ## Keep the collector text in a live scan (2026-12-10)
 
 The camera follows the detected edge of a steady card when its footer extends outside the guide. Each photo in a two-frame capture keeps its own crop. The scanner can recover a printing when one frame misreads a set letter and can recheck the collector rows when reflection obscures the lettering. Conflicting printing or finish evidence still asks the collector to check the copy. [Repeat phone trial](design/scanning-spike.md#compare-cards-per-hour)

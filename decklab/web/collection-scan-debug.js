@@ -6,6 +6,10 @@ const COL_SCAN_DIAGNOSTIC_TRACE_MAX = 24 * 1024;
 const COL_SCAN_SERVER_BATCH_LIMIT = 20;
 const COL_SCAN_LOCAL_BATCH_LIMIT = 100;
 
+function colScanLuma64(frame) {
+  return frame ? btoa(String.fromCharCode(...frame)) : undefined;
+}
+
 function colScanDiagnosticJsonBytes(value) {
   return new TextEncoder().encode(JSON.stringify(value)).length;
 }
@@ -132,6 +136,21 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
     if (!active() || !current()) return;
     if (report.motion.length === 1200) { report.dropped_motion++; return; }
     report.motion.push({...details, ms: at - started, action});
+  }
+
+  function snapshot(d) {
+    if (!d) { motion("off"); return; }
+    const now = performance.now();
+    motion("snapshot", {autoStart: true, luma: colScanLuma64(d.empty), anchor: colScanLuma64(d.anchor), latched: d.latched,
+      samples: d.samples, stableAge: d.anchor ? now - d.stableSince : undefined,
+      capturedScene: colScanLuma64(d.capturedScene) ?? null, clearedScene: colScanLuma64(d.clearedScene),
+      capturedPatch: colScanLuma64(d.capturedPatch), emptyCandidate: colScanLuma64(d.emptyCandidate),
+      verifiedSurface: colScanLuma64(d.verifiedSurface),
+      anchorGuideCorners: d.anchor ? d.anchorGuideCorners : undefined,
+      surfaceAge: d.surfaceSince == null ? undefined : now - d.surfaceSince, outlineSettling: d.outlineSettling,
+      surfaceSamples: d.surfaceSince == null ? undefined : d.surfaceSamples,
+      surfaceOutlines: d.surfaceSince == null ? undefined : d.surfaceOutlines,
+      clearAge: d.clearSince == null ? undefined : now - d.clearSince}, now);
   }
 
   function sample(details, makePhoto, outlineInput) {
@@ -315,5 +334,5 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
   }
 
   return {element, get active() { return active(); }, owns: source => Boolean(captureFor(source)),
-    event, motion, sample, capture, request, images, recognition, choices, review, outcome, error, stop, discard};
+    event, motion, snapshot, sample, capture, request, images, recognition, choices, review, outcome, error, stop, discard};
 }

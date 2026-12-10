@@ -74,7 +74,10 @@ function restore(row) {
     row.capturedScene === undefined && row.outlineSettling === undefined;
   const detector = legacy ? new LegacySnapshotDetector() : new Detector();
   // Older resets with no luma waited for the collector to confirm an empty guide.
-  detector.reset(row.luma == null ? null : gray(row.luma), row.autoStart === true);
+  const empty = row.luma == null ? null : gray(row.luma);
+  const confirmed = row.action === "reset" && row.confirmedEmpty === true;
+  if (confirmed && !empty) throw Error("An explicitly confirmed empty guide needs a frame.");
+  detector.reset(empty, row.autoStart === true, confirmed);
   if (row.action === "snapshot") {
     detector.latched = row.latched === true;
     if (row.clearAge != null) detector.clearSince = row.ms - elapsed(row.clearAge);
@@ -90,6 +93,7 @@ function restore(row) {
     if (row.emptyCandidate != null) detector.emptyCandidate = gray(row.emptyCandidate, 35, "scene");
     if (row.capturedScene != null) detector.capturedScene = gray(row.capturedScene, 35, "scene");
     if (row.capturedPatch != null) detector.capturedPatch = gray(row.capturedPatch, 35, "card patch");
+    if (row.verifiedSurface != null) detector.verifiedSurface = gray(row.verifiedSurface, 140, "verified surface");
     if (row.anchor != null) {
       detector.anchor = gray(row.anchor);
       detector.anchorGuideCorners = corners(row.anchorGuideCorners);
