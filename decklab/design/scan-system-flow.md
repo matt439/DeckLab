@@ -2,6 +2,8 @@
 
 The shared **Scan** page handles new copies, deck box audits, and storage section audits. The camera, the read queue, and the batch each track a different milestone. **Captured** means the camera has accepted the presentation and you can move the card. Recognition produces a result for the open batch. The destination's save action records the change. [Scanner guide](../README.md#scan-a-stack-or-binder-page)
 
+The [scanner state design review](scan-state-design.md) traces five reproducible problems through this flow and proposes which actions each step should allow.
+
 ## From input to saved record
 
 ```mermaid
