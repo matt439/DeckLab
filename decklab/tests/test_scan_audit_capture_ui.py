@@ -155,9 +155,12 @@ class AuditCaptureTests(unittest.TestCase):
           assert(!colScanRetryExists(ctx, first));
           await retryAuditPhoto(ctx,first,true);
           assert.equal(requests.length,2);
-          // A hand count cannot tell us which partial copy was removed.
+          // The hand count asks before removing the partial copy and its retained evidence.
           const quantity = pick(ctx, 'Copies of ' + name);
           quantity.value = '1'; quantity.fire('change');
+          assert.equal(row.quantity,2); assert(colScanRetryExists(ctx,second));
+          const picker = pick(ctx,'Copy of ' + name + ' to remove');
+          picker.value = '1'; picker.fire('change'); button(picker.parentNode,'Remove selected copy').click();
           assert(!ctx.list.querySelector('[data-retry-copies]'));
           assert(!colScanRetryExists(ctx,second));
         """)
@@ -498,7 +501,7 @@ class AuditCaptureTests(unittest.TestCase):
           same(ctx.pending.map(c=>[c.name,c.quantity]),[['Forest',1],['Mountain',1]]);
         """)
 
-    def test_live_count_tracks_each_presentation_and_reports_explicit_skips_without_import(self):
+    def test_live_count_reports_its_outstanding_checks_alongside_counted_cards(self):
         self.run_js("""
           const ctx = openAuditScan(target), calls = [], replies = [ELVES, ELVES, GHALTA];
           apiWrite = async (path, body) => { calls.push([path, body.space]); return replies.shift(); };
@@ -514,10 +517,7 @@ class AuditCaptureTests(unittest.TestCase):
           assert(hardware.track.stops > 0);
           assert.equal(foot(ctx, 'download'), null);
           foot(ctx, 'finish').click();
-          assert.equal(results.length, 0);
-          assert.equal(document.activeElement, ctx.checks);
-          button(ctx.checks, 'Keep for review').click();
-          foot(ctx, 'finish').click();
+          assert.equal(results.length, 1);
           same(results[0].cards.map(row => [row.name, row.quantity]), [['Llanowar Elves', 2]]);
           assert.equal(results[0].skipped, 1);
           assert(!ctx.sheet.closed);
@@ -672,9 +672,7 @@ class AuditCaptureTests(unittest.TestCase):
           assert(ctx.feedback.element.textContent.includes('Scan failed'));
           assert.equal(ctx.unsure[0].source, 'Photo 1');
           foot(ctx,'finish').click();
-          same(results, []);
-          button(ctx.checkList,'Keep for review').click();
-          foot(ctx,'finish').click();
+          assert.equal(ctx.unsure[0].source,'Photo 1');
           same(results[0], {cards:[],skipped:1});
         """)
 

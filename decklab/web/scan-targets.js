@@ -68,10 +68,7 @@ function drawScannerAuditTargets(host, { space, current, choose, cancel }) {
         const label = boxCheckSectionLabel(section);
         const physical = evidence.physical.sections[section] || [];
         const count = physical.reduce((sum, row) => sum + row.quantity, 0);
-        list.append(action(label, () => select({
-          key: JSON.stringify(["deck", id, section]), label: deck.title + " · " + label,
-          open: () => openScannerBoxSection(data, deck, evidence, section, owner),
-        }), {}, el("strong", { text: label }),
+        list.append(action(label, () => select(scannerBoxTarget(data, deck, evidence, section, owner)), {}, el("strong", { text: label }),
         el("span", { class: "sub", text: count ? num(count) + " expected" : "Only if you find cards here" })));
       }
     });
@@ -101,6 +98,7 @@ function drawScannerAuditTargets(host, { space, current, choose, cancel }) {
           (data.can_audit ?? data.editable) !== true || !Array.isArray(data.rows) || !Array.isArray(data.excluded_names) ||
           typeof data.scan?.available !== "boolean") throw new Error("This section is unavailable to audit.");
       select({ key: JSON.stringify(["section", space, id]), label: auditSectionName(data.section),
+        refresh: capture => capture.refreshStorageTarget(data),
         open: () => openScannerStorageSection(data, owner) });
     });
   }
@@ -108,46 +106,59 @@ function drawScannerAuditTargets(host, { space, current, choose, cancel }) {
   return () => { done = true; };
 }
 
-/** The scan tab has no packing page underneath it. Hand the section to the same full
- * box editor in this sheet, retaining its real recipe and physical snapshot receipts. */
-function openScannerBoxSection(data, deck, evidence, section, owner) {
-  if (!owner() || !ownBoxDeck(deck.id)) return null;
+function scannerBoxTarget(data, deck, evidence, section, owner, maxExtras) {
   const rows = (evidence.physical.sections[section] || []).map((physical, index) => ({ physical, index }));
   const retained = packBoxCheckCanResume(deck, evidence) && packBoxCheckDraftFor(deck);
-  return startBoxSectionScan(section, rows, {
+  const options = {
     deckId: deck.id, deckTitle: deck.title, space: deckSpaceOf(deck.id), scan: evidence.meta.scan, current: owner,
-    maxExtras: 200 - (retained ? retained.extras.filter(item => item.section !== section).length : 0), reviewInCamera: true,
+    maxExtras: maxExtras ?? 200 - (retained ? retained.extras.filter(item => item.section !== section).length : 0), reviewInCamera: true,
     useCount(quantities, extra, printings, capture) {
-      const { sheet } = capture;
-      const here = () => owner() && !sheet.closed && sheet.dialog.isConnected;
-      if (!here()) return;
-      function editor(snapshot, box, received = null) {
-        const view = { token: routeToken, hash: location.hash, profile: state.profile.id, root: sheet.dialog,
-          data: snapshot, selected: [{ id: box.id, version: "target" }] };
-        const progress = el("span", { role: "status" });
-        sheet.heading.textContent = box.title + " · Review box";
-        clear(sheet.body).append(progress);
-        const reload = async () => {
-          clear(sheet.foot);
-          clear(sheet.body).append(loadingBox("Reloading box…"));
-          try {
-            const fresh = await api("/api/deck/box-check?" + new URLSearchParams({ id: box.id }));
-            if (!here()) return;
-            const updated = fresh.decks?.find(item => item.id === box.id && item.completion?.status === "built");
-            if (!updated || !packBoxCheckEvidence(updated)) throw new Error("This box is unavailable to audit.");
-            editor(fresh, updated);
-          } catch (failure) {
-            if (!here()) return;
-            clear(sheet.body).append(errorBox("Couldn't reload the box", failure, reload));
-          }
-        };
-        packReviewBoxCheck(view, box, Object.assign(sheet, { scan: true, progress, received, reload,
-          returnHash: boxCheckAddress(box.id, true), leaveScan: capture.cameraSession?.leaveFor,
-          saving: value => { capture.busy = value; } }));
-      }
-      editor(data, deck, { section, quantities, extra, printings });
+      const session = capture.cameraSession;
+      session.reviewBox(capture, deck, box => {
+        if (box.editor && box.reviewedMetadata === JSON.stringify(evidence.meta)) {
+          box.editor.receiveSection({section, quantities, extra, printings});
+        } else drawScannerBoxReview(session, box, data, deck, evidence, owner, {section, quantities, extra, printings});
+      });
     },
-  });
+  };
+  return {key:JSON.stringify(["deck", deck.id, section]), label:deck.title + " · " + boxCheckSectionLabel(section),
+    open:() => owner() && ownBoxDeck(deck.id) ? startBoxSectionScan(section, rows, options) : null,
+    refresh:ctx => ctx.refreshBoxSection(rows, options)};
+}
+
+/** Keep the full-box editor and its section drafts in the same camera session. */
+function drawScannerBoxReview(session, box, data, deck, evidence, owner, received = null) {
+  const {sheet} = box;
+  const here = () => owner() && session.active === box && !sheet.closed && sheet.body.isConnected;
+  const view = { token:routeToken, hash:location.hash, profile:state.profile.id, root:sheet.body,
+    data, selected:[{id:deck.id, version:"target"}] };
+  async function reload() {
+    clear(sheet.foot);
+    clear(sheet.body).append(loadingBox("Reloading box…"));
+    try {
+      const fresh = await api("/api/deck/box-check?" + new URLSearchParams({id:deck.id}));
+      if (!here()) return;
+      const updated = fresh.decks?.find(item => item.id === deck.id && item.completion?.status === "built");
+      const next = updated && packBoxCheckEvidence(updated);
+      if (!next) throw new Error("This box is unavailable to audit.");
+      drawScannerBoxReview(session, box, fresh, updated, next, owner);
+    } catch (failure) {
+      if (here()) clear(sheet.body).append(errorBox("Couldn't reload the box", failure, reload));
+    }
+  }
+  const progress = el("span", {role:"status"});
+  const rechecking = Boolean(box.editor);
+  const removed = rechecking ? box.editor.keepForRefresh(evidence) : [];
+  clear(sheet.body).append(progress);
+  if (rechecking) sheet.body.append(el("p", {class:"box box-info",
+    text:"The box record changed. Review your observations against its current contents."}),
+    ...removed.map(label => el("p", {class:"box box-warn", text:"Recheck this counted placeholder removed from the record: " + label})));
+  box.reviewedMetadata = JSON.stringify(evidence.meta);
+  box.editor = packReviewBoxCheck(view, deck, Object.assign(sheet, {scan:true, progress, received, reload,
+    returnHash:boxCheckAddress(deck.id, true), leaveScan:session.leaveFor, boxSaved:box.boxSaved,
+    discardBox:() => session.discardBatch(box),
+    openSection:(section, maxExtras) => session.choose(scannerBoxTarget(data, deck, evidence, section, owner, maxExtras)),
+    saving:value => { box.busy = value; }}));
 }
 
 /** The scanner can own the section review directly. Its ordinary comparison,
@@ -158,13 +169,13 @@ function openScannerStorageSection(data, owner) {
   cv.mapProfile = state.profile;
   cv.mapHash = location.hash;
   cv.mapSections = [];
-  const review = data.ready && data.expect && storageMapCanAudit(cv, data) ? (observations, capture) => {
+  const review = (observations, capture, latest) => {
     cv.root = $("#main");
     cv.mapSheet = capture.sheet;
-    const ctx = { cv, id: data.section.id, data, busy: false, auditOpen: true, sheet: capture.sheet, cameraSession: capture.cameraSession,
+    const ctx = { cv, id: latest.section.id, data: latest, busy: false, auditOpen: true, sheet: capture.sheet, cameraSession: capture.cameraSession,
       content: capture.sheet.body, status: el("div", { class: "col-sheet-message", "aria-live": "polite" }) };
-    return reviewStorageMapScan(ctx, data, observations, capture);
-  } : null;
+    return reviewStorageMapScan(ctx, latest, observations, capture);
+  };
   return startStorageSectionCapture(data, owner, review);
 }
 

@@ -108,7 +108,7 @@ class ScanSessionTests(unittest.TestCase):
           await shoot(ctx);await shoot(ctx);const before=calls.length;
           foot(ctx,'review').click();await flush();assert.equal(calls.length,before);assert(!ctx.sheet.closed);
           assert(ctx.message.textContent.includes('Nothing was sent to the import preview'));assert.equal(reviewScan(ctx),null);
-          button(uncertain(ctx,1),'Discard scan').click();assert.equal(ctx.unsure.length,0);assert.equal(calls.length,before);
+          button(uncertain(ctx,2),'Discard scan').click();assert.equal(ctx.unsure.length,0);assert.equal(calls.length,before);
           foot(ctx,'review').click();await flush();assert.equal(calls.at(-1)[0],'/api/collection/import/preview');
           assert(calls.at(-1)[1].text.includes('Llanowar Elves'));assert(!calls.at(-1)[1].text.includes('Ghalta'));
         ''')
@@ -154,7 +154,8 @@ class ScanSessionTests(unittest.TestCase):
         self.run_js(r'''
           const ctx=openScanSheet(draw());for(let i=0;i<COL_SCAN_UNSURE_MAX;i++)drawScanResult(ctx,GHALTA);
           let writes=0;apiWrite=async()=>{writes++;return ELVES;};await shoot(ctx);
-          assert.equal(writes,0);assert.equal(ctx.unsure.length,COL_SCAN_UNSURE_MAX);assert(ctx.message.textContent.includes('Resolve or discard some'));
+          assert.equal(writes,0);assert.equal(ctx.unsure.length,COL_SCAN_UNSURE_MAX);
+          assert(!ctx.captureHint.hidden && ctx.captureHint.textContent.includes('Resolve or discard one'));
           assert(ctx.input.disabled);button(uncertain(ctx,1),'Discard scan').click();assert(!ctx.input.disabled);
           await shoot(ctx);assert.equal(writes,1);
           assert.equal(ctx.unsure.length,COL_SCAN_UNSURE_MAX-1);assert.equal(ctx.pending.length,1);
@@ -173,9 +174,16 @@ class ScanSessionTests(unittest.TestCase):
     def test_a_failed_later_photo_keeps_earlier_unsure_proposals_available(self):
         self.run_js(r'''
           const ctx=openScanSheet(draw());let calls=0;apiWrite=async()=>{if(++calls===1)return GHALTA;throw new ApiError(429,'Try another photo later.');};
-          await shoot(ctx);await shoot(ctx);assert.equal(ctx.unsure.length,1);assert.equal(ctx.pending.length,0);
+          await shoot(ctx);await shoot(ctx);assert.equal(ctx.unsure.length,2);assert.equal(ctx.pending.length,0);
           assert(uncertain(ctx,1).textContent.includes('Ghalta'));assert(uncertain(ctx,1).textContent.includes('RIX 130'));
-          button(uncertain(ctx,1),'Ghalta, Primal Hunger (RIX 130) · RIX').click();assert.equal(ctx.unsure.length,0);assert.equal(ctx.pending.length,1);
+          button(uncertain(ctx,1),'Ghalta, Primal Hunger (RIX 130) · RIX').click();
+          same(ctx.unsure.map(entry => entry.source), ['Photo 2']);
+          assert.equal(ctx.pending.length,1);
+          apiWrite=async()=>ELVES;
+          button(uncertain(ctx,2),'Retry saved photo').click();await flush();
+          assert.equal(ctx.unsure.length,0);assert.equal(ctx.pending.length,2);
+          assert.equal(ctx.captures.get('Photo 2').state,'counted');
+          assert.equal(ctx.photoCount,2);
         ''')
 
     def test_back_from_import_keeps_resolved_card_facts_but_not_session_defaults(self):

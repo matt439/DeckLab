@@ -146,3 +146,77 @@ class BoxRepairUiTests(unittest.TestCase):
             sheet.close();
           }
         ''')
+
+    def test_lost_repair_response_checks_exact_previewed_record_without_a_second_save(self):
+        self.run_js(r'''
+          for (const applied of [true, false]) {
+            const {sheet} = await missingOne();
+            const sha = 'a'.repeat(64), checked = '2026-10-27';
+            let writes = 0, reads = 0, finishRead;
+            apiWrite = async (path, body) => {
+              if (!body.confirm) return repairPreview({deck_sha256:sha});
+              writes++;
+              throw Error('Response lost');
+            };
+            api = async path => {
+              assert.equal(path, '/api/deck/box-check?id=casual%2Fa'); reads++;
+              return new Promise(resolve => finishRead = resolve);
+            };
+            previewButton(sheet).click(); await settle();
+            const save = repairSave(sheet); save.click(); await settle();
+            save.fire('click'); assert.equal(reads, 1); assert.equal(writes, 1);
+            const expect = applied ? sha : 'b'.repeat(64);
+            finishRead(boxPlan(contents({sha256:expect}), boxMeta({expect,checked_on:checked})));
+            await settle(); assert.equal(writes, 1);
+            assert(button(sheet.dialog, applied ? 'Done' : 'Reload plan'));
+            sheet.close();
+          }
+        ''')
+
+    def test_back_from_repair_preview_requires_another_preview_for_the_edited_count(self):
+        self.run_js(r'''
+          const {sheet} = await missingOne(), calls = [];
+          apiWrite = async (path, body) => {
+            calls.push(body);
+            return repairPreview({card_count:body.rows[2].quantity + 27});
+          };
+          previewButton(sheet).click(); await settle();
+          const stale = repairSave(sheet);
+          button(sheet.dialog,'Back to counts').click();
+          found(sheet,2,'0'); reviewButton(sheet).click();
+          selectCount(sheet.dialog,'Main deck','Recorded Elf','scanned');
+          stale.fire('click'); assert.equal(calls.length,1); assert(!repairSave(sheet));
+          previewButton(sheet).click(); await settle();
+          assert.equal(calls.length,2); assert.equal(calls[1].rows[2].quantity,0);
+          assert(repairSave(sheet));
+        ''')
+
+    def test_uncertain_check_date_reads_current_generation_date_and_chosen_printings(self):
+        self.run_js(r'''
+          for (const mode of ['saved','other box','old date','other printing']) {
+            const key = 'f'.repeat(64), sha = 'a'.repeat(64), today = '2026-10-27';
+            const edition = (set, number, recorded) => ({set,collector_number:number,recorded,
+              label:set,finish:'nonfoil',free:2,set_name:''});
+            const printings = (one, two) => ({'Recorded Elf':{held:2,recorded:one+two,
+              options:[edition('fdn','227',one),edition('m19','314',two)]}});
+            const {sheet} = await openBox(contents(), boxMeta({resume_key:key,printings:printings(0,0)}));
+            allFound(sheet);
+            const qty = sheet.body.querySelector('[aria-label="Recorded Elf: copies of fdn in the box"]');
+            qty.value='1'; qty.fire('input'); reviewButton(sheet).click();
+            selectCount(sheet.dialog,'Printings in box','Recorded Elf','scanned');
+            let reads = 0, writes = 0;
+            apiWrite = async () => { writes++; throw new ApiError(503,'Lost response'); };
+            api = async path => {
+              assert.equal(path,'/api/deck/box-check?id=casual%2Fa'); reads++;
+              const fresh = boxPlan(contents({sha256:sha}), boxMeta({expect:sha,
+                resume_key:mode==='other box'?'c'.repeat(64):key,
+                checked_on:mode==='old date'?'2026-10-26':today,
+                printings:mode==='other printing'?printings(0,1):printings(1,0)}));
+              return {...fresh,today};
+            };
+            button(sheet.dialog,'Save printings and check date').click(); await settle();
+            assert.equal(writes,1); assert.equal(reads,1);
+            assert(button(sheet.dialog,mode==='saved'?'Done':'Reload plan'),mode);
+            sheet.close();
+          }
+        ''')

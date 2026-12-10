@@ -156,7 +156,7 @@ class HandheldCaptureTests(unittest.TestCase):
           clickText(popup,'Cancel retry');
           await retry; await flush();
           assert.equal(ctx.cameraReview.entry.source,'Photo 1');
-          clickText(ctx.cameraReview.panel,'Keep for review');
+          foot(ctx,'camera').click();
           await observe(heldCard(0, -.4), 16);
           await observe(heldCard(0, -.1), 10);
           assert.equal(submissions, 1, 'The retry card is still partly in the guide');

@@ -103,18 +103,23 @@ class ScanTrayTests(unittest.TestCase):
           as('matt', MAY.admin);
           const finished = [];
           const ctx = openAuditScan({current: () => true, space:'home', mode:'deck', title:'Main deck',
-            scan:{available:true}, finish: cards => finished.push(cards)});
+            scan:{available:true}, finish: (rows, unresolved) => finished.push({rows,unresolved})});
+          let reads = 0;
           apiWrite = async path => {
             assert.equal(path, '/api/collection/scan');
-            return ELVES;
+            return ++reads === 1 ? ELVES : {...ELVES,proposals:[],read:null};
           };
           await start(ctx); await frames(card, 9);
+          await frames(mat, 6); await frames(card, 9);
+          assert.strictEqual(ctx.cameraReview.entry,ctx.unsure[0]);
+          foot(ctx,'camera').click(); await flush();
           ctx.trayButton.click(); await flush();
           const finish = button(ctx.cameraReview.panel, 'Finish audit');
           assert(!finish.disabled); finish.click(); await flush();
           assert.equal(finished.length, 1);
-          assert.equal(finished[0][0].name, 'Llanowar Elves');
-          assert.equal(finished[0][0].quantity, 1);
+          assert.equal(finished[0].unresolved, 1);
+          assert.equal(finished[0].rows[0].name, 'Llanowar Elves');
+          assert.equal(finished[0].rows[0].quantity, 1);
           assert(!ctx.live.active);
         """)
 

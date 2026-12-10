@@ -834,7 +834,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     session.reading = true;
     const valid = () => current(session);
     try {
-      while (valid() && session.queue.length && !session.pause) {
+      while (valid() && session.queue.length && !session.pause && feedback.latestToggle?.getAttribute("aria-expanded") !== "true") {
         const item = session.queue[0], label = item.label;
         const ownsRead = () => valid() && session.queue[0] === item;
         const [best, alternate] = await item.images;
@@ -1183,6 +1183,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   }
 
   return {element: root, previewSlot, modeSlot, targetSlot, tray, settingsPanel, debug, start: begin, stop, closeSettings, withdraw, pauseForRetry,
+    resumeReads() { if (run?.queue.length && !run.pause && current(run)) readQueue(run); },
     finish: finished => finishCamera("Camera stopped.", finished), finishQueued() {
     if (!run?.queue.length || !here()) return false;
     finishCamera("Camera stopped.");
@@ -1192,6 +1193,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       const queue = run?.queue;
       return queue?.length ? queue.length - Number(queue[0].label === lastSettled) : 0;
     },
+    get queuedSources() { return run?.queue.map(item => item.label) || []; },
     get holdingCard() { return Boolean(run?.detector?.latched); },
     get canReview() { return Boolean(run?.playing && !run.draining); },
     get active() { return Boolean(run); }, get draining() { return Boolean(run?.draining); }};

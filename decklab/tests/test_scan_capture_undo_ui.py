@@ -31,7 +31,7 @@ class CaptureUndoTests(unittest.TestCase):
         """
         scan_ui.CollectionScanUiTests.run_js(self, live_ui.CAMERA + VISUAL + BURST + capture + scenario)
 
-    def test_latest_disclosure_labels_the_physical_copy_and_collapses_when_another_is_read(self):
+    def test_latest_disclosure_keeps_the_selected_copy_until_the_collector_closes_it(self):
         self.run_js("""
           for (const mode of ['intake', 'section']) {
             const ctx = mode === 'intake' ? intake() : audit(mode);
@@ -61,11 +61,16 @@ class CaptureUndoTests(unittest.TestCase):
             await showCopy();
             assert.equal(encoded.length, photographs, 'Opening the corrections pauses image capture');
             settle(exact); await flush();
-            assert.match(stateLabel.textContent, /#2/);
+            assert.match(stateLabel.textContent, /#1/);
             assert.equal(ctx.pending[0].quantity, 3);
+            assert.equal(latest.getAttribute('aria-expanded'), 'true');
+            assert.equal(document.activeElement, plus);
+            plus.click();
+            assert.equal(ctx.pending[0].quantity, 4);
+            latest.click(); await flush();
+            assert.match(stateLabel.textContent, /#2/);
             assert.equal(latest.getAttribute('aria-expanded'), 'false');
             assert(!indicators.classList.contains('col-scan-show-corrections'));
-            assert.equal(document.activeElement, latest);
             ctx.sheet.close();
           }
         """)
@@ -108,6 +113,29 @@ class CaptureUndoTests(unittest.TestCase):
           step(ctx,'+1'); step(ctx,'+1'); assert.equal(existing.quantity,999);
           step(ctx,'−1'); assert.equal(existing.quantity,998);
           assert(colScanUndoCapture(ctx,ctx.lastCapture)); assert.equal(existing.quantity,997);
+        """)
+
+    def test_duplicate_groups_keep_their_own_source_when_a_result_is_reopened(self):
+        self.run_js("""
+          for (const mode of ['intake','deck','section']) {
+            const ctx = mode === 'intake' ? intake() : audit(mode);
+            const device = trackFixture();
+            navigator.mediaDevices.getUserMedia = async () => device.stream;
+            apiWrite = async () => exact;
+            await start(ctx); await showCopy();
+            step(ctx, '+1'); step(ctx, '+1');
+            await showCopy(); step(ctx, '+1');
+            const row = ctx.pending[0], groups = () => colScanManualOptions(ctx, row).map(g => [g.origin,g.quantity]);
+            same(groups(), [['Live card 1',2],['Live card 2',1]]);
+            colScanShowCopies(ctx, 'Live card 1', row);
+            assert(stepper(ctx).textContent.includes('3 copies'));
+            step(ctx, '−1');
+            same(groups(), [['Live card 1',1],['Live card 2',1]]);
+            assert(colScanUndoCapture(ctx,ctx.lastCapture));
+            same(groups(), [['Live card 1',1],['Live card 2',1]]);
+            assert.equal(row.quantity,3); assert.equal(ctx.reviewPhotos?.size || 0,0);
+            ctx.sheet.close();
+          }
         """)
 
     def test_deck_explicit_duplicates_keep_printing_evidence_separate_from_numbered_captures(self):
@@ -200,11 +228,9 @@ class CaptureUndoTests(unittest.TestCase):
                   const row = ctx.pending[0], original = ctx.lastCapture;
                   ctx.trayButton.click(); await flush();
                   ctx.list.querySelector('[data-scan-editor="copy-finish"]').click();
-                  if (mode === 'deck') {
-                    const select = pick(ctx,'Which copy of ' + cardName + '?');
-                    const manual = [...select.querySelectorAll('option')].find(o => o.textContent === 'C17 222 · Foil');
-                    assert(manual); select.value=manual.value; select.fire('change');
-                  }
+                  const select = pick(ctx,'Which copy of ' + cardName + '?');
+                  const duplicate = [...select.querySelectorAll('option')].find(o => o.textContent === 'Duplicate of Live card 1 · C17 222 · Foil');
+                  assert(duplicate); select.value=duplicate.value; select.fire('change');
                   button(ctx.list.querySelector('fieldset'),'Non-foil').click();
                   foot(ctx,'camera').click(); await flush();
                   assert(stepper(ctx).textContent.includes('1 copy'));
@@ -213,7 +239,7 @@ class CaptureUndoTests(unittest.TestCase):
                   same(counts(ctx),[[cardName,1]]);
                   const corrected = mode === 'deck' ? ctx.pending[0].printingSuggestions : ctx.pending;
                   same(corrected.map(p=>[p.set,p.collector_number,p.finish,p.quantity]),[['c17','222','nonfoil',1]]);
-                  const captures = mode === 'deck' ? ctx.deckCaptures : ctx.storageCaptures;
+                  const captures = mode === 'deck' ? ctx.deckCaptures : ctx.printingCaptures;
                   assert(!captures.get(row)?.has(original.source) && !captures.get(ctx.pending[0])?.has(original.source));
                   assert(!colScanUndoCapture(ctx,original));
                 """)
@@ -417,7 +443,6 @@ class CaptureUndoTests(unittest.TestCase):
           release(exact); await flush();
           same(counts(ctx), [[cardName, 1]]);
           same(ctx.unsure, []);
-          assert.equal(ctx.skipped, 0);
         """)
 
     def test_undo_follows_a_name_correction_without_removing_the_other_copy_of_the_original(self):
@@ -457,7 +482,6 @@ class CaptureUndoTests(unittest.TestCase):
           assert(colScanUndoCapture(ctx, handle));
           same(counts(ctx), [[cardName, 1]]);
           same(ctx.unsure, []);
-          assert.equal(ctx.skipped, 0);
         """)
 
     def test_manual_decrement_invalidates_the_capture_handle_before_a_second_subtraction(self):
@@ -474,7 +498,7 @@ class CaptureUndoTests(unittest.TestCase):
           same(counts(ctx), [[cardName, 1]]);
         """)
 
-    def test_undo_of_a_skipped_capture_also_clears_its_mandatory_audit_check(self):
+    def test_undo_of_a_deferred_capture_also_clears_its_mandatory_audit_check(self):
         self.run_js("""
           const ctx = audit('section');
           const answers = [exact, GHALTA];
@@ -482,15 +506,13 @@ class CaptureUndoTests(unittest.TestCase):
           await start(ctx); await showCopy(); await showCopy();
           const handle = ctx.lastCapture;
           assert.equal(ctx.cameraReview.entry,ctx.unsure[0]);
-          button(ctx.cameraReview.panel, 'Keep for review').click(); await flush();
-          assert.equal(ctx.skipped, 1);
-          const skipped = ctx.skippedEntries[0];
-          assert(ctx.reviewPhotos.get(skipped).photo);
+          const deferred = ctx.cameraReview.entry;
+          foot(ctx,'camera').click(); await flush();
+          assert.strictEqual(ctx.unsure[0],deferred);
+          assert(ctx.reviewPhotos.get(deferred).photo);
           assert(colScanUndoCapture(ctx, handle));
-          assert(!ctx.reviewPhotos.has(skipped));
+          assert(!ctx.reviewPhotos.has(deferred));
           same(counts(ctx), [[cardName, 1]]);
-          assert.equal(ctx.skipped, 0);
-          same(ctx.skippedEntries, []);
           same(ctx.unsure, []);
         """)
 
@@ -523,7 +545,6 @@ class CaptureUndoTests(unittest.TestCase):
                   same(ctx.unsure, [earlier]);
                   assert.strictEqual(ctx.reviewPhotos.get(earlier), earlierPhoto);
                   assert(!ctx.reviewPhotos.has(unwanted));
-                  assert.equal(ctx.skipped || 0, 0);
                   if (mode === 'section') same([...ctx.firstLiveChecks], [['Live card 1', false], ['Live card 2', true]]);
                   await showCopy();
                   same(counts(ctx), [[cardName, 2]]);
@@ -612,7 +633,7 @@ class CaptureUndoTests(unittest.TestCase):
             assert(option,label); picker.value=option.value; picker.fire('change');
             button(ctx.list,'Remove selected copy').click();
           }
-          remove('Printing unrecorded');
+          remove('Hand count · Printing unrecorded');
           assert.equal(ctx.lastCapture.source,'Live card 2'); assert.equal(row.printingSuggestions.length,2);
           remove('Live card 2 · C17 222 · Foil');
           assert.equal(ctx.lastCapture,null); assert.equal(row.quantity,1);

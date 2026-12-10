@@ -34,7 +34,7 @@ class DeckOptionalReviewTests(unittest.TestCase):
           assert.equal(ctx.last, row);
         """)
 
-    def test_still_photos_keep_names_and_edition_without_resolving_skipped_or_unknown_names(self):
+    def test_releasing_optional_edition_photos_preserves_all_unidentified_copies(self):
         self.run_js("", """
           const ctx = audit('deck'), photos = ['photo-1', 'photo-2', 'photo-3', 'photo-4'];
           const mixed = {...exact, proposals:[{...exact.proposals[0],finishes:['nonfoil','foil']}]};
@@ -42,10 +42,10 @@ class DeckOptionalReviewTests(unittest.TestCase):
           apiWrite = async () => answers.shift();
           colScanShrink = async () => photos.shift();
           await shoot(ctx);
-          const skipped = ctx.unsure[0];
-          matchingButton(ctx.checks, 'Keep for review').click();
+          const deferred = ctx.unsure[0];
+          matchingButton(ctx.checks, 'Check later').click();
           await shoot(ctx);
-          const unidentified = ctx.unsure[0];
+          const unidentified = ctx.unsure[1];
           await shoot(ctx); await shoot(ctx);
           const counted = ctx.pending[0], editions = counted.printingSuggestions.map(p => ({...p}));
           const optional = ctx.retryCopies.get(counted)[0];
@@ -54,8 +54,8 @@ class DeckOptionalReviewTests(unittest.TestCase):
           keep.click(); keep.click();
           assert.equal(ctx.pending[0].quantity,2); same(ctx.pending[0].printingSuggestions,editions);
           assert.equal(ctx.retryCopies.get(counted).length,0);
-          assert.equal(ctx.skippedEntries[0],skipped); assert.equal(ctx.unsure[0],unidentified);
-          assert.equal(ctx.reviewPhotos.get(skipped).photo,'photo-1');
+          same(ctx.unsure,[deferred,unidentified]);
+          assert.equal(ctx.reviewPhotos.get(deferred).photo,'photo-1');
           assert.equal(ctx.reviewPhotos.get(unidentified).photo,'photo-2');
           assert(!ctx.reviewPhotos.has(optional)); assert(!keep.isConnected);
         """)

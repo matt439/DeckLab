@@ -2,7 +2,7 @@
 
 The shared **Scan** page handles new copies, deck box audits, and storage section audits. The camera, the read queue, and the batch each track a different milestone. **Captured** means the camera has accepted the presentation and you can move the card. Recognition produces a result for the open batch. The destination's save action records the change. [Scanner guide](../README.md#scan-a-stack-or-binder-page)
 
-The [scanner state design review](scan-state-design.md) traces five reproducible problems through this flow and proposes which actions each step should allow.
+The December 10 review records the five failures behind the current draft and capture rules. [Scanner state design review](scan-state-design.md)
 
 ## From input to saved record
 
@@ -40,7 +40,7 @@ flowchart TD
     audit -->|Storage recording unavailable| report["Close temporary report"]
 ```
 
-Grid slots and scanner files submit one image at a time. If an image or request fails, the collector can retry or deselect the failed slot or file. A failed single Add upload shows an error. A failed live capture or single audit photo goes into **Check these**. For an eligible retained photo, the dotted branch ranks possible printings in a separate request that can overlap the next read. [Grid and file processing](../web/collection-scan-grid.js) · [Read errors](../web/collection-scan-read.js) · [Printing comparison](../web/collection-scan-visual.js)
+Grid slots and scanner files submit one image at a time. If an image or request fails, the collector can retry or deselect the failed slot or file. A failed live capture or individual photo goes into **Check these** under its original reference. For an eligible retained photo, the dotted branch ranks possible printings in a separate request that can overlap the next read. [Grid and file processing](../web/collection-scan-grid.js) · [Read errors](../web/collection-scan-read.js) · [Printing comparison](../web/collection-scan-visual.js)
 
 In **Add**, review the import and confirm any increase to a printing already owned. In a **Deck box** audit, set tokens aside and hand-count marked placeholders. **Use this count** transfers one section to the full box check. Choose the current or scanned value for each difference. Matching counts let you record the check date and chosen printings. If the chosen quantities differ from the box record, **Preview corrected box** shows what the box will reserve before **Save corrected box**. [Import preview](../web/collection-import-sheet.js) · [Box review](../web/assembly-boxcheck.js) · [Box correction](../web/box-repair.js)
 
@@ -105,7 +105,8 @@ On entry, the viewfinder can request camera permission while Add loads or the co
 | **Switch Add or audit target** | Capture pauses while accepted reads finish in the old batch. Each target keeps its own counts and checks. An active camera carries over to the selected batch. |
 | **Stop camera** | The camera releases immediately. Accepted reads finish and remain available for review. |
 | **Undo a capture** | A queued or in-flight capture can be withdrawn without rearming the camera for the card still in view. |
-| **Discard batch** | Confirming discard closes the camera session and clears unsaved work in all its batches, including other targets. |
+| **Discard this batch** | The named target is cleared. When another draft has unsaved work, the scanner returns to it. |
+| **Close the scanner with other unsaved drafts** | The confirmation names the affected targets. **Keep scanning** returns to the draft. **Discard all batches** clears the session. |
 | **Hide the tab** | The camera stops and retained review photos are released. Staged counts stay in the open batch. Interrupted live captures appear in **Check these**, and late live results are ignored. |
 
 [Camera lifecycle](../web/collection-scan-live.js) · [Target switching](../web/camera-session.js) · [Current-result guards](../web/collection-scan-read.js)
@@ -127,7 +128,7 @@ flowchart TD
     prompt -->|Retry card or audit close-up| retry["Read the same physical copy again"]
     retry -->|Improved evidence| enough
     retry -->|Failed, conflicting, or no improvement| prompt
-    prompt -->|Keep for review in an audit| parked["Review unidentified photos returns #N to Check these before saving"]
+    defer -->|Finish audit| provisional["See provisional differences and return to #N before saving"]
     prompt -->|Discard scan| discard["Remove #N"]
 ```
 
@@ -139,7 +140,7 @@ flowchart TD
 | Known name with another unresolved printing question | **Check printing** |
 | Printing with an unresolved finish | **Choose finish** |
 
-If another review, picker, retake, or settings panel is open, a required live prompt waits until those controls are free. **Check later** leaves the entry for manual review. In an audit, **Keep for review** lets the collector see the difference report, but every parked photo must be identified or discarded before **Use this count** or **Save audit** becomes available. [Prompt timing and review actions](../web/collection-scan-retry.js) · [Audit report](../web/card-audit.js)
+If another review, picker, retake, or settings panel is open, a required live prompt waits until those controls are free. **Check later** leaves the same capture in **Check these**. **Finish audit** can show provisional differences and the outstanding count. **Use this count** and **Save audit** become available once each mandatory check is resolved or discarded. Optional deck printing checks can carry forward with their counted name. [Prompt timing and review actions](../web/collection-scan-retry.js) · [Audit report](../web/card-audit.js)
 
 Choosing a printing can lead to **Choose finish** within the same review. With a known name and incomplete collector details, an audit can offer **Read set close-up** or **Read number close-up** for the same copy. [Printing and finish choices](../web/collection-scan-printings.js) · [Close-up controls](../web/collection-scan-retry.js)
 

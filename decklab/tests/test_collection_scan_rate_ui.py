@@ -40,19 +40,18 @@ class LiveStorageCheckRateTests(unittest.TestCase):
           assert.equal(ctx.captureHint.textContent,pass);
         """)
 
-    def test_interrupted_failed_skipped_and_excluded_captures_have_one_outcome_each(self):
+    def test_interrupted_failed_and_excluded_captures_have_one_outcome_each(self):
         self.run_js("""
           const ctx = audit('section'), camera = colScanCaptureOptions(ctx,'grid');
+          camera.accept('Live card 1');
           camera.interrupted(['Live card 1']); camera.interrupted(['Live card 1']);
+          camera.accept('Live card 2');
           camera.captureError('Live card 2','No JPEG was encoded.');
           colScanRememberCapture(ctx,'Live card 2');
           assert(colScanUndoCapture(ctx,ctx.lastCapture));
-          const entry = ctx.unsure[0];
-          const keep = colScanUnresolvedButton(ctx,entry,true); ctx.checks.append(keep); keep.click();
-          assert.equal(ctx.skipped,1);
+          assert.equal(ctx.unsure.length,1);
           assert.equal(colScanFirstPassSummary(ctx),'1 of 1 live scan needed checking on the first pass (100%).');
-          cardAuditReviewSkipped(ctx);
-          const exclude = colScanUnresolvedButton(ctx,entry,false); ctx.checks.append(exclude); exclude.click();
+          button(ctx.checks,'Exclude from this section').click();
           assert.equal(ctx.unsure.length,0); assert.equal(colScanFirstPassSummary(ctx),'');
           assert(ctx.captureHint.hidden);
         """)

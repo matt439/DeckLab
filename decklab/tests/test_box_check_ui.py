@@ -164,8 +164,9 @@ class BoxCheckUiTests(unittest.TestCase):
           button(dialog,'Finish audit').click();
           button(dialog,'Use this count').click(); await settle();
           assert.equal(document.querySelectorAll('dialog[open]').length,1);
-          same(nums(scan.sheet).map(input=>input.value),['','2']);
-          found(scan.sheet,0,'1');
+          const box = scan.cameraSession.active.sheet;
+          same(nums(box).map(input=>input.value),['','2']);
+          found(box,0,'1');
           button(dialog,'Review scan findings').click();
           selectCount(dialog,'Sideboard','Packed sideboard card','current');
           apiWrite = async (path,body) => { writes.push([path,body]); return boxAnswer({expected_cards:4,found_cards:4}); };
@@ -181,11 +182,11 @@ class BoxCheckUiTests(unittest.TestCase):
           reset(); state.may = {spaces:[], audit_spaces:['home']};
           const data = boxPlan(contents({sections:{Deck:[real('Forest',2,true)]},card_count:2}),
             boxMeta({scan:{available:false}})), deck = data.decks[0];
-          const scan = openScannerBoxSection(data, deck, packBoxCheckEvidence(deck), 'Deck', () => true);
-          const {sheet} = scan;
+          const scan = scannerBoxTarget(data, deck, packBoxCheckEvidence(deck), 'Deck', () => true).open();
           addScanCard(scan, {name:'Forest'});
-          button(sheet.foot,'Finish audit').click();
-          button(sheet.foot,'Use this count').click();
+          button(scan.sheet.foot,'Finish audit').click();
+          button(scan.sheet.foot,'Use this count').click();
+          const box = scan.cameraSession.active, {sheet} = box;
           button(sheet.foot,'Review scan findings').click();
           selectCount(sheet.body,'Main deck','Forest','scanned');
           const preview = {id:deck.id, recipe_sha256:deck.box_check.recipe_sha256, result_sha256:'e'.repeat(64),
@@ -197,9 +198,9 @@ class BoxCheckUiTests(unittest.TestCase):
           button(sheet.foot,'Save corrected box').click(); await settle();
           assert(finish);
           sheet.dismiss();
-          assert(scan.busy && !sheet.closed && !sheet.confirmingDiscard());
+          assert(box.busy && !sheet.closed && !sheet.confirmingDiscard());
           finish({...preview,saved:true,sha256:'c'.repeat(64),checked_on:'2026-10-27'}); await settle();
-          assert(!scan.busy && button(sheet.foot,'Done'));
+          assert(!box.busy && button(sheet.foot,'Done'));
         ''')
 
     def test_every_recorded_section_basic_and_installed_marker_starts_unreviewed(self):
@@ -697,7 +698,7 @@ class BoxCheckUiTests(unittest.TestCase):
           assert(button(page,'Done'));
         ''')
 
-    def test_skipped_photo_cannot_supply_a_confirmable_box_count(self):
+    def test_unresolved_photo_cannot_supply_a_confirmable_box_count(self):
         self.run_js(r'''
           const page=await openBoxScan();
           apiWrite=async()=>{throw Error('An incomplete scan must not write');};
@@ -707,9 +708,8 @@ class BoxCheckUiTests(unittest.TestCase):
           button(page,'Scan Main deck').click();
           const dialog=scan.sheet.dialog;
           drawScanResult(scan,{proposals:[],message:'Unreadable photo'});
-          button(dialog,'Keep for review').click();
           button(dialog,'Finish audit').click();
-          assert(dialog.textContent.includes('1 photo kept for review'));
+          assert(dialog.textContent.includes('1 unresolved photo'));
           assert(!button(dialog,'Use this count'));
           assert(!button(dialog,'Done'));
           button(dialog,'Review unidentified photos').click();

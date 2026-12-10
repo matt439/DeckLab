@@ -103,33 +103,92 @@ function openImportSheet(cv, scanned = null, {history = true} = {}) {
   return ctx;
 }
 
+/** Review the frozen CSV in the owning collection. Keep the draft for Back and recovery. */
+function reviewScannedAdditions(ctx) {
+  if (!ctx.pending.length || !colScanVisible(ctx) || ctx.live?.waiting()) return null;
+  const cv = ctx.cv, text = colScanCsv(ctx.pending);
+  const d = new Date();
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  if (!ctx.cameraSession) ctx.sheet.close();
+  const importing = openImportSheet(cv, colScanCopy(ctx.pending), {history: !ctx.cameraSession});
+  if (importing) {
+    importing.scanDraft = ctx;
+    importing.scanStartedAt = ctx.scanStartedAt;
+    if (ctx.cameraSession) ctx.cameraSession.importing(ctx, importing);
+    else guardScanBatch(importing.sheet, () => colActive(cv) && !importing.sheet.closed,
+      () => scanBatchDescription(importing.scanned, "card"), () => importing.busy);
+    previewImport(importing, `scan-${day}.csv`, text, ctx.scanStartedAt);
+  }
+  return importing;
+}
+
+/** The import sheet's way back to a scan's pending list, to fix it (null for a file's import). */
+function colScanBack(importing) {
+  if (!importing.scanned) return null;
+  return { text: "Back to the scanned list", value: "back", onclick: event => {
+    if (importing.busy || !colImportHere(importing) || !importing.sheet.foot.contains(event.currentTarget)) return;
+    importing.sheet.close();
+    if (!importing.scanDraft?.cameraSession) {
+      const scan = openScanSheet(importing.cv, importing.scanned, importing.scanStartedAt);
+      if (scan) {
+        scan.unconfirmedImport = importing.scanDraft?.unconfirmedImport;
+        scan.matchedImport = importing.scanDraft?.matchedImport;
+      }
+    }
+  } };
+}
+
 /** Send the file's text for a preview and show it. */
 async function previewImport(ctx, filename, text, scanStartedAt = null, previousRepeats = null) {
   const cv = ctx.cv;
   if (ctx.busy || !colImportHere(ctx)) return;
   const seq = ++ctx.seq;
   const focused = document.activeElement;
-  ctx.source = { filename, text, scanStartedAt };
+  const source = ctx.source = { filename, text, scanStartedAt };
+  const matched = ctx.scanDraft?.matchedImport;
+  const attempt = ctx.scanDraft?.unconfirmedImport;
+  const checkSource = attempt?.source || source;
+  const baseline = attempt?.repeats || previousRepeats;
   ctx.preview = null;
   ctx.confirmExisting = null;
   ctx.groupReview = null;
   clear(ctx.area);
-  clear(ctx.message).append(loadingBox(previousRepeats ? "Checking import history…" :
+  if (!attempt && matched && matched.additionalText !== text) {
+    showMatchedScanImport(ctx, matched);
+    return;
+  }
+  clear(ctx.message).append(loadingBox(baseline ? "Checking import history…" :
     ctx.scanned ? "Checking scanned cards…" : `Reading ${filename}…`));
   sheetActions(ctx.sheet, [colImportBack(ctx)]);
-  try {
-    const preview = await apiWrite("/api/collection/import/preview", {space: cv.space, filename, text,
+  async function read(input) {
+    const preview = await apiWrite("/api/collection/import/preview", {space: cv.space, filename: input.filename, text: input.text,
       ...(ctx.scanned ? {scanned: true} : {})});
-    if (seq !== ctx.seq || !colImportHere(ctx)) return;
     if (!preview?.token || !preview.sha256 || !preview.adds || !Array.isArray(preview.rows) || !Array.isArray(preview.problems)) {
       throw new Error("Deck Lab didn't receive a complete import preview. Preview the file again.");
     }
+    if (preview.repeat_imports !== undefined && (!Array.isArray(preview.repeat_imports) ||
+        !preview.repeat_imports.every(item => typeof item?.name === "string" && item.name))) {
+      throw new Error("The import history could not be checked.");
+    }
+    return preview;
+  }
+  const current = () => seq === ctx.seq && colImportHere(ctx);
+  try {
+    let preview = await read(checkSource);
+    if (!current()) return;
+    if (baseline && !Array.isArray(preview.repeat_imports)) throw new Error("The import history could not be checked.");
     const repeats = preview.repeat_imports || [];
-    if (previousRepeats && repeats.some(item => !previousRepeats.includes(colImportHistoryKey(item)))) {
+    if (baseline && repeats.some(item => !baseline.includes(colImportHistoryKey(item)))) {
+      if (attempt) {
+        delete ctx.scanDraft.unconfirmedImport;
+        const found = ctx.scanDraft.matchedImport = {source:checkSource, repeats};
+        showMatchedScanImport(ctx, found);
+        return;
+      }
       clear(ctx.message).append(el("p", { class: "box box-info", role: "status",
         text: "A new matching upload is in the import history. Check the current collection before importing these copies again." }));
       add(ctx.area, [colRepeatImportWarning(repeats)]);
-      if (ctx.scanCapture) {
+      if (ctx.scanned) {
         const view = el("a", {href: colHash(cv.space), target: "_blank", rel: "noopener", text: "View collection in a new tab"});
         ctx.area.append(el("p", {}, view));
         sheetActions(ctx.sheet, [colImportBack(ctx)]);
@@ -146,6 +205,17 @@ async function previewImport(ctx, filename, text, scanStartedAt = null, previous
       ctx.sheet.foot.querySelector(".btn-primary")?.focus();
       return;
     }
+    // Back can change the CSV. Check the submitted bytes first and review
+    // the edits against that same collection revision before enabling Add.
+    if (checkSource.text !== text || checkSource.filename !== filename) {
+      const checkedSha = preview.sha256;
+      preview = await read(source);
+      if (!current()) return;
+      if (preview.sha256 !== checkedSha) throw new Error("The collection changed. Check import history again.");
+    }
+    if (attempt) delete ctx.scanDraft.unconfirmedImport;
+    if (matched && matched.additionalText !== text) { showMatchedScanImport(ctx, matched); return; }
+    if (!colImportDraftMatches(ctx)) return;
     ctx.preview = preview;
     clear(ctx.message);
     drawImportPreview(ctx);
@@ -156,13 +226,54 @@ async function previewImport(ctx, filename, text, scanStartedAt = null, previous
   } catch (error) {
     if (seq !== ctx.seq || !colImportHere(ctx)) return;
     clear(ctx.message).append(el("div", { class: "box box-crit", role: "alert" }, el("p", { text: error.message })));
-    sheetActions(ctx.sheet, [colImportBack(ctx), colImportRetry(ctx, previousRepeats)]);
+    sheetActions(ctx.sheet, [colImportBack(ctx), colImportRetry(ctx, baseline)]);
     ctx.sheet.foot.querySelector(".btn-primary")?.focus();
   }
 }
 
 function colImportHere(ctx) {
-  return !ctx.sheet.closed && colActive(ctx.cv) && ctx.cv.editable && canEditSpace(ctx.cv.space);
+  return !ctx.sheet.closed && colActive(ctx.cv) && ctx.cv.editable && canEditSpace(ctx.cv.space)
+    && (!ctx.scanDraft?.cameraSession || colScanHere(ctx.scanDraft));
+}
+
+function colImportDraftMatches(ctx) {
+  if (!ctx.scanDraft?.cameraSession || (!ctx.scanDraft.unsure.length && ctx.source?.text === colScanCsv(ctx.scanDraft.pending))) return true;
+  ctx.preview = null;
+  clear(ctx.area);
+  clear(ctx.message).append(el("p", {class:"box box-warn", role:"alert",
+    text:"The scanned list changed. Go back and review the current copies."}));
+  sheetActions(ctx.sheet, [colImportBack(ctx)]);
+  return false;
+}
+
+/** A matching save stays with the physical batch across Back. Only an edited
+ * list explicitly confirmed as additional copies may continue to a new preview. */
+function showMatchedScanImport(ctx, matched) {
+  const source = ctx.source, draft = ctx.scanDraft;
+  const edited = matched.source.text !== source.text;
+  const here = event => colImportHere(ctx) && !ctx.busy && ctx.source === source &&
+    ctx.sheet.foot.contains(event.currentTarget) && draft.matchedImport === matched && colImportDraftMatches(ctx);
+  const view = el("a", {href:colHash(ctx.cv.space), target:"_blank", rel:"noopener", text:"View collection in a new tab"});
+  clear(ctx.message).append(el("p", {class:"box box-info", role:"status",
+    text:"A new matching upload is in the import history. Check the collection for the copies you submitted."}));
+  add(clear(ctx.area), [colRepeatImportWarning(matched.repeats), el("p", {}, view)]);
+  sheetActions(ctx.sheet, [colImportBack(ctx), edited ? {
+    text:"My edited list contains only additional copies", kind:"primary", onclick:event => {
+      if (!here(event)) return;
+      matched.additionalText = source.text;
+      previewImport(ctx, source.filename, source.text, source.scanStartedAt);
+    }
+  } : {
+    text:"Finish this Add batch", kind:"primary", onclick:event => {
+      if (!here(event)) return;
+      ctx.sheet.close();
+      invalidateLibrary();
+      const refresh = () => { if (colActive(ctx.cv)) colReload(ctx.cv); };
+      if (draft.cameraSession) draft.cameraSession.savedImport(draft, refresh);
+      if (!document.querySelector("dialog[open]")) refresh();
+    }
+  }]);
+  view.focus();
 }
 
 function colImportHistoryKey(item) {
@@ -249,7 +360,9 @@ function drawScannedAdditions(ctx, p) {
     text: (p.problems.length ? `Skip ${plural(p.problems.length, "problem row")} and add ` : "Add ")
       + `${plural(count, "copy", "copies")} to collection`,
     kind: "primary", value: "import", disabled: !!overlap.length && !ctx.confirmExisting?.checked,
-    onclick: () => applyImport(ctx, !!p.problems.length)
+    onclick: event => {
+      if (ctx.preview === p && ctx.sheet.foot.contains(event.currentTarget)) applyImport(ctx, !!p.problems.length);
+    }
   } : null]);
   if (overlap.length) {
     const confirm = ctx.confirmExisting = el("input", {type: "checkbox", onchange: () => {
@@ -277,6 +390,9 @@ function colScanImportRate(startedAt, answer) {
 async function applyImport(ctx, skipProblems) {
   const cv = ctx.cv;
   if (ctx.busy || !ctx.preview?.sha256 || !colImportHere(ctx)) return;
+  if (ctx.scanned && (!colImportDraftMatches(ctx) || ctx.scanDraft?.unconfirmedImport ||
+      (ctx.scanDraft?.matchedImport && ctx.scanDraft.matchedImport.additionalText !== ctx.source?.text) ||
+      [...document.querySelectorAll("dialog[open]")].at(-1) !== ctx.sheet.dialog || document.hidden)) return;
   if (ctx.scanned && (!ctx.sheet.foot.querySelector('[data-action="import"]') || ctx.confirmExisting && !ctx.confirmExisting.checked)) return;
   const groups = ctx.scanned ? null : colImportGroupRequest(ctx);
   if (groups?.blocked) return;
@@ -296,20 +412,23 @@ async function applyImport(ctx, skipProblems) {
   let answer;
   try {
     answer = await apiWrite("/api/collection/import/apply", body);
-    if (answer?.ok !== true || !answer.sha256 ||
-        !Number.isSafeInteger(answer.added?.cards) || answer.added.cards < 1 || !Number.isSafeInteger(answer.added.rows)) {
+    if (answer?.ok !== true || typeof answer.sha256 !== "string" || !answer.sha256.trim() ||
+        !Number.isSafeInteger(answer.added?.cards) || answer.added.cards < 1 ||
+        !Number.isSafeInteger(answer.added.rows) || answer.added.rows < 0 ||
+        (ctx.scanned && (answer.added.cards !== reviewed.adds.cards || answer.added.rows > reviewed.adds.rows))) {
       throw new ApiError(0, "Deck Lab didn't receive the saved import details.");
     }
   } catch (error) {
     if (!here()) return;
-    const status = error.status;
-    const uncertain = status === 0 || status >= 500 || (status >= 200 && status < 300);
+    const status = error?.status;
+    const uncertain = !Number.isInteger(status) || status === 0 || status === 408 || status >= 500 || (status >= 200 && status < 300);
     const stale = status === 410 || (status === 409 && (error.data?.repreview_required || error.data?.sha256));
     if (uncertain || stale) {
       ctx.preview = null;
       ctx.groupReview = null;
       clear(ctx.area);
       const repeats = uncertain ? (reviewed.repeat_imports || []).map(colImportHistoryKey) : null;
+      if (uncertain && ctx.scanDraft) ctx.scanDraft.unconfirmedImport = {source: ctx.source, repeats};
       sheetActions(ctx.sheet, [colImportBack(ctx), colImportRetry(ctx, repeats)]);
       ctx.sheet.foot.querySelector(".btn-primary")?.focus();
     }
@@ -335,7 +454,7 @@ async function applyImport(ctx, skipProblems) {
     if (colActive(cv) && !document.querySelector("dialog[open]"))
       colReload(cv, words, colFilingSnapshot(answer, cv), true, !!ctx.scanned);
   };
-  if (current && ctx.scanCapture) ctx.scanCapture.cameraSession.savedImport(ctx.scanCapture, refresh);
+  if (current && ctx.scanDraft?.cameraSession) ctx.scanDraft.cameraSession.savedImport(ctx.scanDraft, refresh);
   if (current && !document.querySelector("dialog[open]")) refresh();
   else if (state.profile?.id === cv.profile) toast(words);
 }

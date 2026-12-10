@@ -380,21 +380,21 @@ class CollectionScanUiTests(unittest.TestCase):
           assert.equal(ctx.pending[0].finish, 'foil');
         """)
 
-    def test_scan_rejects_an_unconfirmed_response_without_staging_a_phantom_photo(self):
+    def test_unconfirmed_responses_keep_the_photos_for_identification_without_staging_cards(self):
         self.run_js("""
           const ctx = openScanSheet(draw());
           const answers = [{}, {...ELVES, space: 'user2'}, {...ELVES, proposals: [{}]}, ELVES];
           apiWrite = async () => answers.shift();
           await shoot(ctx); await shoot(ctx); await shoot(ctx);
           assert.equal(ctx.pending.length, 0);
-          assert.equal(ctx.unsure.length, 0);
+          same(ctx.unsure.map(entry => [entry.source, entry.proposals]), [['Photo 1',[]],['Photo 2',[]],['Photo 3',[]]]);
           assert(ctx.message.textContent.includes('could not be confirmed'));
           assert(!ctx.input.disabled);
           await shoot(ctx);
           assert.equal(ctx.pending.length, 1);
         """)
 
-    def test_dismissing_the_single_photo_sheet_aborts_in_flight_recognition(self):
+    def test_discarding_the_single_photo_sheet_aborts_in_flight_recognition(self):
         self.run_js("""
           const ctx = openScanSheet(draw()); let signal, respond;
           apiWrite = (_path, _body, _method, options) => {
@@ -404,6 +404,8 @@ class CollectionScanUiTests(unittest.TestCase):
           const reading = scanPhoto(ctx, {name: 'photo.jpg'}); await flush();
           assert(signal && !signal.aborted);
           ctx.sheet.dismiss();
+          assert(ctx.sheet.confirmingDiscard() && !signal.aborted);
+          button(ctx.sheet.dialog, 'Discard batch').click();
           assert(ctx.sheet.closed && signal.aborted);
           respond(ELVES); await reading;
           assert.equal(ctx.pending.length, 0);
@@ -643,7 +645,7 @@ class CollectionScanUiTests(unittest.TestCase):
           same(options(pick(ctx, 'Printing of Llanowar Elves')), ['FDN 227 · 4 listed', 'M19 314', 'JMP 393 · Jumpstart']);
         """)
 
-    def test_a_card_taken_out_while_the_picker_is_open_stays_out(self):
+    def test_covered_remove_button_cannot_change_the_row_being_selected_in_a_picker(self):
         self.run_js("""
           const ctx = openScanSheet(draw());
           const answers = [ELVES, ELVES, GHALTA];
@@ -658,11 +660,11 @@ class CollectionScanUiTests(unittest.TestCase):
           let resolve;
           pickPrinting = () => new Promise((r) => { resolve = r; });
           button(ctx.list, 'Other printings…').click();                // the M19 row's
-          button(ctx.list, 'Remove one copy').click();                   // ... taken out while it's open
+          button(ctx.list, 'Remove one copy').click();
+          same(ctx.pending.map(c => [c.set, c.quantity]), [['m19', 1], ['fdn', 1], ['rix', 1]]);
           resolve({set: 'fdn', number: '227', finish: 'nonfoil', finish_choices: ['nonfoil']}); await flush();
-          // It isn't joined to the FDN row, and no other row goes.
           same(ctx.pending.map((c) => [c.name, c.set, c.quantity]),
-            [['Llanowar Elves', 'fdn', 1], ['Ghalta, Primal Hunger', 'rix', 1]]);
+            [['Llanowar Elves', 'fdn', 2], ['Ghalta, Primal Hunger', 'rix', 1]]);
         """)
 
     def test_a_card_s_printing_choices_are_only_its_own_name_s(self):

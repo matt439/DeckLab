@@ -69,6 +69,43 @@ function boxRepairPrintingsMatch(actual, expected) {
   return keys(expected).every(name => Array.isArray(actual[name]) && JSON.stringify(lines(actual[name])) === JSON.stringify(lines(expected[name])));
 }
 
+/** After a lost receipt, only a fresh read of this auditor's box can confirm the
+ * intended outcome. A read never resubmits the count. */
+async function boxSaveWithReadback(path, payload, valid, owner, matches) {
+  try {
+    const answer = await apiWrite(path, payload);
+    if (!valid(answer)) throw new ApiError(0, "The save could not be confirmed.");
+    return answer;
+  } catch (failure) {
+    if (!owner() || (failure.status >= 400 && failure.status < 500)) throw failure;
+    try {
+      const fresh = await api("/api/deck/box-check?" + new URLSearchParams({ id: payload.id }), { wakeHop: false });
+      if (owner()) {
+        const box = fresh.decks?.find(item => item.id === payload.id && item.completion?.status === "built");
+        const meta = box && packBoxCheckEvidence(box)?.meta;
+        if (meta?.editable && boxCheckDate(meta.checked_on) && matches(meta, fresh)) {
+          return { readBack: true, sha256: meta.expect, checked_on: meta.checked_on };
+        }
+      }
+    } catch { /* The caller keeps the review available for a fresh comparison. */ }
+    throw failure;
+  }
+}
+
+function boxCheckRecorded(meta, today, original, checked) {
+  if (meta.checked_on !== today || meta.recipe_sha256 !== original.recipe_sha256 || original.provisional
+      || !/^[a-f0-9]{64}$/.test(original.resume_key) || meta.resume_key !== original.resume_key) return false;
+  const offers = boxCheckPrintingOffers(meta, true);
+  const recorded = {};
+  for (const name of Object.keys(checked.printings || {})) {
+    if (!Object.hasOwn(offers, name)) return false;
+    recorded[name] = offers[name].options.filter(option => option.recorded).map(option => ({
+      set: option.set, collector_number: option.collector_number, finish: option.finish, quantity: option.recorded,
+    }));
+  }
+  return boxRepairPrintingsMatch(recorded, checked.printings);
+}
+
 /** A preview answer about exactly this review, or null. */
 function boxRepairPreviewValid(answer, deck, evidence, review) {
   const hash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -163,12 +200,14 @@ function boxRepairOffer(deck, evidence, review, options) {
     const owned = document.activeElement === event.currentTarget;
     error.textContent = ""; busy(true);
     try {
-      const answer = await apiWrite("/api/deck/box-repair", { ...options.payload(), confirm: true, result_sha256: preview.result_sha256 });
+      const payload = { ...options.payload(), confirm: true, result_sha256: preview.result_sha256 };
+      const answer = await boxSaveWithReadback("/api/deck/box-repair", payload, receipt =>
+        receipt?.saved === true && receipt.id === deck.id && receipt.result_sha256 === preview.result_sha256
+        && typeof receipt.sha256 === "string" && /^[a-f0-9]{64}$/.test(receipt.sha256) && boxCheckDate(receipt.checked_on) !== null
+        && boxRepairPrintingsMatch(receipt.printings, preview.printings),
+      options.here, meta => meta.expect === preview.deck_sha256 && meta.expect !== payload.expect);
       invalidateLibrary();
-      if (answer?.saved !== true || answer.id !== deck.id || answer.result_sha256 !== preview.result_sha256
-          || typeof answer.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(answer.sha256) || boxCheckDate(answer.checked_on) === null
-          || !boxRepairPrintingsMatch(answer.printings, preview.printings))
-        throw new ApiError(0, "The save could not be confirmed.");
+      if (!options.here()) { busy(false); return; }
       pending = false; options.busy(false);
       const notice = el("p", { role: "status", tabindex: "-1", class: "box-repair-saved",
         text: "The recorded box now matches this check, and the check date is " + answer.checked_on + "." });
@@ -179,7 +218,7 @@ function boxRepairOffer(deck, evidence, review, options) {
     } catch (failure) {
       invalidateLibrary();
       if (options.here()) {
-        const uncertain = failure.status === 0 || failure.status >= 500 || (failure.status >= 200 && failure.status < 300);
+        const uncertain = !failure.status || failure.status >= 500 || (failure.status >= 200 && failure.status < 300);
         error.textContent = uncertain ? "The save could not be confirmed. Reload before trying again."
           : (failure.message || "The corrected box couldn't be saved.") + (failure.status === 409 ? " Reload before checking again." : "");
         if (uncertain || failure.status === 409) requireReload();

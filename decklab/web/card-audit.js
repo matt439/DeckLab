@@ -75,33 +75,55 @@ function cardAuditCounts(target, expected, scanned, manualCounts) {
 
 function startCardAudit(target) {
   if (!target.current()) return null;
-  const expected = target.rows.map(row => ({ ...row }));
-  const manual = expected.filter(row => row.manual);
-  const onlyUnlisted = manual.length === 0;
-  if (target.mode === "section") manual.push({ key: "unlisted-tokens", name: "Unlisted token cards", manual: true, quantity: 0 });
-  const fields = manual.map(row => {
+  let expected, fields = [], group;
+  function updateFields(rows) {
+    expected = rows.map(row => ({ ...row }));
+    const manual = expected.filter(row => row.manual);
+    if (target.mode === "section") manual.push({ key: "unlisted-tokens", name: "Unlisted token cards", manual: true, quantity: 0 });
+    const previous = new Map(fields.map(({ row, input }) => [cardAuditKey(row, target.mode), { row, value: input.value }]));
+    const keys = new Set(manual.map(row => cardAuditKey(row, target.mode)));
+    for (const [key, { row, value }] of previous) {
+      if (!keys.has(key) && Number(value) > 0) manual.push({ ...row, quantity: 0 });
+    }
+    fields = manual.map(row => makeField(row, previous.get(cardAuditKey(row, target.mode))?.value ??
+      (row.quantity === 0 ? "0" : "")));
+  }
+  function makeField(row, value) {
     const label = cardAuditLabel(row, target.mode);
     const input = el("input", { type: "text", inputmode: "numeric", autocomplete: "off", class: "col-qty-input",
-      value: row.quantity === 0 ? "0" : "", "aria-label": `Counted for ${label}` });
+      value, "aria-label": `Counted for ${label}` });
     return { row, input, node: el("label", { class: "field" },
       el("span", { text: label }), el("span", { class: "sub", text: `${num(row.quantity)} expected` }), input) };
-  });
+  }
+  updateFields(target.rows);
   const tips = [...(target.tips || [])];
   if (target.review) tips.push(target.persistence || "Review the count before saving the audit.");
   const ctx = openAuditScan({ ...target, tips, notice: target.review ? null : CARD_AUDIT_TEMPORARY, finish, manualDescription: () =>
     fields.some(({ input, row }) => input.value.trim() !== (row.quantity === 0 ? "0" : ""))
       ? "Closing clears your hand counts." : "" });
-  if (ctx && fields.length) {
-    const group = el(onlyUnlisted ? "details" : "section", {},
+  if (ctx) {
+    drawFields();
+    ctx.refreshAuditTarget = rows => {
+      ctx.audit.rows = rows;
+      updateFields(rows);
+      drawFields();
+    };
+  }
+  return ctx;
+
+  function drawFields() {
+    group?.remove();
+    if (!fields.length) return;
+    const onlyUnlisted = fields.length === 1 && fields[0].row.key === "unlisted-tokens";
+    group = el(onlyUnlisted ? "details" : "section", {},
       el(onlyUnlisted ? "summary" : "h3", { text: onlyUnlisted ? "Found a token card?" : "Count by hand" }),
       el("p", { class: "sub", text: target.mode === "section" ? "Check both faces of each printed token. Enter a count for each, including zero."
         : "Set marked placeholders aside. Enter the number you found for each, including zero." }),
       fields.map(field => field.node));
     ctx.countsPanel.append(group);
   }
-  return ctx;
 
-  function finish(scanned, skipped, capture) {
+  function finish(scanned, unresolved, capture) {
     const manualCounts = [];
     for (const { row, input } of fields) {
       const value = input.value.trim();
@@ -119,13 +141,13 @@ function startCardAudit(target) {
       colScanSay(capture, "warn", "The total is too large. Check the counts you entered.");
       return;
     }
-    const review = target.review?.({ scanned, manualCounts, result, skipped }, capture);
-    showCardAuditResult(capture, result, skipped, review, edits => {
-      for (const { item, count } of edits) {
+    const review = target.review?.({ scanned, manualCounts, result, unresolved }, capture);
+    showCardAuditResult(capture, result, unresolved, review, edits => {
+      for (const { item, count, removals } of edits) {
         if (item.row.manual) {
           fields.find(field => cardAuditKey(field.row, target.mode) === item.key).input.value = String(count);
         } else {
-          updateCardAuditObservation(capture, item, count);
+          updateCardAuditObservation(capture, item, count, removals);
         }
       }
       drawScanPending(capture);
@@ -135,7 +157,7 @@ function startCardAudit(target) {
 }
 
 /** A hand recount changes the observation. Only copies actually read retain printing evidence. */
-function updateCardAuditObservation(ctx, item, count) {
+function updateCardAuditObservation(ctx, item, count, removals) {
   const card = ctx.pending.find(row => cardAuditKey(row, ctx.audit.mode) === item.key);
   if (!card) {
     const row = item.row;
@@ -143,9 +165,11 @@ function updateCardAuditObservation(ctx, item, count) {
       { name: row.name, canonical_name: row.canonical_name || row.name, set: row.set,
         collector_number: row.collector_number, finish: row.finish, language: "", condition: "", choices: [] };
     if (!ctx.nameOnly) colScanAddChoices(added, [row]);
-    ctx.pending.push({...added, quantity: count});
+    added.quantity = count;
+    colScanChangeManual(added, {manual: "typed", printing: ctx.nameOnly ? null : added}, count);
+    ctx.pending.push(added);
   } else {
-    colScanSetQuantity(card, count, ctx);
+    colScanSetQuantity(card, count, ctx, removals);
     if (count === 0) ctx.pending.splice(ctx.pending.indexOf(card), 1);
   }
   // A correction to the last counted copy invalidates its old one-photo replacement action.
@@ -163,10 +187,7 @@ function cardAuditDifferences(title, items) {
       el("strong", { text: item.expected > item.observed ? `Short ${num(item.expected - item.observed)}` : `${num(item.observed - item.expected)} extra` })))));
 }
 
-function cardAuditReviewSkipped(ctx) {
-  const room = Math.max(0, COL_SCAN_UNSURE_MAX - ctx.unsure.length);
-  ctx.unsure = ctx.unsure.concat(ctx.skippedEntries.splice(0, room));
-  ctx.skipped = ctx.skippedEntries.length;
+function cardAuditReviewChecks(ctx) {
   ctx.seq++; ctx.lookingUpName = false;
   ctx.name.value = "";
   ctx.currentUnsure = ctx.resolving = null;
@@ -177,7 +198,7 @@ function cardAuditReviewSkipped(ctx) {
   ctx.checks.scrollIntoView({block: "start"});
 }
 
-function showCardAuditResult(ctx, result, skipped, review, apply) {
+function showCardAuditResult(ctx, result, unresolved, review, apply) {
   const { sheet } = ctx;
   const controls = [...sheet.body.children];
   const beforeDismiss = sheet.beforeDismiss;
@@ -189,19 +210,21 @@ function showCardAuditResult(ctx, result, skipped, review, apply) {
     [...document.querySelectorAll("dialog[open]")].at(-1) === sheet.dialog;
   const restoreCapture = () => {
     ctx.auditReview = false;
+    ctx.backFromAuditReport = null;
     sheet.beforeDismiss = beforeDismiss;
     sheet.body.replaceChildren(...controls);
     colScanSay(ctx, "", "");
     colScanPhotoDisabled(ctx);
     drawScanFoot(ctx);
   };
+  ctx.backFromAuditReport = restoreCapture;
   const content = review?.content ?? [
     el("p", { text: `${num(result.observed)} counted · ${num(result.expected)} expected` }),
     el("p", { class: "sub", text: ctx.audit.persistence || CARD_AUDIT_TEMPORARY }),
-    skipped ? el("p", { class: "box box-warn", text: `${plural(skipped, "photo")} kept for review. Only identified cards and hand counts are included.` }) : null,
+    unresolved ? el("p", { class: "box box-warn", text: `Provisional count with ${plural(unresolved, "unresolved photo")}. Only identified cards and hand counts are included.` }) : null,
     result.estimated ? el("p", { class: "sub", text: "Some expected loose counts are estimates because the copies held elsewhere are uncertain." }) : null,
-    noDiff ? el("p", { class: skipped || result.estimated ? "box box-info" : "box box-good",
-      text: skipped || result.estimated ? "The counted quantities match the expected quantities shown." : "All expected cards accounted for. No extras." }) : null,
+    noDiff ? el("p", { class: unresolved || result.estimated ? "box box-info" : "box box-good",
+      text: unresolved || result.estimated ? "The counted quantities match the expected quantities shown." : "All expected cards accounted for. No extras." }) : null,
     cardAuditDifferences("Missing", result.missing), cardAuditDifferences("Extra", result.extra),
     review?.message ? el("p", { class: "box box-warn", text: review.message }) : null];
   clear(sheet.body);
@@ -216,19 +239,21 @@ function showCardAuditResult(ctx, result, skipped, review, apply) {
       el("ul", {}, [...result.outside].map(([name, qty]) => el("li", { text: `${num(qty)} × ${name}` })))) : null]);
   sheet.beforeDismiss = warning => !ctx.busy && beforeDismiss?.(warning) !== false;
   let next;
-  if (skipped && ctx.skippedEntries?.length) {
+  if (unresolved) {
     next = { text: "Review unidentified photos",
-      value: "skipped", kind: "primary", onclick: event => {
+      value: "checks", kind: "primary", onclick: event => {
         if (!here(event)) return;
         restoreCapture();
-        cardAuditReviewSkipped(ctx);
+        cardAuditReviewChecks(ctx);
       } };
   } else if (review?.save) {
     next = { text: review.label || "Save audit", value: "save-audit", kind: "primary", onclick: event => {
-      if (here(event)) review.save();
+      if (here(event) && !ctx.unsure.length) review.save();
     } };
   } else if (!review) {
-    next = { text: "Close report", value: "done", onclick: event => { if (here(event)) sheet.dismiss(); } };
+    next = { text: "Close report", value: "done", onclick: event => {
+      if (here(event)) ctx.cameraSession ? ctx.cameraSession.discardBatch(ctx) : sheet.dismiss();
+    } };
   }
   sheetActions(sheet, [
     { text: "Back to scanning", value: "back", kind: next?.kind ? undefined : "primary", onclick: event => {
@@ -250,9 +275,28 @@ function editCardAuditDifferences(ctx, items, here, apply, cancel) {
   const entries = items.sort((a, b) => a.label.localeCompare(b.label)).map(item => {
     const input = el("input", { type: "text", inputmode: "numeric", autocomplete: "off", class: "col-qty-input",
       value: String(item.observed), "aria-label": `Recount ${item.label}` });
-    return { item, input, node: el("li", {}, el("label", { class: "col-map-count-row" },
+    const node = el("li", {}, el("label", { class: "col-map-count-row" },
       el("strong", { text: item.label }), el("span", { class: "col-map-expected",
-        text: `${num(item.expected)} expected${item.estimated ? " (estimate)" : ""} · ${num(item.observed)} counted` }), input)) };
+        text: `${num(item.expected)} expected${item.estimated ? " (estimate)" : ""} · ${num(item.observed)} counted` }), input));
+    const card = !item.row.manual && ctx.pending.find(row => cardAuditKey(row, ctx.audit.mode) === item.key);
+    let picker, requested;
+    function removalFields() {
+      const count = Number(input.value), required = item.observed - count;
+      if (requested === required) return picker;
+      requested = required;
+      picker?.element.remove();
+      picker = null;
+      if (card && Number.isSafeInteger(count) && count > 0 && required > 0) {
+        const options = colScanReductionOptions(ctx, card);
+        if (colScanDistinctCopies(options)) {
+          picker = colScanRemovalFields(options, required, item.label);
+          node.append(picker.element);
+        }
+      }
+      return picker;
+    }
+    input.addEventListener("input", removalFields);
+    return {item, input, node, removalFields};
   });
   const heading = el("h3", { text: "Recount differences", tabindex: "-1" });
   const problem = el("p", { class: "box box-warn", role: "alert", hidden: true });
@@ -261,8 +305,9 @@ function editCardAuditDifferences(ctx, items, here, apply, cancel) {
   sheetActions(sheet, [{ text: "Cancel", value: "cancel-recount", onclick: event => { if (here(event)) cancel(); } },
     { text: "Review corrected counts", value: "review-recount", kind: "primary", onclick: event => {
       if (!here(event)) return;
+      problem.hidden = true;
       const edits = [];
-      for (const { item, input } of entries) {
+      for (const { item, input, removalFields } of entries) {
         const value = input.value.trim(), count = Number(value);
         if (!/^\d+$/.test(value) || !Number.isSafeInteger(count)) {
           problem.hidden = false;
@@ -270,7 +315,11 @@ function editCardAuditDifferences(ctx, items, here, apply, cancel) {
           input.focus();
           return;
         }
-        if (count !== item.observed) edits.push({ item, count });
+        if (count !== item.observed) {
+          const picker = removalFields(), removals = picker?.read();
+          if (picker && !removals) return;
+          edits.push({item, count, removals});
+        }
       }
       apply(edits);
     } }]);

@@ -1,5 +1,29 @@
 "use strict";
 
+// A target owns these small records for its lifetime. Photos are retained separately under the byte limit.
+function colScanAcceptCapture(ctx, source, filename) {
+  const capture = {id: ++ctx.nextPhoto, source, state: "reading", attempt: 0};
+  if (filename) capture.filename = filename;
+  if (source) ctx.captures.set(source, capture);
+  return capture;
+}
+
+function colScanDiscardCapture(ctx, source) {
+  const capture = ctx.captures?.get(source);
+  if (capture) capture.state = "discarded";
+}
+
+function colScanInterruptedCapture(ctx, capture, message, stackFinish) {
+  if (capture.state !== "reading") return;
+  capture.state = "needs-check";
+  capture.attempt++;
+  const {id, source} = capture;
+  const entry = {id, source, capture, message, stackFinish, proposals: []};
+  ctx.unsure.push(entry);
+  colScanRecordFirstRead(ctx, source, true);
+  return entry;
+}
+
 // Keep OCR evidence and candidate printings. Collection quantities, account identifiers
 // and URLs in the ordinary API response do not belong in a portable camera recording.
 function colScanDebugRecognition(answer) {
@@ -20,16 +44,20 @@ function colScanDebugRecognition(answer) {
 }
 
 /** All capture paths use the existing one-photo recognition route and the same pending batch. */
-async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = "", alternate = null, previous = null,
-    stackFinish = previous?.stackFinish ?? ctx.stackFinish?.value ?? "") {
+async function colScanRead(ctx, capture, photoBytes, current, {singlePhoto = false, alternate, previous,
+    stackFinish = previous?.stackFinish ?? ctx.stackFinish?.value ?? ""} = {}) {
   if (ctx.busy || !ctx.reads || !current()) return "failed";
   if (!previous && ctx.unsure.length >= COL_SCAN_UNSURE_MAX) {
-    const action = ctx.audit ? "Identify a photo, choose Keep for review, or discard it" : "Resolve or discard some";
-    colScanSay(ctx, "warn", `Check these holds ${COL_SCAN_UNSURE_MAX} photos. ${action} before taking another photo.`);
+    colScanSay(ctx, "warn", `Check these holds ${COL_SCAN_UNSURE_MAX} photos. Resolve or discard one before taking another photo.`);
     return "failed";
   }
-  const seq = ++ctx.seq;
-  const read = {current, controller: new AbortController(), previous};
+  if (previous ? capture.state !== "needs-check" || !ctx.unsure.includes(previous) : capture.state !== "reading") return "failed";
+  const source = capture.source || `Photo ${capture.id}`;
+  const seq = ++ctx.seq, attempt = ++capture.attempt;
+  capture.state = "reading";
+  const read = {current, controller: new AbortController(), previous, capture, singlePhoto, stackFinish};
+  const reading = () => current() && colScanHere(ctx, seq) && !read.controller.signal.aborted
+    && capture.attempt === attempt && capture.state === "reading";
   // A collector can discard one recording and start another while this read is queued or retrying.
   const recording = () => {
     const debug = ctx.live?.debug;
@@ -47,14 +75,14 @@ async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = 
   let photo;
   try {
     photo = await photoBytes();
-    if (!current() || !colScanHere(ctx, seq)) return "failed";
+    if (!reading()) return "failed";
     stage = "request";
     recording()?.event("request", {source, alternate: Boolean(alternate)});
     let answer = await colScanReadRequest({space: ctx.space, photo, ...(alternate ? {alternate_photo: alternate} : {}),
       ...(ctx.audit ? {audit: true} : {}), ...recording()?.request(source)},
-    {retryBusy: Boolean(previous || ctx.live?.active), signal: read.controller.signal, current: () => current() && colScanHere(ctx, seq),
+    {retryBusy: Boolean(previous || ctx.live?.active), signal: read.controller.signal, current: reading,
       onRetry: details => recording()?.event("request-retry", {source, ...details})});
-    if (!current() || !colScanHere(ctx, seq)) return "failed";
+    if (!reading()) return "failed";
     stage = "response";
     if (answer?.ok !== true || answer.space !== ctx.space || !Array.isArray(answer.proposals)
         || answer.proposals.some(p => !p?.name || !p.set || !p.collector_number)
@@ -67,13 +95,13 @@ async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = 
     const selectedPhoto = answer.selected_frame === "alternate" ? alternate : photo;
     if (ctx.live?.active && !previous) ctx.lastLiveSettled = source;
     stage = "review";
-    const result = drawScanResult(ctx, answer, source || (ctx.audit ? singlePhoto : ""), previous, read.forgetPhoto ? null : selectedPhoto, stackFinish);
-    const feedback = colScanReadFeedback(ctx, answer, result, source || singlePhoto);
-    ctx.feedback.result(feedback.status, feedback.label, source || singlePhoto, ctx.last, feedback.printing);
+    const result = drawScanResult(ctx, answer, source, previous, read.forgetPhoto ? null : selectedPhoto, stackFinish, capture);
+    const feedback = colScanReadFeedback(ctx, answer, result, source);
+    ctx.feedback.result(feedback.status, feedback.label, source, ctx.last, feedback.printing);
     recording()?.outcome(source, {status: feedback.status, result, label: feedback.label});
     return result;
   } catch (error) {
-    if (current() && colScanHere(ctx, seq)) {
+    if (reading()) {
       const debug = recording();
       if (debug) {
         const match = /\b([a-z0-9-]+\.js)(?:\?v=[\w.-]+)?(:\d+:\d+)\b/i.exec(error?.stack || "");
@@ -84,27 +112,83 @@ async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = 
       if (previous) {
         previous.message = error.message;
         ctx.feedback.result("failed", source + " · " + error.message, source);
-      } else if ((ctx.live?.active && source) || (singlePhoto && ctx.audit))
-        colScanLiveFailure(ctx, source || singlePhoto, error.message, read.forgetPhoto ? null : photo, stackFinish);
-      else ctx.feedback.result("failed", error.message);
+      } else if (ctx.live?.active || singlePhoto) {
+        colScanLiveFailure(ctx, source, error.message, read.forgetPhoto ? null : photo, stackFinish);
+      } else {
+        ctx.feedback.result("failed", source + " · " + error.message, source);
+      }
     }
     return "failed";
   } finally {
+    if (previous && capture.state === "reading" && capture.attempt === attempt) capture.state = "needs-check";
     if (ctx.captureRead === read) ctx.captureRead = null;
     if (seq === ctx.seq) {
       ctx.busy = false; ctx.input.disabled = false; ctx.input.value = "";
       if (colScanHere(ctx)) {
         if (!previous && !current()) {
           clear(ctx.message);
-          if (ctx.audit && singlePhoto && location.hash === ctx.route) {
-            const entry = {id: ++ctx.nextPhoto, source: singlePhoto, message: "Photo interrupted. Identify this card or discard the capture.", proposals: []};
-            ctx.unsure.push(entry);
-            colScanShowLiveRetry(ctx, entry);
-            ctx.feedback.result("review", singlePhoto + " was interrupted.");
+          if (singlePhoto && location.hash === ctx.route) {
+            const entry = colScanInterruptedCapture(ctx, capture, "Photo interrupted. Identify this card or discard the capture.", stackFinish);
+            if (entry) {
+              colScanShowLiveRetry(ctx, entry);
+              ctx.feedback.result("review", source + " was interrupted.", source);
+            }
           }
         }
         drawScanUnsure(ctx); drawScanFoot(ctx);
       }
     }
   }
+}
+
+function colScanCanvas(width, height, longSide) {
+  const scale = Math.min(1, longSide / Math.max(width, height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  return canvas;
+}
+
+/** The photo as base64 JPEG bytes, respecting the camera's orientation metadata. */
+async function colScanShrink(file) {
+  let picture;
+  try { picture = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+  catch (_) { throw new Error("That photo couldn't be opened. Take it again."); }
+  const canvas = colScanCanvas(picture.width, picture.height, COL_SCAN_SIDE);
+  try {
+    canvas.getContext("2d").drawImage(picture, 0, 0, canvas.width, canvas.height);
+  } finally { picture.close(); }
+  try { return await colScanEncodeCanvas(canvas); }
+  finally { canvas.width = canvas.height = 1; }
+}
+
+async function colScanJpeg(canvas) {
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", COL_SCAN_QUALITY));
+  if (!blob) throw new Error("That photo couldn't be made smaller to send. Take it again.");
+  return blob;
+}
+
+async function colScanEncodeCanvas(canvas) {
+  const {width, height} = canvas;
+  let blob = await colScanJpeg(canvas);
+  if (blob.size > COL_SCAN_MAX && Math.max(width, height) > COL_SCAN_SMALL_SIDE) {
+    // The live camera may already be drawing the next card. Use the captured JPEG for this retry.
+    const small = colScanCanvas(width, height, COL_SCAN_SMALL_SIDE);
+    const still = await createImageBitmap(blob);
+    try {
+      small.getContext("2d").drawImage(still, 0, 0, small.width, small.height);
+      blob = await colScanJpeg(small);
+    } finally {
+      still.close();
+      small.width = small.height = 1;
+    }
+  }
+  if (blob.size > COL_SCAN_MAX) throw new Error("That photo is still more than 4 MiB once made smaller. Take it again.");
+  const url = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("That photo couldn't be read. Take it again."));
+    reader.readAsDataURL(blob);
+  });
+  return url.slice(url.indexOf(",") + 1);
 }

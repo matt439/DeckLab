@@ -138,7 +138,7 @@ class LiveScanQueueTests(unittest.TestCase):
           assert(!ctx.workspace.hidden && ctx.live.active && !ctx.pending.length);
         """)
 
-    def test_reopening_checks_preserves_room_to_read_parked_captures(self):
+    def test_existing_checks_remain_available_while_parked_captures_reserve_room(self):
         self.run_js("""
           as('matt', MAY.admin);
           const ctx = openAuditScan({title:'Scan Main deck',space:'home',mode:'deck',current:()=>true,finish(){}});
@@ -146,11 +146,11 @@ class LiveScanQueueTests(unittest.TestCase):
           drawScanResult(ctx, {read:{name,name_exact:true,numbers:['227']},
             proposals:[proposal(name,'fdn','227','name')]}, 'Photo 1');
           const optional = ctx.retryCopies.get(ctx.pending[0])[0];
-          const interrupted = Array.from({length:COL_SCAN_UNSURE_MAX - 1}, (_, i) => 'Earlier card ' + (i + 1));
-          colScanCaptureOptions(ctx,'grid').interrupted(interrupted);
-          const skipped = ctx.unsure.at(-1);
-          const keep = ctx.checkList.querySelector(`[aria-label="Keep for review · ${skipped.source}"]`);
-          keep.click();
+          const interrupted = Array.from({length:COL_SCAN_UNSURE_MAX - 2}, (_, i) => 'Earlier card ' + (i + 1));
+          const camera = colScanCaptureOptions(ctx,'grid');
+          interrupted.forEach(source => camera.accept(source));
+          camera.interrupted(interrupted);
+          const earlier = ctx.unsure.at(-1);
           let releaseRead, calls = 0;
           apiWrite = async () => ++calls === 1 ? new Promise(resolve => {releaseRead = resolve;}) : ELVES;
           await start(ctx);
@@ -159,7 +159,7 @@ class LiveScanQueueTests(unittest.TestCase):
           releaseRead({...ELVES,proposals:[]}); await flush();
           const check = entry => ctx.cameraReview.checkRows.get(entry).querySelector('button');
           assert.equal(ctx.unsure.length, COL_SCAN_UNSURE_MAX - 1);
-          assert(check(skipped).disabled);
+          assert(!check(earlier).disabled);
           check(optional).click(); await flush();
           button(ctx.cameraReview.panel, 'Correct this scan').click();
           assert.match(ctx.message.textContent, /Resolve another check/);
@@ -171,9 +171,9 @@ class LiveScanQueueTests(unittest.TestCase):
           assert.equal(ctx.cameraReview.entry.source,'Live card 1');
           foot(ctx,'camera').click(); await flush();
           ctx.trayButton.click(); await flush();
-          assert(!check(skipped).disabled);
-          check(skipped).click(); await flush();
-          assert(ctx.cameraReview.entry === skipped && ctx.unsure.includes(skipped));
+          assert(!check(earlier).disabled);
+          check(earlier).click(); await flush();
+          assert.strictEqual(ctx.cameraReview.entry,earlier); assert(ctx.unsure.includes(earlier));
         """)
 
     def test_removing_a_manually_identified_copy_clears_its_partial_count_banner(self):
@@ -241,7 +241,7 @@ class LiveScanQueueTests(unittest.TestCase):
           answer(GHALTA); await flush(); // A stale, uncertain reply cannot open a check.
           assert.equal(calls, 2);
           same(ctx.pending.map(c => [c.name, c.quantity]), [['Llanowar Elves', 1]]);
-          same(ctx.unsure, []); assert(!ctx.skipped && !ctx.reviewPhotos?.size);
+          same(ctx.unsure, []); assert(!ctx.reviewPhotos?.size);
           assert.equal(ctx.lastLiveSettled, 'Live card 2'); assert(ctx.live.active);
         """)
 

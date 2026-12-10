@@ -119,7 +119,7 @@ def repair_box(body):
         # Run the same save checks on an immutable snapshot before offering the correction.
         with state_errors():
             try:
-                op.run(inventory.current())
+                previewed, _ = op.run(inventory.current())
             except DeckRefused as error:
                 detail = _public(error)
                 if error.reason == "printings":
@@ -127,7 +127,7 @@ def repair_box(body):
                 raise ApiError(error.code, detail) from None
         held_rows, unknown = _held(stored, held, after)
         return {"preview": True, "id": stored.id, "version": version, "recipe_sha256": recipe,
-                "result_sha256": outcome, "sections": after,
+                "result_sha256": outcome, "deck_sha256": previewed.deck(stored.id).sha256, "sections": after,
                 "card_count": sum(r["quantity"] for rows in after.values() for r in rows),
                 "freed": _counts(freed), "held": held_rows, "pool_unknown": unknown,
                 **({"printings_to_check": printings_to_check} if printings_to_check else {}),

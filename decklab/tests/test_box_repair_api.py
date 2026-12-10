@@ -79,6 +79,7 @@ class BoxRepairApiTests(BoxRepairCase):
         self.assertEqual(preview["tokens"]["cards"], ["1 Dog // Beast"])
         answer = self.repair(body, confirm=True, result_sha256=preview["result_sha256"])
         self.assertTrue(answer["saved"])
+        self.assertEqual(preview["deck_sha256"], answer["sha256"])
         self.assertEqual(answer["checked_on"], WHEN)
         after = self.parsed()
         self.assertEqual((after.target, after.owned), (target, owned))
