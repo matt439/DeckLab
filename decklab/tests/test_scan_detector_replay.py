@@ -33,14 +33,16 @@ class ScanDetectorReplayTests(unittest.TestCase):
     def replay(self, motion):
         return self.run_replay({"format": "decklab-scan-debug", "version": 1, "motion": motion})
 
-    def check_camera_recording(self, start_recording, expected_action, pending_surface=False, prior_capture=False):
+    def check_camera_recording(self, start_recording, expected_action, pending_surface=False, prior_capture=False,
+                               between_copies="await frames(mat, 6);"):
         ui = debug_ui.scan_ui
         scenario = ui.FIXTURE + debug_ui.live_ui.CAMERA + debug_ui.RECORDING + r"""
           const ctx = open();
           apiWrite = async () => ({...ELVES, proposals: [{...ELVES.proposals[0], finishes: ['nonfoil']}]});
         """ + start_recording + r"""
           await frames(mat, 9); await frames(card, 6);
-          await frames(mat, 6); await frames(card, 6);
+        """ + between_copies + r"""
+          await frames(card, 6);
           clickText(ctx.live.element, 'Stop camera'); await flush();
           console.log(JSON.stringify(download(ctx)));
         """
@@ -71,6 +73,18 @@ class ScanDetectorReplayTests(unittest.TestCase):
 
     def test_replay_recording_opened_from_camera_settings(self):
         self.check_camera_recording("await start(ctx); beginRecording(ctx);", "snapshot")
+
+    def test_replay_when_a_cancelled_older_copy_retry_observes_removal(self):
+        self.check_camera_recording("await start(ctx); beginRecording(ctx);", "snapshot", between_copies="""
+          drawScanResult(ctx,GHALTA,'Photo 1',null,'earlier');
+          const retry = retryAuditPhoto(ctx,ctx.unsure[0],false);
+          await flush();
+          const panel = ctx.live.element.querySelector('.col-scan-inline-retry');
+          await frames(mat,6);
+          assert(!ctx.live.holdingCard);
+          clickText(panel,'Cancel retry'); await retry; await flush();
+          foot(ctx,'camera').click();
+        """)
 
     def test_replay_recording_that_starts_the_camera(self):
         self.check_camera_recording("clickText(ctx.sheet.body, 'Record scans'); await flush();", "reset")

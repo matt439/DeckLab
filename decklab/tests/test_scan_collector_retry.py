@@ -49,6 +49,8 @@ class CollectorRetryTests(unittest.TestCase):
         answer = self.run_burst([self.raw(), self.raw()], [("alternate", panel), ("primary", panel)])
         self.assertEqual(answer["read"]["sets"], ["DSC"])
         self.assertEqual(answer["read"]["numbers"], ["253"])
+        self.assertEqual(answer["read"]["language"], "en")
+        self.assertEqual(answer["proposals"][0]["language"], "en")
         self.assertNotIn("nonfoil", answer["read"])
         self.assertNotIn("finish_confirmed", answer["read"])
         self.assertEqual(self.ocr.call_count, 2)

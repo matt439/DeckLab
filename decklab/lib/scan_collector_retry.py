@@ -62,7 +62,7 @@ def recover(photos, primary, alternate, original, *, denoise=False):
 
     def accepted(matches):
         updated = dict(chosen["read"], sets=[complete["set"].upper()], numbers=[complete["number"]],
-                       finish_confirmed=False, finish_mark_near_number=False)
+                       language=next(iter(languages), ""), finish_confirmed=False, finish_mark_near_number=False)
         choices = [scan._proposal(p, name, "name and number", updated) for key, p in paper.items() if key in matches]
         answer = dict(chosen, read=updated, proposals=choices, message=scan._message(updated, name, choices))
         if any(scan_burst._rival_footer(answer, raw) for raw in (primary, alternate)):
@@ -82,6 +82,7 @@ def recover(photos, primary, alternate, original, *, denoise=False):
         with closing(scan_collector_images.panels(photos, outlines, denoise=denoise)) as crops:
             for source, image in crops:
                 with image as panel:
+                    scan_trace.event("collector-retry", source=source, outcome="read-panel")
                     read = _observe(panel, codes)
                 literal = scan_capture_printing._literal(read)
                 # A different number, code or language on a raw panel may mean the

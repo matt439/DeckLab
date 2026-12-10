@@ -282,7 +282,9 @@ def _title_disagreement(answer, located):
     names = {answer["read"]["name"], located["read"]["name"]}
     names.update(p["canonical_name"] for p in answer["proposals"] if p["how"] != "name")
     names.discard(None)
-    if len(names) == 2:
+    # A wider title reread can resolve a shorter name. It cannot resolve
+    # separate collector details contributed by the competing crop.
+    if len(names) == 2 and not (located["read"]["sets"] or located["read"]["numbers"]):
         first, second = names
         for shorter, longer in ((first, second), (second, first)):
             if _longer_faces(shorter, longer):
@@ -408,6 +410,8 @@ def read_card(path, ocr, cut_lines, review_choices=None):
             return with_title(best)
         read, close_read = best[1]["read"], closer[1]["read"]
         if read["name_exact"] and close_read["name_direct"] and read["name"] != close_read["name"]:
-            return best
+            if close_read["name_exact"] and not _quality(best[1])[2]:
+                return cut_lines([*best[0], *closer[0]]), _title_disagreement(best[1], closer[1])
+            return with_title(best)
         best = best_read(best, closer)
     return with_title(best)

@@ -464,6 +464,21 @@ class ScanApiTests(tce.CollectionEditTestCase):
                 self.assertGreater(wide, panel)
                 self.assertGreater(panel, original)
 
+    def test_windows_collector_retry_disputes_an_unsupported_whole_photo_title(self):
+        from PIL import Image
+
+        with Image.new("RGB", (434, 606), "white") as image, BytesIO() as buffer:
+            image.save(buffer, "JPEG")
+            photo = base64.b64encode(buffer.getvalue()).decode("ascii")
+        reads = iter(([], ["Llanowar Elves"], ["Elvish Mystic"]))
+        with mock.patch.object(cs, "OCR", scan.ocr), \
+                mock.patch.object(scan, "platform_engines", return_value=("windows",)), \
+                mock.patch.dict(scan.ENGINES, windows=lambda _: next(reads)):
+            result = self.scan(photo=photo, audit=True)
+        self.assertTrue(result.get("name_conflict"))
+        self.assertFalse(result["read"]["name_exact"])
+        self.assertEqual({p["canonical_name"] for p in result["proposals"]}, {"Llanowar Elves", "Elvish Mystic"})
+
     def test_a_pending_card_s_other_printings_count_the_scanning_space_s_own_copies(self):
         # The pending list's "Other printings…" is the shared printing picker (GET /api/cards/printings): its copies
         # are the viewer's own space's, the one they scan into, as the scan's proposals are; never home's for a member.
@@ -593,7 +608,7 @@ class ScanApiTests(tce.CollectionEditTestCase):
                     self.assertEqual((result["read"]["sets"], result["read"]["numbers"]), ([], []))
 
     def test_exact_word_and_strong_unrelated_art_cannot_count_a_deck_or_settle_a_burst(self):
-        self.lines = ["Elvish Mystic"]
+        self.lines = ["Elvish Mystic", "CMM • DE"]
         visual = {"confidence": "strong", "names": ["Llanowar Elves"], "corners": []}
         with mock.patch.object(cs, "_illustration_choices", return_value=visual):
             result = self.scan()
@@ -601,12 +616,14 @@ class ScanApiTests(tce.CollectionEditTestCase):
             self.assertIsNone(result["read"]["name"])
             self.assertEqual(result["visual"]["names"], ["Llanowar Elves"])
             self.assertEqual({p["canonical_name"] for p in result["proposals"]}, {"Elvish Mystic"})
+            self.assertEqual({p["language"] for p in result["proposals"]}, {""})
             for frames in ([self.lines, ELVES], [ELVES, self.lines]):
                 with mock.patch.object(cs, "OCR", side_effect=frames):
                     burst = self.scan(alternate_photo=ALTERNATE)
                     self.assertTrue(burst["frame_conflict"])
                     self.assertNotIn("agreed_name", burst)
                     self.assertEqual({p["how"] for p in burst["proposals"]}, {"name"})
+                    self.assertEqual({p["language"] for p in burst["proposals"]}, {""})
 
     def test_conflicting_physically_located_title_overrides_an_agreeing_footer_and_illustration(self):
         self.lines = ["C 0227", "FDN • EN"]
@@ -623,6 +640,8 @@ class ScanApiTests(tce.CollectionEditTestCase):
         original = scan.propose([name])
         fragment = dict(original, read=dict(original["read"], name="Elves"))
         conflict = cs.scan_focus._title_disagreement(original, fragment)
+        numbered_fragment = dict(fragment, read=dict(fragment["read"], numbers=["314"]))
+        self.assertNotIn("title_observations", cs.scan_focus._title_disagreement(original, numbered_fragment))
         corners = [[.1, .1], [.8, .1], [.8, .9], [.1, .9]]
         visual = {"confidence": "strong", "names": [name], "corners": corners}
         with mock.patch.object(cs, "_recognize_text", return_value=(["Elves", name], conflict)), \

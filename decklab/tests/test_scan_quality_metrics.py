@@ -138,6 +138,7 @@ class ScanQualityMetrics(unittest.TestCase):
                    {"expected": {"name": "A"}, "accepted": {}, "impostor": {"name": " a "}},
                    {"expected": {}, "accepted": {}, "impostor": {"name": "B"}},
                    {"expected": None, "accepted": {}, "impostor": {"set": "abc"}},
+                   {"expected": None, "accepted": {}, "missed_capture": True},
                    {"expected": None, "accepted": {"name": "B"}, "missed_capture": True},
                    {"expected": None, "accepted": {}, "missed_capture": "true"}]
         for row in invalid:

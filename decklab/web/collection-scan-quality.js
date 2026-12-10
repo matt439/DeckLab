@@ -122,10 +122,11 @@ function colLiveGlarePolygon(field, [left, right, top, bottom], outline) {
 
 function colLiveTextQuality(canvas, video, crop, motion, outline) {
   const sourceWidth = crop.sideways ? crop.height : crop.width;
+  const sourceHeight = crop.sideways ? crop.width : crop.height;
   const cardWidth = outline ? Math.hypot((outline[1][0]-outline[0][0])*video.videoWidth,
     (outline[1][1]-outline[0][1])*video.videoHeight) : sourceWidth;
   const width = Math.max(1, Math.min(sourceWidth, 1024, Math.round(640*sourceWidth/Math.max(1,cardWidth))));
-  const height = Math.max(1, Math.round(width * 88 / 63));
+  const height = Math.max(1, Math.round(width * sourceHeight / sourceWidth));
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
   const context = canvas.getContext("2d", {willReadFrequently: true});
   colLiveDrawCard(context, video, crop, width, height);
@@ -222,27 +223,33 @@ function colLiveConsiderFrame(session, video, guide, motion, outline) {
   if (session.detector.samples === 1) session.best = session.second = null;
   // The exposure hash samples the title, footer and coarse motion image. A
   // cleared set symbol can fall between those samples.
+  const fields = sample => sample.glareRegions || [];
+  const obscures = (sample, field) => fields(sample).some(region => region.field === field);
   function sameExposure(previous) {
     return previous && quality.hash === previous.hash &&
-      Boolean(quality.glareRegions?.length) === Boolean(previous.glareRegions?.length);
+      fields(quality).length === fields(previous).length && fields(quality).every(({field}) => obscures(previous, field));
   }
   if (sameExposure(session.best) || sameExposure(session.second)) return quality;
   function complement(primary, other) {
     return .25 * other.score + Math.max(0, other.title - primary.title) + Math.max(0, other.footer - primary.footer);
   }
+  function compareAlternates(primary, a, b) {
+    const revealed = sample => sample.issue ? 0 : fields(primary).filter(({field}) => !obscures(sample, field)).length;
+    return revealed(a) - revealed(b) || complement(primary, a) - complement(primary, b);
+  }
   const best = session.best;
-  const clarity = sample => sample.issue ? 0 : sample.glareRegions?.length ? 1 : 2;
+  const clarity = sample => sample.issue ? -Infinity : -fields(sample).length;
   const preferQuality = best && (clarity(quality) === clarity(best)
     ? quality.score >= best.score : clarity(quality) > clarity(best));
   if (!best || preferQuality) {
-    if (session.best && (!session.second || complement(quality, session.best) >= complement(quality, session.second))) {
+    if (session.best && (!session.second || compareAlternates(quality, session.best, session.second) >= 0)) {
       session.alternateStill ||= document.createElement("canvas");
       [session.still, session.alternateStill] = [session.alternateStill, session.still];
       session.second = session.best;
     }
     colLiveKeepStill(session.still, video, crop);
     session.best = quality;
-  } else if (!session.second || complement(session.best, quality) > complement(session.best, session.second)) {
+  } else if (!session.second || compareAlternates(session.best, quality, session.second) > 0) {
     session.alternateStill ||= document.createElement("canvas");
     colLiveKeepStill(session.alternateStill, video, crop);
     session.second = quality;

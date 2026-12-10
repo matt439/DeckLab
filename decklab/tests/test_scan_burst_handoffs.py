@@ -31,3 +31,13 @@ class HandoffTests(collection.CollectionEditTestCase):
                 result = self.choose([self.title, *tail], weak)
                 self.assertNotIn("frame_conflict", result)
                 self.assertEqual(result["proposals"][0]["how"], "name and number")
+
+    def test_number_and_rarity_on_an_unidentified_copy_dispute_the_other_frame(self):
+        for footer in (["C 0314"], ["0314 C"], ["C", "0314"]):
+            weak = scan.propose(footer)
+            for reverse in (False, True):
+                with self.subTest(footer=footer, reverse=reverse):
+                    result = self.choose(footer, weak, reverse)
+                    self.assertTrue(result.get("frame_conflict"))
+                    self.assertNotIn("agreed_name", result)
+                    self.assertTrue(all(p["how"] == "name" for p in result["proposals"]))

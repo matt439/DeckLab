@@ -148,6 +148,31 @@ class CaptureQualityTests(unittest.TestCase):
           assert.equal(session.second,null);
         """)
 
+    def test_symbol_revealed_between_frames_is_kept_while_the_title_still_has_glare(self):
+        self.run_js("""
+          const session = {still:document.createElement('canvas'),detector:{samples:0}};
+          const video = {videoWidth:640,videoHeight:900}, guide=colScanLiveCrop(640,900);
+          let measured;
+          colLiveTextQuality = () => measured;
+          colLiveKeepStill = canvas => { canvas.exposure = measured; };
+          function retain(hash,score,...fields) {
+            measured = {hash,score,title:10,footer:10,glareRegions:fields.map(field => ({field}))};
+            session.detector.samples++;
+            colLiveConsiderFrame(session,video,guide,mat,null);
+            return measured;
+          }
+          retain(7,30,'title','symbol');
+          // The title and footer hashes stayed the same while the symbol cleared.
+          const symbolClear = retain(7,20,'title');
+          assert.equal(session.still.exposure,symbolClear);
+          // A third exposure shows the title, and a fourth adds no new readable field.
+          const titleClear = retain(8,24,'symbol');
+          retain(9,26,'symbol');
+          assert.equal(session.alternateStill.exposure,symbolClear,
+            'The second upload must keep the one readable symbol');
+          assert.notEqual(session.still.exposure,titleClear);
+        """)
+
     def test_manual_shutter_uses_the_edge_seen_at_the_instant_of_capture(self):
         self.run_js("""
           const ctx=openScanSheet(draw());
@@ -163,6 +188,20 @@ class CaptureQualityTests(unittest.TestCase):
           assert(saved[0].x<guide.x, 'The title outside the guide stays in the submitted manual frame');
           assert.equal(ctx.pending[0].quantity,1);
           ctx.sheet.close();
+        """)
+
+    def test_a_perspective_widened_card_fits_when_the_guide_hits_the_sensor_height(self):
+        self.run_js("""
+          const video = {videoWidth:1280, videoHeight:720};
+          const guide = colScanLiveCrop(1280,720,false);
+          // A card tipped toward the phone still has four measured edges inside the sensor.
+          const edges = [[370,44],[910,44],[910,676],[370,676]];
+          const quad = edges.map(([x,y]) => [x/1280,y/720]);
+          const crop = colOutlineStillCrop(video,guide,quad);
+          for (const [x,y] of edges)
+            assert(x>=crop.x && x<crop.x+crop.width && y>=crop.y && y<crop.y+crop.height,
+              'The upload must include every measured edge');
+          assert(crop.x >= 0 && crop.x+crop.width <= 1280 && crop.y >= 0 && crop.y+crop.height <= 720);
         """)
 
     def test_capture_scores_the_card_found_after_the_preview_rim_fails_verification(self):

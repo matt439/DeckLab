@@ -92,10 +92,11 @@ def summarize(rows, baseline=None):
         counts = totals[row["condition"]]
         counts["cases"] += 1
         attempts = row.get("collector_retry", [])
-        if attempts:
+        reads = [stage["source"] for stage in attempts if stage["outcome"] == "read-panel"]
+        if reads:
             counts["collector_panel_trials"] += 1
-        counts["genuine_panel_reads"] += sum(stage.get("source") in ("primary", "alternate") for stage in attempts)
-        counts["denoised_panel_reads"] += sum(stage.get("source") == "denoised" for stage in attempts)
+        counts["genuine_panel_reads"] += reads.count("primary") + reads.count("alternate")
+        counts["denoised_panel_reads"] += reads.count("denoised")
         if any(stage["outcome"] == "corroborated-edition" for stage in attempts):
             counts["collector_panel_matches"] += 1
         old = baseline[i] if baseline is not None else None

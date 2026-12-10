@@ -7,7 +7,7 @@ const vm = require("node:vm");
 const context = vm.createContext({});
 const web = path.join(__dirname, "..", "decklab", "web");
 for (const file of ["collection.js", "collection-scan.js", "collection-scan-finish.js",
-                    "collection-scan-visual.js", "collection-scan-printings.js"]) {
+                    "collection-scan-visual.js", "collection-scan-printings.js", "collection-scan-retry.js"]) {
   vm.runInContext(fs.readFileSync(path.join(web, file), "utf8"), context, {filename: file});
 }
 const decisions = JSON.parse(fs.readFileSync(0, "utf8")).map(answer => {
@@ -15,7 +15,10 @@ const decisions = JSON.parse(fs.readFileSync(0, "utf8")).map(answer => {
   const intake = context.colScanAssess({}, answer, "");
   const storage = context.colScanAssess({audit: {mode: "section"}}, answer, "");
   const name = deck.proposals[0]?.name || null;
-  const row = intake.proposals[0];
+  // drawScanResult ranks the full list by the observed footer before showing review choices.
+  const row = !intake.sure && !context.colScanDisputed(answer)
+    ? context.colScanRankFooter(intake.candidates, context.colScanFooterEvidence(answer))[0]
+    : intake.proposals[0];
   const edition = row?.set && row.collector_number ? row.set + "/" + row.collector_number : null;
   const accepted = {};
   if (deck.sure && name) accepted.name = name;

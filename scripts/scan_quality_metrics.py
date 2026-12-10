@@ -69,6 +69,8 @@ def _presentation(row, index):
     missed = row.get("missed_capture", False)
     if not isinstance(missed, bool) or (missed and accepted):
         raise ValueError(f"{where}.missed_capture must be boolean and a missed capture has no accepted fields")
+    if missed and expected is None:
+        raise ValueError(f"{where}.missed_capture needs a presented card")
     return expected, accepted, impostor, missed
 
 

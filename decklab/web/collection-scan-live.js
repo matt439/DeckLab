@@ -1131,6 +1131,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     const session = run;
     if (!session) return null;
     if (!session.stream && !session.queue.length) { stop(); return null; }
+    const heldAtPause = session.detector?.latched;
     return new Promise(resolve => {
       function resume() {
         pause.cancelRetake?.(false);
@@ -1138,12 +1139,15 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         session.pause = null;
         // A retry can put another copy in the guide. Reviewing the batch alone preserves its last observed state.
         if (session.detector) {
+          const removalDuringRetake = heldAtPause && !session.detector.latched;
           if (pause.captured) {
             session.rearmAfterRetry = true;
             session.heldSource = pause.captured.source;
             session.lastCapture = pause.captured.at;
           }
           interruptDetector(session, pause.captured ? "latch" : "interrupt", pause.captured?.scene, pause.captured?.patch);
+          // The inline retake observes removal while regular motion recording is paused.
+          if (removalDuringRetake && debug?.active) debug.snapshot(session.detector);
           session.signalReady = true;
           session.detectionState = session.detector.latched ? "clear" : null;
         }

@@ -448,7 +448,9 @@ def recognize_capture(primary, alternate=None, footer=None, *, denoise_collector
                      **{k: True for k in ("nonfoil", "foil_conflict", "language_conflict") if read.get(k)},
                      **({"finish_confirmed": True} if scan_burst.confirmed_finish(answer) else {}),
                      "name_exact": read.get("name_exact") is True},
-            "proposals": answer["proposals"], **manual,
+            # Every candidate describes the same photographed copy. A conflict
+            # can clear its language after the original proposals were made.
+            "proposals": [dict(p, language=read["language"]) for p in answer["proposals"]], **manual,
             **{k: answer[k] for k in ("visual", "selected_frame", "frame_conflict", "name_conflict", "collector_conflict",
                                       "agreed_name", "stamp_check") if k in answer},
             "message": answer["message"], "unread": False}

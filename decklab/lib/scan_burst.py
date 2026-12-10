@@ -179,10 +179,13 @@ def _rival_footer(winner, other):
     # Read only complete short lines near the end of OCR. The ordinary reader
     # needs a set/rarity beside a bare number; beside a copyright credit it can
     # dispute an edition, but must never identify a card or printing.
-    tail = [scan._clean(line) for line in lines[-5:]]
+    tail = list(scan._footer_lines(lines[-5:]))
     numbers = set()
     for i, line in enumerate(tail):
-        if fraction := _FOOTER_FRACTION.fullmatch(line):
+        number, extra = scan._collector_prefix(line)
+        if number and not extra:
+            numbers.add(number)
+        elif fraction := _FOOTER_FRACTION.fullmatch(line):
             numbers.add(scan._number(fraction[1]))
         elif (scan._BARE_NUMBER.fullmatch(line) and not scan._PRINT_YEAR.fullmatch(line)
               and any(scan._COPYRIGHT.search(neighbour) for neighbour in tail[max(0, i-1):i] + tail[i+1:i+2])):

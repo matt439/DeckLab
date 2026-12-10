@@ -283,8 +283,9 @@ function colOutlineStillCrop(video, guide, corners) {
   const left = Math.max(0, Math.floor(Math.min(...xs)) - margin), right = Math.min(vw, Math.ceil(Math.max(...xs)) + margin);
   const top = Math.max(0, Math.floor(Math.min(...ys)) - margin), bottom = Math.min(vh, Math.ceil(Math.max(...ys)) + margin);
   if (guide.x <= left && guide.x + guide.width >= right && guide.y <= top && guide.y + guide.height >= bottom) return guide;
-  const scale = Math.min(vw / guide.width, vh / guide.height,
-    Math.max(1, (right - left) / guide.width, (bottom - top) / guide.height));
+  // Preserve the guide's aspect ratio while it fits. When one dimension fills
+  // the sensor, the other can still expand to keep a tilted card's outer edge.
+  const scale = Math.max(1, (right - left) / guide.width, (bottom - top) / guide.height);
   const width = Math.min(vw, Math.ceil(guide.width * scale)), height = Math.min(vh, Math.ceil(guide.height * scale));
   const x = Math.max(0, Math.min(vw - width, Math.round((left + right - width) / 2)));
   const y = Math.max(0, Math.min(vh - height, Math.round((top + bottom - height) / 2)));

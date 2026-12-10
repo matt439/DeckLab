@@ -801,16 +801,17 @@ async function retryAuditPhoto(ctx, entry, footerOnly, review = null, guided = f
     }
     let next = colScanFooterEvidence(answer, footerOnly ? entry.footer.name : null);
     const conflict = colScanRetryConflict(entry, answer);
+    const missingTitle = tiltField && !answer.read?.name_exact;
     const changedTitle = tiltField && answer.read?.name_exact && answer.read.name !== entry.footer.name;
     const disputed = Boolean(tiltField && (colScanDisputed(answer) || answer.collector_conflict || changedTitle ||
       answer.read?.sets?.length > 1 || answer.read?.numbers?.length > 1));
-    if (entry.footer && next?.name === entry.footer.name && !colScanDisputed(answer) && !disputed && !conflict) {
+    if (entry.footer && next?.name === entry.footer.name && !missingTitle && !colScanDisputed(answer) && !disputed && !conflict) {
       // A dispute supersedes the earlier observation, even when this retry adds no printing detail.
       answer = colScanMergeRetryMarks(ctx, entry, answer, Boolean(tiltField));
       next = colScanFooterEvidence(answer, next.name);
     }
     const assessment = colScanAssess(ctx, answer, entry.stackFinish);
-    if (conflict || disputed || !colScanRetryImproves(entry, assessment, answer, next, !footerOnly, Boolean(tiltField))) {
+    if (conflict || disputed || missingTitle || !colScanRetryImproves(entry, assessment, answer, next, !footerOnly, Boolean(tiltField))) {
       const different = (changedTitle && answer.read.name) || (!footerOnly && entry.footer && next &&
         entry.footer.name !== next.name && next.name);
       tiltOutcome = different || disputed || conflict ? "conflict" : "unchanged";
@@ -818,6 +819,7 @@ async function retryAuditPhoto(ctx, entry, footerOnly, review = null, guided = f
       const note = different ? `Retry read ${different}. The earlier scan of ${entry.footer.name} was kept. ${action}`
         : conflict ? `Retry read ${conflict}. The earlier scan was kept. Use ${entry.card ? "Choose printing" : "Find by name"} to confirm the physical copy.`
         : disputed ? "The new view has conflicting readings. Check the printing on this copy."
+        : missingTitle ? "The tilted view did not confirm the title. The earlier scan was kept."
         : "Retry did not confirm more detail. The earlier scan was kept.";
       if ((different || conflict) && entry.card) {
         ctx.seq++; ctx.last = entry.card; ctx.currentUnsure = ctx.resolving = null;

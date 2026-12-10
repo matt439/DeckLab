@@ -105,3 +105,19 @@ class ScanTiltTests(unittest.TestCase):
             assert.equal(colScanTiltField(ctx,{...entry,...fields}),'');
           assert.equal(colScanTiltField({nameOnly:true},entry),'');
         """)
+
+    def test_guided_retry_keeps_the_original_if_art_and_footer_match_but_title_is_unreadable(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          apiWrite = async () => reading(['FDN'], [], 'name', {foil:true,language:'ja'});
+          await shoot(ctx);
+          const entry = ctx.unsure[0], original = ctx.reviewPhotos.get(entry);
+          colScanRetryPhoto = async () => 'newView';
+          apiWrite = async () => ({...reading(['FDN'], ['227'], 'art and number',
+            {name:null,name_exact:false,nonfoil:true,language:'en'}), visual:{names:[name],confidence:'strong'}});
+          await retryAuditPhoto(ctx,entry,false,null,true);
+          assert.strictEqual(ctx.unsure[0],entry);
+          assert.strictEqual(ctx.reviewPhotos.get(entry),original);
+          assert.equal(entry.footer.foil,true); assert.equal(entry.footer.language,'ja');
+          assert.equal(ctx.pending.length,0);
+        """)

@@ -356,6 +356,21 @@ class CapturePrintingTests(unittest.TestCase):
                     self.assertEqual(result["read"]["language"], "")
                     self.assertFalse(result["read"].get("nonfoil"))
 
+    def test_only_readable_panel_can_supply_one_field_from_the_clipped_outline(self):
+        clipped = [[-.01, 0], [1, 0], [1, 1], [-.01, 1]]
+        for initial in (self.initial(), self.initial(numbers=["253"])):
+            with self.subTest(numbers=initial["read"]["numbers"]), \
+                    patch.object(capture.scan_focus, "guide_corners", side_effect=[self.corners, clipped]), \
+                    patch.object(capture.scan_collector_rows, "recover", return_value={}):
+                self.ocr.side_effect = [{}, {"set": "dsc", "language": "en"}]
+                result = capture.refine(b"photo", initial)
+                self.assertEqual(result["read"]["sets"], ["DSC"])
+                self.assertEqual(result["collector_outline"], clipped)
+                if initial["read"]["numbers"]:
+                    self.assertEqual(result["proposals"][0]["how"], "name and number")
+                else:
+                    self.assertEqual(self.reference.call_args.args[-1], clipped)
+
     def test_rectified_and_whole_card_marks_must_agree_on_the_same_copy(self):
         for earlier, later in (("nonfoil", "foil"), ("foil", "nonfoil")):
             with self.subTest(earlier=earlier):

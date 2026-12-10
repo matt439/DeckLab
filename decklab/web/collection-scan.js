@@ -603,12 +603,14 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null,
   ctx.currentUnsure = ctx.resolving = null;
   const assessment = colScanAssess(ctx, answer, stackFinish);
   const {printings, suggestion, message, needsFinish, sure: identified} = assessment;
-  let candidates = previous && !identified && !needsFinish && answer.visual?.names?.length
-    ? colScanMergeChoices(assessment.candidates, previous.proposals) : assessment.candidates;
+  // A disputed retake still owns this capture, but its candidates may describe a different card.
+  const priorEvidence = colScanDisputed(answer) ? null : previous;
+  let candidates = priorEvidence && !identified && !needsFinish && answer.visual?.names?.length
+    ? colScanMergeChoices(assessment.candidates, priorEvidence.proposals) : assessment.candidates;
   let sure = identified;
-  const observed = colScanDisputed(answer) ? null : colScanFooterEvidence(answer, previous?.footer?.name);
-  const footer = previous?.footer ? {...previous.footer, ...observed} : observed;
-  if (previous?.footer && answer.read?.finish_confirmed === false) delete footer.finish_confirmed;
+  const observed = colScanDisputed(answer) ? null : colScanFooterEvidence(answer, priorEvidence?.footer?.name);
+  const footer = priorEvidence?.footer ? {...priorEvidence.footer, ...observed} : observed;
+  if (priorEvidence?.footer && answer.read?.finish_confirmed === false) delete footer.finish_confirmed;
   if (!sure && !colScanDisputed(answer)) candidates = colScanRankFooter(candidates, footer);
   const proposals = candidates.slice(0, COL_SCAN_CHOICES).map(colScanProposal);
   const unmarkedRows = colScanUnmarkedRows(answer.unmarked_choices);
@@ -624,7 +626,7 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null,
     ...(marked && answer.read.finish_confirmed === true ? {finish_confirmed: true, finishEdition: colScanFinishEdition(answer)} : {}),
     ...(answer.read?.foil_conflict ? {foil_conflict: true} : {}),
     ...unmarked,
-    language: answer.read?.language_conflict ? "" : answer.read?.language || previous?.language || proposals.find(p => p.language)?.language || ""});
+    language: answer.read?.language_conflict ? "" : answer.read?.language || priorEvidence?.language || proposals.find(p => p.language)?.language || ""});
   const remember = entry => {
     capture.state = "needs-check";
     if (!previous) colScanRecordFirstRead(ctx, source, true);

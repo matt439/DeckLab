@@ -154,16 +154,18 @@ def _panel_matches(evidence, paper, registry):
 
 
 def _clipped_evidence(first, retry, paper, registry):
-    """Use a complete reread without discarding an opposing literal field from the first crop."""
+    """Return the compatible panel evidence and whether its fields came from the clipped outline."""
     if retry.get("conflict"):
-        return retry
+        return retry, False
     code, next_code = first.get("set"), retry.get("set")
     if ((first.get("number") and retry.get("number") and first["number"] != retry["number"])
             or (code and next_code and code != next_code and
                 not ((not _known_code(code, paper, registry) and next_code in scan._set_variants(code)) or
                      (not _known_code(next_code, paper, registry) and code in scan._set_variants(next_code))))):
-        return {"conflict": True}
-    winner = retry if _panel_matches(retry, paper, registry) else first
+        return {"conflict": True}, False
+    use_clipped = bool(_panel_matches(retry, paper, registry) or
+                       (not (first.get("set") or first.get("number")) and (next_code or retry.get("number"))))
+    winner = retry if use_clipped else first
     language_conflict = (retry.get("language_conflict") or first.get("language_conflict") or
                          (first.get("language") and retry.get("language") and first["language"] != retry["language"]))
     marks = scan.merged_finish_marks(first, retry)
@@ -179,7 +181,7 @@ def _clipped_evidence(first, retry, paper, registry):
         winner = {**retry, **marks}
     if not language_conflict and not winner.get("language") and first.get("language"):
         winner = dict(winner, language=first["language"])
-    return winner
+    return winner, use_clipped
 
 
 def refine(photo, answer):
@@ -246,13 +248,11 @@ def refine(photo, answer):
         clipped = scan_focus.guide_corners(photo, allow_clipped=True)
         if clipped and clipped != corners:
             retry = _panel_evidence(photo, clipped, paper, registry, read, previous, finish_only)
-            combined = _clipped_evidence(evidence, retry, paper, registry)
-            if combined is not evidence:
-                if _panel_matches(retry, paper, registry):
-                    corners = clipped
-                evidence = combined
-                if combined.get("conflict"):
-                    finish_only = False  # conflicting literal panels must reach printing review
+            evidence, use_clipped = _clipped_evidence(evidence, retry, paper, registry)
+            if use_clipped:
+                corners = clipped
+            if evidence.get("conflict"):
+                finish_only = False  # conflicting literal panels must reach printing review
     scan_trace.event("printing-panel", outcome="conflict" if evidence.get("conflict") else "read" if evidence else "empty",
                      evidence={k: evidence[k] for k in ("set", "number", "language", "foil", "nonfoil",
                                                         "foil_conflict", "language_conflict", "finish_confirmed")
