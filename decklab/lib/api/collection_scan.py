@@ -18,6 +18,10 @@ A live presentation may also supply one alternate whole-card frame of the same s
 Deck Lab checks both distinct frames and returns one result. selected_frame identifies
 the image for review. A frame_conflict needs a
 printing choice. When both titles agree, agreed_name can still count a deck copy.
+When both titles agree and the edition remains unresolved, the scanner can reread
+the straightened collector rows from the genuine frames. The cropped text can confirm
+an edition only when both exposures support it. collector_conflict reports conflicting
+collector observations even when the disputed fields were cleared.
 
 The photo is written to a temporary folder only while OCR reads its title and collector details
 (Windows' native OCR or Tesseract). Locally cached reference illustrations can corroborate a
@@ -59,7 +63,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from decklab.lib import accessory_fetch, accessory_upload, cards, inventory, scan, scan_art, scan_burst, scan_focus, scan_visual
-from decklab.lib import scan_capture_printing, scan_printing_review, scan_set_model, scan_trace
+from decklab.lib import scan_capture_printing, scan_collector_retry, scan_printing_review, scan_set_model, scan_trace
 from decklab.lib.inventory import rules
 
 from . import guard, scan_diagnostics
@@ -329,7 +333,7 @@ def _read_frame(photo, ext, *, name="primary"):
         return lines, answer
 
 
-def _recognize_burst(primary, alternate):
+def _recognize_burst(primary, alternate, *, denoise_collector=False):
     """One physical copy. Keep usable evidence if either frame cannot be read."""
     try:
         first = _read_frame(*primary)
@@ -345,7 +349,9 @@ def _recognize_burst(primary, alternate):
         except scan.OcrUnavailable:
             scan_trace.event("burst", outcome="alternate-unavailable", selected_frame="primary")
         else:
-            return scan_burst.choose(first, second)
+            result = scan_burst.choose(first, second)
+            return scan_collector_retry.recover((primary[0], alternate[0]), first, second, result,
+                                                denoise=denoise_collector)
     else:
         scan_trace.event("burst", outcome="identical-frames", selected_frame="primary")
     lines, answer = first
@@ -417,12 +423,12 @@ def _unmarked_review(answer, photo):
     return {"unmarked_choices": choices, **scan_printing_review.physical_state(states)}
 
 
-def recognize_capture(primary, alternate=None, footer=None):
+def recognize_capture(primary, alternate=None, footer=None, *, denoise_collector=False):
     """Read one validated capture for the phone or a local diagnostic replay, without inventory."""
     photo, ext = primary
     try:
         if alternate:
-            lines, answer = _recognize_burst(primary, alternate)
+            lines, answer = _recognize_burst(primary, alternate, denoise_collector=denoise_collector)
         elif footer:
             with scan_trace.frame("footer"):
                 lines, answer = _recognize(photo, ext, footer)
@@ -443,7 +449,8 @@ def recognize_capture(primary, alternate=None, footer=None):
                      **({"finish_confirmed": True} if scan_burst.confirmed_finish(answer) else {}),
                      "name_exact": read.get("name_exact") is True},
             "proposals": answer["proposals"], **manual,
-            **{k: answer[k] for k in ("visual", "selected_frame", "frame_conflict", "name_conflict", "agreed_name", "stamp_check") if k in answer},
+            **{k: answer[k] for k in ("visual", "selected_frame", "frame_conflict", "name_conflict", "collector_conflict",
+                                      "agreed_name", "stamp_check") if k in answer},
             "message": answer["message"], "unread": False}
 
 

@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Read a difficult collector panel and retry the same copy (2026-12-10)
+
+When the live scanner knows a card’s name but still needs its printing, it can straighten and reread the collector panel from the original exposures. A conflicting printed number in the other frame can now send a same-art reprint to review. In Add and storage, **Tilt and rescan** asks for a fresh angle on that numbered copy. The scanner checks the title again before updating the batch. An opt-in recording keeps the retry outcome and elapsed time with the original first-pass result. [Scanner guide](README.md#scan-a-stack-or-binder-page) · [Collector-panel qualification](design/scanner-recognition-research.md#collector-panel-implementation)
+
 ## Identify handheld cards and measure wrong counts in large audits (2026-12-10)
 
 The live scanner follows the printed card through small movements, looks beyond the guide for its edges and checks the title and collector panel separately for legibility. It can retain a second exposure with a clearer part of the card. Persistent glare, poor light, blur or framing problems bring up a specific adjustment and a manual shutter. The server rechecks difficult artwork and printed text on the original capture. Competing card identities reach review, including a real failure where a word in the rules text was itself another card's name.

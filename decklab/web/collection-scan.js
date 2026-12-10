@@ -608,6 +608,7 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null,
   let sure = identified;
   const observed = colScanDisputed(answer) ? null : colScanFooterEvidence(answer, previous?.footer?.name);
   const footer = previous?.footer ? {...previous.footer, ...observed} : observed;
+  if (previous?.footer && answer.read?.finish_confirmed === false) delete footer.finish_confirmed;
   if (!sure && !colScanDisputed(answer)) candidates = colScanRankFooter(candidates, footer);
   const proposals = candidates.slice(0, COL_SCAN_CHOICES).map(colScanProposal);
   const unmarkedRows = colScanUnmarkedRows(answer.unmarked_choices);
@@ -616,6 +617,7 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null,
   const agreedName = answer.frame_conflict && printings.some(p => (p.canonical_name || p.name) === answer.agreed_name) && answer.agreed_name;
   const makeEntry = message => ({id: capture.id, capture, source, message,
     ...(colScanDisputed(answer) ? {frameConflict: true, agreedName} : {}),
+    ...(answer.collector_conflict || answer.read?.sets?.length > 1 || answer.read?.numbers?.length > 1 ? {collectorConflict: true} : {}),
     ...(answer.stamp_check ? {stampCheck: answer.stamp_check} : {}),
     ...(answer.unread ? {readFailed: true} : {}), stackFinish, footer, needsFinish, proposals,
     foil: marked === "foil", ...(marked === "nonfoil" ? {nonfoil: true} : {}),

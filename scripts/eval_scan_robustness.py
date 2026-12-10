@@ -127,12 +127,13 @@ def impostors(card, names):
     return rivals
 
 
-def recognize(expected, condition, primary, alternate=None, *, edition=None, impostor=None):
+def recognize(expected, condition, primary, alternate=None, *, edition=None, impostor=None, denoise_collector=False):
     started = time.perf_counter()
     # Printing comparison inspects the disk cache first. Make its optional
     # download of missing references a cache miss on every run.
     with patch.object(cards, "image_path", return_value=None):
-        result = collection_scan.recognize_capture((primary, "jpg"), (alternate, "jpg") if alternate else None)
+        options = {"denoise_collector": True} if denoise_collector else {}
+        result = collection_scan.recognize_capture((primary, "jpg"), (alternate, "jpg") if alternate else None, **options)
     result = collection_scan.describe_capture(result)
     return {"expected": expected, "expected_edition": edition, "impostor": impostor or {},
             "condition": condition, "answer": result,

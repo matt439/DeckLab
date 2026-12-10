@@ -76,10 +76,12 @@ class LiveScanQueueTests(unittest.TestCase):
           apiWrite = async () => ({...ELVES,read,proposals:[p]});
           await start(ctx); await frames(card, 9);
           assert.equal(ctx.unsure.length, 1);
-          colScanRetryPhoto = async () => 'QUJD';
+          colScanRetryPhoto = async () => 'freshPhoto';
           apiWrite = async () => ({...ELVES,read:{...read,numbers:['227'],sets:['FDN'],foil:false,finish_confirmed:false,language:''},
             proposals:[{...p,how:'name and number',finish:'nonfoil',language:''}]});
-          button(ctx.cameraReview.panel,'Retry card').click(); await flush();
+          button(ctx.cameraReview.panel,'Tilt and rescan').click(); await flush();
+          assert(ctx.unsure[0].needsFinish, 'A mark without a bound edition cannot confirm the fresh printing');
+          button(ctx.result,'Foil').click(); await flush();
           assert.equal(ctx.unsure.length, 0);
           assert.equal(ctx.pending[0].finish, 'foil');
           assert.equal(ctx.pending[0].language, 'ja');
@@ -88,7 +90,7 @@ class LiveScanQueueTests(unittest.TestCase):
           await frames(mat, 9); await frames(card, 9);
           apiWrite = async () => ({...ELVES,read:{...read,numbers:['227'],sets:['FDN'],foil:false,nonfoil:true,language:'en'},
             proposals:[{...p,how:'name and number',finish:'nonfoil',language:'en'}]});
-          button(ctx.cameraReview.panel,'Retry card').click(); await flush();
+          button(ctx.cameraReview.panel,'Tilt and rescan').click(); await flush();
           assert.equal(ctx.pending[0].quantity, 1, 'Disputed marks must not stage another foil');
           assert(ctx.unsure[0].needsFinish);
           assert.equal(ctx.cameraReview.entry, ctx.unsure[0]);

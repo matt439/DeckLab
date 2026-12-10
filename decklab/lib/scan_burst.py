@@ -1,10 +1,12 @@
 """Choose one observation from two frames of the same live presentation."""
 
+import re
 from itertools import zip_longest
 
 from . import cards, scan, scan_art, scan_capture_printing, scan_printing_review, scan_set_model, scan_trace
 
 EDITION_MATCHES = {"name and number", "art and number", scan.REFERENCE_MATCH}
+_FOOTER_FRACTION = re.compile(rf"(\d{{1,4}}[a-z]?)\s*[-/]\s*\d{{3,4}}(?:\s+[{scan.RARITIES}])?['’.,]?", re.I)
 
 
 def _editions(answer):
@@ -168,6 +170,38 @@ def _conflict(primary, alternate):
     return False
 
 
+def _rival_footer(winner, other):
+    """A partially read collector row can rule out borrowing the other copy's edition."""
+    lines, weaker = other
+    editions = _editions(winner)
+    if len(editions) != 1 or _editions(weaker):
+        return False
+    # Read only complete short lines near the end of OCR. The ordinary reader
+    # needs a set/rarity beside a bare number; beside a copyright credit it can
+    # dispute an edition, but must never identify a card or printing.
+    tail = [scan._clean(line) for line in lines[-5:]]
+    numbers = set()
+    for i, line in enumerate(tail):
+        if fraction := _FOOTER_FRACTION.fullmatch(line):
+            numbers.add(scan._number(fraction[1]))
+        elif (scan._BARE_NUMBER.fullmatch(line) and not scan._PRINT_YEAR.fullmatch(line)
+              and any(scan._COPYRIGHT.search(neighbour) for neighbour in tail[max(0, i-1):i] + tail[i+1:i+2])):
+            numbers.add(scan._number(line))
+    if len(numbers) != 1:
+        return False
+    number, = numbers
+    if winner["read"]["numbers"] == [number]:
+        return False
+    fields = {"number": number}
+    registry = scan_set_model.catalogue()
+    key, = editions
+    if scan_printing_review._matches_footer(key, fields, registry):
+        return False
+    name = next(p["canonical_name"] for p in winner["proposals"] if p["how"] in EDITION_MATCHES)
+    return any(scan_printing_review._matches_footer(rival, fields, registry)
+               for rival in scan_printing_review.paper_for(name))
+
+
 def _disputed(answer, other):
     # Include both leading possibilities even for heavily reprinted cards.
     # Neither disputed footer can settle the edition automatically.
@@ -247,14 +281,15 @@ def choose(primary, alternate):
     better = literal or max((primary, alternate), key=_quality)
     outcome = "literal-footer" if literal else "stronger-read"
     lines, answer = better
-    other = alternate[1] if better is primary else primary[1]
+    other_frame = alternate if better is primary else primary
+    other = other_frame[1]
     reads = answer["read"], other["read"]
     names = _names(answer)
     compatible = (len(names) == 1 and names == _names(other)
                   and not any(a.get("collector_conflict") for a in (answer, other))
                   and all((not r["name"] or r["name"] in names) and len(r["sets"]) <= 1 and len(r["numbers"]) <= 1
                           for r in reads))
-    if literal is None and _conflict(answer, other):
+    if literal is None and (_conflict(answer, other) or _rival_footer(answer, other_frame)):
         answer = _disputed(answer, other)
         compatible = False
         outcome = "frames-conflict"

@@ -65,6 +65,28 @@ class ScanDebugRecorderTests(unittest.TestCase):
           assert.equal(stats().end_reason,'time-limit');
         """)
 
+    def test_tilt_records_handling_time_on_its_first_capture_even_after_stop(self):
+        self.run_js("""
+          start();
+          debug.capture('Live card 1');
+          debug.outcome('Live card 1', {status:'partial'});
+          assert.equal(debug.beginTilt('Live card 2'), undefined);
+          const finish = debug.beginTilt('Live card 1');
+          click('Stop recording'); now += 3200;
+          finish('resolved', 'Forest', {set:'fdn',collector_number:'280',finish:'nonfoil',owned:18});
+          finish('cancelled');
+          const stale = debug.beginTilt('Live card 1');
+          save();
+          const [first] = stats().captures;
+          same(first.outcome, {status:'partial'});
+          same(first.review, [{action:'guided-tilt',ms:3200,duration_ms:3200,outcome:'resolved',
+            name:'Forest',set:'fdn',collector_number:'280',finish:'nonfoil'}]);
+          click('Discard recording'); start(); debug.capture('Live card 1');
+          stale('conflict'); debug.outcome('Live card 1', {status:'partial'});
+          click('Stop recording'); save();
+          assert.equal(stats().captures[0].review, undefined);
+        """)
+
     def test_failed_encoding_stalled_read_and_discarded_timer(self):
         self.run_js("""
           const timers = new Map(); let key=0;

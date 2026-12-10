@@ -144,7 +144,7 @@ flowchart TD
 
 If another review, picker, retake, or settings panel is open, a required live prompt waits until those controls are free. **Check later** leaves the same capture in **Check these**. **Finish audit** can show provisional differences and the outstanding count. **Use this count** and **Save audit** become available once each mandatory check is resolved or discarded. Optional deck printing checks can carry forward with their counted name. [Prompt timing and review actions](../web/collection-scan-retry.js) · [Audit report](../web/card-audit.js)
 
-Choosing a printing can lead to **Choose finish** within the same review. With a known name and incomplete collector details, an audit can offer **Read set close-up** or **Read number close-up** for the same copy. [Printing and finish choices](../web/collection-scan-printings.js) · [Close-up controls](../web/collection-scan-retry.js)
+Choosing a printing can lead to **Choose finish** within the same review. When Add or storage has a trusted name and a missing collector field, **Tilt and rescan** asks for another whole-card view of that numbered copy. The new view has to identify the card again. A conflicting name or collector detail leaves the original check open. An audit also offers **Read set close-up** or **Read number close-up** to read just the missing text. [Printing and finish choices](../web/collection-scan-printings.js) · [Retry controls](../web/collection-scan-retry.js)
 
 ## Finding the part to change
 

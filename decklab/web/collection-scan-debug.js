@@ -229,15 +229,32 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
     if (capture) capture.shown_choices = proposals.map(p => ({...colScanDebugIdentity(p), how: p.how}));
   }
 
-  function review(source, action, card, printing) {
-    const capture = ownerCurrent() && report?.captures.find(c => c.source === source);
-    if (!capture) return;
+  function appendReview(capture, detail) {
     const entries = capture.review ||= [];
     if (entries.length >= 8) entries.shift();
-    entries.push({ms: elapsed(), action, ...colScanDebugIdentity(card, printing)});
+    entries.push({ms: elapsed(), ...detail});
     const alreadySent = sentRevision === reviewRevision;
     reviewRevision++;
     if (alreadySent) draw("Recording updated with your review. Send diagnostics again to include it.");
+  }
+
+  function review(source, action, card, printing) {
+    const capture = ownerCurrent() && report?.captures.find(c => c.source === source);
+    if (capture) appendReview(capture, {action, ...colScanDebugIdentity(card, printing)});
+  }
+
+  function beginTilt(source) {
+    const recording = report;
+    const capture = ownerCurrent() && recording?.captures.find(c => c.source === source);
+    if (!capture) return;
+    const startMs = elapsed();
+    let finished = false;
+    return (outcome, name, printing) => {
+      if (finished || report !== recording || !ownerCurrent()) return;
+      finished = true;
+      appendReview(capture, {action: "guided-tilt", outcome, duration_ms: elapsed() - startMs,
+        ...colScanDebugIdentity({name}, printing)});
+    };
   }
 
   function outcome(source, summary) {
@@ -334,5 +351,5 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
   }
 
   return {element, get active() { return active(); }, owns: source => Boolean(captureFor(source)),
-    event, motion, snapshot, sample, capture, request, images, recognition, choices, review, outcome, error, stop, discard};
+    event, motion, snapshot, sample, capture, request, images, recognition, choices, review, beginTilt, outcome, error, stop, discard};
 }

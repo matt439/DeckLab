@@ -257,6 +257,10 @@ def refine(photo, answer):
                      evidence={k: evidence[k] for k in ("set", "number", "language", "foil", "nonfoil",
                                                         "foil_conflict", "language_conflict", "finish_confirmed")
                                if k in evidence})
+    if read["name_exact"] and not finish_only and not correction:
+        # Keep the located outline for a possible burst retry without detecting it twice.
+        # This internal geometry stays with its original frame.
+        answer = dict(answer, collector_outline=corners)
     panel = {key: evidence[key] for key in ("set", "number") if key in evidence}
     if correction and panel != correction and not evidence.get("conflict"):
         # An incomplete or equally noisy panel cannot validate the spelling.

@@ -966,7 +966,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         observeGuide();
         sampleGuide(session, crop, session.detectionState || "manual", observation?.input);
       }
-      if (footer) {
+      if (footer || retry === "tilt") {
         if (!shutter.disabled) {
           guide.dataset.state = "waiting";
           say("When the text is sharp, tap " + captureText + ".");
@@ -1012,7 +1012,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     }
     const session = {playing: false, reading: false, lastCapture: -Infinity, queue: [], sample: document.createElement("canvas"),
       still: document.createElement("canvas"), outline: footer ? null : new ColScanOutline(), stream: null,
-      detector: footer ? null : new ColScanLiveDetector(), waitForRemoval};
+      detector: footer || retry === "tilt" ? null : new ColScanLiveDetector(), waitForRemoval};
     run = session;
     session.sample.width = COL_LIVE_WIDTH; session.sample.height = COL_LIVE_HEIGHT;
     session.leave = () => { if (run === session) stop("Camera stopped."); };

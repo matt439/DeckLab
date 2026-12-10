@@ -135,17 +135,27 @@ function colScanCloseupLabel(entry) {
   return entry.footer.set && !entry.footer.number ? "Read number close-up" : "Read set close-up";
 }
 
+/** A fresh whole-card view can read an obscured collector panel while independently checking the title. */
+function colScanTiltField(ctx, entry) {
+  const footer = entry?.footer;
+  if (ctx.nameOnly || !footer?.name || entry.card || entry.needsFinish || entry.frameConflict ||
+      entry.collectorConflict || entry.stampCheck || entry.symbolState === "unmarked" ||
+      (footer.set && footer.number)) return "";
+  return footer.set ? "collector number" : footer.number ? "set code" : "set code and collector number";
+}
+
 function colScanRetryControls(ctx, entry) {
   if (!ctx.reads || !entry) return null;
+  const tilt = Boolean(colScanTiltField(ctx, entry));
   const button = (label, footer) => el("button", {type: "button", class: footer ? "btn btn-primary" : "btn",
     text: label, "aria-haspopup": ctx.live?.canReview ? null : "dialog", onclick: event => {
       if (!colScanControlHere(ctx, event.currentTarget, ctx.live?.active)) return;
       const review = ctx.cameraReview;
       if (ctx.cameraReview?.panel) colScanLeaveCameraReview(ctx, false);
-      retryAuditPhoto(ctx, entry, footer, review);
+      retryAuditPhoto(ctx, entry, footer, review, tilt && !footer);
     }});
   const closeup = ctx.audit && colScanCloseupLabel(entry);
-  return el("div", {class: "actions col-scan-retry-actions"}, button("Retry card", false),
+  return el("div", {class: "actions col-scan-retry-actions"}, button(tilt ? "Tilt and rescan" : "Retry card", false),
     closeup ? button(closeup, true) : null);
 }
 
@@ -220,9 +230,10 @@ function colScanShowLiveRetry(ctx, entry = ctx.latestRetry) {
         onclick: event => {
           if (current(event.currentTarget)) colScanOpenCameraReview(ctx, visible);
         }}, el("span", {class: "col-scan-review-full", text: caption}), el("span", {class: "col-scan-review-brief", text: brief}));
-      const retry = el("button", {type: "button", class: "btn col-scan-retry-feed", text: "Retry " + shortSource,
-        "aria-label": "Retry scan of " + colScanRetryLabel(visible), onclick: event => {
-          if (current(event.currentTarget)) retryAuditPhoto(ctx, visible, false);
+      const tilt = Boolean(colScanTiltField(ctx, visible));
+      const retry = el("button", {type: "button", class: "btn col-scan-retry-feed", text: (tilt ? "Tilt and rescan " : "Retry ") + shortSource,
+        "aria-label": (tilt ? "Tilt and rescan " : "Retry scan of ") + colScanRetryLabel(visible), onclick: event => {
+          if (current(event.currentTarget)) retryAuditPhoto(ctx, visible, false, null, tilt);
         }});
       ctx.liveRetryNode = el("div", {class: "col-scan-on-feed"}, edit, retry);
     } else ctx.liveRetryNode = el("div", {class: "col-scan-live-retry"}, el("strong", {text: colScanRetryLabel(visible)}),
@@ -436,7 +447,8 @@ async function colScanOpenCameraReview(ctx, entry = null, fromBatch = false, ret
   const actions = entry.needsFinish ? el("details", {class: "col-scan-more-actions"}, el("summary", {text: "More options"})) : panel;
   if (actions !== panel) panel.append(actions);
   const retry = colScanRetryControls(ctx, entry);
-  if (retry) actions.append(retry);
+  if (retry && colScanTiltField(ctx, entry)) panel.insertBefore(retry, ctx.result);
+  else if (retry) actions.append(retry);
   if (!entry.card) {
     review.changeName = el("button", {type: "button", class: "btn btn-quiet", text: "Change card name", hidden: needsName,
       onclick: event => {
@@ -623,12 +635,19 @@ function colScanEarlierRetries(ctx, card) {
 }
 
 /** Keep an unresolved scan until new evidence improves it, including a printing awaiting a finish choice. */
-function colScanRetryImproves(entry, assessment, answer, next, wholePhoto) {
+function colScanRetryImproves(entry, assessment, answer, next, wholePhoto, tilt = false) {
   if (!assessment.proposals.length) return false;
   if (entry.footer && next && entry.footer.name !== next.name) return false;
   if (answer.read?.sets?.length > 1 || answer.read?.numbers?.length > 1) return false;
   const gain = Boolean(next && ["set", "number"].some(key => next[key] && !entry.footer?.[key]) &&
     ["set", "number"].every(key => !entry.footer?.[key] || !next[key] || next[key] === entry.footer[key]));
+  if (tilt) {
+    if (next?.name !== entry.footer.name) return false;
+    // The fresh photo must independently establish any edition we would accept.
+    // Complementary fields from two views can still help the collector choose it.
+    if (assessment.sure || assessment.needsFinish) return Boolean(deckScanPrintingSuggestion(answer.read, answer.proposals));
+    return gain;
+  }
   const known = entry.card?.name || entry.footer?.name;
   const artName = wholePhoto && answer.visual?.names?.[0];
   const sameArt = Boolean(artName && (!known || artName === known));
@@ -691,7 +710,7 @@ function colScanClearDisputedMarks(ctx, entry, read) {
 }
 
 /** Combine observations only after the caller has established this is the same copy. */
-function colScanMergeRetryMarks(ctx, entry, answer) {
+function colScanMergeRetryMarks(ctx, entry, answer, requireBoundFinish = false) {
   const priorRead = colScanMarkedFinish(entry.footer) ? entry.footer : entry;
   const previous = colScanMarkedFinish(priorRead);
   const read = answer.read;
@@ -700,7 +719,7 @@ function colScanMergeRetryMarks(ctx, entry, answer) {
   const retryHit = deckScanPrintingSuggestion(read, answer.proposals);
   const sameEdition = !oldEdition || (retryHit?.name === oldEdition.name &&
     retryHit.printing.set === oldEdition.set && retryHit.printing.collector_number === oldEdition.collector_number);
-  const priorConfirmed = priorRead.finish_confirmed === true && sameEdition;
+  const priorConfirmed = priorRead.finish_confirmed === true && sameEdition && (!requireBoundFinish || Boolean(oldEdition));
   // A new view of a disputed copy still needs the collector to settle its finish.
   if (entry.foil_conflict && read) {
     answer = {...answer, read: {...read, foil: false, nonfoil: false, finish_confirmed: false, foil_conflict: true}};
@@ -722,12 +741,16 @@ function colScanMergeRetryMarks(ctx, entry, answer) {
   return answer;
 }
 
-async function retryAuditPhoto(ctx, entry, footerOnly, review = null) {
+async function retryAuditPhoto(ctx, entry, footerOnly, review = null, guided = false) {
   const current = () => colScanHere(ctx) && !ctx.auditReview && location.hash === ctx.route && colScanRetryExists(ctx, entry);
   if (!current() || !colScanVisible(ctx) || ctx.cameraReview || ctx.retryOpening || ctx.picking || (!ctx.live?.active && ctx.busy) ||
       (footerOnly && (!entry.footer || entry.printing || entry.needsFinish))) return;
   ctx.feedback.closeLatest?.();
   const label = colScanRetryLabel(entry), source = entry.source || `Photo ${entry.id}`;
+  const tiltField = guided && colScanTiltField(ctx, entry);
+  if (guided && !tiltField) return;
+  const finishTilt = tiltField ? ctx.live?.debug?.beginTilt?.(source) : null;
+  let tiltOutcome = "cancelled", tiltPrinting;
   ctx.retryOpening = true;
   let request, borrowed, retryNote = "";
   const interrupt = () => request?.controller.abort();
@@ -736,9 +759,16 @@ async function retryAuditPhoto(ctx, entry, footerOnly, review = null) {
     borrowed = await ctx.live?.pauseForRetry(current);
     if (!current() || !colScanVisible(ctx)) return;
     const photo = await colScanRetryPhoto(ctx, {footer: footerOnly, name: entry.footer?.name || "",
-      evidence: entry.footer, source, current, borrowed, interrupt});
+      evidence: entry.footer, tiltField, source, current, borrowed, interrupt});
     if (!photo || !current() || !colScanVisible(ctx)) return;
+    if (tiltField && ctx.reviewPhotos?.get(entry)?.photo === photo) {
+      tiltOutcome = "unchanged";
+      retryNote = "That is the saved photo. Take a fresh view of the same copy.";
+      colScanSay(ctx, "warn", retryNote);
+      return;
+    }
     if (!footerOnly && !colScanCanReplacePhoto(ctx, entry, photo)) {
+      tiltOutcome = "failed";
       retryNote = "This replacement photo needs more space. Review another card, then retry this copy.";
       colScanSay(ctx, "warn", retryNote);
       return;
@@ -761,6 +791,7 @@ async function retryAuditPhoto(ctx, entry, footerOnly, review = null) {
     if (!reading()) return;
     if (answer?.ok !== true || answer.space !== ctx.space || !Array.isArray(answer.proposals) ||
         answer.proposals.some(p => !p?.name || !p.set || !p.collector_number)) throw Error("The retry could not be confirmed.");
+    if (tiltField && answer.unread) throw Error(answer.message || "The new photo could not be read.");
     if (footerOnly) {
       const frame = ctx.reviewPhotos?.get(entry);
       const comparison = frame?.name === entry.footer.name ? frame.answer : null;
@@ -770,17 +801,23 @@ async function retryAuditPhoto(ctx, entry, footerOnly, review = null) {
     }
     let next = colScanFooterEvidence(answer, footerOnly ? entry.footer.name : null);
     const conflict = colScanRetryConflict(entry, answer);
-    if (entry.footer && next?.name === entry.footer.name && !colScanDisputed(answer) && !conflict) {
+    const changedTitle = tiltField && answer.read?.name_exact && answer.read.name !== entry.footer.name;
+    const disputed = Boolean(tiltField && (colScanDisputed(answer) || answer.collector_conflict || changedTitle ||
+      answer.read?.sets?.length > 1 || answer.read?.numbers?.length > 1));
+    if (entry.footer && next?.name === entry.footer.name && !colScanDisputed(answer) && !disputed && !conflict) {
       // A dispute supersedes the earlier observation, even when this retry adds no printing detail.
-      answer = colScanMergeRetryMarks(ctx, entry, answer);
+      answer = colScanMergeRetryMarks(ctx, entry, answer, Boolean(tiltField));
       next = colScanFooterEvidence(answer, next.name);
     }
     const assessment = colScanAssess(ctx, answer, entry.stackFinish);
-    if (conflict || !colScanRetryImproves(entry, assessment, answer, next, !footerOnly)) {
-      const different = !footerOnly && entry.footer && next && entry.footer.name !== next.name;
+    if (conflict || disputed || !colScanRetryImproves(entry, assessment, answer, next, !footerOnly, Boolean(tiltField))) {
+      const different = (changedTitle && answer.read.name) || (!footerOnly && entry.footer && next &&
+        entry.footer.name !== next.name && next.name);
+      tiltOutcome = different || disputed || conflict ? "conflict" : "unchanged";
       const action = entry.card ? "Use Correct this scan to change the counted name." : "Use Find by name to change it.";
-      const note = different ? `Retry read ${next.name}. The earlier scan of ${entry.footer.name} was kept. ${action}`
+      const note = different ? `Retry read ${different}. The earlier scan of ${entry.footer.name} was kept. ${action}`
         : conflict ? `Retry read ${conflict}. The earlier scan was kept. Use ${entry.card ? "Choose printing" : "Find by name"} to confirm the physical copy.`
+        : disputed ? "The new view has conflicting readings. Check the printing on this copy."
         : "Retry did not confirm more detail. The earlier scan was kept.";
       if ((different || conflict) && entry.card) {
         ctx.seq++; ctx.last = entry.card; ctx.currentUnsure = ctx.resolving = null;
@@ -821,16 +858,23 @@ async function retryAuditPhoto(ctx, entry, footerOnly, review = null) {
       result = "added";
     } else {
       result = drawScanResult(ctx, answer, source, entry, footerOnly ? null : photo);
+      if (tiltField) {
+        tiltOutcome = result === "added" ? "resolved" : "partial";
+        if (result === "added") tiltPrinting = colScanCopyPrinting(ctx.last);
+        else if (assessment.needsFinish) tiltPrinting = colScanCopyPrinting(assessment.proposals[0]);
+      }
     }
     const cue = colScanReadFeedback(ctx, answer, result, source);
     ctx.feedback.result(cue.status, cue.label, source, ctx.last, cue.printing);
   } catch (error) {
     if (!request?.controller.signal.aborted && current() && colScanVisible(ctx)) {
+      tiltOutcome = "failed";
       retryNote = error.message + " The earlier scan was kept.";
       colScanSay(ctx, "warn", retryNote);
       ctx.feedback.result("failed", label + " · Retry failed. The earlier scan was kept.", source);
     }
   } finally {
+    finishTilt?.(tiltOutcome, entry.footer?.name, tiltPrinting);
     // The replacement read gets the server before the remaining physical pile.
     borrowed?.resume();
     ctx.retryOpening = false;
@@ -865,10 +909,15 @@ function colScanCloseupPrompt(evidence) {
     instruction: "Frame the set code and collector number together."};
 }
 
+function colScanTiltPrompt(field) {
+  return {title: "Tilt and rescan", capture: "Capture tilted card",
+    instruction: `Keep the same copy in view. Tilt it slightly to move glare off the ${field}, then hold still with all four corners in the guide.`};
+}
+
 /** Retake one copy on the active feed. Its normal queue and detector stay parked until the replacement read settles. */
-function colScanInlineRetry({ctx, footer, source, name, evidence, current, interrupt}, pause, camera) {
+function colScanInlineRetry({ctx, footer, source, name, evidence, tiltField, current, interrupt}, pause, camera) {
   return new Promise(resolve => {
-    const prompt = footer ? colScanCloseupPrompt(evidence) : null;
+    const prompt = footer ? colScanCloseupPrompt(evidence) : tiltField ? colScanTiltPrompt(tiltField) : null;
     const status = el("p", {role: "status", "aria-atomic": "true"});
     const captureText = prompt?.capture || "Capture card";
     const capture = el("button", {type: "button", class: "btn btn-primary", text: captureText,
@@ -957,18 +1006,18 @@ function colScanInlineRetry({ctx, footer, source, name, evidence, current, inter
           }
         }
         camera.guide.dataset.state = "waiting";
+        if (instruction) instruction.hidden = false;
         if (footer) {
           if (waitingForRemoval) camera.geometry(view, now, true);
-          instruction.hidden = false;
           say("Hold the text in the guide, then tap " + prompt.capture + ".");
           return;
         }
         if (fresh) colScanObserveRetryHint(view, camera.video, crop, outline, now);
         say(view.cameraHint?.shown || "Frame this card " + (crop.sideways ? "with its top to the left" : "upright") +
-          ". Tap Capture card when its text is sharp.");
+          ". Tap " + captureText + " when its text is sharp.");
       } catch (_) {
         if (previousCard && camera.detector.latched) { capture.disabled = true; return; }
-        say("Hold this card in the guide and tap Capture card.");
+        say("Hold this card in the guide and tap " + captureText + ".");
       }
     }
     root.classList.add("col-scan-retaking"); camera.tray.append(panel);
@@ -982,16 +1031,16 @@ function colScanInlineRetry({ctx, footer, source, name, evidence, current, inter
 }
 
 /** Acquire one replacement image. The parent retains the counted copy until it accepts that image. */
-async function colScanRetryPhoto(ctx, {footer, name, source, evidence, current, borrowed, interrupt}) {
+async function colScanRetryPhoto(ctx, {footer, name, source, evidence, tiltField, current, borrowed, interrupt}) {
   const owner = () => colScanHere(ctx) && !ctx.auditReview && location.hash === ctx.route && current();
   if ((footer && !ctx.audit) || ctx.retryCaptureOpen || ctx.grid?.running || !owner() || !colScanVisible(ctx)) return null;
   ctx.retryCaptureOpen = true;
   try {
     if (borrowed?.retake) return borrowed.stream
-      ? await borrowed.retake({ctx, footer, source, name, evidence, current, interrupt}) : null;
+      ? await borrowed.retake({ctx, footer, source, name, evidence, tiltField, current, interrupt}) : null;
     return await new Promise(resolve => {
       let live, encoding = false;
-      const prompt = footer ? colScanCloseupPrompt(evidence) : null;
+      const prompt = footer ? colScanCloseupPrompt(evidence) : tiltField ? colScanTiltPrompt(tiltField) : null;
       const sheet = colOpenSheet(prompt?.title || "Rescan whole card", {
         wide: true, onClose: photo => {
           ctx.retryCaptureSheet = null;
@@ -1022,7 +1071,7 @@ async function colScanRetryPhoto(ctx, {footer, name, source, evidence, current, 
         interrupted: () => { message.textContent = "Capture interrupted. Try this copy again."; },
         feedback: {unlock: ctx.feedback.unlock, detected: ctx.feedback.detected, capture},
         submit: (photo, valid) => { if (here() && valid()) sheet.close(photo); },
-        retry: footer ? "footer" : "card", captureText: prompt?.capture});
+        retry: footer ? "footer" : tiltField ? "tilt" : "card", captureText: prompt?.capture});
       const fileLabel = footer ? "Take a close-up photo of the " + prompt.subject : "Take a new photo of the whole card";
       file.addEventListener("click", () => {
         if (!here()) return;
@@ -1047,7 +1096,7 @@ async function colScanRetryPhoto(ctx, {footer, name, source, evidence, current, 
       sheet.body.append(el("p", {text: [source, name].filter(Boolean).join(" · ") || "Retry this copy"}),
         el("p", {text: footer ? prompt.instruction + " Keep the text upright and in focus."
           + (evidence?.set ? "" : " If the card has only a set symbol, cancel the retry and choose its printing in the audit.")
-          : "Frame the whole card with the name and collector details in focus."}),
+          : prompt?.instruction || "Frame the whole card with the name and collector details in focus."}),
         live.element, el("label", {class: "field col-file-field"}, el("span", {text: fileLabel}), file), message);
       sheetActions(sheet, [{text: "Cancel retry", value: "cancel", onclick: () => sheet.close()}]);
     });

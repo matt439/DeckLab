@@ -122,8 +122,19 @@
   color: var(--camera-mark);
 }
 @media (max-height: 40rem) {
+  .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray:has(.col-scan-empty-guide:not([hidden])) {
+    padding-block-start: 0;
+  }
   .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-view > .col-scan-live-status {
     margin-block: 0; padding-block: 2px;
+  }
+}
+@media (min-width: 36rem) and (max-height: 30rem) {
+  .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray:has(.col-scan-empty-guide:not([hidden])) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-areas: "queued queued queued queued" "latest latest latest undo" "earlier earlier earlier earlier"
+      "fix fix fix fix" "copies copies copies copies" "retry retry retry retry" "room room room room"
+      "removed removed removed removed" "mode shutter empty review";
   }
 }
 .card-scan-sheet .col-scan-retaking:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray { display: block; }
@@ -185,6 +196,10 @@
   color: var(--on-scrim); background: var(--camera-control);
 }
 .col-scan-camera-tray .col-scan-next-card::after { display: none; }
+/* Reserve the recovery shutter's actual wrapped height during its two-second delay. */
+.col-scan-main-camera .col-scan-camera-tray .col-scan-shutter.col-scan-next-card[hidden] {
+  display: inline-flex !important; visibility: hidden;
+}
 .col-scan-camera-tray .col-scan-empty-guide {
   grid-area: empty; justify-self: center; min-height: var(--tap); padding: var(--s-1) var(--s-3);
   color: var(--on-scrim); background: transparent; border-color: var(--camera-rule);
