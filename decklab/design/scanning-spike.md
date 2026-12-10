@@ -2,6 +2,8 @@
 
 E7-S32 wants Scan cards on the Collection page: photograph a card with a phone, get its printing, review a pending list, add it as one change. Its first slice was this spike: is recognition practical for Deck Lab, with no build step and standard-library Python? Short answer: **yes, for modern cards, by reading the text on the PC with Windows' own OCR engine**. The prototype is `decklab/lib/scan.py` (`python -m decklab.lib.scan PHOTO`), tested by `decklab/tests/test_scan.py`.
 
+The [December 11 robustness investigation](scanner-robustness-investigation.md) compares Deck Lab with another scanner on the same physical photos, tests an alternative collector-line reader and sets out the next camera and finish experiments.
+
 ## Recognizing cards when OCR struggles (2026-12-05 investigation)
 
 ### Implemented scanner
