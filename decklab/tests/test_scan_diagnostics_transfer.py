@@ -35,12 +35,14 @@ class ScanDiagnosticsTransferTests(collection.CollectionEditTestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def request(self, method, path, data=None, viewer="matt", write_header=True):
+    def request(self, method, path, data=None, viewer="matt", write_header=True, *, length=None):
         headers = {"X-Deck-Lab-Viewer": viewer} if viewer else {}
         if write_header:
             headers["X-Deck-Lab"] = "1"
-        if data is not None:
+        if data is not None or length is not None:
             headers["Content-Type"] = "application/json"
+        if length is not None:
+            headers["Content-Length"] = str(length)
         with closing(http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=5)) as client:
             client.request(method, path, body=None if data is None else json.dumps(data), headers=headers)
             response = client.getresponse()
@@ -90,12 +92,12 @@ class ScanDiagnosticsTransferTests(collection.CollectionEditTestCase):
         self.assertFalse((self.box.data / "scan-diagnostics").exists())
 
     def test_bad_and_oversized_recordings_do_not_write(self):
-        for recording, expected in ((dict(RECORDING, transfer="full"), 400),
-                                    (dict(RECORDING, samples=[{}] * 4), 400),
-                                    (dict(RECORDING, captures=["bad"]), 400),
-                                    (dict(RECORDING, photo="x" * api.MAX_BODY), 413)):
+        for recording in (dict(RECORDING, transfer="full"), dict(RECORDING, samples=[{}] * 4),
+                          dict(RECORDING, captures=["bad"])):
             status, _, _ = self.request("POST", SEND, {"profile": "matt", "space": "home", "recording": recording})
-            self.assertEqual(status, expected)
+            self.assertEqual(status, 400)
+        # The server rejects the advertised size before reading the request body.
+        self.assertEqual(self.request("POST", SEND, length=api.MAX_BODY + 1)[0], 413)
         self.assertFalse((self.box.data / "scan-diagnostics").exists())
 
     def test_twenty_normal_uploads_produce_one_complete_bundle_without_resending_photos(self):
