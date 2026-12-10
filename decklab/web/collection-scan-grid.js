@@ -36,7 +36,7 @@ async function openScanBitmap(source) {
 }
 
 /** Crop one page or read separate card files sequentially into the ordinary batch review. */
-function colScanGrid({isCurrent, canScan, captureWaitReason, submit, onStart, onChange, feedback, audit}) {
+function colScanGrid({isCurrent, canScan, captureWaitReason, accept, abandon, submit, onStart, onChange, feedback, audit}) {
   const staged = audit ? "counted" : "added to the pending list";
   const element = el("section", {class: "col-scan-grid", "aria-label": "Scan a grid of cards"});
   const field = (text, control) => el("label", {class: "field"}, el("span", {text}), control);
@@ -131,16 +131,23 @@ function colScanGrid({isCurrent, canScan, captureWaitReason, submit, onStart, on
       overlay.append(node);
     }
     input.addEventListener("change", () => { if (here() && panel.contains(input) && !scanning) sync(); });
-    return {input, node, caption, source, filename: source?.name, state: "ready"};
+    return {input, node, caption, source, filename: source?.name, state: "ready", attempt: 0};
+  }
+  function abandonUnfinished() {
+    for (const slot of slots) {
+      if (slot.capture && slot.state !== "added" && slot.state !== "review") abandon?.(slot.capture);
+    }
   }
   function makeSlots() {
     [cols, rows] = SCAN_GRIDS[layouts.value];
+    abandonUnfinished();
     clear(overlay);
     slots = Array.from({length: cols * rows}, (_, i) => makeSlot(i));
     positionSlots(); sync();
   }
   function stop() {
     generation++;
+    abandonUnfinished();
     picture?.close(); picture = null;
     scanning = pausing = decoding = separateFiles = waitingForRoom = false;
     slots = []; clear(overlay); clear(fileRows);
@@ -239,8 +246,12 @@ function colScanGrid({isCurrent, canScan, captureWaitReason, submit, onStart, on
           notice = captureWaitReason?.(0) || "Paused. Resolve queued cards before continuing this page.";
           break;
         }
+        const source = slotName(i);
+        slot.capture ??= accept?.(source, slot.filename);
+        const attempt = ++slot.attempt;
+        const ownsRead = () => currentRead() && slot.state === "reading" && slot.attempt === attempt;
         slot.state = "reading"; slot.error = ""; sync();
-        message.textContent = `Reading ${slotName(i).toLowerCase()}…`;
+        message.textContent = `Reading ${source.toLowerCase()}…`;
         let photo, next;
         try {
           if (separateFiles) {
@@ -250,13 +261,13 @@ function colScanGrid({isCurrent, canScan, captureWaitReason, submit, onStart, on
           } else photo = await gridCropJpeg(picture, rect(i));
         } catch (error) {
           slot.state = "failed"; slot.error = error.message || "Image couldn't be read";
-          if (currentRead()) feedback?.result("failed", slotName(i) + " · " + slot.error);
+          if (currentRead()) feedback?.result("failed", source + " · " + slot.error);
           if (separateFiles) continue;  // One corrupt scanner file must not strand the rest.
         } finally { next?.close(); }
         if (!currentRead()) break;
         try {
-          if (photo) feedback?.capture(slotName(i), "Reading the image.");
-          const result = photo ? await submit(photo, currentRead, slotName(i)) : "failed";
+          if (photo) feedback?.capture(source, "Reading the image.");
+          const result = photo ? await submit(photo, ownsRead, source, null, undefined, slot.capture) : "failed";
           if (stamp !== generation) break;
           if (result === "added" || result === "review") {
             // The shared sheet already staged it, even if the tab is now hidden.
@@ -267,7 +278,7 @@ function colScanGrid({isCurrent, canScan, captureWaitReason, submit, onStart, on
           }
         } catch (_) { slot.state = "failed"; }
         if (slot.state === "failed") {
-          notice = `${slotName(i)} couldn't be read. Use ${run.textContent} to retry, or untick it to continue.`;
+          notice = `${source} couldn't be read. Use ${run.textContent} to retry, or untick it to continue.`;
           break;
         }
       }

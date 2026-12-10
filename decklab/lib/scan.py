@@ -66,11 +66,12 @@ _PRINT_YEAR = re.compile(r"(?<!\d)(?:199\d|20\d\d)(?!\d)")
 _OLD_FRACTION = re.compile(r"(?<![\w/])(\d{1,3})(?:\s*/\s*|\s+)\d{3}$")
 # Between the set code and the language: a dot, which OCR may read as another mark ("-", "+", "°",
 # "»"), as a lone "e" or "o" (only with spaces round it) or not at all. Only a star makes the card foil.
-_SET_MARKS = r"[•·*★☆.,+°»«\-]"
+_SET_MARKS = r"[•·*★☆.,:+°»«\-]"
 _SET_LINE = re.compile(rf"^([A-Z0-9]{{3,6}}|[A-Z0-9]{{2}}(?=\s|{_SET_MARKS}))"
                        rf"(?:\s*{_SET_MARKS}{{1,3}}\s*|\s+[eo]\s+|\s*)([A-Z]{{2}})\b")
 _SET_FRAGMENT = re.compile(rf"[A-Z0-9]{{2,6}}\s*{_SET_MARKS}?")
 _PARTIAL_SET = re.compile(r"^([A-Z0-9]{2,6})(?:$|\s*[•·★☆*])")
+_SET_WITH_BROKEN_LANGUAGE = re.compile(r"^([A-Z0-9]{2,6})\s+[A-Za-z]\b")
 _SPLIT_CODE = re.compile(rf"^([A-Z0-9]{{1,2}}) ([A-Z0-9]{{1,2}})(?=\s*{_SET_MARKS})")
 _LANGUAGE_START = re.compile(r"^(" + "|".join(LANGUAGES) + r")\b")
 _BARE_NUMBER = re.compile(r"(\d{3,4}[a-z]?)", re.IGNORECASE)
@@ -197,8 +198,13 @@ def read_lines(lines):
                 found["numbers"].append(number)
         # A detached code without a language could also be an artist's name.
         # Retain it only near a number, for checking against the index in propose().
-        if not has_set and i - last_number <= 2 and (partial := _PARTIAL_SET.match(tail)):
-            if partial[1] not in found["set_fragments"]:
+        if not has_set and i - last_number <= 2:
+            partial = _PARTIAL_SET.match(tail)
+            # The set may survive next to a single garbled language/finish glyph.
+            # Only use this layout immediately below an isolated rarity/number.
+            if not partial and i == last_number + 1 and _RARITY_FIRST.fullmatch(lines[last_number]):
+                partial = _SET_WITH_BROKEN_LANGUAGE.match(tail)
+            if partial and partial[1] not in found["set_fragments"]:
                 found["set_fragments"].append(partial[1])
         if not number and not has_set and any(ch.isalpha() for ch in line) and len(line) <= 60:
             found["names"].append(line)
@@ -207,6 +213,8 @@ def read_lines(lines):
     elif len(languages) > 1:
         found["language_conflict"] = True
     found["foil"] = finish_marks == {"star"}
+    if found["foil"] and not any(mark in ("★", "☆") for mark in glyphs.values()):
+        found["foil_asterisk"] = True
     # A missing mark, period or noisy separator can locate the language without
     # establishing the treatment. A centered dot is positive nonfoil evidence.
     found["nonfoil"] = centered_dot and finish_marks == {"dot"}
@@ -233,6 +241,7 @@ def merged_finish_marks(*reads):
     conflict = (foil and nonfoil) or any(read.get("foil_conflict") for read in reads)
     usable = (foil or nonfoil) and not conflict
     return {"foil": foil and not conflict, "nonfoil": nonfoil and not conflict, "foil_conflict": conflict,
+            "foil_asterisk": usable and foil and all(r.get("foil_asterisk", False) for r in reads if r.get("foil")),
             **{key: usable and any(r.get(key) for r in reads)
                for key in ("finish_mark_near_number", "finish_confirmed")}}
 

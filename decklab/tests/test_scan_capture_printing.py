@@ -139,6 +139,104 @@ class CapturePrintingTests(unittest.TestCase):
         self.assertEqual([p["set"] for p in result["proposals"]], ["dsc", "plst", "mb1"])
         self.assertIn("stamp", result["message"])
 
+    def test_capture_uses_a_confirmed_nonfoil_mark_to_exclude_a_foil_only_stamped_edition(self):
+        base = self.paper["dsc", "253"]
+        self.paper["pdsc", "253s"] = dict(base, set="pdsc", collector_number="253s", datestamped_prerelease=True,
+                                         finishes=["foil"])
+        with patch.object(collection_scan, "_unmarked_review", return_value={}), \
+                patch.object(scan.cards, "printing", side_effect=lambda *key: self.paper.get(key)):
+            def frame(**marks):
+                first = self.initial(["DSC"], ["253"])
+                first["read"].update(language="en", **marks)
+                first["proposals"] = [dict(first["proposals"][0], how="name and number")]
+                return [], capture.check_reprints(first)
+
+            dot = dict(nonfoil=True, finish_mark_near_number=True)
+            for marks, second, settles in (
+                    (dot, dot, True),
+                    (dict(dot, finish_confirmed=True), None, True),
+                    (dot, None, False),
+                    (dict(dot, finish_confirmed=True), {"foil": True}, False),
+                    ({"foil": True, "finish_confirmed": True}, None, False)):
+                with self.subTest(marks=marks, second=second):
+                    frames = [frame(**marks)] + ([frame(**second)] if second is not None else [])
+                    with patch.object(collection_scan, "_read_frame", side_effect=frames):
+                        result = collection_scan.recognize_capture((b"a", "jpg"), (b"b", "jpg") if second else None)
+                    self.assertEqual([p["set"] for p in result["proposals"]], ["dsc"] if settles else ["dsc", "pdsc"])
+                    self.assertEqual(result["read"].get("finish_confirmed", False), settles)
+                    if settles:
+                        self.assertNotIn("stamp_check", result)
+                        self.assertEqual(result["proposals"][0]["finish"], "nonfoil")
+                    else:
+                        self.assertIn("prerelease date stamp", result["stamp_check"])
+
+    def test_stamp_family_with_other_reproduced_fronts_stays_in_review(self):
+        base = self.paper["dsc", "253"]
+        self.paper["pdsc", "253s"] = dict(base, set="pdsc", collector_number="253s", datestamped_prerelease=True,
+                                         finishes=["foil"])
+        self.paper["pdsc", "253p"] = dict(base, set="pdsc", collector_number="253p", finishes=[])
+        answer = self.initial(["DSC"], ["253"])
+        answer["read"].update(language="en", nonfoil=True, finish_confirmed=True)
+        answer["proposals"] = [dict(answer["proposals"][0], how="name and number")]
+        with patch.object(scan.cards, "printing", side_effect=lambda *key: self.paper.get(key)):
+            result = capture.check_stamped_finish(capture.check_reprints(answer))
+        self.assertEqual([p["collector_number"] for p in result["proposals"]], ["253", "253s", "253p"])
+        self.assertIn("stamp", result["stamp_check"])
+
+    def test_dot_does_not_exclude_foil_promo_pack_or_a_suffixed_printing_with_no_prerelease_metadata(self):
+        base = self.paper["dsc", "253"]
+        answer = self.initial(["DSC"], ["253"])
+        answer["read"].update(language="en", nonfoil=True, finish_confirmed=True)
+        answer["proposals"] = [dict(answer["proposals"][0], how="name and number")]
+        for suffix in ("p", "s"):
+            key = ("pdsc", "253" + suffix)
+            self.paper[key] = dict(base, set=key[0], collector_number=key[1], set_type="promo", finishes=["foil"])
+            with self.subTest(suffix=suffix), patch.object(scan.cards, "printing", side_effect=lambda *k: self.paper.get(k)):
+                result = capture.check_stamped_finish(capture.check_reprints(answer))
+                self.assertEqual([p["collector_number"] for p in result["proposals"]], ["253", key[1]])
+                self.assertEqual(result["stamp_check"], "Check the card for a reprint stamp.")
+            del self.paper[key]
+
+    def test_new_literal_identity_clears_an_earlier_frames_stamp_prompt(self):
+        earlier = self.initial(["DSC"], ["253"])
+        self.paper["pdsc", "253s"] = dict(self.paper["dsc", "253"], set="pdsc", collector_number="253s",
+                                         datestamped_prerelease=True)
+        earlier["proposals"] = [dict(earlier["proposals"][0], how="name and number")]
+        earlier = capture.check_reprints(earlier)
+        later = self.initial(["C20"], ["253"])
+        later["proposals"] = [dict(later["proposals"][1], how="name and number")]
+        result = capture.check_reprints({**earlier, **later})
+        self.assertNotIn("stamp_check", result)
+        self.assertNotIn("stamp_source", result)
+
+    def test_competing_literal_edition_outside_the_stamp_family_keeps_all_choices(self):
+        base = self.paper["dsc", "253"]
+        self.paper["pdsc", "253s"] = dict(base, set="pdsc", collector_number="253s", finishes=["foil"])
+        answer = self.initial(["DSC"], ["253"])
+        answer["read"].update(language="en", nonfoil=True, finish_confirmed=True)
+        # Matching number on a different edition doesn't bind its marks to this family.
+        answer["proposals"] = [dict(p, how="name and number") for p in answer["proposals"]]
+        result = capture.check_reprints(answer)
+        self.assertEqual({p["set"] for p in result["proposals"]}, {"dsc", "c20", "pdsc"})
+        self.assertIs(capture.check_stamped_finish(result), result)
+
+    def test_foil_only_sibling_keeps_its_photographed_footer_for_the_phone_without_a_registry(self):
+        base = self.paper["dsc", "253"]
+        base["finishes"] = ["nonfoil"]
+        self.paper["pdsc", "253s"] = dict(base, set="pdsc", collector_number="253s", datestamped_prerelease=True,
+                                         finishes=["foil"])
+        answer = self.initial(["DSC"], ["253"])
+        answer["read"].update(language="en", foil=True, finish_confirmed=True)
+        answer["proposals"] = [dict(answer["proposals"][0], how="name and number")]
+        with patch.object(scan.cards, "printing", side_effect=lambda *key: self.paper.get(key)), \
+                patch.object(collection_scan, "_read_frame", return_value=([], capture.check_reprints(answer))), \
+                patch.object(collection_scan, "_unmarked_review", return_value={}):
+            result = collection_scan.describe_capture(collection_scan.recognize_capture((b"photo", "jpg")))
+        choice, = result["proposals"]
+        self.assertEqual((choice["set"], choice["collector_number"]), ("pdsc", "253s"))
+        self.assertEqual((choice["footer_codes"], choice["footer_number"]), (["dsc"], "253"))
+        self.assertTrue(result["read"]["finish_confirmed"])
+
     def test_conflicting_real_codes_or_numbers_cannot_settle_the_edition(self):
         self.ocr.return_value = {"set": "dsc", "number": "253"}
         for sets, numbers in ((["C20"], ["253"]), (["DSC"], ["252"])):

@@ -121,33 +121,43 @@ function boxCheckSectionLabel(section) {
 }
 
 /** Count physical placeholders explicitly, so a scanned card is never assigned a stand-in role by name. */
+function boxSectionAuditRows(rows) {
+  return rows.map(({ physical }) => physical.kind === "marker"
+    ? { key: JSON.stringify([physical.name, physical.for]), name: packBoxRowWords(physical), manual: true, quantity: physical.quantity }
+    : { name: physical.name, quantity: physical.quantity });
+}
+
 function startBoxSectionScan(section, rows, { space, deckId, deckTitle, scan, current, useCount, maxExtras, reviewInCamera, nested }) {
   const label = boxCheckSectionLabel(section);
-  const auditRows = rows.map(({ index, physical }) => physical.kind === "marker"
-    ? { key: String(index), name: packBoxRowWords(physical), manual: true, quantity: physical.quantity }
-    : { name: physical.name, quantity: physical.quantity });
-  return startCardAudit({ title: `Scan ${label}`, deckTitle, space, mode: "deck", scan, rows: auditRows, current,
+  const auditRows = boxSectionAuditRows(rows);
+  const ctx = startCardAudit({ title: `Scan ${label}`, deckTitle, space, mode: "deck", scan, rows: auditRows, current,
     sessionKey: deckId && JSON.stringify(["deck", deckId, section]), sessionLabel: [deckTitle, label].filter(Boolean).join(" · "),
     instructions: `Count only ${label.toLowerCase()} cards. Set tokens aside.`
       + (auditRows.some(row => row.manual) ? " Count marked placeholders by hand." : ""),
     tips: ["The box check compares card names and quantities."],
     persistence: "Use this count for the section. After counting the box, choose Review scan findings to keep the current or scanned value for each difference.",
-    review({ scanned, manualCounts, skipped }, capture) {
-      if (skipped) return { message: "Identify the skipped photos to use this count." };
+    review({ scanned, manualCounts, unresolved }, capture) {
+      if (unresolved) return {};
       const counts = new Map();
       for (const row of scanned) {
         const name = row.canonical_name || row.name;
         counts.set(name, (counts.get(name) || 0) + row.quantity);
       }
       const markers = new Map(manualCounts.map(([row, quantity]) => [row.key, quantity]));
-      const quantities = rows.map(({ index, physical }) => {
-        if (physical.kind === "marker") return markers.get(String(index));
+      const markerKey = row => JSON.stringify([row.name, row.for]);
+      if (manualCounts.some(([row, count]) => count > 0 && !rows.some(({ physical }) =>
+          physical.kind === "marker" && markerKey(physical) === row.key))) {
+        return { message: "A counted placeholder is no longer in this box record. Recheck its hand count before continuing." };
+      }
+      const quantities = rows.map(({ physical }) => {
+        if (physical.kind === "marker") return markers.get(markerKey(physical));
         const quantity = counts.get(physical.name) || 0;
         counts.delete(physical.name);
         return quantity;
       });
       const extra = [...counts].map(([name, quantity]) => ({ section, name, quantity }));
-      if (extra.length > maxExtras || quantities.some(quantity => !Number.isInteger(quantity) || quantity > 9999)
+      const limit = capture.cameraSession?.boxExtraLimit(deckId, section) ?? maxExtras;
+      if (extra.length > limit || quantities.some(quantity => !Number.isInteger(quantity) || quantity > 9999)
           || extra.some(row => row.quantity > 9999)) return { message: "These counts exceed what a box check can record. Review the quantities and extras." };
       const printings = scanned.filter(row => row.printingSuggestions?.length);
       return { label: "Use this count", save: () => {
@@ -160,6 +170,12 @@ function startBoxSectionScan(section, rows, { space, deckId, deckTitle, scan, cu
       } };
     },
   });
+  if (ctx) ctx.refreshBoxSection = (latestRows, options) => {
+    rows = latestRows;
+    useCount = options.useCount; maxExtras = options.maxExtras; reviewInCamera = options.reviewInCamera;
+    ctx.refreshAuditTarget(boxSectionAuditRows(rows));
+  };
+  return ctx;
 }
 
 /** Each deficit/excess belongs to its original physical row; explicit extras never net against it. */
@@ -315,6 +331,7 @@ function packReviewBoxCheck(view, deck, page = null) {
   const quantity = (input, minimum) => /^\d+$/.test(input.value.trim()) && Number.isSafeInteger(Number(input.value))
     && Number(input.value) >= minimum && Number(input.value) <= 9999 ? Number(input.value) : null;
   function snapshot() {
+    if (extras.length > 200) return null;
     const rows = [];
     for (const row of expected) {
       const found = quantity(row.input, 0);
@@ -362,6 +379,42 @@ function packReviewBoxCheck(view, deck, page = null) {
         [control.name, { counts: control.usesCounts(), values: control.inputs.map(input => input.value) }]),
       scannedSections: [...scannedSections], scannedPrintings: [...scannedPrintings], confirmedScanPrintings: [...confirmedScanPrintings] });
   }
+  // A fresh box snapshot may reorder, add or remove physical rows. Preserve the
+  // observations by physical identity, leaving new rows open for a hand check.
+  ctx.keepForRefresh = latest => {
+    keepCount();
+    if (packBoxCheckCanResume(deck, latest)) return [];
+    const previous = pausedBoxChecks.get(deck.id);
+    const identity = (section, physical) => JSON.stringify([section, physical.kind, physical.name, physical.for]);
+    const byRow = new Map(expected.map(row => [identity(row.section, row.physical), row]));
+    const rows = BOX_CHECK_SECTIONS.flatMap(section => (latest.physical.sections[section] || []).map(physical => {
+      const key = identity(section, physical), row = byRow.get(key);
+      byRow.delete(key);
+      if (row) return {quantity:row.input.value};
+      if (physical.kind === "card") {
+        const matches = previous.extras.filter(extra => extra.section === section && extra.name === physical.name);
+        if (matches.length === 1 && /^[1-9]\d*$/.test(matches[0].quantity)) {
+          previous.extras.splice(previous.extras.indexOf(matches[0]), 1);
+          return {quantity:matches[0].quantity};
+        }
+      }
+      return {quantity:physical.kind === "card" && scannedSections.has(section) ? "0" : ""};
+    }));
+    const warnings = [];
+    for (const {section, physical, input} of byRow.values()) {
+      if (!(Number(input.value) > 0)) continue;
+      if (physical.kind === "marker") {
+        warnings.push(`${boxCheckSectionLabel(section)}: ${input.value} × ${packBoxRowWords(physical)}`);
+      } else {
+        const extra = previous.extras.find(row => row.section === section && row.name === physical.name);
+        if (extra && /^[1-9]\d*$/.test(extra.quantity)) extra.quantity = String(Number(extra.quantity) + Number(input.value));
+        else previous.extras.push({section, name:physical.name, quantity:input.value});
+      }
+    }
+    Object.assign(previous, {rows, recipe:latest.meta.recipe_sha256, resumeKey:latest.meta.resume_key,
+      expect:latest.meta.expect, stage:"edit", choices:[], confirmedScanPrintings:[], printingValues:[]});
+    return warnings;
+  };
   function requireBoxReload() {
     keepCount();
     needsRefresh = true;
@@ -464,7 +517,7 @@ function packReviewBoxCheck(view, deck, page = null) {
       busy: editorBusy,
       payload: () => ({ id: deck.id, expect: sourceSha, recipe_sha256: evidence.meta.recipe_sha256,
         rows: selected.rows, extras: selected.extras, ...(selected.printings ? { printings: selected.printings } : {}) }),
-      saved: answer => { repaired = true; saved = true; stage = "saved"; sourceSha = answer.sha256;
+      saved: answer => { repaired = true; saved = true; stage = "saved"; sourceSha = answer.sha256; page?.boxSaved?.();
         view.boxCheckRefresh = { data }; if (current()) actions(); },
       stale: () => { if (current()) { requireBoxReload(); actions(); } } });
   }
@@ -573,7 +626,7 @@ function packReviewBoxCheck(view, deck, page = null) {
           keepCount(); ctx.sheet.close();
         } } : null,
       !saved ? { text: evidence ? "Cancel" : "Close", kind: page ? "quiet" : "", disabled: pending || editorReading,
-        onclick: () => { if (!pending && !editorReading) ctx.sheet.close(); } } : null]);
+        onclick: () => { if (!pending && !editorReading) (page?.discardBox || ctx.sheet.close)(); } } : null]);
   }
   function addExtra(event) {
     if (!actionable(event) || stage !== "edit" || extras.length >= 200) return;
@@ -703,6 +756,7 @@ function packReviewBoxCheck(view, deck, page = null) {
       function openScan() {
         const active = () => current() && stage === "edit" && !pending && !needsRefresh && button.isConnected;
         if (!active()) return;
+        if (page?.openSection) return page.openSection(section, 200 - extras.filter(row => row.section.value !== section).length);
         return startBoxSectionScan(section, sectionRows, { space: deckSpaceOf(deck.id), deckId: deck.id,
           deckTitle: deck.title, scan: evidence.meta.scan, current: active,
           maxExtras: 200 - extras.filter(row => row.section.value !== section).length,
@@ -811,16 +865,19 @@ function packReviewBoxCheck(view, deck, page = null) {
     const focusOwned = () => document.activeElement === trigger || document.activeElement === document.body || !document.activeElement?.isConnected;
     pending = true; page?.saving?.(true); error.textContent = ""; if (!page) packSaving(view, true); actions();
     try {
-      const answer = await apiWrite("/api/deck/box-check", { id: deck.id, expect: evidence.meta.expect,
+      const answer = await boxSaveWithReadback("/api/deck/box-check", { id: deck.id, expect: evidence.meta.expect,
         recipe_sha256: evidence.meta.recipe_sha256, rows: checked.rows, extras: checked.extras,
-        ...(checked.printings ? { printings: checked.printings } : {}) });
+        ...(checked.printings ? { printings: checked.printings } : {}) },
+      receipt => packBoxReceipt(receipt, deck, evidence, checked), owner,
+      (meta, fresh) => boxCheckRecorded(meta, fresh.today, evidence.meta, checked));
       invalidateLibrary();
-      if (!packBoxReceipt(answer, deck, evidence, checked)) throw new Error("The box check result could not be confirmed.");
       if (!owner()) return;
-      saved = true; stage = "saved"; view.boxCheckRefresh = { data };
+      saved = true; stage = "saved"; view.boxCheckRefresh = { data }; page?.boxSaved?.();
       sourceSha = answer.sha256;
       if (current()) {
-        const confirmation = el("p", { role: "status", tabindex: "-1", text: answer.box_confirmed
+        const confirmation = el("p", { role: "status", tabindex: "-1", text: answer.readBack
+          ? "The box record shows a check on " + answer.checked_on + (checked.printings ? " with the printings you chose." : ".")
+          : answer.box_confirmed
           ? "Box contents confirmed on " + answer.checked_on + (answer.printings_changed ? " with the printings you chose." : ".")
           : page && !checked.missing.length && !checked.extra.length ? `Last box check recorded: ${answer.checked_on}${answer.printings_changed ? ", with the printings you chose" : ""}.`
           : "Last box check recorded: " + answer.checked_on
@@ -873,6 +930,12 @@ function packReviewBoxCheck(view, deck, page = null) {
     const { section, quantities, extra, printings } = page.received;
     applySectionScan.get(section)?.(quantities, extra, printings);
   }
+  ctx.receiveSection = ({section, quantities, extra, printings}) => {
+    if (stage === "edit" && !pending && !saved && !needsRefresh && current()) {
+      applySectionScan.get(section)?.(quantities, extra, printings);
+    }
+  };
+  ctx.extraLimit = section => 200 - extras.filter(row => row.section.value !== section).length;
   actions();
   if (stage === "review") reviewing.querySelector(page ? "h2" : "h3").focus();
   return ctx;

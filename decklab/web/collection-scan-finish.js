@@ -88,6 +88,37 @@ function colScanCopyPrinting(row) {
   return {set: row.set, collector_number: row.collector_number, finish: row.finish};
 }
 
+// Manual quantities have no photograph. Keep a single entry for each origin and edition,
+// including when a collector enters a very large count. Only quantities and editions leave the draft.
+const colScanManualGroups = new WeakMap();
+
+function colScanChangeManual(card, {manual, origin = "", printing}, delta) {
+  const groups = colScanManualGroups.get(card) || [];
+  // A printing-specific row supplies its own edition, including after a row-wide printing change.
+  const edition = !card.set && printing?.set ? colScanCopyPrinting(printing) : null;
+  const match = groups.find(g => g.manual === manual && g.origin === origin && colKey(g.printing || {}) === colKey(edition || {}));
+  if (match) {
+    if (match.quantity + delta < 0) return false;
+    match.quantity += delta;
+    if (!match.quantity) groups.splice(groups.indexOf(match), 1);
+  } else {
+    if (delta <= 0) return false;
+    groups.push({manual, origin, printing: edition, quantity: delta});
+    colScanManualGroups.set(card, groups);
+  }
+  return true;
+}
+
+function colScanManualOptions(ctx, card) {
+  return (colScanManualGroups.get(card) || []).map(group => {
+    const printing = ctx.nameOnly ? group.printing : colScanCopyPrinting(card);
+    const detail = printing ? printing.set.toUpperCase() + " " + printing.collector_number + " · " +
+      (COL_FINISH_WORDS[printing.finish] || "Finish unchecked") : "Printing unrecorded";
+    const label = (group.manual === "duplicate" ? "Duplicate of " + group.origin : "Hand count") + " · " + detail;
+    return {...group, source: "", printing, retry: null, label};
+  });
+}
+
 /** A deck groups by name. Keep only the catalog finish codes for identified editions in this open audit. */
 function colScanRememberFinishes(ctx, printing, finishes) {
   if (!ctx.nameOnly || !printing?.set || !printing.collector_number || !Array.isArray(finishes)) return;
@@ -109,16 +140,18 @@ function colScanFinishOptions(ctx, card, printing) {
 }
 
 function colScanStorageFinishSources(ctx, card) {
-  const sources = [...(ctx.storageCaptures?.get(card) || [])];
+  const sources = [...(ctx.printingCaptures?.get(card) || [])];
   if (card.quantity > sources.length) sources.push("");
   return sources;
 }
 
 /** Change the treatment of this one observed copy without changing the count of physical cards. */
-function colScanChangeOneFinish(ctx, card, printing, nextFinish, source = "") {
+function colScanChangeOneFinish(ctx, card, printing, nextFinish, source = "", copy) {
   if ((ctx.sheet && (!colScanVisible(ctx) || ctx.sheet.body.hidden)) || printing?.finish === nextFinish ||
       !colScanFinishOptions(ctx, card, printing).includes(nextFinish)) return null;
   const corrected = {...colScanCopyPrinting(printing), finish: nextFinish};
+  if (copy?.manual && !colScanManualOptions(ctx, card).some(group => group.manual === copy.manual &&
+      group.origin === copy.origin && colKey(group.printing || {}) === colKey(printing))) return null;
   let destination = card;
   if (ctx.nameOnly) {
     const counted = card.printingSuggestions.find(p => colKey(p) === colKey(printing));
@@ -132,7 +165,7 @@ function colScanChangeOneFinish(ctx, card, printing, nextFinish, source = "") {
     if (!sources.includes(source)) return null;
     const other = colScanSame(ctx, {...card, finish: nextFinish});
     if (other && !Number.isSafeInteger(other.quantity + 1)) return null;
-    const captures = ctx.storageCaptures?.get(card);
+    const captures = ctx.printingCaptures?.get(card);
     captures?.delete(source);
     if (other) {
       destination = other;
@@ -148,10 +181,9 @@ function colScanChangeOneFinish(ctx, card, printing, nextFinish, source = "") {
     }
   }
   if (ctx.last === card && (ctx.finishCapture?.source === source || !ctx.pending.includes(card))) ctx.last = destination;
-  // A manual duplicate moved to a different finish. The numbered camera copy keeps its finish.
-  const stepper = ctx.copyStepper;
-  if (!source && stepper?.card === card && stepper.copies > 1 && colKey(stepper.printing || {}) === colKey(printing)) {
-    stepper.copies--;
+  if (copy?.manual) {
+    colScanChangeManual(card, copy, -1);
+    colScanChangeManual(destination, {...copy, printing: corrected}, 1);
     colScanDrawCopies(ctx);
   }
   colScanBindCapture(ctx, source, destination, corrected);

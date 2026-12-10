@@ -13,6 +13,7 @@ A formal, user-centred design model of Deck Lab, first written on 2026-10-13: wh
 |---|---|
 | README.md | This page: the method, the index, how to keep it up to date |
 | [Feature inventory](feature-inventory.md) | What people can do in Deck Lab, where to find each feature, who sees it, and which tools run only on the server PC. |
+| [Scan system flow](scan-system-flow.md) | Live capture and queued recognition, partial detections and confirmation prompts, and where Add and audits save their results. |
 | [Percept UI review](percept-ui-review-2026-12-03.md) | December 3 assessment of the 18 ranked workflows, the intermittent purchase queue focus loss and candidate design comparisons. |
 | [Product simplification plan](product-simplification.md) | The target Collection, Decks and Shopping workflows, features to retire, implementation order and completion checks. |
 | [personas.md](personas.md) | Who Deck Lab is for (and isn't), each with goals, facts, assumptions and a critique |

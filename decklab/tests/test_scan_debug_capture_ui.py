@@ -67,11 +67,11 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           await start(ctx);
           await frames(card, 6);
           assert.equal(ctx.unsure.length, 1);
-          clickText(ctx.cameraReview.panel,'Keep for review'); await frames(mat,6);
+          foot(ctx,'camera').click(); await frames(mat,6);
           beginRecording(ctx);
           await frames(card, 8);
-          assert.equal(ctx.unsure.length + ctx.skippedEntries.length, 2);
-          clickText(ctx.cameraReview.panel,'Keep for review');
+          assert.equal(ctx.unsure.length, 2);
+          foot(ctx,'camera').click();
           clickText(ctx.live.element, 'Stop camera'); await flush();
           const recording = download(ctx);
           assert.equal(recording.captures.length, 1);
@@ -325,7 +325,7 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           timers.get(600000)(); timers.get(45000)();
           clickText(ctx.sheet.body, 'Download scan recording'); assert.equal(saved.length, 0);
           clickText(popup, 'Cancel retry'); await retry; await flush();
-          clickText(ctx.cameraReview.panel,'Keep for review');
+          foot(ctx,'camera').click();
           const result = download(ctx);
           assert.equal(result.capture_end_reason, 'time-limit'); assert.equal(result.end_reason, 'recognition-timeout');
           same(result.captures.map(c => c.source), ['Live card 1','Live card 2']);

@@ -237,7 +237,8 @@ async function loadStorageMapSection(ctx, resume = null) {
     ctx.data = data;
     syncStorageMapSection(ctx.cv, data.section);
     if (resume && data.ready && storageMapCanAudit(ctx.cv, data) && data.expect === resume.expect) {
-      drawStorageMapCountReview(ctx, resume.review, resume.canEdit);
+      const { counts, extra, unlisted, audit, counted } = resume.review;
+      drawStorageMapCountReview(ctx, { counts, extra, unlisted, audit, counted }, resume.canEdit);
       storageMapReport(ctx, "The section is unchanged. Review your retained count before saving.", "info");
     } else if (resume?.recompare && data.can_reconcile && data.expect) {
       const retained = storageMapRetainedCount(data, resume);
@@ -377,24 +378,43 @@ function storageMapCheckOptions(ctx, canAudit, canScan) {
 
 function scanStorageMapSection(ctx, trigger) {
   const data = ctx.data;
-  const current = () => storageMapCheckHere(ctx, trigger) && ctx.data === data;
-  const review = data.ready && storageMapCanAudit(ctx.cv, data) && data.expect
-    ? (observations, capture) => reviewStorageMapScan(ctx, data, observations, capture) : null;
+  if (ctx.scannerDetail && ctx.saved) {
+    const session = ctx.cameraSession;
+    return session.restartSavedAudit(() => openScannerStorageSection(data, session.here));
+  }
+  const current = () => storageMapCheckHere(ctx, trigger);
+  const review = (observations, capture, latest) => {
+    ctx.data = latest;
+    return reviewStorageMapScan(ctx, latest, observations, capture);
+  };
   // Saving redraws the section and retires its scan button. Other batches still
   // belong to this open map sheet and must survive that redraw.
   return startStorageSectionCapture(data, current, review, () => storageMapSheetHere(ctx) && ctx.cv.mapSheet === ctx.sheet);
 }
 
 function startStorageSectionCapture(data, current, review, sessionCurrent) {
-  const rows = data.rows.map(row => ({ ...row, manual: row.key.startsWith("token-") }));
+  const auditRows = source => source.rows.map(row => ({ ...row, manual: row.key.startsWith("token-") }));
+  const rows = auditRows(data);
   const instructions = "Check each printing and finish. Set basic lands aside."
     + (rows.some(row => row.manual) ? " Count tokens by hand." : "");
   const tips = ["Deck Lab does not track loose basic land quantities."];
   if (rows.some(row => row.estimated)) tips.push("Some counts are estimates because the printing held elsewhere is uncertain.");
   const title = [...new Set([data.section.container, data.section.place, data.section.label].filter(Boolean))].join(" · ");
-  return startCardAudit({ title, sessionLabel: title, sessionKey: JSON.stringify(["section", data.space, data.section.id]),
+  const target = { title, sessionLabel: title, sessionKey: JSON.stringify(["section", data.space, data.section.id]),
     instructions, tips, mode: "section",
-    space: data.space, scan: data.scan, excludedNames: data.excluded_names, rows, current, review, sessionCurrent });
+    space: data.space, scan: data.scan, excludedNames: data.excluded_names, rows, current, sessionCurrent };
+  const reviewCurrent = (observations, capture) => review(observations, capture, data);
+  target.review = data.ready && data.expect ? reviewCurrent : null;
+  const capture = startCardAudit(target);
+  if (capture) capture.refreshStorageTarget = fresh => {
+    if (fresh.space !== data.space || fresh.section.id !== data.section.id) return;
+    if (fresh.expect === data.expect && fresh.expect) return;
+    data = fresh;
+    target.review = fresh.ready && fresh.expect ? reviewCurrent : null;
+    target.excludedNames = fresh.excluded_names;
+    capture.refreshAuditTarget(auditRows(fresh));
+  };
+  return capture;
 }
 
 function storageMapAuditHistory(ctx, audit) {
@@ -597,13 +617,13 @@ function storageMapMakeReview(data, counts, unlisted, extra) {
   return { counts, extra, unlisted, audit };
 }
 
-function storageMapReviewContent(ctx, review, skipped, canSave, controls) {
+function storageMapReviewContent(ctx, review, unresolved, canSave, controls) {
   const { audit } = review;
   const choose = canSave && ctx.data.can_reconcile && storageAuditNeedsReview(audit);
-  return [storageMapAuditSummary(audit, Boolean(skipped)), storageMapPrintingSwaps(audit.differences),
+  return [storageMapAuditSummary(audit, Boolean(unresolved)), storageMapPrintingSwaps(audit.differences),
     choose ? storageMapResolution(ctx, review, controls) : storageMapDifferenceList(audit.differences), choose ? null : storageMapUnidentified(audit),
     audit.estimated ? el("p", { class: "sub", text: "Some expected counts are estimates. Check which printings are held elsewhere before correcting inventory." }) : null,
-    skipped ? el("p", { class: "box box-warn", text: `${plural(skipped, "photo")} kept for review. Identify or discard them before saving the audit.` }) : null,
+    unresolved ? el("p", { class: "box box-warn", text: `Provisional count. Identify or discard ${plural(unresolved, "unresolved photo")} before saving the audit.` }) : null,
     canSave && !choose ? el("p", { class: "sub", text: storageAuditNeedsReview(audit) ?
       "Save audit records what you found. You can then review each difference against your owned copies." :
       "Save audit records this count for the section." }) : null];
@@ -615,7 +635,7 @@ function storageMapUnidentified(audit) {
     (audit.unidentified_choice === "current" ? " · Kept current" : "") });
 }
 
-function reviewStorageMapScan(ctx, data, { scanned, manualCounts, skipped }, capture) {
+function reviewStorageMapScan(ctx, data, { scanned, manualCounts, unresolved }, capture) {
   const counts = new Map(data.rows.map(row => [row.key, 0]));
   const excluded = new Set(data.excluded_names);
   const unlisted = new Map();
@@ -632,9 +652,9 @@ function reviewStorageMapScan(ctx, data, { scanned, manualCounts, skipped }, cap
   }
   const review = storageMapMakeReview(data, counts, [...unlisted.values()], extra);
   const status = el("div", { class: "col-sheet-message", "aria-live": "polite" });
-  const canSave = review && !skipped && unlisted.size <= 2000;
+  const canSave = review && !unresolved && unlisted.size <= 2000;
   return {
-    content: [status, ...(review ? storageMapReviewContent(ctx, review, skipped, canSave, { capture, status }) : []),
+    content: [status, ...(review ? storageMapReviewContent(ctx, review, unresolved, canSave, { capture, status }) : []),
       !review || unlisted.size > 2000 ? el("p", { class: "box box-warn",
         text: "This audit has too many counted copies or unlisted printings. Check your counts." }) : null],
     save: canSave ? () => storageMapReviewAction(ctx, review, { capture, status }) : null,
@@ -663,13 +683,73 @@ function storageMapRetainedCount(data, resume) {
   return storageMapMakeReview(data, counts, unlisted, extra);
 }
 
-function reloadStorageMapChoices(ctx, review, { capture }) {
+function reloadStorageMapChoices(ctx, review, { capture, status }) {
+  if (capture) return refreshStorageMapScan(ctx, capture, status);
   const resume = review.saved ? null : { expect: ctx.data.expect, review, rows: ctx.data.rows, recompare: true, canEdit: false };
   ctx.auditOpen = true;
-  const reload = () => { if (storageMapSheetHere(ctx)) loadStorageMapSection(ctx, resume); };
-  if (capture && ctx.sheet === capture.sheet) { mountScannerStorageDetail(ctx); reload(); }
-  else if (capture) { capture.afterClose = reload; capture.sheet.close(); }
-  else reload();
+  loadStorageMapSection(ctx, resume);
+}
+
+/** Keep the same scanner and its observations while fetching a new basis for comparison.
+ * A lost acknowledgement gets a read before another save can be offered. */
+async function refreshStorageMapScan(ctx, capture, status, attempted = null) {
+  const original = ctx.data;
+  const here = () => storageMapSheetHere(ctx) && ctx.data === original && !capture.sheet.closed &&
+    status.isConnected && capture.sheet.body.contains(status);
+  if (!here() || ctx.busy || capture.busy) return;
+  capture.auditLocked = true;
+  ctx.busy = capture.busy = true;
+  try {
+    const data = await api(storageMapDetailPath(ctx));
+    if (!here()) return;
+    if (data.space !== ctx.cv.space || data.section?.id !== ctx.id || !data.ready || !data.expect ||
+        !storageMapCanAudit(ctx.cv, data) || !Array.isArray(data.rows) || !Array.isArray(data.excluded_names))
+      throw new Error(data.message || "This section is unavailable for comparison.");
+    ctx.busy = capture.busy = false;
+    const audit = data.section.audit;
+    const newer = attempted && audit && (!original.section.audit || audit.revision !== original.section.audit.revision);
+    if (newer && storageMapRecordedCount(audit, attempted)) {
+      ctx.saved = true;
+      capture.saved = true;
+      ctx.data = data;
+      if (ctx.sheet === capture.sheet) mountScannerStorageDetail(ctx);
+      syncStorageMapSection(ctx.cv, data.section);
+      drawStorageMapDetail(ctx);
+      storageMapReport(ctx, "The recorded audit matches your count and choices.", "good");
+      if (ctx.sheet !== capture.sheet) capture.sheet.close();
+      return;
+    }
+    capture.auditLocked = false;
+    capture.backFromAuditReport();
+    capture.refreshStorageTarget(data);
+    reviewScan(capture);
+    const message = newer ? `The latest audit recorded ${storageMapCount(audit.observed)} with different counts or choices. Review your retained count before saving.`
+      : data.expect === original.expect ? "The section is unchanged. Review your retained count before saving." :
+        "The records changed. Your physical counts are retained. Review the differences and choose again.";
+    capture.sheet.body.insertBefore(el("p", { class: "box box-info", role: "status", text: message }), capture.sheet.body.firstChild);
+  } catch (error) {
+    if (!here()) return;
+    ctx.busy = capture.busy = false;
+    clear(status).append(el("p", {class:"box box-warn", role:"status", text:error.message}));
+    sheetActions(capture.sheet, [{text:"Reload section", value:"reload", kind:"primary",
+      onclick: event => {
+        if (event.currentTarget.isConnected && [...document.querySelectorAll("dialog[open]")].at(-1) === capture.sheet.dialog)
+          refreshStorageMapScan(ctx, capture, status, attempted);
+      }}]);
+  }
+}
+
+function storageMapRecordedCount(audit, { review, decisions }) {
+  const proposed = review.audit;
+  if (audit.expected !== proposed.expected || audit.observed !== proposed.observed || audit.extra !== proposed.extra ||
+      !Array.isArray(audit.differences) || audit.differences.length !== proposed.differences.length ||
+      (audit.unidentified_choice || null) !== (decisions?.unidentified || null)) return false;
+  const saved = new Map(audit.differences.map(row => [row.key, row]));
+  return proposed.differences.every(row => {
+    const recorded = saved.get(row.key);
+    return recorded?.expected === row.expected && recorded.observed === row.observed &&
+      (recorded.choice || null) === (decisions?.[row.key] || null);
+  });
 }
 
 function storageMapReviewBody(ctx, review) {
@@ -709,7 +789,7 @@ function storageMapResolution(ctx, review, controls) {
   let options, receipt, sequence = 0, reading = false;
   const mounted = () => storageMapSheetHere(ctx) && ctx.data === data && !sheet.closed &&
     panel.isConnected && sheet.dialog.contains(panel);
-  const actionable = () => mounted() && !ctx.busy && !controls.capture?.auditLocked &&
+  const actionable = () => mounted() && !ctx.busy && !review.locked && !controls.capture?.auditLocked &&
     storageMapCanAudit(ctx.cv, data) && !controls.capture?.busy &&
     [...document.querySelectorAll("dialog[open]")].at(-1) === sheet.dialog;
   function updateAction() {
@@ -818,7 +898,7 @@ async function saveStorageMapAudit(ctx, review, { capture, status = ctx.status, 
   const controls = capture?.sheet || ctx.sheet;
   const here = () => storageMapSheetHere(ctx) && storageMapCanAudit(cv, data) && ctx.data === data && !controls.closed &&
     controls.dialog.getAttribute("open") !== null && status.isConnected;
-  if (!here() || ctx.busy) return;
+  if (!here() || ctx.busy || review.locked || capture?.auditLocked) return;
   const say = (message, kind = "warn") => clear(status).append(el("p", { class: `box box-${kind}`, role: "status", text: message }));
   ctx.busy = true;
   if (capture) capture.busy = true;
@@ -838,6 +918,7 @@ async function saveStorageMapAudit(ctx, review, { capture, status = ctx.status, 
     ctx.busy = false;
     if (capture) capture.busy = false;
     ctx.saved = true;
+    if (capture) capture.saved = true;
     ctx.data = { ...data, section: answer.section, rows: answer.rows || data.rows, expect: answer.expect || null };
     const cameraSheet = capture && ctx.sheet === capture.sheet;
     if (cameraSheet) mountScannerStorageDetail(ctx);
@@ -854,24 +935,20 @@ async function saveStorageMapAudit(ctx, review, { capture, status = ctx.status, 
     if (!here()) return;
     ctx.busy = false;
     if (capture) capture.busy = false;
-    const uncertain = error.status === 0 || error.status >= 500 || (error.status >= 200 && error.status < 300);
+    const uncertain = !error.status || error.status >= 500 || (error.status >= 200 && error.status < 300);
     if (error.status === 409 || uncertain) {
+      review.locked = true;
       if (capture) capture.auditLocked = true;
       const canRecompare = error.status === 409 && selection.receipt && !review.saved;
       const resume = canRecompare ? { expect: data.expect, review, rows: data.rows, canEdit: false, recompare: true }
         : uncertain && !review.saved ? { expect: data.expect, review, canEdit } : null;
       say(uncertain ? "The audit save could not be confirmed. Reload this section to check." :
-        `${error.message} Reload this section to ${canRecompare ? "review your retained count" : "check the current records"}.`);
+        `${error.message} Reload this section to ${capture || canRecompare ? "review your retained count" : "check the current records"}.`);
       const reload = { text: "Reload section", value: "reload", kind: "primary", onclick: () => {
         if (!here() || ctx.busy || [...document.querySelectorAll("dialog[open]")].at(-1) !== controls.dialog) return;
         ctx.auditOpen = true;
-        if (capture && ctx.sheet === capture.sheet) {
-          mountScannerStorageDetail(ctx);
-          loadStorageMapSection(ctx, resume);
-        } else if (capture) {
-          capture.afterClose = () => { if (storageMapSheetHere(ctx)) loadStorageMapSection(ctx, resume); };
-          controls.close();
-        } else loadStorageMapSection(ctx, resume);
+        if (capture) refreshStorageMapScan(ctx, capture, status, uncertain ? { review, decisions: selection.decisions } : null);
+        else loadStorageMapSection(ctx, resume);
       } };
       if (capture) sheetActions(controls, [{ text: "Done", value: "done", onclick: () => {
         if (here() && !ctx.busy) controls.close();

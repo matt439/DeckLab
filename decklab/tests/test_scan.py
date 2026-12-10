@@ -105,13 +105,18 @@ class ProposeTests(unittest.TestCase):
                                  scan.propose(["Llanowar Elves", "R 0227", "PRM • EN"])["proposals"]))
 
     def test_language_can_be_lost_when_title_code_and_number_still_agree(self):
-        for footer in (["C 0227", "Artist name", "FDN"], ["C 0227", "FDN •Unreadable"]):
+        for footer in (["C 0227", "Artist name", "FDN"], ["C 0227", "FDN •Unreadable"],
+                       ["C 0227", "FDN N Artist"], ["C 0227", "FDN v Artist"]):
             answer, first = top(["Llanowar Elves", *footer])
             self.assertEqual(answer["read"]["sets"], ["FDN"])
             self.assertEqual(answer["read"]["language"], "")
+            self.assertFalse(answer["read"]["foil"] or answer["read"].get("nonfoil"))
             self.assertEqual(first, ("fdn", "227", "name and number"))
         self.assertEqual(top(["Llanowar Elves", "C 0227", "BADER"])[0]["read"]["sets"], [])
         self.assertEqual(top(["BADER", "C 0227", "FDN"])[0]["read"]["sets"], [])
+        for footer in (["C 0227", "Copyright", "FDN N Artist"], ["C 0227", "M19 v Artist"],
+                       ["C 0227", "FDN Artist"], ["C 0227 Text", "FDN N Artist"]):
+            self.assertEqual(top(["Llanowar Elves", *footer])[0]["read"]["sets"], [], footer)
 
     def test_a_numbered_printing_can_confirm_its_title_despite_an_ocr_artifact(self):
         for title in ("Llanowar Elves Le", "Llanowar Elves Elves 3.) 3@"):

@@ -652,6 +652,21 @@ class ScanApiTests(tce.CollectionEditTestCase):
             self.assertTrue(second["nonfoil"])
             self.assertTrue(second["finish_confirmed"])
 
+    def test_visible_dot_can_resolve_an_ascii_asterisk_but_disputes_an_outlined_star(self):
+        panel = {"set": "fdn", "number": "227", "language": "en", "nonfoil": True,
+                 "pixel_dot": True, "finish_mark_near_number": True}
+        corners = [(0, 0), (1, 0), (1, 1), (0, 1)]
+        for separator, conflict in (("*", False), ("☆", True)):
+            self.lines = ["Llanowar Elves", "R 0227", f"FDN {separator} EN"]
+            with self.subTest(separator=separator), mock.patch.object(cs.scan_focus, "guide_corners", return_value=corners), \
+                    mock.patch.object(scan_printing_footer, "evidence", return_value=panel):
+                single = self.scan()["read"]
+                self.assertNotIn("finish_confirmed", single)
+                both = self.scan(alternate_photo=ALTERNATE)["read"]
+                self.assertEqual(bool(both.get("nonfoil")), not conflict)
+                self.assertEqual(bool(both.get("finish_confirmed")), not conflict)
+                self.assertEqual(bool(both.get("foil_conflict")), conflict)
+
     def test_burst_uses_a_matching_title_and_literal_collector_fields_from_separate_frames(self):
         name = "Llanowar Elves"
         for a, b in (([name], ["R 0227", "FDN • EN"]), ([name, "R 0227"], [name, "FDN • EN"])):
@@ -758,6 +773,30 @@ class ScanApiTests(tce.CollectionEditTestCase):
                 self.assertEqual((answer["selected_frame"], answer["lines"]), (selected, ELVES))
                 first, = answer["proposals"]
                 self.assertEqual((first["set"], first["collector_number"], first["how"]), ("fdn", "227", "name and number"))
+
+    def test_matching_art_and_number_can_resolve_one_unrecognized_set_spelling(self):
+        name = "Llanowar Elves"
+        art = {"confidence": "strong", "names": [name]}
+        typo = ["C 0227", "FON EN"]
+        literal = ["C 0227", "FDN • EN"]
+        choices = [dict(scan.propose(ELVES)["proposals"][0], how="art and number")]
+        first = dict(scan.propose(typo), proposals=choices, visual=art)
+        second = dict(scan.propose(literal), proposals=choices, visual=art)
+        for frames in (((typo, first), (literal, second)), ((literal, second), (typo, first))):
+            lines, answer = scan_burst.choose(*frames)
+            self.assertNotIn("frame_conflict", answer)
+            self.assertEqual(lines, literal)
+            self.assertEqual(answer["read"]["sets"], ["FDN"])
+            self.assertEqual(answer["proposals"], choices)
+            self.assertTrue(answer["read"]["nonfoil"])
+            self.assertEqual(answer["read"].get("finish_confirmed"), second["read"].get("finish_confirmed"))
+
+        for uncorroborated in (dict(first, visual=dict(art, confidence="review")),
+                               dict(first, visual=dict(art, names=["Elvish Mystic"])),
+                               dict(first, proposals=[dict(choices[0], how="number")]),
+                               dict(first, read=dict(first["read"], name="Elvish Mystic"))):
+            with self.subTest(uncorroborated=uncorroborated):
+                self.assertTrue(scan_burst.choose((typo, uncorroborated), (literal, second))[1]["frame_conflict"])
 
     def test_correctable_set_spelling_cannot_override_a_second_edition_or_conflicting_fields(self):
         for number, footer in (("0227", "FON ★ EN"), ("0227", "FON • DE"), ("0314", "FON • EN")):

@@ -74,7 +74,7 @@ def box_view(deck_id):
     checklist = assembly_takeapart.project(deck, stored, None, profile)
     item = {"id": deck_id, "title": deck.title, "completion": {"status": deck.status},
             "take_apart": checklist, "box_check": project(deck, stored, checklist, profile)}
-    answer = {"decks": [item], "selections": [{"id": deck_id, "version": "target"}]}
+    answer = {"decks": [item], "selections": [{"id": deck_id, "version": "target"}], "today": _box_check_today()}
     return box_check_printings.annotate(answer, _load_pool([], stored.space), inventory.current())
 
 

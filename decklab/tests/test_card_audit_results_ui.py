@@ -66,7 +66,7 @@ class CardAuditResultTests(unittest.TestCase):
           assert(ctx.sheet.closed); same(writes, []);
         """)
 
-    def test_empty_stack_reports_entire_expected_list_and_equal_counts_disclose_skipped_photos(self):
+    def test_empty_stack_reports_expected_list_and_equal_counts_disclose_unresolved_photos(self):
         self.run_js("""
           const ctx = open('deck', [{name:'Llanowar Elves', quantity:3}]);
           finish(ctx);
@@ -74,11 +74,10 @@ class CardAuditResultTests(unittest.TestCase):
           foot(ctx,'back').click();
           count(ctx, ELVES.proposals[0], 3);
           drawScanResult(ctx, {proposals:[], message:'Unreadable'});
-          finish(ctx); assert(!foot(ctx,'done'));
-          button(ctx.sheet.body,'Keep for review').click(); finish(ctx);
-          assert(words(ctx).includes('1 photo kept for review') && !words(ctx).includes('All expected cards accounted for.'));
+          finish(ctx); assert(ctx.auditReview);
+          assert(words(ctx).includes('1 unresolved photo') && !words(ctx).includes('All expected cards accounted for.'));
           assert(!foot(ctx,'done'));
-          const identify = foot(ctx,'skipped');
+          const identify = foot(ctx,'checks');
           as('user2', MAY.user2); identify.click(); assert(ctx.auditReview); assert(!ctx.sheet.closed);
           same(writes, []);
         """)
@@ -109,29 +108,47 @@ class CardAuditResultTests(unittest.TestCase):
           assert.equal(writes.length, 0);
         """)
 
-    def test_recount_cancel_preserves_counts_and_a_deck_reduction_does_not_guess_printings(self):
+    def test_recount_applies_selected_copies_and_hand_counts_together(self):
         self.run_js("""
-          const ctx = open('deck', [{name:'Llanowar Elves', quantity:1}]);
-          for (const p of ELVES.proposals) addScanCard(ctx, {name:p.name, printingSuggestion:p});
+          const ctx = open('deck', [{name:'Llanowar Elves', quantity:2}, {name:'Stand-in', quantity:1, manual:true}]);
+          const hand = ctx.sheet.body.querySelector('[aria-label="Counted for Stand-in"]');
+          hand.value = '0';
+          const [fdn, m19] = ELVES.proposals;
+          for (const p of [fdn,fdn,fdn,m19,m19]) addScanCard(ctx, {name:p.name, printingSuggestion:p});
           finish(ctx);
-          button(ctx.sheet.body, 'Recount differences').click();
-          let qty = ctx.sheet.body.querySelector('input'); qty.value = '0'; foot(ctx, 'cancel-recount').click();
-          assert(words(ctx).includes('2 counted · 1 expected'));
-          button(ctx.sheet.body, 'Recount differences').click();
-          qty = ctx.sheet.body.querySelector('input'); qty.value = '1'; foot(ctx, 'review-recount').click();
-          assert(words(ctx).includes('1 counted · 1 expected'));
-          same(ctx.pending[0].printingSuggestions, []); assert.equal(writes.length, 0);
+          function recount() {
+            button(ctx.sheet.body, 'Recount differences').click();
+            const qty = ctx.sheet.body.querySelector('[aria-label="Recount Llanowar Elves"]');
+            qty.value = '2'; qty.fire('input');
+            ctx.sheet.body.querySelector('[aria-label="Recount Stand-in"]').value = '1';
+            return ctx.sheet.body.querySelector('fieldset').querySelectorAll('input');
+          }
+          recount()[0].value = '1';
+          foot(ctx, 'cancel-recount').click(); assert(words(ctx).includes('5 counted · 3 expected'));
+          const [first, second] = recount();
+          assert(first.getAttribute('aria-label').includes('FDN 227'));
+          assert(second.getAttribute('aria-label').includes('M19 314'));
+          first.value = '1'; second.value = '3';
+          foot(ctx, 'review-recount').click(); assert.equal(document.activeElement,second);
+          second.value = '0'; foot(ctx, 'review-recount').click();
+          assert(words(ctx).includes('Choose exactly 3 copies to remove.'));
+          assert.equal(ctx.pending[0].quantity,5); assert.equal(hand.value,'0');
+          second.value = '2'; foot(ctx, 'review-recount').click();
+          assert(words(ctx).includes('3 counted · 3 expected')); assert.equal(hand.value,'1');
+          same(ctx.pending[0].printingSuggestions, [{...fdn,quantity:2}]); assert.equal(writes.length, 0);
         """)
 
-    def test_identify_skipped_scan_keeps_the_session_and_reenables_review(self):
+    def test_resolving_a_deferred_scan_reenables_saving_the_audit(self):
         self.run_js("""
           const ctx = open('deck', [{name:'Llanowar Elves', quantity:2}], {
-            review: ({skipped}) => ({save: skipped ? null : () => {}})});
+            review: ({scanned}) => ({save: () => writes.push(scanned.map(row => [row.name,row.quantity]))})});
           count(ctx, ELVES.proposals[0], 1);
           drawScanResult(ctx, {proposals:[{...ELVES.proposals[0],how:'name'}]});
-          button(ctx.sheet.body, 'Keep for review').click(); finish(ctx);
+          const entry = ctx.unsure[0];
+          button(ctx.sheet.body, 'Check later').click();
+          assert.strictEqual(ctx.unsure[0],entry); assert(!ctx.currentUnsure); finish(ctx);
           assert(!foot(ctx, 'save-audit'));
-          assert(!foot(ctx,'done')); assert.equal(ctx.sheet.foot.querySelector('.btn-primary'),foot(ctx,'skipped'));
+          assert(!foot(ctx,'done')); assert.equal(ctx.sheet.foot.querySelector('.btn-primary'),foot(ctx,'checks'));
           button(ctx.sheet.foot, 'Review unidentified photos').click();
           assert.equal(ctx.unsure.length,1); assert.equal(ctx.pending[0].quantity,1);
           ctx.checkList.querySelector('.col-scan-pick').click();
@@ -140,6 +157,7 @@ class CardAuditResultTests(unittest.TestCase):
           finish(ctx); assert(foot(ctx, 'save-audit'));
           assert(words(ctx).includes('2 counted · 2 expected'));
           assert.equal(writes.length,0);
+          foot(ctx,'save-audit').click(); same(writes,[[['Llanowar Elves',2]]]);
         """)
 
     def test_section_count_can_remove_one_duplicate_and_an_earlier_wrong_card_after_finish(self):
@@ -170,20 +188,19 @@ class CardAuditResultTests(unittest.TestCase):
           same(writes, []);
         """)
 
-    def test_wrong_section_photo_skipped_earlier_can_be_excluded_without_an_unidentified_copy(self):
+    def test_wrong_section_photo_can_be_excluded_from_a_provisional_report(self):
         self.run_js("""
           const elves = ELVES.proposals[0];
           const ctx = open('section', [{...elves,quantity:1}]);
           count(ctx, elves, 1);
           drawScanResult(ctx, {proposals:[], message:'Read failed'}, 'Photo 2');
-          button(ctx.checks, 'Keep for review').click(); finish(ctx);
-          assert.equal(ctx.skipped, 1);
+          finish(ctx); assert.equal(ctx.unsure.length, 1);
           button(ctx.sheet.foot, 'Review unidentified photos').click();
           button(ctx.checks, 'Exclude from this section').click();
-          assert.equal(ctx.skipped, 0); same(ctx.skippedEntries, []); same(ctx.unsure, []);
+          same(ctx.unsure, []);
           finish(ctx);
           assert(words(ctx).includes('1 counted · 1 expected'));
-          assert(!words(ctx).includes('photo kept for review'));
+          assert(!words(ctx).includes('unresolved photo'));
           same(writes, []);
         """)
 
@@ -244,7 +261,7 @@ class CardAuditResultTests(unittest.TestCase):
           await shoot(ctx); assert.equal(kept.quantity,51);
         """)
 
-    def test_skipped_deck_and_storage_copies_return_with_their_own_photos_until_the_tab_is_hidden(self):
+    def test_unresolved_copies_return_with_their_own_photos_until_the_tab_is_hidden(self):
         self.run_js("""
           for (const mode of ['deck','section']) for (const hideTab of [false,true]) {
             const ctx = open(mode, [], {scan:{available:true}});
@@ -253,19 +270,15 @@ class CardAuditResultTests(unittest.TestCase):
               drawScanResult(ctx, {proposals:[],message:'Unreadable'}, 'Photo ' + (index + 1), null, photo);
             }
             const [first,second] = ctx.unsure;
-            for (const entry of [first,second]) {
-              const row = ctx.checkList.querySelector('[data-scan-photo="' + entry.id + '"]');
-              button(row,'Keep for review').click();
-            }
-            assert.equal(ctx.skipped,2); finish(ctx); assert(ctx.auditReview);
+            finish(ctx); assert(ctx.auditReview); assert(words(ctx).includes('2 unresolved photos'));
             assert.equal(ctx.reviewPhotos.get(first).photo,photos[0]); assert.equal(ctx.reviewPhotos.get(second).photo,photos[1]);
             if (hideTab) {
               document.hidden=true; document.fire('visibilitychange');
               document.hidden=false; document.fire('visibilitychange');
-              assert.equal(ctx.reviewPhotos.size,0); assert.equal(ctx.skipped,2);
+              assert.equal(ctx.reviewPhotos.size,0); assert.equal(ctx.unsure.length,2);
             }
-            assert(!foot(ctx,'done')); assert.equal(ctx.sheet.foot.querySelector('.btn-primary'),foot(ctx,'skipped'));
-            foot(ctx,'skipped').click();
+            assert(!foot(ctx,'done')); assert.equal(ctx.sheet.foot.querySelector('.btn-primary'),foot(ctx,'checks'));
+            foot(ctx,'checks').click();
             assert.equal(ctx.unsure[0],first); assert.equal(ctx.unsure[1],second);
             for (const [index, entry] of [first,second].entries()) {
               const row = ctx.checkList.querySelector('[data-scan-photo="' + entry.id + '"]');
@@ -277,13 +290,13 @@ class CardAuditResultTests(unittest.TestCase):
               if (!hideTab && entry === first) assert.equal(ctx.reviewPhotos.get(second).photo,photos[1]);
             }
             finish(ctx); assert.equal(ctx.reviewPhotos.size,0);
-            assert(words(ctx).includes('0 counted · 0 expected')); assert(!words(ctx).includes('photo kept for review'));
+            assert(words(ctx).includes('0 counted · 0 expected')); assert(!words(ctx).includes('unresolved photo'));
             ctx.sheet.close();
           }
           same(writes,[]);
         """)
 
-    def test_skipped_deck_and_storage_photos_at_the_byte_limit_can_be_reopened_before_finishing(self):
+    def test_resolving_a_mandatory_photo_at_the_byte_limit_reopens_capture(self):
         self.run_js("""
           const image = 'A'.repeat(Math.floor(4 * 1024 * 1024 / 3) * 4);
           for (const mode of ['deck','section']) {
@@ -291,12 +304,11 @@ class CardAuditResultTests(unittest.TestCase):
             let number = 0;
             while (!ctx.input.disabled && number < 14) {
               drawScanResult(ctx,{proposals:[],message:'Unreadable'},'Photo ' + (++number),null,image);
-              button(ctx.checks,'Keep for review').click();
             }
             assert(ctx.input.disabled && number > 0 && number < 14);
-            assert.equal(ctx.unsure.length,0); assert.equal(ctx.skipped,number); assert.equal(ctx.reviewPhotos.size,number);
-            const first = ctx.skippedEntries[0], second = ctx.skippedEntries[1];
-            foot(ctx,'skipped').click();
+            assert.equal(ctx.unsure.length,number); assert.equal(ctx.reviewPhotos.size,number);
+            const [first,second] = ctx.unsure;
+            finish(ctx); foot(ctx,'checks').click();
             assert(!ctx.auditReview); assert.equal(ctx.unsure[0],first); assert.equal(ctx.unsure[1],second);
             const firstRow = ctx.checkList.querySelector('[data-scan-photo="' + first.id + '"]');
             button(firstRow,mode === 'deck' ? 'Empty or duplicate photo' : 'Exclude from this section').click();

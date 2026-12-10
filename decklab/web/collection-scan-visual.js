@@ -46,14 +46,13 @@ function colScanCanHoldPhoto(ctx, outstanding = 0, reservedPhotoBytes = outstand
 }
 
 function colScanPhotoRoomHint(ctx, outstanding, reservedPhotoBytes) {
+  if (ctx.unsure.length >= COL_SCAN_UNSURE_MAX)
+    return `Check these holds ${COL_SCAN_UNSURE_MAX} photos. Resolve or discard one before taking another photo.`;
   if (colScanCanHoldPhoto(ctx, outstanding, reservedPhotoBytes)) return "";
   // The camera already explains when it is waiting for in-flight reads. Their final pictures may need no room.
   if (outstanding && colScanCanHoldPhoto(ctx)) return "";
   if (ctx.nameOnly && [...(ctx.reviewPhotos?.keys() || [])].some(entry => entry.card))
     return "Choose Keep counted names and continue to release their optional printing photos.";
-  if (ctx.audit && ctx.skippedEntries?.length && ctx.unsure.length < COL_SCAN_UNSURE_MAX)
-    return (ctx.live?.active ? "Stop the camera, then choose " : "Choose ") +
-      "Review unidentified photos. Identify or exclude a card to free photo space.";
   return "Review a captured card to free photo space, then continue scanning.";
 }
 
@@ -342,17 +341,20 @@ function colScanHideRankedDuplicates(ctx, group, entry, options) {
 }
 
 async function colScanRunComparisons(ctx) {
-  if (ctx.comparing) return;
-  ctx.comparing = true;
+  const worker = ctx.cameraSession || ctx;
+  if (worker.comparing) return;
+  worker.comparing = true;
   try {
     while (colScanHere(ctx) && location.hash === ctx.route && !document.hidden) {
       const next = [...(ctx.reviewPhotos || [])].find(([, frame]) => frame.queued);
       if (!next) return;
       const [entry, frame] = next, name = frame.name;
       const request = new AbortController();
+      // An accepted comparison belongs to this retained photo, even while another target is open.
+      // Only the active batch starts the next queued photo.
       const current = () => !request.signal.aborted && frame.name === name && ctx.reviewPhotos?.get(entry) === frame &&
-        colScanHere(ctx) && location.hash === ctx.route && !document.hidden &&
-        (colScanRetryExists(ctx, entry) || (ctx.audit?.mode === "section" && ctx.skippedEntries?.includes(entry)));
+        !ctx.sheet.closed && (ctx.cameraSession ? ctx.cameraSession.permitted(ctx) : ctx.current()) &&
+        location.hash === ctx.route && !document.hidden && colScanRetryExists(ctx, entry);
       frame.request = request;
       frame.queued = false;
       colScanRefreshComparison(ctx, frame);
@@ -374,7 +376,11 @@ async function colScanRunComparisons(ctx) {
         if (current()) colScanRefreshComparison(ctx, frame);
       }
     }
-  } finally { ctx.comparing = false; }
+  } finally {
+    worker.comparing = false;
+    const active = ctx.cameraSession?.active;
+    if (active?.printingReview && active !== ctx) colScanRunComparisons(active);
+  }
 }
 
 /** Every view of this copy shows the same ranked candidates. Choosing one records the copy. */

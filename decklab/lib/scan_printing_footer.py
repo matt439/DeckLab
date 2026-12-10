@@ -1,6 +1,7 @@
 """Read collector text on a straightened card for on-demand printing suggestions."""
+from bisect import bisect_left
 from io import BytesIO
-from itertools import groupby
+from itertools import accumulate, groupby
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -83,18 +84,17 @@ def _fields(lines, codes, include_marks, *, locate_separator=False):
                 fields[mark] = True
         if locate_separator and read.get("set_near_number"):
             fields["set_near_number"] = True
+            if read.get("foil_asterisk"):
+                fields["foil_asterisk"] = True
     return fields
 
 
-def _centered_dot(path, positions, code, language):
-    """Check the separator missed by Tesseract, using its set/language word boxes on the original panel."""
-    from PIL import Image, ImageChops, ImageDraw
-
+def _language_box(positions, code, language):
     # OCR may merge the line, split it around the mark, or omit the separator.
     # Match both ends of the actual OCR line before inspecting any pixels.
     suffixes = {word for word, tag in scan.LANGUAGES.items() if tag == language}
     if not suffixes:
-        return False
+        return None
     boxes = []
     for index, (word, x, y, w, h) in enumerate(positions):
         letters = "".join(ch for ch in word.upper() if ch.isalnum())
@@ -106,16 +106,36 @@ def _centered_dot(path, positions, code, language):
                         and x + w <= tx <= x + w + 3 * h and abs(y - ty) < h / 3):
                     boxes.append((x, min(y, ty), tx + tw, max(y + h, ty + th)))
     if len(boxes) != 1:
-        return False
+        return None
     left, top, right, bottom = boxes[0]
     height = bottom - top
     if not (0 <= left <= 250 and 18 <= height <= 60 and 3 * height <= right - left <= 9 * height):
+        return None
+    return boxes[0]
+
+
+def _centered_dot(path, positions, code, language):
+    """Check the glyph on the original panel between the observed set and language."""
+    from PIL import Image, ImageChops, ImageDraw
+
+    box = _language_box(positions, code, language)
+    if box is None:
         return False
+    left, top, right, bottom = box
+    height = bottom - top
     with Image.open(path) as image, image.crop((left - 3, top - 3, right + 3, bottom + 3)) as row:
         # A faint or blurred star can resemble a round center at one threshold.
         # Require a small, compact disc surrounded by full-height capitals at both ink levels.
+        # Measure the ink and stock on this row. Fixed thresholds can erase
+        # parts of a legible letter under sleeve reflections.
+        histogram = list(accumulate(row.histogram()))
+        pixels = row.width * row.height
+        dark, light = bisect_left(histogram, .05 * pixels), bisect_left(histogram, .80 * pixels)
+        if light - dark < 75:
+            return False
         core_width = 0
-        for level in (110, 165):
+        for fraction in (.30, .60):
+            level = dark + fraction * (light - dark)
             ink = row.point(lambda value: 255 if value < level else 0)
             runs = []
             for occupied, group in groupby(enumerate(ink.getprojection()[0]), key=lambda item: bool(item[1])):
@@ -165,26 +185,31 @@ def _isolated_panel(source, output):
         return False
 
 
-def _code_line(source, output, code, positions):
+def _code_line(source, output, code, positions, language=None):
     """Isolate Tesseract's unrecognized code and its adjacent language at normal type size."""
     from PIL import Image, ImageOps
 
     words = [(x, y, w, h) for word, x, y, w, h in positions if word.upper() == code]
-    if not code or len(words) != 1:
+    pair = _language_box(positions, code, language)
+    if not code or (not pair and len(words) != 1):
         return False
-    x, y, w, h = words[0]
+    if pair:
+        x, y, right, bottom = pair
+        w, h = right - x, bottom - y
+    else:
+        x, y, w, h = words[0]
     if not (0 <= x <= 250 and 0 <= y <= 220 and 6 <= w <= 220 and 6 <= h <= 60):
         return False
     with Image.open(source) as panel:
-        margin = round(.77 * h)
+        margin = round((.45 if pair else .77) * h)
         box = (max(0, x - margin), max(0, y - margin),
-               min(panel.width, x + 3*w + margin), min(panel.height, y + h + margin))
+               min(panel.width, x + (w if pair else 3*w) + margin), min(panel.height, y + h + margin))
         with panel.crop(box) as line:
             # OCR has already located the capitals. Aim for a 16-pixel cap
             # height so small holes in curved letters survive segmentation.
             # At typical panel sizes, halve directly. Subpixel resampling of
             # capitals which already span about 32px can erase their hairlines.
-            scale = .5 if 24 <= h <= 36 else 16 / h
+            scale = .5 if not pair and 24 <= h <= 36 else 16 / h
             size = tuple(max(1, int(side * scale)) for side in line.size)
             with line.resize(size, Image.Resampling.LANCZOS) as sized, ImageOps.expand(sized, 30, fill=255) as sheet:
                 sheet.save(output, "PNG")
@@ -196,6 +221,8 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
     if corners is None or not isinstance(photo, bytes) or not 0 < len(photo) <= MAX_IMAGE:
         return {}
     first = {}
+    observed_dot = False
+    corrected_pair = conflicting_star = False
     disputed = {"conflict": True} if include_marks else {}
     try:
         with TemporaryDirectory(prefix="decklab-collector-") as folder:
@@ -212,28 +239,38 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                 return disputed
             code = first.get("set", "").upper()
             adjacent = first.pop("set_near_number", False)
+            asterisk = first.pop("foil_asterisk", False)
+            if (positions and include_marks and code and first.get("language") and (adjacent or "number" not in first)
+                    and not first.get("nonfoil") and not first.get("foil_conflict")):
+                observed_dot = _centered_dot(path, positions, code, first["language"])
             if code not in codes:
+                conflicting_star = first.get("foil") and not asterisk
                 first.pop("foil", None)
                 first.pop("nonfoil", None)
                 first.pop("finish_mark_near_number", None)
                 first.pop("finish_confirmed", None)
-            elif (adjacent and "number" in first and first.get("language")
-                  and not first.get("nonfoil") and not first.get("foil_conflict")):
-                if _centered_dot(path, positions, code, first["language"]):
-                    if first.pop("foil", False):
-                        first.pop("finish_mark_near_number", None)
-                        first.pop("finish_confirmed", None)
-                        first["foil_conflict"] = True
-                    else:
-                        # This is one physical observation. A second frame can corroborate it.
-                        first.update(nonfoil=True, finish_mark_near_number=True)
+            elif observed_dot:
+                if first.pop("foil", False) and not asterisk:
+                    first.pop("finish_mark_near_number", None)
+                    first.pop("finish_confirmed", None)
+                    first["foil_conflict"] = True
+                else:
+                    # A dot needs a collector number alongside it and corroboration
+                    # on another physical frame to establish a finish automatically.
+                    first.update(nonfoil=True, pixel_dot=True)
+                    if adjacent:
+                        first["finish_mark_near_number"] = True
             if first_pass_only or (code in codes and "number" in first):
                 return first
             isolated = path.with_name("code-and-language.png")
-            single = code not in codes and _code_line(path, isolated, code, positions)
+            single = code not in codes and _code_line(path, isolated, code, positions, first.get("language"))
             if not single and not _isolated_panel(path, isolated):
                 return first
             second = _fields(_lines(isolated, single_line=single), codes, include_marks)
+            corrected_pair = (single and second is not None and second.get("set", "").upper() in codes
+                              and second.get("language") == first.get("language") and not second.get("language_conflict"))
+            if corrected_pair:
+                conflicting_star = conflicting_star or second.get("foil") or second.get("foil_conflict")
             # Try the wider crop when the isolated word was unreadable or merely
             # repeated the first read. Keep any new evidence, including a competing code.
             if single and second is not None and second.items() <= first.items():
@@ -271,6 +308,13 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
             else:
                 return disputed
     merged = first | second
+    if corrected_pair and observed_dot and adjacent:
+        # The tightly cropped code/language pair corrected a letter, so the
+        # separator measured on that same line belongs to the corrected footer.
+        if conflicting_star:
+            merged["foil_conflict"] = True
+        else:
+            merged.update(nonfoil=True, pixel_dot=True, finish_mark_near_number=True)
     if (merged.get("language_conflict") or ("language" in first and "language" in second
                                             and first["language"] != second["language"])):
         merged.pop("language", None)

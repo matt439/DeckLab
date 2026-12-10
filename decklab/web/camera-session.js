@@ -21,8 +21,10 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
   const here = () => !closed && profile === state.profile && token === routeToken && hash === location.hash &&
     space === ownSpace() && current() && (canScanNewCopies(space) || canAuditCollection(space));
   const session = {get active() { return active; }, get choosing() { return Boolean(picker || waiting); },
-    acquireCamera: camera.acquire, here, permitted, selectAdd, chooseAudit, choose, hasOtherWork,
-    attach, changed, importing, savedImport, leaveFor, makeSheet: (title, opts) => shell.create(title, opts)};
+    acquireCamera: camera.acquire, here, permitted, selectAdd, chooseAudit, choose, hasOtherWork, discardBatch,
+    attach, changed, importing, savedImport, leaveFor, reviewBox, restartSavedAudit,
+    boxExtraLimit:(id, section) => batches.get(JSON.stringify(["box", id]))?.editor?.extraLimit(section),
+    makeSheet: (title, opts) => shell.create(title, opts)};
   const shell = createCameraSessionSheet({onDismiss, onBatchClose, onClose});
   shell.native.dialog.classList.add("card-scan-sheet");
 
@@ -30,17 +32,28 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     if (!here()) return false;
     return ctx.neutral || (ctx.audit ? canAuditCollection(space) : canScanNewCopies(space)) && ctx.current();
   }
-  function attached(ctx) {
+  function attached(ctx, allowReview = false) {
     return ctx === active && here() && !ctx.sheet.body.hidden &&
-      !ctx.sheet.closed && !ctx.sheet.confirmingDiscard?.() && !ctx.auditReview &&
+      !ctx.sheet.closed && !ctx.sheet.confirmingDiscard?.() && (allowReview || !ctx.auditReview) &&
       [...document.querySelectorAll("dialog[open]")].at(-1) === ctx.sheet.dialog;
   }
   function attachedAction(ctx) { return !document.hidden && attached(ctx); }
   function work(ctx) {
-    return !ctx.neutral && (ctx.pending.length || ctx.unsure.length || ctx.skipped || ctx.live?.waiting() ||
+    if (ctx.saved) return false;
+    if (ctx.boxReview) return true;
+    return !ctx.neutral && !ctx.usedForBox && (ctx.pending.length || ctx.unsure.length || ctx.captureRead || ctx.live?.waiting() ||
       ctx.audit?.manualDescription?.());
   }
   function hasOtherWork() { return [...batches.values()].some(ctx => ctx !== active && work(ctx)); }
+  function batchLabel(ctx) {
+    if (!permitted(ctx)) return "Unavailable scan target";
+    return ctx.audit?.sessionLabel || [ctx.audit?.deckTitle, ctx.audit?.title].filter(Boolean).join(" · ") || "Add new cards";
+  }
+  function discardBatch(ctx) {
+    if (document.hidden || !attached(ctx, true) || picker || waiting) return;
+    const scope = {title: `Discard ${batchLabel(ctx)}?`, label: hasOtherWork() ? "Discard this batch" : "Discard batch"};
+    if (ctx.sheet.beforeDismiss?.(scope) !== false) ctx.sheet.close();
+  }
   function removePicker() {
     if (!picker) return;
     picker.overlay.remove();
@@ -78,8 +91,13 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
       if (active.busy) return false;
       if (!restoreOtherBatch(active, false)) return true;
     }
-    const warning = hasOtherWork() ? "Closing clears the unsaved cards and counts in every scan batch in this camera session." : "";
-    return active?.sheet.beforeDismiss?.(warning) !== false;
+    const scope = hasOtherWork() ? {
+      title: "Discard all scan batches?", label: "Discard all batches",
+      notice: "Closing clears unsaved cards and counts from " +
+        [...batches.values()].filter(work).map(batchLabel).join(", ") + ".",
+      discard: () => shell.native.close(),
+    } : undefined;
+    return active?.sheet.beforeDismiss?.(scope) !== false;
   }
   function onClose() {
     closed = true;
@@ -93,7 +111,7 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
   }
   function onBatchClose(sheet) {
     const ctx = [...batches.values()].find(row => row.sheet === sheet);
-    if (ctx === active && !ctx.sheet.confirmingDiscard?.() && !leaving && here() && restoreOtherBatch(ctx)) return;
+    if (ctx === active && !leaving && here() && restoreOtherBatch(ctx)) return;
     shell.native.close();
   }
   function restoreOtherBatch(ctx, start = true) {
@@ -112,6 +130,14 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
       if (ctx) { ctx.sessionKey = key; batches.set(key, ctx); }
       return ctx;
     } finally { constructingScanCamera = previous; }
+  }
+  function restartSavedAudit(open) {
+    const previous = active;
+    if (!previous?.saved || !attached(previous, true) || !permitted(previous) || previous.busy || document.hidden) return;
+    const fresh = makeContext(previous.sessionKey, open);
+    if (!fresh) return;
+    activate(fresh);
+    shell.dispose(previous.sheet);
   }
   function attach(ctx) {
     ctx.cameraSession = session;
@@ -135,6 +161,7 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     positionControls(ctx);
   }
   function positionControls(ctx) {
+    if (ctx.boxReview) return;
     const live = ctx.live?.active;
     const modeHost = live && ctx.live.modeSlot ? ctx.live.modeSlot : ctx.modeFallback;
     if (ctx.modeButtons.parentNode !== modeHost) modeHost.append(ctx.modeButtons);
@@ -156,6 +183,8 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     active = ctx;
     shell.show(ctx.sheet);
     positionControls(ctx);
+    if (ctx.pending && !ctx.auditReview) drawScanFoot(ctx);
+    if (ctx.printingReview) colScanRunComparisons(ctx);
     if (start && permitted(ctx) && !document.hidden) ctx.live?.start(Boolean(ctx.resumeAfterCapture));
   }
   function transition(operation) {
@@ -163,6 +192,7 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     if (active.busy || active.live?.waiting()) return;
     let ctx = batches.get(operation.key);
     if (ctx && !permitted(ctx)) { problem("This scan target is no longer available."); return; }
+    if (ctx) operation.refresh?.(ctx);
     if (!ctx) {
       try { ctx = makeContext(operation.key, operation.open); }
       catch (_) { problem("This scan target could not be opened. Choose it again."); return; }
@@ -172,6 +202,7 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     removePicker();
     if (ctx === active) { returnToBatch(ctx); return; }
     const previous = active;
+    ctx.usedForBox = false;
     // Keep the same hardware through the synchronous handoff, including a pending permission prompt.
     const release = camera.hold();
     try {
@@ -189,10 +220,37 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
       previous.resumeCamera = wasRunning;
       previous.resumeAfterCapture = previous.live?.holdingCard;
       previous.live?.stop();
-      activate(ctx, wasRunning || (previous.neutral === true && !previous.cameraFailed));
+      activate(ctx, wasRunning || previous.boxReview || (previous.neutral === true && !previous.cameraFailed));
       if (cameraFailure && ctx.reads) colScanSay(ctx, "warn", cameraFailure);
       if (previous.neutral) { batches.delete(previous.sessionKey); shell.dispose(previous.sheet); }
     } finally { release(); }
+  }
+  // The full-box editor is another view in this session. Its detached controls
+  // keep hand edits intact while a section scanner is on screen.
+  function reviewBox(capture, deck, receive) {
+    if (capture !== active || !capture.auditReview || !permitted(capture) || capture.busy || document.hidden ||
+        capture.sheet.body.hidden || !capture.sheet.body.isConnected ||
+        [...document.querySelectorAll("dialog[open]")].at(-1) !== capture.sheet.dialog) return;
+    const key = JSON.stringify(["box", deck.id]);
+    let box = batches.get(key);
+    function retireUsed() {
+      for (const [id, ctx] of batches) {
+        if (ctx.usedForBox === key) { batches.delete(id); shell.dispose(ctx.sheet); }
+      }
+    }
+    if (!box) {
+      const label = deck.title + " · Review box";
+      const sheet = shell.create(label, {onClose:retireUsed});
+      box = {sheet, boxReview:true, sessionKey:key, audit:{sessionLabel:label}, current:() => ownBoxDeck(deck.id),
+        busy:false, saved:false, boxSaved() { box.saved = true; retireUsed(); }};
+      guardScanBatch(sheet, () => active === box && permitted(box), () => box.saved ? "" : "Closing clears this box count.",
+        () => box.busy);
+      batches.set(key, box);
+    }
+    capture.backFromAuditReport();
+    capture.usedForBox = key;
+    activate(box, false);
+    receive(box);
   }
   function choose(descriptor) {
     if (!canAuditCollection(space) || !descriptor?.key || !descriptor.open) return;
@@ -203,6 +261,7 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     // activate() starts a camera only while the document is visible.
     if (!attached(active)) return;
     waiting = {id:++generation, ...descriptor};
+    active.feedback?.closeLatest(); // Release the selected copy so accepted reads can drain in this draft.
     if (active.busy || active.live?.waiting()) showWait("Finishing the cards already captured…");
     transition(waiting);
   }
@@ -259,7 +318,6 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     if (owns()) schedule({key:"add", open:() => openScanSheet(cv)});
   }
   function importing(ctx, form) {
-    form.scanCapture = ctx;
     importSheet = form.sheet;
     importSheet.dialog.addEventListener("close", () => {
       if (importSheet === form.sheet) importSheet = null;
@@ -283,7 +341,8 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     if (!owns()) return;
     if (hasOtherWork()) {
       const choice = await askCollectionChoice("Leave the scanner?", [
-        "Leaving clears unsaved cards and counts in your other scan batches."], [
+        "Leaving clears unsaved cards and counts from " +
+          [...batches.values()].filter(ctx => ctx !== owner && work(ctx)).map(batchLabel).join(", ") + "."], [
         {text:"Stay here", value:"stay"}, {text:"Discard other batches and leave", value:"leave", kind:"discard"}]);
       if (choice !== "leave" || !owns()) return;
     }

@@ -80,6 +80,54 @@ class ScannerModeTests(unittest.TestCase):
           assert.equal(hardware.track.stops, 0);
         """)
 
+    def test_target_picker_owns_the_next_action_until_the_collector_returns(self):
+        self.run_js("""
+          const session = await launch(), add = session.active;
+          add.live.stop();
+          addScanCard(add, ELVES.proposals[0]);
+          const reviewButton = foot(add, 'review');
+          let requests = 0;
+          apiWrite = async () => { requests++; return ELVES; };
+          session.chooseAudit();
+          await flush();
+          reviewButton.click();
+          assert.equal(reviewScan(add), null);
+          await scanPhoto(add, {});
+          await add.live.start();
+          assert(!add.live.active);
+          assert.equal(requests, 0);
+          assert.equal(add.pending[0].quantity, 1);
+
+          button(add.sheet.dialog.querySelector('.scan-target-panel'), 'Cancel').click();
+          await scanPhoto(add, {});
+          assert.equal(requests, 1);
+          assert.equal(add.pending[0].quantity, 2);
+        """)
+
+    def test_selecting_a_target_releases_the_pinned_copy_and_drains_its_queued_reads(self):
+        self.run_js("""
+          const session = await launch(), add = session.active;
+          let reads = 0, finishSecond;
+          apiWrite = async () => ++reads === 2 ? new Promise(done => finishSecond = done) : ELVES;
+          const copy = async () => { await frames(mat, 6); await frames(card, 12); };
+          await copy(); await copy(); await copy();
+          assert.equal(reads, 2);
+          const toggle = add.feedback.latestToggle;
+          toggle.click();
+          assert.equal(toggle.dataset.source, 'Live card 1');
+          await choose(session, storage('Row 1'));
+          assert.equal(session.active, add);
+          finishSecond(GHALTA); await flush();
+          assert.equal(reads, 3);
+          assert.equal(session.active.audit.mode, 'section');
+          assert.equal(session.active.pending.length, 0);
+          await session.selectAdd(); await flush();
+          assert.equal(session.active, add);
+          assert.equal(add.pending[0].quantity, 2);
+          assert.deepEqual(add.unsure.map(entry => entry.source), ['Live card 2']);
+          assert.equal(starts, 1);
+        """)
+
     def test_staying_in_the_same_batch_after_target_selection_opens_a_deferred_prompt(self):
         for action in ("cancel", "same target"):
             with self.subTest(action=action):
@@ -273,7 +321,7 @@ class ScannerModeTests(unittest.TestCase):
           assert.equal(applies,2,'Checking import history must not resubmit a batch');
           assert.equal(reloads.length, 0, 'Refreshing early would dismiss the audit');
           audit.sheet.dismiss(); await flush();
-          button(audit.sheet.dialog, 'Discard batch').click(); await flush();
+          button(audit.sheet.dialog, 'Discard all batches').click(); await flush();
           assert.equal(reloads.length, 1, 'Closing the camera refreshes the underlying collection');
           assert.equal(reloads[0][0], 'home');
           assert.match(reloads[0][1], /Imported 1 card/);

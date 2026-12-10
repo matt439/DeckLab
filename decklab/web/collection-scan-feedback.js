@@ -55,13 +55,13 @@ function colScanReadFeedback(ctx, answer, result, source) {
     const missing = [];
     if (!read?.sets?.length) missing.push("set code");
     if (!read?.numbers?.length) missing.push("collector number");
-    checks.push(missing.length ? "Unread " + missing.join(" and ") + "." : "Confirm the printing.");
+    checks.push(answer.stamp_check || (missing.length ? "Unread " + missing.join(" and ") + "." : "Confirm the printing."));
   } else if (!printing.finish) checks.push("Choose the finish.");
   if (!checks.length) return {status: "review", label: label(name, ctx.currentUnsure?.message || "Check this card.")};
   return {status: "partial", label: label(counted ? "Counted " + name : name, details, checks.join(" "))};
 }
 
-function colScanFeedback(audit, onResult) {
+function colScanFeedback(audit, onResult, onLeaveCopy) {
   const captured = el("p", {class: "col-scan-captured", role: "status", "aria-atomic": "true", hidden: true});
   const outcome = el("p", {class: "col-scan-outcome", role: "status", "aria-atomic": "true", hidden: true});
   const latestState = el("small", {class: "col-scan-latest-state"});
@@ -81,7 +81,7 @@ function colScanFeedback(audit, onResult) {
   const vibration = typeof navigator.vibrate === "function" ? el("input", {type: "checkbox", checked: true}) : null;
   if (vibration) vibration.checked = true;
   let audio = null, captureEnd = 0;
-  let outcomeCard = null;
+  let outcomeCard = null, waitingResult = null;
   const indicators = el("div", {class: "col-scan-indicators"}, captured, resultRow, corrections, removal);
   const test = el("button", {type: "button", class: "btn btn-quiet", text: "Test sound",
     onclick: async () => { await unlock(); cue("added"); }});
@@ -91,18 +91,21 @@ function colScanFeedback(audit, onResult) {
   const element = el("div", {class: "col-scan-feedback"}, indicators, cueControls);
 
   function disclose(expanded) {
+    const wasOpen = latestToggle.getAttribute("aria-expanded") === "true";
     indicators.classList.toggle("col-scan-show-corrections", expanded);
     latestToggle.setAttribute("aria-expanded", String(expanded));
+    if (wasOpen && !expanded) {
+      if (waitingResult) {
+        const next = waitingResult;
+        waitingResult = null;
+        showResult(next);
+      }
+      // Let an explicit Review or Retry take ownership before resuming the camera.
+      if (onLeaveCopy) Promise.resolve().then(onLeaveCopy);
+    }
   }
 
   function showLatest(source, status, name, detail, edition) {
-    if (latestToggle.dataset.source !== source) {
-      const focused = document.activeElement;
-      const editing = latestToggle.getAttribute("aria-expanded") === "true" && indicators.contains(focused) &&
-        !focused.classList.contains("col-scan-undo");
-      disclose(false);
-      if (editing && !latestToggle.hidden) latestToggle.focus({preventScroll: true});
-    }
     latestToggle.dataset.source = source;
     latestToggle.hidden = false;
     latestState.textContent = status;
@@ -127,9 +130,9 @@ function colScanFeedback(audit, onResult) {
   }
 
   function clearLatest() {
-    disclose(false);
     latestToggle.hidden = true;
     delete latestToggle.dataset.source;
+    disclose(false);
   }
 
   function focusTrayAction() {
@@ -192,6 +195,7 @@ function colScanFeedback(audit, onResult) {
     },
     removed(source, text, focus) {
       const belongs = label => label === source || label?.startsWith(source + " · ");
+      if (belongs(waitingResult?.source)) waitingResult = null;
       if (belongs(captured.dataset.source)) captured.hidden = true;
       if (!outcome.dataset.source || belongs(outcome.dataset.source)) {
         outcome.hidden = true;
@@ -203,54 +207,64 @@ function colScanFeedback(audit, onResult) {
       if (focus) focusTrayAction();
     },
     clearCounted(card, source) {
+      if (waitingResult && waitingResult.card === card && (!source || source === waitingResult.source)) waitingResult = null;
       if (outcome.hidden || card !== outcomeCard || (source && source !== outcome.dataset.source)) return;
       if (captured.dataset.source === outcome.dataset.source) captured.hidden = true;
       outcome.hidden = true; outcomeCard = null;
       const focused = indicators.contains(document.activeElement) && latestToggle.getAttribute("aria-expanded") === "true";
+      onResult?.();
       clearLatest();
       if (focused) focusTrayAction();
-      onResult?.();
     },
     result(status, label, source, card, printing) {
       if (source && (source === captured.dataset.source || captured.dataset.source?.startsWith(source + " · "))) {
         captured.dataset.settled = "true";
       }
-      outcome.hidden = false;
-      outcomeCard = card;
-      outcome.dataset.source = source || "";
-      outcome.dataset.state = status;
-      const action = status === "partial" ? "◐ Partial scan" : status === "confirmed" ? "✓ Printing confirmed" :
-        status === "added" ? audit ? "✓ Card counted" : "✓ Staged to add"
-        : status === "review" ? "? Check this card" : status === "skipped" ? "Kept for review" : "! Scan failed";
-      const numbered = /^Live card (\d+)$/.exec(source || "");
-      if (numbered && status === "added" && label.startsWith(source + " · ")) {
-        const brief = (audit ? "✓ Counted #" : "✓ Staged #") + numbered[1];
-        clear(outcome).append(el("strong", {class: "col-scan-outcome-brief", text: brief}),
-          el("strong", {class: "col-scan-outcome-full", text: action + " · " + source}), label.slice(source.length));
-      } else clear(outcome).append(el("strong", {text: action}), " · " + label);
-      const compactStatus = status === "added" ? audit ? "✓ Counted" : "✓ Staged" : action;
-      const statusLine = [compactStatus, numbered ? "#" + numbered[1] : source].filter(Boolean).join(" ");
-      const message = source && label.startsWith(source + " · ") ? label.slice(source.length + 3) : label;
-      const edition = printing?.set ? printing : card?.set ? card : null;
-      const [first, ...rest] = message.split(" · ");
-      const name = card?.name || first || action;
-      let detail = card?.name && first !== card.name && first !== "Counted " + card.name ? message : rest.join(" · ");
-      if (edition && (status === "added" || status === "confirmed")) {
-        detail = [edition.set.toUpperCase() + " " + edition.collector_number, COL_FINISH_WORDS[edition.finish]]
-          .filter(Boolean).join(" · ");
-      }
-      showLatest(source || "", statusLine, name, detail, edition);
-      onResult?.(source, card, printing);
-      if (status !== "skipped") cue(status);
+      const result = {status, label, source, card, printing};
+      // The active read can finish while an earlier copy's correction controls are open.
+      if (latestToggle.getAttribute("aria-expanded") === "true" && latestToggle.dataset.source !== source)
+        waitingResult = result;
+      else showResult(result);
+      cue(status);
     },
     close, focusTrayAction,
   };
+
+  function showResult({status, label, source, card, printing}) {
+    outcome.hidden = false;
+    outcomeCard = card;
+    outcome.dataset.source = source || "";
+    outcome.dataset.state = status;
+    const action = status === "partial" ? "◐ Partial scan" : status === "confirmed" ? "✓ Printing confirmed" :
+      status === "added" ? audit ? "✓ Card counted" : "✓ Staged to add"
+      : status === "review" ? "? Check this card" : "! Scan failed";
+    const numbered = /^Live card (\d+)$/.exec(source || "");
+    if (numbered && status === "added" && label.startsWith(source + " · ")) {
+      const brief = (audit ? "✓ Counted #" : "✓ Staged #") + numbered[1];
+      clear(outcome).append(el("strong", {class: "col-scan-outcome-brief", text: brief}),
+        el("strong", {class: "col-scan-outcome-full", text: action + " · " + source}), label.slice(source.length));
+    } else clear(outcome).append(el("strong", {text: action}), " · " + label);
+    const compactStatus = status === "added" ? audit ? "✓ Counted" : "✓ Staged" : action;
+    const statusLine = [compactStatus, numbered ? "#" + numbered[1] : source].filter(Boolean).join(" ");
+    const message = source && label.startsWith(source + " · ") ? label.slice(source.length + 3) : label;
+    const edition = printing?.set ? printing : card?.set ? card : null;
+    const [first, ...rest] = message.split(" · ");
+    const name = card?.name || first || action;
+    let detail = card?.name && first !== card.name && first !== "Counted " + card.name ? message : rest.join(" · ");
+    if (edition && (status === "added" || status === "confirmed")) {
+      detail = [edition.set.toUpperCase() + " " + edition.collector_number, COL_FINISH_WORDS[edition.finish]]
+        .filter(Boolean).join(" · ");
+    }
+    showLatest(source || "", statusLine, name, detail, edition);
+    onResult?.(source, card, printing);
+  }
 }
 
 /** Bind the button to the presentation the collector saw, even if OCR finishes out of order. */
 function colScanDrawUndo(ctx) {
   if (!ctx.feedback?.corrections) return;
   const capture = ctx.live?.active && ctx.lastCapture;
+  colScanDrawEarlierCaptures(ctx, capture);
   const available = capture && (!capture.card || ctx.pending.includes(capture.card));
   let button = ctx.captureUndo;
   if (button && (!available || button.capture !== capture)) {
@@ -282,11 +296,59 @@ function colScanDrawUndo(ctx) {
   button.setAttribute("aria-label", [text, colScanUndoCardName(ctx, capture)].filter(Boolean).join(" · "));
 }
 
-/** Manual duplicates belong to the displayed live read. They do not create camera captures or new photos. */
+/** Select a particular queued presentation; a read that finishes must never select its neighbour. */
+function colScanDrawEarlierCaptures(ctx, latest) {
+  const sources = (ctx.live?.queuedSources || []).filter(source =>
+    source !== latest?.source && ctx.captures?.get(source)?.state === "reading");
+  let group = ctx.earlierCaptures;
+  if (!sources.length) {
+    if (group) {
+      const focused = group.contains(document.activeElement);
+      group.remove();
+      ctx.earlierCaptures = null;
+      if (focused && ctx.live?.active) ctx.feedback.focusTrayAction();
+    }
+    return;
+  }
+  if (!group) {
+    const select = el("select", {"aria-label": "Earlier capture to withdraw"},
+      el("option", {value: "", text: "Choose an earlier capture"}));
+    const withdraw = el("button", {type: "button", class: "btn", text: "Withdraw", disabled: true, onclick: event => {
+      const source = select.value;
+      if (ctx.lastCapture?.source === source || ctx.captures.get(source)?.state !== "reading" ||
+          ctx.cameraReview?.panel || ctx.retryOpening || !colScanControlHere(ctx, event.currentTarget, true)) return;
+      if (!ctx.live.withdraw(source)) return;
+      colScanDiscardCapture(ctx, source);
+      ctx.live.debug?.review(source, "undone");
+      ctx.firstLiveChecks?.delete(source);
+      ctx.feedback.removed(source, source + " withdrawn.", false);
+      if (group.isConnected) select.focus();
+      else if (ctx.captureUndo?.isConnected) ctx.captureUndo.focus({preventScroll: true});
+    }});
+    select.addEventListener("change", () => { withdraw.disabled = !select.value; });
+    group = ctx.earlierCaptures = el("div", {class: "actions col-scan-earlier-captures", role: "group",
+      "aria-label": "Withdraw an earlier capture"}, select, withdraw);
+    ctx.feedback.corrections.append(group);
+  }
+  const select = group.querySelector("select"), selected = select.value;
+  const remaining = new Set(sources);
+  for (const option of select.querySelectorAll("option")) {
+    if (option.value && !remaining.delete(option.value)) option.remove();
+  }
+  for (const source of remaining) select.append(el("option", {value: source, text: source}));
+  select.value = sources.includes(selected) ? selected : "";
+  group.querySelector("button").disabled = !select.value;
+}
+
+function colScanOwnsCountedCapture(ctx, card, source) {
+  return (ctx.nameOnly ? ctx.deckCaptures : ctx.printingCaptures)?.get(card)?.has(source);
+}
+
+/** Manual duplicates inherit the displayed read's edition and keep their origin after the next read. */
 function colScanShowCopies(ctx, source, card) {
   colScanDrawUndo(ctx);
   const previous = ctx.copyStepper;
-  const available = ctx.live?.active && card && ctx.pending.includes(card) && /^Live card \d+$/.test(source);
+  const available = ctx.live?.active && card && /^Live card \d+$/.test(source) && colScanOwnsCountedCapture(ctx, card, source);
   const printing = available && (ctx.nameOnly ? ctx.deckCaptures?.get(card)?.get(source) : colScanCopyPrinting(card));
   if (available && previous?.source === source && previous.card === card &&
       colKey(previous.printing || {}) === colKey(printing || {})) {
@@ -311,24 +373,23 @@ function colScanShowCopies(ctx, source, card) {
 
   function change(delta, control) {
     if (ctx.copyStepper !== target || control.disabled || !ctx.live?.active || ctx.retryOpening || ctx.cameraReview ||
-        !ctx.pending.includes(card) || !colScanControlHere(ctx, control, true)) return;
+        !colScanOwnsCountedCapture(ctx, card, source) || !colScanControlHere(ctx, control, true)) return;
     if (delta < 0 && target.copies === 1) {
       ctx.firstLiveChecks?.delete(source);
       const focused = document.activeElement === control;
       if (ctx.lastCapture?.source === source) ctx.lastCapture = null;
       if (ctx.last === card) { ctx.last = null; clear(ctx.result); }
+      colScanDiscardCapture(ctx, source);
       takeScanCard(ctx, card, printing, source);
       ctx.feedback.removed(source, `${identity} removed from this ${ctx.audit ? "count" : "batch"}.`, focused);
       return;
     }
-    if (delta < 0 && ctx.audit) {
-      const unnumbered = ctx.nameOnly ? colScanDeckCopyOptions(ctx, card).some(copy =>
-        !copy.source && colKey(copy.printing || {}) === colKey(printing || {})) : colScanStorageFinishSources(ctx, card).includes("");
-      if (!unnumbered) { target.copies = 1; colScanDrawCopies(ctx); return; }
-    }
     if (!colScanCount(ctx, card.quantity + delta)) return;
+    if (!colScanChangeManual(card, {manual: "duplicate", origin: source, printing}, delta)) {
+      colScanDrawCopies(ctx);
+      return;
+    }
     card.quantity += delta;
-    target.copies += delta;
     if (ctx.nameOnly) countDeckScanPrinting(card, printing, delta);
     drawScanPending(ctx);
   }
@@ -337,12 +398,15 @@ function colScanShowCopies(ctx, source, card) {
 function colScanDrawCopies(ctx) {
   const target = ctx.copyStepper;
   if (!target) return;
-  if (!ctx.live?.active || !ctx.pending.includes(target.card)) {
+  if (!ctx.live?.active || !colScanOwnsCountedCapture(ctx, target.card, target.source)) {
     target.group.remove();
     ctx.copyStepper = null;
     return;
   }
   const disabled = Boolean(ctx.picking || ctx.cameraReview || ctx.retryOpening);
+  const duplicates = colScanManualOptions(ctx, target.card).find(group => group.manual === "duplicate" &&
+    group.origin === target.source && colKey(group.printing || {}) === colKey(target.printing || {}));
+  target.copies = 1 + (duplicates?.quantity || 0);
   target.minus.disabled = disabled;
   target.plus.disabled = disabled || target.card.quantity >= (ctx.audit ? Number.MAX_SAFE_INTEGER : 999);
   const label = plural(target.copies, "copy", "copies");

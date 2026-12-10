@@ -148,7 +148,7 @@ class SectionScanUiTests(unittest.TestCase):
           assert(view.mapSections.find(section => section.id === 'white').audit.needs_review);
         """)
 
-    def test_skipped_photos_cannot_replace_the_saved_audit(self):
+    def test_provisional_count_cannot_replace_the_saved_audit(self):
         self.run_js("""
           render();
           api = async () => detail({section:empty, rows:[], scan:{available:false}, excluded_names:[]});
@@ -159,9 +159,8 @@ class SectionScanUiTests(unittest.TestCase):
           chooseSection('green').click(); await flush();
           action('Look up cards').click();
           drawScanResult(capture, {proposals:[], message:'Unreadable'});
-          action('Keep for review').click();
           action('Finish audit').click();
-          assert(openDialog().textContent.includes('1 photo kept for review'));
+          assert(openDialog().textContent.includes('1 unresolved photo'));
           assert(!action('Save audit'));
           assert(!action('Done'));
           action('Review unidentified photos').click();
@@ -213,26 +212,106 @@ class SectionScanUiTests(unittest.TestCase):
           assert.equal(card.finish, 'nonfoil');
         """)
 
-    def test_stale_scan_reloads_its_section_and_requires_a_new_count(self):
+    def test_stale_scan_recompares_the_retained_printings_and_hand_counts(self):
         self.run_js("""
           render();
-          let reads = 0, writes = 0;
-          api = async () => detail({section:empty, rows:[], scan:{available:false}, excluded_names:[],
-            expect:'proof-' + ++reads});
+          const token = {key:'token-aa', name:'Goblin', manualLabel:'Goblin token', quantity:2};
+          const newlyListed = {...rows[0], key:'fdn|4|nonfoil', collector_number:'4', quantity:1};
+          let reads = 0, writes = [], capture;
+          const start = startCardAudit;
+          globalThis.startCardAudit = target => (capture = start(target));
+          api = async () => detail({section:white, scan:{available:false}, excluded_names:[],
+            rows:reads ? [rows[0], newlyListed] : [...rows, token], expect:'proof-' + ++reads});
           apiWrite = async (path, body) => {
-            writes++;
-            assert.equal(body.expect, 'proof-1');
-            throw new ApiError(409, 'Someone else saved a count.');
+            writes.push(body);
+            if (writes.length === 1) throw new ApiError(409, 'Someone else saved a count.');
+            return {section:{...white,audit:{expected:4,observed:5,differences:[]}},expect:'saved'};
           };
-          chooseSection('green').click(); await flush();
-          action('Look up cards').click(); action('Finish audit').click();
+          chooseSection('white').click(); await flush();
+          action('Look up cards').click();
+          addScanCard(capture, rows[1]); addScanCard(capture, newlyListed);
+          countInput('Counted for Goblin token').value = '2';
+          action('Finish audit').click();
           const oldSave = action('Save audit');
           oldSave.click(); await flush();
           assert(openDialog().textContent.includes('Someone else saved a count.'));
           action('Reload section').click(); await flush();
-          assert(action('Count by hand') && action('Look up cards'));
+          assert(openDialog().textContent.includes('Your physical counts are retained'));
+          assert(action('Back to scanning') && action('Save audit'));
           assert.equal(reads, 2);
-          oldSave.click(); assert.equal(writes, 1);
+          oldSave.click(); assert.equal(writes.length, 1);
+          action('Back to scanning').click();
+          assert.equal(countInput('Counted for Goblin token').value, '2');
+          addScanCard(capture, rows[0]); action('Finish audit').click();
+          action('Save audit').click(); await flush();
+          same(writes[1], {space:'home',section:'white',expect:'proof-2',
+            counts:{[rows[0].key]:1,[newlyListed.key]:1},extra:2,
+            unlisted:[{set:'fdn',collector_number:'1',finish:'foil',quantity:1}]});
+        """)
+
+    def test_uncertain_scan_checks_the_recorded_printings_and_preserves_a_competing_count(self):
+        self.run_js("""
+          for (const matched of [false, true]) {
+            clear(main); render();
+            let reads = 0, writes = 0, capture, finishRead;
+            const start = startCardAudit;
+            globalThis.startCardAudit = target => (capture = start(target));
+            // Both audits saw one Alpha. The other collector counted the foil copy.
+            const recorded = {...white, audit:{revision:2, expected:5, observed:1, extra:0,
+              missing:4, mismatch_rows:2, differences:rows.map((row, i) => ({...row,
+                expected:row.quantity, observed:Number(i === (matched ? 0 : 1))}))}};
+            const initial = detail({scan:{available:false}, excluded_names:[]});
+            api = async () => ++reads === 1 ? initial : new Promise(resolve => { finishRead = () => resolve({
+              ...initial, expect:'new', section:recorded}); });
+            apiWrite = async () => { writes++; throw new TypeError('Network request interrupted'); };
+            chooseSection('white').click(); await flush();
+            action('Look up cards').click(); addScanCard(capture, rows[0]); action('Finish audit').click();
+            const save = action('Save audit'); save.click(); await flush();
+            const reload = action('Reload section'); assert(reload);
+            reload.click(); reload.click(); save.click();
+            assert.equal(reads, 2); assert.equal(writes, 1); finishRead(); await flush();
+            if (matched) {
+              assert(openDialog().textContent.includes('recorded audit matches your count'));
+              assert(!action('Save audit'));
+            } else {
+              assert(openDialog().textContent.includes('latest audit recorded 1 card with different counts'));
+              assert(action('Back to scanning') && action('Save audit'));
+              action('Back to scanning').click();
+              same(capture.pending.map(p => [p.finish,p.quantity]), [['nonfoil',1]]);
+            }
+            assert.equal(writes, 1); colCloseSheets(); globalThis.startCardAudit = start;
+          }
+        """)
+
+    def test_returning_to_a_storage_target_refreshes_its_expectation_and_a_saved_audit_starts_fresh(self):
+        self.run_js("""
+          render();
+          const current = () => true;
+          const data = detail({scan:{available:false}, excluded_names:[]});
+          const capture = openScannerStorageSection(data, current);
+          const session = capture.cameraSession;
+          addScanCard(capture, rows[0]);
+          api = async () => ({space:'home', editable:true, scan:{available:false}});
+          await session.selectAdd(); await flush();
+          const add = session.active; addScanCard(add, rows[1]);
+          const fresh = {...data, rows:[rows[1]], expect:'updated', section:{...white,quantity:2}};
+          const writes = [];
+          apiWrite = async (path, body) => {
+            writes.push(body);
+            return {section:{...fresh.section,audit:{expected:2,observed:1,differences:[]}},rows:fresh.rows,expect:'saved'};
+          };
+          session.choose({key:capture.sessionKey, open:() => { throw Error('Lost the draft'); },
+            refresh:ctx => ctx.refreshStorageTarget(fresh)});
+          assert.equal(session.active, capture);
+          action('Finish audit').click(); assert(openDialog().textContent.includes('1 card counted · 2 cards expected'));
+          action('Save audit').click(); await flush();
+          same(writes[0],{space:'home',section:'white',expect:'updated',counts:{[rows[1].key]:0},extra:0,
+            unlisted:[{set:'fdn',collector_number:'1',finish:'nonfoil',quantity:1}]});
+          action('Look up cards').click();
+          assert(capture.sheet.closed);
+          assert.notEqual(session.active, capture); assert.equal(session.active.pending.length,0);
+          await session.selectAdd(); await flush(); assert.equal(session.active, add);
+          same(add.pending.map(row => [row.finish,row.quantity]), [['foil',1]]);
         """)
 
     def test_scan_captures_the_open_section_and_owns_child_sheets(self):

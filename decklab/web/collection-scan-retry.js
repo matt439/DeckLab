@@ -3,20 +3,25 @@
 
 /** Only the most recent physical presentation owns the camera's Undo button. Results may arrive later. */
 function colScanRememberCapture(ctx, source) {
-  ctx.lastCapture = {source, card: null, printing: null};
+  ctx.lastCapture = ctx.captures.get(source) || colScanAcceptCapture(ctx, source);
 }
 
 function colScanBindCapture(ctx, source, card, printing) {
+  const capture = ctx.captures?.get(source);
+  if (capture) {
+    if (capture.state === "discarded") return;
+    capture.state = card ? "counted" : "needs-check";
+  }
   if (ctx.nameOnly && source && card) {
     ctx.deckCaptures ||= new WeakMap();
     const captures = ctx.deckCaptures.get(card) || new Map();
     captures.set(source, printing || null);
     ctx.deckCaptures.set(card, captures);
-  } else if (source && card && ctx.audit?.mode === "section") {
-    ctx.storageCaptures ||= new WeakMap();
-    const sources = ctx.storageCaptures.get(card) || new Set();
+  } else if (source && card) {
+    ctx.printingCaptures ||= new WeakMap();
+    const sources = ctx.printingCaptures.get(card) || new Set();
     sources.add(source);
-    ctx.storageCaptures.set(card, sources);
+    ctx.printingCaptures.set(card, sources);
     printing = colScanCopyPrinting(card);
   }
   if (source && ctx.finishCapture?.source === source) {
@@ -33,13 +38,13 @@ function colScanBindCapture(ctx, source, card, printing) {
 
 function colScanUndoCardName(ctx, capture) {
   if (capture.card) return capture.card.name;
-  const entry = ctx.unsure.find(e => e.source === capture.source) || ctx.skippedEntries?.find(e => e.source === capture.source);
+  const entry = ctx.unsure.find(e => e.source === capture.source);
   return entry?.footer?.name || "";
 }
 
-function colScanDropUnresolved(ctx, entry, keepPhoto = false) {
+function colScanDropUnresolved(ctx, entry) {
   ctx.unsure.splice(ctx.unsure.indexOf(entry), 1);
-  if (!keepPhoto) colScanClearPhoto(ctx, entry);
+  colScanClearPhoto(ctx, entry);
   if (ctx.currentUnsure === entry) { ctx.currentUnsure = null; clear(ctx.result); }
   if (ctx.resolving === entry) {
     ctx.seq++; ctx.lookingUpName = false; ctx.resolving = null;
@@ -53,19 +58,14 @@ function colScanUndoCapture(ctx, capture) {
       ctx.picking || ctx.retryOpening || ctx.cameraReview?.panel) return false;
   const {source, card, printing} = capture;
   const waiting = ctx.unsure.find(e => e.source === source);
-  const skipped = ctx.skippedEntries?.find(e => e.source === source);
   const counted = card && ctx.pending.includes(card);
   const withdrawn = ctx.live?.withdraw?.(source);
-  if (!waiting && !skipped && !counted && !withdrawn) return false;
+  if (!waiting && !counted && !withdrawn) return false;
+  colScanDiscardCapture(ctx, source);
   ctx.live?.debug?.review(source, "undone", card, printing);
   ctx.firstLiveChecks?.delete(source);
   ctx.lastCapture = null;
   if (waiting) colScanDropUnresolved(ctx, waiting);
-  if (skipped) {
-    colScanClearPhoto(ctx, skipped);
-    ctx.skippedEntries.splice(ctx.skippedEntries.indexOf(skipped), 1);
-    ctx.skipped = ctx.skippedEntries.length;
-  }
   if (counted) {
     if (ctx.last === card) { ctx.last = null; clear(ctx.result); }
     takeScanCard(ctx, card, printing, source);
@@ -96,7 +96,9 @@ function colScanTrackCopy(ctx, card, printing, source, evidence, choices = []) {
   // The pending count groups by name. Remember the observation for each physical copy separately.
   ctx.retryCopies ||= new WeakMap();
   const copies = ctx.retryCopies.get(card) || [];
-  const entry = {card, printing, source: source || `Scan ${++ctx.nextPhoto}`, footer: {...evidence, name: card.name},
+  const capture = ctx.captures.get(source) || colScanAcceptCapture(ctx, source || `Scan ${ctx.nextPhoto + 1}`);
+  capture.state = "counted";
+  const entry = {id: capture.id, capture, card, printing, source: capture.source, footer: {...evidence, name: card.name},
     choices: choices.filter(p => p.set).slice(0, COL_SCAN_CHOICES).map(colScanProposal)};
   if (!source) colScanBindCapture(ctx, entry.source, card, printing);
   copies.push(entry);
@@ -134,7 +136,7 @@ function colScanCloseupLabel(entry) {
 }
 
 function colScanRetryControls(ctx, entry) {
-  if (!ctx.reads || !entry || (!ctx.audit && !ctx.live?.canReview)) return null;
+  if (!ctx.reads || !entry) return null;
   const button = (label, footer) => el("button", {type: "button", class: footer ? "btn btn-primary" : "btn",
     text: label, "aria-haspopup": ctx.live?.canReview ? null : "dialog", onclick: event => {
       if (!colScanControlHere(ctx, event.currentTarget, ctx.live?.active)) return;
@@ -158,6 +160,8 @@ function colScanReviewAction(ctx, entry) {
 
 function colScanReviewPrompt(ctx, entry) {
   if (entry.frameConflict) return entry.message;
+  if (entry.stampCheck && (entry.card || (!ctx.nameOnly && entry.footer?.name)))
+    return entry.card ? "The name is counted. " + entry.stampCheck : entry.footer.name + " · " + entry.stampCheck;
   if (entry.card) return entry.printing ? "The name is counted. Choose the finish if you want to record it."
     : "The name is counted. You can check this copy’s printing or continue scanning.";
   if (entry.needsFinish) {
@@ -232,7 +236,7 @@ function colScanUpdateTray(ctx, cards) {
   const button = ctx.trayButton;
   button.hidden = !ctx.live?.canReview;
   if (button.hidden) return;
-  const required = ctx.unsure.length + (ctx.skippedEntries?.length || 0);
+  const required = ctx.unsure.length;
   const queued = ctx.live.waiting?.(ctx.lastLiveSettled) || 0;
   const total = cards + required + queued;
   const optional = ctx.pending.reduce((n, card) => n + (ctx.retryCopies?.get(card)?.length || 0), 0);
@@ -251,10 +255,9 @@ function colScanUpdateTray(ctx, cards) {
   const review = ctx.cameraReview;
   if (review?.batchPanel) {
     review.summary.textContent = [detail, colScanFirstPassSummary(ctx)].filter(Boolean).join(". ");
-    review.finish.disabled = Boolean(ctx.busy || ctx.picking || ctx.unsure.length ||
-      (!ctx.audit && !cards && !queued));
+    review.finish.disabled = Boolean(ctx.busy || ctx.picking || (!ctx.audit && (required || (!cards && !queued))));
     for (const [entry, row] of review.checkRows) {
-      if (!colScanRetryExists(ctx, entry) && !ctx.skippedEntries?.includes(entry)) {
+      if (!colScanRetryExists(ctx, entry)) {
         row.remove();
         review.checkRows.delete(entry);
       }
@@ -268,29 +271,21 @@ function colScanDrawTray(ctx, review) {
   review.summary = el("p", {class: "sub", role: "status"});
   review.checkRows = new Map();
   const checks = el("ul", {class: "col-scan-list"});
-  const addCheck = (entry, skipped) => {
+  const addCheck = entry => {
     const label = colScanRetryLabel(entry);
     const action = el("button", {type: "button", class: "btn", text: `Check ${label}`, onclick: event => {
       if (ctx.cameraReview !== review || !colScanControlHere(ctx, event.currentTarget)) return;
-      if (skipped) {
-        const i = ctx.skippedEntries.indexOf(entry);
-        if (i < 0 || !colScanCanReopenCheck(ctx)) return;
-        ctx.unsure.push(...ctx.skippedEntries.splice(i, 1));
-        ctx.skipped = ctx.skippedEntries.length;
-      }
       if (!colScanRetryExists(ctx, entry)) return;
       colScanLeaveCameraReview(ctx, false);
       colScanOpenCameraReview(ctx, entry, true);
-    }, disabled: skipped && !colScanCanReopenCheck(ctx)});
-    const instruction = action.disabled ? "Resolve another check to reopen this photo."
-      : skipped ? "Kept for review" : colScanReviewAction(ctx, entry);
+    }});
+    const instruction = colScanReviewAction(ctx, entry);
     const row = el("li", {class: "col-scan-check"}, action, el("span", {class: "sub", text: instruction}));
     review.checkRows.set(entry, row);
     checks.append(row);
   };
-  ctx.unsure.forEach(entry => addCheck(entry, false));
-  ctx.skippedEntries?.forEach(entry => addCheck(entry, true));
-  ctx.pending.forEach(card => ctx.retryCopies?.get(card)?.forEach(entry => addCheck(entry, false)));
+  ctx.unsure.forEach(addCheck);
+  ctx.pending.forEach(card => ctx.retryCopies?.get(card)?.forEach(addCheck));
   const panel = review.batchPanel = review.panel = el("section", {class: "col-scan-batch-review",
     "aria-label": "Review scanned cards"}, heading, review.summary, checks);
   review.finish = el("button", {type: "button", class: "btn btn-primary",
@@ -332,6 +327,7 @@ function colScanPromptForCapture(ctx, source) {
   if (result) result.promptPending = true;
   // A read may finish while the collector is already choosing or reviewing something else.
   if (ctx.cameraReview || ctx.retryOpening || ctx.picking || ctx.cameraSession?.choosing ||
+      ctx.feedback?.latestToggle?.getAttribute("aria-expanded") === "true" ||
       ctx.live.element.classList.contains("col-scan-show-settings")) return;
   const entry = result || ctx.unsure.find(row => row.promptPending);
   if (entry) colScanOpenCameraReview(ctx, entry);
@@ -453,7 +449,6 @@ async function colScanOpenCameraReview(ctx, entry = null, fromBatch = false, ret
   const photo = colScanPhotoActions(ctx, entry, true);
   if (photo) actions.append(photo);
   if (entry.card) actions.append(colScanKeepCount(ctx, entry));
-  else if (ctx.audit) actions.append(colScanUnresolvedButton(ctx, entry, true));
   actions.append(backToBatch);
   drawScanFoot(ctx);
   heading.focus();
@@ -468,7 +463,9 @@ function colScanLeaveCameraReview(ctx, focus = true) {
     // Returning the camera can resume queued captures immediately. Release the
     // retained-photo read first so it cannot block or count one of those captures.
     if (ctx.captureRead?.previous === review.entry) {
-      ctx.captureRead.controller.abort();
+      const {controller, capture} = ctx.captureRead;
+      controller.abort();
+      if (capture.state === "reading") capture.state = "needs-check";
       ctx.captureRead = null;
       ctx.busy = false;
     }
@@ -513,7 +510,7 @@ function colScanPhotoActions(ctx, entry, focused = false) {
   const exclude = !focused && ctx.audit?.mode === "section";
   if (!exclude && !recognize && !setLookup) return photo;
   return el("div", {class: "col-scan-photo-actions"}, photo, recognize, setLookup,
-    exclude ? colScanUnresolvedButton(ctx, entry, false) : null);
+    exclude ? colScanDiscardButton(ctx, entry) : null);
 }
 
 /** Re-read the failed presentations in place, using the same bytes and capture identities. */
@@ -530,7 +527,7 @@ function colScanRecognizeButton(ctx, entries) {
         const current = () => colScanVisible(ctx) && ctx.cameraReview === review && ctx.unsure.includes(entry) &&
           ctx.reviewPhotos?.get(entry) === frame;
         if (!current() || ctx.busy || ctx.picking || ctx.grid?.running) break;
-        const result = await colScanRead(ctx, () => frame.photo, current, entry.source || `Photo ${entry.id}`, "", null, entry);
+        const result = await colScanRead(ctx, entry.capture, () => frame.photo, current, {previous: entry});
         if (result === "failed") break;
         if (review?.entry === entry && ctx.cameraReview === review) {
           const next = ctx.unsure.find(row => row.id === entry.id);
@@ -542,38 +539,55 @@ function colScanRecognizeButton(ctx, entries) {
   return button;
 }
 
-function colScanDismissUnresolved(ctx, entry, keep, control) {
+function colScanDefer(ctx, entry, control) {
   const review = ctx.cameraReview?.entry === entry;
-  if (!colScanControlHere(ctx, control, review && !keep) || !ctx.unsure.includes(entry)) return;
+  if ((!review && ctx.currentUnsure !== entry) || !ctx.unsure.includes(entry) || !colScanControlHere(ctx, control, review)) return;
+  ctx.live?.debug?.review(entry.source, "kept");
+  delete entry.promptPending;
+  if (review) {
+    colScanLeaveCameraReview(ctx);
+    return;
+  }
+  ctx.seq++; ctx.lookingUpName = false;
+  ctx.currentUnsure = ctx.resolving = null;
+  ctx.name.value = "";
+  clear(ctx.result);
+  colScanShowLiveRetry(ctx, null);
+  drawScanUnsure(ctx);
+  colScanSay(ctx, "info", `${entry.source || "Photo " + entry.id} is in Check these.`);
+  ctx.checks.focus();
+}
+
+function colScanDeferButton(ctx, entry) {
+  return el("button", {type: "button", class: "btn btn-quiet", text: "Check later", disabled: ctx.busy,
+    onclick: event => colScanDefer(ctx, entry, event.currentTarget)});
+}
+
+function colScanDiscardUnresolved(ctx, entry, control) {
+  const review = ctx.cameraReview?.entry === entry;
+  if (!colScanControlHere(ctx, control, review) || !ctx.unsure.includes(entry)) return;
   const focused = document.activeElement === control;
   const reference = entry.source || `photo ${entry.id}`;
-  ctx.live?.debug?.review(entry.source, keep ? "kept" : "discarded");
-  colScanDropUnresolved(ctx, entry, keep);
-  if (keep) {
-    (ctx.skippedEntries ||= []).push(entry);
-    ctx.skipped = ctx.skippedEntries.length;
-  } else {
-    ctx.firstLiveChecks?.delete(entry.source);
-    if (ctx.lastCapture?.source === entry.source) ctx.lastCapture = null;
-  }
+  ctx.live?.debug?.review(entry.source, "discarded");
+  if (entry.capture) entry.capture.state = "discarded";
+  colScanDropUnresolved(ctx, entry);
+  ctx.firstLiveChecks?.delete(entry.source);
+  if (ctx.lastCapture?.source === entry.source) ctx.lastCapture = null;
   const scope = ctx.audit?.mode === "section" ? "this section count" : ctx.audit ? "this count" : "this batch";
-  const message = keep ? `Kept ${reference} for review. Identify it before saving the audit.` : `Removed ${reference} from ${scope}.`;
+  const message = `Removed ${reference} from ${scope}.`;
   drawScanUnsure(ctx); drawScanFoot(ctx);
   colScanSay(ctx, "info", message);
   if (review) {
-    if (keep) ctx.feedback.result("skipped", reference, reference);
-    else ctx.feedback.removed(reference, message, false);
+    ctx.feedback.removed(reference, message, false);
     colScanLeaveCameraReview(ctx);
   } else if (focused) (ctx.unsure.length ? ctx.checks : ctx.name).focus();
 }
 
-function colScanUnresolvedButton(ctx, entry, revisit) {
+function colScanDiscardButton(ctx, entry) {
   const reference = entry.source || `photo ${entry.id}`;
-  const section = ctx.audit?.mode === "section";
-  const keep = Boolean(revisit && ctx.audit);
-  const text = keep ? "Keep for review" : revisit ? "Discard scan" : section ? "Exclude from this section" : "Empty or duplicate photo";
+  const text = ctx.audit?.mode === "section" ? "Exclude from this section" : ctx.audit?.mode === "deck" ? "Empty or duplicate photo" : "Discard scan";
   return el("button", {type: "button", class: "btn btn-quiet", disabled: ctx.busy,
-    text, "aria-label": `${text} · ${reference}`, onclick: event => colScanDismissUnresolved(ctx, entry, keep, event.currentTarget)});
+    text, "aria-label": `${text} · ${reference}`, onclick: event => colScanDiscardUnresolved(ctx, entry, event.currentTarget)});
 }
 
 function colScanKeepCount(ctx, entry) {
@@ -729,9 +743,14 @@ async function retryAuditPhoto(ctx, entry, footerOnly, review = null) {
       colScanSay(ctx, "warn", retryNote);
       return;
     }
+    const capture = entry.capture || ctx.captures.get(source);
+    if (!capture || capture.state === "discarded") return;
     ctx.picking = true;
-    const reading = () => ctx.captureRead === request && !request.controller.signal.aborted && current() && colScanVisible(ctx);
-    request = {current: reading, controller: new AbortController()};
+    const stateBefore = capture.state, attempt = ++capture.attempt;
+    capture.state = "reading";
+    const reading = () => ctx.captureRead === request && !request.controller.signal.aborted && current() && colScanVisible(ctx)
+      && capture.attempt === attempt && capture.state === "reading";
+    request = {current: reading, controller: new AbortController(), capture, attempt, stateBefore};
     ctx.captureRead = request;
     window.addEventListener("pagehide", interrupt);
     document.addEventListener("visibilitychange", visibility);
@@ -778,6 +797,7 @@ async function retryAuditPhoto(ctx, entry, footerOnly, review = null) {
     if (entry.card) {
       const card = entry.card, printing = assessment.sure ? assessment.suggestion?.printing : null;
       entry.footer = {...entry.footer, ...next};
+      entry.stampCheck = answer.stamp_check;
       if (answer.read?.finish_confirmed) entry.finishEdition = colScanFinishEdition(answer);
       entry.choices = colScanMergeChoices(answer.proposals, entry.choices || []).slice(0, COL_SCAN_CHOICES).map(colScanProposal);
       if (printing) {
@@ -815,6 +835,8 @@ async function retryAuditPhoto(ctx, entry, footerOnly, review = null) {
     borrowed?.resume();
     ctx.retryOpening = false;
     if (request) {
+      const {capture, attempt, stateBefore} = request;
+      if (capture.state === "reading" && capture.attempt === attempt) capture.state = stateBefore;
       window.removeEventListener("pagehide", interrupt);
       document.removeEventListener("visibilitychange", visibility);
       if (ctx.captureRead === request) ctx.captureRead = null;

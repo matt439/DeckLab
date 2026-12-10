@@ -44,6 +44,7 @@ Unknown condition stays blank: it's the
 person holding the card who says; language is the one printed on the card when it was read, else
 blank (never assumed English). The pending list offers each card's proposals as its printing
 choices, with the shared printing picker (GET /api/cards/printings) for its other printings.
+When stamped printings still share the observed footer, stamp_check describes the mark to inspect.
 For confirmed editions, optional footer_codes and footer_number give the printed forms when
 they differ from the catalogue ID. A retry can compare a previous observation to those forms.
 Counting for an audit uses the deck or section's snapshot. Scanning new copies stages a separate
@@ -301,9 +302,9 @@ def _proposals(found, space, *, count_owned=True):
             codes, number = scan_set_model.footer_identity((p["set"], p["collector_number"]), registry)
             number = re.sub(r"^0+(?=\d)", "", number.lower())
             if codes != (p["set"],):
-                row["footer_codes"] = list(codes)
+                row.setdefault("footer_codes", list(codes))
             if number != p["collector_number"]:
-                row["footer_number"] = number
+                row.setdefault("footer_number", number)
         if space is not None:
             key = (p["set"], p["collector_number"], p["finish"])
             row["img_small"] = image_url(p["set"], p["collector_number"], "small") if printing.get("image_small") else None
@@ -346,6 +347,7 @@ def recognize_capture(primary, alternate=None, footer=None):
                 scan_trace.read("frame-result", lines, answer)
         else:
             lines, answer = _read_frame(photo, ext)
+        answer = scan_capture_printing.check_stamped_finish(answer)
         frame = alternate[0] if alternate and answer.get("selected_frame") == "alternate" else photo
         manual = _unmarked_review(answer, frame) if not footer else {}
     except scan.OcrUnavailable as e:
@@ -358,7 +360,7 @@ def recognize_capture(primary, alternate=None, footer=None):
                      **({"finish_confirmed": True} if scan_burst.confirmed_finish(answer) else {}),
                      "name_exact": read.get("name_exact") is True},
             "proposals": answer["proposals"], **manual,
-            **{k: answer[k] for k in ("visual", "selected_frame", "frame_conflict", "agreed_name") if k in answer},
+            **{k: answer[k] for k in ("visual", "selected_frame", "frame_conflict", "agreed_name", "stamp_check") if k in answer},
             "message": answer["message"], "unread": False}
 
 

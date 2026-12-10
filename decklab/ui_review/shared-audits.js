@@ -14,6 +14,13 @@ const SCAN = '/api/collection/scan';
 const dialog = page => page.locator('dialog[open]').last();
 const button = (root, name) => root.getByRole('button', {name, exact: true});
 
+async function finishAuditWithHandCounts(scan) {
+  for (const entry of await scan.getByRole('textbox', {name: /^Counted for/}).all()) {
+    if (!(await entry.inputValue())) await entry.fill('0');
+  }
+  await button(scan, 'Finish audit').click();
+}
+
 async function latestActions(camera, expanded = true) {
   const toggle = camera.locator('.col-scan-latest-toggle');
   if (await toggle.getAttribute('aria-expanded') !== String(expanded)) await toggle.click();
@@ -505,15 +512,17 @@ async function checkHandsFreeReview(review, page, scan, profile) {
       await button(camera, 'Stop camera').click();
     } else {
       await reviewFirstCopy();
-      await button(reviewCard, 'Keep for review · Live card 1').click();
+      await button(scan, 'Check later and continue scanning').click();
       await reviewCard.waitFor({state: 'hidden'});
-      await resumeResolvedBatch();
-      assert.equal(await tally.innerText(), '3 counted · 1 to check (1 kept for review)');
+      assert.equal(await tally.innerText(), '3 counted · 1 to check');
       await checkInView(trayButton);
       await checkInView(captureNext);
       await saveAuditImage(page, path.join(review.out, 'hands-free-storage-skipped-' + width));
       await button(camera, 'Stop camera').click();
       await scan.locator('.col-scan-counts').waitFor();
+      await finishAuditWithHandCounts(scan);
+      await scan.getByText(/Provisional count.*1 unresolved photo/).waitFor();
+      assert.equal(await button(scan, 'Save audit').count(), 0);
       await button(scan, 'Review unidentified photos').click();
       await button(camera, 'Start live camera').click();
       assert.equal(await tally.innerText(), '3 counted · 1 to check');
@@ -703,12 +712,7 @@ async function checkStorageScanCorrections(review, page, scan) {
   const undo = camera.getByRole('button', {name: /^Undo #/i});
   const outcome = camera.locator('.col-scan-outcome[data-state="added"]');
   const countOf = name => scan.getByRole('spinbutton', {name: 'Copies of ' + name, exact: true});
-  const finish = async () => {
-    for (const entry of await scan.getByRole('textbox', {name: /^Counted for/}).all()) {
-      if (!(await entry.inputValue())) await entry.fill('0');
-    }
-    await button(scan, 'Finish audit').click();
-  };
+  const finish = () => finishAuditWithHandCounts(scan);
   const posts = [];
   const observe = r => {
     const pathname = new URL(r.url()).pathname;
@@ -784,11 +788,10 @@ async function checkStorageScanCorrections(review, page, scan) {
         });
       };
       const evidence = await thumbnail();
-      await button(skipped, 'Keep for review · Live card 7').click();
       await finish();
       await reviewSkipped.click();
       await checkInView(exclude);
-      assert.equal(await thumbnail(), evidence, 'Skipped review must restore the captured image for this copy');
+      assert.equal(await thumbnail(), evidence, 'Reviewing provisional differences preserves the image for this copy');
       await saveAuditImage(page, path.join(review.out, 'review-skipped-' + width));
     }
     if (width === 393) await tapInView(page, exclude);
@@ -1114,6 +1117,10 @@ async function checkStorageScanFinishes(review, page, scan) {
     assert.equal(await camera.locator('.col-scan-tally').innerText(), '2 counted · 0 to check');
     await saveAuditImage(page, path.join(review.out, 'finish-corrected-live-' + width));
     await page.evaluate(() => window.releaseScannerResponse());
+    await camera.getByRole('button', {name:/^Review 3 scanned cards\. 3 counted · 0 to check/}).waitFor();
+    await checkInView(sourceLabel);
+    assert.match(await plus.getAttribute('aria-label'), /Foil.*Live card 2/i);
+    await latestActions(camera, false);
     await outcome.and(camera.locator('[data-state="added"][data-source="Live card 3"]')).filter({hasText: 'Non-foil'}).waitFor();
     assert.equal(await camera.locator('.col-scan-tally').innerText(), '3 counted · 0 to check');
     await latestActions(camera);

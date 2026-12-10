@@ -365,7 +365,8 @@ class BoxCheckApiTests(BoxCheckCase):
                 self.offer()
             self.assertEqual(caught.exception.status, 403)
             page = box_check.box_view("casual/a")
-            self.assertEqual(set(page), {"decks", "selections"})
+            self.assertEqual(set(page), {"decks", "selections", "today"})
+            self.assertEqual(page["today"], WHEN)
             box, = page["decks"]
             self.assertEqual(box["id"], "casual/a")
             self.assertTrue(box["box_check"]["editable"])
