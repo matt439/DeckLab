@@ -35,7 +35,7 @@ function colScanDebugRecognition(answer) {
     read: read && {name: read.name, name_exact: read.name_exact, sets: read.sets, numbers: read.numbers,
       language: read.language, language_conflict: read.language_conflict, foil: read.foil,
       nonfoil: read.nonfoil, finish_confirmed: read.finish_confirmed, foil_conflict: read.foil_conflict},
-    selected_frame: answer?.selected_frame, frame_conflict: answer?.frame_conflict,
+    selected_frame: answer?.selected_frame, frame_conflict: answer?.frame_conflict, stamp_check: answer?.stamp_check,
     agreed_name: answer?.agreed_name, visual: visual && {names: visual.names, corners: visual.corners, confidence: visual.confidence},
     symbol_state: answer?.symbol_state,
     proposal_count: answer?.proposals?.length, proposals: printings(answer?.proposals),

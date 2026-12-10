@@ -55,7 +55,7 @@ function colScanReadFeedback(ctx, answer, result, source) {
     const missing = [];
     if (!read?.sets?.length) missing.push("set code");
     if (!read?.numbers?.length) missing.push("collector number");
-    checks.push(missing.length ? "Unread " + missing.join(" and ") + "." : "Confirm the printing.");
+    checks.push(answer.stamp_check || (missing.length ? "Unread " + missing.join(" and ") + "." : "Confirm the printing."));
   } else if (!printing.finish) checks.push("Choose the finish.");
   if (!checks.length) return {status: "review", label: label(name, ctx.currentUnsure?.message || "Check this card.")};
   return {status: "partial", label: label(counted ? "Counted " + name : name, details, checks.join(" "))};

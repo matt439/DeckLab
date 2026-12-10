@@ -117,13 +117,13 @@ class FooterEvidenceTests(unittest.TestCase):
             # Tesseract can read the set and language separately or as one word.
             positions = [("TST", 40, 70, 76, 28), ("+EN", 126, 70, 66, 28)]
             joined = [("TST-EN", 40, 70, 152, 28)]
-            for mark in ("dot", "low dot", "minus", "plus", "ring", "missing", "star", "blurred star"):
+            for mark in ("dot", "faint dot", "low dot", "minus", "plus", "ring", "missing", "star", "blurred star"):
                 image = Image.new("L", (300, 170), "white")
                 draw = ImageDraw.Draw(image)
                 font = ImageFont.load_default(size=39)
                 for x, ch in zip((40, 68, 96, 140, 168), "TSTEN"):
                     draw.text((x, 70), ch, font=font, fill=25, anchor="lt")
-                if mark in ("dot", "low dot", "ring"):
+                if mark in ("dot", "faint dot", "low dot", "ring"):
                     y = 84 if mark != "low dot" else 95
                     draw.ellipse((124, y - 5, 134, y + 5), outline=25, fill=None if mark == "ring" else 25)
                 if mark in ("minus", "plus"):
@@ -136,16 +136,18 @@ class FooterEvidenceTests(unittest.TestCase):
                     draw.polygon(points, fill=25)
                     if mark == "blurred star":
                         image = image.filter(ImageFilter.GaussianBlur(2))
+                if mark == "faint dot":
+                    image = image.point(lambda value: 115 + value * .5)
                 image.save(path)
                 for boxes in (positions, joined):
                     with self.subTest(mark=mark, boxes=boxes):
-                        self.assertEqual(footer._centered_dot(path, boxes, "TST", "en"), mark == "dot")
+                        self.assertEqual(footer._centered_dot(path, boxes, "TST", "en"), mark in ("dot", "faint dot"))
                         self.assertFalse(footer._centered_dot(path, boxes, "TST", "de"))
 
     def test_shape_on_one_view_is_only_an_observation_and_can_dispute_an_ocr_star(self):
         positions = [("TST", 40, 70, 76, 28), ("EN", 140, 70, 53, 28)]
-        for separator, expected in (("+", {"nonfoil": True, "finish_mark_near_number": True}),
-                                    ("*", {"foil_conflict": True}), ("detached", {})):
+        dot = {"nonfoil": True, "pixel_dot": True, "finish_mark_near_number": True}
+        for separator, expected in (("+", dot), ("*", dot), ("★", {"foil_conflict": True}), ("detached", {})):
             def ocr(path, **kwargs):
                 kwargs["positions"].extend(positions)
                 if separator == "detached":
@@ -156,6 +158,25 @@ class FooterEvidenceTests(unittest.TestCase):
                     patch.object(footer, "_write_panel", return_value=True), patch.object(footer, "_centered_dot", return_value=True):
                 result = footer.evidence(b"photo", [{"set": "tst"}], CORNERS, registry={}, include_marks=True)
                 self.assertEqual(result, {"set": "tst", "number": "227", "language": "en", **expected})
+
+    def test_dot_survives_a_corrected_code_but_cannot_erase_a_literal_star(self):
+        positions = [("FON", 40, 70, 76, 28), ("EN", 140, 70, 53, 28)]
+        for original, corrected, conflict in (("+", "-", False), ("*", "-", False),
+                                               ("★", "-", True), ("☆", "-", True), ("+", "★", True)):
+            def ocr(path, **kwargs):
+                if kwargs.get("single_line"):
+                    return [f"FDN {corrected} EN"]
+                kwargs["positions"].extend(positions)
+                return ["R 0227", f"FON {original} EN"]
+
+            with self.subTest(original=original, corrected=corrected), \
+                    patch.object(footer, "_lines", side_effect=ocr), patch.object(footer, "_code_line", return_value=True), \
+                    patch.object(footer, "_write_panel", return_value=True), patch.object(footer, "_centered_dot", return_value=True), \
+                    patch.object(scan.cards, "has_set", return_value=False):
+                result = footer.evidence(b"photo", [{"set": "fdn"}], CORNERS, registry={}, include_marks=True)
+                self.assertEqual(result["set"], "fdn")
+                self.assertEqual(bool(result.get("foil_conflict")), conflict)
+                self.assertEqual(bool(result.get("nonfoil")), not conflict)
 
     def test_disputed_language_and_finish_keep_agreed_printing_fields(self):
         candidates = [{"set": "dsc"}]

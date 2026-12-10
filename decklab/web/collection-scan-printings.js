@@ -770,6 +770,7 @@ function colScanSelect(ctx, instead, choices, unsure, source) {
         const evidence = unsure.footer?.name === selected.name ? unsure.footer : null;
         const retry = colScanTrackCopy(ctx, selected, p.printingSuggestion, captureSource, evidence);
         if (retry && evidence && unsure.finishEdition) retry.finishEdition = unsure.finishEdition;
+        if (retry && evidence && unsure.stampCheck) retry.stampCheck = unsure.stampCheck;
         if (retry && unsure.unmarkedChoices) {
           retry.unmarkedChoices = unsure.unmarkedChoices;
           retry.symbolState = unsure.symbolState;

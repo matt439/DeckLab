@@ -616,6 +616,7 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null,
   const agreedName = answer.frame_conflict && printings.some(p => (p.canonical_name || p.name) === answer.agreed_name) && answer.agreed_name;
   const makeEntry = message => ({id: capture.id, capture, source, message,
     ...(answer.frame_conflict ? {frameConflict: true, agreedName} : {}),
+    ...(answer.stamp_check ? {stampCheck: answer.stamp_check} : {}),
     ...(answer.unread ? {readFailed: true} : {}), stackFinish, footer, needsFinish, proposals,
     foil: marked === "foil", ...(marked === "nonfoil" ? {nonfoil: true} : {}),
     ...(marked && answer.read.finish_confirmed === true ? {finish_confirmed: true, finishEdition: colScanFinishEdition(answer)} : {}),
@@ -674,6 +675,7 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null,
   if (ctx.nameOnly && sure) {
     const retry = colScanTrackCopy(ctx, ctx.last, suggestion?.printing, source, footer, printings);
     if (retry) Object.assign(retry, unmarked);
+    if (retry && answer.stamp_check) retry.stampCheck = answer.stamp_check;
     if (retry && answer.read?.finish_confirmed) retry.finishEdition = colScanFinishEdition(answer);
     if (retry && answer.read?.foil_conflict) retry.foil_conflict = true;
     colScanHoldPhoto(ctx, retry, photo, answer.visual?.corners, previous);

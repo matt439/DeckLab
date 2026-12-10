@@ -160,6 +160,8 @@ function colScanReviewAction(ctx, entry) {
 
 function colScanReviewPrompt(ctx, entry) {
   if (entry.frameConflict) return entry.message;
+  if (entry.stampCheck && (entry.card || (!ctx.nameOnly && entry.footer?.name)))
+    return entry.card ? "The name is counted. " + entry.stampCheck : entry.footer.name + " · " + entry.stampCheck;
   if (entry.card) return entry.printing ? "The name is counted. Choose the finish if you want to record it."
     : "The name is counted. You can check this copy’s printing or continue scanning.";
   if (entry.needsFinish) {
@@ -795,6 +797,7 @@ async function retryAuditPhoto(ctx, entry, footerOnly, review = null) {
     if (entry.card) {
       const card = entry.card, printing = assessment.sure ? assessment.suggestion?.printing : null;
       entry.footer = {...entry.footer, ...next};
+      entry.stampCheck = answer.stamp_check;
       if (answer.read?.finish_confirmed) entry.finishEdition = colScanFinishEdition(answer);
       entry.choices = colScanMergeChoices(answer.proposals, entry.choices || []).slice(0, COL_SCAN_CHOICES).map(colScanProposal);
       if (printing) {

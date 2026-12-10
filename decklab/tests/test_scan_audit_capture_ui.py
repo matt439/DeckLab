@@ -609,6 +609,30 @@ class AuditCaptureTests(unittest.TestCase):
           assert.equal(drawScanResult(intake, {read,proposals:[exact]}), 'added');
         """)
 
+    def test_shared_footer_prompt_explains_the_stamp_on_the_copy_under_review(self):
+        self.run_js("""
+          const name = 'Llanowar Elves', stamp = 'Look for the prerelease stamp on the card.';
+          const read = {name, name_exact:true, sets:['FDN'], numbers:['227']};
+          const base = proposal(name,'fdn','227','name and number',{finishes:['nonfoil','foil']});
+          const promo = proposal(name,'pfdn','227s','name and number',{finishes:['foil']});
+          const answer = {ok:true,space:'home',read,proposals:[base,promo],stamp_check:stamp};
+          for (const mode of ['section','deck']) {
+            navigator.mediaDevices.getUserMedia = async () => trackFixture().stream;
+            const ctx = openAuditScan({...target,mode,scan:{available:true}});
+            apiWrite = async () => answer;
+            await start(ctx); await frames(card,12);
+            const needed = mode === 'section';
+            assert.equal(ctx.unsure.length, Number(needed), mode + ' required reviews');
+            assert.equal(ctx.pending.length, Number(!needed), mode + ' counted cards');
+            assert(ctx.feedback.outcome.textContent.includes(stamp));
+            if (!needed) {
+              ctx.live.element.querySelector('.col-scan-live-review').click(); await flush();
+            }
+            assert(ctx.cameraReview.panel.textContent.includes(stamp));
+            ctx.sheet.close();
+          }
+        """)
+
     def test_partial_footer_and_confirmed_reference_settle_the_printing_across_scan_modes(self):
         self.run_js("""
           const name = 'Llanowar Elves', how = 'collector detail and reference';

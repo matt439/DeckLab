@@ -214,6 +214,8 @@ def _printing_entry(obj):
         "name": obj["name"],
         "oracle_id": _oracle_id(obj),
         "finishes": obj.get("finishes", []),
+        **({"datestamped_prerelease": True} if obj.get("promo") and
+           {"datestamped", "prerelease"}.issubset(obj.get("promo_types") or ()) else {}),
         "lang": obj.get("lang"),
         "games": obj.get("games", []),
         "digital": obj.get("digital", False),

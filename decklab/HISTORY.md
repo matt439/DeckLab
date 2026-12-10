@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Read collector numbers and finish marks on handheld scans (2026-12-10)
+
+The scanner can recover a collector number from a foil card when the first crop misses the footer. When two frames read the same artwork and number, a one-letter error in the set code can be resolved against a unique printing. The scanner also checks the printed finish mark against the catalogue when a regular printing and its date-stamped prerelease promo share a footer. When both editions still fit, the camera tells the collector which stamp to inspect. [Storage scanning guide](README.md#scan-to-audit-a-deck-or-storage-section) · [Replay measurements](design/scanning-spike.md#compare-cards-per-hour)
+
 ## Resume scanner drafts and correct individual copies (2026-12-10)
 
 Reopening a deck section from the box review brings back its count. Reducing a count that contains different editions lets you choose the copies to remove and carries the surviving printings into the review. Each photo keeps its original reference through recognition, checking and retakes. A printing comparison can finish while its target is parked. Closing a scanner with several unsaved drafts names the targets, and you can discard just the current batch.

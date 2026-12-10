@@ -55,15 +55,19 @@ def complete(answer):
     return len((cards.printing(*key) or {}).get("finishes", ())) == 1
 
 
-def _matches_observed_footer(answer):
-    """Bind a physical finish observation to one complete literal printing identity."""
+def _matches_observed_footer(answer, *, allow_stamped=False):
+    """Bind a mark to a literal footer; two views may still share stamped alternatives."""
     read = answer["read"]
     editions = _editions(answer)
-    if (len(editions) != 1 or len(read["sets"]) != 1 or len(read["numbers"]) != 1 or
+    if (len(read["sets"]) != 1 or len(read["numbers"]) != 1 or
             not read.get("language") or read.get("language_conflict") or answer.get("collector_conflict")):
         return False
-    key, = editions
     code, number = read["sets"][0].lower(), read["numbers"][0]
+    if (allow_stamped or len(editions) == 1) and answer.get("stamp_source") == (code, number):
+        return True
+    if len(editions) != 1:
+        return False
+    key, = editions
     return key == (code, number) or scan_printing_review._matches_footer(
         key, {"set": code, "number": number}, scan_set_model.catalogue())
 
@@ -89,23 +93,38 @@ def _quality(result):
 
 
 def _literal_frame(primary, alternate):
-    """Resolve a one-letter disagreement when title and number independently identify one printing."""
-    reads = [result[1]["read"] for result in (primary, alternate)]
-    if any(not r["name_exact"] or len(r["sets"]) != 1 or len(r["numbers"]) != 1 for r in reads):
+    """Resolve a one-letter set typo when both frames independently identify the card and number."""
+    observations = (primary[1], alternate[1])
+    reads = [answer["read"] for answer in observations]
+    if any(len(r["sets"]) != 1 or len(r["numbers"]) != 1 for r in reads):
         return None
-    if any(reads[0][field] != reads[1][field] for field in ("name", "numbers", "foil", "language")):
+    if any(reads[0][field] != reads[1][field] for field in ("numbers", "foil", "language")):
         return None
     codes = [r["sets"][0].lower() for r in reads]
     if len(codes[0]) != len(codes[1]) or sum(a != b for a, b in zip(*codes)) != 1:
         return None
-    name, number = reads[0]["name"], reads[0]["numbers"][0]
-    if any(_names(answer) != {name} for _, answer in (primary, alternate)):
+    names = _names(observations[0])
+    if len(names) != 1 or names != _names(observations[1]):
         return None
+    name, = names
+    for answer, read in zip(observations, reads):
+        if answer.get("collector_conflict") or read.get("language_conflict") or read.get("foil_conflict"):
+            return None
+        if read["name_exact"]:
+            continue
+        # Artwork can stand in for an unread title. Require a strong, unopposed
+        # name and its independently numbered printing in this very frame.
+        visual = answer.get("visual", {})
+        if (read["name"] not in (None, name) or visual.get("confidence") != "strong" or
+                visual.get("names") != [name] or len(answer["proposals"]) != 1 or
+                answer["proposals"][0]["how"] != "art and number"):
+            return None
+    number = reads[0]["numbers"][0]
     for frame, other in ((primary, alternate), (alternate, primary)):
         answer, rival = frame[1], other[1]
         code, unknown = answer["read"]["sets"][0].lower(), rival["read"]["sets"][0].lower()
         choices = answer["proposals"]
-        if len(choices) != 1 or choices[0]["how"] != "name and number":
+        if len(choices) != 1 or choices[0]["how"] not in ("name and number", "art and number"):
             continue
         key = code, number
         if (choices[0]["set"], choices[0]["collector_number"]) != key:
@@ -247,7 +266,7 @@ def choose(primary, alternate):
         # Both observations need the mark beside their collector details.
         # Tesseract can read a dot as an ASCII asterisk on two distinct photos.
         repeated_mark = (marks["foil"] or marks["nonfoil"]) and all(r.get("finish_mark_near_number") for r in reads)
-        if (compatible and repeated_mark and all(_matches_observed_footer(a) for a in (primary[1], alternate[1]))
+        if (compatible and repeated_mark and all(_matches_observed_footer(a, allow_stamped=True) for a in (primary[1], alternate[1]))
                 and _editions(primary[1]) == _editions(alternate[1])
                 and reads[0]["language"] == reads[1]["language"]):
             marks["finish_confirmed"] = True

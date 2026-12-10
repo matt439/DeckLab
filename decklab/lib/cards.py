@@ -371,8 +371,9 @@ def _update_index(force, downloaded, log):
     meta = _read_json(BULK_META_FILE, {})
     bulk_dates = {kind: meta.get(kind, {}).get("updated_at", "unknown") for kind in BULK_TYPES}
     # Older indexes remain readable. Refresh cached printing details once so the
-    # scanner has face illustrations and can distinguish language-specific marks.
-    stamp = {"version": INDEX_VERSION, "illustration_ids": True, "printing_languages": True, **bulk_dates}
+    # scanner has face illustrations, printing languages and verified promo treatments.
+    stamp = {"version": INDEX_VERSION, "illustration_ids": True, "printing_languages": True,
+             "datestamped_prereleases": True, **bulk_dates}
     if not force and not downloaded and INDEX_FILE.exists() and meta.get("index") == stamp:
         try:
             _get()          # an index that's damaged on disk is rebuilt, not kept

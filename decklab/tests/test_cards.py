@@ -806,7 +806,7 @@ class TestUpdateOffline(unittest.TestCase):
     def test_an_existing_index_gains_scanner_printing_fields_on_the_next_update(self):
         cards.update(log=lambda *_: None)
         path = self.tmp / "bulk.json"
-        for field in ("illustration_ids", "printing_languages"):
+        for field in ("illustration_ids", "printing_languages", "datestamped_prereleases"):
             with self.subTest(field=field):
                 meta = cards._read_json(path, {})
                 del meta["index"][field]
@@ -814,6 +814,9 @@ class TestUpdateOffline(unittest.TestCase):
                 self.assertTrue(cards.update(log=lambda *_: None))
                 self.assertFalse(cards.update(log=lambda *_: None))
         self.assertEqual(card_index._printing_entry({"name": "Forest", "lang": "zhs"})["lang"], "zhs")
+        for tags, stamped in ((["prerelease", "datestamped"], True), (["promopack"], False), (["prerelease"], False)):
+            promo = card_index._printing_entry({"name": "Forest", "promo": True, "promo_types": tags})
+            self.assertEqual(bool(promo.get("datestamped_prerelease")), stamped)
         p = card_index._printing_entry({"name": "Front // Back", "card_faces": [
             {"illustration_id": "front-art", "image_uris": {"normal": "front.jpg"}},
             {"illustration_id": "back-art", "image_uris": {"normal": "back.jpg"}}]})
