@@ -472,6 +472,45 @@ const COL_SCAN_CAMERA_HINTS = {
   blur: "Steady the phone. If the text stays blurry, move back a little.",
 };
 
+/** These outlines are in sensor coordinates, like the tracked card rim. Each fresh
+ * measurement replaces the last. The shutter and selected stills never depend on them. */
+function colScanGlareOverlay() {
+  const labels = {title: "card name", symbol: "set symbol area", collector: "collector text"};
+  const fields = Object.keys(labels).map(field => {
+    const edge = svgEl("polygon", {"vector-effect": "non-scaling-stroke"});
+    const mark = svgEl("polygon", {"vector-effect": "non-scaling-stroke"});
+    return {field, edge, mark, seen: false, group: svgEl("g", {"data-field": field, hidden: true}, edge, mark)};
+  });
+  const element = svgEl("svg", {class: "col-scan-glare-overlay", viewBox: "0 0 1000 1000",
+    preserveAspectRatio: "none", "aria-hidden": "true", hidden: true}, fields.map(f => f.group));
+  let words = "";
+  function observe(regions = []) {
+    const shown = [];
+    for (const f of fields) {
+      const region = regions.find(r => r.field === f.field);
+      if (region && f.seen) {
+        const points = region.corners.map(([x, y]) => Math.round(x*1000) + "," + Math.round(y*1000)).join(" ");
+        f.edge.setAttribute("points", points);
+        f.mark.setAttribute("points", points);
+        f.group.removeAttribute("hidden");
+        shown.push(labels[f.field]);
+      } else if (f.seen) {
+        f.group.setAttribute("hidden", "");
+        f.edge.removeAttribute("points");
+        f.mark.removeAttribute("points");
+      }
+      f.seen = Boolean(region);
+    }
+    if (shown.length) element.removeAttribute("hidden");
+    else if (words) element.setAttribute("hidden", "");
+    if (shown.length > 1 && shown[0] === "card name") shown[0] = "name";
+    const last = shown.pop();
+    const area = shown.length ? shown.join(", ") + " and " + last : last;
+    words = area ? "Glare over the " + area + ". Tilt the card slightly." : "";
+  }
+  return {element, observe, clear: () => observe(), get words() { return words; }};
+}
+
 function colScanFrameHint(session, state, frame, corners) {
   if (state === "steady")
     return COL_SCAN_CAMERA_HINTS[session.textIssue] || "Rest the card on a table and steady the phone.";
@@ -510,17 +549,23 @@ function colScanObserveHint(session, words, now, textIssue) {
 
 /** A manual whole-card retry has a shutter throughout. Use the same frame
  * checks to help the collector decide when to tap it. */
-function colScanObserveRetryHint(view, video, guide, outline, now) {
+function colScanObserveRetryHint(view, video, guide, outline, now, glare) {
+  const inGuide = outline?.guideCorners && colLiveInGuide(outline.guideCorners);
+  if (!inGuide) glare.clear();
   if (view.hintSampleAt != null && now - view.hintSampleAt < 180) return;
   view.hintSampleAt = now;
   let words = null, issue;
   if (outline?.guideCorners) {
-    if (!colLiveInGuide(outline.guideCorners)) {
+    if (!inGuide) {
       words = colScanFrameHint(view, "align", null, outline.guideCorners);
     } else {
       const crop = colOutlineStillCrop(video, guide, outline.quad);
       view.qualityCanvas ||= document.createElement("canvas");
-      issue = colLiveTextQuality(view.qualityCanvas, video, crop, [], outline.quad).issue;
+      try {
+        const quality = colLiveTextQuality(view.qualityCanvas, video, crop, [], outline.quad);
+        glare.observe(quality.glareRegions);
+        issue = quality.issue;
+      } catch (_) { glare.clear(); } // A failed preview measurement still leaves the manual shutter available.
       words = COL_SCAN_CAMERA_HINTS[issue] || null;
     }
   }

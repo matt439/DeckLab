@@ -57,6 +57,13 @@
 .col-scan-main-camera .col-scan-live-guide[data-state="captured"] + .col-scan-detected-outline {
   stroke: var(--camera-mark); stroke-width: 3; stroke-dasharray: none;
 }
+.col-scan-glare-overlay {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+  fill: none; stroke-linejoin: round;
+}
+.col-scan-glare-overlay polygon:first-child { stroke: var(--camera-base); stroke-width: 4px; }
+.col-scan-glare-overlay polygon:last-child { stroke: var(--camera-attention); stroke-width: 2.5px; stroke-dasharray: 7 3; }
+.col-scan-glare-overlay[hidden], .col-scan-glare-overlay g[hidden] { display: none; }
 .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-controls {
   display: grid; grid-area: tools; grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap);
   align-items: start; gap: var(--s-2); justify-items: center; margin: 0;

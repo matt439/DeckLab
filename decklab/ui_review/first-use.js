@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const {run} = require('./common.js');
 const {checkHandsFreeReview} = require('./shared-audits.js');
 const {installSyntheticCamera} = require('./shared-audit-camera.js');
+const {verifyScannerGlare} = require('./scanner-glare.js');
 
 async function post(page, endpoint, action) {
   const [response] = await Promise.all([
@@ -388,7 +389,9 @@ async function qualifyIntake(review) {
   const operations = [['scan-save', 'matt', verifyScannedImport], ['file-save', 'user2', verifyFileImport]];
   if (review.browser.browserType().name() === 'chromium')
     operations.unshift(['scan-decisions', 'matt', verifyLiveDecisions], ['scan-tilt', 'matt', verifyTiltedIntake],
-      ['scan-live', 'matt', verifyLiveIntake]);
+      ['scan-live', 'matt', verifyLiveIntake],
+      ['glare-upright', 'matt', (r, c, p) => verifyScannerGlare(r, c, p, true)],
+      ['glare-sideways', 'matt', (r, c, p) => verifyScannerGlare(r, c, p, false)]);
   for (const [mode, profile, operation] of operations) {
     const spec = {mode, width:mode === 'scan-decisions' ? 320 : 393, height:mode === 'scan-decisions' ? 568 : 900,
       coarse:true, theme:'light'};

@@ -477,7 +477,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   const outline = svgEl("svg", {class: "col-scan-detected-outline", viewBox: "0 0 1000 1000",
     preserveAspectRatio: "none", "aria-hidden": "true", hidden: true}, polygon);
   const snap = el("span", {class: "col-scan-live-snap", hidden: true, "aria-hidden": "true", text: "✓"});
-  const preview = el("div", {class: "col-scan-live-frame", hidden: true}, video, guide, outline, snap);
+  const glare = colScanGlareOverlay();
+  const preview = el("div", {class: "col-scan-live-frame", hidden: true}, video, guide, outline, glare.element, snap);
   const placement = el("p", {class: "sub", hidden: true});
   const status = el("p", {class: "col-scan-live-status", role: "status", "aria-atomic": "true"});
   const previewSlot = el("div", {class: "col-scan-camera-preview"}, preview);
@@ -553,6 +554,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     : !devices?.getUserMedia ? "Live camera is unavailable in this browser. You can still take a photo." : "";
 
   function clearOutline(session) {
+    glare.clear();
     session.outline?.interrupt();
     outline.setAttribute("hidden", "");
     polygon.removeAttribute("points");
@@ -822,6 +824,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   }
 
   function capture(session, method) {
+    glare.clear();
     // toBlob snapshots this call's pixels before the still canvas is reused for the next card.
     const label = retry ? (footer ? "Collector close-up" : "Card retry") : "Live card " + (++presentation);
     if (debug?.active) debug.capture(label, {method, videoWidth: video.videoWidth, videoHeight: video.videoHeight,
@@ -868,6 +871,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     camera.disabled = session.reading;
     if (!back.hidden) return;
     if (feedback.latestToggle?.getAttribute("aria-expanded") === "true") {
+      glare.clear();
       guide.dataset.state = "paused";
       say("Scanning paused. Close the card controls to continue.", "paused");
       return;
@@ -906,7 +910,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       }
       const wait = captureWait(session);
       shutter.disabled = Boolean(wait) || now - session.lastCapture < 350;
-      let frame, outlineRead = false, observation;
+      let frame, outlineRead = false, observation, glareRegions;
       function observeGuide() {
         if (!outlineRead) { observation = trackOutline(session, crop, now, wait); outlineRead = true; }
         return observation?.guideCorners;
@@ -925,8 +929,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
             return [(crop.x + (crop.sideways ? v : u) * crop.width) / video.videoWidth,
               (crop.y + (crop.sideways ? 1-u : v) * crop.height) / video.videoHeight];
           });
-          colLiveConsiderFrame(session, video, crop, frame, quad);
-          session.textIssue = session.best.issue;
+          glareRegions = colLiveConsiderFrame(session, video, crop, frame, quad)?.glareRegions;
+          session.textIssue = session.best.issue || (session.best.glareRegions?.length ? "glare" : "");
           return session.textIssue;
         });
         session.debugInterrupted = false;
@@ -964,12 +968,14 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       }
       if (fresh) {
         observeGuide();
+        if (session.detector) glare.observe(session.detectionState === "steady" ? glareRegions : []);
         sampleGuide(session, crop, session.detectionState || "manual", observation?.input);
       }
       if (footer || retry === "tilt") {
+        if (fresh && !footer) colScanObserveRetryHint(session, video, crop, observation, now, glare);
         if (!shutter.disabled) {
           guide.dataset.state = "waiting";
-          say("When the text is sharp, tap " + captureText + ".");
+          say(glare.words || session.cameraHint?.shown || "When the text is sharp, tap " + captureText + ".");
         }
         return;
       }
@@ -983,7 +989,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       const prompt = colScanMovementPrompt(session, state, ready, retry, now, frame, observation?.guideCorners);
       guide.dataset.state = prompt.state;
       if (ready) snap.hidden = true;
-      say(prompt.words, prompt.state);
+      say(glare.words || prompt.words, prompt.state);
       if (session.signalReady && prompt.state === "ready") {
         session.signalReady = false;
         feedback.ready?.();
@@ -1154,7 +1160,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
           resolve({get stream() { return run === session && session.track?.readyState === "live" ? session.stream : null; },
             resume,
             retake: borrowCamera && session.stream ? options => colScanInlineRetry(options, pause, {
-              video, tray, guide, sample: session.sample, still: session.still, geometry, clearOutline, trackOutline,
+              video, tray, guide, glare, sample: session.sample, still: session.still, geometry, clearOutline, trackOutline,
               ready: () => run === session && !session.draining && frameReady(session),
               stamp: () => frameStamp(session), lastFrame: session.lastFrame, lastFrameAt: session.lastFrameAt,
               detector: session.detector,

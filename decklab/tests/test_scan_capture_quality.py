@@ -57,6 +57,76 @@ class CaptureQualityTests(unittest.TestCase):
           }
         """)
 
+    def test_marks_point_back_to_the_clipped_text_in_both_video_orientations(self):
+        self.run_js("""
+          const marked = {
+            title: [.11, .29, .03, .132], collector: [.07, .24, .905, .98],
+            symbol: [.84, .94, .54, .635], art: [.12, .65, .22, .50]
+          };
+          const corners = [[.08,.05],[.94,.08],[.90,.97],[.04,.94]];
+          const point = (u,v) => [.08 + .86*u - .04*v, .05 + .03*u + .89*v];
+          let lights = [], white = false;
+          const canvas = {getContext: () => ({setTransform(){},resetTransform(){},drawImage(){},
+            getImageData(x,y,w,h) {
+              const data = new Uint8ClampedArray(w*h*4), det = .86*.89+.04*.03;
+              for (let i=0; i<w*h; i++) {
+                const dx=(x+i%w)/canvas.width-.08, dy=(y+Math.floor(i/w))/canvas.height-.05;
+                const u=(.89*dx+.04*dy)/det, v=(-.03*dx+.86*dy)/det;
+                const glow=lights.some(field => {
+                  const [l,r,t,b] = marked[field]; return u>=l && u<=r && v>=t && v<=b;
+                });
+                const stroke = Math.floor(100*u)%3===0 && Math.floor(140*v)%4!==0;
+                const gray = glow ? 253 : stroke ? 65 : white ? 249 : 140;
+                data.fill(gray, 4*i, 4*i+3);
+              }
+              return {data};
+            }})};
+          for (const sideways of [false,true]) {
+            const video = {videoWidth:sideways?710:500,videoHeight:sideways?500:710};
+            const crop = {sideways,x:23,y:17,width:sideways?640:455,height:sideways?455:640};
+            const source = ([u,v])=>[(crop.x+(sideways?v:u)*crop.width)/video.videoWidth,
+              (crop.y+(sideways?1-u:v)*crop.height)/video.videoHeight];
+            const quad = corners.map(source);
+            const measure = () => colLiveTextQuality(canvas,video,crop,[],quad);
+            for (const target of [['collector'],['title'],['symbol'],['title','collector'],['art'],[]]) {
+              lights = target;
+              const fields = target.filter(f => f !== 'art');
+              const result=measure();
+              same(result.glareRegions.map(r=>r.field).sort(), [...fields].sort());
+              assert.equal(result.issue, '', 'A small localized reflection is separate from whole-field glare');
+              for (const {field,corners:box} of result.glareRegions) {
+                const [l,r,t,b] = marked[field], expected=source(point((l+r)/2,(t+b)/2));
+                const center = box.reduce(([x,y],[u,v]) => [x+u/4,y+v/4], [0,0]);
+                assert(Math.hypot(center[0]-expected[0],center[1]-expected[1])<.035, field);
+              }
+            }
+            white = true;
+            same(measure().glareRegions, [], 'Readable dark type on bright stock');
+            white = false; lights = ['title'];
+            same(colLiveTextQuality(canvas,video,crop,[],null).glareRegions, [],
+              'A reflection on the table has no known card field');
+          }
+        """)
+
+    def test_cleared_field_beats_higher_edge_energy_and_duplicate_reports_current_quality(self):
+        self.run_js("""
+          const session = {still:document.createElement('canvas'),detector:{samples:1}};
+          const video = {videoWidth:640,videoHeight:900}, guide=colScanLiveCrop(640,900);
+          colLiveKeepStill = () => {};
+          let measured;
+          colLiveTextQuality = () => measured;
+          function tryFrame(hash,score,glareRegions) {
+            measured={hash,score,title:10,footer:10,glareRegions}; session.detector.samples++;
+            return colLiveConsiderFrame(session,video,guide,mat,null);
+          }
+          const glare = [{field:'symbol',corners:[]}];
+          const first = tryFrame(7,25,glare);
+          const clear = tryFrame(7,12,[]);
+          assert.equal(session.best,clear,'A cleared symbol takes priority even when lettering hashes match');
+          const repeat = tryFrame(7,23,glare);
+          assert.equal(session.best,clear); assert.equal(repeat,measured); assert.notEqual(repeat,first);
+        """)
+
     def test_alternate_keeps_a_clear_footer_when_the_best_frames_share_title_detail(self):
         self.run_js("""
           const session = {still:document.createElement('canvas'),detector:{samples:0}};

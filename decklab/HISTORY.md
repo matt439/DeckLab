@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Show where a reflection hides card information (2026-12-11)
+
+The whole-card viewfinder places a dashed outline over glare that obscures the name, collector text or usual set symbol area. The status names the affected field. Tilting the card can move the reflection away during an ordinary scan or a **Tilt and rescan** retry. [Scanner guide](README.md#scan-a-stack-or-binder-page) · [Recognition research and remaining ideas](design/scanner-recognition-research.md#research-ideas-outside-the-live-scanner)
+
 ## Read a difficult collector panel and retry the same copy (2026-12-10)
 
 When the live scanner knows a card’s name but still needs its printing, it can straighten and reread the collector panel from the original exposures. A conflicting printed number in the other frame can now send a same-art reprint to review. In Add and storage, **Tilt and rescan** asks for a fresh angle on that numbered copy. The scanner checks the title again before updating the batch. An opt-in recording keeps the retry outcome and elapsed time with the original first-pass result. [Scanner guide](README.md#scan-a-stack-or-binder-page) · [Collector-panel qualification](design/scanner-recognition-research.md#collector-panel-implementation)
