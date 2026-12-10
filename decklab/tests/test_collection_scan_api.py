@@ -379,6 +379,18 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertFalse(result["read"]["foil"])
         self.assertNotIn("nonfoil", result["read"])
 
+    def test_focused_title_can_displace_a_fuzzy_guess_only_with_a_matching_literal_footer(self):
+        crop = ["Unreadable first line", "Llanowar Elves"]
+        for title, code, matched in (("Elvish Mystc", "FDN", True), ("Elvish Mystic", "FDN", False),
+                                     ("Elvish Mystc", "FON", False)):
+            whole = [title, "R 0227", code + " EN"]
+            with self.subTest(title=title, code=code), mock.patch.object(cs.scan_focus, "_write_strips", return_value=True), \
+                    mock.patch.object(cs, "OCR", side_effect=[crop, whole]):
+                result = self.scan(audit=True)
+                editions = [p for p in result["proposals"] if p["how"] in scan_burst.EDITION_MATCHES]
+                self.assertEqual([(p["name"], p["set"], p["collector_number"]) for p in editions],
+                                 [("Llanowar Elves", "fdn", "227")] if matched else [])
+
     def test_agreeing_collector_fields_keep_language_from_the_clearer_crop(self):
         whole = ["Llanowar Elves", "0227 C", "FDN"]
         for cropped, expected, conflict in ((["FDN • FR"], "fr", False), (["FDN • FR", "FDN • EN"], "", True)):
@@ -651,6 +663,22 @@ class ScanApiTests(tce.CollectionEditTestCase):
             second = self.scan(alternate_photo=ALTERNATE)["read"]
             self.assertTrue(second["nonfoil"])
             self.assertTrue(second["finish_confirmed"])
+
+    def test_measured_dot_on_a_partial_panel_needs_its_own_number_and_a_second_frame(self):
+        self.lines = ["Llanowar Elves", "R 0227", "FDN EN"]
+        corners = [(0, 0), (1, 0), (1, 1), (0, 1)]
+        partial = {"set": "fdn", "language": "en", "nonfoil": True, "pixel_dot": True}
+        row = {"set": "fdn", "language": "en", "number": "227"}
+        with mock.patch.object(cs.scan_focus, "guide_corners", return_value=corners), \
+                mock.patch.object(scan_printing_footer, "evidence", return_value=partial), \
+                mock.patch.object(cs.scan_capture_printing.scan_collector_rows, "recover") as recover:
+            recover.return_value = row
+            self.assertNotIn("finish_confirmed", self.scan()["read"])
+            self.assertTrue(self.scan(alternate_photo=ALTERNATE)["read"]["finish_confirmed"])
+            for other in ({}, dict(row, language="de"), dict(row, number="999")):
+                with self.subTest(other=other):
+                    recover.side_effect = [row, other]
+                    self.assertNotIn("finish_confirmed", self.scan(alternate_photo=ALTERNATE)["read"])
 
     def test_visible_dot_can_resolve_an_ascii_asterisk_but_disputes_an_outlined_star(self):
         panel = {"set": "fdn", "number": "227", "language": "en", "nonfoil": True,

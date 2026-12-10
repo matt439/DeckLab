@@ -147,6 +147,12 @@ The October spike deferred image matching, a live view and browser OCR. The [col
 
 ## Compare cards per hour
 
+**Repeat ten-card phone run (2026-12-10).** The same labelled stack went through intake in 127 seconds. The phone captured ten copies and automatically staged two. On the earlier storage run it captured ten and automatically counted four in 124 seconds. Feeding the recorded responses into either interface gave the same first-pass results. Running the earlier and deployed Linux recognizers on the newer photos also produced the same two automatic decisions.
+
+With the revised recognizer, Linux and Windows each automatically identified eight of the ten newer captures with the correct name, printing and finish. Both engines correctly counted all ten earlier captures in replay and sent deliberately mismatched frames to review. They retained every first-pass decision and automatic finish on the 21 physical copies, 20 reference images and six promo checks described below.
+
+On the newer run, one card extended below the fixed camera guide. Replaying its outline positions showed that the revised capture crop would include the lower edge. The saved photos contain only the original crop, so the effect of keeping those extra pixels needs another phone run.
+
 **Ten-capture storage replay (2026-12-10).** The household recording contained ten captures with two original photos each. Six captures needed a first-pass check on the phone. Replaying those photos through Linux Tesseract, artwork recognition and the mixed-finish storage scanner reproduced all ten original decisions. After the collector-text and finish changes, Linux and Windows both counted all ten automatically. Every name, set, collector number and finish matched the separately labelled stack. Pairing the primary photo of one card with the alternate photo of another still sent the capture to review on both systems. The replay measures recognition and review. Time handling the stack, missed presentations and duplicate captures still need the physical trial below.
 
 Both engines also retained their previous decisions on the 21 labelled physical Sol Ring copies and 20 clean or transformed reference images described below. Windows correctly counted 15 of the 21 copies and 8 of the 20 reference images automatically. Linux correctly counted 11 and 3 respectively. Three genuine promo references, including a foil-only promo-pack card with a printed dot, went to review in both single-photo and two-frame tests on each engine.

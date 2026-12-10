@@ -67,7 +67,7 @@ def _rim(grey, quad, lengths):
     return score
 
 
-def printed_corners(image):
+def printed_corners(image, *, allow_clipped=False):
     """Normalized outer corners from the printed inner frame, or None for an uncertain fit."""
     from PIL import Image
 
@@ -105,7 +105,11 @@ def printed_corners(image):
         upper = [(1 - u) * a + u * b for a, b in zip(tl, tr)]
         lower = [(1 - u) * a + u * b for a, b in zip(bl, br)]
         result.append([((1 - v) * a + v * b) / dimension for a, b, dimension in zip(upper, lower, size)])
-    if all(0 <= n <= 1 for p in result for n in p):
+    # All four observed inner rails are in the photo. The outer black border
+    # can cross the edge of the guide even when the title and footer are legible.
+    # Keep the projected geometry so the readers can sample the visible panel.
+    margin = .075 if allow_clipped else 0.
+    if all(-margin <= n <= 1 + margin for p in result for n in p):
         return result
     return None
 

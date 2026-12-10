@@ -198,6 +198,39 @@ function colOutlineCorners(luma, width, height) {
   return null;
 }
 
+function colScanLiveCrop(width, height, sideways = width > height) {
+  const ratio = sideways ? 88 / 63 : 63 / 88;
+  const h = Math.max(1, Math.round(0.88 * Math.min(height, width / ratio)));
+  const w = Math.max(1, Math.round(h * ratio));
+  return {x: Math.round((width - w) / 2), y: Math.round((height - h) / 2), width: w, height: h, sideways};
+}
+
+/** A close-up of the collector text in its reading orientation. */
+function colScanFooterCrop(width, height) {
+  const w = Math.max(1, Math.round(Math.min(width, height * 3.5) * .9));
+  const h = Math.max(1, Math.round(w / 3.5));
+  return {x: Math.round((width - w) / 2), y: Math.round((height - h) / 2), width: w, height: h, sideways: false};
+}
+
+/** A rim in the preview's wider search area can lie outside the motion guide.
+ * Move this frame's still to include it, enlarging only if the card won't fit. */
+function colOutlineStillCrop(video, guide, corners) {
+  if (!corners) return guide;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const xs = corners.map(([x]) => x * vw), ys = corners.map(([,y]) => y * vh);
+  // Allow two pixels of uncertainty in the 100-pixel-wide upright outline sample.
+  const margin = Math.ceil(.02 * (guide.sideways ? guide.height : guide.width));
+  const left = Math.max(0, Math.floor(Math.min(...xs)) - margin), right = Math.min(vw, Math.ceil(Math.max(...xs)) + margin);
+  const top = Math.max(0, Math.floor(Math.min(...ys)) - margin), bottom = Math.min(vh, Math.ceil(Math.max(...ys)) + margin);
+  if (guide.x <= left && guide.x + guide.width >= right && guide.y <= top && guide.y + guide.height >= bottom) return guide;
+  const scale = Math.min(vw / guide.width, vh / guide.height,
+    Math.max(1, (right - left) / guide.width, (bottom - top) / guide.height));
+  const width = Math.min(vw, Math.ceil(guide.width * scale)), height = Math.min(vh, Math.ceil(guide.height * scale));
+  const x = Math.max(0, Math.min(vw - width, Math.round((left + right - width) / 2)));
+  const y = Math.max(0, Math.min(vh - height, Math.round((top + bottom - height) / 2)));
+  return {x, y, width, height, sideways: guide.sideways};
+}
+
 /** Convert an upright, bordered search region back into normalized video coordinates. */
 function colOutlineFrame(canvas, video, crop, observe) {
   const scale = Math.min(1.12, video.videoWidth / crop.width, video.videoHeight / crop.height);

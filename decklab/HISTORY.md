@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Keep the collector text in a live scan (2026-12-10)
+
+The camera follows the detected edge of a steady card when its footer extends outside the guide. Each photo in a two-frame capture keeps its own crop. The scanner can recover a printing when one frame misreads a set letter and can recheck the collector rows when reflection obscures the lettering. Conflicting printing or finish evidence still asks the collector to check the copy. [Repeat phone trial](design/scanning-spike.md#compare-cards-per-hour)
+
 ## Read collector numbers and finish marks on handheld scans (2026-12-10)
 
 The scanner can recover a collector number from a foil card when the first crop misses the footer. When two frames read the same artwork and number, a one-letter error in the set code can be resolved against a unique printing. The scanner also checks the printed finish mark against the catalogue when a regular printing and its date-stamped prerelease promo share a footer. When both editions still fit, the camera tells the collector which stamp to inspect. [Storage scanning guide](README.md#scan-to-audit-a-deck-or-storage-section) · [Replay measurements](design/scanning-spike.md#compare-cards-per-hour)

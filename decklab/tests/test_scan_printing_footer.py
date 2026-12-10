@@ -5,13 +5,28 @@ from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
-from decklab.lib import scan, scan_frame, scan_printing_footer as footer
+from decklab.lib import scan, scan_collector_rows, scan_frame, scan_printing_footer as footer
 
 
 CORNERS = ((0., 0.), (1., 0.), (1., 1.), (0., 1.))
 
 
 class FooterEvidenceTests(unittest.TestCase):
+    def test_number_anchored_code_line_contributes_only_edition_and_language(self):
+        from PIL import Image
+        source = BytesIO()
+        Image.new("L", (800, 1117), 80).save(source, "PNG")
+        def ocr(path, *, positions=None, single_line=False):
+            if positions is not None:
+                positions.extend([("R", 60, 55, 11, 13), ("0253", 82, 55, 46, 13)])
+                return ["R 0253"]
+            self.assertTrue(single_line)
+            return ["DSC*EN"]
+        with patch.object(scan, "_powershell", return_value=None), patch.object(footer, "_lines", side_effect=ocr):
+            self.assertEqual(scan_collector_rows.rectified_code(source.getvalue(), CORNERS, "253"),
+                             {"set": "dsc", "language": "en"})
+            self.assertEqual(scan_collector_rows.rectified_code(source.getvalue(), CORNERS, "258"), {})
+
     def test_a_single_read_keeps_only_unambiguous_fields(self):
         original = {"name": "Test Card", "set": "fdn", "collector_number": "227", "finishes": ["nonfoil", "foil"]}
         reprint = dict(original, set="plst", collector_number="FDN-227")
@@ -247,6 +262,7 @@ class FooterEvidenceTests(unittest.TestCase):
             draw.rectangle((16, 70, 486, 725), fill=(205, 190, 165))
             draw.rectangle((16, 380, 486, 725), fill=(167, 132, 109))
             self.assertIsNone(scan_frame.printed_corners(scene))
+            self.assertIsNone(scan_frame.printed_corners(scene, allow_clipped=True))
             outer = ((64, 185), (422, 178), (419, 678), (72, 682))
             draw.polygon(outer, fill=(30, 30, 29))
             draw.polygon(((78, 198), (409, 192), (405, 645), (86, 649)), fill=(203, 213, 198))
@@ -256,6 +272,11 @@ class FooterEvidenceTests(unittest.TestCase):
             for point, expected in zip(actual, outer):
                 self.assertAlmostEqual(point[0], expected[0] / scene.width, delta=.025)
                 self.assertAlmostEqual(point[1], expected[1] / scene.height, delta=.025)
+            with scene.crop((72, 180, 422, 684)) as cropped:
+                self.assertIsNone(scan_frame.printed_corners(cropped))
+                projected = scan_frame.printed_corners(cropped, allow_clipped=True)
+                self.assertIsNotNone(projected)
+                self.assertLess(projected[0][0], 0)
 
     def test_camera_image_warps_only_the_collector_region(self):
         from PIL import Image, ImageDraw

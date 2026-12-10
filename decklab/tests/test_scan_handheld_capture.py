@@ -173,6 +173,8 @@ class HandheldCaptureTests(unittest.TestCase):
           const clipped = offset => (x, y) => x >= .15 && x < .85 && y >= -.02 && y < .68
             ? (Math.floor(x * 40 + offset) % 2 ? 35 : 105) : 195;
           const preview = colOutlineFrame;
+          const keep = colLiveKeepStill, stills = [];
+          colLiveKeepStill = (canvas,video,crop) => { stills.push(crop); keep(canvas,video,crop); };
           colOutlineFrame = () => null;
           for (let i = 0; i < 8; i++) await observe(clipped(i % 2));
           assert.equal(submissions, 0, 'The motion sample alone cannot locate the top edge');
@@ -180,6 +182,45 @@ class HandheldCaptureTests(unittest.TestCase):
           for (let i = 0; i < 10; i++) await observe(clipped(i % 2));
           assert.equal(submissions, 1);
           assert.equal(ctx.pending[0].quantity, 1);
+          const guide = colScanLiveCrop(1280,720);
+          assert(stills.length > 0);
+          for (const crop of stills) {
+            assert(crop.sideways && crop.x < guide.x - .02 * guide.width,
+              'The uploaded sideways photo includes the top edge detected left of the guide');
+            assert.equal(crop.width,guide.width);
+            assert.equal(crop.height,guide.height);
+          }
+        """)
+
+    def test_burst_keeps_the_outline_and_crop_of_each_retained_camera_frame(self):
+        self.run_js("""
+          const video = {videoWidth:1080,videoHeight:1920};
+          const guide = colScanLiveCrop(video.videoWidth,video.videoHeight);
+          const quad = (top,bottom) => [[.12,top],[.88,top],[.88,bottom],[.12,bottom]];
+          const above = quad(.14,.75), below = quad(.25,.86);
+          const session = {still:document.createElement('canvas'),detector:{samples:1}};
+          const crops = new Map(), keep = colLiveKeepStill;
+          colLiveKeepStill = (canvas,v,crop) => { crops.set(canvas,crop); keep(canvas,v,crop); };
+          let score = 1;
+          colLiveTextQuality = () => ({score,hash:score++});
+          colLiveConsiderFrame(session,video,guide,mat,above);
+          session.detector.samples++;
+          colLiveConsiderFrame(session,video,guide,mat,below);
+          assert.equal(session.best.outline,below);
+          assert.equal(session.second.outline,above);
+          assert.equal(crops.get(session.still),session.best.crop);
+          assert.equal(crops.get(session.alternateStill),session.second.crop);
+          assert(session.second.crop.y < .14*video.videoHeight);
+          assert(session.best.crop.y + session.best.crop.height > .86*video.videoHeight);
+          for (const crop of crops.values()) {
+            same([crop.width,crop.height,crop.sideways],[guide.width,guide.height,false]);
+            assert(crop.y >= 0 && crop.y + crop.height <= video.videoHeight);
+          }
+          assert.equal(colOutlineStillCrop(video,guide,null),guide);
+          assert.equal(colOutlineStillCrop(video,guide,quad(.25,.75)),guide);
+          const enlarged = colOutlineStillCrop(video,guide,quad(.14,.86));
+          assert(enlarged.height > guide.height && enlarged.y >= 0 && enlarged.y+enlarged.height <= video.videoHeight);
+          assert(Math.abs(enlarged.width / enlarged.height - guide.width / guide.height) < .001);
         """)
 
     def test_a_background_glimpse_does_not_clear_the_outline_requirement(self):

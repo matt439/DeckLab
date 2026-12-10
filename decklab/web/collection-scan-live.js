@@ -6,20 +6,6 @@ const COL_LIVE_WIDTH = 40, COL_LIVE_HEIGHT = 56;
 const COL_LIVE_QUEUE = 50;              // Each presentation becomes at most one copy.
 const COL_LIVE_QUEUE_BYTES = 32 * 1024 * 1024;  // Base64 image payloads held for processing.
 
-function colScanLiveCrop(width, height, sideways = width > height) {
-  const ratio = sideways ? 88 / 63 : 63 / 88;
-  const h = Math.max(1, Math.round(0.88 * Math.min(height, width / ratio)));
-  const w = Math.max(1, Math.round(h * ratio));
-  return {x: Math.round((width - w) / 2), y: Math.round((height - h) / 2), width: w, height: h, sideways};
-}
-
-/** A close-up of the collector text in its reading orientation. */
-function colScanFooterCrop(width, height) {
-  const w = Math.max(1, Math.round(Math.min(width, height * 3.5) * .9));
-  const h = Math.max(1, Math.round(w / 3.5));
-  return {x: Math.round((width - w) / 2), y: Math.round((height - h) / 2), width: w, height: h, sideways: false};
-}
-
 /** Pixel differences after allowing a small overall shift from camera auto-exposure. */
 function colLiveDifference(a, b) {
   let shift = 0;
@@ -472,9 +458,12 @@ function colLiveTextQuality(canvas, video, crop, motion) {
 }
 
 /** Two reusable full-resolution surfaces, both from the current uninterrupted presentation. */
-function colLiveConsiderFrame(session, video, crop, motion) {
+function colLiveConsiderFrame(session, video, guide, motion, outline) {
+  const crop = colOutlineStillCrop(video, guide, outline);
   session.qualityCanvas ||= document.createElement("canvas");
   const quality = colLiveTextQuality(session.qualityCanvas, video, crop, motion);
+  quality.crop = crop;
+  quality.outline = outline;
   if (session.detector.samples === 1) session.best = session.second = null;
   if (quality.hash === session.best?.hash || quality.hash === session.second?.hash) return;
   if (!session.best || quality.score >= session.best.score) {
@@ -636,7 +625,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         const u = (x * video.videoWidth - crop.x) / crop.width, v = (y * video.videoHeight - crop.y) / crop.height;
         return [(crop.sideways ? 1 - v : u) * COL_LIVE_WIDTH, (crop.sideways ? u : v) * COL_LIVE_HEIGHT];
       }) || null;
-      return {input, guideCorners};
+      return {input, guideCorners, quad};
     } catch (_) {
       // Capture can still work if the optional low-resolution preview analysis fails.
       clearOutline(session);
@@ -876,7 +865,9 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     // toBlob snapshots this call's pixels before the still canvas is reused for the next card.
     const label = retry ? (footer ? "Collector close-up" : "Card retry") : "Live card " + (++presentation);
     if (debug?.active) debug.capture(label, {method, videoWidth: video.videoWidth, videoHeight: video.videoHeight,
-      crop: session.crop, outline: session.outline?.visible, imageWidth: session.still.width, imageHeight: session.still.height,
+      crop: session.best?.crop ?? session.crop, outline: session.best ? session.best.outline : session.outline?.visible,
+      alternateCrop: session.second?.crop, alternateOutline: session.second?.outline,
+      imageWidth: session.still.width, imageHeight: session.still.height,
       primaryQuality: session.best?.score, alternateQuality: session.second?.score, queuedAhead: session.queue.length});
     const {best, alternate} = encodePresentation(session, !retry);
     const item = {label, stackFinish: getStackFinish?.(), bytes: COL_SCAN_IMAGE_CHARS * (alternate ? 2 : 1), reviewBytes: COL_SCAN_IMAGE_CHARS};
@@ -1002,7 +993,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       }
       const state = session.detectionState;
       if (!state) return;
-      if (frame && (state === "steady" || state === "capture")) colLiveConsiderFrame(session, video, crop, frame);
+      if (frame && (state === "steady" || state === "capture"))
+        colLiveConsiderFrame(session, video, crop, frame, observation?.quad);
       if (state === "capture") {
         session.signalReady = true; session.detectionState = "clear";
         capture(session, "auto"); return;

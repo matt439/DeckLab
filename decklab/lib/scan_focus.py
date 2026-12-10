@@ -39,13 +39,13 @@ def card_bounds(image):
             round(right * image.width / w), round(bottom * image.height / h))
 
 
-def guide_corners(photo):
+def guide_corners(photo, *, allow_clipped=False):
     """Locate the card's printed frame, falling back to an upright card-shaped guide."""
     try:
         from PIL import Image
         from . import scan_frame
         with Image.open(BytesIO(photo), formats=("JPEG", "PNG")) as image:
-            corners = scan_frame.printed_corners(image)
+            corners = scan_frame.printed_corners(image, allow_clipped=allow_clipped)
             if corners is not None:
                 return corners
             left, top, right, bottom = card_bounds(image)
@@ -177,13 +177,19 @@ def _rectified_title(path, ocr):
         with Image.open(path, formats=("JPEG", "PNG")) as image:
             if min(image.size) < 220 or max(image.size) > 4000:
                 return []
-            corners = scan_frame.printed_corners(image)
+            corners = scan_frame.printed_corners(image, allow_clipped=True)
             if not corners:
                 return []
-            matrix = scan_frame.panel_transform(corners, image.size, 1000, 1395, 58, 67)
+            # With the rim partly outside the photo the oval end of the title
+            # bar often becomes an extra OCR character. Isolate the type at its
+            # normal reading size in that case.
+            clipped = any(n < 0 or n > 1 for corner in corners for n in corner)
+            frame, box = ((800, 1117), (44, 54, 592, 73)) if clipped else ((1000, 1395), (58, 67, 752, 82))
+            left, top, width, height = box
+            matrix = scan_frame.panel_transform(corners, image.size, *frame, left, top)
             if matrix is None:
                 return []
-            with image.convert("L") as grey, grey.transform((752, 82), Image.Transform.PERSPECTIVE, matrix,
+            with image.convert("L") as grey, grey.transform((width, height), Image.Transform.PERSPECTIVE, matrix,
                                                             Image.Resampling.BICUBIC) as title, \
                     ImageOps.autocontrast(title) as contrast, ImageOps.expand(contrast, 12, fill=255) as sheet:
                 title_path = path.with_name("rectified-title.png")
@@ -204,10 +210,19 @@ def read_card(path, ocr, cut_lines, review_choices=None):
         return lines, answer
 
     def best_read(original, enlarged):
+        from . import scan_art
         whole, crop = original[1], enlarged[1]
         if not _quality(whole)[0] and _has_complementary_evidence(whole, crop):
             title = next(line for line in original[0] if line.strip())
             lines = cut_lines([title, *enlarged[0]])
+            answer = scan.propose(lines)
+        elif (crop["read"]["name_direct"] and not crop["read"]["sets"] and not crop["read"]["numbers"]
+              and not whole["read"]["name_direct"]
+              and (printing := scan_art.unique_footer(whole["proposals"], whole["read"]))
+              and printing["canonical_name"] == crop["read"]["name"]):
+            # The focused crop read the title, while a stray word in the whole
+            # image produced a fuzzy guess. Its literal footer corroborates the crop.
+            lines = cut_lines([*enlarged[0], *original[0]])
             answer = scan.propose(lines)
         else:
             lines, answer = max((original, enlarged), key=lambda result: _quality(result[1]))
