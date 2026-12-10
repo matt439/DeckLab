@@ -38,7 +38,7 @@ function colScanReadFeedback(ctx, answer, result, source) {
   const observed = deckScanPrintingSuggestion(read, answer.proposals);
   const printing = counted && !ctx.nameOnly ? ctx.last : ctx.currentUnsure?.needsFinish && observed
     ? {...observed.printing, finish: ""} : observed?.printing;
-  const name = (counted && ctx.last?.name) || observed?.name || (read?.name_exact && read.name);
+  const name = (counted && ctx.last?.name) || observed?.name || (read?.name_exact && read.name) || colScanStampedName(answer);
   const details = printing ? [printing.set.toUpperCase() + " " + printing.collector_number,
     COL_FINISH_WORDS[printing.finish]].filter(Boolean).join(" · ") :
     [read?.sets?.length === 1 && "Set read as " + read.sets[0], read?.numbers?.length === 1 && "Number read as " + read.numbers[0]]
@@ -470,6 +470,7 @@ const COL_SCAN_CAMERA_HINTS = {
   glare: "Tilt the card slightly to move the reflection off the lettering.",
   dark: "Light the card from the side so the name and bottom line are visible.",
   blur: "Steady the phone. If the text stays blurry, move back a little.",
+  movement: "Rest the card on a table and steady the phone.",
 };
 
 /** These outlines are in sensor coordinates, like the tracked card rim. Each fresh
@@ -513,7 +514,7 @@ function colScanGlareOverlay() {
 
 function colScanFrameHint(session, state, frame, corners) {
   if (state === "steady")
-    return COL_SCAN_CAMERA_HINTS[session.textIssue] || "Rest the card on a table and steady the phone.";
+    return COL_SCAN_CAMERA_HINTS[session.textIssue] || COL_SCAN_CAMERA_HINTS.movement;
   if (state === "align" && corners?.length === 4) {
     if (corners.some(([x, y]) => x < 0 || x >= COL_LIVE_WIDTH || y < 0 || y >= COL_LIVE_HEIGHT))
       return "Move back until all four card edges fit inside the corners.";
@@ -522,15 +523,20 @@ function colScanFrameHint(session, state, frame, corners) {
       return "Move closer so the card fills the corners.";
     return "Hold the phone parallel to the card so all four edges are visible.";
   }
-  // Before an outline is available, distinguish a card entering a very dim
-  // guide from the known empty mat. A few bright letters on dark art suffice
-  // to suppress this whole-scene hint; the finer text check handles the card.
-  if (state === "waiting" && session.detector?.empty && !session.detector.atBackground) {
+  // On opening the camera, even the first learned "background" can be a card
+  // too dark to outline. Once a usable view has arrived, keep the ordinary
+  // empty mat quiet. A few bright letters suffice for the finer text check.
+  if (state === "waiting" && session.detector) {
+    const opening = !session.seenLitGuide && !Number.isFinite(session.lastCapture);
+    if (!opening && (!session.detector.empty || session.detector.atBackground)) return null;
     let lit = 0;
     for (const value of frame) {
-      if (value > 45 && ++lit > frame.length * .015) return null;
+      if (value > 45 && ++lit > frame.length * .015) {
+        session.seenLitGuide = true;
+        return null;
+      }
     }
-    if (!colLivePlainFrame(frame)) return COL_SCAN_CAMERA_HINTS.dark;
+    if (opening || !colLivePlainFrame(frame)) return COL_SCAN_CAMERA_HINTS.dark;
   }
   return null;
 }
@@ -541,9 +547,12 @@ function colScanObserveHint(session, words, now, textIssue) {
     hint.candidate = words;
     hint.since = now;
   }
-  // A text check already found unreadable panels. Other hints need a longer
-  // stall. Ignore one lost edge or glint.
-  const delay = !words ? 240 : textIssue ? 140 : 650;
+  // Give ordinary handheld movement time to settle before asking someone to
+  // put the card down. A measured problem with the lettering can be shown sooner.
+  let delay = 650;
+  if (!words) delay = 240;
+  else if (textIssue) delay = 140;
+  else if (words === COL_SCAN_CAMERA_HINTS.movement) delay = 2000;
   if (now - hint.since >= delay) hint.shown = words;
 }
 

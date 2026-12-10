@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Count identified single-finish printings without a tap (2026-12-11)
+
+When an identified edition comes in only one finish, the scanner uses that finish even if tiny marks on the card are hard to read. It also checks numbers against their position in the collector panel and can reread a wider title bar. When a stamp is the only detail left to check, the camera names the stamp. In dim light, the scanner can recover a footer cut off by a dark line inside the card, and the viewfinder can offer lighting guidance from the first card. [Storage audit trial and remaining checks](design/scanning-spike.md#december-11-storage-scan)
+
 ## Show where a reflection hides card information (2026-12-11)
 
 The whole-card viewfinder places a dashed outline over glare that obscures the name, collector text or usual set symbol area. The status names the affected field. Tilting the card can move the reflection away during an ordinary scan or a **Tilt and rescan** retry. [Scanner guide](README.md#scan-a-stack-or-binder-page) · [Recognition research and remaining ideas](design/scanner-recognition-research.md#research-ideas-outside-the-live-scanner)

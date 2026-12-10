@@ -41,6 +41,10 @@ def _cross(vertical, horizontal):
     return x, y0 + dy * x
 
 
+def _lengths(quad):
+    return [hypot(b[0]-a[0], b[1]-a[1]) for a, b in zip(quad, quad[1:] + quad[:1])]
+
+
 def _rim(grey, quad, lengths):
     pixels = grey.load()
     w, h = grey.size
@@ -80,7 +84,7 @@ def _inner_frame(grey, slopes):
             continue
         if quad[1][0] - quad[0][0] < w * .35 or quad[3][1] - quad[0][1] < h * .32:
             continue
-        lengths = [hypot(b[0]-a[0], b[1]-a[1]) for a, b in zip(quad, quad[1:] + quad[:1])]
+        lengths = _lengths(quad)
         ratio = (lengths[0]+lengths[2]) / (lengths[1]+lengths[3])
         if not .61 < ratio < .85:
             continue
@@ -92,6 +96,28 @@ def _inner_frame(grey, slopes):
     return best
 
 
+def _check_dim_rim(grey, fit, slopes):
+    """A dark rules-box edge can pass for the bottom rail and cut off the collector text."""
+    from PIL import ImageOps
+
+    if sum(grey.histogram()[155:]) >= grey.width * grey.height * .1:
+        return fit
+    quad = fit[1]
+    lengths = _lengths(quad)
+    with ImageOps.autocontrast(grey, cutoff=1) as contrast:
+        if _rim(contrast, quad, lengths):
+            return fit
+        candidate = _inner_frame(contrast, slopes)
+    if candidate:
+        other = candidate[1]
+        # Follow only a nearby edge of the same card. A different rectangle on
+        # the table can also look like a frame after stretching the contrast.
+        if (all(hypot(x-u, y-v) <= min(lengths) * .10 for (x, y), (u, v) in zip(quad, other))
+                and _rim(grey, other, _lengths(other))):
+            return candidate
+    return fit
+
+
 def printed_corners(image, *, allow_clipped=False):
     """Normalized outer corners from the printed inner frame, or None for an uncertain fit."""
     from PIL import Image, ImageOps
@@ -101,7 +127,8 @@ def printed_corners(image, *, allow_clipped=False):
     if min(size) < 70:
         return None
     with image.convert("L") as original, original.resize(size, Image.Resampling.LANCZOS) as grey:
-        best = _inner_frame(grey, tuple(i / 32 for i in range(-5, 6)))
+        slopes = tuple(i / 32 for i in range(-5, 6))
+        best = _inner_frame(grey, slopes)
         wide = tuple(i / 24 for i in range(-12, 13))
         if best is None:
             # Recover the rails on a dim or tilted card. The enhanced thumbnail
@@ -121,6 +148,8 @@ def printed_corners(image, *, allow_clipped=False):
                 alternative = _inner_frame(grey, wide)
                 if alternative and alternative[0] > best[0]:
                     best = alternative
+                    slopes = wide
+            best = _check_dim_rim(grey, best, slopes)
     if best is None:
         return None
     # Extend the inner frame across its black top/side rails and the modern

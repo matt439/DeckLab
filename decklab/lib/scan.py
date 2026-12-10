@@ -60,6 +60,7 @@ _SET_SWAPS = {"0": "OD", "O": "0D", "D": "O0", "1": "IL", "I": "1L", "L": "I1", 
 
 _NUM = r"[0-9OoDQIl|i]{1,4}"
 _RARITY_FIRST = re.compile(rf"^([{RARITIES}])(?:\1(?=\s+\d{{3,4}}\b))?(?:\s+|(?=\d))({_NUM}[a-z]?)\b", re.IGNORECASE)
+_SHORT_JOINED_NUMBER = re.compile(rf"[{RARITIES}]\d{{1,2}}[a-z]?", re.IGNORECASE)
 _NUMBER_FIRST = re.compile(rf"^({_NUM}[a-z]?)(?:\s*/\s*({_NUM}))?(?:\s+([{RARITIES}]))?\b", re.IGNORECASE)
 _COPYRIGHT = re.compile(r"\bWizards?\b|\bCoast\b|©", re.IGNORECASE)
 _PRINT_YEAR = re.compile(r"(?<!\d)(?:199\d|20\d\d)(?!\d)")
@@ -106,7 +107,12 @@ def _number(token):
     digits = fixed.rstrip("abcdefghijklmnopqrstuvwxyz")
     if not digits.isdigit():
         return None
-    return (digits.lstrip("0") or "0") + fixed[len(digits):]
+    suffix = fixed[len(digits):]
+    # A split OCR word such as "OF" in "R OF 23" would otherwise invent 0f
+    # and dispute the collector number read from the original exposure.
+    if suffix and len(digits) == 1 and not token[0].isdigit():
+        return None
+    return (digits.lstrip("0") or "0") + suffix
 
 
 def _footer_lines(lines):
@@ -159,6 +165,12 @@ def read_lines(lines):
     last_number = -3
     for i, line in enumerate(lines):
         number, tail = _collector_prefix(line)
+        # A lone "U4" in the artwork or rules can look like a rarity and a
+        # clipped number. Accept this short form only beside a printed set line.
+        if number and _SHORT_JOINED_NUMBER.fullmatch(line):
+            neighbours = lines[max(0, i - 1):i] + lines[i + 1:i + 2]
+            if not any(m[2] in LANGUAGES for n in neighbours if (m := _SET_LINE.match(n))):
+                continue
         # A bare number needs adjacent set/language evidence. A power, toughness,
         # year in a copyright line or number in rules text isn't a collector number.
         if not number:

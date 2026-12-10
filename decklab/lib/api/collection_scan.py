@@ -225,11 +225,11 @@ def _check_art_title(photo, ext, lines, answer, visual):
     read = original["read"]
     rival_footer = any(p["how"] != "name" and p["canonical_name"] != name for p in original["proposals"])
 
-    def longer_than(shorter):
+    def longer_than(shorter, *, widen_left=False):
         if rival_footer or not visual.get("corners"):
             return None
         return _read_photo(photo, ext, lambda path: scan_focus.verified_longer_title(
-            path, OCR, visual["corners"], shorter, name))
+            path, OCR, visual["corners"], shorter, name, widen_left=widen_left))
 
     if disputed:
         # A partial but literal card name can itself be another real title. Only a
@@ -260,8 +260,18 @@ def _check_art_title(photo, ext, lines, answer, visual):
             return lines, answer
         located = scan.propose([title])
         if not located["read"]["name_exact"]:
-            return lines, answer
-        if located["read"]["name"] != name:
+            # The printed name can start to the left of the usual OCR crop.
+            # Only retry when the artwork and literal collector details agree.
+            # The wider crop must independently read the complete title.
+            literal = any(p["how"] == "number" and p["canonical_name"] == name and
+                          read["sets"] == [p["set"].upper()] and read["numbers"] == [p["collector_number"]]
+                          for p in original["proposals"])
+            if not literal or read.get("name_direct"):
+                return lines, answer
+            title = longer_than(title, widen_left=True)
+            if not title:
+                return lines, answer
+        elif located["read"]["name"] != name:
             longer = longer_than(located["read"]["name"])
             if not longer:
                 return cut_lines([title, *lines]), _title_conflict(located, visual)

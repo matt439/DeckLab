@@ -272,6 +272,24 @@ def _combine_footer(answer, other):
     return scan_capture_printing.check_reprints(combined)
 
 
+def _matching_panel_dots(answer, other):
+    """Confirm only the finish when wider OCR added one impossible spelling to a measured panel."""
+    panel = answer.get("nonfoil_panel")
+    if not panel or panel != other.get("nonfoil_panel") or not other.get("collector_conflict"):
+        return False
+    name, code, number, language = panel
+    a, b = answer["read"], other["read"]
+    if (answer.get("frame_conflict") or answer.get("collector_conflict") or answer.get("stamp_check")
+            or _editions(answer) != {(code, number)} or a["sets"] != [code.upper()]
+            or any(r["numbers"] != [number] or r["language"] != language or r.get("language_conflict")
+                   or not r["name_exact"] or r["name"] != name for r in (a, b))):
+        return False
+    if len(b["sets"]) != 2 or code.upper() not in b["sets"]:
+        return False
+    rival = next((s.lower() for s in b["sets"] if s != code.upper()), None)
+    return rival in scan._set_variants(code)[1:] and not scan.known_set_code(rival)
+
+
 def choose(primary, alternate):
     """Keep the chosen frame's OCR and geometry together. Conflicting frames require a human choice."""
     if any(answer.get("name_conflict") for _, answer in (primary, alternate)):
@@ -316,4 +334,6 @@ def choose(primary, alternate):
                 and reads[0]["language"] == reads[1]["language"]):
             marks["finish_confirmed"] = True
         answer = scan.apply_finish_marks(answer, marks)
+    elif marks["nonfoil"] and _matching_panel_dots(answer, other):
+        answer = scan.apply_finish_marks(answer, dict(marks, finish_confirmed=True))
     return lines, scan.merge_language(answer, *reads, compatible=compatible)

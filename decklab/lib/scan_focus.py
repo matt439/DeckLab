@@ -234,7 +234,7 @@ def _longer_faces(shorter, expected):
             if any(short != face and f" {short} " in f" {face} " for short in short_faces)}
 
 
-def verified_longer_title(path, ocr, corners, shorter, expected):
+def verified_longer_title(path, ocr, corners, shorter, expected, *, widen_left=False):
     """Check whether a shorter catalogue title is just the legible part of a longer printed name."""
     faces = _longer_faces(shorter, expected)
     if not corners or not faces:
@@ -247,7 +247,10 @@ def verified_longer_title(path, ocr, corners, shorter, expected):
                 return None
             dest = path.with_name("full-name-bar.png")
             # Keep the full cap-height and descenders when the camera tilts.
-            if not _write_title(image, corners, (1000, 1395), (58, 67, 752, 96), dest, cutoff=1):
+            # A partially read name on a borderless card can lose its first word
+            # along the left edge. Read the full line at its printed height.
+            box = (41, 63, 792, 78) if widen_left else (58, 67, 752, 96)
+            if not _write_title(image, corners, (1000, 1395), box, dest, cutoff=1):
                 return None
         lines = (scan_printing_footer._lines(dest, single_line=True)
                  if ocr is scan.ocr and scan.platform_engines() == ("tesseract",) else ocr(dest))
@@ -347,7 +350,9 @@ def read_card(path, ocr, cut_lines, review_choices=None):
         known_printing, _, matched_number, *_ = _quality(answer)
         needs_proof = read["name_exact"] and not matched_number
         flat = needs_proof and scan_scene_text.is_flat_label(path)
-        unlocalized = needs_proof and (read["name"] not in focused_names or flat)
+        # A fixed guide strip can read "Ow" or "X" from a textured empty
+        # table. For such a short title, locate the physical name bar first.
+        unlocalized = needs_proof and (read["name"] not in focused_names or flat or len(read["name"]) <= 2)
         if (read["name_exact"] and not unlocalized) or known_printing:
             return result
         title = rectified_title(path, ocr)

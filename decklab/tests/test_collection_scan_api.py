@@ -409,6 +409,24 @@ class ScanApiTests(tce.CollectionEditTestCase):
                 self.assertTrue(all(p["how"] == "name" for p in result["proposals"]))
                 self.visual.assert_not_called()
 
+    def test_short_name_in_nominal_crop_needs_evidence_of_a_card(self):
+        printing = {"name": "Ow", "set": "ugl", "collector_number": "36", "finishes": ["nonfoil"]}
+        self.enterContext(mock.patch.object(cs.cards, "resolve", side_effect=lambda s: "Ow" if s.lower() == "ow" else None))
+        self.enterContext(mock.patch.object(cs.cards, "printings", return_value=[printing]))
+        self.enterContext(mock.patch.object(cs, "OCR", scan.ocr))
+        self.enterContext(mock.patch.object(scan, "platform_engines", return_value=("tesseract",)))
+        self.enterContext(mock.patch.dict(scan.ENGINES, tesseract=lambda _: []))
+        self.enterContext(mock.patch.object(cs.scan_focus.scan_tesseract_card, "focused_lines", return_value=["ow"]))
+        self.enterContext(mock.patch.object(cs.scan_focus.scan_scene_text, "is_flat_label", return_value=False))
+        self.enterContext(mock.patch.object(cs.scan_focus.scan_partial_title, "matches", return_value=False))
+        for physical_title, expected in (([], False), (["Ow"], True)):
+            with self.subTest(physical_title=physical_title), mock.patch.object(
+                    cs.scan_focus, "rectified_title", return_value=physical_title):
+                answer = self.scan(audit=True)
+                self.assertEqual(answer["read"]["name"], "Ow")
+                self.assertIs(answer["read"]["name_exact"], expected)
+                self.assertEqual(answer["proposals"][0]["how"], "name")
+
     def test_focused_title_can_displace_a_fuzzy_guess_only_with_a_matching_literal_footer(self):
         crop = ["Unreadable first line", "Llanowar Elves"]
         for title, code, matched in (("Elvish Mystc", "FDN", True), ("Elvish Mystic", "FDN", False),
@@ -666,6 +684,26 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertEqual((proposal["how"], proposal["set"], proposal["collector_number"]),
                          ("art and number", "fdn", "227"))
         self.assertIn("FDN 227", answer["message"])
+
+    def test_wider_name_bar_can_recover_a_missing_word_with_art_and_literal_footer(self):
+        name = "Ghalta, Primal Hunger"
+        visual = {"confidence": "strong", "names": [name], "corners": [[0, 0], [1, 0], [1, 1], [0, 1]]}
+        footer = ["R 1124", "SLD • EN"]
+        for lines, recovered, attempted in ((footer, name, True), (footer, None, True),
+                                             (["R 0124", "SLD • EN"], None, False)):
+            with self.subTest(lines=lines, recovered=recovered):
+                self.lines = lines
+                with mock.patch.object(cs, "_illustration_choices", return_value=visual), \
+                        mock.patch.object(cs.scan_focus, "rectified_title", return_value=["Primal Hunger"]), \
+                        mock.patch.object(cs.scan_focus, "verified_longer_title", return_value=recovered) as wider:
+                    result = self.scan(audit=True)
+                self.assertEqual(wider.called, attempted)
+                if attempted:
+                    self.assertEqual(wider.call_args.args[-2:], ("Primal Hunger", name))
+                    self.assertTrue(wider.call_args.kwargs["widen_left"])
+                self.assertEqual(result["read"]["name_exact"], bool(recovered))
+                if recovered:
+                    self.assertEqual(result["read"]["name"], name)
 
     def test_illustration_cannot_confirm_uncertain_or_conflicting_footer_evidence(self):
         literal = ["M 0227", "FDN • EN"]

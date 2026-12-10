@@ -89,8 +89,6 @@ class PrintingStripTests(unittest.TestCase):
           assert.equal(ctx.unsure.length, 1);
           button(finishes(), 'Retry finish lookup').click();
           replies[2].resolve({name, printings:[printing(5, ['foil'])]}); await flush();
-          assert(!button(finishes(), 'Non-foil') && button(finishes(), 'Foil'));
-          button(finishes(), 'Foil').click(); await flush();
           same(copies(), [['5','foil',1]]);
           assert(!ctx.cameraReview && ctx.live.active);
         """)
