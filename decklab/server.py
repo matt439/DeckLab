@@ -219,11 +219,12 @@ inventory writes answer 503 with "reason": "database":
                                          "confirm_existing"?}: merge and keep the upload. A scan batch increasing
                                          an already-owned printing needs explicit confirmation.
     POST /api/collection/scan            body {"profile", "space", "photo", "alternate_photo"?, "audit"?, "footer"?,
-                                         "diagnostics"?}:
+                                         "diagnostics"?, "recording"?}:
                                          one card, up to two frames (4 MiB each), or one collector close-up.
                                          Audit skips the owned-quantity lookup. Diagnostics adds a recognition trace.
-    POST /api/collection/scan-diagnostics   body {"profile", "space": "home", "recording"}: a signed-in household
-                                         scanner can send a compact recording (up to 8 MiB) for analysis on the PC.
+                                         Recording can stage the original frames for a signed-in household batch.
+    POST /api/collection/scan-diagnostics   body {"profile", "space": "home", "recording", "session"?}: finalize a batch
+                                         (up to 20 captures) with the existing frames or accept an older compact recording.
     GET  /api/settings/scan-diagnostics  a named home admin can download the latest sent recording.
     GET  /api/precons?q=<words>          paper precons MTGJSON lists, newest first (lib/api/precons.py)
     GET  /api/precons/list?file=<f>      the published list for a new deck idea

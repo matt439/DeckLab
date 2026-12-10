@@ -85,7 +85,7 @@ class ErrorReferenceUiTests(unittest.TestCase):
             };
             return node;
           };
-          const recording={type:'application/json'};
+          let recording={type:'application/zip'};
           URL.createObjectURL=blob=>{assert.equal(blob,recording);return 'blob:recording';};
           URL.revokeObjectURL=url=>released.push(url);
           api=async(path,opts)=>{
@@ -102,9 +102,11 @@ class ErrorReferenceUiTests(unittest.TestCase):
           button.click();await flush();assert(panel.textContent.includes('Send diagnostics to PC'));
           button.click();await flush();assert(panel.textContent.includes('Try again'));
           button.click();button.click();await flush();assert.equal(reads,3);
-          same(clicks,[['blob:recording','decklab-scan-debug-latest.json']]);
+          same(clicks,[['blob:recording','decklab-scan-debug-latest.zip']]);
           assert(panel.textContent.includes('Download requested.'));assert(!button.disabled);
-          assert(!document.body.querySelector('a[download]'));flushTimers();same(released,['blob:recording']);
+          recording={type:'application/json'};button.click();await flush();
+          same(clicks.at(-1),['blob:recording','decklab-scan-debug-latest.json']);
+          assert(!document.body.querySelector('a[download]'));flushTimers();same(released,['blob:recording','blob:recording']);
         ''')
 
     def test_scan_recording_download_drops_late_reply_after_leaving(self):

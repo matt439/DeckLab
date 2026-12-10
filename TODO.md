@@ -43,7 +43,7 @@ An index of open work, one row per item; each row points to the doc that owns th
 |---|---|---|---|---|
 | `E5-S15` | DEFERRED | should | M | User1 asks from the page for a card or a Forge run, Matt approves (`E3-S13`); not urgent. |
 | `E5-S44` | DECISION | should | M | Try the [deck-linked checklist](decklab/design/stories.md#e5-s44) during a physical deck change. Later slices cover sleeved cards and reviewed transfers between decks. |
-| `E7-S32` | DECISION | could | L | [Send a short phone recording](decklab/README.md#record-a-missed-live-scan) of misidentified cards with their corrected names and replay it on the PC. Repeat the [known-stack phone trial](decklab/design/scanning-spike.md#compare-cards-per-hour) with under 10% of storage scans needing a first-pass check. Verify printings, finishes and counts. Try 10–20 real photos per phone (foils, sleeves, older cards and tokens) and time live capture, gridded images and reviewed import. |
+| `E7-S32` | DECISION | could | L | [Record and analyze a 10–20-card phone batch](decklab/README.md#record-a-missed-live-scan) with known names, including cards the scanner misidentifies. Repeat the [known-stack phone trial](decklab/design/scanning-spike.md#compare-cards-per-hour) with under 10% of storage scans needing a first-pass check. Verify printings, finishes and counts. Try 10–20 real photos per phone (foils, sleeves, older cards and tokens) and time live capture, gridded images and reviewed import. |
 
 ## Deck Lab: Commander nights
 

@@ -1,11 +1,15 @@
 """Inspect or replay a private Deck Lab scan recording on the PC."""
 
 import argparse
+import base64
 import json
 import sys
 import time
 from collections import Counter
+from contextlib import ExitStack
+from dataclasses import dataclass
 from pathlib import Path
+from zipfile import BadZipFile, ZipFile, is_zipfile
 
 from decklab.lib import cards, scan, scan_diagnostics, scan_trace, venv
 from decklab.lib.api import collection_scan
@@ -13,11 +17,13 @@ from decklab.lib.api import collection_scan
 MAX_RECORDING = 64 * 1024 * 1024
 
 
-def load_recording(path):
-    with path.open("rb") as stream:
-        raw = stream.read(MAX_RECORDING + 1)
-    if len(raw) > MAX_RECORDING:
-        raise ValueError("This recording exceeds the 64 MiB limit.")
+@dataclass(frozen=True)
+class _BundlePhoto:
+    archive: Path
+    member: str
+
+
+def _parse_recording(raw):
     data = json.loads(raw)
     if (not isinstance(data, dict) or data.get("format") != "decklab-scan-debug"
             or type(data.get("version")) is not int or data["version"] not in (1, 2)):
@@ -27,6 +33,75 @@ def load_recording(path):
         if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
             raise ValueError(f"Invalid {key} in the recording.")
     return data
+
+
+def _bundle_member(archive, member, limit):
+    info = archive.getinfo(member)
+    if info.file_size > limit or info.flag_bits & 1:
+        raise ValueError("The scan bundle contains an oversized or encrypted file.")
+    with archive.open(info) as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("The scan bundle contains an oversized file.")
+    return data
+
+
+def _load_bundle(path):
+    max_captures = scan_diagnostics.MAX_BATCH_CAPTURES
+    manifest_limit = scan_diagnostics.MAX_BATCH_MANIFEST
+    max_frames = max_captures * 2
+    if path.stat().st_size > manifest_limit + collection_scan.MAX_PHOTO * max_frames + 65536:
+        raise ValueError("This scan bundle exceeds the file size limit.")
+    try:
+        with ZipFile(path) as archive:
+            names = archive.namelist()
+            remaining = set(names)
+            if len(remaining) != len(names) or len(names) > max_frames + 1:
+                raise ValueError("The scan bundle contains duplicate or unexpected files.")
+            data = _parse_recording(_bundle_member(archive, "recording.json", manifest_limit))
+            remaining.remove("recording.json")
+            captures = data.get("captures", [])
+            if data["version"] != 2 or data.get("transfer") != "server" or len(captures) > max_captures:
+                raise ValueError("Expected a Deck Lab server scan bundle with up to 20 captures.")
+            for number, item in enumerate(captures, 1):
+                for field, frame in (("photo", "primary"), ("alternate_photo", "alternate")):
+                    if field in item:
+                        raise ValueError("The scan bundle must keep its submitted photos in separate files.")
+                    if (member := item.pop(f"{field}_file", None)) is None:
+                        continue
+                    base = f"capture/{number:02}-{frame}"
+                    if member not in (f"{base}.jpg", f"{base}.png") or member not in remaining:
+                        raise ValueError("The scan bundle has an invalid or missing photo reference.")
+                    if archive.getinfo(member).file_size > collection_scan.MAX_PHOTO:
+                        raise ValueError("The scan bundle contains an oversized photo.")
+                    remaining.remove(member)
+                    item[field] = _BundlePhoto(path, member)
+            if remaining:
+                raise ValueError("The scan bundle contains unexpected files.")
+            return data
+    except (BadZipFile, KeyError) as error:
+        raise ValueError("The scan bundle is incomplete or unreadable.") from error
+
+
+def load_recording(path):
+    if path.suffix.lower() == ".zip" or is_zipfile(path):
+        return _load_bundle(path)
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_RECORDING + 1)
+    if len(raw) > MAX_RECORDING:
+        raise ValueError("This recording exceeds the 64 MiB limit.")
+    return _parse_recording(raw)
+
+
+def _decode_photo(value):
+    if isinstance(value, _BundlePhoto):
+        try:
+            with ZipFile(value.archive) as archive:
+                photo = _bundle_member(archive, value.member, collection_scan.MAX_PHOTO)
+        except (BadZipFile, KeyError, OSError, ValueError, RuntimeError) as error:
+            raise collection_scan.ApiError(400, "The scan bundle photo is incomplete or unreadable.") from error
+        return collection_scan._photo(base64.b64encode(photo).decode("ascii"))
+    return collection_scan._photo(value)
 
 
 def _sample_index(samples):
@@ -43,8 +118,8 @@ def _sample_index(samples):
 
 
 def _recognize(item):
-    primary = collection_scan._photo(item.get("photo"))
-    alternate = collection_scan._photo(item["alternate_photo"]) if "alternate_photo" in item else None
+    primary = _decode_photo(item.get("photo"))
+    alternate = _decode_photo(item["alternate_photo"]) if "alternate_photo" in item else None
     footer = collection_scan._footer_context(item["footer"]) if "footer" in item else None
     if alternate and footer:
         raise ValueError("A collector close-up can contain only one photo.")
@@ -71,6 +146,8 @@ def _capture_report(item):
     if not item.get("photo"):
         if item.get("images_omitted_reason") == "compact":
             message = "The compact recording left out the photos for this capture."
+        elif item.get("images_omitted_reason") == "server":
+            message = "No submitted image was available on the server."
         elif item.get("images_omitted"):
             message = "The recording reached its image limit before saving this capture."
         else:
@@ -280,6 +357,9 @@ def _capture_summary(number, item, detailed):
             yield f"   Recognizer message: {message}"
         if item.get("images_omitted_reason") == "compact":
             yield "   The compact recording left out these photos."
+        elif item.get("images_omitted_reason") == "server":
+            yield ("   Deck Lab could not store this capture's submitted photos."
+                   if answer.get("recording_saved") is False else "   No submitted image was available on the server.")
         elif item.get("images_omitted"):
             yield "   The recording reached its image limit before saving these photos."
         for frame in ("primary", "alternate"):
@@ -305,7 +385,8 @@ def summarize(recording, capture=None):
         motion = []
     states = Counter(_text(row.get("state")) or "unknown" for row in map(_fields, motion)
                      if row.get("action") == "frame")
-    mode = " (compact)" if recording.get("transfer") == "compact" else ""
+    transfer = recording.get("transfer")
+    mode = " (compact)" if transfer == "compact" else " (server batch)" if transfer == "server" else ""
     report = [f"Scan diagnostics{mode}",
               f"{len(captures)} captures, {len(samples)} guide samples, {states.total()} detector frames, {len(events)} events."]
     if elapsed := _text(recording.get("duration_ms")):
@@ -359,7 +440,7 @@ def export_photo(recording, destination, *, capture=None, sample=None):
         raise ValueError("Select a capture or guide sample to export.")
     if not encoded:
         raise ValueError(f"{label} is missing from this recording.")
-    photo, extension = collection_scan._photo(encoded)
+    photo, extension = _decode_photo(encoded)
     suffixes = (".jpg", ".jpeg") if extension == "jpg" else (".png",)
     if destination.suffix.lower() not in suffixes:
         raise ValueError(f"{label} needs a .{extension} destination.")
@@ -368,15 +449,78 @@ def export_photo(recording, destination, *, capture=None, sample=None):
     return f"{label} saved to {destination}."
 
 
+def write_analysis(recording, destination, *, source_name=None):
+    """Save one local report folder with original frames and their matching recorded evidence."""
+    captures = recording.get("captures", [])
+    destination.mkdir(parents=True)
+    with ExitStack() as cleanup:
+        cleanup.callback(destination.rmdir)
+
+        def write(name, data):
+            path = destination / name
+            with path.open("xb") as stream:
+                cleanup.callback(path.unlink, missing_ok=True)
+                stream.write(data if isinstance(data, bytes) else data.encode("utf-8"))
+
+        def save_photo(stem, source, label):
+            if source is None:
+                return None, None
+            try:
+                data, extension = _decode_photo(source)
+            except collection_scan.ApiError as error:
+                return None, f"{label} could not be exported. {error}"
+            name = f"{stem}.{extension}"
+            write(name, data)
+            return name, None
+
+        saved_captures = total_photos = 0
+        details = []
+        for number, capture in enumerate(captures, 1):
+            stem = f"capture-{number:02}"
+            frame = "alternate" if capture.get("photo_source") == "alternate" else "primary"
+            files, problems = [], []
+            frames = [(frame, capture.get("photo"))]
+            if frame == "primary":
+                frames.append(("alternate", capture.get("alternate_photo")))
+            for kind, source in frames:
+                name, problem = save_photo(f"{stem}-{kind}", source, f"{kind.title()} photo")
+                if name:
+                    files.append(name)
+                if problem:
+                    problems.append(problem)
+            if files:
+                saved_captures += 1
+                total_photos += len(files)
+            evidence = list(_capture_summary(number, capture, detailed=True))
+            write(f"{stem}.txt", "\n".join([*evidence, "", *files, *problems]).rstrip() + "\n")
+            details.append(f"{stem}.txt" + (" · " + ", ".join(files) if files else " · no saved photo"))
+
+        for number, sample in enumerate(recording.get("samples", []), 1):
+            name, problem = save_photo(f"guide-{number:02}", sample.get("photo"), f"Guide sample {number}")
+            if name or problem:
+                details.append(name or problem)
+        photos_label = "photo" if total_photos == 1 else "photos"
+        captures_label = "capture" if len(captures) == 1 else "captures"
+        exported = f"Saved {total_photos} original {photos_label} across {saved_captures} of {len(captures)} {captures_label}."
+        rows = [summarize(recording), "", exported, *details]
+        if source_name:
+            rows.insert(0, f"Recording {_text(source_name)}\n")
+        write("summary.txt", "\n".join(rows) + "\n")
+        cleanup.pop_all()
+    return f"Analysis saved to {destination / 'summary.txt'}."
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, epilog=(
         "To replay the camera's motion detector and auto-capture decisions, run "
         "node scripts/replay_scan_detector.cjs RECORDING.json."))
-    parser.add_argument("recording", type=Path, nargs="?", help="recording JSON (default: latest sent to this PC)")
+    parser.add_argument("recording", type=Path, nargs="?", help="recording JSON or server ZIP (default: latest sent to this PC)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--summary", action="store_true", help="show recorded evidence without re-running recognition")
     mode.add_argument("--export-photo", type=Path, metavar="PATH",
                       help="save the recorded selected camera frame or guide photo to a new JPEG or PNG")
+    mode.add_argument("--analyze", type=Path, metavar="DIRECTORY",
+                      help="save the entire batch's recorded evidence and original photos in a new directory")
     select = parser.add_mutually_exclusive_group()
     select.add_argument("--sample", type=int, help="read a lower-resolution camera guide sample (numbered from 1)")
     select.add_argument("--capture", type=int, help="read one submitted capture (numbered from 1, default: all)")
@@ -385,6 +529,8 @@ def main(argv=None):
         parser.error("--sample selects a guide photo for replay. Use --capture with --summary to inspect a scan.")
     if args.export_photo and args.capture is None and args.sample is None:
         parser.error("--export-photo requires --capture N or --sample N.")
+    if args.analyze and (args.capture is not None or args.sample is not None):
+        parser.error("--analyze processes the whole batch. Omit --capture and --sample.")
     try:
         if args.recording is None:
             args.recording = scan_diagnostics.latest_recording()
@@ -393,14 +539,17 @@ def main(argv=None):
             result = f"{args.recording.name}\n" + summarize(recording, args.capture)
         elif args.export_photo:
             result = export_photo(recording, args.export_photo, capture=args.capture, sample=args.sample)
+        elif args.analyze:
+            result = write_analysis(recording, args.analyze, source_name=args.recording.name)
         else:
             venv.activate()
             result = json.dumps(replay(recording, args.sample, args.capture), indent=2)
     except (OSError, ValueError, RuntimeError, collection_scan.ApiError) as error:
-        action = "summarize" if args.summary else "export a photo from" if args.export_photo else "replay"
+        action = ("summarize" if args.summary else "export a photo from" if args.export_photo
+                  else "analyze" if args.analyze else "replay")
         print(f"Could not {action} this recording: {error}", file=sys.stderr)
         return 1
-    if args.summary and hasattr(sys.stdout, "reconfigure"):
+    if (args.summary or args.analyze) and hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     print(result)
     return 0

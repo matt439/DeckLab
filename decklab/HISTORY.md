@@ -2,7 +2,7 @@
 
 ## Send scan diagnostics to the PC (2026-12-10)
 
-The household scanner can send a compact recording directly to Deck Lab. It retains capture decisions, recognition evidence and review choices, with a selection of the original images. Home admins can retrieve the latest recording in Settings. The local replay command can summarize the camera and recognizer’s decisions as text before replaying a particular photo. [Recording and replay](README.md#record-a-missed-live-scan)
+The household scanner can save a batch of up to 20 captures directly on the server. It retains the original submitted frames alongside capture decisions, recognition evidence and review choices. Copy the completed ZIP over SSH or retrieve the latest one through Settings as a home admin. The local replay command can make a batch summary and numbered evidence files and photos. [Recording and replay](README.md#record-a-missed-live-scan)
 
 ## Discard a mistaken scan from the camera (2026-12-08)
 

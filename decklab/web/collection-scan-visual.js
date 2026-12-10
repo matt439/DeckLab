@@ -6,7 +6,7 @@ const COL_SCAN_REVIEW_CHARS = 64 * 1024 * 1024; // 48 MiB of JPEGs encoded as ba
 const COL_SCAN_IMAGE_CHARS = 4 * Math.ceil(COL_SCAN_MAX / 3);
 const COL_SCAN_BUSY_DELAYS = [350, 1000, 2500, 4000]; // allow another scanner's OCR or cold comparison to finish
 
-/** Only these two scan POSTs are read-only. Keep the camera copy and its request body fixed while waiting. */
+/** Keep the camera copy and its request body fixed across retries, including any diagnostic capture reference. */
 async function colScanReadRequest(body, {printing = false, retryBusy = false, signal, current, onRetry}) {
   const path = printing ? "/api/collection/scan/printings" : "/api/collection/scan";
   let busyRetries = 0, retriedConnection = false;

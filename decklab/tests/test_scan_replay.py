@@ -4,6 +4,7 @@ import json
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from unittest import mock
+from zipfile import ZipFile
 
 from decklab.lib import scan, scan_diagnostics, scan_replay
 from decklab.lib.api import collection_scan as cs
@@ -237,3 +238,79 @@ class ScanReplayTests(tce.CollectionEditTestCase):
         export = self.box.root / "alternate.png"
         self.assertIn("Recorded alternate frame saved", scan_replay.export_photo(self.recording, export, capture=3))
         self.assertEqual(export.read_bytes(), cs._photo(frames.ALTERNATE)[0])
+
+    def bundle(self, recordings, assets):
+        path = self.path.with_suffix(".zip")
+        manifest = self.recording | {"version": 2, "transfer": "server", "captures": recordings}
+        with ZipFile(path, "w") as archive:
+            archive.writestr("recording.json", json.dumps(manifest))
+            for name, data in assets.items():
+                archive.writestr(name, data)
+        return path
+
+    def test_server_batch_analyzes_twenty_complete_captures_and_replays_a_selected_pair(self):
+        captures = []
+        session = "a" * 32
+        primary, alternate = cs._photo(frames.PHOTO)[0], cs._photo(frames.ALTERNATE)[0]
+        for number in range(1, 21):
+            scan_diagnostics.stash("matt", session, number, (primary, "png"), (alternate, "png"))
+            captures.append({"source": f"Live card {number}", "review": [{"action": "identified", "name": "Island"}],
+                             "shown_choices": [{"name": "Mountain"}], "recognition": {"selected_frame": "alternate"}})
+        self.recording.update(version=2, transfer="server", samples=[{"photo": frames.PHOTO}], captures=captures)
+        identifier, with_photos = scan_diagnostics.finalize("matt", session, self.recording)
+        self.assertEqual(with_photos, 20)
+        path = self.box.data / "scan-diagnostics" / f"decklab-scan-debug-{identifier}.zip"
+        with mock.patch.object(scan_replay, "_bundle_member", wraps=scan_replay._bundle_member) as read:
+            loaded = scan_replay.load_recording(path)
+            self.assertIn("20 captures", scan_replay.summarize(loaded))
+            self.assertEqual([call.args[1] for call in read.call_args_list], ["recording.json"])
+        output = self.box.root / "analysis"
+        with (mock.patch.object(cs, "recognize_capture", side_effect=AssertionError("recognition ran")),
+              redirect_stdout(StringIO()), redirect_stderr(StringIO()) as errors):
+            self.assertEqual(scan_replay.main([str(path), "--analyze", str(output)]), 0)
+            self.assertEqual(scan_replay.main([str(path), "--analyze", str(output)]), 1)
+        self.assertIn("Could not analyze", errors.getvalue())
+        self.assertEqual(len(list(output.glob("capture-*.png"))), 40)
+        self.assertEqual(len(list(output.glob("capture-*.txt"))), 20)
+        self.assertEqual((output / "capture-20-primary.png").read_bytes(), primary)
+        self.assertEqual((output / "capture-20-alternate.png").read_bytes(), alternate)
+        self.assertEqual((output / "guide-01.png").read_bytes(), primary)
+        summary = (output / "summary.txt").read_text(encoding="utf-8")
+        self.assertIn("Saved 40 original photos across 20 of 20 captures", summary)
+        self.assertIn("capture-20.txt", summary)
+        detailed = (output / "capture-20.txt").read_text(encoding="utf-8")
+        self.assertIn("Choices shown: Mountain", detailed)
+        self.assertIn("Review: identified Island", detailed)
+        self.assertIn("capture-20-alternate.png", detailed)
+        self.assertNotIn(frames.PHOTO, summary)
+        with mock.patch.object(cs, "recognize_capture", wraps=cs.recognize_capture) as recognize:
+            scan_replay.replay(loaded, capture=20)
+            self.assertEqual(recognize.call_args.args[:2], ((primary, "png"), (alternate, "png")))
+        selected = output / "selected.png"
+        scan_replay.export_photo(loaded, selected, capture=20)
+        self.assertEqual(selected.read_bytes(), alternate)
+
+    def test_batch_analysis_also_accepts_legacy_photos_and_reports_invalid_or_unavailable_ones(self):
+        self.recording.update(version=2, captures=[
+            {"photo": frames.ALTERNATE, "photo_source": "alternate", "recognition": {"selected_frame": "alternate"}},
+            {"photo": "not a photo", "outcome": {"status": "review"}},
+            {"images_omitted": True, "images_omitted_reason": "server"},
+        ])
+        self.path.write_text(json.dumps(self.recording), encoding="utf-8")
+        output = self.box.root / "analysis"
+        scan_replay.write_analysis(scan_replay.load_recording(self.path), output)
+        self.assertEqual((output / "capture-01-alternate.png").read_bytes(), cs._photo(frames.ALTERNATE)[0])
+        self.assertIn("Primary photo could not be exported", (output / "capture-02.txt").read_text(encoding="utf-8"))
+        self.assertIn("No submitted image was available on the server",
+                      (output / "capture-03.txt").read_text(encoding="utf-8"))
+        self.assertIn("Saved 1 original photo across 1 of 3 captures", (output / "summary.txt").read_text(encoding="utf-8"))
+
+    def test_server_batch_rejects_missing_unsafe_and_unreferenced_photo_members(self):
+        photo = cs._photo(frames.PHOTO)[0]
+        for name, assets in (("../outside.png", {"../outside.png": photo}),
+                             ("capture/01-primary.png", {}),
+                             ("capture/01-primary.png", {"capture/01-primary.png": photo, "unreferenced.png": photo})):
+            with self.subTest(name=name, assets=list(assets)):
+                path = self.bundle([{"photo_file": name}], assets)
+                with self.assertRaisesRegex(ValueError, "photo reference|unexpected files"):
+                    scan_replay.load_recording(path)

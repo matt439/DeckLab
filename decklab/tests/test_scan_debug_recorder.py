@@ -107,44 +107,49 @@ class ScanDebugRecorderTests(unittest.TestCase):
           same(stats().captures[6].error, {stage:'request'});
         """)
 
-    def test_compact_transfer_prioritizes_reviewed_captures_and_leaves_full_download_intact(self):
+    def test_server_send_keeps_twenty_ordered_capture_references_and_leaves_phone_download_intact(self):
         self.run_js("""
           as('matt', MAY.admin);
           const recorder = colScanDebug({space:'home', current:()=>current});
           main.append(recorder.element);
           const act = label => button(recorder.element,label).click();
           const uploads = [];
-          apiWrite = async (path, body) => { uploads.push(body); return {ok:true, id:'fixture-recording'}; };
+          apiWrite = async (path, body) => {
+            assert.equal(path,'/api/collection/scan-diagnostics'); uploads.push(body);
+            return {ok:true, id:'fixture-recording', captures:20, with_photos:19};
+          };
           act('Record scans');
-          const large = 'A'.repeat(3 * 1024 * 1024), small = 'B'.repeat(1024 * 1024), alternate = 'C'.repeat(512 * 1024);
-          const photos = [[large, large], [small, large], [large, large], [large, alternate]];
-          for (const [index, [photo, second]] of photos.entries()) {
-            const source = 'Live card ' + (index + 1);
-            recorder.capture(source); recorder.images(source, photo, second);
-            if (index === 3) recorder.recognition(source, {selected_frame:'alternate'});
-            recorder.outcome(source, {result:index % 2 ? 'review' : 'added'});
+          const primary = 'A'.repeat(512 * 1024), alternate = 'B'.repeat(256 * 1024), references = [];
+          for (let number = 1; number <= 20; number++) {
+            const source = 'Live card ' + number;
+            recorder.capture(source); recorder.images(source, primary, alternate);
+            references.push(recorder.request(source));
+            recorder.recognition(source, {selected_frame:number % 2 ? 'primary' : 'alternate'});
+            recorder.outcome(source, {result:number % 2 ? 'review' : 'added'});
           }
-          act('Stop recording');
+          recorder.capture('Live card 21');
+          assert(!recorder.active && !recorder.owns('Live card 21'));
           recorder.review('Live card 3', 'identified', {name:'Forest'});
           assert.equal(uploads.length,0);
           act('Send diagnostics to PC'); await flush();
           assert.equal(uploads.length,1);
-          const {recording, space} = uploads[0];
-          assert.equal(recording.transfer,'compact');
-          assert(colScanDiagnosticBytes(recording, space) < COL_SCAN_DIAGNOSTIC_BODY_MAX);
-          const [first, second, third, fourth] = recording.captures;
-          assert(first.images_omitted && first.images_omitted_reason === 'compact' && !first.photo);
-          assert(second.photo === small && !second.alternate_photo && second.alternate_omitted_reason === 'compact');
-          assert(third.photo === large && third.alternate_photo === large);
-          assert.equal(third.review[0].name,'Forest');
-          assert(fourth.photo === alternate && !fourth.alternate_photo && fourth.photo_source === 'alternate' && fourth.primary_omitted_reason === 'compact');
+          const {recording, session} = uploads[0];
+          assert.match(session,/^[0-9a-f]{32}$/);
+          same(references, Array.from({length:20}, (_, i) => ({diagnostics:true, recording:{id:session, capture:i + 1}})));
+          assert.equal(recording.transfer,'server');
+          assert.equal(recording.end_reason,'capture-limit');
+          assert.equal(recording.captures.length,20);
+          assert(recording.captures.every(c => !c.photo && !c.alternate_photo && c.outcome && c.recognition));
+          assert(colScanDiagnosticJsonBytes(uploads[0]) < 20 * 1024);
+          assert.equal(recording.captures[2].review[0].name,'Forest');
+          assert(recorder.element.textContent.includes('19 of 20 scans have server photos'));
           act('Download scan recording');
-          assert(!stats().transfer && stats().captures.every(c => c.photo && c.alternate_photo));
+          assert(!stats().transfer && stats().captures.every(c => c.photo === primary && c.alternate_photo === alternate));
           act('Clear local recording');
           assert.equal(uploads.length,1);
         """)
 
-    def test_compact_transfer_keeps_outcomes_and_priority_evidence_for_a_verbose_full_recording(self):
+    def test_server_send_envelope_fits_with_twenty_verbose_captures_and_keeps_the_evidence(self):
         self.run_js("""
           as('matt', MAY.admin);
           const words = '界'.repeat(200), lines = Array(60).fill(words);
@@ -152,21 +157,21 @@ class ScanDebugRecorderTests(unittest.TestCase):
           const candidate = {name:'Forest', set:'fdn', collector_number:'275', how:'name and number', finish:'nonfoil'};
           const motion = Array(1200).fill({action:'frame', luma:'A'.repeat(2988)});
           const samples = Array(3).fill({photo:'B'.repeat(192 * 1024)});
-          const captures = Array.from({length:100}, (_, index) => ({source:'Live card ' + (index + 1), photo:'C'.repeat(64 * 1024),
+          const captures = Array.from({length:20}, (_, index) => ({source:'Live card ' + (index + 1), photo:'C'.repeat(64 * 1024),
             shown_choices:[candidate], outcome:{result:'added'},
-            recognition:{lines, diagnostics:stages, proposals:Array(36).fill(candidate)}}));
-          captures[99].review = [{action:'replaced', name:'Mountain'}];
-          captures[99].photo = 'D'.repeat(2 * 1024 * 1024);
-          const compact = colScanCompactRecording({motion, samples, captures}, 'home');
-          assert(colScanDiagnosticBytes(compact, 'home') <= COL_SCAN_DIAGNOSTIC_BODY_MAX);
-          assert.equal(compact.motion.length,1200);
-          assert(compact.captures.every(c => c.outcome && c.shown_choices.length === 1));
-          assert(compact.captures[99].photo && compact.captures[99].recognition.diagnostics.length === 64);
-          assert.equal(compact.captures[99].review[0].name,'Mountain');
-          assert(compact.captures[0].recognition.detail_abbreviated);
-          assert.equal(compact.captures[0].recognition.lines.length,16);
-          assert(compact.captures.slice(0,-1).some(c => c.recognition.diagnostics_omitted_reason === 'compact'));
-          assert.equal(captures[0].recognition.lines.length,60);
+            recognition:colScanBoundTrace({lines, diagnostics:stages, proposals:Array(36).fill(candidate)})}));
+          captures[19].review = [{action:'replaced', name:'Mountain'}];
+          captures[19].photo = 'D'.repeat(2 * 1024 * 1024);
+          const recording = colScanServerRecording({motion, samples, captures});
+          const envelope = {profile:'matt', space:'home', session:'f'.repeat(32), recording};
+          assert(colScanDiagnosticJsonBytes(envelope) <= COL_SCAN_DIAGNOSTIC_BODY_MAX);
+          assert.equal(recording.motion.length,1200);
+          same(recording.samples, samples);
+          assert(recording.captures.every(c => c.outcome && c.shown_choices.length === 1 && !c.photo));
+          assert.equal(recording.captures[19].review[0].name,'Mountain');
+          assert(recording.captures[0].recognition.diagnostics.length > 0);
+          assert.equal(recording.captures[0].recognition.lines.length,60);
+          assert.equal(captures[0].photo.length,64 * 1024);
         """)
 
     def test_full_recording_bounds_each_deep_trace_and_keeps_its_final_decision(self):

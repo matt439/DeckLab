@@ -86,7 +86,10 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           assert.equal(ctx.pending.length, 0);
           assert.equal(requests.length, 2, 'Recording must not issue its own recognition request');
           assert.equal(requests[0].diagnostics, undefined);
+          assert.equal(requests[0].recording, undefined);
           assert.equal(requests[1].diagnostics, true);
+          assert.match(requests[1].recording.id, /^[0-9a-f]{32}$/);
+          assert.equal(requests[1].recording.capture, 1);
           const staleDownload = button(ctx.sheet.body, 'Download scan recording');
           ctx.sheet.close();
           staleDownload.click();
@@ -131,14 +134,19 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
     def test_replacement_recording_excludes_the_previous_retry_and_records_two_queued_cards(self):
         self.run_js(r"""
           const ctx = open();
-          let rejectFirst, retryFirst, calls = 0;
+          let rejectFirst, retryFirst;
+          const requests = [];
           const schedule = globalThis.setTimeout;
           globalThis.setTimeout = (fn, ms) => {
             if (ms !== 350) return schedule(fn, ms);
             retryFirst = fn;
             return -1;
           };
-          apiWrite = async () => ++calls === 1 ? new Promise((_, reject) => { rejectFirst = reject; }) : ELVES;
+          apiWrite = async (path, body) => {
+            assert.equal(path, '/api/collection/scan');
+            requests.push(body.recording);
+            return requests.length === 1 ? new Promise((_, reject) => { rejectFirst = reject; }) : ELVES;
+          };
           await start(ctx); beginRecording(ctx); await frames(card, 5);
           assert(ctx.live.debug.owns('Live card 1'));
           settings(ctx); clickText(ctx.live.element, 'Discard recording');
@@ -156,6 +164,10 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
             [['request', 'Live card 2'], ['request', 'Live card 3']]);
           same(recording.captures.map(c => c.source), ['Live card 2', 'Live card 3']);
           assert(recording.captures.every(c => c.outcome && c.recognition && c.photo));
+          same(requests[0], requests[1]);
+          assert.notEqual(requests[0].id, requests[2].id);
+          assert.equal(requests[2].capture, 1);
+          same(requests[3], {id:requests[2].id, capture:2});
           ctx.sheet.close();
         """)
 
@@ -175,17 +187,23 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
     def test_send_retries_and_includes_a_card_identified_after_recording_stops(self):
         self.run_js(r"""
           const ctx = open(), uploads = [];
+          let captureReference;
           apiWrite = async (path, body, method) => {
             if (path === '/api/collection/scan') {
               assert.equal(body.diagnostics, true);
+              assert.equal(body.recording.capture, 1);
+              captureReference = body.recording;
               return {...GHALTA, diagnostics:[{stage:'recognition', text_name:null}]};
             }
             assert.equal(path, '/api/collection/scan-diagnostics');
             assert.equal(method, 'POST');
             assert.equal(body.space, 'home');
+            assert.equal(body.session, captureReference.id);
+            assert.equal(body.recording.transfer, 'server');
+            assert(body.recording.captures.every(c => !c.photo && !c.alternate_photo));
             uploads.push(body.recording);
             if (uploads.length === 1) throw new Error('PC temporarily unavailable.');
-            return {ok:true, id:'fixture-123'};
+            return {ok:true, id:'fixture-123', captures:1, with_photos:1};
           };
           await start(ctx); beginRecording(ctx); await frames(card, 6);
           clickText(ctx.live.element, 'Stop camera'); await flush();
@@ -221,8 +239,9 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           const transfers = [];
           apiWrite = async (path, body) => {
             assert.equal(path, '/api/collection/scan-diagnostics');
+            assert.match(body.session, /^[0-9a-f]{32}$/);
             transfers.push(body.recording.events[0].mode);
-            return {ok:true, id:'fixture'};
+            return {ok:true, id:'fixture', captures:0, with_photos:0};
           };
           for (const make of [() => openScanSheet(draw()), () => audit('deck'), () => audit('section')]) {
             const ctx = make();
@@ -248,6 +267,35 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           assert(button(own.sheet.body, 'Send diagnostics to PC').hidden);
           assert(!button(own.sheet.body, 'Download scan recording').hidden);
           own.sheet.close();
+        """)
+
+    def test_twenty_live_captures_send_each_photo_once_and_finish_as_one_batch(self):
+        self.run_js(r"""
+          const ctx = openScanSheet(draw()), scans = [], uploads = [];
+          apiWrite = async (path, body) => {
+            if (path === '/api/collection/scan') {
+              scans.push(body);
+              return ELVES;
+            }
+            assert.equal(path, '/api/collection/scan-diagnostics');
+            uploads.push(body);
+            return {ok:true, id:'fixture-batch', captures:20, with_photos:20};
+          };
+          await start(ctx); beginRecording(ctx);
+          for (let i = 0; i < 20; i++) { await frames(card, 10); await frames(mat, 5); }
+          assert.equal(scans.length, 20);
+          assert(!ctx.live.debug.active);
+          assert.equal(uploads.length, 0);
+          clickText(ctx.live.element, 'Stop camera'); await flush();
+          clickText(ctx.sheet.body, 'Send diagnostics to PC'); await flush();
+          assert.equal(uploads.length, 1);
+          const {session, recording} = uploads[0];
+          same(scans.map(body => body.recording), Array.from({length:20}, (_, i) => ({id:session, capture:i + 1})));
+          assert(scans.every(body => body.photo === 'QUJD'));
+          same(recording.captures.map(entry => entry.source), Array.from({length:20}, (_, i) => 'Live card ' + (i + 1)));
+          assert(recording.captures.every(entry => entry.outcome && !entry.photo && !entry.alternate_photo));
+          assert(ctx.live.debug.element.textContent.includes('20 of 20 scans have server photos'));
+          ctx.sheet.close();
         """)
 
     def test_recording_can_finish_behind_its_retry_camera_with_parked_jpegs(self):

@@ -4,15 +4,21 @@ import http.client
 import json
 import os
 import threading
+import zipfile
 from contextlib import closing
+from io import BytesIO
 from unittest import mock
 
 from decklab.lib import access, scan_diagnostics, server_http
+from decklab.lib.api import collection_scan
 from decklab.lib.api import scan_diagnostics as api
 from decklab.tests import test_collection_edit as collection
+from decklab.tests import test_collection_scan_api as images
 
 SEND = "/api/collection/scan-diagnostics"
 DOWNLOAD = "/api/settings/scan-diagnostics"
+SCAN = "/api/collection/scan"
+SESSION = "a" * 32
 RECORDING = {
     "format": "decklab-scan-debug", "version": 2, "transfer": "compact", "events": [], "motion": [], "samples": [],
     "captures": [{"source": "Live card 1", "recognition": {"read": {"name": "Sol Ring"}}}],
@@ -38,7 +44,17 @@ class ScanDiagnosticsTransferTests(collection.CollectionEditTestCase):
         with closing(http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=5)) as client:
             client.request(method, path, body=None if data is None else json.dumps(data), headers=headers)
             response = client.getresponse()
-            return response.status, response.headers, json.loads(response.read())
+            content = response.read()
+            return response.status, response.headers, content if response.headers.get("Content-Type") == "application/zip" else json.loads(content)
+
+    def scan_batch_card(self, index, profile="matt", **change):
+        body = {"profile": profile, "space": "home", "audit": True, "photo": images.PHOTO,
+                "alternate_photo": images.ALTERNATE, "recording": {"id": SESSION, "capture": index}, **change}
+        return self.request("POST", SCAN, body, viewer=profile)
+
+    def finish_batch(self, captures, profile="matt"):
+        return self.request("POST", SEND, {"profile": profile, "space": "home", "session": SESSION,
+                                           "recording": dict(RECORDING, transfer="server", captures=captures)}, viewer=profile)
 
     def test_household_auditor_sends_home_admin_downloads_and_retry_keeps_one_file(self):
         self.assertEqual(self.request("GET", DOWNLOAD)[0], 404)
@@ -81,6 +97,56 @@ class ScanDiagnosticsTransferTests(collection.CollectionEditTestCase):
             status, _, _ = self.request("POST", SEND, {"profile": "matt", "space": "home", "recording": recording})
             self.assertEqual(status, expected)
         self.assertFalse((self.box.data / "scan-diagnostics").exists())
+
+    def test_twenty_normal_uploads_produce_one_complete_bundle_without_resending_photos(self):
+        self.enterContext(mock.patch.object(collection_scan, "_require_cards"))
+        self.enterContext(mock.patch.object(collection_scan, "recognize_capture", return_value={"proposals": []}))
+        captures = [{"source": f"Live card {number}"} for number in range(1, 21)]
+        for number in range(1, 21):
+            code, _, answer = self.scan_batch_card(number)
+            self.assertEqual(code, 200, answer)
+            self.assertTrue(answer["recording_saved"])
+        self.assertEqual(self.request("GET", DOWNLOAD)[0], 404)
+        code, _, receipt = self.finish_batch(captures)
+        self.assertEqual(code, 200, receipt)
+        self.assertEqual((receipt["captures"], receipt["with_photos"]), (20, 20))
+        self.assertEqual(list((self.box.data / "scan-diagnostics" / "pending").iterdir()), [])
+        code, headers, data = self.request("GET", DOWNLOAD)
+        self.assertEqual(code, 200)
+        self.assertEqual(headers["Cache-Control"], "no-store, private")
+        self.assertIn(f"{receipt['id']}.zip", headers["Content-Disposition"])
+        with zipfile.ZipFile(BytesIO(data)) as archive:
+            manifest = json.loads(archive.read("recording.json"))
+            self.assertEqual(len(archive.namelist()), 41)
+            for capture in manifest["captures"]:
+                self.assertEqual(archive.read(capture["photo_file"]), images.PNG)
+                self.assertEqual(archive.read(capture["alternate_photo_file"]), collection_scan._photo(images.ALTERNATE)[0])
+        captures[0]["review"] = [{"action": "identified", "name": "Sol Ring"}]
+        self.assertEqual(self.finish_batch(captures)[2], receipt)
+        with zipfile.ZipFile(scan_diagnostics.latest_recording()) as archive:
+            manifest = json.loads(archive.read("recording.json"))
+            self.assertEqual(manifest["captures"][0]["review"], captures[0]["review"])
+            self.assertEqual(archive.read(manifest["captures"][-1]["photo_file"]), images.PNG)
+        self.assertEqual(self.writes, [])
+
+    def test_failed_recognition_keeps_its_photo_and_other_profile_cannot_claim_it(self):
+        self.enterContext(mock.patch.object(collection_scan, "_require_cards"))
+        self.enterContext(mock.patch.object(collection_scan, "recognize_capture", side_effect=RuntimeError))
+        self.assertEqual(self.scan_batch_card(1)[0], 503)
+        self.assertEqual(self.scan_batch_card(21)[0], 400)
+        self.assertEqual(self.scan_batch_card(1, recording={"id": "../escape", "capture": 1})[0], 400)
+        captures = [{"source": "Live card 1"}, {"source": "Live card 2"}]
+        code, _, other = self.finish_batch(captures, profile="user1")
+        self.assertEqual(code, 200, other)
+        self.assertEqual(other["with_photos"], 0)
+        code, _, owner = self.finish_batch(captures)
+        self.assertEqual(code, 200, owner)
+        self.assertEqual(owner["with_photos"], 1)
+        self.assertNotEqual(other["id"], owner["id"])
+        with zipfile.ZipFile(scan_diagnostics.latest_recording()) as archive:
+            manifest = json.loads(archive.read("recording.json"))
+            self.assertEqual(manifest["captures"][1]["images_omitted_reason"], "server")
+            self.assertEqual(archive.read(manifest["captures"][0]["photo_file"]), images.PNG)
 
     def test_retention_and_failed_write_keep_existing_recordings(self):
         unrelated = self.box.data / "scan-diagnostics" / "notes.txt"

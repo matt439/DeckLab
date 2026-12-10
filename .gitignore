@@ -12,6 +12,7 @@ Thumbs.db
 decklab/data/
 # Downloaded recordings contain private camera images and OCR text.
 decklab-scan-debug-*.json
+decklab-scan-debug-*.zip
 
 # Development-only headless UI review dependency (installed explicitly with --setup)
 decklab/ui_review/node_modules/

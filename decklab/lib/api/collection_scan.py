@@ -1,10 +1,11 @@
 """The Collection page's Scan cards (E7-S32): one photo of one card, read on the PC, answered with
 the printings it may be. Imported when first needed, by feature_routes.dispatch.
 
-    POST /api/collection/scan   scan_photo(body): read a photo, propose printings; nothing is written
+    POST /api/collection/scan   scan_photo(body): read a photo and propose printings
 
-The body accepts {"profile", "space"?, "photo", "alternate_photo"?, "audit"?, "footer"?, "diagnostics"?}.
-Set diagnostics=true to include a bounded recognition trace in the response. Supply photo as a
+The body accepts {"profile", "space"?, "photo", "alternate_photo"?, "audit"?, "footer"?, "diagnostics"?, "recording"?}.
+Set diagnostics=true to include a bounded recognition trace in the response. A household recording can stage the
+original submitted frames with `recording: {"id", "capture"}`. Supply photo as a
 base64 JPEG or PNG of at most 4 MiB. The page shrinks a phone's photo on a canvas to at most
 3000 pixels on its long side and sends it as a JPEG (decklab/design/scanning-spike.md). An audit needs cards.audit on the
 space. Intake needs collection.edit, as its import does. For both modes the
@@ -60,7 +61,7 @@ from decklab.lib import accessory_fetch, accessory_upload, cards, inventory, sca
 from decklab.lib import scan_capture_printing, scan_printing_review, scan_set_model, scan_trace
 from decklab.lib.inventory import rules
 
-from . import guard
+from . import guard, scan_diagnostics
 from .card_lookup import image_url
 from .carddata import _require_cards
 from .collection import space_param
@@ -362,26 +363,32 @@ def recognize_capture(primary, alternate=None, footer=None):
 
 
 def scan_photo(body):
-    """POST /api/collection/scan: see the module docstring. Nothing is written."""
+    """Recognize one capture and optionally retain its original frames for diagnostics."""
     data = _parse_body(body, MAX_BURST_BODY)
     profile = _writer(data)
     space = space_param(data.get("space"))
     action = "cards.audit" if data.get("audit") is True else "collection.edit"
     guard.require_space_write(profile, action, space)
-    _keys(data, ("profile", "photo"), ("space", "audit", "footer", "alternate_photo", "diagnostics"))
+    _keys(data, ("profile", "photo"), ("space", "audit", "footer", "alternate_photo", "diagnostics", "recording"))
     audit = _flag(data, "audit")
     diagnostics = _flag(data, "diagnostics")
     if "footer" in data and not audit:
         raise ApiError(400, "A collector close-up needs an audit in progress")
     if "footer" in data and "alternate_photo" in data:
         raise ApiError(400, "A collector close-up takes one photo. Use an alternate only with a whole-card capture.")
+    recording = scan_diagnostics.capture_key(data["recording"], profile, space) if "recording" in data else None
     footer = _footer_context(data["footer"]) if "footer" in data else None
     primary = _photo(data["photo"])
     alternate = _photo(data["alternate_photo"]) if "alternate_photo" in data else None
-    _require_cards()
+    if not recording:
+        _require_cards()
     if not _scan_lock.acquire(blocking=False):
         raise ApiError(429, "Another photo is being read right now; try again in a moment.")
+    recording_saved = None
     try:
+        if recording:
+            recording_saved = scan_diagnostics.stage(profile["id"], *recording, primary, alternate)
+            _require_cards()
         with scan_trace.capture() if diagnostics else nullcontext() as trace:
             answer = recognize_capture(primary, alternate, footer)
     except (FileNotFoundError, RuntimeError):
@@ -394,4 +401,6 @@ def scan_photo(body):
     result = {"ok": True, "space": space, **describe_capture(answer, space, count_owned=not audit)}
     if trace is not None:
         result["diagnostics"] = trace
+    if recording_saved is not None:
+        result["recording_saved"] = recording_saved
     return result

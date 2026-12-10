@@ -63,9 +63,11 @@ function settingsScanDiagnostics() {
     try {
       const recording = await api("/api/settings/scan-diagnostics", {binary: true, wakeHop: current});
       if (!current()) return;
-      if (!recording?.type?.startsWith("application/json")) throw new Error("Expected a scan recording");
+      const type = recording?.type?.split(";", 1)[0];
+      const extension = type === "application/zip" ? "zip" : type === "application/json" ? "json" : null;
+      if (!extension) throw new Error("Expected a scan recording");
       url = URL.createObjectURL(recording);
-      const link = el("a", {href: url, download: "decklab-scan-debug-latest.json"});
+      const link = el("a", {href: url, download: `decklab-scan-debug-latest.${extension}`});
       document.body.append(link);
       try { link.click(); } finally { link.remove(); }
       status.textContent = "Download requested.";
