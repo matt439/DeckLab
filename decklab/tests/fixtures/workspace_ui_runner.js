@@ -3,7 +3,6 @@
  * controlled. Each Python test supplies one independent interaction scenario. */
 "use strict";
 const fs = require("fs"), vm = require("vm"), assert = require("assert/strict");
-const {webcrypto} = require("node:crypto");
 const [web, scenario, allScripts = false, viewport = null] = JSON.parse(fs.readFileSync(0, "utf8"));
 const listeners = () => ({
   events: new Map(),
@@ -123,7 +122,7 @@ const context = { Node, document, window, console, URL, URLSearchParams, assert,
   clearTimeout: (id) => timers.delete(id),
   requestAnimationFrame: (fn) => { const id = ++nextTimer; timers.set(id, fn); return id; },
   fetch: () => Promise.reject(new Error("network is disabled in this test")),
-  AbortController, structuredClone, TextDecoder, TextEncoder, crypto: webcrypto, btoa, atob, CSS: { escape: (s) => String(s) },
+  AbortController, structuredClone, TextDecoder, TextEncoder, btoa, atob, CSS: { escape: (s) => String(s) },
   flushTimers: () => { const current = [...timers.values()]; timers.clear(); current.forEach((fn) => fn()); },
 };
 vm.createContext(context);
