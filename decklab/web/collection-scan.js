@@ -606,16 +606,16 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null,
   let candidates = previous && !identified && !needsFinish && answer.visual?.names?.length
     ? colScanMergeChoices(assessment.candidates, previous.proposals) : assessment.candidates;
   let sure = identified;
-  const observed = answer.frame_conflict ? null : colScanFooterEvidence(answer, previous?.footer?.name);
+  const observed = colScanDisputed(answer) ? null : colScanFooterEvidence(answer, previous?.footer?.name);
   const footer = previous?.footer ? {...previous.footer, ...observed} : observed;
-  if (!sure && !answer.frame_conflict) candidates = colScanRankFooter(candidates, footer);
+  if (!sure && !colScanDisputed(answer)) candidates = colScanRankFooter(candidates, footer);
   const proposals = candidates.slice(0, COL_SCAN_CHOICES).map(colScanProposal);
   const unmarkedRows = colScanUnmarkedRows(answer.unmarked_choices);
   const unmarked = unmarkedRows.length ? {unmarkedChoices: unmarkedRows.map(colScanProposal), symbolState: answer.symbol_state} : {};
   const marked = colScanMarkedFinish(answer.read);
   const agreedName = answer.frame_conflict && printings.some(p => (p.canonical_name || p.name) === answer.agreed_name) && answer.agreed_name;
   const makeEntry = message => ({id: capture.id, capture, source, message,
-    ...(answer.frame_conflict ? {frameConflict: true, agreedName} : {}),
+    ...(colScanDisputed(answer) ? {frameConflict: true, agreedName} : {}),
     ...(answer.stamp_check ? {stampCheck: answer.stamp_check} : {}),
     ...(answer.unread ? {readFailed: true} : {}), stackFinish, footer, needsFinish, proposals,
     foil: marked === "foil", ...(marked === "nonfoil" ? {nonfoil: true} : {}),
@@ -634,14 +634,14 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null,
   let unsure = sure ? null : remember(makeEntry(message));
   if (unsure) {
     colScanHoldPhoto(ctx, unsure, photo, answer.visual?.corners, previous);
-    if (!ctx.nameOnly && !answer.frame_conflict && !needsFinish && answer.read?.name_exact)
+    if (!ctx.nameOnly && !colScanDisputed(answer) && !needsFinish && answer.read?.name_exact)
       colScanQueueComparison(ctx, unsure, answer.read.name);
   }
   colScanShowLiveRetry(ctx, unsure);
   clear(ctx.result);
   if (!proposals.length) {
     colScanSay(ctx, "warn", answer.message || "The card couldn't be read.");
-    if (unsure?.footer?.name && !ctx.nameOnly && !answer.frame_conflict) {
+    if (unsure?.footer?.name && !ctx.nameOnly && !colScanDisputed(answer)) {
       const compare = colScanCompareChoices(ctx, unsure, unsure.footer.name);
       ctx.result.append(...colScanReviewChoices(ctx, [], false, [], unsure, source, compare ? [compare] : []));
       drawScanUnsure(ctx); drawScanFoot(ctx);
@@ -684,7 +684,7 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null,
     if (retry) drawScanPending(ctx);
   }
   if (!others.length) return sure ? "added" : "review";
-  const compareName = !answer.frame_conflict && footer?.name;
+  const compareName = !colScanDisputed(answer) && footer?.name;
   const compare = !ctx.nameOnly && colScanCompareChoices(ctx, unsure, compareName);
   const prompt = el("p", { class: "sub", text: needsFinish ? "Choose its finish." :
     ctx.nameOnly || others.every(p => p.how === "illustration") ? "Choose the card name:" :

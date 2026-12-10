@@ -57,6 +57,28 @@ function colLiveTiles(frame, size = 8, left = 0, top = 0) {
   return tiles;
 }
 
+/** Compare the interior in card coordinates when the rim tracks a moving hand.
+ * Keep enough spatial detail to distinguish different cards with the same frame. */
+function colLiveAlignedInterior(frame, corners) {
+  if (corners.some(([x, y]) => x < 0 || y < 0 || x > COL_LIVE_WIDTH-1 || y > COL_LIVE_HEIGHT-1)) return null;
+  const [tl, tr, br, bl] = corners, tiles = new Uint8Array(8 * 10);
+  for (let row = 0; row < 10; row++) {
+    const sums = new Uint16Array(8);
+    for (let sy = 0; sy < 3; sy++) {
+      const v = .08 + .84 * (row + (sy + .5) / 3) / 10;
+      const x0 = tl[0] + v*(bl[0]-tl[0]), y0 = tl[1] + v*(bl[1]-tl[1]);
+      const dx = tr[0] + v*(br[0]-tr[0]) - x0, dy = tr[1] + v*(br[1]-tr[1]) - y0;
+      for (let sample = 0; sample < 24; sample++) {
+        const u = .08 + .84 * (sample + .5) / 24;
+        sums[Math.floor(sample/3)] += frame[Math.round(y0+u*dy)*COL_LIVE_WIDTH + Math.round(x0+u*dx)];
+      }
+    }
+    for (let col = 0; col < 8; col++) tiles[row*8+col] = Math.round(sums[col]/9);
+  }
+  const average = tiles.reduce((a, b) => a+b, 0) / tiles.length;
+  return tiles.reduce((sum, n) => sum + Math.abs(n-average), 0) >= 10 * tiles.length ? tiles : null;
+}
+
 /** Defocus and exposure can erase edges while preserving the broad arrangement
  * of light and dark. Require a change in both appearance and spatial pattern. */
 function colLiveOtherScene(a, b, partial = false) {
@@ -163,7 +185,8 @@ function colLiveCardCorners(frame, guideCorners, allowOuterBorder = false) {
   // edge of the motion guide its outside pixels are unavailable to recheck.
   const outer = allowOuterBorder && guideCorners?.some(([x,y]) =>
     x < 3 || x >= COL_LIVE_WIDTH-3 || y < 3 || y >= COL_LIVE_HEIGHT-3);
-  const verified = guideCorners && (outer || colOutlineHasBorder(frame, COL_LIVE_WIDTH, COL_LIVE_HEIGHT, guideCorners));
+  const verified = guideCorners && (outer || colOutlineHasBorder(frame, COL_LIVE_WIDTH, COL_LIVE_HEIGHT,
+    guideCorners, colOutlineExposure(frame)?.gain));
   const corners = verified ? guideCorners : colOutlineCorners(frame, COL_LIVE_WIDTH, COL_LIVE_HEIGHT);
   if (!corners) return null;
   const sides = corners.map(([x, y], i) => {
@@ -208,8 +231,14 @@ function colLiveMayBeOccupied(frame) {
 }
 
 function colLiveInGuide(corners) {
-  // An object beyond the guide on all four corners cannot be framed for OCR.
-  if (corners.every(([x, y]) => x < 0 || y < 0 || x >= COL_LIVE_WIDTH || y >= COL_LIVE_HEIGHT)) return false;
+  // A visible card can span the guide from top to bottom (or side to side)
+  // while the wider camera search still sees its physical ends. Keep a
+  // measured side crossing the guide, and reject a rim surrounding it entirely.
+  const inside = (x,y) => x >= 0 && y >= 0 && x < COL_LIVE_WIDTH && y < COL_LIVE_HEIGHT;
+  if (!corners.some(([x, y], i) => {
+    const [nx, ny] = corners[(i + 1) % 4];
+    return inside(x, y) || inside((x + nx) / 2, (y + ny) / 2);
+  })) return false;
   // Compare the average directions of the horizontal and vertical sides.
   // A rotation preserves right angles. A strong shear can line up four edges
   // in a scene while compressing the collector text.
@@ -268,7 +297,7 @@ class ColScanLiveDetector {
     }
   }
 
-  settle(frame, now, corners, tiles, guideCorners) {
+  settle(frame, now, corners, tiles, guideCorners, inspectFrame) {
     const movement = this.anchor && colLiveDifference(frame, this.anchor);
     const rawSteady = movement && movement.mean <= 6 && movement.fraction <= .12;
     let matches = rawSteady;
@@ -288,6 +317,12 @@ class ColScanLiveDetector {
         tiles ??= colLiveTiles(frame);
         const coarse = colLiveDifference(this.anchorTiles, tiles);
         matches = coarse.mean <= 8 && coarse.fraction <= .12;
+        if (!matches) {
+          const previous = colLiveAlignedInterior(this.anchor, this.anchorCorners);
+          const current = previous && colLiveAlignedInterior(frame, corners);
+          const registered = current && colLiveDifference(previous, current);
+          matches = registered && registered.mean <= 6 && registered.fraction <= .10;
+        }
         if (matches) this.outlineSettling = true;
       }
     }
@@ -301,24 +336,40 @@ class ColScanLiveDetector {
       this.outlineSettling = Boolean(this.clearedScene);
     }
     this.samples++;
+    const textIssue = inspectFrame?.(corners);
     if (this.samples >= (this.outlineSettling ? 4 : 3) &&
         now - this.stableSince >= (this.outlineSettling ? 250 : 160)) {
+      if (textIssue && now - this.stableSince < 1300) return "steady";
       this.latch(tiles ?? colLiveTiles(frame), colLiveCardPatch(frame));
       return "capture";
     }
     return "steady";
   }
 
-  advance(frame, now, observeGuide) {
+  advance(frame, now, observeGuide, inspectFrame) {
     if (!this.empty && !this.outlineFirst) return "calibrate"; // Older manually calibrated recordings.
     const background = this.empty && colLiveDifference(frame, this.empty);
-    const empty = Boolean(background && background.fraction <= 0.10 && background.mean < 10);
+    let empty = Boolean(background && background.fraction <= 0.10 && background.mean < 10);
     this.atBackground = empty;
-    const plain = !empty && colLivePlainFrame(frame);
+    let plain = !empty && colLivePlainFrame(frame);
     // Live supplies a lazy measurement so the preview and the motion decision
     // share one search. Recordings can supply its corners directly.
     const measureGuide = () => typeof observeGuide === "function" ? observeGuide() : observeGuide;
-    let tiles, corners;
+    let tiles, corners, weakChange = background && background.fraction < .20;
+    // In dim light even a card covering half the guide can change every
+    // pixel by less than the background threshold. Require a measured rim
+    // that was absent from the learned mat before overriding that decision.
+    if (this.outlineFirst && (empty || plain || weakChange) && (!background || background.mean >= 2.5)) {
+      const exposure = colOutlineExposure(frame);
+      if (exposure && (!background || exposure.gain * background.mean >= 10)) {
+        this.atBackground = false;
+        corners = colLiveCardCorners(frame, measureGuide(), true);
+        if (corners && colLiveInGuide(corners) && (!this.empty ||
+            !colOutlineHasBorder(this.empty, COL_LIVE_WIDTH, COL_LIVE_HEIGHT, corners, colOutlineExposure(this.empty)?.gain))) {
+          empty = plain = weakChange = false;
+        } else this.atBackground = empty;
+      }
+    }
     if (this.latched) {
       if (empty || plain) {
         this.surfaceSince = null;
@@ -369,14 +420,14 @@ class ColScanLiveDetector {
       else if (this.clearSince === null) this.clearSince = now;
       else if (now - this.clearSince >= 80) this.clearedScene = null;
     }
-    if (empty || (background && background.fraction < .20) || plain || (!this.outlineFirst && colLiveDetail(frame) < 2.5)) {
+    if (empty || weakChange || plain || (!this.outlineFirst && colLiveDetail(frame) < 2.5)) {
       this.anchor = null;
       if (plain && !this.empty) this.learnSurface(frame, now);
       return "waiting";
     }
     const guideCorners = measureGuide();
     if (this.outlineFirst) {
-      corners = colLiveCardCorners(frame, guideCorners, true);
+      corners ??= colLiveCardCorners(frame, guideCorners, true);
       if (!corners && this.empty && !this.clearedScene) {
         // A low-contrast rim can disappear on patterned mats. Check the shape
         // of the *changed pixels* against the stationary learned surface.
@@ -398,81 +449,8 @@ class ColScanLiveDetector {
         return "waiting";
       }
     }
-    return this.settle(frame, now, corners, tiles, guideCorners);
+    return this.settle(frame, now, corners, tiles, guideCorners, inspectFrame);
   }
-}
-
-function colLiveKeepStill(canvas, video, crop) {
-  const scale = Math.min(1, COL_SCAN_SIDE / Math.max(crop.width, crop.height));
-  const width = Math.max(1, Math.round((crop.sideways ? crop.height : crop.width) * scale));
-  const height = Math.max(1, Math.round((crop.sideways ? crop.width : crop.height) * scale));
-  if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-  colLiveDrawCard(canvas.getContext("2d"), video, crop, width, height);
-}
-
-/** Measure fine edges in the title and collector text at up to 640 pixels across the card.
- * The small whole-guide motion sample can distinguish presentations but loses fine print. */
-function colLiveTextQuality(canvas, video, crop, motion) {
-  const width = Math.min(640, crop.sideways ? crop.height : crop.width);
-  const height = Math.round(width * 88 / 63);
-  if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-  const context = canvas.getContext("2d", {willReadFrequently: true});
-  colLiveDrawCard(context, video, crop, width, height);
-  let hash = 2166136261;
-  for (const pixel of motion) hash = Math.imul(hash ^ pixel, 16777619);
-  function band(top, bottom) {
-    const w = Math.max(1, Math.round(.89 * width)), h = Math.max(1, Math.round((bottom - top) * height));
-    const pixels = context.getImageData(Math.round(.05 * width), Math.round(top * height), w, h).data;
-    const gray = new Uint8Array(w * h);
-    for (let n = 0; n < gray.length; n++) {
-      const k = 4 * n;
-      gray[n] = (77 * pixels[k] + 150 * pixels[k + 1] + 29 * pixels[k + 2]) >> 8;
-      hash = Math.imul(hash ^ gray[n], 16777619);
-    }
-    let energy = 0;
-    for (let y = 1; y < h - 1; y++) {
-      for (let x = 1; x < w - 1; x++) {
-        const i = y * w + x;
-        const edge = gray[i - 1] + gray[i + 1] + gray[i - w] + gray[i + w] - 4 * gray[i];
-        energy += edge * edge;
-      }
-    }
-    return Math.sqrt(energy / Math.max(1, (w - 2) * (h - 2)));
-  }
-  const score = band(.025, .17) + band(.86, .99);
-  return {score, hash};
-}
-
-/** Two reusable full-resolution surfaces, both from the current uninterrupted presentation. */
-function colLiveConsiderFrame(session, video, guide, motion, outline) {
-  const crop = colOutlineStillCrop(video, guide, outline);
-  session.qualityCanvas ||= document.createElement("canvas");
-  const quality = colLiveTextQuality(session.qualityCanvas, video, crop, motion);
-  quality.crop = crop;
-  quality.outline = outline;
-  if (session.detector.samples === 1) session.best = session.second = null;
-  if (quality.hash === session.best?.hash || quality.hash === session.second?.hash) return;
-  if (!session.best || quality.score >= session.best.score) {
-    if (session.best) {
-      session.alternateStill ||= document.createElement("canvas");
-      [session.still, session.alternateStill] = [session.alternateStill, session.still];
-    }
-    colLiveKeepStill(session.still, video, crop);
-    session.second = session.best;
-    session.best = quality;
-  } else if (!session.second || quality.score >= session.second.score) {
-    session.alternateStill ||= document.createElement("canvas");
-    colLiveKeepStill(session.alternateStill, video, crop);
-    session.second = quality;
-  }
-}
-
-/** toBlob snapshots both canvases before the next presentation may reuse them. */
-function encodePresentation(session, includeAlternate) {
-  const best = colScanEncodeCanvas(session.still).catch(() => null);
-  const alternate = includeAlternate && session.second ? colScanEncodeCanvas(session.alternateStill).catch(() => null) : null;
-  session.best = session.second = null;
-  return {best, alternate};
 }
 
 /** The page owns each accepted still. Keep permission requests, streams and callbacks local to this sheet. */
@@ -547,6 +525,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     }, outlineInput);
   }
   function interruptDetector(session, action = "interrupt", capturedScene, capturedPatch) {
+    session.cameraHint = session.textIssue = null;
     if (!session.detector) return;
     if (action === "latch") session.detector.latch(capturedScene, capturedPatch);
     else session.detector.interrupt();
@@ -692,6 +671,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     if (session.w !== w || session.h !== h || session.crop?.sideways !== sideways) {
       clearOutline(session);
       session.w = w; session.h = h;
+      session.cameraHint = session.textIssue = null;
       session.crop = closeup ? colScanFooterCrop(w, h) : colScanLiveCrop(w, h, sideways);
       if (debug?.active && session === run) debug.event("camera-geometry", cameraInfo(session));
       placement.textContent = closeup ? "Bring the bottom of the card close enough to fill the guide. Keep the text left to right and move back slightly if it blurs."
@@ -934,13 +914,28 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       // Even with a full queue, keep watching for the previous card to leave the guide.
       if (session.detector && fresh && (!wait || session.detector.latched)) {
         frame = colLiveSample(session.sample, video, crop);
-        session.detectionState = session.detector.advance(frame, now, observeGuide);
+        session.textIssue = null;
+        session.detectionState = session.detector.advance(frame, now, observeGuide, motionCorners => {
+          observeGuide();
+          // The motion detector can reject the preview's rim and locate the card
+          // elsewhere. Score the same object that actually qualified for capture.
+          const usePreview = !motionCorners || motionCorners === observation?.guideCorners;
+          const quad = usePreview ? observation?.quad : motionCorners.map(([x, y]) => {
+            const u = x / COL_LIVE_WIDTH, v = y / COL_LIVE_HEIGHT;
+            return [(crop.x + (crop.sideways ? v : u) * crop.width) / video.videoWidth,
+              (crop.y + (crop.sideways ? 1-u : v) * crop.height) / video.videoHeight];
+          });
+          colLiveConsiderFrame(session, video, crop, frame, quad);
+          session.textIssue = session.best.issue;
+          return session.textIssue;
+        });
         session.debugInterrupted = false;
         if (debug?.active) {
           // The preview also measures the outline on removal frames where the
           // current detector skips it. Retain that same measurement for replay.
           if (!wait) observeGuide();
-          debug.motion("frame", {luma: colScanLuma64(frame), state: session.detectionState, guideCorners: observation?.guideCorners}, now);
+          debug.motion("frame", {luma: colScanLuma64(frame), state: session.detectionState,
+            guideCorners: observation?.guideCorners, textIssue: session.textIssue || undefined}, now);
         }
       }
       const label = !retry && session.detector?.latched ? "Capture next card" : captureText;
@@ -951,7 +946,10 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       }
       shutter.classList.toggle("col-scan-next-card", !retry && Boolean(session.detector?.latched));
       const stalled = session.detector?.latched && now - session.lastCapture >= 2000;
-      const hideShutter = !retry && !manual.checked && !stalled;
+      const hint = session.cameraHint;
+      const struggling = !wait && !session.detector?.latched && hint?.shown && hint.shown === hint.candidate &&
+        now - hint.since >= 2000;
+      const hideShutter = !retry && !manual.checked && !stalled && !struggling;
       if (hideShutter && !shutter.hidden) focusStop(shutter);
       shutter.hidden = hideShutter;
       if (wait) {
@@ -977,14 +975,12 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       }
       const state = session.detectionState;
       if (!state) return;
-      if (frame && (state === "steady" || state === "capture"))
-        colLiveConsiderFrame(session, video, crop, frame, observation?.quad);
       if (state === "capture") {
         session.signalReady = true; session.detectionState = "clear";
         capture(session, "auto"); return;
       }
       const ready = state === "waiting" && !shutter.disabled;
-      const prompt = colScanMovementPrompt(session, state, ready, retry, now);
+      const prompt = colScanMovementPrompt(session, state, ready, retry, now, frame, observation?.guideCorners);
       guide.dataset.state = prompt.state;
       if (ready) snap.hidden = true;
       say(prompt.words, prompt.state);
@@ -1106,8 +1102,9 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     if (!manualFrameAvailable()) return;
     try {
       const crop = geometry(run);
-      colLiveKeepStill(run.still, video, crop);
-      run.best = run.second = null;
+      run.best = colLiveShutterCrop(run.outline && (run.outlineCanvas ||= document.createElement("canvas")), video, crop);
+      run.second = null;
+      colLiveKeepStill(run.still, video, run.best.crop);
       if (run.detector) {
         let capturedScene, capturedPatch;
         try {

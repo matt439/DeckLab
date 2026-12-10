@@ -138,7 +138,7 @@ function replay(recording) {
         if (ms < previousFrame) throw Error("Motion frame timestamps must be in order.");
         previousFrame = ms;
         const wasLatched = detector.latched, anchor = detector.anchor;
-        const state = detector.advance(gray(row.luma), ms, corners(row.guideCorners));
+        const state = detector.advance(gray(row.luma), ms, corners(row.guideCorners), () => row.textIssue);
         frames++; counts[state]++;
         if (state === "capture") captureTimes.push(ms);
         if (state === "steady" && anchor && detector.samples === 1) stabilityRestarts++;

@@ -81,6 +81,48 @@ def rectified_code(photo, corners, number):
     return {}
 
 
+def compact_code(photo, corners, number):
+    """Read the two collector rows at normal text size and under local contrast.
+
+    Require both views to repeat the physical number and agree on the set. Small
+    punctuation is sensitive to resampling, so neither view supplies a finish.
+    """
+    try:
+        from PIL import Image, ImageChops, ImageFilter, ImageOps
+
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "panel.png"
+            if not scan_printing_footer._write_panel(photo, corners, path):
+                return {}
+            with Image.open(path) as panel:
+                # Omit the white OCR margin and the right-hand artist credit.
+                rows = panel.crop((12, 12, int(panel.width * .62), panel.height - 12))
+            reads = []
+            for width, local_contrast in ((350, False), (300, True)):
+                view = rows.resize((width, round(rows.height * width / rows.width)), Image.Resampling.LANCZOS)
+                if local_contrast:
+                    strokes = ImageChops.subtract(view.filter(ImageFilter.GaussianBlur(4)), view)
+                    view = ImageOps.invert(ImageOps.autocontrast(strokes, cutoff=1))
+                else:
+                    view = ImageOps.autocontrast(view, cutoff=2)
+                ImageOps.expand(view, 12, fill=255).save(path)
+                read = scan.read_lines(scan_printing_footer._lines(path))
+                if not read.get("set_near_number") or read["numbers"] != [number]:
+                    return {}
+                reads.append(read)
+    except (ImportError, OSError, ValueError, scan.OcrUnavailable):
+        return {}
+    first, second = reads
+    if first["sets"] != second["sets"]:
+        return {}
+    result = {"set": first["sets"][0].lower()}
+    if first["language"] == second["language"]:
+        result["language"] = first["language"]
+    else:
+        result["language_conflict"] = True
+    return result
+
+
 def recover(photo, corners, paper, registry):
     """On a missing number, read two adjacent physical rows. Resampled marks cannot prove a finish."""
     # Only upright handheld views with the lower left of the card in the search area.

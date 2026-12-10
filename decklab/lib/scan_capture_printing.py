@@ -60,7 +60,10 @@ def _recover_panel_code(photo, corners, evidence, paper, registry):
         return evidence
     row = scan_collector_rows.rectified_code(photo, corners, number)
     if not row:
-        return evidence
+        row = scan_collector_rows.compact_code(photo, corners, number)
+        if not row or not any(scan_printing_review._matches_footer(key, {"set": row["set"]}, registry)
+                              for key in numbered):
+            return evidence
     code = row["set"]
     spellings = {code} if _known_code(code, paper, registry) else set(scan._set_variants(code))
     if not any(scan_printing_review._matches_footer(key, {"set": s}, registry) for key in numbered for s in spellings):
@@ -69,7 +72,7 @@ def _recover_panel_code(photo, corners, evidence, paper, registry):
     # literal codes, unrelated words and language disagreements stay in review.
     if old and not any(old.startswith(s) for s in scan._set_variants(code)):
         return evidence
-    if evidence.get("language") and row["language"] != evidence["language"]:
+    if evidence.get("language") and row.get("language") != evidence["language"]:
         return dict(evidence, language_conflict=True)
     return {"number": number, **row}
 

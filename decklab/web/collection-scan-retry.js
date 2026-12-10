@@ -770,7 +770,7 @@ async function retryAuditPhoto(ctx, entry, footerOnly, review = null) {
     }
     let next = colScanFooterEvidence(answer, footerOnly ? entry.footer.name : null);
     const conflict = colScanRetryConflict(entry, answer);
-    if (entry.footer && next?.name === entry.footer.name && !answer.frame_conflict && !conflict) {
+    if (entry.footer && next?.name === entry.footer.name && !colScanDisputed(answer) && !conflict) {
       // A dispute supersedes the earlier observation, even when this retry adds no printing detail.
       answer = colScanMergeRetryMarks(ctx, entry, answer);
       next = colScanFooterEvidence(answer, next.name);
@@ -891,6 +891,7 @@ function colScanInlineRetry({ctx, footer, source, name, evidence, current, inter
       pause.observe = pause.cancelRetake = null;
       ctx.cancelInlineRetry = null;
       camera.clearOutline(view);
+      if (view.qualityCanvas) view.qualityCanvas.width = 0;
       camera.restore();
       const restoreFocus = panel.contains(document.activeElement);
       panel.remove(); root.classList.remove("col-scan-retaking");
@@ -902,7 +903,9 @@ function colScanInlineRetry({ctx, footer, source, name, evidence, current, inter
       encoding = capture.disabled = true;
       try {
         const crop = camera.geometry(view, performance.now(), footer);
-        colLiveKeepStill(camera.still, camera.video, crop);
+        const stillCrop = footer ? crop : colLiveShutterCrop(view.outlineCanvas ||= document.createElement("canvas"),
+          camera.video, crop).crop;
+        colLiveKeepStill(camera.still, camera.video, stillCrop);
         const captured = {source, at: performance.now()};
         if (!footer) {
           try {
@@ -936,6 +939,7 @@ function colScanInlineRetry({ctx, footer, source, name, evidence, current, inter
       if (!camera.ready() || now - lastFrameAt > 1200) {
         if (waitingForRemoval) camera.detector.interrupt();
         camera.clearOutline(observing);
+        view.cameraHint = null;
         capture.disabled = true; say("Waiting for a new camera frame."); return;
       }
       capture.disabled = false;
@@ -959,7 +963,8 @@ function colScanInlineRetry({ctx, footer, source, name, evidence, current, inter
           say("Hold the text in the guide, then tap " + prompt.capture + ".");
           return;
         }
-        say("Frame this card " + (crop.sideways ? "with its top to the left" : "upright") +
+        if (fresh) colScanObserveRetryHint(view, camera.video, crop, outline, now);
+        say(view.cameraHint?.shown || "Frame this card " + (crop.sideways ? "with its top to the left" : "upright") +
           ". Tap Capture card when its text is sharp.");
       } catch (_) {
         if (previousCard && camera.detector.latched) { capture.disabled = true; return; }

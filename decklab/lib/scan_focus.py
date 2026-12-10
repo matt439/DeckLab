@@ -1,7 +1,9 @@
 """Read the title and the small collector block together on an upright card photo."""
+from difflib import SequenceMatcher
 from io import BytesIO
+from itertools import zip_longest
 
-from decklab.lib import scan, scan_tesseract_card, scan_trace
+from decklab.lib import scan, scan_partial_title, scan_scene_text, scan_tesseract_card, scan_trace
 
 
 def card_bounds(image):
@@ -169,15 +171,31 @@ def _has_complementary_evidence(whole, focused):
                for p in focused["proposals"])
 
 
-def _rectified_title(path, ocr):
-    """Reread the name bar of an off-centre handheld card at a consistent size."""
+def _write_title(image, corners, frame, box, destination, cutoff=0):
+    from PIL import Image, ImageOps
+    from . import scan_frame
+
+    left, top, width, height = box
+    matrix = scan_frame.panel_transform(corners, image.size, *frame, left, top)
+    if matrix is None:
+        return False
+    with image.convert("L") as grey, grey.transform((width, height), Image.Transform.PERSPECTIVE, matrix,
+                                                    Image.Resampling.BICUBIC) as title, \
+            ImageOps.autocontrast(title, cutoff=cutoff) as contrast, ImageOps.expand(contrast, 12, fill=255) as sheet:
+        sheet.save(destination, "PNG")
+    return True
+
+
+def rectified_title(path, ocr, corners=None):
+    """Read the name bar from observed corners in title-first order, or find the printed rim."""
     try:
-        from PIL import Image, ImageOps
+        from PIL import Image
         from . import scan_frame
         with Image.open(path, formats=("JPEG", "PNG")) as image:
             if min(image.size) < 220 or max(image.size) > 4000:
                 return []
-            corners = scan_frame.printed_corners(image, allow_clipped=True)
+            if corners is None:
+                corners = scan_frame.printed_corners(image, allow_clipped=True)
             if not corners:
                 return []
             # With the rim partly outside the photo the oval end of the title
@@ -185,25 +203,103 @@ def _rectified_title(path, ocr):
             # normal reading size in that case.
             clipped = any(n < 0 or n > 1 for corner in corners for n in corner)
             frame, box = ((800, 1117), (44, 54, 592, 73)) if clipped else ((1000, 1395), (58, 67, 752, 82))
-            left, top, width, height = box
-            matrix = scan_frame.panel_transform(corners, image.size, *frame, left, top)
-            if matrix is None:
+            title_path = path.with_name("rectified-title.png")
+            if not _write_title(image, corners, frame, box, title_path):
                 return []
-            with image.convert("L") as grey, grey.transform((width, height), Image.Transform.PERSPECTIVE, matrix,
-                                                            Image.Resampling.BICUBIC) as title, \
-                    ImageOps.autocontrast(title) as contrast, ImageOps.expand(contrast, 12, fill=255) as sheet:
-                title_path = path.with_name("rectified-title.png")
-                sheet.save(title_path, "PNG")
-        return ocr(title_path)
+            lines = ocr(title_path)
+            use_line_reader = ocr is scan.ocr and scan.platform_engines() == ("tesseract",)
+            if not use_line_reader or scan.propose(lines)["read"]["name_exact"]:
+                return lines
+            # Sparse page recognition can mistake the raised end of the title
+            # bar for a bracket. Read slightly farther in at normal type size,
+            # asking Tesseract for a single line.
+            from . import scan_printing_footer
+            try:
+                if _write_title(image, corners, (640, 894), (41, 41, 493, 67), title_path, cutoff=1):
+                    closer = scan_printing_footer._lines(title_path, single_line=True)
+                    if scan.propose(closer)["read"]["name_exact"]:
+                        return closer
+            except scan.OcrUnavailable:
+                pass
+            return lines
     except (ImportError, OSError, ValueError, scan.OcrUnavailable):
         return []
 
 
+def _longer_faces(shorter, expected):
+    if not shorter or not expected:
+        return set()
+    short_faces = scan.cards.fold(shorter).split(" // ")
+    return {face for face in scan.cards.fold(expected).split(" // ")
+            if any(short != face and f" {short} " in f" {face} " for short in short_faces)}
+
+
+def verified_longer_title(path, ocr, corners, shorter, expected):
+    """Check whether a shorter catalogue title is just the legible part of a longer printed name."""
+    faces = _longer_faces(shorter, expected)
+    if not corners or not faces:
+        return None
+    try:
+        from PIL import Image
+        from . import scan_printing_footer
+        with Image.open(path, formats=("JPEG", "PNG")) as image:
+            if min(image.size) < 220 or max(image.size) > 4000:
+                return None
+            dest = path.with_name("full-name-bar.png")
+            # Keep the full cap-height and descenders when the camera tilts.
+            if not _write_title(image, corners, (1000, 1395), (58, 67, 752, 96), dest, cutoff=1):
+                return None
+        lines = (scan_printing_footer._lines(dest, single_line=True)
+                 if ocr is scan.ocr and scan.platform_engines() == ("tesseract",) else ocr(dest))
+    except (ImportError, OSError, ValueError, scan.OcrUnavailable):
+        return None
+    words = [line.strip() for line in lines if line.strip()]
+    return words[0] if len(words) == 1 and scan.cards.fold(words[0]) in faces else None
+
+
+def _corroborates_name(name, located, whole_lines):
+    """Check a noisy reread inside the physical name bar against the literal title and type line."""
+    if not located or located["name"] != name or not located["names"]:
+        return False
+    card = scan.cards.card(name) or {}
+    type_line = scan.cards.fold(card.get("type_line", ""))
+    if not type_line or not any(scan.cards.fold(line) == type_line for line in whole_lines[1:4]):
+        return False
+    seen = scan.cards.fold(located["names"][0])
+    return any(len(face) >= 6 and SequenceMatcher(None, seen, face).ratio() >= .88
+               for face in scan.cards.fold(name).split(" // "))
+
+
+def _title_disagreement(answer, located):
+    choices = {}
+    for pair in zip_longest(answer["proposals"], located["proposals"]):
+        for printing in pair:
+            if printing:
+                choices.setdefault((printing["set"], printing["collector_number"]), dict(printing, how="name"))
+    scan_trace.event("title-check", outcome="conflicting-text")
+    review = dict(scan.propose([]), proposals=list(choices.values()), name_conflict=True,
+                  message="The name bar and the other text suggest different cards. Check the name.")
+    names = {answer["read"]["name"], located["read"]["name"]}
+    names.update(p["canonical_name"] for p in answer["proposals"] if p["how"] != "name")
+    names.discard(None)
+    if len(names) == 2:
+        first, second = names
+        for shorter, longer in ((first, second), (second, first)):
+            if _longer_faces(shorter, longer):
+                review["title_observations"] = (answer, shorter, longer)
+                break
+    return review
+
+
 def read_card(path, ocr, cut_lines, review_choices=None):
     """(bounded OCR lines, proposals), reading the original if the strips aren't conclusive."""
+    focused_names = set()
+
     def interpret(raw_lines, source):
         lines = cut_lines(raw_lines)
         answer = scan.propose(lines)
+        if source in ("focused", "collector-panel") and answer["read"]["name_exact"]:
+            focused_names.add(answer["read"]["name"])
         if review_choices and any(p["how"] == "number" for p in answer["proposals"]):
             answer["proposals"] = review_choices(answer)
         scan_trace.read("ocr-pass", lines, answer, source=source)
@@ -241,15 +337,38 @@ def read_card(path, ocr, cut_lines, review_choices=None):
 
     def with_title(result):
         lines, answer = result
-        if not native_engines or answer["read"]["name_exact"] or _quality(answer)[0]:
+        read = answer["read"]
+        if not native_engines:
             return result
-        title = _rectified_title(path, ocr)
-        if title:
+        # Whole-photo OCR may begin with rules text or a label on the table.
+        # Check its location before counting an otherwise unsupported title.
+        known_printing, _, matched_number, *_ = _quality(answer)
+        needs_proof = read["name_exact"] and not matched_number
+        flat = needs_proof and scan_scene_text.is_flat_label(path)
+        unlocalized = needs_proof and (read["name"] not in focused_names or flat)
+        if (read["name_exact"] and not unlocalized) or known_printing:
+            return result
+        title = rectified_title(path, ocr)
+        candidate = scan.propose(title) if title else None
+        located = candidate["read"] if candidate else None
+        if located and located["name_exact"]:
+            different_title = unlocalized and located["name"] != read["name"]
+            different_footer = any(p["how"] in ("number", "name and number", "art and number")
+                                   and p["canonical_name"] != located["name"] for p in answer["proposals"])
+            if different_title or different_footer:
+                return cut_lines([*title, *lines]), _title_disagreement(answer, candidate)
             reread = interpret([*title, *lines], "rectified-title")
             if reread[1]["read"]["name_exact"]:
                 marks = scan.merged_finish_marks(answer["read"], reread[1]["read"])
                 titled = scan.merge_language(reread[1], answer["read"], reread[1]["read"])
                 return reread[0], scan.apply_finish_marks(titled, marks)
+        if unlocalized:
+            if not flat and (_corroborates_name(read["name"], located, lines)
+                             or scan_partial_title.matches(path, ocr, read["name"])):
+                return result
+            return lines, scan_scene_text.unlocalized(answer)
+        if not lines and not answer["proposals"]:
+            return scan_scene_text.suggest(path, ocr) or result
         return result
 
     native_engines = scan.platform_engines() if ocr is scan.ocr else ()

@@ -39,6 +39,23 @@ class ScanVisualUiTests(unittest.TestCase):
     def run_js(self, scenario):
         scan_ui.CollectionScanUiTests.run_js(self, VISUAL + scenario)
 
+    def test_conflicting_text_and_artwork_keep_both_names_for_review_in_all_targets(self):
+        self.run_js("""
+          const conflict = {...vision, name_conflict:true,
+            read:{name:null,name_exact:false,sets:[],numbers:[],foil:false,language:''},
+            proposals:[proposal('Elvish Mystic','cmm','648','name')],
+            message:'The text and artwork suggest different cards. Check the name.'};
+          for (const open of [intake, () => audit('deck'), () => audit('section')]) {
+            const ctx=open(); apiWrite=async()=>conflict; await shoot(ctx);
+            same(ctx.pending,[]); assert.equal(ctx.unsure.length,1);
+            assert.equal(ctx.unsure[0].message,conflict.message);
+            assert(!ctx.unsure[0].footer && !ctx.unsure[0].agreedName);
+            assert(ctx.unsure[0].proposals.some(p=>p.name===cardName));
+            assert(ctx.unsure[0].proposals.some(p=>p.name==='Elvish Mystic'));
+            ctx.sheet.close();
+          }
+        """)
+
     def test_unmarked_review_keeps_all_compatible_early_editions_until_the_collector_chooses(self):
         self.run_js("""
           const ctx = intake();

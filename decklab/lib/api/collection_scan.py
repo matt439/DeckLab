@@ -15,8 +15,8 @@ set, number, foil or nonfoil mark, finish_confirmed flag and language observed o
 as text and matched only against that name's paper printings.
 
 A live presentation may also supply one alternate whole-card frame of the same size limit.
-When the first read leaves details unsettled, Deck Lab checks the second frame and returns
-one result. selected_frame identifies the image for review. A frame_conflict needs a
+Deck Lab checks both distinct frames and returns one result. selected_frame identifies
+the image for review. A frame_conflict needs a
 printing choice. When both titles agree, agreed_name can still count a deck copy.
 
 The photo is written to a temporary folder only while OCR reads its title and collector details
@@ -203,6 +203,77 @@ def _illustration_choices(photo):
     return None
 
 
+def _title_conflict(answer, visual):
+    # A rules word or another object in a poorly framed picture can be a known
+    # card name. Hold the copy even when another frame arrives in this burst.
+    scan_trace.event("title-check", outcome="text-art-conflict")
+    review = scan.propose([])
+    review.update(proposals=[dict(p, how="name") for p in answer["proposals"]], visual=visual,
+                  name_conflict=True, message="The text and artwork suggest different cards. Check the name.")
+    return review
+
+
+def _check_art_title(photo, ext, lines, answer, visual):
+    """Localize the name bar independently when a strong illustration match has no reliable title."""
+    name, = visual["names"]
+    disputed = answer.get("title_observations")
+    original = disputed[0] if disputed else answer
+    read = original["read"]
+    rival_footer = any(p["how"] != "name" and p["canonical_name"] != name for p in original["proposals"])
+
+    def longer_than(shorter):
+        if rival_footer or not visual.get("corners"):
+            return None
+        return _read_photo(photo, ext, lambda path: scan_focus.verified_longer_title(
+            path, OCR, visual["corners"], shorter, name))
+
+    if disputed:
+        # A partial but literal card name can itself be another real title. Only a
+        # fresh read of the full name bar can settle that particular disagreement.
+        title = longer_than(disputed[1]) if disputed[2] == name else None
+        if not title:
+            return lines, answer
+    elif read["name_exact"] or answer.get("unlocalized_name"):
+        if read["name"] == name:
+            # The picture corroborates the literal word. Keep the existing printed-rim
+            # search for edition evidence rather than changing its geometry.
+            return lines, dict(answer, read=dict(read, name_exact=True))
+        title = longer_than(read["name"])
+        if not title:
+            return lines, _title_conflict(answer, visual)
+    else:
+        if not visual.get("corners") or rival_footer:
+            return lines, answer
+        numbered_title = any(p["how"] == "name and number" and p["collector_number"] in read["numbers"]
+                             for p in answer["proposals"])
+        if read["name"] == name and read["sets"] and numbered_title:
+            # The illustration corroborates the numbered title. Use its outline to recheck
+            # the uncertain set spelling in the collector panel on this same frame.
+            return lines, dict(answer, visual=visual)
+        title_lines = _read_photo(photo, ext, lambda path: scan_focus.rectified_title(path, OCR, visual["corners"]))
+        title = next((line for line in title_lines if line.strip()), None)
+        if not title:
+            return lines, answer
+        located = scan.propose([title])
+        if not located["read"]["name_exact"]:
+            return lines, answer
+        if located["read"]["name"] != name:
+            longer = longer_than(located["read"]["name"])
+            if not longer:
+                return cut_lines([title, *lines]), _title_conflict(located, visual)
+            title = longer
+    # The title comes from the pictured card. Keep the original collector evidence
+    # and disagreements accumulated from other crops of this same exposure.
+    evidence = cut_lines([title, *lines])
+    matched = scan.propose(evidence)
+    if any(set(read[k]) - set(matched["read"][k]) for k in ("sets", "numbers")):
+        return lines, answer if disputed else _title_conflict(original, visual)
+    matched = scan.apply_finish_marks(matched, scan.merged_finish_marks(read, matched["read"]))
+    matched = scan.merge_language(matched, read, matched["read"])
+    scan_trace.read("ocr-pass", evidence, matched, source="artwork-located-title")
+    return evidence, dict(matched, visual=visual)
+
+
 def _recognize(photo, ext, footer=None):
     if footer is not None:
         lines, answer = _recognize_text(photo, ext, footer)
@@ -217,15 +288,27 @@ def _recognize(photo, ext, footer=None):
             raise
         lines, answer = [], scan.propose([])
     else:
+        if answer.get("name_conflict"):
+            if answer.get("title_observations"):
+                visual = _illustration_choices(photo)
+                if visual and visual["confidence"] == "strong" and len(visual["names"]) == 1:
+                    return _check_art_title(photo, ext, lines, answer, visual)
+            return lines, answer
         choices = answer["proposals"]
-        if choices and (choices[0]["how"] in ("name and number", "art and number") or
-                        (answer["read"]["name_exact"] and
-                         all(p["canonical_name"] == answer["read"]["name"] for p in choices))):
+        if (choices and choices[0]["how"] in ("name and number", "art and number")
+                and choices[0]["set"].upper() in answer["read"]["sets"]
+                and choices[0]["collector_number"] in answer["read"]["numbers"]):
             scan_trace.read("ocr-result", lines, answer, outcome="name-resolved")
             return lines, answer
-        scan_trace.read("ocr-result", lines, answer, outcome="name-needs-review")
+        scan_trace.read("ocr-result", lines, answer, outcome="check-illustration")
         visual = _illustration_choices(photo)
     if visual:
+        if visual["confidence"] == "strong" and len(visual["names"]) == 1:
+            lines, answer = _check_art_title(photo, ext, lines, answer, visual)
+            if answer.get("name_conflict") or answer["read"]["name_exact"]:
+                return lines, answer
+        if answer["read"]["name_exact"]:
+            return lines, answer
         answer["visual"] = visual
         answer["message"] = "Check the suggested card name against the illustration."
         if visual["confidence"] == "strong":
@@ -240,7 +323,8 @@ def _recognize(photo, ext, footer=None):
 def _read_frame(photo, ext, *, name="primary"):
     with scan_trace.frame(name):
         lines, answer = _recognize(photo, ext)
-        answer = scan_capture_printing.check_reprints(scan_capture_printing.refine(photo, answer))
+        if not answer.get("name_conflict"):
+            answer = scan_capture_printing.check_reprints(scan_capture_printing.refine(photo, answer))
         scan_trace.read("frame-result", lines, answer)
         return lines, answer
 
@@ -255,7 +339,7 @@ def _recognize_burst(primary, alternate):
         scan_trace.event("burst", outcome="primary-unavailable", selected_frame="alternate")
         lines, answer = _read_frame(*alternate, name="alternate")
         return lines, dict(answer, selected_frame="alternate")
-    if alternate != primary and not scan_burst.complete(first[1]):
+    if alternate != primary:
         try:
             second = _read_frame(*alternate, name="alternate")
         except scan.OcrUnavailable:
@@ -263,8 +347,7 @@ def _recognize_burst(primary, alternate):
         else:
             return scan_burst.choose(first, second)
     else:
-        scan_trace.event("burst", outcome="identical-frames" if alternate == primary else "primary-complete",
-                         selected_frame="primary")
+        scan_trace.event("burst", outcome="identical-frames", selected_frame="primary")
     lines, answer = first
     return lines, dict(answer, selected_frame="primary")
 
@@ -325,7 +408,7 @@ def _unmarked_review(answer, photo):
     visual = answer.get("visual", {})
     names = visual.get("names", [])
     name = answer["read"].get("name") or (names[0] if len(names) == 1 else None)
-    if not name or answer.get("frame_conflict"):
+    if not name or answer.get("frame_conflict") or answer.get("name_conflict"):
         return {}
     choices = scan_printing_review.unmarked_choices(name)
     if not choices:
@@ -360,7 +443,7 @@ def recognize_capture(primary, alternate=None, footer=None):
                      **({"finish_confirmed": True} if scan_burst.confirmed_finish(answer) else {}),
                      "name_exact": read.get("name_exact") is True},
             "proposals": answer["proposals"], **manual,
-            **{k: answer[k] for k in ("visual", "selected_frame", "frame_conflict", "agreed_name", "stamp_check") if k in answer},
+            **{k: answer[k] for k in ("visual", "selected_frame", "frame_conflict", "name_conflict", "agreed_name", "stamp_check") if k in answer},
             "message": answer["message"], "unread": False}
 
 

@@ -352,7 +352,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
             context.getImageData = (x,y,w,h) => {
               if (w === COL_LIVE_WIDTH) return motionData(x,y,w,h);
               const pixels = new Uint8ClampedArray(w*h*4);
-              for (let i=0; i<w*h; i++) pixels.fill(i%2 ? node.contrast : 0, i*4, i*4+3);
+              for (let i=0; i<w*h; i++) pixels.fill(60 + (i%2 ? node.contrast : 0), i*4, i*4+3);
               return {data:pixels};
             };
             context.drawImage = () => { node.contrast = contrast; };

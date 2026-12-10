@@ -145,6 +145,68 @@ The October spike deferred image matching, a live view and browser OCR. The [col
 - **Try it on real photos:** take 10 to 20 photos of cards (a few foils, a few sleeved, one old card) on each phone, copy them to the PC, and run `python -m decklab.lib.scan <photos>`. Run them at full size and shrunk to 2000 px on the long side (as the page will send them), since the page shrinks every photo to keep under the 4 MiB upload cap. If the bottom line reads on most, build the next slice.
 - **Which phones:** the file input works on both the iPhone/iPad and Android, at home and through the tunnel; nothing needs the phone's settings changed.
 
+## First-pass recognition targets
+
+The [handheld recognition research](scanner-recognition-research.md) compares pixel fusion, guided glare removal, document OCR, other trading-card scanners and GPU inference against the physical card trials.
+
+These are product targets for the **first presentation of a physical Magic card**. A collector should be able to present a card once and trust each field the scanner fills in. The higher specificity targets reflect the cost of silently counting a different card or recording the wrong printing or finish.
+
+| Field | Sensitivity target | Specificity target | What counts as a correct automatic result |
+|---|---:|---:|---|
+| Card name | ≥98% | ≥99.9% | The deck audit would count the correct canonical card, including the correct identity for a double-faced card. |
+| Set | ≥95% | ≥99.5% | The scanner confirms the correct catalogue set for the physical printing. A finish question can remain open. |
+| Holo state | ≥95% of foil or etched copies called reflective | ≥99.5% of nonfoil copies avoid a false reflective call | The scanner establishes the finish of this copy. At least 95% of true nonfoil copies must also be **explicitly identified as nonfoil**. Report exact foil versus etched separately. |
+
+**Sensitivity** counts correct automatic decisions among all presentations with known truth for that field. A missed shutter, wrong answer, or request for manual confirmation earns no credit. A suggested name, highlighted edition, default finish or collector-supplied stack finish earns no credit as an automatic recognition. Two frames of one card are one trial.
+
+**Specificity** for name and set asks whether the scanner avoids accepting a particular wrong answer. Choose a plausible alternative before running each trial, such as a similar name or the same card in another set. Also measure empty tables, sleeves and printed labels separately: any automatic card identification on those is a false positive. For holo state, count a reflective call on a known nonfoil as a false positive. Abstention avoids a false positive, so report explicit correct, wrong and withheld counts alongside specificity. Also report **all** wrong automatic answers, including ones that happened to be different from the chosen alternative.
+
+### Wrong names in a 3,000-card audit
+
+**At least 99% of complete 3,000-card audits should finish with zero wrong automatic names.** Count every wrong automatic identity, phantom entry and extra copy counted from one presentation. Record missed presentations and manual reviews separately. Report the number of clean audits out of all fully labelled audits of this size.
+
+Also track wrong entries divided by **all automatically counted names** (the false discovery rate). The working ceiling is **one wrong entry per 300,000 automatic names**, or approximately **99.99967% precision**. At that rate, 3,000 automatic entries have 0.01 expected errors. The probability of one or more errors among those entries is at most 1%, even if errors sometimes cluster. Directly measuring whole audits also covers variable numbers of automatic entries and exposes a device or lighting condition that concentrates errors.
+
+A 0.1% chance of *any* wrong name per entry would average three wrong names per 3,000 automatic entries. The 99.9% specificity target above only describes rejection of a designated false name. The scorer reports both measures and the upper confidence bound on wrong entries. Even a run with zero wrong entries needs 898,719 independent, representative automatic counts before its one-sided 95% upper bound meets the proposed per-count ceiling. On the audit measure, 299 independent clean audits would put the corresponding lower bound above 99%. These are qualification sample sizes, not prerequisites for a useful small phone trial.
+
+### Score a trial
+
+Use physically verified labels recorded before scanning, mixed-finish stack settings and ordinary camera defaults. Include first-time users, different phones, sleeves, foils, etched finishes, old frames, shared-art reprints, dim light, reflections, tilt, movement and missed or duplicate shutters. Keep results by condition and device alongside the overall rates. Use digital fronts for controlled name/set comparisons. A digital image supplies no physical finish truth. Keep unknown labels out of that field's denominator and report how many were unknown.
+
+The phone trial below is a quick regression check. To claim a target for household use, use fresh held-out presentations and report a one-sided 95% lower confidence bound for each rate. Replaying the same stack or rendering multiple distortions of one front gives repeatability evidence. With independent trials and zero errors, reaching a 99.9% lower bound takes at least 2,995 applicable negatives. A 99.5% lower bound takes 598. Keep ordinary and hard-negative results visible separately. [Exact binomial confidence limits](https://www.itl.nist.gov/div898/software/dataplot/refman2/auxillar/exacbici.htm)
+
+Run `python scripts/scan_quality_metrics.py LABELLED.json --out REPORT.json` to score a phone trial. Keep the labels and recordings private. Enter the first automatic result before retries or corrections. Leave any withheld field out of `accepted`. Enter a missed presentation with `"missed_capture": true` and an empty `accepted` object. If the scanner captured the tabletop instead, also record the no-card result. Track extra shutters per physical copy alongside the field scores.
+
+```json
+{
+  "presentations": [
+    {
+      "expected": {"name": "Llanowar Elves", "set": "fdn", "finish": "foil"},
+      "impostor": {"name": "Elvish Mystic", "set": "m19"},
+      "accepted": {"name": "Llanowar Elves", "set": "fdn"}
+    },
+    {"expected": null, "accepted": {}}
+  ]
+}
+```
+
+The first example earns credit for name and set and counts as a missed foil identification. The second is an empty-guide control. For the clean-audit measure, assign each row an `audit_id` and list each completed ID in the top-level `complete_audits` array. A complete audit includes exactly 3,000 labelled physical card presentations plus all its extra shutter results. Record a duplicate automatic count as an additional row with the same audit ID, `"expected": null` and the name the scanner counted. Keep any unlabelled automatic names visible in the report until the ground truth is established.
+
+To repeat the separate digital lighting, motion, reflection and framing comparisons, run `python scripts/eval_scan_robustness.py --cards 12 --out REPORT.json` on an installation with the public front cache. The report records the input frame hashes, available engines and scanner decisions.
+
+### December 10 qualification
+
+Three existing phone recordings contained 30 intended presentations of nine distinct printings. One intended card had no usable shutter image, and there was one extra shutter on the empty table. Each recognition engine saw the same retained pictures. Counts below include the missed presentation. The baseline is the preceding local scanner at `238e51d8`. “Complete” means the correct printing and finish could be recorded without intervention.
+
+| Native OCR | Correct automatic names | Wrong automatic names | Correct set and number | Correct reflective | Explicitly correct nonfoil | Complete |
+|---|---:|---:|---:|---:|---:|---:|
+| Windows, baseline → revised | 27 → 27 / 30 | 1 → 0 | 25 → 26 / 30 | 3 → 4 / 6 | 21 → 21 / 24 | 24 → 25 / 30 |
+| Linux Tesseract, baseline → revised | 27 → 25 / 30 | 0 → 0 | 23 → 20 / 30 | 3 → 3 / 6 | 18 → 16 / 24 | 21 → 19 / 30 |
+
+Both revised engines withheld the empty table, rejected all 30 designated wrong-name and wrong-set alternatives, and made zero false reflective calls on the 24 nonfoil presentations. All six foil presentations showed the same printing. Etched cards and new users still need physical qualification. Linux sent more genuine cards to review when the frames disagreed. It falls furthest short on fully automatic printing and finish. Replaying 3,185 recorded motion samples preserved all 31 baseline shutter times. The saved guide samples cannot show which new full-resolution exposure the revised selector would retain.
+
+On 12 public digital fronts under nine repeatable capture conditions, the correct first name rose from 94/108 to 106/108 and correct automatic names from 50 to 54. Correct automatic sets stayed at 23/108. The baseline counted two printed labels among five no-card controls. The revised scanner withheld all five. There were zero wrong names among its 54 automatic counts. This repeated-front benchmark has no physical finish labels and contains no complete 3,000-card audit.
+
 ## Compare cards per hour
 
 **Storage audit stuck after the eighth card (2026-12-10).** The phone captured the first eight presentations automatically. After the eighth, it kept asking for removal while the camera showed the empty tabletop. The first manual shutter press at 111.1 seconds photographed the background. The last card also needed the manual shutter. The tabletop had already appeared between cards, but refocusing exposed enough texture for the detector to treat it as a possible partial card.

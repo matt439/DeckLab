@@ -140,6 +140,29 @@ class AutomaticStartupTests(unittest.TestCase):
           live.stop();
         """)
 
+    def test_tracking_an_unsteady_card_preserves_its_art_and_rejects_a_different_card(self):
+        self.run_detector("""
+          function exposure(dx, other) {
+            const corners=[[5+dx,7],[34+dx,7],[34+dx,48],[5+dx,48]];
+            const frame=Uint8Array.from(mat,(_,i)=>{
+              const x=i%40-dx, y=Math.floor(i/40);
+              if (x<5 || x>34 || y<7 || y>48) return 205;
+              if (x<7 || x>32 || y<9 || y>46) return 22;
+              const dark=(Math.floor(x/5)+Math.floor(y/9))%2===0;
+              return dark!==other ? 45 : 186;
+            });
+            return detector.advance(frame,now+=90,corners);
+          }
+          detector.reset(mat,true,true);
+          for (let i=0; i<10; i++)
+            assert.notEqual(exposure(i%2 ? 2 : -2, Boolean(i%2)),'capture',
+              'Crossing the guide with another card cannot form one burst');
+          detector.reset(mat,true,true);
+          const states=Array.from({length:12},(_,i)=>exposure(i%2 ? 2 : -2,false));
+          assert.equal(states.filter(s=>s==='capture').length,1,
+            'The same exposed card moves 10% of the guide width between frames');
+        """)
+
 
 SCENE = """
   // Scene coordinates are relative to the upright motion guide. The outline
@@ -174,7 +197,9 @@ SCENE = """
   }
   async function observe(view, count = 1, delivered = true) {
     scene = view;
-    await frames(mat, count, delivered);
+    // The scene supplies motion and outline geometry. Supply printed detail
+    // for the higher-resolution text-quality sample of the held card as well.
+    await frames(card, count, delivered);
   }
   async function jitter(count) {
     for (let i = 0; i < count; i++) await observe(heldCard(i % 2 ? .025 : 0));

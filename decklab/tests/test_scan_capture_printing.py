@@ -444,16 +444,17 @@ class CapturePrintingTests(unittest.TestCase):
             self.assertEqual(result["read"]["language"], "")
             self.assertEqual(result["proposals"][0]["finish"], "nonfoil")
 
-    def test_burst_may_skip_a_second_read_only_for_one_supported_finish(self):
-        for finishes, marks, skip in [
-                (["nonfoil"], {"nonfoil": True}, True), (["nonfoil", "foil"], {"nonfoil": True}, False),
-                (["etched", "nonfoil"], {"foil": True}, False), (["etched", "foil"], {"foil": True}, False),
-                (["nonfoil"], {"foil": True}, False), (["foil"], {"foil_conflict": True}, False)]:
-            with self.subTest(finishes=finishes, marks=marks), patch.object(scan.cards, "printing", return_value={"finishes": finishes}):
-                result = self.initial(["DSC"], ["253"])
-                result["read"].update(marks)
-                result["proposals"] = [dict(result["proposals"][0], how="name and number")]
-                self.assertEqual(scan_burst.complete(result), skip)
+    def test_single_finish_printings_still_check_the_other_physical_frame(self):
+        from decklab.lib.api import collection_scan
+        first = self.initial(["DSC"], ["253"])
+        second = self.initial(["C20"], ["254"])
+        for answer in (first, second):
+            answer["proposals"] = [dict(answer["proposals"][0], how="name and number")]
+        with patch.object(scan.cards, "printing", return_value={"finishes": ["nonfoil"]}), \
+                patch.object(collection_scan, "_read_frame", side_effect=[([], first), ([], second)]) as reader:
+            _, result = collection_scan._recognize_burst((b"one", "jpg"), (b"two", "jpg"))
+        self.assertEqual(reader.call_count, 2)
+        self.assertTrue(result["frame_conflict"])
 
     def test_only_an_independently_identified_name_can_trigger_reference_confirmation(self):
         initial = self.initial(numbers=["253"])

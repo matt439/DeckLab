@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## Identify handheld cards and measure wrong counts in large audits (2026-12-10)
+
+The live scanner follows the printed card through small movements, looks beyond the guide for its edges and checks the title and collector panel separately for legibility. It can retain a second exposure with a clearer part of the card. Persistent glare, poor light, blur or framing problems bring up a specific adjustment and a manual shutter. The server rechecks difficult artwork and printed text on the original capture. Competing card identities reach review, including a real failure where a word in the rules text was itself another card's name.
+
+The scanner evaluation now measures first-pass names, sets and reflective finishes, tracks missed presentations and false counts, and scores complete 3,000-card audits. The scoring tool reports error counts and confidence bounds. The research compares original frames, aligned bursts and GPU recognition using physical cards. [First-pass targets and qualification](design/scanning-spike.md#first-pass-recognition-targets) · [Handheld recognition research](design/scanner-recognition-research.md) · [Camera guide](README.md#scan-a-stack-or-binder-page)
+
 ## Resume automatic capture when a card leaves the guide (2026-12-10)
 
 The camera remembers an empty surface it has seen between cards, so refocusing on a textured tabletop can clear the removal prompt. If the prompt persists while the guide is empty, **Guide is empty** resumes automatic scanning without taking a photo or changing the count. [Scanner guide](README.md#scan-a-stack-or-binder-page) · [Storage audit replay](design/scanning-spike.md#compare-cards-per-hour)

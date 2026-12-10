@@ -28,7 +28,7 @@ function colScanReadFeedback(ctx, answer, result, source) {
   const counted = result === "added";
   if (answer.frame_conflict && counted && ctx.nameOnly)
     return {status: "partial", label: label("Counted " + ctx.last.name, "The frames disagree on the printing.")};
-  if (answer.frame_conflict) return {status: "review", label: label(ctx.currentUnsure?.message || "Check which card was captured.")};
+  if (colScanDisputed(answer)) return {status: "review", label: label(ctx.currentUnsure?.message || "Check which card was captured.")};
   const conflict = colScanUnmarkedConflict(answer);
   if (conflict) return {status: counted && ctx.nameOnly ? "partial" : "review",
     label: label(counted && ctx.nameOnly ? "Counted " + ctx.last.name : "", conflict)};
@@ -466,19 +466,88 @@ function colScanDrawFinish(ctx) {
   feedback.resultRow.append(control);
 }
 
+const COL_SCAN_CAMERA_HINTS = {
+  glare: "Tilt the card slightly to move the reflection off the lettering.",
+  dark: "Light the card from the side so the name and bottom line are visible.",
+  blur: "Steady the phone. If the text stays blurry, move back a little.",
+};
+
+function colScanFrameHint(session, state, frame, corners) {
+  if (state === "steady")
+    return COL_SCAN_CAMERA_HINTS[session.textIssue] || "Rest the card on a table and steady the phone.";
+  if (state === "align" && corners?.length === 4) {
+    if (corners.some(([x, y]) => x < 0 || x >= COL_LIVE_WIDTH || y < 0 || y >= COL_LIVE_HEIGHT))
+      return "Move back until all four card edges fit inside the corners.";
+    const [a, b, c, d] = corners;
+    if (Math.hypot(b[0] - a[0] + c[0] - d[0], b[1] - a[1] + c[1] - d[1]) < COL_LIVE_WIDTH)
+      return "Move closer so the card fills the corners.";
+    return "Hold the phone parallel to the card so all four edges are visible.";
+  }
+  // Before an outline is available, distinguish a card entering a very dim
+  // guide from the known empty mat. A few bright letters on dark art suffice
+  // to suppress this whole-scene hint; the finer text check handles the card.
+  if (state === "waiting" && session.detector?.empty && !session.detector.atBackground) {
+    let lit = 0;
+    for (const value of frame) {
+      if (value > 45 && ++lit > frame.length * .015) return null;
+    }
+    if (!colLivePlainFrame(frame)) return COL_SCAN_CAMERA_HINTS.dark;
+  }
+  return null;
+}
+
+function colScanObserveHint(session, words, now, textIssue) {
+  const hint = session.cameraHint ||= {};
+  if (words !== hint.candidate) {
+    hint.candidate = words;
+    hint.since = now;
+  }
+  // A text check already found unreadable panels. Other hints need a longer
+  // stall. Ignore one lost edge or glint.
+  const delay = !words ? 240 : textIssue ? 140 : 650;
+  if (now - hint.since >= delay) hint.shown = words;
+}
+
+/** A manual whole-card retry has a shutter throughout. Use the same frame
+ * checks to help the collector decide when to tap it. */
+function colScanObserveRetryHint(view, video, guide, outline, now) {
+  if (view.hintSampleAt != null && now - view.hintSampleAt < 180) return;
+  view.hintSampleAt = now;
+  let words = null, issue;
+  if (outline?.guideCorners) {
+    if (!colLiveInGuide(outline.guideCorners)) {
+      words = colScanFrameHint(view, "align", null, outline.guideCorners);
+    } else {
+      const crop = colOutlineStillCrop(video, guide, outline.quad);
+      view.qualityCanvas ||= document.createElement("canvas");
+      issue = colLiveTextQuality(view.qualityCanvas, video, crop, [], outline.quad).issue;
+      words = COL_SCAN_CAMERA_HINTS[issue] || null;
+    }
+  }
+  colScanObserveHint(view, words, now, issue);
+}
+
 /** The detector can lose an edge for a frame while the phone moves. Keep the
  * physical instruction readable without delaying a capture or a release. */
-function colScanMovementPrompt(session, state, ready, retry, now) {
+function colScanMovementPrompt(session, state, ready, retry, now, frame, corners) {
   const captured = Number.isFinite(session.lastCapture);
   if (state !== "align") session.alignSince = null;
   if (state === "clear") {
+    session.cameraHint = null;
     session.holdUntil = 0;
     const clear = retry || !captured || session.rearmAfterRetry;
     return {state: "captured", words: clear ? "Move the previous card out. Leave the corners empty." :
       "Captured. Move the card out."};
   }
-  if (state === "waiting" && !ready) return {state, words: "Leave the corners empty for a moment."};
+  if (state === "waiting" && !ready) {
+    session.cameraHint = null;
+    return {state, words: "Leave the corners empty for a moment."};
+  }
   if (state === "steady") session.holdUntil = now + 350;
+  if (frame) colScanObserveHint(session, colScanFrameHint(session, state, frame, corners), now,
+    state === "steady" && session.textIssue);
+  const hint = session.cameraHint?.shown;
+  if (hint) return {state: ready ? "ready" : state, words: hint};
   if (now < session.holdUntil) return {state: "steady", words: "Hold still until the check mark."};
   if (state === "align") {
     session.alignSince ??= now;

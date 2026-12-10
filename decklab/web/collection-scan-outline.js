@@ -58,7 +58,7 @@ function colOutlineSupport(edges, width, a, b, horizontal) {
 
 /** A physical border usually stays lighter or darker than the surface around
  * most of the perimeter. Unrelated grid lines cross bright and dark squares. */
-function colOutlineHasBorder(luma, width, height, corners) {
+function colOutlineHasBorder(luma, width, height, corners, gain = 1, continuous = gain > 1) {
   const pixel = (x, y) => luma[Math.max(0, Math.min(height - 1, Math.round(y))) * width +
     Math.max(0, Math.min(width - 1, Math.round(x)))];
   let lighter = 0, darker = 0;
@@ -68,10 +68,14 @@ function colOutlineHasBorder(luma, width, height, corners) {
     const nx = -dy / length, ny = dx / length;
     for (let i = 0; i < 20; i++) {
       const t = .04 + .92 * (i + .5) / 20, x = ax + t * dx, y = ay + t * dy;
-      const inside = pixel(x + 2*nx, y + 2*ny) + pixel(x + 3*nx, y + 3*ny);
-      const outside = pixel(x - 2*nx, y - 2*ny) + pixel(x - 3*nx, y - 3*ny);
-      lighter += Number(inside - outside > 24);
-      darker += Number(outside - inside > 24);
+      const inner = pixel(x + 2*nx, y + 2*ny), next = pixel(x + 3*nx, y + 3*ny);
+      const outside = (pixel(x - 2*nx, y - 2*ny) + pixel(x - 3*nx, y - 3*ny)) / 2;
+      // Amplified grain can form a rectangle of alternating light and dark
+      // pixels on a nearly uniform mat. A faint rim needs adjacent support.
+      const light = continuous ? Math.min(inner, next) : (inner + next) / 2;
+      const dark = continuous ? Math.max(inner, next) : (inner + next) / 2;
+      lighter += Number((light - outside) * gain > 12);
+      darker += Number((outside - dark) * gain > 12);
     }
   }
   return Math.max(lighter, darker) >= 51;
@@ -148,7 +152,25 @@ function colOutlineOuterEdges(luma, width, height, corners) {
   });
 }
 
+/** Estimate usable contrast from the central 85% of the tones. A reflection
+ * can reach white even when most of the card is nearly black. Limit gain so
+ * weak sensor noise alone cannot become a supported edge. */
+function colOutlineExposure(luma) {
+  const histogram = new Uint32Array(256);
+  for (const level of luma) histogram[level]++;
+  let count = 0, low = 0, high = 255;
+  for (let level = 0; level < histogram.length; level++) {
+    count += histogram[level];
+    if (count < luma.length * .05) low = level + 1;
+    if (count >= luma.length * .90) { high = level; break; }
+  }
+  const span = high - low;
+  return span >= 8 && span <= 100 ? {low, gain: Math.min(4, 165 / span)} : null;
+}
+
 function colOutlineCorners(luma, width, height) {
+  const exposure = colOutlineExposure(luma);
+  if (exposure) luma = luma.map(value => Math.min(255, Math.max(0, 20 + (value - exposure.low) * exposure.gain)));
   const dx = new Int8Array(luma.length), dy = new Int8Array(luma.length);
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
@@ -192,7 +214,8 @@ function colOutlineCorners(luma, width, height) {
   // rectangle within seven sample pixels; a different shape elsewhere on the
   // mat should not become a detection when that rectangle fails its border check.
   for (const {corners} of candidates) {
-    if (corners.every((p, i) => length(strongest[i], p) <= 7) && colOutlineHasBorder(luma, width, height, corners))
+    if (corners.every((p, i) => length(strongest[i], p) <= 7) &&
+        colOutlineHasBorder(luma, width, height, corners, 1, Boolean(exposure)))
       return colOutlineOuterEdges(luma, width, height, corners);
   }
   return null;
@@ -294,8 +317,11 @@ function colLiveSample(sample, video, crop) {
 
 /** Convert an upright, bordered search region back into normalized video coordinates. */
 function colOutlineFrame(canvas, video, crop, observe) {
-  const scale = Math.min(1.12, video.videoWidth / crop.width, video.videoHeight / crop.height);
-  const width = Math.round(crop.width * scale), height = Math.round(crop.height * scale);
+  // Portrait and widescreen sensors have space above and below the upright
+  // guide even when its sides nearly fill the sensor. Search each dimension
+  // independently so a title just beyond the guide can still be measured.
+  const width = Math.min(video.videoWidth, Math.round(crop.width * 1.26));
+  const height = Math.min(video.videoHeight, Math.round(crop.height * 1.26));
   const region = {width, height, x: (video.videoWidth - width) / 2, y: (video.videoHeight - height) / 2,
     sideways: crop.sideways};
   if (canvas.width !== 100) canvas.width = 100;

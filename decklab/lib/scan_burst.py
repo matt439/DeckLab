@@ -47,14 +47,6 @@ def _fully_identified(answer):
     return _settled_finish(code, number, read)
 
 
-def complete(answer):
-    """Read the second physical frame if the same printing can be foil and nonfoil."""
-    if not _fully_identified(answer):
-        return False
-    key, = _editions(answer)
-    return len((cards.printing(*key) or {}).get("finishes", ())) == 1
-
-
 def _matches_observed_footer(answer, *, allow_stamped=False):
     """Bind a mark to a literal footer; two views may still share stamped alternatives."""
     read = answer["read"]
@@ -188,8 +180,17 @@ def _disputed(answer, other):
     review.update(proposals=list(choices.values()), frame_conflict=True,
                   message="The two camera frames disagree. Check the pictured card before counting this copy.")
     name = answer["read"]["name"]
-    if name and all(observation["read"]["name_exact"] and _names(observation) == {name}
-                    for observation in (answer, other)):
+    observations = (answer, other)
+    exact_titles = all(a["read"]["name_exact"] for a in observations)
+    # Even with noisy letters, both titles can independently resolve to the same
+    # name using their collector number. Conflicting set text still needs review.
+    same_numbered_card = (
+        len(_editions(answer)) == 1 and _editions(answer) == _editions(other)
+        and len(answer["read"]["numbers"]) == 1 and answer["read"]["numbers"] == other["read"]["numbers"]
+        and all(any(p["how"] == "name and number" and p["canonical_name"] == name
+                    for p in a["proposals"]) for a in observations))
+    if name and (exact_titles or same_numbered_card) and all(
+            a["read"]["name"] == name and _names(a) == {name} for a in observations):
         review["agreed_name"] = name
         review["message"] = f"Both frames read {name}. Check the printing and finish on this copy."
     names = list(dict.fromkeys(name for observation in (answer, other)
@@ -236,6 +237,12 @@ def _combine_footer(answer, other):
 
 def choose(primary, alternate):
     """Keep the chosen frame's OCR and geometry together. Conflicting frames require a human choice."""
+    if any(answer.get("name_conflict") for _, answer in (primary, alternate)):
+        frame, other = (primary, alternate) if primary[1].get("name_conflict") else (alternate, primary)
+        selected = "primary" if frame is primary else "alternate"
+        review = _disputed(frame[1], other[1])
+        scan_trace.event("burst", outcome="text-art-conflict", selected_frame=selected)
+        return frame[0], dict(review, selected_frame=selected, message=frame[1]["message"])
     literal = _literal_frame(primary, alternate)
     better = literal or max((primary, alternate), key=_quality)
     outcome = "literal-footer" if literal else "stronger-read"

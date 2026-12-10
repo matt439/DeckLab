@@ -110,6 +110,16 @@ class ScanDetectorReplayTests(unittest.TestCase):
         self.assertIn("1/1 recorded states matched", result.stdout)
         self.assertIn("Waiting for card alignment: 1", result.stdout)
 
+    def test_recorded_focus_wait_uses_each_frames_text_quality(self):
+        result = self.replay([
+            {"ms": 0, "action": "reset", "luma": MAT},
+            *[dict(frame(ms, CARD, "steady"), textIssue="blur") for ms in (90, 180, 270, 360)],
+            frame(450, CARD, "capture"), frame(540, CARD, "clear"),
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("6/6 recorded states matched", result.stdout)
+        self.assertIn("at 450.0 ms", result.stdout)
+
     def test_replay_outline_uses_lossless_detector_input_when_manual_capture_is_idle(self):
         width, height = 100, 140
         frame = bytes(24 if 18 <= x < 82 and 25 <= y < 115 else 200

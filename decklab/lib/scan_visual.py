@@ -114,6 +114,43 @@ def _answer(arts, indices, scores, corners):
     return {"confidence": outcome, "corners": corners, "candidates": candidates}
 
 
+def _same_card(first, second):
+    """Overlap the detected locations; repeated tiles can see the same card."""
+    def bounds(result):
+        xs, ys = zip(*result["corners"])
+        return min(xs), min(ys), max(xs), max(ys)
+
+    l1, t1, r1, b1 = bounds(first)
+    l2, t2, r2, b2 = bounds(second)
+    overlap = max(0, min(r1, r2) - max(l1, l2)) * max(0, min(b1, b2) - max(t1, t2))
+    union = (r1 - l1) * (b1 - t1) + (r2 - l2) * (b2 - t2) - overlap
+    return overlap >= .55 * union
+
+
+def _reduce_reflection(np, scene):
+    """Estimate locally added white light from the darkest channel in a neighbourhood."""
+    from PIL import Image, ImageFilter
+
+    height, width = scene.shape[:2]
+    darkest = scene[:, :, :3].min(axis=2)
+    # A light streak raises even the darkest channel across a patch. Ignore
+    # small specular dots and isolated bright pixels. Preserve the unaltered
+    # view for evidence when the brighter patch is part of the illustration.
+    with Image.fromarray(darkest) as plane, plane.resize(
+            (max(1, width // 4), max(1, height // 4)), Image.Resampling.BILINEAR) as small, \
+            small.filter(ImageFilter.MinFilter(3)) as floor:
+        if np.percentile(np.asarray(floor), 99) < 145:
+            return None
+        with floor.resize((width, height), Image.Resampling.BILINEAR) as expanded:
+            local = np.asarray(expanded, dtype=np.float32)
+    # Allow a normal shadow level before subtracting the light. Clamp the
+    # estimate so almost-white regions never blow up quantization noise.
+    veil = np.clip((local - 46) * (255 / (255 - 46)), 0, 225)[:, :, None]
+    adjusted = scene.copy()
+    adjusted[:, :, :3] = np.clip((scene[:, :, :3] - veil) * (255 / (255 - veil)), 0, 255)
+    return adjusted
+
+
 class _Runtime:
     def __init__(self, directory):
         # These packages belong to the optional install. Normal scans still work without them.
@@ -142,6 +179,32 @@ class _Runtime:
         return (quad * scale + origin, float(self.np.linalg.norm(up)) / 4,
                 midpoint * scale + origin, float(short_edge.item()) * scale)
 
+    def _search_window(self, scene, start, side, *, tile=False):
+        height, width = scene.shape[:2]
+        _, _, center, short_edge = self._detect_window(scene, start, side)
+        if not (self.np.isfinite(center).all() and math.isfinite(short_edge) and short_edge > 0):
+            scan_trace.event("artwork-detect", outcome="no-initial-outline")
+            return None
+        # Recenter on the detection, with a card filling ~60% of the refined window.
+        quad, orientation, _, _ = self._detect_window(scene, center, max(64, short_edge * (88 / 63) / .6))
+        if not _usable_quad(quad, orientation, width, height):
+            scan_trace.event("artwork-detect", outcome="unusable-outline",
+                             orientation=round(orientation, 4) if math.isfinite(orientation) else None)
+            return None
+        if tile:
+            # A tile is looking for a smaller physical card missed by the whole
+            # scene. Ignore a detector wandering into another tile, or zooming
+            # into the artwork of a large card already in the frame.
+            midpoint = quad.mean(axis=0)
+            if (max(abs(midpoint - start)) > side * .42 or
+                    max(self.np.ptp(quad, axis=0)) > side * 1.1):
+                return None
+        scan_trace.event("artwork-detect", outcome="outline-found", orientation=round(orientation, 4))
+        embedding, = self.embedder.run(None, {"scene": scene, "quad": quad})
+        indices, scores = self.search.run(None, {"embeddings": embedding, "mask": self.mask})
+        corners = tuple((float(x) / width, float(y) / height) for x, y in quad)
+        return _answer(self.arts, indices, scores, corners)
+
     def identify(self, photo):
         from PIL import Image
 
@@ -154,21 +217,56 @@ class _Runtime:
             with original.convert("RGBA") as rgba, rgba.resize(size, Image.Resampling.LANCZOS) as small:
                 scene = self.np.asarray(small)
         width, height = size
-        _, _, center, short_edge = self._detect_window(scene, (width / 2, height / 2), SCENE_SIZE)
-        if not (self.np.isfinite(center).all() and math.isfinite(short_edge) and short_edge > 0):
-            scan_trace.event("artwork-detect", outcome="no-initial-outline")
-            return None
-        # Recenter on the detection, with a card filling ~60% of the refined window.
-        quad, orientation, _, _ = self._detect_window(scene, center, max(64, short_edge * (88 / 63) / .6))
-        if not _usable_quad(quad, orientation, width, height):
-            scan_trace.event("artwork-detect", outcome="unusable-outline",
-                             orientation=round(orientation, 4) if math.isfinite(orientation) else None)
-            return None
-        scan_trace.event("artwork-detect", outcome="outline-found", orientation=round(orientation, 4))
-        embedding, = self.embedder.run(None, {"scene": scene, "quad": quad})
-        indices, scores = self.search.run(None, {"embeddings": embedding, "mask": self.mask})
-        corners = tuple((float(x) / width, float(y) / height) for x, y in quad)
-        return _answer(self.arts, indices, scores, corners)
+        center = (width / 2, height / 2)
+        initial = self._search_window(scene, center, SCENE_SIZE)
+        if initial and initial["confidence"] == "strong":
+            return initial
+
+        # Measure the luminance range, ignoring isolated highlights and black
+        # pixels. One common transfer function preserves colour differences.
+        dots = scene[::6, ::6, :3]
+        luma = dots @ self.np.array([.299, .587, .114])
+        low, high = self.np.percentile(luma, (1, 99.5))
+        if high - low < 12:
+            return initial  # stretching a nearly uniform frame amplifies noise
+        if high - low < 110:
+            lut = self.np.clip((self.np.arange(256) - low) * 235 / (high - low) + 8, 0, 255)
+            adjusted = scene.copy()
+            adjusted[:, :, :3] = lut.astype(self.np.uint8)[scene[:, :, :3]]
+            source = "exposure"
+        else:
+            adjusted = _reduce_reflection(self.np, scene)
+            source = "reflection"
+        if adjusted is not None:
+            scan_trace.event("artwork-retry", source=source)
+            scene = adjusted
+            corrected = self._search_window(scene, center, SCENE_SIZE)
+            # Enhancement can make a background texture resemble artwork.
+            # Keep suggestions seen only after enhancement to strong matches.
+            if corrected and corrected["confidence"] == "strong":
+                if initial and not _same_card(initial, corrected):
+                    return initial
+                return corrected
+
+        # A distant card in a corner occupies too little of the model's first
+        # window to predict an outline. Check overlapping smaller windows.
+        # Keep all locations in scene coordinates for downstream footer reads.
+        scan_trace.event("artwork-retry", source="tiles")
+        match = None
+        for x in (.26, .74):
+            for y in (.26, .74):
+                hit = self._search_window(scene, (width * x, height * y), SCENE_SIZE * .57, tile=True)
+                if not hit or hit["confidence"] != "strong":
+                    continue
+                if initial and not _same_card(initial, hit):
+                    return initial
+                if match and (hit["candidates"][0]["illustration_id"] != match["candidates"][0]["illustration_id"]
+                              or not _same_card(match, hit)):
+                    scan_trace.event("artwork-retry", outcome="multiple-cards")
+                    return initial
+                if not match or hit["candidates"][0]["score"] > match["candidates"][0]["score"]:
+                    match = hit
+        return match or initial
 
 
 def _runtime():

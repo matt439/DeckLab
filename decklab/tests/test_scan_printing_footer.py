@@ -5,7 +5,7 @@ from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
-from decklab.lib import scan, scan_collector_rows, scan_frame, scan_printing_footer as footer
+from decklab.lib import scan, scan_collector_rows, scan_focus, scan_frame, scan_printing_footer as footer
 
 
 CORNERS = ((0., 0.), (1., 0.), (1., 1.), (0., 1.))
@@ -293,3 +293,68 @@ class FooterEvidenceTests(unittest.TestCase):
                 self.assertEqual(crop.getextrema(), (0, 255))
                 self.assertEqual(crop.getpixel((170, 110)), 0)
             self.assertFalse(footer._write_panel(source.getvalue(), CORNERS[::-1], path))
+
+    def test_tilted_dim_card_supplies_corners_for_title_and_footer(self):
+        from PIL import Image, ImageDraw, ImageFilter
+
+        # All rail/interior differences are below the normal bright-frame threshold.
+        # The short and long sides are tilted 17 degrees, beyond the upright search.
+        with Image.new("L", (640, 820), 55) as image:
+            draw = ImageDraw.Draw(image)
+            def point(u, v):
+                return 265 + 283*u - 125*v, 110 + 88*u + 397*v
+
+            def panel(x0, y0, x1, y1, brightness):
+                draw.polygon([point(x0, y0), point(x1, y0), point(x1, y1), point(x0, y1)], fill=brightness)
+
+            panel(0, 0, 1, 1, 38)
+            panel(.038, .029, .962, .937, 64)
+            panel(.07, .14, .93, .54, 48)
+            panel(.31, 0, .37, 1, 81)    # a narrow reflection through both horizontal rails
+            with image.filter(ImageFilter.GaussianBlur(.8)) as photo:
+                corners = scan_frame.printed_corners(photo)
+            self.assertIsNotNone(corners)
+            for (x, y), uv in zip(corners, ((0, 0), (1, 0), (1, 1), (0, 1))):
+                px, py = point(*uv)
+                self.assertAlmostEqual(x, px / image.width, delta=.022)
+                self.assertAlmostEqual(y, py / image.height, delta=.022)
+
+    def test_tesseract_rereads_only_the_located_title_as_a_single_line(self):
+        from PIL import Image
+
+        def propose(lines):
+            return {"read": {"name_exact": lines == ["Shivan Reef"]}}
+
+        def single_line(path, *, single_line):
+            self.assertTrue(single_line)
+            with Image.open(path) as crop:
+                self.assertLess(crop.height, 110)
+            return ["Shivan Reef"]
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "photo.png"
+            Image.new("L", (640, 894), 40).save(path)
+            with patch.object(scan, "platform_engines", return_value=("tesseract",)), \
+                    patch.dict(scan.ENGINES, tesseract=lambda _: ["[Shivan Reef"]), \
+                    patch.object(footer, "_lines", side_effect=single_line), patch.object(scan, "propose", propose):
+                self.assertEqual(scan_focus.rectified_title(path, scan.ocr, CORNERS), ["Shivan Reef"])
+
+    def test_localized_whole_words_must_match_one_complete_longer_face(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "photo.png"
+            Image.new("L", (640, 894), 40).save(path)
+            with patch.object(scan, "platform_engines", return_value=("tesseract",)), \
+                    patch.object(footer, "_lines") as engine:
+                engine.return_value = ["Snow-Covered Island"]
+                self.assertEqual(scan_focus.verified_longer_title(path, scan.ocr, CORNERS, "Island", "Snow-Covered Island"),
+                                 "Snow-Covered Island")
+                engine.assert_called_once_with(path.with_name("full-name-bar.png"), single_line=True)
+                for result in (["Island"], ["Snow-Covered Islana"], ["Snow-Covered", "Island"], ["Island", "Snow-Covered Island"]):
+                    engine.return_value = result
+                    self.assertIsNone(scan_focus.verified_longer_title(path, scan.ocr, CORNERS, "Island", "Snow-Covered Island"))
+                for short in ("Isl", "Desert", "Snow-Covered Island"):
+                    engine.reset_mock()
+                    self.assertIsNone(scan_focus.verified_longer_title(path, scan.ocr, CORNERS, short, "Snow-Covered Island"))
+                    engine.assert_not_called()
