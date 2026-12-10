@@ -308,6 +308,7 @@ class CapturePrintingTests(unittest.TestCase):
         panel = {"set": "dsc", "number": "253", "language": "en", "nonfoil": True, "pixel_dot": True}
         model_corners = [[.1, .1], [.9, .1], [.9, .9], [.1, .9]]
         with patch.object(scan.cards, "has_set", return_value=False), \
+                patch.object(scan.cards, "printing", side_effect=lambda *key: self.paper.get(key)), \
                 patch.object(capture.scan_visual, "available", return_value=True), \
                 patch.object(capture.scan_visual, "identify", return_value={"corners": model_corners}):
             self.ocr.return_value = panel
