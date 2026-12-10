@@ -40,6 +40,50 @@ function settingsErrorReferences() {
   return panel;
 }
 
+function settingsScanDiagnostics() {
+  const profile = state.profile, profileId = profile?.id, token = routeToken;
+  if (!profileId || profile.role !== "admin" || (profile.space || HOME_SPACE) !== HOME_SPACE) return null;
+  const status = el("p", {class: "sub", role: "status", "aria-atomic": "true", hidden: true});
+  const button = el("button", {type: "button", class: "btn btn-secondary", text: "Download latest recording"});
+  const panel = el("section", {class: "panel settings-part", id: "settings-scan-diagnostics",
+    "aria-labelledby": "settings-scan-diagnostics-title"},
+    el("h3", {id: "settings-scan-diagnostics-title", text: "Scan diagnostics"}),
+    el("p", {class: "sub", text: "Get the latest private recording sent from the scanner. It can include card photos and OCR text."}),
+    el("div", {class: "actions"}, button), status);
+  button.addEventListener("click", async () => {
+    const hash = location.hash;
+    const current = () => panel.isConnected && byId(panel.id) === panel && token === routeToken && location.hash === hash
+      && state.profile === profile && profile.id === profileId && profile.role === "admin"
+      && (profile.space || HOME_SPACE) === HOME_SPACE;
+    if (!current() || button.disabled) return;
+    button.disabled = true;
+    status.hidden = false;
+    status.textContent = "Getting the latest scan recording…";
+    let url;
+    try {
+      const recording = await api("/api/settings/scan-diagnostics", {binary: true, wakeHop: current});
+      if (!current()) return;
+      const type = recording?.type?.split(";", 1)[0];
+      const extension = type === "application/zip" ? "zip" : type === "application/json" ? "json" : null;
+      if (!extension) throw new Error("Expected a scan recording");
+      url = URL.createObjectURL(recording);
+      const link = el("a", {href: url, download: `decklab-scan-debug-latest.${extension}`});
+      document.body.append(link);
+      try { link.click(); } finally { link.remove(); }
+      status.textContent = "Download requested.";
+    } catch (error) {
+      if (current()) status.textContent = error?.status === 404
+        ? "No scan recording has been sent yet. In Camera settings, record scans and choose Send diagnostics to PC."
+        : "The recording couldn't be downloaded. Try again.";
+    } finally {
+      if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+      button.disabled = false;
+      if (!current()) status.hidden = true;
+    }
+  });
+  return panel;
+}
+
 // ------------------------------------------------------- data sources (E11-S85)
 
 const DATA_SOURCE_KEYS = ["scryfall", "fx", "rulings", "spellbook", "mtgjson", "edhrec", "gauntlet"];

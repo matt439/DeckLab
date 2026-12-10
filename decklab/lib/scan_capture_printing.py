@@ -1,6 +1,6 @@
 """Resolve an uncertain whole-card scan from the collector panel on that same frame."""
 
-from . import cards, scan, scan_focus, scan_printing_footer, scan_printing_review, scan_set_model, scan_visual
+from . import cards, scan, scan_focus, scan_printing_footer, scan_printing_review, scan_set_model, scan_trace, scan_visual
 
 
 def _known_name(answer):
@@ -112,9 +112,14 @@ def refine(photo, answer):
         detection = scan_visual.identify(photo)
         corners = (detection or {}).get("corners")
     if not corners:
+        scan_trace.event("printing-panel", outcome="no-outline")
         return answer
     evidence = scan_printing_footer.evidence(photo, paper.values(), corners, registry=registry, include_marks=True,
                                             first_pass_only=finish_only)
+    scan_trace.event("printing-panel", outcome="conflict" if evidence.get("conflict") else "read" if evidence else "empty",
+                     evidence={k: evidence[k] for k in ("set", "number", "language", "foil", "nonfoil",
+                                                        "foil_conflict", "language_conflict", "finish_confirmed")
+                               if k in evidence})
     panel = {key: evidence[key] for key in ("set", "number") if key in evidence}
     if finish_only:
         # An unsharpened matching panel can resolve or dispute the first OCR

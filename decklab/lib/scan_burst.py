@@ -2,7 +2,7 @@
 
 from itertools import zip_longest
 
-from . import cards, scan, scan_art, scan_capture_printing, scan_printing_review, scan_set_model
+from . import cards, scan, scan_art, scan_capture_printing, scan_printing_review, scan_set_model, scan_trace
 
 EDITION_MATCHES = {"name and number", "art and number", scan.REFERENCE_MATCH}
 
@@ -219,6 +219,7 @@ def choose(primary, alternate):
     """Keep the chosen frame's OCR and geometry together. Conflicting frames require a human choice."""
     literal = _literal_frame(primary, alternate)
     better = literal or max((primary, alternate), key=_quality)
+    outcome = "literal-footer" if literal else "stronger-read"
     lines, answer = better
     other = alternate[1] if better is primary else primary[1]
     reads = answer["read"], other["read"]
@@ -230,10 +231,13 @@ def choose(primary, alternate):
     if literal is None and _conflict(answer, other):
         answer = _disputed(answer, other)
         compatible = False
+        outcome = "frames-conflict"
     elif literal is None and (combined := _combine_footer(answer, other)):
         answer = combined
         compatible = True
+        outcome = "complementary-footer"
     answer = dict(answer, selected_frame="primary" if better is primary else "alternate")
+    scan_trace.event("burst", outcome=outcome, selected_frame=answer["selected_frame"])
 
     # A stronger edition match cannot settle marks that the camera read inconsistently.
     marks = scan.merged_finish_marks(*reads)

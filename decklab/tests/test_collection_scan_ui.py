@@ -11,6 +11,8 @@ from decklab.tests.test_accounts_ui import SETUP
 from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 FIXTURE = SETUP + """
+  let scanSessionSeed = 0;
+  globalThis.crypto = {getRandomValues: values => values.fill(++scanSessionSeed)};
   const rows = [{name: 'Llanowar Elves', set: 'fdn', collector_number: '227', finish: 'nonfoil', quantity: '4',
     condition: 'NM', language: 'en', notes: ''}];
   const draw = (data = {}) => { clear(main); as('matt', MAY.admin);

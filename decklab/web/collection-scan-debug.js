@@ -1,8 +1,48 @@
-/* One opt-in recording in this scan sheet. Only Download creates a file. */
+/* One opt-in recording in this scan sheet. Transfer and download are explicit actions. */
 "use strict";
 
-function colScanDebug({current = () => true, ownerCurrent = current, onStart, onChange} = {}) {
-  const info = el("p", {class: "sub", text: "Record up to 100 card scans in 10 minutes. The private file includes card photos, small grayscale images extending just outside the guide, camera decisions and scan results."});
+const COL_SCAN_DIAGNOSTIC_BODY_MAX = 8 * 1024 * 1024;
+const COL_SCAN_DIAGNOSTIC_TRACE_MAX = 24 * 1024;
+const COL_SCAN_SERVER_BATCH_LIMIT = 20;
+const COL_SCAN_LOCAL_BATCH_LIMIT = 100;
+
+function colScanDiagnosticJsonBytes(value) {
+  return new TextEncoder().encode(JSON.stringify(value)).length;
+}
+
+function colScanBoundTrace(summary) {
+  const trace = summary.diagnostics;
+  if (!trace?.length || colScanDiagnosticJsonBytes(trace) <= COL_SCAN_DIAGNOSTIC_TRACE_MAX) return summary;
+  let room = COL_SCAN_DIAGNOSTIC_TRACE_MAX - 2;
+  const keep = entry => {
+    const bytes = colScanDiagnosticJsonBytes(entry) + 1;
+    if (bytes > room) return false;
+    room -= bytes;
+    return true;
+  };
+  // Always try to retain the final decision, with as many earlier steps as fit before it.
+  const final = trace.at(-1), keepFinal = keep(final);
+  const selected = trace.slice(0, -1).filter(keep);
+  if (keepFinal) selected.push(final);
+  return {...summary, diagnostics: selected, diagnostics_abbreviated: true};
+}
+
+function colScanServerRecording(report) {
+  const captures = report.captures.map(({photo, alternate_photo, images_omitted, ...entry}) => entry);
+  return {...report, transfer: "server", captures};
+}
+
+function colScanDebugIdentity(card, printing = card) {
+  return {name: card?.canonical_name || card?.name, set: printing?.set,
+    collector_number: printing?.collector_number, finish: printing?.finish};
+}
+
+function colScanDebug({space, current = () => true, ownerCurrent = current, onStart, onChange} = {}) {
+  const canSend = () => space === HOME_SPACE && typeof globalThis.crypto?.getRandomValues === "function" &&
+    (canScanNewCopies(space) || canAuditCollection(space));
+  const info = el("p", {class: "sub", text: canSend()
+    ? "Record up to 20 scans in 10 minutes. During recording, Deck Lab holds the original scan photos on the server. Send diagnostics to PC saves the photos, camera decisions and scan results together."
+    : "Record up to 100 card scans in 10 minutes. The private download includes card photos, camera decisions and scan results."});
   const status = el("p", {class: "sub", role: "status", "aria-atomic": "true", hidden: true});
   const control = (label, action, hidden = true) => el("button", {type: "button", class: "btn", text: label, hidden,
     onclick({currentTarget: button}) {
@@ -11,16 +51,18 @@ function colScanDebug({current = () => true, ownerCurrent = current, onStart, on
       action();
       // Camera startup and the phone settings panel may already have moved focus.
       if (focused && button.hidden && current() && (document.activeElement === button || document.activeElement === document.body))
-        [record, end, save].find(next => !next.hidden)?.focus({preventScroll: true});
+        [record, end, send, save].find(next => !next.hidden && !next.disabled)?.focus({preventScroll: true});
     }});
   const record = control("Record scans", begin, false);
   const end = control("Stop recording", () => finishCaptures("manual"));
+  const send = control("Send diagnostics to PC", sendDiagnostics);
   const save = control("Download scan recording", download);
   const forget = control("Discard recording", discard);
   const element = el("section", {class: "col-scan-debug", "aria-label": "Scan diagnostics"},
-    info, el("div", {class: "actions"}, record, end, save, forget), status);
+    info, el("div", {class: "actions"}, record, end, send, save, forget), status);
 
   let report = null, started = 0, timer, imageChars = 0, lastSample = -Infinity, sampledSearch = false, sampledCorners = false;
+  let session, sending, reviewRevision = 0, sentRevision;
   const open = () => Boolean(report && report.duration_ms === undefined);
   const active = () => open() && !report.capture_end_reason;
   const elapsed = () => Math.max(0, Math.round(performance.now() - started));
@@ -30,14 +72,20 @@ function colScanDebug({current = () => true, ownerCurrent = current, onStart, on
   function draw(words = "") {
     record.hidden = Boolean(report);
     end.hidden = !active();
+    send.hidden = !session || open() || !canSend();
+    send.disabled = Boolean(sending) || sentRevision === reviewRevision;
     save.hidden = !report || active();
     forget.hidden = !report;
+    forget.textContent = report && sentRevision !== undefined ? "Clear local recording" : "Discard recording";
     status.hidden = !words;
     status.textContent = words;
   }
 
   function discard() {
     clearTimeout(timer);
+    sending?.abort();
+    sending = undefined;
+    session = undefined;
     report = null;
     draw();
     onChange?.("idle");
@@ -56,6 +104,10 @@ function colScanDebug({current = () => true, ownerCurrent = current, onStart, on
     lastSample = -Infinity;
     sampledSearch = sampledCorners = false;
     imageChars = 0;
+    reviewRevision = 0;
+    sentRevision = undefined;
+    session = canSend() ? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)),
+      byte => byte.toString(16).padStart(2, "0")).join("") : undefined;
     report = {format: "decklab-scan-debug", version: 2, events: [], dropped_events: 0,
       motion: [], dropped_motion: 0, samples: [], captures: []};
     deadline(10 * 60 * 1000, () => finishCaptures("time-limit"));
@@ -123,10 +175,18 @@ function colScanDebug({current = () => true, ownerCurrent = current, onStart, on
   }
 
   function capture(source, details = {}) {
-    if (!active() || !current() || !source || report.captures.length >= 100 || captureFor(source)) return;
+    const limit = session ? COL_SCAN_SERVER_BATCH_LIMIT : COL_SCAN_LOCAL_BATCH_LIMIT;
+    if (!active() || !current() || !source || report.captures.length >= limit || captureFor(source)) return;
     report.captures.push({...details, ms: elapsed(), source});
-    if (report.captures.length === 100) finishCaptures("capture-limit");
+    if (report.captures.length === limit) finishCaptures("capture-limit");
     else draw(`Recording · ${plural(report.captures.length, "scan")} captured. Choose Stop recording when finished.`);
+  }
+
+  function request(source) {
+    const capture = captureFor(source);
+    if (!capture) return {};
+    return {diagnostics: true, ...(session && canSend()
+      ? {recording: {id: session, capture: report.captures.indexOf(capture) + 1}} : {})};
   }
 
   function images(source, photo, alternate) {
@@ -142,7 +202,23 @@ function colScanDebug({current = () => true, ownerCurrent = current, onStart, on
 
   function recognition(source, summary) {
     const capture = captureFor(source);
-    if (capture && !capture.error && !capture.outcome) capture.recognition = summary;
+    if (capture && !capture.error && !capture.outcome) capture.recognition = colScanBoundTrace(summary);
+  }
+
+  function choices(source, proposals) {
+    const capture = captureFor(source);
+    if (capture) capture.shown_choices = proposals.map(p => ({...colScanDebugIdentity(p), how: p.how}));
+  }
+
+  function review(source, action, card, printing) {
+    const capture = ownerCurrent() && report?.captures.find(c => c.source === source);
+    if (!capture) return;
+    const entries = capture.review ||= [];
+    if (entries.length >= 8) entries.shift();
+    entries.push({ms: elapsed(), action, ...colScanDebugIdentity(card, printing)});
+    const alreadySent = sentRevision === reviewRevision;
+    reviewRevision++;
+    if (alreadySent) draw("Recording updated with your review. Send diagnostics again to include it.");
   }
 
   function outcome(source, summary) {
@@ -186,8 +262,37 @@ function colScanDebug({current = () => true, ownerCurrent = current, onStart, on
     const omitted = report.captures.filter(c => c.images_omitted).length;
     draw(`Recording ready · ${plural(report.captures.length, "scan")} captured.` +
       (pending ? ` Recognition was unfinished for ${plural(pending, "scan")}.` : "") +
-      (omitted ? ` The image limit left out the photos for ${plural(omitted, "scan")}.` : ""));
+      (omitted ? ` The phone download omits photos for ${plural(omitted, "scan")} because of its size limit.` : ""));
     onChange?.("ready");
+  }
+
+  async function sendDiagnostics() {
+    if (!session || open() || !current() || !canSend() || sending || sentRevision === reviewRevision) return;
+    const owner = report, revision = reviewRevision, controller = new AbortController();
+    sending = controller;
+    draw("Sending diagnostics to the Deck Lab PC…");
+    try {
+      const recording = colScanServerRecording(owner), data = {space, session, recording};
+      if (colScanDiagnosticJsonBytes({profile: state.profile?.id, ...data}) > COL_SCAN_DIAGNOSTIC_BODY_MAX)
+        throw new Error("This recording is too large to send. Download it or record a smaller batch.");
+      const answer = await apiWrite("/api/collection/scan-diagnostics", data, "POST", {signal: controller.signal});
+      if (report !== owner || !ownerCurrent()) return;
+      if (answer?.ok !== true || typeof answer.id !== "string" || !answer.id || answer.captures !== recording.captures.length ||
+          !Number.isInteger(answer.with_photos) || answer.with_photos < 0 || answer.with_photos > answer.captures)
+        throw new Error("The PC did not confirm that it saved the recording.");
+      sentRevision = revision;
+      const saved = answer.captures ? `Diagnostics saved. ${answer.with_photos} of ${answer.captures} scans have server photos.`
+        : "Camera diagnostics saved. No cards were captured.";
+      draw(`${saved} Recording ID ${answer.id}.` +
+        (sentRevision !== reviewRevision ? " Send again to include your latest review." : ""));
+    } catch (error) {
+      if (report === owner && ownerCurrent()) draw(error?.message || "The diagnostics could not be sent. Try again.");
+    } finally {
+      if (sending === controller) {
+        sending = undefined;
+        send.disabled = sentRevision === reviewRevision;
+      }
+    }
   }
 
   function download() {
@@ -210,5 +315,5 @@ function colScanDebug({current = () => true, ownerCurrent = current, onStart, on
   }
 
   return {element, get active() { return active(); }, owns: source => Boolean(captureFor(source)),
-    event, motion, sample, capture, images, recognition, outcome, error, stop, discard};
+    event, motion, sample, capture, request, images, recognition, choices, review, outcome, error, stop, discard};
 }

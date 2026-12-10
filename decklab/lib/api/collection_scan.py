@@ -1,11 +1,13 @@
 """The Collection page's Scan cards (E7-S32): one photo of one card, read on the PC, answered with
 the printings it may be. Imported when first needed, by feature_routes.dispatch.
 
-    POST /api/collection/scan   scan_photo(body): read a photo, propose printings; nothing is written
+    POST /api/collection/scan   scan_photo(body): read a photo and propose printings
 
-The body is {"profile", "space"?, "photo", "alternate_photo"?, "audit"?, "footer"?}: photo is the picture's base64 bytes, a JPEG or PNG of
-at most 4 MiB (the page shrinks a phone's photo on a canvas to at most 3000 pixels on its long side
-and sends it as a JPEG, decklab/design/scanning-spike.md). An audit needs cards.audit on the
+The body accepts {"profile", "space"?, "photo", "alternate_photo"?, "audit"?, "footer"?, "diagnostics"?, "recording"?}.
+Set diagnostics=true to include a bounded recognition trace in the response. A household recording can stage the
+original submitted frames with `recording: {"id", "capture"}`. Supply photo as a
+base64 JPEG or PNG of at most 4 MiB. The page shrinks a phone's photo on a canvas to at most
+3000 pixels on its long side and sends it as a JPEG (decklab/design/scanning-spike.md). An audit needs cards.audit on the
 space. Intake needs collection.edit, as its import does. For both modes the
 refusal for anyone else is the same 403 a hidden collection gets, before the photo is looked at.
 For a close-up of a known audit card's collector text, footer holds its name and the optional
@@ -52,13 +54,14 @@ import binascii
 import re
 import tempfile
 import threading
+from contextlib import nullcontext
 from pathlib import Path
 
 from decklab.lib import accessory_fetch, accessory_upload, cards, inventory, scan, scan_art, scan_burst, scan_focus, scan_visual
-from decklab.lib import scan_capture_printing, scan_printing_review, scan_set_model
+from decklab.lib import scan_capture_printing, scan_printing_review, scan_set_model, scan_trace
 from decklab.lib.inventory import rules
 
-from . import guard
+from . import guard, scan_diagnostics
 from .card_lookup import image_url
 from .carddata import _require_cards
 from .collection import space_param
@@ -180,28 +183,34 @@ def _art_match_message(printing):
 def _illustration_choices(photo):
     result = scan_visual.identify(photo)
     if not result:
+        scan_trace.event("artwork-decision", outcome="no-usable-match")
         return None
     names = []
     for hit in result["candidates"]:
         name = scan_visual.card_name(hit)
         if not names and not name:
             # A token or an unknown card won. A runner-up is no substitute for it.
+            scan_trace.event("artwork-decision", outcome="top-artwork-not-a-known-paper-card")
             return None
         if name and name not in names:
             names.append(name)
         if len(names) == 3:
             break
     if names:
+        scan_trace.event("artwork-decision", outcome="suggested", names=list(names), confidence=result["confidence"])
         return {"names": names, "confidence": result["confidence"], "corners": result["corners"]}
     return None
 
 
 def _recognize(photo, ext, footer=None):
     if footer is not None:
-        return _recognize_text(photo, ext, footer)
+        lines, answer = _recognize_text(photo, ext, footer)
+        scan_trace.read("ocr-result", lines, answer, outcome="collector-close-up")
+        return lines, answer
     try:
         lines, answer = _recognize_text(photo, ext, None)
     except scan.OcrUnavailable:
+        scan_trace.event("ocr-result", outcome="unavailable")
         visual = _illustration_choices(photo)
         if not visual:
             raise
@@ -211,7 +220,9 @@ def _recognize(photo, ext, footer=None):
         if choices and (choices[0]["how"] in ("name and number", "art and number") or
                         (answer["read"]["name_exact"] and
                          all(p["canonical_name"] == answer["read"]["name"] for p in choices))):
+            scan_trace.read("ocr-result", lines, answer, outcome="name-resolved")
             return lines, answer
+        scan_trace.read("ocr-result", lines, answer, outcome="name-needs-review")
         visual = _illustration_choices(photo)
     if visual:
         answer["visual"] = visual
@@ -225,9 +236,12 @@ def _recognize(photo, ext, footer=None):
     return lines, answer
 
 
-def _read_frame(photo, ext):
-    lines, answer = _recognize(photo, ext)
-    return lines, scan_capture_printing.check_reprints(scan_capture_printing.refine(photo, answer))
+def _read_frame(photo, ext, *, name="primary"):
+    with scan_trace.frame(name):
+        lines, answer = _recognize(photo, ext)
+        answer = scan_capture_printing.check_reprints(scan_capture_printing.refine(photo, answer))
+        scan_trace.read("frame-result", lines, answer)
+        return lines, answer
 
 
 def _recognize_burst(primary, alternate):
@@ -237,15 +251,19 @@ def _recognize_burst(primary, alternate):
     except scan.OcrUnavailable:
         if alternate == primary:
             raise
-        lines, answer = _read_frame(*alternate)
+        scan_trace.event("burst", outcome="primary-unavailable", selected_frame="alternate")
+        lines, answer = _read_frame(*alternate, name="alternate")
         return lines, dict(answer, selected_frame="alternate")
     if alternate != primary and not scan_burst.complete(first[1]):
         try:
-            second = _read_frame(*alternate)
+            second = _read_frame(*alternate, name="alternate")
         except scan.OcrUnavailable:
-            pass
+            scan_trace.event("burst", outcome="alternate-unavailable", selected_frame="primary")
         else:
             return scan_burst.choose(first, second)
+    else:
+        scan_trace.event("burst", outcome="identical-frames" if alternate == primary else "primary-complete",
+                         selected_frame="primary")
     lines, answer = first
     return lines, dict(answer, selected_frame="primary")
 
@@ -322,8 +340,10 @@ def recognize_capture(primary, alternate=None, footer=None):
         if alternate:
             lines, answer = _recognize_burst(primary, alternate)
         elif footer:
-            lines, answer = _recognize(photo, ext, footer)
-            answer = scan_capture_printing.check_reprints(answer)
+            with scan_trace.frame("footer"):
+                lines, answer = _recognize(photo, ext, footer)
+                answer = scan_capture_printing.check_reprints(answer)
+                scan_trace.read("frame-result", lines, answer)
         else:
             lines, answer = _read_frame(photo, ext)
         frame = alternate[0] if alternate and answer.get("selected_frame") == "alternate" else photo
@@ -343,26 +363,34 @@ def recognize_capture(primary, alternate=None, footer=None):
 
 
 def scan_photo(body):
-    """POST /api/collection/scan: see the module docstring. Nothing is written."""
+    """Recognize one capture and optionally retain its original frames for diagnostics."""
     data = _parse_body(body, MAX_BURST_BODY)
     profile = _writer(data)
     space = space_param(data.get("space"))
     action = "cards.audit" if data.get("audit") is True else "collection.edit"
     guard.require_space_write(profile, action, space)
-    _keys(data, ("profile", "photo"), ("space", "audit", "footer", "alternate_photo"))
+    _keys(data, ("profile", "photo"), ("space", "audit", "footer", "alternate_photo", "diagnostics", "recording"))
     audit = _flag(data, "audit")
+    diagnostics = _flag(data, "diagnostics")
     if "footer" in data and not audit:
         raise ApiError(400, "A collector close-up needs an audit in progress")
     if "footer" in data and "alternate_photo" in data:
         raise ApiError(400, "A collector close-up takes one photo. Use an alternate only with a whole-card capture.")
+    recording = scan_diagnostics.capture_key(data["recording"], profile, space) if "recording" in data else None
     footer = _footer_context(data["footer"]) if "footer" in data else None
     primary = _photo(data["photo"])
     alternate = _photo(data["alternate_photo"]) if "alternate_photo" in data else None
-    _require_cards()
+    if not recording:
+        _require_cards()
     if not _scan_lock.acquire(blocking=False):
         raise ApiError(429, "Another photo is being read right now; try again in a moment.")
+    recording_saved = None
     try:
-        answer = recognize_capture(primary, alternate, footer)
+        if recording:
+            recording_saved = scan_diagnostics.stage(profile["id"], *recording, primary, alternate)
+            _require_cards()
+        with scan_trace.capture() if diagnostics else nullcontext() as trace:
+            answer = recognize_capture(primary, alternate, footer)
     except (FileNotFoundError, RuntimeError):
         _require_cards()
         raise ApiError(503, "The card data couldn't be read; try again shortly.") from None
@@ -370,4 +398,9 @@ def scan_photo(body):
         raise ApiError(500, f"The photo couldn't be read on the PC: {_public(e)}") from None
     finally:
         _scan_lock.release()
-    return {"ok": True, "space": space, **describe_capture(answer, space, count_owned=not audit)}
+    result = {"ok": True, "space": space, **describe_capture(answer, space, count_owned=not audit)}
+    if trace is not None:
+        result["diagnostics"] = trace
+    if recording_saved is not None:
+        result["recording_saved"] = recording_saved
+    return result

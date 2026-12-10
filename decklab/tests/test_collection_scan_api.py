@@ -8,6 +8,7 @@ preview as a collection-columns row previews as one card to add.
 Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_collection_scan_api
 """
 import base64
+import json
 from io import BytesIO
 from unittest import mock
 
@@ -86,6 +87,45 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertEqual(first["owned"], 5)         # the home collection's copies of that printing and finish
         self.assertIn("Llanowar Elves, FDN 227", answer["message"])
         self.assertNotIn("condition", first)        # the person holding the card says
+
+    def test_diagnostics_keep_both_burst_reads_and_report_the_conflict(self):
+        second = ["Delver of Secrets", "C 0051", "ISD • EN"]
+        before = self.magic_files()
+        with mock.patch.object(cs, "OCR", side_effect=[ELVES, second]):
+            answer = self.scan(alternate_photo=ALTERNATE, diagnostics=True)
+        trace = answer.pop("diagnostics")
+        with mock.patch.object(cs, "OCR", side_effect=[ELVES, second]):
+            self.assertEqual(answer, self.scan(alternate_photo=ALTERNATE))
+        self.assertTrue(answer["frame_conflict"])
+        reads = [event for event in trace if event["stage"] == "frame-result"]
+        self.assertEqual([(e["frame"], e["lines"]) for e in reads], [("primary", ELVES), ("alternate", second)])
+        self.assertEqual([e["proposals"][0]["how"] for e in reads], ["name and number"] * 2)
+        self.assertEqual(trace[-1]["outcome"], "frames-conflict")
+        self.assertEqual(trace[-1]["selected_frame"], answer["selected_frame"])
+        diagnostic_json = json.dumps(trace)
+        for key in ('"owned"', '"img_small"', '"space"', '"profile"', '"photo"'):
+            self.assertNotIn(key, diagnostic_json)
+        self.assertEqual(self.magic_files(), before)
+        self.assertEqual(self.writes, [])
+
+    def test_scan_diagnostics_use_the_same_access_checks_and_are_opt_in(self):
+        with self.as_("user2"):
+            self.assertApiError(403, self.scan, "home", "user2", diagnostics=True)
+        self.assertApiError(400, self.scan, diagnostics="true")
+        self.assertEqual(self.read, [])
+        self.assertNotIn("diagnostics", self.scan(diagnostics=False))
+
+    def test_diagnostics_distinguish_a_fuzzy_title_from_an_unrelated_illustration(self):
+        self.lines = ["Llanowar Elvcs"]
+        self.visual.return_value = {"confidence": "review", "corners": [],
+                                    "candidates": [{"name": "Ghalta, Primal Hunger", "set": "sld",
+                                                    "collector_number": "1124", "layout": "reversible_card"}]}
+        trace = self.scan(diagnostics=True)["diagnostics"]
+        title = next(e for e in trace if e["stage"] == "title-resolution")
+        art = next(e for e in trace if e["stage"] == "artwork-decision")
+        self.assertEqual((title["outcome"], title["name"]), ("similar-title", "Llanowar Elves"))
+        self.assertGreater(title["similarity"], .75)
+        self.assertEqual((art["confidence"], art["names"]), ("review", ["Ghalta, Primal Hunger"]))
 
     def test_the_photo_is_kept_only_while_it_is_read(self):
         self.scan()

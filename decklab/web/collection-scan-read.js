@@ -15,7 +15,8 @@ function colScanDebugRecognition(answer) {
     agreed_name: answer?.agreed_name, visual: visual && {names: visual.names, corners: visual.corners, confidence: visual.confidence},
     symbol_state: answer?.symbol_state,
     proposal_count: answer?.proposals?.length, proposals: printings(answer?.proposals),
-    unmarked_choices: printings(answer?.unmarked_choices)};
+    unmarked_choices: printings(answer?.unmarked_choices), diagnostics: answer?.diagnostics,
+    recording_saved: answer?.recording_saved};
 }
 
 /** All capture paths use the existing one-photo recognition route and the same pending batch. */
@@ -49,8 +50,8 @@ async function colScanRead(ctx, photoBytes, current, source = "", singlePhoto = 
     if (!current() || !colScanHere(ctx, seq)) return "failed";
     stage = "request";
     recording()?.event("request", {source, alternate: Boolean(alternate)});
-    let answer = await colScanReadRequest({space: ctx.space, photo,
-      ...(alternate ? {alternate_photo: alternate} : {}), ...(ctx.audit ? {audit: true} : {})},
+    let answer = await colScanReadRequest({space: ctx.space, photo, ...(alternate ? {alternate_photo: alternate} : {}),
+      ...(ctx.audit ? {audit: true} : {}), ...recording()?.request(source)},
     {retryBusy: Boolean(previous || ctx.live?.active), signal: read.controller.signal, current: () => current() && colScanHere(ctx, seq),
       onRetry: details => recording()?.event("request-retry", {source, ...details})});
     if (!current() || !colScanHere(ctx, seq)) return "failed";

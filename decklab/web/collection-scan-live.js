@@ -502,7 +502,7 @@ function encodePresentation(session, includeAlternate) {
 
 /** The page owns each accepted still. Keep permission requests, streams and callbacks local to this sheet. */
 function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, captureError, interrupted, submit, onStart, onChange, onCapture, onSettled, onBatchStopped, feedback, audit,
-  scanMode, getStackFinish, recordingOwner = isCurrent, retry = null, acquireCamera, captureText = "Capture card"}) {
+  scanMode, space, getStackFinish, recordingOwner = isCurrent, retry = null, acquireCamera, captureText = "Capture card"}) {
   const start = el("button", {type: "button", class: audit ? "btn btn-primary" : "btn", text: "Start live camera"});
   const end = el("button", {type: "button", class: "btn col-scan-stop", hidden: true, text: "Stop camera"});
   const footer = retry === "footer";
@@ -538,7 +538,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   const attached = () => root.isConnected && !document.hidden;
   const here = () => attached() && isCurrent();
   const current = session => run === session && here();
-  const debug = retry ? null : colScanDebug({current: () => here() && !run?.pause?.cancelRetake, ownerCurrent: () => attached() && recordingOwner(), onStart() {
+  const debug = retry ? null : colScanDebug({space, current: () => here() && !run?.pause?.cancelRetake, ownerCurrent: () => attached() && recordingOwner(), onStart() {
     closeSettings();
     debug.event("session", {mode: scanMode, pageRevision: PAGE_WEB_REVISION,
       serverRevision: state.status?.build?.web_revision, runningCommit: state.status?.build?.running_commit});

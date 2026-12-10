@@ -12,7 +12,7 @@ import threading
 import time
 from io import BytesIO
 
-from decklab.lib import cards, scan, scan_model
+from decklab.lib import cards, scan, scan_model, scan_trace
 from decklab.lib.card_index import NON_GAME_LAYOUTS
 
 # The pinned bundle takes a 256-square detector window in a 640px scene. Its
@@ -83,17 +83,35 @@ def _usable_quad(quad, orientation, width, height):
 def _answer(arts, indices, scores, corners):
     """Apply the score and separation tests *before* filtering the other suggestions."""
     if len(scores) < 2 or len(indices) != len(scores) or not all(math.isfinite(s) for s in scores):
+        scan_trace.event("artwork-search", outcome="invalid-scores")
         return None
     if any(i < 0 or i >= len(arts) for i in indices):
-        return None
-    if scores[0] < REVIEW_SCORE or arts[indices[0]]["illustration_id"] == BLANK_ILLUSTRATION:
+        scan_trace.event("artwork-search", outcome="invalid-catalogue-indices")
         return None
     strong = scores[0] >= STRONG_SCORE and scores[0] - scores[1] >= STRONG_MARGIN
-    contenders = zip(indices[:1], scores[:1]) if strong else zip(indices, scores)
     cutoff = max(REVIEW_SCORE, scores[0] - STRONG_MARGIN)
+    if scores[0] < REVIEW_SCORE:
+        outcome = "score-below-review"
+    elif arts[indices[0]]["illustration_id"] == BLANK_ILLUSTRATION:
+        outcome = "blank-illustration"
+    else:
+        outcome = "strong" if strong else "review"
+    if scan_trace.enabled():
+        candidates = []
+        for rank, (i, score) in enumerate(zip(indices[:scan_trace.MAX_CHOICES], scores), 1):
+            art = arts[i]
+            shown = (outcome in ("strong", "review") and (rank == 1 or not strong) and score >= cutoff
+                     and art["illustration_id"] != BLANK_ILLUSTRATION)
+            candidates.append({k: art[k] for k in ("name", "set", "collector_number")}
+                              | {"score": round(float(score), 4), "eligible": bool(shown)})
+        scan_trace.event("artwork-search", outcome=outcome, candidates=candidates, corners=corners,
+                         cutoff=round(float(cutoff), 4), top_margin=round(float(scores[0] - scores[1]), 4))
+    if outcome not in ("strong", "review"):
+        return None
+    contenders = zip(indices[:1], scores[:1]) if strong else zip(indices, scores)
     candidates = [dict(arts[i], score=float(s)) for i, s in contenders
                   if s >= cutoff and arts[i]["illustration_id"] != BLANK_ILLUSTRATION]
-    return {"confidence": "strong" if strong else "review", "corners": corners, "candidates": candidates}
+    return {"confidence": outcome, "corners": corners, "candidates": candidates}
 
 
 class _Runtime:
@@ -129,6 +147,7 @@ class _Runtime:
 
         with Image.open(BytesIO(photo), formats=("JPEG", "PNG")) as original:
             if min(original.size) < 16 or max(original.size) > 4000:
+                scan_trace.event("artwork-detect", outcome="image-size")
                 return None
             scale = SCENE_SIZE / max(original.size)
             size = tuple(max(1, round(n * scale)) for n in original.size)
@@ -137,11 +156,15 @@ class _Runtime:
         width, height = size
         _, _, center, short_edge = self._detect_window(scene, (width / 2, height / 2), SCENE_SIZE)
         if not (self.np.isfinite(center).all() and math.isfinite(short_edge) and short_edge > 0):
+            scan_trace.event("artwork-detect", outcome="no-initial-outline")
             return None
         # Recenter on the detection, with a card filling ~60% of the refined window.
         quad, orientation, _, _ = self._detect_window(scene, center, max(64, short_edge * (88 / 63) / .6))
         if not _usable_quad(quad, orientation, width, height):
+            scan_trace.event("artwork-detect", outcome="unusable-outline",
+                             orientation=round(orientation, 4) if math.isfinite(orientation) else None)
             return None
+        scan_trace.event("artwork-detect", outcome="outline-found", orientation=round(orientation, 4))
         embedding, = self.embedder.run(None, {"scene": scene, "quad": quad})
         indices, scores = self.search.run(None, {"embeddings": embedding, "mask": self.mask})
         corners = tuple((float(x) / width, float(y) / height) for x, y in quad)
@@ -183,13 +206,16 @@ def available():
 def identify(photo):
     """Return ranked illustration evidence, or None if unavailable or the photo cannot identify a card."""
     if not isinstance(photo, bytes) or not photo or len(photo) > 4 * 1024 * 1024:
+        scan_trace.event("artwork-detect", outcome="invalid-image")
         return None
     runtime = _runtime()
     if runtime is None:
+        scan_trace.event("artwork-detect", outcome="model-unavailable")
         return None
     with _scan_lock:
         try:
             return runtime.identify(photo)
         except Exception as error:  # noqa: BLE001 - a native inference or decode error leaves OCR usable
+            scan_trace.event("artwork-detect", outcome="inference-or-decode-failed")
             logging.getLogger(__name__).debug("Visual scan unavailable for this image (%s).", type(error).__name__)
             return None
