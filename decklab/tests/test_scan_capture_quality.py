@@ -1,0 +1,269 @@
+"""Pixel-level camera quality measurements and the one-copy burst handoff."""
+import unittest
+
+from decklab.tests import test_collection_scan_live_ui as live_ui
+from decklab.tests import test_collection_scan_ui as scan_ui
+
+
+@unittest.skipUnless(scan_ui.NODE, "Node.js is not installed")
+class CaptureQualityTests(unittest.TestCase):
+    def run_js(self, scenario):
+        scan_ui.CollectionScanUiTests.run_js(self, live_ui.CAMERA + scenario)
+
+    def test_panels_follow_an_offset_tilted_card_in_both_camera_orientations(self):
+        self.run_js("""
+          // Local (u,v) maps the printed card to an offset parallelogram within the still.
+          const point = (u,v) => [.28+.55*u-.09*v, .13+.06*u+.65*v];
+          const points = [point(0,0),point(1,0),point(1,1),point(0,1)];
+          let mode = 'legible';
+          function pixel(x,y) {
+            const dx=x/320-.28, dy=y/447-.13, det=.55*.65+.09*.06;
+            const u=(.65*dx+.09*dy)/det, v=(-.06*dx+.55*dy)/det;
+            const paper = u>0 && u<1 && v>0 && v<1;
+            const ink = Math.floor(x/2)%4===0 && Math.floor(y/4)%3!==0;
+            if (!paper) return mode==='legible' ? 114 : ink ? 230 : 15;
+            if (mode==='dark') return ink ? 18 : 23;
+            if (mode==='glare') return 255;
+            const line = (u>.08 && u<.72 && v>.045 && v<.12) || (u>.05 && u<.53 && v>.92 && v<.975);
+            if (mode==='white border') return v>.9 ? 255 : line && ink ? 30 : 155;
+            if (mode==='dark print') return line && ink ? 195 : 17;
+            return line && ink && mode==='legible' ? 30 : 155;
+          }
+          const canvas = {getContext:()=>({setTransform(){},resetTransform(){},drawImage(){},
+            getImageData(x,y,w,h) {
+              const data=new Uint8ClampedArray(4*w*h);
+              for (let i=0; i<w*h; i++) data.fill(pixel(x+i%w,y+Math.floor(i/w)),4*i,4*i+3);
+              return {data};
+            }})};
+          for (const sideways of [true,false]) {
+            const video = {videoWidth:sideways?640:400,videoHeight:sideways?400:640};
+            const crop = {sideways,x:24,y:32,width:sideways?447:320,height:sideways?320:447};
+            const quad = points.map(([u,v])=>[(crop.x+(sideways?v:u)*crop.width)/video.videoWidth,
+              (crop.y+(sideways?1-u:v)*crop.height)/video.videoHeight]);
+            const measure = kind => {
+              mode=kind;
+              return colLiveTextQuality(canvas,video,crop,mat,quad);
+            };
+            const focused=measure('legible');
+            assert(focused.title>10 && focused.footer>10);
+            assert.equal(focused.issue,'');
+            assert.equal(measure('white border').issue,'');
+            assert.equal(measure('dark print').issue,'');
+            for (const issue of ['glare','dark','blur']) {
+              const bad=measure(issue);
+              assert.equal(bad.issue, issue);
+              assert(focused.score>bad.score, 'sharp mat detail outside the printed card must not win');
+            }
+          }
+        """)
+
+    def test_marks_point_back_to_the_clipped_text_in_both_video_orientations(self):
+        self.run_js("""
+          const marked = {
+            title: [.11, .29, .03, .132], collector: [.07, .24, .905, .98],
+            symbol: [.84, .94, .54, .635], art: [.12, .65, .22, .50]
+          };
+          const corners = [[.08,.05],[.94,.08],[.90,.97],[.04,.94]];
+          const point = (u,v) => [.08 + .86*u - .04*v, .05 + .03*u + .89*v];
+          let lights = [], white = false;
+          const canvas = {getContext: () => ({setTransform(){},resetTransform(){},drawImage(){},
+            getImageData(x,y,w,h) {
+              const data = new Uint8ClampedArray(w*h*4), det = .86*.89+.04*.03;
+              for (let i=0; i<w*h; i++) {
+                const dx=(x+i%w)/canvas.width-.08, dy=(y+Math.floor(i/w))/canvas.height-.05;
+                const u=(.89*dx+.04*dy)/det, v=(-.03*dx+.86*dy)/det;
+                const glow=lights.some(field => {
+                  const [l,r,t,b] = marked[field]; return u>=l && u<=r && v>=t && v<=b;
+                });
+                const stroke = Math.floor(100*u)%3===0 && Math.floor(140*v)%4!==0;
+                const gray = glow ? 253 : stroke ? 65 : white ? 249 : 140;
+                data.fill(gray, 4*i, 4*i+3);
+              }
+              return {data};
+            }})};
+          for (const sideways of [false,true]) {
+            const video = {videoWidth:sideways?710:500,videoHeight:sideways?500:710};
+            const crop = {sideways,x:23,y:17,width:sideways?640:455,height:sideways?455:640};
+            const source = ([u,v])=>[(crop.x+(sideways?v:u)*crop.width)/video.videoWidth,
+              (crop.y+(sideways?1-u:v)*crop.height)/video.videoHeight];
+            const quad = corners.map(source);
+            const measure = () => colLiveTextQuality(canvas,video,crop,[],quad);
+            for (const target of [['collector'],['title'],['symbol'],['title','collector'],['art'],[]]) {
+              lights = target;
+              const fields = target.filter(f => f !== 'art');
+              const result=measure();
+              same(result.glareRegions.map(r=>r.field).sort(), [...fields].sort());
+              assert.equal(result.issue, '', 'A small localized reflection is separate from whole-field glare');
+              for (const {field,corners:box} of result.glareRegions) {
+                const [l,r,t,b] = marked[field], expected=source(point((l+r)/2,(t+b)/2));
+                const center = box.reduce(([x,y],[u,v]) => [x+u/4,y+v/4], [0,0]);
+                assert(Math.hypot(center[0]-expected[0],center[1]-expected[1])<.035, field);
+              }
+            }
+            white = true;
+            same(measure().glareRegions, [], 'Readable dark type on bright stock');
+            white = false; lights = ['title'];
+            same(colLiveTextQuality(canvas,video,crop,[],null).glareRegions, [],
+              'A reflection on the table has no known card field');
+          }
+        """)
+
+    def test_cleared_field_beats_higher_edge_energy_and_duplicate_reports_current_quality(self):
+        self.run_js("""
+          const session = {still:document.createElement('canvas'),detector:{samples:1}};
+          const video = {videoWidth:640,videoHeight:900}, guide=colScanLiveCrop(640,900);
+          colLiveKeepStill = () => {};
+          let measured;
+          colLiveTextQuality = () => measured;
+          function tryFrame(hash,score,glareRegions) {
+            measured={hash,score,title:10,footer:10,glareRegions}; session.detector.samples++;
+            return colLiveConsiderFrame(session,video,guide,mat,null);
+          }
+          const glare = [{field:'symbol',corners:[]}];
+          const first = tryFrame(7,25,glare);
+          const clear = tryFrame(7,12,[]);
+          assert.equal(session.best,clear,'A cleared symbol takes priority even when lettering hashes match');
+          const repeat = tryFrame(7,23,glare);
+          assert.equal(session.best,clear); assert.equal(repeat,measured); assert.notEqual(repeat,first);
+        """)
+
+    def test_alternate_keeps_a_clear_footer_when_the_best_frames_share_title_detail(self):
+        self.run_js("""
+          const session = {still:document.createElement('canvas'),detector:{samples:0}};
+          const video = {videoWidth:640,videoHeight:900};
+          const guide=colScanLiveCrop(640,900);
+          let next;
+          colLiveTextQuality = () => next;
+          colLiveKeepStill = canvas => { canvas.exposure=next.hash; };
+          function retain(hash,title,footer) {
+            next={hash,title,footer,score:title+footer+Math.min(title,footer)};
+            session.detector.samples++;
+            colLiveConsiderFrame(session,video,guide,mat,null);
+          }
+          retain('first',28,2); retain('footer',1,22); retain('better',30,3); retain('similar',29,3);
+          same([session.still.exposure,session.alternateStill.exposure],['better','footer']);
+          same([session.best.hash,session.second.hash],['better','footer']);
+          session.detector.samples=0;
+          retain('new copy',6,4);
+          assert.equal(session.second,null);
+        """)
+
+    def test_symbol_revealed_between_frames_is_kept_while_the_title_still_has_glare(self):
+        self.run_js("""
+          const session = {still:document.createElement('canvas'),detector:{samples:0}};
+          const video = {videoWidth:640,videoHeight:900}, guide=colScanLiveCrop(640,900);
+          let measured;
+          colLiveTextQuality = () => measured;
+          colLiveKeepStill = canvas => { canvas.exposure = measured; };
+          function retain(hash,score,...fields) {
+            measured = {hash,score,title:10,footer:10,glareRegions:fields.map(field => ({field}))};
+            session.detector.samples++;
+            colLiveConsiderFrame(session,video,guide,mat,null);
+            return measured;
+          }
+          retain(7,30,'title','symbol');
+          // The title and footer hashes stayed the same while the symbol cleared.
+          const symbolClear = retain(7,20,'title');
+          assert.equal(session.still.exposure,symbolClear);
+          // A third exposure shows the title, and a fourth adds no new readable field.
+          const titleClear = retain(8,24,'symbol');
+          retain(9,26,'symbol');
+          assert.equal(session.alternateStill.exposure,symbolClear,
+            'The second upload must keep the one readable symbol');
+          assert.notEqual(session.still.exposure,titleClear);
+        """)
+
+    def test_manual_shutter_uses_the_edge_seen_at_the_instant_of_capture(self):
+        self.run_js("""
+          const ctx=openScanSheet(draw());
+          apiWrite=async()=>ELVES;
+          await start(ctx); manualShutter(ctx.live.element);
+          const guide=colScanLiveCrop(1280,720), saved=[];
+          const keep=colLiveKeepStill;
+          colLiveKeepStill=(canvas,video,crop)=>{saved.push(crop);keep(canvas,video,crop);};
+          const quad=[[.13,.85],[.13,.15],[.73,.15],[.73,.85]];
+          colOutlineFrame=()=>quad;
+          clickText(ctx.live.element,'Capture card'); await flush();
+          same(saved,[colOutlineStillCrop(videos[0],guide,quad)]);
+          assert(saved[0].x<guide.x, 'The title outside the guide stays in the submitted manual frame');
+          assert.equal(ctx.pending[0].quantity,1);
+          ctx.sheet.close();
+        """)
+
+    def test_a_perspective_widened_card_fits_when_the_guide_hits_the_sensor_height(self):
+        self.run_js("""
+          const video = {videoWidth:1280, videoHeight:720};
+          const guide = colScanLiveCrop(1280,720,false);
+          // A card tipped toward the phone still has four measured edges inside the sensor.
+          const edges = [[370,44],[910,44],[910,676],[370,676]];
+          const quad = edges.map(([x,y]) => [x/1280,y/720]);
+          const crop = colOutlineStillCrop(video,guide,quad);
+          for (const [x,y] of edges)
+            assert(x>=crop.x && x<crop.x+crop.width && y>=crop.y && y<crop.y+crop.height,
+              'The upload must include every measured edge');
+          assert(crop.x >= 0 && crop.x+crop.width <= 1280 && crop.y >= 0 && crop.y+crop.height <= 720);
+        """)
+
+    def test_capture_scores_the_card_found_after_the_preview_rim_fails_verification(self):
+        self.run_js("""
+          const ctx=openScanSheet(draw());
+          apiWrite=async()=>ELVES;
+          await start(ctx);
+          const guide=colScanLiveCrop(1280,720), measurements=[];
+          const wrong=[[12,17],[29,17],[29,40],[12,40]];
+          assert(!colOutlineHasBorder(card,COL_LIVE_WIDTH,COL_LIVE_HEIGHT,wrong));
+          function videoQuad(corners) {
+            return corners.map(([x,y])=>[(guide.x+y*guide.width/COL_LIVE_HEIGHT)/1280,
+              (guide.y+(1-x/COL_LIVE_WIDTH)*guide.height)/720]);
+          }
+          colOutlineFrame=()=>videoQuad(wrong);
+          const measure=colLiveTextQuality;
+          colLiveTextQuality=(...args)=>{measurements.push(args[4]);return measure(...args);};
+          await frames(card,8);
+          assert.equal(ctx.pending[0].quantity,1);
+          const accepted=colLiveCardCorners(card,wrong,true);
+          assert(accepted && accepted!==wrong);
+          for(const quad of measurements) same(quad,videoQuad(accepted));
+          ctx.sheet.close();
+        """)
+
+    def test_a_persistent_capture_hint_exposes_the_shutter_without_opening_settings(self):
+        self.run_js("""
+          const ctx=openScanSheet(draw());
+          apiWrite=async()=>ELVES;
+          await start(ctx);
+          await frames(mat,30);
+          const shutter=button(ctx.live.element,'Capture card');
+          assert(shutter.hidden, 'An empty guide needs no recovery shutter');
+          const advance=ColScanLiveDetector.prototype.advance;
+          ColScanLiveDetector.prototype.advance=()=>'steady';
+          await frames(card,8);
+          assert(shutter.hidden, 'Give automatic capture time to settle');
+          await frames(card,20);
+          assert(!shutter.hidden && !shutter.disabled);
+          ColScanLiveDetector.prototype.advance=advance;
+          shutter.click(); await flush(); await frames(card,12);
+          assert.equal(ctx.pending[0].quantity,1);
+          await frames(mat,10);
+          assert(shutter.hidden, 'Removal restores the normal automatic controls');
+          ctx.sheet.close();
+        """)
+
+    def test_unreadable_burst_waits_for_focus_then_counts_once_and_persistent_blur_has_a_limit(self):
+        self.run_js("""
+          const ctx=openScanSheet(draw());
+          const calls=[];
+          apiWrite=async(path,body)=>{calls.push(body); return ELVES;};
+          const measure=colLiveTextQuality;
+          let blurred=true;
+          colLiveTextQuality=(...args)=>blurred ? {hash:1,score:0,title:0,footer:0,issue:'blur'} : measure(...args);
+          await start(ctx);
+          await frames(card,7); assert.equal(calls.length,0);
+          blurred=false; await frames(card,1); assert.equal(calls.length,1);
+          await frames(card,16); assert.equal(calls.length,1);
+          await frames(mat,4); blurred=true;
+          await frames(card,7); assert.equal(calls.length,1);
+          await frames(card,15); assert.equal(calls.length,2);
+          await frames(card,15); assert.equal(calls.length,2);
+          ctx.sheet.close();
+        """)

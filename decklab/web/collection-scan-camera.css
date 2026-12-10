@@ -57,6 +57,13 @@
 .col-scan-main-camera .col-scan-live-guide[data-state="captured"] + .col-scan-detected-outline {
   stroke: var(--camera-mark); stroke-width: 3; stroke-dasharray: none;
 }
+.col-scan-glare-overlay {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+  fill: none; stroke-linejoin: round;
+}
+.col-scan-glare-overlay polygon:first-child { stroke: var(--camera-base); stroke-width: 4px; }
+.col-scan-glare-overlay polygon:last-child { stroke: var(--camera-attention); stroke-width: 2.5px; stroke-dasharray: 7 3; }
+.col-scan-glare-overlay[hidden], .col-scan-glare-overlay g[hidden] { display: none; }
 .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-controls {
   display: grid; grid-area: tools; grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap);
   align-items: start; gap: var(--s-2); justify-items: center; margin: 0;
@@ -99,7 +106,7 @@
 .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray {
   grid-area: tray; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
   grid-template-areas: "queued queued queued" "latest latest undo" "earlier earlier earlier" "fix fix fix" "copies copies copies"
-    "retry retry retry" "room room room" "removed removed removed" "mode shutter review";
+    "retry retry retry" "room room room" "removed removed removed" "empty empty empty" "mode shutter review";
   grid-auto-rows: max-content; align-content: start; align-items: center;
   width: min(100%, 36rem); justify-self: center; position: relative;
   max-height: 58cqh; overflow: auto; overscroll-behavior: contain;
@@ -122,8 +129,19 @@
   color: var(--camera-mark);
 }
 @media (max-height: 40rem) {
+  .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray:has(.col-scan-empty-guide:not([hidden])) {
+    padding-block-start: 0;
+  }
   .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-view > .col-scan-live-status {
     margin-block: 0; padding-block: 2px;
+  }
+}
+@media (min-width: 36rem) and (max-height: 30rem) {
+  .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray:has(.col-scan-empty-guide:not([hidden])) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-areas: "queued queued queued queued" "latest latest latest undo" "earlier earlier earlier earlier"
+      "fix fix fix fix" "copies copies copies copies" "retry retry retry retry" "room room room room"
+      "removed removed removed removed" "mode shutter empty review";
   }
 }
 .card-scan-sheet .col-scan-retaking:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray { display: block; }
@@ -185,6 +203,14 @@
   color: var(--on-scrim); background: var(--camera-control);
 }
 .col-scan-camera-tray .col-scan-next-card::after { display: none; }
+/* Reserve the recovery shutter's actual wrapped height during its two-second delay. */
+.col-scan-main-camera .col-scan-camera-tray .col-scan-shutter.col-scan-next-card[hidden] {
+  display: inline-flex !important; visibility: hidden;
+}
+.col-scan-camera-tray .col-scan-empty-guide {
+  grid-area: empty; justify-self: center; min-height: var(--tap); padding: var(--s-1) var(--s-3);
+  color: var(--on-scrim); background: transparent; border-color: var(--camera-rule);
+}
 .col-scan-camera-tray .col-scan-tray-button {
   grid-area: review; place-self: end; flex-direction: column; gap: 1px; align-items: flex-start;
   font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; padding: var(--s-1) var(--s-2);

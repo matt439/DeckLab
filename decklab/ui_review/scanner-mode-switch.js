@@ -122,8 +122,12 @@ async function checkScannerModes(review) {
     // Defer it deliberately, then continue with two complete printings.
     for (const [fixtureCase, total] of [['scan-missing-set', 2], ['complete', 3], ['complete', 4]]) {
       review.select('matt', fixtureCase);
+      const response = page.waitForResponse(reply =>
+        reply.request().method() === 'POST' && new URL(reply.url()).pathname === '/api/collection/scan');
       await page.evaluate(() => { window.auditFixtureCard = true; });
+      const answer = await (await response).json();
       if (fixtureCase === 'scan-missing-set') {
+        assert.equal(answer.read?.name, 'Llanowar Elves', JSON.stringify(answer));
         const prompt = page.getByRole('region', {name:'Check captured card'});
         await prompt.waitFor();
         assert.match(await prompt.innerText(), /set code/i);
@@ -131,7 +135,7 @@ async function checkScannerModes(review) {
         const feed = page.locator('.col-scan-main-camera video:visible');
         await feed.evaluate(video => { window.promptVideo = video; });
         const beforeRetry = observed.filter(p => p === '/api/collection/scan').length;
-        await prompt.getByRole('button', {name:'Retry card', exact:true}).click();
+        await prompt.getByRole('button', {name:'Tilt and rescan', exact:true}).click();
         const retry = page.locator('.col-scan-inline-retry');
         await retry.waitFor();
         assert.equal(await page.locator('dialog[open]').count(), 1);
@@ -139,7 +143,7 @@ async function checkScannerModes(review) {
           video.srcObject?.getVideoTracks()[0] === window.firstCameraTrack), 'Retry must keep the same video and camera track');
         for (const [width, height] of [[320, 568], [393, 852]]) {
           await page.setViewportSize({width, height});
-          for (const label of ['Capture card', 'Cancel retry']) {
+          for (const label of ['Capture tilted card', 'Cancel retry']) {
             const control = retry.getByRole('button', {name:new RegExp('^' + label + '\\b')});
             assert(await control.evaluate(node => {
               const rect = node.getBoundingClientRect();
@@ -201,6 +205,12 @@ async function checkScannerModes(review) {
     } finally {
       await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
       await page.setViewportSize({width:393, height:852});
+      // Restore the emulated visual viewport after the 200% text and narrow-screen stress cases.
+      if (context.browser().browserType().name() === 'chromium') {
+        const emulation = await context.newCDPSession(page);
+        try { await emulation.send('Emulation.resetPageScaleFactor'); }
+        finally { await emulation.detach(); }
+      }
     }
     await page.evaluate(() => { window.auditFixtureCard = false; });
     await waitFrames();
@@ -223,7 +233,9 @@ async function checkScannerModes(review) {
       await checkBottomControl(button('Check later and continue scanning'), width, height);
       await page.screenshot({path:path.join(review.out, 'scanner-discard-review-' + width + '.png'), animations:'disabled'});
     }
-    await discard.click();
+    // The touch control is already on screen. Tap it without scrolling the parked camera sheet.
+    const discardBounds = await discard.boundingBox();
+    await page.touchscreen.tap(discardBounds.x + discardBounds.width / 2, discardBounds.y + discardBounds.height / 2);
     await noncard.waitFor({state:'hidden'});
     await previousAudit.waitFor();
     assert.equal(await page.evaluate(() => window.firstCameraTrack.readyState), 'live');

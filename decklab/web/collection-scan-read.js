@@ -35,7 +35,8 @@ function colScanDebugRecognition(answer) {
     read: read && {name: read.name, name_exact: read.name_exact, sets: read.sets, numbers: read.numbers,
       language: read.language, language_conflict: read.language_conflict, foil: read.foil,
       nonfoil: read.nonfoil, finish_confirmed: read.finish_confirmed, foil_conflict: read.foil_conflict},
-    selected_frame: answer?.selected_frame, frame_conflict: answer?.frame_conflict, stamp_check: answer?.stamp_check,
+    selected_frame: answer?.selected_frame, frame_conflict: answer?.frame_conflict, name_conflict: answer?.name_conflict,
+    collector_conflict: answer?.collector_conflict, stamp_check: answer?.stamp_check,
     agreed_name: answer?.agreed_name, visual: visual && {names: visual.names, corners: visual.corners, confidence: visual.confidence},
     symbol_state: answer?.symbol_state,
     proposal_count: answer?.proposals?.length, proposals: printings(answer?.proposals),
@@ -91,7 +92,7 @@ async function colScanRead(ctx, capture, photoBytes, current, {singlePhoto = fal
     }
     recording()?.recognition(source, colScanDebugRecognition(answer));
     if (previous && answer.unread) throw Error(answer.message || "Photo recognition is unavailable.");
-    if (previous && !answer.frame_conflict) answer = colScanMergeRetryMarks(ctx, previous, answer);
+    if (previous && !colScanDisputed(answer)) answer = colScanMergeRetryMarks(ctx, previous, answer);
     const selectedPhoto = answer.selected_frame === "alternate" ? alternate : photo;
     if (ctx.live?.active && !previous) ctx.lastLiveSettled = source;
     stage = "review";

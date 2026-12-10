@@ -1,10 +1,12 @@
 """Choose one observation from two frames of the same live presentation."""
 
+import re
 from itertools import zip_longest
 
 from . import cards, scan, scan_art, scan_capture_printing, scan_printing_review, scan_set_model, scan_trace
 
 EDITION_MATCHES = {"name and number", "art and number", scan.REFERENCE_MATCH}
+_FOOTER_FRACTION = re.compile(rf"(\d{{1,4}}[a-z]?)\s*[-/]\s*\d{{3,4}}(?:\s+[{scan.RARITIES}])?['’.,]?", re.I)
 
 
 def _editions(answer):
@@ -45,14 +47,6 @@ def _fully_identified(answer):
     if code != read["sets"][0].lower() or number != read["numbers"][0]:
         return False
     return _settled_finish(code, number, read)
-
-
-def complete(answer):
-    """Read the second physical frame if the same printing can be foil and nonfoil."""
-    if not _fully_identified(answer):
-        return False
-    key, = _editions(answer)
-    return len((cards.printing(*key) or {}).get("finishes", ())) == 1
 
 
 def _matches_observed_footer(answer, *, allow_stamped=False):
@@ -176,6 +170,41 @@ def _conflict(primary, alternate):
     return False
 
 
+def _rival_footer(winner, other):
+    """A partially read collector row can rule out borrowing the other copy's edition."""
+    lines, weaker = other
+    editions = _editions(winner)
+    if len(editions) != 1 or _editions(weaker):
+        return False
+    # Read only complete short lines near the end of OCR. The ordinary reader
+    # needs a set/rarity beside a bare number; beside a copyright credit it can
+    # dispute an edition, but must never identify a card or printing.
+    tail = list(scan._footer_lines(lines[-5:]))
+    numbers = set()
+    for i, line in enumerate(tail):
+        number, extra = scan._collector_prefix(line)
+        if number and not extra:
+            numbers.add(number)
+        elif fraction := _FOOTER_FRACTION.fullmatch(line):
+            numbers.add(scan._number(fraction[1]))
+        elif (scan._BARE_NUMBER.fullmatch(line) and not scan._PRINT_YEAR.fullmatch(line)
+              and any(scan._COPYRIGHT.search(neighbour) for neighbour in tail[max(0, i-1):i] + tail[i+1:i+2])):
+            numbers.add(scan._number(line))
+    if len(numbers) != 1:
+        return False
+    number, = numbers
+    if winner["read"]["numbers"] == [number]:
+        return False
+    fields = {"number": number}
+    registry = scan_set_model.catalogue()
+    key, = editions
+    if scan_printing_review._matches_footer(key, fields, registry):
+        return False
+    name = next(p["canonical_name"] for p in winner["proposals"] if p["how"] in EDITION_MATCHES)
+    return any(scan_printing_review._matches_footer(rival, fields, registry)
+               for rival in scan_printing_review.paper_for(name))
+
+
 def _disputed(answer, other):
     # Include both leading possibilities even for heavily reprinted cards.
     # Neither disputed footer can settle the edition automatically.
@@ -188,8 +217,17 @@ def _disputed(answer, other):
     review.update(proposals=list(choices.values()), frame_conflict=True,
                   message="The two camera frames disagree. Check the pictured card before counting this copy.")
     name = answer["read"]["name"]
-    if name and all(observation["read"]["name_exact"] and _names(observation) == {name}
-                    for observation in (answer, other)):
+    observations = (answer, other)
+    exact_titles = all(a["read"]["name_exact"] for a in observations)
+    # Even with noisy letters, both titles can independently resolve to the same
+    # name using their collector number. Conflicting set text still needs review.
+    same_numbered_card = (
+        len(_editions(answer)) == 1 and _editions(answer) == _editions(other)
+        and len(answer["read"]["numbers"]) == 1 and answer["read"]["numbers"] == other["read"]["numbers"]
+        and all(any(p["how"] == "name and number" and p["canonical_name"] == name
+                    for p in a["proposals"]) for a in observations))
+    if name and (exact_titles or same_numbered_card) and all(
+            a["read"]["name"] == name and _names(a) == {name} for a in observations):
         review["agreed_name"] = name
         review["message"] = f"Both frames read {name}. Check the printing and finish on this copy."
     names = list(dict.fromkeys(name for observation in (answer, other)
@@ -236,18 +274,25 @@ def _combine_footer(answer, other):
 
 def choose(primary, alternate):
     """Keep the chosen frame's OCR and geometry together. Conflicting frames require a human choice."""
+    if any(answer.get("name_conflict") for _, answer in (primary, alternate)):
+        frame, other = (primary, alternate) if primary[1].get("name_conflict") else (alternate, primary)
+        selected = "primary" if frame is primary else "alternate"
+        review = _disputed(frame[1], other[1])
+        scan_trace.event("burst", outcome="text-art-conflict", selected_frame=selected)
+        return frame[0], dict(review, selected_frame=selected, message=frame[1]["message"])
     literal = _literal_frame(primary, alternate)
     better = literal or max((primary, alternate), key=_quality)
     outcome = "literal-footer" if literal else "stronger-read"
     lines, answer = better
-    other = alternate[1] if better is primary else primary[1]
+    other_frame = alternate if better is primary else primary
+    other = other_frame[1]
     reads = answer["read"], other["read"]
     names = _names(answer)
     compatible = (len(names) == 1 and names == _names(other)
                   and not any(a.get("collector_conflict") for a in (answer, other))
                   and all((not r["name"] or r["name"] in names) and len(r["sets"]) <= 1 and len(r["numbers"]) <= 1
                           for r in reads))
-    if literal is None and _conflict(answer, other):
+    if literal is None and (_conflict(answer, other) or _rival_footer(answer, other_frame)):
         answer = _disputed(answer, other)
         compatible = False
         outcome = "frames-conflict"

@@ -6,6 +6,10 @@ const COL_SCAN_DIAGNOSTIC_TRACE_MAX = 24 * 1024;
 const COL_SCAN_SERVER_BATCH_LIMIT = 20;
 const COL_SCAN_LOCAL_BATCH_LIMIT = 100;
 
+function colScanLuma64(frame) {
+  return frame ? btoa(String.fromCharCode(...frame)) : undefined;
+}
+
 function colScanDiagnosticJsonBytes(value) {
   return new TextEncoder().encode(JSON.stringify(value)).length;
 }
@@ -134,6 +138,21 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
     report.motion.push({...details, ms: at - started, action});
   }
 
+  function snapshot(d) {
+    if (!d) { motion("off"); return; }
+    const now = performance.now();
+    motion("snapshot", {autoStart: true, luma: colScanLuma64(d.empty), anchor: colScanLuma64(d.anchor), latched: d.latched,
+      samples: d.samples, stableAge: d.anchor ? now - d.stableSince : undefined,
+      capturedScene: colScanLuma64(d.capturedScene) ?? null, clearedScene: colScanLuma64(d.clearedScene),
+      capturedPatch: colScanLuma64(d.capturedPatch), emptyCandidate: colScanLuma64(d.emptyCandidate),
+      verifiedSurface: colScanLuma64(d.verifiedSurface),
+      anchorGuideCorners: d.anchor ? d.anchorGuideCorners : undefined,
+      surfaceAge: d.surfaceSince == null ? undefined : now - d.surfaceSince, outlineSettling: d.outlineSettling,
+      surfaceSamples: d.surfaceSince == null ? undefined : d.surfaceSamples,
+      surfaceOutlines: d.surfaceSince == null ? undefined : d.surfaceOutlines,
+      clearAge: d.clearSince == null ? undefined : now - d.clearSince}, now);
+  }
+
   function sample(details, makePhoto, outlineInput) {
     if (!active() || !current()) return;
     const ms = elapsed(), samples = report.samples;
@@ -210,15 +229,32 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
     if (capture) capture.shown_choices = proposals.map(p => ({...colScanDebugIdentity(p), how: p.how}));
   }
 
-  function review(source, action, card, printing) {
-    const capture = ownerCurrent() && report?.captures.find(c => c.source === source);
-    if (!capture) return;
+  function appendReview(capture, detail) {
     const entries = capture.review ||= [];
     if (entries.length >= 8) entries.shift();
-    entries.push({ms: elapsed(), action, ...colScanDebugIdentity(card, printing)});
+    entries.push({ms: elapsed(), ...detail});
     const alreadySent = sentRevision === reviewRevision;
     reviewRevision++;
     if (alreadySent) draw("Recording updated with your review. Send diagnostics again to include it.");
+  }
+
+  function review(source, action, card, printing) {
+    const capture = ownerCurrent() && report?.captures.find(c => c.source === source);
+    if (capture) appendReview(capture, {action, ...colScanDebugIdentity(card, printing)});
+  }
+
+  function beginTilt(source) {
+    const recording = report;
+    const capture = ownerCurrent() && recording?.captures.find(c => c.source === source);
+    if (!capture) return;
+    const startMs = elapsed();
+    let finished = false;
+    return (outcome, name, printing) => {
+      if (finished || report !== recording || !ownerCurrent()) return;
+      finished = true;
+      appendReview(capture, {action: "guided-tilt", outcome, duration_ms: elapsed() - startMs,
+        ...colScanDebugIdentity({name}, printing)});
+    };
   }
 
   function outcome(source, summary) {
@@ -315,5 +351,5 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
   }
 
   return {element, get active() { return active(); }, owns: source => Boolean(captureFor(source)),
-    event, motion, sample, capture, request, images, recognition, choices, review, outcome, error, stop, discard};
+    event, motion, snapshot, sample, capture, request, images, recognition, choices, review, beginTilt, outcome, error, stop, discard};
 }

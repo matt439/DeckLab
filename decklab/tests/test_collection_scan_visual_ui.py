@@ -39,6 +39,46 @@ class ScanVisualUiTests(unittest.TestCase):
     def run_js(self, scenario):
         scan_ui.CollectionScanUiTests.run_js(self, VISUAL + scenario)
 
+    def test_conflicting_text_and_artwork_keep_both_names_for_review_in_all_targets(self):
+        self.run_js("""
+          const conflict = {...vision, name_conflict:true,
+            read:{name:null,name_exact:false,sets:[],numbers:[],foil:false,language:''},
+            proposals:[proposal('Elvish Mystic','cmm','648','name')],
+            message:'The text and artwork suggest different cards. Check the name.'};
+          for (const open of [intake, () => audit('deck'), () => audit('section')]) {
+            const ctx=open(); apiWrite=async()=>conflict; await shoot(ctx);
+            same(ctx.pending,[]); assert.equal(ctx.unsure.length,1);
+            assert.equal(ctx.unsure[0].message,conflict.message);
+            assert(!ctx.unsure[0].footer && !ctx.unsure[0].agreedName);
+            assert(ctx.unsure[0].proposals.some(p=>p.name===cardName));
+            assert(ctx.unsure[0].proposals.some(p=>p.name==='Elvish Mystic'));
+            ctx.sheet.close();
+          }
+        """)
+
+    def test_disputed_whole_card_retry_cannot_use_the_previous_names_footer(self):
+        self.run_js("""
+          const ctx = audit('section');
+          ctx.printingReview = false;
+          const original = {...nameRead, collector_conflict:true,
+            read:{...nameRead.read, sets:['C17','C21'], language:'de'}};
+          drawScanResult(ctx,original,'Photo 1',null,jpeg);
+          const earlier = ctx.unsure[0];
+          assert.equal(colScanCloseupLabel(earlier),'Read set close-up');
+          colScanRetryPhoto = async () => 'fresh';
+          apiWrite = async () => ({...vision, name_conflict:true,
+            read:{name:null,name_exact:false,sets:[],numbers:[]},
+            proposals:[proposal('Elvish Mystic','cmm','648','name',{language:''})]});
+          await retryAuditPhoto(ctx,earlier,false);
+          const [entry] = ctx.unsure;
+          assert(entry.frameConflict); assert.strictEqual(entry.capture, earlier.capture);
+          assert.equal(colScanCloseupLabel(entry),'');
+          assert(!entry.footer); assert.equal(entry.language,'');
+          assert(!entry.proposals.some(p => p.set === 'c21'));
+          assert(entry.proposals.some(p => p.how === 'illustration' && p.name === cardName));
+          assert.equal(ctx.pending.length,0);
+        """)
+
     def test_unmarked_review_keeps_all_compatible_early_editions_until_the_collector_chooses(self):
         self.run_js("""
           const ctx = intake();

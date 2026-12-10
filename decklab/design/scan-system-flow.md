@@ -67,7 +67,7 @@ sequenceDiagram
     participant R as Batch review
 
     U->>C: Present card A
-    C->>C: Stable in guide or shutter tap
+    C->>C: Track the card edges and check name and footer detail, or accept a shutter tap
     C->>C: Start encoding A's frame or frames
     C-)Q: Enqueue A while encoding finishes
     C-->>U: Captured. Move the card out.
@@ -79,7 +79,7 @@ sequenceDiagram
         Q->>Q: Wait for A's JPEGs
         Q->>S: Send primary and optional alternate
         S->>S: OCR, artwork fallback, printing checks
-        S->>S: Try distinct alternate if primary is incomplete or unreadable
+        S->>S: Check every distinct alternate, including after a complete primary read
         S-->>Q: One result for A, or a read error
         Q->>R: Stage one copy or keep A for review
     end
@@ -94,6 +94,8 @@ sequenceDiagram
         Q->>S: Read the next queued card
     end
 ```
+
+When the card shifts in the guide, the detector can compare its printed pattern inside the tracked edges. It measures title and collector detail in successive settled frames and keeps up to two. The second can preserve detail that a reflection obscures in the first. If the stable presentation only yields severely blurred, dark or washed-out text, automatic capture allows up to 1.3 seconds from the start of stability for a clearer view. A persistent framing or handling hint reveals the manual shutter after two seconds. [Frame selection](../web/collection-scan-quality.js) · [Live detector](../web/collection-scan-live.js)
 
 The browser reads the oldest queued capture first and awaits one recognition request at a time. The camera can still watch for removal and accept more presentations while there is room for queued images and retained review photos. The server serializes ordinary card and token photo recognition. If the lock is busy, the server returns HTTP 429 and a live read can retry. Printing comparison uses its own lock. [Camera queue](../web/collection-scan-live.js) · [Recognition and lock](../lib/api/collection_scan.py) · [Printing review lock](../lib/api/scan_printings.py) · [Request retries](../web/collection-scan-visual.js)
 
@@ -142,7 +144,7 @@ flowchart TD
 
 If another review, picker, retake, or settings panel is open, a required live prompt waits until those controls are free. **Check later** leaves the same capture in **Check these**. **Finish audit** can show provisional differences and the outstanding count. **Use this count** and **Save audit** become available once each mandatory check is resolved or discarded. Optional deck printing checks can carry forward with their counted name. [Prompt timing and review actions](../web/collection-scan-retry.js) · [Audit report](../web/card-audit.js)
 
-Choosing a printing can lead to **Choose finish** within the same review. With a known name and incomplete collector details, an audit can offer **Read set close-up** or **Read number close-up** for the same copy. [Printing and finish choices](../web/collection-scan-printings.js) · [Close-up controls](../web/collection-scan-retry.js)
+Choosing a printing can lead to **Choose finish** within the same review. When Add or storage has a trusted name and a missing collector field, **Tilt and rescan** asks for another whole-card view of that numbered copy. The new view has to identify the card again. A conflicting name or collector detail leaves the original check open. An audit also offers **Read set close-up** or **Read number close-up** to read just the missing text. [Printing and finish choices](../web/collection-scan-printings.js) · [Retry controls](../web/collection-scan-retry.js)
 
 ## Finding the part to change
 

@@ -1,5 +1,27 @@
 # Deck Lab: history
 
+## Show where a reflection hides card information (2026-12-11)
+
+The whole-card viewfinder places a dashed outline over glare that obscures the name, collector text or usual set symbol area. The status names the affected field. Tilting the card can move the reflection away during an ordinary scan or a **Tilt and rescan** retry. [Scanner guide](README.md#scan-a-stack-or-binder-page) · [Recognition research and remaining ideas](design/scanner-recognition-research.md#research-ideas-outside-the-live-scanner)
+
+## Read a difficult collector panel and retry the same copy (2026-12-10)
+
+When the live scanner knows a card’s name but still needs its printing, it can straighten and reread the collector panel from the original exposures. A conflicting printed number in the other frame can now send a same-art reprint to review. In Add and storage, **Tilt and rescan** asks for a fresh angle on that numbered copy. The scanner checks the title again before updating the batch. An opt-in recording keeps the retry outcome and elapsed time with the original first-pass result. [Scanner guide](README.md#scan-a-stack-or-binder-page) · [Collector-panel qualification](design/scanner-recognition-research.md#collector-panel-implementation)
+
+## Identify handheld cards and measure wrong counts in large audits (2026-12-10)
+
+The live scanner follows the printed card through small movements, looks beyond the guide for its edges and checks the title and collector panel separately for legibility. It can retain a second exposure with a clearer part of the card. Persistent glare, poor light, blur or framing problems bring up a specific adjustment and a manual shutter. The server rechecks difficult artwork and printed text on the original capture. Competing card identities reach review, including a real failure where a word in the rules text was itself another card's name.
+
+The scanner evaluation now measures first-pass names, sets and reflective finishes, tracks missed presentations and false counts, and scores complete 3,000-card audits. The scoring tool reports error counts and confidence bounds. The research compares original frames, aligned bursts and GPU recognition using physical cards. [First-pass targets and qualification](design/scanning-spike.md#first-pass-recognition-targets) · [Handheld recognition research](design/scanner-recognition-research.md) · [Camera guide](README.md#scan-a-stack-or-binder-page)
+
+## Resume automatic capture when a card leaves the guide (2026-12-10)
+
+The camera remembers an empty surface it has seen between cards, so refocusing on a textured tabletop can clear the removal prompt. If the prompt persists while the guide is empty, **Guide is empty** resumes automatic scanning without taking a photo or changing the count. [Scanner guide](README.md#scan-a-stack-or-binder-page) · [Storage audit replay](design/scanning-spike.md#compare-cards-per-hour)
+
+## Keep the collector text in a live scan (2026-12-10)
+
+The camera follows the detected edge of a steady card when its footer extends outside the guide. Each photo in a two-frame capture keeps its own crop. The scanner can recover a printing when one frame misreads a set letter and can recheck the collector rows when reflection obscures the lettering. Conflicting printing or finish evidence still asks the collector to check the copy. [Repeat phone trial](design/scanning-spike.md#compare-cards-per-hour)
+
 ## Read collector numbers and finish marks on handheld scans (2026-12-10)
 
 The scanner can recover a collector number from a foil card when the first crop misses the footer. When two frames read the same artwork and number, a one-letter error in the set code can be resolved against a unique printing. The scanner also checks the printed finish mark against the catalogue when a regular printing and its date-stamped prerelease promo share a footer. When both editions still fit, the camera tells the collector which stamp to inspect. [Storage scanning guide](README.md#scan-to-audit-a-deck-or-storage-section) · [Replay measurements](design/scanning-spike.md#compare-cards-per-hour)

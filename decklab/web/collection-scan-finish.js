@@ -35,7 +35,7 @@ function colScanObservedFinish(read, finishes, stackFinish = "") {
 
 /** The verified glyph belongs to the edition identified in that image. */
 function colScanFinishEdition(answer) {
-  if (!answer.read?.finish_confirmed || !colScanMarkedFinish(answer.read) || answer.frame_conflict) return null;
+  if (!answer.read?.finish_confirmed || !colScanMarkedFinish(answer.read) || colScanDisputed(answer)) return null;
   const strong = (answer.proposals || []).filter(colScanStrong);
   if (strong.length !== 1) return null;
   const [printing] = strong;

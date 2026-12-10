@@ -3,7 +3,7 @@ from itertools import product
 from math import hypot
 
 
-def _lines(grey, inset):
+def _lines(grey, inset, slopes):
     """Vote for a near-vertical dark rail, by slope and intercept at mid-height."""
     across, along = grey.size
     pixels = grey.load()
@@ -14,8 +14,7 @@ def _lines(grey, inset):
             if outer < 110 and inner - outer >= 35:
                 points.append((u, v - along / 2))
     peaks = []
-    for i in range(-5, 6):
-        slope = i / 32
+    for slope in slopes:
         bins = [0] * across
         for u, v in points:
             intercept = round(u - v * slope)
@@ -67,45 +66,76 @@ def _rim(grey, quad, lengths):
     return score
 
 
-def printed_corners(image):
-    """Normalized outer corners from the printed inner frame, or None for an uncertain fit."""
+def _inner_frame(grey, slopes):
     from PIL import Image
+
+    w, h = grey.size
+    with grey.transpose(Image.Transpose.TRANSPOSE) as transposed:
+        sides = [_lines(view, direction, slopes)
+                 for view in (grey, transposed) for direction in (1, -1)]
+    best = None
+    for left, right, top, bottom in product(*sides):
+        quad = [_cross(left, top), _cross(right, top), _cross(right, bottom), _cross(left, bottom)]
+        if any(not (0 < x < w and 0 < y < h) for x, y in quad):
+            continue
+        if quad[1][0] - quad[0][0] < w * .35 or quad[3][1] - quad[0][1] < h * .32:
+            continue
+        lengths = [hypot(b[0]-a[0], b[1]-a[1]) for a, b in zip(quad, quad[1:] + quad[:1])]
+        ratio = (lengths[0]+lengths[2]) / (lengths[1]+lengths[3])
+        if not .61 < ratio < .85:
+            continue
+        support = _rim(grey, quad, lengths)
+        if support:
+            merit = support - 50 * abs(ratio - .75)
+            if best is None or merit > best[0]:
+                best = merit, quad
+    return best
+
+
+def printed_corners(image, *, allow_clipped=False):
+    """Normalized outer corners from the printed inner frame, or None for an uncertain fit."""
+    from PIL import Image, ImageOps
 
     scale = min(1., 320 / max(image.size))
     size = tuple(max(1, round(n * scale)) for n in image.size)
     if min(size) < 70:
         return None
     with image.convert("L") as original, original.resize(size, Image.Resampling.LANCZOS) as grey:
-        w, h = grey.size
-        with grey.transpose(Image.Transpose.TRANSPOSE) as transposed:
-            sides = [_lines(grey, 1), _lines(grey, -1), _lines(transposed, 1), _lines(transposed, -1)]
-        best = None
-        for left, right, top, bottom in product(*sides):
-            quad = [_cross(left, top), _cross(right, top), _cross(right, bottom), _cross(left, bottom)]
-            if any(not (0 < x < w and 0 < y < h) for x, y in quad):
-                continue
-            if quad[1][0] - quad[0][0] < w * .35 or quad[3][1] - quad[0][1] < h * .32:
-                continue
-            lengths = [hypot(b[0]-a[0], b[1]-a[1]) for a, b in zip(quad, quad[1:] + quad[:1])]
-            ratio = (lengths[0]+lengths[2]) / (lengths[1]+lengths[3])
-            if not .61 < ratio < .85:
-                continue
-            support = _rim(grey, quad, lengths)
-            if support:
-                merit = support - 50 * abs(ratio - .75)
-                if best is None or merit > best[0]:
-                    best = merit, quad
+        best = _inner_frame(grey, tuple(i / 32 for i in range(-5, 6)))
+        wide = tuple(i / 24 for i in range(-12, 13))
+        if best is None:
+            # Recover the rails on a dim or tilted card. The enhanced thumbnail
+            # supplies only geometry. OCR still reads the original photo.
+            low, high = grey.getextrema()
+            if high - low >= 24:
+                with ImageOps.autocontrast(original, cutoff=1) as adjusted, \
+                        adjusted.resize(size, Image.Resampling.LANCZOS) as contrast:
+                    best = _inner_frame(contrast, wide)
+        else:
+            # At the angle limit a line can cross the true rail and collect
+            # partial support. Prefer a better four-sided fit at the actual tilt.
+            quad = best[1]
+            edges = [(x-u, y-v) for (x, y), (u, v) in zip(quad, quad[1:] + quad[:1])]
+            if any(abs(dy) >= .155 * abs(dx) for dx, dy in edges[::2]) or any(
+                    abs(dx) >= .155 * abs(dy) for dx, dy in edges[1::2]):
+                alternative = _inner_frame(grey, wide)
+                if alternative and alternative[0] > best[0]:
+                    best = alternative
     if best is None:
         return None
     # Extend the inner frame across its black top/side rails and the modern
     # collector panel. Each edge follows the photographed card's perspective.
-    _, (tl, tr, br, bl) = best
+    tl, tr, br, bl = best[1]
     result = []
     for u, v in ((-.041, -.032), (1.041, -.032), (1.041, 1.071), (-.041, 1.071)):
         upper = [(1 - u) * a + u * b for a, b in zip(tl, tr)]
         lower = [(1 - u) * a + u * b for a, b in zip(bl, br)]
         result.append([((1 - v) * a + v * b) / dimension for a, b, dimension in zip(upper, lower, size)])
-    if all(0 <= n <= 1 for p in result for n in p):
+    # All four observed inner rails are in the photo. The outer black border
+    # can cross the edge of the guide even when the title and footer are legible.
+    # Keep the projected geometry so the readers can sample the visible panel.
+    margin = .075 if allow_clipped else 0.
+    if all(-margin <= n <= 1 + margin for p in result for n in p):
         return result
     return None
 

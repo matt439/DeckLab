@@ -37,6 +37,22 @@ class CapturePrintingTests(unittest.TestCase):
         self.assertEqual(printing["language"], "en")
         self.reference.assert_not_called()
 
+    def test_code_reread_needs_a_compatible_number_language_and_spelling(self):
+        first = {"number": "253", "set": "dsckx", "language": "en"}
+        with patch.object(capture.scan_collector_rows, "rectified_code", return_value={"set": "dsc", "language": "en"}) as row, \
+                patch.object(capture, "_known_code", side_effect=lambda code, *_: code in ("dsc", "c20")):
+            def recover(panel):
+                return capture._recover_panel_code(b"photo", self.corners, panel, self.paper, {})
+            self.assertEqual(recover(first), {"set": "dsc", "number": "253", "language": "en"})
+            self.assertTrue(recover(dict(first, language="fr"))["language_conflict"])
+            for change in ({"set": "c20"}, {"number": "100"}, {"foil": True}, {"foil_conflict": True}):
+                panel = {**first, **change}
+                row.reset_mock()
+                self.assertIs(recover(panel), panel)
+                row.assert_not_called()
+            panel = dict(first, set="xyz")
+            self.assertIs(recover(panel), panel)
+
     def test_paper_printings_that_reproduce_a_footer_still_require_review(self):
         self.paper["plst", "DSC-253"] = dict(self.paper["dsc", "253"], set="plst", collector_number="DSC-253")
         self.ocr.return_value = {"set": "dsc", "number": "253"}
@@ -285,6 +301,77 @@ class CapturePrintingTests(unittest.TestCase):
                     self.assertEqual([p["set"] for p in result["proposals"]], ["dsc"])
         self.reference.assert_not_called()
 
+    def test_guessed_set_spelling_can_be_checked_against_the_detected_panel(self):
+        initial = self.initial(sets=["OSC"], numbers=["253"])
+        initial["read"].update(language="en", foil=True, foil_asterisk=True)
+        initial["proposals"] = [dict(initial["proposals"][0], how="name and number")]
+        panel = {"set": "dsc", "number": "253", "language": "en", "nonfoil": True, "pixel_dot": True}
+        model_corners = [[.1, .1], [.9, .1], [.9, .9], [.1, .9]]
+        with patch.object(scan.cards, "has_set", return_value=False), \
+                patch.object(scan.cards, "printing", side_effect=lambda *key: self.paper.get(key)), \
+                patch.object(capture.scan_visual, "available", return_value=True), \
+                patch.object(capture.scan_visual, "identify", return_value={"corners": model_corners}):
+            self.ocr.return_value = panel
+            fixed = capture.refine(b"photo", initial)
+            self.assertEqual(self.ocr.call_args.args[2], model_corners)
+            self.assertEqual(fixed["read"]["sets"], ["DSC"])
+            self.assertTrue(fixed["read"]["nonfoil"])
+            self.assertFalse(fixed["read"]["foil_conflict"])
+            self.assertEqual(fixed["proposals"][0]["finish"], "nonfoil")
+            self.ocr.return_value = {"set": "dsc", "number": "253"}
+            unmarked = capture.refine(b"photo", initial)
+            self.assertFalse(unmarked["read"]["foil"] or unmarked["read"]["nonfoil"])
+            self.ocr.return_value = {"set": "dsc"}
+            self.assertIs(capture.refine(b"photo", initial), initial)
+            for conflicting in ({"set": "c20", "number": "253"}, {"set": "dsc", "number": "254"}):
+                self.ocr.return_value = conflicting
+                self.assertTrue(capture.refine(b"photo", initial)["collector_conflict"])
+            self.ocr.return_value = panel
+            genuine_star = dict(initial, read=dict(initial["read"], foil_asterisk=False))
+            self.assertTrue(capture.refine(b"photo", genuine_star)["read"]["foil_conflict"])
+            with patch.object(scan.cards, "has_set", return_value=True):
+                self.assertIs(capture.refine(b"photo", initial), initial)
+
+    def test_clipped_panel_preserves_literal_disputes_even_when_only_the_finish_was_missing(self):
+        initial = self.initial(["DSC"], ["253"])
+        initial["proposals"] = [dict(initial["proposals"][0], how="name and number")]
+        panel = {"set": "dsc", "number": "253", "language": "en"}
+        clipped = [[-.01, 0], [1, 0], [1, 1], [-.01, 1]]
+        cases = [({"number": "254"}, panel, "collector_conflict"),
+                 ({"set": "c20"}, panel, "collector_conflict"),
+                 (panel, {"number": "254"}, "collector_conflict"),
+                 (dict(panel, foil=True), dict(panel, nonfoil=True), "foil_conflict"),
+                 (dict(panel, language="fr"), dict(panel, nonfoil=True), "language_conflict"),
+                 (dict(panel, foil=True), dict(panel, foil=True), "foil")]
+        for first, second, expected in cases:
+            with self.subTest(first=first, second=second), \
+                    patch.object(capture.scan_focus, "guide_corners", side_effect=[self.corners, clipped]), \
+                    patch.object(scan.cards, "printing", side_effect=lambda *key: self.paper.get(key)):
+                self.ocr.side_effect = [first, second]
+                result = capture.refine(b"photo", initial)
+                self.assertTrue(result.get(expected) or result["read"].get(expected))
+                self.assertFalse(result["read"].get("finish_confirmed"))
+                if expected == "collector_conflict":
+                    self.assertEqual({p["how"] for p in result["proposals"]}, {"name"})
+                if expected == "language_conflict":
+                    self.assertEqual(result["read"]["language"], "")
+                    self.assertFalse(result["read"].get("nonfoil"))
+
+    def test_only_readable_panel_can_supply_one_field_from_the_clipped_outline(self):
+        clipped = [[-.01, 0], [1, 0], [1, 1], [-.01, 1]]
+        for initial in (self.initial(), self.initial(numbers=["253"])):
+            with self.subTest(numbers=initial["read"]["numbers"]), \
+                    patch.object(capture.scan_focus, "guide_corners", side_effect=[self.corners, clipped]), \
+                    patch.object(capture.scan_collector_rows, "recover", return_value={}):
+                self.ocr.side_effect = [{}, {"set": "dsc", "language": "en"}]
+                result = capture.refine(b"photo", initial)
+                self.assertEqual(result["read"]["sets"], ["DSC"])
+                self.assertEqual(result["collector_outline"], clipped)
+                if initial["read"]["numbers"]:
+                    self.assertEqual(result["proposals"][0]["how"], "name and number")
+                else:
+                    self.assertEqual(self.reference.call_args.args[-1], clipped)
+
     def test_rectified_and_whole_card_marks_must_agree_on_the_same_copy(self):
         for earlier, later in (("nonfoil", "foil"), ("foil", "nonfoil")):
             with self.subTest(earlier=earlier):
@@ -373,16 +460,17 @@ class CapturePrintingTests(unittest.TestCase):
             self.assertEqual(result["read"]["language"], "")
             self.assertEqual(result["proposals"][0]["finish"], "nonfoil")
 
-    def test_burst_may_skip_a_second_read_only_for_one_supported_finish(self):
-        for finishes, marks, skip in [
-                (["nonfoil"], {"nonfoil": True}, True), (["nonfoil", "foil"], {"nonfoil": True}, False),
-                (["etched", "nonfoil"], {"foil": True}, False), (["etched", "foil"], {"foil": True}, False),
-                (["nonfoil"], {"foil": True}, False), (["foil"], {"foil_conflict": True}, False)]:
-            with self.subTest(finishes=finishes, marks=marks), patch.object(scan.cards, "printing", return_value={"finishes": finishes}):
-                result = self.initial(["DSC"], ["253"])
-                result["read"].update(marks)
-                result["proposals"] = [dict(result["proposals"][0], how="name and number")]
-                self.assertEqual(scan_burst.complete(result), skip)
+    def test_single_finish_printings_still_check_the_other_physical_frame(self):
+        from decklab.lib.api import collection_scan
+        first = self.initial(["DSC"], ["253"])
+        second = self.initial(["C20"], ["254"])
+        for answer in (first, second):
+            answer["proposals"] = [dict(answer["proposals"][0], how="name and number")]
+        with patch.object(scan.cards, "printing", return_value={"finishes": ["nonfoil"]}), \
+                patch.object(collection_scan, "_read_frame", side_effect=[([], first), ([], second)]) as reader:
+            _, result = collection_scan._recognize_burst((b"one", "jpg"), (b"two", "jpg"))
+        self.assertEqual(reader.call_count, 2)
+        self.assertTrue(result["frame_conflict"])
 
     def test_only_an_independently_identified_name_can_trigger_reference_confirmation(self):
         initial = self.initial(numbers=["253"])

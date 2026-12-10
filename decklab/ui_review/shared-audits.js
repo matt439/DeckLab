@@ -466,7 +466,7 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     const reviewCard = camera.locator('.col-scan-card-review');
     await reviewFirstCopy();
     await releaseGuide();
-    await button(reviewCard, 'Retry card').click();
+    await button(reviewCard, scene === 'storage' ? 'Tilt and rescan' : 'Retry card').click();
     const retryCamera = camera.locator('.col-scan-inline-retry');
     await retryCamera.waitFor();
     assert.equal(await page.locator('dialog[open]').count(), 1, 'A live retry stays in the scanner');
@@ -644,13 +644,13 @@ async function scanOne(review, page, {retry, live = false, artwork = false} = {}
     await checkInView(live ? scan.locator('.col-scan-latest-toggle') : partial);
     if (live) await latestActions(scan);
     const indicators = scan.locator('.col-scan-indicators');
-    const primary = live ? indicators.locator('.col-scan-live-review') :
-      button(indicators, footer ? 'Read set close-up' : 'Retry card');
+    const retryLabel = footer ? 'Read set close-up' : 'Tilt and rescan';
+    const primary = live ? indicators.locator('.col-scan-live-review') : button(indicators, retryLabel);
     await primary.waitFor();
     await checkInView(primary);
     await saveAuditImage(page, path.join(review.out, 'partial-' + retry + '-' + page.viewportSize().width));
     await primary.click();
-    if (live) await button(scan.locator('.col-scan-card-review'), footer ? 'Read set close-up' : 'Retry card').click();
+    if (live) await button(scan.locator('.col-scan-card-review'), retryLabel).click();
     const closeup = live ? scan.locator('.col-scan-inline-retry') : dialog(page);
     if (footer) {
       await closeup.waitFor();
@@ -667,14 +667,18 @@ async function scanOne(review, page, {retry, live = false, artwork = false} = {}
       await saveAuditImage(page, path.join(review.out, 'live-footer-guide-' + page.viewportSize().width));
     }
     review.select('user1', footer ? 'scan-set-only' : 'complete');
-    answer = await submit(page, SCAN, () => live ? closeup.getByRole('button', {name:/^Capture set text\b/}).click() :
-      choosePhoto(page, closeup.getByLabel(footer ? 'Take a close-up photo of the set code' :
-        'Take a new photo of the whole card', {exact: true})), sent => {
+    if (!footer) await startSyntheticCamera(page, closeup, true, 'red');
+    answer = await submit(page, SCAN, () => !footer ? closeup.getByRole('button', {name:/^Capture tilted card\b/}).click() :
+      live ? closeup.getByRole('button', {name:/^Capture set text\b/}).click() :
+      choosePhoto(page, closeup.getByLabel('Take a close-up photo of the set code', {exact:true})), sent => {
       assert.equal(sent.audit, true);
       if (footer) {
         assert.equal(sent.footer.name, 'Llanowar Elves');
         assert.equal(sent.footer.number, '227');
-      } else assert.equal(sent.footer, undefined);
+      } else {
+        assert.equal(sent.footer, undefined);
+        assert.equal(sent.alternate_photo, undefined);
+      }
     });
     if (footer) assert.deepEqual(answer.lines, ['FDN • EN'], 'The retry used only the set text to complete the previous scan');
     review.select('user1');

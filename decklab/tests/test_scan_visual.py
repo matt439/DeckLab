@@ -97,6 +97,83 @@ class IllustrationEvidence(unittest.TestCase):
         runtime.search.run.assert_called_once_with(None, {"embeddings": embeddings, "mask": runtime.mask})
 
 
+class PoorViewRetries(unittest.TestCase):
+    def setUp(self):
+        try:
+            import numpy as np
+            from PIL import Image
+        except ImportError:
+            self.skipTest("optional image-model dependencies unavailable")
+        self.np, self.image = np, Image
+        self.runtime = object.__new__(scan_visual._Runtime)
+        self.runtime.np = np
+        self.search = self.enterContext(mock.patch.object(self.runtime, "_search_window"))
+
+    def photo(self, low, high):
+        ramp = self.np.linspace(low, high, 160, dtype=self.np.uint8)
+        buf = BytesIO()
+        with self.image.fromarray(self.np.tile(ramp, (224, 1))) as scene:
+            scene.save(buf, "PNG")
+        return buf.getvalue()
+
+    def result(self, illustration="a", x=.1, confidence="strong", score=.91):
+        return {"confidence": confidence,
+                "corners": ((x, .1), (x + .2, .1), (x + .2, .4), (x, .4)),
+                "candidates": [{"illustration_id": illustration, "score": score}]}
+
+    def test_low_dynamic_range_is_stretched_once_before_retrying_the_same_view(self):
+        weak, strong = self.result("other", confidence="review"), self.result()
+        self.search.side_effect = [weak, strong]
+        answer = self.runtime.identify(self.photo(16, 62))
+        self.assertIs(answer, strong)
+        first, second = self.search.call_args_list
+        self.assertEqual(first.args[1:], second.args[1:])
+        self.assertLess(self.np.ptp(first.args[0][:, :, 0]), 52)
+        self.assertGreater(self.np.ptp(second.args[0][:, :, 0]), 230)
+        self.assertTrue(self.np.all(second.args[0][:, :, 3] == 255))
+
+    def test_uniform_frame_is_not_stretched_or_searched_repeatedly(self):
+        self.search.return_value = None
+        self.assertIsNone(self.runtime.identify(self.photo(20, 23)))
+        self.search.assert_called_once()
+
+    def test_reflection_retry_reduces_a_local_white_veil_and_keeps_the_original_observation(self):
+        expected = self.result()
+        self.search.side_effect = [None, expected]
+        self.assertIs(self.runtime.identify(self.photo(30, 210)), expected)
+        first, second = [call.args[0] for call in self.search.call_args_list]
+        self.assertGreater(first[200, -60, 0], second[200, -60, 0])
+        self.assertEqual(first[200, 3, 0], second[200, 3, 0])
+        self.assertTrue(self.np.all(second[:, :, 3] == 255))
+
+    def test_review_only_match_after_enhancement_leaves_a_background_unidentified(self):
+        self.search.side_effect = [None, self.result(confidence="review"), None, None, None, None]
+        self.assertIsNone(self.runtime.identify(self.photo(30, 210)))
+
+    def test_overlapping_tiles_return_the_strongest_view_of_the_same_card(self):
+        self.enterContext(mock.patch.object(scan_visual, "_reduce_reflection", return_value=None))
+        first, second = self.result(score=.88), self.result(x=.11)
+        self.search.side_effect = [None, first, None, second, self.result(confidence="review")]
+        self.assertIs(self.runtime.identify(self.photo(12, 239)), second)
+        tiles = self.search.call_args_list[1:]
+        self.assertEqual(len({call.args[1] for call in tiles}), 4)
+        self.assertTrue(all(call.kwargs == {"tile": True} for call in tiles))
+
+    def test_two_physical_cards_or_two_competing_artworks_cannot_win_a_tile_retry(self):
+        self.enterContext(mock.patch.object(scan_visual, "_reduce_reflection", return_value=None))
+        for rival in (self.result(x=.61), self.result("other"), self.result("other", x=.61)):
+            with self.subTest(rival=rival):
+                self.search.side_effect = [None, self.result(), None, rival]
+                self.assertIsNone(self.runtime.identify(self.photo(10, 234)))
+
+    def test_recovery_preserves_uncertainty_when_another_location_is_visible(self):
+        weak = self.result(confidence="review")
+        for limits in ((12, 52), (13, 242)):
+            with self.subTest(limits=limits):
+                self.search.side_effect = [weak, self.result(x=.64)]
+                self.assertIs(self.runtime.identify(self.photo(*limits)), weak)
+
+
 class OptionalLocalRuntime(unittest.TestCase):
     def setUp(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))

@@ -33,14 +33,16 @@ class ScanDetectorReplayTests(unittest.TestCase):
     def replay(self, motion):
         return self.run_replay({"format": "decklab-scan-debug", "version": 1, "motion": motion})
 
-    def check_camera_recording(self, start_recording, expected_action, pending_surface=False):
+    def check_camera_recording(self, start_recording, expected_action, pending_surface=False, prior_capture=False,
+                               between_copies="await frames(mat, 6);"):
         ui = debug_ui.scan_ui
         scenario = ui.FIXTURE + debug_ui.live_ui.CAMERA + debug_ui.RECORDING + r"""
           const ctx = open();
           apiWrite = async () => ({...ELVES, proposals: [{...ELVES.proposals[0], finishes: ['nonfoil']}]});
         """ + start_recording + r"""
           await frames(mat, 9); await frames(card, 6);
-          await frames(mat, 6); await frames(card, 6);
+        """ + between_copies + r"""
+          await frames(card, 6);
           clickText(ctx.live.element, 'Stop camera'); await flush();
           console.log(JSON.stringify(download(ctx)));
         """
@@ -54,7 +56,14 @@ class ScanDetectorReplayTests(unittest.TestCase):
             self.assertEqual(len(base64.b64decode(start["emptyCandidate"])), 35)
             self.assertGreaterEqual(start["surfaceSamples"], 1)
             self.assertIsNone(start.get("luma"))
-        self.assertEqual([item["source"] for item in recording["captures"]], ["Live card 1", "Live card 2"])
+        if prior_capture:
+            self.assertEqual(len(base64.b64decode(start["verifiedSurface"])), 140)
+        first = 2 if prior_capture else 1
+        self.assertEqual([item["source"] for item in recording["captures"]], [f"Live card {first}", f"Live card {first + 1}"])
+        removal_frames = [row for row in recording["motion"] if row.get("state") == "clear"]
+        self.assertTrue(removal_frames)
+        self.assertTrue(all("guideCorners" in row for row in removal_frames),
+                        "Record the preview's fresh outline even when removal detection did not request it.")
         frame_count = sum(row["action"] == "frame" for row in recording["motion"])
         self.assertGreaterEqual(frame_count, 3)
         result = self.run_replay(recording)
@@ -65,6 +74,18 @@ class ScanDetectorReplayTests(unittest.TestCase):
     def test_replay_recording_opened_from_camera_settings(self):
         self.check_camera_recording("await start(ctx); beginRecording(ctx);", "snapshot")
 
+    def test_replay_when_a_cancelled_older_copy_retry_observes_removal(self):
+        self.check_camera_recording("await start(ctx); beginRecording(ctx);", "snapshot", between_copies="""
+          drawScanResult(ctx,GHALTA,'Photo 1',null,'earlier');
+          const retry = retryAuditPhoto(ctx,ctx.unsure[0],false);
+          await flush();
+          const panel = ctx.live.element.querySelector('.col-scan-inline-retry');
+          await frames(mat,6);
+          assert(!ctx.live.holdingCard);
+          clickText(panel,'Cancel retry'); await retry; await flush();
+          foot(ctx,'camera').click();
+        """)
+
     def test_replay_recording_that_starts_the_camera(self):
         self.check_camera_recording("clickText(ctx.sheet.body, 'Record scans'); await flush();", "reset")
 
@@ -73,6 +94,14 @@ class ScanDetectorReplayTests(unittest.TestCase):
           await ctx.live.start(); await frames(mat, 1);
           clickText(ctx.live.element, 'Record scans');
         """, "snapshot", pending_surface=True)
+
+    def test_recording_started_with_a_remembered_empty_surface(self):
+        self.check_camera_recording("""
+          await start(ctx); await frames(card, 8);
+          const surface = mat.map((_, i) => Math.floor(i / 40) < 17 ? 230 : i % 40 < 23 ? 160 : 185);
+          await frames(surface, 20);
+          beginRecording(ctx);
+        """, "snapshot", prior_capture=True)
 
     def test_capture_then_latch_and_clear_reports_state_disagreement(self):
         result = self.replay([
@@ -94,6 +123,16 @@ class ScanDetectorReplayTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("1/1 recorded states matched", result.stdout)
         self.assertIn("Waiting for card alignment: 1", result.stdout)
+
+    def test_recorded_focus_wait_uses_each_frames_text_quality(self):
+        result = self.replay([
+            {"ms": 0, "action": "reset", "luma": MAT},
+            *[dict(frame(ms, CARD, "steady"), textIssue="blur") for ms in (90, 180, 270, 360)],
+            frame(450, CARD, "capture"), frame(540, CARD, "clear"),
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("6/6 recorded states matched", result.stdout)
+        self.assertIn("at 450.0 ms", result.stdout)
 
     def test_replay_outline_uses_lossless_detector_input_when_manual_capture_is_idle(self):
         width, height = 100, 140
@@ -233,3 +272,9 @@ class ScanDetectorReplayTests(unittest.TestCase):
         broken = self.replay([{"ms": 0, "action": "reset"}, frame(10, "ABCD", "calibrate")])
         self.assertNotEqual(broken.returncode, 0)
         self.assertIn("full grayscale motion sample", broken.stderr)
+        invalid = self.replay([{"ms": 0, "action": "reset", "autoStart": True, "confirmedEmpty": True}])
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn("confirmed empty guide needs a frame", invalid.stderr)
+        invalid = self.replay([{"ms": 0, "action": "snapshot", "verifiedSurface": MAT}])
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn("full grayscale verified surface", invalid.stderr)

@@ -12,6 +12,37 @@ PAPER = {("tst", "321"): {}, ("two", "321"): {}}
 
 
 class CollectorRowTests(unittest.TestCase):
+    def test_compact_rows_require_the_physical_number_and_matching_code_twice(self):
+        from PIL import Image
+        photo = BytesIO()
+        Image.new("L", (400, 560), "gray").save(photo, "PNG")
+        first = ["R 0321", "TST★EN"]
+        for observations, result in (
+                ([first, ["R 0321", "TST•EN"]], {"set": "tst", "language": "en"}),
+                ([first, ["R 0321", "TST•ES"]], {"set": "tst", "language_conflict": True}),
+                ([first, ["R 0321", "NEW EN"]], {}),
+                ([first, ["R 0322", "TST EN"]], {}),
+                ([first, ["R 0321", "rules text", "TST EN"]], {}),
+                ([["TST EN"]], {})):
+            with self.subTest(observations=observations), patch.object(rows.scan_printing_footer, "_lines",
+                                                                      side_effect=observations):
+                self.assertEqual(rows.compact_code(photo.getvalue(), GUIDE, "321"), result)
+
+    def test_compact_ocr_needs_a_literal_catalogue_code_for_the_number(self):
+        previous = {"number": "321"}
+        with patch.object(rows, "rectified_code", return_value={}), patch.object(rows, "compact_code") as compact:
+            for code, expected in (("two", {"number": "321", "set": "two", "language": "en"}),
+                                   ("tw0", previous)):
+                compact.return_value = {"set": code, "language": "en"}
+                with self.subTest(code=code):
+                    self.assertEqual(scan_capture_printing._recover_panel_code(b"photo", GUIDE, previous, PAPER, {}),
+                                     expected)
+            compact.reset_mock()
+            for mark in ("foil", "nonfoil", "foil_conflict", "language_conflict"):
+                disputed = dict(previous, **{mark: True})
+                self.assertIs(scan_capture_printing._recover_panel_code(b"photo", GUIDE, disputed, PAPER, {}), disputed)
+            compact.assert_not_called()
+
     def test_word_boxes_require_one_rarity_and_number_on_the_same_baseline(self):
         self.assertEqual(rows._number_row(WORDS), tuple(WORDS))
         for other in (

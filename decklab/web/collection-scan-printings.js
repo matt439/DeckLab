@@ -427,6 +427,10 @@ function colScanMergeChoices(latest, earlier) {
   });
 }
 
+function colScanDisputed(answer) {
+  return answer.frame_conflict || answer.name_conflict;
+}
+
 /** One answer: the one printing read with its name is added (the others offered instead); else the choices to
  * pick from (reprints sharing the number read are all "name and number", so none of them is certain). */
 function colScanAssess(ctx, answer, stackFinish) {
@@ -440,7 +444,7 @@ function colScanAssess(ctx, answer, stackFinish) {
   }
   // A deck counts names. Consider every proposed printing before bounding the choices shown.
   const unmarkedConflict = colScanUnmarkedConflict(answer);
-  const observed = !answer.frame_conflict && !unmarkedConflict ? deckScanPrintingSuggestion(answer.read, printings) : null;
+  const observed = !colScanDisputed(answer) && !unmarkedConflict ? deckScanPrintingSuggestion(answer.read, printings) : null;
   const suggestion = ctx.nameOnly ? observed : null;
   if (suggestion) {
     const hit = printings.find(p => p.set === suggestion.printing.set && p.collector_number === suggestion.printing.collector_number);
@@ -455,7 +459,7 @@ function colScanAssess(ctx, answer, stackFinish) {
     : !unmarkedConflict && colScanStrong(textChoices[0]) && textChoices.filter(colScanStrong).length === 1 &&
       (Boolean(observed) || (textChoices[0].how !== COL_SCAN_REFERENCE_MATCH &&
         (ctx.audit?.mode !== "section" || !answer.read)));
-  if (answer.frame_conflict) sure = false;
+  if (colScanDisputed(answer)) sure = false;
   const needsFinish = sure && !textChoices[0]?.finish && (ctx.audit?.mode === "section" ||
     (!ctx.audit && Array.isArray(textChoices[0]?.finishes)));
   const fromArt = sure ? [] : visualNames.filter(name => !(answer.read?.name_exact && name === answer.read.name))
@@ -465,7 +469,7 @@ function colScanAssess(ctx, answer, stackFinish) {
   const candidates = textFirst ? [...otherChoices, ...fromArt] : [...fromArt, ...otherChoices];
   const proposals = candidates.slice(0, COL_SCAN_CHOICES).map(colScanProposal);
   if (needsFinish) sure = false;
-  const message = answer.frame_conflict ? (answer.message || "The frames disagree. Check the captured card before counting this copy.")
+  const message = colScanDisputed(answer) ? (answer.message || "The frames disagree. Check the captured card before counting this copy.")
     : unmarkedConflict || (needsFinish ? `Read ${colScanLabel(proposals[0])}. Choose its finish.`
     : ctx.nameOnly && proposals.length ? "Check which card this is." : answer.message || "The card couldn't be read.");
   return {printings, suggestion, candidates, proposals, sure, needsFinish, message};

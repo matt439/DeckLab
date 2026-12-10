@@ -54,6 +54,57 @@ class AutomaticStartupTests(unittest.TestCase):
           assert.equal(present(stripes.map(v => 261-v),14),0,'A changed play surface is not a card');
         """)
 
+    def test_a_previously_clear_textured_background_rearms_the_shutter_after_focus_changes(self):
+        self.run_detector("""
+          detector.reset(mat, true);
+          // A light wall over a dark patterned table. Refocusing reveals the
+          // grain on the table without changing the overall scene.
+          function background(sharp, offset = 0) {
+            return mat.map((_, i) => {
+              const x = i % 40 + offset, y = Math.floor(i / 40);
+              if (y < 17) return 230;
+              const shade = x < 23 ? 160 : 185;
+              return shade + ((x + y) % 2 ? sharp : 0);
+            });
+          }
+          const soft = background(6), clear = background(28, 1);
+          assert(!colLiveMayBeOccupied(soft));
+          assert(colLiveMayBeOccupied(clear));
+          assert.equal(present(card, 12), 1);
+          assert.equal(present(soft, 20), 0);
+          assert(!detector.latched, 'The first removal establishes this empty scene');
+          assert.equal(present(card, 12), 1);
+          const unfamiliar = clear.map(value => 255 - value);
+          assert.equal(present(unfamiliar, 20), 0);
+          assert(detector.latched, 'Unrecognized occupied-looking scenery could be the same partly visible card');
+          assert.equal(present(clear, 2), 0);
+          detector.interrupt();
+          now += 5000;  // The scanner paused while a review was open.
+          assert.equal(present(card, 12), 0, 'A brief glimpse cannot count the same card twice');
+          assert.equal(present(clear, 20), 0);
+          assert.equal(present(card, 12), 1, 'The next copy should not need a manual capture');
+          assert.equal(present(card, 20), 0);
+        """)
+
+    def test_return_from_review_requires_repeated_bare_views_of_the_known_surface(self):
+        self.run_detector("""
+          detector.reset(mat, true);
+          detector.verifiedSurface = colLiveSurfaceSignature(stripes);
+          const edge = [[1,4],[38,4],[38,52],[1,52]];
+          function observe(rim) {
+            return detector.advance(stripes, now += 90, rim ? edge : null);
+          }
+          detector.latch();
+          for (let i = 0; i < 18; i++) assert.equal(observe(true), 'clear');
+          assert.equal(observe(false), 'clear', 'One missed border cannot establish a removal');
+          for (let i = 0; i < 8; i++) assert.equal(observe(true), 'clear');
+          assert.equal(observe(false), 'clear', 'Two isolated misses cannot establish a removal either');
+          detector.latch();
+          for (const rim of [false, false, false, true, true, true]) assert.equal(observe(rim), 'clear');
+          assert.equal(observe(false), 'waiting', 'A background edge can flicker inside the observation window');
+          assert.equal(present(card, 12), 1);
+        """)
+
     def test_a_rectangular_scene_must_be_framed_for_the_whole_card(self):
         self.run_detector("""
           const filled = mat.map((_,i) => (Math.floor(i/40)+i) % 2 ? 60 : 160);
@@ -87,6 +138,29 @@ class AutomaticStartupTests(unittest.TestCase):
           await frames(mat, 4);
           assert.equal(status.textContent, placement, 'Persistent loss returns to the placement prompt');
           live.stop();
+        """)
+
+    def test_tracking_an_unsteady_card_preserves_its_art_and_rejects_a_different_card(self):
+        self.run_detector("""
+          function exposure(dx, other) {
+            const corners=[[5+dx,7],[34+dx,7],[34+dx,48],[5+dx,48]];
+            const frame=Uint8Array.from(mat,(_,i)=>{
+              const x=i%40-dx, y=Math.floor(i/40);
+              if (x<5 || x>34 || y<7 || y>48) return 205;
+              if (x<7 || x>32 || y<9 || y>46) return 22;
+              const dark=(Math.floor(x/5)+Math.floor(y/9))%2===0;
+              return dark!==other ? 45 : 186;
+            });
+            return detector.advance(frame,now+=90,corners);
+          }
+          detector.reset(mat,true,true);
+          for (let i=0; i<10; i++)
+            assert.notEqual(exposure(i%2 ? 2 : -2, Boolean(i%2)),'capture',
+              'Crossing the guide with another card cannot form one burst');
+          detector.reset(mat,true,true);
+          const states=Array.from({length:12},(_,i)=>exposure(i%2 ? 2 : -2,false));
+          assert.equal(states.filter(s=>s==='capture').length,1,
+            'The same exposed card moves 10% of the guide width between frames');
         """)
 
 
@@ -123,7 +197,9 @@ SCENE = """
   }
   async function observe(view, count = 1, delivered = true) {
     scene = view;
-    await frames(mat, count, delivered);
+    // The scene supplies motion and outline geometry. Supply printed detail
+    // for the higher-resolution text-quality sample of the held card as well.
+    await frames(card, count, delivered);
   }
   async function jitter(count) {
     for (let i = 0; i < count; i++) await observe(heldCard(i % 2 ? .025 : 0));
@@ -173,6 +249,8 @@ class HandheldCaptureTests(unittest.TestCase):
           const clipped = offset => (x, y) => x >= .15 && x < .85 && y >= -.02 && y < .68
             ? (Math.floor(x * 40 + offset) % 2 ? 35 : 105) : 195;
           const preview = colOutlineFrame;
+          const keep = colLiveKeepStill, stills = [];
+          colLiveKeepStill = (canvas,video,crop) => { stills.push(crop); keep(canvas,video,crop); };
           colOutlineFrame = () => null;
           for (let i = 0; i < 8; i++) await observe(clipped(i % 2));
           assert.equal(submissions, 0, 'The motion sample alone cannot locate the top edge');
@@ -180,6 +258,45 @@ class HandheldCaptureTests(unittest.TestCase):
           for (let i = 0; i < 10; i++) await observe(clipped(i % 2));
           assert.equal(submissions, 1);
           assert.equal(ctx.pending[0].quantity, 1);
+          const guide = colScanLiveCrop(1280,720);
+          assert(stills.length > 0);
+          for (const crop of stills) {
+            assert(crop.sideways && crop.x < guide.x - .02 * guide.width,
+              'The uploaded sideways photo includes the top edge detected left of the guide');
+            assert.equal(crop.width,guide.width);
+            assert.equal(crop.height,guide.height);
+          }
+        """)
+
+    def test_burst_keeps_the_outline_and_crop_of_each_retained_camera_frame(self):
+        self.run_js("""
+          const video = {videoWidth:1080,videoHeight:1920};
+          const guide = colScanLiveCrop(video.videoWidth,video.videoHeight);
+          const quad = (top,bottom) => [[.12,top],[.88,top],[.88,bottom],[.12,bottom]];
+          const above = quad(.14,.75), below = quad(.25,.86);
+          const session = {still:document.createElement('canvas'),detector:{samples:1}};
+          const crops = new Map(), keep = colLiveKeepStill;
+          colLiveKeepStill = (canvas,v,crop) => { crops.set(canvas,crop); keep(canvas,v,crop); };
+          let score = 1;
+          colLiveTextQuality = () => ({score,hash:score++});
+          colLiveConsiderFrame(session,video,guide,mat,above);
+          session.detector.samples++;
+          colLiveConsiderFrame(session,video,guide,mat,below);
+          assert.equal(session.best.outline,below);
+          assert.equal(session.second.outline,above);
+          assert.equal(crops.get(session.still),session.best.crop);
+          assert.equal(crops.get(session.alternateStill),session.second.crop);
+          assert(session.second.crop.y < .14*video.videoHeight);
+          assert(session.best.crop.y + session.best.crop.height > .86*video.videoHeight);
+          for (const crop of crops.values()) {
+            same([crop.width,crop.height,crop.sideways],[guide.width,guide.height,false]);
+            assert(crop.y >= 0 && crop.y + crop.height <= video.videoHeight);
+          }
+          assert.equal(colOutlineStillCrop(video,guide,null),guide);
+          assert.equal(colOutlineStillCrop(video,guide,quad(.25,.75)),guide);
+          const enlarged = colOutlineStillCrop(video,guide,quad(.14,.86));
+          assert(enlarged.height > guide.height && enlarged.y >= 0 && enlarged.y+enlarged.height <= video.videoHeight);
+          assert(Math.abs(enlarged.width / enlarged.height - guide.width / guide.height) < .001);
         """)
 
     def test_a_background_glimpse_does_not_clear_the_outline_requirement(self):

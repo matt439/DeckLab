@@ -46,6 +46,19 @@ class ScanReplayTests(tce.CollectionEditTestCase):
         self.assertNotIn(frames.PHOTO, output.getvalue())
         self.assertEqual(self.writes, [])
 
+    def test_denoising_is_a_replay_option_and_the_live_route_never_enables_it(self):
+        self.recording["captures"] = [{"photo": frames.PHOTO, "alternate_photo": frames.ALTERNATE}]
+        self.path.write_text(json.dumps(self.recording), encoding="utf-8")
+        with mock.patch.object(cs.scan_collector_retry, "recover", wraps=cs.scan_collector_retry.recover) as recover:
+            for args, expected in ((["--denoise-collector"], True), ([], False)):
+                with redirect_stdout(StringIO()) as output:
+                    self.assertEqual(scan_replay.main([str(self.path), *args]), 0)
+                self.assertEqual(json.loads(output.getvalue()).get("denoise_collector", False), expected)
+                self.assertEqual(recover.call_args.kwargs["denoise"], expected)
+            self.call(cs.scan_photo, audit=True, photo=frames.PHOTO, alternate_photo=frames.ALTERNATE)
+            self.assertFalse(recover.call_args.kwargs["denoise"])
+            self.assertApiError(400, self.call, cs.scan_photo, audit=True, photo=frames.PHOTO, denoise_collector=True)
+
     def test_preview_only_recording_uses_last_sample_and_allows_selecting_an_earlier_one(self):
         self.recording["samples"] = [{"ms": 10, "photo": frames.PHOTO}, {"ms": 30, "photo": frames.ALTERNATE}]
         latest = scan_replay.replay(self.recording)
@@ -166,7 +179,9 @@ class ScanReplayTests(tce.CollectionEditTestCase):
                                              "top_margin": 0.02, "candidates": [{"name": "Raise the Alarm", "score": 0.7}],
                                              "raw_payload": "private"}]},
             "shown_choices": [{"name": "Raise the Alarm"}],
-            "review": [{"action": "identified", "name": "Llanowar Elves"}],
+            "review": [{"action": "guided-tilt", "outcome": "partial", "duration_ms": 2100,
+                        "name": "Llanowar Elves", "set": "fdn", "collector_number": "227"},
+                       {"action": "identified", "name": "Llanowar Elves"}],
         }, {"source": "Live card 2", "outcome": {"status": "added"}}]
         self.path.write_text(json.dumps(self.recording), encoding="utf-8")
         with (mock.patch.object(scan_diagnostics, "latest_recording", return_value=self.path) as latest,
@@ -179,6 +194,7 @@ class ScanReplayTests(tce.CollectionEditTestCase):
                         "frames disagree", "title Llanowar Elves (exact), sets fdn, numbers 227",
                         "Artwork review: Raise the Alarm", "FDN/227 [name and number]",
                         "Choices shown: Raise the Alarm", "Review: identified Llanowar Elves", "Creature Elf Druid",
+                        "Guided tilt: partial | 2100 ms | Llanowar Elves FDN/227",
                         "similar-title | 40 ms | Raise the Alarm | similarity 0.87",
                         "left out the alternate photo", "shortened this capture's recognition trace",
                         "alternate | artwork-search | 55 ms", "score 0.7", "top margin 0.02"):

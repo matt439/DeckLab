@@ -58,7 +58,7 @@ function colOutlineSupport(edges, width, a, b, horizontal) {
 
 /** A physical border usually stays lighter or darker than the surface around
  * most of the perimeter. Unrelated grid lines cross bright and dark squares. */
-function colOutlineHasBorder(luma, width, height, corners) {
+function colOutlineHasBorder(luma, width, height, corners, gain = 1, continuous = gain > 1) {
   const pixel = (x, y) => luma[Math.max(0, Math.min(height - 1, Math.round(y))) * width +
     Math.max(0, Math.min(width - 1, Math.round(x)))];
   let lighter = 0, darker = 0;
@@ -68,10 +68,14 @@ function colOutlineHasBorder(luma, width, height, corners) {
     const nx = -dy / length, ny = dx / length;
     for (let i = 0; i < 20; i++) {
       const t = .04 + .92 * (i + .5) / 20, x = ax + t * dx, y = ay + t * dy;
-      const inside = pixel(x + 2*nx, y + 2*ny) + pixel(x + 3*nx, y + 3*ny);
-      const outside = pixel(x - 2*nx, y - 2*ny) + pixel(x - 3*nx, y - 3*ny);
-      lighter += Number(inside - outside > 24);
-      darker += Number(outside - inside > 24);
+      const inner = pixel(x + 2*nx, y + 2*ny), next = pixel(x + 3*nx, y + 3*ny);
+      const outside = (pixel(x - 2*nx, y - 2*ny) + pixel(x - 3*nx, y - 3*ny)) / 2;
+      // Amplified grain can form a rectangle of alternating light and dark
+      // pixels on a nearly uniform mat. A faint rim needs adjacent support.
+      const light = continuous ? Math.min(inner, next) : (inner + next) / 2;
+      const dark = continuous ? Math.max(inner, next) : (inner + next) / 2;
+      lighter += Number((light - outside) * gain > 12);
+      darker += Number((outside - dark) * gain > 12);
     }
   }
   return Math.max(lighter, darker) >= 51;
@@ -148,7 +152,25 @@ function colOutlineOuterEdges(luma, width, height, corners) {
   });
 }
 
+/** Estimate usable contrast from the central 85% of the tones. A reflection
+ * can reach white even when most of the card is nearly black. Limit gain so
+ * weak sensor noise alone cannot become a supported edge. */
+function colOutlineExposure(luma) {
+  const histogram = new Uint32Array(256);
+  for (const level of luma) histogram[level]++;
+  let count = 0, low = 0, high = 255;
+  for (let level = 0; level < histogram.length; level++) {
+    count += histogram[level];
+    if (count < luma.length * .05) low = level + 1;
+    if (count >= luma.length * .90) { high = level; break; }
+  }
+  const span = high - low;
+  return span >= 8 && span <= 100 ? {low, gain: Math.min(4, 165 / span)} : null;
+}
+
 function colOutlineCorners(luma, width, height) {
+  const exposure = colOutlineExposure(luma);
+  if (exposure) luma = luma.map(value => Math.min(255, Math.max(0, 20 + (value - exposure.low) * exposure.gain)));
   const dx = new Int8Array(luma.length), dy = new Int8Array(luma.length);
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
@@ -192,16 +214,115 @@ function colOutlineCorners(luma, width, height) {
   // rectangle within seven sample pixels; a different shape elsewhere on the
   // mat should not become a detection when that rectangle fails its border check.
   for (const {corners} of candidates) {
-    if (corners.every((p, i) => length(strongest[i], p) <= 7) && colOutlineHasBorder(luma, width, height, corners))
+    if (corners.every((p, i) => length(strongest[i], p) <= 7) &&
+        colOutlineHasBorder(luma, width, height, corners, 1, Boolean(exposure)))
       return colOutlineOuterEdges(luma, width, height, corners);
   }
   return null;
 }
 
+/** Preserve broad features of a surface already seen between two captures.
+ * The 4x4 averages tolerate refocusing that makes a tabletop grain look printed. */
+function colLiveSurfaceSignature(frame) {
+  const tiles = new Uint8Array(10 * 14);
+  for (let top = 0; top < COL_LIVE_HEIGHT; top += 4) for (let left = 0; left < COL_LIVE_WIDTH; left += 4) {
+    let sum = 0;
+    for (let y = top; y < top + 4; y++)
+      for (let x = left; x < left + 4; x++) sum += frame[y * COL_LIVE_WIDTH + x];
+    tiles[top / 4 * 10 + left / 4] = Math.round(sum / 16);
+  }
+  return tiles;
+}
+
+function colLiveReturnedToSurface(frame, known) {
+  if (!known) return false;
+  const current = colLiveSurfaceSignature(frame);
+  // Handheld framing can shift several tiles. Compare at least 70% of the
+  // guide and require matching contrast as well as similar brightness.
+  for (let dy = -3; dy <= 3; dy++) for (let dx = -2; dx <= 2; dx++) {
+    const left = Math.max(0, -dx), right = Math.min(10, 10 - dx);
+    const top = Math.max(0, -dy), bottom = Math.min(14, 14 - dy);
+    const count = (right - left) * (bottom - top);
+    if (count < .7 * known.length) continue;
+    let a = 0, b = 0, aa = 0, bb = 0, ab = 0;
+    for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
+      const v = current[y * 10 + x], w = known[(y + dy) * 10 + x + dx];
+      a += v; b += w; aa += v*v; bb += w*w; ab += v*w;
+    }
+    const varianceA = aa - a*a/count, varianceB = bb - b*b/count;
+    const covariance = ab - a*b/count;
+    if (Math.abs(a - b) <= 32 * count && Math.min(varianceA, varianceB) >= 12*12*count &&
+        covariance >= .90 * Math.sqrt(varianceA * varianceB) &&
+        varianceA + varianceB - 2*covariance <= 24*24*count) return true;
+  }
+  return false;
+}
+
+function colScanLiveCrop(width, height, sideways = width > height) {
+  const ratio = sideways ? 88 / 63 : 63 / 88;
+  const h = Math.max(1, Math.round(0.88 * Math.min(height, width / ratio)));
+  const w = Math.max(1, Math.round(h * ratio));
+  return {x: Math.round((width - w) / 2), y: Math.round((height - h) / 2), width: w, height: h, sideways};
+}
+
+/** A close-up of the collector text in its reading orientation. */
+function colScanFooterCrop(width, height) {
+  const w = Math.max(1, Math.round(Math.min(width, height * 3.5) * .9));
+  const h = Math.max(1, Math.round(w / 3.5));
+  return {x: Math.round((width - w) / 2), y: Math.round((height - h) / 2), width: w, height: h, sideways: false};
+}
+
+/** A rim in the preview's wider search area can lie outside the motion guide.
+ * Move this frame's still to include it, enlarging only if the card won't fit. */
+function colOutlineStillCrop(video, guide, corners) {
+  if (!corners) return guide;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const xs = corners.map(([x]) => x * vw), ys = corners.map(([,y]) => y * vh);
+  // Allow two pixels of uncertainty in the 100-pixel-wide upright outline sample.
+  const margin = Math.ceil(.02 * (guide.sideways ? guide.height : guide.width));
+  const left = Math.max(0, Math.floor(Math.min(...xs)) - margin), right = Math.min(vw, Math.ceil(Math.max(...xs)) + margin);
+  const top = Math.max(0, Math.floor(Math.min(...ys)) - margin), bottom = Math.min(vh, Math.ceil(Math.max(...ys)) + margin);
+  if (guide.x <= left && guide.x + guide.width >= right && guide.y <= top && guide.y + guide.height >= bottom) return guide;
+  // Preserve the guide's aspect ratio while it fits. When one dimension fills
+  // the sensor, the other can still expand to keep a tilted card's outer edge.
+  const scale = Math.max(1, (right - left) / guide.width, (bottom - top) / guide.height);
+  const width = Math.min(vw, Math.ceil(guide.width * scale)), height = Math.min(vh, Math.ceil(guide.height * scale));
+  const x = Math.max(0, Math.min(vw - width, Math.round((left + right - width) / 2)));
+  const y = Math.max(0, Math.min(vh - height, Math.round((top + bottom - height) / 2)));
+  return {x, y, width, height, sideways: guide.sideways};
+}
+
+/** Return the card to reading orientation on both the motion sample and the uploaded still. */
+function colLiveDrawCard(context, video, crop, width, height) {
+  if (crop.sideways) {
+    // In the preview the title points left. Turn that edge into the top of the output.
+    context.setTransform(0, 1, -1, 0, width, 0);
+    context.drawImage(video, crop.x, crop.y, crop.width, crop.height, 0, 0, height, width);
+    context.resetTransform();
+  } else {
+    context.drawImage(video, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
+  }
+}
+
+function colLiveSample(sample, video, crop) {
+  const context = sample.getContext("2d", {willReadFrequently: true});
+  colLiveDrawCard(context, video, crop, sample.width, sample.height);
+  const rgba = context.getImageData(0, 0, sample.width, sample.height).data;
+  const luma = new Uint8Array(sample.width * sample.height);
+  for (let i = 0; i < luma.length; i++) {
+    const k = i * 4;
+    luma[i] = (77 * rgba[k] + 150 * rgba[k + 1] + 29 * rgba[k + 2]) >> 8;
+  }
+  return luma;
+}
+
 /** Convert an upright, bordered search region back into normalized video coordinates. */
 function colOutlineFrame(canvas, video, crop, observe) {
-  const scale = Math.min(1.12, video.videoWidth / crop.width, video.videoHeight / crop.height);
-  const width = Math.round(crop.width * scale), height = Math.round(crop.height * scale);
+  // Portrait and widescreen sensors have space above and below the upright
+  // guide even when its sides nearly fill the sensor. Search each dimension
+  // independently so a title just beyond the guide can still be measured.
+  const width = Math.min(video.videoWidth, Math.round(crop.width * 1.26));
+  const height = Math.min(video.videoHeight, Math.round(crop.height * 1.26));
   const region = {width, height, x: (video.videoWidth - width) / 2, y: (video.videoHeight - height) / 2,
     sideways: crop.sideways};
   if (canvas.width !== 100) canvas.width = 100;

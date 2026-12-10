@@ -30,7 +30,7 @@ async function installSyntheticCamera(page, portrait = false, initialCard = fals
           return;
         }
         context.fillStyle = '#888'; context.fillRect(0, 0, surface.width, surface.height);
-        if (portrait && !window.auditFixtureCard) return;
+        if ((portrait || window.auditFixtureGlare) && !window.auditFixtureCard) return;
         context.save();
         if (portrait) {
           const pose = window.auditCardPose || {x: 56, y: 194, scale: 1};
@@ -56,6 +56,29 @@ async function installSyntheticCamera(page, portrait = false, initialCard = fals
         const collector = window.auditFixtureCard?.collector ?? (mystic ? '0002' : '0227');
         context.fillStyle = '#283529'; context.font = '25px sans-serif'; context.fillText(name, 20, 36);
         context.font = '16px sans-serif'; context.fillText(collector, 18, 547);
+        if (window.auditFixtureGlare) {
+          context.fillStyle = '#b4c6ad'; context.fillRect(15, 10, 398, 38);
+          context.fillStyle = '#283529'; context.font = '25px sans-serif'; context.fillText(name, 20, 36);
+          context.fillStyle = '#d4d6c2'; context.fillRect(18, 319, 392, 34);
+          context.fillStyle = '#e9e5cf'; context.fillRect(18, 353, 392, 145);
+          context.fillStyle = '#283529'; context.font = '19px sans-serif';
+          context.fillText('Creature — Elf Druid', 24, 342); context.fillText('◆', 374, 342);
+          context.fillStyle = '#212623'; context.fillRect(0, 509, 428, 63);
+          context.fillStyle = '#e0ded3'; context.font = 'bold 14px monospace';
+          context.fillText('R  0101', 20, 537); context.fillText('TST • EN', 20, 555);
+          const spots = {title:[83,37], symbol:[382,335], collector:[61,542], art:[190,247]};
+          const spot = spots[window.auditFixtureGlare];
+          if (spot) {
+            const [x, y] = spot;
+            const centre = new DOMPoint(x, y).matrixTransform(context.getTransform());
+            window.auditGlareCentre = [centre.x / surface.width, centre.y / surface.height];
+            context.save();
+            context.translate(x, y); context.scale(74, 54);
+            const light = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+            light.addColorStop(0, '#fff'); light.addColorStop(.73, '#fff'); light.addColorStop(1, 'rgba(255,255,255,0)');
+            context.fillStyle = light; context.fillRect(-1, -1, 2, 2); context.restore();
+          }
+        }
         context.restore();
       }
       // A camera opened over a card must contain its face even in the first frame.

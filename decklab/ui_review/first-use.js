@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const {run} = require('./common.js');
 const {checkHandsFreeReview} = require('./shared-audits.js');
 const {installSyntheticCamera} = require('./shared-audit-camera.js');
+const {verifyScannerGlare} = require('./scanner-glare.js');
 
 async function post(page, endpoint, action) {
   const [response] = await Promise.all([
@@ -168,7 +169,7 @@ async function verifyLiveDecisions(review, context, page) {
     await page.waitForFunction(node => node.scrollLeft > 0, await strip.elementHandle());
   } finally { await touch.detach(); }
   await page.evaluate(() => { window.auditFixtureCard = false; });
-  await editor.getByRole('button', {name:'Retry card', exact:true}).click();
+  await editor.getByRole('button', {name:'Tilt and rescan', exact:true}).click();
   const cancel = camera.getByRole('button', {name:'Cancel retry', exact:true});
   await cancel.waitFor();
   assert.equal(page.url(), cameraUrl);
@@ -204,6 +205,64 @@ async function verifyLiveDecisions(review, context, page) {
   await batch.getByRole('button', {name:'Cancel', exact:true}).click();
   await batch.getByRole('button', {name:'Discard batch', exact:true}).click();
   assert.equal((await inventory()).sha256, before.sha256);
+}
+
+async function verifyTiltedIntake(review, context, page) {
+  const url = '/api/collection/scan', reads = [];
+  const before = await review.readFixture(context, '/api/collection/rows?space=home');
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === url) reads.push(request.postDataJSON());
+  });
+  await installSyntheticCamera(page, true);
+  review.select('matt', 'scan-name-only');
+  await page.getByRole('link', {name:'Scan', exact:true}).click();
+  const batch = page.locator('dialog[open]').last();
+  const camera = batch.getByRole('region', {name:'Live camera', exact:true});
+  const editor = camera.getByRole('region', {name:'Check captured card', exact:true});
+  await camera.locator('.col-scan-live-guide[data-state="ready"]').waitFor();
+  const first = await post(page, url, () => page.evaluate(() => {
+    window.auditFixtureCard = {name:'Printing Witness', collector:''};
+  }));
+  assert.equal(first.read.name, 'Printing Witness');
+  assert.equal(first.read.name_exact, true);
+  const retry = editor.getByRole('button', {name:'Tilt and rescan', exact:true});
+  await retry.waitFor();
+  assert.match(await editor.innerText(), /Live card 1/);
+  for (const [fixture, marker, angle] of [['scan-mystic', 'mystic', -4],
+    ['scan-missing-finish', {name:'Printing Witness', collector:'0101 TST EN'}, 4]]) {
+    await retry.click();
+    const inline = camera.locator('.col-scan-inline-retry');
+    const capture = inline.getByRole('button', {name:/^Capture tilted card\b/});
+    await capture.waitFor();
+    assert.match(await inline.innerText(), /Printing Witness/);
+    review.select('matt', fixture);
+    const serial = await page.evaluate(({marker, angle}) => {
+      window.auditFixtureCard = marker;
+      window.auditCardPose = {x:80, y:180, scale:.9, angle};
+      return window.auditDrawnFrames;
+    }, {marker, angle});
+    await page.waitForFunction(start => window.auditDrawnFrames >= start + 4, serial);
+    const answer = await post(page, url, () => capture.click());
+    const fresh = reads.at(-1);
+    assert.equal(fresh.audit, undefined);
+    assert.equal(fresh.footer, undefined);
+    assert.equal(fresh.alternate_photo, undefined);
+    assert(!reads.slice(0, -1).some(prior => [prior.photo, prior.alternate_photo].includes(fresh.photo)));
+    if (fixture === 'scan-mystic') {
+      assert.equal(answer.read.name, 'Elvish Mystic');
+      await retry.waitFor();
+      assert.match(await editor.innerText(), /Printing Witness/);
+      assert.equal(await camera.locator('.col-scan-tally').innerText(), '0 pending · 1 to check');
+    }
+  }
+  await editor.getByRole('button', {name:'Non-foil', exact:true}).click();
+  await camera.getByRole('button', {name:/^Review 1 scanned card\. 1 pending/}).click();
+  const preview = await post(page, '/api/collection/import/preview', () =>
+    batch.getByRole('button', {name:'Review import', exact:true}).click());
+  assert.equal(reads.length, 3);
+  assert.deepEqual(preview.rows.map(row => [row.name, row.set, row.collector_number, Number(row.quantity)]),
+    [['Printing Witness', 'tst', '101', 1]]);
+  assert.equal((await review.readFixture(context, '/api/collection/rows?space=home')).sha256, before.sha256);
 }
 
 async function verifyScannedImport(review, context, page) {
@@ -329,7 +388,10 @@ async function qualifyIntake(review) {
   let savedHome;
   const operations = [['scan-save', 'matt', verifyScannedImport], ['file-save', 'user2', verifyFileImport]];
   if (review.browser.browserType().name() === 'chromium')
-    operations.unshift(['scan-decisions', 'matt', verifyLiveDecisions], ['scan-live', 'matt', verifyLiveIntake]);
+    operations.unshift(['scan-decisions', 'matt', verifyLiveDecisions], ['scan-tilt', 'matt', verifyTiltedIntake],
+      ['scan-live', 'matt', verifyLiveIntake],
+      ['glare-upright', 'matt', (r, c, p) => verifyScannerGlare(r, c, p, true)],
+      ['glare-sideways', 'matt', (r, c, p) => verifyScannerGlare(r, c, p, false)]);
   for (const [mode, profile, operation] of operations) {
     const spec = {mode, width:mode === 'scan-decisions' ? 320 : 393, height:mode === 'scan-decisions' ? 568 : 900,
       coarse:true, theme:'light'};

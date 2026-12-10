@@ -5,13 +5,28 @@ from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
-from decklab.lib import scan, scan_frame, scan_printing_footer as footer
+from decklab.lib import scan, scan_collector_rows, scan_focus, scan_frame, scan_printing_footer as footer
 
 
 CORNERS = ((0., 0.), (1., 0.), (1., 1.), (0., 1.))
 
 
 class FooterEvidenceTests(unittest.TestCase):
+    def test_number_anchored_code_line_contributes_only_edition_and_language(self):
+        from PIL import Image
+        source = BytesIO()
+        Image.new("L", (800, 1117), 80).save(source, "PNG")
+        def ocr(path, *, positions=None, single_line=False):
+            if positions is not None:
+                positions.extend([("R", 60, 55, 11, 13), ("0253", 82, 55, 46, 13)])
+                return ["R 0253"]
+            self.assertTrue(single_line)
+            return ["DSC*EN"]
+        with patch.object(scan, "_powershell", return_value=None), patch.object(footer, "_lines", side_effect=ocr):
+            self.assertEqual(scan_collector_rows.rectified_code(source.getvalue(), CORNERS, "253"),
+                             {"set": "dsc", "language": "en"})
+            self.assertEqual(scan_collector_rows.rectified_code(source.getvalue(), CORNERS, "258"), {})
+
     def test_a_single_read_keeps_only_unambiguous_fields(self):
         original = {"name": "Test Card", "set": "fdn", "collector_number": "227", "finishes": ["nonfoil", "foil"]}
         reprint = dict(original, set="plst", collector_number="FDN-227")
@@ -247,6 +262,7 @@ class FooterEvidenceTests(unittest.TestCase):
             draw.rectangle((16, 70, 486, 725), fill=(205, 190, 165))
             draw.rectangle((16, 380, 486, 725), fill=(167, 132, 109))
             self.assertIsNone(scan_frame.printed_corners(scene))
+            self.assertIsNone(scan_frame.printed_corners(scene, allow_clipped=True))
             outer = ((64, 185), (422, 178), (419, 678), (72, 682))
             draw.polygon(outer, fill=(30, 30, 29))
             draw.polygon(((78, 198), (409, 192), (405, 645), (86, 649)), fill=(203, 213, 198))
@@ -256,6 +272,11 @@ class FooterEvidenceTests(unittest.TestCase):
             for point, expected in zip(actual, outer):
                 self.assertAlmostEqual(point[0], expected[0] / scene.width, delta=.025)
                 self.assertAlmostEqual(point[1], expected[1] / scene.height, delta=.025)
+            with scene.crop((72, 180, 422, 684)) as cropped:
+                self.assertIsNone(scan_frame.printed_corners(cropped))
+                projected = scan_frame.printed_corners(cropped, allow_clipped=True)
+                self.assertIsNotNone(projected)
+                self.assertLess(projected[0][0], 0)
 
     def test_camera_image_warps_only_the_collector_region(self):
         from PIL import Image, ImageDraw
@@ -272,3 +293,68 @@ class FooterEvidenceTests(unittest.TestCase):
                 self.assertEqual(crop.getextrema(), (0, 255))
                 self.assertEqual(crop.getpixel((170, 110)), 0)
             self.assertFalse(footer._write_panel(source.getvalue(), CORNERS[::-1], path))
+
+    def test_tilted_dim_card_supplies_corners_for_title_and_footer(self):
+        from PIL import Image, ImageDraw, ImageFilter
+
+        # All rail/interior differences are below the normal bright-frame threshold.
+        # The short and long sides are tilted 17 degrees, beyond the upright search.
+        with Image.new("L", (640, 820), 55) as image:
+            draw = ImageDraw.Draw(image)
+            def point(u, v):
+                return 265 + 283*u - 125*v, 110 + 88*u + 397*v
+
+            def panel(x0, y0, x1, y1, brightness):
+                draw.polygon([point(x0, y0), point(x1, y0), point(x1, y1), point(x0, y1)], fill=brightness)
+
+            panel(0, 0, 1, 1, 38)
+            panel(.038, .029, .962, .937, 64)
+            panel(.07, .14, .93, .54, 48)
+            panel(.31, 0, .37, 1, 81)    # a narrow reflection through both horizontal rails
+            with image.filter(ImageFilter.GaussianBlur(.8)) as photo:
+                corners = scan_frame.printed_corners(photo)
+            self.assertIsNotNone(corners)
+            for (x, y), uv in zip(corners, ((0, 0), (1, 0), (1, 1), (0, 1))):
+                px, py = point(*uv)
+                self.assertAlmostEqual(x, px / image.width, delta=.022)
+                self.assertAlmostEqual(y, py / image.height, delta=.022)
+
+    def test_tesseract_rereads_only_the_located_title_as_a_single_line(self):
+        from PIL import Image
+
+        def propose(lines):
+            return {"read": {"name_exact": lines == ["Shivan Reef"]}}
+
+        def single_line(path, *, single_line):
+            self.assertTrue(single_line)
+            with Image.open(path) as crop:
+                self.assertLess(crop.height, 110)
+            return ["Shivan Reef"]
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "photo.png"
+            Image.new("L", (640, 894), 40).save(path)
+            with patch.object(scan, "platform_engines", return_value=("tesseract",)), \
+                    patch.dict(scan.ENGINES, tesseract=lambda _: ["[Shivan Reef"]), \
+                    patch.object(footer, "_lines", side_effect=single_line), patch.object(scan, "propose", propose):
+                self.assertEqual(scan_focus.rectified_title(path, scan.ocr, CORNERS), ["Shivan Reef"])
+
+    def test_localized_whole_words_must_match_one_complete_longer_face(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "photo.png"
+            Image.new("L", (640, 894), 40).save(path)
+            with patch.object(scan, "platform_engines", return_value=("tesseract",)), \
+                    patch.object(footer, "_lines") as engine:
+                engine.return_value = ["Snow-Covered Island"]
+                self.assertEqual(scan_focus.verified_longer_title(path, scan.ocr, CORNERS, "Island", "Snow-Covered Island"),
+                                 "Snow-Covered Island")
+                engine.assert_called_once_with(path.with_name("full-name-bar.png"), single_line=True)
+                for result in (["Island"], ["Snow-Covered Islana"], ["Snow-Covered", "Island"], ["Island", "Snow-Covered Island"]):
+                    engine.return_value = result
+                    self.assertIsNone(scan_focus.verified_longer_title(path, scan.ocr, CORNERS, "Island", "Snow-Covered Island"))
+                for short in ("Isl", "Desert", "Snow-Covered Island"):
+                    engine.reset_mock()
+                    self.assertIsNone(scan_focus.verified_longer_title(path, scan.ocr, CORNERS, short, "Snow-Covered Island"))
+                    engine.assert_not_called()
