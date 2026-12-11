@@ -1,9 +1,6 @@
-"""The Collection page's Scan cards (E7-S32): POST /api/collection/scan (lib/api/collection_scan.py), in
-test_collection_edit's sandbox. A photo is read by a stand-in for the OCR engine (never Windows' own:
-CI is Linux) and answered with the printings it may be, from the fixture card index. Nothing is
-written: no inventory change, no raw import, and the photo's temporary file is gone afterwards. Only
-the space's own people may scan into its collection, as they edit it; a proposal fed to the import
-preview as a collection-columns row previews as one card to add.
+"""Exercise POST /api/collection/scan with stand-in OCR and the fixture card index.
+
+Cover scan permissions, printing proposals, photo cleanup and collection import previews.
 
 Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_collection_scan_api
 """
@@ -37,9 +34,7 @@ class ScanApiTests(tce.CollectionEditTestCase):
             if isinstance(self.lines, Exception):
                 raise self.lines
             return self.lines
-        patcher = mock.patch.object(cs, "OCR", fake_ocr)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.enterContext(mock.patch.object(cs, "OCR", fake_ocr))
         self.visual = self.enterContext(mock.patch.object(scan_visual, "identify", return_value=None))
         self.enterContext(mock.patch.object(scan_visual, "available", return_value=False))
         self.enterContext(mock.patch.object(scan_printing_review, "available", return_value=False))
@@ -379,6 +374,85 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertFalse(result["read"]["foil"])
         self.assertNotIn("nonfoil", result["read"])
 
+    def test_a_crop_cannot_turn_the_set_size_into_the_collector_number(self):
+        name = "Llanowar Elves"
+        clipped = [name, "227 C"]
+        for row, number in [('"S/ 227 C', None), (" /227 C", None), ("314 / 227 C", "314"),
+                            ("227 / 227 C", "227")]:
+            for frames in (([name, row], clipped), (clipped, [name, row])):
+                with self.subTest(row=row, frames=frames), mock.patch.object(cs.scan_focus, "_write_strips", return_value=True), \
+                        mock.patch.object(cs, "OCR", side_effect=frames):
+                    result = self.scan()
+                self.assertTrue(result["read"]["name_exact"])
+                self.assertEqual(result["read"]["numbers"], [number] if number else [])
+                self.assertEqual([p["collector_number"] for p in result["proposals"] if p["how"] == "name and number"],
+                                 [number] if number else [])
+        self.lines = [name, "227/", "227 C"]
+        self.assertEqual(self.scan()["read"]["numbers"], ["227"])
+
+    def test_correcting_a_set_size_keeps_disputed_marks_from_the_previous_crops(self):
+        title = "Llanowar Elves"
+        crops = [[title, "314 C", "FDN • EN"], [title, "314 C", "FDN ★ FR"], [title, "/314 C"]]
+        with mock.patch.object(cs.scan_focus, "_write_strips", side_effect=lambda src, dest, **kw: dest.write_bytes(PNG)), \
+                mock.patch.object(cs, "OCR", scan.ocr), mock.patch.object(scan, "platform_engines", return_value=("windows",)), \
+                mock.patch.object(cs.scan_focus.scan_scene_text, "is_flat_label", return_value=False), \
+                mock.patch.dict(scan.ENGINES, windows=mock.Mock(side_effect=crops)):
+            result = self.scan()
+        self.assertEqual(result["read"]["numbers"], [])
+        self.assertTrue(result["read"]["foil_conflict"])
+        self.assertTrue(result["read"]["language_conflict"])
+        self.assertEqual(result["read"]["language"], "")
+
+    def test_other_exposure_can_locate_a_number_after_the_slash(self):
+        name = "Llanowar Elves"
+        first, second = [name, "227 C"], [name, '"S/ 227 C']
+        for frames in ((first, second), (second, first)):
+            with self.subTest(frames=frames), mock.patch.object(cs, "OCR", side_effect=frames):
+                result = self.scan(alternate_photo=ALTERNATE)
+            self.assertTrue(result["frame_conflict"])
+            self.assertEqual(result["agreed_name"], name)
+            self.assertTrue(all(p["how"] == "name" for p in result["proposals"]))
+
+    def test_only_a_known_different_front_illustration_vetoes_a_number_only_edition(self):
+        name = "Llanowar Elves"
+        self.lines = [name, "227 C"]
+        printing = cs.cards.printing
+        for confidence, art, target_art, how in [
+                ("strong", "shared-art", "different-art", "name"), ("review", "shared-art", "different-art", "name and number"),
+                ("strong", "shared-art", "shared-art", "name and number"), ("strong", "shared-art", None, "name and number")]:
+            def lookup(code, number):
+                p = printing(code, number)
+                return dict(p, illustration_id=target_art) if (code, number) == ("fdn", "227") else p
+            self.visual.return_value = {"confidence": confidence, "corners": [], "candidates": [
+                {"set": "m19", "collector_number": "314", "name": name, "layout": "normal", "face": 0, "illustration_id": art}]}
+            with self.subTest(confidence=confidence, target_art=target_art), mock.patch.object(cs.cards, "printing", side_effect=lookup):
+                result = self.scan()
+            self.assertEqual(result["proposals"][0]["how"], how)
+            self.assertTrue(result["read"]["name_exact"])
+            self.assertEqual(result["read"]["numbers"], [] if how == "name" else ["227"])
+            if how == "name":
+                self.assertTrue(result["collector_conflict"])
+                self.assertTrue(all(p["how"] == "name" for p in result["proposals"]))
+
+    def test_name_only_alternate_can_dispute_the_numbered_frames_illustration(self):
+        name = "Llanowar Elves"
+        numbered = ([name, "227 C"], scan.propose([name, "227 C"]))
+        printing = cs.cards.printing
+        def lookup(code, number):
+            p = printing(code, number)
+            return dict(p, illustration_id="numbered-art") if (code, number) == ("fdn", "227") else p
+        with mock.patch.object(cs.cards, "printing", side_effect=lookup):
+            for art, conflict in (("other-art", True), ("numbered-art", False), (None, False)):
+                unnumbered = ([name], dict(scan.propose([name]), front_illustration_id=art))
+                for frames in ((numbered, unnumbered), (unnumbered, numbered)):
+                    with self.subTest(art=art, numbered_first=frames[0] is numbered):
+                        _, result = scan_burst.choose(*frames)
+                        self.assertEqual(bool(result.get("frame_conflict")), conflict)
+                        if conflict:
+                            self.assertEqual(result["agreed_name"], name)
+                        else:
+                            self.assertEqual(result["proposals"][0]["how"], "name and number")
+
     def test_a_whole_photo_word_needs_title_location_or_other_card_evidence(self):
         name = "Llanowar Elves"
         for localized, second_line, expected in (([], "Storage bin 1", False), ([name], "Storage bin 1", True),
@@ -408,6 +482,24 @@ class ScanApiTests(tce.CollectionEditTestCase):
                 self.assertEqual({p["canonical_name"] for p in result["proposals"][:2]}, {"Llanowar Elves", "Elvish Mystic"})
                 self.assertTrue(all(p["how"] == "name" for p in result["proposals"]))
                 self.visual.assert_not_called()
+
+    def test_short_name_in_nominal_crop_needs_evidence_of_a_card(self):
+        printing = {"name": "Ow", "set": "ugl", "collector_number": "36", "finishes": ["nonfoil"]}
+        self.enterContext(mock.patch.object(cs.cards, "resolve", side_effect=lambda s: "Ow" if s.lower() == "ow" else None))
+        self.enterContext(mock.patch.object(cs.cards, "printings", return_value=[printing]))
+        self.enterContext(mock.patch.object(cs, "OCR", scan.ocr))
+        self.enterContext(mock.patch.object(scan, "platform_engines", return_value=("tesseract",)))
+        self.enterContext(mock.patch.dict(scan.ENGINES, tesseract=lambda _: []))
+        self.enterContext(mock.patch.object(cs.scan_focus.scan_tesseract_card, "focused_lines", return_value=["ow"]))
+        self.enterContext(mock.patch.object(cs.scan_focus.scan_scene_text, "is_flat_label", return_value=False))
+        self.enterContext(mock.patch.object(cs.scan_focus.scan_partial_title, "matches", return_value=False))
+        for physical_title, expected in (([], False), (["Ow"], True)):
+            with self.subTest(physical_title=physical_title), mock.patch.object(
+                    cs.scan_focus, "rectified_title", return_value=physical_title):
+                answer = self.scan(audit=True)
+                self.assertEqual(answer["read"]["name"], "Ow")
+                self.assertIs(answer["read"]["name_exact"], expected)
+                self.assertEqual(answer["proposals"][0]["how"], "name")
 
     def test_focused_title_can_displace_a_fuzzy_guess_only_with_a_matching_literal_footer(self):
         crop = ["Unreadable first line", "Llanowar Elves"]
@@ -666,6 +758,26 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertEqual((proposal["how"], proposal["set"], proposal["collector_number"]),
                          ("art and number", "fdn", "227"))
         self.assertIn("FDN 227", answer["message"])
+
+    def test_wider_name_bar_can_recover_a_missing_word_with_art_and_literal_footer(self):
+        name = "Ghalta, Primal Hunger"
+        visual = {"confidence": "strong", "names": [name], "corners": [[0, 0], [1, 0], [1, 1], [0, 1]]}
+        footer = ["R 1124", "SLD • EN"]
+        for lines, recovered, attempted in ((footer, name, True), (footer, None, True),
+                                             (["R 0124", "SLD • EN"], None, False)):
+            with self.subTest(lines=lines, recovered=recovered):
+                self.lines = lines
+                with mock.patch.object(cs, "_illustration_choices", return_value=visual), \
+                        mock.patch.object(cs.scan_focus, "rectified_title", return_value=["Primal Hunger"]), \
+                        mock.patch.object(cs.scan_focus, "verified_longer_title", return_value=recovered) as wider:
+                    result = self.scan(audit=True)
+                self.assertEqual(wider.called, attempted)
+                if attempted:
+                    self.assertEqual(wider.call_args.args[-2:], ("Primal Hunger", name))
+                    self.assertTrue(wider.call_args.kwargs["widen_left"])
+                self.assertEqual(result["read"]["name_exact"], bool(recovered))
+                if recovered:
+                    self.assertEqual(result["read"]["name"], name)
 
     def test_illustration_cannot_confirm_uncertain_or_conflicting_footer_evidence(self):
         literal = ["M 0227", "FDN • EN"]

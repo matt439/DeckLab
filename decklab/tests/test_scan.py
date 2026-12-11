@@ -50,6 +50,40 @@ class ReadLinesTests(unittest.TestCase):
         self.assertEqual(read["numbers"], [])
         self.assertEqual(read["names"], ["Old Man of the Sea", "Island"])
 
+    def test_old_footer_fraction_stays_together_at_an_ocr_line_break(self):
+        for lines, expected in [(["165/", "302 C"], ["165"]), (["165", "/ 302 C"], ["165"]),
+                                (["165", "/", "302 C"], ["165"]), (['"S/', "302 C"], []), (["/", "302 C"], [])]:
+            with self.subTest(lines=lines):
+                self.assertEqual(scan.read_lines(lines)["numbers"], expected)
+                self.assertIn("302", scan.fraction_rows(lines))
+        self.assertEqual(scan.read_lines(["Shock", "/302 C"])["names"][0], "Shock")
+
+    def test_short_set_sizes_need_a_rarity_and_cannot_become_collector_numbers(self):
+        for lines in (["42/84 U"], ["42/", "84 U"], ["42", "/", "84 U"]):
+            with self.subTest(lines=lines):
+                self.assertEqual(scan.read_lines(lines)["numbers"], ["42"])
+                self.assertIn("84", scan.fraction_rows(lines))
+        self.assertEqual(scan.fraction_rows(["20/20", "7/7"]), {})
+
+    def test_a_two_letter_word_cannot_supply_a_suffixed_number(self):
+        for text in ("R OF 23", "OF R", "R OF"):
+            with self.subTest(text=text):
+                self.assertEqual(scan.read_footer(["R O723", text], set())["numbers"], ["723"])
+        for text, number in (("R 0F", "0f"), ("R O72B", "72b"), ("R OI", "1"), ("R IOOa", "100a")):
+            with self.subTest(text=text):
+                self.assertEqual(scan.read_lines([text])["numbers"], [number])
+
+    def test_short_joined_text_away_from_the_footer_cannot_dispute_a_clear_number(self):
+        footer = ["227/300 C", "FDN:EN Artist"]
+        answer, first = top(["Llanowar Elves", "U4", "a", *footer])
+        self.assertEqual(answer["read"]["numbers"], ["227"])
+        self.assertEqual(first, ("fdn", "227", "name and number"))
+        for rival in (["U4", "FDN EN"], ["R0004"], ["R 4"]):
+            with self.subTest(rival=rival):
+                answer, _ = top(["Llanowar Elves", *rival, *footer])
+                self.assertEqual(answer["read"]["numbers"], ["4", "227"])
+                self.assertFalse(any(p["how"] == "name and number" for p in answer["proposals"]))
+
     def test_set_line_gives_code_language_and_a_foil_star(self):
         read = scan.read_lines(["FDN • EN Artist Name"])
         self.assertEqual((read["sets"], read["language"], read["foil"]), (["FDN"], "en", False))

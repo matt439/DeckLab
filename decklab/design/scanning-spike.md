@@ -2,6 +2,8 @@
 
 E7-S32 wants Scan cards on the Collection page: photograph a card with a phone, get its printing, review a pending list, add it as one change. Its first slice was this spike: is recognition practical for Deck Lab, with no build step and standard-library Python? Short answer: **yes, for modern cards, by reading the text on the PC with Windows' own OCR engine**. The prototype is `decklab/lib/scan.py` (`python -m decklab.lib.scan PHOTO`), tested by `decklab/tests/test_scan.py`.
 
+The [December 11 robustness investigation](scanner-robustness-investigation.md) compares Deck Lab with another scanner on the same physical photos, tests an alternative collector-line reader and sets out the next camera and finish experiments.
+
 ## Recognizing cards when OCR struggles (2026-12-05 investigation)
 
 ### Implemented scanner
@@ -193,6 +195,29 @@ Run `python scripts/scan_quality_metrics.py LABELLED.json --out REPORT.json` to 
 The first example earns credit for name and set and counts as a missed foil identification. The second is an empty-guide control. For the clean-audit measure, assign each row an `audit_id` and list each completed ID in the top-level `complete_audits` array. A complete audit includes exactly 3,000 labelled physical card presentations plus all its extra shutter results. Record a duplicate automatic count as an additional row with the same audit ID, `"expected": null` and the name the scanner counted. Keep any unlabelled automatic names visible in the report until the ground truth is established.
 
 To repeat the separate digital lighting, motion, reflection and framing comparisons, run `python scripts/eval_scan_robustness.py --cards 12 --out REPORT.json` on an installation with the public front cache. The report records the input frame hashes, available engines and scanner decisions.
+
+### December 11 storage scan
+
+An experienced Deck Lab user presented ten cards. The phone automatically photographed all ten and kept two views of each. The storage audit counted six copies immediately and asked the collector to resolve four. All ten final choices agreed with the previously photographed reference stack. The camera delivered 2160 × 3840 video at 15 frames per second. Household qualification also needs first-time use on a budget phone in dim indoor light.
+
+One question asked about a finish when the identified printing came only in nonfoil. The two readings of the printed mark disagreed. The scanner now uses the catalogue when an identified edition has exactly one finish. The other three checks involved a stray collector number from outside the footer, a broken-up collector row and a name that extended beyond the usual title crop. Reading the collector text in place and checking marks across the two original exposures helped distinguish regular and date-stamped printings.
+
+The motion recording also showed the instruction to rest the card on a table during ordinary handheld capture. The camera now leaves the hold-still instruction in place for the first two seconds of settling. Specific warnings about dark, blurred or reflective lettering can appear sooner. A camera that opens on an unreadably dark first card can show the lighting instruction and offer the shutter before it has seen an empty table.
+
+| Linux replay, same ten presentations | Correct automatic names | Correct automatic editions | Correct complete copies | Wrong automatic counts |
+|---|---:|---:|---:|---:|
+| Recorded photos, previous → revised | 9 → 10 | 7 → 10 | 6 → 10 | 0 → 0 |
+| Darker, smaller copies of those photos, previous → revised | 10 → 10 | 6 → 7 | 4 → 6 | 0 → 0 |
+
+Names use the deck audit's automatic count decision. Editions and complete copies use the storage audit. Windows completed all ten original presentations both times. The second row uses the same exposures reduced to 634 pixels wide, scaled to 55% brightness, with deterministic noise (standard deviation 2.5 on an 8-bit scale) and JPEG quality 85. The scorer compared the first decision with the reference for that physical copy. These runs reuse saved images and bypass live handling, focus and shutter timing.
+
+In the dim replay, a dark edge inside the card could be mistaken for its bottom edge, cutting off the collector number. The scanner can now check a nearby four-sided outline under adjusted contrast and then read the original pixels. On another copy both original photos showed a centred dot beside the same set, number and language. A wider text read added an impossible spelling of that set code. The scanner now retains the two measured marks for the identified edition. A real competing code or finish still needs a check.
+
+Four copies still needed a person in this dim replay. One had the right edition and needed its finish. Two needed to distinguish regular and foil-only date-stamped editions. The fourth had conflicting collector numbers. For the first three, the next experiment is to retain a second view with a clearer finish mark and measure whether that identifies more copies without misclassifying genuine foils. The physical comparison still needs a budget phone in ordinary household lighting.
+
+Across four recordings of this same ten-card stack, automatic complete copies rose from 24/40 to 29/40 on Linux and from 35/40 to 36/40 on Windows. Both withheld the extra empty-table capture. One physical presentation lacked a shutter image and stays in the denominator. Neither engine accepted a wrong name, edition or finish on the stack. In the separate Windows test with two different physical editions of the same card deliberately paired, the revised and preceding scanners both withheld the edition on 375/420 pairs and accepted one side on 45/420. The household goal of fewer than 10 checks per 100 storage cards remains open.
+
+A separate Linux replay exposed a false automatic two-letter card name on a textured table. With no corroborating collector number, such a short read from the fixed guide now needs evidence from the physical title bar or matching artwork. The revised scanner withheld every deck name on 20 generated table textures, including the one the previous version accepted.
 
 ### December 10 qualification
 

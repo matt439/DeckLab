@@ -37,7 +37,11 @@ class ScanCameraGuidanceTests(unittest.TestCase):
             const session = {};
             const prompt = time => colScanMovementPrompt(session, state, false, false, time, card, corners).words;
             assert(!prompt(0).includes(action)); assert(!prompt(180).includes(action));
-            assert(prompt(700).includes(action));
+            if (state === 'steady') {
+              assert.match(prompt(700), /Hold still/);
+              assert.match(prompt(1800), /Hold still/);
+              assert(prompt(2100).includes(action), 'Offer physical support for persistent movement');
+            } else assert(prompt(700).includes(action));
           }
         """)
 
@@ -66,6 +70,31 @@ class ScanCameraGuidanceTests(unittest.TestCase):
           const shutter = ctx.live.element.querySelector('.col-scan-shutter');
           assert(!shutter.hidden && !shutter.disabled); shutter.click(); await flush();
           assert.equal(submissions, 1);
+        """)
+
+    def test_opening_on_an_unreadably_dark_view_offers_help_and_recovers_as_light_returns(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          let submissions = 0;
+          apiWrite = async () => { submissions++; return ELVES; };
+          // A low-light sensor sees only noise, with no rim to distinguish
+          // the first card from the mat. Leave the camera in automatic mode.
+          const dim = mat.map((_, i) => 5 + i % 9);
+          image = dim;
+          videos[0].videoWidth = 640; videos[0].videoHeight = 480;
+          clickText(ctx.sheet.body, 'Start live camera'); await flush();
+          const status = ctx.live.element.querySelector('.col-scan-live-status');
+          const shutter = ctx.live.element.querySelector('.col-scan-shutter');
+          await frames(dim, 3);
+          assert(!status.textContent.includes('from the side'), 'Give the camera time to expose');
+          // The low-light stream only delivers a fresh exposure every second tick.
+          for (let i = 0; i < 13; i++) { await frames(dim, 1); await frames(dim, 1, false); }
+          assert.match(status.textContent, /from the side/);
+          assert(!shutter.hidden && !shutter.disabled, 'Manual capture is available with no visit to Settings');
+          assert.equal(submissions, 0);
+          await frames(card, 18);
+          assert.equal(submissions, 1, 'Improved light is sufficient to resume auto-capture');
+          assert(!status.textContent.includes('from the side'));
         """)
 
     def test_whole_card_inline_retry_shows_quality_and_crops_the_current_frame(self):

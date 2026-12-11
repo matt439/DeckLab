@@ -174,6 +174,30 @@ class FooterEvidenceTests(unittest.TestCase):
                 result = footer.evidence(b"photo", [{"set": "tst"}], CORNERS, registry={}, include_marks=True)
                 self.assertEqual(result, {"set": "tst", "number": "227", "language": "en", **expected})
 
+    def test_joined_ocr_rows_can_bind_a_pixel_dot_to_an_aligned_fraction_and_rarity(self):
+        language = ("TST:EN", 78, 120, 190, 31)
+        fraction = ("227/300", 77, 70, 181, 35)
+        rarity = ("C", 280, 73, 22, 29)
+        for row, matches in (([fraction, rarity], True), ([fraction], False),
+                             ([fraction, ("C", 280, 25, 22, 29)], False),
+                             ([("227/300", 117, 70, 140, 35), rarity], False),
+                             ([fraction, fraction, rarity], False)):
+            def ocr(_, positions):
+                positions.extend([*row, language])
+                return ["artwork 227/300 noise C", "TST:EN Artist"]
+
+            with self.subTest(row=row), patch.object(footer, "_lines", side_effect=ocr), \
+                    patch.object(footer, "_write_panel", return_value=True), patch.object(footer, "_centered_dot", return_value=True):
+                fields = footer.evidence(b"photo", [{"set": "tst"}], CORNERS, registry={}, include_marks=True,
+                                         first_pass_only=True)
+                self.assertEqual(fields.get("number"), "227" if matches else None)
+                self.assertEqual(bool(fields.get("finish_mark_near_number")), matches)
+                self.assertFalse(fields.get("finish_confirmed"))
+
+    def test_literal_fraction_retains_letter_suffixes_next_to_a_pixel_dot(self):
+        words = [("007D/300", 77, 70, 181, 35), ("C", 280, 73, 22, 29), ("TST:EN", 78, 120, 190, 31)]
+        self.assertEqual(footer._fraction_above_language(words, "TST", "en"), "7d")
+
     def test_dot_survives_a_corrected_code_but_cannot_erase_a_literal_star(self):
         positions = [("FON", 40, 70, 76, 28), ("EN", 140, 70, 53, 28)]
         for original, corrected, conflict in (("+", "-", False), ("*", "-", False),
@@ -318,6 +342,20 @@ class FooterEvidenceTests(unittest.TestCase):
                 px, py = point(*uv)
                 self.assertAlmostEqual(x, px / image.width, delta=.022)
                 self.assertAlmostEqual(y, py / image.height, delta=.022)
+
+    def test_dim_rules_box_edge_leaves_the_collector_line_inside_the_card(self):
+        from PIL import Image, ImageDraw
+
+        with Image.new("L", (300, 390), 45) as image:
+            draw = ImageDraw.Draw(image)
+            draw.rectangle((43, 44, 237, 332), fill=15)   # Printed card rim.
+            draw.rectangle((50, 52, 230, 315), fill=120)
+            draw.rectangle((50, 301, 230, 305), fill=69)  # False horizontal edge.
+            draw.rectangle((68, 307, 110, 315), fill=39)  # Partly obscured true edge.
+            corners = scan_frame.printed_corners(image)
+            self.assertIsNotNone(corners)
+            for _, y in corners[2:]:
+                self.assertAlmostEqual(y * image.height, 332, delta=5)
 
     def test_tesseract_rereads_only_the_located_title_as_a_single_line(self):
         from PIL import Image

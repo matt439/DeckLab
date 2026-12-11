@@ -23,6 +23,52 @@ class CapturePrintingTests(unittest.TestCase):
         return dict(read=read, proposals=[scan._proposal(p, self.name, "name", read) for p in self.paper.values()],
                     message="Check the printing.")
 
+    def test_short_rarity_fragment_on_other_frame_needs_an_adjacent_set_line(self):
+        self.paper["dsc", "4"] = dict(self.paper["dsc", "253"], collector_number="4")
+        winner = self.initial(["DSC"], ["253"])
+        winner["proposals"][0]["how"] = "name and number"
+        first = ([self.name, "R 0253", "DSC EN"], winner)
+        with patch.object(scan.cards, "printing", side_effect=lambda *key: self.paper.get(key)):
+            for tail, disputed in ((["U4"], False), (["U4."], False), (["U4", "DSC EN"], True), (["R 4"], True)):
+                lines = [self.name, *tail]
+                read = scan.read_lines(lines)
+                second = (lines, self.initial(read["sets"], read["numbers"]))
+                for pair in ((first, second), (second, first)):
+                    with self.subTest(tail=tail, primary=pair[0][0]):
+                        _, result = scan_burst.choose(*pair)
+                        self.assertIs(bool(result.get("frame_conflict")), disputed)
+
+    def test_two_measured_panel_dots_after_a_wider_set_code_misread(self):
+        dot = {"set": "dsc", "number": "253", "language": "en", "nonfoil": True,
+               "finish_mark_near_number": True, "pixel_dot": True}
+        frames = ((b"first", "jpg"), (b"second", "jpg"))
+
+        def replay(*, spelling="OSC", raw=None, measured=None, has_set=None, reverse=False):
+            uncertain = self.initial([spelling])
+            uncertain["read"].update(raw or {})
+            reads = ((["title"], uncertain), (["title"], self.initial()))
+            panels = (dict(dot, **(measured or {})), dot)
+            with patch.object(collection_scan, "_recognize", side_effect=reads[::-1] if reverse else reads), \
+                    patch.object(capture, "_panel_evidence", side_effect=panels[::-1] if reverse else panels), \
+                    patch.object(collection_scan, "_unmarked_review", return_value={}), \
+                    patch.object(scan.cards, "has_set", side_effect=has_set or (lambda c: c.lower() == "dsc")), \
+                    patch.object(scan.cards, "printing", side_effect=lambda *key: self.paper.get(key)):
+                result = collection_scan.recognize_capture(*frames)
+            self.assertNotIn("nonfoil_panel", result)
+            return result["read"].get("finish_confirmed", False)
+
+        for reverse in (True, False):
+            self.assertTrue(replay(reverse=reverse))
+        for change in ({"has_set": lambda c: True}, {"has_set": OSError("index unavailable")}, {"spelling": "ABC"},
+                       {"measured": {"pixel_dot": False}},
+                       {"measured": {"finish_mark_near_number": False}}, {"raw": {"language": "fr"}},
+                       {"raw": {"foil": True}}, {"raw": {"foil_conflict": True}}, {"raw": {"numbers": ["251"]}}):
+            with self.subTest(change=change):
+                self.assertFalse(replay(**change))
+        self.paper["pdsc", "253s"] = dict(self.paper["dsc", "253"], set="pdsc", collector_number="253s",
+                                           datestamped_prerelease=True, finishes=["foil"])
+        self.assertFalse(replay())
+
     def test_normal_scan_uses_a_straightened_footer_before_review(self):
         initial = self.initial(numbers=["253"])
         self.ocr.return_value = {"set": "dsc", "language": "en", "foil": True}
@@ -198,6 +244,30 @@ class CapturePrintingTests(unittest.TestCase):
             result = capture.check_stamped_finish(capture.check_reprints(answer))
         self.assertEqual([p["collector_number"] for p in result["proposals"]], ["253", "253s", "253p"])
         self.assertIn("stamp", result["stamp_check"])
+
+    def test_missing_finish_on_stamped_pair_rechecks_only_matching_pictured_card(self):
+        base = self.paper["dsc", "253"]
+        promo = self.paper["pdsc", "253s"] = dict(base, set="pdsc", collector_number="253s",
+                                                  datestamped_prerelease=True, finishes=["foil"])
+        start = self.initial(["DSC"], ["253"])
+        start["read"]["language"] = "en"
+        start["proposals"] = [scan._proposal(p, self.name, "name and number", start["read"]) for p in (base, promo)]
+        observed = {"set": "dsc", "number": "253", "language": "en"}
+        outline = [[.1, .1], [.9, .1], [.9, .9], [.1, .9]]
+        for confidence, title, panel, reread in (
+                ("strong", self.name, dict(observed, nonfoil=True, finish_mark_near_number=True), True),
+                ("strong", self.name, dict(observed, number="130", nonfoil=True), True),
+                ("review", self.name, {}, False), ("strong", "Some other card", {}, False)):
+            detection = {"confidence": confidence, "candidates": [{"name": title}], "corners": outline}
+            with self.subTest(detection=detection, panel=panel), patch.object(capture.scan_visual, "identify", return_value=detection), \
+                    patch.object(capture.scan_visual, "card_name", side_effect=lambda hit: hit["name"]):
+                self.ocr.reset_mock()
+                self.ocr.side_effect = [observed, panel]
+                answer = capture.refine(b"photo", start)
+                self.assertEqual(self.ocr.call_count, 2 if reread else 1)
+                self.assertEqual(bool(answer["read"].get("nonfoil")), reread and panel.get("number") == "253")
+                self.assertEqual(bool(answer.get("collector_conflict")), reread and panel.get("number") != "253")
+                self.assertFalse(answer["read"].get("finish_confirmed"))
 
     def test_dot_does_not_exclude_foil_promo_pack_or_a_suffixed_printing_with_no_prerelease_metadata(self):
         base = self.paper["dsc", "253"]

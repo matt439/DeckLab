@@ -431,6 +431,17 @@ function colScanDisputed(answer) {
   return answer.frame_conflict || answer.name_conflict;
 }
 
+/** Stamped alternatives can leave the edition open after the art and footer identified the name. */
+function colScanStampedName(answer) {
+  if (!answer.stamp_check || colScanDisputed(answer) || answer.collector_conflict) return "";
+  const printings = answer.proposals || [];
+  const name = printings[0]?.canonical_name || printings[0]?.name;
+  return name && printings.filter(colScanStrong).length > 1 &&
+    printings.every(p => (p.canonical_name || p.name) === name) &&
+    (!answer.read?.name || answer.read.name === name) &&
+    (answer.visual?.names || []).every(n => n === name) ? name : "";
+}
+
 /** One answer: the one printing read with its name is added (the others offered instead); else the choices to
  * pick from (reprints sharing the number read are all "name and number", so none of them is certain). */
 function colScanAssess(ctx, answer, stackFinish) {
@@ -462,7 +473,8 @@ function colScanAssess(ctx, answer, stackFinish) {
   if (colScanDisputed(answer)) sure = false;
   const needsFinish = sure && !textChoices[0]?.finish && (ctx.audit?.mode === "section" ||
     (!ctx.audit && Array.isArray(textChoices[0]?.finishes)));
-  const fromArt = sure ? [] : visualNames.filter(name => !(answer.read?.name_exact && name === answer.read.name))
+  const knownName = (answer.read?.name_exact && answer.read.name) || colScanStampedName(answer);
+  const fromArt = sure ? [] : visualNames.filter(name => name !== knownName)
     .map(name => ({name, how: "illustration"}));
   const textFirst = answer.read?.name_exact || printings.some(colScanStrong);
   const otherChoices = ctx.nameOnly ? textChoices.filter(p => !fromArt.some(v => v.name === p.name)) : textChoices;
@@ -621,11 +633,13 @@ function colScanCameraPrintings(ctx, entry, name, catalogue = null, savePrinting
   function showFinishes(p, button) {
     pendingPrinting = p;
     const focus = finishes.hidden || finishes.contains(document.activeElement);
-    const waiting = loadingCatalogue && (p.recordedFinishesOnly || !p.finishes.length);
+    const missingCatalogue = p.recordedFinishesOnly || !p.finishes.length;
+    const waiting = loadingCatalogue && missingCatalogue;
     browse.hidden = true;
     const heading = waiting ? "Checking available finishes…" : p.finishes.length ? "Choose finish" : "Finishes unavailable";
     clear(finishes).append(el("strong", {text: colScanEditionLabel(p) + " · " + heading, role: "status"}),
-      el("div", {class: "actions"}, p.finishes.map(finish => el("button", {type: "button", class: "btn", disabled: waiting, text: COL_FINISH_WORDS[finish],
+      el("div", {class: "actions"}, p.finishes.map(finish => el("button", {type: "button", class: "btn", disabled: waiting,
+        text: (p.recordedFinishesOnly ? "Confirm recorded finish · " : "") + COL_FINISH_WORDS[finish],
         onclick: event => {
           if (!waiting && current() && colScanControlHere(ctx, event.currentTarget))
             save({...p, finish, explicitFinish: true}, event.currentTarget);
@@ -633,18 +647,18 @@ function colScanCameraPrintings(ctx, entry, name, catalogue = null, savePrinting
       el("button", {type: "button", class: "btn btn-quiet", text: "Change printing", onclick: event => {
         if (current() && colScanControlHere(ctx, event.currentTarget)) showBrowse(button);
       }}));
-    if (!waiting && !p.finishes.length)
+    if (!waiting && missingCatalogue)
       finishes.append(el("button", {type: "button", class: "btn btn-quiet", text: "Retry finish lookup",
         onclick: event => { if (current() && colScanControlHere(ctx, event.currentTarget)) load(); }}));
     finishes.hidden = false;
     if (focus) finishes.querySelector("button:not(:disabled)")?.focus({preventScroll: true});
   }
 
-  function choose(p, button) {
-    if (!p || !current() || !colScanControlHere(ctx, button)) return;
+  function choose(p, button, control) {
+    if (!p || !current()) return;
     const finish = !p.recordedFinishesOnly && colScanFinishForChoice({...entry.footer, ...entry}, p,
       ctx.audit ? entry.stackFinish : ctx.defaults?.finish);
-    if (finish) save({...p, finish, explicitFinish: true}, button);
+    if (finish && colScanControlHere(ctx, control)) save({...p, finish, explicitFinish: true}, control);
     else showFinishes(p, button);
   }
 
@@ -666,7 +680,10 @@ function colScanCameraPrintings(ctx, entry, name, catalogue = null, savePrinting
         recordedFinishesOnly: !catalogued,
         img_small: row.img_small || existing?.printing.img_small};
       const button = existing?.button || el("button", {type: "button", class: "btn col-scan-printing-tile",
-        onclick: event => choose(tiles.get(key)?.printing, event.currentTarget)});
+        onclick: event => {
+          const tile = event.currentTarget;
+          if (colScanControlHere(ctx, tile)) choose(tiles.get(key)?.printing, tile, tile);
+        }});
       const label = colScanEditionLabel(p);
       button.setAttribute("aria-label", "Choose " + label);
       // Keep the original button in place as its picture and catalogue metadata arrive.
@@ -710,8 +727,10 @@ function colScanCameraPrintings(ctx, entry, name, catalogue = null, savePrinting
         const selected = tiles.get(editionKey(pendingPrinting));
         if (!selected) showBrowse();
         else if (pendingPrinting.recordedFinishesOnly || !pendingPrinting.finishes.length ||
-            pendingPrinting.finishes.join() !== selected.printing.finishes.join())
-          showFinishes(selected.printing, selected.button);
+            pendingPrinting.finishes.join() !== selected.printing.finishes.join()) {
+          if (ctx.typed.hidden) choose(selected.printing, selected.button, finishes);
+          else showFinishes(selected.printing, selected.button);
+        }
       }
     }
   }

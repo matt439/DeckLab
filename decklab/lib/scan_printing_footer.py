@@ -1,4 +1,5 @@
 """Read collector text on a straightened card for on-demand printing suggestions."""
+import re
 from bisect import bisect_left
 from io import BytesIO
 from itertools import accumulate, groupby
@@ -112,6 +113,26 @@ def _language_box(positions, code, language):
     if not (0 <= left <= 250 and 18 <= height <= 60 and 3 * height <= right - left <= 9 * height):
         return None
     return boxes[0]
+
+
+def _fraction_above_language(positions, code, language):
+    """Read an older number/total and rarity directly above the set/language pair."""
+    box = _language_box(positions, code, language)
+    if not box:
+        return None
+    left, top, _, bottom = box
+    height = bottom - top
+    numbers = []
+    for word, x, y, w, h in positions:
+        fraction = re.fullmatch(r"(\d{1,4})([a-z]?)/\d{3,4}", word, re.I)
+        if (not fraction or abs(x - left) > .55 * height or not .65 * height <= h <= 1.5 * height
+                or not 0 <= top - (y + h) <= height):
+            continue
+        if any(r.upper() in scan._RARITY_MARKS and 0 <= rx - (x + w) <= 1.5 * h
+               and abs(ry - y) <= .35 * h and .65 * h <= rh <= 1.35 * h
+               for r, rx, ry, _, rh in positions):
+            numbers.append((fraction[1].lstrip("0") or "0") + fraction[2].lower())
+    return numbers[0] if len(numbers) == 1 else None
 
 
 def _centered_dot(path, positions, code, language):
@@ -258,6 +279,10 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                     # A dot needs a collector number alongside it and corroboration
                     # on another physical frame to establish a finish automatically.
                     first.update(nonfoil=True, pixel_dot=True)
+                    if first_pass_only and "number" not in first and (
+                            number := _fraction_above_language(positions, code, first["language"])):
+                        first["number"] = number
+                        adjacent = True
                     if adjacent:
                         first["finish_mark_near_number"] = True
             if first_pass_only or (code in codes and "number" in first):

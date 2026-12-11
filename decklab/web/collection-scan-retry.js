@@ -77,7 +77,7 @@ function colScanUndoCapture(ctx, capture) {
 function colScanFooterEvidence(answer, knownName) {
   const read = answer.read;
   const verified = deckScanPrintingSuggestion(read, answer.proposals || []);
-  const name = knownName || verified?.name || (read?.name_exact && read.name);
+  const name = knownName || verified?.name || (read?.name_exact && read.name) || colScanStampedName(answer);
   if (!name) return null;
   const evidence = {name};
   if (read?.numbers?.length === 1) evidence.number = read.numbers[0];
@@ -364,34 +364,39 @@ function colScanCameraFinish(ctx, entry) {
   const select = colScanSelect(ctx, false, entry.proposals, entry, entry.source);
   const group = el("div", {class: "actions col-scan-finish-options", role: "group", "aria-label": "Finish of this copy"});
   const supported = row => (row?.finishes || []).filter(f => Object.hasOwn(COL_FINISH_WORDS, f));
-  function show(finishes) {
+  function show(finishes, recorded = false) {
     clear(group);
     for (const finish of new Set(finishes)) {
-      group.append(el("button", {type: "button", class: "btn col-scan-pick", text: COL_FINISH_WORDS[finish],
-        onclick: event => select({...printing, finishes, finish, explicitFinish: true}, event.currentTarget)}));
+      const text = (recorded ? "Confirm recorded finish · " : "") + COL_FINISH_WORDS[finish];
+      group.append(el("button", {type: "button", class: "btn col-scan-pick", text,
+        onclick: event => select({...printing, finishes, finish, recordedFinishesOnly: recorded, explicitFinish: true}, event.currentTarget)}));
     }
+  }
+  function unavailable() {
+    show(supported(printing), printing.recordedFinishesOnly);
+    group.append(el("span", {role: "status", text: "The catalogue finishes for this printing are unavailable."}),
+      el("button", {type: "button", class: "btn", text: "Retry finish lookup", onclick: event => {
+        if (colScanControlHere(ctx, event.currentTarget)) load();
+      }}));
   }
   async function load() {
     const current = () => ctx.cameraReview?.entry === entry && colScanVisible(ctx) && ctx.result.contains(group);
     clear(group).append(el("span", {role: "status", text: "Looking up finishes for this printing…"}));
     try {
-      const name = printing.canonical_name || printing.name;
-      const answer = await api("/api/printings?name=" + encodeURIComponent(name), {wakeHop: false});
+      const finishes = await colScanLookupFinishes(printing);
       if (!current()) return;
-      const finishes = supported(answer.name === name && answer.printings?.find(p =>
-        p.set === printing.set && p.collector_number === printing.collector_number));
       if (!finishes.length) throw Error();
-      show(finishes);
+      const choice = colScanFinishForChoice(entry, {...printing, finishes}, ctx.audit ? entry.stackFinish : ctx.defaults?.finish);
+      if (choice && ctx.typed.hidden)
+        select({...printing, finishes, finish: choice, recordedFinishesOnly: false, explicitFinish: true}, group);
+      if (current()) show(finishes);
     } catch (_) {
-      if (current()) clear(group).append(el("span", {role: "status", text: "The finishes for this printing are unavailable."}),
-        el("button", {type: "button", class: "btn", text: "Retry finish lookup", onclick: event => {
-          if (colScanControlHere(ctx, event.currentTarget)) load();
-        }}));
+      if (current()) unavailable();
     }
   }
   const finishes = supported(printing);
-  if (finishes.length) show(finishes);
-  else load();
+  if (finishes.length && !printing.recordedFinishesOnly) show(finishes);
+  else unavailable();
   return group;
 }
 
@@ -792,6 +797,11 @@ async function retryAuditPhoto(ctx, entry, footerOnly, review = null, guided = f
     if (answer?.ok !== true || answer.space !== ctx.space || !Array.isArray(answer.proposals) ||
         answer.proposals.some(p => !p?.name || !p.set || !p.collector_number)) throw Error("The retry could not be confirmed.");
     if (tiltField && answer.unread) throw Error(answer.message || "The new photo could not be read.");
+    // A deck retry can be identifying an unresolved name or explicitly checking a counted copy's printing.
+    if (!ctx.nameOnly || entry.card) {
+      answer = await colScanCompleteFinishes(answer, request.controller.signal);
+      if (!reading()) return;
+    }
     if (footerOnly) {
       const frame = ctx.reviewPhotos?.get(entry);
       const comparison = frame?.name === entry.footer.name ? frame.answer : null;

@@ -633,6 +633,27 @@ class AuditCaptureTests(unittest.TestCase):
           }
         """)
 
+    def test_shared_art_and_footer_go_directly_to_the_stamp_choice(self):
+        self.run_js("""
+          const name = 'Llanowar Elves', stamp = 'Check the artwork for a prerelease date stamp.';
+          const base = proposal(name,'fdn','227','art and number',{finishes:['nonfoil','foil']});
+          const promo = proposal(name,'pfdn','227s','art and number',{finishes:['foil']});
+          const answer = {ok:true,space:'home',read:{sets:['FDN'],numbers:['227']},
+            visual:{confidence:'strong',names:[name]},proposals:[base,promo],stamp_check:stamp};
+          const ctx = openAuditScan({...target,mode:'section',scan:{available:true}});
+          apiWrite = async () => answer;
+          await start(ctx); await frames(card,12);
+          same(ctx.pending, []);
+          assert(ctx.feedback.outcome.textContent.includes(stamp));
+          assert.equal(ctx.unsure[0].footer.name, name);
+          assert(!ctx.unsure[0].proposals.some(p => p.how === 'illustration'));
+          assert(ctx.cameraReview.panel.textContent.includes(stamp));
+          assert(ctx.typed.hidden);
+          for (const change of [{name_conflict:true},{frame_conflict:true},{collector_conflict:true},
+              {proposals:[base,{...promo,canonical_name:'Elvish Mystic',name:'Elvish Mystic'}]}])
+            assert.equal(colScanStampedName({...answer,...change}), '');
+        """)
+
     def test_partial_footer_and_confirmed_reference_settle_the_printing_across_scan_modes(self):
         self.run_js("""
           const name = 'Llanowar Elves', how = 'collector detail and reference';

@@ -35,6 +35,35 @@ class ObservedFinishTests(unittest.TestCase):
                   assert(!ctx.unsure.length && !ctx.cameraReview && ctx.live.active);
                 """)
 
+    def test_single_catalogue_finish_counts_despite_glyph_noise_only_for_the_identified_edition(self):
+        self.run_js("""
+          const single = {...p,finishes:['nonfoil']};
+          const noisy = {...answer({foil_conflict:true}),proposals:[single]};
+          for (const mode of ['add','section','deck']) {
+            navigator.mediaDevices.getUserMedia = async () => trackFixture().stream;
+            const ctx = mode === 'add' ? openScanSheet(draw()) : openAuditScan({...target,mode});
+            apiWrite = async () => noisy;
+            await start(ctx); await frames(card,12);
+            same(ctx.pending.map(c=>[c.name,c.quantity]),[[name,1]]);
+            const printing = mode === 'deck' ? ctx.pending[0].printingSuggestions[0] : ctx.pending[0];
+            assert.equal(printing.finish,'nonfoil');
+            assert(!ctx.unsure.length && !ctx.cameraReview);
+            if (mode === 'section') assert.equal(ctx.firstLiveChecks.get('Live card 1'),false);
+            ctx.sheet.close();
+          }
+          const ctx = openAuditScan({...target,mode:'section'});
+          for (const [fields,finish] of [[{foil:true},'nonfoil'],[{nonfoil:true},'foil'],
+            [{foil:true,nonfoil:true},'etched']]) {
+            assert.equal(drawScanResult(ctx,{...answer(fields),proposals:[{...p,finishes:[finish]}]}),'added');
+            assert.equal(ctx.last.finish,finish);
+          }
+          for (const dispute of [{frame_conflict:true},{name_conflict:true},
+            {proposals:[single,{...single,set:'other'}]}]) {
+            assert.equal(drawScanResult(ctx,{...noisy,...dispute}),'review');
+          }
+          same(ctx.pending.map(c=>c.quantity),[1,1,1]);
+        """)
+
     def test_verified_marks_require_an_identified_edition_and_compatible_stack(self):
         self.run_js("""
           const ctx = openAuditScan({...target,mode:'section',rows:[{...p,finish:'nonfoil'}]});
@@ -84,6 +113,82 @@ class ObservedFinishTests(unittest.TestCase):
                   button(panel,'Foil').click(); await flush();
                   same(ctx.pending.map(row => [row.set,row.collector_number,row.finish,row.quantity]),[['fdn','227','foil',1]]);
                 """)
+
+    def test_first_pass_looks_up_a_missing_singleton_before_interrupting_the_camera(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target,mode:'section'});
+          let lookups = 0;
+          apiWrite = async () => ({...answer({foil_conflict:true}),proposals:[{...p,finishes:[]}]});
+          api = async () => { lookups++; return {name,printings:[{...p,finishes:['etched']}]}; };
+          await start(ctx); await frames(card,12);
+          same(ctx.pending.map(c=>[c.set,c.finish,c.quantity]),[['fdn','etched',1]]);
+          assert.equal(lookups,1); assert(!ctx.cameraReview && !ctx.unsure.length && ctx.live.active);
+          assert.equal(ctx.firstLiveChecks.get('Live card 1'),false);
+        """)
+
+    def test_one_recorded_finish_needs_catalogue_support_before_counting_automatically(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target,mode:'section',rows:[{...p,finish:'nonfoil'}]});
+          let lookups = 0;
+          api = async () => ({name,printings:++lookups === 1 ? [] : [{...p,finishes:['foil']}]});
+          apiWrite = async () => ({...answer({foil_conflict:true}),proposals:[{...p,finishes:[]}]});
+          await start(ctx); await frames(card,12);
+          assert.equal(lookups,1);
+          assert.deepEqual(ctx.pending,[]);
+          const panel = ctx.cameraReview.panel;
+          assert(button(panel,'Confirm recorded finish · Non-foil'));
+          clickText(panel,'Retry finish lookup'); await flush();
+          same(ctx.pending.map(c=>[c.set,c.finish,c.quantity]),[['fdn','foil',1]]);
+          assert(!ctx.cameraReview && !ctx.unsure.length && ctx.live.active);
+        """)
+
+    def test_deck_name_counts_without_waiting_for_missing_finish_metadata(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target,mode:'deck'});
+          let lookups = 0;
+          api = () => { lookups++; return new Promise(() => {}); };
+          apiWrite = async () => ({...answer({}),proposals:[{...p,finishes:[]}]});
+          await start(ctx); await frames(card,12);
+          same(ctx.pending.map(c=>[c.name,c.quantity]),[[name,1]]);
+          same(ctx.pending[0].printingSuggestions,[{set:'fdn',collector_number:'227',finish:'',quantity:1}]);
+          assert.equal(lookups,0); assert(!ctx.cameraReview && !ctx.unsure.length && ctx.live.active);
+        """)
+
+    def test_finish_lookup_does_not_count_after_the_collector_starts_correcting_the_name(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target,mode:'section'});
+          let reply;
+          api = async () => ({name,printings:[]});
+          apiWrite = async () => ({...answer({}),proposals:[{...p,finishes:[]}]});
+          await start(ctx); await frames(card,12);
+          const panel = ctx.cameraReview.panel, more = panel.querySelector('.col-scan-more-actions');
+          api = () => new Promise(resolve => { reply=resolve; });
+          clickText(panel,'Retry finish lookup');
+          more.open = true;
+          clickText(panel,'Change card name');
+          ctx.name.value = 'Elvish Mystic';
+          reply({name,printings:[{...p,finishes:['foil']}]}); await flush();
+          same(ctx.pending,[]); assert.equal(ctx.unsure.length,1);
+          assert.equal(ctx.name.value,'Elvish Mystic'); assert(!ctx.typed.hidden);
+          assert(button(panel,'Foil'));
+        """)
+
+    def test_deck_retry_only_looks_up_finishes_when_checking_an_already_counted_copy(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target,mode:'deck'});
+          let lookups = 0;
+          api = async () => { lookups++; return {name,printings:[{...p,finishes:['etched']}]}; };
+          apiWrite = async () => ({...answer({}),proposals:[{...p,finishes:[]}]});
+          colScanRetryPhoto = async () => 'jpeg';
+          drawScanResult(ctx,{proposals:[]},'Photo 1');
+          await retryAuditPhoto(ctx,ctx.unsure[0],false);
+          assert.equal(lookups,0); assert(!ctx.unsure.length);
+          const row = ctx.pending[0];
+          same([row.name,row.quantity,row.printingSuggestions[0].finish],[name,1,'']);
+          await retryAuditPhoto(ctx,ctx.retryCopies.get(row)[0],false);
+          assert.equal(lookups,1);
+          same([row.name,row.quantity,row.printingSuggestions[0].finish],[name,1,'etched']);
+        """)
 
     def test_missing_mark_on_retry_retains_dot_and_opposite_mark_requires_review(self):
         self.run_js("""
@@ -159,11 +264,7 @@ class ObservedFinishTests(unittest.TestCase):
           assert.equal(capture({foil:true},['nonfoil','foil','etched'],'etched'),'added');
           assert.equal(capture({foil:true},['nonfoil','etched'],''),'review');
           assert.equal(capture({foil:true,finish_confirmed:true},['nonfoil','etched'],''),'added');
-          assert.equal(capture({foil:true},['nonfoil'],'nonfoil'),'review');
-          assert.equal(capture({nonfoil:true},['foil'],'foil'),'review');
-          assert.equal(capture({foil_conflict:true},['nonfoil'],'nonfoil'),'review');
           assert.equal(capture({foil_conflict:true},['foil','nonfoil'],'foil'),'review');
-          assert.equal(capture({foil:true,nonfoil:true},['nonfoil'],'nonfoil'),'review');
           same(ctx.pending.map(c=>[c.finish,c.quantity]),[['etched',2]]);
           const disputed = ctx.unsure.find(e=>e.foil_conflict && e.stackFinish==='foil');
           colScanRetryPhoto = async () => 'jpeg';

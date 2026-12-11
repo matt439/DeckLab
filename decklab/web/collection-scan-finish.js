@@ -22,6 +22,10 @@ function colScanMarkedFinish(read) {
 }
 
 function colScanObservedFinish(read, finishes, stackFinish = "") {
+  if (!finishes?.length) return "";
+  // The catalogue settles the treatment of an identified single-finish edition.
+  // A noisy star or dot only matters when that edition actually offers a choice.
+  if (finishes.length === 1) return Object.hasOwn(COL_FINISH_WORDS, finishes[0]) ? finishes[0] : "";
   if (read?.foil_conflict || (read?.foil && read?.nonfoil)) return "";
   const marked = colScanMarkedFinish(read);
   // A star can indicate foil or etched. Even a weak mark can flag a
@@ -29,7 +33,7 @@ function colScanObservedFinish(read, finishes, stackFinish = "") {
   const compatible = marked === "foil" ? finishes.filter(f => f === "foil" || f === "etched") :
     marked === "nonfoil" ? finishes.filter(f => f === "nonfoil") : finishes;
   if (stackFinish && finishes.includes(stackFinish)) return compatible.includes(stackFinish) ? stackFinish : "";
-  if (compatible.length === 1 && (finishes.length === 1 || read?.finish_confirmed === true)) return compatible[0];
+  if (compatible.length === 1 && read?.finish_confirmed === true) return compatible[0];
   return "";
 }
 
@@ -48,6 +52,27 @@ function colScanFinishForChoice(read, printing, stackFinish) {
       edition?.set !== printing.set || edition?.collector_number !== printing.collector_number))
     read = {...read, finish_confirmed: false};
   return colScanObservedFinish(read, printing.finishes, stackFinish);
+}
+
+/** Only the catalogue row for this exact edition can fill missing scan metadata. */
+async function colScanLookupFinishes(printing, signal) {
+  const name = printing.canonical_name || printing.name;
+  const answer = await api("/api/printings?name=" + encodeURIComponent(name), {wakeHop: false, signal});
+  const row = answer.name === name && answer.printings?.find(p =>
+    p.set === printing.set && p.collector_number === printing.collector_number);
+  return [...new Set(row?.finishes || [])].filter(f => Object.hasOwn(COL_FINISH_WORDS, f));
+}
+
+/** Complete a known edition before counting or showing a finish question. */
+async function colScanCompleteFinishes(answer, signal) {
+  const exact = answer.proposals.filter(colScanStrong);
+  if (colScanDisputed(answer) || exact.length !== 1 || exact[0].finishes?.length !== 0) return answer;
+  const printing = exact[0];
+  try {
+    const finishes = await colScanLookupFinishes(printing, signal);
+    if (finishes.length) return {...answer, proposals: answer.proposals.map(p => p === printing ? {...p, finishes} : p)};
+  } catch (_) { /* The collector can retry the catalogue lookup from review. */ }
+  return answer;
 }
 
 /** Apply catalogue, observed and collector-supplied evidence to this copy. */

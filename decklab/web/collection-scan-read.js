@@ -90,6 +90,10 @@ async function colScanRead(ctx, capture, photoBytes, current, {singlePhoto = fal
         || (answer.selected_frame != null && !(answer.selected_frame === "primary" || (alternate && answer.selected_frame === "alternate")))) {
       throw new Error("The card could not be confirmed for this collection. Scan it again.");
     }
+    if (!ctx.nameOnly) {
+      answer = await colScanCompleteFinishes(answer, read.controller.signal);
+      if (!reading()) return "failed";
+    }
     recording()?.recognition(source, colScanDebugRecognition(answer));
     if (previous && answer.unread) throw Error(answer.message || "Photo recognition is unavailable.");
     if (previous && !colScanDisputed(answer)) answer = colScanMergeRetryMarks(ctx, previous, answer);

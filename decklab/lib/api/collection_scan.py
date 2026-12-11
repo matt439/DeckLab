@@ -203,7 +203,14 @@ def _illustration_choices(photo):
             break
     if names:
         scan_trace.event("artwork-decision", outcome="suggested", names=list(names), confidence=result["confidence"])
-        return {"names": names, "confidence": result["confidence"], "corners": result["corners"]}
+        choice = {"names": names, "confidence": result["confidence"], "corners": result["corners"]}
+        # Only compare the unambiguous front of a conventional card. Alternate
+        # faces can legitimately have a different illustration in the catalogue.
+        hit = result["candidates"][0]
+        if (result["confidence"] == "strong" and len(result["candidates"]) == 1 and
+                hit.get("layout") == "normal" and hit.get("face") == 0 and hit.get("illustration_id")):
+            choice["front_illustration_id"] = hit["illustration_id"]
+        return choice
     return None
 
 
@@ -225,11 +232,11 @@ def _check_art_title(photo, ext, lines, answer, visual):
     read = original["read"]
     rival_footer = any(p["how"] != "name" and p["canonical_name"] != name for p in original["proposals"])
 
-    def longer_than(shorter):
+    def longer_than(shorter, *, widen_left=False):
         if rival_footer or not visual.get("corners"):
             return None
         return _read_photo(photo, ext, lambda path: scan_focus.verified_longer_title(
-            path, OCR, visual["corners"], shorter, name))
+            path, OCR, visual["corners"], shorter, name, widen_left=widen_left))
 
     if disputed:
         # A partial but literal card name can itself be another real title. Only a
@@ -241,7 +248,8 @@ def _check_art_title(photo, ext, lines, answer, visual):
         if read["name"] == name:
             # The picture corroborates the literal word. Keep the existing printed-rim
             # search for edition evidence rather than changing its geometry.
-            return lines, dict(answer, read=dict(read, name_exact=True))
+            return lines, dict(answer, read=dict(read, name_exact=True),
+                               front_illustration_id=visual.get("front_illustration_id"))
         title = longer_than(read["name"])
         if not title:
             return lines, _title_conflict(answer, visual)
@@ -260,8 +268,18 @@ def _check_art_title(photo, ext, lines, answer, visual):
             return lines, answer
         located = scan.propose([title])
         if not located["read"]["name_exact"]:
-            return lines, answer
-        if located["read"]["name"] != name:
+            # The printed name can start to the left of the usual OCR crop.
+            # Only retry when the artwork and literal collector details agree.
+            # The wider crop must independently read the complete title.
+            literal = any(p["how"] == "number" and p["canonical_name"] == name and
+                          read["sets"] == [p["set"].upper()] and read["numbers"] == [p["collector_number"]]
+                          for p in original["proposals"])
+            if not literal or read.get("name_direct"):
+                return lines, answer
+            title = longer_than(title, widen_left=True)
+            if not title:
+                return lines, answer
+        elif located["read"]["name"] != name:
             longer = longer_than(located["read"]["name"])
             if not longer:
                 return cut_lines([title, *lines]), _title_conflict(located, visual)
@@ -329,6 +347,7 @@ def _read_frame(photo, ext, *, name="primary"):
         lines, answer = _recognize(photo, ext)
         if not answer.get("name_conflict"):
             answer = scan_capture_printing.check_reprints(scan_capture_printing.refine(photo, answer))
+            answer = scan_capture_printing.check_number_art(answer)
         scan_trace.read("frame-result", lines, answer)
         return lines, answer
 
@@ -451,7 +470,9 @@ def recognize_capture(primary, alternate=None, footer=None, *, denoise_collector
             # Every candidate describes the same photographed copy. A conflict
             # can clear its language after the original proposals were made.
             "proposals": [dict(p, language=read["language"]) for p in answer["proposals"]], **manual,
-            **{k: answer[k] for k in ("visual", "selected_frame", "frame_conflict", "name_conflict", "collector_conflict",
+            **({"visual": {k: v for k, v in answer["visual"].items() if k != "front_illustration_id"}}
+               if "visual" in answer else {}),
+            **{k: answer[k] for k in ("selected_frame", "frame_conflict", "name_conflict", "collector_conflict",
                                       "agreed_name", "stamp_check") if k in answer},
             "message": answer["message"], "unread": False}
 

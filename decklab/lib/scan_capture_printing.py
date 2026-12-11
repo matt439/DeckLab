@@ -153,8 +153,8 @@ def _panel_matches(evidence, paper, registry):
             any(scan_printing_review._matches_footer(key, evidence, registry) for key in paper))
 
 
-def _clipped_evidence(first, retry, paper, registry):
-    """Return the compatible panel evidence and whether its fields came from the clipped outline."""
+def _merge_panel_reads(first, retry, paper, registry):
+    """Return compatible panel evidence and whether its fields came from the new outline."""
     if retry.get("conflict"):
         return retry, False
     code, next_code = first.get("set"), retry.get("set")
@@ -163,9 +163,9 @@ def _clipped_evidence(first, retry, paper, registry):
                 not ((not _known_code(code, paper, registry) and next_code in scan._set_variants(code)) or
                      (not _known_code(next_code, paper, registry) and code in scan._set_variants(next_code))))):
         return {"conflict": True}, False
-    use_clipped = bool(_panel_matches(retry, paper, registry) or
-                       (not (first.get("set") or first.get("number")) and (next_code or retry.get("number"))))
-    winner = retry if use_clipped else first
+    use_retry = bool(_panel_matches(retry, paper, registry) or
+                     (not (first.get("set") or first.get("number")) and (next_code or retry.get("number"))))
+    winner = retry if use_retry else first
     language_conflict = (retry.get("language_conflict") or first.get("language_conflict") or
                          (first.get("language") and retry.get("language") and first["language"] != retry["language"]))
     marks = scan.merged_finish_marks(first, retry)
@@ -181,7 +181,7 @@ def _clipped_evidence(first, retry, paper, registry):
         winner = {**retry, **marks}
     if not language_conflict and not winner.get("language") and first.get("language"):
         winner = dict(winner, language=first["language"])
-    return winner, use_clipped
+    return winner, use_retry
 
 
 def refine(photo, answer):
@@ -245,12 +245,22 @@ def refine(photo, answer):
     if (not correction and not answer.get("visual") and not any(evidence.get(k) for k in
             ("conflict", "foil_conflict", "language_conflict")) and
             (not _panel_matches(evidence, paper, registry) or (finish_only and not has_marks))):
-        clipped = scan_focus.guide_corners(photo, allow_clipped=True)
-        if clipped and clipped != corners:
-            retry = _panel_evidence(photo, clipped, paper, registry, read, previous, finish_only)
-            evidence, use_clipped = _clipped_evidence(evidence, retry, paper, registry)
-            if use_clipped:
-                corners = clipped
+        new_outline = scan_focus.guide_corners(photo, allow_clipped=True)
+        if ((not new_outline or new_outline == corners) and finish_only and len(confirmed) > 1
+                and read["name_exact"] and read.get("language") and evidence.get("language") == read["language"]
+                and all(evidence.get(k) == v for k, v in previous.items())
+                and check_reprints(answer).get("stamp_source")):
+            # With a verified date-stamped sibling, this glyph can settle the
+            # printing as well as the finish. Try the pictured card's own outline.
+            detection = scan_visual.identify(photo)
+            if (detection and detection["confidence"] == "strong" and detection["candidates"]
+                    and scan_visual.card_name(detection["candidates"][0]) == name):
+                new_outline = detection["corners"]
+        if new_outline and new_outline != corners:
+            retry = _panel_evidence(photo, new_outline, paper, registry, read, previous, finish_only)
+            evidence, use_retry = _merge_panel_reads(evidence, retry, paper, registry)
+            if use_retry:
+                corners = new_outline
             if evidence.get("conflict"):
                 finish_only = False  # conflicting literal panels must reach printing review
     scan_trace.event("printing-panel", outcome="conflict" if evidence.get("conflict") else "read" if evidence else "empty",
@@ -268,6 +278,13 @@ def refine(photo, answer):
         if all(value in (previous[key], correction[key]) for key, value in panel.items()):
             return answer
         evidence = dict(evidence, conflict=True)
+    # Keep a measured dot with the two printed rows on this exposure. Another
+    # exposure can corroborate it even if wider OCR misread a set-code letter.
+    if (read["name_exact"] and evidence.get("pixel_dot") and evidence.get("finish_mark_near_number")
+            and evidence.get("nonfoil") and len(panel) == 2 and evidence.get("language")
+            and read["language"] in ("", evidence["language"]) and not evidence.get("conflict")
+            and not any(r.get(k) for r in (read, evidence) for k in ("foil", "foil_conflict", "language_conflict"))):
+        answer = dict(answer, nonfoil_panel=(name, panel["set"], panel["number"], evidence["language"]))
     # Tesseract often renders the centered dot as an ASCII asterisk. Once the
     # same frame's pixels resolve it, retain conflicts with actual star glyphs.
     mark_read = read
@@ -337,6 +354,40 @@ def refine(photo, answer):
     # An additional observation can rule out an earlier number-only choice.
     message = f"Check the printing of {name} against the collector details." if fields != previous else answer["message"]
     return _pending(answer, updated, paper, require_choice=fields != previous, message=message)
+
+
+def contradicted_number(answer, observation):
+    """Return the weak edition that disagrees with a known illustration of that name."""
+    visual = observation.get("visual", {})
+    art = observation.get("front_illustration_id") or visual.get("front_illustration_id")
+    read = answer["read"]
+    if not art or read["sets"] or len(read["numbers"]) != 1 or not read["name_exact"]:
+        return None
+    other_name = observation["read"]["name"]
+    if other_name not in (None, read["name"]) or (not other_name and visual.get("names") != [read["name"]]):
+        return None
+    numbered = [p for p in answer["proposals"] if p["how"] == "name and number"]
+    if len(numbered) != 1:
+        return None
+    p, = numbered
+    key = p["set"], p["collector_number"]
+    printing = cards.printing(*key) or {}
+    other_art = printing.get("illustration_id")
+    if not other_art or other_art == art or any(printing.get(k) for k in ("illustration_id_back", "illustration_id_front_alt")):
+        return None
+    return key
+
+
+def check_number_art(answer):
+    """A strong, different illustration can veto a number-only edition of the same card."""
+    key = contradicted_number(answer, answer)
+    if not key:
+        return answer
+    read = answer["read"]
+    scan_trace.event("printing-artwork", outcome="number-only-edition-conflicts", set=key[0], number=key[1])
+    return dict(answer, read=dict(read, numbers=[]), proposals=[dict(row, how="name") for row in answer["proposals"]],
+                collector_conflict=True, rejected_edition=key,
+                message=f"The artwork disagrees with the printing suggested by the number. Check this copy of {read['name']}.")
 
 
 def check_reprints(answer):
