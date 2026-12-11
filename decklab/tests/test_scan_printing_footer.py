@@ -417,3 +417,104 @@ class FooterEvidenceTests(unittest.TestCase):
                 patch.object(footer, "_optional_collector_lines", return_value=["R 0253", "DSC • EN"]):
             self.assertEqual(footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True),
                              {"conflict": True})
+
+    def test_tilted_split_stroke_centered_dot_and_dropped_separator_anchor(self):
+        import math
+        from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "panel.png"
+            font = ImageFont.load_default(size=39)
+            for scenario in ("tilt+3", "tilt-3", "split-stroke"):
+                for mark in ("dot", "faint dot", "star", "blurred star", "ring", "minus"):
+                    image = Image.new("L", (320, 180), "white")
+                    draw = ImageDraw.Draw(image)
+                    for x, ch in zip((40, 68, 96, 142, 170), "TSTEN"):
+                        draw.text((x, 70), ch, font=font, fill=25, anchor="lt")
+                    if scenario == "split-stroke":
+                        # Faint bridge inside 'E'/'N' breaks into extra x-runs at strict dark threshold.
+                        draw.rectangle((146, 70, 148, 102), fill=165)
+                    if mark in ("dot", "faint dot", "ring"):
+                        draw.ellipse((124, 79, 134, 89), outline=25, fill=None if mark == "ring" else 25)
+                    elif mark == "minus":
+                        draw.rectangle((124, 83, 134, 85), fill=25)
+                    elif "star" in mark:
+                        points = [(129 + r * math.sin(i * math.pi / 5), 84 - r * math.cos(i * math.pi / 5))
+                                  for i, r in enumerate([13, 5] * 5)]
+                        draw.polygon(points, fill=25)
+                        if mark == "blurred star":
+                            image = image.filter(ImageFilter.GaussianBlur(2))
+                    if mark == "faint dot":
+                        image = image.point(lambda value: 115 + value * .5)
+                    if scenario.startswith("tilt"):
+                        angle = 3 if scenario == "tilt+3" else -3
+                        image = image.rotate(angle, resample=Image.Resampling.BICUBIC, fillcolor=255)
+                        positions = [("TST", 38, 63, 80, 38), ("EN", 140, 68, 58, 38)]
+                    else:
+                        positions = [("TST", 40, 70, 76, 28), ("EN", 142, 70, 56, 28)]
+                    image.save(path)
+                    with self.subTest(scenario=scenario, mark=mark):
+                        self.assertEqual(footer._centered_dot(path, positions, "TST", "en"),
+                                         mark in ("dot", "faint dot"))
+
+    def test_language_box_anchors_garbled_and_dropped_separators(self):
+        for word, target in (("CMMEEN", "CMM"), ("SPM*EN", "SPM"), ("GPMEN", "SPM")):
+            with self.subTest(word=word, target=target):
+                positions = [(word, 40, 70, 150, 28)]
+                self.assertEqual(footer._language_box(positions, target, "en", fuzzy_code=True),
+                                 (40, 70, 190, 98))
+        self.assertEqual(footer._language_box([("SPM", 40, 70, 76, 28), ("*EN", 126, 70, 66, 28)],
+                                               "SPM", "en", fuzzy_code=True),
+                         (40, 70, 192, 98))
+
+    def test_unattested_or_conflicting_panel_uses_optional_reader_for_full_printings(self):
+        full = [{"set": "fdn", "collector_number": "723", "finishes": ["foil"]},
+                {"set": "fdn", "collector_number": "250", "finishes": ["nonfoil", "foil"]},
+                {"set": "scd", "collector_number": "260", "finishes": ["nonfoil"]}]
+        for lines, opt, expected in (
+                (["R 0721", "PON ★ EN"], ["R 0723", "FONAEN"],
+                 {"set": "fdn", "number": "723", "language": "en"}),
+                (["U 0260", "FDN EN", "U 0250"], ["U 0250", "FDN • EN"],
+                 {"set": "fdn", "number": "250", "language": "en"})):
+            with self.subTest(lines=lines), \
+                    patch.object(footer, "_write_panel", return_value=True), \
+                    patch.object(footer, "_isolated_panel", return_value=False), \
+                    patch.object(footer, "_lines", return_value=lines), \
+                    patch.object(footer, "_optional_collector_lines", return_value=opt), \
+                    patch.object(scan.cards, "has_set", return_value=False):
+                self.assertEqual(footer.evidence(b"photo", full, CORNERS, registry={}, include_marks=True), expected)
+        # Real candidate number conflicting with optional reader must still dispute.
+        with patch.object(footer, "_write_panel", return_value=True), \
+                patch.object(footer, "_isolated_panel", return_value=False), \
+                patch.object(footer, "_lines", return_value=["U 0260"]), \
+                patch.object(footer, "_optional_collector_lines", return_value=["U 0250", "FDN • EN"]):
+            self.assertEqual(footer.evidence(b"photo", full, CORNERS, registry={}, include_marks=True),
+                             {"conflict": True})
+
+    def test_blurred_tilted_small_foil_star_never_passes_centered_dot(self):
+        import math
+        from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "panel.png"
+            font = ImageFont.load_default(size=39)
+            for tilt in (-4, -3, 3, 4):
+                for mark, blur in (("star", 1.2), ("star", 1.6), ("dot", 1.2)):
+                    image = Image.new("L", (320, 180), 245)
+                    draw = ImageDraw.Draw(image)
+                    for x, ch in zip((40, 68, 96, 145, 173), "FDNEN"):
+                        draw.text((x, 70), ch, font=font, fill=25, anchor="lt")
+                    if mark == "star":
+                        r_out, r_in = 4.5, 4.5 * 0.382
+                        points = [(131 + (r_out if i % 2 == 0 else r_in) * math.sin(i * math.pi / 5),
+                                   85 - (r_out if i % 2 == 0 else r_in) * math.cos(i * math.pi / 5))
+                                  for i in range(10)]
+                        draw.polygon(points, fill=25)
+                    else:
+                        draw.ellipse((126.5, 80.5, 135.5, 89.5), fill=25)
+                    image = image.filter(ImageFilter.GaussianBlur(blur))
+                    image = image.rotate(tilt, resample=Image.Resampling.BICUBIC, fillcolor=245)
+                    image.save(path)
+                    positions = [("FDN", 38, 65, 80, 36), ("EN", 142, 65, 58, 36)]
+                    with self.subTest(tilt=tilt, mark=mark, blur=blur):
+                        self.assertEqual(footer._centered_dot(path, positions, "FDN", "en"), mark == "dot")

@@ -3,7 +3,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import scan, scan_frame, scan_printing_footer, scan_printing_review
+from . import scan, scan_frame, scan_printing_footer, scan_printing_review, scan_set_model
 
 ROW_MARGIN = 18
 
@@ -172,7 +172,9 @@ def recover(photo, corners, paper, registry):
             size = tuple(max(1, round(side * 10 * scale / h)) for side in line.size)
             sized = line.resize(size, Image.Resampling.LANCZOS)
             ImageOps.expand(ImageOps.autocontrast(sized, cutoff=2), 20, fill=255).save(path)
-            observed = scan.read_lines(scan_printing_footer._lines(path, single_line=True))
+            codes = {word.upper() for key, p in paper.items()
+                     for word in (scan_set_model.footer_identity(key, registry)[0] if p and "set" in p else (key[0],))}
+            observed = scan.read_footer(scan_printing_footer._lines(path, single_line=True), codes)
     except (ImportError, OSError, ValueError, scan.OcrUnavailable):
         return {}
     if len(observed["sets"]) != 1 or not observed["language"]:

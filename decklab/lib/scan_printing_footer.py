@@ -1,9 +1,11 @@
 """Read collector text on a straightened card for on-demand printing suggestions."""
+import math
 import re
 from bisect import bisect_left
 from io import BytesIO
 from itertools import accumulate, groupby
 from pathlib import Path
+from statistics import median
 from tempfile import TemporaryDirectory
 
 from decklab.lib import scan, scan_frame, scan_set_model
@@ -93,30 +95,37 @@ def _fields(lines, codes, include_marks, *, locate_separator=False):
 def _language_box(positions, code, language, *, fuzzy_code=False):
     # OCR may merge the line, split it around the mark, or omit the separator.
     # Match both ends of the actual OCR line before inspecting any pixels.
+    if not code:
+        return None
     suffixes = {word for word, tag in scan.LANGUAGES.items() if tag == language}
     if not suffixes:
         return None
+
     def matches_code(word):
         return word == code or (fuzzy_code and len(word) == len(code) and sum(a != b for a, b in zip(word, code)) <= 1)
+
+    def matches_code_with_sep(word):
+        return matches_code(word) or (fuzzy_code and len(word) == len(code) + 1 and matches_code(word[:-1]))
 
     boxes = []
     for index, (word, x, y, w, h) in enumerate(positions):
         letters = "".join(ch for ch in word.upper() if ch.isalnum())
-        if len(letters) > 2 and matches_code(letters[:-2]) and letters[-2:] in suffixes:
-            boxes.append((x, y, x + w, y + h))
-        elif matches_code(letters):
+        if len(letters) > 2 and matches_code_with_sep(letters[:-2]) and letters[-2:] in suffixes:
+            boxes.append(((x, y, x + w, y + h), h))
+        elif matches_code_with_sep(letters):
             for tail, tx, ty, tw, th in positions[index + 1:index + 3]:
                 end = "".join(ch for ch in tail.upper() if ch.isalnum())
-                if ((end in suffixes or (fuzzy_code and len(end) == 2 and end.isalpha() and .65 * h <= th <= 1.35 * h))
-                        and x + w <= tx <= x + w + 3 * h and abs(y - ty) < h / 3):
-                    boxes.append((x, min(y, ty), tx + tw, max(y + h, ty + th)))
+                end_ok = (end in suffixes or (fuzzy_code and .65 * h <= th <= 1.35 * h and (
+                    (len(end) == 2 and end.isalpha()) or (len(end) == 3 and end[-2:] in suffixes))))
+                if (end_ok and x + w <= tx <= x + w + 3 * h
+                        and abs((y + h / 2) - (ty + th / 2)) <= .45 * max(h, th)):
+                    boxes.append(((x, min(y, ty), tx + tw, max(y + h, ty + th)), max(h, th)))
     if len(boxes) != 1:
         return None
-    left, top, right, bottom = boxes[0]
-    height = bottom - top
-    if not (0 <= left <= 250 and 18 <= height <= 60 and 3 * height <= right - left <= 9 * height):
+    (left, top, right, bottom), line_h = boxes[0]
+    if not (0 <= left <= 250 and 18 <= line_h <= 60 and 3 * line_h <= right - left <= 9 * line_h):
         return None
-    return boxes[0]
+    return (left, top, right, bottom)
 
 
 def _fraction_above_language(positions, code, language):
@@ -139,60 +148,174 @@ def _fraction_above_language(positions, code, language):
     return numbers[0] if len(numbers) == 1 else None
 
 
-def _centered_dot(path, positions, code, language, *, fuzzy_code=False):
-    """Check the glyph on the original panel between the observed set and language."""
-    from PIL import Image, ImageChops, ImageDraw
+def _hull_solidity(shape):
+    from PIL import Image, ImageDraw
 
-    box = _language_box(positions, code, language, fuzzy_code=fuzzy_code)
+    w, h = shape.size
+    pts = [(x, y) for y in range(h) for x in range(w) if shape.getpixel((x, y))]
+    if len(pts) < 4:
+        return 0.0
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    pts = sorted(set(pts))
+    lower, upper = [], []
+    for p in pts:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    for p in reversed(pts):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    hull = lower[:-1] + upper[:-1]
+    if len(hull) < 3:
+        return 0.0
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).polygon(hull, fill=255)
+    hull_area = mask.histogram()[255]
+    return shape.histogram()[255] / hull_area if hull_area else 0.0
+
+
+def _is_compact_dot(shape):
+    w, h = shape.size
+    if min(w, h) < 8 or not (.58 <= w / h <= 1.60):
+        return False
+    pts = [(x + .5, y + .5) for y in range(h) for x in range(w) if shape.getpixel((x, y))]
+    n = len(pts)
+    if n < 45:
+        return False
+    mx = sum(x for x, _ in pts) / n
+    my = sum(y for _, y in pts) / n
+    cxx = sum((x - mx) ** 2 for x, _ in pts) / n + 1 / 12
+    cyy = sum((y - my) ** 2 for _, y in pts) / n + 1 / 12
+    cxy = sum((x - mx) * (y - my) for x, y in pts) / n
+    tr = cxx + cyy
+    disc = math.sqrt(max(0.0, (cxx - cyy) ** 2 + 4 * cxy * cxy))
+    a = 2.0 * math.sqrt(max(1e-6, (tr + disc) / 2))
+    b = 2.0 * math.sqrt(max(1e-6, (tr - disc) / 2))
+    if a / b > 1.85:
+        return False
+    theta = .5 * math.atan2(2 * cxy, cxx - cyy)
+    cos_t, sin_t = math.cos(theta), math.sin(theta)
+    common = union = edges = 0
+    boundary = []
+    for y in range(h):
+        for x in range(w):
+            inked = bool(shape.getpixel((x, y)))
+            dx, dy = (x + .5) - mx, (y + .5) - my
+            u = dx * cos_t + dy * sin_t
+            v = -dx * sin_t + dy * cos_t
+            in_ellipse = (u / a) ** 2 + (v / b) ** 2 <= 1.0
+            if inked and in_ellipse:
+                common += 1
+            if inked or in_ellipse:
+                union += 1
+            if inked:
+                is_edge = False
+                for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    nx, ny = x + ox, y + oy
+                    if not (0 <= nx < w and 0 <= ny < h) or not shape.getpixel((nx, ny)):
+                        edges += 1
+                        is_edge = True
+                if is_edge:
+                    boundary.append((math.atan2(v, u), math.hypot(u / a, v / b)))
+    if not union or common < .85 * union:
+        return False
+    if _hull_solidity(shape) < .88:
+        return False
+    if not edges or (64 * n) / (math.pi * edges * edges) < .72:
+        return False
+    if boundary:
+        mean_r = sum(r for _, r in boundary) / len(boundary)
+        if mean_r:
+            c5 = sum((r - mean_r) * math.cos(5 * phi) for phi, r in boundary)
+            s5 = sum((r - mean_r) * math.sin(5 * phi) for phi, r in boundary)
+            if math.hypot(c5, s5) / (len(boundary) * mean_r) > .048:
+                return False
+    cx0, cy0 = w // 3, h // 3
+    cx1, cy1 = max(cx0 + 1, 2 * w // 3), max(cy0 + 1, 2 * h // 3)
+    center = shape.crop((cx0, cy0, cx1, cy1))
+    center_pixels = (cx1 - cx0) * (cy1 - cy0)
+    return center.histogram()[255] >= .7 * center_pixels
+
+
+def _centered_dot(path, positions, code, language, *, fuzzy_code=False, box=None):
+    """Check the glyph on the original panel between the observed set and language."""
+    from PIL import Image
+
+    if box is None:
+        box = _language_box(positions, code, language, fuzzy_code=fuzzy_code)
     if box is None:
         return False
     left, top, right, bottom = box
-    height = bottom - top
-    with Image.open(path) as image, image.crop((left - 3, top - 3, right + 3, bottom + 3)) as row:
-        # A faint or blurred star can resemble a round center at one threshold.
-        # Require a small, compact disc surrounded by full-height capitals at both ink levels.
-        # Measure the ink and stock on this row. Fixed thresholds can erase
-        # parts of a legible letter under sleeve reflections.
-        histogram = list(accumulate(row.histogram()))
-        pixels = row.width * row.height
-        dark, light = bisect_left(histogram, .05 * pixels), bisect_left(histogram, .80 * pixels)
-        if light - dark < 75:
+    with Image.open(path) as image:
+        crop_box = (max(0, left - 3), max(0, top - 3), min(image.width, right + 3), min(image.height, bottom + 3))
+        if crop_box[2] <= crop_box[0] or crop_box[3] <= crop_box[1]:
             return False
-        core_width = 0
-        for fraction in (.30, .60):
-            level = dark + fraction * (light - dark)
-            ink = row.point(lambda value: 255 if value < level else 0)
-            runs = []
-            for occupied, group in groupby(enumerate(ink.getprojection()[0]), key=lambda item: bool(item[1])):
-                if occupied:
-                    columns = list(group)
-                    runs.append((columns[0][0], columns[-1][0] + 1))
-            if len(runs) != len(code) + 3:
+        with image.crop(crop_box) as row:
+            # Measure the ink and stock on this row. Fixed thresholds can erase
+            # parts of a legible letter under sleeve reflections.
+            histogram = list(accumulate(row.histogram()))
+            pixels = row.width * row.height
+            dark, light = bisect_left(histogram, .05 * pixels), bisect_left(histogram, .80 * pixels)
+            if light - dark < 75:
                 return False
-            glyphs = [ink.crop((lo, 0, hi, row.height)) for lo, hi in runs]
-            centers = []
-            for i, glyph in enumerate(glyphs):
-                _, first, _, last = glyph.getbbox()
-                size = last - first
-                if i == len(code):
-                    mid = (first + last) / 2
-                    if not (.23 * height <= size <= .48 * height and .77 <= glyph.width / size <= 1.28):
+            passing = []
+            for fraction in (.30, .35, .45, .55, .60):
+                level = dark + fraction * (light - dark)
+                ink = row.point(lambda value: 255 if value < level else 0)
+                runs = []
+                for occupied, group in groupby(enumerate(ink.getprojection()[0]), key=lambda item: bool(item[1])):
+                    if occupied:
+                        columns = list(group)
+                        lo, hi = columns[0][0], columns[-1][0] + 1
+                        bbox = ink.crop((lo, 0, hi, row.height)).getbbox()
+                        if bbox:
+                            _, first, _, last = bbox
+                            runs.append((lo, hi, first, last, last - first, (lo + hi) / 2, (first + last) / 2))
+                if len(runs) < 3:
+                    continue
+                tall = [r for r in runs if r[4] >= .55 * max(item[4] for item in runs)]
+                if len(tall) < 2:
+                    continue
+                letter_h = median(r[4] for r in tall)
+                sep_candidates = [i for i, r in enumerate(runs)
+                                  if 0 < i < len(runs) - 1 and r[4] < .62 * letter_h]
+                if len(sep_candidates) != 1:
+                    continue
+                sep_idx = sep_candidates[0]
+                left_runs, sep, right_runs = runs[:sep_idx], runs[sep_idx], runs[sep_idx + 1:]
+                if not left_runs or not right_runs:
+                    continue
+                if any(not (.62 * letter_h <= r[4] <= 1.25 * letter_h) for r in (*left_runs, *right_runs)):
+                    continue
+                if left_runs[-1][1] - left_runs[0][0] < 1.5 * letter_h or right_runs[-1][1] - right_runs[0][0] < .8 * letter_h:
+                    continue
+                if sep[0] - left_runs[-1][1] < 1 or right_runs[0][0] - sep[1] < 1:
+                    continue
+                sep_size = sep[4]
+                if not (.22 * letter_h <= sep_size <= .50 * letter_h):
+                    continue
+                lx, ly = left_runs[-1][5], left_runs[-1][6]
+                rx, ry = right_runs[0][5], right_runs[0][6]
+                expected_mid = ly + (ry - ly) * (sep[5] - lx) / (rx - lx) if rx > lx else (ly + ry) / 2
+                if abs(sep[6] - expected_mid) > .16 * letter_h:
+                    continue
+                glyph = ink.crop((sep[0], sep[2], sep[1], sep[3]))
+                if not _is_compact_dot(glyph):
+                    if fraction <= .35 and min(glyph.size) >= 7:
                         return False
-                    shape = glyph.crop(glyph.getbbox())
-                    ellipse = Image.new("L", shape.size)
-                    ImageDraw.Draw(ellipse).ellipse((0, 0, shape.width - 1, shape.height - 1), fill=255)
-                    common = ImageChops.darker(shape, ellipse).histogram()[255]
-                    union = ImageChops.lighter(shape, ellipse).histogram()[255]
-                    if common < .83 * union or (core_width and glyph.width > 1.5 * core_width):
-                        return False
-                    core_width = glyph.width
-                else:
-                    if not (.68 * height <= size <= 1.2 * height):
-                        return False
-                    centers.append((first + last) / 2)
-            if any(abs(m - mid) > .16 * height for m in (centers[len(code)-1], centers[len(code)])):
+                    continue
+                passing.append((fraction, glyph.width))
+            if len(passing) < 2:
                 return False
-    return True
+            fracs = [f for f, _ in passing]
+            widths = [w for _, w in passing]
+            return (.45 in fracs and (.35 in fracs or .55 in fracs)
+                    and (.60 not in fracs or .55 in fracs)
+                    and max(widths) <= 1.5 * min(widths))
 
 
 def _isolated_panel(source, output):
@@ -260,18 +383,102 @@ def _optional_collector_lines(photo, corners):
     return scan_collector_line._optional_lines(photo, corners)
 
 
+def _optional_collector_fields(photo, corners):
+    from . import scan_collector_line
+
+    helper = getattr(scan_collector_line, "optional_fields", None)
+    if helper is None:
+        return {}
+    return helper(photo, corners) or {}
+
+
+def _paddle_language_box(photo, corners, panel_path, target_code, language, opt_fields):
+    from PIL import Image
+
+    code_field = (opt_fields.get("fields") or {}).get("code") or {}
+    quad = code_field.get("source_quad")
+    if not quad or len(quad) != 4:
+        return None
+    suffixes = {word for word, tag in scan.LANGUAGES.items() if tag == language}
+    text = "".join(ch for ch in scan._clean(code_field.get("text", "")).upper() if ch.isalnum())
+    if len(text) <= 2 or text[-2:] not in suffixes:
+        return None
+    prefix = text[:-2]
+    matches = (prefix == target_code or (len(prefix) == len(target_code) and sum(a != b for a, b in zip(prefix, target_code)) <= 1)
+               or (len(prefix) == len(target_code) + 1 and (
+                   prefix[:-1] == target_code or sum(a != b for a, b in zip(prefix[:-1], target_code)) <= 1)))
+    if not matches:
+        return None
+    try:
+        with Image.open(BytesIO(photo), formats=("JPEG", "PNG")) as src:
+            src_size = src.size
+        with Image.open(panel_path) as panel_img:
+            panel_w, panel_h = panel_img.size
+    except (OSError, ValueError):
+        return None
+    width, height = CARD_WIDTH, 2375
+    matrix = scan_frame.panel_transform(corners, src_size, width, height, round(width * .015), round(height * .907))
+    if matrix is None:
+        return None
+    a, b, c, d, e, f, g, h = matrix
+    inv = (e - f * h, c * h - b, b * f - c * e,
+           f * g - d, a - c * g, c * d - a * f,
+           d * h - e * g, b * g - a * h, a * e - b * d)
+    pts = []
+    for px, py in quad:
+        denom = inv[6] * px + inv[7] * py + inv[8]
+        if abs(denom) < 1e-9:
+            return None
+        pts.append(((inv[0] * px + inv[1] * py + inv[2]) / denom + 12,
+                    (inv[3] * px + inv[4] * py + inv[5]) / denom + 12))
+    left = max(0, math.floor(min(x for x, _ in pts)))
+    top = max(0, math.floor(min(y for _, y in pts)))
+    right = min(panel_w, math.ceil(max(x for x, _ in pts)))
+    bottom = min(panel_h, math.ceil(max(y for _, y in pts)))
+    box_h = bottom - top
+    if not (0 <= left <= 250 and 18 <= box_h <= 65 and 3 * box_h <= right - left <= 10 * box_h):
+        return None
+    return (left, top, right, bottom)
+
+
+def _strip_marks(fields):
+    for mark in ("foil", "nonfoil", "foil_conflict", "finish_mark_near_number", "finish_confirmed"):
+        fields.pop(mark, None)
+    return fields
+
+
+def _attested_printing(fields, printings, registry):
+    if not fields or "set" not in fields or "number" not in fields:
+        return False
+    from . import scan_printing_review
+
+    code = fields["set"]
+    candidates = [code]
+    if not scan.known_set_code(code, registry):
+        candidates.extend(v for v in scan._set_variants(code)[1:])
+    for p in printings:
+        key = p["set"], p["collector_number"]
+        if any(scan_printing_review._matches_footer(key, {"set": c, "number": fields["number"]}, registry)
+               for c in candidates):
+            return True
+    return False
+
+
 def _merge_fields(first, second, codes, registry):
     for key in ("number", "set"):
         if key in first and key in second and first[key] != second[key]:
             # One OCR pass can confuse O and D (or another common pair).
             # Require an independent literal reading from the catalogue and
             # agreement on any collector number; never generate a set by substitution.
-            if (key == "set" and (first[key].upper() in codes) != (second[key].upper() in codes)
-                    and second[key] in scan._set_variants(first[key])):
+            if key == "set" and (first[key].upper() in codes) != (second[key].upper() in codes):
                 known, other = (first[key], second[key]) if first[key].upper() in codes else (second[key], first[key])
-                if scan.known_set_code(other, registry):
+                one_char = len(known) == len(other) and sum(a != b for a, b in zip(known, other)) == 1
+                if (second[key] in scan._set_variants(first[key]) or one_char) and not scan.known_set_code(other, registry):
+                    merged = dict(first, **second)
+                    merged[key] = known
+                    second = merged
+                else:
                     return None
-                second[key] = known
             else:
                 return None
     merged = first | second
@@ -290,6 +497,8 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
     observed_dot = False
     corrected_pair = conflicting_star = False
     disputed = {"conflict": True} if include_marks else {}
+    printings = list(printings)
+    full_printings = bool(printings) and all("collector_number" in p for p in printings)
     try:
         with TemporaryDirectory(prefix="decklab-collector-") as folder:
             path = Path(folder) / "panel.png"
@@ -302,21 +511,48 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
             lines = _lines(path, positions=positions)
             first = _fields(lines, codes, include_marks, locate_separator=bool(positions))
             if first is None:
+                if not first_pass_only and full_printings:
+                    if opt_lines := _optional_collector_lines(photo, corners):
+                        opt = _fields(opt_lines, codes, include_marks)
+                        if opt:
+                            _strip_marks(opt)
+                            if _attested_printing(opt, printings, registry):
+                                return opt
                 return disputed
             code = first.get("set", "").upper()
             adjacent = first.pop("set_near_number", False)
             asterisk = first.pop("foil_asterisk", False)
-            if (positions and include_marks and code and first.get("language") and (adjacent or "number" not in first)
+            if (positions and include_marks and code and first.get("language")
+                    and (adjacent or "number" not in first)
                     and not first.get("nonfoil") and not first.get("foil_conflict")):
                 observed_dot = _centered_dot(path, positions, code, first["language"])
-            if (first_pass_only and expected_code and positions and include_marks and not observed_dot
-                    and not first.get("nonfoil") and not first.get("foil") and not first.get("foil_conflict")):
+            if (first_pass_only and expected_code and positions and include_marks
+                    and not first.get("nonfoil") and (not first.get("foil") or asterisk)
+                    and not first.get("foil_conflict")):
                 target = expected_code.upper()
-                if code != target and code not in codes:
+                if code in ("", target) or code not in codes:
+                    opt_fields = None
                     for lang in ((first["language"],) if first.get("language") else ("en",)):
-                        if not _centered_dot(path, positions, target, lang, fuzzy_code=True):
+                        dot_ok = (observed_dot and first.get("language") == lang
+                                  and (code == target or target.lower() in scan._set_variants(code.lower())))
+                        if not dot_ok:
+                            dot_ok = _centered_dot(path, positions, target, lang, fuzzy_code=True)
+                        if not dot_ok:
+                            if opt_fields is None:
+                                opt_fields = _optional_collector_fields(photo, corners)
+                            box = _paddle_language_box(photo, corners, path, target, lang, opt_fields)
+                            if box:
+                                dot_ok = _centered_dot(path, positions, target, lang, fuzzy_code=True, box=box)
+                        if not dot_ok:
                             continue
-                        opt_lines = _optional_collector_lines(photo, corners)
+                        if code == target and first.get("language") == lang:
+                            first.pop("foil", None)
+                            first.update(nonfoil=True, pixel_dot=True)
+                            if adjacent or "number" in first:
+                                first["finish_mark_near_number"] = True
+                            observed_dot = True
+                            break
+                        opt_lines = (opt_fields.get("lines") if opt_fields else None) or _optional_collector_lines(photo, corners)
                         opt = _fields(opt_lines, codes, True) if opt_lines else {}
                         if opt is None or ("number" in opt and "number" in first and opt["number"] != first["number"]):
                             break
@@ -324,14 +560,19 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                             break
                         if opt.get("language") and opt["language"] != lang:
                             break
-                        first.update(set=target.lower(), language=lang, nonfoil=True, pixel_dot=True,
-                                     finish_mark_near_number=True)
+                        first.pop("foil", None)
+                        first.update(set=target.lower(), language=lang, nonfoil=True, pixel_dot=True)
                         if "number" in opt and "number" not in first:
                             first["number"] = opt["number"]
+                        if "number" not in first and (number := _fraction_above_language(positions, target, lang)):
+                            first["number"] = number
+                        if "number" in first:
+                            first["finish_mark_near_number"] = True
                         code, observed_dot = target, True
                         break
+            conflicting_star = False
             if code not in codes:
-                conflicting_star = first.get("foil") and not asterisk
+                conflicting_star = bool(first.get("foil") and not asterisk)
                 first.pop("foil", None)
                 first.pop("nonfoil", None)
                 first.pop("finish_mark_near_number", None)
@@ -351,20 +592,42 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                         adjacent = True
                     if adjacent:
                         first["finish_mark_near_number"] = True
-            if not first_pass_only and (code not in codes or "number" not in first):
+            unattested = (not first_pass_only and full_printings and "set" in first and "number" in first
+                          and not _attested_printing(first, printings, registry))
+            was_partial = code not in codes or "number" not in first or (include_marks and not first.get("language"))
+            if not first_pass_only and (was_partial or unattested or (full_printings and include_marks)):
                 if opt_lines := _optional_collector_lines(photo, corners):
                     opt = _fields(opt_lines, codes, include_marks)
                     if opt is None:
                         return disputed
-                    for mark in ("foil", "nonfoil", "foil_conflict", "finish_mark_near_number", "finish_confirmed"):
-                        opt.pop(mark, None)
+                    _strip_marks(opt)
+                    if unattested and _attested_printing(opt, printings, registry):
+                        return opt
                     if opt:
                         merged = _merge_fields(first, opt, codes, registry)
                         if merged is None:
                             return disputed
                         first = merged
                         code = first.get("set", "").upper()
-            if first_pass_only or (code in codes and "number" in first):
+                        unattested = (full_printings and "set" in first and "number" in first
+                                      and not _attested_printing(first, printings, registry))
+            if conflicting_star and observed_dot and code in codes:
+                first["foil_conflict"] = True
+            if (not first_pass_only and was_partial and positions and include_marks
+                    and code in codes and "number" in first and first.get("language")
+                    and not first.get("nonfoil") and (not first.get("foil") or asterisk)
+                    and not first.get("foil_conflict") and not conflicting_star):
+                dot_ok = observed_dot or _centered_dot(path, positions, code, first["language"], fuzzy_code=True)
+                if not dot_ok:
+                    opt_fields = _optional_collector_fields(photo, corners)
+                    box = _paddle_language_box(photo, corners, path, code, first["language"], opt_fields)
+                    if box:
+                        dot_ok = _centered_dot(path, positions, code, first["language"], fuzzy_code=True, box=box)
+                if dot_ok:
+                    first.pop("foil", None)
+                    first.update(nonfoil=True, pixel_dot=True, finish_mark_near_number=True)
+                    observed_dot = True
+            if first_pass_only or (code in codes and "number" in first and not unattested):
                 return first
             isolated = path.with_name("code-and-language.png")
             single = code not in codes and _code_line(path, isolated, code, positions, first.get("language"))
@@ -393,11 +656,7 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
         first.pop("finish_mark_near_number", None)
         first.pop("finish_confirmed", None)
         first["foil_conflict"] = True
-    second.pop("foil", None)
-    second.pop("nonfoil", None)
-    second.pop("foil_conflict", None)
-    second.pop("finish_mark_near_number", None)
-    second.pop("finish_confirmed", None)
+    _strip_marks(second)
     merged = _merge_fields(first, second, codes, registry)
     if merged is None:
         return disputed

@@ -80,6 +80,11 @@ def _recover_panel_code(photo, corners, evidence, paper, registry):
 def _merge(previous, panel, paper, registry):
     """Return compatible observations, or None if the two reads genuinely disagree."""
     if "number" in previous and "number" in panel and previous["number"] != panel["number"]:
+        if (not previous.get("set") and len(panel) == 2
+                and not any(scan_printing_review._matches_footer(key, {"number": previous["number"]}, registry)
+                            for key in paper)
+                and any(scan_printing_review._matches_footer(key, panel, registry) for key in paper)):
+            return dict(panel)
         return None
     merged = {**previous, **panel}
     old, new = previous.get("set"), panel.get("set")
@@ -119,9 +124,20 @@ def _numbered_matches(photo, name, read, paper, registry, fields, corners):
     return [winner] if winner in possible else []
 
 
-def _pending(answer, read, paper, *, require_choice, message):
+def _pending(answer, read, paper, *, require_choice, message, populate=False):
+    known_name = _known_name(answer) or next(
+        (p.get("canonical_name") or p.get("name") for p in paper.values()), None)
+    proposals = answer["proposals"]
+    if populate:
+        proposals = [p for p in proposals
+                     if (p["set"], p["collector_number"]) in paper
+                     or (known_name and p.get("canonical_name") == known_name)]
+        if not proposals and paper:
+            choices = [scan._proposal(p, known_name or p["name"], "name", read)
+                       for p in list(paper.values())[:scan.MAX_NAME_ONLY]]
+            return dict(answer, read=read, proposals=choices, message=message)
     choices = []
-    for p in answer["proposals"]:
+    for p in proposals:
         choice = dict(p, language=read["language"])
         if require_choice:
             choice["how"] = "name"
@@ -131,6 +147,26 @@ def _pending(answer, read, paper, *, require_choice, message):
             choice["finish"] = scan._finish(printing, read["foil"])
         choices.append(choice)
     return dict(answer, read=read, proposals=choices, message=message)
+
+
+def _clean_read(read, paper, registry):
+    """Drop impossible OCR echoes and unattested set variants when known printings disambiguate them."""
+    updated = read
+    if len(read["numbers"]) > 1:
+        valid_numbers = [
+            n for n in read["numbers"]
+            if any(scan_printing_review._matches_footer(key, {"number": n}, registry) for key in paper)]
+        if valid_numbers and len(valid_numbers) < len(read["numbers"]):
+            updated = dict(updated, numbers=valid_numbers)
+    if len(read["sets"]) > 1:
+        valid_sets = [s for s in read["sets"] if _known_code(s.lower(), paper, registry)]
+        dropped = [s for s in read["sets"] if s not in valid_sets]
+        if (valid_sets and dropped and all(
+                any(v.lower() in scan._set_variants(d.lower())[1:] or d.lower() in scan._set_variants(v.lower())[1:]
+                    for v in valid_sets)
+                for d in dropped)):
+            updated = dict(updated, sets=valid_sets)
+    return updated
 
 
 def _panel_evidence(photo, corners, paper, registry, read, previous, finish_only):
@@ -150,8 +186,12 @@ def _panel_evidence(photo, corners, paper, registry, read, previous, finish_only
 
 
 def _panel_matches(evidence, paper, registry):
-    return (evidence.get("set") and evidence.get("number") and not evidence.get("conflict") and
-            any(scan_printing_review._matches_footer(key, evidence, registry) for key in paper))
+    if not (evidence.get("set") and evidence.get("number") and not evidence.get("conflict")):
+        return False
+    code = evidence["set"]
+    codes = [code] if _known_code(code, paper, registry) else scan._set_variants(code)
+    return any(scan_printing_review._matches_footer(key, {"set": c, "number": evidence["number"]}, registry)
+               for key in paper for c in codes)
 
 
 def _merge_panel_reads(first, retry, paper, registry):
@@ -187,12 +227,19 @@ def _merge_panel_reads(first, retry, paper, registry):
 
 def refine(photo, answer):
     """Keep title, footer and any reference confirmation tied to one physical copy."""
-    read = answer["read"]
+    original_read = read = answer["read"]
+    name = _known_name(answer)
+    paper = scan_printing_review.paper_for(name) if name else {}
+    registry = scan_set_model.catalogue() if paper else {}
+    if paper and (len(read["sets"]) > 1 or len(read["numbers"]) > 1):
+        cleaned = _clean_read(read, paper, registry)
+        if cleaned is not read:
+            read = cleaned
+            answer = dict(answer, read=read)
     if len(read["sets"]) > 1 or len(read["numbers"]) > 1:
         return answer
     previous = _literal(read)
     confirmed = [p for p in answer["proposals"] if p["how"] in ("name and number", "art and number")]
-    name = _known_name(answer)
     # A guessed set spelling is still worth rereading, even for a single-finish
     # edition. A second frame can otherwise appear to contradict the first.
     correction = None
@@ -218,15 +265,13 @@ def refine(photo, answer):
                 return answer
     if not name:
         return answer
-    paper = scan_printing_review.paper_for(name)
     if not paper:
         return answer
-    registry = scan_set_model.catalogue()
     if finish_only:
         if not any(scan_printing_review._matches_footer((p["set"], p["collector_number"]), previous, registry)
                    for p in confirmed):
             return answer
-    corners = answer.get("visual", {}).get("corners")
+    corners = answer.get("visual", {}).get("corners") or answer.get("collector_visual", {}).get("corners")
     if correction and not corners and scan_visual.available():
         detection = scan_visual.identify(photo)
         corners = (detection or {}).get("corners")
@@ -243,9 +288,9 @@ def refine(photo, answer):
     # The outer rim can cross the edge of the phone's crop. Keep a successful
     # in-frame read. Try the projected rim when the first panel was inconclusive.
     has_marks = evidence.get("finish_confirmed") or evidence.get("finish_mark_near_number")
-    if (not correction and not answer.get("visual") and not any(evidence.get(k) for k in
-            ("conflict", "foil_conflict", "language_conflict")) and
-            (not _panel_matches(evidence, paper, registry) or (finish_only and not has_marks))):
+    if (not correction and not (answer.get("visual") or answer.get("collector_visual"))
+            and not any(evidence.get(k) for k in ("conflict", "foil_conflict", "language_conflict"))
+            and (not _panel_matches(evidence, paper, registry) or (finish_only and not has_marks))):
         new_outline = scan_focus.guide_corners(photo, allow_clipped=True)
         if new_outline and new_outline != corners:
             retry = _panel_evidence(photo, new_outline, paper, registry, read, previous, finish_only)
@@ -308,6 +353,19 @@ def refine(photo, answer):
         # An unsharpened matching panel can resolve or dispute the first OCR
         # observation. Re-reading weak punctuation on the same pixels supplies no confirmation.
         if len(panel) != 2 or not any(scan_printing_review._matches_footer(k, panel, registry) for k in paper):
+            if (read.get("foil_asterisk") and evidence.get("pixel_dot") and evidence.get("nonfoil")
+                    and not evidence.get("conflict") and not evidence.get("foil_conflict")
+                    and not evidence.get("language_conflict")
+                    and not ("number" in panel and panel["number"] != previous["number"])
+                    and panel.get("set") in (previous.get("set"), (correction or {}).get("set"))
+                    and (not read.get("language") or evidence.get("language") == read["language"])):
+                answer = scan.merge_language(answer, read, evidence)
+                if answer["read"].get("language_conflict"):
+                    return answer
+                cleared = scan.merged_finish_marks(dict(read, foil=False, foil_asterisk=False), evidence)
+                cleared["finish_mark_near_number"] = False
+                cleared["finish_confirmed"] = False
+                return scan.apply_finish_marks(answer, cleared)
             return answer
         if panel == previous:
             answer = scan.merge_language(answer, read, evidence)
@@ -316,7 +374,11 @@ def refine(photo, answer):
                 if evidence.get("foil_conflict"):
                     return scan.apply_finish_marks(answer, scan.merged_finish_marks(read, evidence))
                 return answer
-            return scan.apply_finish_marks(answer, scan.merged_finish_marks(mark_read, evidence))
+            marks = scan.merged_finish_marks(mark_read, evidence)
+            if (read.get("foil_asterisk") and evidence.get("foil") and not evidence.get("nonfoil")
+                    and not evidence.get("foil_conflict") and not evidence.get("finish_confirmed")):
+                marks["foil_asterisk"] = True
+            return scan.apply_finish_marks(answer, marks)
         evidence = panel  # A different known printing can dispute the edition, but cannot supply its finish.
     fields = None if evidence.get("conflict") else _merge(previous, panel, paper, registry)
     languages = {lang for lang in (read["language"], evidence.get("language") if panel else None) if lang}
@@ -337,7 +399,7 @@ def refine(photo, answer):
             elif key in panel:
                 value = panel[key].upper() if key == "set" else panel[key]
                 updated[column] = list(dict.fromkeys([*read[column], value]))
-        review = _pending(answer, updated, paper, require_choice=True,
+        review = _pending(answer, updated, paper, require_choice=True, populate=True,
                           message="Two reads of the collector panel disagree. Check the printing on this copy.")
         return dict(review, collector_conflict=True)
     updated.update(sets=[fields["set"].upper()] if "set" in fields else [],
@@ -357,11 +419,127 @@ def refine(photo, answer):
             return dict(answer, read=updated, proposals=[choice],
                         message=f"Matched {name}, {choice['set'].upper()} {choice['collector_number']}, "
                                 "by its collector detail and printing reference.")
-    if updated == read:
+    same_marks = all(bool(updated.get(k)) == bool(original_read.get(k)) for k in (
+        "foil", "nonfoil", "foil_conflict", "foil_asterisk", "finish_mark_near_number", "finish_confirmed",
+        "language_conflict"))
+    if (fields == previous and same_marks and updated["sets"] == original_read["sets"]
+            and updated["numbers"] == original_read["numbers"]
+            and updated["language"] == original_read["language"]):
         return answer
     # An additional observation can rule out an earlier number-only choice.
     message = f"Check the printing of {name} against the collector details." if fields != previous else answer["message"]
-    return _pending(answer, updated, paper, require_choice=fields != previous, message=message)
+    return _pending(answer, updated, paper, require_choice=fields != previous, message=message,
+                    populate=fields != previous)
+
+
+def _needs_finish_recheck(answer):
+    read = answer["read"]
+    if answer.get("collector_conflict") or read.get("foil_conflict") or read.get("language_conflict"):
+        return False
+    if answer.get("nonfoil_panel") or (read.get("nonfoil") and read.get("finish_mark_near_number")):
+        return False
+    if read.get("foil") and not read.get("foil_asterisk") and read.get("finish_mark_near_number"):
+        return False
+    return True
+
+
+def recheck_burst_finish(photos, first, second, chosen, *, corners_for_photo):
+    """Recheck unconfirmed finish exposures independently on their own physical pixels."""
+    from . import scan_burst
+
+    _, answer = chosen
+    if (not isinstance(photos, (tuple, list)) or len(photos) != 2 or photos[0] == photos[1]
+            or any(answer.get(k) for k in ("frame_conflict", "name_conflict", "collector_conflict"))
+            or scan_burst.confirmed_finish(answer)):
+        return chosen
+    read = answer["read"]
+    editions = scan_burst._editions(answer)
+    if (len(read["sets"]) != 1 or len(read["numbers"]) != 1 or read.get("language_conflict")
+            or not (len(editions) == 1 or (answer.get("stamp_source") and len(editions) == 2))):
+        return chosen
+    if read.get("foil_conflict") and not any(frame[1]["read"].get("foil_asterisk") for frame in (first, second)):
+        return chosen
+    name = _known_name(answer) or next(
+        (p["canonical_name"] for p in answer["proposals"] if p.get("canonical_name")), None)
+    if not name:
+        return chosen
+    paper = scan_printing_review.paper_for(name)
+    if not paper:
+        return chosen
+    target_code, target_number = read["sets"][0].lower(), read["numbers"][0]
+    if not answer.get("stamp_source"):
+        key = next(iter(editions))
+        printing = cards.printing(*key) or paper.get(key) or {}
+        if len(printing.get("finishes") or ()) < 2 and not read.get("foil_asterisk") and not read.get("foil_conflict"):
+            return chosen
+    registry = scan_set_model.catalogue()
+
+    def recheck_frame(photo, frame):
+        f_lines, f_ans = frame
+        if not _needs_finish_recheck(f_ans):
+            return frame, False
+        corners = corners_for_photo(photo) if corners_for_photo else None
+        if not corners:
+            return frame, False
+        f_read = f_ans["read"]
+        f_prev = _literal(f_read)
+        expected = f_prev.get("set") or target_code
+        if (expected != target_code and not scan.known_set_code(expected, registry)
+                and target_code in scan._set_variants(expected)):
+            expected = target_code
+        already = (f_ans.get("collector_outline") or f_ans.get("visual", {}).get("corners")
+                   or f_ans.get("collector_visual", {}).get("corners"))
+        if already == corners and f_prev.get("set") == target_code:
+            return frame, False
+        evidence = _panel_evidence(photo, corners, paper, registry, f_read, dict(f_prev, set=expected), True)
+        if not evidence:
+            return frame, False
+        if evidence.get("conflict"):
+            return (f_lines, dict(f_ans, collector_conflict=True)), True
+        panel = {k: evidence[k] for k in ("set", "number") if k in evidence}
+        if (("number" in panel and panel["number"] != target_number)
+                or ("set" in panel and panel["set"] != target_code
+                    and (scan.known_set_code(panel["set"], registry)
+                         or target_code not in scan._set_variants(panel["set"])))):
+            return (f_lines, dict(f_ans, collector_conflict=True)), True
+        mark_read = f_read
+        if (evidence.get("pixel_dot") and f_read.get("foil_asterisk")
+                and panel.get("set") in (None, target_code)
+                and (not f_read.get("language") or f_read["language"] == evidence.get("language"))):
+            mark_read = dict(f_read, foil=False, foil_asterisk=False)
+        if len(panel) == 2 and any(scan_printing_review._matches_footer(k, panel, registry) for k in paper):
+            updated = scan.merge_language(f_ans, f_read, evidence)
+            marks = scan.merged_finish_marks(mark_read, evidence)
+            updated = scan.apply_finish_marks(updated, marks)
+            if (updated["read"].get("nonfoil") and updated["read"].get("finish_mark_near_number")
+                    and evidence.get("pixel_dot") and not updated["read"].get("foil_conflict")
+                    and not updated["read"].get("language_conflict") and evidence.get("language")):
+                updated = dict(updated, nonfoil_panel=(name, panel["set"], panel["number"], evidence["language"]))
+            return (f_lines, updated), updated != f_ans
+        if (f_read.get("foil_asterisk") and evidence.get("pixel_dot") and evidence.get("nonfoil")
+                and not evidence.get("foil_conflict") and not evidence.get("language_conflict")
+                and panel.get("set") == target_code
+                and (not f_read.get("language") or evidence.get("language") == f_read["language"])):
+            updated = scan.merge_language(f_ans, f_read, evidence)
+            cleared = scan.merged_finish_marks(mark_read, evidence)
+            cleared["finish_mark_near_number"] = False
+            cleared["finish_confirmed"] = False
+            updated = scan.apply_finish_marks(updated, cleared)
+            return (f_lines, updated), updated != f_ans
+        if (evidence.get("foil") or evidence.get("foil_conflict")) and panel.get("set") in (None, target_code):
+            updated = scan.merge_language(f_ans, f_read, evidence)
+            marks = scan.merged_finish_marks(f_read, evidence)
+            marks["finish_mark_near_number"] = False
+            marks["finish_confirmed"] = False
+            updated = scan.apply_finish_marks(updated, marks)
+            return (f_lines, updated), updated != f_ans
+        return frame, False
+
+    new_first, changed_first = recheck_frame(photos[0], first)
+    new_second, changed_second = recheck_frame(photos[1], second)
+    if not (changed_first or changed_second):
+        return chosen
+    return scan_burst.choose(new_first, new_second)
 
 
 def contradicted_number(answer, observation):

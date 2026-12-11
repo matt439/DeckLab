@@ -337,7 +337,11 @@ def choose(primary, alternate):
         # Both observations need the mark beside their collector details.
         # Tesseract can read a dot as an ASCII asterisk on two distinct photos.
         repeated_mark = (marks["foil"] or marks["nonfoil"]) and all(r.get("finish_mark_near_number") for r in reads)
-        if (compatible and repeated_mark and all(_matches_observed_footer(a, allow_stamped=True) for a in (primary[1], alternate[1]))
+        shared_panel_dot = (marks["nonfoil"] and primary[1].get("nonfoil_panel")
+                            and primary[1].get("nonfoil_panel") == alternate[1].get("nonfoil_panel"))
+        if (compatible and repeated_mark
+                and (all(_matches_observed_footer(a, allow_stamped=True) for a in (primary[1], alternate[1]))
+                     or shared_panel_dot)
                 and _editions(primary[1]) == _editions(alternate[1])
                 and reads[0]["language"] == reads[1]["language"]):
             marks["finish_confirmed"] = True
