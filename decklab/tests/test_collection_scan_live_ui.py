@@ -39,16 +39,22 @@ CAMERA = r"""
       videos.push(node);
     }
     if (tag === 'canvas') {
+      const rgbaCache = new WeakMap();
       node.getContext = () => ({
         setTransform() {}, drawImage() {}, resetTransform() {},
         getImageData(_, __, w, h) {
-          const rgba = new Uint8ClampedArray(w * h * 4);
-          const sceneWidth = image.length === mat.length ? 40 : 100;
-          const sceneHeight = image.length / sceneWidth;
-          for (let i = 0; i < w * h; i++) {
-            const x = Math.floor(i % w * sceneWidth / w), y = Math.floor(Math.floor(i / w) * sceneHeight / h);
-            rgba.fill(image[y * sceneWidth + x], i * 4, i * 4 + 3);
-            rgba[i * 4 + 3] = 255;
+          let sizes = rgbaCache.get(image);
+          if (!sizes) rgbaCache.set(image, sizes = new Map());
+          const key = w + 'x' + h;
+          let rgba = sizes.get(key);
+          if (!rgba) {
+            rgba = new Uint8ClampedArray(w * h * 4);
+            const sw = image.length === mat.length ? 40 : 100, sh = image.length / sw;
+            for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+              const v = image[Math.floor(y * sh / h) * sw + Math.floor(x * sw / w)], k = (y * w + x) * 4;
+              rgba[k] = rgba[k + 1] = rgba[k + 2] = v; rgba[k + 3] = 255;
+            }
+            sizes.set(key, rgba);
           }
           return {data: rgba};
         },
