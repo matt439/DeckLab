@@ -59,6 +59,29 @@ class CollectorTransferTests(unittest.TestCase):
         self.assertFalse(result["read"]["set_near_number"])
         self.assertTrue(result["read"]["set_inferred_from_fraction"])
 
+    def test_fraction_requires_identical_unknown_word_in_original_and_localized_reads(self):
+        self.paper["m21", "215"] = dict(self.paper["dsc", "253"], set="m21", collector_number="215")
+        self.registry["m21"] = {"footer": {"families": ["m21"], "status": "own"}}
+        self.enterContext(patch.object(scan.cards, "has_set", return_value=False))
+        self.enterContext(patch.object(transfer.scan_collector_fraction, "cached_sizes", return_value={"m21": 274}))
+        def localized(photo, corners, paper, registry, *, on_unresolved=None):
+            return on_unresolved([["215/274 U", "H21 • EN"]], paper, registry) if on_unresolved else {}
+        self.reader.side_effect = localized
+        for word, number, language, disputed in (("H21", "215", "en", False), ("N21", "215", "en", False),
+                                                 ("C20", "215", "en", False), ("H21", "216", "en", False),
+                                                 ("H21", "215", "fr", False), ("H21", "215", "en", True)):
+            with self.subTest(word=word, number=number, language=language, disputed=disputed):
+                frame = self.frame(sets=[word], numbers=[number], language_conflict=disputed)
+                frame[1]["read"]["language"] = language
+                result = self.recover(frame)
+                if (word, number, language, disputed) == ("H21", "215", "en", False):
+                    self.assertEqual(scan_burst._editions(result[1]), {("m21", "215")})
+                    self.assertEqual(result[1]["read"]["damaged_set_word"], "h21")
+                    self.assertEqual(result[1]["read"]["sets"], [])
+                    self.assertEqual(result[1]["proposals"][0]["how"], scan.REFERENCE_MATCH)
+                else:
+                    self.assertIs(result, frame)
+
     def test_conflicting_original_fields_or_unseen_art_cannot_add_an_edition(self):
         for frame in (self.frame(sets=["C20"]), self.frame(numbers=["253", "73"]), self.frame(visual={}),
                       self.frame(visual=dict(self.visual, front_illustration_id="other")),

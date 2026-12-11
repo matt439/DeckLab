@@ -472,6 +472,7 @@ def recognize_capture(primary, alternate=None, footer=None, *, denoise_collector
             "read": {**{k: read[k] for k in ("name", "numbers", "sets", "foil", "language")},
                      **{k: True for k in ("nonfoil", "foil_conflict", "language_conflict", "set_inferred_from_fraction")
                         if read.get(k)},
+                     **({"damaged_set_word": read["damaged_set_word"]} if read.get("damaged_set_word") else {}),
                      **({"finish_confirmed": True} if scan_burst.confirmed_finish(answer) else {}),
                      "name_exact": read.get("name_exact") is True},
             # Every candidate describes the same photographed copy. A conflict

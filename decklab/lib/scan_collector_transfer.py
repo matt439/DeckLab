@@ -50,10 +50,12 @@ def _recover_frame(photo, frame, illustration_choices):
     if any(key[0] not in registry for key in paper):
         return frame
     options = {}
+    original_code = read["sets"][0].lower() if read["sets"] else None
     if provisional:
         if native := scan_collector_art.native_fields(read, lines):
             options["native"] = native
-    elif visual.get("confidence") == "strong" and visual.get("front_illustration_id") and not read["sets"]:
+    elif (visual.get("confidence") == "strong" and visual.get("front_illustration_id")
+          and not read.get("language_conflict") and (not original_code or not scan.known_set_code(original_code, registry))):
         def check_fraction(views, paper, registry):
             return scan_collector_fraction.resolve(views, name, visual, paper, registry)
         options["on_unresolved"] = check_fraction
@@ -64,7 +66,9 @@ def _recover_frame(photo, frame, illustration_choices):
         return frame
     if provisional and not scan_collector_art.matches(name, visual, fields, paper, registry):
         return frame
-    if ((read["sets"] and read["sets"] != [code.upper()]) or (read["numbers"] and read["numbers"] != [number])
+    inferred = fields.get("set_inferred_from_fraction")
+    same_damaged_word = (inferred and "on_unresolved" in options and fields.get("damaged_set_words") == [original_code])
+    if ((original_code and original_code != code and not same_damaged_word) or (read["numbers"] and read["numbers"] != [number])
             or (read.get("language") and fields.get("language") and read["language"] != fields["language"])):
         return frame
     if number in scan_collector_line_match.clipped_totals(lines):
@@ -87,12 +91,13 @@ def _recover_frame(photo, frame, illustration_choices):
     if not read.get("language_conflict"):
         updated["language"] = read["language"] or fields.get("language", "")
     how = "name and number" if read["name_exact"] else "art and number"
-    inferred = fields.get("set_inferred_from_fraction")
     if inferred:
         how = scan.REFERENCE_MATCH
         # The set was resolved using the artwork, a damaged word and the
         # independently published set size. Only the numerator was read literally.
         updated.update(sets=[], set_near_number=False, set_inferred_from_fraction=True)
+        if same_damaged_word:
+            updated["damaged_set_word"] = original_code
     proposals = [scan._proposal(printing, name, how, updated) for key, printing in paper.items() if key in matches]
     recovered = scan_capture_printing.check_reprints(dict(answer, read=updated, proposals=proposals,
                                                           message=scan._message(updated, name, proposals)))
