@@ -176,6 +176,13 @@ def _rival_footer(winner, other):
     editions = _editions(winner)
     if len(editions) != 1 or _editions(weaker):
         return False
+    key, = editions
+    if weaker.get("rejected_edition") == key or scan_capture_printing.contradicted_number(winner, weaker) == key:
+        return True
+    if not winner["read"]["sets"] and winner["read"]["numbers"] == [key[1]]:
+        fractions = scan.fraction_rows(lines).get(key[1], ())
+        if fractions and not any(scan._collector_prefix(scan._clean(line))[0] == key[1] for line in fractions):
+            return True
     # Read only complete short lines near the end of OCR. The ordinary reader
     # needs a set/rarity beside a bare number; beside a copyright credit it can
     # dispute an edition, but must never identify a card or printing.
@@ -197,7 +204,6 @@ def _rival_footer(winner, other):
         return False
     fields = {"number": number}
     registry = scan_set_model.catalogue()
-    key, = editions
     if scan_printing_review._matches_footer(key, fields, registry):
         return False
     name = next(p["canonical_name"] for p in winner["proposals"] if p["how"] in EDITION_MATCHES)

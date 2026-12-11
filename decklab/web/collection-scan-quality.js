@@ -120,7 +120,7 @@ function colLiveGlarePolygon(field, [left, right, top, bottom], outline) {
   return {field, corners};
 }
 
-function colLiveTextQuality(canvas, video, crop, motion, outline) {
+function colLiveTextQuality(canvas, video, crop, motion, outline, nameOnly = false) {
   const sourceWidth = crop.sideways ? crop.height : crop.width;
   const sourceHeight = crop.sideways ? crop.width : crop.height;
   const cardWidth = outline ? Math.hypot((outline[1][0]-outline[0][0])*video.videoWidth,
@@ -196,9 +196,10 @@ function colLiveTextQuality(canvas, video, crop, motion, outline) {
   // Preserve the prior quality hash: sample the additional strip only when
   // the title has not already established the broad glare condition.
   const washedFooter = !washedName && washed(collector) && washed(panel(.1, .57, .83, .88));
-  if (washedName || washedFooter) issue = "glare";
-  else if ([name, collector].every(p => p.lit < .006)) issue = "dark";
-  else if (Math.max(title, footer) < 3) issue = "blur";
+  const required = nameOnly ? [name] : [name, collector];
+  if (washedName || (!nameOnly && washedFooter)) issue = "glare";
+  else if (required.every(p => p.lit < .006)) issue = "dark";
+  else if (required.every(p => p.detail < 3)) issue = "blur";
   if (outline) {
     // An older white-bordered printing can be blank across the bottom. A broad
     // collector reflection should cross the edge of that strip onto the face.
@@ -212,12 +213,18 @@ function colLiveTextQuality(canvas, video, crop, motion, outline) {
   return {score, hash, title, footer, issue, glareRegions};
 }
 
+/** Only glare over a field this capture needs should ask the collector to wait or tilt. */
+function colLiveRequiredGlare(quality, nameOnly) {
+  const regions = quality.glareRegions || [];
+  return nameOnly ? regions.filter(region => region.field === "title") : regions;
+}
+
 /** Two full-resolution canvases cover this one uninterrupted presentation. Give the
  * alternate credit for text that glare or focus obscured in the best overall frame. */
 function colLiveConsiderFrame(session, video, guide, motion, outline) {
   const crop = colOutlineStillCrop(video, guide, outline);
   session.qualityCanvas ||= document.createElement("canvas");
-  const quality = colLiveTextQuality(session.qualityCanvas, video, crop, motion, outline);
+  const quality = colLiveTextQuality(session.qualityCanvas, video, crop, motion, outline, session.nameOnly);
   quality.crop = crop;
   quality.outline = outline;
   if (session.detector.samples === 1) session.best = session.second = null;
@@ -235,13 +242,24 @@ function colLiveConsiderFrame(session, video, guide, motion, outline) {
   }
   function compareAlternates(primary, a, b) {
     const revealed = sample => sample.issue ? 0 : fields(primary).filter(({field}) => !obscures(sample, field)).length;
-    return revealed(a) - revealed(b) || complement(primary, a) - complement(primary, b);
+    const extraFields = revealed(a) - revealed(b);
+    if (extraFields) return extraFields;
+    if (session.nameOnly && obscures(a, "title") !== obscures(b, "title")) return obscures(a, "title") ? -1 : 1;
+    return complement(primary, a) - complement(primary, b);
   }
-  const best = session.best;
-  const clarity = sample => sample.issue ? -Infinity : -fields(sample).length;
-  const preferQuality = best && (clarity(quality) === clarity(best)
-    ? quality.score >= best.score : clarity(quality) > clarity(best));
-  if (!best || preferQuality) {
+  const clarity = sample => sample.issue ? -Infinity : -colLiveRequiredGlare(sample, session.nameOnly).length;
+  // Deck boxes count names. When the names are equally sharp keep the better whole
+  // card for optional printing details. The alternate still covers complementary fields.
+  function preferPrimary(previous) {
+    const currentClarity = clarity(quality), priorClarity = clarity(previous);
+    if (currentClarity !== priorClarity) return currentClarity > priorClarity;
+    if (session.nameOnly) {
+      if (quality.title !== previous.title) return quality.title > previous.title;
+      if (fields(quality).length !== fields(previous).length) return fields(quality).length < fields(previous).length;
+    }
+    return quality.score >= previous.score;
+  }
+  if (!session.best || preferPrimary(session.best)) {
     if (session.best && (!session.second || compareAlternates(quality, session.best, session.second) >= 0)) {
       session.alternateStill ||= document.createElement("canvas");
       [session.still, session.alternateStill] = [session.alternateStill, session.still];

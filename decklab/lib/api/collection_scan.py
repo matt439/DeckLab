@@ -203,7 +203,14 @@ def _illustration_choices(photo):
             break
     if names:
         scan_trace.event("artwork-decision", outcome="suggested", names=list(names), confidence=result["confidence"])
-        return {"names": names, "confidence": result["confidence"], "corners": result["corners"]}
+        choice = {"names": names, "confidence": result["confidence"], "corners": result["corners"]}
+        # Only compare the unambiguous front of a conventional card. Alternate
+        # faces can legitimately have a different illustration in the catalogue.
+        hit = result["candidates"][0]
+        if (result["confidence"] == "strong" and len(result["candidates"]) == 1 and
+                hit.get("layout") == "normal" and hit.get("face") == 0 and hit.get("illustration_id")):
+            choice["front_illustration_id"] = hit["illustration_id"]
+        return choice
     return None
 
 
@@ -241,7 +248,8 @@ def _check_art_title(photo, ext, lines, answer, visual):
         if read["name"] == name:
             # The picture corroborates the literal word. Keep the existing printed-rim
             # search for edition evidence rather than changing its geometry.
-            return lines, dict(answer, read=dict(read, name_exact=True))
+            return lines, dict(answer, read=dict(read, name_exact=True),
+                               front_illustration_id=visual.get("front_illustration_id"))
         title = longer_than(read["name"])
         if not title:
             return lines, _title_conflict(answer, visual)
@@ -339,6 +347,7 @@ def _read_frame(photo, ext, *, name="primary"):
         lines, answer = _recognize(photo, ext)
         if not answer.get("name_conflict"):
             answer = scan_capture_printing.check_reprints(scan_capture_printing.refine(photo, answer))
+            answer = scan_capture_printing.check_number_art(answer)
         scan_trace.read("frame-result", lines, answer)
         return lines, answer
 
@@ -461,7 +470,9 @@ def recognize_capture(primary, alternate=None, footer=None, *, denoise_collector
             # Every candidate describes the same photographed copy. A conflict
             # can clear its language after the original proposals were made.
             "proposals": [dict(p, language=read["language"]) for p in answer["proposals"]], **manual,
-            **{k: answer[k] for k in ("visual", "selected_frame", "frame_conflict", "name_conflict", "collector_conflict",
+            **({"visual": {k: v for k, v in answer["visual"].items() if k != "front_illustration_id"}}
+               if "visual" in answer else {}),
+            **{k: answer[k] for k in ("selected_frame", "frame_conflict", "name_conflict", "collector_conflict",
                                       "agreed_name", "stamp_check") if k in answer},
             "message": answer["message"], "unread": False}
 

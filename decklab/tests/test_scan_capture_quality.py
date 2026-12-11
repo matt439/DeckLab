@@ -25,6 +25,8 @@ class CaptureQualityTests(unittest.TestCase):
             if (mode==='dark') return ink ? 18 : 23;
             if (mode==='glare') return 255;
             const line = (u>.08 && u<.72 && v>.045 && v<.12) || (u>.05 && u<.53 && v>.92 && v<.975);
+            if (mode==='washed footer') return v>.80 ? 255 : line && ink ? 30 : 155;
+            if (mode==='blurred title') return v>.90 && line && ink ? 30 : 155;
             if (mode==='white border') return v>.9 ? 255 : line && ink ? 30 : 155;
             if (mode==='dark print') return line && ink ? 195 : 17;
             return line && ink && mode==='legible' ? 30 : 155;
@@ -40,15 +42,18 @@ class CaptureQualityTests(unittest.TestCase):
             const crop = {sideways,x:24,y:32,width:sideways?447:320,height:sideways?320:447};
             const quad = points.map(([u,v])=>[(crop.x+(sideways?v:u)*crop.width)/video.videoWidth,
               (crop.y+(sideways?1-u:v)*crop.height)/video.videoHeight]);
-            const measure = kind => {
+            const measure = (kind, nameOnly = false) => {
               mode=kind;
-              return colLiveTextQuality(canvas,video,crop,mat,quad);
+              return colLiveTextQuality(canvas,video,crop,mat,quad,nameOnly);
             };
             const focused=measure('legible');
             assert(focused.title>10 && focused.footer>10);
             assert.equal(focused.issue,'');
             assert.equal(measure('white border').issue,'');
             assert.equal(measure('dark print').issue,'');
+            assert.equal(measure('washed footer').issue,'glare');
+            assert.equal(measure('washed footer',true).issue,'','Only the name bar matters for a deck count');
+            assert.equal(measure('blurred title',true).issue,'blur','A crisp footer cannot make the title legible');
             for (const issue of ['glare','dark','blur']) {
               const bad=measure(issue);
               assert.equal(bad.issue, issue);
@@ -146,6 +151,62 @@ class CaptureQualityTests(unittest.TestCase):
           session.detector.samples=0;
           retain('new copy',6,4);
           assert.equal(session.second,null);
+        """)
+
+    def test_deck_prefers_the_clear_name_and_keeps_complementary_edition_details(self):
+        self.run_js("""
+          const session = {still:document.createElement('canvas'),detector:{samples:0},nameOnly:true};
+          const video = {videoWidth:640,videoHeight:900}, guide=colScanLiveCrop(640,900);
+          let measured;
+          colLiveTextQuality = () => measured;
+          colLiveKeepStill = canvas => { canvas.exposure=measured.hash; };
+          function retain(hash,title,footer,fields) {
+            measured={hash,title,footer,score:title+footer+Math.min(title,footer),glareRegions:fields.map(field=>({field}))};
+            session.detector.samples++;
+            colLiveConsiderFrame(session,video,guide,mat,null);
+          }
+          retain('clear footer',9,26,[]);
+          retain('sharp name',18,2,['collector']);
+          retain('glare on name',29,34,['title']);
+          same([session.still.exposure,session.alternateStill.exposure],['sharp name','clear footer']);
+        """)
+
+    def test_live_shutter_and_count_use_the_fields_required_by_the_scan_target(self):
+        self.run_js("""
+          const target = {space:'home',title:'Audit this stack',current:()=>true,finish(){}};
+          as('matt', MAY.admin);
+          for (const mode of ['deck','section','intake']) {
+            navigator.mediaDevices.getUserMedia = async () => trackFixture().stream;
+            const ctx = mode === 'intake' ? openScanSheet(draw()) : openAuditScan({...target,mode});
+            const name = GHALTA.proposals[0].name, requests = [];
+            apiWrite = async (path, body) => {
+              requests.push(body);
+              return {...GHALTA,read:{name,name_exact:true,sets:[],numbers:[]}};
+            };
+            let blocked = ['collector','symbol'], hash = 0;
+            colLiveTextQuality = () => ({hash:++hash,title:14,footer:5,score:24,issue:'',
+              glareRegions:blocked.map(field=>({field,corners:[[0,0],[1,0],[1,1],[0,1]]}))});
+            await start(ctx); await frames(card,4);
+            const status = ctx.live.element.querySelector('.col-scan-live-status');
+            if (mode === 'deck') {
+              assert.equal(requests.length,1,'A clear name is enough to release the shutter');
+              assert.equal(ctx.pending[0].name,name); assert.equal(ctx.pending[0].quantity,1);
+              assert(!status.textContent.includes('Tilt'));
+              await frames(card,15);
+              assert.equal(requests.length,1,'The same held card is still one copy');
+              await frames(mat,6); blocked=['title']; await frames(card,4);
+              assert.equal(requests.length,1); assert.match(status.textContent,/Glare over the card name/);
+              blocked=['symbol']; await frames(card,2);
+              assert.equal(ctx.pending[0].quantity,2,'The next identical name follows a real removal');
+            } else {
+              assert.equal(requests.length,0,'A clear name alone cannot release the edition shutter');
+              assert.match(status.textContent,/collector text/);
+              blocked=[]; await frames(card,2);
+              assert.equal(requests.length,1); assert.equal(ctx.pending.length,0);
+              assert.equal(ctx.unsure.length,1,'The reader still requires the missing printing');
+            }
+            ctx.live.stop(); ctx.sheet.close();
+          }
         """)
 
     def test_symbol_revealed_between_frames_is_kept_while_the_title_still_has_glare(self):

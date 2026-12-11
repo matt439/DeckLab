@@ -379,6 +379,72 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertFalse(result["read"]["foil"])
         self.assertNotIn("nonfoil", result["read"])
 
+    def test_a_crop_cannot_turn_the_set_size_into_the_collector_number(self):
+        name = "Llanowar Elves"
+        clipped = [name, "227 C"]
+        for row, number in [('"S/ 227 C', None), (" /227 C", None), ("314 / 227 C", "314"),
+                            ("227 / 227 C", "227")]:
+            for frames in (([name, row], clipped), (clipped, [name, row])):
+                with self.subTest(row=row, frames=frames), mock.patch.object(cs.scan_focus, "_write_strips", return_value=True), \
+                        mock.patch.object(cs, "OCR", side_effect=frames):
+                    result = self.scan()
+                self.assertTrue(result["read"]["name_exact"])
+                self.assertEqual(result["read"]["numbers"], [number] if number else [])
+                self.assertEqual([p["collector_number"] for p in result["proposals"] if p["how"] == "name and number"],
+                                 [number] if number else [])
+        self.lines = [name, "227/", "227 C"]
+        self.assertEqual(self.scan()["read"]["numbers"], ["227"])
+
+    def test_other_exposure_can_locate_a_number_after_the_slash(self):
+        name = "Llanowar Elves"
+        first, second = [name, "227 C"], [name, '"S/ 227 C']
+        for frames in ((first, second), (second, first)):
+            with self.subTest(frames=frames), mock.patch.object(cs, "OCR", side_effect=frames):
+                result = self.scan(alternate_photo=ALTERNATE)
+            self.assertTrue(result["frame_conflict"])
+            self.assertEqual(result["agreed_name"], name)
+            self.assertTrue(all(p["how"] == "name" for p in result["proposals"]))
+
+    def test_only_a_known_different_front_illustration_vetoes_a_number_only_edition(self):
+        name = "Llanowar Elves"
+        self.lines = [name, "227 C"]
+        printing = cs.cards.printing
+        for confidence, art, target_art, how in [
+                ("strong", "shared-art", "different-art", "name"), ("review", "shared-art", "different-art", "name and number"),
+                ("strong", "shared-art", "shared-art", "name and number"), ("strong", "shared-art", None, "name and number")]:
+            def lookup(code, number):
+                p = printing(code, number)
+                return dict(p, illustration_id=target_art) if (code, number) == ("fdn", "227") else p
+            self.visual.return_value = {"confidence": confidence, "corners": [], "candidates": [
+                {"set": "m19", "collector_number": "314", "name": name, "layout": "normal", "face": 0, "illustration_id": art}]}
+            with self.subTest(confidence=confidence, target_art=target_art), mock.patch.object(cs.cards, "printing", side_effect=lookup):
+                result = self.scan()
+            self.assertEqual(result["proposals"][0]["how"], how)
+            self.assertTrue(result["read"]["name_exact"])
+            self.assertEqual(result["read"]["numbers"], [] if how == "name" else ["227"])
+            if how == "name":
+                self.assertTrue(result["collector_conflict"])
+                self.assertTrue(all(p["how"] == "name" for p in result["proposals"]))
+
+    def test_name_only_alternate_can_dispute_the_numbered_frames_illustration(self):
+        name = "Llanowar Elves"
+        numbered = ([name, "227 C"], scan.propose([name, "227 C"]))
+        printing = cs.cards.printing
+        def lookup(code, number):
+            p = printing(code, number)
+            return dict(p, illustration_id="numbered-art") if (code, number) == ("fdn", "227") else p
+        with mock.patch.object(cs.cards, "printing", side_effect=lookup):
+            for art, conflict in (("other-art", True), ("numbered-art", False), (None, False)):
+                unnumbered = ([name], dict(scan.propose([name]), front_illustration_id=art))
+                for frames in ((numbered, unnumbered), (unnumbered, numbered)):
+                    with self.subTest(art=art, numbered_first=frames[0] is numbered):
+                        _, result = scan_burst.choose(*frames)
+                        self.assertEqual(bool(result.get("frame_conflict")), conflict)
+                        if conflict:
+                            self.assertEqual(result["agreed_name"], name)
+                        else:
+                            self.assertEqual(result["proposals"][0]["how"], "name and number")
+
     def test_a_whole_photo_word_needs_title_location_or_other_card_evidence(self):
         name = "Llanowar Elves"
         for localized, second_line, expected in (([], "Storage bin 1", False), ([name], "Storage bin 1", True),

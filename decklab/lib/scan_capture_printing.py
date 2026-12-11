@@ -356,6 +356,40 @@ def refine(photo, answer):
     return _pending(answer, updated, paper, require_choice=fields != previous, message=message)
 
 
+def contradicted_number(answer, observation):
+    """Return the weak edition that disagrees with a known illustration of that name."""
+    visual = observation.get("visual", {})
+    art = observation.get("front_illustration_id") or visual.get("front_illustration_id")
+    read = answer["read"]
+    if not art or read["sets"] or len(read["numbers"]) != 1 or not read["name_exact"]:
+        return None
+    other_name = observation["read"]["name"]
+    if other_name not in (None, read["name"]) or (not other_name and visual.get("names") != [read["name"]]):
+        return None
+    numbered = [p for p in answer["proposals"] if p["how"] == "name and number"]
+    if len(numbered) != 1:
+        return None
+    p, = numbered
+    key = p["set"], p["collector_number"]
+    printing = cards.printing(*key) or {}
+    other_art = printing.get("illustration_id")
+    if not other_art or other_art == art or any(printing.get(k) for k in ("illustration_id_back", "illustration_id_front_alt")):
+        return None
+    return key
+
+
+def check_number_art(answer):
+    """A strong, different illustration can veto a number-only edition of the same card."""
+    key = contradicted_number(answer, answer)
+    if not key:
+        return answer
+    read = answer["read"]
+    scan_trace.event("printing-artwork", outcome="number-only-edition-conflicts", set=key[0], number=key[1])
+    return dict(answer, read=dict(read, numbers=[]), proposals=[dict(row, how="name") for row in answer["proposals"]],
+                collector_conflict=True, rejected_edition=key,
+                message=f"The artwork disagrees with the printing suggested by the number. Check this copy of {read['name']}.")
+
+
 def check_reprints(answer):
     """Keep stamped editions alongside the matching collector text, including other reprints."""
     if "stamp_check" in answer or "stamp_source" in answer:

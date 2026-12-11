@@ -929,8 +929,9 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
             return [(crop.x + (crop.sideways ? v : u) * crop.width) / video.videoWidth,
               (crop.y + (crop.sideways ? 1-u : v) * crop.height) / video.videoHeight];
           });
-          glareRegions = colLiveConsiderFrame(session, video, crop, frame, quad)?.glareRegions;
-          session.textIssue = session.best.issue || (session.best.glareRegions?.length ? "glare" : "");
+          const quality = colLiveConsiderFrame(session, video, crop, frame, quad);
+          glareRegions = colLiveRequiredGlare(quality, session.nameOnly);
+          session.textIssue = session.best.issue || (colLiveRequiredGlare(session.best, session.nameOnly).length ? "glare" : "");
           return session.textIssue;
         });
         session.debugInterrupted = false;
@@ -1018,7 +1019,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     }
     const session = {playing: false, reading: false, lastCapture: -Infinity, queue: [], sample: document.createElement("canvas"),
       still: document.createElement("canvas"), outline: footer ? null : new ColScanOutline(), stream: null,
-      detector: footer || retry === "tilt" ? null : new ColScanLiveDetector(), waitForRemoval};
+      detector: footer || retry === "tilt" ? null : new ColScanLiveDetector(), nameOnly: scanMode === "deck" && !retry, waitForRemoval};
     run = session;
     session.sample.width = COL_LIVE_WIDTH; session.sample.height = COL_LIVE_HEIGHT;
     session.leave = () => { if (run === session) stop("Camera stopped."); };

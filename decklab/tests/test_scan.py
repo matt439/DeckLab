@@ -50,6 +50,14 @@ class ReadLinesTests(unittest.TestCase):
         self.assertEqual(read["numbers"], [])
         self.assertEqual(read["names"], ["Old Man of the Sea", "Island"])
 
+    def test_old_footer_fraction_stays_together_at_an_ocr_line_break(self):
+        for lines, expected in [(["165/", "302 C"], ["165"]), (["165", "/ 302 C"], ["165"]),
+                                (["165", "/", "302 C"], ["165"]), (['"S/', "302 C"], []), (["/", "302 C"], [])]:
+            with self.subTest(lines=lines):
+                self.assertEqual(scan.read_lines(lines)["numbers"], expected)
+                self.assertIn("302", scan.fraction_rows(lines))
+        self.assertEqual(scan.read_lines(["Shock", "/302 C"])["names"][0], "Shock")
+
     def test_a_two_letter_word_cannot_supply_a_suffixed_number(self):
         for text in ("R OF 23", "OF R", "R OF"):
             with self.subTest(text=text):

@@ -34,6 +34,13 @@ def unlocalized(answer):
                 message="A possible card name was visible. Check it against the card.")
 
 
+def numbered_label(answer):
+    """Printed names and collector details on plain stock remain manual choices."""
+    scan_trace.event("title-check", outcome="flat-numbered-label")
+    return dict(unlocalized(answer), proposals=[dict(p, how="name") for p in answer["proposals"]],
+                message="The name and collector text may be on a label. Check the pictured card.")
+
+
 def suggest(path, ocr):
     """Try one smaller, contrast-adjusted view. An unlocalized word needs review."""
     try:

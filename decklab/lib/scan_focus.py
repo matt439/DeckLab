@@ -299,9 +299,14 @@ def _title_disagreement(answer, located):
 def read_card(path, ocr, cut_lines, review_choices=None):
     """(bounded OCR lines, proposals), reading the original if the strips aren't conclusive."""
     focused_names = set()
+    fractions = {}
 
     def interpret(raw_lines, source):
         lines = cut_lines(raw_lines)
+        for total, rows in scan.fraction_rows(lines).items():
+            # Carry the slash that locates the set size. A readable numerator
+            # stays with the crop and title in which it actually appeared.
+            fractions.setdefault(total, set()).update(row[row.index("/"):] for row in rows)
         answer = scan.propose(lines)
         if source in ("focused", "collector-panel") and answer["read"]["name_exact"]:
             focused_names.add(answer["read"]["name"])
@@ -310,8 +315,25 @@ def read_card(path, ocr, cut_lines, review_choices=None):
         scan_trace.read("ocr-pass", lines, answer, source=source)
         return lines, answer
 
+    def restore_fraction(result):
+        lines, answer = result
+        if not fractions.keys() & set(answer["read"]["numbers"]):
+            return result
+        # A fraction split over two OCR lines still supplies its own numerator,
+        # including the last card in a set (for example, 227/227).
+        joined = list(scan._footer_lines(lines))
+        restored = []
+        for line in joined:
+            detached = scan._DETACHED_TOTAL.fullmatch(scan._clean(line))
+            observed = fractions.get(scan._number(detached[1])) if detached else None
+            restored.extend(sorted(observed) if observed else [line])
+        if restored == joined:
+            return result
+        return interpret(restored, "collector-fraction")
+
     def best_read(original, enlarged):
         from . import scan_art
+        original, enlarged = restore_fraction(original), restore_fraction(enlarged)
         whole, crop = original[1], enlarged[1]
         if not _quality(whole)[0] and _has_complementary_evidence(whole, crop):
             title = next(line for line in original[0] if line.strip())
@@ -341,6 +363,7 @@ def read_card(path, ocr, cut_lines, review_choices=None):
         return lines, answer
 
     def with_title(result):
+        result = restore_fraction(result)
         lines, answer = result
         read = answer["read"]
         if not native_engines:
@@ -349,7 +372,11 @@ def read_card(path, ocr, cut_lines, review_choices=None):
         # Check its location before counting an otherwise unsupported title.
         known_printing, _, matched_number, *_ = _quality(answer)
         needs_proof = read["name_exact"] and not matched_number
-        flat = needs_proof and scan_scene_text.is_flat_label(path)
+        flat = (needs_proof or matched_number) and scan_scene_text.is_flat_label(path)
+        if flat and matched_number and not any(p["how"] == "art and number" for p in answer["proposals"]):
+            # A storage divider can print the exact title, set and number in their
+            # usual positions. Preserve suggestions until the actual art corroborates them.
+            return lines, scan_scene_text.numbered_label(answer)
         # A fixed guide strip can read "Ow" or "X" from a textured empty
         # table. For such a short title, locate the physical name bar first.
         unlocalized = needs_proof and (read["name"] not in focused_names or flat or len(read["name"]) <= 2)
@@ -393,9 +420,9 @@ def read_card(path, ocr, cut_lines, review_choices=None):
         focused_lines = ocr(strips) if _write_strips(path, strips) else None
     if focused_lines is None:
         return with_title(interpret(ocr(path), "whole"))
-    focused = interpret(focused_lines, "focused")
+    focused = restore_fraction(interpret(focused_lines, "focused"))
     if _quality(focused[1])[0]:
-        return focused
+        return with_title(focused)
     try:
         whole = interpret(ocr(path), "whole")
     except scan.OcrUnavailable:
