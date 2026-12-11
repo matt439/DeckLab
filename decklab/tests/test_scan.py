@@ -58,6 +58,13 @@ class ReadLinesTests(unittest.TestCase):
                 self.assertIn("302", scan.fraction_rows(lines))
         self.assertEqual(scan.read_lines(["Shock", "/302 C"])["names"][0], "Shock")
 
+    def test_short_set_sizes_need_a_rarity_and_cannot_become_collector_numbers(self):
+        for lines in (["42/84 U"], ["42/", "84 U"], ["42", "/", "84 U"]):
+            with self.subTest(lines=lines):
+                self.assertEqual(scan.read_lines(lines)["numbers"], ["42"])
+                self.assertIn("84", scan.fraction_rows(lines))
+        self.assertEqual(scan.fraction_rows(["20/20", "7/7"]), {})
+
     def test_a_two_letter_word_cannot_supply_a_suffixed_number(self):
         for text in ("R OF 23", "OF R", "R OF"):
             with self.subTest(text=text):

@@ -1,13 +1,47 @@
 """Check the public gallery comparison stays paired and reports withheld controls."""
 import hashlib
+import importlib.util
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts.eval_scan_verifier import panel_inputs, summarize
+from scripts.eval_scan_field_reader import summarize_reads
 
 
 class VerifierEvaluationTests(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("cv2") and shutil.which("node"), "optional scanner evaluation tools")
+    def test_pair_with_unreadable_exposures_is_counted_as_withheld(self):
+        from decklab.lib import scan, scan_field_reader, scan_set_model, scan_visual
+        from decklab.lib.api import collection_scan
+        from scripts import eval_scan_verifier_pairs as pairs
+
+        with (patch.object(pairs, "sample_pairs", return_value=[("c19/221", [b"first", b"second"])]),
+              patch.object(pairs, "labels_and_backgrounds", return_value=[]),
+              patch.object(scan_set_model, "catalogue", return_value={"c19": {}}),
+              patch.object(scan, "engine_status", return_value={"available": True}),
+              patch.object(scan_visual, "available", return_value=True),
+              patch.object(scan_field_reader, "PaddleReader"),
+              patch.object(collection_scan, "_read_frame", side_effect=scan.OcrUnavailable("Unreadable"))):
+            result = pairs.run(None, None)
+        self.assertEqual(result["summary"]["genuine/verified"], {"withheld": 1})
+        self.assertEqual(result["presentations"][0]["reasons"], ["missing-original-read"])
+
+    def test_field_comparison_counts_rarity_suffixes_and_keeps_unlocated_fields_in_the_panel(self):
+        rows = [
+            {"edition": "khc", "frame": 0, "field": "number", "expected": "104", "reads": {"ocr": {"text": "104U"}}},
+            {"edition": "khc", "frame": 0, "field": "code", "expected": "KHC", "reads": {"ocr": {"text": "KHC EN"}}},
+            {"edition": "c19", "frame": 1, "field": "number", "expected": "221", "reads": {"ocr": {"text": "C19 EN"}}},
+            {"edition": "c19", "frame": 1, "field": "code", "expected": "C19", "reads": {}},
+        ]
+        result = summarize_reads(rows, ["ocr"])
+        self.assertEqual(result["physical_poses"], 2)
+        self.assertEqual(result["both_fields_correct"], {"ocr": 1})
+        for key in ("physical-code", "physical-number"):
+            self.assertEqual(result["totals"][key]["ocr"], {"correct": 1, "wrong": 0, "withheld": 1})
+
     def test_inputs_require_the_original_labels_and_frame_bytes_in_any_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             panel = Path(tmp)

@@ -73,6 +73,19 @@ class TestPrintingVerifier(unittest.TestCase):
                 self.assertIn(reason, result["reasons"])
         self.assertEqual("fic/302", self.decide(view("", ""), baseline="fic/302")["edition"])
 
+    def test_a_second_view_places_a_bare_number_after_the_slash(self):
+        full = view("fic", "302")
+        full["fields"]["number"]["text"] = "302 U"
+        for frame in (FIRST, SECOND):
+            denominator = view("fic", "", frame=frame)
+            denominator["fields"]["number"]["text"] = "/302 U"
+            for baseline in (None, "fic/302"):
+                result = self.decide(full, denominator, baseline=baseline)
+                self.assertIsNone(result["edition"])
+                self.assertIn("denominator-only", result["reasons"])
+        full["fields"]["number"]["text"] = "302/302 U"
+        self.assertEqual("fic/302", self.decide(full, denominator, baseline="fic/302")["edition"])
+
     def test_complete_catalogue_includes_list_mystery_booster_and_unknown_illustrations(self):
         paper = {ORIGINAL: {"illustration_id": "old"}, LIST: {"illustration_id": "old"},
                  BOOSTER: {}, OTHER: {"illustration_id": "new"}}

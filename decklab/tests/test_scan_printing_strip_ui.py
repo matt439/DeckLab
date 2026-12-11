@@ -92,3 +92,33 @@ class PrintingStripTests(unittest.TestCase):
           same(copies(), [['5','foil',1]]);
           assert(!ctx.cameraReview && ctx.live.active);
         """)
+
+    def test_pending_tile_lookup_preserves_a_name_correction(self):
+        self.run_js("""
+          let reply;
+          api = () => new Promise(resolve => { reply=resolve; });
+          readName.proposals[0].finishes=[];
+          await start(ctx); await frames(card,12);
+          const panel = ctx.cameraReview.panel;
+          edition(5).click(); await flush();
+          button(panel,'Change card name').click();
+          ctx.name.value='Darksteel Ingot';
+          reply({name,printings:[printing(5,['foil'])]}); await flush();
+          same(copies(),[]); assert.equal(ctx.unsure.length,1);
+          assert(!ctx.typed.hidden); assert.equal(ctx.name.value,'Darksteel Ingot');
+          assert(button(panel.querySelector('[aria-label="Choose finish"]'),'Foil'));
+        """)
+
+    def test_recorded_finish_can_be_checked_against_the_catalogue_after_selecting_a_tile(self):
+        self.run_js("""
+          ctx.audit.rows.push({...readName.proposals[0],finish:'nonfoil'});
+          readName.proposals[0].finishes=[];
+          api = async () => ({name,printings:[]});
+          await start(ctx); await frames(card,12);
+          edition(5).click();
+          const finishes = ctx.cameraReview.panel.querySelector('[aria-label="Choose finish"]');
+          assert(button(finishes,'Confirm recorded finish · Non-foil'));
+          api = async () => ({name,printings:[printing(5,['foil'])]});
+          button(finishes,'Retry finish lookup').click(); await flush();
+          same(copies(),[['5','foil',1]]); assert(!ctx.cameraReview && !ctx.unsure.length);
+        """)

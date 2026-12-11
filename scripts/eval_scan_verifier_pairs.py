@@ -82,7 +82,10 @@ def run(directory, model):
     @cache
     def read_original(photo, ext):
         with scan_trace.capture() as events:
-            answer = read_frame(photo, ext)
+            try:
+                answer = read_frame(photo, ext)
+            except bench.scan.OcrUnavailable:
+                return None, None
         return answer, replay.located_native(events, "primary")
 
     @cache
@@ -97,7 +100,10 @@ def run(directory, model):
     rows = []
 
     def originals(photo, ext, **_):
-        return deepcopy(read_original(photo, ext)[0])
+        answer, _ = read_original(photo, ext)
+        if answer is None:
+            raise bench.scan.OcrUnavailable("No scanner read for this exposure.")
+        return deepcopy(answer)
 
     with patch.object(bench.cards, "image_path", return_value=None), patch.object(
             bench.collection_scan, "_read_frame", side_effect=originals):
@@ -115,8 +121,11 @@ def run(directory, model):
             verified = replay.decide(name, frames, registry, baseline=baseline)
             field_only = verified["reader_edition"]
             extension = baseline or field_only
-            result = None if row["conflict"] else verified["edition"]
-            reasons = ["disputed-capture"] if row["conflict"] else verified["reasons"]
+            result, reasons = verified["edition"], verified["reasons"]
+            if row["conflict"]:
+                result, reasons = None, ["disputed-capture"]
+            elif any("native" not in frame["evidence"] for frame in frames):
+                result, reasons = None, ["missing-original-read"]
             group = condition if sources else "controls"
             for method, edition in (("baseline", baseline), ("reader_only", field_only),
                                     ("baseline_plus_reader", extension), ("verified", result)):

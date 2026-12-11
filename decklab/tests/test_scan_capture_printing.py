@@ -23,6 +23,21 @@ class CapturePrintingTests(unittest.TestCase):
         return dict(read=read, proposals=[scan._proposal(p, self.name, "name", read) for p in self.paper.values()],
                     message="Check the printing.")
 
+    def test_short_rarity_fragment_on_other_frame_needs_an_adjacent_set_line(self):
+        self.paper["dsc", "4"] = dict(self.paper["dsc", "253"], collector_number="4")
+        winner = self.initial(["DSC"], ["253"])
+        winner["proposals"][0]["how"] = "name and number"
+        first = ([self.name, "R 0253", "DSC EN"], winner)
+        with patch.object(scan.cards, "printing", side_effect=lambda *key: self.paper.get(key)):
+            for tail, disputed in ((["U4"], False), (["U4."], False), (["U4", "DSC EN"], True), (["R 4"], True)):
+                lines = [self.name, *tail]
+                read = scan.read_lines(lines)
+                second = (lines, self.initial(read["sets"], read["numbers"]))
+                for pair in ((first, second), (second, first)):
+                    with self.subTest(tail=tail, primary=pair[0][0]):
+                        _, result = scan_burst.choose(*pair)
+                        self.assertIs(bool(result.get("frame_conflict")), disputed)
+
     def test_two_measured_panel_dots_after_a_wider_set_code_misread(self):
         dot = {"set": "dsc", "number": "253", "language": "en", "nonfoil": True,
                "finish_mark_near_number": True, "pixel_dot": True}

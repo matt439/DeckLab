@@ -387,7 +387,8 @@ function colScanCameraFinish(ctx, entry) {
       if (!current()) return;
       if (!finishes.length) throw Error();
       const choice = colScanFinishForChoice(entry, {...printing, finishes}, ctx.audit ? entry.stackFinish : ctx.defaults?.finish);
-      if (choice) select({...printing, finishes, finish: choice, recordedFinishesOnly: false, explicitFinish: true}, group);
+      if (choice && ctx.typed.hidden)
+        select({...printing, finishes, finish: choice, recordedFinishesOnly: false, explicitFinish: true}, group);
       if (current()) show(finishes);
     } catch (_) {
       if (current()) unavailable();
@@ -796,8 +797,11 @@ async function retryAuditPhoto(ctx, entry, footerOnly, review = null, guided = f
     if (answer?.ok !== true || answer.space !== ctx.space || !Array.isArray(answer.proposals) ||
         answer.proposals.some(p => !p?.name || !p.set || !p.collector_number)) throw Error("The retry could not be confirmed.");
     if (tiltField && answer.unread) throw Error(answer.message || "The new photo could not be read.");
-    answer = await colScanCompleteFinishes(answer, request.controller.signal);
-    if (!reading()) return;
+    // A deck retry can be identifying an unresolved name or explicitly checking a counted copy's printing.
+    if (!ctx.nameOnly || entry.card) {
+      answer = await colScanCompleteFinishes(answer, request.controller.signal);
+      if (!reading()) return;
+    }
     if (footerOnly) {
       const frame = ctx.reviewPhotos?.get(entry);
       const comparison = frame?.name === entry.footer.name ? frame.answer : null;

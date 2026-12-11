@@ -14,7 +14,8 @@ from decklab.lib import scan_field_reader as fields, scan_printing_match
 class CollectorLiteralTests(unittest.TestCase):
     def test_literal_numerator_retains_its_position(self):
         for line, expected in (("0165/302 C", "165"), ("R 0042", "42"), ("000/300", "0"),
-                               ("/302", ""), ("R /302", ""), ("402A", ""), ("12345", "")):
+                               ("/302", ""), ("R /302", ""), ("402A", ""), ("12345", ""),
+                               ("C19 EN", ""), ("M21 • DE", ""), ("C19  EN Artist", "")):
             with self.subTest(line=line):
                 self.assertEqual(fields.literal_value("number", line), expected)
         self.assertEqual(fields.literal_value("code", "C19 • EN"), "c19")

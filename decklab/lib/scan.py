@@ -60,7 +60,7 @@ _SET_SWAPS = {"0": "OD", "O": "0D", "D": "O0", "1": "IL", "I": "1L", "L": "I1", 
 
 _NUM = r"[0-9OoDQIl|i]{1,4}"
 _RARITY_FIRST = re.compile(rf"^([{RARITIES}])(?:\1(?=\s+\d{{3,4}}\b))?(?:\s+|(?=\d))({_NUM}[a-z]?)\b", re.IGNORECASE)
-_SHORT_JOINED_NUMBER = re.compile(rf"[{RARITIES}]\d{{1,2}}[a-z]?", re.IGNORECASE)
+_SHORT_JOINED_NUMBER = re.compile(rf"[{RARITIES}]\d{{1,2}}[a-z]?[.,]?", re.IGNORECASE)
 _NUMBER_FIRST = re.compile(rf"^({_NUM}[a-z]?)(?:\s*/\s*({_NUM}))?(?:\s+([{RARITIES}]))?\b", re.IGNORECASE)
 _COPYRIGHT = re.compile(r"\bWizards?\b|\bCoast\b|©", re.IGNORECASE)
 _PRINT_YEAR = re.compile(r"(?<!\d)(?:199\d|20\d\d)(?!\d)")
@@ -78,8 +78,10 @@ _LANGUAGE_START = re.compile(r"^(" + "|".join(LANGUAGES) + r")\b")
 _BARE_NUMBER = re.compile(r"(\d{3,4}[a-z]?)", re.IGNORECASE)
 # A second crop may drop the slash in an old set-size fraction ("S/ 302 C"
 # becomes "302 C"). Only compare shapes that can be whole collector rows.
-_FRACTION_ROW = re.compile(rf"""["'’]?[\w?]{{0,5}}\s*/\s*(\d{{3,4}})(?:\s+[{RARITIES}])?[.,]?""", re.I)
-_DETACHED_TOTAL = re.compile(rf"(\d{{3,4}})(?:\s+[{RARITIES}])?[.,]?", re.I)
+# Smaller totals need the rarity so a power/toughness box is never a footer.
+_SET_TOTAL = rf"(\d{{3,4}}|\d{{1,2}}(?=\s+[{RARITIES}]\b))(?:\s+[{RARITIES}])?[.,]?"
+_FRACTION_ROW = re.compile(rf"""["'’]?[\w?]{{0,5}}\s*/\s*{_SET_TOTAL}""", re.I)
+_DETACHED_TOTAL = re.compile(_SET_TOTAL, re.I)
 _RARITY_MARKS = frozenset(RARITIES)
 # A title and its mana cost sometimes arrive as one line. Restrict stripping to
 # distinct mana glyphs so a final word or numeral in a real card name survives.
@@ -173,6 +175,15 @@ def _collector_prefix(line):
     return None, line
 
 
+def _unlocated_short_number(lines, i):
+    # A lone "U4" in the artwork or rules can look like a rarity and a
+    # clipped number. Accept this short form only beside a printed set line.
+    if not _SHORT_JOINED_NUMBER.fullmatch(lines[i]):
+        return False
+    neighbours = lines[max(0, i - 1):i] + lines[i + 1:i + 2]
+    return not any(m[2] in LANGUAGES for n in neighbours if (m := _SET_LINE.match(n)))
+
+
 def read_lines(lines):
     """What the text read off a card says: the lines that may be its name, the
     collector numbers and set codes found, a foil star and the language.
@@ -187,13 +198,9 @@ def read_lines(lines):
     number_lines = []
     last_number = -3
     for i, line in enumerate(lines):
+        if _unlocated_short_number(lines, i):
+            continue
         number, tail = _collector_prefix(line)
-        # A lone "U4" in the artwork or rules can look like a rarity and a
-        # clipped number. Accept this short form only beside a printed set line.
-        if number and _SHORT_JOINED_NUMBER.fullmatch(line):
-            neighbours = lines[max(0, i - 1):i] + lines[i + 1:i + 2]
-            if not any(m[2] in LANGUAGES for n in neighbours if (m := _SET_LINE.match(n))):
-                continue
         # A bare number needs adjacent set/language evidence. A power, toughness,
         # year in a copyright line or number in rules text isn't a collector number.
         if not number:

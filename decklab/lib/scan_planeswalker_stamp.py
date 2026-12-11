@@ -149,7 +149,16 @@ def _compare(marked, plain, sample):
     # slot, and a dark uninterrupted border. A flat mask or clipped shadows
     # cannot establish that an unmarked area was visible.
     if p90-p10 >= 2 and hi-lo <= 20 and similarity < .56 and np.ptp(patch) <= 45:
-        return "absent", observed_box
+        # Uneven lighting on an opaque cover also produces a range of shades.
+        # Require at least half the contrast to survive removing that ramp,
+        # and exceed a single grey level of rounding.
+        y, x = np.indices(patch.shape)
+        plane = np.column_stack((x.ravel(), y.ravel(), np.ones(patch.size)))
+        pixels = patch.ravel()
+        shading = plane @ np.linalg.lstsq(plane, pixels, rcond=None)[0]
+        texture = np.ptp(np.percentile(pixels - shading, [10, 90]))
+        if texture > max(1, (p90 - p10) / 2):
+            return "absent", observed_box
     return None
 
 

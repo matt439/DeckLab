@@ -532,7 +532,7 @@ Run `node scripts/replay_scan_detector.cjs recording.json` on the manifest insid
 
 To compare a dark two-frame capture with the ordinary replay, rerun it with `--denoise-collector`. With OpenCV installed, this tries a combined reading when the collector text aligns in both originals. [Collector-panel results](design/scanner-recognition-research.md#collector-panel-implementation)
 
-To try the experimental exact-printing verifier on a saved capture, run `python -m decklab.lib.scan_replay RECORDING.zip --capture N --verify-printing PATH_TO_MODEL.onnx`. It needs the local artwork and set catalogue and the pinned English mobile PP-OCRv5 model. The replay reports the original decision alongside the collector-line readings, the editions still possible and any visible stamp evidence. It leaves the recorded batch alone. [Model and replay comparisons](design/scanner-robustness-investigation.md#reproduce-the-comparisons)
+To try the experimental exact-printing verifier on a saved capture, run `python -m decklab.lib.scan_replay RECORDING.zip --capture N --verify-printing PATH_TO_MODEL.onnx`. This option needs Node.js, Deck Lab’s local artwork and set models, and the pinned English mobile PP-OCRv5 model. It reports the name and storage edition the current browser rules accept on replay, followed by the verifier’s edition, collector-line readings and stamp evidence. Run with `--summary` to inspect the recorded outcome. [Model and replay comparisons](design/scanner-robustness-investigation.md#reproduce-the-comparisons)
 
 ### Scan to audit a deck or storage section
 

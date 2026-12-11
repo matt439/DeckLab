@@ -67,7 +67,7 @@ sequenceDiagram
     participant R as Batch review
 
     U->>C: Present card A
-    C->>C: Track the card edges and check name and footer detail, or accept a shutter tap
+    C->>C: Track the edges and check the fields this target needs, or accept a shutter tap
     C->>C: Start encoding A's frame or frames
     C-)Q: Enqueue A while encoding finishes
     C-->>U: Captured. Move the card out.
@@ -95,7 +95,7 @@ sequenceDiagram
     end
 ```
 
-When the card shifts in the guide, the detector can compare its printed pattern inside the tracked edges. It measures title and collector detail in successive settled frames and keeps up to two. The second can preserve detail that a reflection obscures in the first. If the stable presentation only yields severely blurred, dark or washed-out text, automatic capture allows up to 1.3 seconds from the start of stability for a clearer view. A persistent framing or handling hint reveals the manual shutter after two seconds. [Frame selection](../web/collection-scan-quality.js) · [Live detector](../web/collection-scan-live.js)
+When the card shifts in the guide, the detector can compare its printed pattern inside the tracked edges. It keeps up to two settled frames so the second can preserve detail that a reflection obscures in the first. A deck-box audit can capture a clear title through footer glare. Add and storage also check glare over the collector text and set symbol. If a required field is obscured, the detector allows up to 1.3 seconds from the start of stability for a clearer view. A persistent framing or handling hint reveals the manual shutter after two seconds. [Frame selection](../web/collection-scan-quality.js) · [Live detector](../web/collection-scan-live.js)
 
 The browser reads the oldest queued capture first and awaits one recognition request at a time. The camera can still watch for removal and accept more presentations while there is room for queued images and retained review photos. The server serializes ordinary card and token photo recognition. If the lock is busy, the server returns HTTP 429 and a live read can retry. Printing comparison uses its own lock. [Camera queue](../web/collection-scan-live.js) · [Recognition and lock](../lib/api/collection_scan.py) · [Printing review lock](../lib/api/scan_printings.py) · [Request retries](../web/collection-scan-visual.js)
 
@@ -139,8 +139,9 @@ flowchart TD
 | A deck audit still needs the card’s name, or Add or storage lacks a trusted name | **Identify card** |
 | Name and collector number, with the set missing | **Check set code** |
 | Name and set, with the collector number missing | **Check collector number** |
+| Several editions share the printed details and a stamp distinguishes them | Check the specified stamp on this copy and choose its printing |
 | Known name with another unresolved printing question | **Check printing** |
-| Printing with an unresolved finish | **Choose finish** |
+| Identified printing with an unresolved finish | **Choose finish**. If catalogue finishes are unavailable, the collector can retry the lookup. |
 
 If another review, picker, retake, or settings panel is open, a required live prompt waits until those controls are free. **Check later** leaves the same capture in **Check these**. **Finish audit** can show provisional differences and the outstanding count. **Use this count** and **Save audit** become available once each mandatory check is resolved or discarded. Optional deck printing checks can carry forward with their counted name. [Prompt timing and review actions](../web/collection-scan-retry.js) · [Audit report](../web/card-audit.js)
 

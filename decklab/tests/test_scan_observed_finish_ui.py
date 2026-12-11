@@ -142,6 +142,54 @@ class ObservedFinishTests(unittest.TestCase):
           assert(!ctx.cameraReview && !ctx.unsure.length && ctx.live.active);
         """)
 
+    def test_deck_name_counts_without_waiting_for_missing_finish_metadata(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target,mode:'deck'});
+          let lookups = 0;
+          api = () => { lookups++; return new Promise(() => {}); };
+          apiWrite = async () => ({...answer({}),proposals:[{...p,finishes:[]}]});
+          await start(ctx); await frames(card,12);
+          same(ctx.pending.map(c=>[c.name,c.quantity]),[[name,1]]);
+          same(ctx.pending[0].printingSuggestions,[{set:'fdn',collector_number:'227',finish:'',quantity:1}]);
+          assert.equal(lookups,0); assert(!ctx.cameraReview && !ctx.unsure.length && ctx.live.active);
+        """)
+
+    def test_finish_lookup_does_not_count_after_the_collector_starts_correcting_the_name(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target,mode:'section'});
+          let reply;
+          api = async () => ({name,printings:[]});
+          apiWrite = async () => ({...answer({}),proposals:[{...p,finishes:[]}]});
+          await start(ctx); await frames(card,12);
+          const panel = ctx.cameraReview.panel, more = panel.querySelector('.col-scan-more-actions');
+          api = () => new Promise(resolve => { reply=resolve; });
+          clickText(panel,'Retry finish lookup');
+          more.open = true;
+          clickText(panel,'Change card name');
+          ctx.name.value = 'Elvish Mystic';
+          reply({name,printings:[{...p,finishes:['foil']}]}); await flush();
+          same(ctx.pending,[]); assert.equal(ctx.unsure.length,1);
+          assert.equal(ctx.name.value,'Elvish Mystic'); assert(!ctx.typed.hidden);
+          assert(button(panel,'Foil'));
+        """)
+
+    def test_deck_retry_only_looks_up_finishes_when_checking_an_already_counted_copy(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target,mode:'deck'});
+          let lookups = 0;
+          api = async () => { lookups++; return {name,printings:[{...p,finishes:['etched']}]}; };
+          apiWrite = async () => ({...answer({}),proposals:[{...p,finishes:[]}]});
+          colScanRetryPhoto = async () => 'jpeg';
+          drawScanResult(ctx,{proposals:[]},'Photo 1');
+          await retryAuditPhoto(ctx,ctx.unsure[0],false);
+          assert.equal(lookups,0); assert(!ctx.unsure.length);
+          const row = ctx.pending[0];
+          same([row.name,row.quantity,row.printingSuggestions[0].finish],[name,1,'']);
+          await retryAuditPhoto(ctx,ctx.retryCopies.get(row)[0],false);
+          assert.equal(lookups,1);
+          same([row.name,row.quantity,row.printingSuggestions[0].finish],[name,1,'etched']);
+        """)
+
     def test_missing_mark_on_retry_retains_dot_and_opposite_mark_requires_review(self):
         self.run_js("""
           const ctx = openAuditScan({...target,mode:'section'});

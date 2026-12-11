@@ -139,7 +139,11 @@ def _recognize(item, denoise_collector, field_reader=None):
 
         if footer:
             checked = verification.withheld("collector-close-up")
-        elif item.get("primary_omitted_reason") or item.get("alternate_omitted_reason"):
+        elif (item.get("primary_omitted_reason") or item.get("alternate_omitted_reason")
+              or item.get("photo_source") == "alternate"
+              or (alternate is None and _fields(item.get("recognition")).get("selected_frame") in ("primary", "alternate"))):
+            # Only a burst records a selected frame. Older recordings can retain
+            # just that frame without an explicit omission reason.
             checked = verification.withheld("incomplete-burst")
         else:
             checked = verification.verify_capture(primary[0], alternate[0] if alternate else None, answer, field_reader)

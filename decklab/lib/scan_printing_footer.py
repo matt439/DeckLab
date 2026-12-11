@@ -124,14 +124,14 @@ def _fraction_above_language(positions, code, language):
     height = bottom - top
     numbers = []
     for word, x, y, w, h in positions:
-        fraction = re.fullmatch(r"(\d{1,4}[a-z]?)/\d{3,4}", word, re.I)
+        fraction = re.fullmatch(r"(\d{1,4})([a-z]?)/\d{3,4}", word, re.I)
         if (not fraction or abs(x - left) > .55 * height or not .65 * height <= h <= 1.5 * height
                 or not 0 <= top - (y + h) <= height):
             continue
         if any(r.upper() in scan._RARITY_MARKS and 0 <= rx - (x + w) <= 1.5 * h
                and abs(ry - y) <= .35 * h and .65 * h <= rh <= 1.35 * h
                for r, rx, ry, _, rh in positions):
-            numbers.append(scan._number(fraction[1]))
+            numbers.append((fraction[1].lstrip("0") or "0") + fraction[2].lower())
     return numbers[0] if len(numbers) == 1 else None
 
 

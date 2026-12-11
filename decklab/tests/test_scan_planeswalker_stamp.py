@@ -96,6 +96,19 @@ class StampPixelTests(unittest.TestCase):
                 draw.point((x, 838), fill=25)
             self.assertEqual(stamp.read_stamp(encode(covered), CORNERS, references=self.refs)["state"], "unreadable")
 
+    def test_a_smoothly_shaded_cover_cannot_establish_an_absent_mark(self):
+        with front(True) as covered:
+            # The entire crown is covered. The variation comes from illumination
+            # across the cover, and therefore cannot establish visible paper.
+            for y in range(816, 852):
+                for x in range(5, 43):
+                    covered.putpixel((x, y), 16 + (2*(x-5) + y-816)//7)
+            with BytesIO() as jpeg:
+                covered.save(jpeg, "JPEG", quality=85)
+                for photo in (encode(covered), jpeg.getvalue()):
+                    result = stamp.read_stamp(photo, CORNERS, references=self.refs)
+                    self.assertEqual((result["state"], result["excludes"]), ("unreadable", []))
+
     def test_an_unrelated_crown_can_only_veto_a_lone_plain_front(self):
         refs = {PLAIN: self.refs[PLAIN]}
         exemplar = self.refs[MARKED]

@@ -1,9 +1,6 @@
-"""The Collection page's Scan cards (E7-S32): POST /api/collection/scan (lib/api/collection_scan.py), in
-test_collection_edit's sandbox. A photo is read by a stand-in for the OCR engine (never Windows' own:
-CI is Linux) and answered with the printings it may be, from the fixture card index. Nothing is
-written: no inventory change, no raw import, and the photo's temporary file is gone afterwards. Only
-the space's own people may scan into its collection, as they edit it; a proposal fed to the import
-preview as a collection-columns row previews as one card to add.
+"""Exercise POST /api/collection/scan with stand-in OCR and the fixture card index.
+
+Cover scan permissions, printing proposals, photo cleanup and collection import previews.
 
 Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_collection_scan_api
 """
@@ -37,9 +34,7 @@ class ScanApiTests(tce.CollectionEditTestCase):
             if isinstance(self.lines, Exception):
                 raise self.lines
             return self.lines
-        patcher = mock.patch.object(cs, "OCR", fake_ocr)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.enterContext(mock.patch.object(cs, "OCR", fake_ocr))
         self.visual = self.enterContext(mock.patch.object(scan_visual, "identify", return_value=None))
         self.enterContext(mock.patch.object(scan_visual, "available", return_value=False))
         self.enterContext(mock.patch.object(scan_printing_review, "available", return_value=False))
@@ -394,6 +389,19 @@ class ScanApiTests(tce.CollectionEditTestCase):
                                  [number] if number else [])
         self.lines = [name, "227/", "227 C"]
         self.assertEqual(self.scan()["read"]["numbers"], ["227"])
+
+    def test_correcting_a_set_size_keeps_disputed_marks_from_the_previous_crops(self):
+        title = "Llanowar Elves"
+        crops = [[title, "314 C", "FDN • EN"], [title, "314 C", "FDN ★ FR"], [title, "/314 C"]]
+        with mock.patch.object(cs.scan_focus, "_write_strips", side_effect=lambda src, dest, **kw: dest.write_bytes(PNG)), \
+                mock.patch.object(cs, "OCR", scan.ocr), mock.patch.object(scan, "platform_engines", return_value=("windows",)), \
+                mock.patch.object(cs.scan_focus.scan_scene_text, "is_flat_label", return_value=False), \
+                mock.patch.dict(scan.ENGINES, windows=mock.Mock(side_effect=crops)):
+            result = self.scan()
+        self.assertEqual(result["read"]["numbers"], [])
+        self.assertTrue(result["read"]["foil_conflict"])
+        self.assertTrue(result["read"]["language_conflict"])
+        self.assertEqual(result["read"]["language"], "")
 
     def test_other_exposure_can_locate_a_number_after_the_slash(self):
         name = "Llanowar Elves"

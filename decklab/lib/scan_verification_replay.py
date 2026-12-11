@@ -1,6 +1,9 @@
 """Shadow verification of exact editions on original exposures in a local replay."""
-from . import scan_burst, scan_field_reader, scan_planeswalker_stamp, scan_printing_review
-from . import scan_printing_verifier, scan_set_model, scan_visual
+import json
+import subprocess
+
+from . import scan_field_reader, scan_planeswalker_stamp, scan_printing_review
+from . import scan_printing_verifier, scan_set_model, scan_visual, venv
 
 
 def observe(photo, corners, reader, *, geometry, native=None, strong_illustrations=()):
@@ -55,16 +58,18 @@ def decide(name, frames, registry, *, paper=None, baseline=None, references=None
     return {**result, "observations": observations}
 
 
-def _accepted_name(answer):
-    """The exact-title branch of the browser's deck-name decision, restricted to undisputed readings."""
-    read = answer.get("read") or {}
-    name = read.get("name")
-    choices = answer.get("proposals", [])
-    if (name and read.get("name_exact") and choices and
-            all((p.get("canonical_name") or p.get("name")) == name and
-                (p["how"] == "name" or p["how"] in scan_burst.EDITION_MATCHES) for p in choices)):
-        return name
-    return None
+def _browser_baseline(answer):
+    """Apply the same deck-name and storage-printing decisions used to score the public panels."""
+    helper = venv.REPO / "scripts" / "eval_scan_decisions.cjs"
+    try:
+        proc = subprocess.run(["node", str(helper)], input=json.dumps([answer]), capture_output=True,
+                              text=True, encoding="utf-8")
+    except FileNotFoundError as error:
+        raise RuntimeError("Install Node.js to run the browser's printing decision with --verify-printing.") from error
+    if proc.returncode:
+        raise RuntimeError(f"The browser's printing decision failed: {proc.stderr.strip()}")
+    decision, = json.loads(proc.stdout)
+    return decision["accepted"].get("name"), decision["storage_edition"]
 
 
 def withheld(reason):
@@ -85,10 +90,16 @@ def located_native(diagnostics, frame_name):
 
 def verify_capture(primary, alternate, answer, reader):
     """Bind geometry, native OCR and artwork to each genuine submitted frame in this replay."""
+    name, baseline = _browser_baseline(answer)
+    result = _verify_originals(primary, alternate, answer, reader, name, baseline)
+    return {**result, "accepted_name": name, "baseline_storage_edition": baseline}
+
+
+def _verify_originals(primary, alternate, answer, reader, name, baseline):
     if any(answer.get(key) for key in ("name_conflict", "frame_conflict", "collector_conflict")):
         return withheld("disputed-capture")
-    if not (name := _accepted_name(answer)):
-        return withheld("no-accepted-exact-title")
+    if not name:
+        return withheld("no-accepted-name")
     registry = scan_set_model.catalogue()
     if not registry:
         return withheld("no-set-catalogue")
@@ -110,4 +121,4 @@ def verify_capture(primary, alternate, answer, reader):
                               native=located_native(answer["diagnostics"], frame_name))
         frame["evidence"]["frame"] = frame_name
         frames.append(frame)
-    return decide(name, frames, registry)
+    return decide(name, frames, registry, baseline=baseline)

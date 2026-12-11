@@ -194,6 +194,10 @@ class FooterEvidenceTests(unittest.TestCase):
                 self.assertEqual(bool(fields.get("finish_mark_near_number")), matches)
                 self.assertFalse(fields.get("finish_confirmed"))
 
+    def test_literal_fraction_retains_letter_suffixes_next_to_a_pixel_dot(self):
+        words = [("007D/300", 77, 70, 181, 35), ("C", 280, 73, 22, 29), ("TST:EN", 78, 120, 190, 31)]
+        self.assertEqual(footer._fraction_above_language(words, "TST", "en"), "7d")
+
     def test_dot_survives_a_corrected_code_but_cannot_erase_a_literal_star(self):
         positions = [("FON", 40, 70, 76, 28), ("EN", 140, 70, 53, 28)]
         for original, corrected, conflict in (("+", "-", False), ("*", "-", False),

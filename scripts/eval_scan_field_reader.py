@@ -23,7 +23,6 @@ import itertools
 import json
 import os
 import platform
-import re
 import shutil
 import statistics
 import subprocess
@@ -35,12 +34,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from decklab.lib import scan, scan_visual, venv
-from decklab.lib.scan_field_reader import MODEL_SHA, PaddleReader, located_lines
+from decklab.lib.scan_field_reader import MODEL_SHA, PaddleReader, literal_value, located_lines
 
 venv.activate()
-import cv2 as cv
-import numpy as np
-import onnxruntime as ort
 
 ANNOTATIONS_SHA = "6ede659cb007c9895578c3c91888f916b20593da1607b5bdfab5205bb7e9f08d"
 # Literal visible code and numerator transcribed from the public reference fronts.
@@ -65,6 +61,9 @@ def field_lines(image, corners):
 
 
 def physical_inputs(dataset, geometry):
+    import cv2 as cv
+    import numpy as np
+
     groups = defaultdict(list)
     data_root = dataset.resolve()
     annotations = dataset / "corners.csv"
@@ -92,11 +91,14 @@ def physical_inputs(dataset, geometry):
             for field, target in zip(("code", "number"), LABELS[edition]):
                 yield ({"edition": edition, "frame": int(row["frame_number"]), "field": field,
                         "expected": target, "image_sha256": hashlib.sha256(photo).hexdigest(),
-                        "located": bool(corners)}, lines.get(field))
+                        "located": field in lines}, lines.get(field))
 
 
 def negative_inputs():
     """Field-free blank, noisy, illegible, and printed bin-label strips, separate from physical cards."""
+    import cv2 as cv
+    import numpy as np
+
     rng = np.random.default_rng(20261211)
     for field, width in (("code", 111), ("number", 128)):
         for kind in ("blank-light", "blank-dark", "grain", "clipped-strokes", "bin-label"):
@@ -110,18 +112,6 @@ def negative_inputs():
                 cv.putText(roi, "BOX" if field == "code" else "402", (6, 17), cv.FONT_HERSHEY_DUPLEX,
                            .63, (232, 232, 232), 1, cv.LINE_AA)
             yield {"control": kind, "field": field, "expected": None}, roi
-
-
-def normalized(field, text):
-    text = text.strip().upper()
-    if field == "code":
-        match = re.match(r"^([A-Z0-9]{2,5})(?:[^A-Z0-9]|$)", text)
-        if not match:
-            return ""
-        token = match[1]
-        return token[:-2] if len(token) == 5 and token.endswith("EN") else token
-    match = re.match(r"^(\d{1,4})(?:[/\s]|$)", text)
-    return (match[1].lstrip("0") or "0") if match else ""
 
 
 def wsl_path(path):
@@ -147,6 +137,10 @@ def tesseract_lines(paths, directory, distro):
 
 
 def run(args):
+    import cv2 as cv
+    import numpy as np
+    import onnxruntime as ort
+
     paddle = PaddleReader(args.model)
     windows = os.name == "nt" and bool(scan._powershell())
     tesseract = bool(args.tesseract_wsl or shutil.which("tesseract"))
@@ -184,13 +178,19 @@ def run(args):
             versions["tesseract"], texts = tesseract_lines(paths, scratch, args.tesseract_wsl)
             for index, text in zip(indices, texts, strict=True):
                 rows[index]["reads"]["tesseract"] = {"text": text.strip()}
+    return {"geometry": args.geometry, "versions": versions, **summarize_reads(rows, engines),
+            "median_paddle_ms_per_read": round(statistics.median(times), 2), "rows": rows}
+
+
+def summarize_reads(rows, engines):
+    """Score the saved literal OCR for every field, including missing geometry."""
     totals = {}
     for row in rows:
         group = ("controls" if "control" in row else "physical") + "-" + row["field"]
         counts = totals.setdefault(group, {e: {"correct": 0, "wrong": 0, "withheld": 0} for e in engines})
         for engine in engines:
             result = row["reads"].setdefault(engine, {"text": ""})
-            parsed = normalized(row["field"], result["text"])
+            parsed = literal_value(row["field"], result["text"]).upper()
             result["parsed"] = parsed
             outcome = ("correct" if parsed == row["expected"] else "wrong") if parsed else "withheld"
             counts[engine][outcome] += 1
@@ -200,9 +200,7 @@ def run(args):
             pairs[row["edition"], row["frame"]].append(row)
     both_correct = {engine: sum(all(r["reads"][engine]["parsed"] == r["expected"] for r in pair)
                                 for pair in pairs.values()) for engine in engines}
-    return {"geometry": args.geometry, "versions": versions, "totals": totals,
-            "physical_poses": len(pairs), "both_fields_correct": both_correct,
-            "median_paddle_ms_per_read": round(statistics.median(times), 2), "rows": rows}
+    return {"totals": totals, "physical_poses": len(pairs), "both_fields_correct": both_correct}
 
 
 def main():
@@ -215,6 +213,10 @@ def main():
     args = parser.parse_args()
     if args.tesseract_wsl and os.name != "nt":
         parser.error("--tesseract-wsl is for Windows. Linux uses tesseract from PATH.")
+    output = args.out.resolve()
+    if output.is_relative_to((args.dataset / "data/frames").resolve()) or output in {
+            (args.dataset / "corners.csv").resolve(), args.model.resolve()}:
+        parser.error("Choose a report path separate from the frames, annotations and model.")
     report = run(args)
     args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"fields": report["totals"], "both_physical_fields": report["both_fields_correct"]}, indent=2))

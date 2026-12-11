@@ -46,6 +46,7 @@ def _readings(observations):
     native = {"code": set(), "number": set()}
     pairs = {}
     denominators = set()
+    last_in_set = set()
     for obs in observations:
         reads = obs.get("fields", {})
         values = {}
@@ -55,16 +56,20 @@ def _readings(observations):
             if value:
                 fields[cue].add(value)
                 values[cue] = value
-            if cue == "number" and not value:
-                # A surviving "/302" can challenge an earlier bare 302. It
-                # cannot establish a numerator or narrow the candidates itself.
-                if match := re.match(r"^\s*(?:[CURMSL]\s*)?/\s*(\d{1,4})\b", reading.get("text", ""), re.I):
-                    denominators.add(_literal(cue, match[1]))
+            if cue == "number":
+                fraction = re.match(r"^\s*(?:[CURMSL]\s*)?(?:\d{1,4})?\s*/\s*(\d{1,4})\b",
+                                    reading.get("text", ""), re.I)
+                if fraction:
+                    total = _literal(cue, fraction[1])
+                    if not value:
+                        denominators.add(total)
+                    elif value == total:
+                        last_in_set.add(total)  # A complete 302/302 establishes both positions.
             native[cue].update(_literal(cue, v) for v in obs.get("native", {}).get(native_key, ()) if v)
         seen = pairs.setdefault(obs["frame_sha256"], set())
         if len(values) == 2:
             seen.add((values["code"], values["number"]))
-    return fields, native, pairs, denominators
+    return fields, native, pairs, denominators - last_in_set
 
 
 def _stamp_evidence(observations):
@@ -155,6 +160,12 @@ def verify(name, observations, registry, *, paper=None, baseline=None):
     if base_key and base_key not in paper:
         reasons.append("baseline-outside-catalogue")
         return result
+    # A surviving "/302" disputes a bare 302 on another view even if that
+    # view also read the set code. The slash alone cannot establish an edition.
+    if (numbers & denominators or
+            (base_key and _literal("number", scan_set_model.footer_identity(base_key, registry)[1]) in denominators)):
+        reasons.append("denominator-only")
+        return result
     if not observed_pairs:
         # Partial observations can veto an old decision. They cannot create a
         # new printing by combining a number on one view with a code on another.
@@ -165,9 +176,6 @@ def verify(name, observations, registry, *, paper=None, baseline=None):
         if base_key:
             if partial and base_key not in _compatible(partial, paper, registry):
                 reasons.append("baseline-footer-conflict")
-                return result
-            if _literal("number", scan_set_model.footer_identity(base_key, registry)[1]) in denominators:
-                reasons.append("denominator-only")
                 return result
             candidates = {base_key}
 

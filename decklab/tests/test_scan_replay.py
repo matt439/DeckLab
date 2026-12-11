@@ -1,9 +1,10 @@
 """Captured bytes reach the same recognition code as the web scanner without opening a collection."""
 
 import json
+import shutil
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
-from unittest import mock
+from unittest import mock, skipUnless
 from zipfile import ZipFile
 
 from decklab.lib import scan, scan_diagnostics, scan_replay
@@ -65,6 +66,8 @@ class ScanReplayTests(tce.CollectionEditTestCase):
             {"photo": frames.PHOTO, "alternate_photo": frames.ALTERNATE},
             {"photo": frames.PHOTO, "alternate_omitted_reason": "compact"},
             {"photo": frames.PHOTO, "footer": {"name": "Llanowar Elves"}},
+            {"photo": frames.ALTERNATE, "photo_source": "alternate"},
+            {"photo": frames.PHOTO, "recognition": {"selected_frame": "primary"}},
         ], samples=[{"photo": frames.PHOTO}])
         self.path.write_text(json.dumps(self.recording), encoding="utf-8")
         with (mock.patch.object(verification.scan_field_reader, "PaddleReader") as load,
@@ -73,10 +76,12 @@ class ScanReplayTests(tce.CollectionEditTestCase):
             self.assertNotIn("printing_verification", baseline)
             with redirect_stdout(StringIO()) as output:
                 self.assertEqual(scan_replay.main([str(self.path), "--verify-printing", "example.onnx"]), 0)
-            checked, compact, footer = json.loads(output.getvalue())["captures"]
+            checked, compact, footer, alternate_only, primary_only = json.loads(output.getvalue())["captures"]
             self.assertEqual(checked["printing_verification"], {"edition": "fdn/227"})
             self.assertEqual(checked["replay"]["read"], baseline["replay"]["read"])
             self.assertEqual(compact["printing_verification"]["reasons"], ["incomplete-burst"])
+            for partial in (alternate_only, primary_only):
+                self.assertEqual(partial["printing_verification"]["reasons"], ["incomplete-burst"])
             self.assertEqual(footer["printing_verification"]["reasons"], ["collector-close-up"])
             sample = scan_replay.replay(self.recording, sample=1, field_reader=load.return_value)
             self.assertEqual(sample["printing_verification"]["reasons"], ["guide-sample"])
@@ -99,22 +104,60 @@ class ScanReplayTests(tce.CollectionEditTestCase):
         hit = {"confidence": "strong", "corners": [(0, 0), (1, 0), (1, 1), (0, 1)],
                "candidates": [{"illustration_id": "art"}]}
         with (mock.patch.object(verification.scan_set_model, "catalogue", return_value={"fdn": {}}),
+              mock.patch.object(verification, "_browser_baseline", return_value=("Llanowar Elves", None)) as browser,
               mock.patch.object(verification.scan_visual, "identify", return_value=hit),
               mock.patch.object(verification.scan_visual, "card_name", return_value="Llanowar Elves"),
               mock.patch.object(verification, "observe", side_effect=lambda *a, **k: {"evidence": {}}) as observe,
               mock.patch.object(verification, "decide", return_value={"edition": None}) as decide):
             reader = object()
-            self.assertEqual(verification.verify_capture(*photos, answer, reader), {"edition": None})
+            self.assertIsNone(verification.verify_capture(*photos, answer, reader)["edition"])
             self.assertEqual([c.args[0] for c in observe.call_args_list], photos)
             self.assertEqual([c.kwargs["native"] for c in observe.call_args_list],
                              [{"sets": [code], "numbers": [], "conflict": False} for code in ("fdn", "m19")])
             self.assertEqual([f["evidence"]["frame"] for f in decide.call_args.args[1]], ["primary", "alternate"])
             for override, reason in (({"frame_conflict": True}, "disputed-capture"),
-                                     ({"read": {"name_exact": False}}, "no-accepted-exact-title"),
                                      ({"diagnostics": trace("alternate", "fdn")}, "missing-original-read")):
                 result = verification.verify_capture(*photos, answer | override, reader)
                 self.assertEqual(result["reasons"], [reason])
+            browser.return_value = None, None
+            self.assertEqual(verification.verify_capture(*photos, answer, reader)["reasons"], ["no-accepted-name"])
             self.assertEqual(decide.call_count, 1)
+
+    @skipUnless(shutil.which("node"), "Node.js is not installed")
+    def test_printing_replay_retains_the_browser_edition_or_withholds_a_contradicted_baseline(self):
+        name = "Llanowar Elves"
+        read = {"name": None, "name_exact": False, "numbers": ["227"], "sets": ["FDN"]}
+        answer = {"read": read, "proposals": [{"name": name, "set": "fdn", "collector_number": "227",
+                   "how": "art and number", "finishes": ["nonfoil"]}],
+                  "diagnostics": [{"stage": "frame-result", "frame": "primary", "read": read}]}
+        evidence = {"frame_sha256": "a"*64, "visible_card": True, "fields": {}}
+        paper = {("fdn", "227"): {}, ("m19", "314"): {}}
+        with (mock.patch.object(verification, "observed_card",
+                                return_value={"photo": b"original", "corners": None, "evidence": evidence}),
+              mock.patch.object(verification.scan_set_model, "catalogue", return_value={"fdn": {}, "m19": {}}),
+              mock.patch.object(verification.scan_printing_review, "paper_for", return_value=paper),
+              mock.patch.object(verification.scan_planeswalker_stamp, "cached_references", return_value={})):
+            checked = verification.verify_capture(b"original", None, answer, object())
+            self.assertEqual(checked["accepted_name"], name)
+            self.assertEqual(checked["baseline_storage_edition"], "fdn/227")
+            self.assertEqual(checked["edition"], "fdn/227")
+            self.assertIn("baseline-retained", checked["reasons"])
+            evidence["fields"] = {"number": {"value": "314"}, "code": {"value": "m19"}}
+            disputed = verification.verify_capture(b"original", None, answer, object())
+            self.assertIsNone(disputed["edition"])
+            self.assertEqual(disputed["reader_edition"], "m19/314")
+            self.assertIn("baseline-footer-conflict", disputed["reasons"])
+
+    def test_only_printing_verification_requires_node(self):
+        self.recording["captures"] = [{"photo": frames.PHOTO}]
+        self.path.write_text(json.dumps(self.recording), encoding="utf-8")
+        with (mock.patch.object(verification.scan_field_reader, "PaddleReader"),
+              mock.patch.object(verification.subprocess, "run", side_effect=FileNotFoundError) as node,
+              redirect_stdout(StringIO()), redirect_stderr(StringIO()) as err):
+            self.assertEqual(scan_replay.main([str(self.path)]), 0)
+            node.assert_not_called()
+            self.assertEqual(scan_replay.main([str(self.path), "--verify-printing", "model.onnx"]), 1)
+            self.assertIn("Install Node.js", err.getvalue())
 
     def test_missing_reference_reuses_original_fields_and_keeps_catalogue_sibling(self):
         ordinary, marked = ("c18", "222"), ("plst", "C18-222")

@@ -11,18 +11,22 @@ before matching. Keeping the baseline name isolates the printed-pair decision.
 """
 import argparse
 from collections import Counter, defaultdict
-import hashlib
 import json
 from pathlib import Path
-import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts.eval_scan_field_reader import MODEL_SHA, PaddleReader, cv, field_lines, np
+from scripts.eval_scan_field_reader import MODEL_SHA, PaddleReader, field_lines
+from scripts.eval_scan_phone_crops import load_panel
+from scripts.eval_scan_verifier import panel_inputs
 from decklab.lib import cards, scan_set_model
+from decklab.lib.scan_field_reader import literal_value
 
 
 def read_footer(photo, reader):
+    import cv2 as cv
+    import numpy as np
+
     image = cv.imdecode(np.frombuffer(photo, np.uint8), cv.IMREAD_COLOR)
     if image is None:
         raise ValueError("Could not decode a phone crop.")
@@ -32,12 +36,7 @@ def read_footer(photo, reader):
     reads = {}
     for field, line in lines.items():
         reads[field] = reader.read(line)[0].strip().upper()
-    number = re.match(r"^(?:[CURMSL]\s*)?(\d{1,4})(?=[\s/]|[CURMSL]$|$)", reads["number"])
-    code = re.match(r"^([A-Z0-9]{2,5})(?:[^A-Z0-9]|$)", reads["code"])
-    word = code[1].lower() if code else ""
-    if len(word) == 5 and word.endswith("en"):
-        word = word[:-2]
-    return reads, word, str(int(number[1])) if number else ""
+    return reads, literal_value("code", reads.get("code", "")), literal_value("number", reads.get("number", ""))
 
 
 def compatible(name, word, number, registry, *, missing=None):
@@ -72,16 +71,9 @@ def run(directory, baseline, model):
     if not registry:
         raise ValueError("Install the public set catalogue before running this experiment.")
     reader = PaddleReader(model)
-    panel = directory.resolve()
     counts = defaultdict(Counter)
     results = []
-    for row in baseline["crops"]:
-        source = (panel / row["crop"]).resolve()
-        if not source.is_relative_to(panel):
-            raise ValueError("A phone crop path leaves the panel directory.")
-        photo = source.read_bytes()
-        if [hashlib.sha256(photo).hexdigest()] != row["frame_sha256"]:
-            raise ValueError(f"Phone crop differs from the baseline: {row['crop']}")
+    for row, photo in panel_inputs(directory, baseline, load_panel(directory)):
         reads, word, number = read_footer(photo, reader)
         name = row["accepted"].get("name")
         hits = compatible(name, word, number, registry)
@@ -118,6 +110,9 @@ def main():
     parser.add_argument("model", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    output = args.out.resolve()
+    if output.is_relative_to(args.directory.resolve()) or output in {args.baseline.resolve(), args.model.resolve()}:
+        parser.error("Write the report outside the original panel and input files.")
     result = run(args.directory, json.loads(args.baseline.read_text(encoding="utf-8")), args.model)
     args.out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result["summary"], indent=2))

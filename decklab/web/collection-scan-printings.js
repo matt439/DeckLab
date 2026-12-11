@@ -633,11 +633,13 @@ function colScanCameraPrintings(ctx, entry, name, catalogue = null, savePrinting
   function showFinishes(p, button) {
     pendingPrinting = p;
     const focus = finishes.hidden || finishes.contains(document.activeElement);
-    const waiting = loadingCatalogue && (p.recordedFinishesOnly || !p.finishes.length);
+    const missingCatalogue = p.recordedFinishesOnly || !p.finishes.length;
+    const waiting = loadingCatalogue && missingCatalogue;
     browse.hidden = true;
     const heading = waiting ? "Checking available finishes…" : p.finishes.length ? "Choose finish" : "Finishes unavailable";
     clear(finishes).append(el("strong", {text: colScanEditionLabel(p) + " · " + heading, role: "status"}),
-      el("div", {class: "actions"}, p.finishes.map(finish => el("button", {type: "button", class: "btn", disabled: waiting, text: COL_FINISH_WORDS[finish],
+      el("div", {class: "actions"}, p.finishes.map(finish => el("button", {type: "button", class: "btn", disabled: waiting,
+        text: (p.recordedFinishesOnly ? "Confirm recorded finish · " : "") + COL_FINISH_WORDS[finish],
         onclick: event => {
           if (!waiting && current() && colScanControlHere(ctx, event.currentTarget))
             save({...p, finish, explicitFinish: true}, event.currentTarget);
@@ -645,7 +647,7 @@ function colScanCameraPrintings(ctx, entry, name, catalogue = null, savePrinting
       el("button", {type: "button", class: "btn btn-quiet", text: "Change printing", onclick: event => {
         if (current() && colScanControlHere(ctx, event.currentTarget)) showBrowse(button);
       }}));
-    if (!waiting && !p.finishes.length)
+    if (!waiting && missingCatalogue)
       finishes.append(el("button", {type: "button", class: "btn btn-quiet", text: "Retry finish lookup",
         onclick: event => { if (current() && colScanControlHere(ctx, event.currentTarget)) load(); }}));
     finishes.hidden = false;
@@ -725,8 +727,10 @@ function colScanCameraPrintings(ctx, entry, name, catalogue = null, savePrinting
         const selected = tiles.get(editionKey(pendingPrinting));
         if (!selected) showBrowse();
         else if (pendingPrinting.recordedFinishesOnly || !pendingPrinting.finishes.length ||
-            pendingPrinting.finishes.join() !== selected.printing.finishes.join())
-          choose(selected.printing, selected.button, finishes);
+            pendingPrinting.finishes.join() !== selected.printing.finishes.join()) {
+          if (ctx.typed.hidden) choose(selected.printing, selected.button, finishes);
+          else showFinishes(selected.printing, selected.button);
+        }
       }
     }
   }

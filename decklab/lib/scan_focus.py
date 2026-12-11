@@ -329,7 +329,15 @@ def read_card(path, ocr, cut_lines, review_choices=None):
             restored.extend(sorted(observed) if observed else [line])
         if restored == joined:
             return result
-        return interpret(restored, "collector-fraction")
+        lines, corrected = interpret(restored, "collector-fraction")
+        # The earlier result may already combine the whole photo and its first
+        # crop. Fixing the number must not settle a disputed finish or language.
+        previous = answer["read"]
+        if previous.get("foil_conflict"):
+            corrected = scan.apply_finish_marks(corrected, scan.merged_finish_marks(previous))
+        if previous.get("language_conflict"):
+            corrected = scan.merge_language(corrected, previous, corrected["read"])
+        return lines, corrected
 
     def best_read(original, enlarged):
         from . import scan_art

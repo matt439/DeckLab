@@ -15,7 +15,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.eval_scan_robustness import cards, recognize, scan, scan_set_model, scan_visual, score
+from decklab.lib import cards
 from decklab.lib.card_index import _iter_jsonl
 
 
@@ -70,6 +70,9 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     directory = args.directory.resolve()
+    if args.out.resolve().is_relative_to(directory):
+        parser.error("Write the report outside the original panel.")
+    from scripts.eval_scan_robustness import recognize, scan, scan_set_model, scan_visual, score
     samples, labels_sha = load_panel(directory)
     engines = {"ocr": scan.engine_status(), "artwork": scan_visual.available(),
                "set_model": scan_set_model.available()}
@@ -88,14 +91,15 @@ def main():
         if index % 25 == 0:
             print(f"{index}/{len(samples)} crops", flush=True, file=sys.stderr)
     totals = score(rows)
-    by_edition = Counter()
+    by_edition, control_editions = Counter(), Counter()
     for row in rows:
         expected = row["expected_edition"]
-        if expected:
-            observed = row["storage_edition"]
-            by_edition["correct" if observed == expected else "wrong" if observed else "withheld"] += 1
+        observed = row["storage_edition"]
+        counts = by_edition if expected else control_editions
+        counts["withheld" if observed is None else "correct" if observed == expected else "wrong"] += 1
     report = {"engines": engines, "labels_sha256": labels_sha, "summary": totals,
-              "storage_editions": by_edition, "comparison_with_published": compare_published(rows, directory),
+              "storage_editions": by_edition, "noncard_storage_editions": control_editions,
+              "comparison_with_published": compare_published(rows, directory),
               "crops": rows}
     args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({key: value for key, value in report.items() if key != "crops"}, indent=2))

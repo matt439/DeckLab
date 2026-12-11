@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 import statistics
 
-from . import scan_printing_match
+from . import scan, scan_printing_match
 from .accessory_fetch import MAX_IMAGE
 
 MODEL_SHA = "c3461add59bb4323ecba96a492ab75e06dda42467c9e3d0c18db5d1d21924be8"
@@ -124,6 +124,10 @@ def literal_value(field, text):
             return ""
         word = match[1].lower()
         return word[:-2] if len(word) == 5 and word.endswith("en") else word
+    # A shifted or merged crop can contain the set/language line here. In
+    # particular, C19 EN is not a common card with collector number 19.
+    if (set_line := scan._SET_LINE.match(text)) and set_line[2] in scan.LANGUAGES:
+        return ""
     match = re.match(r"^(?:[CURMSL]\s*)?([0-9]{1,4})(?=[\s/]|[CURMSL]$|$)", text)
     return (match[1].lstrip("0") or "0") if match else ""
 

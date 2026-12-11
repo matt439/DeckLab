@@ -189,6 +189,8 @@ def _rival_footer(winner, other):
     tail = list(scan._footer_lines(lines[-5:]))
     numbers = set()
     for i, line in enumerate(tail):
+        if scan._unlocated_short_number(tail, i):
+            continue
         number, extra = scan._collector_prefix(line)
         if number and not extra:
             numbers.add(number)
