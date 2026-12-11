@@ -1,6 +1,7 @@
-"""Install or check the optional local artwork recognizer for the card scanner.
+"""Install or check local artwork and collector-line recognition for the card scanner.
 
     python -m decklab.lib.scan_model install
+    python -m decklab.lib.scan_model install --collector
     python -m decklab.lib.scan_model status
 """
 import argparse
@@ -18,6 +19,10 @@ from .config import DATA, DECKLAB
 
 VERSION = "retrain-20261202T164227090042Z"
 MODEL_DIR = DATA / "scan-model" / VERSION
+COLLECTOR_MODEL = DATA / "scan-model" / "collector" / "en_PP-OCRv5_rec_mobile.onnx"
+COLLECTOR_SIZE = 7_872_351
+COLLECTOR_URL = ("https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/"
+                 "onnx/PP-OCRv5/rec/en_PP-OCRv5_rec_mobile.onnx")
 RELEASE = f"https://github.com/cfbender/manavault/releases/download/scanner-bundle-{VERSION}"
 # Upstream release asset sizes and SHA256SUMS. Pin the catalogue and graphs together:
 # search.onnx returns row indices into the corresponding arts.json.
@@ -30,18 +35,21 @@ ASSETS = {
 }
 
 
-def _matches(directory, name, *, checksum):
-    size, digest = ASSETS[name]
-    file = directory / name
+def _file_matches(file, size, digest=None):
     try:
         if not file.is_file() or file.stat().st_size != size:
             return False
-        if checksum:
+        if digest is not None:
             with file.open("rb") as stream:
                 return hashlib.file_digest(stream, "sha256").hexdigest() == digest
         return True
     except OSError:
         return False
+
+
+def _matches(directory, name, *, checksum):
+    size, digest = ASSETS[name]
+    return _file_matches(directory / name, size, digest if checksum else None)
 
 
 def installed(directory=None):
@@ -54,14 +62,34 @@ def verified(directory=None):
     return all(_matches(directory or MODEL_DIR, name, checksum=True) for name in ASSETS)
 
 
-def _download(name, destination):
-    request = urllib.request.Request(f"{RELEASE}/{name}", headers={"User-Agent": "DeckLab-Scan-Setup"})
-    size = ASSETS[name][0]
+def _fetch(url, destination, size):
+    request = urllib.request.Request(url, headers={"User-Agent": "DeckLab-Scan-Setup"})
     with urllib.request.urlopen(request, timeout=60) as response, destination.open("wb") as out:
         while block := response.read(256 * 1024):
             if out.tell() + len(block) > size:
-                raise ValueError(f"{name} exceeded the pinned download size")
+                raise ValueError(f"{destination.name} exceeded the pinned download size")
             out.write(block)
+
+
+def _download(name, destination):
+    _fetch(f"{RELEASE}/{name}", destination, ASSETS[name][0])
+
+
+def install_collector(path=None):
+    """Install the pinned English PP-OCRv5 reader alongside the artwork bundle."""
+    from .scan_field_reader import MODEL_SHA
+
+    path = path or COLLECTOR_MODEL
+    if _file_matches(path, COLLECTOR_SIZE, MODEL_SHA):
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".collector-", dir=path.parent) as tmp:
+        staged = Path(tmp) / path.name
+        _fetch(COLLECTOR_URL, staged, COLLECTOR_SIZE)
+        if not _file_matches(staged, COLLECTOR_SIZE, MODEL_SHA):
+            raise ValueError(f"{path.name} did not match the pinned size and SHA-256")
+        os.replace(staged, path)
+    return True
 
 
 def install(directory=None):
@@ -93,7 +121,7 @@ def install(directory=None):
     return True
 
 
-def _status():
+def _status(*, collector=False):
     if not verified():
         print("The visual scanner model is missing or damaged. Run python -m decklab.lib.scan_model install.")
         return 1
@@ -109,16 +137,28 @@ def _status():
         return 1
     print(f"Visual scanner ready: {VERSION}, ONNX Runtime {onnxruntime.__version__} (CPU), "
           f"OpenCV {cv2.__version__}.")
+    if COLLECTOR_MODEL.exists():
+        from .scan_field_reader import MODEL_SHA
+
+        if not _file_matches(COLLECTOR_MODEL, COLLECTOR_SIZE, MODEL_SHA):
+            print("Collector-line model damaged. Run python -m decklab.lib.scan_model install --collector.")
+            return 1
+        print("Collector-line model verified: English mobile PP-OCRv5.")
+    else:
+        print("Optional collector-line model absent. Add it with python -m decklab.lib.scan_model install --collector.")
+        if collector:
+            return 1
     return 0
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("install", "status"))
+    parser.add_argument("--collector", action="store_true", help="Include the English mobile PP-OCRv5 collector-line model.")
     args = parser.parse_args(argv)
     problem = venv.activate()
     if args.command == "status":
-        return _status()
+        return _status(collector=args.collector)
     if problem:
         print(f"Create Deck Lab's .venv with this Python first ({problem}).", file=sys.stderr)
         return 1
@@ -128,10 +168,13 @@ def main(argv=None):
                         str(DECKLAB / "requirements-scan.txt")], check=True)
         print("Checking the local visual scanner model and downloading any missing files.", flush=True)
         install()
+        if args.collector:
+            print("Checking the local collector-line model.", flush=True)
+            install_collector()
     except (OSError, ValueError, http.client.HTTPException, subprocess.CalledProcessError) as error:
-        print(f"Visual scanner installation failed: {error}", file=sys.stderr)
+        print(f"Scanner installation failed: {error}", file=sys.stderr)
         return 1
-    return _status()
+    return _status(collector=args.collector)
 
 
 if __name__ == "__main__":

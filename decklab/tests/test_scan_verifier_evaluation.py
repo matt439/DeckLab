@@ -24,8 +24,10 @@ class VerifierEvaluationTests(unittest.TestCase):
               patch.object(scan, "engine_status", return_value={"available": True}),
               patch.object(scan_visual, "available", return_value=True),
               patch.object(scan_field_reader, "PaddleReader"),
-              patch.object(collection_scan, "_read_frame", side_effect=scan.OcrUnavailable("Unreadable"))):
+              patch.object(collection_scan, "_read_frame", side_effect=scan.OcrUnavailable("Unreadable")) as read_frame):
             result = pairs.run(None, None)
+        self.assertEqual([(b"first", False), (b"second", False)],
+                         [(args[0], kwargs["recover_line"]) for args, kwargs in read_frame.call_args_list])
         self.assertEqual(result["summary"]["genuine/verified"], {"withheld": 1})
         self.assertEqual(result["presentations"][0]["reasons"], ["missing-original-read"])
 

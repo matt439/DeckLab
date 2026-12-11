@@ -53,3 +53,11 @@ class CollectorEvaluation(unittest.TestCase):
             summarize([dict(old, frame_sha256=["c", "d"])], [old])
         with self.assertRaisesRegex(ValueError, "number of cases"):
             summarize([], [old])
+
+    def test_baseline_comparison_includes_photos_without_a_card(self):
+        old = {"condition": "control", "expected": None, "expected_edition": None,
+               "accepted": {}, "automatic_edition": None, "storage_edition": None,
+               "frame_sha256": ["photo"], "milliseconds": 35}
+        scores = summarize([dict(old, accepted={"name": "One Card"})], [old])["control"]
+        self.assertEqual(scores["name_new_wrong"], 1)
+        self.assertEqual(scores["storage_edition_review"], 1)

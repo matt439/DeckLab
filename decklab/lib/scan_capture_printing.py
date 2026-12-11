@@ -390,6 +390,31 @@ def check_number_art(answer):
                 message=f"The artwork disagrees with the printing suggested by the number. Check this copy of {read['name']}.")
 
 
+def check_missing_source(answer):
+    """A reprint cannot be the sole automatic match just because the printed source is missing."""
+    read = answer["read"]
+    if len(read["sets"]) != 1 or len(read["numbers"]) != 1:
+        return answer
+    proposed = [p for p in answer["proposals"] if p["how"] in ("name and number", "art and number")]
+    if len(proposed) != 1:
+        return answer
+    printing, = proposed
+    code, number = read["sets"][0].lower(), read["numbers"][0]
+    key = printing["set"], printing["collector_number"]
+    if key[0] == code or cards.printing(code, number):
+        return answer
+    registry = scan_set_model.catalogue()
+    # A printed-only alias such as PRM has no source set of its own. A noisy
+    # code corrected by OCR is also different from an attested reproduced footer.
+    if code not in registry or not scan_printing_review._matches_footer(key, {"set": code, "number": number}, registry):
+        return answer
+    scan_trace.event("collector-line", outcome="missing-printed-source", set=code, number=number)
+    return dict(answer, proposals=[dict(p, how="name") if p is printing else p for p in answer["proposals"]],
+                collector_conflict=True,
+                message=f"The card shows {code.upper()} {number}, but that printing is missing from the catalogue. "
+                        "Check this copy before choosing a reprint.")
+
+
 def check_reprints(answer):
     """Keep stamped editions alongside the matching collector text, including other reprints."""
     if "stamp_check" in answer or "stamp_source" in answer:

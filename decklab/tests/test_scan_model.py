@@ -100,6 +100,56 @@ class ScanModelInstallTests(unittest.TestCase):
 
 
 class ScanModelSetupTests(unittest.TestCase):
+    def test_offline_status_distinguishes_an_optional_reader_from_a_required_or_damaged_one(self):
+        from decklab.lib import scan_visual
+
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "reader.onnx"
+        packages = {name: type("Package", (), {"__version__": "test"}) for name in ("cv2", "onnxruntime")}
+        with patch.dict(sys.modules, packages), patch.object(scan_model, "verified", return_value=True), \
+                patch.object(scan_model, "COLLECTOR_MODEL", path), patch.object(scan_visual, "available", return_value=True), \
+                patch.object(scan_model.urllib.request, "urlopen") as fetch, redirect_stdout(StringIO()):
+            self.assertEqual(scan_model._status(), 0)
+            self.assertEqual(scan_model._status(collector=True), 1)
+            path.write_bytes(b"truncated")
+            self.assertEqual(scan_model._status(), 1)
+        fetch.assert_not_called()
+
+    def test_collector_is_opt_in_and_status_uses_the_same_requirement(self):
+        with patch.object(scan_model.venv, "activate", return_value=None), \
+                patch.object(scan_model.subprocess, "run"), patch.object(scan_model, "install"), \
+                patch.object(scan_model, "install_collector") as install, \
+                patch.object(scan_model, "_status", return_value=0) as status, redirect_stdout(StringIO()):
+            self.assertEqual(scan_model.main(["install"]), 0)
+            install.assert_not_called()
+            self.assertEqual(scan_model.main(["install", "--collector"]), 0)
+            install.assert_called_once_with()
+            status.assert_called_with(collector=True)
+            self.assertEqual(scan_model.main(["status", "--collector"]), 0)
+            install.assert_called_once_with()
+
+    def test_collector_install_verifies_before_repair_and_reuses_verified_file(self):
+        from decklab.lib import scan_field_reader
+
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "collector" / "reader.onnx"
+        data = b"a verified reader"
+        self.enterContext(patch.object(scan_field_reader, "MODEL_SHA", hashlib.sha256(data).hexdigest()))
+        self.enterContext(patch.object(scan_model, "COLLECTOR_SIZE", len(data)))
+        with patch.object(scan_model.urllib.request, "urlopen") as fetch:
+            fetch.return_value = BytesIO(data)
+            self.assertTrue(scan_model.install_collector(path))
+            self.assertEqual(fetch.call_args.args[0].full_url, scan_model.COLLECTOR_URL)
+            self.assertFalse(scan_model.install_collector(path))
+            self.assertEqual(fetch.call_count, 1)
+            damaged = b"x" * len(data)
+            path.write_bytes(damaged)
+            fetch.return_value = BytesIO(b"y" * len(data))
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                scan_model.install_collector(path)
+            self.assertEqual(path.read_bytes(), damaged)
+            fetch.return_value = BytesIO(data)
+            self.assertTrue(scan_model.install_collector(path))
+            self.assertEqual(path.read_bytes(), data)
+
     def test_response_cannot_exceed_the_pinned_download_size(self):
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.object(scan_model, "ASSETS", {"arts.json": (4, "")}), \
@@ -111,7 +161,7 @@ class ScanModelSetupTests(unittest.TestCase):
 
     def test_status_with_missing_packages_explains_setup_without_installing(self):
         with patch.object(scan_model.venv, "activate"), patch.object(scan_model, "verified", return_value=True), \
-                patch.dict(sys.modules, {"onnxruntime": None}), patch.object(scan_model, "install") as install, \
+                patch.dict(sys.modules, {"cv2": object(), "onnxruntime": None}), patch.object(scan_model, "install") as install, \
                 patch.object(scan_model.subprocess, "run") as run, redirect_stdout(StringIO()) as output:
             self.assertEqual(scan_model.main(["status"]), 1)
         self.assertIn("scan_model install", output.getvalue())

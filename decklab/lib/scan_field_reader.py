@@ -1,4 +1,4 @@
-"""Replay-only collector-line OCR on a single genuine exposure.
+"""Localized collector-line OCR on a single genuine exposure.
 
 The two-row locator targets the modern lower-left collector block. Its literal
 readings and their source quadrilaterals can be compared with printing records.
@@ -21,11 +21,15 @@ PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM = 38, 1026, 166, 1100
 
 
 class PaddleReader:
-    """Local English mobile PP-OCRv5 recognizer. The replay caller supplies the pinned model."""
+    """Local English mobile PP-OCRv5 recognizer with a checksum-pinned model."""
 
     def __init__(self, model):
+        from .scan_model import COLLECTOR_SIZE
+
         model = Path(model)
-        if hashlib.sha256(model.read_bytes()).hexdigest() != MODEL_SHA:
+        with model.open("rb") as source:
+            payload = source.read(COLLECTOR_SIZE + 1)
+        if len(payload) != COLLECTOR_SIZE or hashlib.sha256(payload).hexdigest() != MODEL_SHA:
             raise ValueError("Pass the pinned English mobile PP-OCRv5 model.")
         import onnxruntime as ort
 
@@ -33,7 +37,7 @@ class PaddleReader:
         options.intra_op_num_threads = 2
         options.inter_op_num_threads = 1
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-        self.session = ort.InferenceSession(str(model), sess_options=options, providers=["CPUExecutionProvider"])
+        self.session = ort.InferenceSession(payload, sess_options=options, providers=["CPUExecutionProvider"])
         labels = self.session.get_modelmeta().custom_metadata_map["character"].splitlines()
         self.alphabet = ["", *labels, " "]
 

@@ -80,17 +80,17 @@ def run(directory, model):
     read_frame = bench.collection_scan._read_frame
 
     @cache
-    def read_original(photo, ext):
+    def read_original(photo, ext, recover_line):
         with scan_trace.capture() as events:
             try:
-                answer = read_frame(photo, ext)
+                answer = read_frame(photo, ext, recover_line=recover_line)
             except bench.scan.OcrUnavailable:
                 return None, None
         return answer, replay.located_native(events, "primary")
 
     @cache
-    def observation(photo, name):
-        _, native = read_original(photo, "jpg")
+    def observation(photo, name, recover_line):
+        _, native = read_original(photo, "jpg", recover_line)
         return replay.observed_card(photo, name, reader, geometry="artwork", native=native)
 
     cases = [(("genuine" if a == b else "mixed"), (first[0], second[1]), [a, b])
@@ -99,8 +99,10 @@ def run(directory, model):
     totals = defaultdict(Counter)
     rows = []
 
-    def originals(photo, ext, **_):
-        answer, _ = read_original(photo, ext)
+    def originals(photo, ext, *, recover_line=True, **_):
+        # A burst receives the original decisions for its two genuine exposures.
+        # Its collector-line recovery compares the pair after the handoff check.
+        answer, _ = read_original(photo, ext, recover_line)
         if answer is None:
             raise bench.scan.OcrUnavailable("No scanner read for this exposure.")
         return deepcopy(answer)
@@ -117,7 +119,8 @@ def run(directory, model):
         for (condition, photos, sources), row in zip(cases, answers, strict=True):
             name = row["accepted"].get("name")
             baseline, truth = row["storage_edition"], row["expected_edition"]
-            frames = [observation(p, name) for p in photos]
+            recover_line = len(photos) == 1 or photos[0] == photos[1]
+            frames = [observation(p, name, recover_line) for p in photos]
             verified = replay.decide(name, frames, registry, baseline=baseline)
             field_only = verified["reader_edition"]
             extension = baseline or field_only
