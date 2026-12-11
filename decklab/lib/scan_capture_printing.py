@@ -391,25 +391,25 @@ def check_number_art(answer):
 
 
 def check_missing_source(answer):
-    """A reprint cannot be the sole automatic match just because the printed source is missing."""
+    """Reprints cannot settle a photographed edition while their printed source is missing."""
     read = answer["read"]
     if len(read["sets"]) != 1 or len(read["numbers"]) != 1:
         return answer
-    proposed = [p for p in answer["proposals"] if p["how"] in ("name and number", "art and number")]
-    if len(proposed) != 1:
-        return answer
-    printing, = proposed
     code, number = read["sets"][0].lower(), read["numbers"][0]
-    key = printing["set"], printing["collector_number"]
-    if key[0] == code or cards.printing(code, number):
+    numbered = {(p["set"], p["collector_number"]) for p in answer["proposals"]
+                if p["how"] in ("name and number", "art and number")}
+    if not numbered or (code, number) in numbered:
         return answer
     registry = scan_set_model.catalogue()
-    # A printed-only alias such as PRM has no source set of its own. A noisy
-    # code corrected by OCR is also different from an attested reproduced footer.
-    if code not in registry or not scan_printing_review._matches_footer(key, {"set": code, "number": number}, registry):
+    fields = {"set": code, "number": number}
+    # A List number encodes its source even without the optional registry.
+    # Printed-only aliases and noisy OCR spellings do not identify a missing row.
+    reproduced = any((code in registry or key[0] == "plst") and
+                     scan_printing_review._matches_footer(key, fields, registry) for key in numbered)
+    if not reproduced or scan._paper(cards.printing(code, number)):
         return answer
     scan_trace.event("collector-line", outcome="missing-printed-source", set=code, number=number)
-    return dict(answer, proposals=[dict(p, how="name") if p is printing else p for p in answer["proposals"]],
+    return dict(answer, proposals=[dict(p, how="name") for p in answer["proposals"]],
                 collector_conflict=True,
                 message=f"The card shows {code.upper()} {number}, but that printing is missing from the catalogue. "
                         "Check this copy before choosing a reprint.")

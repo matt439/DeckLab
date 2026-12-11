@@ -106,7 +106,7 @@ def read(photo, corners, paper, registry, *, native=None, on_unresolved=None):
     # preserve contradictions across both native and optional OCR backends.
     if additional := _optional_lines(photo, corners):
         observations.append(additional)
-    if not any(observations):
+    if not any(observations) and not native:
         return {}
     fields = scan_collector_line_match.parse_views(observations, paper, registry, native=native)
     if not fields and on_unresolved is not None:

@@ -79,6 +79,10 @@ class CollectorTransferTests(unittest.TestCase):
                     self.assertEqual(result[1]["read"]["damaged_set_word"], "h21")
                     self.assertEqual(result[1]["read"]["sets"], [])
                     self.assertEqual(result[1]["proposals"][0]["how"], scan.REFERENCE_MATCH)
+                elif language == "fr":
+                    self.assertTrue(result[1]["read"]["language_conflict"])
+                    self.assertEqual(result[1]["read"]["language"], "")
+                    self.assertFalse(scan_burst._editions(result[1]))
                 else:
                     self.assertIs(result, frame)
 
@@ -100,6 +104,50 @@ class CollectorTransferTests(unittest.TestCase):
         del self.paper["dsc", "253"]
         original = self.frame()
         self.assertIs(self.recover(original), original)
+
+    def test_localized_conflict_vetoes_an_earlier_number_only_intake_match(self):
+        frame = self.frame(numbers=["253"])
+        frame[1]["proposals"][0]["how"] = "name and number"
+        for fields in ({"conflict": True}, {"set": "dsc", "number": "251", "language": "en"}):
+            with self.subTest(fields=fields):
+                self.reader.return_value = fields
+                _, result = self.recover(frame)
+                self.assertTrue(result["collector_conflict"])
+                self.assertFalse(scan_burst._editions(result))
+                self.assertEqual(result["read"]["numbers"], [])
+                self.assertEqual(result["read"]["name"], self.name)
+
+    def test_language_dispute_survives_a_burst_with_no_recovered_printing(self):
+        first, second = self.frame(), self.frame()
+        first[1]["read"]["language"] = "fr"
+        original = scan_burst.choose(first, second)
+        _, answer = transfer.recover((b"one", b"two"), (first, second), original, lambda _: None)
+        self.assertTrue(answer["read"]["language_conflict"])
+        self.assertEqual(answer["read"]["language"], "")
+        self.assertFalse(scan_burst._editions(answer))
+
+    def test_two_localized_reads_keep_the_same_stamped_family_for_review(self):
+        self.paper["plst", "DSC-253"] = dict(self.paper["dsc", "253"], set="plst", collector_number="DSC-253")
+        frames = self.frame(), self.frame()
+        original = scan_burst.choose(*frames)
+        _, answer = transfer.recover((b"one", b"two"), frames, original, lambda _: None)
+        self.assertEqual(answer["read"]["sets"], ["DSC"])
+        self.assertEqual(scan_burst._editions(answer), {("dsc", "253"), ("plst", "DSC-253")})
+        self.assertIn("stamp_check", answer)
+
+    def test_different_localized_editions_do_not_restore_a_number_only_count_from_either_frame(self):
+        primary = self.frame(numbers=["253"])
+        primary[1]["proposals"][0]["how"] = "name and number"
+        alternate = self.frame(visual=dict(self.visual, front_illustration_id="b"))
+        fields = ({"set": "dsc", "number": "253"}, {"set": "c20", "number": "253"})
+        for frames, observed in (((primary, alternate), fields), ((alternate, primary), fields[::-1])):
+            with self.subTest(primary=frames[0] is primary):
+                original = scan_burst.choose(*frames)
+                self.assertEqual(scan_burst._editions(original[1]), {("dsc", "253")})
+                self.reader.side_effect = observed
+                _, answer = transfer.recover((b"one", b"two"), frames, original, lambda _: None)
+                self.assertFalse(scan_burst._editions(answer))
+                self.assertTrue(answer["collector_conflict"])
 
     def test_already_identified_edition_skips_reread(self):
         frame = self.frame(sets=["DSC"], numbers=["253"])

@@ -104,6 +104,49 @@ class FinishFirstReviewTests(unittest.TestCase):
           same(copies(ctx),[['fdn','227','nonfoil',1]]);
         """)
 
+    def test_weaker_retake_keeps_the_family_and_rejects_a_finish_contradiction(self):
+        self.run_js("""
+          const ctx = open('add');
+          const ordinary = {...base,owned:7};
+          drawScanResult(ctx,{...answer,proposals:[ordinary,promo]},'Photo 1');
+          const [entry] = ctx.unsure;
+          button(finishGroup(ctx.result),'Foil').click();
+          colScanRetryPhoto = async () => 'retake';
+          apiWrite = async () => ({ok:true,space:'home',read:{name,name_exact:true},visual:{names:[name]},
+            proposals:[{...ordinary,how:'name'}]});
+          await retryAuditPhoto(ctx,entry,false);
+          assert.strictEqual(ctx.unsure[0],entry);
+          assert.equal(entry.chosenFinish,'foil');
+          apiWrite = async () => ({ok:true,space:'home',read:{...read,finish_confirmed:true,nonfoil:true},
+            proposals:[ordinary]});
+          await retryAuditPhoto(ctx,entry,false);
+          same(copies(ctx),[]);
+          assert.strictEqual(ctx.unsure[0],entry);
+          const matching = ctx.result.querySelector('[aria-label="Matching printings"]');
+          matching.querySelectorAll('button').find(b=>b.textContent.includes('FDN 227')).click();
+          same(copies(ctx),[['fdn','227','foil',1]]);
+          const row = ctx.pending[0];
+          assert(!colScanChoiceWords(row.choices[0],row).includes('7 listed'));
+        """)
+
+    def test_language_dispute_on_a_retained_family_cannot_import_the_old_language(self):
+        self.run_js("""
+          const ctx = open('add');
+          drawScanResult(ctx,answer,'Photo 1');
+          const [entry] = ctx.unsure, oldButton = button(finishGroup(ctx.result),'Non-foil');
+          colScanRetryPhoto = async () => 'retake';
+          apiWrite = async () => ({ok:true,space:'home',read:{name,name_exact:true,language:'fr'},
+            proposals:[{...base,how:'name',language:'fr'}]});
+          await retryAuditPhoto(ctx,entry,false);
+          assert.strictEqual(ctx.unsure[0],entry);
+          assert(!finishGroup(ctx.checkList));
+          oldButton.click();
+          same(copies(ctx),[]);
+          const edition = ctx.checkList.querySelectorAll('.col-scan-pick').find(b=>b.textContent.includes('FDN 227'));
+          assert(edition); edition.click();
+          assert.equal(ctx.pending[0].language,'');
+        """)
+
     def test_a_parked_photo_can_switch_from_foil_to_etched_without_changing_a_later_copy(self):
         self.run_js("""
           const ctx = open('section');

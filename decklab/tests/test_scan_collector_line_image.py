@@ -69,6 +69,12 @@ class CollectorLineImageTests(unittest.TestCase):
                           side_effect=[["C 0042", "TST EN"], scan.OcrUnavailable("unavailable")]):
             self.assertEqual(line.read(_photo(), GUIDE, PAPER, {}), {})
 
+    def test_readable_geometry_with_blank_crops_keeps_the_validated_native_pair(self):
+        native = {"set": "tst", "number": "42", "language": "en"}
+        with patch.object(line.scan_printing_footer, "_lines", return_value=[]):
+            self.assertEqual(line.read(_photo(), GUIDE, PAPER, {}, native=native), native)
+            self.assertEqual(line.read(_photo(), None, PAPER, {}, native=native), {})
+
     def test_optional_model_reads_one_exposure_and_can_dispute_a_native_pair(self):
         with patch.object(line, "_optional_lines", return_value=["C0042", "TSTEN"]) as learned, \
                 patch.object(line.scan_printing_footer, "_lines", side_effect=[[], [], [], ["C 0043"]]):

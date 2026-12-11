@@ -70,14 +70,24 @@ def collector_options(parser):
     mode.add_argument("--collector-model", type=Path, help="use this pinned local collector model for the replay")
 
 
+def check_report_path(args, parser, *sources):
+    """Keep evidence, baselines and the installed or explicitly selected model intact."""
+    from decklab.lib import scan_model
+
+    output = args.out.resolve()
+    for path in (*sources, scan_model.COLLECTOR_MODEL, args.collector_model):
+        if path is not None and output.is_relative_to(path.resolve()):
+            parser.error("Write the report outside the original inputs and scanner model.")
+
+
 def configure_collector(args, parser):
     """Identify and verify the reader for this evaluator process without changing the installation."""
     from decklab.lib import scan_field_reader, scan_model
 
-    if args.native_only or (not args.collector_model and not scan_model.COLLECTOR_MODEL.is_file()):
+    model = args.collector_model or scan_model.COLLECTOR_MODEL
+    if args.native_only or (not args.collector_model and (model is None or not model.is_file())):
         scan_model.COLLECTOR_MODEL = None
         return "native"
-    model = args.collector_model or scan_model.COLLECTOR_MODEL
     try:
         if model.stat().st_size != scan_model.COLLECTOR_SIZE:
             raise ValueError("Wrong collector model size.")
@@ -96,8 +106,7 @@ def main():
     collector_options(parser)
     args = parser.parse_args()
     directory = args.directory.resolve()
-    if args.out.resolve().is_relative_to(directory):
-        parser.error("Write the report outside the original panel.")
+    check_report_path(args, parser, directory, args.compare)
     from scripts.eval_scan_robustness import recognize, scan, scan_set_model, scan_visual, score
     from scripts.scan_quality_metrics import storage_first_pass
     reader = configure_collector(args, parser)

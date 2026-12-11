@@ -197,6 +197,8 @@ def _holo(cards, controls):
             exact["correct" if truth == result else "wrong"] += 1
     negatives = sum(negative.values())
     target = TARGETS["holo"]
+    no_card = _no_card("finish", controls, target["specificity"])
+    wrong_finishes = exact["wrong"] + no_card["falsely_accepted"]
     return {
         "labelled_by_finish": {finish: sum(row.values()) for finish, row in finishes.items()},
         "finish_confusion": {truth: {label: row[label] for label in (*FINISHES, "abstained")}
@@ -211,9 +213,10 @@ def _holo(cards, controls):
                                   false_holo=negative["holo"], abstained=negative["abstained"]),
         "exact_finish": _rate(exact["correct"], sum(exact.values()), wrong=exact["wrong"],
                               abstained=exact["abstained"]),
-        "exact_finish_precision": _rate(exact["correct"], exact["correct"] + exact["wrong"],
-                                        wrong=exact["wrong"], accepted_on_unknown_truth=accepted_unknown),
-        "no_card_specificity": _no_card("finish", controls, target["specificity"]),
+        "exact_finish_precision": _rate(exact["correct"], exact["correct"] + wrong_finishes,
+                                        wrong=wrong_finishes, no_card=no_card["falsely_accepted"],
+                                        accepted_on_unknown_truth=accepted_unknown),
+        "no_card_specificity": no_card,
     }
 
 
@@ -243,26 +246,26 @@ def _storage_field(truth, result, recorded):
 
 def storage_first_pass(presentations):
     """Separate observed inspection work from the accuracy of automatic storage decisions."""
-    parsed = (_presentation(row, index) for index, row in enumerate(presentations, 1))
-    return _storage_report(presentations, parsed)
+    return _storage_report((row, _presentation(row, index)) for index, row in enumerate(presentations, 1))
 
 
-def _storage_report(presentations, parsed):
+def _storage_report(rows):
     review = dict.fromkeys(("automatic", "finish_only", "printing_check", "finish_first", "missed", "unclassified"), 0)
     editions = dict.fromkeys(("correct", "wrong", "withheld", "accepted_unknown_truth", "unrecorded"), 0)
     finishes = editions.copy()
     verified = wrong_copy = unknown_finish = unknown_edition = controls = duplicates = extra_editions = 0
-    for index, (row, (expected, accepted, _, missed)) in enumerate(zip(presentations, parsed, strict=True), 1):
+    for index, (row, (expected, accepted, _, missed)) in enumerate(rows, 1):
         duplicate = row.get("duplicate_capture", False)
         if not isinstance(duplicate, bool) or (duplicate and expected is not None):
             raise ValueError(f"presentation {index}: duplicate_capture needs a separate no-card row")
         category = row.get("storage_review")
         if category is not None and category not in ("automatic", "finish_only", "printing_check", "finish_first"):
             raise ValueError(f"presentation {index}: invalid storage_review")
-        # Browser replays have separate intake and storage decisions. Only the
-        # storage-specific finish can be compared when that representation is used.
-        edition = _edition_label(row, "storage_edition", accepted)
-        if "storage_edition" in row or "storage_finish" in row:
+        # Browser replays have separate intake and storage decisions. Only
+        # storage-specific fields can be compared when that representation is used.
+        separate_storage = "storage_edition" in row or "storage_finish" in row
+        edition = _edition_label(row, "storage_edition", {} if separate_storage else accepted)
+        if separate_storage:
             finish = _labels({"finish": row.get("storage_finish")}, {"finish"}, f"presentation {index} storage").get("finish")
             finish_recorded = "storage_finish" in row
         else:
@@ -270,7 +273,7 @@ def _storage_report(presentations, parsed):
             finish_recorded = True
         if missed and (edition or finish or category):
             raise ValueError(f"presentation {index}: a missed capture has no storage decision")
-        if category == "automatic" and (not edition or (finish_recorded and not finish)):
+        if category == "automatic" and (not edition or not finish):
             raise ValueError(f"presentation {index}: automatic storage review requires an accepted printing and finish")
         if expected is None:
             controls += 1
@@ -280,8 +283,8 @@ def _storage_report(presentations, parsed):
         truth = _edition_label(row, "expected_edition", expected)
         unknown_edition += truth is None
         unknown_finish += "finish" not in expected
-        edition_recorded = ("storage_edition" in row or truth is not None or category is not None
-                            or edition is not None or missed)
+        edition_recorded = ("storage_edition" in row if separate_storage else
+                            truth is not None or category is not None or edition is not None or missed)
         edition_result = _storage_field(truth, edition, edition_recorded)
         finish_result = _storage_field(expected.get("finish"), finish, finish_recorded or missed)
         editions[edition_result] += 1
@@ -404,7 +407,7 @@ def evaluate(presentations, complete_audits=None):
         "name": _identity("name", cards, controls),
         "set": _identity("set", cards, controls),
         "holo": _holo(cards, controls),
-        "storage_first_pass": _storage_report(presentations, rows),
+        "storage_first_pass": _storage_report(zip(presentations, rows, strict=True)),
         "confidence": ("lower_bound_95 is the one-sided exact Clopper-Pearson limit assuming independent "
                        "trials. The FDR upper limit is its complement for precision. Limits and scaled error counts "
                        "require representative card, blank and extra-capture frequencies. Each audit-level trial "

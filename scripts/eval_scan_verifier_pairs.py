@@ -67,7 +67,7 @@ def labels_and_backgrounds(bench):
 def run(directory, model):
     from scripts import eval_scan_robustness as bench
     from scripts.eval_scan_verifier import outcome
-    from decklab.lib import scan_field_reader, scan_trace, scan_verification_replay as replay
+    from decklab.lib import scan_field_reader, scan_model, scan_trace, scan_verification_replay as replay
 
     registry = bench.scan_set_model.catalogue()
     engine = bench.scan.engine_status()
@@ -107,8 +107,11 @@ def run(directory, model):
             raise bench.scan.OcrUnavailable("No scanner read for this exposure.")
         return deepcopy(answer)
 
-    with patch.object(bench.cards, "image_path", return_value=None), patch.object(
-            bench.collection_scan, "_read_frame", side_effect=originals):
+    # Keep the reader under test out of the baseline, even when the same
+    # optional model happens to be installed on this machine.
+    with (patch.object(scan_model, "COLLECTOR_MODEL", None),
+          patch.object(bench.cards, "image_path", return_value=None),
+          patch.object(bench.collection_scan, "_read_frame", side_effect=originals)):
         answers = []
         for condition, photos, sources in cases:
             expected = {"name": "Sol Ring"} if sources else None
@@ -137,7 +140,8 @@ def run(directory, model):
                          "frame_sha256": row["frame_sha256"], "baseline": baseline, "reader_only": field_only,
                          "baseline_plus_reader": extension,
                          "verified": result, "reasons": reasons, "observations": verified["observations"]})
-    return {"summary": dict(totals), "engine": engine, "model_sha256": scan_field_reader.MODEL_SHA,
+    return {"summary": dict(totals), "engine": engine, "baseline_collector_reader": "native",
+            "model_sha256": scan_field_reader.MODEL_SHA,
             "presentations": rows}
 
 

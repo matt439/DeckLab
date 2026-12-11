@@ -139,6 +139,8 @@ function colScanFinishFirst(ctx, entry, alternatives) {
   const matching = el("div", {class: "col-scan-choices", role: "group", "aria-label": "Matching printings"});
   const hint = el("p", {class: "sub", role: "status"});
   const buttons = new Map();
+  const choose = (p, finish, control, resolvedByFinish = false) => select({...p, finish, explicitFinish: true,
+    owned: finish === p.finish ? p.owned : null}, control, resolvedByFinish);
   function showChoices(finish, matches) {
     for (const [value, button] of buttons) button.setAttribute("aria-pressed", String(value === finish));
     hint.textContent = entry.stampCheck || "Choose the printing that matches this copy.";
@@ -146,7 +148,7 @@ function colScanFinishFirst(ctx, entry, alternatives) {
     const pick = p => {
       const choice = {...p, finish, explicitFinish: true};
       return el("button", {type: "button", class: "btn col-scan-pick",
-        onclick: event => select(choice, event.currentTarget)},
+        onclick: event => choose(p, finish, event.currentTarget)},
       colScanCandidateImage(p), el("span", {text: [colScanLabel(choice, ctx.audit?.mode), p.set_name].filter(Boolean).join(" · ")}));
     };
     matching.append(...matches.slice(0, COL_SCAN_CHOICES).map(pick));
@@ -160,7 +162,7 @@ function colScanFinishFirst(ctx, entry, alternatives) {
       onclick: event => {
         if (!colScanControlHere(ctx, event.currentTarget) || !ctx.unsure.includes(entry)) return;
         if (matches.length === 1) {
-          select({...matches[0], finish, explicitFinish: true}, event.currentTarget, true);
+          choose(matches[0], finish, event.currentTarget, true);
           return;
         }
         colScanRecordFinishChoice(ctx, entry.source, false);

@@ -81,8 +81,8 @@ def resolve(views, name, visual, paper, registry):
     # A clipped fraction or another marked number disputes this read even
     # when its view contained no set word.
     for view in views:
-        _, _, numbers, clipped = scan_collector_line_match._observations(view, set(), registry)
-        if numbers - {number} or clipped - {str(total)}:
+        _, known_labels, numbers, clipped = scan_collector_line_match._observations(view, set(), registry)
+        if known_labels or numbers - {number} or clipped - {str(total)}:
             return {}
     sizes = cached_sizes()
     if not sizes:
@@ -106,6 +106,6 @@ def resolve(views, name, visual, paper, registry):
     # needs a literal set word. Missing art on a numbered rival cannot exclude it.
     for key, printing in paper.items():
         if (key != source and scan_printing_review._matches_footer(key, {"number": number}, registry)
-                and scan_set_model._same_art(printing, illustration)):
+                and (not printing.get("illustration_id") or scan_set_model._same_art(printing, illustration))):
             return {}
     return dict(fields, set_inferred_from_fraction=True, damaged_set_words=sorted({token for token, _ in labels}))

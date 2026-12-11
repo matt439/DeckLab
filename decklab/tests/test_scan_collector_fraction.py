@@ -71,6 +71,15 @@ class CollectorFractionTest(unittest.TestCase):
         self.paper[self.key]["illustration_id_back"] = "back"
         self.assertEqual(self.resolve(), {})
 
+    def test_partial_literal_label_in_another_strip_disputes_fraction_repair(self):
+        self.registry["other"] = {"footer": {"status": "own", "families": ["other"]}}
+        self.views.append(["OTHER % DE"])
+        self.assertEqual(self.resolve(), {})
+
+    def test_known_back_on_numbered_rival_cannot_exclude_its_unknown_front(self):
+        self.paper["other", "12"] = {"illustration_id_back": "different-back"}
+        self.assertEqual(self.resolve(), {})
+
 
 class CachedSizesTest(unittest.TestCase):
     def test_total_fallback_corrupt_or_missing_file_cannot_qualify(self):

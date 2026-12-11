@@ -71,7 +71,7 @@ def count_outcomes(rows, field):
 
 
 def main():
-    from scripts.eval_scan_phone_crops import collector_options, configure_collector
+    from scripts.eval_scan_phone_crops import check_report_path, collector_options, configure_collector
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path, help="locally downloaded Decaf v1.0 real_dataset.zip")
@@ -79,8 +79,9 @@ def main():
     parser.add_argument("--out", type=Path, required=True, help="JSON report, including per-photo decisions")
     collector_options(parser)
     args = parser.parse_args()
-    if not 16 <= args.long_edge <= 3000 or args.out.resolve() == args.archive.resolve():
-        parser.error("Choose a long edge from 16 to 3000 and a report separate from the input ZIP.")
+    check_report_path(args, parser, args.archive)
+    if not 16 <= args.long_edge <= 3000:
+        parser.error("Choose a long edge from 16 to 3000.")
     with args.archive.open("rb") as source:
         if hashlib.file_digest(source, "sha256").hexdigest() != ARCHIVE_SHA256:
             parser.error("The file does not match the published SHA-256 for Decaf v1.0 real_dataset.zip.")

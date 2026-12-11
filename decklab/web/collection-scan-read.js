@@ -97,7 +97,10 @@ async function colScanRead(ctx, capture, photoBytes, current, {singlePhoto = fal
     }
     recording()?.recognition(source, colScanDebugRecognition(answer));
     if (previous && answer.unread) throw Error(answer.message || "Photo recognition is unavailable.");
-    if (previous && !colScanDisputed(answer)) answer = colScanMergeRetryMarks(ctx, previous, answer);
+    if (previous && !colScanDisputed(answer)) {
+      answer = colScanMergeRetryMarks(previous, answer);
+      colScanClearDisputedMarks(ctx, previous, answer.read);
+    }
     const selectedPhoto = answer.selected_frame === "alternate" ? alternate : photo;
     if (ctx.live?.active && !previous) ctx.lastLiveSettled = source;
     stage = "review";

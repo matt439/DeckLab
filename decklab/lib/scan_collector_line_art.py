@@ -2,6 +2,12 @@
 from . import scan, scan_printing_review, scan_printing_verifier, scan_set_model, scan_trace
 
 
+def _single_front(printing):
+    if printing.get("illustration_id_back") or printing.get("illustration_id_front_alt"):
+        return None
+    return printing.get("illustration_id") or None
+
+
 def check_unmapped_promos(answer, photos, illustration_choices):
     """An undocumented promo footer does not rule out its same-number physical card."""
     read = answer["read"]
@@ -9,7 +15,7 @@ def check_unmapped_promos(answer, photos, illustration_choices):
         return answer
     code, number = read["sets"][0].lower(), read["numbers"][0]
     numbered = [p for p in answer["proposals"] if p["how"] in ("name and number", "art and number")]
-    if len(numbered) != 1 or (numbered[0]["set"], numbered[0]["collector_number"]) != (code, number):
+    if not numbered or len({p["canonical_name"] for p in numbered}) != 1:
         return answer
     registry = scan_set_model.catalogue()
     # Some promo sets reproduce the parent or a different original release.
@@ -20,20 +26,22 @@ def check_unmapped_promos(answer, photos, illustration_choices):
                 and not scan_set_model.footer_identity((other, number), registry)[0]}
     if not possible:
         return answer
+    keys = {(p["set"], p["collector_number"]) for p in numbered}
+    fields = {"set": code, "number": number}
+    if (code, number) not in keys and not any(
+            scan_printing_review._matches_footer(key, fields, registry) for key in keys):
+        return answer
     name = numbered[0]["canonical_name"]
     paper = scan_printing_review.paper_for(name)
-    front = paper.get((code, number), {})
-    art = front.get("illustration_id")
-    if not front or front.get("illustration_id_back") or front.get("illustration_id_front_alt"):
-        return answer
-    rivals = [p for (other, n), p in paper.items() if other in possible and n == number]
+    rivals = {key: p for key, p in paper.items() if key[0] in possible and key[1] == number and key not in keys}
+    arts = {_single_front(paper.get(key, {})) for key in keys}
     # If the promo row was removed, a strong different illustration still
     # contradicts the accepted front. Skip inference for single-illustration names.
-    if not rivals and not any(p.get("illustration_id") not in (None, art) for p in paper.values()):
+    if not rivals and (None in arts or not any(
+            p.get("illustration_id") and p["illustration_id"] not in arts for p in paper.values())):
         return answer
-    known_distinct = art and all(p.get("illustration_id") not in (None, art)
-                                 and not p.get("illustration_id_back") and not p.get("illustration_id_front_alt")
-                                 for p in rivals)
+    rival_arts = {_single_front(p) for p in rivals.values()}
+    known_distinct = None not in arts and None not in rival_arts and arts.isdisjoint(rival_arts)
     for photo, selected in photos:
         visual = (answer.get("collector_visual") or answer.get("visual")) if selected else None
         observed = answer.get("front_illustration_id") if selected else None
@@ -41,10 +49,12 @@ def check_unmapped_promos(answer, photos, illustration_choices):
             visual = visual or illustration_choices(photo) or {}
             if visual.get("confidence") == "strong" and visual.get("names") == [name]:
                 observed = visual.get("front_illustration_id")
-        if (rivals and (not known_distinct or not observed)) or (observed and observed != art):
+        if (rivals and (not known_distinct or not observed)) or (observed and observed not in arts):
             scan_trace.event("collector-line", outcome="unmapped-promo-footer", set=code, number=number)
-            return dict(answer, proposals=[dict(p, how="name") if p is numbered[0] else p for p in answer["proposals"]],
-                        collector_conflict=True,
+            choices = [dict(p, how="name") if p in numbered else p for p in answer["proposals"]]
+            present = {(p["set"], p["collector_number"]) for p in choices}
+            choices.extend(scan._proposal(p, name, "name", read) for key, p in rivals.items() if key not in present)
+            return dict(answer, proposals=choices, collector_conflict=True,
                         message=f"Check the artwork on this copy of {name}. The collector line alone cannot confirm the printing.")
     return answer
 
@@ -65,15 +75,15 @@ def resolve(photo, answer, illustration_choices):
         return answer
     paper = scan_printing_review.paper_for(name)
     registry = scan_set_model.catalogue()
+    if any(key[0] not in registry for key in paper):
+        return answer
     code, number = read["sets"][0].lower(), read["numbers"][0]
     source = code, number
     candidates = scan_printing_verifier._compatible({"set": code, "number": number}, paper, registry)
-    if (source not in candidates or candidates != {(p["set"], p["collector_number"]) for p in numbered}
-            or any(not paper[key].get("illustration_id") or paper[key].get("illustration_id_back")
-                   or paper[key].get("illustration_id_front_alt") for key in candidates)):
+    if source not in candidates or candidates != {(p["set"], p["collector_number"]) for p in numbered}:
         return answer
-    illustrations = {key: paper[key]["illustration_id"] for key in candidates}
-    if len(set(illustrations.values())) < 2:
+    illustrations = {key: _single_front(paper[key]) for key in candidates}
+    if None in illustrations.values() or len(set(illustrations.values())) < 2:
         return answer
     art = answer.get("front_illustration_id")
     if not art:

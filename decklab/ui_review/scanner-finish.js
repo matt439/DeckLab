@@ -20,6 +20,7 @@ async function checkFinish(review, mode, width, height) {
     await page.goto(review.pageUrl('/#/collection'));
     const inventory = () => review.readFixture(context, '/api/collection/rows?space=home');
     const before = await inventory();
+    assert.match(before.sha256, /^[0-9a-f]{64}$/, 'Inventory comparison requires the fixture revision');
     await installSyntheticCamera(page, true);
     await page.getByRole('link', {name:'Scan', exact:true}).first().click();
     const scan = page.locator('dialog[open]').last();
@@ -82,6 +83,7 @@ async function checkFinish(review, mode, width, height) {
     await editor.getByRole('button', {name:/^Choose PTST 151s/i}).tap();
     await camera.locator('.col-scan-tray-button').tap();
     await tray.getByText(/First pass · 4 live scans · 2 printing checks \(50%\) · 2 finish-only prompts/).waitFor();
+    assert.equal(await groups.count(), 3, 'Choosing the promo directly must increase its existing group');
     result.counted = [];
     for (const group of await groups.all()) {
       const printing = await group.locator('.col-scan-what').innerText();
@@ -101,8 +103,12 @@ async function checkFinish(review, mode, width, height) {
     assert.deepEqual(result.http_errors, []);
     return result;
   } catch (error) {
-    await page.screenshot({path:path.join(review.out, mode + '-failure.png'), animations:'disabled'});
-    throw new Error(error.message + '\nScanner: ' + (await page.locator('dialog[open]').last().innerText()).slice(-2600), {cause:error});
+    if (!page.isClosed()) {
+      await page.screenshot({path:path.join(review.out, mode + '-failure.png'), animations:'disabled'}).catch(() => {});
+      const dialogs = await page.locator('dialog[open]').allInnerTexts().catch(() => []);
+      if (dialogs.length) throw new Error(error.message + '\nScanner: ' + dialogs.at(-1).slice(-2600), {cause:error});
+    }
+    throw error;
   } finally {
     await context.close();
     review.select('matt');

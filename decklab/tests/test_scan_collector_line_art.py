@@ -14,7 +14,8 @@ class CollectorLineArtTests(unittest.TestCase):
                             "illustration_id": key[0] + "-front", "finishes": ["foil", "nonfoil"]}
                       for key in (self.source, self.promo)}
         self.enterContext(patch.object(art.scan_printing_review, "paper_for", return_value=self.paper))
-        registry = {"ps14": {"set_type": "promo", "parent": "m15", "footer": {"families": ["m15"]}}}
+        registry = {"m15": {"footer": {"families": ["m15"]}},
+                    "ps14": {"set_type": "promo", "parent": "m15", "footer": {"families": ["m15"]}}}
         self.enterContext(patch.object(art.scan_set_model, "catalogue", return_value=registry))
         read = dict(name=self.name, name_exact=True, sets=["M15"], numbers=["1"], set_near_number=True,
                     language="en", foil=False)
@@ -42,6 +43,10 @@ class CollectorLineArtTests(unittest.TestCase):
                        {"illustration_id_back": "m15-front"}):
             with patch.dict(self.paper[self.promo], change):
                 self.assertTrue(check()["collector_conflict"])
+        for change in ({"illustration_id": None}, {"illustration_id_back": "back"},
+                       {"illustration_id_front_alt": "split"}):
+            with patch.dict(self.paper[self.source], change):
+                self.assertTrue(check()["collector_conflict"])
         # A plausible promo can be missing from the catalogue, while its
         # artwork is still represented on a different known edition.
         del self.paper[self.promo]
@@ -54,6 +59,23 @@ class CollectorLineArtTests(unittest.TestCase):
         promo["footer"]["printing_families"]["1"] = ["other"]
         self.answer.pop("collector_visual")
         self.assertIs(check(), self.answer)
+
+    def test_untranscribed_third_printing_keeps_art_and_finish_from_selecting_the_wrong_edition(self):
+        # The known promo and the untranscribed promo use the same art and foil stock.
+        self.paper[self.source]["finishes"] = ["nonfoil"]
+        self.paper[self.promo]["finishes"] = ["foil"]
+        unknown = ("promo", "1")
+        self.paper[unknown] = dict(self.paper[self.promo], set="promo")
+        art.scan_set_model.catalogue()["promo"] = {"set_type": "promo", "parent": "m15",
+            "footer": {"status": "uncertain", "families": []}}
+        self.lookup.return_value["front_illustration_id"] = "ps14-front"
+        narrowed = self.resolve()
+        self.assertEqual([self.promo], [(p["set"], p["collector_number"]) for p in narrowed["proposals"]])
+        for answer in (self.answer, narrowed):
+            result = art.check_unmapped_promos(answer, [(b"photo", True)], self.lookup)
+            self.assertTrue(result["collector_conflict"])
+            self.assertTrue(all(p["how"] == "name" for p in result["proposals"]))
+            self.assertIn(unknown, {(p["set"], p["collector_number"]) for p in result["proposals"]})
 
     def test_both_known_fronts_can_win_against_the_same_printed_line(self):
         for key in (self.source, self.promo):
@@ -77,9 +99,15 @@ class CollectorLineArtTests(unittest.TestCase):
                 self.assertIs(self.answer, self.resolve())
         reprint = {**self.paper[self.source], "set": "plst", "collector_number": "M15-1", "illustration_id": "new-id"}
         self.paper["plst", "M15-1"] = reprint
+        art.scan_set_model.catalogue()["plst"] = {"footer": {"families": []}}
         self.assertIs(self.answer, self.resolve())  # The truncated suggestions omit a possible sibling.
         self.answer["proposals"].append(scan._proposal(reprint, self.name, "name and number", self.answer["read"]))
         self.assertIs(self.answer, self.resolve())
+
+    def test_missing_footer_registry_for_a_known_printing_keeps_the_choice_open(self):
+        self.paper["unknown", "1"] = dict(self.paper[self.promo], set="unknown")
+        self.assertIs(self.answer, self.resolve())
+        self.lookup.assert_not_called()
 
     def test_unlocalized_field_weak_or_wrong_name_or_unmatched_illustration_withhold(self):
         with patch.dict(self.answer["read"], {"set_near_number": False}):

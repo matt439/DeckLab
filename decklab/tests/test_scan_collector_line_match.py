@@ -37,6 +37,13 @@ class CollectorLineText(unittest.TestCase):
             with self.subTest(lines=lines):
                 self.assertEqual(self.parse(*lines), {})
 
+    def test_a_clipped_fraction_disputes_its_denominator_even_when_ocr_joins_the_set(self):
+        for damaged in ("/227 C FDN EN", "S/227 C FDN EN", "O227/227 C FDN EN"):
+            with self.subTest(damaged=damaged):
+                self.assertEqual(collector.parse_views([["C 0227", "FDN EN"], [damaged]], PAPER, {}),
+                                 {"conflict": True})
+        self.assertEqual(self.parse("227/227 C FDN EN")["number"], "227")
+
     def test_strips_do_not_fill_in_each_others_fields_or_hide_conflicts(self):
         complete = ["C 0227", "FDN EN"]
         self.assertEqual(collector.parse_views([complete[:1], complete[1:]], PAPER, {}), {})

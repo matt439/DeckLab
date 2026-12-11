@@ -117,7 +117,8 @@ class ScanQualityMetrics(unittest.TestCase):
         self.assertEqual(holo["specificity"]["abstained"], 1)
         self.assertEqual(holo["explicit_nonfoil"]["estimate"], 1 / 3)
         self.assertEqual(holo["exact_finish"]["estimate"], 1 / 6)
-        self.assertEqual(holo["exact_finish_precision"]["estimate"], 1 / 4)
+        self.assertEqual(holo["exact_finish_precision"]["estimate"], 1 / 5)
+        self.assertEqual(holo["exact_finish_precision"]["no_card"], 1)
         self.assertNotIn("target", holo["sensitivity"])
         self.assertNotIn("target", holo["explicit_nonfoil"])
         self.assertEqual(holo["specificity"]["target"], .995)
@@ -181,6 +182,18 @@ class ScanQualityMetrics(unittest.TestCase):
         self.assertEqual(s["automatic_finish"]["unrecorded"], 1)
         self.assertEqual(s["unknown_finish_labels"], 2)
         self.assertEqual(s["fully_automatic_correct"], 0)
+
+    def test_partial_storage_reports_cannot_take_automatic_credit_from_intake(self):
+        truth = {"set": "xyz", "collector_number": "1", "finish": "foil"}
+        row = {"expected": truth, "accepted": truth}
+        with self.assertRaisesRegex(ValueError, "printing and finish"):
+            metrics.storage_first_pass([dict(row, storage_edition="xyz/1", storage_review="automatic")])
+        with self.assertRaisesRegex(ValueError, "printing and finish"):
+            metrics.storage_first_pass([dict(row, storage_finish="foil", storage_review="automatic")])
+        result = metrics.storage_first_pass(iter([dict(row, storage_finish="foil"), row]))
+        self.assertEqual(result["automatic_edition"]["unrecorded"], 1)
+        self.assertEqual(result["automatic_edition"]["correct"], 1)
+        self.assertEqual(result["automatic_finish"]["correct"], 2)
 
     def test_fewer_than_ten_means_nine_of_a_hundred_and_uncertainty_is_reported(self):
         row = {"expected": {}, "accepted": {}, "storage_review": "finish_only"}

@@ -11,6 +11,7 @@ _CODE = re.compile(r"(?<![A-Z0-9])[A-Z0-9]{2,6}$")
 _SPLIT_CODE = re.compile(r"(?<![A-Z0-9])([A-Z0-9]{1,3})\s+([A-Z0-9]{1,3})$")
 _FRACTION = re.compile(rf"([0-9]{{1,4}}[a-z]?)\s*/\s*(?:[0-9]{{3,4}}|[0-9]{{2}}(?=\s*[{scan.RARITIES}]\b))"
                        rf"\s*(?:[{scan.RARITIES}])?", re.I)
+_FRACTION_PREFIX = re.compile(rf"(?:{scan._FRACTION_ROW.pattern})(?=\s+[A-Z0-9])", re.I)
 _NUMBER = re.compile(rf"^(?:[{scan.RARITIES}]\s*(\d{{3,4}}[a-z]?)|(\d{{1,4}}[a-z]?)\s+[{scan.RARITIES}]|(\d{{3,4}}))$", re.I)
 
 
@@ -43,8 +44,16 @@ def _numbers(line):
 
 def clipped_totals(lines):
     """Set sizes that a partial fraction cannot corroborate as collector numbers."""
-    return {total for total, rows in scan.fraction_rows(lines).items()
-            if not any(_literal_number(n) == total for row in rows for n in _FRACTION.findall(row))}
+    # OCR sometimes joins the fraction row and the set/language row. Keep the
+    # fraction even if the numerator is damaged and only the slash survives.
+    rows = []
+    for line in scan._footer_lines(lines):
+        if not scan._FRACTION_ROW.fullmatch(line) and (prefix := _FRACTION_PREFIX.match(line)):
+            line = prefix[0]
+        rows.append(line)
+    return {total for total, matching in scan.fraction_rows(rows).items()
+            if not any((whole := _FRACTION.fullmatch(row.rstrip(".,"))) and _literal_number(whole[1]) == total
+                       for row in matching)}
 
 
 def _observations(lines, codes, registry, *, max_gap=2):
