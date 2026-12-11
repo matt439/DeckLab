@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Read more exact printings from the collector line (2026-12-11)
+
+The scanner rereads the bottom of a photographed card and checks the set, language and collector number against its artwork. Two editions that share their printed code and number can be distinguished when their illustrations differ. The scanner keeps a stamp question open when ordinary and stamped copies still fit. Servers can install a second local OCR reader for the tiny collector rows. [Comparison on 250 phone photos](design/scanner-robustness-investigation.md#collector-line-transfer-to-the-live-scanner) · [Optional reader setup](../SELF-HOSTING.md#optional-artwork-recognition-for-scanning-cards)
+
 ## Capture deck-box names through footer glare and check weak printing matches (2026-12-11)
 
 Deck-box audits can capture a clear name while glare covers the footer. Intake checks apparent collector numbers against their position in the printed fraction and against strongly conflicting artwork. A flat inventory label carrying a real title, set and number goes to review. A new opt-in local replay compares exact editions using collector text and The List’s lower-left mark. [Scanner guide](README.md#record-a-missed-live-scan) · [Physical-photo comparisons](design/scanner-robustness-investigation.md#first-implementation)

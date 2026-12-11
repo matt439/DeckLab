@@ -88,12 +88,49 @@ Removing the actual ordinary catalogue entry withheld all 39 ordinary poses. Rem
 
 The physical finish trial, longer presentation tracking through removals and identical replacements, and the handheld versus fixed-camera comparison remain open. The current verifier covers modern two-row collector lines and the lower-left List mark. Old footers, prerelease dates, foil versus etched and verified copies per hour require separate evidence.
 
+## Collector-line transfer to the live scanner
+
+We replayed the same 250 labelled photos and 11 non-card controls through the single-photo production API and the browser's deck, intake and storage decisions. The comparison uses a fresh checkout of `c2dddd8c` against `584e13bf`, identical photos checked by SHA-256, the same artwork and set catalogues, and no network lookups. The optional model was installed only for its own run. Every exact storage result below includes both set and collector number. These photos have no finish labels.
+
+| Correct automatic results on the 250 photos | Deck names | Intake editions | Storage editions |
+|---|---:|---:|---:|
+| Windows before | 216 | 108 | 104 |
+| Windows revised, native OCR | 221 | 120 | 116 |
+| Windows revised, native + PP-OCRv5 | 222 | 120 | 116 |
+| Linux before | 169 | 88 | 87 |
+| Linux revised, Tesseract | 181 | 96 | 95 |
+| Linux revised, Tesseract + PP-OCRv5 | 184 | 101 | 100 |
+
+The Windows storage gap to the published 217 narrowed from 113 to 101, a net reduction of 12/113 (10.6%). Each revised mode recovered 11 exact printings from the reference scanner's original 113 extra successes, plus one photo previously withheld by both. All 104 previous successes were retained, with no wrong automatic names or editions on this panel. Seven gains came from repeated photographs of the same M15 Ajani. The optional reader and native-only reader both reached 116 on Windows, but only native resolved the Alpine Houndmaster photo described below and only the optional reader resolved one additional DSC Arcane Signet photo.
+
+The fresh Linux baseline accepted one more DSC/92 photo than the older 86-edition run. The revised native reader recovered eight additional editions. Adding PP-OCRv5 raised the gain to 13, closing 10.0% of the 130-edition numerical gap. Of these 13, the reference scanner had accepted 12. All prior correct Linux editions survived. Across both platforms and both reader modes, no wrong automatic name or edition was accepted on the 250 photos, and all 11 non-cards stayed out of the automatic counts. These repeated crops come from one phone and were available during development.
+
+For each newly resolved photo, a separate replay removed the true printing from both catalogue lookups while retaining the artwork model. The revised scanner accepted no replacement edition on any of the 12 Windows cases in either mode, the eight Linux native cases, or the 13 Linux cases with the optional reader. This check exposed a previous failure on seven Windows photos that silently changed M15/1 into its Comic-Con sibling after M15/1 was removed.
+
+Median recognition time across all 261 inputs was 354 ms before the change, 423 ms with revised native OCR and 417 ms with the optional model on Windows. Corresponding Linux times were 1,028, 1,203 and 1,210 ms. The runs shared the machine with other jobs. These timings cover recognition of a saved image; the separate household trial measures handling, finish checks and time through save.
+
+The other scanner straightens the front, enlarges the bottom 16% to at least 300 pixels tall and runs Apple Vision text recognition with language correction disabled. It looks for a set code beside a language and reads the numerator of a printed fraction or a number beside a rarity. It checks the resulting pair against the cards suggested by the image. Its decision can accept an original printing even when a stamped version shares its text. [Pinned collector reader](https://github.com/Reilley64/mtgscan/blob/31597acd9191f50bcc89ea66be9a5d4f0705bf5c/apps/mobile/modules/card-recognizer/ios/Recognizer/CollectorLineReader.swift) · [Pinned printing decision](https://github.com/Reilley64/mtgscan/blob/31597acd9191f50bcc89ea66be9a5d4f0705bf5c/apps/mobile/modules/card-recognizer/ios/Recognizer/CardRecognizer.swift)
+
+Deck Lab uses the server's installed OCR engine to reread two areas of the original photo, a wide footer and a narrower view of the collector rows. The language marker locates the set even when OCR joins the letters or breaks the code apart. One view must supply the set and number together. Another view can reveal a conflicting code or show that a number is the denominator. Servers with the optional English PP-OCRv5 model also read the two localized rows. When the name needs confirmation, the printed pair and the leading artwork match must identify the same card. Two separate exposures can gain a new automatic edition only if both identify that edition. [Footer crops](../lib/scan_collector_line.py) · [Printing decision](../lib/scan_collector_transfer.py)
+
+A damaged set word can still support an edition when it appears beside the full rarity-marked fraction, the denominator agrees with one independently recorded base set size, and the number and artwork verify the same printing. Deck Lab checks the locally cached MTGJSON set list and keeps any unknown size among the alternatives. The response preserves the distinction between the word read and the set inferred. For example, a Windows photo of Alpine Houndmaster reads `215/274 U` and `H21 • EN`. Its artwork and printed fraction identify M21/215. Removing that printing from the catalogue sends the same photo to review. [Fraction check](../lib/scan_collector_fraction.py)
+
+Of the reference scanner’s 99 additional Windows accepts attributed to its collector reader, 31 photos have a unique footer among the paper printings of their card in Deck Lab’s catalogue. Seven photos picture Ajani Steadfast. Its ordinary M15 and San Diego Comic-Con printings share a printed set and number but have different illustrations. The other 61 still fit a List or promo version with the same artwork. These figures count photographs, including repeated shots of one printing, and use the other scanner’s recorded reading to isolate ambiguity from OCR failure.
+
+We also checked whether a stamp comparison could resolve the 31 photos whose only alternative was The List. The original image cache lacked a paired marked reference for every case. Supplying both references in a separate trial and giving the reader the published collector fields resolved 12/31. A control exposed a false accept: an opaque, slightly textured patch over the actual mark made all 20 previously recognized marked poses appear ordinary. The stamp comparison stays in experimental replay.
+
+**Separate physical checks.** On the 135 Decaf whole-card photos at 1,080 pixels, Windows accepted 29 correct storage editions before the change, 30 with the new native reader and 43 with PP-OCRv5 against the supplied labels. The optional reader also accepted one edition that disagreed with its label. On the separate 22-photo German/English panel, correct Windows names rose from 18 to 19 and correct storage editions from 16 to 17 with either reader, with no wrong automatic results.
+
+The Decaf file `ugin_46_reality-shift.jpg` pictures the mage alone, matching the regular FRF/46 illustration. The labelled UGIN/46 front shows a large green dragon and an Ugin’s Fate credit. Both display FRF and collector number 46. Comparing the photograph with the two reference fronts gives 44 correct optional-model storage accepts on this panel. We kept the published label in the scorer and compared the genuine fronts separately. The previous scanner called the dragon FRF/46. Now both reader modes hold that promo for review and correctly accept the ordinary reference, including when the promo catalogue entry is hidden. Removing the ordinary entry prevents the same photo from being accepted as the promo. [Decaf photo archive](https://github.com/knedl1k/decaf/releases/tag/v1.0) · [Fate Reforged front](https://scryfall.com/card/frf/46/reality-shift) · [Ugin’s Fate front](https://scryfall.com/card/ugin/46/reality-shift)
+
 ## Reproduce the comparisons
 
 Use a scanner installation with the public card index, artwork and set models, OpenCV, native OCR and Node. These results used the December 7 Scryfall bulk and the pinned ManaVault artwork bundle `retrain-20261202T164227090042Z`. Changes to the catalogue, public reference cache or OCR version can change the results. Keep the source images and generated output in scratch. For the phone-crop comparison, check out Reilley64/mtgscan at `31597acd9191f50bcc89ea66be9a5d4f0705bf5c` and pass its `apps/mobile/test/scanner-evidence/real` directory. For the field comparison use the linked Sol Ring dataset revision and the pinned model specified in the script. Use `--tesseract-wsl Ubuntu` to compare Windows and WSL Tesseract on the same extracted fields.
 
 ```console
 python scripts/eval_scan_phone_crops.py PATH_TO_REAL --out phone-crops.json
+python scripts/eval_scan_phone_crops.py PATH_TO_REAL --native-only --compare phone-crops.json --out revised-native.json
+python scripts/eval_scan_phone_crops.py PATH_TO_REAL --collector-model PATH_TO_ONNX --compare phone-crops.json --out revised-optional.json
 python scripts/eval_scan_field_reader.py PATH_TO_SOLRING PATH_TO_ONNX --geometry artwork --out detected-fields.json
 python scripts/eval_scan_field_reader.py PATH_TO_SOLRING PATH_TO_ONNX --geometry labelled --out labelled-fields.json
 python scripts/eval_scan_footer_transfer.py PATH_TO_REAL phone-crops.json PATH_TO_ONNX --out transfer.json
