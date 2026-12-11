@@ -372,6 +372,34 @@ def _read_branch(started, *args, **kwargs):
             return None, error, events
 
 
+def _corners_for_photo(photo):
+    return (scan_visual.identify(photo) or {}).get("corners")
+
+
+def _needs_finish_recheck(first, second, answer):
+    if (any(answer.get(k) for k in ("frame_conflict", "name_conflict", "collector_conflict"))
+            or answer["read"].get("language_conflict") or scan_burst.confirmed_finish(answer)):
+        return False
+    read = answer["read"]
+    if read.get("foil_conflict") and not any(frame[1]["read"].get("foil_asterisk") for frame in (first, second)):
+        return False
+    editions = scan_burst._editions(answer)
+    if answer.get("stamp_source"):
+        return len(editions) == 2
+    if len(editions) != 1:
+        return False
+    key, = editions
+    return (len((cards.printing(*key) or {}).get("finishes") or ()) >= 2
+            or bool(read.get("foil_asterisk") or read.get("foil_conflict")))
+
+
+def _recheck_burst_finish(photos, first, second, result):
+    recheck = getattr(scan_capture_printing, "recheck_burst_finish", None)
+    if recheck is None or not _needs_finish_recheck(first, second, result[1]):
+        return result
+    return recheck(photos, first, second, result, corners_for_photo=_corners_for_photo)
+
+
 def _recognize_burst(primary, alternate, *, denoise_collector=False):
     """One physical copy. Keep usable evidence if either frame cannot be read."""
     parallel = (alternate != primary and _read_frame is _DEFAULT_READ_FRAME
@@ -395,6 +423,7 @@ def _recognize_burst(primary, alternate, *, denoise_collector=False):
             return first[0], dict(first[1], selected_frame="primary")
         result = scan_burst.choose(first, second)
         photos = primary[0], alternate[0]
+        result = _recheck_burst_finish(photos, first, second, result)
         result = scan_collector_retry.recover(photos, first, second, result, denoise=denoise_collector)
         return scan_collector_transfer.recover(photos, (first, second), result, _illustration_choices)
     try:
@@ -413,6 +442,7 @@ def _recognize_burst(primary, alternate, *, denoise_collector=False):
         else:
             result = scan_burst.choose(first, second)
             photos = primary[0], alternate[0]
+            result = _recheck_burst_finish(photos, first, second, result)
             result = scan_collector_retry.recover(photos, first, second, result, denoise=denoise_collector)
             return scan_collector_transfer.recover(photos, (first, second), result, _illustration_choices)
     else:

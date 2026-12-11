@@ -13,19 +13,21 @@ _model_lock = threading.Lock()
 _loaded_key = _reader = None
 
 
-def _optional_lines(photo, corners):
+def optional_fields(photo, corners):
     """Use the locally installed, checksum-pinned row reader on the original exposure."""
     global _loaded_key, _reader
+    if not corners or not isinstance(photo, bytes) or not 0 < len(photo) <= MAX_IMAGE:
+        return {}
     path = scan_model.COLLECTOR_MODEL
     if path is None:
-        return []
+        return {}
     with _model_lock:
         try:
             stat = path.stat()
             if stat.st_size != scan_model.COLLECTOR_SIZE:
-                return []
+                return {}
         except OSError:
-            return []
+            return {}
         key = path, stat.st_mtime_ns, stat.st_ctime_ns
         if key != _loaded_key:
             _loaded_key, _reader = key, None
@@ -34,13 +36,22 @@ def _optional_lines(photo, corners):
             except Exception as error:  # optional native libraries define their own errors
                 scan_trace.event("collector-line-model", outcome="unavailable", error=type(error).__name__)
         if _reader is None:
-            return []
+            return {}
         try:
-            fields = scan_field_reader.read_fields(photo, corners, _reader, geometry="artwork")["fields"]
+            result = scan_field_reader.read_fields(photo, corners, _reader, geometry="artwork")
         except Exception as error:  # leave the native strip OCR usable on decode/inference failure
             scan_trace.event("collector-line-model", outcome="inference-failed", error=type(error).__name__)
-            return []
-        return [fields[name]["text"] for name in ("number", "code") if name in fields]
+            return {}
+        fields = result.get("fields") or {}
+        if not fields:
+            return {}
+        lines = [fields[name]["text"] for name in ("number", "code") if name in fields]
+        return {**result, "lines": lines}
+
+
+def _optional_lines(photo, corners):
+    """Use the locally installed, checksum-pinned row reader on the original exposure."""
+    return optional_fields(photo, corners).get("lines", [])
 
 
 def _visible_footer(matrix, size, frame):

@@ -15,16 +15,76 @@ _FRACTION_PREFIX = re.compile(rf"(?:{scan._FRACTION_ROW.pattern})(?=\s+[A-Z0-9])
 _NUMBER = re.compile(rf"^(?:[{scan.RARITIES}]\s*(\d{{3,4}}[a-z]?)|(\d{{1,4}}[a-z]?)\s+[{scan.RARITIES}]|(\d{{3,4}}))$", re.I)
 
 
+_SEPARATOR_GLYPHS = frozenset("AXE4*+")
+
+
+def _standalone_merged_prefix(line, start):
+    prefix = line[:start].strip()
+    return not prefix or bool(_numbers(prefix))
+
+
+def recover_separator_merged_code(word, codes, registry=None):
+    """Recover a 3-letter set code when OCR merged a trailing separator as a 4th char."""
+    if not codes or len(word) != 4:
+        return None
+    upper = word.upper()
+    if upper[3] not in _SEPARATOR_GLYPHS:
+        return None
+    code_set = {c.upper() for c in codes}
+    if upper in code_set or scan.known_set_code(upper.lower(), registry):
+        return None
+    prefix = upper[:3]
+    if prefix in code_set:
+        return prefix.lower()
+    if scan.known_set_code(prefix.lower(), registry):
+        return None
+    matches = [c for c in code_set if len(c) == 3 and c.lower() in scan._set_variants(prefix)[1:]]
+    return matches[0].lower() if len(matches) == 1 else None
+
+
+def normalize_footer_line(raw, codes, registry=None):
+    """Normalize a known set/language line or recover a 4-char separator-merged set token."""
+    code_set = {c.upper() for c in codes} if codes else set()
+    upper = next(scan._footer_lines([scan._clean(raw).upper()]), "")
+    _, tail = scan._collector_prefix(upper)
+    offset = len(upper) - len(tail)
+    match = scan._SET_LINE.match(tail)
+    if match and match[2] in scan.LANGUAGES:
+        if match[1] in code_set:
+            return upper
+        if (not any(ch in _MARKS.strip() for ch in tail[match.end(1):match.start(2)])
+                and not tail[match.end(2):].strip(_MARKS)):
+            if recovered := recover_separator_merged_code(match[1], code_set, registry):
+                return upper[:offset + match.start(1)] + recovered.upper() + " " + upper[offset + match.start(2):]
+        return raw
+    if code_set:
+        for language in _LANGUAGE_END.finditer(tail):
+            before = tail[:language.start()].rstrip(_MARKS)
+            if split := _SPLIT_CODE.search(before):
+                if (_standalone_merged_prefix(tail, split.start())
+                        and not any(ch in _MARKS.strip() for ch in tail[split.end():language.start()])
+                        and not tail[language.end():].strip(_MARKS)):
+                    if recovered := recover_separator_merged_code(split[0].replace(" ", ""), code_set, registry):
+                        return upper[:offset + split.start()] + recovered.upper() + " " + upper[offset + language.start():]
+    return raw
+
+
 def _code_at_language(line, codes, registry):
     """A language can be joined to its code or separated by a printed treatment mark."""
+    code_set = {c.upper() for c in codes} if codes else set()
     for language in _LANGUAGE_END.finditer(line):
         before = line[:language.start()].rstrip(_MARKS)
         for pattern in (_CODE, _SPLIT_CODE):
             match = pattern.search(before)
             if match:
                 code = match[0].replace(" ", "")
-                if code in codes or code.lower() in registry:
+                if code in code_set or code.lower() in registry:
                     yield match.start(), code.lower(), scan.LANGUAGES[language["language"]]
+                elif (_standalone_merged_prefix(line, match.start())
+                        and not any(ch in _MARKS.strip() for ch in line[match.end():language.start()])
+                        and not line[language.end():].strip(_MARKS)):
+                    if recovered := recover_separator_merged_code(code, code_set, registry):
+                        yield match.start(), recovered, scan.LANGUAGES[language["language"]]
 
 
 def _literal_number(token):

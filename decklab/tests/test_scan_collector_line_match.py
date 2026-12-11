@@ -1,6 +1,7 @@
 import unittest
+from unittest.mock import patch
 
-from decklab.lib import scan_collector_line_match as collector
+from decklab.lib import scan, scan_collector_line_match as collector
 
 
 PAPER = {("fdn", "227"): {"set": "fdn", "collector_number": "227"},
@@ -32,10 +33,52 @@ class CollectorLineText(unittest.TestCase):
         for lines in (("/300 C", "FDN • EN"), ("FDN • EN", "2025"), ("3/4", "FDN • EN"),
                       ("10/10", "FDN • EN"), ("Gets +10/10 for each card.", "FDN • EN"),
                       ("gets +10/100 for each", "FDN • EN"),
-                      ("C 0227", "WALDEN"), ("R 0227", "225 damage", "first line", "FDN • EN"),
+                      ("C 0227", "WALDEN"), ("C 0227", "UNSEEN"), ("R 0227", "225 damage", "first line", "FDN • EN"),
                       ("C17 • EN",), ("© 2025 Wizards 0227", "FDN • EN")):
             with self.subTest(lines=lines):
                 self.assertEqual(self.parse(*lines), {})
+
+    def test_separator_read_as_letter_recovers_known_footer_without_asserting_nonfoil(self):
+        with patch.object(scan.cards, "has_set", return_value=False):
+            for code_line in ("FDNAEN", "FONAEN"):
+                with self.subTest(code_line=code_line):
+                    self.assertEqual(self.parse("C 0227", code_line),
+                                     {"set": "fdn", "number": "227", "language": "en"})
+                    footer = scan.read_footer(["C 0227", code_line], {"FDN"})
+                    self.assertEqual(footer["sets"], ["FDN"])
+                    self.assertEqual(footer["numbers"], ["227"])
+                    self.assertEqual(footer["language"], "en")
+                    self.assertFalse(footer.get("nonfoil"))
+            # Whole-card OCR must never truncate 4-char tokens into 3-char set codes.
+            self.assertNotIn("UNS", scan.read_lines(["UNSEEN"])["sets"])
+            self.assertNotIn("BRO", scan.read_lines(["BROKEN"])["sets"])
+            self.assertNotIn("FDN", scan.read_lines(["FONAEN"])["sets"])
+            # A real 4-character set code in the registry is never rewritten to a 3-letter set.
+            self.assertEqual(collector.parse(["C 0227", "FONAEN"], PAPER, {"fona": {}})["set"], "fona")
+
+    def test_english_words_and_artist_names_never_trigger_4char_recovery(self):
+        with patch.object(scan.cards, "has_set", return_value=False):
+            for code_line, expected_set in (("FONAEN", "fdn"), ("FDNAEN", "fdn"), ("CMMEEN", "cmm")):
+                paper = {(expected_set, "227"): {"set": expected_set, "collector_number": "227"}}
+                with self.subTest(code_line=code_line):
+                    self.assertEqual(collector.parse(["C 0227", code_line], paper, {}),
+                                     {"set": expected_set, "number": "227", "language": "en"})
+                    footer = scan.read_footer(["C 0227", code_line], {expected_set.upper()})
+                    self.assertEqual(footer["sets"], [expected_set.upper()])
+                    self.assertFalse(footer.get("nonfoil"))
+
+            for code, word in (("LEA", "LEAVES"), ("WAR", "WARREN MAHY"), ("WAR", "WARDEN"),
+                               ("WAR", "SOUL WARDEN"), ("BRO", "BROKEN"), ("STA", "STATES"),
+                               ("STA", "STAGES"), ("STA", "STAMEN"), ("JUD", "JUDGES"),
+                               ("ARC", "ARCHES")):
+                paper = {("fdn", "227"): {"set": "fdn", "collector_number": "227"},
+                         (code.lower(), "227"): {"set": code.lower(), "collector_number": "227"}}
+                with self.subTest(code=code, word=word):
+                    self.assertEqual(collector.parse(["C 0227", "FDN • EN", word], paper, {}),
+                                     {"set": "fdn", "number": "227", "language": "en"})
+                    self.assertEqual(collector.parse(["C 0227", word], paper, {}), {})
+                    footer = scan.read_footer(["C 0227", word], {"FDN", code})
+                    self.assertNotIn(code, footer["sets"])
 
     def test_a_clipped_fraction_disputes_its_denominator_even_when_ocr_joins_the_set(self):
         for damaged in ("/227 C FDN EN", "S/227 C FDN EN", "O227/227 C FDN EN"):

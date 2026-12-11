@@ -483,12 +483,8 @@ def read_footer(lines, codes):
     """Read the isolated collector panel, including a single field from a known set."""
     # Windows sometimes reads C15 • EN as "c 15 • EN". Only normalize a known
     # set and language; "C 0015" by itself still means collector number 15.
-    normalized = []
-    for raw in lines:
-        upper = next(_footer_lines([_clean(raw).upper()]), "")
-        _, tail = _collector_prefix(upper)
-        match = _SET_LINE.match(tail)
-        normalized.append(upper if match and match[1] in codes and match[2] in LANGUAGES else raw)
+    from . import scan_collector_line_match
+    normalized = [scan_collector_line_match.normalize_footer_line(raw, codes) for raw in lines]
     read = read_lines(normalized)
     # A close-up can show just FDN or just 0227. In a whole-card photo an isolated
     # word or number could instead come from the title, rules or power/toughness.
