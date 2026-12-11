@@ -2,7 +2,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from decklab.lib import scan
+from decklab.lib import scan, scan_frame
 
 
 def _region(image, bounds, fractions, width):
@@ -16,6 +16,18 @@ def _region(image, bounds, fractions, width):
         return grey.resize((width, round(crop.height * width / crop.width)), Image.Resampling.LANCZOS)
 
 
+def _warp_region(grey, corners, box, width):
+    from PIL import Image
+
+    left, top, right, bottom = box
+    matrix = scan_frame.panel_transform(corners, grey.size, 1000, 1395, left, top)
+    if matrix is None:
+        return None
+    w, h = right - left, bottom - top
+    with grey.transform((w, h), Image.Transform.PERSPECTIVE, matrix, Image.Resampling.BICUBIC) as warped:
+        return warped.resize((width, round(h * width / w)), Image.Resampling.LANCZOS)
+
+
 def _write_pages(path, output, card_bounds):
     try:
         from PIL import Image, ImageOps, ImageStat
@@ -25,19 +37,35 @@ def _write_pages(path, output, card_bounds):
         with Image.open(path, formats=("JPEG", "PNG")) as image:
             if not (220 <= image.width <= 4000 and 220 <= image.height <= 4000):
                 return False
-            box = card_bounds(image)
-            left, top, right, bottom = box
-            if not .59 <= (right - left) / (bottom - top) <= .84:
-                return False
-            # The table detector leaves a margin around the card. Tighten it for
-            # the modern name and number panels; keep the full width for old frames.
-            if box != (0, 0, image.width, image.height):
-                dx, dy = round(image.width * .02), round(image.height * .015)
-                left, top, right, bottom = left + dx, top + dy, right - dx, bottom - dy
-            frame = (left, top, right, bottom)
-            with _region(image, frame, (.052, .038, .82, .114), 640) as title, \
-                    _region(image, frame, (.035, .920, .46, .988), 680) as footer, \
-                    _region(image, box, (0, .91, 1, 1), 1040) as wide:
+            corners = scan_frame.printed_corners(image, allow_clipped=True)
+            title = footer = wide = None
+            if corners:
+                with image.convert("L") as grey:
+                    title = _warp_region(grey, corners, (52, 58, 768, 150), 640)
+                    footer = _warp_region(grey, corners, (25, 1288, 460, 1388), 680)
+                    wide = _warp_region(grey, corners, (0, 1265, 1000, 1395), 1040)
+                if title is None or footer is None or wide is None:
+                    for part in (title, footer, wide):
+                        if part is not None:
+                            part.close()
+                    title = footer = wide = None
+                else:
+                    footer = ImageOps.autocontrast(footer, cutoff=1)
+            if title is None:
+                box = card_bounds(image)
+                left, top, right, bottom = box
+                if not .59 <= (right - left) / (bottom - top) <= .84:
+                    return False
+                # The table detector leaves a margin around the card. Tighten it for
+                # the modern name and number panels; keep the full width for old frames.
+                if box != (0, 0, image.width, image.height):
+                    dx, dy = round(image.width * .02), round(image.height * .015)
+                    left, top, right, bottom = left + dx, top + dy, right - dx, bottom - dy
+                frame = (left, top, right, bottom)
+                title = _region(image, frame, (.052, .038, .82, .114), 640)
+                footer = _region(image, frame, (.035, .920, .46, .988), 680)
+                wide = _region(image, box, (0, .91, 1, 1), 1040)
+            with title, footer, wide:
                 if ImageStat.Stat(footer).median[0] < 132:
                     with ImageOps.invert(footer) as light:
                         footer.paste(light)

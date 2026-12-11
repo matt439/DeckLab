@@ -384,6 +384,11 @@ class EngineTests(unittest.TestCase):
         # stays alive between scans; the caller must immediately be able to replace the photo.
         self.photo.write_bytes(b"")
 
+    def test_truncated_bracket_number_is_not_parsed_as_a_collector_number(self):
+        self.assertEqual(scan.read_lines(["R 068)", "FDN • EN"])["numbers"], [])
+        self.assertEqual(scan.read_lines(["068) R", "FDN • EN"])["numbers"], [])
+        self.assertEqual(scan.read_lines(["R 0681", "FDN • EN"])["numbers"], ["681"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -304,11 +304,75 @@ function colLiveDrawCard(context, video, crop, width, height) {
   }
 }
 
+/** Compare the interior in card coordinates when the rim tracks a moving hand.
+ * Keep enough spatial detail to distinguish different cards with the same frame. */
+function colLiveAlignedInterior(frame, corners) {
+  const [tl, tr, br, bl] = corners, tiles = new Uint8Array(8 * 10);
+  for (let row = 0; row < 10; row++) {
+    const sums = new Uint16Array(8), counts = new Uint8Array(8);
+    for (let sy = 0; sy < 3; sy++) {
+      const v = .08 + .84 * (row + (sy + .5) / 3) / 10;
+      const x0 = tl[0] + v*(bl[0]-tl[0]), y0 = tl[1] + v*(bl[1]-tl[1]);
+      const dx = tr[0] + v*(br[0]-tr[0]) - x0, dy = tr[1] + v*(br[1]-tr[1]) - y0;
+      for (let sample = 0; sample < 24; sample++) {
+        const u = .08 + .84 * (sample + .5) / 24;
+        const px = Math.round(x0 + u*dx), py = Math.round(y0 + u*dy);
+        if (px < 0 || px >= COL_LIVE_WIDTH || py < 0 || py >= COL_LIVE_HEIGHT) continue;
+        const col = Math.floor(sample / 3);
+        sums[col] += frame[py * COL_LIVE_WIDTH + px];
+        counts[col]++;
+      }
+    }
+    for (let col = 0; col < 8; col++) {
+      if (counts[col] < 5) return null;
+      tiles[row*8+col] = Math.round(sums[col] / counts[col]);
+    }
+  }
+  const average = tiles.reduce((a, b) => a+b, 0) / tiles.length;
+  return tiles.reduce((sum, n) => sum + Math.abs(n-average), 0) >= 10 * tiles.length ? tiles : null;
+}
+
+function colLiveTileCorrelation(a, b) {
+  let sumA = 0, sumB = 0;
+  for (let i = 0; i < a.length; i++) { sumA += a[i]; sumB += b[i]; }
+  const meanA = sumA / a.length, meanB = sumB / b.length;
+  let aa = 0, bb = 0, ab = 0;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i] - meanA, y = b[i] - meanB;
+    aa += x * x; bb += y * y; ab += x * y;
+  }
+  return Math.min(aa, bb) >= a.length * 100 ? ab / Math.sqrt(aa * bb) : 0;
+}
+
 function colLiveSample(sample, video, crop) {
+  const sw = crop.sideways ? crop.height : crop.width;
+  const sh = crop.sideways ? crop.width : crop.height;
+  const luma = new Uint8Array(sample.width * sample.height);
+  if (typeof sample.toDataURL === "function" && typeof document?.createElement === "function" && Math.max(sw / sample.width, sh / sample.height) > 3) {
+    const scale = sample.width <= 64 ? 4 : 2;
+    const dw = sample.width * scale, dh = sample.height * scale;
+    const down = sample._down ||= document.createElement("canvas");
+    if (down.width !== dw || down.height !== dh) { down.width = dw; down.height = dh; }
+    const ctx = down.getContext("2d", {willReadFrequently: true});
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    colLiveDrawCard(ctx, video, crop, dw, dh);
+    const rgba = ctx.getImageData(0, 0, dw, dh).data, area = scale * scale;
+    for (let y = 0; y < sample.height; y++) {
+      for (let x = 0; x < sample.width; x++) {
+        let sum = 0;
+        for (let sy = 0; sy < scale; sy++) {
+          let k = ((y * scale + sy) * dw + x * scale) * 4;
+          for (let sx = 0; sx < scale; sx++, k += 4) sum += 77 * rgba[k] + 150 * rgba[k + 1] + 29 * rgba[k + 2];
+        }
+        luma[y * sample.width + x] = sum / (256 * area);
+      }
+    }
+    return luma;
+  }
   const context = sample.getContext("2d", {willReadFrequently: true});
   colLiveDrawCard(context, video, crop, sample.width, sample.height);
   const rgba = context.getImageData(0, 0, sample.width, sample.height).data;
-  const luma = new Uint8Array(sample.width * sample.height);
   for (let i = 0; i < luma.length; i++) {
     const k = i * 4;
     luma[i] = (77 * rgba[k] + 150 * rgba[k + 1] + 29 * rgba[k + 2]) >> 8;

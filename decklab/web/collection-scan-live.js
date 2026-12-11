@@ -57,28 +57,6 @@ function colLiveTiles(frame, size = 8, left = 0, top = 0) {
   return tiles;
 }
 
-/** Compare the interior in card coordinates when the rim tracks a moving hand.
- * Keep enough spatial detail to distinguish different cards with the same frame. */
-function colLiveAlignedInterior(frame, corners) {
-  if (corners.some(([x, y]) => x < 0 || y < 0 || x > COL_LIVE_WIDTH-1 || y > COL_LIVE_HEIGHT-1)) return null;
-  const [tl, tr, br, bl] = corners, tiles = new Uint8Array(8 * 10);
-  for (let row = 0; row < 10; row++) {
-    const sums = new Uint16Array(8);
-    for (let sy = 0; sy < 3; sy++) {
-      const v = .08 + .84 * (row + (sy + .5) / 3) / 10;
-      const x0 = tl[0] + v*(bl[0]-tl[0]), y0 = tl[1] + v*(bl[1]-tl[1]);
-      const dx = tr[0] + v*(br[0]-tr[0]) - x0, dy = tr[1] + v*(br[1]-tr[1]) - y0;
-      for (let sample = 0; sample < 24; sample++) {
-        const u = .08 + .84 * (sample + .5) / 24;
-        sums[Math.floor(sample/3)] += frame[Math.round(y0+u*dy)*COL_LIVE_WIDTH + Math.round(x0+u*dx)];
-      }
-    }
-    for (let col = 0; col < 8; col++) tiles[row*8+col] = Math.round(sums[col]/9);
-  }
-  const average = tiles.reduce((a, b) => a+b, 0) / tiles.length;
-  return tiles.reduce((sum, n) => sum + Math.abs(n-average), 0) >= 10 * tiles.length ? tiles : null;
-}
-
 /** Defocus and exposure can erase edges while preserving the broad arrangement
  * of light and dark. Require a change in both appearance and spatial pattern. */
 function colLiveOtherScene(a, b, partial = false) {
@@ -316,7 +294,8 @@ class ColScanLiveDetector {
         this.anchorTiles ??= colLiveTiles(this.anchor);
         tiles ??= colLiveTiles(frame);
         const coarse = colLiveDifference(this.anchorTiles, tiles);
-        matches = coarse.mean <= 8 && coarse.fraction <= .12;
+        matches = (coarse.mean <= 8 && coarse.fraction <= .12) ||
+          (coarse.mean <= 10 && coarse.fraction <= .18 && colLiveTileCorrelation(this.anchorTiles, tiles) >= .96);
         if (!matches) {
           const previous = colLiveAlignedInterior(this.anchor, this.anchorCorners);
           const current = previous && colLiveAlignedInterior(frame, corners);
@@ -383,9 +362,9 @@ class ColScanLiveDetector {
         // After review the card signature can be missing. A return to a
         // previously verified surface still provides positive removal evidence.
         const needsReturn = lostGeometry && Boolean(this.empty);
+        const returned = colLiveReturnedToSurface(frame, this.verifiedSurface);
         if ((!lostGeometry && !this.previousCardMayHaveLeft(frame)) ||
-            ((needsReturn || (this.outlineFirst && colLiveMayBeOccupied(frame))) &&
-             !colLiveReturnedToSurface(frame, this.verifiedSurface)))
+            ((needsReturn || (this.outlineFirst && colLiveMayBeOccupied(frame))) && !returned))
           this.surfaceSince = null;
         else {
           const seen = colLiveCardCorners(frame, measureGuide(), this.outlineFirst);
@@ -402,12 +381,14 @@ class ColScanLiveDetector {
           // mostly bare frames over the window; one missed outline cannot release it.
           const bare = needsReturn ? this.surfaceOutlines * 2 < this.surfaceSamples :
             this.surfaceOutlines * 3 <= this.surfaceSamples;
-          if (this.surfaceSamples >= 6 && !outlined && bare && age >= (needsReturn ? 450 : 900)) {
+          const minSamples = !lostGeometry && returned ? 4 : 6;
+          const minAge = !lostGeometry && returned ? 270 : (needsReturn ? 450 : 900);
+          if (this.surfaceSamples >= minSamples && !outlined && bare && age >= minAge) {
             this.latched = false;
             this.clearedScene = colLiveTiles(frame);
             this.verifiedSurface = colLiveSurfaceSignature(frame);
           }
-          if (!this.latched || (this.surfaceSamples >= 6 && age >= 900)) this.surfaceSince = null;
+          if (!this.latched || (this.surfaceSamples >= minSamples && age >= (!lostGeometry && returned ? minAge : 900))) this.surfaceSince = null;
         }
       }
       if (!this.latched && this.outlineFirst && !this.empty) this.empty = frame.slice();
@@ -604,6 +585,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     session.stream = null;
     if (session.frameCallback != null) video.cancelVideoFrameCallback?.(session.frameCallback);
     video.srcObject = null;
+    if (session.sample._down) session.sample._down.width = 0;
+    if (session.outlineCanvas?._down) session.outlineCanvas._down.width = 0;
     session.sample.width = session.still.width = 0;
     if (session.alternateStill) session.alternateStill.width = 0;
     if (session.qualityCanvas) session.qualityCanvas.width = 0;

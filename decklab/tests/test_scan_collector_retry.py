@@ -111,3 +111,15 @@ class CollectorRetryTests(unittest.TestCase):
         self.assertEqual({p["set"] for p in answer["proposals"]}, {"dsc", "pdsc"})
         self.assertIn("stamp_check", answer)
         self.assertNotIn("finish_confirmed", answer["read"])
+
+    def test_untitled_alternate_frame_can_corroborate_exact_title_burst_and_optional_conflict_disputes(self):
+        untitled = ([], dict(self.raw()[1], read=dict(scan.read_lines([]), name=None, name_exact=False),
+                             proposals=[]))
+        panel = ["R 0253", "DSC • EN"]
+        answer = self.run_burst([self.raw(), untitled], [("primary", panel), ("alternate", panel)])
+        choice, = answer["proposals"]
+        self.assertEqual((choice["set"], choice["collector_number"], choice["how"]), ("dsc", "253", "name and number"))
+        with patch.object(retry.scan_collector_line, "_optional_lines", return_value=["R 0254", "DSC • EN"]):
+            disputed = self.run_burst([self.raw(), self.raw()], [("primary", panel), ("alternate", panel)])
+        self.assertTrue(disputed["collector_conflict"])
+        self.assertFalse(any(p["how"] == "name and number" for p in disputed["proposals"]))

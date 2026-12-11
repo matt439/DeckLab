@@ -278,7 +278,9 @@ class CapturePrintingTests(unittest.TestCase):
                 ("strong", self.name, dict(observed, number="130", nonfoil=True), True),
                 ("review", self.name, {}, False), ("strong", "Some other card", {}, False)):
             detection = {"confidence": confidence, "candidates": [{"name": title}], "corners": outline}
-            with self.subTest(detection=detection, panel=panel), patch.object(capture.scan_visual, "identify", return_value=detection), \
+            with self.subTest(detection=detection, panel=panel), \
+                    patch.object(capture.scan_visual, "available", return_value=True), \
+                    patch.object(capture.scan_visual, "identify", return_value=detection), \
                     patch.object(capture.scan_visual, "card_name", side_effect=lambda hit: hit["name"]):
                 self.ocr.reset_mock()
                 self.ocr.side_effect = [observed, panel]
