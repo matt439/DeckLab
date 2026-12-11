@@ -63,7 +63,8 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from decklab.lib import accessory_fetch, accessory_upload, cards, inventory, scan, scan_art, scan_burst, scan_focus, scan_visual
-from decklab.lib import scan_capture_printing, scan_collector_retry, scan_collector_transfer, scan_printing_review, scan_set_model, scan_trace
+from decklab.lib import scan_capture_printing, scan_collector_line_art, scan_collector_retry, scan_collector_transfer
+from decklab.lib import scan_printing_review, scan_set_model, scan_trace
 from decklab.lib.inventory import rules
 
 from . import guard, scan_diagnostics
@@ -462,7 +463,12 @@ def recognize_capture(primary, alternate=None, footer=None, *, denoise_collector
         else:
             lines, answer = _read_frame(photo, ext)
         answer = scan_capture_printing.check_missing_source(scan_capture_printing.check_stamped_finish(answer))
-        frame = alternate[0] if alternate and answer.get("selected_frame") == "alternate" else photo
+        alt_selected = bool(alternate and answer.get("selected_frame") == "alternate")
+        frames = [(photo, not alt_selected)]
+        if alternate and alternate != primary:
+            frames.append((alternate[0], alt_selected))
+        answer = scan_collector_line_art.check_unmapped_promos(answer, frames, _illustration_choices)
+        frame = alternate[0] if alt_selected else photo
         manual = _unmarked_review(answer, frame) if not footer else {}
     except scan.OcrUnavailable as e:
         return {"lines": [], "read": None, "proposals": [], "unread": True, "message": _public(e),

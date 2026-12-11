@@ -2,6 +2,53 @@
 from . import scan, scan_printing_review, scan_printing_verifier, scan_set_model, scan_trace
 
 
+def check_unmapped_promos(answer, photos, illustration_choices):
+    """An undocumented promo footer does not rule out its same-number physical card."""
+    read = answer["read"]
+    if len(read["sets"]) != 1 or len(read["numbers"]) != 1:
+        return answer
+    code, number = read["sets"][0].lower(), read["numbers"][0]
+    numbered = [p for p in answer["proposals"] if p["how"] in ("name and number", "art and number")]
+    if len(numbered) != 1 or (numbered[0]["set"], numbered[0]["collector_number"]) != (code, number):
+        return answer
+    registry = scan_set_model.catalogue()
+    # Some promo sets reproduce the parent or a different original release.
+    # Per-card transcriptions take precedence. Other numbers remain unknown.
+    possible = {other for other, row in registry.items()
+                if row.get("set_type") == "promo" and row["footer"].get("status") in ("conditional", "uncertain")
+                and (row.get("parent") == code or code in row["footer"]["families"])
+                and not scan_set_model.footer_identity((other, number), registry)[0]}
+    if not possible:
+        return answer
+    name = numbered[0]["canonical_name"]
+    paper = scan_printing_review.paper_for(name)
+    front = paper.get((code, number), {})
+    art = front.get("illustration_id")
+    if not front or front.get("illustration_id_back") or front.get("illustration_id_front_alt"):
+        return answer
+    rivals = [p for (other, n), p in paper.items() if other in possible and n == number]
+    # If the promo row was removed, a strong different illustration still
+    # contradicts the accepted front. Skip inference for single-illustration names.
+    if not rivals and not any(p.get("illustration_id") not in (None, art) for p in paper.values()):
+        return answer
+    known_distinct = art and all(p.get("illustration_id") not in (None, art)
+                                 and not p.get("illustration_id_back") and not p.get("illustration_id_front_alt")
+                                 for p in rivals)
+    for photo, selected in photos:
+        visual = (answer.get("collector_visual") or answer.get("visual")) if selected else None
+        observed = answer.get("front_illustration_id") if selected else None
+        if not observed:
+            visual = visual or illustration_choices(photo) or {}
+            if visual.get("confidence") == "strong" and visual.get("names") == [name]:
+                observed = visual.get("front_illustration_id")
+        if (rivals and (not known_distinct or not observed)) or (observed and observed != art):
+            scan_trace.event("collector-line", outcome="unmapped-promo-footer", set=code, number=number)
+            return dict(answer, proposals=[dict(p, how="name") if p is numbered[0] else p for p in answer["proposals"]],
+                        collector_conflict=True,
+                        message=f"Check the artwork on this copy of {name}. The collector line alone cannot confirm the printing.")
+    return answer
+
+
 def resolve(photo, answer, illustration_choices):
     """Only a positive front match on this exposure can separate the footer's siblings."""
     read = answer["read"]

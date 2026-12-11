@@ -26,6 +26,35 @@ class CollectorLineArtTests(unittest.TestCase):
     def resolve(self):
         return art.resolve(b"photo", self.answer, self.lookup)
 
+    def test_same_number_promo_without_a_transcribed_footer_needs_positive_distinguishing_art(self):
+        self.answer["proposals"] = self.answer["proposals"][:1]
+        promo = art.scan_set_model.catalogue()["ps14"]
+        promo["footer"].update(status="conditional", general_families=[], printing_families={"2": ["other"]})
+        def check(photos=((b"photo", True),)):
+            return art.check_unmapped_promos(self.answer, photos, self.lookup)
+        self.assertIs(check(), self.answer)
+        for visual in (None, {"confidence": "review", "names": [self.name], "top_illustration_id": "m15-front"},
+                       {"confidence": "strong", "names": [self.name], "front_illustration_id": "ps14-front"}):
+            self.lookup.return_value = visual
+            self.assertTrue(check()["collector_conflict"])
+        self.lookup.return_value = {"confidence": "strong", "names": [self.name], "front_illustration_id": "m15-front"}
+        for change in ({"illustration_id": "m15-front"}, {"illustration_id": None},
+                       {"illustration_id_back": "m15-front"}):
+            with patch.dict(self.paper[self.promo], change):
+                self.assertTrue(check()["collector_conflict"])
+        # A plausible promo can be missing from the catalogue, while its
+        # artwork is still represented on a different known edition.
+        del self.paper[self.promo]
+        self.paper["test", "5"] = dict(self.paper[self.source], set="test", collector_number="5",
+                                      illustration_id="ps14-front")
+        self.answer["collector_visual"] = self.lookup.return_value
+        self.lookup.return_value = dict(self.lookup.return_value, front_illustration_id="ps14-front")
+        self.assertTrue(check(((b"ordinary", True), (b"promo", False)))["collector_conflict"])
+        self.assertIs(check(), self.answer)
+        promo["footer"]["printing_families"]["1"] = ["other"]
+        self.answer.pop("collector_visual")
+        self.assertIs(check(), self.answer)
+
     def test_both_known_fronts_can_win_against_the_same_printed_line(self):
         for key in (self.source, self.promo):
             with self.subTest(key=key):
