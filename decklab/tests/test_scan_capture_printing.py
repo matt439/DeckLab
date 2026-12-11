@@ -23,6 +23,25 @@ class CapturePrintingTests(unittest.TestCase):
         return dict(read=read, proposals=[scan._proposal(p, self.name, "name", read) for p in self.paper.values()],
                     message="Check the printing.")
 
+    def test_missing_printed_source_keeps_all_remaining_reprints_in_review(self):
+        base = self.paper["dsc", "253"]
+        listed = dict(base, set="plst", collector_number="DSC-253", finishes=["nonfoil"])
+        promo = dict(base, set="pdsc", collector_number="253s", finishes=["foil"])
+        registry = {"dsc": {"footer": {"families": ["dsc"]}},
+                    "pdsc": {"parent": "dsc", "set_type": "promo", "footer": {"families": ["dsc"]}}}
+        for rows, catalogue in (((listed, promo), registry), ((listed,), {})):
+            answer = self.initial(["DSC"], ["253"])
+            answer["proposals"] = [scan._proposal(row, self.name, "name and number", answer["read"]) for row in rows]
+            with self.subTest(rows=len(rows)), patch.object(capture.scan_set_model, "catalogue", return_value=catalogue), \
+                    patch.object(scan.cards, "printing") as source:
+                for missing in (None, dict(base, digital=True)):
+                    source.return_value = missing
+                    result = capture.check_missing_source(answer)
+                    self.assertTrue(result["collector_conflict"])
+                    self.assertEqual([p["how"] for p in result["proposals"]], ["name"] * len(rows))
+                source.return_value = base
+                self.assertIs(capture.check_missing_source(answer), answer)
+
     def test_short_rarity_fragment_on_other_frame_needs_an_adjacent_set_line(self):
         self.paper["dsc", "4"] = dict(self.paper["dsc", "253"], collector_number="4")
         winner = self.initial(["DSC"], ["253"])

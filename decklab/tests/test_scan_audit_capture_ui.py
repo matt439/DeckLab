@@ -609,7 +609,7 @@ class AuditCaptureTests(unittest.TestCase):
           assert.equal(drawScanResult(intake, {read,proposals:[exact]}), 'added');
         """)
 
-    def test_shared_footer_prompt_explains_the_stamp_on_the_copy_under_review(self):
+    def test_shared_footer_asks_storage_for_finish_and_keeps_the_deck_stamp_hint(self):
         self.run_js("""
           const name = 'Llanowar Elves', stamp = 'Look for the prerelease stamp on the card.';
           const read = {name, name_exact:true, sets:['FDN'], numbers:['227']};
@@ -624,16 +624,25 @@ class AuditCaptureTests(unittest.TestCase):
             const needed = mode === 'section';
             assert.equal(ctx.unsure.length, Number(needed), mode + ' required reviews');
             assert.equal(ctx.pending.length, Number(!needed), mode + ' counted cards');
-            assert(ctx.feedback.outcome.textContent.includes(stamp));
-            if (!needed) {
+            if (needed) {
+              assert(/finish/i.test(ctx.feedback.outcome.textContent));
+              assert(!ctx.feedback.outcome.textContent.includes(stamp));
+              assert(ctx.result.textContent.includes('Which finish does this copy have?'));
+              assert.equal(ctx.message.textContent,name);
+              const group = ctx.cameraReview.panel.querySelector('[aria-label="Finish of this copy"]');
+              button(group,'Foil').click();
+              assert(group.parentNode.querySelector('[role="status"]').textContent.includes(stamp));
+              same(ctx.pending,[]);
+            } else {
+              assert(ctx.feedback.outcome.textContent.includes(stamp));
               ctx.live.element.querySelector('.col-scan-live-review').click(); await flush();
+              assert(ctx.cameraReview.panel.textContent.includes(stamp));
             }
-            assert(ctx.cameraReview.panel.textContent.includes(stamp));
             ctx.sheet.close();
           }
         """)
 
-    def test_shared_art_and_footer_go_directly_to_the_stamp_choice(self):
+    def test_shared_art_and_footer_offer_finish_before_a_stamp_check(self):
         self.run_js("""
           const name = 'Llanowar Elves', stamp = 'Check the artwork for a prerelease date stamp.';
           const base = proposal(name,'fdn','227','art and number',{finishes:['nonfoil','foil']});
@@ -644,10 +653,16 @@ class AuditCaptureTests(unittest.TestCase):
           apiWrite = async () => answer;
           await start(ctx); await frames(card,12);
           same(ctx.pending, []);
-          assert(ctx.feedback.outcome.textContent.includes(stamp));
+          assert(/finish/i.test(ctx.feedback.outcome.textContent));
+          assert(!ctx.feedback.outcome.textContent.includes(stamp));
           assert.equal(ctx.unsure[0].footer.name, name);
           assert(!ctx.unsure[0].proposals.some(p => p.how === 'illustration'));
-          assert(ctx.cameraReview.panel.textContent.includes(stamp));
+          assert(ctx.result.textContent.includes('Which finish does this copy have?'));
+          assert.equal(ctx.message.textContent,name);
+          const group = ctx.cameraReview.panel.querySelector('[aria-label="Finish of this copy"]');
+          button(group,'Foil').click();
+          assert(group.parentNode.querySelector('[role="status"]').textContent.includes(stamp));
+          same(ctx.pending,[]);
           assert(ctx.typed.hidden);
           for (const change of [{name_conflict:true},{frame_conflict:true},{collector_conflict:true},
               {proposals:[base,{...promo,canonical_name:'Elvish Mystic',name:'Elvish Mystic'}]}])

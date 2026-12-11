@@ -106,7 +106,7 @@ def summarize(rows, baseline=None):
                     raise ValueError(f"Baseline case {i + 1} differs in {key}")
         for field in ("name", "automatic_edition", "storage_edition"):
             # For a same-art handoff the title is common, but neither edition represents both photos.
-            truth = row["expected"]["name"] if field == "name" else row["expected_edition"]
+            truth = (row["expected"] or {}).get("name") if field == "name" else row["expected_edition"]
             current = row["accepted"].get("name") if field == "name" else row[field]
             counts[field + ("_review" if current is None else "_correct" if current == truth else "_wrong")] += 1
             if old is not None:

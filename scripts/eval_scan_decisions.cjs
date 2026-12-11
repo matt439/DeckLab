@@ -25,9 +25,14 @@ const decisions = JSON.parse(fs.readFileSync(0, "utf8")).map(answer => {
   if ((intake.sure || intake.needsFinish) && edition) accepted.set = row.set;
   if (intake.sure && row?.finish) accepted.finish = row.finish;
   const section = storage.proposals[0];
+  // Report the first storage action before the collector answers. A finish-first
+  // prompt still has several possible editions when the photograph was scored.
+  const review = storage.sure ? "automatic" : storage.needsFinish ? "finish_only"
+    : storage.finishCandidates?.length ? "finish_first" : "printing_check";
   return {accepted, automatic_edition: accepted.set ? edition : null,
           storage_edition: (storage.sure || storage.needsFinish) && section?.set && section.collector_number
             ? section.set + "/" + section.collector_number : null,
+          storage_finish: storage.sure ? section?.finish || null : null, storage_review: review,
           first_name: name, first_edition: edition};
 });
 process.stdout.write(JSON.stringify(decisions));

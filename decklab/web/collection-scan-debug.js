@@ -243,6 +243,18 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
     if (capture) appendReview(capture, {action, ...colScanDebugIdentity(card, printing)});
   }
 
+  function firstRead(source, review) {
+    const capture = ownerCurrent() && report?.captures.find(c => c.source === source);
+    if (capture && !capture.storage_review) capture.storage_review = review;
+  }
+
+  function finishChoice(source, review) {
+    const capture = ownerCurrent() && report?.captures.find(c => c.source === source);
+    if (capture?.storage_review !== "finish_first") return;
+    capture.storage_review = review;
+    appendReview(capture, {action: "finish-question", outcome: review});
+  }
+
   function beginTilt(source) {
     const recording = report;
     const capture = ownerCurrent() && recording?.captures.find(c => c.source === source);
@@ -351,5 +363,6 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
   }
 
   return {element, get active() { return active(); }, owns: source => Boolean(captureFor(source)),
-    event, motion, snapshot, sample, capture, request, images, recognition, choices, review, beginTilt, outcome, error, stop, discard};
+    event, motion, snapshot, sample, capture, request, images, recognition, choices, review, firstRead, finishChoice,
+    beginTilt, outcome, error, stop, discard};
 }

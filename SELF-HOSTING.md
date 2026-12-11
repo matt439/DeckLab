@@ -198,6 +198,10 @@ The command installs the scanner's Python packages into the project's `.venv`, d
 
 Run `python -m decklab.lib.scan_model status` to check the installed files and runtime offline. Run `install` again after moving the server or recreating its `.venv`, or if the status check reports missing or damaged files. For cards with several editions, check the proposed printing against the set symbol and collector text on the physical card.
 
+For an additional read of the small collector number and set code on a modern card, run `python -m decklab.lib.scan_model install --collector`. This adds the English mobile PP-OCRv5 reader (7.9 MB) to `decklab/data/scan-model/collector/` and reuses verified artwork files. `python -m decklab.lib.scan_model status --collector` checks its size and SHA-256 offline. The reader runs locally on the same CPU scanner runtime. [Pinned collector-line model](https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/en_PP-OCRv5_rec_mobile.onnx)
+
+Automatic printing recovery also uses the expanded paper-set catalogue supplied with the set models below. It checks which other editions can carry the same printed footer, including stamped reprints. [Set model installation](#optional-set-recognition-for-printing-review)
+
 ### Optional set recognition for printing review
 
 Deck Lab can use two additional CPU models to suggest a printing from its printed set code and expansion symbol. Set up the optional scanner above on the server. The trained pair travels as a separate ZIP, so a server can use it without the training dataset, fonts or a GPU. [How the models are trained and tested](decklab/design/set-recognition.md)

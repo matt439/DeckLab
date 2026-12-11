@@ -161,7 +161,7 @@ function colScanRetryControls(ctx, entry) {
 
 function colScanReviewAction(ctx, entry) {
   if (entry.card) return "Check optional printing";
-  if (entry.needsFinish) return "Choose finish";
+  if (entry.needsFinish || entry.finishCandidates?.length) return "Choose finish";
   if (ctx.nameOnly || !(entry.agreedName || (!entry.frameConflict && entry.footer?.name))) return "Identify card";
   if (entry.footer?.number && !entry.footer.set) return "Check set code";
   if (entry.footer?.set && !entry.footer.number) return "Check collector number";
@@ -170,6 +170,7 @@ function colScanReviewAction(ctx, entry) {
 
 function colScanReviewPrompt(ctx, entry) {
   if (entry.frameConflict) return entry.message;
+  if (entry.finishCandidates?.length) return entry.finishCandidates[0].name;
   if (entry.stampCheck && (entry.card || (!ctx.nameOnly && entry.footer?.name)))
     return entry.card ? "The name is counted. " + entry.stampCheck : entry.footer.name + " · " + entry.stampCheck;
   if (entry.card) return entry.printing ? "The name is counted. Choose the finish if you want to record it."
@@ -433,7 +434,8 @@ async function colScanOpenCameraReview(ctx, entry = null, fromBatch = false, ret
   review.places = colScanReviewPlaces(panel, [ctx.message, ctx.result, ctx.typed]);
   const source = entry.source || `Photo ${entry.id}`;
   const prompt = colScanReviewPrompt(ctx, entry);
-  if (entry.needsFinish && !retryNote) clear(ctx.message).append(el("p", {class: "sub col-scan-card-identity", text: prompt}));
+  if ((entry.needsFinish || entry.finishCandidates?.length) && !retryNote)
+    clear(ctx.message).append(el("p", {class: "sub col-scan-card-identity", text: prompt}));
   else colScanSay(ctx, retryNote ? "warn" : "info", [retryNote, prompt].filter(Boolean).join(" "));
   clear(ctx.result);
   ctx.seq++; ctx.lookingUpName = false;
@@ -447,7 +449,7 @@ async function colScanOpenCameraReview(ctx, entry = null, fromBatch = false, ret
     ctx.result.append(colScanCameraFinish(ctx, entry));
   } else if (needsName) {
     if (entry.proposals.length) ctx.result.append(colScanCameraNames(ctx, entry));
-  } else ctx.result.append(colScanCameraPrintings(ctx, entry, name));
+  } else ctx.result.append(...colScanFinishFirst(ctx, entry, [colScanCameraPrintings(ctx, entry, name)]));
   // Keep the decision first. Batch navigation and the saved image remain available afterwards.
   const actions = entry.needsFinish ? el("details", {class: "col-scan-more-actions"}, el("summary", {text: "More options"})) : panel;
   if (actions !== panel) panel.append(actions);
@@ -667,6 +669,19 @@ function colScanRetryImproves(entry, assessment, answer, next, wholePhoto, tilt 
     const earlier = entry.proposals.find(colScanStrong), resolved = assessment.proposals.find(colScanStrong);
     return assessment.sure && resolved?.set === earlier?.set && resolved?.collector_number === earlier?.collector_number;
   }
+  if (entry.finishCandidates?.length) {
+    // A matching illustration alone cannot replace the collector line already read on this copy.
+    const inFamily = p => entry.finishCandidates.some(prior =>
+      p.set === prior.set && p.collector_number === prior.collector_number);
+    if (assessment.sure || assessment.needsFinish) {
+      const hit = assessment.proposals.find(colScanStrong);
+      return hit && inFamily(hit) && (!entry.chosenFinish || (hit.finishes?.includes(entry.chosenFinish) &&
+        (!hit.finish || hit.finish === entry.chosenFinish)));
+    }
+    return Boolean(assessment.finishCandidates?.length && assessment.finishCandidates.length < entry.finishCandidates.length &&
+      assessment.finishCandidates.every(inFamily) &&
+      (!entry.chosenFinish || assessment.finishCandidates.some(p => p.finishes.includes(entry.chosenFinish))));
+  }
   if (assessment.sure || assessment.needsFinish) return !entry.footer || next?.name === entry.footer.name;
   if (sameArt) return true;
   if (!entry.footer) return Boolean(next || (!entry.proposals.length && assessment.proposals.length));
@@ -691,7 +706,7 @@ function colScanRetryConflict(entry, answer) {
 
 function colScanClearDisputedMarks(ctx, entry, read) {
   const loseFinish = read?.foil_conflict;
-  const loseLanguage = read?.language_conflict && (entry.language || entry.footer?.language);
+  const loseLanguage = read?.language_conflict && (entry.language || entry.footer?.language || entry.finishCandidates?.length);
   if (!loseFinish && !loseLanguage) return;
   if (loseFinish) {
     if (entry.footer) { delete entry.footer.foil; delete entry.footer.nonfoil; delete entry.footer.finish_confirmed; }
@@ -701,6 +716,11 @@ function colScanClearDisputedMarks(ctx, entry, read) {
   if (loseLanguage) {
     if (entry.footer) delete entry.footer.language;
     entry.language = "";
+    if (entry.finishCandidates?.length) {
+      delete entry.finishCandidates;
+      delete entry.chosenFinish;
+      entry.message = "The language readings disagree. Check the printing on this copy.";
+    }
   }
   if (!entry.proposals) return;
   for (const p of entry.proposals) {
@@ -715,7 +735,7 @@ function colScanClearDisputedMarks(ctx, entry, read) {
 }
 
 /** Combine observations only after the caller has established this is the same copy. */
-function colScanMergeRetryMarks(ctx, entry, answer, requireBoundFinish = false) {
+function colScanMergeRetryMarks(entry, answer, requireBoundFinish = false) {
   const priorRead = colScanMarkedFinish(entry.footer) ? entry.footer : entry;
   const previous = colScanMarkedFinish(priorRead);
   const read = answer.read;
@@ -742,7 +762,6 @@ function colScanMergeRetryMarks(ctx, entry, answer, requireBoundFinish = false) 
     answer = {...answer, read: {...answer.read, language, language_conflict: Boolean(read.language)},
       proposals: answer.proposals.map(p => ({...p, language}))};
   }
-  colScanClearDisputedMarks(ctx, entry, answer.read);
   return answer;
 }
 
@@ -783,6 +802,7 @@ async function retryAuditPhoto(ctx, entry, footerOnly, review = null, guided = f
     ctx.picking = true;
     const stateBefore = capture.state, attempt = ++capture.attempt;
     capture.state = "reading";
+    colScanRecordFinishChoice(ctx, source, false);
     const reading = () => ctx.captureRead === request && !request.controller.signal.aborted && current() && colScanVisible(ctx)
       && capture.attempt === attempt && capture.state === "reading";
     request = {current: reading, controller: new AbortController(), capture, attempt, stateBefore};
@@ -815,13 +835,18 @@ async function retryAuditPhoto(ctx, entry, footerOnly, review = null, guided = f
     const changedTitle = tiltField && answer.read?.name_exact && answer.read.name !== entry.footer.name;
     const disputed = Boolean(tiltField && (colScanDisputed(answer) || answer.collector_conflict || changedTitle ||
       answer.read?.sets?.length > 1 || answer.read?.numbers?.length > 1));
-    if (entry.footer && next?.name === entry.footer.name && !missingTitle && !colScanDisputed(answer) && !disputed && !conflict) {
-      // A dispute supersedes the earlier observation, even when this retry adds no printing detail.
-      answer = colScanMergeRetryMarks(ctx, entry, answer, Boolean(tiltField));
+    const sameCopy = entry.footer && next?.name === entry.footer.name && !missingTitle &&
+      !colScanDisputed(answer) && !disputed && !conflict;
+    if (sameCopy) {
+      answer = colScanMergeRetryMarks(entry, answer, Boolean(tiltField));
       next = colScanFooterEvidence(answer, next.name);
     }
     const assessment = colScanAssess(ctx, answer, entry.stackFinish);
-    if (conflict || disputed || missingTitle || !colScanRetryImproves(entry, assessment, answer, next, !footerOnly, Boolean(tiltField))) {
+    const improved = !conflict && !disputed && !missingTitle &&
+      colScanRetryImproves(entry, assessment, answer, next, !footerOnly, Boolean(tiltField));
+    // Compare with the original family first. Disputed marks still need clearing when the retry is weaker.
+    if (sameCopy) colScanClearDisputedMarks(ctx, entry, answer.read);
+    if (!improved) {
       const different = (changedTitle && answer.read.name) || (!footerOnly && entry.footer && next &&
         entry.footer.name !== next.name && next.name);
       tiltOutcome = different || disputed || conflict ? "conflict" : "unchanged";

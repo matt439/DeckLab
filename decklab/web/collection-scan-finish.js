@@ -109,6 +109,77 @@ function sectionScanChoices(ctx, printings) {
     (p.finishes || []).map(finish => ({...p, finish, explicitFinish: true})));
 }
 
+/** A physical finish can distinguish members of a fully read collector-line family. */
+function colScanFinishCandidates(ctx, answer) {
+  const read = answer.read, rows = answer.proposals || [];
+  if (ctx.nameOnly || ctx.audit?.unlisted || colScanDisputed(answer) || answer.collector_conflict || read?.language_conflict ||
+      answer.symbol_state === "unmarked" || read?.sets?.length !== 1 || read.numbers?.length !== 1) return [];
+  const name = (read.name_exact && read.name) || colScanStampedName(answer);
+  const exact = rows.filter(colScanStrong);
+  if (!name || exact.length < 2 ||
+      rows.some(p => (p.canonical_name || p.name) !== name || (!colScanStrong(p) && p.how !== "name")) ||
+      answer.visual?.names?.some(other => other !== name)) return [];
+  if (exact.some(p => !p.set || !p.collector_number || !Array.isArray(p.finishes) || !p.finishes.length ||
+      p.finishes.some(f => !Object.hasOwn(COL_FINISH_WORDS, f)))) return [];
+  if (new Set(exact.map(p => p.set + "/" + p.collector_number)).size !== exact.length) return [];
+  const matchesLine = p => colScanMatchesPrintedDetail(p, "set", read.sets[0]) &&
+    colScanMatchesPrintedDetail(p, "number", read.numbers[0]);
+  if (!exact.some(matchesLine) || (!answer.stamp_check && !exact.every(matchesLine))) return [];
+  if (!Object.keys(COL_FINISH_WORDS).some(f => exact.some(p => p.finishes.includes(f)) &&
+      exact.some(p => !p.finishes.includes(f)))) return [];
+  return exact.map(colScanProposal);
+}
+
+/** One manual answer belongs to one numbered copy. Shared finishes still require a printing. */
+function colScanFinishFirst(ctx, entry, alternatives) {
+  const family = entry?.finishCandidates;
+  if (!family?.length) return alternatives;
+  const select = colScanSelect(ctx, false, entry.proposals, entry, entry.source);
+  const group = el("div", {class: "actions col-scan-finish-options", role: "group", "aria-label": "Finish of this copy"});
+  const matching = el("div", {class: "col-scan-choices", role: "group", "aria-label": "Matching printings"});
+  const hint = el("p", {class: "sub", role: "status"});
+  const buttons = new Map();
+  const choose = (p, finish, control, resolvedByFinish = false) => select({...p, finish, explicitFinish: true,
+    owned: finish === p.finish ? p.owned : null}, control, resolvedByFinish);
+  function showChoices(finish, matches) {
+    for (const [value, button] of buttons) button.setAttribute("aria-pressed", String(value === finish));
+    hint.textContent = entry.stampCheck || "Choose the printing that matches this copy.";
+    clear(matching);
+    const pick = p => {
+      const choice = {...p, finish, explicitFinish: true};
+      return el("button", {type: "button", class: "btn col-scan-pick",
+        onclick: event => choose(p, finish, event.currentTarget)},
+      colScanCandidateImage(p), el("span", {text: [colScanLabel(choice, ctx.audit?.mode), p.set_name].filter(Boolean).join(" · ")}));
+    };
+    matching.append(...matches.slice(0, COL_SCAN_CHOICES).map(pick));
+    if (matches.length > COL_SCAN_CHOICES) matching.append(otherScanPrintings(
+      () => el("div", {class: "col-scan-choices"}, matches.slice(COL_SCAN_CHOICES).map(pick)), "More matching printings…"));
+  }
+  for (const [finish, label] of Object.entries(COL_FINISH_WORDS)) {
+    const matches = family.filter(p => p.finishes.includes(finish));
+    if (!matches.length) continue;
+    const button = el("button", {type: "button", class: "btn col-scan-pick", text: label, "aria-pressed": "false",
+      onclick: event => {
+        if (!colScanControlHere(ctx, event.currentTarget) || !ctx.unsure.includes(entry)) return;
+        if (matches.length === 1) {
+          choose(matches[0], finish, event.currentTarget, true);
+          return;
+        }
+        colScanRecordFinishChoice(ctx, entry.source, false);
+        updateScanCount(ctx);
+        entry.chosenFinish = finish;
+        showChoices(finish, matches);
+        matching.querySelector("button")?.focus();
+      }});
+    group.append(button);
+    buttons.set(finish, button);
+  }
+  if (entry.chosenFinish) showChoices(entry.chosenFinish, family.filter(p => p.finishes.includes(entry.chosenFinish)));
+  return [el("div", {}, el("p", {class: "sub", text: "Which finish does this copy have?"}), group, hint, matching),
+    el("details", {}, el("summary", {text: "Choose the printing directly"}),
+      entry.stampCheck ? el("p", {class: "sub", text: entry.stampCheck}) : null, ...alternatives)];
+}
+
 function colScanCopyPrinting(row) {
   return {set: row.set, collector_number: row.collector_number, finish: row.finish};
 }

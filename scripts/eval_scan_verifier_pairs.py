@@ -67,7 +67,7 @@ def labels_and_backgrounds(bench):
 def run(directory, model):
     from scripts import eval_scan_robustness as bench
     from scripts.eval_scan_verifier import outcome
-    from decklab.lib import scan_field_reader, scan_trace, scan_verification_replay as replay
+    from decklab.lib import scan_field_reader, scan_model, scan_trace, scan_verification_replay as replay
 
     registry = bench.scan_set_model.catalogue()
     engine = bench.scan.engine_status()
@@ -80,17 +80,17 @@ def run(directory, model):
     read_frame = bench.collection_scan._read_frame
 
     @cache
-    def read_original(photo, ext):
+    def read_original(photo, ext, recover_line):
         with scan_trace.capture() as events:
             try:
-                answer = read_frame(photo, ext)
+                answer = read_frame(photo, ext, recover_line=recover_line)
             except bench.scan.OcrUnavailable:
                 return None, None
         return answer, replay.located_native(events, "primary")
 
     @cache
-    def observation(photo, name):
-        _, native = read_original(photo, "jpg")
+    def observation(photo, name, recover_line):
+        _, native = read_original(photo, "jpg", recover_line)
         return replay.observed_card(photo, name, reader, geometry="artwork", native=native)
 
     cases = [(("genuine" if a == b else "mixed"), (first[0], second[1]), [a, b])
@@ -99,14 +99,19 @@ def run(directory, model):
     totals = defaultdict(Counter)
     rows = []
 
-    def originals(photo, ext, **_):
-        answer, _ = read_original(photo, ext)
+    def originals(photo, ext, *, recover_line=True, **_):
+        # A burst receives the original decisions for its two genuine exposures.
+        # Its collector-line recovery compares the pair after the handoff check.
+        answer, _ = read_original(photo, ext, recover_line)
         if answer is None:
             raise bench.scan.OcrUnavailable("No scanner read for this exposure.")
         return deepcopy(answer)
 
-    with patch.object(bench.cards, "image_path", return_value=None), patch.object(
-            bench.collection_scan, "_read_frame", side_effect=originals):
+    # Keep the reader under test out of the baseline, even when the same
+    # optional model happens to be installed on this machine.
+    with (patch.object(scan_model, "COLLECTOR_MODEL", None),
+          patch.object(bench.cards, "image_path", return_value=None),
+          patch.object(bench.collection_scan, "_read_frame", side_effect=originals)):
         answers = []
         for condition, photos, sources in cases:
             expected = {"name": "Sol Ring"} if sources else None
@@ -117,7 +122,8 @@ def run(directory, model):
         for (condition, photos, sources), row in zip(cases, answers, strict=True):
             name = row["accepted"].get("name")
             baseline, truth = row["storage_edition"], row["expected_edition"]
-            frames = [observation(p, name) for p in photos]
+            recover_line = len(photos) == 1 or photos[0] == photos[1]
+            frames = [observation(p, name, recover_line) for p in photos]
             verified = replay.decide(name, frames, registry, baseline=baseline)
             field_only = verified["reader_edition"]
             extension = baseline or field_only
@@ -134,7 +140,8 @@ def run(directory, model):
                          "frame_sha256": row["frame_sha256"], "baseline": baseline, "reader_only": field_only,
                          "baseline_plus_reader": extension,
                          "verified": result, "reasons": reasons, "observations": verified["observations"]})
-    return {"summary": dict(totals), "engine": engine, "model_sha256": scan_field_reader.MODEL_SHA,
+    return {"summary": dict(totals), "engine": engine, "baseline_collector_reader": "native",
+            "model_sha256": scan_field_reader.MODEL_SHA,
             "presentations": rows}
 
 

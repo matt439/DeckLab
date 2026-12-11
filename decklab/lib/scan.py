@@ -535,9 +535,12 @@ def propose_footer(lines, name, previous):
                 compatible.append(p)
         # Include The List copies carrying the original footer even when the set
         # or number alone only narrows the choices. Ambiguity stays visible.
-        proposals = _list_reprints([_proposal(p, name, "name and number", read)
-                                    for p in compatible[:MAX_NAME_ONLY]], read)
-        if len(sets) != 1 or len(numbers) != 1:
+        exact_pair = len(sets) == len(numbers) == 1
+        # A per-copy finish can separate these printings. Every compatible
+        # edition must participate even when the review list shows fewer rows.
+        choices = compatible if exact_pair else compatible[:MAX_NAME_ONLY]
+        proposals = _list_reprints([_proposal(p, name, "name and number", read) for p in choices], read)
+        if not exact_pair:
             for p in proposals:
                 p["how"] = "name"
         if len(sets) > 1 or len(numbers) > 1:

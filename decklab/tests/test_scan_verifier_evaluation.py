@@ -1,8 +1,11 @@
 """Check the public gallery comparison stays paired and reports withheld controls."""
 import hashlib
 import importlib.util
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -12,11 +15,36 @@ from scripts.eval_scan_field_reader import summarize_reads
 
 
 class VerifierEvaluationTests(unittest.TestCase):
+    def test_replay_commands_preserve_their_baseline_and_model_inputs(self):
+        from decklab.lib import scan_model
+        from scripts import eval_scan_decaf as decaf, eval_scan_phone_crops as crops
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            installed, model, baseline = [directory / filename for filename in ("installed.onnx", "new.onnx", "base.json")]
+            cases = [(crops, [directory / "panel", "--compare", baseline], baseline),
+                     (crops, [directory / "panel", "--collector-model", model], model),
+                     (decaf, [directory / "panel.zip", "--collector-model", model], model),
+                     (decaf, [directory / "panel.zip"], installed)]
+            for command, arguments, source in cases:
+                source.write_bytes(b"existing input")
+                argv = [command.__name__, *map(str, arguments), "--out", str(source)]
+                with (self.subTest(command=command.__name__, source=source.name),
+                      patch.object(sys, "argv", argv), patch.object(scan_model, "COLLECTOR_MODEL", installed),
+                      redirect_stderr(StringIO()) as error, self.assertRaises(SystemExit)):
+                    command.main()
+                self.assertIn("Write the report outside", error.getvalue())
+                self.assertEqual(source.read_bytes(), b"existing input")
+
     @unittest.skipUnless(importlib.util.find_spec("cv2") and shutil.which("node"), "optional scanner evaluation tools")
     def test_pair_with_unreadable_exposures_is_counted_as_withheld(self):
-        from decklab.lib import scan, scan_field_reader, scan_set_model, scan_visual
+        from decklab.lib import scan, scan_field_reader, scan_model, scan_set_model, scan_visual
         from decklab.lib.api import collection_scan
         from scripts import eval_scan_verifier_pairs as pairs
+
+        def unreadable(*args, **kwargs):
+            self.assertIsNone(scan_model.COLLECTOR_MODEL)
+            raise scan.OcrUnavailable("Unreadable")
 
         with (patch.object(pairs, "sample_pairs", return_value=[("c19/221", [b"first", b"second"])]),
               patch.object(pairs, "labels_and_backgrounds", return_value=[]),
@@ -24,9 +52,14 @@ class VerifierEvaluationTests(unittest.TestCase):
               patch.object(scan, "engine_status", return_value={"available": True}),
               patch.object(scan_visual, "available", return_value=True),
               patch.object(scan_field_reader, "PaddleReader"),
-              patch.object(collection_scan, "_read_frame", side_effect=scan.OcrUnavailable("Unreadable"))):
+              patch.object(scan_model, "COLLECTOR_MODEL", Path("installed.onnx")),
+              patch.object(collection_scan, "_read_frame", side_effect=unreadable) as read_frame):
             result = pairs.run(None, None)
+            self.assertEqual(scan_model.COLLECTOR_MODEL, Path("installed.onnx"))
+        self.assertEqual([(b"first", False), (b"second", False)],
+                         [(args[0], kwargs["recover_line"]) for args, kwargs in read_frame.call_args_list])
         self.assertEqual(result["summary"]["genuine/verified"], {"withheld": 1})
+        self.assertEqual(result["baseline_collector_reader"], "native")
         self.assertEqual(result["presentations"][0]["reasons"], ["missing-original-read"])
 
     def test_field_comparison_counts_rarity_suffixes_and_keeps_unlocated_fields_in_the_panel(self):

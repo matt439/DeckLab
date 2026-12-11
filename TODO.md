@@ -43,7 +43,7 @@ An index of open work, one row per item; each row points to the doc that owns th
 |---|---|---|---|---|
 | `E5-S15` | DEFERRED | should | M | User1 asks from the page for a card or a Forge run, Matt approves (`E3-S13`); not urgent. |
 | `E5-S44` | DECISION | should | M | Try the [deck-linked checklist](decklab/design/stories.md#e5-s44) during a physical deck change. Later slices cover sleeved cards and reviewed transfers between decks. |
-| `E7-S32` | OPEN | could | L | Improve [stamp localization when a reprint is missing](decklab/design/scanner-robustness-investigation.md#first-implementation), repeat on fresh marked/unmarked siblings and mixed-copy handoffs, then time the [known-stack trial](decklab/design/scanning-spike.md#compare-cards-per-hour) with fewer than ten first-pass storage checks per hundred. |
+| `E7-S32` | OPEN | could | L | Improve [stamp localization when a reprint is missing](decklab/design/scanner-robustness-investigation.md#first-implementation), repeat on fresh marked/unmarked siblings and mixed-copy handoffs, then time the [known-stack trial](decklab/design/scanning-spike.md#compare-cards-per-hour). Aim for fewer than ten manual printing checks per hundred storage cards and record finish-only choices separately. |
 
 ## Deck Lab: Commander nights
 

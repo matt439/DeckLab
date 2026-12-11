@@ -1,20 +1,31 @@
 /* The capture cue means the physical card can move. The result arrives separately after recognition. */
 "use strict";
 
-/** Keep the original outcome of each live storage capture, independently of edits to the count. */
-function colScanRecordFirstRead(ctx, source, neededCheck) {
-  if (ctx.audit?.mode !== "section" || !/^Live card \d+$/.test(source)) return;
+/** A live capture contributes once to its target's first-pass workload. */
+function colScanRecordFirstRead(ctx, source, review) {
+  if ((ctx.audit && ctx.audit.mode !== "section") || !/^Live card \d+$/.test(source)) return;
   ctx.firstLiveChecks ||= new Map();
-  if (!ctx.firstLiveChecks.has(source)) ctx.firstLiveChecks.set(source, neededCheck);
+  if (ctx.firstLiveChecks.has(source)) return;
+  ctx.firstLiveChecks.set(source, review);
+  ctx.live?.debug?.firstRead?.(source, review);
+}
+
+function colScanRecordFinishChoice(ctx, source, resolved) {
+  if (ctx.firstLiveChecks?.get(source) !== "finish_first") return;
+  const review = resolved ? "finish_only" : "printing_check";
+  ctx.firstLiveChecks.set(source, review);
+  ctx.live?.debug?.finishChoice?.(source, review);
 }
 
 function colScanFirstPassSummary(ctx) {
   const total = ctx.firstLiveChecks?.size;
   if (!total) return "";
-  let checks = 0;
-  for (const neededCheck of ctx.firstLiveChecks.values()) if (neededCheck) checks++;
-  const percent = thousands(100 * checks / total, {maximumFractionDigits: 1});
-  return `${checks} of ${plural(total, "live scan")} needed checking on the first pass (${percent}%).`;
+  const counts = {automatic: 0, printing_check: 0, finish_only: 0, finish_first: 0};
+  for (const review of ctx.firstLiveChecks.values()) counts[review]++;
+  const percent = thousands(100 * counts.printing_check / total, {maximumFractionDigits: 1});
+  return ["First pass", plural(total, "live scan"), plural(counts.printing_check, "printing check") + ` (${percent}%)`,
+    plural(counts.finish_only, "finish-only prompt"), counts.finish_first && plural(counts.finish_first,
+      "finish choice pending", "finish choices pending")].filter(Boolean).join(" · ");
 }
 
 /** Counting a deck copy by name and identifying its physical printing are separate outcomes. */
@@ -29,6 +40,8 @@ function colScanReadFeedback(ctx, answer, result, source) {
   if (answer.frame_conflict && counted && ctx.nameOnly)
     return {status: "partial", label: label("Counted " + ctx.last.name, "The frames disagree on the printing.")};
   if (colScanDisputed(answer)) return {status: "review", label: label(ctx.currentUnsure?.message || "Check which card was captured.")};
+  if (!counted && ctx.currentUnsure?.finishCandidates?.length)
+    return {status: "review", label: label(ctx.currentUnsure.message)};
   const conflict = colScanUnmarkedConflict(answer);
   if (conflict) return {status: counted && ctx.nameOnly ? "partial" : "review",
     label: label(counted && ctx.nameOnly ? "Counted " + ctx.last.name : "", conflict)};

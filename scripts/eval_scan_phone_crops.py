@@ -64,15 +64,52 @@ def compare_published(rows, directory):
     return {"correct_storage_edition": counts, "upstream_only_reasons": reasons}
 
 
+def collector_options(parser):
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--native-only", action="store_true", help="disable the optional collector model for this replay")
+    mode.add_argument("--collector-model", type=Path, help="use this pinned local collector model for the replay")
+
+
+def check_report_path(args, parser, *sources):
+    """Keep evidence, baselines and the installed or explicitly selected model intact."""
+    from decklab.lib import scan_model
+
+    output = args.out.resolve()
+    for path in (*sources, scan_model.COLLECTOR_MODEL, args.collector_model):
+        if path is not None and output.is_relative_to(path.resolve()):
+            parser.error("Write the report outside the original inputs and scanner model.")
+
+
+def configure_collector(args, parser):
+    """Identify and verify the reader for this evaluator process without changing the installation."""
+    from decklab.lib import scan_field_reader, scan_model
+
+    model = args.collector_model or scan_model.COLLECTOR_MODEL
+    if args.native_only or (not args.collector_model and (model is None or not model.is_file())):
+        scan_model.COLLECTOR_MODEL = None
+        return "native"
+    try:
+        if model.stat().st_size != scan_model.COLLECTOR_SIZE:
+            raise ValueError("Wrong collector model size.")
+        scan_field_reader.PaddleReader(model)
+    except (ImportError, OSError, RuntimeError, ValueError) as error:
+        parser.error(f"Cannot evaluate the pinned collector model: {error}")
+    scan_model.COLLECTOR_MODEL = model
+    return "native + PP-OCRv5 " + scan_field_reader.MODEL_SHA
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--compare", type=Path, help="previous run of this panel and OCR engine")
+    collector_options(parser)
     args = parser.parse_args()
     directory = args.directory.resolve()
-    if args.out.resolve().is_relative_to(directory):
-        parser.error("Write the report outside the original panel.")
+    check_report_path(args, parser, directory, args.compare)
     from scripts.eval_scan_robustness import recognize, scan, scan_set_model, scan_visual, score
+    from scripts.scan_quality_metrics import storage_first_pass
+    reader = configure_collector(args, parser)
     samples, labels_sha = load_panel(directory)
     engines = {"ocr": scan.engine_status(), "artwork": scan_visual.available(),
                "set_model": scan_set_model.available()}
@@ -97,10 +134,18 @@ def main():
         observed = row["storage_edition"]
         counts = by_edition if expected else control_editions
         counts["withheld" if observed is None else "correct" if observed == expected else "wrong"] += 1
-    report = {"engines": engines, "labels_sha256": labels_sha, "summary": totals,
+    report = {"engines": engines, "collector_reader": reader, "labels_sha256": labels_sha, "summary": totals,
               "storage_editions": by_edition, "noncard_storage_editions": control_editions,
+              "storage_first_pass": storage_first_pass(rows),
               "comparison_with_published": compare_published(rows, directory),
               "crops": rows}
+    if args.compare:
+        from scripts.eval_scan_collector import summarize
+
+        baseline = json.loads(args.compare.read_text(encoding="utf-8"))
+        if baseline["engines"] != engines or baseline["labels_sha256"] != labels_sha:
+            parser.error("The baseline uses different labels or recognition engines.")
+        report["comparison_with_baseline"] = summarize(rows, baseline["crops"])
     args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({key: value for key, value in report.items() if key != "crops"}, indent=2))
 

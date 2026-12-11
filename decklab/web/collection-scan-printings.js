@@ -481,10 +481,12 @@ function colScanAssess(ctx, answer, stackFinish) {
   const candidates = textFirst ? [...otherChoices, ...fromArt] : [...fromArt, ...otherChoices];
   const proposals = candidates.slice(0, COL_SCAN_CHOICES).map(colScanProposal);
   if (needsFinish) sure = false;
-  const message = colScanDisputed(answer) ? (answer.message || "The frames disagree. Check the captured card before counting this copy.")
+  const finishCandidates = colScanFinishCandidates(ctx, answer);
+  const message = finishCandidates.length ? "Choose finish for " + finishCandidates[0].name + "." :
+    colScanDisputed(answer) ? (answer.message || "The frames disagree. Check the captured card before counting this copy.")
     : unmarkedConflict || (needsFinish ? `Read ${colScanLabel(proposals[0])}. Choose its finish.`
     : ctx.nameOnly && proposals.length ? "Check which card this is." : answer.message || "The card couldn't be read.");
-  return {printings, suggestion, candidates, proposals, sure, needsFinish, message};
+  return {printings, suggestion, candidates, proposals, sure, needsFinish, message, finishCandidates};
 }
 
 /** Amend the latest deck copy's printing or retract just that copy for a name correction. */
@@ -759,7 +761,7 @@ function countDeckScanPrinting(card, printing, change) {
 function colScanSelect(ctx, instead, choices, unsure, source) {
   const seq = ctx.seq, replaced = ctx.last;
   const originalFinish = replaced?.finish;
-  return (p, control) => {
+  return (p, control, resolvedByFinish = false) => {
     if (!colScanControlHere(ctx, control) || (unsure ? !ctx.unsure.includes(unsure) : seq !== ctx.seq)) return;
     const focused = document.activeElement === control;
     if (!ctx.nameOnly && p.how === "illustration") {
@@ -781,6 +783,7 @@ function colScanSelect(ctx, instead, choices, unsure, source) {
     const captureSource = unsure?.source || source || (ctx.nameOnly && unsure ? `Photo ${unsure.id}` : "");
     const selected = addScanCard(ctx, picked, choices, replacement, captureSource);
     if (!selected) return;
+    if (unsure?.finishCandidates?.length) colScanRecordFinishChoice(ctx, unsure.source, resolvedByFinish);
     if (!captureSource && !unsure && !instead)
       colScanChangeManual(selected, {manual: "typed", printing: ctx.nameOnly ? p.printingSuggestion : selected}, 1);
     ctx.live?.debug?.review(captureSource, replacement ? "replaced" : "identified", selected, ctx.nameOnly ? p.printingSuggestion : selected);

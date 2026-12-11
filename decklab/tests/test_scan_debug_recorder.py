@@ -22,6 +22,31 @@ class ScanDebugRecorderTests(unittest.TestCase):
           const stats = () => downloads.at(-1);
         """ + scenario)
 
+    def test_a_finish_answer_records_the_original_question_and_its_effort_separately(self):
+        self.run_js("""
+          start();
+          debug.capture('Live card 1');
+          debug.firstRead('Live card 1','finish_first');
+          debug.outcome('Live card 1', {status:'review', storage_review:'finish_first'});
+          debug.capture('Live card 2');
+          debug.firstRead('Live card 2','finish_only');
+          debug.outcome('Live card 2', {status:'review', storage_review:'finish_only'});
+          debug.capture('Live card 3');
+          debug.error('Live card 3', {stage:'encoding'});
+          debug.firstRead('Live card 3','printing_check');
+          debug.stop();
+          debug.finishChoice('Live card 1','printing_check');
+          debug.finishChoice('Live card 1','finish_only');
+          debug.finishChoice('Live card 2','printing_check');
+          save();
+          const [one,two,three] = stats().captures;
+          assert.equal(one.outcome.storage_review,'finish_first');
+          assert.equal(one.storage_review,'printing_check');
+          assert.equal(two.outcome.storage_review,'finish_only');
+          assert.equal(two.storage_review,'finish_only');
+          assert.equal(three.storage_review,'printing_check');
+        """)
+
     def test_multiple_queued_presentations_retain_their_own_payload_and_result(self):
         self.run_js("""
           debug.event('off'); let sampled = 0;

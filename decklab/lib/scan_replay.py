@@ -154,7 +154,7 @@ def _recognize(item, denoise_collector, field_reader=None):
 def _recorded(item):
     return {k: item[k] for k in ("source", "outcome", "error", "recognition", "images_omitted",
                                 "images_omitted_reason", "primary_omitted_reason", "alternate_omitted_reason",
-                                "photo_source", "review", "shown_choices") if k in item}
+                                "photo_source", "review", "shown_choices", "storage_review") if k in item}
 
 
 def _capture_report(item, denoise_collector, field_reader):
@@ -353,6 +353,12 @@ def _capture_summary(number, item, detailed):
         yield f"   Error: {_text(error['message'])}"
     elif outcome.get("label"):
         yield f"   Result: {_text(outcome['label'])}"
+    review_labels = {"automatic": "no prompt", "printing_check": "printing check",
+                     "finish_only": "finish-only prompt", "finish_first": "finish choice pending"}
+    initial = review_labels.get(_text(outcome.get("storage_review") or item.get("storage_review")))
+    if initial:
+        reviewed = review_labels.get(_text(item.get("storage_review")))
+        yield "   First pass: " + initial + (f" (later recorded as {reviewed})" if reviewed and reviewed != initial else "")
     if read:
         yield f"   OCR {_ocr_evidence(read)}"
     if visual:

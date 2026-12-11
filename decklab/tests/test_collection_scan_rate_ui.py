@@ -19,13 +19,13 @@ class LiveStorageCheckRateTests(unittest.TestCase):
           let finishSecond, reads = 0;
           apiWrite = async () => ++reads === 1 ? exact : new Promise(resolve => {finishSecond=resolve;});
           await start(ctx); await frames(card, 12);
-          const pass = '0 of 1 live scan needed checking on the first pass (0%).';
+          const pass = 'First pass · 1 live scan · 0 printing checks (0%) · 0 finish-only prompts';
           assert.equal(colScanFirstPassSummary(ctx),pass);
           button(ctx.feedback.corrections,'+1').click();
           await frames(mat, 6); await frames(card, 12);
           assert(ctx.busy); assert.equal(colScanFirstPassSummary(ctx),pass);
           finishSecond(unclear); await flush();
-          const half = '1 of 2 live scans needed checking on the first pass (50%).';
+          const half = 'First pass · 2 live scans · 1 printing check (50%) · 0 finish-only prompts';
           button(ctx.cameraReview.panel,'View batch').click(); await flush();
           assert(ctx.cameraReview.summary.textContent.includes(half),ctx.cameraReview.summary.textContent);
           foot(ctx,'camera').click(); await flush();
@@ -50,10 +50,49 @@ class LiveStorageCheckRateTests(unittest.TestCase):
           colScanRememberCapture(ctx,'Live card 2');
           assert(colScanUndoCapture(ctx,ctx.lastCapture));
           assert.equal(ctx.unsure.length,1);
-          assert.equal(colScanFirstPassSummary(ctx),'1 of 1 live scan needed checking on the first pass (100%).');
+          assert.equal(colScanFirstPassSummary(ctx),'First pass · 1 live scan · 1 printing check (100%) · 0 finish-only prompts');
           button(ctx.checks,'Exclude from this section').click();
           assert.equal(ctx.unsure.length,0); assert.equal(colScanFirstPassSummary(ctx),'');
           assert(ctx.captureHint.hidden);
+        """)
+
+    def test_still_needing_finish_does_not_count_as_a_printing_check_for_intake_or_storage(self):
+        self.run_js("""
+          const mixed = {...exact, proposals:[{...exact.proposals[0], finishes:['foil','nonfoil']}]};
+          for (const ctx of [intake(), audit('section')]) {
+            assert.equal(drawScanResult(ctx, mixed, 'Live card 1'), 'review');
+            assert(ctx.unsure[0].needsFinish);
+            drawScanResult(ctx, exact, 'Live card 2');
+            const words = 'First pass · 2 live scans · 0 printing checks (0%) · 1 finish-only prompt';
+            assert.equal(colScanFirstPassSummary(ctx), words);
+            assert(ctx.captureHint.textContent.includes(words));
+            // Selecting a finish cannot turn the original question into an automatic read.
+            assert.equal(drawScanResult(ctx, exact, 'Live card 1', ctx.unsure[0]), 'added');
+            assert.equal(colScanFirstPassSummary(ctx), words);
+          }
+          const deck = audit('deck');
+          drawScanResult(deck, mixed, 'Live card 1');
+          assert.equal(colScanFirstPassSummary(deck), '');
+        """)
+
+    def test_first_pass_records_whether_the_finish_prompt_was_enough(self):
+        self.run_js("""
+          const ordinary = {...exact.proposals[0], finishes:['foil','nonfoil']};
+          const stamp = {...ordinary, set:'pc17', collector_number:'222s', finishes:['foil']};
+          const family = {...exact, stamp_check:'Check the artwork for a date stamp.', proposals:[ordinary, stamp]};
+          for (const choice of ['Non-foil','Foil']) {
+            const ctx = intake();
+            assert.equal(drawScanResult(ctx, family, 'Live card 1'), 'review');
+            const initial = 'First pass · 1 live scan · 0 printing checks (0%) · 0 finish-only prompts · 1 finish choice pending';
+            assert.equal(colScanFirstPassSummary(ctx), initial);
+            button(ctx.result.querySelector('.col-scan-finish-options'), choice).click();
+            const summary = choice === 'Non-foil'
+              ? 'First pass · 1 live scan · 0 printing checks (0%) · 1 finish-only prompt'
+              : 'First pass · 1 live scan · 1 printing check (100%) · 0 finish-only prompts';
+            assert.equal(colScanFirstPassSummary(ctx), summary);
+            assert(ctx.captureHint.textContent.includes(summary), ctx.captureHint.textContent);
+            ctx.sheet.close();
+          }
         """)
 
 

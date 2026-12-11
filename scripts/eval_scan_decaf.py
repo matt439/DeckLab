@@ -71,18 +71,24 @@ def count_outcomes(rows, field):
 
 
 def main():
+    from scripts.eval_scan_phone_crops import check_report_path, collector_options, configure_collector
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path, help="locally downloaded Decaf v1.0 real_dataset.zip")
     parser.add_argument("--long-edge", type=int, default=3000, help="maximum input image dimension (default 3000)")
     parser.add_argument("--out", type=Path, required=True, help="JSON report, including per-photo decisions")
+    collector_options(parser)
     args = parser.parse_args()
-    if not 16 <= args.long_edge <= 3000 or args.out.resolve() == args.archive.resolve():
-        parser.error("Choose a long edge from 16 to 3000 and a report separate from the input ZIP.")
+    check_report_path(args, parser, args.archive)
+    if not 16 <= args.long_edge <= 3000:
+        parser.error("Choose a long edge from 16 to 3000.")
     with args.archive.open("rb") as source:
         if hashlib.file_digest(source, "sha256").hexdigest() != ARCHIVE_SHA256:
             parser.error("The file does not match the published SHA-256 for Decaf v1.0 real_dataset.zip.")
 
     from scripts import eval_scan_robustness as bench
+    from scripts.scan_quality_metrics import storage_first_pass
+    reader = configure_collector(args, parser)
 
     engines = {"ocr": bench.scan.engine_status(), "artwork": bench.scan_visual.available(),
                "set_models": bench.scan_set_model.available()}
@@ -102,7 +108,8 @@ def main():
     fields = ("automatic_name", "automatic_edition", "storage_edition", "first_name", "first_edition")
     summary = {field: count_outcomes(rows, field) for field in fields}
     report = {"archive_sha256": ARCHIVE_SHA256, "long_edge": args.long_edge, "cases": len(rows),
-              "engines": engines, "summary": summary, "presentations": rows}
+              "engines": engines, "collector_reader": reader, "summary": summary,
+              "storage_first_pass": storage_first_pass(rows), "presentations": rows}
     args.out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(json.dumps(summary, indent=2))
 

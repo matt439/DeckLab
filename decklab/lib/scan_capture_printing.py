@@ -390,6 +390,31 @@ def check_number_art(answer):
                 message=f"The artwork disagrees with the printing suggested by the number. Check this copy of {read['name']}.")
 
 
+def check_missing_source(answer):
+    """Reprints cannot settle a photographed edition while their printed source is missing."""
+    read = answer["read"]
+    if len(read["sets"]) != 1 or len(read["numbers"]) != 1:
+        return answer
+    code, number = read["sets"][0].lower(), read["numbers"][0]
+    numbered = {(p["set"], p["collector_number"]) for p in answer["proposals"]
+                if p["how"] in ("name and number", "art and number")}
+    if not numbered or (code, number) in numbered:
+        return answer
+    registry = scan_set_model.catalogue()
+    fields = {"set": code, "number": number}
+    # A List number encodes its source even without the optional registry.
+    # Printed-only aliases and noisy OCR spellings do not identify a missing row.
+    reproduced = any((code in registry or key[0] == "plst") and
+                     scan_printing_review._matches_footer(key, fields, registry) for key in numbered)
+    if not reproduced or scan._paper(cards.printing(code, number)):
+        return answer
+    scan_trace.event("collector-line", outcome="missing-printed-source", set=code, number=number)
+    return dict(answer, proposals=[dict(p, how="name") for p in answer["proposals"]],
+                collector_conflict=True,
+                message=f"The card shows {code.upper()} {number}, but that printing is missing from the catalogue. "
+                        "Check this copy before choosing a reprint.")
+
+
 def check_reprints(answer):
     """Keep stamped editions alongside the matching collector text, including other reprints."""
     if "stamp_check" in answer or "stamp_source" in answer:
