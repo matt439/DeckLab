@@ -163,16 +163,40 @@ class CollectorTransferTests(unittest.TestCase):
                     self.assertEqual(scan_burst._editions(result[1]), {("c17", "227")})
                     self.assertFalse(result[1]["read"]["name_exact"])
 
+    def test_single_photo_can_identify_a_printing_under_disagreeing_finish_marks(self):
+        lines = ["R 0253", "DSC ★ EN", "DSC • EN"]
+        _, answer = self.frame(visual=dict(self.visual, confidence="review", front_illustration_id=None))
+        raw = dict(scan.read_lines(lines), name=None, name_exact=False)
+        self.assertTrue(raw["foil_conflict"])
+        self.reader.side_effect = lambda photo, corners, paper, registry, *, native: (
+            transfer.scan_collector_line_match.parse_views([["DSC EN"]], paper, registry, native=native))
+        self.enterContext(patch.object(transfer.scan_capture_printing, "refine", side_effect=lambda _, a: a))
+        self.enterContext(patch.object(collection_scan, "_unmarked_review", return_value={}))
+        for earlier_conflict in (True, False):
+            frame = lines, dict(answer, read=dict(raw, foil_conflict=earlier_conflict))
+            with self.subTest(earlier_conflict=earlier_conflict), \
+                    patch.object(collection_scan, "_recognize", return_value=frame):
+                result = collection_scan.recognize_capture((b"photo", "jpg"))
+                self.assertEqual(scan_burst._editions(result), {("dsc", "253")})
+                self.assertEqual(result["proposals"][0]["how"], "art and number")
+                self.assertTrue(result["read"]["foil_conflict"])
+                self.assertFalse(result["read"].get("finish_confirmed"))
+                self.assertFalse(result["read"]["foil"] or result["read"].get("nonfoil"))
+
     def test_burst_needs_both_distinct_exposures_to_identify_same_edition(self):
-        first, second = self.frame(), self.frame()
+        review = dict(self.visual, confidence="review", front_illustration_id=None)
+        first, second = self.frame(visual=review, foil_conflict=True), self.frame(visual=review)
+        for _, answer in (first, second):
+            answer["read"].update(name=None, name_exact=False)
         original = first[0], dict(first[1], selected_frame="primary")
         good = {"set": "dsc", "number": "253"}
         for other in ({}, {"set": "c20", "number": "253"}, good):
             self.reader.side_effect = [good, other]
-            second[1]["collector_visual"] = dict(self.visual, front_illustration_id="b" if other.get("set") == "c20" else "a")
+            second[1]["collector_visual"] = dict(review, top_illustration_id="b" if other.get("set") == "c20" else "a")
             result = transfer.recover((b"first", b"second"), (first, second), original, lambda _: None)
             if other == good:
                 self.assertEqual(scan_burst._editions(result[1]), {("dsc", "253")})
                 self.assertFalse(result[1]["read"].get("finish_confirmed"))
+                self.assertTrue(result[1]["read"]["foil_conflict"])
             else:
                 self.assertIs(result, original)

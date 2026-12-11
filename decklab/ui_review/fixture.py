@@ -28,7 +28,7 @@ PAIR_KEY = "d" * 64
 PROFILES = ("matt", "user1", "user2")
 CASES = ("complete", "stale", "failed", "running", "unknown-counts", "library-failed",
          "scan-missing-set", "scan-set-only", "scan-artwork", "scan-burst-conflict", "scan-mystic",
-         "scan-name-only", "scan-missing-finish", "scan-mystic-star")
+         "scan-name-only", "scan-missing-finish", "scan-mystic-star", "scan-shared-footer")
 FORGE = {"ok": True, "installed": True, "version": "synthetic-review", "error": None, "workers": 1}
 
 
@@ -353,6 +353,11 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
         if first_use:
             # The scanner fixture presents two physically distinct finishes of this printing.
             next(row for row in rows if row["name"] == "Elvish Mystic")["finishes"] = ["nonfoil", "foil"]
+            for code, number, finishes in (("tst", "151", ["nonfoil", "foil"]), ("ptst", "151s", ["foil"])):
+                rows.append({"name": "Finish Witness", "id": f"review-finish-{code}", "oracle_id": "review-finish",
+                             "set": code, "set_name": code.upper(), "set_type": "expansion" if code == "tst" else "promo",
+                             "collector_number": number, "layout": "normal", "games": ["paper"],
+                             "type_line": "Creature", "finishes": finishes})
             for number in range(101, 113):
                 rows.append({"name": "Printing Witness", "id": f"review-witness-{number}", "oracle_id": "review-witness",
                              "set": "tst", "set_name": "Scanner Fixture", "set_type": "expansion", "collector_number": str(number),
@@ -410,6 +415,8 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
                     return ["Printing Witness"]
                 if case == "scan-missing-finish":
                     return ["Printing Witness", "R 0101", "TST EN"]
+                if case == "scan-shared-footer":
+                    return ["Finish Witness", "R 0151", "TST EN"]
                 return ["Llanowar Elves", "R 0227", "FDN • EN"]
 
             def artwork(_photo):

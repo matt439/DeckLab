@@ -20,7 +20,7 @@ function colScanInterruptedCapture(ctx, capture, message, stackFinish) {
   const {id, source} = capture;
   const entry = {id, source, capture, message, stackFinish, proposals: []};
   ctx.unsure.push(entry);
-  colScanRecordFirstRead(ctx, source, true);
+  colScanRecordFirstRead(ctx, source, "printing_check");
   return entry;
 }
 
@@ -56,6 +56,7 @@ async function colScanRead(ctx, capture, photoBytes, current, {singlePhoto = fal
   const source = capture.source || `Photo ${capture.id}`;
   const seq = ++ctx.seq, attempt = ++capture.attempt;
   capture.state = "reading";
+  if (previous) colScanRecordFinishChoice(ctx, source, false);
   const read = {current, controller: new AbortController(), previous, capture, singlePhoto, stackFinish};
   const reading = () => current() && colScanHere(ctx, seq) && !read.controller.signal.aborted
     && capture.attempt === attempt && capture.state === "reading";
@@ -103,7 +104,8 @@ async function colScanRead(ctx, capture, photoBytes, current, {singlePhoto = fal
     const result = drawScanResult(ctx, answer, source, previous, read.forgetPhoto ? null : selectedPhoto, stackFinish, capture);
     const feedback = colScanReadFeedback(ctx, answer, result, source);
     ctx.feedback.result(feedback.status, feedback.label, source, ctx.last, feedback.printing);
-    recording()?.outcome(source, {status: feedback.status, result, label: feedback.label});
+    recording()?.outcome(source, {status: feedback.status, result, label: feedback.label,
+      storage_review: ctx.firstLiveChecks?.get(source), ...(stackFinish ? {stack_finish: stackFinish} : {})});
     return result;
   } catch (error) {
     if (reading()) {

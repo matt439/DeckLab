@@ -3291,7 +3291,7 @@ Deck-box capture prioritizes the name. Intake checks whether an apparent collect
 
 Gap: Real household phone and webcam capture, printed card and token photos on those devices, reflection through sleeves and binder pockets, and end-to-end physical throughput await a hands-on check.
 
-In the next household trial, aim for fewer than 10% of live storage scans to need a first-pass check. Use the numbered correction or retry on the camera feed and record the stack for replay. Try 10–20 real photos per phone, including old cards, foils, sleeves and tokens. Run the [100-card comparison](scanning-spike.md#compare-cards-per-hour) and check exact printing, finish and quantity against the physical copies.
+In the next household trial, aim for fewer than ten manual printing checks per hundred storage presentations. Count finish-only choices separately and include them in the elapsed time. Use the numbered correction or retry on the camera feed and record the stack for replay. Try 10–20 real photos per phone, including old cards, foils, sleeves and tokens. Run the [100-card comparison](scanning-spike.md#compare-cards-per-hour) and check exact printing, finish and quantity against the physical copies.
 
 **E7-S33** · Matt · should · S · built
 

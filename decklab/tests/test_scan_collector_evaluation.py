@@ -9,19 +9,42 @@ from scripts.eval_scan_collector import summarize
 
 
 class CollectorEvaluation(unittest.TestCase):
+    @staticmethod
+    def decisions(*answers):
+        script = Path(__file__).resolve().parents[2] / "scripts" / "eval_scan_decisions.cjs"
+        run = subprocess.run(["node", script], input=json.dumps(answers), encoding="utf-8",
+                             capture_output=True, timeout=10, check=True)
+        return json.loads(run.stdout)
+
     @unittest.skipUnless(shutil.which("node"), "Node.js is not installed")
     def test_first_printing_uses_the_review_order_and_is_not_an_automatic_match(self):
         answer = {"read": {"name": "One Card", "name_exact": True, "sets": ["END"], "numbers": []},
                   "proposals": [{"name": "One Card", "how": "name", "set": code,
                                  "collector_number": "1", "finishes": ["foil", "nonfoil"]}
                                 for code in ("abc", "end")]}
-        script = Path(__file__).resolve().parents[2] / "scripts" / "eval_scan_decisions.cjs"
-        run = subprocess.run(["node", script], input=json.dumps([answer]), encoding="utf-8",
-                             capture_output=True, timeout=10, check=True)
-        row, = json.loads(run.stdout)
+        row, = self.decisions(answer)
         self.assertEqual(row["first_edition"], "end/1")
         self.assertIsNone(row["automatic_edition"])
         self.assertEqual(row["accepted"], {"name": "One Card"})
+        self.assertEqual(row["storage_review"], "printing_check")
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is not installed")
+    def test_known_printing_and_automatic_finish_are_separate_first_pass_results(self):
+        numbered = {"name": "One Card", "how": "name and number", "set": "abc", "collector_number": "1",
+                    "finishes": ["foil", "nonfoil"]}
+        read = {"name": "One Card", "name_exact": True, "sets": ["ABC"], "numbers": ["1"]}
+        known_printing = {"read": read, "proposals": [numbered]}
+        only_nonfoil = {"read": read, "proposals": [dict(numbered, finishes=["nonfoil"])]}
+        stamped = dict(numbered, set="pabc", collector_number="1s", finishes=["foil"])
+        ambiguous = {"read": read, "stamp_check": "Check for a stamp.", "proposals": [numbered, stamped]}
+        needs_finish, automatic, finish_first = self.decisions(known_printing, only_nonfoil, ambiguous)
+        self.assertEqual((needs_finish["storage_review"], needs_finish["storage_edition"], needs_finish["storage_finish"]),
+                         ("finish_only", "abc/1", None))
+        self.assertEqual((automatic["storage_review"], automatic["storage_edition"], automatic["storage_finish"]),
+                         ("automatic", "abc/1", "nonfoil"))
+        self.assertEqual((finish_first["storage_review"], finish_first["storage_edition"], finish_first["storage_finish"]),
+                         ("finish_first", None, None))
+        self.assertIsNone(finish_first["automatic_edition"])
 
     def test_read_counts_measure_ocr_calls_once_even_when_an_earlier_crop_wins(self):
         row = {"condition": "dim", "expected": {"name": "A"}, "expected_edition": "a/1",

@@ -129,6 +129,21 @@ class ReadLinesTests(unittest.TestCase):
 
 
 class ProposeTests(unittest.TestCase):
+    def test_closeup_returns_the_entire_exact_footer_family_before_finish_review(self):
+        keys = [(f"s{i}", "5") for i in range(scan.MAX_NAME_ONLY + 2)]
+        rows = {key: {"name": "One Card", "set": key[0], "collector_number": key[1]}
+                for key in keys}
+        with mock.patch.object(cards, "named_printing_keys", return_value=keys), \
+                mock.patch.object(cards, "printing", side_effect=lambda *key: rows.get(key)), \
+                mock.patch.object(scan_set_model, "catalogue", return_value={}), \
+                mock.patch.object(scan_set_model, "footer_identity", return_value=(("fdn",), "5")):
+            all_matches = scan.propose_footer(["C 0005", "FDN • EN"], "One Card", {})
+            partial = scan.propose_footer(["FDN • EN"], "One Card", {})
+        self.assertEqual([p["set"] for p in all_matches["proposals"]], [code for code, _ in keys])
+        self.assertTrue(all(p["how"] == "name and number" for p in all_matches["proposals"]))
+        self.assertEqual(len(partial["proposals"]), scan.MAX_NAME_ONLY)
+        self.assertTrue(all(p["how"] == "name" for p in partial["proposals"]))
+
     def test_named_card_with_a_verified_promo_word_and_no_literal_paper_set(self):
         registry = {"m19": {"footer": {"families": ["prm"], "general_families": [],
                                         "printing_families": {"314": ["prm"]}}}}

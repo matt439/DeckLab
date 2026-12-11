@@ -48,7 +48,7 @@ class ObservedFinishTests(unittest.TestCase):
             const printing = mode === 'deck' ? ctx.pending[0].printingSuggestions[0] : ctx.pending[0];
             assert.equal(printing.finish,'nonfoil');
             assert(!ctx.unsure.length && !ctx.cameraReview);
-            if (mode === 'section') assert.equal(ctx.firstLiveChecks.get('Live card 1'),false);
+            if (mode === 'section') assert.equal(ctx.firstLiveChecks.get('Live card 1'),'automatic');
             ctx.sheet.close();
           }
           const ctx = openAuditScan({...target,mode:'section'});
@@ -123,7 +123,7 @@ class ObservedFinishTests(unittest.TestCase):
           await start(ctx); await frames(card,12);
           same(ctx.pending.map(c=>[c.set,c.finish,c.quantity]),[['fdn','etched',1]]);
           assert.equal(lookups,1); assert(!ctx.cameraReview && !ctx.unsure.length && ctx.live.active);
-          assert.equal(ctx.firstLiveChecks.get('Live card 1'),false);
+          assert.equal(ctx.firstLiveChecks.get('Live card 1'),'automatic');
         """)
 
     def test_one_recorded_finish_needs_catalogue_support_before_counting_automatically(self):

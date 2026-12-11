@@ -117,6 +117,10 @@ class ScanQualityMetrics(unittest.TestCase):
         self.assertEqual(holo["specificity"]["abstained"], 1)
         self.assertEqual(holo["explicit_nonfoil"]["estimate"], 1 / 3)
         self.assertEqual(holo["exact_finish"]["estimate"], 1 / 6)
+        self.assertEqual(holo["exact_finish_precision"]["estimate"], 1 / 4)
+        self.assertNotIn("target", holo["sensitivity"])
+        self.assertNotIn("target", holo["explicit_nonfoil"])
+        self.assertEqual(holo["specificity"]["target"], .995)
         self.assertEqual(holo["finish_confusion"]["foil"]["etched"], 1)
         self.assertEqual(holo["no_card_specificity"]["estimate"], 0)
         self.assertEqual(holo["unknown_truth"], 1)
@@ -128,9 +132,67 @@ class ScanQualityMetrics(unittest.TestCase):
             for rate in ("sensitivity", "specificity", "no_card_specificity"):
                 self.assertEqual(result[field][rate]["denominator"], 0)
                 self.assertIsNone(result[field][rate]["estimate"])
-                self.assertIsNone(result[field][rate]["point_meets_target"])
-                self.assertIsNone(result[field][rate]["lower_bound_meets_target"])
+                self.assertIsNone(result[field][rate].get("point_meets_target"))
+                self.assertIsNone(result[field][rate].get("lower_bound_meets_target"))
         self.assertEqual(result["name"]["specificity"]["minimum_independent_all_correct"], 2995)
+
+    def test_printing_checks_and_finish_taps_measure_burden_separately_from_accuracy(self):
+        truth = {"name": "One Card", "set": "xyz", "collector_number": "9a", "finish": "foil"}
+        known = {"set": "xyz", "collector_number": "9a"}
+        def row(review, accepted):
+            return {"expected": truth, "accepted": accepted, "storage_review": review}
+        rows = [row("automatic", truth), row("automatic", dict(truth, collector_number="10")),
+                row("finish_only", known), row("finish_only", {"name": "One Card"}),
+                row("printing_check", {})]
+        rows += [{"expected": None, "accepted": known, "duplicate_capture": True}]
+        s = metrics.evaluate(rows)["storage_first_pass"]
+        self.assertEqual(s["presentations"], 5)
+        self.assertEqual(s["review"]["finish_only"], 2)
+        self.assertEqual(s["presentations_requiring_review"], 3)
+        self.assertEqual(s["printing_checks_per_100"]["estimate"], 20)
+        self.assertFalse(s["printing_checks_per_100"]["point_meets_target"])
+        self.assertEqual(s["automatic_edition"]["correct"], 2)
+        self.assertEqual(s["automatic_edition"]["withheld"], 2)
+        self.assertEqual(s["automatic_edition"]["wrong"], 1)
+        self.assertEqual((s["fully_automatic_correct"], s["fully_automatic_wrong"]), (1, 1))
+        self.assertEqual((s["no_card_editions_accepted"], s["duplicate_captures"]), (1, 1))
+
+    def test_incomplete_trials_do_not_give_free_printing_decisions(self):
+        old = {"expected": {"set": "xyz"}, "accepted": {"set": "xyz"}}
+        missed = {"expected": {"name": "Card"}, "accepted": {}, "missed_capture": True}
+        open_question = dict(old, expected_edition="xyz/1", storage_edition=None, storage_review="finish_first")
+        result = metrics.evaluate([old, missed, open_question])
+        self.assertEqual(result["set"]["sensitivity"]["estimate"], 1)
+        self.assertEqual(result["set"]["sensitivity"]["target"], .95)
+        s = result["storage_first_pass"]
+        self.assertEqual((s["review"]["unclassified"], s["review"]["missed"], s["review"]["finish_first"]), (1, 1, 1))
+        self.assertEqual(s["automatic_edition"]["withheld"], 2)
+        self.assertEqual(s["automatic_edition"]["unrecorded"], 1)
+        self.assertIsNone(s["printing_checks_per_100"]["estimate"])
+        self.assertIsNone(s["printing_checks_per_100"]["upper_bound_meets_target"])
+
+    def test_photo_replay_uses_storage_decisions_and_requires_real_finish_labels(self):
+        photo = {"expected": {"set": "xyz"}, "expected_edition": "xyz/1", "storage_edition": "xyz/1",
+                 "accepted": {"set": "xyz", "finish": "foil"}, "storage_finish": "nonfoil", "storage_review": "automatic"}
+        legacy = dict(photo)
+        del legacy["storage_finish"], legacy["storage_review"]
+        s = metrics.storage_first_pass([photo, legacy])
+        self.assertEqual(s["automatic_finish"]["accepted_unknown_truth"], 1)
+        self.assertEqual(s["automatic_finish"]["unrecorded"], 1)
+        self.assertEqual(s["unknown_finish_labels"], 2)
+        self.assertEqual(s["fully_automatic_correct"], 0)
+
+    def test_fewer_than_ten_means_nine_of_a_hundred_and_uncertainty_is_reported(self):
+        row = {"expected": {}, "accepted": {}, "storage_review": "finish_only"}
+        def checks(count):
+            panel = [dict(row, storage_review="printing_check")] * count + [row] * (100-count)
+            return metrics.storage_first_pass(panel)["printing_checks_per_100"]
+        nine = checks(9)
+        self.assertTrue(nine["point_meets_target"])
+        self.assertFalse(nine["upper_bound_meets_target"])
+        self.assertAlmostEqual(nine["upper_bound_95"], 100 * (1 - metrics._lower_bound_95(91, 100)))
+        self.assertFalse(checks(10)["point_meets_target"])
+        self.assertTrue(checks(0)["upper_bound_meets_target"])
 
     def test_refuses_invalid_or_ambiguous_trials(self):
         invalid = [{"accepted": {}}, {"expected": {}}, {"expected": [], "accepted": {}},
@@ -140,7 +202,14 @@ class ScanQualityMetrics(unittest.TestCase):
                    {"expected": None, "accepted": {}, "impostor": {"set": "abc"}},
                    {"expected": None, "accepted": {}, "missed_capture": True},
                    {"expected": None, "accepted": {"name": "B"}, "missed_capture": True},
-                   {"expected": None, "accepted": {}, "missed_capture": "true"}]
+                   {"expected": None, "accepted": {}, "missed_capture": "true"},
+                   {"expected": {}, "accepted": {}, "duplicate_capture": True},
+                   {"expected": {}, "accepted": {}, "expected_edition": "xy/  "},
+                   {"expected": {}, "accepted": {}, "storage_edition": "xy//1"},
+                   {"expected": {}, "accepted": {}, "storage_review": "printed"},
+                   {"expected": {}, "accepted": {}, "storage_review": "automatic"},
+                   {"expected": {}, "accepted": {}, "storage_finish": "shiny"},
+                   {"expected": {}, "accepted": {}, "missed_capture": True, "storage_edition": "xyz/1"}]
         for row in invalid:
             with self.subTest(row=row), self.assertRaises(ValueError):
                 metrics.evaluate([row])

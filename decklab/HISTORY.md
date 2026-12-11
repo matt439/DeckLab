@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Choose finish before inspecting small print (2026-12-11)
+
+In Add and storage, Deck Lab can ask about finish first when candidate printings have different treatments. Choosing a finish that fits one printing records that numbered copy. If several still fit, the collector chooses among them. Conflicting foil marks can leave finish open while a matching illustration and collector line establish the printing. Live review and scan reports count printing checks separately from finish-only choices. [Scanner guide](README.md#scan-to-audit-a-deck-or-storage-section) · [First-pass targets](design/scanning-spike.md#first-pass-recognition-targets)
+
 ## Read more exact printings from the collector line (2026-12-11)
 
 The scanner rereads the bottom of a photographed card and checks the set, language and collector number against its artwork. Two editions that share their printed code and number can be distinguished when their illustrations differ. The scanner keeps a stamp question open when ordinary and stamped copies still fit. Servers can install a second local OCR reader for the tiny collector rows. [Comparison on 250 phone photos](design/scanner-robustness-investigation.md#collector-line-transfer-to-the-live-scanner) · [Optional reader setup](../SELF-HOSTING.md#optional-artwork-recognition-for-scanning-cards)

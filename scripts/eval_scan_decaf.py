@@ -86,6 +86,7 @@ def main():
             parser.error("The file does not match the published SHA-256 for Decaf v1.0 real_dataset.zip.")
 
     from scripts import eval_scan_robustness as bench
+    from scripts.scan_quality_metrics import storage_first_pass
     reader = configure_collector(args, parser)
 
     engines = {"ocr": bench.scan.engine_status(), "artwork": bench.scan_visual.available(),
@@ -106,7 +107,8 @@ def main():
     fields = ("automatic_name", "automatic_edition", "storage_edition", "first_name", "first_edition")
     summary = {field: count_outcomes(rows, field) for field in fields}
     report = {"archive_sha256": ARCHIVE_SHA256, "long_edge": args.long_edge, "cases": len(rows),
-              "engines": engines, "collector_reader": reader, "summary": summary, "presentations": rows}
+              "engines": engines, "collector_reader": reader, "summary": summary,
+              "storage_first_pass": storage_first_pass(rows), "presentations": rows}
     args.out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(json.dumps(summary, indent=2))
 

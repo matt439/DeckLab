@@ -59,7 +59,7 @@ The scores use the replay parser on the saved OCR text, including numbers immedi
 
 **Physical acceptance.** Start with the existing labelled 100-copy exercise and set aside a fresh stack for acceptance. Label printing, finish and quantity before scanning. Compare modes in alternating order, with a first-time collector and a budget phone in dim room lighting as well as ordinary household use. Opt-in diagnostics should retain a bounded, time-stamped high-detail sequence around presentations, removals and missed shutters. Keep those photos local and private. Current diagnostics preserve at most the selected pair at full detail. They cannot tell us whether another shutter would have obtained a legible footer. [Recording guide](../README.md#record-a-missed-live-scan)
 
-Score one row per physical presentation. Record deck name, exact storage or intake printing **and finish**, all wrong automatic counts, withheld fields, missed/duplicate shutters, extra time spent correcting and verified copies/hour through save and reconciliation. Score token photos through the separate token reader. The storage target is **fewer than ten first-pass checks per 100**. Report the existing ≥98% automatic-name, ≥95% set and holo targets alongside it. Observed wrong decisions can rule out a design on a small panel. Qualifying 99% clean 3,000-card audits requires independent large audits. [Field and large-audit targets](scanning-spike.md#first-pass-recognition-targets)
+Score one row per physical presentation. Record deck name, exact storage or intake printing and finish, all wrong automatic counts, withheld fields, missed/duplicate shutters, time spent correcting and verified copies/hour through save and reconciliation. Score token photos through the separate token reader. The storage target is **fewer than ten manual printing checks per 100**. Record finish-only choices separately. The automatic targets remain ≥98% of names and ≥95% of sets. Automatic finish identification is best-effort, with ≥99.5% of true nonfoil presentations avoiding a false reflective call. Qualifying 99% clean 3,000-card audits requires independent large audits. [Field and large-audit targets](scanning-spike.md#first-pass-recognition-targets)
 
 ## First implementation
 
@@ -104,6 +104,17 @@ We replayed the same 250 labelled photos and 11 non-card controls through the si
 The Windows storage gap to the published 217 narrowed from 113 to 101, a net reduction of 12/113 (10.6%). Each revised mode recovered 11 exact printings from the reference scanner's original 113 extra successes, plus one photo previously withheld by both. All 104 previous successes were retained, with no wrong automatic names or editions on this panel. Seven gains came from repeated photographs of the same M15 Ajani. The optional reader and native-only reader both reached 116 on Windows, but only native resolved the Alpine Houndmaster photo described below and only the optional reader resolved one additional DSC Arcane Signet photo.
 
 The fresh Linux baseline accepted one more DSC/92 photo than the older 86-edition run. The revised native reader recovered eight additional editions. Adding PP-OCRv5 raised the gain to 13, closing 10.0% of the 130-edition numerical gap. Of these 13, the reference scanner had accepted 12. All prior correct Linux editions survived. Across both platforms and both reader modes, no wrong automatic name or edition was accepted on the 250 photos, and all 11 non-cards stayed out of the automatic counts. These repeated crops come from one phone and were available during development.
+
+**When finish is an easier question.** We replayed the 250 photos again after changing the intake and storage review. Automatic edition counts stayed the same. The table shows the first question in storage for each photo. A known printing that needs its finish is distinct from a family where the finish answer could identify the printing.
+
+| Reader | No question | Known printing, choose finish | Ask finish to narrow printings | Inspect printing immediately |
+|---|---:|---:|---:|---:|
+| Windows native | 100 | 16 | 43 | 91 |
+| Windows with PP-OCRv5 | 101 | 15 | 44 | 90 |
+| Linux native | 5 | 90 | 45 | 110 |
+| Linux with PP-OCRv5 | 6 | 94 | 45 | 105 |
+
+Before the change, the last two columns went straight to printing review. On Windows native, 25 of the 43 finish-first photos had at least one catalogue-supported finish of the true printing that would select it uniquely. The physical finish is unknown on this panel, so the number of printing inspections actually avoided cannot be established. The separate labelled household replay tests what happens when the correct physical finish is supplied. [Household replay and first-pass targets](scanning-spike.md#first-pass-recognition-targets)
 
 For each newly resolved photo, a separate replay removed the true printing from both catalogue lookups while retaining the artwork model. The revised scanner accepted no replacement edition on any of the 12 Windows cases in either mode, the eight Linux native cases, or the 13 Linux cases with the optional reader. This check exposed a previous failure on seven Windows photos that silently changed M15/1 into its Comic-Con sibling after M15/1 was removed.
 

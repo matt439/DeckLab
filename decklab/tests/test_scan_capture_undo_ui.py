@@ -545,7 +545,7 @@ class CaptureUndoTests(unittest.TestCase):
                   same(ctx.unsure, [earlier]);
                   assert.strictEqual(ctx.reviewPhotos.get(earlier), earlierPhoto);
                   assert(!ctx.reviewPhotos.has(unwanted));
-                  if (mode === 'section') same([...ctx.firstLiveChecks], [['Live card 1', false], ['Live card 2', true]]);
+                  if (!ctx.nameOnly) same([...ctx.firstLiveChecks], [['Live card 1', 'automatic'], ['Live card 2', 'printing_check']]);
                   await showCopy();
                   same(counts(ctx), [[cardName, 2]]);
                   same(ctx.unsure, [earlier]);

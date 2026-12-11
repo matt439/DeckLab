@@ -211,7 +211,7 @@ class Review {
     assert(['matt', 'user1', 'user2'].includes(profile), 'Unknown synthetic profile');
     assert(['complete', 'stale', 'failed', 'running', 'unknown-counts', 'library-failed',
       'scan-missing-set', 'scan-set-only', 'scan-artwork', 'scan-burst-conflict', 'scan-mystic',
-      'scan-name-only', 'scan-missing-finish', 'scan-mystic-star'].includes(fixtureCase), 'Unknown synthetic case');
+      'scan-name-only', 'scan-missing-finish', 'scan-mystic-star', 'scan-shared-footer'].includes(fixtureCase), 'Unknown synthetic case');
     fs.writeFileSync(this.config.profileControl, profile, 'utf8');
     fs.writeFileSync(this.config.caseControl, fixtureCase, 'utf8');
   }
@@ -254,6 +254,8 @@ class Review {
           '/api/assembly/preview', '/api/assembly/checklist', '/api/profiles/matt/deck-checklist'].includes(url.pathname);
       const precon = this.suite === 'precon-ideas' && same && method === 'POST'
         && ['/api/decks', '/api/precons/add', '/api/precons/start', '/api/precons/trial/keep'].includes(url.pathname);
+      const scanner = this.suite === 'scanner-finish' && same && method === 'POST'
+        && ['/api/collection/scan', '/api/collection/scan/printings'].includes(url.pathname);
       const firstUse = this.suite === 'first-use' && same && method === 'POST'
         && ['/api/collection/scan', '/api/collection/scan/printings', '/api/collection/scan/sets',
           '/api/collection/import/preview', '/api/collection/import/apply'].includes(url.pathname);
@@ -261,7 +263,7 @@ class Review {
       const wishlist = this.suite === 'wishlist-checks' && same && method === 'POST'
         && ['/api/profiles/matt/wishlist', '/api/profiles/user1/wishlist'].includes(url.pathname);
       const sharing = this.suite === 'families' && same && method === 'PUT' && url.pathname === '/api/visibility';
-      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !audit && !evaluation && !buying && !precon && !firstUse && !dice && !wishlist && !sharing)) {
+      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !audit && !evaluation && !buying && !precon && !firstUse && !scanner && !dice && !wishlist && !sharing)) {
         const telemetry = same && method === 'POST' && ['/api/visit', '/api/errors/report'].includes(url.pathname);
         this.report.network.blocked.push({ method, url: this.safeUrl(url.href),
           category: telemetry ? 'expected_fixture_telemetry' : 'unexpected_blocked_request' });
@@ -276,6 +278,7 @@ class Review {
       else if (buying) this.report.network.buying_requests = (this.report.network.buying_requests || 0) + 1;
       else if (evaluation) this.report.network.evaluation_requests = (this.report.network.evaluation_requests || 0) + 1;
       else if (firstUse) this.report.network.first_use_requests = (this.report.network.first_use_requests || 0) + 1;
+      else if (scanner) this.report.network.scan_requests = (this.report.network.scan_requests || 0) + 1;
       else if (dice) this.report.network.dice_requests = (this.report.network.dice_requests || 0) + 1;
       else if (wishlist) this.report.network.wishlist_requests = (this.report.network.wishlist_requests || 0) + 1;
       else if (sharing) this.report.network.sharing_requests = (this.report.network.sharing_requests || 0) + 1;

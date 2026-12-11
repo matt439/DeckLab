@@ -323,7 +323,9 @@ class ScanReplayTests(tce.CollectionEditTestCase):
                               samples=[{"photo": "guide-pixels"}])
         self.recording["captures"] = [{
             "source": "Live card 1", "ms": 320, "method": "auto", "photo": frames.PHOTO,
-            "alternate_omitted_reason": "compact", "outcome": {"status": "review", "label": "Check this copy"},
+            "alternate_omitted_reason": "compact",
+            "outcome": {"status": "review", "label": "Check this copy", "storage_review": "finish_first"},
+            "storage_review": "printing_check",
             "recognition": {"selected_frame": "primary", "frame_conflict": True,
                             "read": {"name": "Llanowar Elves", "name_exact": True, "sets": ["fdn"], "numbers": ["227"]},
                             "visual": {"confidence": "review", "names": ["Raise the Alarm"]},
@@ -352,6 +354,7 @@ class ScanReplayTests(tce.CollectionEditTestCase):
                         "Artwork review: Raise the Alarm", "FDN/227 [name and number]",
                         "Choices shown: Raise the Alarm", "Review: identified Llanowar Elves", "Creature Elf Druid",
                         "Guided tilt: partial | 2100 ms | Llanowar Elves FDN/227",
+                        "First pass: finish choice pending (later recorded as printing check)",
                         "similar-title | 40 ms | Raise the Alarm | similarity 0.87",
                         "left out the alternate photo", "shortened this capture's recognition trace",
                         "alternate | artwork-search | 55 ms", "score 0.7", "top margin 0.02"):

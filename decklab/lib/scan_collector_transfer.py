@@ -88,6 +88,8 @@ def _recover_frame(photo, frame, illustration_choices):
         return frame
     updated = dict(read, sets=[code.upper()], numbers=[number], set_near_number=True,
                    finish_mark_near_number=False, finish_confirmed=False)
+    if options.get("native", {}).get("foil_conflict"):
+        updated.update(scan.merged_finish_marks({"foil_conflict": True}))
     if not read.get("language_conflict"):
         updated["language"] = read["language"] or fields.get("language", "")
     how = "name and number" if read["name_exact"] else "art and number"

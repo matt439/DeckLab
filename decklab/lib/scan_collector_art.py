@@ -12,7 +12,7 @@ def candidate(answer, visual):
             or (visual.get("names") or [])[:1] != [name]
             or read.get("name") not in (None, name)
             or any(answer.get(k) for k in ("name_conflict", "collector_conflict", "frame_conflict"))
-            or any(read.get(k) for k in ("language_conflict", "foil_conflict"))
+            or read.get("language_conflict")
             or any(len(read.get(k, ())) > 1 for k in ("sets", "numbers"))):
         return None
     if any(p["how"] != "name" and p["canonical_name"] != name for p in answer["proposals"]):
@@ -24,7 +24,7 @@ def native_fields(read, lines):
     """Require adjacent collector rows in this exposure's text, before catalogue corrections."""
     raw = scan.read_lines(lines)
     if (not raw.get("set_near_number") or not raw.get("language")
-            or any(raw.get(k) or read.get(k) for k in ("language_conflict", "foil_conflict"))
+            or raw.get("language_conflict") or read.get("language_conflict")
             or any(raw[k] != read.get(k) for k in ("sets", "numbers", "language"))):
         return {}
     code, number, language = raw["sets"][0].lower(), raw["numbers"][0], raw["language"]
@@ -34,7 +34,12 @@ def native_fields(read, lines):
         lines, {code.upper()}, {}, max_gap=1)
     if pairs != {(code, language, number)} or numbers != {number} or number in clipped:
         return {}
-    return {"set": code, "number": number, "language": language}
+    fields = {"set": code, "number": number, "language": language}
+    # A star and dot can disagree even when both lines repeat the same code
+    # and language. Keep that uncertainty when the pair corroborates the art.
+    if raw.get("foil_conflict"):
+        fields["foil_conflict"] = True
+    return fields
 
 
 def matches(name, visual, fields, paper, registry):

@@ -161,7 +161,7 @@ function colScanRetryControls(ctx, entry) {
 
 function colScanReviewAction(ctx, entry) {
   if (entry.card) return "Check optional printing";
-  if (entry.needsFinish) return "Choose finish";
+  if (entry.needsFinish || entry.finishCandidates?.length) return "Choose finish";
   if (ctx.nameOnly || !(entry.agreedName || (!entry.frameConflict && entry.footer?.name))) return "Identify card";
   if (entry.footer?.number && !entry.footer.set) return "Check set code";
   if (entry.footer?.set && !entry.footer.number) return "Check collector number";
@@ -170,6 +170,7 @@ function colScanReviewAction(ctx, entry) {
 
 function colScanReviewPrompt(ctx, entry) {
   if (entry.frameConflict) return entry.message;
+  if (entry.finishCandidates?.length) return entry.finishCandidates[0].name;
   if (entry.stampCheck && (entry.card || (!ctx.nameOnly && entry.footer?.name)))
     return entry.card ? "The name is counted. " + entry.stampCheck : entry.footer.name + " · " + entry.stampCheck;
   if (entry.card) return entry.printing ? "The name is counted. Choose the finish if you want to record it."
@@ -433,7 +434,8 @@ async function colScanOpenCameraReview(ctx, entry = null, fromBatch = false, ret
   review.places = colScanReviewPlaces(panel, [ctx.message, ctx.result, ctx.typed]);
   const source = entry.source || `Photo ${entry.id}`;
   const prompt = colScanReviewPrompt(ctx, entry);
-  if (entry.needsFinish && !retryNote) clear(ctx.message).append(el("p", {class: "sub col-scan-card-identity", text: prompt}));
+  if ((entry.needsFinish || entry.finishCandidates?.length) && !retryNote)
+    clear(ctx.message).append(el("p", {class: "sub col-scan-card-identity", text: prompt}));
   else colScanSay(ctx, retryNote ? "warn" : "info", [retryNote, prompt].filter(Boolean).join(" "));
   clear(ctx.result);
   ctx.seq++; ctx.lookingUpName = false;
@@ -447,7 +449,7 @@ async function colScanOpenCameraReview(ctx, entry = null, fromBatch = false, ret
     ctx.result.append(colScanCameraFinish(ctx, entry));
   } else if (needsName) {
     if (entry.proposals.length) ctx.result.append(colScanCameraNames(ctx, entry));
-  } else ctx.result.append(colScanCameraPrintings(ctx, entry, name));
+  } else ctx.result.append(...colScanFinishFirst(ctx, entry, [colScanCameraPrintings(ctx, entry, name)]));
   // Keep the decision first. Batch navigation and the saved image remain available afterwards.
   const actions = entry.needsFinish ? el("details", {class: "col-scan-more-actions"}, el("summary", {text: "More options"})) : panel;
   if (actions !== panel) panel.append(actions);
@@ -783,6 +785,7 @@ async function retryAuditPhoto(ctx, entry, footerOnly, review = null, guided = f
     ctx.picking = true;
     const stateBefore = capture.state, attempt = ++capture.attempt;
     capture.state = "reading";
+    colScanRecordFinishChoice(ctx, source, false);
     const reading = () => ctx.captureRead === request && !request.controller.signal.aborted && current() && colScanVisible(ctx)
       && capture.attempt === attempt && capture.state === "reading";
     request = {current: reading, controller: new AbortController(), capture, attempt, stateBefore};

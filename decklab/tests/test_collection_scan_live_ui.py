@@ -654,7 +654,8 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           stop.focus(); stop.click();
           assert(document.activeElement === ctx.checks, 'Stop opens the waiting physical copy for review');
           assert(!ctx.captureIntro.hidden && !ctx.photoField.hidden && !ctx.grid.element.hidden && !ctx.setLookup.hidden);
-          assert(ctx.captureHint.hidden);
+          assert(!ctx.captureHint.hidden);
+          assert(ctx.captureHint.textContent.includes('3 live scans · 1 printing check (33.3%) · 0 finish-only prompts'));
           assert(foot(ctx, 'review') && !ctx.downloadBatch.hidden && !ctx.batchToggle.disabled);
           ctx.sheet.close();
           assert.equal(hardware.track.stops, 1);

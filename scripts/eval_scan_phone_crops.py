@@ -99,6 +99,7 @@ def main():
     if args.out.resolve().is_relative_to(directory):
         parser.error("Write the report outside the original panel.")
     from scripts.eval_scan_robustness import recognize, scan, scan_set_model, scan_visual, score
+    from scripts.scan_quality_metrics import storage_first_pass
     reader = configure_collector(args, parser)
     samples, labels_sha = load_panel(directory)
     engines = {"ocr": scan.engine_status(), "artwork": scan_visual.available(),
@@ -126,6 +127,7 @@ def main():
         counts["withheld" if observed is None else "correct" if observed == expected else "wrong"] += 1
     report = {"engines": engines, "collector_reader": reader, "labels_sha256": labels_sha, "summary": totals,
               "storage_editions": by_edition, "noncard_storage_editions": control_editions,
+              "storage_first_pass": storage_first_pass(rows),
               "comparison_with_published": compare_published(rows, directory),
               "crops": rows}
     if args.compare:
