@@ -59,6 +59,7 @@ import binascii
 import re
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -83,6 +84,8 @@ MAX_LINES = 60                                  # lines read that are answered a
 HEAD_LINES = 20                                 # of them from the top (the name); the rest from the bottom (the printing)
 MAX_LINE = 200                                  # characters of each
 OCR = scan.ocr                                  # path -> lines read; the tests replace it
+_DEFAULT_OCR = OCR
+_DEFAULT_SCAN_OCR = scan.ocr
 TOO_BIG = "That photo is more than 4 MiB. Take it again, or choose a smaller one (JPEG or PNG)."
 NOT_A_PHOTO = "That isn't a JPEG or PNG photo, or it's incomplete. Take it again."
 
@@ -358,8 +361,42 @@ def _read_frame(photo, ext, *, name="primary", recover_line=True):
         return lines, answer
 
 
+_DEFAULT_READ_FRAME = _read_frame
+
+
+def _read_branch(started, *args, **kwargs):
+    with scan_trace.capture_branch(started) as events:
+        try:
+            return _read_frame(*args, **kwargs), None, events
+        except scan.OcrUnavailable as error:
+            return None, error, events
+
+
 def _recognize_burst(primary, alternate, *, denoise_collector=False):
     """One physical copy. Keep usable evidence if either frame cannot be read."""
+    parallel = (alternate != primary and _read_frame is _DEFAULT_READ_FRAME
+                and OCR is _DEFAULT_OCR and scan.ocr is _DEFAULT_SCAN_OCR)
+    if parallel:
+        started = scan_trace.current_start()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_first = pool.submit(_read_branch, started, *primary, recover_line=False)
+            f_second = pool.submit(_read_branch, started, *alternate, name="alternate", recover_line=False)
+            first, first_err, first_events = f_first.result()
+            second, second_err, second_events = f_second.result()
+        scan_trace.extend(first_events)
+        scan_trace.extend(second_events)
+        if first_err and second_err:
+            raise first_err
+        if first_err:
+            scan_trace.event("burst", outcome="primary-unavailable", selected_frame="alternate")
+            return second[0], dict(second[1], selected_frame="alternate")
+        if second_err:
+            scan_trace.event("burst", outcome="alternate-unavailable", selected_frame="primary")
+            return first[0], dict(first[1], selected_frame="primary")
+        result = scan_burst.choose(first, second)
+        photos = primary[0], alternate[0]
+        result = scan_collector_retry.recover(photos, first, second, result, denoise=denoise_collector)
+        return scan_collector_transfer.recover(photos, (first, second), result, _illustration_choices)
     try:
         first = _read_frame(*primary, recover_line=alternate == primary)
     except scan.OcrUnavailable:

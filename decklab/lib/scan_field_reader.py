@@ -41,12 +41,10 @@ class PaddleReader:
         labels = self.session.get_modelmeta().custom_metadata_map["character"].splitlines()
         self.alphabet = ["", *labels, " "]
 
-    def read(self, line):
+    def _infer(self, line):
         import cv2 as cv
         import numpy as np
 
-        if np.median(cv.cvtColor(line, cv.COLOR_BGR2GRAY)) < 128:
-            line = 255 - line
         height, width = line.shape[:2]
         resized_width = math.ceil(48 * width / height)
         view = cv.resize(line, (resized_width, 48), interpolation=cv.INTER_LINEAR)
@@ -62,6 +60,23 @@ class PaddleReader:
                 scores.append(float(step[char]))
             last = char
         return "".join(tokens), statistics.mean(scores) if scores else 0
+
+    def read(self, line):
+        import cv2 as cv
+        import numpy as np
+
+        gray = cv.cvtColor(line, cv.COLOR_BGR2GRAY)
+        if np.median(gray) < 128:
+            line = 255 - line
+            gray = 255 - gray
+        text, score = self._infer(line)
+        p2, p98 = np.percentile(gray, (2, 98))
+        if 20 <= p98 - p2 < 130 and (not text.strip() or score < 0.93):
+            stretched = np.clip((line.astype(np.float32) - p2) * (235.0 / (p98 - p2)) + 10.0, 0, 255).astype(np.uint8)
+            alt_text, alt_score = self._infer(stretched)
+            if alt_text.strip() and (not text.strip() or alt_score > score):
+                return alt_text, alt_score
+        return text, score
 
 
 def _rect(left, top, right, bottom):
@@ -108,7 +123,9 @@ def located_lines(image, corners, *, native_detail=True):
     edges = np.abs(np.diff(grey[:, 51-PANEL_LEFT:92-PANEL_LEFT].astype(float), axis=1)).mean(axis=1)
     energy = np.convolve(edges, np.ones(9) / 9, "same")
     rows = range(round(CARD_HEIGHT * .929) - PANEL_TOP, round(CARD_HEIGHT * .954) - PANEL_TOP)
-    top = max(rows, key=lambda y: energy[y] + energy[y+20])
+    row_medians = np.median(grey[:, 15:110], axis=1)
+    dark_rows = [y for y in rows if row_medians[y] < 130 and row_medians[y + 20] < 130]
+    top = max(dark_rows or rows, key=lambda y: energy[y] + energy[y+20])
     result = {}
     for field, y, right in (("number", top-10, PANEL_RIGHT), ("code", top+10, 149)):
         source = projected(PANEL_LEFT, y+PANEL_TOP, right, y+PANEL_TOP+21)
@@ -132,7 +149,7 @@ def literal_value(field, text):
     # particular, C19 EN is not a common card with collector number 19.
     if (set_line := scan._SET_LINE.match(text)) and set_line[2] in scan.LANGUAGES:
         return ""
-    match = re.match(r"^(?:[CURMSL]\s*)?([0-9]{1,4})(?=[\s/]|[CURMSL]$|$)", text)
+    match = re.match(r"^(?:[CURMSL]\s*)?([0-9]{1,4})(?=[\s/.,]|[CURMSL]$|$)", text)
     return (match[1].lstrip("0") or "0") if match else ""
 
 

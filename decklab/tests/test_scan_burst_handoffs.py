@@ -1,6 +1,10 @@
 """Collector text retained in the other whole-card frame can expose a copy change."""
 
-from decklab.lib import scan, scan_burst
+import threading
+from unittest import mock
+
+from decklab.lib import scan, scan_burst, scan_printing_footer, scan_trace
+from decklab.lib.api import collection_scan
 from decklab.tests import test_collection_edit as collection
 
 
@@ -41,3 +45,31 @@ class HandoffTests(collection.CollectionEditTestCase):
                     self.assertTrue(result.get("frame_conflict"))
                     self.assertNotIn("agreed_name", result)
                     self.assertTrue(all(p["how"] == "name" for p in result["proposals"]))
+
+
+class ConcurrentBurstTests(collection.CollectionEditTestCase):
+    def test_parallel_burst_runs_both_frames_concurrently_and_merges_traces(self):
+        barrier = threading.Barrier(2, timeout=3)
+
+        def fake_ocr(path):
+            barrier.wait()
+            if path.read_bytes() == b"bad":
+                raise scan.OcrUnavailable("timeout")
+            return ["Llanowar Elves", "C 0227", "FDN • EN"]
+
+        with mock.patch.object(collection_scan, "OCR", fake_ocr), \
+                mock.patch.object(collection_scan, "_DEFAULT_OCR", fake_ocr), \
+                mock.patch.object(scan_printing_footer, "evidence", return_value={}), \
+                mock.patch.object(collection_scan.scan_printing_review, "available", return_value=False), \
+                mock.patch.object(collection_scan.scan_visual, "identify", return_value=None):
+            with scan_trace.capture() as trace:
+                answer = collection_scan.recognize_capture((b"good-1", "jpg"), (b"good-2", "jpg"))
+            self.assertEqual(answer["proposals"][0]["set"], "fdn")
+            frames = [entry.get("frame") for entry in trace if entry["stage"] == "frame-result"]
+            self.assertEqual(frames, ["primary", "alternate"])
+
+            barrier.reset()
+            with scan_trace.capture() as err_trace:
+                fallback = collection_scan.recognize_capture((b"bad", "jpg"), (b"good-2", "jpg"))
+            self.assertEqual(fallback["selected_frame"], "alternate")
+            self.assertTrue(any(e["stage"] == "burst" and e["outcome"] == "primary-unavailable" for e in err_trace))

@@ -30,6 +30,34 @@ def frame(name):
         _frame.reset(token)
 
 
+def current_start():
+    trace = _trace.get()
+    return trace[1] if trace is not None else None
+
+
+@contextmanager
+def capture_branch(started):
+    if started is None:
+        yield []
+        return
+    events = []
+    token = _trace.set((events, started))
+    try:
+        yield events
+    finally:
+        _trace.reset(token)
+
+
+def extend(branch_events):
+    trace = _trace.get()
+    if trace is None or not branch_events:
+        return
+    events, _ = trace
+    room = MAX_STAGES - len(events)
+    if room > 0:
+        events.extend(branch_events[:room])
+
+
 def enabled():
     trace = _trace.get()
     return trace is not None and len(trace[0]) < MAX_STAGES

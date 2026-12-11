@@ -396,3 +396,24 @@ class FooterEvidenceTests(unittest.TestCase):
                     engine.reset_mock()
                     self.assertIsNone(scan_focus.verified_longer_title(path, scan.ocr, CORNERS, short, "Snow-Covered Island"))
                     engine.assert_not_called()
+
+    def test_fuzzy_code_dot_check_accepts_one_char_code_typo_and_rejects_missing_target(self):
+        boxes = [("6PM", 20, 100, 36, 24), ("EN", 76, 100, 24, 24)]
+        self.assertIsNone(footer._language_box(boxes, "SPM", "en"))
+        self.assertEqual(footer._language_box(boxes, "SPM", "en", fuzzy_code=True), (20, 100, 100, 124))
+        self.assertIsNone(footer._language_box(boxes, "DSC", "en", fuzzy_code=True))
+
+    def test_optional_collector_reader_fills_missing_edition_and_preserves_conflicts(self):
+        candidates = [{"set": "dsc"}, {"set": "c20"}]
+        with patch.object(footer, "_write_panel", return_value=True), \
+                patch.object(footer, "_isolated_panel", return_value=False), \
+                patch.object(footer, "_lines", return_value=[]), \
+                patch.object(footer, "_optional_collector_lines", return_value=["R 0253", "DSC • EN"]):
+            self.assertEqual(footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True),
+                             {"set": "dsc", "number": "253", "language": "en"})
+        with patch.object(footer, "_write_panel", return_value=True), \
+                patch.object(footer, "_isolated_panel", return_value=False), \
+                patch.object(footer, "_lines", return_value=["R 0254"]), \
+                patch.object(footer, "_optional_collector_lines", return_value=["R 0253", "DSC • EN"]):
+            self.assertEqual(footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True),
+                             {"conflict": True})

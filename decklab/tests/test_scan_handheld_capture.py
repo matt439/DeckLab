@@ -163,6 +163,61 @@ class AutomaticStartupTests(unittest.TestCase):
             'The same exposed card moves 10% of the guide width between frames');
         """)
 
+    def test_aligned_interior_handles_slightly_clipped_outer_corners(self):
+        self.run_detector("""
+          const clipped = [[-1.5, -2.0], [40.5, -1.5], [40.5, 56.5], [-1.5, 56.0]];
+          assert(colLiveAlignedInterior(card, clipped), 'Interior 84% is in-frame even when outer rim extends slightly past guide');
+          const farOutside = [[-25, -25], [10, -25], [10, 20], [-25, 20]];
+          assert.equal(colLiveAlignedInterior(card, farOutside), null);
+        """)
+
+    def test_verified_handheld_surface_unlatches_faster_than_unfamiliar_background(self):
+        self.run_detector("""
+          const surface = mat.map((_, i) => Math.floor(i / 40) < 17 ? 230 : i % 40 < 23 ? 160 : 185);
+          detector.reset(mat, true);
+          assert.equal(present(card, 12), 1);
+          for (let i = 0; i < 11; i++) detector.advance(surface, now += 90);
+          assert(!detector.latched, 'First removal verifies surface after 900ms');
+          assert.equal(present(card, 12), 1);
+          assert.equal(detector.advance(surface, now += 90), 'clear');
+          assert.equal(detector.advance(surface, now += 90), 'clear');
+          assert.equal(detector.advance(surface, now += 90), 'clear');
+          assert.equal(detector.advance(surface, now += 90), 'waiting', 'Verified surface releases after 4 frames (270ms)');
+          assert.equal(present(card, 12), 1);
+          const unfamiliar = surface.map(v => 255 - v);
+          for (let i = 0; i < 9; i++) assert.equal(detector.advance(unfamiliar, now += 90), 'clear');
+          assert(detector.latched, 'Unfamiliar textured background still stays latched');
+        """)
+
+    def test_two_step_box_downscale_averages_high_res_blocks(self):
+        self.run_detector("""
+          const sample = {width: 40, height: 56, toDataURL() { return ''; }, getContext() { throw Error('should use _down'); }};
+          const createNode = document.createElement;
+          document.createElement = tag => {
+            const node = createNode(tag);
+            if (tag === 'canvas') {
+              node.getContext = () => ({
+                setTransform() {}, drawImage() {}, resetTransform() {},
+                getImageData(_, __, w, h) {
+                  assert.equal(w, 160);
+                  assert.equal(h, 224);
+                  const data = new Uint8ClampedArray(w * h * 4);
+                  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+                    const v = ((x % 4) < 2) ? 200 : 100;
+                    const k = (y * w + x) * 4;
+                    data[k] = data[k + 1] = data[k + 2] = v; data[k + 3] = 255;
+                  }
+                  return {data};
+                },
+              });
+            }
+            return node;
+          };
+          const out = colLiveSample(sample, {videoWidth: 2160, videoHeight: 3840}, {x: 0, y: 0, width: 1900, height: 2655, sideways: false});
+          assert.equal(out.length, 40 * 56);
+          assert(out.every(v => v >= 149 && v <= 150), 'Each 4x4 block averages 200 and 100 cleanly');
+        """)
+
 
 SCENE = """
   // Scene coordinates are relative to the upright motion guide. The outline

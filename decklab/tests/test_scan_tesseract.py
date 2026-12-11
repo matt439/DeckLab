@@ -79,6 +79,34 @@ class FramedCard(unittest.TestCase):
                 self.assertIsNone(scan_tesseract_card.focused_lines(path, lambda im: (0, 0, *im.size)))
                 run.assert_not_called()
 
+    def test_framed_card_on_textured_background_uses_printed_corners_and_compact_pages(self):
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("Pillow unavailable")
+        page_sizes = []
+
+        def run(cmd, **_kwargs):
+            with Image.open(cmd[1]) as page_file:
+                for page in range(getattr(page_file, "n_frames", 1)):
+                    page_file.seek(page)
+                    page_sizes.append(page_file.width * page_file.height)
+            return tsv((1, 1, 1, 80, 90, 120, 42, 92, "Fire"), (1, 1, 1, 210, 90, 160, 42, 92, "Diamond"))
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "framed.png"
+            image = Image.new("RGB", (500, 700), (195, 190, 180))
+            draw = ImageDraw.Draw(image)
+            draw.rectangle((0, 0, 500, 210), fill=(90, 110, 120))
+            draw.rectangle((100, 90, 380, 480), fill=(30, 30, 29))
+            draw.rectangle((112, 102, 368, 468), fill=(203, 213, 198))
+            image.save(path)
+            with mock.patch.object(scan, "_tesseract", return_value="tesseract"), mock.patch.object(scan, "_run", side_effect=run):
+                lines = scan_tesseract_card.focused_lines(path, lambda im: (0, 0, *im.size))
+        self.assertEqual(lines, ["Fire Diamond"])
+        self.assertEqual(len(page_sizes), 3)
+        self.assertTrue(all(size < 250_000 for size in page_sizes), page_sizes)
+
 
 def tsv(*words):
     """Tesseract 5's TSV for words (block, par, line, left, top, width, height, conf, text), with the

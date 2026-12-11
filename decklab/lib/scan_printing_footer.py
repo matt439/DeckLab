@@ -90,20 +90,24 @@ def _fields(lines, codes, include_marks, *, locate_separator=False):
     return fields
 
 
-def _language_box(positions, code, language):
+def _language_box(positions, code, language, *, fuzzy_code=False):
     # OCR may merge the line, split it around the mark, or omit the separator.
     # Match both ends of the actual OCR line before inspecting any pixels.
     suffixes = {word for word, tag in scan.LANGUAGES.items() if tag == language}
     if not suffixes:
         return None
+    def matches_code(word):
+        return word == code or (fuzzy_code and len(word) == len(code) and sum(a != b for a, b in zip(word, code)) <= 1)
+
     boxes = []
     for index, (word, x, y, w, h) in enumerate(positions):
         letters = "".join(ch for ch in word.upper() if ch.isalnum())
-        if letters[:-2] == code and letters[-2:] in suffixes:
+        if len(letters) > 2 and matches_code(letters[:-2]) and letters[-2:] in suffixes:
             boxes.append((x, y, x + w, y + h))
-        elif letters == code:
+        elif matches_code(letters):
             for tail, tx, ty, tw, th in positions[index + 1:index + 3]:
-                if ("".join(ch for ch in tail.upper() if ch.isalnum()) in suffixes
+                end = "".join(ch for ch in tail.upper() if ch.isalnum())
+                if ((end in suffixes or (fuzzy_code and len(end) == 2 and end.isalpha() and .65 * h <= th <= 1.35 * h))
                         and x + w <= tx <= x + w + 3 * h and abs(y - ty) < h / 3):
                     boxes.append((x, min(y, ty), tx + tw, max(y + h, ty + th)))
     if len(boxes) != 1:
@@ -135,11 +139,11 @@ def _fraction_above_language(positions, code, language):
     return numbers[0] if len(numbers) == 1 else None
 
 
-def _centered_dot(path, positions, code, language):
+def _centered_dot(path, positions, code, language, *, fuzzy_code=False):
     """Check the glyph on the original panel between the observed set and language."""
     from PIL import Image, ImageChops, ImageDraw
 
-    box = _language_box(positions, code, language)
+    box = _language_box(positions, code, language, fuzzy_code=fuzzy_code)
     if box is None:
         return False
     left, top, right, bottom = box
@@ -192,15 +196,28 @@ def _centered_dot(path, positions, code, language):
 
 
 def _isolated_panel(source, output):
-    from PIL import Image, ImageFilter, ImageOps
+    from PIL import Image, ImageFilter, ImageOps, ImageStat
 
     # Isolate the number, code and language from the artist credit, bringing
     # out the fine edges in small letters blurred by the phone camera.
     try:
-        with Image.open(source) as panel, panel.crop((0, 0, 12 + round(.24 * CARD_WIDTH), panel.height)) as crop, \
-                crop.filter(ImageFilter.UnsharpMask(radius=2, percent=175, threshold=2)) as sharpened, \
-                ImageOps.expand(sharpened, 8, fill=255) as sheet:
-            sheet.save(output, "PNG")
+        with Image.open(source) as panel, panel.crop((0, 0, 12 + round(.24 * CARD_WIDTH), panel.height)) as crop:
+            # Trim an inverted bright text box at the top so contrast stretching
+            # focuses on the low-contrast collector lettering on foil cards.
+            inner = crop.crop((12, 12, crop.width, max(13, crop.height - 12)))
+            if inner.height >= 40:
+                top_band = inner.crop((0, 0, inner.width, round(inner.height * .26)))
+                bot_band = inner.crop((0, round(inner.height * .32), inner.width, inner.height))
+                if ImageStat.Stat(top_band).median[0] < 95 and ImageStat.Stat(bot_band).median[0] > 155:
+                    for y in range(round(inner.height * .38)):
+                        row = inner.crop((0, y, inner.width, y + 1))
+                        if ImageStat.Stat(row).median[0] >= 120:
+                            inner = inner.crop((0, max(0, y - 4), inner.width, inner.height))
+                            break
+            contrasted = ImageOps.autocontrast(inner, cutoff=1)
+            with contrasted.filter(ImageFilter.UnsharpMask(radius=2, percent=175, threshold=2)) as sharpened, \
+                    ImageOps.expand(sharpened, 8, fill=255) as sheet:
+                sheet.save(output, "PNG")
         return True
     except (OSError, ValueError):
         return False
@@ -237,7 +254,35 @@ def _code_line(source, output, code, positions, language=None):
     return True
 
 
-def evidence(photo, printings, corners, *, registry=None, include_marks=False, first_pass_only=False):
+def _optional_collector_lines(photo, corners):
+    from . import scan_collector_line
+
+    return scan_collector_line._optional_lines(photo, corners)
+
+
+def _merge_fields(first, second, codes, registry):
+    for key in ("number", "set"):
+        if key in first and key in second and first[key] != second[key]:
+            # One OCR pass can confuse O and D (or another common pair).
+            # Require an independent literal reading from the catalogue and
+            # agreement on any collector number; never generate a set by substitution.
+            if (key == "set" and (first[key].upper() in codes) != (second[key].upper() in codes)
+                    and second[key] in scan._set_variants(first[key])):
+                known, other = (first[key], second[key]) if first[key].upper() in codes else (second[key], first[key])
+                if scan.known_set_code(other, registry):
+                    return None
+                second[key] = known
+            else:
+                return None
+    merged = first | second
+    if (merged.get("language_conflict") or ("language" in first and "language" in second
+                                            and first["language"] != second["language"])):
+        merged.pop("language", None)
+        merged["language_conflict"] = True
+    return merged
+
+
+def evidence(photo, printings, corners, *, registry=None, include_marks=False, first_pass_only=False, expected_code=None):
     """Unambiguous text on the panel. Automatic capture also needs to know about conflicting reads."""
     if corners is None or not isinstance(photo, bytes) or not 0 < len(photo) <= MAX_IMAGE:
         return {}
@@ -264,6 +309,27 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
             if (positions and include_marks and code and first.get("language") and (adjacent or "number" not in first)
                     and not first.get("nonfoil") and not first.get("foil_conflict")):
                 observed_dot = _centered_dot(path, positions, code, first["language"])
+            if (first_pass_only and expected_code and positions and include_marks and not observed_dot
+                    and not first.get("nonfoil") and not first.get("foil") and not first.get("foil_conflict")):
+                target = expected_code.upper()
+                if code != target and code not in codes:
+                    for lang in ((first["language"],) if first.get("language") else ("en",)):
+                        if not _centered_dot(path, positions, target, lang, fuzzy_code=True):
+                            continue
+                        opt_lines = _optional_collector_lines(photo, corners)
+                        opt = _fields(opt_lines, codes, True) if opt_lines else {}
+                        if opt is None or ("number" in opt and "number" in first and opt["number"] != first["number"]):
+                            break
+                        if "set" in opt and opt["set"] != target.lower() and target.lower() not in scan._set_variants(opt["set"]):
+                            break
+                        if opt.get("language") and opt["language"] != lang:
+                            break
+                        first.update(set=target.lower(), language=lang, nonfoil=True, pixel_dot=True,
+                                     finish_mark_near_number=True)
+                        if "number" in opt and "number" not in first:
+                            first["number"] = opt["number"]
+                        code, observed_dot = target, True
+                        break
             if code not in codes:
                 conflicting_star = first.get("foil") and not asterisk
                 first.pop("foil", None)
@@ -285,6 +351,19 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                         adjacent = True
                     if adjacent:
                         first["finish_mark_near_number"] = True
+            if not first_pass_only and (code not in codes or "number" not in first):
+                if opt_lines := _optional_collector_lines(photo, corners):
+                    opt = _fields(opt_lines, codes, include_marks)
+                    if opt is None:
+                        return disputed
+                    for mark in ("foil", "nonfoil", "foil_conflict", "finish_mark_near_number", "finish_confirmed"):
+                        opt.pop(mark, None)
+                    if opt:
+                        merged = _merge_fields(first, opt, codes, registry)
+                        if merged is None:
+                            return disputed
+                        first = merged
+                        code = first.get("set", "").upper()
             if first_pass_only or (code in codes and "number" in first):
                 return first
             isolated = path.with_name("code-and-language.png")
@@ -319,20 +398,9 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
     second.pop("foil_conflict", None)
     second.pop("finish_mark_near_number", None)
     second.pop("finish_confirmed", None)
-    for key in ("number", "set"):
-        if key in first and key in second and first[key] != second[key]:
-            # One OCR pass can confuse O and D (or another common pair).
-            # Require an independent literal reading from the catalogue and
-            # agreement on any collector number; never generate a set by substitution.
-            if (key == "set" and (first[key].upper() in codes) != (second[key].upper() in codes)
-                    and second[key] in scan._set_variants(first[key])):
-                known, other = (first[key], second[key]) if first[key].upper() in codes else (second[key], first[key])
-                if scan.known_set_code(other, registry):
-                    return disputed
-                second[key] = known
-            else:
-                return disputed
-    merged = first | second
+    merged = _merge_fields(first, second, codes, registry)
+    if merged is None:
+        return disputed
     if corrected_pair and observed_dot and adjacent:
         # The tightly cropped code/language pair corrected a letter, so the
         # separator measured on that same line belongs to the corrected footer.
@@ -340,8 +408,4 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
             merged["foil_conflict"] = True
         else:
             merged.update(nonfoil=True, pixel_dot=True, finish_mark_near_number=True)
-    if (merged.get("language_conflict") or ("language" in first and "language" in second
-                                            and first["language"] != second["language"])):
-        merged.pop("language", None)
-        merged["language_conflict"] = True
     return merged

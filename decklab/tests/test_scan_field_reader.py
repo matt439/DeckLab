@@ -13,7 +13,7 @@ from decklab.lib import scan_field_reader as fields, scan_printing_match
 
 class CollectorLiteralTests(unittest.TestCase):
     def test_literal_numerator_retains_its_position(self):
-        for line, expected in (("0165/302 C", "165"), ("R 0042", "42"), ("000/300", "0"),
+        for line, expected in (("0165/302 C", "165"), ("R 0042", "42"), ("R 0166.", "166"), ("000/300", "0"),
                                ("/302", ""), ("R /302", ""), ("402A", ""), ("12345", ""),
                                ("C19 EN", ""), ("M21 • DE", ""), ("C19  EN Artist", "")):
             with self.subTest(line=line):
@@ -110,3 +110,21 @@ class FieldGeometryTests(unittest.TestCase):
         partial = fields.read_fields(photo, clipped, reader, geometry="artwork")
         self.assertEqual(set(partial["fields"]), {"number"})
         self.assertEqual(partial["corners"], [list(xy) for xy in clipped])
+
+    def test_dark_stock_filter_ignores_bright_rules_box_above_collector_rows(self):
+        import numpy as np
+
+        with Image.new("RGB", (800, 1117), "black") as image:
+            draw = ImageDraw.Draw(image)
+            draw.rectangle((45, 1020, 220, 1046), fill="white")  # bright rules box edge above footer
+            for x in range(55, 96, 8):
+                draw.rectangle((x, 1052, x + 3, 1060), fill="red")
+                draw.rectangle((x, 1072, x + 3, 1080), fill="blue")
+            output = BytesIO()
+            image.save(output, "PNG")
+            reader = Mock()
+            reader.read.return_value = ("", 0.)
+            fields.read_fields(output.getvalue(), None, reader, geometry="crop")
+            number, code = (call.args[0] for call in reader.read.call_args_list)
+            self.assertGreater(np.count_nonzero(number[:, :, 2] > 200), 100)
+            self.assertGreater(np.count_nonzero(code[:, :, 0] > 200), 100)

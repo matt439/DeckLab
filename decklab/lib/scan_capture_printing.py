@@ -134,8 +134,9 @@ def _pending(answer, read, paper, *, require_choice, message):
 
 
 def _panel_evidence(photo, corners, paper, registry, read, previous, finish_only):
-    evidence = scan_printing_footer.evidence(photo, paper.values(), corners, registry=registry, include_marks=True,
-                                            first_pass_only=finish_only)
+    evidence = scan_printing_footer.evidence(
+        photo, paper.values(), corners, registry=registry, include_marks=True,
+        first_pass_only=finish_only, expected_code=previous.get("set") if finish_only else None)
     # OCR can read the number on the whole card but mix another line into the
     # panel's rarity/number row. Locate that row independently before associating
     # the measured dot with the edition. The other frame must still corroborate it.
@@ -246,16 +247,6 @@ def refine(photo, answer):
             ("conflict", "foil_conflict", "language_conflict")) and
             (not _panel_matches(evidence, paper, registry) or (finish_only and not has_marks))):
         new_outline = scan_focus.guide_corners(photo, allow_clipped=True)
-        if ((not new_outline or new_outline == corners) and finish_only and len(confirmed) > 1
-                and read["name_exact"] and read.get("language") and evidence.get("language") == read["language"]
-                and all(evidence.get(k) == v for k, v in previous.items())
-                and check_reprints(answer).get("stamp_source")):
-            # With a verified date-stamped sibling, this glyph can settle the
-            # printing as well as the finish. Try the pictured card's own outline.
-            detection = scan_visual.identify(photo)
-            if (detection and detection["confidence"] == "strong" and detection["candidates"]
-                    and scan_visual.card_name(detection["candidates"][0]) == name):
-                new_outline = detection["corners"]
         if new_outline and new_outline != corners:
             retry = _panel_evidence(photo, new_outline, paper, registry, read, previous, finish_only)
             evidence, use_retry = _merge_panel_reads(evidence, retry, paper, registry)
@@ -263,6 +254,23 @@ def refine(photo, answer):
                 corners = new_outline
             if evidence.get("conflict"):
                 finish_only = False  # conflicting literal panels must reach printing review
+        has_marks = evidence.get("finish_confirmed") or evidence.get("finish_mark_near_number")
+        if (finish_only and not has_marks and len(confirmed) > 1
+                and not any(evidence.get(k) for k in ("conflict", "foil_conflict", "language_conflict"))
+                and (read["name_exact"] or read["name"] == name)
+                and check_reprints(answer).get("stamp_source") and scan_visual.available()):
+            # With a verified date-stamped sibling, this glyph can settle the
+            # printing as well as the finish. Try the pictured card's own outline.
+            detection = scan_visual.identify(photo)
+            if (detection and detection["confidence"] == "strong" and detection["candidates"]
+                    and scan_visual.card_name(detection["candidates"][0]) == name
+                    and detection["corners"] != corners):
+                retry = _panel_evidence(photo, detection["corners"], paper, registry, read, previous, finish_only)
+                evidence, use_retry = _merge_panel_reads(evidence, retry, paper, registry)
+                if use_retry:
+                    corners = detection["corners"]
+                if evidence.get("conflict"):
+                    finish_only = False
     scan_trace.event("printing-panel", outcome="conflict" if evidence.get("conflict") else "read" if evidence else "empty",
                      evidence={k: evidence[k] for k in ("set", "number", "language", "foil", "nonfoil",
                                                         "foil_conflict", "language_conflict", "finish_confirmed")
