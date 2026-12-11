@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Capture deck-box names through footer glare and check weak printing matches (2026-12-11)
+
+Deck-box audits can capture a clear name while glare covers the footer. Intake checks apparent collector numbers against their position in the printed fraction and against strongly conflicting artwork. A flat inventory label carrying a real title, set and number goes to review. A new opt-in local replay compares exact editions using collector text and The List’s lower-left mark. [Scanner guide](README.md#record-a-missed-live-scan) · [Physical-photo comparisons](design/scanner-robustness-investigation.md#first-implementation)
+
 ## Count identified single-finish printings without a tap (2026-12-11)
 
 When an identified edition comes in only one finish, the scanner uses that finish even if tiny marks on the card are hard to read. It also checks numbers against their position in the collector panel and can reread a wider title bar. When a stamp is the only detail left to check, the camera names the stamp. In dim light, the scanner can recover a footer cut off by a dark line inside the card, and the viewfinder can offer lighting guidance from the first card. [Storage audit trial and remaining checks](design/scanning-spike.md#december-11-storage-scan)

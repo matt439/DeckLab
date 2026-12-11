@@ -3287,7 +3287,7 @@ The scan audit compares physical counts in the viewer's own space. A built deck 
 
 The optional local illustration model recovers names for intake and physical audits. Collectors confirm artwork suggestions and can compare the latest photo with candidate editions using the set symbol and footer. [Setup and scanner guide](../README.md#scan-a-stack-or-binder-page) · [Recognition study](scanning-spike.md#recognizing-cards-when-ocr-struggles-2026-12-05-investigation)
 
-The next engineering comparison uses a reader for the collector line and direct evidence of the stamps that distinguish reprints. Run both decisions on the same labelled captures, including missing catalogue entries and disputed fields. The household trial measures first-pass checks, false counts, finish and verified copies per hour. [December 11 investigation and trial design](scanner-robustness-investigation.md)
+Deck-box capture prioritizes the name. Intake checks whether an apparent collector number came from the denominator of a fraction and whether strong artwork evidence contradicts it. The experimental replay compares collector lines and lower-left List stamps on the original exposures. Missing catalogue entries can still lead it to select the wrong ordinary printing. The household trial measures first-pass checks, false counts, finish and verified copies per hour. [Implementation results and remaining tests](scanner-robustness-investigation.md#first-implementation)
 
 Gap: Real household phone and webcam capture, printed card and token photos on those devices, reflection through sleeves and binder pockets, and end-to-end physical throughput await a hands-on check.
 

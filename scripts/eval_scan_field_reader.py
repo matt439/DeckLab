@@ -21,7 +21,6 @@ import csv
 import hashlib
 import itertools
 import json
-import math
 import os
 import platform
 import re
@@ -36,13 +35,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from decklab.lib import scan, scan_visual, venv
+from decklab.lib.scan_field_reader import MODEL_SHA, PaddleReader, located_lines
 
 venv.activate()
 import cv2 as cv
 import numpy as np
 import onnxruntime as ort
 
-MODEL_SHA = "c3461add59bb4323ecba96a492ab75e06dda42467c9e3d0c18db5d1d21924be8"
 ANNOTATIONS_SHA = "6ede659cb007c9895578c3c91888f916b20593da1607b5bdfab5205bb7e9f08d"
 # Literal visible code and numerator transcribed from the public reference fronts.
 # The mb1 and phed dataset IDs resolve to https://scryfall.com/card/plst/C18-222/sol-ring
@@ -60,17 +59,9 @@ LABELS = {
 
 
 def field_lines(image, corners):
-    width, height = 800, 1117
-    quad = np.float32(corners) * np.float32(image.shape[1::-1])
-    dst = np.float32([[0, 0], [width, 0], [width, height], [0, height]])
-    aligned = cv.warpPerspective(image, cv.getPerspectiveTransform(quad, dst), (width, height),
-                                 flags=cv.INTER_CUBIC)
-    grey = cv.cvtColor(aligned, cv.COLOR_BGR2GRAY)
-    # Pick two baselines that expose strokes at the left side of the collector block.
-    edges = np.abs(np.diff(grey[:, 51:92].astype(float), axis=1)).mean(axis=1)
-    energy = np.convolve(edges, np.ones(9) / 9, "same")
-    top = max(range(round(height * .929), round(height * .954)), key=lambda y: energy[y] + energy[y + 20])
-    return {"number": aligned[top-10:top+11, 38:166], "code": aligned[top+10:top+31, 38:149]}
+    # Preserve the original experiment's 800-pixel card scale.
+    _, lines = located_lines(image, corners, native_detail=False)
+    return {field: line for field, (line, _) in lines.items()}
 
 
 def physical_inputs(dataset, geometry):
@@ -131,37 +122,6 @@ def normalized(field, text):
         return token[:-2] if len(token) == 5 and token.endswith("EN") else token
     match = re.match(r"^(\d{1,4})(?:[/\s]|$)", text)
     return (match[1].lstrip("0") or "0") if match else ""
-
-
-class PaddleReader:
-    def __init__(self, model):
-        if hashlib.sha256(model.read_bytes()).hexdigest() != MODEL_SHA:
-            raise ValueError("Pass the pinned English mobile PP-OCRv5 model.")
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = 2
-        options.inter_op_num_threads = 1
-        self.session = ort.InferenceSession(str(model), sess_options=options, providers=["CPUExecutionProvider"])
-        labels = self.session.get_modelmeta().custom_metadata_map["character"].splitlines()
-        self.alphabet = ["", *labels, " "]
-
-    def read(self, line):
-        if np.median(cv.cvtColor(line, cv.COLOR_BGR2GRAY)) < 128:
-            line = 255 - line
-        height, width = line.shape[:2]
-        resized_width = math.ceil(48 * width / height)
-        view = cv.resize(line, (resized_width, 48), interpolation=cv.INTER_LINEAR)
-        tensor = np.zeros((1, 3, 48, max(320, resized_width)), np.float32)
-        tensor[:, :, :, :resized_width] = view.transpose(2, 0, 1).astype(np.float32) / 127.5 - 1
-        predictions = self.session.run(None, {"x": tensor})[0][0]
-        tokens, scores = [], []
-        last = None
-        for step in predictions:
-            char = int(np.argmax(step))
-            if char and char != last:
-                tokens.append(self.alphabet[char])
-                scores.append(float(step[char]))
-            last = char
-        return "".join(tokens), statistics.mean(scores) if scores else 0
 
 
 def wsl_path(path):

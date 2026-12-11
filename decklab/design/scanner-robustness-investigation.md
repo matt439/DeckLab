@@ -1,6 +1,6 @@
 # Substantially improving physical card scanning
 
-December 11, 2026. Scanner baseline `e9a36a0b`. The new measurements below use public photographs, local inference and Deck Lab’s actual automatic decisions. This is an engineering investigation for E7-S32. The phone scanner still runs the baseline implementation.
+December 11, 2026. Scanner baseline `e9a36a0b`. The investigation uses public photographs, local inference and Deck Lab’s automatic decisions. The [first implementation](#first-implementation) records the changes to the phone scanner and the results of the experimental verifier for E7-S32.
 
 **Build an exact-printing verifier that combines the collector line, artwork and the marks that distinguish reprints.** A new local text reader recovered real editions in the experiments below. In 57 further Windows cases its readings still fit several printings. Give the verifier the original pixels, the geometry of the pictured card and those competing printings. Score how often this turns an unresolved scan into a *correct* automatic printing. Measure finish and presentation counting separately in the same physical trial. An accurate edition reader can still leave the collector tapping once per foil or counting the same card twice.
 
@@ -61,6 +61,33 @@ Using supplied corners derived from the known reference raised PP-OCRv5 to 41/57
 
 Score one row per physical presentation. Record deck name, exact storage or intake printing **and finish**, all wrong automatic counts, withheld fields, missed/duplicate shutters, extra time spent correcting and verified copies/hour through save and reconciliation. Score token photos through the separate token reader. The storage target is **fewer than ten first-pass checks per 100**. Report the existing ≥98% automatic-name, ≥95% set and holo targets alongside it. Observed wrong decisions can rule out a design on a small panel. Qualifying 99% clean 3,000-card audits requires independent large audits. [Field and large-audit targets](scanning-spike.md#first-pass-recognition-targets)
 
+## First implementation
+
+**Live capture and intake.** A deck-box audit can release the shutter once the name is clear, even with glare over the collector text or set symbol. Storage and intake still wait for printing details. In Chromium, all 12 public Foundations fronts with simulated footer glare became eligible at 180 ms in deck mode, down from 1,350 ms. Intake and storage stayed at 1,350 ms. All three modes took 180 ms on clean fronts and 1,350 ms under title glare. No held card triggered a second shutter during the 2.7-second test. These timings measure shutter eligibility. The physical trial measures time through reconciliation.
+
+When separate OCR passes read a collector fraction, the numerator and denominator keep their positions. A strong match to incompatible artwork can send a number-only edition to review, including across a burst. Windows now counts the blurred Decaf Farseek by name and asks for its edition. This was the only changed decision among the 135 Decaf photographs at 1,080 pixels. All 34 correct automatic intake editions were retained. At 3,000 pixels every result matched the baseline. Every decision and suggestion also matched the original Windows run across the 250 phone crops and 11 controls. A flat inventory divider printed with a real card name, collector number and set code now goes to review.
+
+**Experimental replay.** The local PP-OCRv5 reader records each collector field’s literal text, its position in the original photo and the source frame hash. All compatible paper printings, including ones without a cached image, take part in the edition decision. The verifier can compare the lower-left planeswalker mark with both public fronts of a List/source pair. A visible mark matching a separate public exemplar can veto an ordinary printing when its marked sibling is absent. The ordinary replay retains its own result. [Replay command](../README.md#record-a-missed-live-scan)
+
+The gallery comparison reused the stored Windows and Linux name and storage decisions for the same 250 phone JPEGs. Both comparisons ran the new local reader and artwork checks on Windows. The saved baselines contain the accepted decisions and frame hashes. Original recordings can also supply native collector readings from each located panel.
+
+| Correct exact editions on the 250 phone crops | Baseline | Collector reader alone, given the accepted name | Baseline plus reader on unresolved crops | Checked verifier | Newly correct / previously correct withheld |
+|---|---:|---:|---:|---:|---:|
+| Windows decisions | 104 | 86 | 115 | 114 | 15 / 5 |
+| Linux decisions | 86 | 72 | 92 | 93 | 9 / 2 |
+
+All four methods withheld the 11 non-card controls and produced zero wrong editions on the complete gallery. A plausible artwork shortlist containing the accepted name and a detected outline can establish that the card is in view. Only a strong unique illustration can distinguish editions. Requiring that strong hit even for locating the card reduced the checked results to 96 on the Windows baseline and 84 on Linux. The shortlist rule was investigated on these same images.
+
+On previously unresolved crops, hiding the true front from the verifier’s reference cache still recovered 15 Windows editions and 9 Linux editions. Removing the actual catalogue entry withheld all 146 Windows and 164 Linux cases. The unchecked reader chose a wrong sibling in 37 and 32 cases respectively. These tests hold the baseline name and artwork search fixed. The matched marked copies below test the opposite direction.
+
+**Two exposures.** On Windows the checked comparison retained 9/21 genuine same-copy editions against the baseline’s 12/21. A literal collector reading disagreed on each of the three lost decisions. Across the 420 deliberately mixed pairs it reduced false single-edition decisions from 45 to 20. All 20 were already accepted by the baseline. The reader alone recovered 10/21 genuine editions and withheld all mixed pairs. Simply supplementing the baseline with that reader recovered 14/21 and kept all 45 false decisions. The live fixes and all replay branches withheld the six generated controls, including the inventory divider with matching title, set and number.
+
+**Marked and ordinary copies.** Two original Sol Rings (C18 and C21) and their List reprints yielded 71 poses from four physical copies. With both references and automatically detected corners, the stamp alone distinguished the correct side in 35/71. Supplying labelled corners raised that to 59/71. The covered-slot control withheld on all 71 poses in both geometries, as did withholding either reference from the paired comparison. Using the actual collector reader and the full catalogue with the name fixed to Sol Ring gave 28/71 exact editions with automatic corners and 39/71 with labelled corners, with zero wrong editions.
+
+Removing the actual ordinary catalogue entry withheld all 39 ordinary poses. Removing the actual marked entry incorrectly selected the ordinary edition on **13/32 marked poses** with detected corners and **1/32** with labelled corners. On 11 of those 13, the matching sibling reference had made the mark readable at the same detected corners. The verifier stays opt-in for replay. The next engineering comparison should improve the location check around the mark with the sibling missing, then repeat on fresh marked and ordinary printings from another session before considering live automatic editions.
+
+The physical finish trial, longer presentation tracking through removals and identical replacements, and the handheld versus fixed-camera comparison remain open. The current verifier covers modern two-row collector lines and the lower-left List mark. Old footers, prerelease dates, foil versus etched and verified copies per hour require separate evidence.
+
 ## Reproduce the comparisons
 
 Use a scanner installation with the public card index, artwork and set models, OpenCV, native OCR and Node. These results used the December 7 Scryfall bulk and the pinned ManaVault artwork bundle `retrain-20261202T164227090042Z`. Changes to the catalogue, public reference cache or OCR version can change the results. Keep the source images and generated output in scratch. For the phone-crop comparison, check out Reilley64/mtgscan at `31597acd9191f50bcc89ea66be9a5d4f0705bf5c` and pass its `apps/mobile/test/scanner-evidence/real` directory. For the field comparison use the linked Sol Ring dataset revision and the pinned model specified in the script. Use `--tesseract-wsl Ubuntu` to compare Windows and WSL Tesseract on the same extracted fields.
@@ -72,4 +99,7 @@ python scripts/eval_scan_field_reader.py PATH_TO_SOLRING PATH_TO_ONNX --geometry
 python scripts/eval_scan_footer_transfer.py PATH_TO_REAL phone-crops.json PATH_TO_ONNX --out transfer.json
 python scripts/eval_scan_decaf.py real_dataset.zip --long-edge 3000 --out decaf-3000.json
 python scripts/eval_scan_decaf.py real_dataset.zip --long-edge 1080 --out decaf-1080.json
+python scripts/eval_scan_verifier.py PATH_TO_REAL phone-crops.json PATH_TO_ONNX --out verified.json
+python scripts/eval_scan_planeswalker_stamp.py PATH_TO_SOLRING --references PATH_TO_FOUR_FRONTS --model PATH_TO_ONNX --out stamps.json
+python scripts/eval_scan_verifier_pairs.py PATH_TO_SOLRING PATH_TO_ONNX --out pairs.json
 ```

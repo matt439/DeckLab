@@ -117,7 +117,7 @@ def _sample_index(samples):
     return max((i for i, frame in enumerate(samples, 1) if frame.get("photo")), key=priority, default=None)
 
 
-def _recognize(item, denoise_collector):
+def _recognize(item, denoise_collector, field_reader=None):
     primary = _decode_photo(item.get("photo"))
     alternate = _decode_photo(item["alternate_photo"]) if "alternate_photo" in item else None
     footer = collection_scan._footer_context(item["footer"]) if "footer" in item else None
@@ -133,7 +133,18 @@ def _recognize(item, denoise_collector):
         found = collection_scan.recognize_capture(primary, alternate, footer, denoise_collector=denoise_collector)
         answer = collection_scan.describe_capture(found)
     answer["diagnostics"] = diagnostics
-    return {"engine": engine, "replay": answer, "replay_ms": round((time.monotonic() - started) * 1000)}
+    result = {"engine": engine, "replay": answer, "replay_ms": round((time.monotonic() - started) * 1000)}
+    if field_reader is not None:
+        from . import scan_verification_replay as verification
+
+        if footer:
+            checked = verification.withheld("collector-close-up")
+        elif item.get("primary_omitted_reason") or item.get("alternate_omitted_reason"):
+            checked = verification.withheld("incomplete-burst")
+        else:
+            checked = verification.verify_capture(primary[0], alternate[0] if alternate else None, answer, field_reader)
+        result["printing_verification"] = checked
+    return result
 
 
 def _recorded(item):
@@ -142,7 +153,7 @@ def _recorded(item):
                                 "photo_source", "review", "shown_choices") if k in item}
 
 
-def _capture_report(item, denoise_collector):
+def _capture_report(item, denoise_collector, field_reader):
     recorded = _recorded(item)
     if not item.get("photo"):
         if item.get("images_omitted_reason") == "compact":
@@ -161,7 +172,7 @@ def _capture_report(item, denoise_collector):
     elif item.get("alternate_omitted_reason") == "compact":
         submitted.update(retained_frame="primary",
                          message="The compact recording left out the alternate photo. Replaying the primary only.")
-    return {"recorded": recorded, "input": submitted, **_recognize(item, denoise_collector)}
+    return {"recorded": recorded, "input": submitted, **_recognize(item, denoise_collector, field_reader)}
 
 
 def _numbered(items, number, kind):
@@ -170,7 +181,7 @@ def _numbered(items, number, kind):
     return items[number - 1]
 
 
-def replay(recording, sample=None, capture=None, *, denoise_collector=False):
+def replay(recording, sample=None, capture=None, *, denoise_collector=False, field_reader=None):
     """Replay submitted cards in order. A recording without a capture can still have a guide image."""
     captures = recording.get("captures", [])
     samples = recording.get("samples", [])
@@ -183,7 +194,7 @@ def replay(recording, sample=None, capture=None, *, denoise_collector=False):
     if capture is not None:
         if sample is not None:
             raise ValueError("Select either a capture or a sample.")
-        return {**report, **_capture_report(_numbered(captures, capture, "Capture"), denoise_collector)}
+        return {**report, **_capture_report(_numbered(captures, capture, "Capture"), denoise_collector, field_reader)}
     if sample is not None:
         if not _numbered(samples, sample, "Sample").get("photo"):
             raise ValueError(f"Sample {sample} has no guide photo for recognition.")
@@ -191,7 +202,7 @@ def replay(recording, sample=None, capture=None, *, denoise_collector=False):
         results = []
         for item in captures:
             try:
-                results.append(_capture_report(item, denoise_collector))
+                results.append(_capture_report(item, denoise_collector, field_reader))
             except collection_scan.ApiError as error:
                 # A rejected upload is still a useful observation beside the other cards.
                 submitted = {"kind": "submitted capture", "source": item.get("source", "")}
@@ -200,9 +211,9 @@ def replay(recording, sample=None, capture=None, *, denoise_collector=False):
     elif captures:
         item = captures[0]
         if item.get("photo") or item.get("images_omitted"):
-            return {**report, **_capture_report(item, denoise_collector)}
+            return {**report, **_capture_report(item, denoise_collector, field_reader)}
         if recording.get("version") == 2:
-            return {**report, **_capture_report(item, denoise_collector), "events": recording.get("events", [])}
+            return {**report, **_capture_report(item, denoise_collector, field_reader), "events": recording.get("events", [])}
 
     # Version 1 stopped sampling at its sole capture. Version 2 keeps sampling
     # the guide until stopped, even after a card has been removed or replaced.
@@ -213,6 +224,10 @@ def replay(recording, sample=None, capture=None, *, denoise_collector=False):
     if index is None:
         return {**report, "input": None, "replay": None, "message": "No image was recorded for recognition."}
     item = samples[index - 1]
+    if field_reader is not None:
+        from .scan_verification_replay import withheld
+
+        report["printing_verification"] = withheld("guide-sample")
     return {**report, "input": {"kind": "lower-resolution camera guide sample", "sample": index, "ms": item.get("ms")},
             **_recognize(item, denoise_collector)}
 
@@ -531,6 +546,8 @@ def main(argv=None):
                       help="save the entire batch's recorded evidence and original photos in a new directory")
     mode.add_argument("--denoise-collector", action="store_true",
                       help="try a locally aligned low-light collector crop on unresolved two-frame captures")
+    mode.add_argument("--verify-printing", type=Path, metavar="MODEL.onnx",
+                      help="also compare original collector lines and reprint stamps with a pinned local PP-OCRv5 model")
     select = parser.add_mutually_exclusive_group()
     select.add_argument("--sample", type=int, help="read a lower-resolution camera guide sample (numbered from 1)")
     select.add_argument("--capture", type=int, help="read one submitted capture (numbered from 1, default: all)")
@@ -553,9 +570,15 @@ def main(argv=None):
             result = write_analysis(recording, args.analyze, source_name=args.recording.name)
         else:
             venv.activate()
-            result = json.dumps(replay(recording, args.sample, args.capture, denoise_collector=args.denoise_collector),
+            field_reader = None
+            if args.verify_printing is not None:
+                from .scan_field_reader import PaddleReader
+
+                field_reader = PaddleReader(args.verify_printing)
+            result = json.dumps(replay(recording, args.sample, args.capture,
+                                       denoise_collector=args.denoise_collector, field_reader=field_reader),
                                 indent=2)
-    except (OSError, ValueError, RuntimeError, collection_scan.ApiError) as error:
+    except (ImportError, OSError, ValueError, RuntimeError, collection_scan.ApiError) as error:
         action = ("summarize" if args.summary else "export a photo from" if args.export_photo
                   else "analyze" if args.analyze else "replay")
         print(f"Could not {action} this recording: {error}", file=sys.stderr)
