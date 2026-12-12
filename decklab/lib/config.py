@@ -110,6 +110,8 @@ DEFAULTS = {
     "forge_decision_log": [],
     "xmage_dir": None,                       # optional local XMage release; cross-checks never download it
     "goldfish_workers": min(16, os.cpu_count() or 1),
+    "scan_gpu": "auto",
+    "scan_vlm": None,
 }
 
 

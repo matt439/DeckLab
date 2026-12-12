@@ -221,6 +221,53 @@ python -m decklab.lib.set_model_bundle status
 
 Installation checks both graphs, their label files and the catalogue checksum recorded in each expanded model. It loads both models on the CPU before activating them under `decklab/data/set-model/` for the next printing review. The offline status check prints **Set models ready (CPU)** when both installed models load, followed by the expanded catalogue's entry count and source SHA-256 when present. To restore a missing or damaged installation or return to an earlier model pair, run the install command with that pair's saved ZIP and checksum. Original four-file model bundles remain supported.
 
+### Optional GPU acceleration for scan models (`scan_gpu`)
+
+If the host has a CUDA-capable NVIDIA GPU, installing `onnxruntime-gpu` inside the Python environment accelerates the ONNX scan models (artwork matching, field/corner reader, and set printing models) without requiring GPU-specific model exports:
+
+```sh
+pip install onnxruntime-gpu
+```
+
+DeckLab reads `"scan_gpu"` from `config.json` (default `"auto"`):
+
+- `"auto"` (default): uses `CUDAExecutionProvider` with a `CPUExecutionProvider` fallback whenever CUDA initializes cleanly, otherwise runs on CPU without failing.
+- `"cuda"`: prefers CUDA when available and falls back to CPU if CUDA provider initialization fails.
+- `"cpu"`: forces CPU execution even when `onnxruntime-gpu` is installed.
+
+### Optional local VLM fallback for unsettled scans (`scan_vlm`)
+
+For difficult captures that local OCR and artwork matching still hold for review (glared footers, burst frame conflicts, or multi-finish/prerelease twin finish checks), DeckLab can optionally escalate unsettled whole-card scans to a local `llama.cpp` (`llama-server`) vision-language sidecar. Close-up footer follow-ups and already settled captures never invoke the VLM, and every VLM field is verified strictly against the local card catalogue before accepting an edition or finish (never falling back to sibling printings when a catalogue entry is missing).
+
+This feature is disabled by default (`"scan_vlm": null` in `config.json`). When enabled, DeckLab works best with the Apache 2.0 `Qwen/Qwen3-VL-2B-Instruct-GGUF` model (`Qwen3VL-2B-Instruct-Q4_K_M.gguf` + `mmproj-Qwen3VL-2B-Instruct-F16.gguf`), which uses roughly 2.8 GiB of VRAM at `ctx_size: 2048`. Download a release build of `llama-server` with CUDA support and add a `"scan_vlm"` block to `config.json` (always keep `"url"` bound to loopback `127.0.0.1`):
+
+```json
+{
+  "scan_gpu": "auto",
+  "scan_vlm": {
+    "enabled": true,
+    "url": "http://127.0.0.1:8645",
+    "binary": "/path/to/llama-server",
+    "model": "/path/to/Qwen3VL-2B-Instruct-Q4_K_M.gguf",
+    "mmproj": "/path/to/mmproj-Qwen3VL-2B-Instruct-F16.gguf",
+    "lib_dir": "/path/to/llama-cpp-libs",
+    "idle_unload_s": 90,
+    "min_free_vram_mib": 4500,
+    "timeout_s": 8.0,
+    "cold_start_timeout_s": 25.0,
+    "ctx_size": 2048,
+    "gpu_layers": 99,
+    "parallel": 1,
+    "flash_attn": "on",
+    "reasoning_budget": 0
+  }
+}
+```
+
+- **Lazy load & VRAM yielding:** When `"binary"` and `"model"` are configured, DeckLab starts `llama-server` on demand only if free GPU VRAM exceeds `"min_free_vram_mib"` (default `4500` MiB), and stops the idle process after `"idle_unload_s"` seconds (default `90`) so GPU memory returns cleanly to other workloads.
+- **Standalone server:** Omit `"binary"` to talk to a pre-started local `llama-server` listening at `"url"` (`http://127.0.0.1:8645`).
+- **Offline replay benchmark:** Evaluate baseline vs VLM auto-add rate, zero wrong-add safety, and Leave-One-Printing-Out (LOPO) resistance on saved scan debug bundles with `python scripts/eval_scan_vlm.py --vlm-responses ...` or `--live`.
+
 ## 7. Start it and open it
 
 Before starting the server, check the setup:
@@ -729,7 +776,7 @@ Use your actual dump path (quote paths with spaces). `--replace --force` intenti
 | The firewall script (`decklab/network-setup.ps1`) | Yes | No: a firewall rule of your own (step 7), which `homenet status` checks for firewalld and ufw | No |
 | `homenet status`'s network, address, sleep and wake checks | Yes | Yes | No |
 | The nightly backup task (`python -m decklab.db schedule`) | Yes (Task Scheduler) | Yes (a systemd user timer) | No: run `python -m decklab.db nightly` from cron |
-| Photo scanning (Scan cards, Scan token cards) | Windows OCR, plus optional artwork recognition for Magic cards | Tesseract OCR, plus optional artwork recognition for Magic cards | With Tesseract |
+| Photo scanning (Scan cards, Scan token cards) | Windows OCR, plus optional artwork, set-model GPU, and local VLM escalation | Tesseract OCR, plus optional artwork, set-model GPU, and local VLM escalation | With Tesseract |
 | Keeping the PC awake while in use, and waking on request (step 12) | Yes (a power request) | Yes (`systemd-inhibit`) | No |
 
 Deck Lab is built and used every day on Windows. On Linux the whole test suite passes, and CI runs it there on every change, beside Windows, together with a check that installs, restarts, stops and removes the systemd service and timer under a real systemd. Since 2026-11-01 the live server can run on Linux too (story E11-S58): keeping the PC awake, photo scanning with Tesseract, Forge games and waking from sleep are built and fixture-tested. A full install in WSL's Ubuntu (2026-11-02) has run the database, backups, the services, keeping the PC awake and real Forge games; waking from sleep and scanning real card photos are still to be tried on a real Linux server PC.
