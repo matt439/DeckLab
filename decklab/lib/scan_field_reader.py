@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 import statistics
 
-from . import scan, scan_printing_match
+from . import scan, scan_ort, scan_printing_match
 from .accessory_fetch import MAX_IMAGE
 
 MODEL_SHA = "c3461add59bb4323ecba96a492ab75e06dda42467c9e3d0c18db5d1d21924be8"
@@ -37,7 +37,7 @@ class PaddleReader:
         options.intra_op_num_threads = 2
         options.inter_op_num_threads = 1
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-        self.session = ort.InferenceSession(payload, sess_options=options, providers=["CPUExecutionProvider"])
+        self.session = scan_ort.create_session(payload, options, ort_module=ort)
         labels = self.session.get_modelmeta().custom_metadata_map["character"].splitlines()
         self.alphabet = ["", *labels, " "]
 

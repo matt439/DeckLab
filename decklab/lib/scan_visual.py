@@ -12,7 +12,7 @@ import threading
 import time
 from io import BytesIO
 
-from decklab.lib import cards, scan, scan_model, scan_trace
+from decklab.lib import cards, scan, scan_model, scan_ort, scan_trace
 from decklab.lib.card_index import NON_GAME_LAYOUTS
 
 # The pinned bundle takes a 256-square detector window in a 640px scene. Its
@@ -182,7 +182,7 @@ class _Runtime:
         options.log_severity_level = 3
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
         self.detector, self.embedder, self.search = (
-            ort.InferenceSession(str(directory / filename), options, providers=["CPUExecutionProvider"])
+            scan_ort.create_session(directory / filename, options, ort_module=ort)
             for filename in ("detector.onnx", "embed.onnx", "search.onnx"))
         fields = ("name", "illustration_id", "set", "collector_number", "face", "layout")
         with (directory / "arts.json").open(encoding="utf-8") as gallery:

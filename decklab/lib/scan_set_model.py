@@ -7,7 +7,7 @@ from functools import lru_cache
 from collections import defaultdict
 from pathlib import Path
 
-from . import scan_set_crops, set_model_bundle
+from . import scan_ort, scan_set_crops, set_model_bundle
 from .accessory_fetch import MAX_IMAGE
 
 SIZES = {"code": (128, 48), "symbol": (160, 96)}
@@ -125,7 +125,7 @@ def _load(directory, stamps):
                 raise ValueError("Missing expansion symbol identities")
             if expanded:
                 meta = _bind_catalogue(meta, directory, task)
-            session = ort.InferenceSession(str(graph), sess_options=options, providers=["CPUExecutionProvider"])
+            session = scan_ort.create_session(graph, options, ort_module=ort)
             source, = session.get_inputs()
             output, = session.get_outputs()
             if (source.name != "image" or source.type != "tensor(float)" or source.shape[1:] != [3, height, width]
