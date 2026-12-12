@@ -439,6 +439,16 @@ function colScanPhotoDisabled(ctx) {
     ctx.stackFinishSlot.hidden = Boolean(live || grid);
     ctx.stackFinishField.hidden = Boolean(grid);
     ctx.stackFinish.disabled = Boolean(grid || (!live && ctx.busy));
+    if (ctx.stackFinishChip) {
+      if (live && ctx.live.modeSlot) {
+        if (ctx.stackFinishChip.parentNode !== ctx.live.modeSlot) ctx.live.modeSlot.append(ctx.stackFinishChip);
+        ctx.stackFinishChip.hidden = false;
+      } else {
+        ctx.stackFinishChip.hidden = true;
+        ctx.stackFinishChip.remove();
+      }
+      ctx.syncStackFinishChip?.();
+    }
   }
   ctx.input.disabled = Boolean(ctx.busy || live || grid || ctx.unsure.length >= COL_SCAN_UNSURE_MAX || !colScanCanHoldPhoto(ctx));
   if (ctx.batchToggle) ctx.batchToggle.disabled = Boolean(ctx.busy || ctx.picking || live || grid);

@@ -172,22 +172,30 @@ async function colScanShrink(file) {
   finally { canvas.width = canvas.height = 1; }
 }
 
-async function colScanJpeg(canvas) {
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", COL_SCAN_QUALITY));
+/** Trigger best-effort background server GPU/VLM warm-up when live scanning begins. */
+function colScanWarmScanner(space) {
+  if (!space || typeof apiWrite !== "function") return;
+  try {
+    Promise.resolve(apiWrite("/api/collection/scan-warm", {space}, "POST", {wakeHop: false})).catch(() => {});
+  } catch (_) { /* Warm-up must never interrupt camera startup. */ }
+}
+
+async function colScanJpeg(canvas, quality = COL_SCAN_QUALITY) {
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
   if (!blob) throw new Error("That photo couldn't be made smaller to send. Take it again.");
   return blob;
 }
 
-async function colScanEncodeCanvas(canvas) {
+async function colScanEncodeCanvas(canvas, quality = COL_SCAN_QUALITY) {
   const {width, height} = canvas;
-  let blob = await colScanJpeg(canvas);
+  let blob = await colScanJpeg(canvas, quality);
   if (blob.size > COL_SCAN_MAX && Math.max(width, height) > COL_SCAN_SMALL_SIDE) {
     // The live camera may already be drawing the next card. Use the captured JPEG for this retry.
     const small = colScanCanvas(width, height, COL_SCAN_SMALL_SIDE);
     const still = await createImageBitmap(blob);
     try {
       small.getContext("2d").drawImage(still, 0, 0, small.width, small.height);
-      blob = await colScanJpeg(small);
+      blob = await colScanJpeg(small, quality);
     } finally {
       still.close();
       small.width = small.height = 1;

@@ -287,9 +287,11 @@ function colLiveReturnedToSurface(frame, known) {
     }
     const varianceA = aa - a*a/count, varianceB = bb - b*b/count;
     const covariance = ab - a*b/count;
-    if (Math.abs(a - b) <= 32 * count && Math.min(varianceA, varianceB) >= 12*12*count &&
-        covariance >= .90 * Math.sqrt(varianceA * varianceB) &&
-        varianceA + varianceB - 2*covariance <= 24*24*count) return true;
+    const meanShift = Math.abs(a - b), diffEnergy = varianceA + varianceB - 2*covariance;
+    const scale = Math.sqrt(Math.max(0, varianceA * varianceB));
+    if (Math.min(varianceA, varianceB) >= 12*12*count &&
+        ((meanShift <= 32 * count && covariance >= .90 * scale && diffEnergy <= 24*24*count) ||
+         (meanShift <= 48 * count && covariance >= .92 * scale && diffEnergy <= 30*30*count))) return true;
     // A low-texture gradient-lit surface has too little variance for correlation
     // yet fails the flat-frame gate. Match it directly when both views stay smooth.
     if (Math.max(varianceA, varianceB) < 12*12*count && diff <= 10 * count &&

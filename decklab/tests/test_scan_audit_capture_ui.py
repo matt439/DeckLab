@@ -941,3 +941,40 @@ class AuditCaptureTests(unittest.TestCase):
           same(preferred,['etched','etched','']);
           same(ctx.pending,[]); assert.equal(ctx.unsure.length,3);
         """)
+
+    def test_section_art_only_review_offers_one_tap_expected_printing_without_lookup(self):
+        self.run_js("""
+          const ramos = 'Ramos, Dragon Engine';
+          const ctx = openAuditScan({...target, mode: 'section',
+            rows: [{name: ramos, set: 'fdn', collector_number: '678', finish: 'nonfoil'}]});
+          let lookups = 0;
+          api = async path => {
+            lookups++;
+            return {name: ramos, printings: [{set: 'fdn', collector_number: '678', finishes: ['nonfoil']}]};
+          };
+          const artOnly = {ok: true, space: 'home', unread: false,
+            read: {name: null, name_exact: false, sets: [], numbers: []},
+            visual: {names: [ramos], confidence: 'strong'}, proposals: []};
+          apiWrite = async () => artOnly;
+          await start(ctx);
+          await frames(card, 8);
+          assert(ctx.cameraReview?.panel, 'Art-only capture opens focused camera review');
+          const picks = [...ctx.result.querySelectorAll('.col-scan-pick')];
+          assert.equal(picks.length, 1);
+          assert(picks[0].textContent.includes('FDN 678') && picks[0].textContent.includes('Non-foil'),
+            'Expected section printing is offered as a 1-tap pick: ' + picks[0].textContent);
+          assert(button(ctx.result, 'Other printings…'), 'Fallback lookup button stays available');
+          picks[0].click(); await flush();
+          assert.equal(lookups, 0, '1-tap expected pick needs zero /api/printings round-trips');
+          same(ctx.pending.map(p => [p.name, p.set, p.collector_number, p.finish, p.quantity]),
+            [[ramos, 'fdn', '678', 'nonfoil', 1]]);
+
+          // Unexpected art-only card not in section rows keeps standard name lookup button.
+          await frames(mat, 6);
+          apiWrite = async () => ({...artOnly, visual: {names: ['Sol Ring'], confidence: 'strong'}});
+          await frames(card, 8);
+          const otherBtn = button(ctx.result, 'Sol Ring');
+          assert(otherBtn && !button(ctx.result, 'Other printings…'),
+            'Unexpected card name falls back to standard name lookup button');
+          ctx.sheet.close();
+        """)

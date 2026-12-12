@@ -283,7 +283,8 @@ function colScanPrintingVisibility(outline, quality, nameOnly = false) {
   if (clipped) return {state: "clipped", corners, label: COL_SCAN_PRINTING_LABELS.clipped};
   if (!quality) return {state: "idle", corners: null, label: ""};
   const footer = Number(quality.footer);
-  if (!Number.isFinite(footer) || footer < 3 || quality.issue === "blur" || quality.issue === "dark") {
+  const blurMin = typeof COL_LIVE_BLUR_MIN === "number" ? COL_LIVE_BLUR_MIN : 8;
+  if (!Number.isFinite(footer) || footer < blurMin || quality.issue === "blur" || quality.issue === "dark") {
     return {state: "low", corners, label: COL_SCAN_PRINTING_LABELS.low};
   }
   return {state: "clear", corners, label: COL_SCAN_PRINTING_LABELS.clear};
@@ -403,7 +404,17 @@ function colScanHudActions({settings, isHere, getTrack, onUnlock}) {
     "aria-label": "Sound cues", "aria-pressed": String(colScanSoundEnabled()), "data-audio-state": colScanAudioDisplayState()},
     soundIcon, el("span", {class: "col-scan-camera-label", text: "Sound cues"}));
   const element = el("div", {class: "col-scan-hud-actions"}, torch, soundToggle, settings);
-  let active = false, torchBusy = false;
+  let active = false, torchBusy = false, dimStreak = 0;
+
+  function setTorchNudge(nudged) {
+    if (nudged) {
+      colScanSetData(torch, "nudge", "low-light");
+      torch.setAttribute("aria-label", "Toggle flashlight (low light)");
+    } else {
+      colScanClearData(torch, "nudge");
+      torch.setAttribute("aria-label", "Toggle flashlight");
+    }
+  }
 
   function syncAudio() {
     const enabled = colScanSoundEnabled();
@@ -438,7 +449,10 @@ function colScanHudActions({settings, isHere, getTrack, onUnlock}) {
     torchBusy = true;
     try {
       const applied = await colLiveSetTrackTorch(track, next);
-      if (applied && active && getTrack?.() === track) torch.setAttribute("aria-pressed", String(next));
+      if (applied && active && getTrack?.() === track) {
+        torch.setAttribute("aria-pressed", String(next));
+        if (next) { dimStreak = 0; setTorchNudge(false); }
+      }
     } finally {
       torchBusy = false;
     }
@@ -452,6 +466,24 @@ function colScanHudActions({settings, isHere, getTrack, onUnlock}) {
     const supported = active && colLiveTrackTorchSupported(track);
     torch.hidden = !supported;
     torch.setAttribute("aria-pressed", supported ? String(colLiveTrackTorchState(track)) : "false");
+    dimStreak = 0;
+    setTorchNudge(false);
+  }
+
+  function observeLight(frame) {
+    if (!active || torch.hidden || torch.getAttribute("aria-pressed") === "true" || !frame?.length) {
+      dimStreak = 0;
+      setTorchNudge(false);
+      return;
+    }
+    let sum = 0;
+    for (let i = 0; i < frame.length; i++) sum += frame[i];
+    if (sum / frame.length < 105) {
+      if (++dimStreak >= 8) setTorchNudge(true);
+    } else {
+      dimStreak = 0;
+      setTorchNudge(false);
+    }
   }
 
   function bindGestureUnlock(cameraView) {
@@ -463,5 +495,5 @@ function colScanHudActions({settings, isHere, getTrack, onUnlock}) {
     });
   }
 
-  return {element, torch, soundToggle, setActive, syncAudio, bindGestureUnlock, dispose};
+  return {element, torch, soundToggle, setActive, observeLight, syncAudio, bindGestureUnlock, dispose};
 }

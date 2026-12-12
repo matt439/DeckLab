@@ -564,8 +564,10 @@ function colScanGlareOverlay() {
 }
 
 function colScanFrameHint(session, state, frame, corners) {
-  if (state === "steady")
+  if (state === "steady") {
+    if (session.textIssue === "focus") return null;
     return COL_SCAN_CAMERA_HINTS[session.textIssue] || COL_SCAN_CAMERA_HINTS.movement;
+  }
   if (state === "align" && corners?.length === 4) {
     if (corners.some(([x, y]) => x < 0 || x >= COL_LIVE_WIDTH || y < 0 || y >= COL_LIVE_HEIGHT))
       return "Move back until all four card edges fit inside the corners.";
@@ -657,7 +659,7 @@ function colScanMovementPrompt(session, state, ready, retry, now, frame, corners
   }
   if (state === "steady") session.holdUntil = now + 350;
   if (frame) colScanObserveHint(session, colScanFrameHint(session, state, frame, corners), now,
-    state === "steady" && session.textIssue);
+    state === "steady" && session.textIssue && session.textIssue !== "focus");
   const hint = session.cameraHint?.shown;
   if (hint) return {state: ready ? "ready" : state, words: hint};
   if (now < session.holdUntil) return {state: "steady", words: "Hold still until the check mark."};
