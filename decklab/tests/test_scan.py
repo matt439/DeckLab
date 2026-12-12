@@ -483,6 +483,59 @@ class EngineTests(unittest.TestCase):
         self.assertFalse(answer["read"].get("foil"))
         self.assertFalse(answer["read"].get("language_conflict"))
 
+    def test_rules_text_and_lone_letter_artifacts_do_not_yield_unanchored_collector_numbers(self):
+        for noisy in ("i R RIERYLUK vast", "4 m As type. this creature enters, choose acreature",
+                      "m4 to its other types.", "1/1 C", "type get +1/+1.", "1 C", "R 1 get +1/+1"):
+            with self.subTest(noisy=noisy):
+                self.assertEqual(scan.read_lines([noisy])["numbers"], [])
+        self.assertEqual(scan.read_lines(["1 C", "FDN • EN"])["numbers"], ["1"])
+        self.assertEqual(scan.read_lines(["R 4"])["numbers"], ["4"])
+        self.assertEqual(scan.read_lines(["C 17 • EN Artist"])["sets"], ["C17"])
+
+    def test_two_char_set_code_requires_separator_mark(self):
+        read = scan.read_lines(["Foundry Inspector", "LL IT", "0385", "CMM «EN Me JASON A. ENGLE"])
+        self.assertEqual((read["sets"], read["numbers"], read["language"]), (["CMM"], ["385"], "en"))
+        self.assertFalse(read.get("language_conflict"))
+        self.assertEqual(scan.read_lines(["IS IT"])["sets"], [])
+        self.assertEqual(scan.read_lines(["XY • EN"])["sets"], ["XY"])
+
+    def test_numbered_title_with_one_char_set_noise_cleans_read_sets(self):
+        with mock.patch.object(scan, "known_set_code", side_effect=lambda code, _reg=None: code in {"fdn", "m19"}):
+            answer, first = top(["(Llanowar Elves", "C 0227", "FDN • EN", "FZN • EN"])
+            self.assertEqual(first, ("fdn", "227", "name and number"))
+            self.assertEqual(answer["read"]["sets"], ["FDN"])
+            self.assertFalse(answer["read"]["name_exact"])
+            for rival in ("M19 • EN", "XYZ • EN"):
+                with self.subTest(rival=rival):
+                    disputed, _ = top(["(Llanowar Elves", "C 0227", "FDN • EN", rival])
+                    self.assertEqual(len(disputed["read"]["sets"]), 2)
+                    self.assertFalse(any(p["how"] == "name and number" for p in disputed["proposals"]))
+
+    def test_unlocalized_short_whole_ocr_noise_replaced_by_corroborated_rectified_title(self):
+        real_resolve = cards.resolve
+        real_printings = cards.printings
+        x_printing = {"name": "X", "set": "ust", "collector_number": "137", "finishes": ["nonfoil"], "games": ["paper"]}
+        with mock.patch.object(cards, "resolve", side_effect=lambda s: "X" if s.strip().lower() == "x" else real_resolve(s)), \
+                mock.patch.object(cards, "printings", side_effect=lambda n: [x_printing] if n == "X" else real_printings(n)), \
+                mock.patch.object(scan, "platform_engines", return_value=("windows",)), \
+                mock.patch.object(scan_focus, "_write_strips", return_value=False), \
+                mock.patch.object(scan_focus.scan_scene_text, "is_flat_label", return_value=False), \
+                mock.patch.object(scan_focus, "rectified_title", return_value=["Llanowar Elves"]):
+            with mock.patch.dict(scan.ENGINES, windows=mock.Mock(return_value=["x", "WS", "R 0227", "FDN • EN"])):
+                _, answer = scan_focus.read_card(self.photo, scan.ocr, list)
+            self.assertFalse(answer.get("name_conflict"))
+            self.assertEqual(answer["read"]["name"], "Llanowar Elves")
+            self.assertTrue(answer["read"]["name_exact"])
+            self.assertEqual((answer["proposals"][0]["set"], answer["proposals"][0]["collector_number"],
+                              answer["proposals"][0]["how"]), ("fdn", "227", "name and number"))
+
+            # Real >2-char title conflicts and conflicting footers remain name_conflict.
+            for lines in (["Elvish Mystic", "Storage bin 1"], ["x", "R 0648", "CMM • EN"]):
+                with self.subTest(lines=lines), \
+                        mock.patch.dict(scan.ENGINES, windows=mock.Mock(return_value=lines)):
+                    _, conflict = scan_focus.read_card(self.photo, scan.ocr, list)
+                self.assertTrue(conflict.get("name_conflict"))
+
 
 if __name__ == "__main__":
     unittest.main()

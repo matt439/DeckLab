@@ -60,7 +60,7 @@ _SET_SWAPS = {"0": "OD", "O": "0D", "D": "O0", "1": "IL", "I": "1L", "L": "I1", 
 
 _NUM = r"[0-9OoDQIl|i]{1,4}"
 _RARITY_FIRST = re.compile(rf"^([{RARITIES}])(?:\1(?=\s+\d{{3,4}}\b))?(?:\s+|(?=\d))({_NUM}[a-z]?)\b(?![)\]}}])", re.IGNORECASE)
-_SHORT_JOINED_NUMBER = re.compile(rf"[{RARITIES}]\d{{1,2}}[a-z]?[.,]?", re.IGNORECASE)
+_SHORT_JOINED_NUMBER = re.compile(rf"^([{RARITIES}]\d{{1,2}}[a-z]?[.,]?)(?:\s+(.*))?$", re.IGNORECASE)
 _NUMBER_FIRST = re.compile(rf"^({_NUM}[a-z]?)(?:\s*/\s*({_NUM}))?(?:\s+([{RARITIES}]))?\b(?![)\]}}])", re.IGNORECASE)
 _COPYRIGHT = re.compile(r"\bWizards?\b|\bCoast\b|©", re.IGNORECASE)
 _PRINT_YEAR = re.compile(r"(?<!\d)(?:199\d|20\d\d)(?!\d)")
@@ -68,7 +68,7 @@ _OLD_FRACTION = re.compile(r"(?<![\w/])(\d{1,3})(?:\s*/\s*|\s+)\d{3}$")
 # Between the set code and the language: a dot, which OCR may read as another mark ("-", "+", "°",
 # "»"), as a lone "e" or "o" (only with spaces round it) or not at all. Only a star makes the card foil.
 _SET_MARKS = r"[•·*★☆.,:+°»«\-]"
-_SET_LINE = re.compile(rf"^([A-Z0-9]{{3,6}}|[A-Z0-9]{{2}}(?=\s|{_SET_MARKS}))"
+_SET_LINE = re.compile(rf"^([A-Z0-9]{{3,6}}|[A-Z0-9]{{2}}(?=\s*{_SET_MARKS}))"
                        rf"(?:\s*{_SET_MARKS}{{1,3}}\s*|\s+[eo]\s+|\s*)([A-Z]{{2}})\b")
 _INTERLEAVED_FOOTER = re.compile(
     rf"^(?:([A-Z0-9]{{3,6}})\s+([{RARITIES}])|([{RARITIES}])\s+([A-Z0-9]{{3,6}}))"
@@ -182,17 +182,32 @@ def _collector_prefix(line):
         return _number(m[2]), line[m.end():].lstrip()
     m = _NUMBER_FIRST.match(line)
     if m and (m[3] or (m[2] and len(m[2]) >= 3)):
+        # Reject power/toughness noise ("1/1 C") and lone non-digit letters ("i R Artist").
+        if m[2] and len(m[2]) < 2:
+            return None, line
+        if not m[2] and not any(ch.isdigit() for ch in m[1]):
+            return None, line
         return _number(m[1]), line[m.end():].lstrip()
     return None, line
 
 
 def _unlocated_short_number(lines, i):
-    # A lone "U4" in the artwork or rules can look like a rarity and a
-    # clipped number. Accept this short form only beside a printed set line.
-    if not _SHORT_JOINED_NUMBER.fullmatch(lines[i]):
+    # A lone "U4" or rules-line prefix ("m4 to its...", "4 m As type...") can
+    # look like a rarity and a clipped number. Accept short unpadded forms only
+    # beside a printed set line (or, with a space and >=2 chars or rarity-first, alone).
+    line = lines[i]
+    if (s := _SET_LINE.match(line)) and s[2] in LANGUAGES:
         return False
-    neighbours = lines[max(0, i - 1):i] + lines[i + 1:i + 2]
-    return not any(m[2] in LANGUAGES for n in neighbours if (m := _SET_LINE.match(n)))
+    if m := _SHORT_JOINED_NUMBER.match(line):
+        tail = m[2] or ""
+    elif (((m := _RARITY_FIRST.match(line)) and len(m[2]) <= 2 and line[m.end():].strip())
+          or ((m := _NUMBER_FIRST.match(line)) and m[3] and not m[2]
+              and (len(m[1]) == 1 or (len(m[1]) <= 2 and line[m.end():].strip())))):
+        tail = line[m.end():].lstrip()
+    else:
+        return False
+    neighbours = ([tail] if tail else []) + lines[max(0, i - 1):i] + lines[i + 1:i + 2]
+    return not any(s[2] in LANGUAGES for n in neighbours if (s := _SET_LINE.match(n)))
 
 
 def read_lines(lines):
@@ -668,8 +683,14 @@ def propose(lines):
         preferred = [_proposal(p, name, how, read) for p in others if p["collector_number"] in read["numbers"]]
         rest = [p for p in others if p["collector_number"] not in read["numbers"]]
         numbered += [_proposal(p, name, "name", read) for p in rest[:MAX_NAME_ONLY]]
+    disputed = _disputed_footer(read)
+    if not disputed and len(read["sets"]) > 1 and confirmed:
+        matched_sets = {p["set"] for p in confirmed}
+        kept = [code for code in read["sets"] if code.lower() in matched_sets]
+        if len(kept) == 1:
+            read["sets"] = kept
     proposals = _list_reprints(preferred + numbered, read, name if name_exact else None)
-    if _disputed_footer(read):
+    if disputed:
         for proposal in proposals:
             if proposal["how"] == "name and number":
                 proposal["how"] = "name"

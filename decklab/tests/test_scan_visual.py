@@ -207,6 +207,65 @@ class PoorViewRetries(unittest.TestCase):
                     self.assertIs(answer, strong)
                     self.assertEqual(self.search.call_count, 2)
 
+    def test_expected_name_runs_enhancement_for_multi_printing_cards_but_skips_tiles(self):
+        weak = self.result(confidence="review")
+        strong = self.result(confidence="strong")
+        multi = {
+            "confidence": "review",
+            "corners": weak["corners"],
+            "candidates": [
+                {"illustration_id": "a", "score": .65},
+                {"illustration_id": "b", "score": .62},
+            ],
+        }
+        photo = self.photo(30, 210)
+        two_printings = [
+            {"name": "First card", "set": "fdn", "collector_number": "723", "games": ["paper"]},
+            {"name": "First card", "set": "brr", "collector_number": "1", "games": ["paper"]},
+        ]
+        one_printing = two_printings[:1]
+        with mock.patch.object(scan_visual, "card_name",
+                               side_effect=lambda hit: "First card" if hit["illustration_id"] == "a" else "Second card"):
+            # Multi-printing card runs enhancement retry so strong / front_illustration_id is not suppressed.
+            with mock.patch.object(scan_visual.cards, "printings", return_value=two_printings):
+                self.search.reset_mock()
+                self.search.side_effect = [weak, strong]
+                answer = self.runtime.identify(photo, expected_name="First card")
+                self.assertIs(answer, strong)
+                self.assertEqual(self.search.call_count, 2)
+
+                # When enhancement stays review on a matching top candidate, skip all 4 corner tiles.
+                self.search.reset_mock()
+                self.search.side_effect = [multi, self.result("b", confidence="review")]
+                answer = self.runtime.identify(photo, expected_name="First card")
+                self.assertIs(answer, multi)
+                self.assertEqual(self.search.call_count, 2)
+
+            # Single-printing card still returns single-candidate review immediately on first pass.
+            with mock.patch.object(scan_visual.cards, "printings", return_value=one_printing):
+                self.search.reset_mock()
+                self.search.side_effect = [weak, strong]
+                answer = self.runtime.identify(photo, expected_name="First card")
+                self.assertIs(answer, weak)
+                self.assertEqual(self.search.call_count, 1)
+
+    def test_full_frame_initial_detection_skips_wasted_corner_tiles(self):
+        full_frame = {
+            "confidence": "review",
+            "corners": ((.08, .08), (.92, .08), (.92, .88), (.08, .88)),
+            "candidates": [{"illustration_id": "a", "score": .65}],
+        }
+        small_card = self.result(confidence="review")
+        photo = self.photo(30, 210)
+        self.search.side_effect = [full_frame, self.result("b", confidence="review")]
+        self.assertIs(self.runtime.identify(photo), full_frame)
+        self.assertEqual(self.search.call_count, 2)
+
+        self.search.reset_mock()
+        self.search.side_effect = [small_card, self.result("b", confidence="review"), None, None, None, None]
+        self.assertIs(self.runtime.identify(photo), small_card)
+        self.assertEqual(self.search.call_count, 6)
+
 
 class OptionalLocalRuntime(unittest.TestCase):
     def setUp(self):

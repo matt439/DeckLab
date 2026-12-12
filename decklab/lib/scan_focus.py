@@ -1,9 +1,12 @@
 """Read the title and the small collector block together on an upright card photo."""
+import re
 from difflib import SequenceMatcher
 from io import BytesIO
 from itertools import zip_longest
 
 from decklab.lib import scan, scan_partial_title, scan_scene_text, scan_tesseract_card, scan_trace
+
+_LEADING_BORDER = re.compile(r"^[(\[|{]\s*(?=[A-Za-z])")
 
 
 def card_bounds(image):
@@ -296,10 +299,55 @@ def _title_disagreement(answer, located):
     return review
 
 
+def _direct_title(line):
+    name = scan.cards.resolve(line)
+    if not name and (mana := scan._MANA_TAIL.search(line)):
+        name = scan.cards.resolve(line[:mana.start()])
+    return name
+
+
+def _clean_focused_lines(lines):
+    """Strip a leading border glyph or 1-3 char noise line preceding an exact focused title."""
+    cleaned = [line for raw in lines if (line := scan._clean(raw))]
+    if not cleaned:
+        return lines
+    first = cleaned[0]
+    stripped = _LEADING_BORDER.sub("", first)
+    if stripped != first and (resolved := _direct_title(stripped)) and len(resolved) > 2:
+        return [stripped, *cleaned[1:]]
+    if (len(cleaned) >= 2 and len(first) <= 3 and not _direct_title(first)
+            and not scan.read_lines([first])["sets"] and not scan.read_lines([first])["numbers"]):
+        second = _LEADING_BORDER.sub("", cleaned[1])
+        resolved = _direct_title(second)
+        if resolved and len(resolved) > 2:
+            return [second, *cleaned[2:]]
+    return lines
+
+
+def _high_similarity_title(read):
+    if not read["name"] or read["name_exact"]:
+        return False
+    if read.get("name_direct"):
+        return True
+    candidate = next((line for line in read["names"][:scan.NAME_LINES]
+                      if sum(ch.isalnum() for ch in line) >= 3), None)
+    if not candidate:
+        return False
+    observed = scan.cards.fold(candidate)
+    return any(SequenceMatcher(None, observed, face).ratio() >= .85
+               for face in scan.cards.fold(read["name"]).split(" // "))
+
+
 def read_card(path, ocr, cut_lines, review_choices=None):
     """(bounded OCR lines, proposals), reading the original if the strips aren't conclusive."""
     focused_names = set()
     fractions = {}
+    rectified_cache = []
+
+    def get_rectified():
+        if not rectified_cache:
+            rectified_cache.append(rectified_title(path, ocr))
+        return rectified_cache[0]
 
     def interpret(raw_lines, source):
         lines = cut_lines(raw_lines)
@@ -395,11 +443,15 @@ def read_card(path, ocr, cut_lines, review_choices=None):
         unlocalized = needs_proof and (read["name"] not in focused_names or flat or len(read["name"]) <= 2)
         if (read["name_exact"] and not unlocalized) or known_printing:
             return result
-        title = rectified_title(path, ocr)
+        title = get_rectified()
         candidate = scan.propose(title) if title else None
         located = candidate["read"] if candidate else None
         if located and located["name_exact"]:
-            different_title = unlocalized and located["name"] != read["name"]
+            corroborated_footer = any(p["how"] in ("number", "name and number", "art and number")
+                                      and p["canonical_name"] == located["name"] for p in answer["proposals"])
+            short_noise = (unlocalized and not flat and len(read["name"]) <= 2 and len(located["name"]) > 2
+                           and (read["name"] not in focused_names or corroborated_footer))
+            different_title = unlocalized and located["name"] != read["name"] and not short_noise
             different_footer = any(p["how"] in ("number", "name and number", "art and number")
                                    and p["canonical_name"] != located["name"] for p in answer["proposals"])
             if different_title or different_footer:
@@ -433,9 +485,30 @@ def read_card(path, ocr, cut_lines, review_choices=None):
         focused_lines = ocr(strips) if _write_strips(path, strips) else None
     if focused_lines is None:
         return with_title(interpret(ocr(path), "whole"))
-    focused = restore_fraction(interpret(focused_lines, "focused"))
+    focused = restore_fraction(interpret(_clean_focused_lines(focused_lines), "focused"))
     if _quality(focused[1])[0] or (native_engines == ("tesseract",) and focused[1]["read"]["name_exact"]):
         return with_title(focused)
+    # On Linux, try the fast rectified title crop before expensive whole-card Tesseract
+    # when focused OCR already read a high-similarity title or a literal collector number.
+    if (native_engines == ("tesseract",)
+            and (_high_similarity_title(focused[1]["read"]) or focused[1]["read"]["numbers"])
+            and not scan_scene_text.is_flat_label(path)):
+        title = get_rectified()
+        candidate = scan.propose(title) if title else None
+        located = candidate["read"] if candidate else None
+        if located and located["name_exact"]:
+            f_read = focused[1]["read"]
+            different_footer = any(p["how"] in ("number", "name and number", "art and number")
+                                   and p["canonical_name"] != located["name"] for p in focused[1]["proposals"])
+            different_direct = (f_read.get("name_direct") and f_read["name"] != located["name"]
+                                and len(f_read["name"]) > 2)
+            if different_footer or different_direct:
+                return cut_lines([*title, *focused[0]]), _title_disagreement(focused[1], candidate)
+            reread = interpret([*title, *focused[0]], "rectified-title")
+            if reread[1]["read"]["name_exact"]:
+                marks = scan.merged_finish_marks(f_read, reread[1]["read"])
+                titled = scan.merge_language(reread[1], f_read, reread[1]["read"])
+                return reread[0], scan.apply_finish_marks(titled, marks)
     try:
         whole = interpret(ocr(path), "whole")
     except scan.OcrUnavailable:
