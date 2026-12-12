@@ -229,15 +229,15 @@ class ScanVlmResolveTests(unittest.TestCase):
         ):
             out = scan_vlm_resolve.escalate(b"primary", b"alternate", blurred, corners_fn=corners_mock)
 
-        # Primary selected by default: reused visual corners for primary, only computed alternate
-        read_mock.assert_called_once_with(b"primary", [(0, 0), (1, 0), (1, 1), (0, 1)], b"alternate", [(10, 10), (20, 10), (20, 20), (10, 20)])
-        corners_mock.assert_called_once_with(b"alternate")
-        self.assertEqual(len(out["proposals"]), 1)
-        self.assertEqual(out["proposals"][0]["how"], "art and number")
-        self.assertEqual((out["proposals"][0]["set"], out["proposals"][0]["collector_number"]), ("m12", "201"))
-        self.assertTrue(out["read"]["finish_confirmed"])
-        self.assertTrue(out["read"]["nonfoil"])
-        self.assertTrue(scan_burst.confirmed_finish(out))
+            # Primary selected by default: reused visual corners for primary, only computed alternate
+            read_mock.assert_called_once_with(b"primary", [(0, 0), (1, 0), (1, 1), (0, 1)], b"alternate", [(10, 10), (20, 10), (20, 20), (10, 20)])
+            corners_mock.assert_called_once_with(b"alternate")
+            self.assertEqual(len(out["proposals"]), 1)
+            self.assertEqual(out["proposals"][0]["how"], "art and number")
+            self.assertEqual((out["proposals"][0]["set"], out["proposals"][0]["collector_number"]), ("m12", "201"))
+            self.assertTrue(out["read"]["finish_confirmed"])
+            self.assertTrue(out["read"]["nonfoil"])
+            self.assertTrue(scan_burst.confirmed_finish(out))
 
     def test_shared_footer_list_reprints_accepts_visual_corroboration(self):
         # PLST List reprints share footer set/number with base set and route through _shared_footer_choices
@@ -282,12 +282,12 @@ class ScanVlmResolveTests(unittest.TestCase):
         ):
             out = scan_vlm_resolve.escalate(b"primary", None, traxos)
 
-        self.assertNotIn("stamp_check", out)
-        self.assertEqual(len(out["proposals"]), 1)
-        self.assertEqual((out["proposals"][0]["set"], out["proposals"][0]["collector_number"]), ("dom", "234"))
-        self.assertTrue(out["read"]["nonfoil"])
-        self.assertTrue(out["read"]["finish_confirmed"])
-        self.assertTrue(scan_burst.confirmed_finish(out))
+            self.assertNotIn("stamp_check", out)
+            self.assertEqual(len(out["proposals"]), 1)
+            self.assertEqual((out["proposals"][0]["set"], out["proposals"][0]["collector_number"]), ("dom", "234"))
+            self.assertTrue(out["read"]["nonfoil"])
+            self.assertTrue(out["read"]["finish_confirmed"])
+            self.assertTrue(scan_burst.confirmed_finish(out))
 
     def test_traxos_prerelease_date_stamp_protects_and_routes_twin(self):
         traxos = _answer(
@@ -314,12 +314,12 @@ class ScanVlmResolveTests(unittest.TestCase):
             mock.patch("decklab.lib.scan_vlm.read_card", return_value=vlm_clear),
         ):
             settled = scan_vlm_resolve.escalate(b"primary", None, traxos)
-        self.assertNotIn("stamp_check", settled)
-        self.assertEqual((settled["proposals"][0]["set"], settled["proposals"][0]["collector_number"]), ("pdom", "234s"))
-        self.assertEqual(settled["proposals"][0]["footer_codes"], ["dom"])
-        self.assertTrue(settled["read"]["foil"])
-        self.assertTrue(settled["read"]["finish_confirmed"])
-        self.assertTrue(scan_burst.confirmed_finish(settled))
+            self.assertNotIn("stamp_check", settled)
+            self.assertEqual((settled["proposals"][0]["set"], settled["proposals"][0]["collector_number"]), ("pdom", "234s"))
+            self.assertEqual(settled["proposals"][0]["footer_codes"], ["dom"])
+            self.assertTrue(settled["read"]["foil"])
+            self.assertTrue(settled["read"]["finish_confirmed"])
+            self.assertTrue(scan_burst.confirmed_finish(settled))
 
         # Case B: stamp detected but finish mark unclear -> NEVER mis-adds as plain dom/234 nonfoil
         vlm_unclear = _vlm(
@@ -336,9 +336,9 @@ class ScanVlmResolveTests(unittest.TestCase):
             mock.patch("decklab.lib.scan_vlm.read_card", return_value=vlm_unclear),
         ):
             held = scan_vlm_resolve.escalate(b"primary", None, traxos)
-        self.assertIn("stamp_check", held)
-        self.assertFalse(held["read"].get("finish_confirmed"))
-        self.assertFalse(scan_burst.confirmed_finish(held))
+            self.assertIn("stamp_check", held)
+            self.assertFalse(held["read"].get("finish_confirmed"))
+            self.assertFalse(scan_burst.confirmed_finish(held))
 
     def test_adaptive_automaton_frame_conflict_and_alternate_corner_routing(self):
         frame_conflict = _answer(
@@ -379,11 +379,11 @@ class ScanVlmResolveTests(unittest.TestCase):
         ):
             out = scan_vlm_resolve.escalate(b"primary", None, hellkite_conflict)
 
-        self.assertNotIn("collector_conflict", out)
-        self.assertEqual(len(out["proposals"]), 1)
-        self.assertEqual(out["proposals"][0]["how"], "art and number")
-        self.assertEqual(out["proposals"][0]["finish"], "nonfoil")
-        self.assertFalse(scan_vlm_resolve.needs_escalation(out))
+            self.assertNotIn("collector_conflict", out)
+            self.assertEqual(len(out["proposals"]), 1)
+            self.assertEqual(out["proposals"][0]["how"], "art and number")
+            self.assertEqual(out["proposals"][0]["finish"], "nonfoil")
+            self.assertFalse(scan_vlm_resolve.needs_escalation(out))
 
     def test_burnished_hart_star_with_nonfoil_visual_stays_unconfirmed(self):
         hart = _answer(
@@ -400,9 +400,9 @@ class ScanVlmResolveTests(unittest.TestCase):
         ):
             out = scan_vlm_resolve.escalate(b"primary", None, hart)
 
-        self.assertFalse(out["read"].get("foil"))
-        self.assertFalse(out["read"].get("finish_confirmed"))
-        self.assertFalse(scan_burst.confirmed_finish(out))
+            self.assertFalse(out["read"].get("foil"))
+            self.assertFalse(out["read"].get("finish_confirmed"))
+            self.assertFalse(scan_burst.confirmed_finish(out))
 
     def test_solemn_simulacrum_name_conflict_and_etched_finish_protection(self):
         solemn = _answer(
@@ -435,6 +435,7 @@ class ScanVlmResolveTests(unittest.TestCase):
         )
         with (
             _patch_catalogue(self.printings, self.by_name),
+            mock.patch("decklab.lib.scan_set_model.catalogue", return_value={}),
             mock.patch("decklab.lib.scan_vlm.read_card", return_value={"is_mtg_card": False, "name": None}),
         ):
             out = scan_vlm_resolve.escalate(b"floor", None, floor)
@@ -442,6 +443,7 @@ class ScanVlmResolveTests(unittest.TestCase):
 
         with (
             _patch_catalogue(self.printings, self.by_name),
+            mock.patch("decklab.lib.scan_set_model.catalogue", return_value={}),
             mock.patch("decklab.lib.scan_vlm.read_card", return_value=None),
         ):
             self.assertEqual(scan_vlm_resolve.escalate(b"floor", None, floor), floor)
@@ -521,6 +523,7 @@ class ScanVlmResolveTests(unittest.TestCase):
         vlm = _vlm(name="Adaptive Automaton", set_code="M12", collector_number="999")
         with (
             _patch_catalogue(self.printings, self.by_name),
+            mock.patch("decklab.lib.scan_set_model.catalogue", return_value={}),
             mock.patch("decklab.lib.scan_vlm.read_card", return_value=vlm),
         ):
             out = scan_vlm_resolve.escalate(b"primary", None, hart)
@@ -561,10 +564,10 @@ class ScanVlmResolveTests(unittest.TestCase):
             mock.patch("decklab.lib.scan_vlm.read_card", return_value=vlm_jp),
         ):
             out_jp = scan_vlm_resolve.escalate(b"primary", None, traxos_jp)
-        self.assertEqual(out_jp["read"]["language"], "ja")
-        self.assertNotIn("language_conflict", out_jp["read"])
-        self.assertTrue(out_jp["read"]["finish_confirmed"])
-        self.assertTrue(scan_burst.confirmed_finish(out_jp))
+            self.assertEqual(out_jp["read"]["language"], "ja")
+            self.assertNotIn("language_conflict", out_jp["read"])
+            self.assertTrue(out_jp["read"]["finish_confirmed"])
+            self.assertTrue(scan_burst.confirmed_finish(out_jp))
 
     def test_rarity_prefixed_and_fraction_collector_numbers_normalize_like_scan_vlm(self):
         # Cached or mocked VLM dicts with rarity markers must normalize identically to scan_vlm._normalize_collector_number

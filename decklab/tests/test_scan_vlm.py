@@ -12,7 +12,7 @@ from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
-from decklab.lib import config, scan_trace, scan_vlm
+from decklab.lib import config, scan_printing_match, scan_trace, scan_vlm
 
 CORNERS = [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]
 
@@ -222,10 +222,11 @@ class ScanVlmTests(unittest.TestCase):
             fake_smi = subprocess.CompletedProcess(
                 args=["nvidia-smi"], returncode=0, stdout="3120\n", stderr=""
             )
+            card_png = _make_card_png()
             with patch("decklab.lib.scan_vlm.subprocess.run", return_value=fake_smi) as run_mock, \
                     patch("decklab.lib.scan_vlm.subprocess.Popen") as popen_mock, \
                     scan_trace.capture() as trace:
-                result = scan_vlm.read_card(_make_card_png(), CORNERS)
+                result = scan_vlm.read_card(card_png, CORNERS, composite=card_png)
         self.assertIsNone(result)
         run_mock.assert_called_once()
         popen_mock.assert_not_called()
@@ -265,10 +266,11 @@ class ScanVlmTests(unittest.TestCase):
                 f.write_bytes(b"stub")
             self._patch_cfg({"enabled": True, "url": srv.url, "binary": str(binary), "model": str(model)})
             fake_proc = _FakeProcess(pid=7760, on_stop=lambda: setattr(srv, "health_statuses", [503]))
+            card_png = _make_card_png()
             with patch("decklab.lib.scan_vlm.subprocess.run", side_effect=FileNotFoundError("no nvidia-smi")), \
                     patch("decklab.lib.scan_vlm.subprocess.Popen", return_value=fake_proc):
                 self.assertIsNone(scan_vlm._free_vram_mib())
-                out = scan_vlm.read_card(_make_card_png(), CORNERS)
+                out = scan_vlm.read_card(card_png, CORNERS, composite=card_png)
                 self.assertIsNotNone(out)
                 self.assertEqual(out["name"], "Sol Ring")
 
@@ -323,12 +325,13 @@ class ScanVlmTests(unittest.TestCase):
             fake_smi = subprocess.CompletedProcess(
                 args=["nvidia-smi"], returncode=0, stdout="7600\n", stderr=""
             )
+            card_png = _make_card_png()
             with patch("decklab.lib.scan_vlm.subprocess.run", return_value=fake_smi), \
                     patch("decklab.lib.scan_vlm.subprocess.Popen", return_value=fake_proc) as popen_mock, \
                     patch("decklab.lib.scan_vlm.atexit.register") as atexit_mock, \
                     patch("decklab.lib.scan_vlm._atexit_registered", False), \
                     patch("decklab.lib.scan_vlm.HEALTH_POLL_INTERVAL_S", 0.02):
-                out = scan_vlm.read_card(_make_card_png(), CORNERS)
+                out = scan_vlm.read_card(card_png, CORNERS, composite=card_png)
                 self.assertIsNotNone(out)
                 self.assertEqual(out["set_code"], "cmm")
                 self.assertEqual(out["collector_number"], "385")
@@ -373,7 +376,7 @@ class ScanVlmTests(unittest.TestCase):
             )
             with patch("decklab.lib.scan_vlm.subprocess.run", return_value=fake_smi), \
                     patch("decklab.lib.scan_vlm.subprocess.Popen", return_value=fake_proc2):
-                self.assertIsNotNone(scan_vlm.read_card(_make_card_png(), CORNERS))
+                self.assertIsNotNone(scan_vlm.read_card(card_png, CORNERS, composite=card_png))
                 self.assertEqual(scan_vlm.status()["pid"], 7772)
                 scan_vlm.unload()
                 self.assertTrue(fake_proc2.terminated)
@@ -381,6 +384,7 @@ class ScanVlmTests(unittest.TestCase):
                 self.assertIsNone(scan_vlm.status()["pid"])
                 self.assertFalse(scan_vlm.status()["running"])
 
+    @unittest.skipUnless(scan_printing_match.available(), "optional scanner image libraries")
     def test_build_composite_single_dual_rotated_fallback_and_invalid_bytes(self):
         from PIL import Image
 
@@ -410,6 +414,19 @@ class ScanVlmTests(unittest.TestCase):
         self.assertNotEqual(single_with_corners, single_fallback)
         self.assertIsNone(scan_vlm.build_composite(b"not an image"))
         self.assertIsNone(scan_vlm.build_composite(b""))
+
+    def test_read_card_traces_composite_failed_without_spawning(self):
+        self._patch_cfg({"enabled": True, "url": "http://127.0.0.1:8645"})
+        with patch("decklab.lib.scan_vlm.build_composite", return_value=None) as comp_mock, \
+                patch("decklab.lib.scan_vlm.subprocess.run") as run_mock, \
+                patch("decklab.lib.scan_vlm.subprocess.Popen") as popen_mock, \
+                scan_trace.capture() as trace:
+            self.assertIsNone(scan_vlm.read_card(b"photo", CORNERS))
+        comp_mock.assert_called_once_with(b"photo", CORNERS, None, None)
+        run_mock.assert_not_called()
+        popen_mock.assert_not_called()
+        self.assertEqual(trace[0]["stage"], "vlm-escalation")
+        self.assertEqual(trace[0]["outcome"], "composite-failed")
 
     def test_schema_order_pattern_and_prompt_prefix_order(self):
         keys = list(scan_vlm.JSON_SCHEMA["properties"])
@@ -453,7 +470,8 @@ class ScanVlmTests(unittest.TestCase):
                 }
             ]
         }
-        res = scan_vlm.read_card(_make_card_png(), CORNERS)
+        card_png = _make_card_png()
+        res = scan_vlm.read_card(card_png, CORNERS, composite=card_png)
         self.assertEqual(res["collector_number"], "234")
         self.assertEqual(srv.requests[0]["max_tokens"], 180)
         messages = srv.requests[0]["messages"]
@@ -502,7 +520,7 @@ class ScanVlmTests(unittest.TestCase):
                 }
             ]
         }
-        res = scan_vlm.read_card(card_png, CORNERS)
+        res = scan_vlm.read_card(card_png, CORNERS, composite=card_png)
         self.assertEqual(res["name"], "Traxos, Scourge of Kroog")
         self.assertEqual(res["set_code"], "dom")
         self.assertEqual(res["collector_number"], "234")
@@ -523,7 +541,7 @@ class ScanVlmTests(unittest.TestCase):
             "legibility": "partial",
         }
         srv.chat_response = {"choices": [{"message": {"content": f"```json\n{json.dumps(inner)}\n```"}}]}
-        fenced = scan_vlm.read_card(card_png, CORNERS)
+        fenced = scan_vlm.read_card(card_png, CORNERS, composite=card_png)
         self.assertEqual(fenced["name"], "Steel Hellkite")
         self.assertEqual(fenced["set_code"], "fdn")
         self.assertEqual(fenced["collector_number"], "681")
@@ -552,7 +570,7 @@ class ScanVlmTests(unittest.TestCase):
                 }
             ]
         }
-        non_card = scan_vlm.read_card(card_png, CORNERS)
+        non_card = scan_vlm.read_card(card_png, CORNERS, composite=card_png)
         self.assertIsNotNone(non_card)
         self.assertFalse(non_card["is_mtg_card"])
         self.assertIsNone(non_card["name"])
@@ -560,24 +578,24 @@ class ScanVlmTests(unittest.TestCase):
 
         # Minimal non-card payload also rejects cleanly.
         srv.chat_response = {"choices": [{"message": {"content": json.dumps({"is_mtg_card": False})}}]}
-        minimal_non_card = scan_vlm.read_card(card_png, CORNERS)
+        minimal_non_card = scan_vlm.read_card(card_png, CORNERS, composite=card_png)
         self.assertIsNotNone(minimal_non_card)
         self.assertFalse(minimal_non_card["is_mtg_card"])
 
         # 4. Malformed JSON & schema violations
         for bad_content in ("not json {", json.dumps({"is_mtg_card": "false"}), json.dumps({"is_mtg_card": True})):
             srv.chat_response = {"choices": [{"message": {"content": bad_content}}]}
-            self.assertIsNone(scan_vlm.read_card(card_png, CORNERS))
+            self.assertIsNone(scan_vlm.read_card(card_png, CORNERS, composite=card_png))
 
         # 5. HTTP 500
         srv.chat_status = 500
         srv.chat_response = {"error": "boom"}
-        self.assertIsNone(scan_vlm.read_card(card_png, CORNERS))
+        self.assertIsNone(scan_vlm.read_card(card_png, CORNERS, composite=card_png))
 
         # 6. HTTP timeout
         srv.chat_status = 200
         srv.chat_delay_s = 0.6
-        self.assertIsNone(scan_vlm.read_card(card_png, CORNERS))
+        self.assertIsNone(scan_vlm.read_card(card_png, CORNERS, composite=card_png))
 
     def test_cold_start_timeout_and_early_exit_clean_up_child(self):
         srv = _FakeVlmServer()
@@ -601,13 +619,14 @@ class ScanVlmTests(unittest.TestCase):
             fake_smi = subprocess.CompletedProcess(
                 args=["nvidia-smi"], returncode=0, stdout="7600\n", stderr=""
             )
+            card_png = _make_card_png()
             # Timeout waiting for /health -> terminates child and traces cold-start-timeout.
             proc_timeout = _FakeProcess(pid=8801)
             with patch("decklab.lib.scan_vlm.subprocess.run", return_value=fake_smi), \
                     patch("decklab.lib.scan_vlm.subprocess.Popen", return_value=proc_timeout), \
                     patch("decklab.lib.scan_vlm.HEALTH_POLL_INTERVAL_S", 0.02), \
                     scan_trace.capture() as trace_timeout:
-                self.assertIsNone(scan_vlm.read_card(_make_card_png(), CORNERS))
+                self.assertIsNone(scan_vlm.read_card(card_png, CORNERS, composite=card_png))
             self.assertTrue(proc_timeout.terminated)
             self.assertEqual(trace_timeout[0]["outcome"], "cold-start-timeout")
 
@@ -616,7 +635,7 @@ class ScanVlmTests(unittest.TestCase):
             with patch("decklab.lib.scan_vlm.subprocess.run", return_value=fake_smi), \
                     patch("decklab.lib.scan_vlm.subprocess.Popen", return_value=proc_exited), \
                     scan_trace.capture() as trace_exit:
-                self.assertIsNone(scan_vlm.read_card(_make_card_png(), CORNERS))
+                self.assertIsNone(scan_vlm.read_card(card_png, CORNERS, composite=card_png))
             self.assertEqual(trace_exit[0]["outcome"], "server-exited")
             self.assertIsNone(scan_vlm.status()["pid"])
 
