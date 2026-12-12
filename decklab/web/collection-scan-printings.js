@@ -607,7 +607,7 @@ function colScanCandidateImage(p) {
 
 /** Keep broken or missing captured-photo previews from wrapping alt text across cramped lines. */
 function colScanGuardPhotoThumb(photo, frame) {
-  const img = photo?.querySelector?.("summary img");
+  const img = photo?.querySelector?.("summary")?.querySelector?.("img");
   if (!img || img.dataset.photoGuarded) return;
   img.dataset.photoGuarded = "1";
   img.classList.add("col-scan-photo-thumb");
@@ -629,10 +629,15 @@ function colScanGuardPhotoThumb(photo, frame) {
     img.hidden = false;
     fallback.hidden = true;
   };
+  const sync = () => {
+    if (!frame?.photo || (img.complete && img.getAttribute("src") && img.naturalWidth === 0)) showFallback(true);
+    else if (!img.getAttribute("src") || !img.complete) showFallback(false);
+    else showImage();
+  };
   img.addEventListener("error", () => showFallback(true));
   img.addEventListener("load", showImage);
-  if (!frame?.photo || (img.complete && img.getAttribute("src") && img.naturalWidth === 0)) showFallback(true);
-  else if (!img.getAttribute("src") || !img.complete) showFallback(false);
+  photo.addEventListener("toggle", sync);
+  sync();
 }
 
 /** Start with this capture's candidates. The full paper catalogue extends the same swipeable row. */

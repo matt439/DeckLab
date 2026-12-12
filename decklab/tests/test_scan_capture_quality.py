@@ -27,6 +27,14 @@ class CaptureQualityTests(unittest.TestCase):
             const line = (u>.08 && u<.72 && v>.045 && v<.12) || (u>.05 && u<.53 && v>.92 && v<.975);
             if (mode==='washed footer') return v>.80 ? 255 : line && ink ? 30 : 155;
             if (mode==='blurred title') return v>.90 && line && ink ? 30 : 155;
+            if (mode==='blurred footer') {
+              // Sharp title, sharp frame border at y=0.90, and sharp artist text at x>0.42,
+              // but a completely soft bottom-left collector box [.045,.39,.926,.973].
+              if (u>.08 && u<.72 && v>.045 && v<.12) return ink ? 30 : 155;
+              if (v>.89 && v<.915) return ink ? 30 : 155;
+              if (u>.45 && u<.66 && v>.92 && v<.98) return ink ? 30 : 155;
+              return 155;
+            }
             if (mode==='white border') return v>.9 ? 255 : line && ink ? 30 : 155;
             if (mode==='dark print') return line && ink ? 195 : 17;
             return line && ink && mode==='legible' ? 30 : 155;
@@ -54,6 +62,15 @@ class CaptureQualityTests(unittest.TestCase):
             assert.equal(measure('washed footer').issue,'glare');
             assert.equal(measure('washed footer',true).issue,'','Only the name bar matters for a deck count');
             assert.equal(measure('blurred title',true).issue,'blur','A crisp footer cannot make the title legible');
+            const softFooter = measure('blurred footer', false);
+            assert(softFooter.title > 10 && softFooter.footer < 3,
+              'Border and artist text outside the printing box must not inflate footer sharpness: ' + softFooter.footer);
+            assert.equal(softFooter.issue, 'blur', 'Soft printing box holds edition capture to align with Focus set code');
+            assert.equal(measure('blurred footer', true).issue, '', 'Deck name-only mode ignores soft collector text');
+            const clippedQuad = [[.008, .20], [.80, .20], [.80, .82], [.06, .82]];
+            mode = 'legible';
+            assert.equal(colLiveTextQuality(canvas, video, crop, mat, clippedQuad, false).issue, 'clipped',
+              'Card edge within 1.5% of sensor boundary holds capture before cropping out title/set text');
             for (const issue of ['glare','dark','blur']) {
               const bad=measure(issue);
               assert.equal(bad.issue, issue);

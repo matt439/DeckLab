@@ -157,15 +157,20 @@ function colLiveTextQuality(canvas, video, crop, motion, outline, nameOnly = fal
     const gray = new Uint8Array(w*h);
     for (let i = 0; i < gray.length; i++)
       gray[i] = (77 * rgba[4*i] + 150 * rgba[4*i+1] + 29 * rgba[4*i+2]) >> 8;
+    // Measure collector sharpness strictly over the bottom-left printing box so
+    // frame borders or artist text outside it cannot mask a soft set code.
+    const [ml, mr, mt, mb] = field === "collector" ? COL_LIVE_GLARE_FIELDS.collector : [left, right, top, bottom];
+    const [mtl, mtr, mbr, mbl] = field === "collector"
+      ? [point(ml, mt), point(mr, mt), point(mr, mb), point(ml, mb)] : [tl, tr, br, bl];
     // Follow the printed panel inside a tilted outline. Measure edges in the native
     // pixels, so rotation and rounding do not create sharpness through resampling.
-    const rows = Math.max(1, Math.round(Math.hypot(bl[0]-tl[0], bl[1]-tl[1])));
-    const cols = Math.max(1, Math.round(Math.hypot(tr[0]-tl[0], tr[1]-tl[1])));
+    const rows = Math.max(1, Math.round(Math.hypot(mbl[0]-mtl[0], mbl[1]-mtl[1])));
+    const cols = Math.max(1, Math.round(Math.hypot(mtr[0]-mtl[0], mtr[1]-mtl[1])));
     let energy = 0, count = 0, white = 0, ink = 0, lit = 0;
     for (let row = 0; row < rows; row++) {
       const v = (row+.5)/rows;
-      const ax = tl[0] + v*(bl[0]-tl[0]), ay = tl[1] + v*(bl[1]-tl[1]);
-      const dx = (tr[0] + v*(br[0]-tr[0])-ax)/cols, dy = (tr[1] + v*(br[1]-tr[1])-ay)/cols;
+      const ax = mtl[0] + v*(mbl[0]-mtl[0]), ay = mtl[1] + v*(mbl[1]-mtl[1]);
+      const dx = (mtr[0] + v*(mbr[0]-mtr[0])-ax)/cols, dy = (mtr[1] + v*(mbr[1]-mtr[1])-ay)/cols;
       for (let col = 0; col < cols; col++) {
         const x = Math.floor(ax+(col+.5)*dx)-x0, y = Math.floor(ay+(col+.5)*dy)-y0;
         if (x < 1 || x >= w-1 || y < 1 || y >= h-1) continue;
@@ -196,10 +201,13 @@ function colLiveTextQuality(canvas, video, crop, motion, outline, nameOnly = fal
   // Preserve the prior quality hash: sample the additional strip only when
   // the title has not already established the broad glare condition.
   const washedFooter = !washedName && washed(collector) && washed(panel(.1, .57, .83, .88));
-  const required = nameOnly ? [name] : [name, collector];
+  const blankWhiteFooter = !nameOnly && washed(collector) && !washedFooter;
+  const outside = ([x, y]) => x < .015 || x > .985 || y < .015 || y > .985;
+  const clipped = Boolean(outline && outline.some(outside));
   if (washedName || (!nameOnly && washedFooter)) issue = "glare";
-  else if (required.every(p => p.lit < .006)) issue = "dark";
-  else if (required.every(p => p.detail < 3)) issue = "blur";
+  else if (clipped) issue = "clipped";
+  else if (name.lit < .006 || (!nameOnly && collector.lit < .006)) issue = "dark";
+  else if (name.detail < 3 || (!nameOnly && !blankWhiteFooter && collector.detail < 3)) issue = "blur";
   if (outline) {
     // An older white-bordered printing can be blank across the bottom. A broad
     // collector reflection should cross the edge of that strip onto the face.

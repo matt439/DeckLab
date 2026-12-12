@@ -2,14 +2,13 @@
 import base64
 import json
 import re
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 from decklab.tests import test_scan_debug_capture_ui as debug_ui
-
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "replay_scan_detector.cjs"
 NODE = shutil.which("node")
@@ -278,3 +277,59 @@ class ScanDetectorReplayTests(unittest.TestCase):
         invalid = self.replay([{"ms": 0, "action": "snapshot", "verifiedSurface": MAT}])
         self.assertNotEqual(invalid.returncode, 0)
         self.assertIn("full grayscale verified surface", invalid.stderr)
+
+    def test_debug_recording_tracks_response_ms_prev_steady_and_frame_issue(self):
+        ui = debug_ui.scan_ui
+        scenario = ui.FIXTURE + debug_ui.live_ui.CAMERA + debug_ui.RECORDING + r"""
+          const ctx = open();
+          let seq = 0, glareOnFrame = false;
+          colLiveTextQuality = () => ({
+            score: 12, hash: ++seq, title: 6, footer: 6, issue: '',
+            glareRegions: glareOnFrame ? [{field: 'title', corners: [[.1,.1],[.4,.1],[.4,.2],[.1,.2]]}] : [],
+          });
+          apiWrite = async () => {
+            now += 100;
+            // A mid-flight repeated request() must not overwrite initial request_ms or reset response_ms timing.
+            ctx.live.debug.request('Live card 1');
+            now += 145;
+            return {...ELVES, proposals: [{...ELVES.proposals[0], finishes: ['nonfoil']}]};
+          };
+          await start(ctx);
+          beginRecording(ctx);
+          // Snapshot mid-settle directly to verify prevSteady serialization.
+          const mid = new ColScanLiveDetector();
+          mid.reset(mat, true, true);
+          mid.advance(card, now);
+          now += 30;
+          ctx.live.debug.snapshot(mid);
+          await frames(card, 1);
+          // Frame 2 has glare while session.best from frame 1 is clean -> records frameIssue without holding textIssue.
+          glareOnFrame = true;
+          await frames(card, 1);
+          glareOnFrame = false;
+          await frames(card, 4);
+          // A repeated request() lookup on the same source must not overwrite initial request_ms.
+          now += 500;
+          ctx.live.debug.request('Live card 1');
+          clickText(ctx.live.element, 'Stop camera'); await flush();
+          console.log(JSON.stringify(download(ctx)));
+        """
+        capture = subprocess.run([NODE, ui.RUNNER], input=json.dumps([str(ui.WEB), scenario, True]),
+                                 text=True, encoding="utf-8", capture_output=True, timeout=15, check=False)
+        self.assertEqual(capture.returncode, 0, capture.stderr)
+        recording = json.loads(capture.stdout.splitlines()[0])
+        snaps = [row for row in recording["motion"] if row["action"] == "snapshot"]
+        snap = snaps[-1]
+        self.assertIn("prevSteady", snap)
+        self.assertEqual(len(base64.b64decode(snap["prevSteady"]["luma"])), 2240)
+        self.assertGreaterEqual(snap["prevSteady"]["age"], 0)
+        self.assertEqual(len(recording["captures"]), 1)
+        cap = recording["captures"][0]
+        self.assertIsInstance(cap.get("request_ms"), int)
+        self.assertLess(cap["request_ms"], cap["ms"] + 50)
+        self.assertEqual(cap.get("response_ms"), 245)
+        self.assertTrue(any(row.get("frameIssue") == "glare" for row in recording["motion"] if row["action"] == "frame"))
+        # Drop our synthetic mid-settle snapshot before running replay_scan_detector on the real session trace.
+        recording["motion"].remove(snap)
+        result = self.run_replay(recording)
+        self.assertEqual(result.returncode, 0, result.stderr)

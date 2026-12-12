@@ -115,8 +115,8 @@ function colScanOnAudioChange(listener) {
 }
 
 function colScanAudioPrime(audio) {
-  if (colScanSharedAudioPrimed || !audio || typeof audio.createBuffer !== "function" ||
-      typeof audio.createBufferSource !== "function") return;
+  if (colScanSharedAudioPrimed || !audio || audio.state !== "running" ||
+      typeof audio.createBuffer !== "function" || typeof audio.createBufferSource !== "function") return;
   try {
     const buffer = audio.createBuffer(1, 1, 22050);
     const source = audio.createBufferSource();
@@ -129,6 +129,7 @@ function colScanAudioPrime(audio) {
 
 function colScanAudioResume(audio, auto = false) {
   if (!audio || audio.state === "running" || audio.state === "closed" || typeof audio.resume !== "function") {
+    if (colScanSharedAudio === audio && audio?.state === "running") colScanAudioPrime(audio);
     colScanNotifyAudio();
     return Promise.resolve();
   }
@@ -180,7 +181,6 @@ function colScanAudioUnlock() {
         });
       }
     }
-    colScanAudioPrime(colScanSharedAudio);
     return colScanAudioResume(colScanSharedAudio);
   } catch (_) {
     colScanNotifyAudio();
@@ -277,8 +277,8 @@ function colScanPrintingVisibility(outline, quality, nameOnly = false) {
   const clipped = outside(outline[3]) || corners.some(outside);
   const regions = quality?.glareRegions || [];
   const glare = Boolean(quality && (
-    regions.some(region => region.field === "collector" || region.field === "symbol") ||
-    (quality.issue === "glare" && !regions.some(region => region.field === "title"))));
+    regions.some(region => region.field === "collector") ||
+    (quality.issue === "glare" && !regions.some(region => region.field === "title" || region.field === "symbol"))));
   if (glare) return {state: "glare", corners, label: COL_SCAN_PRINTING_LABELS.glare};
   if (clipped) return {state: "clipped", corners, label: COL_SCAN_PRINTING_LABELS.clipped};
   if (!quality) return {state: "idle", corners: null, label: ""};
@@ -307,11 +307,12 @@ function colScanCues({frame, guide, snap}) {
       frame.append(printingZone, flash);
     }
   }
-  let pulseTimer = null, pulsePhase = "b";
+  let pulseTimer = null, pulsePhase = "b", guideCue = "";
 
   function clearFlash() {
     clearTimeout(pulseTimer);
     pulseTimer = null;
+    guideCue = "";
     colScanClearData(flash, "cue");
     colScanClearData(flash, "pulse");
   }
@@ -323,15 +324,27 @@ function colScanCues({frame, guide, snap}) {
     pulsePhase = pulsePhase === "a" ? "b" : "a";
     colScanSetData(flash, "cue", cue);
     colScanSetData(flash, "pulse", pulsePhase);
-    if (guide && (cue === "review" || cue === "failed") && guide.dataset?.state === "captured") {
-      colScanSetData(guide, "state", cue);
-    }
+    if (cue === "review" || cue === "failed") {
+      if (guide && (guide.dataset?.state === "captured" || guideCue)) {
+        guideCue = cue;
+        colScanSetData(guide, "state", cue);
+      }
+    } else guideCue = "";
     pulseTimer = setTimeout(() => {
       pulseTimer = null;
+      const activeCue = guideCue;
+      guideCue = "";
+      if (activeCue && guide && guide.dataset?.state === activeCue) colScanSetData(guide, "state", "captured");
       colScanClearData(flash, "cue");
       colScanClearData(flash, "pulse");
     }, COL_SCAN_CUE_MS[cue] || 400);
     return cue;
+  }
+
+  function guideState(state) {
+    if (state === "captured" && guideCue) return guideCue;
+    guideCue = "";
+    return state;
   }
 
   function clearSnap() {
@@ -372,7 +385,7 @@ function colScanCues({frame, guide, snap}) {
     clearPrinting();
   }
 
-  return {flash, printingZone, printingCue, pulse, clearSnap, showSnap, observePrinting, clearPrinting, reset};
+  return {flash, printingZone, printingCue, pulse, guideState, clearSnap, showSnap, observePrinting, clearPrinting, reset};
 }
 
 /** Right-side top HUD pills: feature-detected torch, 1-tap sound toggle, and Settings. */
@@ -399,7 +412,11 @@ function colScanHudActions({settings, isHere, getTrack, onUnlock}) {
     soundToggle.hidden = !active || !colScanAudioSupported();
   }
 
-  const unsubscribe = colScanOnAudioChange(syncAudio);
+  let unsubscribe = colScanOnAudioChange(syncAudio);
+  function dispose() {
+    unsubscribe?.();
+    unsubscribe = null;
+  }
 
   soundToggle.addEventListener("click", async () => {
     if (!active || !isHere()) return;
@@ -430,6 +447,7 @@ function colScanHudActions({settings, isHere, getTrack, onUnlock}) {
   function setActive(running, track = null) {
     active = Boolean(running);
     torchBusy = false;
+    if (active) unsubscribe ||= colScanOnAudioChange(syncAudio);
     syncAudio();
     const supported = active && colLiveTrackTorchSupported(track);
     torch.hidden = !supported;
@@ -445,5 +463,5 @@ function colScanHudActions({settings, isHere, getTrack, onUnlock}) {
     });
   }
 
-  return {element, torch, soundToggle, setActive, syncAudio, bindGestureUnlock, dispose: unsubscribe};
+  return {element, torch, soundToggle, setActive, syncAudio, bindGestureUnlock, dispose};
 }

@@ -1010,6 +1010,7 @@ function colScanInlineRetry({ctx, footer, source, name, evidence, tiltField, cur
       if (closed || encoding || delivered || capture.disabled || !current() || !camera.ready() || performance.now() - lastFrameAt > 1200) return;
       encoding = capture.disabled = true;
       camera.glare.clear();
+      camera.cues?.clearPrinting();
       try {
         const crop = camera.geometry(view, performance.now(), footer);
         const stillCrop = footer ? crop : colLiveShutterCrop(view.outlineCanvas ||= document.createElement("canvas"),
@@ -1072,11 +1073,12 @@ function colScanInlineRetry({ctx, footer, source, name, evidence, tiltField, cur
           say("Hold the text in the guide, then tap " + prompt.capture + ".");
           return;
         }
-        if (fresh) colScanObserveRetryHint(view, camera.video, crop, outline, now, camera.glare);
+        if (fresh) colScanObserveRetryHint(view, camera.video, crop, outline, now, camera.glare, camera.cues);
         say(camera.glare.words || view.cameraHint?.shown || "Frame this card " + (crop.sideways ? "with its top to the left" : "upright") +
           ". Tap " + captureText + " when its text is sharp.");
       } catch (_) {
         camera.glare.clear();
+        camera.cues?.clearPrinting();
         if (previousCard && camera.detector.latched) { capture.disabled = true; return; }
         say("Hold this card in the guide and tap " + captureText + ".");
       }

@@ -331,7 +331,8 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 5, issue: '',
             glareRegions: [{field: 'collector', corners: cleanQuad}]}, false).state, 'glare');
           assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 5, issue: '',
-            glareRegions: [{field: 'symbol', corners: cleanQuad}]}, false).state, 'glare');
+            glareRegions: [{field: 'symbol', corners: cleanQuad}]}, false).state, 'clear',
+            'Symbol-only glare must not misattribute amber Glare on set to the bottom-left collector box');
           assert.equal(colScanPrintingVisibility(clippedQuad, {footer: 5, issue: '', glareRegions: []}, false).state, 'clipped');
           assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 2.1, issue: '', glareRegions: []}, false).state, 'low');
           assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 5, issue: 'blur', glareRegions: []}, false).state, 'low');
@@ -401,6 +402,177 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           assert.equal(deckCue.getAttribute('data-state'), 'idle');
           assert(deckZone.hidden && deckCue.hidden);
           deckCtx.sheet.close();
+        """)
+
+    def test_hud_audio_listeners_do_not_leak_and_audio_primes_only_after_resume_runs(self):
+        self.run_js("""
+          const contexts = [];
+          window.AudioContext = class FakeAudio {
+            constructor() {
+              this.state = 'suspended'; this.currentTime = 0; this.destination = {};
+              this.primes = 0; this.blockResume = true;
+              contexts.push(this);
+            }
+            addEventListener() {}
+            resume() {
+              if (!this.blockResume) this.state = 'running';
+              return Promise.resolve();
+            }
+            createBuffer() { return {}; }
+            createBufferSource() { return {connect(){}, start: () => { this.primes++; }}; }
+            close() { this.state = 'closed'; return Promise.resolve(); }
+          };
+          assert.equal(colScanAudioListeners.size, 0);
+          const idle = openScanSheet(draw());
+          assert.equal(colScanAudioListeners.size, 2);
+          idle.sheet.close();
+          assert.equal(colScanAudioListeners.size, 0, 'Closing an unused scan sheet leaves zero audio listeners');
+
+          navigator.mediaDevices.getUserMedia = async () => trackFixture().stream;
+          const ctx = openScanSheet(draw());
+          await start(ctx);
+          assert.equal(colScanAudioListeners.size, 2, 'Active camera subscribes feedback + HUD sound pill');
+          assert.equal(contexts[0].primes, 0, 'Suspended AudioContext must not prime before resume transitions to running');
+          assert.equal(colScanSharedAudioPrimed, false);
+          contexts[0].blockResume = false;
+          await colScanAudioUnlock();
+          assert.equal(contexts[0].state, 'running');
+          assert.equal(contexts[0].primes, 1, 'Primes once after AudioContext actually reaches running');
+          assert.equal(colScanSharedAudioPrimed, true);
+          ctx.live.stop();
+          await start(ctx);
+          assert.equal(colScanAudioListeners.size, 2, 'Restarting camera keeps exactly one HUD listener');
+          ctx.sheet.close();
+          assert.equal(colScanAudioListeners.size, 0, 'Closing sheet tears down all audio listeners');
+
+          // Neutral camera-session preview calls live.stop() + feedback.close() on close (no explicit dispose).
+          const cv = draw(), viewer = state.profile, route = routeToken;
+          const current = () => cv.root.isConnected && state.profile === viewer && routeToken === route;
+          let loadAdd;
+          loadScannerAddView = () => new Promise(resolve => { loadAdd = resolve; });
+          const session = openScanCamera({space: 'home', current});
+          await flush();
+          assert.equal(colScanAudioListeners.size, 2);
+          loadAdd(cv); await flush();
+          assert.equal(colScanAudioListeners.size, 2, 'Disposing neutral preview cleans up its HUD listener');
+          colCloseSheets();
+          assert.equal(colScanAudioListeners.size, 0, 'Closing session leaves zero leaked audio listeners');
+        """)
+
+    def test_review_and_failed_bracket_pulse_survives_90ms_ticks_until_timeout_or_removal(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          let respond;
+          apiWrite = () => new Promise(resolve => { respond = resolve; });
+          await start(ctx);
+          const guide = ctx.live.element.querySelector('.col-scan-live-guide');
+          await frames(card, 4);
+          assert.equal(guide.dataset.state, 'captured');
+          // Keep card latched (do not open modal review by using a name-only failure or paused review).
+          respond({ok: true, space: 'home', unread: true, message: 'No text', proposals: []});
+          await flush();
+          if (ctx.cameraReview) { foot(ctx, 'camera').click(); await flush(); }
+          // Trigger failed pulse while card is latched and verify subsequent 90ms ticks do not clobber it.
+          colScanSetData(guide, 'state', 'captured');
+          ctx.live.cues.pulse('failed');
+          assert.equal(guide.dataset.state, 'failed');
+          await frames(card, 2);
+          assert.equal(guide.dataset.state, 'failed', '90ms ticks must not overwrite active failed bracket pulse');
+          ctx.live.cues.pulse('review');
+          assert.equal(guide.dataset.state, 'review');
+          await frames(card, 2);
+          assert.equal(guide.dataset.state, 'review', '90ms ticks must not overwrite active review bracket pulse');
+          // Removing the card immediately transitions brackets out of the pulse state.
+          await frames(mat, 4);
+          assert.notEqual(guide.dataset.state, 'review');
+          ctx.sheet.close();
+        """)
+
+    def test_printing_cue_updates_during_inline_and_modal_tilt_retry(self):
+        self.run_js("""
+          const cleanQuad = [[.15, .10], [.85, .10], [.85, .90], [.15, .90]];
+          colOutlineFrame = () => cleanQuad;
+          let quality = {score: 12, hash: 1, title: 6, footer: 6, issue: '', glareRegions: []};
+          colLiveTextQuality = () => ({...quality, hash: ++quality.hash});
+          const reading = {ok: true, space: 'home', read: {name: 'Llanowar Elves', name_exact: true, sets: ['FDN'], numbers: []},
+            proposals: [{name: 'Llanowar Elves', set: 'fdn', collector_number: '227', how: 'name', finishes: ['nonfoil']}]};
+          for (const inline of [true, false]) {
+            navigator.mediaDevices.getUserMedia = async () => trackFixture().stream;
+            const ctx = openScanSheet(draw());
+            apiWrite = async () => reading;
+            if (inline) {
+              await start(ctx);
+              await frames(card, 6);
+            } else {
+              drawScanResult(ctx, reading, 'Photo 1', null, 'QUJD');
+              drawScanUnsure(ctx);
+            }
+            const trigger = button(ctx.cameraReview?.panel || ctx.checkList, 'Tilt and rescan');
+            assert(trigger, 'Tilt and rescan trigger missing');
+            trigger.click(); await flush();
+            const host = inline ? ctx.live.element : [...document.querySelectorAll('dialog[open]')].at(-1);
+            if (!inline) { clickText(host, 'Start live camera'); await flush(); }
+            const zone = host.querySelector('.col-scan-printing-zone');
+            const cue = host.querySelector('.col-scan-printing-cue');
+            assert(zone && cue, 'Both printing zone and pill must be mounted in retry flow');
+            quality = {score: 12, hash: 10, title: 6, footer: 6, issue: '',
+              glareRegions: [{field: 'collector', corners: cleanQuad}]};
+            await frames(card, 3);
+            assert(!zone.hidden && !cue.hidden, 'Printing cue must stay visible during retry');
+            assert.equal(zone.getAttribute('data-state'), 'glare');
+            assert.equal(cue.getAttribute('data-state'), 'glare');
+            quality = {score: 12, hash: 20, title: 6, footer: 6, issue: '', glareRegions: []};
+            await frames(card, 3);
+            assert.equal(zone.getAttribute('data-state'), 'clear');
+            assert.equal(cue.getAttribute('data-state'), 'clear');
+            clickText(host, 'Cancel retry'); await flush();
+            assert(zone.hidden && cue.hidden, 'Cancelling retry clears printing cues');
+            ctx.sheet.close();
+          }
+        """)
+
+    def test_source_photo_collapse_before_thumb_ready_restores_fallback_placeholder(self):
+        self.run_js("""
+          let observeCb;
+          globalThis.Blob = class {};
+          globalThis.IntersectionObserver = class {
+            constructor(cb) { observeCb = cb; }
+            observe() {}
+            disconnect() {}
+          };
+          URL.createObjectURL = () => 'blob:full-photo';
+          URL.revokeObjectURL = () => {};
+          const ctx = openScanSheet(draw());
+          const entry = {id: 1, source: 'Live card 1'};
+          colScanHoldPhoto(ctx, entry, 'QUJD', null);
+          const frame = ctx.reviewPhotos.get(entry);
+          const preview = colScanPhotoPreview(ctx, entry);
+          colScanGuardPhotoThumb(preview, frame);
+          const img = preview.querySelector('summary').querySelector('img');
+          const fallback = preview.querySelector('.col-scan-photo-empty');
+          assert(img && fallback && !fallback.hidden && img.classList.contains('col-scan-photo-pending'));
+          // Expand before thumbUrl exists: full photo loads and hides fallback.
+          preview.open = true; preview.fire('toggle');
+          img.complete = true; img.naturalWidth = 100; img.fire('load');
+          assert(fallback.hidden && !img.classList.contains('col-scan-photo-pending'));
+          // Collapse before thumbUrl finishes: src is removed and fallback must reappear (no broken 1x1 gap).
+          preview.open = false; preview.fire('toggle');
+          assert.equal(img.getAttribute('src'), null);
+          assert(!fallback.hidden, 'Collapsing before thumbUrl loads must restore fallback placeholder');
+          assert(img.classList.contains('col-scan-photo-pending'));
+          // Once thumbnail finishes loading, image returns cleanly.
+          frame.thumbUrl = 'blob:thumb-photo';
+          img.setAttribute('src', frame.thumbUrl);
+          img.complete = true; img.naturalWidth = 40; img.fire('load');
+          assert(fallback.hidden && !img.hidden && !img.classList.contains('col-scan-photo-pending'));
+          // A broken thumbnail (error -> complete with naturalWidth 0) must stay hidden on toggle.
+          img.complete = true; img.naturalWidth = 0; img.fire('error');
+          assert(img.hidden && !fallback.hidden);
+          preview.open = true; preview.fire('toggle');
+          assert(img.hidden && !fallback.hidden, 'Toggling open a broken photo keeps fallback visible');
+          preview.open = false; preview.fire('toggle');
+          assert(img.hidden && !fallback.hidden, 'Toggling closed a broken photo keeps broken img hidden');
+          ctx.sheet.close();
         """)
 
 

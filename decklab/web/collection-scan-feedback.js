@@ -520,6 +520,7 @@ const COL_SCAN_CAMERA_HINTS = {
   glare: "Tilt the card slightly to move the reflection off the lettering.",
   dark: "Light the card from the side so the name and bottom line are visible.",
   blur: "Steady the phone. If the text stays blurry, move back a little.",
+  clipped: "Move back slightly so all four card edges stay in view.",
   movement: "Rest the card on a table and steady the phone.",
 };
 
@@ -676,7 +677,8 @@ function colScanCameraChrome(retry, status, previewSlot, shutter, settings, end,
   const cameraView = el("div", {class: "col-scan-camera-view"});
   if (retry) {
     controls.append(shutter, settings, end);
-    cameraView.append(status, previewSlot, controls);
+    if (printingCue) cameraView.append(status, previewSlot, printingCue, controls);
+    else cameraView.append(status, previewSlot, controls);
     return {cameraView};
   }
   for (const button of [end, settings]) {
