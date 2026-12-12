@@ -479,6 +479,18 @@ def _merge_fields(first, second, codes, registry):
                     second = merged
                 else:
                     return None
+            elif key == "set" and first[key].upper() not in codes and second[key].upper() not in codes:
+                short, long = sorted((first[key], second[key]), key=len)
+                if (len(short) == 3 and len(long) == 4 and long[:3] == short
+                        and long[3].lower() in frozenset("axe4*+s5")
+                        and not scan.known_set_code(short, registry)
+                        and not scan.known_set_code(long, registry)
+                        and any(v.upper() in codes for v in scan._set_variants(short)[1:])):
+                    merged = dict(first, **second)
+                    merged[key] = short
+                    second = merged
+                else:
+                    return None
             else:
                 return None
     merged = first | second

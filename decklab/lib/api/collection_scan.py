@@ -189,8 +189,8 @@ def _art_match_message(printing):
             "by its collector details and illustration.")
 
 
-def _illustration_choices(photo):
-    result = scan_visual.identify(photo)
+def _illustration_choices(photo, *, expected_name=None):
+    result = scan_visual.identify(photo, expected_name=expected_name)
     if not result:
         scan_trace.event("artwork-decision", outcome="no-usable-match")
         return None
@@ -329,7 +329,7 @@ def _recognize(photo, ext, footer=None):
             scan_trace.read("ocr-result", lines, answer, outcome="name-resolved")
             return lines, answer
         scan_trace.read("ocr-result", lines, answer, outcome="check-illustration")
-        visual = _illustration_choices(photo)
+        visual = _illustration_choices(photo, expected_name=answer["read"]["name"] if answer["read"]["name_exact"] else None)
     if visual:
         if visual["confidence"] == "strong" and len(visual["names"]) == 1:
             lines, answer = _check_art_title(photo, ext, lines, answer, visual)

@@ -356,7 +356,12 @@ def read_card(path, ocr, cut_lines, review_choices=None):
             lines = cut_lines([*enlarged[0], *original[0]])
             answer = scan.propose(lines)
         else:
-            lines, answer = max((original, enlarged), key=lambda result: _quality(result[1]))
+            footer_only_crop = (not whole["read"]["name"] and not crop["read"]["name"]
+                                and len(crop["read"]["sets"]) == 1
+                                and not crop["read"].get("language_conflict")
+                                and bool(crop["read"]["numbers"] and crop["proposals"]))
+            ordered = (enlarged, original) if footer_only_crop else (original, enlarged)
+            lines, answer = max(ordered, key=lambda result: _quality(result[1]))
         first, second = whole["read"], crop["read"]
         marks = scan.merged_finish_marks(first, second)
         # Transfer a physical mark between crops only on the same literal set
@@ -429,7 +434,7 @@ def read_card(path, ocr, cut_lines, review_choices=None):
     if focused_lines is None:
         return with_title(interpret(ocr(path), "whole"))
     focused = restore_fraction(interpret(focused_lines, "focused"))
-    if _quality(focused[1])[0]:
+    if _quality(focused[1])[0] or (native_engines == ("tesseract",) and focused[1]["read"]["name_exact"]):
         return with_title(focused)
     try:
         whole = interpret(ocr(path), "whole")

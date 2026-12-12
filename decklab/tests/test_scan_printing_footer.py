@@ -518,3 +518,23 @@ class FooterEvidenceTests(unittest.TestCase):
                     positions = [("FDN", 38, 65, 80, 36), ("EN", 142, 65, 58, 36)]
                     with self.subTest(tilt=tilt, mark=mark, blur=blur):
                         self.assertEqual(footer._centered_dot(path, positions, "FDN", "en"), mark == "dot")
+
+    def test_merge_fields_allows_variant_code_with_trailing_separator_glyph(self):
+        with patch.object(scan.cards, "has_set", side_effect=lambda code: code in {"fdn", "sld", "pm12"}):
+            for first, second in (({"set": "fons", "number": "723"}, {"set": "fon", "number": "723"}),
+                                  ({"set": "fon", "number": "723"}, {"set": "fons", "number": "723"})):
+                with self.subTest(first=first, second=second):
+                    self.assertEqual(footer._merge_fields(first, second, {"FDN"}, {}),
+                                     {"set": "fon", "number": "723"})
+            # Absent from candidate codes, non-separator 4th char, or known set codes must not merge.
+            self.assertIsNone(footer._merge_fields({"set": "fons", "number": "723"}, {"set": "fon", "number": "723"},
+                                                   {"M12"}, {}))
+            self.assertIsNone(footer._merge_fields({"set": "fonz", "number": "723"}, {"set": "fon", "number": "723"},
+                                                   {"FDN"}, {}))
+            self.assertIsNone(footer._merge_fields({"set": "slds", "number": "1"}, {"set": "sld", "number": "1"},
+                                                   {"5LD"}, {}))
+            self.assertIsNone(footer._merge_fields({"set": "pm12", "number": "1"}, {"set": "pm1", "number": "1"},
+                                                   {"PM1", "PMI"}, {}))
+        with patch.object(scan.cards, "has_set", side_effect=lambda code: code in {"fdn", "fons"}):
+            self.assertIsNone(footer._merge_fields({"set": "fons", "number": "723"}, {"set": "fon", "number": "723"},
+                                                   {"FDN"}, {}))

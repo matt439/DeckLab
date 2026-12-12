@@ -205,7 +205,7 @@ class _Runtime:
         corners = tuple((float(x) / width, float(y) / height) for x, y in quad)
         return _answer(self.arts, indices, scores, corners)
 
-    def identify(self, photo):
+    def identify(self, photo, *, expected_name=None):
         from PIL import Image
 
         with Image.open(BytesIO(photo), formats=("JPEG", "PNG")) as original:
@@ -220,6 +220,9 @@ class _Runtime:
         center = (width / 2, height / 2)
         initial = self._search_window(scene, center, SCENE_SIZE)
         if initial and initial["confidence"] == "strong":
+            return initial
+        if (expected_name and initial and len(initial["candidates"]) == 1
+                and card_name(initial["candidates"][0]) == expected_name):
             return initial
 
         # Measure the luminance range, ignoring isolated highlights and black
@@ -301,7 +304,7 @@ def available():
     return _runtime() is not None
 
 
-def identify(photo):
+def identify(photo, *, expected_name=None):
     """Return ranked illustration evidence, or None if unavailable or the photo cannot identify a card."""
     if not isinstance(photo, bytes) or not photo or len(photo) > 4 * 1024 * 1024:
         scan_trace.event("artwork-detect", outcome="invalid-image")
@@ -312,7 +315,7 @@ def identify(photo):
         return None
     with _scan_lock:
         try:
-            return runtime.identify(photo)
+            return runtime.identify(photo, expected_name=expected_name)
         except Exception as error:  # noqa: BLE001 - a native inference or decode error leaves OCR usable
             scan_trace.event("artwork-detect", outcome="inference-or-decode-failed")
             logging.getLogger(__name__).debug("Visual scan unavailable for this image (%s).", type(error).__name__)

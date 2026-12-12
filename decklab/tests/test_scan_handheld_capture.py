@@ -218,6 +218,181 @@ class AutomaticStartupTests(unittest.TestCase):
           assert(out.every(v => v >= 149 && v <= 150), 'Each 4x4 block averages 200 and 100 cleanly');
         """)
 
+    def test_bilinear_aligned_interior_tolerates_subpixel_corner_shifts(self):
+        self.run_detector("""
+          // Render a sharp 3-pixel-wide striped card at integer and +0.45px shifted positions.
+          // Bilinear interpolation aligns both frames closely (mean <= 6, fraction <= 0.10),
+          // whereas nearest-neighbor rounding snaps across stripe edges (mean > 6).
+          function render(dx, dy) {
+            return Uint8Array.from(mat, (_, i) => {
+              const x = i % 40 - dx, y = Math.floor(i / 40) - dy;
+              if (x < 4 || x > 35 || y < 6 || y > 49) return 205;
+              if (x < 6 || x > 33 || y < 8 || y > 47) return 20;
+              // Smoothly band-limited 1px transition at stripe edges (realistic camera PSF).
+              const phase = ((x - 6) % 6) / 6;
+              const v = phase < .5 ? Math.min(1, phase * 4) : Math.max(0, 1 - (phase - .5) * 4);
+              return Math.round(40 + 170 * v);
+            });
+          }
+          const base = [[4, 6], [35, 6], [35, 49], [4, 49]];
+          const shifted = [[4.45, 6.45], [35.45, 6.45], [35.45, 49.45], [4.45, 49.45]];
+          const a = colLiveAlignedInterior(render(0, 0), base);
+          const b = colLiveAlignedInterior(render(.45, .45), shifted);
+          assert(a && b);
+          const diff = colLiveDifference(a, b);
+          assert(diff.mean <= 6 && diff.fraction <= .10,
+            `Expected bilinear subpixel diff <= 6 / .10, got mean=${diff.mean.toFixed(2)} frac=${diff.fraction.toFixed(3)}`);
+        """)
+
+    def test_settle_promotes_prev_steady_after_noisy_anchor_and_rejects_drift_or_alternation(self):
+        self.run_detector("""
+          const quad = [[5, 7], [34, 7], [34, 48], [5, 48]];
+          function makeCard(levelShift, invert = false) {
+            return Uint8Array.from(mat, (_, i) => {
+              const x = i % 40, y = Math.floor(i / 40);
+              if (x < 5 || x > 34 || y < 7 || y > 48) return 205;
+              if (x < 7 || x > 32 || y < 9 || y > 46) return 22;
+              const hi = ((Math.floor(x / 8) + Math.floor(y / 12)) % 2 === 0) !== invert;
+              const base = hi ? 175 : 55;
+              // Local opposite-sign shift cannot be cancelled by global exposure shift.
+              const delta = (x < 20 ? levelShift : -levelShift);
+              return Math.max(0, Math.min(255, base + delta));
+            });
+          }
+          // Frame 1 (shift 0) -> Frame 2 (shift 12) matches via rawSteady (interior is ~45% of frame,
+          // so frame mean ~5.4 <= 6). Frame 3 (shift 24) fails against F1 (frame mean ~10.8,
+          // coarse mean > 10, aligned interior mean ~24 > 6) but matches F2 -> promotes F2 to anchor.
+          detector.reset(mat, true, true);
+          const f1 = makeCard(0), f2 = makeCard(12), f3 = makeCard(24);
+          assert.equal(detector.settle(f1, now += 90, quad, undefined, quad), 'steady');
+          assert.equal(detector.settle(f2, now += 90, quad, undefined, quad), 'steady');
+          assert.equal(detector.samples, 2);
+          assert.equal(detector.settle(f3, now += 90, quad, undefined, quad), 'steady');
+          assert.equal(detector.samples, 2, 'Frame 3 promotes Frame 2 to anchor instead of resetting to 1');
+          assert.equal(detector.settle(f3, now += 90, quad, undefined, quad), 'capture',
+            'Frame 4 captures immediately on the promoted anchor');
+
+          // Steadily drifting frames never advance past samples=2.
+          detector.reset(mat, true, true);
+          for (let step = 0; step < 12; step++) {
+            const drift = makeCard((step - 5) * 12);
+            const state = detector.settle(drift, now += 90, quad, undefined, quad);
+            assert.notEqual(state, 'capture', 'Steadily drifting card must never capture');
+          }
+
+          // Alternating Card A / Card B matches neither anchor nor prevSteady.
+          detector.reset(mat, true, true);
+          const cardA = makeCard(0, false), cardB = makeCard(0, true);
+          for (let i = 0; i < 12; i++) {
+            const state = detector.settle(i % 2 ? cardB : cardA, now += 90, quad, undefined, quad);
+            assert.notEqual(state, 'capture', 'Alternating cards must never capture');
+          }
+        """)
+
+    def test_latched_card_unlatches_on_verified_surface_return_only_when_patch_absent(self):
+        self.run_detector("""
+          const surface = Uint8Array.from(mat, (_, i) => {
+            const x = i % 40, y = Math.floor(i / 40);
+            return y < 28 ? (x < 20 ? 150 : 185) : (x < 20 ? 115 : 140);
+          });
+          const patternedCard = Uint8Array.from(mat, (_, i) => {
+            const x = i % 40, y = Math.floor(i / 40);
+            if (x < 5 || x > 34 || y < 7 || y > 48) return 205;
+            if (x < 7 || x > 32 || y < 9 || y > 46) return 20;
+            return ((Math.floor(x / 6) + Math.floor(y / 8)) % 2) ? 200 : 45;
+          });
+          detector.reset(mat, true);
+          detector.verifiedSurface = colLiveSurfaceSignature(surface);
+          // Captured scene matches surface correlation so colLiveCardLeft(surface, capturedScene) is false,
+          // while capturedPatch has strong card interior contrast absent from the bare surface.
+          detector.latch(colLiveTiles(surface), colLiveCardPatch(patternedCard));
+          assert(!detector.previousCardMayHaveLeft(surface));
+          assert(colLiveReturnedToSurface(surface, detector.verifiedSurface));
+          assert(!colLivePatchVisible(surface, detector.capturedPatch));
+          assert.equal(detector.advance(surface, now += 90), 'clear');
+          assert.equal(detector.advance(surface, now += 90), 'clear');
+          assert.equal(detector.advance(surface, now += 90), 'clear');
+          assert.equal(detector.advance(surface, now += 90), 'waiting',
+            'Verified surface with absent card patch unlatches in 270ms even if colLiveCardLeft is false');
+
+          // When the captured card patch IS still visible (e.g. shifted off-center), stay latched.
+          const shiftedCard = Uint8Array.from(mat, (_, i) => {
+            const x = i % 40 - 8, y = Math.floor(i / 40);
+            return x >= 0 ? patternedCard[y * 40 + x] : 205;
+          });
+          detector.latch(colLiveTiles(patternedCard), colLiveCardPatch(patternedCard));
+          detector.verifiedSurface = colLiveSurfaceSignature(shiftedCard);
+          assert(colLiveReturnedToSurface(shiftedCard, detector.verifiedSurface));
+          assert(colLivePatchVisible(shiftedCard, detector.capturedPatch));
+          for (let i = 0; i < 12; i++) assert.equal(detector.advance(shiftedCard, now += 90), 'clear');
+          assert(detector.latched, 'Visible captured patch must keep the detector latched');
+        """)
+
+    def test_cleared_scene_allows_strongly_different_correlated_card_but_rejects_stray_table(self):
+        self.run_detector("""
+          // A textured tabletop where top is brighter than bottom.
+          const table = Uint8Array.from(mat, (_, i) => {
+            const y = Math.floor(i / 40);
+            return y < 28 ? 160 : 120;
+          });
+          // A framed card with a 4px dark rim and the same top-bright / bottom-dark layout
+          // (corr > 0.65) but much stronger luminance contrast (mean >= 28, fraction >= 0.5).
+          const correlatedCard = Uint8Array.from(mat, (_, i) => {
+            const x = i % 40, y = Math.floor(i / 40);
+            if (x < 3 || x > 36 || y < 4 || y > 51) return y < 28 ? 220 : 100;
+            if (x < 6 || x > 33 || y < 7 || y > 48) return 15;
+            return y < 28 ? 245 : 25;
+          });
+          const quad = [[3, 4], [36, 4], [36, 51], [3, 51]];
+          const tableTiles = colLiveTiles(table);
+          const cardTiles = colLiveTiles(correlatedCard);
+          assert(!colLiveOtherScene(cardTiles, tableTiles), 'Fixture should fail correlation check alone');
+          const diff = colLiveDifference(cardTiles, tableTiles);
+          assert(diff.mean >= 28 && diff.fraction >= .5,
+            `Fixture should have strong difference, got mean=${diff.mean.toFixed(1)} frac=${diff.fraction.toFixed(2)}`);
+
+          detector.reset(mat, true);
+          detector.clearedScene = tableTiles;
+          assert.equal(detector.advance(correlatedCard, now += 90, quad), 'steady',
+            'Framed card with strong luminance difference enters steady despite correlation');
+
+          // A bare-table frame with minor noise (mean < 20) and a stray outline stays waiting.
+          const stray = table.map((v, i) => Math.max(0, Math.min(255, v + (i % 2 ? 8 : -8))));
+          detector.reset(mat, true);
+          detector.clearedScene = tableTiles;
+          assert.equal(detector.advance(stray, now += 90, quad), 'waiting',
+            'Stray bare-table outline with small difference remains rejected');
+        """)
+
+    def test_learn_surface_sets_verified_surface_for_fast_first_capture_unlatch(self):
+        self.run_detector("""
+          // Reset with an explicit mat keeps verifiedSurface null until removal.
+          detector.reset(mat, true);
+          assert.equal(detector.verifiedSurface, null);
+
+          // Auto-started session learning a textured surface sets both empty and verifiedSurface.
+          const surface = Uint8Array.from(mat, (_, i) => {
+            const x = i % 40, y = Math.floor(i / 40);
+            return y < 20 ? 225 : (x < 20 ? 110 : 195);
+          });
+          detector.reset();
+          assert.equal(present(surface, 3), 0);
+          assert(detector.empty, 'learnSurface should populate empty');
+          assert(detector.verifiedSurface, 'learnSurface should populate verifiedSurface alongside empty');
+          assert.equal(present(card, 12), 1);
+          // Shifted surface (8px = 2 surface-signature tiles) differs from empty (>10% changed)
+          // so it takes the handheld verifiedSurface branch and unlatches in 4 frames (270ms).
+          const shifted = Uint8Array.from(mat, (_, i) => {
+            const x = Math.min(39, (i % 40) + 8), y = Math.floor(i / 40);
+            return surface[y * 40 + x];
+          });
+          assert.equal(detector.advance(shifted, now += 90), 'clear');
+          assert.equal(detector.advance(shifted, now += 90), 'clear');
+          assert.equal(detector.advance(shifted, now += 90), 'clear');
+          assert.equal(detector.advance(shifted, now += 90), 'waiting',
+            'Capture 1 in an auto-started session uses the fast 270ms verifiedSurface unlatch path');
+        """)
+
 
 SCENE = """
   // Scene coordinates are relative to the upright motion guide. The outline

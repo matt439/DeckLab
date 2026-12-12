@@ -107,6 +107,49 @@ class FramedCard(unittest.TestCase):
         self.assertEqual(len(page_sizes), 3)
         self.assertTrue(all(size < 250_000 for size in page_sizes), page_sizes)
 
+    def test_exact_focused_title_skips_whole_card_tesseract_while_keeping_title_guards(self):
+        from decklab.lib import scan_focus
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "card.png"
+            path.write_bytes(b"photo")
+            whole = mock.Mock(return_value=["Llanowar Elves"])
+            with mock.patch.object(scan, "platform_engines", return_value=("tesseract",)), \
+                    mock.patch.dict(scan.ENGINES, {"tesseract": whole}), \
+                    mock.patch.object(scan_focus, "rectified_title", return_value=[]), \
+                    mock.patch.object(scan_focus.scan_partial_title, "matches", return_value=False):
+                with mock.patch.object(scan_tesseract_card, "focused_lines", return_value=["Llanowar Elves"]), \
+                        mock.patch.object(scan_focus.scan_scene_text, "is_flat_label", return_value=False):
+                    _, answer = scan_focus.read_card(path, scan.ocr, list)
+                whole.assert_not_called()
+                self.assertTrue(answer["read"]["name_exact"])
+                self.assertEqual(answer["read"]["name"], "Llanowar Elves")
+
+                # Short name ("Ow") still triggers with_title localization check without calling whole-card OCR.
+                ow_read = {"name": "Ow", "name_exact": True, "name_direct": True, "sets": [], "numbers": [],
+                           "foil": False, "nonfoil": False, "language": ""}
+                ow_answer = {"read": ow_read, "proposals": [{"name": "Ow", "canonical_name": "Ow", "how": "name"}],
+                             "message": ""}
+                with mock.patch.object(scan_tesseract_card, "focused_lines", return_value=["Ow"]), \
+                        mock.patch.object(scan, "propose", return_value=ow_answer), \
+                        mock.patch.object(scan_focus.scan_scene_text, "is_flat_label", return_value=False):
+                    _, answer = scan_focus.read_card(path, scan.ocr, list)
+                whole.assert_not_called()
+                self.assertTrue(answer.get("unlocalized_name"))
+
+                # Flat-label check still fires in with_title without calling whole-card OCR.
+                with mock.patch.object(scan_tesseract_card, "focused_lines", return_value=["Llanowar Elves"]), \
+                        mock.patch.object(scan_focus.scan_scene_text, "is_flat_label", return_value=True):
+                    _, answer = scan_focus.read_card(path, scan.ocr, list)
+                whole.assert_not_called()
+                self.assertTrue(answer.get("unlocalized_name"))
+
+                # When focused OCR does not find an exact name, whole-card Tesseract still runs.
+                with mock.patch.object(scan_tesseract_card, "focused_lines", return_value=["Not A Real Card"]), \
+                        mock.patch.object(scan_focus.scan_scene_text, "is_flat_label", return_value=False):
+                    _, answer = scan_focus.read_card(path, scan.ocr, list)
+                whole.assert_called_once_with(path)
+
 
 def tsv(*words):
     """Tesseract 5's TSV for words (block, par, line, left, top, width, height, conf, text), with the

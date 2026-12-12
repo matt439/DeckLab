@@ -309,17 +309,22 @@ function colLiveDrawCard(context, video, crop, width, height) {
 function colLiveAlignedInterior(frame, corners) {
   const [tl, tr, br, bl] = corners, tiles = new Uint8Array(8 * 10);
   for (let row = 0; row < 10; row++) {
-    const sums = new Uint16Array(8), counts = new Uint8Array(8);
+    const sums = new Float64Array(8), counts = new Uint8Array(8);
     for (let sy = 0; sy < 3; sy++) {
       const v = .08 + .84 * (row + (sy + .5) / 3) / 10;
       const x0 = tl[0] + v*(bl[0]-tl[0]), y0 = tl[1] + v*(bl[1]-tl[1]);
       const dx = tr[0] + v*(br[0]-tr[0]) - x0, dy = tr[1] + v*(br[1]-tr[1]) - y0;
       for (let sample = 0; sample < 24; sample++) {
         const u = .08 + .84 * (sample + .5) / 24;
-        const px = Math.round(x0 + u*dx), py = Math.round(y0 + u*dy);
-        if (px < 0 || px >= COL_LIVE_WIDTH || py < 0 || py >= COL_LIVE_HEIGHT) continue;
+        const fx = x0 + u*dx, fy = y0 + u*dy;
+        if (fx < 0 || fx > COL_LIVE_WIDTH - 1 || fy < 0 || fy > COL_LIVE_HEIGHT - 1) continue;
+        const ix = Math.min(COL_LIVE_WIDTH - 2, Math.floor(fx));
+        const iy = Math.min(COL_LIVE_HEIGHT - 2, Math.floor(fy));
+        const wx = fx - ix, wy = fy - iy, at = iy * COL_LIVE_WIDTH + ix;
+        const top = (1 - wx) * frame[at] + wx * frame[at + 1];
+        const bot = (1 - wx) * frame[at + COL_LIVE_WIDTH] + wx * frame[at + COL_LIVE_WIDTH + 1];
         const col = Math.floor(sample / 3);
-        sums[col] += frame[py * COL_LIVE_WIDTH + px];
+        sums[col] += (1 - wy) * top + wy * bot;
         counts[col]++;
       }
     }
@@ -330,6 +335,59 @@ function colLiveAlignedInterior(frame, corners) {
   }
   const average = tiles.reduce((a, b) => a+b, 0) / tiles.length;
   return tiles.reduce((sum, n) => sum + Math.abs(n-average), 0) >= 10 * tiles.length ? tiles : null;
+}
+
+/** Check whether a settling frame still shows the same card as a reference frame. */
+function colLiveAnchorMatch(ref, refCorners, refGuideCorners, refTiles,
+    frame, corners, guideCorners, tiles, outlineFirst, clearedScene) {
+  const movement = colLiveDifference(frame, ref);
+  if (movement.mean <= 6 && movement.fraction <= .12 && !clearedScene)
+    return {ok: true, outline: false, corners, refCorners, tiles, refTiles};
+  corners ??= colLiveCardCorners(frame, guideCorners, outlineFirst);
+  if (corners && refCorners === undefined)
+    refCorners = colLiveCardCorners(ref, refGuideCorners, outlineFirst);
+  let ok = false;
+  if (corners && refCorners) {
+    // A low-resolution corner can jump between the rim and printed panel.
+    // Three matching corners and one nearby corner still locate the card.
+    const offsets = corners.map(([x, y], i) => Math.hypot(x - refCorners[i][0], y - refCorners[i][1]));
+    ok = Math.max(...offsets) <= 10 && offsets.filter(d => d <= 5).length >= 3;
+  }
+  if (ok) {
+    refTiles ??= colLiveTiles(ref);
+    tiles ??= colLiveTiles(frame);
+    const coarse = colLiveDifference(refTiles, tiles);
+    ok = (coarse.mean <= 8 && coarse.fraction <= .12) ||
+      (coarse.mean <= 10 && coarse.fraction <= .18 && colLiveTileCorrelation(refTiles, tiles) >= .96);
+    if (!ok) {
+      const previous = colLiveAlignedInterior(ref, refCorners);
+      const current = previous && colLiveAlignedInterior(frame, corners);
+      const registered = current && colLiveDifference(previous, current);
+      ok = Boolean(registered && registered.mean <= 6 && registered.fraction <= .10);
+    }
+  }
+  return {ok, outline: ok, corners, refCorners, tiles, refTiles};
+}
+
+function colLiveInGuide(corners) {
+  // A visible card can span the guide from top to bottom (or side to side)
+  // while the wider camera search still sees its physical ends. Keep a
+  // measured side crossing the guide, and reject a rim surrounding it entirely.
+  const inside = (x,y) => x >= 0 && y >= 0 && x < COL_LIVE_WIDTH && y < COL_LIVE_HEIGHT;
+  if (!corners.some(([x, y], i) => {
+    const [nx, ny] = corners[(i + 1) % 4];
+    return inside(x, y) || inside((x + nx) / 2, (y + ny) / 2);
+  })) return false;
+  // Compare the average directions of the horizontal and vertical sides.
+  // A rotation preserves right angles. A strong shear can line up four edges
+  // in a scene while compressing the collector text.
+  const [a, b, c, d] = corners;
+  const wx = b[0] - a[0] + c[0] - d[0], wy = b[1] - a[1] + c[1] - d[1];
+  const hx = d[0] - a[0] + c[0] - b[0], hy = d[1] - a[1] + c[1] - b[1];
+  const doubleWidth = Math.hypot(wx, wy);
+  // Below half the guide width, a four-edge patch in the mat resembles a
+  // distant card and the camera gets little detail for the title or footer.
+  return doubleWidth >= COL_LIVE_WIDTH && Math.abs(wx * hx + wy * hy) <= .30 * doubleWidth * Math.hypot(hx, hy);
 }
 
 function colLiveTileCorrelation(a, b) {
