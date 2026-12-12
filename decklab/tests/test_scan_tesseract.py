@@ -150,6 +150,140 @@ class FramedCard(unittest.TestCase):
                     _, answer = scan_focus.read_card(path, scan.ocr, list)
                 whole.assert_called_once_with(path)
 
+    def test_focused_title_strips_border_glyph_and_short_noise_line_to_skip_whole_ocr(self):
+        from decklab.lib import scan_focus
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "card.png"
+            path.write_bytes(b"photo")
+            whole = mock.Mock(return_value=["Llanowar Elves"])
+            with mock.patch.object(scan, "platform_engines", return_value=("tesseract",)), \
+                    mock.patch.dict(scan.ENGINES, {"tesseract": whole}), \
+                    mock.patch.object(scan_focus, "rectified_title", return_value=[]), \
+                    mock.patch.object(scan_focus.scan_scene_text, "is_flat_label", return_value=False):
+                with mock.patch.object(scan_tesseract_card, "focused_lines",
+                                       return_value=["(Llanowar Elves", "LL IT", "0227", "FDN «EN"]):
+                    _, answer = scan_focus.read_card(path, scan.ocr, list)
+                whole.assert_not_called()
+                self.assertTrue(answer["read"]["name_exact"])
+                self.assertEqual((answer["read"]["sets"], answer["read"]["numbers"], answer["read"]["language"]),
+                                 (["FDN"], ["227"], "en"))
+
+                with mock.patch.object(scan_tesseract_card, "focused_lines",
+                                       return_value=["I a", "Llanowar Elves", "tYLUK"]):
+                    _, answer = scan_focus.read_card(path, scan.ocr, list)
+                whole.assert_not_called()
+                self.assertTrue(answer["read"]["name_exact"])
+                self.assertEqual(answer["read"]["name"], "Llanowar Elves")
+
+                # A long leading line (>3 chars) is not treated as short noise.
+                with mock.patch.object(scan_tesseract_card, "focused_lines",
+                                       return_value=["Unreadable title", "Llanowar Elves"]):
+                    scan_focus.read_card(path, scan.ocr, list)
+                whole.assert_called_once_with(path)
+
+                # A real short card name on line 0 is never dropped, and a leading border glyph never promotes a <=2-char name.
+                real_resolve = cards.resolve
+                short_map = {"Ow": "Ow", "X": "X"}
+                with mock.patch.object(cards, "resolve", side_effect=lambda s: short_map.get(s, real_resolve(s))):
+                    self.assertEqual(scan_focus._clean_focused_lines(["Ow", "Llanowar Elves"]),
+                                     ["Ow", "Llanowar Elves"])
+                    for border_short in (["(X", "R 0227"], ["| X", "R 0227"]):
+                        self.assertEqual(scan_focus._clean_focused_lines(border_short), border_short)
+
+    def test_linux_tries_fast_rectified_title_before_whole_tesseract_on_high_similarity_or_number(self):
+        from decklab.lib import scan_focus
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "card.png"
+            path.write_bytes(b"photo")
+            for focused_lines, expected_sets, expected_nums in (
+                    (["Llanowar Elvcs"], [], []),
+                    (["{Garbled Title", "R 0227", "FDN EN"], ["FDN"], ["227"]),
+            ):
+                whole = mock.Mock(side_effect=AssertionError("whole Tesseract should be skipped"))
+                with self.subTest(focused=focused_lines), \
+                        mock.patch.object(scan, "platform_engines", return_value=("tesseract",)), \
+                        mock.patch.dict(scan.ENGINES, {"tesseract": whole}), \
+                        mock.patch.object(scan_tesseract_card, "focused_lines", return_value=focused_lines), \
+                        mock.patch.object(scan_focus.scan_scene_text, "is_flat_label", return_value=False), \
+                        mock.patch.object(scan_focus, "rectified_title", return_value=["Llanowar Elves"]) as rect:
+                    _, answer = scan_focus.read_card(path, scan.ocr, list)
+                rect.assert_called_once()
+                self.assertTrue(answer["read"]["name_exact"])
+                self.assertEqual(answer["read"]["name"], "Llanowar Elves")
+                self.assertEqual((answer["read"]["sets"], answer["read"]["numbers"]), (expected_sets, expected_nums))
+
+            # Conflicting literal footer still triggers name_conflict.
+            with mock.patch.object(scan, "platform_engines", return_value=("tesseract",)), \
+                    mock.patch.object(scan_tesseract_card, "focused_lines",
+                                      return_value=["{Garbled", "R 0648", "CMM EN"]), \
+                    mock.patch.object(scan_focus.scan_scene_text, "is_flat_label", return_value=False), \
+                    mock.patch.object(scan_focus, "rectified_title", return_value=["Llanowar Elves"]):
+                _, conflict = scan_focus.read_card(path, scan.ocr, list)
+            self.assertTrue(conflict.get("name_conflict"))
+
+            # Failed early rectified_title falls back to whole OCR and caches the result so it runs only once.
+            whole = mock.Mock(return_value=["Llanowar Elvcs"])
+            with mock.patch.object(scan, "platform_engines", return_value=("tesseract",)), \
+                    mock.patch.dict(scan.ENGINES, {"tesseract": whole}), \
+                    mock.patch.object(scan_tesseract_card, "focused_lines", return_value=["Llanowar Elvcs"]), \
+                    mock.patch.object(scan_focus.scan_scene_text, "is_flat_label", return_value=False), \
+                    mock.patch.object(scan_focus, "rectified_title", return_value=["Llanowar Elvcs"]) as rect:
+                scan_focus.read_card(path, scan.ocr, list)
+            whole.assert_called_once_with(path)
+            rect.assert_called_once()
+
+    def test_wide_page_is_autocontrasted_and_inverted_on_dark_border_without_leaking_handles(self):
+        try:
+            from PIL import Image, ImageDraw, ImageOps, ImageStat
+        except ImportError:
+            self.skipTest("Pillow unavailable")
+        medians = {}
+
+        def run(cmd, **_kwargs):
+            with Image.open(cmd[1]) as page_file:
+                for page in range(page_file.n_frames):
+                    page_file.seek(page)
+                    medians[page] = ImageStat.Stat(page_file.convert("L")).median[0]
+            return tsv((1, 1, 1, 80, 90, 120, 42, 92, "Llanowar"))
+
+        with tempfile.TemporaryDirectory() as directory:
+            # Dark-bordered card with printed corners: footer (page 1) and wide (page 2) both invert to light.
+            dark_path = Path(directory) / "dark.png"
+            image = Image.new("RGB", (500, 700), (195, 190, 180))
+            draw = ImageDraw.Draw(image)
+            draw.rectangle((100, 90, 380, 480), fill=(25, 25, 25))
+            draw.rectangle((112, 102, 368, 430), fill=(203, 213, 198))
+            image.save(dark_path)
+            closed_inputs = []
+            real_autocontrast = ImageOps.autocontrast
+
+            def spy_autocontrast(im, *args, **kwargs):
+                out = real_autocontrast(im, *args, **kwargs)
+                closed_inputs.append(im)
+                return out
+
+            with mock.patch.object(scan, "_tesseract", return_value="tesseract"), \
+                    mock.patch.object(scan, "_run", side_effect=run), \
+                    mock.patch.object(ImageOps, "autocontrast", side_effect=spy_autocontrast):
+                scan_tesseract_card.focused_lines(dark_path, lambda im: (0, 0, *im.size))
+            self.assertEqual(len(closed_inputs), 2)
+            for src in closed_inputs:
+                with self.assertRaises(ValueError):
+                    src.getpixel((0, 0))
+            self.assertGreater(medians[1], 132)
+            self.assertGreater(medians[2], 132)
+
+            # White-bordered card: wide page stays light (not inverted to dark).
+            medians.clear()
+            light_path = Path(directory) / "light.png"
+            Image.new("RGB", (450, 625), (235, 235, 235)).save(light_path)
+            with mock.patch.object(scan, "_tesseract", return_value="tesseract"), \
+                    mock.patch.object(scan, "_run", side_effect=run):
+                scan_tesseract_card.focused_lines(light_path, lambda im: (0, 0, *im.size))
+            self.assertGreater(medians[2], 132)
+
 
 def tsv(*words):
     """Tesseract 5's TSV for words (block, par, line, left, top, width, height, conf, text), with the

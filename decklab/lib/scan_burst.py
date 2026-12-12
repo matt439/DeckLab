@@ -213,6 +213,143 @@ def _rival_footer(winner, other):
                for rival in scan_printing_review.paper_for(name))
 
 
+def _strong_art_name(answer):
+    for key in ("visual", "collector_visual"):
+        visual = answer.get(key) or {}
+        if visual.get("confidence") == "strong" and len(visual.get("names") or ()) == 1:
+            return visual["names"][0]
+    return None
+
+
+def _confirmed_name(answer, name):
+    read = answer["read"]
+    if answer.get("name_conflict"):
+        return False
+    if read["name_exact"] and read["name"] == name:
+        return True
+    return _strong_art_name(answer) == name and read["name"] in (None, name)
+
+
+def _art_overrides_name_conflict(conflict_frame, clean_frame):
+    """Let a clean [art and number] frame resolve when the other frame's name_conflict is uncorroborated."""
+    c_lines, conflict = conflict_frame
+    clean = clean_frame[1]
+    c_clean_read = clean["read"]
+    if (conflict.get("visual") or any(clean.get(k) for k in ("name_conflict", "collector_conflict", "frame_conflict"))
+            or c_clean_read.get("language_conflict") or c_clean_read.get("foil_conflict")):
+        return False
+    art_props = [p for p in clean["proposals"] if p["how"] == "art and number"]
+    if not art_props or len(c_clean_read["sets"]) != 1 or len(c_clean_read["numbers"]) != 1:
+        return False
+    art_names = {p["canonical_name"] for p in art_props if p.get("canonical_name")}
+    if len(art_names) != 1:
+        return False
+    target_name, = art_names
+    collector_visual = conflict.get("collector_visual")
+    if collector_visual and collector_visual.get("names") != [target_name]:
+        return False
+    art_editions = {(p["set"], p["collector_number"]) for p in art_props}
+    if not any((p["set"], p["collector_number"]) in art_editions and p.get("canonical_name") == target_name
+               for p in conflict["proposals"]):
+        return False
+    raw = scan.read_lines(c_lines)
+    clean_set, clean_num = c_clean_read["sets"][0].lower(), c_clean_read["numbers"][0]
+    raw_sets = {s.lower() for s in raw["sets"]}
+    raw_nums = set(raw["numbers"])
+    if ((raw_sets and raw_sets != {clean_set}) or (raw_nums and raw_nums != {clean_num})
+            or raw.get("language_conflict") or raw.get("foil_conflict")
+            or (raw["language"] and c_clean_read["language"] and raw["language"] != c_clean_read["language"])
+            or (raw["foil"] and c_clean_read.get("nonfoil")) or (raw.get("nonfoil") and c_clean_read["foil"])):
+        return False
+    rival_names = {p["canonical_name"] for p in conflict["proposals"]
+                   if p.get("canonical_name") and p["canonical_name"] != target_name}
+    same_footer = raw_sets == {clean_set} and raw_nums == {clean_num}
+    return same_footer or (bool(rival_names) and all(len(n) <= 2 for n in rival_names))
+
+
+def _agreed_panel_frame(primary, alternate):
+    """Resolve when both frames agree on card + artwork and their collector panels share the same edition."""
+    for winner_frame, other_frame in ((primary, alternate), (alternate, primary)):
+        winner, other = winner_frame[1], other_frame[1]
+        w_read, o_read = winner["read"], other["read"]
+        if (winner.get("collector_conflict") or w_read.get("foil_conflict") or w_read.get("language_conflict")
+                or o_read.get("foil_conflict") or o_read.get("language_conflict")):
+            continue
+        editions = _editions(winner)
+        if len(editions) != 1 or len(w_read["sets"]) != 1 or len(w_read["numbers"]) != 1:
+            continue
+        key = (code, number) = next(iter(editions))
+        if w_read["numbers"] != [number]:
+            continue
+        names = _names(winner)
+        if len(names) != 1 or names != _names(other):
+            continue
+        name, = names
+        if w_read["name"] not in (None, name) or o_read["name"] not in (None, name):
+            continue
+        if not (_confirmed_name(winner, name) and _confirmed_name(other, name)):
+            continue
+        if _strong_art_name(winner) != name and _strong_art_name(other) != name:
+            continue
+        if w_read["language"] and o_read["language"] and w_read["language"] != o_read["language"]:
+            continue
+        if (w_read["foil"] and o_read.get("nonfoil")) or (w_read.get("nonfoil") and o_read["foil"]):
+            continue
+        o_sets = [s.lower() for s in o_read["sets"]]
+        w_set = w_read["sets"][0].lower()
+        if not o_sets or number not in o_read["numbers"]:
+            continue
+        if code not in o_sets and not (w_set == code and other.get("collector_conflict")):
+            continue
+        registry = scan_set_model.catalogue()
+        if w_set != code and (scan.known_set_code(w_set, registry) or not scan._single_char_ocr_noise(code, w_set)
+                              or w_read["foil"] != o_read["foil"]):
+            continue
+        if any(s != code and (scan.known_set_code(s, registry) or not scan._single_char_ocr_noise(code, s))
+               for s in o_sets):
+            continue
+        paper = scan_printing_review.paper_for(name)
+        if not paper or scan_printing_review.may_share_marks(key, paper, registry):
+            continue
+        scope = {"set": code, "number": number} if w_set == code and code in o_sets else {"number": number}
+        matches = {k for k in paper if scan_printing_review._matches_footer(k, scope, registry)}
+        if matches != {key}:
+            continue
+        if any(n != number and any(scan_printing_review._matches_footer(k, {"set": code, "number": n}, registry)
+                                   for k in paper)
+               for n in o_read["numbers"]):
+            continue
+        return winner_frame, code.upper()
+    return None
+
+
+def _nonexistent_blurry_footer(exact, weak):
+    """Ignore a non-existent (set, number) read on a blurry non-exact frame against a valid exact match."""
+    e_read, w_read = exact["read"], weak["read"]
+    if (not e_read["name_exact"] or exact.get("collector_conflict") or len(_editions(exact)) != 1
+            or len(e_read["sets"]) != 1 or len(e_read["numbers"]) != 1):
+        return False
+    if (w_read["name_exact"] or _editions(weak) or not (w_read["sets"] or w_read["numbers"])
+            or w_read.get("foil_conflict") or w_read.get("language_conflict")):
+        return False
+    name = e_read["name"]
+    if not name or _names(weak) != {name} or w_read["name"] not in (None, name):
+        return False
+    if w_read["language"] and e_read["language"] and w_read["language"] != e_read["language"]:
+        return False
+    if (w_read["foil"] and e_read.get("nonfoil")) or (w_read.get("nonfoil") and e_read["foil"]):
+        return False
+    registry = scan_set_model.catalogue()
+    paper = scan_printing_review.paper_for(name)
+    if any(scan.known_set_code(s.lower(), registry)
+           or any(scan_printing_review._matches_footer(k, {"set": s.lower()}, registry) for k in paper)
+           for s in w_read["sets"]):
+        return False
+    if any(scan_printing_review._matches_footer(k, {"number": n}, registry) for n in w_read["numbers"] for k in paper):
+        return False
+    return not any(scan._paper(cards.printing(s.lower(), n)) for s in w_read["sets"] for n in w_read["numbers"])
+
+
 def _disputed(answer, other):
     # Include both leading possibilities even for heavily reprinted cards.
     # Neither disputed footer can settle the edition automatically.
@@ -224,18 +361,19 @@ def _disputed(answer, other):
     review = scan.propose([])
     review.update(proposals=list(choices.values()), frame_conflict=True,
                   message="The two camera frames disagree. Check the pictured card before counting this copy.")
-    name = answer["read"]["name"]
     observations = (answer, other)
-    exact_titles = all(a["read"]["name_exact"] for a in observations)
+    shared = _names(answer) & _names(other)
+    name = answer["read"]["name"] or other["read"]["name"] or (next(iter(shared)) if len(shared) == 1 else None)
+    confirmed_names = bool(name) and all(_confirmed_name(a, name) and _names(a) == {name} for a in observations)
     # Even with noisy letters, both titles can independently resolve to the same
     # name using their collector number. Conflicting set text still needs review.
     same_numbered_card = (
-        len(_editions(answer)) == 1 and _editions(answer) == _editions(other)
+        bool(name) and len(_editions(answer)) == 1 and _editions(answer) == _editions(other)
         and len(answer["read"]["numbers"]) == 1 and answer["read"]["numbers"] == other["read"]["numbers"]
-        and all(any(p["how"] == "name and number" and p["canonical_name"] == name
-                    for p in a["proposals"]) for a in observations))
-    if name and (exact_titles or same_numbered_card) and all(
-            a["read"]["name"] == name and _names(a) == {name} for a in observations):
+        and all(a["read"]["name"] == name and _names(a) == {name}
+                and any(p["how"] == "name and number" and p["canonical_name"] == name for p in a["proposals"])
+                for a in observations))
+    if name and (confirmed_names or same_numbered_card):
         review["agreed_name"] = name
         review["message"] = f"Both frames read {name}. Check the printing and finish on this copy."
     names = list(dict.fromkeys(name for observation in (answer, other)
@@ -302,27 +440,36 @@ def choose(primary, alternate):
     """Keep the chosen frame's OCR and geometry together. Conflicting frames require a human choice."""
     if any(answer.get("name_conflict") for _, answer in (primary, alternate)):
         frame, other = (primary, alternate) if primary[1].get("name_conflict") else (alternate, primary)
+        if not other[1].get("name_conflict") and _art_overrides_name_conflict(frame, other):
+            selected = "primary" if other is primary else "alternate"
+            scan_trace.event("burst", outcome="art-overrides-name-conflict", selected_frame=selected)
+            return other[0], dict(other[1], selected_frame=selected)
         selected = "primary" if frame is primary else "alternate"
         review = _disputed(frame[1], other[1])
         scan_trace.event("burst", outcome="text-art-conflict", selected_frame=selected)
         return frame[0], dict(review, selected_frame=selected, message=frame[1]["message"])
     literal = _literal_frame(primary, alternate)
-    better = literal or max((primary, alternate), key=_quality)
-    outcome = "literal-footer" if literal else "stronger-read"
+    agreed = None if literal else _agreed_panel_frame(primary, alternate)
+    better = literal or (agreed[0] if agreed else max((primary, alternate), key=_quality))
+    outcome = "literal-footer" if literal else "panel-agreement" if agreed else "stronger-read"
     lines, answer = better
+    if agreed and answer["read"]["sets"] != [agreed[1]]:
+        answer = dict(answer, read=dict(answer["read"], sets=[agreed[1]]))
     other_frame = alternate if better is primary else primary
     other = other_frame[1]
     reads = answer["read"], other["read"]
     names = _names(answer)
-    compatible = (len(names) == 1 and names == _names(other)
+    resolved = literal is not None or agreed is not None
+    blurry_noise = not resolved and _nonexistent_blurry_footer(answer, other)
+    compatible = (not blurry_noise and len(names) == 1 and names == _names(other)
                   and not any(a.get("collector_conflict") for a in (answer, other))
                   and all((not r["name"] or r["name"] in names) and len(r["sets"]) <= 1 and len(r["numbers"]) <= 1
                           for r in reads))
-    if literal is None and (_conflict(answer, other) or _rival_footer(answer, other_frame)):
+    if not resolved and ((not blurry_noise and _conflict(answer, other)) or _rival_footer(answer, other_frame)):
         answer = _disputed(answer, other)
         compatible = False
         outcome = "frames-conflict"
-    elif literal is None and (combined := _combine_footer(answer, other)):
+    elif not resolved and not blurry_noise and (combined := _combine_footer(answer, other)):
         answer = combined
         compatible = True
         outcome = "complementary-footer"

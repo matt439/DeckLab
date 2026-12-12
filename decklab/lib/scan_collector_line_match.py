@@ -15,7 +15,7 @@ _FRACTION_PREFIX = re.compile(rf"(?:{scan._FRACTION_ROW.pattern})(?=\s+[A-Z0-9])
 _NUMBER = re.compile(rf"^(?:[{scan.RARITIES}]\s*(\d{{3,4}}[a-z]?)|(\d{{1,4}}[a-z]?)\s+[{scan.RARITIES}]|(\d{{3,4}}))$", re.I)
 
 
-_SEPARATOR_GLYPHS = frozenset("AXE4*+")
+_SEPARATOR_GLYPHS = frozenset("AXE4*+S5")
 
 
 def _standalone_merged_prefix(line, start):

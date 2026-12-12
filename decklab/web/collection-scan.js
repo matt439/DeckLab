@@ -174,7 +174,7 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
       window.removeEventListener("pagehide", forgetPhoto);
       colScanClearPhoto(ctx);
       ctx.retryCaptureSheet?.close();
-      ctx.live?.debug?.discard(); ctx.captureRead?.controller.abort(); ctx.live?.stop(); ctx.grid?.stop(); ctx.feedback?.close();
+      ctx.live?.debug?.discard(); ctx.captureRead?.controller.abort(); ctx.live?.stop(); ctx.live?.dispose?.(); ctx.grid?.stop(); ctx.feedback?.close();
       ctx.feedbackSize?.disconnect();
       ctx.afterClose?.();
     } });

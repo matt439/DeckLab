@@ -393,6 +393,96 @@ class AutomaticStartupTests(unittest.TestCase):
             'Capture 1 in an auto-started session uses the fast 270ms verifiedSurface unlatch path');
         """)
 
+    def test_flat_background_rectangle_is_rejected_while_cards_pass(self):
+        self.run_detector("""
+          // Dark grey bag/cushion rectangle against a bright room floor (span > 100 -> gain = 1,
+          // strong rectangular rim, near-flat interior with intDetail ~ 1.5 and intMad ~ 3).
+          const bag = Uint8Array.from(mat, (_, i) => {
+            const x = i % 40, y = Math.floor(i / 40);
+            if (x < 6 || x > 33 || y < 8 || y > 47) return y < 28 ? 210 : 185;
+            return 72 + ((x * 3 + y * 5) % 4);
+          });
+          const bagQuad = [[6, 8], [33, 8], [33, 47], [6, 47]];
+          assert(colOutlineCorners(bag, COL_LIVE_WIDTH, COL_LIVE_HEIGHT), 'Geometric rim exists on bag');
+          assert.equal(colLiveCardCorners(bag, bagQuad, true), null, 'Flat bag interior is rejected');
+          assert.equal(colLiveCardCorners(bag, null, true), null, 'Fallback outline also rejects flat bag');
+          detector.reset(mat, true);
+          for (let i = 0; i < 12; i++) assert.equal(detector.advance(bag, now += 90, bagQuad), 'waiting');
+          // A legitimate printed card still passes.
+          assert(colLiveCardCorners(card, null, true));
+        """)
+
+    def test_clear_phase_unlatches_despite_room_clutter_after_sharp_detail_drop(self):
+        self.run_detector("""
+          // Room floor with static clutter in 3 blocks (triggers colLiveMayBeOccupied) plus a flat bag,
+          // but low whole-frame detail (~7, well below 50% of captured card detail ~29).
+          const room = Uint8Array.from(mat, (_, i) => {
+            const x = i % 40, y = Math.floor(i / 40);
+            if (x < 16 && y < 24) return 185; // 6 plain 8x8 blocks
+            if (x >= 24 && y >= 32) return ((x + y) % 2) ? 140 : 112; // 3 small cluttered blocks
+            return 165;
+          });
+          assert(colLiveMayBeOccupied(room), 'Fixture reproduces background colLiveMayBeOccupied');
+          assert(colLiveDetail(room) < 12 && colLiveDetail(room) <= .5 * colLiveDetail(card));
+          detector.reset(mat, true);
+          assert.equal(present(card, 12), 1);
+          // First removal onto unfamiliar room floor unlatches in ~900ms (11 frames) instead of stalling forever.
+          for (let i = 0; i < 11; i++) detector.advance(room, now += 90);
+          assert(!detector.latched, 'Sharp detail drop prevents static clutter from wiping surfaceSince');
+          // Second capture unlatches in 270ms (4 frames) on return to the now-verified room floor.
+          assert.equal(present(card, 12), 1);
+          for (let i = 0; i < 3; i++) assert.equal(detector.advance(room, now += 90), 'clear');
+          assert.equal(detector.advance(room, now += 90), 'waiting');
+        """)
+
+    def test_low_texture_gradient_lit_surface_unlatches_fast_on_return(self):
+        self.run_detector("""
+          // Smooth gradient desk: range 35 (> 20 -> not plain), stddev ~ 10 (< 12 -> variance < 144).
+          const desk = Uint8Array.from(mat, (_, i) => Math.round(100 + (i % 40) * .9));
+          assert(!colLivePlainFrame(desk));
+          detector.reset(mat, true);
+          assert.equal(present(card, 12), 1);
+          for (let i = 0; i < 11; i++) detector.advance(desk, now += 90);
+          assert(!detector.latched);
+          assert(colLiveReturnedToSurface(desk, detector.verifiedSurface),
+            'Smooth gradient-lit surface matches its verified signature');
+          const brightOther = Uint8Array.from(mat, (_, i) => Math.round(220 - (i % 40) * .9));
+          assert(!colLiveReturnedToSurface(brightOther, detector.verifiedSurface),
+            'Different smooth brightness must not match verifiedSurface');
+          assert.equal(present(card, 12), 1);
+          for (let i = 0; i < 3; i++) assert.equal(detector.advance(desk, now += 90), 'clear');
+          assert.equal(detector.advance(desk, now += 90), 'waiting',
+            'Returning to the known gradient-lit surface unlatches in 270ms instead of 900ms');
+        """)
+
+    def test_anchor_match_tolerates_two_corner_edge_snap_and_partial_bottom_edge(self):
+        self.run_detector("""
+          // Top edge snaps 5.5px on both top corners while the card pixels stay steady.
+          const refCorners = [[5, 7], [34, 7], [34, 48], [5, 48]];
+          const snappedCorners = [[5, 12.5], [34, 12.5], [34, 48], [5, 48]];
+          const match = colLiveAnchorMatch(card, refCorners, refCorners, undefined,
+            card, snappedCorners, snappedCorners, undefined, true, true);
+          assert(match.ok, 'A 5.5px two-corner edge snap on a stationary card must not restart stabilization');
+
+          // Card whose bottom edge sits 4px past the 56px guide height still aligns its in-frame interior.
+          const lowCard = Uint8Array.from(mat, (_, i) => {
+            const x = i % 40, y = Math.floor(i / 40);
+            if (x < 5 || x > 34 || y < 14) return 205;
+            if (x < 7 || x > 32 || y < 16) return 22;
+            return ((Math.floor(x / 5) + Math.floor(y / 7)) % 2) ? 185 : 50;
+          });
+          const lowCorners = [[5, 14], [34, 14], [34, 60], [5, 60]];
+          const shiftedLow = [[6, 14], [35, 14], [35, 60], [6, 60]];
+          const lowShiftedFrame = Uint8Array.from(mat, (_, i) => {
+            const x = i % 40 - 1, y = Math.floor(i / 40);
+            return x >= 0 ? lowCard[y * 40 + x] : 205;
+          });
+          assert(colLiveAlignedInterior(lowCard, lowCorners), 'Partial-edge card retains >= 56 valid interior tiles');
+          const lowMatch = colLiveAnchorMatch(lowCard, lowCorners, lowCorners, undefined,
+            lowShiftedFrame, shiftedLow, shiftedLow, undefined, true, true);
+          assert(lowMatch.ok, 'Partially out-of-guide card still matches via aligned interior');
+        """)
+
 
 SCENE = """
   // Scene coordinates are relative to the upright motion guide. The outline

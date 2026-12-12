@@ -1,4 +1,5 @@
 """Read an upright Magic card's title and two collector-number layouts in one Tesseract run."""
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -28,9 +29,21 @@ def _warp_region(grey, corners, box, width):
         return warped.resize((width, round(h * width / w)), Image.Resampling.LANCZOS)
 
 
+def _prepare_band(part, *, contrast=False):
+    from PIL import ImageOps, ImageStat
+
+    if contrast:
+        with closing(part):
+            part = ImageOps.autocontrast(part, cutoff=1)
+    if ImageStat.Stat(part).median[0] < 132:
+        with closing(ImageOps.invert(part)) as light:
+            part.paste(light)
+    return part
+
+
 def _write_pages(path, output, card_bounds):
     try:
-        from PIL import Image, ImageOps, ImageStat
+        from PIL import Image, ImageOps
     except ImportError:
         return False
     try:
@@ -39,6 +52,7 @@ def _write_pages(path, output, card_bounds):
                 return False
             corners = scan_frame.printed_corners(image, allow_clipped=True)
             title = footer = wide = None
+            warped = False
             if corners:
                 with image.convert("L") as grey:
                     title = _warp_region(grey, corners, (52, 58, 768, 150), 640)
@@ -50,7 +64,7 @@ def _write_pages(path, output, card_bounds):
                             part.close()
                     title = footer = wide = None
                 else:
-                    footer = ImageOps.autocontrast(footer, cutoff=1)
+                    warped = True
             if title is None:
                 box = card_bounds(image)
                 left, top, right, bottom = box
@@ -65,10 +79,14 @@ def _write_pages(path, output, card_bounds):
                 title = _region(image, frame, (.052, .038, .82, .114), 640)
                 footer = _region(image, frame, (.035, .920, .46, .988), 680)
                 wide = _region(image, box, (0, .91, 1, 1), 1040)
-            with title, footer, wide:
-                if ImageStat.Stat(footer).median[0] < 132:
-                    with ImageOps.invert(footer) as light:
-                        footer.paste(light)
+            try:
+                footer = _prepare_band(footer, contrast=warped)
+                wide = _prepare_band(wide, contrast=warped)
+            except Exception:
+                for part in (title, footer, wide):
+                    part.close()
+                raise
+            with closing(title), closing(footer), closing(wide):
                 # With separate pages, Tesseract's block mode never joins the
                 # artist or copyright line to the title. White margins preserve
                 # letters touching the edge of a crop.

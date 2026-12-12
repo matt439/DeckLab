@@ -221,6 +221,41 @@ function colOutlineCorners(luma, width, height) {
   return null;
 }
 
+/** Reject flat rectangular background objects (bags, cushions, boxes) whose
+ * interior has neither printed edge detail nor tonal variation. */
+function colOutlineHasInterior(frame, width, height, corners) {
+  const [tl, tr, br, bl] = corners;
+  const quadW = (Math.hypot(tr[0] - tl[0], tr[1] - tl[1]) + Math.hypot(br[0] - bl[0], br[1] - bl[1])) / 2;
+  const quadH = (Math.hypot(bl[0] - tl[0], bl[1] - tl[1]) + Math.hypot(br[0] - tr[0], br[1] - tr[1])) / 2;
+  const cols = Math.max(8, Math.min(32, Math.round(.76 * quadW)));
+  const rows = Math.max(10, Math.min(44, Math.round(.76 * quadH)));
+  const grid = new Float64Array(cols * rows);
+  let sum = 0;
+  for (let r = 0; r < rows; r++) {
+    const v = .12 + .76 * (r + .5) / rows;
+    const x0 = tl[0] + v * (bl[0] - tl[0]), y0 = tl[1] + v * (bl[1] - tl[1]);
+    const dx = tr[0] + v * (br[0] - tr[0]) - x0, dy = tr[1] + v * (br[1] - tr[1]) - y0;
+    for (let c = 0; c < cols; c++) {
+      const u = .12 + .76 * (c + .5) / cols;
+      const x = Math.max(0, Math.min(width - 1, Math.round(x0 + u * dx)));
+      const y = Math.max(0, Math.min(height - 1, Math.round(y0 + u * dy)));
+      const val = frame[y * width + x];
+      grid[r * cols + c] = val;
+      sum += val;
+    }
+  }
+  const mean = sum / grid.length;
+  let edges = 0, mad = 0;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const v = grid[r * cols + c];
+    mad += Math.abs(v - mean);
+    if (r > 0) edges += Math.abs(v - grid[(r - 1) * cols + c]);
+    if (c > 0) edges += Math.abs(v - grid[r * cols + c - 1]);
+  }
+  const gain = colOutlineExposure(frame)?.gain || 1;
+  return gain * edges / ((rows - 1) * cols + rows * (cols - 1)) >= 8 || gain * mad / grid.length >= 18;
+}
+
 /** Preserve broad features of a surface already seen between two captures.
  * The 4x4 averages tolerate refocusing that makes a tabletop grain look printed. */
 function colLiveSurfaceSignature(frame) {
@@ -244,16 +279,21 @@ function colLiveReturnedToSurface(frame, known) {
     const top = Math.max(0, -dy), bottom = Math.min(14, 14 - dy);
     const count = (right - left) * (bottom - top);
     if (count < .7 * known.length) continue;
-    let a = 0, b = 0, aa = 0, bb = 0, ab = 0;
+    let a = 0, b = 0, aa = 0, bb = 0, ab = 0, diff = 0;
     for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
       const v = current[y * 10 + x], w = known[(y + dy) * 10 + x + dx];
       a += v; b += w; aa += v*v; bb += w*w; ab += v*w;
+      diff += Math.abs(v - w);
     }
     const varianceA = aa - a*a/count, varianceB = bb - b*b/count;
     const covariance = ab - a*b/count;
     if (Math.abs(a - b) <= 32 * count && Math.min(varianceA, varianceB) >= 12*12*count &&
         covariance >= .90 * Math.sqrt(varianceA * varianceB) &&
         varianceA + varianceB - 2*covariance <= 24*24*count) return true;
+    // A low-texture gradient-lit surface has too little variance for correlation
+    // yet fails the flat-frame gate. Match it directly when both views stay smooth.
+    if (Math.max(varianceA, varianceB) < 12*12*count && diff <= 10 * count &&
+        Math.abs(a - b) <= 10 * count) return true;
   }
   return false;
 }
@@ -307,7 +347,8 @@ function colLiveDrawCard(context, video, crop, width, height) {
 /** Compare the interior in card coordinates when the rim tracks a moving hand.
  * Keep enough spatial detail to distinguish different cards with the same frame. */
 function colLiveAlignedInterior(frame, corners) {
-  const [tl, tr, br, bl] = corners, tiles = new Uint8Array(8 * 10);
+  const [tl, tr, br, bl] = corners, tiles = new Int16Array(8 * 10).fill(-1);
+  let valid = 0, total = 0;
   for (let row = 0; row < 10; row++) {
     const sums = new Float64Array(8), counts = new Uint8Array(8);
     for (let sy = 0; sy < 3; sy++) {
@@ -329,12 +370,26 @@ function colLiveAlignedInterior(frame, corners) {
       }
     }
     for (let col = 0; col < 8; col++) {
-      if (counts[col] < 5) return null;
-      tiles[row*8+col] = Math.round(sums[col] / counts[col]);
+      if (counts[col] < 5) continue;
+      const value = Math.round(sums[col] / counts[col]);
+      tiles[row*8+col] = value;
+      total += value;
+      valid++;
     }
   }
-  const average = tiles.reduce((a, b) => a+b, 0) / tiles.length;
-  return tiles.reduce((sum, n) => sum + Math.abs(n-average), 0) >= 10 * tiles.length ? tiles : null;
+  if (valid < 56) return null;
+  const average = total / valid;
+  let contrast = 0;
+  for (let i = 0; i < tiles.length; i++) if (tiles[i] >= 0) contrast += Math.abs(tiles[i] - average);
+  return contrast >= 10 * valid ? tiles : null;
+}
+
+function colLiveAlignedDifference(a, b) {
+  const left = [], right = [];
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] >= 0 && b[i] >= 0) { left.push(a[i]); right.push(b[i]); }
+  }
+  return left.length >= 56 ? colLiveDifference(left, right) : null;
 }
 
 /** Check whether a settling frame still shows the same card as a reference frame. */
@@ -348,10 +403,11 @@ function colLiveAnchorMatch(ref, refCorners, refGuideCorners, refTiles,
     refCorners = colLiveCardCorners(ref, refGuideCorners, outlineFirst);
   let ok = false;
   if (corners && refCorners) {
-    // A low-resolution corner can jump between the rim and printed panel.
-    // Three matching corners and one nearby corner still locate the card.
+    // A low-resolution edge can snap between the rim and printed panel (moving
+    // both corners on that side slightly) while the card itself stays steady.
     const offsets = corners.map(([x, y], i) => Math.hypot(x - refCorners[i][0], y - refCorners[i][1]));
-    ok = Math.max(...offsets) <= 10 && offsets.filter(d => d <= 5).length >= 3;
+    const maxOffset = Math.max(...offsets);
+    ok = maxOffset <= 6.5 || (maxOffset <= 10 && offsets.filter(d => d <= 5).length >= 3);
   }
   if (ok) {
     refTiles ??= colLiveTiles(ref);
@@ -362,8 +418,8 @@ function colLiveAnchorMatch(ref, refCorners, refGuideCorners, refTiles,
     if (!ok) {
       const previous = colLiveAlignedInterior(ref, refCorners);
       const current = previous && colLiveAlignedInterior(frame, corners);
-      const registered = current && colLiveDifference(previous, current);
-      ok = Boolean(registered && registered.mean <= 6 && registered.fraction <= .10);
+      const registered = current && colLiveAlignedDifference(previous, current);
+      ok = Boolean(registered && registered.mean <= 7.5 && registered.fraction <= .10);
     }
   }
   return {ok, outline: ok, corners, refCorners, tiles, refTiles};

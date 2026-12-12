@@ -40,7 +40,7 @@ class CollectorLineText(unittest.TestCase):
 
     def test_separator_read_as_letter_recovers_known_footer_without_asserting_nonfoil(self):
         with patch.object(scan.cards, "has_set", return_value=False):
-            for code_line in ("FDNAEN", "FONAEN"):
+            for code_line in ("FDNAEN", "FONAEN", "FDNSEN", "FONSEN", "FDN5EN", "FON5EN"):
                 with self.subTest(code_line=code_line):
                     self.assertEqual(self.parse("C 0227", code_line),
                                      {"set": "fdn", "number": "227", "language": "en"})
@@ -53,8 +53,10 @@ class CollectorLineText(unittest.TestCase):
             self.assertNotIn("UNS", scan.read_lines(["UNSEEN"])["sets"])
             self.assertNotIn("BRO", scan.read_lines(["BROKEN"])["sets"])
             self.assertNotIn("FDN", scan.read_lines(["FONAEN"])["sets"])
+            self.assertNotIn("FDN", scan.read_lines(["FONSEN"])["sets"])
             # A real 4-character set code in the registry is never rewritten to a 3-letter set.
             self.assertEqual(collector.parse(["C 0227", "FONAEN"], PAPER, {"fona": {}})["set"], "fona")
+            self.assertEqual(collector.parse(["C 0227", "FONSEN"], PAPER, {"fons": {}})["set"], "fons")
 
     def test_english_words_and_artist_names_never_trigger_4char_recovery(self):
         with patch.object(scan.cards, "has_set", return_value=False):

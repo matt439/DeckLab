@@ -68,6 +68,7 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
 
   let report = null, started = 0, timer, imageChars = 0, lastSample = -Infinity, sampledSearch = false, sampledCorners = false;
   let session, sending, reviewRevision = 0, sentRevision;
+  const requestTimes = new Map();
   const open = () => Boolean(report && report.duration_ms === undefined);
   const active = () => open() && !report.capture_end_reason;
   const elapsed = () => Math.max(0, Math.round(performance.now() - started));
@@ -93,6 +94,7 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
     sending?.abort();
     sending = undefined;
     session = undefined;
+    requestTimes.clear();
     report = null;
     draw();
     onChange?.("idle");
@@ -113,6 +115,7 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
     imageChars = 0;
     reviewRevision = 0;
     sentRevision = undefined;
+    requestTimes.clear();
     session = canSend() ? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)),
       byte => byte.toString(16).padStart(2, "0")).join("") : undefined;
     report = {format: "decklab-scan-debug", version: 2, events: [], dropped_events: 0,
@@ -146,6 +149,8 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
     const now = performance.now();
     motion("snapshot", {autoStart: true, luma: colScanLuma64(d.empty), anchor: colScanLuma64(d.anchor), latched: d.latched,
       samples: d.samples, stableAge: d.anchor ? now - d.stableSince : undefined,
+      prevSteady: d.prevSteady ? {luma: colScanLuma64(d.prevSteady.frame), age: now - d.prevSteady.now,
+        guideCorners: d.prevSteady.guideCorners} : undefined,
       capturedScene: colScanLuma64(d.capturedScene) ?? null, clearedScene: colScanLuma64(d.clearedScene),
       capturedPatch: colScanLuma64(d.capturedPatch), emptyCandidate: colScanLuma64(d.emptyCandidate),
       verifiedSurface: colScanLuma64(d.verifiedSurface),
@@ -207,6 +212,10 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
   function request(source) {
     const capture = captureFor(source);
     if (!capture) return {};
+    if (!capture.outcome && !capture.error && capture.request_ms === undefined) {
+      requestTimes.set(source, performance.now());
+      capture.request_ms = elapsed();
+    }
     return {diagnostics: true, ...(session && canSend()
       ? {recording: {id: session, capture: report.captures.indexOf(capture) + 1}} : {})};
   }
@@ -224,7 +233,13 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
 
   function recognition(source, summary) {
     const capture = captureFor(source);
-    if (capture && !capture.error && !capture.outcome) capture.recognition = colScanBoundTrace(summary);
+    if (!capture || capture.error || capture.outcome) return;
+    const startedAt = requestTimes.get(source);
+    if (startedAt != null) {
+      capture.response_ms = Math.max(0, Math.round(performance.now() - startedAt));
+      requestTimes.delete(source);
+    }
+    capture.recognition = colScanBoundTrace(summary);
   }
 
   function choices(source, proposals) {
@@ -283,6 +298,11 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
   function settle(source, field, details) {
     const capture = captureFor(source);
     if (!capture || capture.outcome || capture.error) return;
+    const startedAt = requestTimes.get(source);
+    if (startedAt != null && capture.response_ms === undefined) {
+      capture.response_ms = Math.max(0, Math.round(performance.now() - startedAt));
+    }
+    requestTimes.delete(source);
     capture[field] = details;
     if (report.capture_end_reason) waitingForResults();
   }

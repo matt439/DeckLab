@@ -178,14 +178,14 @@ def _hull_solidity(shape):
     return shape.histogram()[255] / hull_area if hull_area else 0.0
 
 
-def _is_compact_dot(shape):
+def _dot_metrics(shape):
     w, h = shape.size
     if min(w, h) < 8 or not (.58 <= w / h <= 1.60):
-        return False
+        return None
     pts = [(x + .5, y + .5) for y in range(h) for x in range(w) if shape.getpixel((x, y))]
     n = len(pts)
     if n < 45:
-        return False
+        return None
     mx = sum(x for x, _ in pts) / n
     my = sum(y for _, y in pts) / n
     cxx = sum((x - mx) ** 2 for x, _ in pts) / n + 1 / 12
@@ -196,7 +196,7 @@ def _is_compact_dot(shape):
     a = 2.0 * math.sqrt(max(1e-6, (tr + disc) / 2))
     b = 2.0 * math.sqrt(max(1e-6, (tr - disc) / 2))
     if a / b > 1.85:
-        return False
+        return None
     theta = .5 * math.atan2(2 * cxy, cxx - cyy)
     cos_t, sin_t = math.cos(theta), math.sin(theta)
     common = union = edges = 0
@@ -221,24 +221,35 @@ def _is_compact_dot(shape):
                         is_edge = True
                 if is_edge:
                     boundary.append((math.atan2(v, u), math.hypot(u / a, v / b)))
-    if not union or common < .85 * union:
-        return False
-    if _hull_solidity(shape) < .88:
-        return False
-    if not edges or (64 * n) / (math.pi * edges * edges) < .72:
-        return False
+    iou = common / union if union else 0.0
+    solidity = _hull_solidity(shape)
+    circ = (64 * n) / (math.pi * edges * edges) if edges else 0.0
+    star5 = 0.0
     if boundary:
         mean_r = sum(r for _, r in boundary) / len(boundary)
         if mean_r:
             c5 = sum((r - mean_r) * math.cos(5 * phi) for phi, r in boundary)
             s5 = sum((r - mean_r) * math.sin(5 * phi) for phi, r in boundary)
-            if math.hypot(c5, s5) / (len(boundary) * mean_r) > .048:
-                return False
+            star5 = math.hypot(c5, s5) / (len(boundary) * mean_r)
     cx0, cy0 = w // 3, h // 3
     cx1, cy1 = max(cx0 + 1, 2 * w // 3), max(cy0 + 1, 2 * h // 3)
     center = shape.crop((cx0, cy0, cx1, cy1))
-    center_pixels = (cx1 - cx0) * (cy1 - cy0)
-    return center.histogram()[255] >= .7 * center_pixels
+    center_fill = center.histogram()[255] / ((cx1 - cx0) * (cy1 - cy0))
+    return {"iou": iou, "solidity": solidity, "circ": circ, "star5": star5, "center": center_fill}
+
+
+def _is_compact_dot(shape, *, metrics=None):
+    m = _dot_metrics(shape) if metrics is None else metrics
+    return bool(m and m["iou"] >= .85 and m["solidity"] >= .88 and m["circ"] >= .72
+                and m["star5"] <= .048 and m["center"] >= .7)
+
+
+def _reject_dark_shape(metrics):
+    """At dark thresholds (frac <= 0.35), abort only on star/non-dot geometry, not a Manhattan circ dip."""
+    if metrics is None:
+        return True
+    return (metrics["iou"] < .85 or metrics["solidity"] < .92
+            or metrics["star5"] > .045 or metrics["center"] < .7)
 
 
 def _centered_dot(path, positions, code, language, *, fuzzy_code=False, box=None):
@@ -296,7 +307,7 @@ def _centered_dot(path, positions, code, language, *, fuzzy_code=False, box=None
                 if sep[0] - left_runs[-1][1] < 1 or right_runs[0][0] - sep[1] < 1:
                     continue
                 sep_size = sep[4]
-                if not (.22 * letter_h <= sep_size <= .50 * letter_h):
+                if not (.22 * letter_h <= sep_size <= .55 * letter_h):
                     continue
                 lx, ly = left_runs[-1][5], left_runs[-1][6]
                 rx, ry = right_runs[0][5], right_runs[0][6]
@@ -304,8 +315,9 @@ def _centered_dot(path, positions, code, language, *, fuzzy_code=False, box=None
                 if abs(sep[6] - expected_mid) > .16 * letter_h:
                     continue
                 glyph = ink.crop((sep[0], sep[2], sep[1], sep[3]))
-                if not _is_compact_dot(glyph):
-                    if fraction <= .35 and min(glyph.size) >= 7:
+                metrics = _dot_metrics(glyph)
+                if not _is_compact_dot(glyph, metrics=metrics):
+                    if fraction <= .35 and min(glyph.size) >= 7 and _reject_dark_shape(metrics):
                         return False
                     continue
                 passing.append((fraction, glyph.width))
@@ -381,6 +393,9 @@ def _optional_collector_lines(photo, corners):
     from . import scan_collector_line
 
     return scan_collector_line._optional_lines(photo, corners)
+
+
+_DEFAULT_OPTIONAL_LINES = _optional_collector_lines
 
 
 def _optional_collector_fields(photo, corners):
@@ -511,6 +526,19 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
     disputed = {"conflict": True} if include_marks else {}
     printings = list(printings)
     full_printings = bool(printings) and all("collector_number" in p for p in printings)
+    opt_fields = None
+
+    def get_opt_fields():
+        nonlocal opt_fields
+        if opt_fields is None:
+            opt_fields = _optional_collector_fields(photo, corners)
+        return opt_fields
+
+    def get_opt_lines():
+        if _optional_collector_lines is not _DEFAULT_OPTIONAL_LINES:
+            return _optional_collector_lines(photo, corners)
+        return get_opt_fields().get("lines") or []
+
     try:
         with TemporaryDirectory(prefix="decklab-collector-") as folder:
             path = Path(folder) / "panel.png"
@@ -524,7 +552,7 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
             first = _fields(lines, codes, include_marks, locate_separator=bool(positions))
             if first is None:
                 if not first_pass_only and full_printings:
-                    if opt_lines := _optional_collector_lines(photo, corners):
+                    if opt_lines := get_opt_lines():
                         opt = _fields(opt_lines, codes, include_marks)
                         if opt:
                             _strip_marks(opt)
@@ -543,16 +571,13 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                     and not first.get("foil_conflict")):
                 target = expected_code.upper()
                 if code in ("", target) or code not in codes:
-                    opt_fields = None
                     for lang in ((first["language"],) if first.get("language") else ("en",)):
                         dot_ok = (observed_dot and first.get("language") == lang
                                   and (code == target or target.lower() in scan._set_variants(code.lower())))
                         if not dot_ok:
                             dot_ok = _centered_dot(path, positions, target, lang, fuzzy_code=True)
                         if not dot_ok:
-                            if opt_fields is None:
-                                opt_fields = _optional_collector_fields(photo, corners)
-                            box = _paddle_language_box(photo, corners, path, target, lang, opt_fields)
+                            box = _paddle_language_box(photo, corners, path, target, lang, get_opt_fields())
                             if box:
                                 dot_ok = _centered_dot(path, positions, target, lang, fuzzy_code=True, box=box)
                         if not dot_ok:
@@ -564,7 +589,7 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                                 first["finish_mark_near_number"] = True
                             observed_dot = True
                             break
-                        opt_lines = (opt_fields.get("lines") if opt_fields else None) or _optional_collector_lines(photo, corners)
+                        opt_lines = get_opt_lines()
                         opt = _fields(opt_lines, codes, True) if opt_lines else {}
                         if opt is None or ("number" in opt and "number" in first and opt["number"] != first["number"]):
                             break
@@ -608,7 +633,7 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                           and not _attested_printing(first, printings, registry))
             was_partial = code not in codes or "number" not in first or (include_marks and not first.get("language"))
             if not first_pass_only and (was_partial or unattested or (full_printings and include_marks)):
-                if opt_lines := _optional_collector_lines(photo, corners):
+                if opt_lines := get_opt_lines():
                     opt = _fields(opt_lines, codes, include_marks)
                     if opt is None:
                         return disputed
@@ -631,8 +656,7 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                     and not first.get("foil_conflict") and not conflicting_star):
                 dot_ok = observed_dot or _centered_dot(path, positions, code, first["language"], fuzzy_code=True)
                 if not dot_ok:
-                    opt_fields = _optional_collector_fields(photo, corners)
-                    box = _paddle_language_box(photo, corners, path, code, first["language"], opt_fields)
+                    box = _paddle_language_box(photo, corners, path, code, first["language"], get_opt_fields())
                     if box:
                         dot_ok = _centered_dot(path, positions, code, first["language"], fuzzy_code=True, box=box)
                 if dot_ok:

@@ -111,7 +111,7 @@
 .col-scan-glare-overlay[hidden], .col-scan-glare-overlay g[hidden] { display: none; }
 
 /* Live printing visibility indicator: on-card collector zone + status micro-pill */
-.col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-printing-zone:not([hidden]):not([data-state="idle"]):not([data-state=""]) {
+.col-scan-live:has(.col-scan-stop:not([hidden])) .col-scan-printing-zone:not([hidden]):not([data-state="idle"]):not([data-state=""]) {
   display: block; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
   fill: none; stroke-linejoin: round; stroke-linecap: round; z-index: 1;
   transition: opacity .14s ease;
@@ -122,16 +122,19 @@
 .col-scan-printing-zone:is([data-state="glare"], [data-state="clipped"], [data-state="low"]) polygon {
   stroke: var(--camera-warn); stroke-width: 2px; stroke-dasharray: 5 3; fill: var(--camera-warn-soft);
 }
-.col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-printing-cue:not([hidden]):not([data-state="idle"]):not([data-state=""]) {
+.col-scan-live:has(.col-scan-stop:not([hidden])) .col-scan-printing-cue:not([hidden]):not([data-state="idle"]):not([data-state=""]) {
   display: inline-flex; align-items: center; gap: var(--s-1);
-  grid-area: cue; justify-self: center; pointer-events: none;
-  margin: 2px 0 0; padding: 2px var(--s-2);
+  justify-self: start; pointer-events: none;
+  margin: var(--s-1) 0; padding: 2px var(--s-2);
   border: 1px solid var(--printing-cue-border, var(--camera-border)); border-radius: var(--r-pill);
   background: var(--camera-glass); color: var(--printing-cue-ink, var(--camera-ink));
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   font-size: var(--fs-xs); font-weight: var(--fw-semibold); line-height: var(--lh-tight);
   box-shadow: var(--camera-shadow-hud);
   transition: border-color .14s ease, color .14s ease, background-color .14s ease;
+}
+.col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-printing-cue:not([hidden]):not([data-state="idle"]):not([data-state=""]) {
+  grid-area: cue; justify-self: center; margin: 2px 0 0;
 }
 .col-scan-printing-dot {
   flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor;
@@ -566,7 +569,7 @@
   .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-view > .col-scan-live-status {
     margin-block: 0; padding-block: 2px;
   }
-  .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-printing-cue:not([hidden]) {
+  .col-scan-live:has(.col-scan-stop:not([hidden])) .col-scan-printing-cue:not([hidden]) {
     margin: 0; padding-block: 1px;
   }
 }
@@ -606,8 +609,7 @@
 /* ---------------------------------------------------------- inline retry */
 
 .card-scan-sheet .col-scan-retaking:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray { display: block; }
-.col-scan-main-camera.col-scan-retaking:has(.col-scan-stop:not([hidden])) .col-scan-camera-view > :is(.col-scan-live-status, .col-scan-printing-cue),
-.col-scan-retaking .col-scan-printing-zone,
+.col-scan-main-camera.col-scan-retaking:has(.col-scan-stop:not([hidden])) .col-scan-camera-view > .col-scan-live-status,
 .col-scan-retaking .col-scan-camera-view > .col-scan-camera-controls .col-scan-camera-settings,
 .col-scan-main-camera.col-scan-retaking .col-scan-camera-tray > :not(.col-scan-inline-retry),
 .col-scan-main-camera.col-scan-retaking .col-scan-camera-controls > :not(.col-scan-stop) { display: none; }

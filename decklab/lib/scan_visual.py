@@ -114,6 +114,24 @@ def _answer(arts, indices, scores, corners):
     return {"confidence": outcome, "corners": corners, "candidates": candidates}
 
 
+def _fills_frame(corners, width, height):
+    """Whether the detected card is already larger than a corner tile can accept."""
+    xs = [x * width for x, _ in corners]
+    ys = [y * height for _, y in corners]
+    return max(max(xs) - min(xs), max(ys) - min(ys)) > SCENE_SIZE * .57 * 1.1
+
+
+def _needs_strong_art(expected_name):
+    """Whether downstream printing checks can use front_illustration_id for this card."""
+    if not expected_name:
+        return True
+    try:
+        printings = [p for p in cards.printings(expected_name) if scan._paper(p)]
+    except cards.INDEX_ERRORS:
+        return False
+    return len(printings) >= 2
+
+
 def _same_card(first, second):
     """Overlap the detected locations; repeated tiles can see the same card."""
     def bounds(result):
@@ -221,8 +239,9 @@ class _Runtime:
         initial = self._search_window(scene, center, SCENE_SIZE)
         if initial and initial["confidence"] == "strong":
             return initial
-        if (expected_name and initial and len(initial["candidates"]) == 1
-                and card_name(initial["candidates"][0]) == expected_name):
+        expected_match = bool(expected_name and initial and initial["candidates"]
+                              and card_name(initial["candidates"][0]) == expected_name)
+        if expected_match and len(initial["candidates"]) == 1 and not _needs_strong_art(expected_name):
             return initial
 
         # Measure the luminance range, ignoring isolated highlights and black
@@ -250,6 +269,11 @@ class _Runtime:
                 if initial and not _same_card(initial, corrected):
                     return initial
                 return corrected
+
+        # Corner tiles only recover small/distant cards; skip them when the card
+        # already fills the frame or already localized the expected card's corners.
+        if initial and (_fills_frame(initial["corners"], width, height) or expected_match):
+            return initial
 
         # A distant card in a corner occupies too little of the model's first
         # window to predict an outline. Check overlapping smaller windows.

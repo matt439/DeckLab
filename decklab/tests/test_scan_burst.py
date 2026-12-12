@@ -223,3 +223,131 @@ class BurstAndPanelRegressionTests(unittest.TestCase):
             identical = collection_scan.recognize_capture((b"same", "jpg"), (b"same", "jpg"))
         self.assertFalse(single["read"].get("finish_confirmed"))
         self.assertFalse(identical["read"].get("finish_confirmed"))
+
+    def test_uncorroborated_name_conflict_does_not_veto_clean_art_and_number_frame(self):
+        name = "Traxos, Scourge of Kroog"
+        paper = self._paper(name, ("dom", "234", ("nonfoil", "foil"), False),
+                            ("pdom", "234s", ("foil",), True))
+        clean = self._answer(name, paper, sets=["DOM"], numbers=["234"], language="en",
+                             name_exact=False, how="art and number")
+        conflict_props = [
+            *({**p, "how": "name"} for p in clean["proposals"]),
+            {"name": "X", "canonical_name": "X", "set": "ust", "collector_number": "137",
+             "set_name": "Unstable", "finish": "nonfoil", "language": "", "how": "name"},
+        ]
+        conflict = dict(scan.propose([]), proposals=conflict_props, name_conflict=True,
+                        message="The name bar and the other text suggest different cards. Check the name.")
+        conflict_lines = [name, "x", "234/269 R", "DOM:EN Artist"]
+        clean_lines = ["234/269 R", "DOM • EN"]
+        for frames, expected_frame in ((((conflict_lines, conflict), (clean_lines, clean)), "alternate"),
+                                       (((clean_lines, clean), (conflict_lines, conflict)), "primary")):
+            with self.subTest(expected_frame=expected_frame):
+                lines, chosen = scan_burst.choose(*frames)
+                self.assertFalse(chosen.get("frame_conflict"))
+                self.assertFalse(chosen.get("name_conflict"))
+                self.assertEqual(chosen["selected_frame"], expected_frame)
+                self.assertEqual(lines, clean_lines)
+                self.assertEqual(chosen["proposals"][0]["how"], "art and number")
+
+        # Negative controls: visual conflict, competing real card without matching footer, or rival footer still veto.
+        real_rival_props = [
+            *({**p, "how": "name"} for p in clean["proposals"]),
+            {"name": "Elvish Mystic", "canonical_name": "Elvish Mystic", "set": "cmm", "collector_number": "648",
+             "set_name": "CMM", "finish": "nonfoil", "language": "", "how": "name"},
+        ]
+        for bad_lines, bad_conflict in (
+                (conflict_lines, dict(conflict, visual={"confidence": "strong", "names": ["Elvish Mystic"]})),
+                (conflict_lines, dict(conflict, collector_visual={"confidence": "strong", "names": ["Elvish Mystic"]})),
+                ([name, "Elvish Mystic"], dict(conflict, proposals=real_rival_props)),
+                (["Elvish Mystic", "R 0648", "CMM • EN"], dict(conflict, proposals=real_rival_props)),
+        ):
+            with self.subTest(bad_lines=bad_lines):
+                _, disputed = scan_burst.choose((bad_lines, bad_conflict), (clean_lines, clean))
+                self.assertTrue(disputed.get("frame_conflict"))
+                self.assertTrue(all(p["how"] == "name" for p in disputed["proposals"]))
+
+    def test_agreed_panel_and_artwork_resolve_despite_other_frame_collector_conflict(self):
+        name = "Adaptive Automaton"
+        paper = self._paper(name, ("fdn", "723", ("foil",), False), ("brr", "1", ("nonfoil", "foil"), False))
+        strong = {"confidence": "strong", "names": [name], "corners": CORNERS}
+        primary = self._answer(name, {("fdn", "723"): paper[("fdn", "723")]}, sets=["FON"], numbers=["723"],
+                               language="en", name_exact=True, how="name and number", collector_visual=strong)
+        alternate = dict(
+            self._answer(name, paper, sets=["FDN"], numbers=["1", "723"], language="en",
+                         name_exact=False, how="name", visual=strong),
+            collector_conflict=True,
+        )
+        alternate["read"]["name"] = name
+        with patch.object(capture.scan_printing_review, "paper_for", return_value=paper), \
+                patch.object(scan.cards, "printing", side_effect=lambda *k: paper.get(k)), \
+                patch.object(scan.cards, "has_set", side_effect=lambda c: c.lower() != "fon"):
+            _, chosen = scan_burst.choose(([name, "R 0723"], primary), (["Adaptive Auiomaton"], alternate))
+            self.assertFalse(chosen.get("frame_conflict"))
+            self.assertEqual(chosen["read"]["sets"], ["FDN"])
+            self.assertEqual(chosen["read"]["numbers"], ["723"])
+            self.assertEqual(chosen["proposals"][0]["how"], "name and number")
+
+            # Negative control: if extra number exists in the same set, stay disputed with agreed_name.
+            same_set_paper = self._paper(name, ("fdn", "723", ("foil",), False), ("fdn", "1", ("foil",), False))
+            with patch.object(capture.scan_printing_review, "paper_for", return_value=same_set_paper):
+                _, disputed = scan_burst.choose(([name, "R 0723"], primary), (["Adaptive Auiomaton"], alternate))
+            self.assertTrue(disputed.get("frame_conflict"))
+            self.assertEqual(disputed.get("agreed_name"), name)
+
+    def test_blurry_nonexistent_set_and_number_cannot_dispute_valid_exact_frame(self):
+        name = "Solemn Simulacrum"
+        paper = self._paper(name, ("dsc", "253", ("nonfoil",), False), ("c20", "251", ("nonfoil",), False))
+        strong = {"confidence": "strong", "names": [name], "corners": CORNERS}
+        primary = self._answer(name, {("dsc", "253"): paper[("dsc", "253")]}, sets=["DSC"], numbers=["253"],
+                               language="en", nonfoil=True, finish_mark_near_number=True,
+                               name_exact=True, how="name and number")
+        primary["read"]["finish_confirmed"] = True
+        blurry = self._answer(name, paper, sets=["DSCO"], numbers=["283"], language="en",
+                              name_exact=False, how="name", visual=strong)
+        blurry["read"]["name"] = name
+        with patch.object(capture.scan_printing_review, "paper_for", return_value=paper), \
+                patch.object(scan.cards, "printing", side_effect=lambda *k: paper.get(k)), \
+                patch.object(scan.cards, "has_set", side_effect=lambda c: c.lower() in {"dsc", "c20"}):
+            for frames, expected in ((((name, primary), (["Solemn Sintulacrunt"], blurry)), "primary"),
+                                     (((["Solemn Sintulacrunt"], blurry), (name, primary)), "alternate")):
+                with self.subTest(expected=expected):
+                    _, chosen = scan_burst.choose(*frames)
+                    self.assertFalse(chosen.get("frame_conflict"))
+                    self.assertEqual(chosen["selected_frame"], expected)
+                    self.assertEqual((chosen["read"]["sets"], chosen["read"]["numbers"]), (["DSC"], ["253"]))
+                    self.assertTrue(chosen["read"].get("finish_confirmed"))
+
+            # Negative controls: known set code, real printing number of the card, or exact title still conflict.
+            for bad_kw in (dict(sets=["C20"], numbers=["283"]), dict(sets=["DSCO"], numbers=["251"]),
+                           dict(sets=["DSCO"], numbers=["283"], name_exact=True)):
+                rival = self._answer(name, paper, language="en", how="name", visual=strong,
+                                     **({"name_exact": False} | bad_kw))
+                rival["read"]["name"] = name
+                with self.subTest(bad_kw=bad_kw):
+                    _, disputed = scan_burst.choose(([name, "R 0253", "DSC • EN"], primary), ([], rival))
+                    self.assertTrue(disputed.get("frame_conflict"))
+                    self.assertEqual(disputed.get("agreed_name"), name)
+
+    def test_frames_conflict_preserves_agreed_name_when_strong_art_confirms_name(self):
+        name = "Adaptive Automaton"
+        paper = self._paper(name, ("fdn", "723", ("foil",), False), ("brr", "1", ("nonfoil", "foil"), False))
+        strong = {"confidence": "strong", "names": [name], "corners": CORNERS}
+        first = self._answer(name, {("fdn", "723"): paper[("fdn", "723")]}, sets=["FDN"], numbers=["723"],
+                             language="en", name_exact=True, how="name and number")
+        second = self._answer(name, {("brr", "1"): paper[("brr", "1")]}, sets=["BRR"], numbers=["1"],
+                              language="en", name_exact=False, how="name", visual=strong)
+        second["read"]["name"] = name
+        with patch.object(capture.scan_printing_review, "paper_for", return_value=paper), \
+                patch.object(scan.cards, "printing", side_effect=lambda *k: paper.get(k)), \
+                patch.object(scan.cards, "has_set", return_value=True):
+            _, review = scan_burst.choose(([name, "R 0723", "FDN ★ EN"], first), (["Adaptive Auiomaton"], second))
+            self.assertTrue(review["frame_conflict"])
+            self.assertEqual(review["agreed_name"], name)
+            self.assertIn(f"Both frames read {name}", review["message"])
+
+            weak = self._answer(name, {("brr", "1"): paper[("brr", "1")]}, sets=["BRR"], numbers=["1"],
+                                language="en", name_exact=False, how="name and number")
+            weak["read"]["name"] = name
+            _, no_art = scan_burst.choose(([name, "R 0723", "FDN ★ EN"], first), (["Adaptive Auiomaton"], weak))
+            self.assertTrue(no_art["frame_conflict"])
+            self.assertNotIn("agreed_name", no_art)
