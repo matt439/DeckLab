@@ -364,7 +364,7 @@ function colScanCameraNames(ctx, entry) {
     const name = expected[0].canonical_name;
     return el("div", {class: "col-scan-choices", role: "group", "aria-label": "Expected printings"},
       ...expected.map(choice => el("button", {type: "button", class: "btn col-scan-pick",
-        text: [choice.name, colScanLabel(choice, ctx.audit?.mode)].join(" · "),
+        text: colScanLabel(choice, ctx.audit?.mode),
         onclick: event => {
           if (!colScanControlHere(ctx, event.currentTarget) || ctx.cameraReview?.entry !== entry) return;
           select(choice, event.currentTarget);

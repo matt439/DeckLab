@@ -961,8 +961,8 @@ class AuditCaptureTests(unittest.TestCase):
           assert(ctx.cameraReview?.panel, 'Art-only capture opens focused camera review');
           const picks = [...ctx.result.querySelectorAll('.col-scan-pick')];
           assert.equal(picks.length, 1);
-          assert(picks[0].textContent.includes('FDN 678') && picks[0].textContent.includes('Non-foil'),
-            'Expected section printing is offered as a 1-tap pick: ' + picks[0].textContent);
+          assert.equal(picks[0].textContent, 'Ramos, Dragon Engine (FDN 678 · Non-foil)',
+            'Expected section printing label must not duplicate the card name');
           assert(button(ctx.result, 'Other printings…'), 'Fallback lookup button stays available');
           picks[0].click(); await flush();
           assert.equal(lookups, 0, '1-tap expected pick needs zero /api/printings round-trips');
