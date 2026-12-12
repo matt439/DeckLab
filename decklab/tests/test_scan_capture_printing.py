@@ -934,3 +934,113 @@ class CapturePrintingTests(unittest.TestCase):
         self.assertEqual(fixed["read"]["sets"], ["DSC"])
         self.assertFalse(fixed["read"].get("foil_conflict"))
         self.assertTrue(fixed["read"].get("nonfoil"))
+
+    def test_merged_finish_marks_preserves_pixel_dot_and_clears_on_conflict(self):
+        kept = scan.merged_finish_marks({"nonfoil": True, "pixel_dot": True}, {})
+        self.assertTrue(kept["nonfoil"])
+        self.assertTrue(kept["pixel_dot"])
+        conflicted = scan.merged_finish_marks({"nonfoil": True, "pixel_dot": True}, {"foil": True})
+        self.assertTrue(conflicted["foil_conflict"])
+        self.assertFalse(conflicted["pixel_dot"])
+
+    def test_refine_records_nonfoil_panel_without_name_exact_for_finish_only_and_visual(self):
+        name = "Foundry Inspector"
+        paper = {("cmm", "385"): {"set": "cmm", "collector_number": "385", "name": name,
+                                  "finishes": ["nonfoil", "foil"]}}
+        self.ocr.return_value = {"set": "cmm", "number": "385", "language": "en",
+                                 "nonfoil": True, "pixel_dot": True, "finish_mark_near_number": True}
+        # Mirrors C01: similar-title match (name_exact=False), finish_only=True.
+        read = {"name": name, "name_exact": False, "sets": ["CMM"], "numbers": ["385"], "foil": False, "language": "en"}
+        initial = {"read": read, "proposals": [scan._proposal(paper[("cmm", "385")], name, "name and number", read)],
+                   "message": "Matched."}
+        with patch.object(capture.scan_printing_review, "paper_for", return_value=paper), \
+                patch.object(scan.cards, "printing", side_effect=lambda *k: paper.get(k)):
+            refined = capture.refine(b"photo", initial)
+        self.assertEqual(refined.get("nonfoil_panel"), (name, "cmm", "385", "en"))
+        self.assertTrue(refined["read"].get("pixel_dot"))
+
+        # Strong visual match with name_exact=False also records nonfoil_panel.
+        vis_read = {"name": None, "name_exact": False, "sets": [], "numbers": [], "foil": False, "language": ""}
+        vis_initial = {"read": vis_read, "proposals": [scan._proposal(paper[("cmm", "385")], name, "name", vis_read)],
+                       "visual": {"confidence": "strong", "names": [name], "corners": self.corners},
+                       "message": "Check."}
+        with patch.object(capture.scan_printing_review, "paper_for", return_value=paper), \
+                patch.object(scan.cards, "printing", side_effect=lambda *k: paper.get(k)):
+            vis_refined = capture.refine(b"photo", vis_initial)
+        self.assertEqual(vis_refined.get("nonfoil_panel"), (name, "cmm", "385", "en"))
+        self.assertTrue(vis_refined["read"].get("pixel_dot"))
+
+    def test_review_partial_skips_second_pass_only_when_high_orientation_and_empty(self):
+        vc = [[0.05, 0.05], [0.95, 0.05], [0.95, 0.95], [0.05, 0.95]]
+        alt = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+        for orientation, ev_return, expect_retry in (
+            (0.90, {}, False),
+            (0.84, {}, True),
+            (0.90, {"set": "dsc"}, True),
+        ):
+            with self.subTest(orientation=orientation, ev=ev_return):
+                self.ocr.reset_mock()
+                self.ocr.return_value = ev_return
+                ans = self.initial(numbers=[])
+                ans["visual"] = {"confidence": "strong", "names": [self.name], "corners": vc,
+                                 "orientation": orientation}
+                with patch.object(capture.scan_focus, "guide_corners", return_value=alt) as guide:
+                    capture.refine(b"photo", ans)
+                if expect_retry:
+                    guide.assert_called_once_with(b"photo", allow_clipped=True)
+                    self.assertEqual(self.ocr.call_count, 2)
+                else:
+                    guide.assert_not_called()
+                    self.ocr.assert_called_once()
+
+    def test_recheck_burst_finish_runs_on_early_exit_multi_set_frame_and_preserves_rival_safety(self):
+        name = "Traxos, Scourge of Kroog"
+        paper = {
+            ("dom", "234"): {"set": "dom", "collector_number": "234", "name": name, "finishes": ["nonfoil", "foil"]},
+            ("pdom", "234s"): {"set": "pdom", "collector_number": "234s", "name": name,
+                               "finishes": ["foil"], "datestamped_prerelease": True},
+        }
+        vc = [[0.05, 0.05], [0.95, 0.05], [0.95, 0.95], [0.05, 0.95]]
+        r_alt = {"name": name, "name_exact": True, "sets": ["DOM"], "numbers": ["234"], "foil": False,
+                 "nonfoil": True, "pixel_dot": True, "finish_mark_near_number": True, "language": "en"}
+        f_alt = (["Traxos"], {
+            "read": r_alt,
+            "proposals": [scan._proposal(paper[("dom", "234")], name, "name and number", r_alt),
+                          scan._proposal(paper[("pdom", "234s")], name, "name and number", {**r_alt, "foil": True})],
+            "nonfoil_panel": (name, "dom", "234", "en"),
+            "stamp_check": "Check the artwork for a prerelease date stamp.",
+            "stamp_source": ("dom", "234"),
+            "message": "Check.",
+        })
+
+        def run_case(pri_sets):
+            r_pri = {"name": name, "name_exact": True, "sets": pri_sets, "numbers": ["234"],
+                     "foil": False, "language": "en"}
+            f_pri = (["Traxos"], {
+                "read": r_pri,
+                "proposals": [scan._proposal(paper[("dom", "234")], name, "name", r_pri)],
+                "visual": {"confidence": "strong", "names": [name], "corners": vc},
+                "message": "Check.",
+            })
+            self.ocr.reset_mock()
+            self.ocr.return_value = {"set": "dom", "number": "234", "language": "en",
+                                     "nonfoil": True, "pixel_dot": True, "finish_mark_near_number": True}
+            with patch.object(capture.scan_printing_review, "paper_for", return_value=paper), \
+                    patch.object(scan.cards, "printing", side_effect=lambda *k: paper.get(k)), \
+                    patch.object(scan.cards, "has_set", side_effect=lambda c: c in ("dom", "cmm")):
+                chosen = scan_burst.choose(f_pri, f_alt)
+                _, out = capture.recheck_burst_finish((b"p1", b"p2"), f_pri, f_alt, chosen, corners_for_photo=None)
+                return capture.check_stamped_finish(out)
+
+        # Mirrors C02: unknown noise token "IM" alongside "DOM" runs panel check, confirms nonfoil, clears pdom/234s.
+        fixed = run_case(["DOM", "IM"])
+        self.ocr.assert_called_once()
+        self.assertTrue(fixed["read"].get("finish_confirmed"))
+        self.assertTrue(fixed["read"].get("nonfoil"))
+        self.assertNotIn("stamp_check", fixed)
+        self.assertEqual([(p["set"], p["collector_number"]) for p in fixed["proposals"]], [("dom", "234")])
+
+        # Known competing set code ("CMM") must NOT be silently dropped or auto-confirmed.
+        rival = run_case(["DOM", "CMM"])
+        self.assertFalse(rival["read"].get("finish_confirmed"))
+        self.assertIn("stamp_check", rival)

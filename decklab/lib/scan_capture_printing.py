@@ -338,7 +338,12 @@ def refine(photo, answer):
     has_marks = evidence.get("finish_confirmed") or evidence.get("finish_mark_near_number")
     collector_visual = answer.get("collector_visual")
     visual_corners = answer.get("visual", {}).get("corners") or (collector_visual or {}).get("corners")
+    visual_orientation = (answer.get("visual") or {}).get("orientation")
+    if visual_orientation is None:
+        visual_orientation = (collector_visual or {}).get("orientation")
+    high_orientation = isinstance(visual_orientation, (int, float)) and visual_orientation >= 0.85
     review_partial = (not correction and bool(visual_corners) and not finish_only
+                      and not (not evidence and high_orientation)
                       and not any(evidence.get(k) for k in ("conflict", "foil_conflict", "language_conflict"))
                       and not _panel_matches(evidence, paper, registry))
     if (not correction and not (answer.get("visual") or collector_visual)
@@ -390,7 +395,8 @@ def refine(photo, answer):
             evidence = dict(evidence, conflict=True)
         # Keep a measured dot with the two printed rows on this exposure. Another
         # exposure can corroborate it even if wider OCR misread a set-code letter.
-        if (read["name_exact"] and evidence.get("pixel_dot") and evidence.get("finish_mark_near_number")
+        panel_named = read["name_exact"] or _known_name(answer) == name or (finish_only and confirmed_names == {name})
+        if (panel_named and evidence.get("pixel_dot") and evidence.get("finish_mark_near_number")
                 and evidence.get("nonfoil") and len(panel) == 2 and evidence.get("language")
                 and read["language"] in ("", evidence["language"]) and not evidence.get("conflict")
                 and not any(r.get(k) for r in (read, evidence) for k in ("foil", "foil_conflict", "language_conflict"))):
@@ -498,8 +504,8 @@ def refine(photo, answer):
                     continue
         break
     same_marks = all(bool(updated.get(k)) == bool(original_read.get(k)) for k in (
-        "foil", "nonfoil", "foil_conflict", "foil_asterisk", "finish_mark_near_number", "finish_confirmed",
-        "language_conflict"))
+        "foil", "nonfoil", "foil_conflict", "foil_asterisk", "pixel_dot", "finish_mark_near_number",
+        "finish_confirmed", "language_conflict"))
     if (fields == previous and same_marks and updated["sets"] == original_read["sets"]
             and updated["numbers"] == original_read["numbers"]
             and updated["language"] == original_read["language"]):
@@ -558,23 +564,30 @@ def recheck_burst_finish(photos, first, second, chosen, *, corners_for_photo):
             return frame, False
         f_read = f_ans["read"]
         f_prev = _literal(f_read)
-        expected = f_prev.get("set") or target_code
-        if (expected != target_code and not scan.known_set_code(expected, registry)
-                and target_code in scan._set_variants(expected)):
+        skipped_refine = len(f_read["sets"]) > 1 or len(f_read["numbers"]) > 1
+        if skipped_refine and target_code in [s.lower() for s in f_read["sets"]]:
             expected = target_code
+        else:
+            expected = f_prev.get("set") or target_code
+            if (expected != target_code and not scan.known_set_code(expected, registry)
+                    and target_code in scan._set_variants(expected)):
+                expected = target_code
         visual_corners = f_ans.get("visual", {}).get("corners") or f_ans.get("collector_visual", {}).get("corners")
         already = f_ans.get("collector_outline") or visual_corners
         if visual_corners is not None:
-            if already == visual_corners and f_prev.get("set") == target_code:
+            if not skipped_refine and already == visual_corners and f_prev.get("set") == target_code:
                 return frame, False
             corners = visual_corners
         else:
             corners = corners_for_photo(photo) if corners_for_photo else None
             if not corners:
                 return frame, False
-            if already == corners and f_prev.get("set") == target_code:
+            if not skipped_refine and already == corners and f_prev.get("set") == target_code:
                 return frame, False
-        evidence = _panel_evidence(photo, corners, paper, registry, f_read, dict(f_prev, set=expected), True)
+        prev_for_panel = dict(f_prev, set=expected)
+        if skipped_refine and target_number in f_read["numbers"]:
+            prev_for_panel["number"] = target_number
+        evidence = _panel_evidence(photo, corners, paper, registry, f_read, prev_for_panel, True)
         if not evidence:
             return frame, False
         if evidence.get("conflict"):
@@ -594,6 +607,20 @@ def recheck_burst_finish(photos, first, second, chosen, *, corners_for_photo):
             updated = scan.merge_language(f_ans, f_read, evidence)
             marks = scan.merged_finish_marks(mark_read, evidence)
             updated = scan.apply_finish_marks(updated, marks)
+            if (skipped_refine and panel["set"] == target_code and panel["number"] == target_number
+                    and all(s.lower() == target_code or not _known_code(s.lower(), paper, registry)
+                            for s in f_read["sets"])
+                    and all(n == target_number
+                            or not any(scan_printing_review._matches_footer(k, {"number": n}, registry) for k in paper)
+                            for n in f_read["numbers"])):
+                cleaned_read = dict(updated["read"], sets=[target_code.upper()], numbers=[target_number])
+                updated = dict(updated, read=cleaned_read)
+                if not scan_burst._editions(updated):
+                    matches = _numbered_matches(photo, name, cleaned_read, paper, registry, panel, corners)
+                    if matches:
+                        how = "name and number" if cleaned_read["name_exact"] else "art and number"
+                        choices = [scan._proposal(p, name, how, cleaned_read) for p in matches]
+                        updated = check_reprints(dict(updated, proposals=choices))
             if (updated["read"].get("nonfoil") and updated["read"].get("finish_mark_near_number")
                     and evidence.get("pixel_dot") and not updated["read"].get("foil_conflict")
                     and not updated["read"].get("language_conflict") and evidence.get("language")):
