@@ -652,13 +652,27 @@ class ScanVlmTests(unittest.TestCase):
         self.assertIsNotNone(decoded)
         self.assertEqual(decoded[2].shape[:2], (168, 120))
 
-        # Non-JPEG/PNG bytes and oversized PNG headers are rejected before decode.
+        # Non-JPEG/PNG bytes and oversized PNG/JPEG headers are rejected before cv2.imdecode.
         buf_bmp = BytesIO()
         with Image.new("RGB", (64, 64), (10, 20, 30)) as img:
             img.save(buf_bmp, format="BMP")
         self.assertIsNone(scan_vlm._decode_bgr(buf_bmp.getvalue()))
         huge_png_hdr = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + (5000).to_bytes(4, "big") + (5000).to_bytes(4, "big")
-        self.assertIsNone(scan_vlm._decode_bgr(huge_png_hdr))
+        huge_jpg_hdr = b"\xff\xd8\xff\xc0\x00\x0b\x08" + (5000).to_bytes(2, "big") + (5000).to_bytes(2, "big")
+        with patch.object(cv2, "imdecode") as imdec_skip:
+            self.assertIsNone(scan_vlm._decode_bgr(huge_png_hdr))
+            self.assertIsNone(scan_vlm._decode_bgr(huge_jpg_hdr))
+        imdec_skip.assert_not_called()
+
+        # EXIF Orientation=6 JPEG keeps raw unrotated (height, width) matching PIL/scan_visual.
+        exif_buf = BytesIO()
+        with Image.new("RGB", (120, 80), (40, 80, 120)) as img:
+            exif = img.getexif()
+            exif[0x0112] = 6
+            img.save(exif_buf, format="JPEG", exif=exif.tobytes())
+        exif_decoded = scan_vlm._decode_bgr(exif_buf.getvalue())
+        self.assertIsNotNone(exif_decoded)
+        self.assertEqual(exif_decoded[2].shape[:2], (80, 120))
 
         # When cv2.imdecode returns None or raises cv2.error, PIL fallback still decodes cleanly.
         with patch.object(cv2, "imdecode", return_value=None) as imdec:

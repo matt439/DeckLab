@@ -15,7 +15,7 @@ from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from decklab.lib import config, scan, scan_printing_match, scan_trace
+from decklab.lib import accessory_fetch, config, scan, scan_printing_match, scan_trace
 from decklab.lib.accessory_fetch import MAX_IMAGE
 
 _LOG = logging.getLogger(__name__)
@@ -627,29 +627,30 @@ def _decode_bgr(photo):
     """Decode JPEG/PNG bytes into a BGR array if size is within supported bounds."""
     if not isinstance(photo, bytes) or not 0 < len(photo) <= MAX_IMAGE:
         return None
-    is_jpeg = photo.startswith(b"\xff\xd8\xff")
-    is_png = photo.startswith(b"\x89PNG\r\n\x1a\n")
-    if not (is_jpeg or is_png):
+    ext = accessory_fetch.sniff(photo)
+    if ext not in ("jpg", "png"):
         return None
-    if is_png and len(photo) >= 24:
-        png_w = int.from_bytes(photo[16:20], "big")
-        png_h = int.from_bytes(photo[20:24], "big")
-        if min(png_w, png_h) < MIN_SIDE or max(png_w, png_h) > MAX_SIDE:
+    header_size = accessory_fetch.dimensions(photo, ext)
+    if header_size is not None:
+        hdr_w, hdr_h = header_size
+        if min(hdr_w, hdr_h) < MIN_SIDE or max(hdr_w, hdr_h) > MAX_SIDE:
             return None
     try:
         import cv2
         import numpy as np
     except ImportError:
         return None
-    try:
-        bgr = cv2.imdecode(np.frombuffer(photo, np.uint8), cv2.IMREAD_COLOR)
-        if bgr is not None and bgr.ndim == 3:
-            height, width = bgr.shape[:2]
-            if min(width, height) < MIN_SIDE or max(width, height) > MAX_SIDE:
-                return None
-            return cv2, np, bgr
-    except (ValueError, TypeError, cv2.error):
-        pass
+    if header_size is not None:
+        try:
+            flags = cv2.IMREAD_COLOR | getattr(cv2, "IMREAD_IGNORE_ORIENTATION", 0)
+            bgr = cv2.imdecode(np.frombuffer(photo, np.uint8), flags)
+            if bgr is not None and bgr.ndim == 3:
+                height, width = bgr.shape[:2]
+                if min(width, height) < MIN_SIDE or max(width, height) > MAX_SIDE:
+                    return None
+                return cv2, np, bgr
+        except (ValueError, TypeError, cv2.error):
+            pass
     try:
         from PIL import Image
     except ImportError:

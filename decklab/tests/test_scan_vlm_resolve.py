@@ -865,16 +865,31 @@ class ScanVlmResolveTests(unittest.TestCase):
         self.assertLess(vlm_events[0]["max_title_lap"], 60.0)
         self.assertLess(vlm_events[0]["max_footer_lap"], 70.0)
 
-        # Crisp title OR valid OCR token must NOT short-circuit VLM.
+        # Single-frame defocused capture (alt_bytes=None) also short-circuits VLM cleanly.
+        single_empty = dict(empty_ocr, _burst_corners=(corners, None))
+        with (
+            _patch_catalogue(self.printings, self.by_name),
+            mock.patch("decklab.lib.scan_set_model.catalogue", return_value={}),
+            mock.patch("decklab.lib.scan_vlm.read_card", return_value=_vlm()) as read_mock,
+            scan_trace.capture() as single_trace,
+        ):
+            skipped_single = scan_vlm_resolve.escalate(blur_a, None, single_empty)
+        read_mock.assert_not_called()
+        self.assertIs(skipped_single, single_empty)
+        self.assertEqual([e["skipped"] for e in single_trace if e.get("stage") == "vlm"], ["defocused"])
+
+        # Alternate frame present WITHOUT corners, crisp title, or valid OCR token must NOT short-circuit VLM.
+        missing_alt_corners = dict(empty_ocr, _burst_corners=(corners, None))
         with_ocr = dict(empty_ocr, read={**empty_ocr["read"], "sets": ["C14"]})
         with (
             _patch_catalogue(self.printings, self.by_name),
             mock.patch("decklab.lib.scan_set_model.catalogue", return_value={}),
             mock.patch("decklab.lib.scan_vlm.read_card", return_value=None) as read_mock,
         ):
+            scan_vlm_resolve.escalate(blur_a, blur_b, missing_alt_corners, corners_fn=lambda _: None)
             scan_vlm_resolve.escalate(crisp, blur_b, empty_ocr)
             scan_vlm_resolve.escalate(blur_a, blur_b, with_ocr)
-        self.assertEqual(read_mock.call_count, 2)
+        self.assertEqual(read_mock.call_count, 3)
 
 
 if __name__ == "__main__":

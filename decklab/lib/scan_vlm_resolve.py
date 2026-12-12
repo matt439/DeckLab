@@ -150,12 +150,17 @@ def _has_valid_ocr(answer):
 
 
 def _defocus_metrics(pri_bytes, pri_corners, alt_bytes, alt_corners, answer):
-    """Return (max_title_lap, max_footer_lap) when both rectified frames are hopelessly defocused, else None."""
-    if not (pri_bytes and pri_corners and alt_bytes and alt_corners) or _has_valid_ocr(answer):
+    """Return (max_title_lap, max_footer_lap) when all rectified frames are hopelessly defocused, else None."""
+    if not (pri_bytes and pri_corners) or _has_valid_ocr(answer):
         return None
+    frames = [(pri_bytes, pri_corners)]
+    if alt_bytes is not None:
+        if not alt_corners:
+            return None
+        frames.append((alt_bytes, alt_corners))
     title_laps = []
     footer_laps = []
-    for photo, corners in ((pri_bytes, pri_corners), (alt_bytes, alt_corners)):
+    for photo, corners in frames:
         decoded = scan_vlm._decode_bgr(photo)
         if decoded is None:
             return None
