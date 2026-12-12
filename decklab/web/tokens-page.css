@@ -105,7 +105,24 @@
   .tok-tools > .tok-search { flex: 0 1 720px; }
   .tok-missing-tiles { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 }
-/* Scan token cards (tokens-scan.js): each pending card's back and printing wrap on a phone; a problem takes its own line. */
+/* Scan token cards (tokens-scan.js): styled photo picker and responsive pending rows. */
+.tokens-scan { display: grid; gap: var(--s-3); align-content: start; }
+.tokens-scan > p, .tokens-scan > h3 { margin: 0; }
+.tok-scan-photo-field input,
+.tokens-scan input[type="file"],
+.col-file-field input[id^="tok-scan-photo-"] { padding: 0; }
+.tok-scan-photo-field input::file-selector-button,
+.tokens-scan input[type="file"]::file-selector-button,
+.col-file-field input[id^="tok-scan-photo-"]::file-selector-button {
+  min-height: var(--tap); margin-inline-end: var(--s-2); padding-inline: var(--s-3);
+  border: 0; border-radius: var(--r-control); background: var(--accent); color: var(--accent-ink);
+  font: inherit; font-weight: var(--fw-semibold); cursor: pointer;
+}
+.tok-scan-photo-field input:disabled::file-selector-button,
+.tokens-scan input[type="file"]:disabled::file-selector-button,
+.col-file-field input[id^="tok-scan-photo-"]:disabled::file-selector-button {
+  opacity: .55; cursor: default;
+}
 .tok-scan-pending select, .tok-scan-pending input[type="text"] { flex: 1 1 10rem; min-width: 0; max-width: 100%; }
 .tok-scan-pending .box { flex: 1 1 100%; margin: 0; }
 .tok-scan-single { display: inline-flex; align-items: center; gap: var(--s-1); min-height: 44px; }

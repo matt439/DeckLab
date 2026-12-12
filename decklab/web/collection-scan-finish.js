@@ -135,15 +135,22 @@ function colScanFinishFirst(ctx, entry, alternatives) {
   const family = entry?.finishCandidates;
   if (!family?.length) return alternatives;
   const select = colScanSelect(ctx, false, entry.proposals, entry, entry.source);
-  const group = el("div", {class: "actions col-scan-finish-options", role: "group", "aria-label": "Finish of this copy"});
-  const matching = el("div", {class: "col-scan-choices", role: "group", "aria-label": "Matching printings"});
-  const hint = el("p", {class: "sub", role: "status"});
+  const group = el("div", {class: "actions col-scan-finish-options col-scan-finish-choices", role: "group", "aria-label": "Finish of this copy"});
+  const matching = el("div", {class: "col-scan-choices", role: "group", "aria-label": "Matching printings", hidden: true});
+  const hint = el("p", {class: "sub", role: "status", hidden: true});
   const buttons = new Map();
   const choose = (p, finish, control, resolvedByFinish = false) => select({...p, finish, explicitFinish: true,
     owned: finish === p.finish ? p.owned : null}, control, resolvedByFinish);
+  function syncPrompt(directOpen = false) {
+    if (ctx.cameraReview?.entry === entry && ctx.cameraReview.panel)
+      ctx.cameraReview.panel.dataset.prompt = !matching.hidden || directOpen ? "printing" : "finish";
+  }
   function showChoices(finish, matches) {
     for (const [value, button] of buttons) button.setAttribute("aria-pressed", String(value === finish));
     hint.textContent = entry.stampCheck || "Choose the printing that matches this copy.";
+    hint.hidden = false;
+    matching.hidden = false;
+    syncPrompt();
     clear(matching);
     const pick = p => {
       const choice = {...p, finish, explicitFinish: true};
@@ -175,9 +182,11 @@ function colScanFinishFirst(ctx, entry, alternatives) {
     buttons.set(finish, button);
   }
   if (entry.chosenFinish) showChoices(entry.chosenFinish, family.filter(p => p.finishes.includes(entry.chosenFinish)));
-  return [el("div", {}, el("p", {class: "sub", text: "Which finish does this copy have?"}), group, hint, matching),
-    el("details", {}, el("summary", {text: "Choose the printing directly"}),
-      entry.stampCheck ? el("p", {class: "sub", text: entry.stampCheck}) : null, ...alternatives)];
+  const direct = el("details", {class: "col-scan-direct-printing"}, el("summary", {text: "Choose the printing directly"}),
+    entry.stampCheck ? el("p", {class: "sub", text: entry.stampCheck}) : null, ...alternatives);
+  direct.addEventListener("toggle", () => syncPrompt(direct.open));
+  return [el("div", {class: "col-scan-finish-prompt"}, el("p", {class: "sub", text: "Which finish does this copy have?"}), group, hint, matching),
+    direct];
 }
 
 function colScanCopyPrinting(row) {

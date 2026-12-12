@@ -266,7 +266,10 @@ function colScanUpdateTray(ctx, cards) {
   button.setAttribute("aria-label", `Review ${plural(total, "scanned card")}. ${detail}`);
   const review = ctx.cameraReview;
   if (review?.batchPanel) {
-    review.summary.textContent = [detail, colScanFirstPassSummary(ctx)].filter(Boolean).join(". ");
+    review.headline.textContent = detail;
+    const firstPass = colScanFirstPassSummary(ctx);
+    review.telemetry.textContent = firstPass;
+    review.telemetry.hidden = !firstPass;
     review.finish.disabled = Boolean(ctx.busy || ctx.picking || (!ctx.audit && (required || (!cards && !queued))));
     for (const [entry, row] of review.checkRows) {
       if (!colScanRetryExists(ctx, entry)) {
@@ -274,15 +277,18 @@ function colScanUpdateTray(ctx, cards) {
         review.checkRows.delete(entry);
       }
     }
+    review.checks.hidden = !review.checkRows.size;
   }
 }
 
 /** The tray borrows the counted-row editors, so corrections apply to the same physical batch. */
 function colScanDrawTray(ctx, review) {
   const heading = el("h3", {tabindex: "-1", text: "Scanned cards"});
-  review.summary = el("p", {class: "sub", role: "status"});
+  review.headline = el("p", {class: "col-scan-batch-headline"});
+  review.telemetry = el("p", {class: "sub col-scan-batch-telemetry", hidden: true});
+  review.summary = el("div", {class: "col-scan-batch-summary", role: "status"}, review.headline, review.telemetry);
   review.checkRows = new Map();
-  const checks = el("ul", {class: "col-scan-list"});
+  const checks = review.checks = el("ul", {class: "col-scan-list col-scan-batch-checks"});
   const addCheck = entry => {
     const label = colScanRetryLabel(entry);
     const action = el("button", {type: "button", class: "btn", text: `Check ${label}`, onclick: event => {
@@ -298,8 +304,10 @@ function colScanDrawTray(ctx, review) {
   };
   ctx.unsure.forEach(addCheck);
   ctx.pending.forEach(card => ctx.retryCopies?.get(card)?.forEach(addCheck));
+  checks.hidden = !review.checkRows.size;
+  const scroll = el("div", {class: "col-scan-batch-scroll"}, heading, review.summary, checks);
   const panel = review.batchPanel = review.panel = el("section", {class: "col-scan-batch-review",
-    "aria-label": "Review scanned cards"}, heading, review.summary, checks);
+    "aria-label": "Review scanned cards"}, scroll);
   review.finish = el("button", {type: "button", class: "btn btn-primary",
     text: ctx.audit ? "Finish audit" : "Review import", onclick: event => {
       if (ctx.cameraReview !== review || review.finish.disabled || !colScanControlHere(ctx, event.currentTarget)) return;
@@ -314,12 +322,16 @@ function colScanDrawTray(ctx, review) {
   ctx.workspace.parentNode.insertBefore(panel, ctx.workspace);
   ctx.workspace.hidden = true;
   ctx.sheet.dialog.classList.add("col-scan-reviewing");
-  review.places = colScanReviewPlaces(panel, [ctx.message, ctx.counted]);
-  panel.append(review.finish);
+  ctx.sheet.foot.classList.add("col-scan-batch-footer");
+  review.places = [
+    ...colScanReviewPlaces(scroll, [ctx.message, ctx.counted]),
+    ...colScanReviewPlaces(panel, [ctx.sheet.foot]),
+  ];
   clear(ctx.message);
   ctx.counted.hidden = ctx.list.hidden = false;
   drawScanPending(ctx);
   heading.focus();
+  scroll.scrollTop = 0;
   ctx.sheet.body.scrollTop = 0;
 }
 
@@ -363,7 +375,7 @@ function colScanCameraNames(ctx, entry) {
 function colScanCameraFinish(ctx, entry) {
   const printing = entry.proposals.find(colScanStrong);
   const select = colScanSelect(ctx, false, entry.proposals, entry, entry.source);
-  const group = el("div", {class: "actions col-scan-finish-options", role: "group", "aria-label": "Finish of this copy"});
+  const group = el("div", {class: "actions col-scan-finish-options col-scan-finish-choices", role: "group", "aria-label": "Finish of this copy"});
   const supported = row => (row?.finishes || []).filter(f => Object.hasOwn(COL_FINISH_WORDS, f));
   function show(finishes, recorded = false) {
     clear(group);
@@ -419,8 +431,12 @@ async function colScanOpenCameraReview(ctx, entry = null, fromBatch = false, ret
   if (!entry) { colScanDrawTray(ctx, review); return; }
   delete entry.promptPending;
   const name = entry.agreedName || (!entry.frameConflict && (ctx.reviewPhotos?.get(entry)?.name || entry.footer?.name || entry.card?.name));
+  const needsName = !entry.card && !entry.needsFinish && (ctx.nameOnly || !name);
+  const finishPrompt = Boolean(entry.needsFinish || entry.finishCandidates?.length);
+  const promptKind = finishPrompt ? "finish" : needsName ? "identify" : "printing";
   const heading = el("h3", {tabindex: "-1", text: [colScanReviewAction(ctx, entry), entry.source || `Photo ${entry.id}`].join(" · ")});
-  const panel = review.panel = el("section", {class: "col-scan-card-review", "aria-label": "Check captured card"}, heading);
+  const panel = review.panel = el("section", {class: "col-scan-card-review", "data-prompt": promptKind,
+    "aria-label": "Check captured card"}, heading);
   const backToBatch = el("button", {type: "button", class: "btn btn-quiet", text: fromBatch ? "Back to batch" : "View batch", onclick: event => {
     if (ctx.cameraReview !== review || !colScanControlHere(ctx, event.currentTarget)) return;
     colScanLeaveCameraReview(ctx, false);
@@ -430,7 +446,6 @@ async function colScanOpenCameraReview(ctx, entry = null, fromBatch = false, ret
   camera.classList.add("col-scan-editing");
   camera.append(panel);
   // Mark each control's original place. Audit and intake order these fields differently.
-  const needsName = !entry.card && !entry.needsFinish && (ctx.nameOnly || !name);
   review.places = colScanReviewPlaces(panel, [ctx.message, ctx.result, ctx.typed]);
   const source = entry.source || `Photo ${entry.id}`;
   const prompt = colScanReviewPrompt(ctx, entry);
@@ -443,6 +458,8 @@ async function colScanOpenCameraReview(ctx, entry = null, fromBatch = false, ret
   ctx.currentUnsure = ctx.resolving = entry.card ? null : entry;
   ctx.name.value = "";
   ctx.typed.hidden = !needsName;
+  if (ctx.typedLabel) ctx.typedLabel.textContent = needsName && entry.proposals.length
+    ? "Or type a card's name" : "Type the card's name";
   if (entry.card) {
     ctx.result.append(colScanCorrectName(ctx, entry.card, {printingSuggestion: entry.printing}, source, entry.choices || [], entry));
   } else if (entry.needsFinish) {
@@ -451,7 +468,7 @@ async function colScanOpenCameraReview(ctx, entry = null, fromBatch = false, ret
     if (entry.proposals.length) ctx.result.append(colScanCameraNames(ctx, entry));
   } else ctx.result.append(...colScanFinishFirst(ctx, entry, [colScanCameraPrintings(ctx, entry, name)]));
   // Keep the decision first. Batch navigation and the saved image remain available afterwards.
-  const actions = entry.needsFinish ? el("details", {class: "col-scan-more-actions"}, el("summary", {text: "More options"})) : panel;
+  const actions = finishPrompt ? el("details", {class: "col-scan-more-tools col-scan-more-actions"}, el("summary", {text: "More options"})) : panel;
   if (actions !== panel) panel.append(actions);
   const retry = colScanRetryControls(ctx, entry);
   if (retry && colScanTiltField(ctx, entry)) panel.insertBefore(retry, ctx.result);
@@ -461,6 +478,8 @@ async function colScanOpenCameraReview(ctx, entry = null, fromBatch = false, ret
       onclick: event => {
         if (ctx.cameraReview !== review || !colScanControlHere(ctx, event.currentTarget)) return;
         ctx.typed.hidden = false;
+        if (ctx.typedLabel) ctx.typedLabel.textContent = "Type the card's name";
+        panel.dataset.prompt = "identify";
         ctx.name.focus();
       }});
     actions.append(review.changeName);
@@ -468,7 +487,7 @@ async function colScanOpenCameraReview(ctx, entry = null, fromBatch = false, ret
   const photo = colScanPhotoActions(ctx, entry, true);
   if (photo) actions.append(photo);
   if (entry.card) actions.append(colScanKeepCount(ctx, entry));
-  actions.append(backToBatch);
+  panel.append(el("div", {class: "actions col-scan-review-links"}, backToBatch));
   drawScanFoot(ctx);
   heading.focus();
   ctx.sheet.body.scrollTop = 0;
@@ -494,6 +513,8 @@ function colScanLeaveCameraReview(ctx, focus = true) {
     ctx.currentUnsure = ctx.resolving = ctx.last = null;
     clear(ctx.result);
     for (const [place, node] of review.places) place.replaceWith(node);
+    ctx.sheet.foot.classList.remove("col-scan-batch-footer");
+    if (ctx.typedLabel) ctx.typedLabel.textContent = ctx.reads ? "Or type a card's name" : "Type a card's name";
     // The tray grouped partial scans together. Restore their per-copy controls when the list next appears.
     if (review.batchPanel) ctx.pendingRedraw = true;
     if (review.entry) review.panel.parentNode.classList.remove("col-scan-editing");
@@ -519,9 +540,10 @@ function colScanLeaveCameraReview(ctx, focus = true) {
 /** Keep the section decision next to its source photo, above even a long list of printings. */
 function colScanPhotoActions(ctx, entry, focused = false) {
   const photo = colScanPhotoPreview(ctx, entry, focused);
+  const frame = ctx.reviewPhotos?.get(entry);
+  if (photo) colScanGuardPhotoThumb(photo, frame);
   const recognize = entry.readFailed && photo && !ctx.grid?.running && (focused || !ctx.live?.active)
     ? colScanRecognizeButton(ctx, [entry]) : null;
-  const frame = ctx.reviewPhotos?.get(entry);
   const setLookup = frame?.photo && photo ? scanSetLookupControl({space: ctx.space,
     mode: ctx.audit ? "audit" : "collection", label: "Identify the set in this photo",
     photo: () => frame.photo, corners: () => frame.corners,

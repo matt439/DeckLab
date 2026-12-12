@@ -207,7 +207,8 @@ async function colScanOther(ctx, card, trigger) {
     const finish = picked.finish;
     const finishes = Array.isArray(picked.finish_choices) && picked.finish_choices.length ? picked.finish_choices : null;
     colScanSetPrinting(ctx, card, { name: card.name, set: picked.set, collector_number: picked.number,
-      set_name: picked.set_name || "", finish, finishes, owned: picked.owned || 0 }, true);
+      set_name: picked.set_name || "", finish, finishes, owned: picked.owned || 0,
+      ...(picked.img_small ? {img_small: picked.img_small} : {}) }, true);
   }
   if (focused && colScanVisible(ctx)) colScanFocusEditor(ctx, ctx.pending.includes(card) ? card : colScanSame(ctx, card), "other");
 }
@@ -598,8 +599,40 @@ function colScanCorrectName(ctx, card, proposal, source, printings, retry = null
 }
 
 function colScanCandidateImage(p) {
-  return p.img_small?.startsWith("/img/") ? el("img", {src: p.img_small, alt: "", width: 56, height: 78,
-    loading: "lazy", decoding: "async"}) : null;
+  if (!p?.img_small?.startsWith("/img/")) return null;
+  const img = el("img", {src: p.img_small, alt: "", width: 56, height: 78, loading: "lazy", decoding: "async"});
+  img.addEventListener("error", () => { img.hidden = true; }, {once: true});
+  return img;
+}
+
+/** Keep broken or missing captured-photo previews from wrapping alt text across cramped lines. */
+function colScanGuardPhotoThumb(photo, frame) {
+  const img = photo?.querySelector?.("summary img");
+  if (!img || img.dataset.photoGuarded) return;
+  img.dataset.photoGuarded = "1";
+  img.classList.add("col-scan-photo-thumb");
+  const fallback = el("span", {class: "col-scan-photo-empty", "aria-hidden": "true", hidden: true});
+  const showFallback = (permanent = true) => {
+    if (permanent) {
+      img.classList.remove("col-scan-photo-pending");
+      img.hidden = true;
+    } else {
+      img.classList.add("col-scan-photo-pending");
+      img.hidden = false;
+    }
+    if (!fallback.isConnected) img.parentNode?.insertBefore(fallback, img);
+    fallback.hidden = false;
+  };
+  const showImage = () => {
+    if (img.naturalWidth === 0) { showFallback(true); return; }
+    img.classList.remove("col-scan-photo-pending");
+    img.hidden = false;
+    fallback.hidden = true;
+  };
+  img.addEventListener("error", () => showFallback(true));
+  img.addEventListener("load", showImage);
+  if (!frame?.photo || (img.complete && img.getAttribute("src") && img.naturalWidth === 0)) showFallback(true);
+  else if (!img.getAttribute("src") || !img.complete) showFallback(false);
 }
 
 /** Start with this capture's candidates. The full paper catalogue extends the same swipeable row. */
@@ -640,7 +673,7 @@ function colScanCameraPrintings(ctx, entry, name, catalogue = null, savePrinting
     browse.hidden = true;
     const heading = waiting ? "Checking available finishes…" : p.finishes.length ? "Choose finish" : "Finishes unavailable";
     clear(finishes).append(el("strong", {text: colScanEditionLabel(p) + " · " + heading, role: "status"}),
-      el("div", {class: "actions"}, p.finishes.map(finish => el("button", {type: "button", class: "btn", disabled: waiting,
+      el("div", {class: "actions col-scan-finish-choices"}, p.finishes.map(finish => el("button", {type: "button", class: "btn", disabled: waiting,
         text: (p.recordedFinishesOnly ? "Confirm recorded finish · " : "") + COL_FINISH_WORDS[finish],
         onclick: event => {
           if (!waiting && current() && colScanControlHere(ctx, event.currentTarget))
@@ -930,4 +963,91 @@ function colScanRemovalFields(options, required, identity) {
     problem.hidden = true;
     return removals;
   }};
+}
+
+function colScanBatchThumb(card, offered) {
+  const src = offered?.img_small || card.img_small;
+  const box = el("span", {class: "col-scan-batch-thumb", "aria-hidden": "true"});
+  if (src?.startsWith("/img/")) {
+    const img = el("img", {src, alt: "", width: 40, height: 56, loading: "lazy", decoding: "async"});
+    img.addEventListener("error", () => { img.remove(); box.classList.add("col-scan-batch-thumb-empty"); }, {once: true});
+    box.append(img);
+  } else box.classList.add("col-scan-batch-thumb-empty");
+  return box;
+}
+
+function colScanBatchDetails(ctx, card, fields) {
+  const details = el("details", {class: "col-scan-batch-more"}, el("summary", {text: "More details"}),
+    el("div", {class: "col-scan-batch-more-fields"}, fields));
+  if (ctx.openDetails?.has(card)) details.open = true;
+  details.addEventListener("toggle", () => {
+    const open = ctx.openDetails ||= new WeakSet();
+    if (details.open) open.add(card); else open.delete(card);
+  });
+  return details;
+}
+
+/** Card-first batch row: thumbnail, bold identity, inline quantity/finish controls, and collapsible secondary fields. */
+function colScanPendingRow(ctx, card, identity) {
+  const {qty, remove} = colScanCountControls(ctx, card, identity);
+  const [removeOne, removeChoice, removeMore] = remove;
+  if (ctx.nameOnly) {
+    const recorded = (card.printingSuggestions || []).map(p => `${p.quantity} × ${p.set.toUpperCase()} ${p.collector_number} · ${COL_FINISH_WORDS[p.finish] || "Finish unchecked"}`);
+    const finishParts = colScanCountedFinish(ctx, card);
+    return el("li", {class: "col-scan-line col-scan-batch-item"},
+      colScanBatchThumb(card),
+      el("div", {class: "col-scan-batch-main"},
+        el("div", {class: "col-scan-batch-head"},
+          el("div", {class: "col-scan-what"}, card.name,
+            recorded.length ? el("small", {class: "col-held", text: recorded.join(" · ")}) : null,
+            colScanEarlierRetries(ctx, card))),
+        el("div", {class: "col-scan-batch-controls"}, qty, finishParts?.[0] || null, removeOne, removeMore),
+        finishParts?.[1] || null, removeChoice));
+  }
+  if (!card.choices) card.choices = [];
+  const offered = card.choices.find(c => c.set === card.set && c.collector_number === card.collector_number);
+  const knownFinishes = offered?.finishes?.filter(value => Object.hasOwn(COL_FINISH_WORDS, value));
+  const finishes = knownFinishes?.length ? knownFinishes : ctx.audit?.unlisted ? [card.finish] : Object.keys(COL_FINISH_WORDS);
+  const finish = el("select", { "aria-label": `Finish of ${identity}`, "data-scan-editor": "finish",
+    onchange: () => {
+      if (!colScanControlHere(ctx, finish) || !finishes.includes(finish.value)) { finish.value = card.finish; return; }
+      colScanEdit(ctx, card, { finish: finish.value });
+    } },
+    finishes.map(value => el("option", { value, text: COL_FINISH_WORDS[value] })));
+  finish.value = card.finish;
+  const condition = el("select", { "aria-label": `Condition of ${identity}`, "data-scan-editor": "condition",
+    onchange: () => { if (colScanControlHere(ctx, condition)) colScanEdit(ctx, card, {condition: condition.value}); } },
+    COL_CONDITIONS.map(([value, , text]) => el("option", { value, text })));
+  condition.value = card.condition;
+  // Language: as read off the card, else not recorded (blank, never assumed English).
+  const languages = COL_LANGUAGES.some(([v]) => v === card.language) ? COL_LANGUAGES : [...COL_LANGUAGES, [card.language, card.language]];
+  const language = el("select", { "aria-label": `Language of ${identity}`, "data-scan-editor": "language",
+    onchange: () => { if (colScanControlHere(ctx, language)) colScanEdit(ctx, card, {language: language.value}); } },
+    languages.map(([value, text]) => el("option", { value, text: value ? `${text} (${value})` : text })));
+  language.value = card.language;
+  const printing = colScanPrinting(ctx, card, identity);
+  const other = ctx.audit?.unlisted ? null : el("button", { type: "button", class: "btn btn-quiet", text: "Other printings…",
+    "aria-label": `Other printings of ${identity}`, "data-scan-editor": "other",
+    onclick: event => { if (colScanControlHere(ctx, event.currentTarget)) colScanOther(ctx, card, event.currentTarget); } });
+  const section = ctx.audit?.mode === "section";
+  const finishParts = section ? colScanCountedFinish(ctx, card) : null;
+  const setName = offered?.set_name && offered.set_name.toUpperCase() !== String(card.set).toUpperCase() ? offered.set_name : "";
+  const metaText = [setName, !ctx.audit && card.condition, !ctx.audit && card.language?.toUpperCase()].filter(Boolean).join(" · ");
+  const scope = "Printing for every copy in this row";
+  const printingField = section ? el("div", {class: "field", role: "group", "aria-label": scope},
+    el("span", {class: "sub", text: scope}), el("div", {class: "actions"}, printing, other))
+    : el("div", {class: "field"}, el("span", {text: "Printing"}), el("div", {class: "actions"}, printing, other));
+  const moreFields = ctx.audit ? [printingField] : [printingField,
+    el("label", {class: "field"}, el("span", {text: "Condition"}), condition),
+    el("label", {class: "field"}, el("span", {text: "Language"}), language)];
+  return el("li", {class: "col-scan-line col-scan-batch-item"},
+    colScanBatchThumb(card, offered),
+    el("div", {class: "col-scan-batch-main"},
+      el("div", {class: "col-scan-batch-head"},
+        el("span", {class: "col-scan-what", text: section ? colScanLabel(card, "section") :
+          `${card.name} (${String(card.set).toUpperCase()} ${card.collector_number})`}),
+        metaText ? el("small", {class: "sub col-scan-batch-meta", text: metaText}) : null),
+      el("div", {class: "col-scan-batch-controls"}, qty, section ? (finishParts?.[0] || null) : finish, removeOne, removeMore),
+      finishParts?.[1] || null, removeChoice,
+      colScanBatchDetails(ctx, card, moreFields)));
 }

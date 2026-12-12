@@ -267,8 +267,9 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
     document.addEventListener("visibilitychange", refreshOnReturn);
     window.addEventListener("pagehide", forgetPhoto);
   }
+  const typedLabel = ctx.typedLabel = el("span", { text: ctx.reads ? "Or type a card's name" : "Type a card's name" });
   const typed = ctx.typed = el("div", { class: "col-scan-typed" },
-    el("label", { class: "field", for: ctx.name.id }, el("span", { text: ctx.reads ? "Or type a card's name" : "Type a card's name" }), ctx.name),
+    el("label", { class: "field", for: ctx.name.id }, typedLabel, ctx.name),
     el("button", { type: "button", class: "btn", text: ctx.nameOnly ? "Find card" : "Find its printings",
       onclick: event => findScanName(ctx, event.currentTarget) }));
   ctx.purpose = audit ? el("p", {}, audit.instructions, audit.notice ? " " + audit.notice : "") : el("div", {class: "box box-warn"},
@@ -399,6 +400,10 @@ function colScanCaptureOptions(ctx, other) {
         clear(ctx.result);
       }
       colScanShowLiveRetry(ctx, null);
+      const cap = ctx.feedback?.indicators?.querySelector(".col-scan-captured");
+      if (cap && /^Live card \d+/.test(cap.dataset.source || "")) cap.hidden = true;
+      if (ctx.feedback?.outcome && /^Live card \d+/.test(ctx.feedback.outcome.dataset.source || ""))
+        ctx.feedback.outcome.hidden = true;
       drawScanUnsure(ctx);
       const section = ctx.unsure.length ? ctx.checks : ctx.counted;
       section.focus({preventScroll: true});
@@ -456,6 +461,10 @@ function colScanPhotoDisabled(ctx) {
   const tray = ctx.live.tray || slot.parentNode;
   if (live && indicators.parentNode !== tray) tray.insertBefore(indicators, tray.firstChild);
   if (!live && indicators.parentNode !== ctx.feedback.element) ctx.feedback.element.insertBefore(indicators, ctx.feedback.element.firstChild);
+  if (!live) {
+    const cap = indicators.querySelector(".col-scan-captured");
+    if (cap?.dataset.settled === "true" && /^Live card \d+/.test(cap.dataset.source || "")) cap.hidden = true;
+  }
   colScanShowLiveRetry(ctx);
   ctx.counted.hidden = ctx.list.hidden = Boolean((live && !ctx.cameraReview?.batchPanel) || grid);
   if (!ctx.list.hidden && ctx.pendingRedraw) drawScanPending(ctx);
@@ -469,7 +478,7 @@ function colScanControlHere(ctx, node, allowBusy = false) {
   for (let parent = node; parent && parent !== ctx.sheet.dialog; parent = parent.parentNode) {
     if (parent.hidden || parent.inert || parent.getAttribute?.("aria-hidden") === "true") return false;
     const tag = (parent.tagName || parent.tag || "").toLowerCase();
-    if (tag === "details" && !parent.open && parent.getAttribute("open") === null) return false;
+    if (tag === "details" && !parent.matches?.(".col-scan-batch-more") && !parent.open && parent.getAttribute("open") === null) return false;
   }
   return true;
 }
@@ -768,6 +777,7 @@ async function findScanName(ctx, trigger = ctx.name, fromArt = false) {
     } else if (ctx.cameraReview?.entry === unsure && unsure) {
       colScanQueueComparison(ctx, unsure, answer.name);
       ctx.cameraReview.panel.querySelector("h3").textContent = "Choose printing · " + (unsure.source || `Photo ${unsure.id}`);
+      ctx.cameraReview.panel.dataset.prompt = "printing";
       ctx.typed.hidden = true;
       ctx.cameraReview.changeName.hidden = false;
       colScanSay(ctx, "info", answer.name);
@@ -814,6 +824,7 @@ function colScanAddChoices(card, printings) {
     const finishes = Array.isArray(p.finishes) && p.finishes.length ? [...p.finishes] : null;
     const existing = card.choices.find(c => c.set === p.set && c.collector_number === p.collector_number);
     if (existing) {
+      if (p.img_small && !existing.img_small) existing.img_small = p.img_small;
       if (finishes && (!existing.finishes?.length || (existing.recordedFinishesOnly && !p.recordedFinishesOnly))) {
         existing.finishes = finishes;
         if (!p.recordedFinishesOnly) delete existing.recordedFinishesOnly;
@@ -822,6 +833,7 @@ function colScanAddChoices(card, printings) {
     }
     card.choices.push({ name: card.name, ...(p.canonical_name ? {canonical_name: p.canonical_name} : {}),
       ...(p.recordedFinishesOnly ? {recordedFinishesOnly: true} : {}),
+      ...(p.img_small ? {img_small: p.img_small} : {}),
       set: p.set, collector_number: p.collector_number, set_name: p.set_name || "",
       finish: p.finish || "nonfoil", finishes, owned: p.owned || 0 });
   }
@@ -877,6 +889,7 @@ function colScanJoin(ctx, card) {
     for (const source of sources) colScanBindCapture(ctx, source, same);
     ctx.printingCaptures.delete(card);
   }
+  if (ctx.openDetails?.has(card)) ctx.openDetails.add(same);
   ctx.pending.splice(ctx.pending.indexOf(card), 1);
   if (ctx.last === card) ctx.last = same;
   if (ctx.lastCapture?.card === card) ctx.lastCapture.card = same;
@@ -983,6 +996,8 @@ function colScanPage(ctx) {
 
 function colScanFocusEditor(ctx, card, field) {
   const control = ctx.editors.get(card)?.querySelector(`[data-scan-editor="${field}"]`);
+  const details = control?.closest?.(".col-scan-batch-more");
+  if (details) { details.open = true; (ctx.openDetails ||= new WeakSet()).add(card); }
   (control || ctx.list.querySelector(".col-scan-page")?.querySelector("select") || ctx.name).focus();
 }
 
@@ -1006,48 +1021,7 @@ function drawScanPending(ctx) {
         "language unrecorded";
       identity = `${colScanLabel(card)}, ${card.condition || "condition unrecorded"}, ${language}`;
     }
-    const {qty, remove} = colScanCountControls(ctx, card, identity);
-    if (ctx.nameOnly) {
-      const recorded = (card.printingSuggestions || []).map(p => `${p.quantity} × ${p.set.toUpperCase()} ${p.collector_number} · ${COL_FINISH_WORDS[p.finish] || "Finish unchecked"}`);
-      const row = el("li", { class: "col-scan-line" }, el("div", {class: "col-scan-what"}, card.name,
-        recorded.length ? el("small", {class: "col-held", text: recorded.join(" · ")}) : null,
-        colScanEarlierRetries(ctx, card)), qty, colScanCountedFinish(ctx, card), remove);
-      ctx.editors.set(card, row); ctx.list.append(row);
-      return;
-    }
-    if (!card.choices) card.choices = [];
-    const offered = card.choices.find(c => c.set === card.set && c.collector_number === card.collector_number);
-    const knownFinishes = offered?.finishes?.filter(value => Object.hasOwn(COL_FINISH_WORDS, value));
-    const finishes = knownFinishes?.length ? knownFinishes : ctx.audit?.unlisted ? [card.finish] : Object.keys(COL_FINISH_WORDS);
-    const finish = el("select", { "aria-label": `Finish of ${identity}`, "data-scan-editor": "finish",
-      onchange: () => {
-        if (!colScanControlHere(ctx, finish) || !finishes.includes(finish.value)) { finish.value = card.finish; return; }
-        colScanEdit(ctx, card, { finish: finish.value });
-      } },
-      finishes.map(value => el("option", { value, text: COL_FINISH_WORDS[value] })));
-    finish.value = card.finish;
-    const condition = el("select", { "aria-label": `Condition of ${identity}`, "data-scan-editor": "condition",
-      onchange: () => { if (colScanControlHere(ctx, condition)) colScanEdit(ctx, card, {condition: condition.value}); } },
-      COL_CONDITIONS.map(([value, , text]) => el("option", { value, text })));
-    condition.value = card.condition;
-    // Language: as read off the card, else not recorded (blank, never assumed English).
-    const languages = COL_LANGUAGES.some(([v]) => v === card.language) ? COL_LANGUAGES : [...COL_LANGUAGES, [card.language, card.language]];
-    const language = el("select", { "aria-label": `Language of ${identity}`, "data-scan-editor": "language",
-      onchange: () => { if (colScanControlHere(ctx, language)) colScanEdit(ctx, card, {language: language.value}); } },
-      languages.map(([value, text]) => el("option", { value, text: value ? `${text} (${value})` : text })));
-    language.value = card.language;
-    const printing = colScanPrinting(ctx, card, identity);
-    const other = ctx.audit?.unlisted ? null : el("button", { type: "button", class: "btn btn-quiet", text: "Other printings…",
-      "aria-label": `Other printings of ${identity}`, "data-scan-editor": "other",
-      onclick: event => { if (colScanControlHere(ctx, event.currentTarget)) colScanOther(ctx, card, event.currentTarget); } });
-    const scope = "Printing for every copy in this row";
-    const row = el("li", { class: "col-scan-line" },
-      el("span", { class: "col-scan-what", text: ctx.audit?.mode === "section" ? colScanLabel(card, "section") :
-        `${card.name} (${String(card.set).toUpperCase()} ${card.collector_number})` }),
-      ctx.audit?.mode === "section" ? el("div", {class: "field", role: "group", "aria-label": scope},
-        el("span", {class: "sub", text: scope}), el("div", {class: "actions"}, printing, other)) : [printing, other],
-      qty, ctx.audit?.mode === "section" ? colScanCountedFinish(ctx, card) : finish,
-      ...(ctx.audit ? [] : [condition, language]), remove);
+    const row = colScanPendingRow(ctx, card, identity);
     ctx.editors.set(card, row); ctx.list.append(row);
   });
   if (!ctx.pending.length) ctx.list.append(el("li", { class: "sub", text: "Nothing yet." }));
@@ -1089,14 +1063,15 @@ function updateScanCount(ctx) {
 function drawScanFoot(ctx) {
   if (ctx.auditReview) return;
   if (ctx.cameraReview?.panel) {
-    const {entry} = ctx.cameraReview;
-    if (ctx.cameraReview.batchPanel) updateScanCount(ctx);
+    const {entry, batchPanel, finish} = ctx.cameraReview;
+    if (batchPanel) updateScanCount(ctx);
     const unresolved = ctx.unsure.includes(entry);
     const back = unresolved ? ["Check later", el("span", {class: "sr-only", text: " and continue scanning"})]
       : entry ? "Continue scanning" : "Back to camera";
     sheetActions(ctx.sheet, [unresolved ? {text: "Discard scan", value: "discard-scan", kind: "danger btn-quiet",
       onclick: event => colScanDiscardUnresolved(ctx, entry, event.currentTarget)} : null, {text: back, value: "camera",
       onclick: event => unresolved ? colScanDefer(ctx, entry, event.currentTarget) : colScanLeaveCameraReview(ctx)}]);
+    if (batchPanel && finish) ctx.sheet.foot.append(finish);
     return;
   }
   const cards = updateScanCount(ctx);

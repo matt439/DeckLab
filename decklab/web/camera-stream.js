@@ -2,8 +2,52 @@
  * A short handoff hold covers the interval between stopping one reader and opening the next. */
 "use strict";
 
+const colLiveTorchTracks = new WeakSet();
+
+function colLiveTrackTorchSupported(track) {
+  if (!track || track.readyState !== "live" || typeof track.applyConstraints !== "function") return false;
+  try {
+    const caps = typeof track.getCapabilities === "function" ? track.getCapabilities() : null;
+    return Boolean(caps && caps.torch === true);
+  } catch (_) {
+    return false;
+  }
+}
+
+function colLiveTrackTorchState(track) {
+  if (!track || track.readyState !== "live") return false;
+  if (colLiveTorchTracks.has(track)) return true;
+  try {
+    return Boolean(typeof track.getSettings === "function" && track.getSettings()?.torch === true);
+  } catch (_) {
+    return false;
+  }
+}
+
+async function colLiveSetTrackTorch(track, on) {
+  if (!track || track.readyState !== "live" || typeof track.applyConstraints !== "function") return false;
+  const enabled = Boolean(on);
+  try {
+    await track.applyConstraints({advanced: [{torch: enabled}]});
+    if (enabled) colLiveTorchTracks.add(track);
+    else colLiveTorchTracks.delete(track);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 function colLiveRelease(stream) {
-  for (const track of stream?.getTracks() || []) track.stop();
+  for (const track of stream?.getTracks() || []) {
+    if (colLiveTrackTorchState(track) && typeof track.applyConstraints === "function") {
+      colLiveTorchTracks.delete(track);
+      try {
+        const off = track.applyConstraints({advanced: [{torch: false}]});
+        off?.catch?.(() => {});
+      } catch (_) { /* Stopping the track still turns the hardware light off. */ }
+    } else colLiveTorchTracks.delete(track);
+    track.stop();
+  }
 }
 
 function createScannerCameraLease() {

@@ -16,6 +16,9 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
       location.hash === hash && canScanNewCopies(space)};
   }
   const camera = createScannerCameraLease();
+  const audioOwner = {};
+  colScanAudioRetain(audioOwner);
+  colScanAudioUnlock();
   const batches = new Map();
   let active, picker, generation = 0, waiting, closed = false, leaving = false, refreshCollection, importSheet;
   const here = () => !closed && profile === state.profile && token === routeToken && hash === location.hash &&
@@ -106,6 +109,7 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     removePicker();
     for (const ctx of batches.values()) shell.dispose(ctx.sheet);
     batches.clear();
+    colScanAudioRelease(audioOwner);
     if (refreshCollection) queueMicrotask(refreshCollection);
     onClosed?.();
   }
@@ -254,6 +258,7 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
   }
   function choose(descriptor) {
     if (!canAuditCollection(space) || !descriptor?.key || !descriptor.open) return;
+    colScanAudioUnlock();
     schedule(descriptor);
   }
   function schedule(descriptor) {
@@ -293,6 +298,7 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
   }
   function chooseAudit() {
     if (!attachedAction(active) || !canAuditCollection(space)) return;
+    colScanAudioUnlock();
     const id = ++generation;
     waiting = null;
     const panel = showPanel();
@@ -302,6 +308,7 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
   }
   async function selectAdd() {
     if (!attachedAction(active) || !canScanNewCopies(space)) return;
+    colScanAudioUnlock();
     const id = ++generation;
     const owns = () => here() && id === generation && canScanNewCopies(space);
     waiting = null;

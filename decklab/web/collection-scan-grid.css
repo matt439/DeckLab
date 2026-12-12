@@ -13,7 +13,26 @@ dialog.sheet.card-scan-sheet {
   .card-scan-sheet .sheet-foot .btn { flex: 0 1 auto; }
 }
 .col-scan-inputs, .col-scan-counts { min-width: 0; }
+.col-scan-inputs:not(:has(.col-scan-stop:not([hidden]))) {
+  display: grid; gap: var(--s-3); align-content: start;
+}
+.col-scan-inputs:not(:has(.col-scan-stop:not([hidden]))) > p { margin: 0; }
 .col-scan-inputs > :first-child { margin-top: 0; }
+.col-scan-debug { display: grid; gap: var(--s-2); align-content: start; }
+.col-scan-debug .col-scan-diag-record {
+  justify-self: start;
+  background: var(--btn-bg); border: 1px solid var(--btn-border); color: var(--ink);
+}
+.col-scan-diag-details {
+  border: 1px solid var(--border); border-radius: var(--r-md);
+  padding: 0 var(--s-3); background: var(--surface-2);
+}
+.col-scan-diag-details > summary {
+  display: flex; align-items: center; gap: var(--s-2);
+  min-height: var(--tap); cursor: pointer; font-weight: var(--fw-semibold); color: var(--ink-2);
+}
+.col-scan-diag-details[open] { display: grid; gap: var(--s-2); padding-bottom: var(--s-3); }
+.col-scan-diag-details .sub { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
 .col-audit-camera-actions:has(.col-audit-photo:not([hidden])) {
   display: flex; flex-wrap: wrap; align-items: start; gap: var(--s-2); margin-block: var(--s-3) var(--s-1);
 }
@@ -83,7 +102,7 @@ dialog.sheet.card-scan-sheet {
 .col-file-field input.col-scan-photo { padding: 0; }
 .col-scan-photo::file-selector-button {
   min-height: var(--tap); margin-inline-end: var(--s-2); padding-inline: var(--s-3);
-  border: 0; border-radius: var(--r-sm); background: var(--accent); color: var(--accent-ink);
+  border: 0; border-radius: var(--r-control); background: var(--accent); color: var(--accent-ink);
   font: inherit; font-weight: var(--fw-semibold); cursor: pointer;
 }
 .col-scan-photo:disabled::file-selector-button { cursor: default; }
@@ -113,9 +132,11 @@ dialog.sheet.card-scan-sheet {
   border: 5px solid var(--info-ink); box-shadow: 0 0 0 2px var(--on-scrim), inset 0 0 0 1px var(--scrim-edge);
 }
 .col-scan-live-snap {
-  position: absolute; inset-block-start: var(--s-1); inset-inline-end: var(--s-1); pointer-events: none;
-  display: grid; place-items: center; width: 1.75em; height: 1.75em; border: 2px solid currentColor; border-radius: 50%;
-  color: var(--info-ink); background: var(--info-soft); font-weight: var(--fw-bold);
+  position: absolute; inset-block-start: var(--s-2); inset-inline-start: 50%; transform: translateX(-50%);
+  pointer-events: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--s-1);
+  padding: var(--s-1) var(--s-3); border: 1px solid currentColor; border-radius: var(--r-pill);
+  color: var(--info-ink); background: var(--info-soft); font-size: var(--fs-sm); font-weight: var(--fw-bold);
+  white-space: nowrap;
 }
 .col-scan-camera-view > .col-scan-indicators > .col-scan-captured[data-settled="true"] { display: none; }
 @media (max-width: 25rem), (max-height: 28rem) {
@@ -134,18 +155,113 @@ dialog.sheet.card-scan-sheet {
 .col-scan-more-actions > summary {
   min-height: var(--tap); align-content: center; cursor: pointer; font-weight: var(--fw-semibold);
 }
-.col-scan-pending .col-scan-line + .col-scan-line {
+.col-scan-pending .col-scan-line:not(.col-scan-batch-item) + .col-scan-line:not(.col-scan-batch-item) {
   padding-block-start: var(--s-2); border-block-start: 1px solid var(--border);
 }
-.col-scan-card-review { display: grid; gap: var(--s-2); }
-.card-scan-sheet .col-scan-workspace .col-scan-camera-view.col-scan-editing:has(.col-scan-live-frame) > :is(.col-scan-camera-controls, .col-scan-indicators, .col-scan-live-status),
+.card-scan-sheet.col-scan-reviewing .sheet-body {
+  display: flex; flex-direction: column; overflow: hidden; padding: 0;
+}
+.col-scan-batch-review {
+  display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;
+}
+.col-scan-batch-scroll {
+  display: flex; flex-direction: column; gap: var(--s-3);
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--s-3) var(--s-4);
+}
+:is(.col-scan-batch-review, .col-scan-batch-scroll) > h3 { margin: 0; font-size: var(--fs-lg); }
+:is(.col-scan-batch-review, .col-scan-batch-scroll) > .sub { margin: 0; }
+.col-scan-batch-summary { display: grid; gap: var(--s-1); }
+.col-scan-batch-headline { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--ink); }
+.col-scan-batch-telemetry { margin: 0; font-size: var(--fs-xs); color: var(--ink-3); }
+:is(.col-scan-batch-review, .col-scan-batch-scroll) > .btn-primary { margin-top: var(--s-3); align-self: start; }
+.col-scan-batch-item, .col-scan-line.col-scan-batch-item {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start;
+  gap: var(--s-2) var(--s-3); padding: var(--s-3);
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface);
+}
+.col-scan-batch-item:not(:has(.col-scan-batch-thumb, .col-scan-batch-thumb-empty)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.col-scan-batch-thumb {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 61px; overflow: hidden;
+  border-radius: var(--r-sm); background: var(--surface-2);
+  border: 1px solid var(--border); box-shadow: var(--shadow-img-sm);
+}
+.col-scan-batch-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.col-scan-batch-thumb.col-scan-batch-thumb-empty,
+.col-scan-batch-thumb-empty {
+  width: 44px; height: 61px; display: grid; place-items: center;
+  border-radius: var(--r-sm); background: var(--surface-2); border: 1px dashed var(--border-strong);
+  box-shadow: none; color: var(--ink-4); font-size: var(--fs-xs); font-weight: var(--fw-semibold);
+}
+.col-scan-batch-main { display: grid; gap: var(--s-2); min-width: 0; }
+.col-scan-batch-head { display: grid; gap: 2px; min-width: 0; }
+.col-scan-batch-head .col-scan-what,
+.col-scan-batch-main .col-scan-what {
+  min-width: 0; font-size: var(--fs-row); font-weight: var(--fw-semibold); line-height: var(--lh-tight);
+}
+.col-scan-batch-meta {
+  min-width: 0; color: var(--ink-2); font-size: var(--fs-sm); line-height: var(--lh-tight);
+  overflow-wrap: anywhere;
+}
+.col-scan-batch-controls {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); min-width: 0;
+}
+.col-scan-batch-controls input[type="number"],
+.col-scan-batch-main input[type="number"] {
+  width: 4.5rem; text-align: center; font-variant-numeric: tabular-nums;
+}
+.col-scan-batch-controls select[data-scan-editor="finish"],
+.col-scan-batch-main select[data-scan-editor="finish"] { flex: 0 1 auto; min-width: 6.5rem; }
+.col-scan-batch-more { min-width: 0; border-top: 1px solid var(--divider); padding-top: var(--s-1); }
+.col-scan-batch-more > summary {
+  display: inline-flex; align-items: center; gap: var(--s-1);
+  min-height: var(--tap); padding-block: var(--s-1);
+  color: var(--ink-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); cursor: pointer;
+}
+.col-scan-batch-more-fields { display: grid; gap: var(--s-2); padding-top: var(--s-2); }
+.col-scan-batch-more[open] > :not(summary, .col-scan-batch-more-fields) { margin-top: var(--s-2); }
+.col-scan-batch-more .actions { margin: 0; }
+.col-scan-batch-review .sheet-foot.col-scan-batch-footer,
+.col-scan-batch-footer {
+  flex: none; display: flex; flex-direction: row; flex-wrap: wrap;
+  align-items: center; justify-content: flex-end; gap: var(--s-2);
+  margin: 0;
+  padding: var(--s-3) var(--s-4) max(var(--s-3), env(safe-area-inset-bottom));
+  background: var(--bar-bg); border-top: 1px solid var(--border); box-shadow: var(--shadow-up);
+}
+.col-scan-batch-footer .btn { flex: 1 1 8rem; }
+.card-scan-sheet.col-scan-reviewing .sheet-foot {
+  flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--s-2);
+}
+.card-scan-sheet.col-scan-reviewing .sheet-foot .btn { flex: 1 1 8rem; }
+@media (min-width: 600px) {
+  .col-scan-batch-footer .btn,
+  .card-scan-sheet.col-scan-reviewing .sheet-foot .btn { flex: 0 1 auto; }
+}
+.col-scan-card-review { display: grid; gap: var(--s-3); }
+.col-scan-review-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: 0; }
+.card-scan-sheet .col-scan-workspace .col-scan-camera-view.col-scan-editing:has(.col-scan-live-frame) > :is(.col-scan-camera-controls, .col-scan-indicators, .col-scan-live-status, .col-scan-printing-cue),
 .card-scan-sheet .col-scan-live:has(.col-scan-editing) > .col-scan-camera-preferences { display: none; }
 .col-scan-editing .col-scan-card-review { min-height: 0; align-content: start; }
 .col-scan-card-review h3 { margin-block: 0; }
 .col-scan-batch-review .col-scan-check {
-  display: grid; padding-block: var(--s-2); gap: var(--s-1); justify-items: start;
+  display: grid; padding: var(--s-3); gap: var(--s-1); justify-items: start;
+  border: 1px solid var(--warn-line); border-radius: var(--r-md); background: var(--warn-soft);
 }
 .col-scan-batch-review .col-scan-check .btn { max-width: 100%; text-align: start; overflow-wrap: anywhere; }
+.col-scan-photo-thumb {
+  display: inline-block; width: auto; max-width: 4.5rem; height: 3.5rem;
+  object-fit: contain; border-radius: var(--r-sm); background: var(--surface-2); overflow: hidden;
+}
+.col-scan-photo-empty {
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+  width: 28px; height: 38px; margin-inline-end: var(--s-1);
+  border: 1px dashed var(--border-strong); border-radius: var(--r-sm);
+  background: var(--surface-2); color: var(--ink-3); font-size: var(--fs-xs);
+}
 .col-scan-card-review .col-scan-result { display: grid; gap: var(--s-2); }
 .col-scan-card-review, .col-scan-card-review .col-scan-result,
 .col-scan-camera-printings, .col-scan-printing-browser { min-width: 0; }
@@ -182,12 +298,16 @@ dialog.sheet.card-scan-sheet {
 .col-scan-photo-actions > details[open] { flex-basis: 100%; }
 .col-scan-photo-actions > button { border-color: var(--btn-border); color: var(--ink); }
 .col-scan-source-photo > summary {
-  width: fit-content; max-width: 100%; min-height: var(--tap); cursor: pointer;
+  position: relative; width: fit-content; max-width: 100%; min-height: var(--tap); cursor: pointer;
   font-weight: var(--fw-semibold); color: var(--ink);
 }
 .col-scan-source-photo > summary img {
-  width: auto; max-width: 4.5rem; height: 3.5rem; object-fit: contain;
+  width: auto; max-width: 4.5rem; height: 3.5rem; object-fit: contain; overflow: hidden;
   margin-inline: var(--s-1); border-radius: var(--r-sm); vertical-align: middle;
+}
+.col-scan-source-photo > summary img.col-scan-photo-pending,
+.col-scan-source-photo > summary img:not([src]) {
+  position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; overflow: hidden; pointer-events: none;
 }
 .col-scan-source-photo[open] > summary img {
   display: block; width: auto; max-width: 100%; height: auto; max-height: 48dvh;

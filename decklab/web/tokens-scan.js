@@ -40,7 +40,7 @@ function openTokenScan(view, pending = []) {
   window.addEventListener("pagehide", forgetSetPhoto);
   guardScanBatch(sheet, () => tokScanHere(ctx), () => scanBatchDescription(ctx.pending, "token card"),
     () => ctx.reviewing && ctx.busy);
-  ctx.input = el("input", { id: id("photo"), type: "file", accept: "image/*", capture: "environment", class: "col-file" });
+  ctx.input = el("input", { id: id("photo"), type: "file", accept: "image/*", capture: "environment", class: "col-file col-scan-photo" });
   ctx.input.addEventListener("change", () => {
     const file = ctx.input.files && ctx.input.files[0];
     if (file) scanTokenPhoto(ctx, file);
@@ -55,11 +55,11 @@ function openTokenScan(view, pending = []) {
   ctx.message = el("div", { class: "tok-sheet-message", role: "status", "aria-live": "polite" });
   ctx.result = el("div", { class: "col-scan-result" });
   ctx.list = el("ul", { class: "col-scan-list tok-scan-pending" });
-  ctx.picking = el("div", {},
+  ctx.picking = el("div", { class: "tokens-scan" },
     ctx.reads ? el("p", { text: "Photograph one token card at a time, filling the frame with it. Each photo is read on the PC and "
       + "never kept. Nothing is added until you review the list." })
       : el("p", { class: "box box-warn tok-scan-off", text: TOK_SCAN_OFF }),
-    ctx.reads ? el("label", { class: "field col-file-field", for: ctx.input.id },
+    ctx.reads ? el("label", { class: "field col-file-field tok-scan-photo-field", for: ctx.input.id },
       el("span", { text: "Take a photo of a token card" }), ctx.input) : null,
     ctx.result, scanSetLookupControl({space: view.space, mode: "token", label: "Identify a set without adding a token",
       current: () => tokScanEditing(ctx) && !document.hidden}),
