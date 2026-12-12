@@ -1,6 +1,59 @@
 """Locate the dark printed rim of an upright card in a handheld photo."""
+from collections import OrderedDict
+from hashlib import blake2b
+from io import BytesIO
 from itertools import product
 from math import hypot
+import threading
+
+_CACHE_SIZE = 16
+_CACHE_MAX_BYTES = 8 * 1024 * 1024
+_CACHE_LOCK = threading.Lock()
+_CORNER_CACHE = OrderedDict()
+
+
+def clear_cache():
+    with _CACHE_LOCK:
+        _CORNER_CACHE.clear()
+
+
+def _bytes_key(data):
+    return len(data), blake2b(data, digest_size=16).digest()
+
+
+def _image_key(image):
+    if image.__dict__.get("_im", image.__dict__.get("im")) is not None:
+        return None
+    fp = getattr(image, "fp", None)
+    if fp is None or getattr(fp, "closed", False):
+        return None
+    if isinstance(fp, BytesIO):
+        with fp.getbuffer() as view:
+            return _bytes_key(view) if len(view) <= _CACHE_MAX_BYTES else None
+    if not fp.seekable():
+        return None
+    try:
+        pos = fp.tell()
+        try:
+            fp.seek(0, 2)
+            if fp.tell() > _CACHE_MAX_BYTES:
+                return None
+            fp.seek(0)
+            data = fp.read()
+        finally:
+            fp.seek(pos)
+        return _bytes_key(data)
+    except OSError:
+        return None
+
+
+def _filter_corners(raw, *, allow_clipped=False):
+    if raw is None:
+        return None
+    margin = .075 if allow_clipped else 0.
+    if all(-margin <= n <= 1 + margin for p in raw for n in p):
+        return [list(p) for p in raw]
+    return None
 
 
 def _lines(grey, inset, slopes):
@@ -118,8 +171,7 @@ def _check_dim_rim(grey, fit, slopes):
     return fit
 
 
-def printed_corners(image, *, allow_clipped=False):
-    """Normalized outer corners from the printed inner frame, or None for an uncertain fit."""
+def _locate_printed_corners(image):
     from PIL import Image, ImageOps
 
     scale = min(1., 320 / max(image.size))
@@ -159,14 +211,29 @@ def printed_corners(image, *, allow_clipped=False):
     for u, v in ((-.041, -.032), (1.041, -.032), (1.041, 1.071), (-.041, 1.071)):
         upper = [(1 - u) * a + u * b for a, b in zip(tl, tr)]
         lower = [(1 - u) * a + u * b for a, b in zip(bl, br)]
-        result.append([((1 - v) * a + v * b) / dimension for a, b, dimension in zip(upper, lower, size)])
+        result.append(tuple(((1 - v) * a + v * b) / dimension for a, b, dimension in zip(upper, lower, size)))
+    return tuple(result)
+
+
+def printed_corners(image, *, allow_clipped=False):
+    """Normalized outer corners from the printed inner frame, or None for an uncertain fit."""
+    key = _image_key(image)
+    if key is not None:
+        with _CACHE_LOCK:
+            if key in _CORNER_CACHE:
+                _CORNER_CACHE.move_to_end(key)
+                return _filter_corners(_CORNER_CACHE[key], allow_clipped=allow_clipped)
+    raw = _locate_printed_corners(image)
+    if key is not None:
+        with _CACHE_LOCK:
+            _CORNER_CACHE[key] = raw
+            _CORNER_CACHE.move_to_end(key)
+            while len(_CORNER_CACHE) > _CACHE_SIZE:
+                _CORNER_CACHE.popitem(last=False)
     # All four observed inner rails are in the photo. The outer black border
     # can cross the edge of the guide even when the title and footer are legible.
     # Keep the projected geometry so the readers can sample the visible panel.
-    margin = .075 if allow_clipped else 0.
-    if all(-margin <= n <= 1 + margin for p in result for n in p):
-        return result
-    return None
+    return _filter_corners(raw, allow_clipped=allow_clipped)
 
 
 def panel_transform(corners, image_size, width, height, left, top):

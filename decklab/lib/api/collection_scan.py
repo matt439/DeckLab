@@ -352,8 +352,8 @@ def _read_frame(photo, ext, *, name="primary", recover_line=True):
     with scan_trace.frame(name):
         lines, answer = _recognize(photo, ext)
         if not answer.get("name_conflict"):
-            answer = scan_capture_printing.check_reprints(scan_capture_printing.refine(photo, answer))
-            answer = scan_capture_printing.check_number_art(answer)
+            answer = scan_capture_printing.check_number_art(scan_capture_printing.refine(photo, answer))
+            answer = scan_capture_printing.check_reprints(answer)
             if recover_line:
                 original = lines, answer
                 lines, answer = scan_collector_transfer.recover((photo,), (original,), original, _illustration_choices)
@@ -372,8 +372,8 @@ def _read_branch(started, *args, **kwargs):
             return None, error, events
 
 
-def _corners_for_photo(photo):
-    return (scan_visual.identify(photo) or {}).get("corners")
+def _corners_for_photo(photo, *, expected_name=None):
+    return (scan_visual.identify(photo, expected_name=expected_name) or {}).get("corners")
 
 
 def _needs_finish_recheck(first, second, answer):
@@ -389,15 +389,16 @@ def _needs_finish_recheck(first, second, answer):
     if len(editions) != 1:
         return False
     key, = editions
-    return (len((cards.printing(*key) or {}).get("finishes") or ()) >= 2
-            or bool(read.get("foil_asterisk") or read.get("foil_conflict")))
+    return len((cards.printing(*key) or {}).get("finishes") or ()) >= 2
 
 
 def _recheck_burst_finish(photos, first, second, result):
     recheck = getattr(scan_capture_printing, "recheck_burst_finish", None)
     if recheck is None or not _needs_finish_recheck(first, second, result[1]):
         return result
-    return recheck(photos, first, second, result, corners_for_photo=_corners_for_photo)
+    expected = scan_capture_printing._known_name(result[1]) or result[1]["read"].get("name")
+    corners_fn = (lambda photo: _corners_for_photo(photo, expected_name=expected)) if expected else _corners_for_photo
+    return recheck(photos, first, second, result, corners_for_photo=corners_fn)
 
 
 def _recognize_burst(primary, alternate, *, denoise_collector=False):
@@ -512,7 +513,10 @@ def _unmarked_review(answer, photo):
     choices = scan_printing_review.unmarked_choices(name)
     if not choices:
         return {}
-    _, states = scan_set_model.inspect(photo, visual.get("corners"))
+    corners = (visual.get("corners")
+               or answer.get("collector_visual", {}).get("corners")
+               or answer.get("collector_outline"))
+    _, states = scan_set_model.inspect(photo, corners)
     return {"unmarked_choices": choices, **scan_printing_review.physical_state(states)}
 
 

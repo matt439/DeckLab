@@ -603,20 +603,41 @@ class CapturePrintingTests(unittest.TestCase):
             self.assertEqual([(p["set"], p["collector_number"], p["how"]) for p in result["proposals"]],
                              [("fdn", "723", "name and number")])
 
-            # Empty vc evidence ({}) does NOT retry guide_corners.
+            # Empty vc evidence ({}) retries guide_corners(allow_clipped=True) and resolves when gc succeeds.
             guide.reset_mock()
-            self.ocr.side_effect = [{}]
+            self.ocr.side_effect = [{}, {"set": "fdn", "number": "723", "language": "en"}]
             result = capture.refine(b"photo", make_answer(paper))
-            guide.assert_not_called()
-            self.assertTrue(all(p["how"] == "name" for p in result["proposals"]))
+            guide.assert_called_once_with(b"photo", allow_clipped=True)
+            self.assertEqual([(p["set"], p["collector_number"], p["how"]) for p in result["proposals"]],
+                             [("fdn", "723", "name and number")])
 
-            # Set-only vc evidence (no collector number) does NOT retry guide_corners,
-            # leaving burst-level collector-retry unblocked.
+            # Empty gc retry (use_retry=False, no conflict) breaks cleanly without a duplicate printing-panel pass.
+            from decklab.lib import scan_trace
             guide.reset_mock()
-            self.ocr.side_effect = [{"set": "fon", "language": "en"}]
-            result = capture.refine(b"photo", make_answer(paper))
-            guide.assert_not_called()
+            self.ocr.side_effect = [{"set": "fon", "language": "en"}, {}]
+            with scan_trace.capture() as trace:
+                result = capture.refine(b"photo", make_answer(paper))
+            guide.assert_called_once_with(b"photo", allow_clipped=True)
             self.assertFalse(result.get("collector_conflict"))
+            self.assertEqual(sum(1 for e in trace if e["stage"] == "printing-panel"), 1)
+
+            # Set-only vc evidence resolves when gc retry supplies the matching pair.
+            guide.reset_mock()
+            self.ocr.side_effect = [{"set": "fon", "language": "en"}, {"set": "fdn", "number": "723", "language": "en"}]
+            result = capture.refine(b"photo", make_answer(paper))
+            guide.assert_called_once_with(b"photo", allow_clipped=True)
+            self.assertEqual([(p["set"], p["collector_number"], p["how"]) for p in result["proposals"]],
+                             [("fdn", "723", "name and number")])
+
+            # Strong visual corners yielding empty evidence also fall back to guide_corners(allow_clipped=True).
+            guide.reset_mock()
+            strong_answer = make_answer(paper)
+            strong_answer["collector_visual"] = {"confidence": "strong", "corners": vc_corners}
+            self.ocr.side_effect = [{}, {"set": "fdn", "number": "723", "language": "en"}]
+            result = capture.refine(b"photo", strong_answer)
+            guide.assert_called_once_with(b"photo", allow_clipped=True)
+            self.assertEqual([(p["set"], p["collector_number"], p["how"]) for p in result["proposals"]],
+                             [("fdn", "723", "name and number")])
 
             # Number-only vc evidence already confirmed by reference does NOT retry guide_corners.
             guide.reset_mock()
@@ -662,3 +683,254 @@ class CapturePrintingTests(unittest.TestCase):
             self.assertEqual(two_known["sets"], ["DSC", "DSK"])
             too_far = capture._clean_read(dict(base, sets=["DSC", "XYZ"]), paper, {})
             self.assertEqual(too_far["sets"], ["DSC", "XYZ"])
+
+    def test_clean_panel_corroborated_by_art_overrides_contradicted_number_only_read(self):
+        name = "Adaptive Automaton"
+        paper = {
+            ("fdn", "723"): {"set": "fdn", "collector_number": "723", "name": name,
+                             "finishes": ["foil"], "illustration_id": "art-modern"},
+            ("brr", "1"): {"set": "brr", "collector_number": "1", "name": name,
+                           "finishes": ["nonfoil", "foil"], "illustration_id": "art-retro"},
+        }
+        read = dict(name=name, name_exact=False, sets=[], numbers=["1"], foil=False, language="")
+        initial = dict(read=read, proposals=[scan._proposal(p, name, "name", read) for p in paper.values()],
+                       visual={"confidence": "strong", "names": [name], "corners": self.corners,
+                               "front_illustration_id": "art-modern"},
+                       message="Check the printing.")
+        self.ocr.return_value = {"set": "fdn", "number": "723", "language": "en"}
+        with patch.object(capture.scan_printing_review, "paper_for", return_value=paper):
+            result = capture.refine(b"photo", initial)
+            self.assertFalse(result.get("collector_conflict"))
+            self.assertEqual([(p["set"], p["collector_number"], p["how"]) for p in result["proposals"]],
+                             [("fdn", "723", "art and number")])
+
+            # Negative controls: same art on rival number, missing art, or missing target printing stay disputed.
+            same_art = {**paper, ("brr", "1"): dict(paper[("brr", "1")], illustration_id="art-modern")}
+            with patch.object(capture.scan_printing_review, "paper_for", return_value=same_art):
+                self.assertTrue(capture.refine(b"photo", initial).get("collector_conflict"))
+            no_art = dict(initial, visual={"confidence": "strong", "names": [name], "corners": self.corners})
+            self.assertTrue(capture.refine(b"photo", no_art).get("collector_conflict"))
+            hidden = {("brr", "1"): paper[("brr", "1")]}
+            with patch.object(capture.scan_printing_review, "paper_for", return_value=hidden), \
+                    patch.object(scan.cards, "printing", side_effect=lambda *k: hidden.get(k)):
+                self.assertTrue(capture.refine(b"photo", initial).get("collector_conflict"))
+
+    def test_clean_panel_corroborated_by_art_overrides_wrong_card_ocr_number(self):
+        name = "Ramos, Dragon Engine"
+        paper = {
+            ("fdn", "678"): {"set": "fdn", "collector_number": "678", "name": name,
+                             "finishes": ["nonfoil"], "illustration_id": "art-ramos"},
+        }
+        other_card = {"set": "fdn", "collector_number": "676", "name": "Mazemind Tome",
+                      "canonical_name": "Mazemind Tome", "finishes": ["nonfoil"]}
+        self.ocr.return_value = {"set": "fdn", "number": "678", "language": "en"}
+        with patch.object(capture.scan_printing_review, "paper_for", return_value=paper), \
+                patch.object(scan.cards, "has_set", side_effect=lambda c: c in {"fdn", "c20"}), \
+                patch.object(scan.cards, "printing", side_effect=lambda s, n: other_card if (s, n) == ("fdn", "676") else paper.get((s, n))):
+            for prev_set in ("FON", "FDN"):
+                read = dict(name=name, name_exact=True, sets=[prev_set], numbers=["676"], foil=False, language="en")
+                initial = dict(read=read,
+                               proposals=[scan._proposal(other_card, "Mazemind Tome", "number", read),
+                                          scan._proposal(paper[("fdn", "678")], name, "name", read)],
+                               front_illustration_id="art-ramos",
+                               collector_visual={"confidence": "strong", "names": [name], "corners": self.corners,
+                                                 "front_illustration_id": "art-ramos"},
+                               message="Check the printing.")
+                with self.subTest(prev_set=prev_set):
+                    result = capture.refine(b"photo", initial)
+                    self.assertFalse(result.get("collector_conflict"))
+                    self.assertEqual([(p["set"], p["collector_number"], p["how"]) for p in result["proposals"]],
+                                     [("fdn", "678", "name and number")])
+
+            # Competing real set code, missing art, or unindexed number must stay disputed.
+            read = dict(name=name, name_exact=True, sets=["C20"], numbers=["676"], foil=False, language="en")
+            competing = dict(read=read, proposals=[scan._proposal(paper[("fdn", "678")], name, "name", read)],
+                             front_illustration_id="art-ramos", message="Check.")
+            self.assertTrue(capture.refine(b"photo", competing).get("collector_conflict"))
+            read_fdn = dict(read, sets=["FDN"])
+            no_art = dict(read=read_fdn, proposals=[scan._proposal(paper[("fdn", "678")], name, "name", read_fdn)],
+                          message="Check.")
+            self.assertTrue(capture.refine(b"photo", no_art).get("collector_conflict"))
+            with patch.object(scan.cards, "printing", side_effect=lambda s, n: paper.get((s, n))):
+                missing_row = dict(read=read_fdn,
+                                   proposals=[scan._proposal(paper[("fdn", "678")], name, "name", read_fdn)],
+                                   front_illustration_id="art-ramos", message="Check.")
+                self.assertTrue(capture.refine(b"photo", missing_row).get("collector_conflict"))
+
+    def test_check_number_art_vetoes_contradicted_number_on_strong_visual_without_exact_name(self):
+        name = "Adaptive Automaton"
+        brr = {"set": "brr", "collector_number": "1", "name": name, "finishes": ["nonfoil"],
+               "illustration_id": "art-retro"}
+        read = dict(name=None, name_exact=False, sets=[], numbers=["1"], foil=False, language="")
+        answer = dict(read=read, proposals=[scan._proposal(brr, name, "art and number", read)],
+                      visual={"confidence": "strong", "names": [name], "corners": self.corners,
+                              "front_illustration_id": "art-modern"},
+                      message="Matched.")
+        with patch.object(scan.cards, "printing", return_value=brr):
+            vetoed = capture.check_number_art(answer)
+        self.assertTrue(vetoed["collector_conflict"])
+        self.assertEqual(vetoed["rejected_edition"], ("brr", "1"))
+        self.assertEqual(vetoed["read"]["numbers"], [])
+        self.assertEqual(vetoed["proposals"][0]["how"], "name")
+        self.assertIn(name, vetoed["message"])
+
+    def test_refine_cleans_duplicate_near_match_set_code_on_numbered_title_without_exact_name(self):
+        name = "Burnished Hart"
+        paper = {("fdn", "250"): {"set": "fdn", "collector_number": "250", "name": name, "finishes": ["nonfoil"]}}
+        read = dict(name=name, name_exact=False, sets=["FDN", "FZN"], numbers=["250"], foil=False, language="en")
+        initial = dict(read=read, proposals=[scan._proposal(paper[("fdn", "250")], name, "name and number", read)],
+                       message="Read Burnished Hart, FDN 250.")
+        with patch.object(capture.scan_printing_review, "paper_for", return_value=paper), \
+                patch.object(scan.cards, "has_set", side_effect=lambda c: c == "fdn"), \
+                patch.object(scan.cards, "printing", side_effect=lambda *k: paper.get(k)):
+            result = capture.refine(b"photo", initial)
+        self.assertEqual(result["read"]["sets"], ["FDN"])
+        self.assertEqual(result["proposals"][0]["how"], "name and number")
+        self.ocr.assert_not_called()
+
+    def test_recheck_burst_finish_skips_single_finish_and_reuses_existing_visual_corners(self):
+        single = {("fdn", "672"): {"set": "fdn", "collector_number": "672", "name": "Diamond Mare",
+                                   "finishes": ["nonfoil"]}}
+        read_ast = dict(name="Diamond Mare", name_exact=True, sets=["FDN"], numbers=["672"],
+                        foil=True, foil_asterisk=True, language="en")
+        ans_single = dict(read=read_ast,
+                          proposals=[scan._proposal(single[("fdn", "672")], "Diamond Mare", "name and number", read_ast)],
+                          message="Read Diamond Mare, FDN 672.")
+        frame_s = (["Diamond Mare"], ans_single)
+        with patch.object(capture.scan_printing_review, "paper_for", return_value=single), \
+                patch.object(scan.cards, "printing", side_effect=lambda *k: single.get(k)):
+            self.assertFalse(collection_scan._needs_finish_recheck(frame_s, frame_s, ans_single))
+            calls = []
+            out = capture.recheck_burst_finish((b"p1", b"p2"), frame_s, frame_s, frame_s,
+                                               corners_for_photo=lambda p: calls.append(p) or self.corners)
+            self.assertIs(out, frame_s)
+            self.assertEqual(calls, [])
+
+        # Multi-finish card: frame with collector_visual corners skips scan_visual.identify;
+        # matching set skips panel re-run too, while missing set reuses collector_visual corners directly.
+        multi = {("cmm", "385"): {"set": "cmm", "collector_number": "385", "name": "Foundry Inspector",
+                                  "finishes": ["nonfoil", "foil"]}}
+        vc = [[0.05, 0.05], [0.95, 0.05], [0.95, 0.95], [0.05, 0.95]]
+        r1 = dict(name="Foundry Inspector", name_exact=True, sets=["CMM"], numbers=["385"],
+                  foil=False, language="en")
+        r2 = dict(name="Foundry Inspector", name_exact=True, sets=[], numbers=["385"],
+                  foil=False, language="en")
+        f1 = (["Foundry Inspector"], dict(read=r1,
+                                          proposals=[scan._proposal(multi[("cmm", "385")], "Foundry Inspector", "name and number", r1)],
+                                          collector_visual={"confidence": "strong", "corners": vc},
+                                          message="Read."))
+        f2 = (["Foundry Inspector"], dict(read=r2,
+                                          proposals=[scan._proposal(multi[("cmm", "385")], "Foundry Inspector", "name and number", r2)],
+                                          collector_visual={"confidence": "strong", "corners": vc},
+                                          message="Read."))
+        calls = []
+        self.ocr.reset_mock()
+        self.ocr.return_value = {"set": "cmm", "number": "385", "language": "en", "nonfoil": True,
+                                 "pixel_dot": True, "finish_mark_near_number": True}
+        with patch.object(capture.scan_printing_review, "paper_for", return_value=multi), \
+                patch.object(scan.cards, "printing", side_effect=lambda *k: multi.get(k)):
+            chosen = scan_burst.choose(f1, f2)
+            capture.recheck_burst_finish((b"p1", b"p2"), f1, f2, chosen,
+                                         corners_for_photo=lambda p: calls.append(p) or self.corners)
+        self.assertEqual(calls, [])
+        self.ocr.assert_called_once()
+        self.assertEqual(self.ocr.call_args.args[0], b"p2")
+        self.assertEqual(self.ocr.call_args.args[2], vc)
+
+        # When corners_for_photo must run via collection_scan._recheck_burst_finish, expected_name is passed.
+        f_no_vc = (["Foundry Inspector"], dict(read=r1,
+                                               proposals=[scan._proposal(multi[("cmm", "385")], "Foundry Inspector", "name and number", r1)],
+                                               message="Read."))
+        with patch.object(capture.scan_printing_review, "paper_for", return_value=multi), \
+                patch.object(scan.cards, "printing", side_effect=lambda *k: multi.get(k)), \
+                patch.object(collection_scan.scan_visual, "identify", return_value={"corners": vc}) as vis:
+            collection_scan._recheck_burst_finish((b"p1", b"p2"), f_no_vc, f_no_vc, scan_burst.choose(f_no_vc, f_no_vc))
+        self.assertTrue(vis.called)
+        self.assertTrue(all(call.kwargs.get("expected_name") == "Foundry Inspector" for call in vis.call_args_list))
+
+    def test_unmarked_review_falls_back_to_collector_visual_and_outline_corners(self):
+        vc = [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]
+        oc = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]
+        base = {"read": {"name": self.name, "name_exact": True}}
+        with patch.object(collection_scan.scan_printing_review, "unmarked_choices", return_value=[{"set": "lea"}]), \
+                patch.object(collection_scan.scan_set_model, "inspect", return_value=({}, {})) as inspect:
+            collection_scan._unmarked_review(dict(base, collector_visual={"corners": vc}), b"photo")
+            self.assertEqual(inspect.call_args.args, (b"photo", vc))
+            collection_scan._unmarked_review(dict(base, collector_outline=oc), b"photo")
+            self.assertEqual(inspect.call_args.args, (b"photo", oc))
+
+    def test_read_frame_vetoes_art_contradicted_number_before_reprint_twins_expand(self):
+        name = "Adaptive Automaton"
+        paper = {
+            ("brr", "1"): {"set": "brr", "collector_number": "1", "name": name,
+                           "finishes": ["nonfoil"], "illustration_id": "art-retro"},
+            ("plst", "BRR-1"): {"set": "plst", "collector_number": "BRR-1", "name": name,
+                                "finishes": ["nonfoil"], "illustration_id": "art-retro"},
+            ("fdn", "723"): {"set": "fdn", "collector_number": "723", "name": name,
+                             "finishes": ["foil"], "illustration_id": "art-modern"},
+        }
+        read = dict(name=name, name_exact=True, sets=[], numbers=["1"], foil=False, language="")
+        recognized = dict(read=read, proposals=[scan._proposal(paper[("brr", "1")], name, "name and number", read)],
+                          front_illustration_id="art-modern", message="Matched.")
+        with patch.object(collection_scan, "_recognize", return_value=([name], recognized)), \
+                patch.object(capture.scan_printing_review, "paper_for", return_value=paper), \
+                patch.object(scan.cards, "printing", side_effect=lambda *k: paper.get(k)), \
+                patch.object(collection_scan.scan_collector_transfer, "recover", side_effect=lambda _p, _f, orig, _i: orig):
+            _, result = collection_scan._read_frame(b"photo", "jpg")
+        self.assertTrue(result["collector_conflict"])
+        self.assertEqual(result["rejected_edition"], ("brr", "1"))
+        self.assertNotIn("stamp_check", result)
+        self.assertEqual([p["how"] for p in result["proposals"]], ["name"])
+
+    def test_overridden_number_or_set_clears_asterisk_without_copying_stale_marks(self):
+        name = "Ramos, Dragon Engine"
+        paper = {
+            ("fdn", "678"): {"set": "fdn", "collector_number": "678", "name": name,
+                             "finishes": ["nonfoil", "foil"], "illustration_id": "art-ramos"},
+        }
+        other_card = {"set": "fdn", "collector_number": "676", "name": "Mazemind Tome",
+                      "canonical_name": "Mazemind Tome", "finishes": ["nonfoil"]}
+
+        def make_initial(**marks):
+            read = {"name": name, "name_exact": True, "sets": ["FON"], "numbers": ["676"],
+                    "foil": False, "language": "en", **marks}
+            return dict(read=read,
+                        proposals=[scan._proposal(other_card, "Mazemind Tome", "number", read),
+                                   scan._proposal(paper[("fdn", "678")], name, "name", read)],
+                        front_illustration_id="art-ramos",
+                        collector_visual={"confidence": "strong", "names": [name], "corners": self.corners,
+                                          "front_illustration_id": "art-ramos"},
+                        message="Check.")
+
+        with patch.object(capture.scan_printing_review, "paper_for", return_value=paper), \
+                patch.object(scan.cards, "has_set", side_effect=lambda c: c == "fdn"), \
+                patch.object(scan.cards, "printing", side_effect=lambda s, n: other_card if (s, n) == ("fdn", "676") else paper.get((s, n))):
+            # Asterisk on misread FON 676 cleared by pixel_dot on FDN 678 without false foil_conflict.
+            self.ocr.return_value = {"set": "fdn", "number": "678", "language": "en",
+                                     "nonfoil": True, "pixel_dot": True, "finish_mark_near_number": True}
+            cleared = capture.refine(b"photo", make_initial(foil=True, foil_asterisk=True))
+            self.assertFalse(cleared["read"].get("foil_conflict"))
+            self.assertFalse(cleared["read"]["foil"])
+            self.assertTrue(cleared["read"].get("nonfoil"))
+
+            # Genuine star (foil_asterisk=False) still preserves foil_conflict against pixel_dot.
+            conflict = capture.refine(b"photo", make_initial(foil=True, foil_asterisk=False))
+            self.assertTrue(conflict["read"].get("foil_conflict"))
+
+            # Stale finish marks on misread FON 676 are not copied onto an unmarked FDN 678 panel.
+            self.ocr.return_value = {"set": "fdn", "number": "678", "language": "en"}
+            unmarked = capture.refine(b"photo", make_initial(nonfoil=True, finish_mark_near_number=True))
+            self.assertFalse(unmarked["read"].get("nonfoil"))
+            self.assertFalse(unmarked["read"].get("finish_mark_near_number"))
+            self.assertFalse(unmarked["read"].get("foil_conflict"))
+
+        # Unknown 1-char set corrected outside correction path also clears foil_asterisk cleanly.
+        self.ocr.return_value = {"set": "dsc", "number": "253", "language": "en",
+                                 "nonfoil": True, "pixel_dot": True, "finish_mark_near_number": True}
+        initial = self.initial(["OSC"], ["253"])
+        initial["read"].update(language="en", foil=True, foil_asterisk=True)
+        with patch.object(scan.cards, "has_set", return_value=False):
+            fixed = capture.refine(b"photo", initial)
+        self.assertEqual(fixed["read"]["sets"], ["DSC"])
+        self.assertFalse(fixed["read"].get("foil_conflict"))
+        self.assertTrue(fixed["read"].get("nonfoil"))

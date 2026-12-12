@@ -538,3 +538,122 @@ class FooterEvidenceTests(unittest.TestCase):
         with patch.object(scan.cards, "has_set", side_effect=lambda code: code in {"fdn", "fons"}):
             self.assertIsNone(footer._merge_fields({"set": "fons", "number": "723"}, {"set": "fon", "number": "723"},
                                                    {"FDN"}, {}))
+
+    def test_optional_collector_reader_is_invoked_at_most_once_per_evidence_call(self):
+        candidates = [{"set": "fdn", "collector_number": "723", "finishes": ["nonfoil", "foil"]}]
+        opt = {"lines": ["R 0723", "FDN EN"], "fields": {"code": {"text": "FDN EN", "source_quad": None}}}
+
+        def ocr(path, *, positions=None, single_line=False):
+            if positions is not None:
+                positions.append(("R", 40, 20, 18, 28))
+            return ["R 0723"]
+
+        with patch.object(footer, "_write_panel", return_value=True), \
+                patch.object(footer, "_isolated_panel", return_value=False), \
+                patch.object(footer, "_lines", side_effect=ocr), \
+                patch.object(footer, "_centered_dot", return_value=False), \
+                patch.object(footer, "_optional_collector_fields", return_value=opt) as opt_fields:
+            result = footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True)
+        self.assertEqual(result, {"set": "fdn", "number": "723", "language": "en"})
+        opt_fields.assert_called_once_with(b"photo", CORNERS)
+
+        # first_pass_only with expected_code also invokes _optional_collector_fields at most once.
+        opt_fields.reset_mock()
+        with patch.object(footer, "_write_panel", return_value=True), \
+                patch.object(footer, "_lines", side_effect=ocr), \
+                patch.object(footer, "_paddle_language_box", return_value=(40, 70, 190, 98)), \
+                patch.object(footer, "_centered_dot", side_effect=[False, True]), \
+                patch.object(footer, "_optional_collector_fields", return_value=opt) as opt_first:
+            result = footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True,
+                                     first_pass_only=True, expected_code="fdn")
+        self.assertEqual(result["set"], "fdn")
+        self.assertTrue(result["nonfoil"])
+        opt_first.assert_called_once_with(b"photo", CORNERS)
+
+    def test_printed_corners_cache_shares_bytes_across_file_and_memory_and_isolates_mutations(self):
+        from PIL import Image, ImageDraw
+
+        scan_frame.clear_cache()
+        with tempfile.TemporaryDirectory() as folder, Image.new("RGB", (500, 900), "white") as scene:
+            draw = ImageDraw.Draw(scene)
+            draw.polygon(((64, 185), (422, 178), (419, 678), (72, 682)), fill=(30, 30, 29))
+            draw.polygon(((78, 198), (409, 192), (405, 645), (86, 649)), fill=(203, 213, 198))
+            path = Path(folder) / "card.jpg"
+            scene.save(path, "JPEG", quality=90)
+            raw = path.read_bytes()
+
+            with patch.object(scan_frame, "_locate_printed_corners", wraps=scan_frame._locate_printed_corners) as locate:
+                with Image.open(path) as from_file:
+                    c1 = scan_frame.printed_corners(from_file, allow_clipped=True)
+                with Image.open(BytesIO(raw)) as from_mem:
+                    c2 = scan_frame.printed_corners(from_mem, allow_clipped=False)
+                self.assertEqual(locate.call_count, 1)
+                self.assertIsNotNone(c1)
+                self.assertEqual(c1, c2)
+                c1[0][0] = -99.0
+                with Image.open(BytesIO(raw)) as again:
+                    c3 = scan_frame.printed_corners(again, allow_clipped=True)
+                self.assertEqual(locate.call_count, 1)
+                self.assertEqual(c3, c2)
+
+                # Overwriting the same file path with different bytes must miss the cache.
+                with Image.new("RGB", (500, 900), "white") as blank:
+                    blank.save(path, "JPEG", quality=90)
+                with Image.open(path) as changed:
+                    self.assertIsNone(scan_frame.printed_corners(changed, allow_clipped=True))
+                self.assertEqual(locate.call_count, 2)
+
+            # Bounded LRU cap prevents unbounded memory growth.
+            with patch.object(scan_frame, "_CACHE_SIZE", 2):
+                scan_frame.clear_cache()
+                for fill in (10, 20, 30):
+                    buf = BytesIO()
+                    with Image.new("RGB", (120, 160), (fill, fill, fill)) as img:
+                        img.save(buf, "PNG")
+                    with Image.open(BytesIO(buf.getvalue())) as img:
+                        scan_frame.printed_corners(img)
+                self.assertLessEqual(len(scan_frame._CORNER_CACHE), 2)
+
+    def test_centered_dot_survives_dark_threshold_circ_dip_and_mild_bloom_while_rejecting_stars(self):
+        from PIL import Image, ImageDraw, ImageFont
+
+        # Direct unit check of the dark-threshold abort guard:
+        # a compact dot with a Manhattan circ dip does NOT abort; low iou/solidity/star5/hollow DO abort.
+        self.assertFalse(footer._reject_dark_shape({"iou": .888, "solidity": .948, "circ": .686, "star5": .024, "center": 1.0}))
+        for star_like in (
+                None,
+                {"iou": .829, "solidity": .95, "circ": .85, "star5": .02, "center": 1.0},
+                {"iou": .90, "solidity": .91, "circ": .85, "star5": .02, "center": 1.0},
+                {"iou": .90, "solidity": .95, "circ": .85, "star5": .048, "center": 1.0},
+                {"iou": .90, "solidity": .95, "circ": .85, "star5": .02, "center": .5}):
+            with self.subTest(star_like=star_like):
+                self.assertTrue(footer._reject_dark_shape(star_like))
+
+        # Synthetic panel matching Cap 10 alternate: dark-level edge speckle (circ < 0.72 at frac <= 0.35)
+        # and mild bloom (sep_size/letter_h ~ 0.52 at frac >= 0.55) on a genuinely round dot.
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "panel.png"
+            font = ImageFont.load_default(size=39)
+            image = Image.new("L", (320, 180), 230)
+            draw = ImageDraw.Draw(image)
+            for x, ch in zip((36, 62, 88, 152, 180), "SPMEN"):
+                draw.text((x, 70), ch, font=font, fill=40, anchor="lt")
+            draw.ellipse((127, 78, 140, 91), fill=135)
+            draw.ellipse((128, 79, 139, 90), fill=45)
+            for px in ((129, 82), (129, 86), (138, 82), (138, 86), (132, 80), (135, 80), (132, 89), (135, 89)):
+                image.putpixel(px, 118)
+            image.save(path)
+            positions = [("SPM", 36, 70, 84, 28), ("EN", 152, 70, 56, 28)]
+            self.assertTrue(footer._centered_dot(path, positions, "SPM", "en"))
+
+            # A genuine 5-pointed star must still be rejected.
+            star_img = Image.new("L", (320, 180), 230)
+            sdraw = ImageDraw.Draw(star_img)
+            for x, ch in zip((36, 62, 88, 152, 180), "SPMEN"):
+                sdraw.text((x, 70), ch, font=font, fill=40, anchor="lt")
+            import math
+            pts = [(134 + (8 if i % 2 == 0 else 3.2) * math.sin(i * math.pi / 5),
+                    84 - (8 if i % 2 == 0 else 3.2) * math.cos(i * math.pi / 5)) for i in range(10)]
+            sdraw.polygon(pts, fill=40)
+            star_img.save(path)
+            self.assertFalse(footer._centered_dot(path, positions, "SPM", "en"))
