@@ -14,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from decklab.lib import cards, scan, scan_set_model
+from decklab.lib import cards, scan, scan_focus, scan_set_model
 from decklab.lib import scan_image
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -244,6 +244,28 @@ class ProposeTests(unittest.TestCase):
     def test_a_misread_name_is_matched_closely(self):
         self.assertEqual(top(["Llanowar Elvcs", "0227 C", "FDN • EN"])[1], ("fdn", "227", "name and number"))
 
+    def test_numbered_title_accepts_leading_border_punctuation_without_overriding_exact_title(self):
+        answer, first = top(["SS", "(Llanowar Elves", "C 0227", "FDN • EN"])
+        self.assertEqual(first, ("fdn", "227", "name and number"))
+        self.assertEqual(answer["read"]["name"], "Llanowar Elves")
+        self.assertFalse(answer["read"]["name_exact"])
+        self.assertFalse(answer["read"]["name_direct"])
+
+        competing, first = top(["Elvish Mystic", "(Llanowar Elves", "C 0227", "FDN • EN"])
+        self.assertEqual(competing["read"]["name"], "Elvish Mystic")
+        self.assertTrue(competing["read"]["name_exact"])
+        self.assertEqual(first, ("fdn", "227", "number"))
+
+    def test_close_names_skips_short_noise_first_line_but_not_word_fragments(self):
+        answer, first = top(["SS", "(Llanowar Elvcs"])
+        self.assertEqual(answer["read"]["name"], "Llanowar Elves")
+        self.assertEqual(first[2], "name")
+        self.assertFalse(answer["read"]["name_exact"])
+
+        rejected, first = top(["tart", "Llanowar Elvcs"])
+        self.assertIsNone(rejected["read"]["name"])
+        self.assertIsNone(first)
+
     def test_a_collector_number_suffix_read_in_capitals_still_matches(self):
         self.assertEqual(top(["Very Cryptic Command", "R 0049A", "UST • EN"])[1],
                          ("ust", "49a", "name and number"))
@@ -388,6 +410,78 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(scan.read_lines(["R 068)", "FDN • EN"])["numbers"], [])
         self.assertEqual(scan.read_lines(["068) R", "FDN • EN"])["numbers"], [])
         self.assertEqual(scan.read_lines(["R 0681", "FDN • EN"])["numbers"], ["681"])
+
+    def test_footer_only_tie_prefers_focused_crop_and_keeps_rectified_title_conflict(self):
+        lookup = cards.printing
+        lookup_card = cards.printing_card
+        truncated = {"name": "Elvish Mystic", "set": "fdn", "collector_number": "2",
+                     "set_name": "Foundations", "finishes": ["nonfoil"], "games": ["paper"]}
+        card_obj = lookup_card("cmm", "648")
+        with mock.patch.object(cards, "printing", side_effect=lambda c, n:
+                               truncated if (c.lower(), n) == ("fdn", "2") else lookup(c, n)), \
+                mock.patch.object(cards, "printing_card", side_effect=lambda c, n:
+                                  card_obj if (c.lower(), n) == ("fdn", "2") else lookup_card(c, n)), \
+                mock.patch.object(scan, "platform_engines", return_value=("windows",)), \
+                mock.patch.object(scan_focus, "_write_strips",
+                                  side_effect=lambda src, dest, collector_panel=False: (
+                                      bool(dest.write_bytes(src.read_bytes())) if not collector_panel else False)), \
+                mock.patch.object(scan_focus.scan_scene_text, "is_flat_label", return_value=False):
+            for located, conflict in (([], False), (["Elvish Mystic"], True)):
+                with self.subTest(located=located), \
+                        mock.patch.dict(scan.ENGINES, windows=mock.Mock(side_effect=[["R 0227", "FDN EN"], ["R 02", "FDN EN"]])), \
+                        mock.patch.object(scan_focus, "rectified_title", return_value=located):
+                    _, answer = scan_focus.read_card(self.photo, scan.ocr, list)
+                if conflict:
+                    self.assertTrue(answer.get("name_conflict"))
+                else:
+                    self.assertFalse(answer.get("name_conflict"))
+                    self.assertEqual((answer["proposals"][0]["set"], answer["proposals"][0]["collector_number"]),
+                                     ("fdn", "227"))
+
+    def test_interleaved_two_row_footer_extracts_printing_without_synthesizing_finish(self):
+        cases = (
+            ("SPM R 0166 EN he KEVIN GLINT", ["SPM"], ["166"], "en"),
+            ("R SPM 0166 +EN Artist", ["SPM"], ["166"], "en"),
+            ("U FDN 0250 EN Artist", ["FDN"], ["250"], "en"),
+        )
+        for line, sets, numbers, lang in cases:
+            with self.subTest(line=line):
+                read = scan.read_lines([line])
+                self.assertEqual((read["sets"], read["numbers"], read["language"]), (sets, numbers, lang))
+                self.assertFalse(read["foil"])
+                self.assertFalse(read["nonfoil"])
+        for rejected in ("SPM R 0166 XX Artist", "SPM R 16 EN Artist", "2025 R 0166 EN Artist", "R 2025 0166 EN Artist"):
+            with self.subTest(rejected=rejected):
+                self.assertEqual(list(scan._footer_lines([rejected])), [rejected])
+                read = scan.read_lines([rejected])
+                self.assertNotIn("SPM", read["sets"])
+                self.assertNotIn("2025", read["sets"])
+
+    def test_disputed_footer_tolerates_single_char_unknown_set_noise_only(self):
+        with mock.patch.object(scan, "known_set_code", side_effect=lambda code, _reg=None: code in {"dsc", "fdn", "m19"}):
+            self.assertFalse(scan._disputed_footer({"numbers": ["253"], "sets": ["DSC", "DEC"]}))
+            self.assertTrue(scan._disputed_footer({"numbers": ["253"], "sets": ["FDN", "M19"]}))
+            self.assertTrue(scan._disputed_footer({"numbers": ["253"], "sets": ["DSC", "XYZ"]}))
+            self.assertTrue(scan._disputed_footer({"numbers": ["253"], "sets": ["DEC", "DBC"]}))
+
+    def test_disputed_footer_blocks_numbered_title_and_footer_only_crop_tie_break(self):
+        disputed = scan.read_lines(["(Llanowar Elves", "R 0227", "FDN *EN", "VELEN ES ULLUCECU"])
+        self.assertIsNone(scan._numbered_title(disputed))
+        with mock.patch.object(scan, "platform_engines", return_value=("windows",)), \
+                mock.patch.object(scan_focus, "_write_strips",
+                                  side_effect=lambda src, dest, collector_panel=False: (
+                                      bool(dest.write_bytes(src.read_bytes())) if not collector_panel else False)), \
+                mock.patch.object(scan_focus.scan_scene_text, "is_flat_label", return_value=False), \
+                mock.patch.object(scan_focus, "rectified_title", return_value=[]), \
+                mock.patch.dict(scan.ENGINES, windows=mock.Mock(side_effect=[
+                    ["R 0227", "FDN *EN", "VELEN ES ULLUCECU"],
+                    ["R 0227", "FDN EN"],
+                ])):
+            _, answer = scan_focus.read_card(self.photo, scan.ocr, list)
+        self.assertEqual(answer["read"]["sets"], ["FDN"])
+        self.assertEqual(answer["read"]["language"], "en")
+        self.assertFalse(answer["read"].get("foil"))
+        self.assertFalse(answer["read"].get("language_conflict"))
 
 
 if __name__ == "__main__":

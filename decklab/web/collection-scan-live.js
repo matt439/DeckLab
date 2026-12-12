@@ -208,27 +208,6 @@ function colLiveMayBeOccupied(frame) {
   return plain >= 6 && printed >= 3;
 }
 
-function colLiveInGuide(corners) {
-  // A visible card can span the guide from top to bottom (or side to side)
-  // while the wider camera search still sees its physical ends. Keep a
-  // measured side crossing the guide, and reject a rim surrounding it entirely.
-  const inside = (x,y) => x >= 0 && y >= 0 && x < COL_LIVE_WIDTH && y < COL_LIVE_HEIGHT;
-  if (!corners.some(([x, y], i) => {
-    const [nx, ny] = corners[(i + 1) % 4];
-    return inside(x, y) || inside((x + nx) / 2, (y + ny) / 2);
-  })) return false;
-  // Compare the average directions of the horizontal and vertical sides.
-  // A rotation preserves right angles. A strong shear can line up four edges
-  // in a scene while compressing the collector text.
-  const [a, b, c, d] = corners;
-  const wx = b[0] - a[0] + c[0] - d[0], wy = b[1] - a[1] + c[1] - d[1];
-  const hx = d[0] - a[0] + c[0] - b[0], hy = d[1] - a[1] + c[1] - b[1];
-  const doubleWidth = Math.hypot(wx, wy);
-  // Below half the guide width, a four-edge patch in the mat resembles a
-  // distant card and the camera gets little detail for the title or footer.
-  return doubleWidth >= COL_LIVE_WIDTH && Math.abs(wx * hx + wy * hy) <= .30 * doubleWidth * Math.hypot(hx, hy);
-}
-
 class ColScanLiveDetector {
   reset(emptyLuma = null, outlineFirst = emptyLuma == null, confirmedEmpty = false) {
     this.outlineFirst = outlineFirst;
@@ -241,7 +220,7 @@ class ColScanLiveDetector {
   }
 
   interrupt() {
-    this.clearSince = this.surfaceSince = this.anchor = this.emptyCandidate = null;
+    this.clearSince = this.surfaceSince = this.anchor = this.prevSteady = this.emptyCandidate = null;
     this.surfaceSamples = this.surfaceOutlines = 0;
     this.anchorCorners = this.anchorTiles = this.anchorGuideCorners = undefined;
     this.outlineSettling = false;
@@ -270,39 +249,36 @@ class ColScanLiveDetector {
     }
     if (++this.surfaceSamples >= 3 && now - this.surfaceSince >= 160) {
       this.empty = frame.slice();
+      this.verifiedSurface ??= colLiveSurfaceSignature(frame);
       this.atBackground = true;
       this.interrupt();
     }
   }
 
   settle(frame, now, corners, tiles, guideCorners, inspectFrame) {
-    const movement = this.anchor && colLiveDifference(frame, this.anchor);
-    const rawSteady = movement && movement.mean <= 6 && movement.fraction <= .12;
-    let matches = rawSteady;
-    if (this.anchor && (this.clearedScene || !rawSteady)) {
-      corners ??= colLiveCardCorners(frame, guideCorners, this.outlineFirst);
-      if (corners && this.anchorCorners === undefined)
-        this.anchorCorners = colLiveCardCorners(this.anchor, this.anchorGuideCorners, this.outlineFirst);
-      if (corners && this.anchorCorners) {
-        // A low-resolution corner can jump between the rim and printed panel.
-        // Three matching corners and one nearby corner still locate the card.
-        const offsets = corners.map(([x, y], i) =>
-          Math.hypot(x - this.anchorCorners[i][0], y - this.anchorCorners[i][1]));
-        matches = Math.max(...offsets) <= 10 && offsets.filter(d => d <= 5).length >= 3;
-      } else matches = false;
-      if (matches) {
-        this.anchorTiles ??= colLiveTiles(this.anchor);
-        tiles ??= colLiveTiles(frame);
-        const coarse = colLiveDifference(this.anchorTiles, tiles);
-        matches = (coarse.mean <= 8 && coarse.fraction <= .12) ||
-          (coarse.mean <= 10 && coarse.fraction <= .18 && colLiveTileCorrelation(this.anchorTiles, tiles) >= .96);
-        if (!matches) {
-          const previous = colLiveAlignedInterior(this.anchor, this.anchorCorners);
-          const current = previous && colLiveAlignedInterior(frame, corners);
-          const registered = current && colLiveDifference(previous, current);
-          matches = registered && registered.mean <= 6 && registered.fraction <= .10;
+    let matches = false;
+    if (this.anchor) {
+      const res = colLiveAnchorMatch(this.anchor, this.anchorCorners, this.anchorGuideCorners,
+        this.anchorTiles, frame, corners, guideCorners, tiles, this.outlineFirst, this.clearedScene);
+      ({corners, refCorners: this.anchorCorners, tiles, refTiles: this.anchorTiles} = res);
+      matches = res.ok;
+      if (res.outline) this.outlineSettling = true;
+      if (!matches && this.prevSteady && this.samples >= 2) {
+        const prev = this.prevSteady;
+        const pRes = colLiveAnchorMatch(prev.frame, prev.corners, prev.guideCorners,
+          prev.tiles, frame, corners, guideCorners, tiles, this.outlineFirst, this.clearedScene);
+        if (pRes.ok) {
+          this.anchor = prev.frame;
+          this.anchorGuideCorners = prev.guideCorners;
+          this.anchorCorners = pRes.refCorners;
+          this.anchorTiles = pRes.refTiles;
+          this.stableSince = prev.now;
+          this.samples = 1;
+          this.outlineSettling = Boolean(this.clearedScene || pRes.outline);
+          corners = pRes.corners;
+          tiles = pRes.tiles;
+          matches = true;
         }
-        if (matches) this.outlineSettling = true;
       }
     }
     if (!matches) {
@@ -314,6 +290,7 @@ class ColScanLiveDetector {
       this.samples = 0;
       this.outlineSettling = Boolean(this.clearedScene);
     }
+    this.prevSteady = {frame: frame.slice(), now, corners, guideCorners, tiles};
     this.samples++;
     const textIssue = inspectFrame?.(corners);
     if (this.samples >= (this.outlineSettling ? 4 : 3) &&
@@ -363,7 +340,8 @@ class ColScanLiveDetector {
         // previously verified surface still provides positive removal evidence.
         const needsReturn = lostGeometry && Boolean(this.empty);
         const returned = colLiveReturnedToSurface(frame, this.verifiedSurface);
-        if ((!lostGeometry && !this.previousCardMayHaveLeft(frame)) ||
+        const returnedClear = Boolean(returned && this.capturedPatch && !colLivePatchVisible(frame, this.capturedPatch));
+        if ((!lostGeometry && !this.previousCardMayHaveLeft(frame) && !returnedClear) ||
             ((needsReturn || (this.outlineFirst && colLiveMayBeOccupied(frame))) && !returned))
           this.surfaceSince = null;
         else {
@@ -402,7 +380,7 @@ class ColScanLiveDetector {
       else if (now - this.clearSince >= 80) this.clearedScene = null;
     }
     if (empty || weakChange || plain || (!this.outlineFirst && colLiveDetail(frame) < 2.5)) {
-      this.anchor = null;
+      this.anchor = this.prevSteady = null;
       if (plain && !this.empty) this.learnSurface(frame, now);
       return "waiting";
     }
@@ -415,7 +393,7 @@ class ColScanLiveDetector {
         corners = colLiveChangedCard(frame, this.empty);
       }
       if (!corners || !colLiveInGuide(corners)) {
-        this.anchor = null;
+        this.anchor = this.prevSteady = null;
         if (!this.empty && !corners && !colLiveMayBeOccupied(frame)) this.learnSurface(frame, now);
         else this.emptyCandidate = this.surfaceSince = null;
         return corners ? "align" : "waiting";
@@ -424,9 +402,10 @@ class ColScanLiveDetector {
     }
     if (this.clearedScene) {
       tiles = colLiveTiles(frame);
-      if (!colLiveOtherScene(tiles, this.clearedScene) ||
+      const clearedDiff = colLiveDifference(tiles, this.clearedScene);
+      if ((!colLiveOtherScene(tiles, this.clearedScene) && !(clearedDiff.mean >= 28 && clearedDiff.fraction >= .5)) ||
           !(corners ??= colLiveCardCorners(frame, guideCorners))) {
-        this.anchor = null;
+        this.anchor = this.prevSteady = null;
         return "waiting";
       }
     }

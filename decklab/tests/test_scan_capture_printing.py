@@ -570,3 +570,95 @@ class CapturePrintingTests(unittest.TestCase):
         self.assertIs(capture.refine(b"photo", initial), initial)
         self.ocr.assert_not_called()
         self.reference.assert_not_called()
+
+    def test_review_collector_visual_retries_clipped_guide_only_with_partial_evidence(self):
+        vc_corners = [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]
+        gc_corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+        paper = {
+            ("fdn", "723"): {"set": "fdn", "collector_number": "723", "name": "Adaptive Automaton",
+                             "finishes": ["foil"]},
+            ("fdn", "250"): {"set": "fdn", "collector_number": "250", "name": "Adaptive Automaton",
+                             "finishes": ["nonfoil", "foil"]},
+            ("m12", "201"): {"set": "m12", "collector_number": "201", "name": "Adaptive Automaton",
+                             "finishes": ["nonfoil", "foil"]},
+        }
+
+        def make_answer(current_paper):
+            read = dict(name="Adaptive Automaton", name_exact=True, sets=[], numbers=[], foil=False, language="")
+            return dict(
+                read=read,
+                proposals=[scan._proposal(p, "Adaptive Automaton", "name", read) for p in current_paper.values()],
+                message="Check the printing.",
+                collector_visual={"confidence": "review", "corners": vc_corners},
+            )
+
+        with patch.object(capture.scan_printing_review, "paper_for", return_value=paper), \
+                patch.object(capture.scan_focus, "guide_corners", return_value=gc_corners) as guide, \
+                patch.object(scan.cards, "has_set", side_effect=lambda code: code in {"fdn", "m12"}), \
+                patch.object(scan.cards, "printing", side_effect=lambda *key: paper.get(key)):
+            # Partial vc evidence ({'number': '723'}) retries guide_corners(allow_clipped=True) and resolves FDN/723.
+            self.ocr.side_effect = [{"number": "723"}, {"set": "fon", "number": "723", "language": "en"}]
+            result = capture.refine(b"photo", make_answer(paper))
+            guide.assert_called_once_with(b"photo", allow_clipped=True)
+            self.assertEqual([(p["set"], p["collector_number"], p["how"]) for p in result["proposals"]],
+                             [("fdn", "723", "name and number")])
+
+            # Empty vc evidence ({}) does NOT retry guide_corners.
+            guide.reset_mock()
+            self.ocr.side_effect = [{}]
+            result = capture.refine(b"photo", make_answer(paper))
+            guide.assert_not_called()
+            self.assertTrue(all(p["how"] == "name" for p in result["proposals"]))
+
+            # Set-only vc evidence (no collector number) does NOT retry guide_corners,
+            # leaving burst-level collector-retry unblocked.
+            guide.reset_mock()
+            self.ocr.side_effect = [{"set": "fon", "language": "en"}]
+            result = capture.refine(b"photo", make_answer(paper))
+            guide.assert_not_called()
+            self.assertFalse(result.get("collector_conflict"))
+
+            # Number-only vc evidence already confirmed by reference does NOT retry guide_corners.
+            guide.reset_mock()
+            self.ocr.side_effect = [{"number": "723"}]
+            self.reference.return_value = paper[("fdn", "723")]
+            try:
+                result = capture.refine(b"photo", make_answer(paper))
+            finally:
+                self.reference.return_value = None
+            guide.assert_not_called()
+            self.assertEqual([(p["set"], p["collector_number"], p["how"]) for p in result["proposals"]],
+                             [("fdn", "723", scan.REFERENCE_MATCH)])
+
+            # Disagreement between vc partial number and gc retry returns collector_conflict.
+            guide.reset_mock()
+            self.ocr.side_effect = [{"number": "723"}, {"set": "fdn", "number": "250", "language": "en"}]
+            result = capture.refine(b"photo", make_answer(paper))
+            guide.assert_called_once_with(b"photo", allow_clipped=True)
+            self.assertTrue(result.get("collector_conflict"))
+            self.assertTrue(all(p["how"] == "name" for p in result["proposals"]))
+
+        # Missing-printing counterfactual: hiding FDN/723 from paper withholds automatic resolution.
+        hidden = {k: v for k, v in paper.items() if k != ("fdn", "723")}
+        with patch.object(capture.scan_printing_review, "paper_for", return_value=hidden), \
+                patch.object(capture.scan_focus, "guide_corners", return_value=gc_corners) as guide, \
+                patch.object(scan.cards, "has_set", side_effect=lambda code: code in {"fdn", "m12"}), \
+                patch.object(scan.cards, "printing", side_effect=lambda *key: hidden.get(key)):
+            self.ocr.side_effect = [{"number": "723"}, {"set": "fon", "number": "723", "language": "en"}]
+            result = capture.refine(b"photo", make_answer(hidden))
+            guide.assert_called_once_with(b"photo", allow_clipped=True)
+            self.assertTrue(all(p["how"] == "name" for p in result["proposals"]))
+
+    def test_clean_read_drops_single_char_unknown_set_noise_only(self):
+        paper = {
+            ("dsc", "253"): {"set": "dsc", "collector_number": "253", "name": self.name, "finishes": ["nonfoil"]},
+            ("dsk", "253"): {"set": "dsk", "collector_number": "253", "name": self.name, "finishes": ["nonfoil"]},
+        }
+        base = {"numbers": ["253"], "sets": []}
+        with patch.object(scan.cards, "has_set", side_effect=lambda code: code in {"dsc", "dsk"}):
+            cleaned = capture._clean_read(dict(base, sets=["DSC", "DEC"]), paper, {})
+            self.assertEqual(cleaned["sets"], ["DSC"])
+            two_known = capture._clean_read(dict(base, sets=["DSC", "DSK"]), paper, {})
+            self.assertEqual(two_known["sets"], ["DSC", "DSK"])
+            too_far = capture._clean_read(dict(base, sets=["DSC", "XYZ"]), paper, {})
+            self.assertEqual(too_far["sets"], ["DSC", "XYZ"])

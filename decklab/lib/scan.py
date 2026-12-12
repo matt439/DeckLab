@@ -70,6 +70,9 @@ _OLD_FRACTION = re.compile(r"(?<![\w/])(\d{1,3})(?:\s*/\s*|\s+)\d{3}$")
 _SET_MARKS = r"[•·*★☆.,:+°»«\-]"
 _SET_LINE = re.compile(rf"^([A-Z0-9]{{3,6}}|[A-Z0-9]{{2}}(?=\s|{_SET_MARKS}))"
                        rf"(?:\s*{_SET_MARKS}{{1,3}}\s*|\s+[eo]\s+|\s*)([A-Z]{{2}})\b")
+_INTERLEAVED_FOOTER = re.compile(
+    rf"^(?:([A-Z0-9]{{3,6}})\s+([{RARITIES}])|([{RARITIES}])\s+([A-Z0-9]{{3,6}}))"
+    rf"\s+(\d{{3,4}})(?:\s*{_SET_MARKS}{{1,3}}\s*|\s+)([A-Z]{{2}})\b")
 _SET_FRAGMENT = re.compile(rf"[A-Z0-9]{{2,6}}\s*{_SET_MARKS}?")
 _PARTIAL_SET = re.compile(r"^([A-Z0-9]{2,6})(?:$|\s*[•·★☆*])")
 _SET_WITH_BROKEN_LANGUAGE = re.compile(r"^([A-Z0-9]{2,6})\s+[A-Za-z]\b")
@@ -131,6 +134,14 @@ def _footer_lines(lines):
         split = _SPLIT_CODE.match(line)
         if split and len(split[1] + split[2]) == 3:
             line = split[1] + split[2] + line[split.end():]
+        interleaved = _INTERLEAVED_FOOTER.match(line)
+        if interleaved:
+            code = interleaved[1] or interleaved[4]
+            rarity = interleaved[2] or interleaved[3]
+            if interleaved[6] in LANGUAGES and any(c.isalpha() for c in code):
+                yield f"{rarity} {interleaved[5]}"
+                yield f"{code} {interleaved[6]}"
+                continue
         if i < len(lines):
             following = lines[i]
             if line.endswith("/") or (following.startswith("/") and re.fullmatch(r"\d{1,4}[A-Za-z]?", line)):
@@ -300,6 +311,13 @@ def _set_variants(code):
     return seen
 
 
+def _single_char_ocr_noise(target, candidate):
+    """Whether two set codes are the same word or differ by one OCR character."""
+    a, b = target.lower(), candidate.lower()
+    return (a in _set_variants(b) or b in _set_variants(a)
+            or (len(a) == len(b) >= 3 and sum(x != y for x, y in zip(a, b)) == 1))
+
+
 def known_set_code(code, registry=None):
     """Protect a literal catalogue code or printed alias from OCR spelling corrections."""
     code = code.lower()
@@ -326,7 +344,7 @@ def _disputed_footer(read):
     registry = scan_set_model.catalogue()
     known = [code for code in codes if known_set_code(code, registry)]
     # Two readings such as FDN and FON can still identify the same printed word.
-    return len(known) != 1 or any(known[0] not in _set_variants(code) for code in codes)
+    return len(known) != 1 or any(not _single_char_ocr_noise(known[0], code) for code in codes)
 
 
 def _finish(printing, foil):
@@ -381,6 +399,8 @@ def _paper(printing):
 
 def _numbered_title(read):
     """Corroborate a footer against a whole printed title followed by short OCR debris."""
+    if _disputed_footer(read):
+        return None
     matches = set()
     for code in read["sets"]:
         for number in read["numbers"]:
@@ -390,15 +410,19 @@ def _numbered_title(read):
             front = cards.fold(printing["name"]).split(" // ")[0]
             for line in read["names"][:NAME_LINES]:
                 title = cards.fold(line)
-                if not title.startswith(front + " "):
-                    continue
-                # A mana symbol may look like "Le", or the final word can be
-                # duplicated where two title bands overlap on adventure cards.
-                tail = title[len(front) + 1:].removeprefix(front.split()[-1] + " ")
-                if len(tail) <= 12 and re.fullmatch(r"[a-z]{1,2}|[\d\W]+", tail):
-                    name = cards.resolve(printing["name"])
-                    if name:
-                        matches.add(name)
+                stripped = re.sub(r"^[^\w]+", "", title)
+                exact_punct = stripped != title and stripped == front
+                if not exact_punct:
+                    if not stripped.startswith(front + " "):
+                        continue
+                    # A mana symbol may look like "Le", or the final word can be
+                    # duplicated where two title bands overlap on adventure cards.
+                    tail = stripped[len(front) + 1:].removeprefix(front.split()[-1] + " ")
+                    if not (len(tail) <= 12 and re.fullmatch(r"[a-z]{1,2}|[\d\W]+", tail)):
+                        continue
+                name = cards.resolve(printing["name"])
+                if name:
+                    matches.add(name)
     return matches.pop() if len(matches) == 1 else None
 
 
@@ -595,12 +619,13 @@ def propose(lines):
             name_direct = name is not None
             if name_direct:
                 source = "trimmed-title"
-    if name is None and read["names"] and sum(ch.isalnum() for ch in read["names"][0]) >= 3:
+    candidate = next((line for line in read["names"][:NAME_LINES] if sum(ch.isalnum() for ch in line) >= 3), None)
+    if name is None and candidate:
         # The name is the card's first line; OCR may misread a letter ("Éowynt Lady of Rohan").
         # The catalog's autocomplete also matches small interior fragments. A
         # fragment such as "tart" is too little to propose "Brazen Upstart".
-        observed = cards.fold(read["names"][0])
-        for possible in cards.close_names(read["names"][0], limit=3):
+        observed = cards.fold(candidate)
+        for possible in cards.close_names(candidate, limit=3):
             printed_names = cards.fold(possible).split(" // ")
             score = max(difflib.SequenceMatcher(None, observed, face).ratio() for face in printed_names)
             if score >= .75:

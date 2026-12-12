@@ -161,10 +161,7 @@ def _clean_read(read, paper, registry):
     if len(read["sets"]) > 1:
         valid_sets = [s for s in read["sets"] if _known_code(s.lower(), paper, registry)]
         dropped = [s for s in read["sets"] if s not in valid_sets]
-        if (valid_sets and dropped and all(
-                any(v.lower() in scan._set_variants(d.lower())[1:] or d.lower() in scan._set_variants(v.lower())[1:]
-                    for v in valid_sets)
-                for d in dropped)):
+        if len(valid_sets) == 1 and dropped and all(scan._single_char_ocr_noise(valid_sets[0], d) for d in dropped):
             updated = dict(updated, sets=valid_sets)
     return updated
 
@@ -288,7 +285,13 @@ def refine(photo, answer):
     # The outer rim can cross the edge of the phone's crop. Keep a successful
     # in-frame read. Try the projected rim when the first panel was inconclusive.
     has_marks = evidence.get("finish_confirmed") or evidence.get("finish_mark_near_number")
-    if (not correction and not (answer.get("visual") or answer.get("collector_visual"))
+    collector_visual = answer.get("collector_visual")
+    review_partial = (not correction and bool(collector_visual) and not answer.get("visual")
+                      and collector_visual.get("confidence") != "strong" and not finish_only
+                      and not any(evidence.get(k) for k in ("conflict", "foil_conflict", "language_conflict"))
+                      and not _panel_matches(evidence, paper, registry)
+                      and bool(evidence.get("number")))
+    if (not correction and not (answer.get("visual") or collector_visual)
             and not any(evidence.get(k) for k in ("conflict", "foil_conflict", "language_conflict"))
             and (not _panel_matches(evidence, paper, registry) or (finish_only and not has_marks))):
         new_outline = scan_focus.guide_corners(photo, allow_clipped=True)
@@ -316,109 +319,122 @@ def refine(photo, answer):
                     corners = detection["corners"]
                 if evidence.get("conflict"):
                     finish_only = False
-    scan_trace.event("printing-panel", outcome="conflict" if evidence.get("conflict") else "read" if evidence else "empty",
-                     evidence={k: evidence[k] for k in ("set", "number", "language", "foil", "nonfoil",
-                                                        "foil_conflict", "language_conflict", "finish_confirmed")
-                               if k in evidence})
-    if read["name_exact"] and not finish_only and not correction:
-        # Keep the located outline for a possible burst retry without detecting it twice.
-        # This internal geometry stays with its original frame.
-        answer = dict(answer, collector_outline=corners)
-    panel = {key: evidence[key] for key in ("set", "number") if key in evidence}
-    if correction and panel != correction and not evidence.get("conflict"):
-        # An incomplete or equally noisy panel cannot validate the spelling.
-        # A third set or a different number is positive evidence of a dispute.
-        if all(value in (previous[key], correction[key]) for key, value in panel.items()):
-            return answer
-        evidence = dict(evidence, conflict=True)
-    # Keep a measured dot with the two printed rows on this exposure. Another
-    # exposure can corroborate it even if wider OCR misread a set-code letter.
-    if (read["name_exact"] and evidence.get("pixel_dot") and evidence.get("finish_mark_near_number")
-            and evidence.get("nonfoil") and len(panel) == 2 and evidence.get("language")
-            and read["language"] in ("", evidence["language"]) and not evidence.get("conflict")
-            and not any(r.get(k) for r in (read, evidence) for k in ("foil", "foil_conflict", "language_conflict"))):
-        answer = dict(answer, nonfoil_panel=(name, panel["set"], panel["number"], evidence["language"]))
-    # Tesseract often renders the centered dot as an ASCII asterisk. Once the
-    # same frame's pixels resolve it, retain conflicts with actual star glyphs.
-    mark_read = read
-    if (evidence.get("pixel_dot") and read.get("foil_asterisk")
-            and (panel == correction or all(panel.get(key) == value for key, value in previous.items()))
-            and (not read.get("language") or read["language"] == evidence.get("language"))):
-        mark_read = dict(read, foil=False, foil_asterisk=False)
-    if correction and panel == correction:
-        # A mark beside the guessed spelling cannot confirm the treatment of
-        # the corrected edition. Keep a genuine conflict with the physical panel.
-        mark_read = {"foil_conflict": scan.merged_finish_marks(mark_read, evidence)["foil_conflict"]}
-    if finish_only:
-        # An unsharpened matching panel can resolve or dispute the first OCR
-        # observation. Re-reading weak punctuation on the same pixels supplies no confirmation.
-        if len(panel) != 2 or not any(scan_printing_review._matches_footer(k, panel, registry) for k in paper):
-            if (read.get("foil_asterisk") and evidence.get("pixel_dot") and evidence.get("nonfoil")
-                    and not evidence.get("conflict") and not evidence.get("foil_conflict")
-                    and not evidence.get("language_conflict")
-                    and not ("number" in panel and panel["number"] != previous["number"])
-                    and panel.get("set") in (previous.get("set"), (correction or {}).get("set"))
-                    and (not read.get("language") or evidence.get("language") == read["language"])):
+    base_answer = answer
+    use_retry = False
+    for attempt in (0, 1):
+        answer = base_answer
+        scan_trace.event("printing-panel", outcome="conflict" if evidence.get("conflict") else "read" if evidence else "empty",
+                         evidence={k: evidence[k] for k in ("set", "number", "language", "foil", "nonfoil",
+                                                            "foil_conflict", "language_conflict", "finish_confirmed")
+                                   if k in evidence})
+        if read["name_exact"] and not finish_only and not correction:
+            # Keep the located outline for a possible burst retry without detecting it twice.
+            # This internal geometry stays with its original frame.
+            answer = dict(answer, collector_outline=corners)
+        panel = {key: evidence[key] for key in ("set", "number") if key in evidence}
+        if correction and panel != correction and not evidence.get("conflict"):
+            # An incomplete or equally noisy panel cannot validate the spelling.
+            # A third set or a different number is positive evidence of a dispute.
+            if all(value in (previous[key], correction[key]) for key, value in panel.items()):
+                return answer
+            evidence = dict(evidence, conflict=True)
+        # Keep a measured dot with the two printed rows on this exposure. Another
+        # exposure can corroborate it even if wider OCR misread a set-code letter.
+        if (read["name_exact"] and evidence.get("pixel_dot") and evidence.get("finish_mark_near_number")
+                and evidence.get("nonfoil") and len(panel) == 2 and evidence.get("language")
+                and read["language"] in ("", evidence["language"]) and not evidence.get("conflict")
+                and not any(r.get(k) for r in (read, evidence) for k in ("foil", "foil_conflict", "language_conflict"))):
+            answer = dict(answer, nonfoil_panel=(name, panel["set"], panel["number"], evidence["language"]))
+        # Tesseract often renders the centered dot as an ASCII asterisk. Once the
+        # same frame's pixels resolve it, retain conflicts with actual star glyphs.
+        mark_read = read
+        if (evidence.get("pixel_dot") and read.get("foil_asterisk")
+                and (panel == correction or all(panel.get(key) == value for key, value in previous.items()))
+                and (not read.get("language") or read["language"] == evidence.get("language"))):
+            mark_read = dict(read, foil=False, foil_asterisk=False)
+        if correction and panel == correction:
+            # A mark beside the guessed spelling cannot confirm the treatment of
+            # the corrected edition. Keep a genuine conflict with the physical panel.
+            mark_read = {"foil_conflict": scan.merged_finish_marks(mark_read, evidence)["foil_conflict"]}
+        if finish_only:
+            # An unsharpened matching panel can resolve or dispute the first OCR
+            # observation. Re-reading weak punctuation on the same pixels supplies no confirmation.
+            if len(panel) != 2 or not any(scan_printing_review._matches_footer(k, panel, registry) for k in paper):
+                if (read.get("foil_asterisk") and evidence.get("pixel_dot") and evidence.get("nonfoil")
+                        and not evidence.get("conflict") and not evidence.get("foil_conflict")
+                        and not evidence.get("language_conflict")
+                        and not ("number" in panel and panel["number"] != previous["number"])
+                        and panel.get("set") in (previous.get("set"), (correction or {}).get("set"))
+                        and (not read.get("language") or evidence.get("language") == read["language"])):
+                    answer = scan.merge_language(answer, read, evidence)
+                    if answer["read"].get("language_conflict"):
+                        return answer
+                    cleared = scan.merged_finish_marks(dict(read, foil=False, foil_asterisk=False), evidence)
+                    cleared["finish_mark_near_number"] = False
+                    cleared["finish_confirmed"] = False
+                    return scan.apply_finish_marks(answer, cleared)
+                return answer
+            if panel == previous:
                 answer = scan.merge_language(answer, read, evidence)
                 if answer["read"].get("language_conflict"):
+                    # An inconsistent panel cannot supply a treatment.
+                    if evidence.get("foil_conflict"):
+                        return scan.apply_finish_marks(answer, scan.merged_finish_marks(read, evidence))
                     return answer
-                cleared = scan.merged_finish_marks(dict(read, foil=False, foil_asterisk=False), evidence)
-                cleared["finish_mark_near_number"] = False
-                cleared["finish_confirmed"] = False
-                return scan.apply_finish_marks(answer, cleared)
-            return answer
-        if panel == previous:
-            answer = scan.merge_language(answer, read, evidence)
-            if answer["read"].get("language_conflict"):
-                # An inconsistent panel cannot supply a treatment.
-                if evidence.get("foil_conflict"):
-                    return scan.apply_finish_marks(answer, scan.merged_finish_marks(read, evidence))
-                return answer
-            marks = scan.merged_finish_marks(mark_read, evidence)
-            if (read.get("foil_asterisk") and evidence.get("foil") and not evidence.get("nonfoil")
-                    and not evidence.get("foil_conflict") and not evidence.get("finish_confirmed")):
-                marks["foil_asterisk"] = True
-            return scan.apply_finish_marks(answer, marks)
-        evidence = panel  # A different known printing can dispute the edition, but cannot supply its finish.
-    fields = None if evidence.get("conflict") else _merge(previous, panel, paper, registry)
-    languages = {lang for lang in (read["language"], evidence.get("language") if panel else None) if lang}
-    language_conflict = read.get("language_conflict") or evidence.get("language_conflict") or len(languages) > 1
-    marks = scan.merged_finish_marks(mark_read, evidence if panel else {"foil_conflict": evidence.get("foil_conflict")})
-    if correction and language_conflict:
-        marks = scan.merged_finish_marks({"foil_conflict": marks["foil_conflict"]})
-    updated = dict(read, **marks,
-                   language=next(iter(languages), "") if not language_conflict else "")
-    if language_conflict:
-        updated["language_conflict"] = True
-    if fields is None:
-        # If the panel itself yielded several incompatible values, none can seed
-        # the next close-up or reference check. Keep the known card title.
-        for key, column in (("set", "sets"), ("number", "numbers")):
-            if evidence.get("conflict"):
-                updated[column] = []
-            elif key in panel:
-                value = panel[key].upper() if key == "set" else panel[key]
-                updated[column] = list(dict.fromkeys([*read[column], value]))
-        review = _pending(answer, updated, paper, require_choice=True, populate=True,
-                          message="Two reads of the collector panel disagree. Check the printing on this copy.")
-        return dict(review, collector_conflict=True)
-    updated.update(sets=[fields["set"].upper()] if "set" in fields else [],
-                   numbers=[fields["number"]] if "number" in fields else [])
-    if len(fields) == 2:
-        matches = _numbered_matches(photo, name, updated, paper, registry, fields, corners)
-        if matches:
-            how = "name and number" if read["name_exact"] else "art and number"
-            choices = [scan._proposal(p, name, how, updated) for p in matches]
-            message = (f"Matched {name}, {choices[0]['set'].upper()} {choices[0]['collector_number']}."
-                       if len(matches) == 1 else f"Several printings of {name} share this footer. Check the printing.")
-            return dict(answer, read=updated, proposals=choices, message=message)
-    elif len(fields) == 1:
-        printing = scan_printing_review.confirm_partial(photo, name, updated, corners)
-        if printing:
-            choice = scan._proposal(printing, name, scan.REFERENCE_MATCH, updated)
-            return dict(answer, read=updated, proposals=[choice],
-                        message=f"Matched {name}, {choice['set'].upper()} {choice['collector_number']}, "
-                                "by its collector detail and printing reference.")
+                marks = scan.merged_finish_marks(mark_read, evidence)
+                if (read.get("foil_asterisk") and evidence.get("foil") and not evidence.get("nonfoil")
+                        and not evidence.get("foil_conflict") and not evidence.get("finish_confirmed")):
+                    marks["foil_asterisk"] = True
+                return scan.apply_finish_marks(answer, marks)
+            evidence = panel  # A different known printing can dispute the edition, but cannot supply its finish.
+        fields = None if evidence.get("conflict") else _merge(previous, panel, paper, registry)
+        languages = {lang for lang in (read["language"], evidence.get("language") if panel else None) if lang}
+        language_conflict = read.get("language_conflict") or evidence.get("language_conflict") or len(languages) > 1
+        marks = scan.merged_finish_marks(mark_read, evidence if panel else {"foil_conflict": evidence.get("foil_conflict")})
+        if correction and language_conflict:
+            marks = scan.merged_finish_marks({"foil_conflict": marks["foil_conflict"]})
+        updated = dict(read, **marks,
+                       language=next(iter(languages), "") if not language_conflict else "")
+        if language_conflict:
+            updated["language_conflict"] = True
+        if fields is None:
+            # If the panel itself yielded several incompatible values, none can seed
+            # the next close-up or reference check. Keep the known card title.
+            for key, column in (("set", "sets"), ("number", "numbers")):
+                if evidence.get("conflict"):
+                    updated[column] = []
+                elif key in panel:
+                    value = panel[key].upper() if key == "set" else panel[key]
+                    updated[column] = list(dict.fromkeys([*read[column], value]))
+            review = _pending(answer, updated, paper, require_choice=True, populate=True,
+                              message="Two reads of the collector panel disagree. Check the printing on this copy.")
+            return dict(review, collector_conflict=True)
+        updated.update(sets=[fields["set"].upper()] if "set" in fields else [],
+                       numbers=[fields["number"]] if "number" in fields else [])
+        if len(fields) == 2:
+            matches = _numbered_matches(photo, name, updated, paper, registry, fields, corners)
+            if matches:
+                how = "name and number" if read["name_exact"] else "art and number"
+                choices = [scan._proposal(p, name, how, updated) for p in matches]
+                message = (f"Matched {name}, {choices[0]['set'].upper()} {choices[0]['collector_number']}."
+                           if len(matches) == 1 else f"Several printings of {name} share this footer. Check the printing.")
+                return dict(answer, read=updated, proposals=choices, message=message)
+        elif len(fields) == 1 and (attempt == 0 or use_retry):
+            printing = scan_printing_review.confirm_partial(photo, name, updated, corners)
+            if printing:
+                choice = scan._proposal(printing, name, scan.REFERENCE_MATCH, updated)
+                return dict(answer, read=updated, proposals=[choice],
+                            message=f"Matched {name}, {choice['set'].upper()} {choice['collector_number']}, "
+                                    "by its collector detail and printing reference.")
+        if attempt == 0 and review_partial:
+            new_outline = scan_focus.guide_corners(photo, allow_clipped=True)
+            if new_outline and new_outline != corners:
+                retry = _panel_evidence(photo, new_outline, paper, registry, read, previous, finish_only)
+                evidence, use_retry = _merge_panel_reads(evidence, retry, paper, registry)
+                if use_retry:
+                    corners = new_outline
+                continue
+        break
     same_marks = all(bool(updated.get(k)) == bool(original_read.get(k)) for k in (
         "foil", "nonfoil", "foil_conflict", "foil_asterisk", "finish_mark_near_number", "finish_confirmed",
         "language_conflict"))

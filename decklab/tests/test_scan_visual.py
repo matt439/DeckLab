@@ -173,6 +173,40 @@ class PoorViewRetries(unittest.TestCase):
                 self.search.side_effect = [weak, self.result(x=.64)]
                 self.assertIs(self.runtime.identify(self.photo(*limits)), weak)
 
+    def test_expected_name_skips_retries_only_for_matching_single_candidate_review(self):
+        weak = self.result(confidence="review")
+        strong = self.result(confidence="strong")
+        multi = {
+            "confidence": "review",
+            "corners": weak["corners"],
+            "candidates": [
+                {"illustration_id": "a", "score": .65},
+                {"illustration_id": "b", "score": .62},
+            ],
+        }
+        photo = self.photo(30, 210)
+        with mock.patch.object(scan_visual, "card_name", side_effect=lambda hit: "First card" if hit["illustration_id"] == "a" else "Second card"):
+            # Matching expected_name with a single-candidate review skips reflection/tile retries.
+            self.search.reset_mock()
+            self.search.side_effect = [weak, strong]
+            answer = self.runtime.identify(photo, expected_name="First card")
+            self.assertIs(answer, weak)
+            self.assertEqual(answer["confidence"], "review")
+            self.search.assert_called_once()
+
+            # expected_name=None, mismatched expected_name, and multi-candidate review still run retries.
+            for label, initial, expected in (
+                    ("none", weak, None),
+                    ("mismatch", weak, "Other card"),
+                    ("multi", multi, "First card"),
+            ):
+                with self.subTest(case=label):
+                    self.search.reset_mock()
+                    self.search.side_effect = [initial, strong]
+                    answer = self.runtime.identify(photo, expected_name=expected)
+                    self.assertIs(answer, strong)
+                    self.assertEqual(self.search.call_count, 2)
+
 
 class OptionalLocalRuntime(unittest.TestCase):
     def setUp(self):
