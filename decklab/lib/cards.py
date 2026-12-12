@@ -418,6 +418,12 @@ class _Loaded:
     token_by_face: dict = field(default_factory=dict)   # fold(token face or full name) -> exact name
     token_names: list = field(default_factory=list)     # every token face and full name, sorted
     paper_set_headers: dict = field(default_factory=dict, repr=False, compare=False)  # lazily populated per index
+    close_cache: dict = field(default_factory=dict, repr=False, compare=False)  # bounded close_names cache per index
+    close_keys: dict = field(default_factory=dict, repr=False, compare=False)   # cached by_key views for difflib
+
+
+_CLOSE_CACHE_MAX = 512
+_close_lock = threading.Lock()
 
 
 _index = None
@@ -695,17 +701,38 @@ def close_names(text, limit=3, paper_only=True):
     """Card names that look like text, for "did you mean" after a name that
     isn't a card: search_names' matches first, then close misspellings
     ("Llanowar Elfs" -> "Llanowar Elves"; difflib, about 0.1 s)."""
+    loaded = _get()
+    folded = fold(text)
+    cache_key = (folded, limit, bool(paper_only))
+    with _close_lock:
+        cached = loaded.close_cache.pop(cache_key, None)
+        if cached is not None:
+            loaded.close_cache[cache_key] = cached
+            return list(cached)
     found = search_names(text, limit, paper_only)
-    if len(found) < limit:
+    if len(found) < limit and folded:
         import difflib
-        loaded = _get()
-        cards = loaded.data["cards"]
-        # by_key has the full names and multi-face cards' front faces ("murderous rider").
-        keys = {key: name for key, name in loaded.by_key.items() if cards[name]["paper"] or not paper_only}
-        for key in difflib.get_close_matches(fold(text), list(keys), n=limit, cutoff=0.75):
+        paper_flag = bool(paper_only)
+        with _close_lock:
+            pair = loaded.close_keys.get(paper_flag)
+        if pair is None:
+            cards_map = loaded.data["cards"]
+            # by_key has the full names and multi-face cards' front faces ("murderous rider").
+            keys = {key: name for key, name in loaded.by_key.items() if cards_map[name]["paper"] or not paper_flag}
+            pair = (keys, list(keys))
+            with _close_lock:
+                loaded.close_keys.setdefault(paper_flag, pair)
+        keys, key_list = pair
+        for key in difflib.get_close_matches(folded, key_list, n=limit, cutoff=0.75):
             if keys[key] not in found:
                 found.append(keys[key])
-    return found[:limit]
+    result = tuple(found[:limit])
+    with _close_lock:
+        loaded.close_cache.pop(cache_key, None)
+        while len(loaded.close_cache) >= _CLOSE_CACHE_MAX:
+            loaded.close_cache.pop(next(iter(loaded.close_cache)))
+        loaded.close_cache[cache_key] = result
+    return list(result)
 
 
 def roles(name):

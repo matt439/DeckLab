@@ -128,3 +128,39 @@ class FieldGeometryTests(unittest.TestCase):
             number, code = (call.args[0] for call in reader.read.call_args_list)
             self.assertGreater(np.count_nonzero(number[:, :, 2] > 200), 100)
             self.assertGreater(np.count_nonzero(code[:, :, 0] > 200), 100)
+
+    def test_opencv_decode_matches_pillow_fallback_and_rejects_tiny_images(self):
+        from unittest import mock
+
+        import cv2
+        import numpy as np
+
+        with Image.new("RGB", (800, 1117), (15, 90, 210)) as img:
+            png_buf, jpg_buf = BytesIO(), BytesIO()
+            img.save(png_buf, "PNG")
+            img.save(jpg_buf, "JPEG", quality=95)
+        png, jpg = png_buf.getvalue(), jpg_buf.getvalue()
+
+        fast_png = fields._decode_bgr(png, cv2, np)
+        with mock.patch.object(cv2, "imdecode", return_value=None):
+            pil_png = fields._decode_bgr(png, cv2, np)
+        np.testing.assert_array_equal(fast_png, pil_png)
+        self.assertEqual(fast_png[0, 0].tolist(), [210, 90, 15])
+
+        fast_jpg = fields._decode_bgr(jpg, cv2, np)
+        with mock.patch.object(cv2, "imdecode", side_effect=cv2.error("bad")):
+            pil_jpg = fields._decode_bgr(jpg, cv2, np)
+        self.assertEqual(fast_jpg.shape, pil_jpg.shape)
+        self.assertLessEqual(int(np.max(np.abs(fast_jpg.astype(int) - pil_jpg.astype(int)))), 2)
+
+        reader = Mock()
+        reader.read.side_effect = [("0165/302 R", .97), ("C19 EN", .86)] * 2
+        fast_out = fields.read_fields(png, None, reader, geometry="crop")
+        with mock.patch.object(cv2, "imdecode", return_value=None):
+            pil_out = fields.read_fields(png, None, reader, geometry="crop")
+        self.assertEqual(fast_out["fields"], pil_out["fields"])
+
+        tiny = self.photo((32, 32))
+        tiny_reader = Mock()
+        self.assertEqual(fields.read_fields(tiny, None, tiny_reader, geometry="crop")["fields"], {})
+        tiny_reader.read.assert_not_called()

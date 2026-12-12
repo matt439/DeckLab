@@ -223,6 +223,8 @@ inventory writes answer 503 with "reason": "database":
                                          one card, up to two frames (4 MiB each), or one collector close-up.
                                          Audit skips the owned-quantity lookup. Diagnostics adds a recognition trace.
                                          Recording can stage the original frames for a signed-in household batch.
+    POST /api/collection/scan-warm       body {"profile", "space"?}: start warming the local scan models
+                                         (artwork, collector OCR, optional VLM) asynchronously.
     POST /api/collection/scan-diagnostics   body {"profile", "space": "home", "recording", "session"?}: finalize a batch
                                          (up to 20 captures) with the existing frames or accept an older compact recording.
     GET  /api/settings/scan-diagnostics  a named home admin can download the latest sent recording.

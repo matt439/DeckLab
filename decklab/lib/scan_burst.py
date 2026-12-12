@@ -436,18 +436,30 @@ def _matching_panel_dots(answer, other):
     return rival in scan._set_variants(code)[1:] and not scan.known_set_code(rival)
 
 
+def frame_corners(answer):
+    """Return already-detected 4-point corners from one frame's recognition dict, or None."""
+    if not isinstance(answer, dict):
+        return None
+    for key in ("visual", "collector_visual"):
+        corners = (answer.get(key) or {}).get("corners")
+        if corners:
+            return corners
+    return answer.get("collector_outline")
+
+
 def choose(primary, alternate):
     """Keep the chosen frame's OCR and geometry together. Conflicting frames require a human choice."""
+    burst_corners = (frame_corners(primary[1]), frame_corners(alternate[1]))
     if any(answer.get("name_conflict") for _, answer in (primary, alternate)):
         frame, other = (primary, alternate) if primary[1].get("name_conflict") else (alternate, primary)
         if not other[1].get("name_conflict") and _art_overrides_name_conflict(frame, other):
             selected = "primary" if other is primary else "alternate"
             scan_trace.event("burst", outcome="art-overrides-name-conflict", selected_frame=selected)
-            return other[0], dict(other[1], selected_frame=selected)
+            return other[0], dict(other[1], selected_frame=selected, _burst_corners=burst_corners)
         selected = "primary" if frame is primary else "alternate"
         review = _disputed(frame[1], other[1])
         scan_trace.event("burst", outcome="text-art-conflict", selected_frame=selected)
-        return frame[0], dict(review, selected_frame=selected, message=frame[1]["message"])
+        return frame[0], dict(review, selected_frame=selected, message=frame[1]["message"], _burst_corners=burst_corners)
     literal = _literal_frame(primary, alternate)
     agreed = None if literal else _agreed_panel_frame(primary, alternate)
     better = literal or (agreed[0] if agreed else max((primary, alternate), key=_quality))
@@ -473,7 +485,8 @@ def choose(primary, alternate):
         answer = combined
         compatible = True
         outcome = "complementary-footer"
-    answer = dict(answer, selected_frame="primary" if better is primary else "alternate")
+    answer = dict(answer, selected_frame="primary" if better is primary else "alternate",
+                  _burst_corners=burst_corners)
     scan_trace.event("burst", outcome=outcome, selected_frame=answer["selected_frame"])
 
     # A stronger edition match cannot settle marks that the camera read inconsistently.

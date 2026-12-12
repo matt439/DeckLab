@@ -536,6 +536,39 @@ class EngineTests(unittest.TestCase):
                     _, conflict = scan_focus.read_card(self.photo, scan.ocr, list)
                 self.assertTrue(conflict.get("name_conflict"))
 
+    def test_close_names_caches_noisy_lookups_is_bounded_and_invalidates_on_reload(self):
+        import difflib
+
+        cards._index.close_cache.clear()
+        real_match = difflib.get_close_matches
+        with mock.patch.object(difflib, "get_close_matches", wraps=real_match) as spy:
+            first = cards.close_names("Llanowar Elvcs")
+            second = cards.close_names("  llanowar elvcs  ")
+            self.assertEqual(first, ["Llanowar Elves"])
+            self.assertEqual(second, ["Llanowar Elves"])
+            self.assertEqual(spy.call_count, 1)
+            first.append("Mutated")
+            self.assertEqual(cards.close_names("Llanowar Elvcs"), ["Llanowar Elves"])
+            self.assertEqual(spy.call_count, 1)
+            cards.close_names("Llanowar Elvcs", paper_only=False)
+            self.assertEqual(spy.call_count, 2)
+
+        with mock.patch.object(cards, "_CLOSE_CACHE_MAX", 2):
+            cards._index.close_cache.clear()
+            cards.close_names("Llanowar Elvcs")
+            cards.close_names("Delver of Secrts")
+            cards.close_names("Ghalta Primal Hung")
+            self.assertLessEqual(len(cards._index.close_cache), 2)
+
+        # Replacing the loaded index cleanly invalidates prior cached entries.
+        fresh = cards._prepare({
+            "cards": {"Fresh Test Card": {"name": "Fresh Test Card", "paper": True, "printings": []}},
+            "aliases": {}, "printings": {}, "source_dates": {},
+        })
+        with mock.patch.object(cards, "_index", fresh):
+            self.assertEqual(cards.close_names("Llanowar Elvcs"), [])
+            self.assertEqual(cards.close_names("Fresh Test Crd"), ["Fresh Test Card"])
+
 
 if __name__ == "__main__":
     unittest.main()

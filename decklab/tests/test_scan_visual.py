@@ -83,6 +83,7 @@ class IllustrationEvidence(unittest.TestCase):
             image.save(photo, format="PNG")
         result = runtime.identify(photo.getvalue())
         self.assertEqual(result["confidence"], "strong")
+        self.assertEqual(result["orientation"], 0.75)
         self.assertEqual(runtime.detector.run.call_count, 2)
         for call in runtime.detector.run.call_args_list:
             window = call.args[1]["window"]
@@ -322,3 +323,70 @@ class OptionalLocalRuntime(unittest.TestCase):
         for photo in (None, "", b"", bytes(4 * 1024 * 1024 + 1)):
             self.assertIsNone(scan_visual.identify(photo))
         self.loader.assert_not_called()
+
+
+class FastDecodeTests(unittest.TestCase):
+    def setUp(self):
+        try:
+            import numpy as np
+            from PIL import Image
+        except ImportError:
+            self.skipTest("optional image-model dependencies unavailable")
+        self.np, self.image = np, Image
+
+    def _encode(self, mode, size, color, fmt):
+        buf = BytesIO()
+        with self.image.new(mode, size, color) as img:
+            img.save(buf, format=fmt)
+        return buf.getvalue()
+
+    def test_opencv_decode_matches_pillow_on_png_and_jpeg_and_falls_back(self):
+        import builtins
+        try:
+            import cv2
+        except ImportError:
+            self.skipTest("optional OpenCV unavailable")
+        real_import = builtins.__import__
+
+        def without_cv2(name, *args, **kwargs):
+            if name == "cv2":
+                raise ImportError("no cv2")
+            return real_import(name, *args, **kwargs)
+
+        for mode, size, color, fmt, tol in (
+                ("RGB", (320, 480), (20, 80, 170), "PNG", 0),
+                ("L", (800, 1200), 110, "PNG", 0),
+                ("RGB", (900, 1200), (40, 130, 200), "JPEG", 3),
+        ):
+            photo = self._encode(mode, size, color, fmt)
+            with self.subTest(mode=mode, fmt=fmt):
+                fast = scan_visual._decode_scene(self.np, photo)
+                with mock.patch.object(builtins, "__import__", side_effect=without_cv2):
+                    fallback = scan_visual._decode_scene(self.np, photo)
+                self.assertEqual(fast.shape, fallback.shape)
+                self.assertEqual(fast.dtype, self.np.uint8)
+                self.assertTrue(self.np.all(fast[:, :, 3] == 255))
+                self.assertLessEqual(int(self.np.max(self.np.abs(fast.astype(int) - fallback.astype(int)))), tol)
+
+        png = self._encode("RGB", (320, 480), (20, 80, 170), "PNG")
+        with mock.patch.object(cv2, "imdecode", return_value=None):
+            recovered = scan_visual._decode_scene(self.np, png)
+        self.assertEqual(recovered.shape, (640, 427, 4))
+        self.assertEqual(recovered[0, 0].tolist(), [20, 80, 170, 255])
+
+        with mock.patch.object(cv2, "imdecode", side_effect=cv2.error("decode error")):
+            recovered = scan_visual._decode_scene(self.np, png)
+        self.assertEqual(recovered[0, 0].tolist(), [20, 80, 170, 255])
+
+        self.assertIsNone(scan_visual._decode_scene(self.np, self._encode("RGB", (8, 8), (0, 0, 0), "PNG")))
+        with self.assertRaises(ValueError):
+            scan_visual._decode_scene(self.np, b"not an image")
+
+    def test_answer_records_orientation_only_when_supplied(self):
+        arts = [{"name": "Card A", "illustration_id": "a", "set": "set", "collector_number": "1"},
+                {"name": "Card B", "illustration_id": "b", "set": "set", "collector_number": "2"}]
+        quad = ((0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9))
+        plain = scan_visual._answer(arts, [0, 1], [.9, .6], quad)
+        self.assertNotIn("orientation", plain)
+        oriented = scan_visual._answer(arts, [0, 1], [.9, .6], quad, 0.91234)
+        self.assertEqual(oriented["orientation"], 0.9123)
