@@ -18,7 +18,7 @@ function drawScannerAuditTargets(host, { space, current, choose, cancel }) {
         if (!document.hidden && here(seq) && host.contains(event.currentTarget) && event.currentTarget.isConnected) click();
       },
     }, ...(children.length ? children : [label]));
-    clear(host).append(heading, list, el("div", { class: "actions" },
+    clear(host).append(heading, list, el("div", { class: "actions scan-target-actions" },
       back ? action("Back", back, { class: "btn btn-quiet" }) : null,
       action("Cancel", () => { done = true; cancel(); }, { class: "btn btn-quiet" })));
     heading.focus();
@@ -44,12 +44,13 @@ function drawScannerAuditTargets(host, { space, current, choose, cancel }) {
   }
   function kinds() {
     const { list, action } = page("What are you auditing?");
-    function option(label, description, open) {
+    function option(label, description, icon, open) {
       return action(label, open, {"aria-description": description},
+        shellIcon(icon),
         el("span", {class: "scan-target-copy"}, el("strong", {text: label}), el("small", {class: "sub", text: description})));
     }
-    list.append(option("Deck box", "Check the cards in a built deck", decks),
-      option("Storage section", "Count the cards behind a divider", storage));
+    list.append(option("Deck box", "Check the cards in a built deck", "decks", decks),
+      option("Storage section", "Count the cards behind a divider", "collection", storage));
   }
   function decks() {
     load("Choose a deck box", "/api/decks", kinds, (data, list, action) => {
@@ -68,8 +69,9 @@ function drawScannerAuditTargets(host, { space, current, choose, cancel }) {
         const label = boxCheckSectionLabel(section);
         const physical = evidence.physical.sections[section] || [];
         const count = physical.reduce((sum, row) => sum + row.quantity, 0);
-        list.append(action(label, () => select(scannerBoxTarget(data, deck, evidence, section, owner)), {}, el("strong", { text: label }),
-        el("span", { class: "sub", text: count ? num(count) + " expected" : "Only if you find cards here" })));
+        list.append(action(label, () => select(scannerBoxTarget(data, deck, evidence, section, owner)), {},
+          el("span", { class: "scan-target-copy" }, el("strong", { text: label }),
+            el("small", { class: "sub", text: count ? num(count) + " expected" : "Only if you find cards here" }))));
       }
     });
   }
@@ -84,8 +86,9 @@ function drawScannerAuditTargets(host, { space, current, choose, cancel }) {
           const context = [row.place !== row.label && row.place, storageMapCount(row.quantity),
             storageAuditNeedsReview(row.audit) && "Saved differences"].filter(Boolean).join(" · ");
           group.append(action(name, () => detail(row.id), { class: "btn scan-target-option audit-target-link", "data-colour": row.colour },
-            el("span", { class: "col-map-swatch", "aria-hidden": true }), el("strong", { text: row.label }),
-            el("span", { class: "sub", text: context })));
+            el("span", { class: "col-map-swatch", "aria-hidden": true }),
+            el("span", { class: "scan-target-copy" }, el("strong", { text: row.label }),
+              context ? el("small", { class: "sub", text: context }) : null)));
         }
         list.append(group);
       }

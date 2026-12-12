@@ -48,7 +48,7 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
     ? "Record up to 20 scans in 10 minutes. During recording, Deck Lab holds the original scan photos on the server. Send diagnostics to PC saves the photos, camera decisions and scan results together."
     : "Record up to 100 card scans in 10 minutes. The private download includes card photos, camera decisions and scan results."});
   const status = el("p", {class: "sub", role: "status", "aria-atomic": "true", hidden: true});
-  const control = (label, action, hidden = true) => el("button", {type: "button", class: "btn", text: label, hidden,
+  const control = (label, action, hidden = true, extra = "") => el("button", {type: "button", class: extra ? "btn " + extra : "btn", text: label, hidden,
     onclick({currentTarget: button}) {
       if (!current()) return;
       const focused = document.activeElement === button;
@@ -57,13 +57,14 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
       if (focused && button.hidden && current() && (document.activeElement === button || document.activeElement === document.body))
         [record, end, send, save].find(next => !next.hidden && !next.disabled)?.focus({preventScroll: true});
     }});
-  const record = control("Record scans", begin, false);
+  const record = control("Record scans", begin, false, "btn-quiet col-scan-diag-record");
   const end = control("Stop recording", () => finishCaptures("manual"));
   const send = control("Send diagnostics to PC", sendDiagnostics);
   const save = control("Download scan recording", download);
   const forget = control("Discard recording", discard);
-  const element = el("section", {class: "col-scan-debug", "aria-label": "Scan diagnostics"},
-    info, el("div", {class: "actions"}, record, end, send, save, forget), status);
+  const details = el("details", {class: "col-scan-diag-details"}, el("summary", {text: "Diagnostics"}),
+    info, el("div", {class: "actions"}, end, send, save, forget), status);
+  const element = el("section", {class: "col-scan-debug", "aria-label": "Scan diagnostics"}, details, record);
 
   let report = null, started = 0, timer, imageChars = 0, lastSample = -Infinity, sampledSearch = false, sampledCorners = false;
   let session, sending, reviewRevision = 0, sentRevision;
@@ -74,15 +75,17 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
   const pendingCount = () => report.captures.filter(c => !c.outcome && !c.error).length;
 
   function draw(words = "") {
-    record.hidden = Boolean(report);
+    const hasReport = Boolean(report);
+    record.hidden = hasReport;
     end.hidden = !active();
     send.hidden = !session || open() || !canSend();
     send.disabled = Boolean(sending) || sentRevision === reviewRevision;
-    save.hidden = !report || active();
-    forget.hidden = !report;
-    forget.textContent = report && sentRevision !== undefined ? "Clear local recording" : "Discard recording";
+    save.hidden = !hasReport || active();
+    forget.hidden = !hasReport;
+    forget.textContent = hasReport && sentRevision !== undefined ? "Clear local recording" : "Discard recording";
     status.hidden = !words;
     status.textContent = words;
+    details.open = hasReport || Boolean(words);
   }
 
   function discard() {

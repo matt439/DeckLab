@@ -98,11 +98,27 @@
 @media (forced-colors: active) {
   .col-map-swatch { forced-color-adjust: none; }
 }
-.audit-targets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); align-items: start; gap: var(--s-2); }
-.scan-task { min-width: 0; border: 1px solid var(--border); border-radius: var(--r-panel); background: var(--surface); }
-.scan-intake, .scan-task > summary {
+.audit-targets {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  align-items: start; gap: var(--s-2); margin-top: var(--s-2);
+}
+.scan-task {
+  min-width: 0; border: 1px solid var(--border); border-radius: var(--r-panel);
+  background: var(--surface); color: var(--ink);
+  transition: border-color .14s ease, background-color .14s ease;
+}
+.scan-intake, .scan-task-link, .scan-task > summary {
   display: flex; align-items: center; gap: var(--s-2); min-height: var(--tap);
-  padding: var(--s-3); color: var(--link); cursor: pointer;
+  padding: var(--s-3); color: var(--ink); font-weight: var(--fw-semibold);
+  text-decoration: none; cursor: pointer;
+}
+.scan-intake::after, .scan-task-link::after {
+  content: ""; flex: none; width: .45em; height: .45em; margin-inline-start: auto;
+  border: solid var(--ink-3); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg);
+}
+@media (hover: hover) and (pointer: fine) {
+  .scan-intake:hover, .scan-task-link:hover, .scan-task > summary:hover { background: var(--hover); }
+  .scan-task:hover { border-color: var(--border-strong); }
 }
 .scan-task > summary::before { order: 1; margin-inline-start: auto; top: 0; }
 .audit-choices { padding: 0 var(--s-3) var(--s-2); }
@@ -123,6 +139,7 @@
 .audit-target-link .col-map-swatch { flex: none; margin: 0; }
 .audit-target-link .col-map-section-count { color: var(--ink-2); }
 .audit-page > p { margin-block: var(--s-3); }
+.audit-page > p > a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .audit-saved { margin-top: var(--s-4); }
 .audit-saved ul { margin-bottom: 0; padding-left: var(--s-4); }
 .audit-saved a { display: inline-flex; align-items: center; min-height: var(--tap); }

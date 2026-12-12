@@ -23,7 +23,9 @@ function showCardAudits(token, params = parseHash().params) {
   const targets = el("div", { class: "audit-targets" }), savedDifferences = el("div");
   add(root, pageHead({ title: routeH1("audit"), primary: reopen }));
   root.append(targets, savedDifferences);
-  if (intake) root.append(el("p", {}, el("a", { href: "#/activity?kind=scans", text: "Review or undo a scan-to-add batch" })));
+  if (intake) root.append(el("div", { class: "audit-secondary" },
+    el("a", { class: "scan-task scan-task-link scan-activity", href: "#/activity?kind=scans" },
+      shellIcon("activity"), el("strong", { text: "Review or undo a scan-to-add batch" }))));
   afterRender();
   let generation = 0;
   function refresh() {
@@ -62,7 +64,7 @@ function drawAuditTargets(targets, savedDifferences, space, current) {
     },
   }, current);
   if (canScanNewCopies(space)) {
-    targets.append(el("a", { class: "scan-task scan-intake", href: colHash(space, "find", { open: "scan" }) },
+    targets.append(el("a", { class: "scan-task scan-task-link scan-intake", href: colHash(space, "find", { open: "scan" }) },
       shellIcon("scan"), el("strong", { text: "Add new copies" })));
   }
   return Promise.all([storage, decks]);

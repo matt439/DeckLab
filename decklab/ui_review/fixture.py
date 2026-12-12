@@ -419,7 +419,7 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
                     return ["Finish Witness", "R 0151", "TST EN"]
                 return ["Llanowar Elves", "R 0227", "FDN • EN"]
 
-            def artwork(_photo):
+            def artwork(_photo, **_kw):
                 if _control(runtime / "case.txt", CASES, "complete") == "scan-artwork":
                     return {"confidence": "strong", "corners": [[0, 0], [1, 0], [1, 1], [0, 1]],
                             "candidates": [{"name": "Llanowar Elves", "set": "fdn", "collector_number": "227",

@@ -321,14 +321,47 @@
   --viewer-btn: rgb(255 255 255 / .12);
   --viewer-line: rgb(255 255 255 / .24);
   --viewer-panel: rgb(32 32 36);  /* the viewer's text panel: a dark surface, as the viewer is dark in both themes */
-  /* Fixed camera materials stay legible over bright paper and dark playmats. */
-  --camera-base: #151b1c;
-  --camera-glass: rgb(17 22 23 / .74);
-  --camera-tray: rgb(19 25 26 / .86);
-  --camera-rule: rgb(255 255 255 / .21);
-  --camera-control: rgb(255 255 255 / .12);
-  --camera-mark: #c6eed8;
-  --camera-attention: #ffd39b;
+  /* Fixed camera materials: deep obsidian surfaces and high-signal peripheral cues
+     that stay legible over white card borders, sleeves, glare and dark playmats. */
+  --camera-base: #0b0c10;
+  --camera-surface: #14161c;
+  --camera-surface-2: #1d2028;
+  --camera-glass: rgb(14 16 22 / .78);
+  --camera-tray: rgb(14 16 22 / .90);
+  --camera-border: rgb(255 255 255 / .14);
+  --camera-rule: rgb(255 255 255 / .16);
+  --camera-control: rgb(255 255 255 / .11);
+  --camera-control-hover: rgb(255 255 255 / .19);
+  --camera-ink: #f7f8fa;
+  --camera-ink-soft: #b8becb;
+  --camera-cta-bg: #6e44d6;
+  --camera-cta-hover: #7d54e3;
+  --camera-cta-ink: #ffffff;
+  --camera-accent-soft: rgb(139 104 239 / .24);
+  --camera-accent-border: rgb(166 140 240 / .52);
+  --camera-ready: rgb(255 255 255 / .92);
+  --camera-lock: #a68cf0;
+  --camera-lock-glow: rgb(166 140 240 / .44);
+  --camera-ok: #34d399;
+  --camera-ok-glow: rgb(52 211 153 / .46);
+  --camera-ok-soft: rgb(52 211 153 / .18);
+  --camera-warn: #fbbf24;
+  --camera-warn-glow: rgb(251 191 36 / .46);
+  --camera-warn-soft: rgb(251 191 36 / .18);
+  --camera-err: #f87171;
+  --camera-err-glow: rgb(248 113 113 / .50);
+  --camera-err-soft: rgb(248 113 113 / .20);
+  --camera-flash: rgb(255 255 255 / .46);
+  --camera-scrim: rgb(7 8 12 / .42);
+  --camera-mark: var(--camera-ok);
+  --camera-attention: var(--camera-warn);
+  --camera-shadow-hud: 0 4px 16px rgb(0 0 0 / .45);
+  --camera-shadow-sheet: 0 -8px 28px rgb(0 0 0 / .55);
+  --camera-shadow-bracket: 0 1px 4px rgb(0 0 0 / .75);
+  --camera-shadow-lock: 0 0 12px rgb(166 140 240 / .65);
+  --camera-shadow-ok: 0 0 14px rgb(52 211 153 / .68);
+  --camera-shadow-warn: 0 0 14px rgb(251 191 36 / .68);
+  --camera-shadow-err: 0 0 14px rgb(248 113 113 / .72);
   --viewer-link: #a68cf0;        /* readable violet on the always-dark viewer panel, in either page theme */
   --foil-sheen: linear-gradient(125deg, rgb(255 0 128 / .55), rgb(255 210 0 / .45) 28%, rgb(0 255 170 / .45) 52%,
     rgb(0 140 255 / .5) 76%, rgb(200 0 255 / .45));
@@ -443,6 +476,36 @@
   --art-g: #1f2e25;
   --art-c: #252b29;
   --art-multi: #26272c;
+  --camera-base: #090a0e;
+  --camera-surface: #13151b;
+  --camera-surface-2: #1c1f27;
+  --camera-glass: rgb(12 14 20 / .82);
+  --camera-tray: rgb(12 14 20 / .92);
+  --camera-border: rgb(255 255 255 / .13);
+  --camera-rule: rgb(255 255 255 / .15);
+  --camera-control: rgb(255 255 255 / .10);
+  --camera-control-hover: rgb(255 255 255 / .18);
+  --camera-ink: #f4f6f8;
+  --camera-ink-soft: #b2b8c6;
+  --camera-cta-bg: #7850df;
+  --camera-cta-hover: #8863e8;
+  --camera-cta-ink: #ffffff;
+  --camera-accent-soft: rgb(166 140 240 / .22);
+  --camera-accent-border: rgb(166 140 240 / .55);
+  --camera-ready: rgb(255 255 255 / .92);
+  --camera-lock: #b7a1f5;
+  --camera-lock-glow: rgb(183 161 245 / .46);
+  --camera-ok: #34d399;
+  --camera-ok-glow: rgb(52 211 153 / .48);
+  --camera-ok-soft: rgb(52 211 153 / .18);
+  --camera-warn: #fbbf24;
+  --camera-warn-glow: rgb(251 191 36 / .48);
+  --camera-warn-soft: rgb(251 191 36 / .18);
+  --camera-err: #f87171;
+  --camera-err-glow: rgb(248 113 113 / .52);
+  --camera-err-soft: rgb(248 113 113 / .20);
+  --camera-flash: rgb(255 255 255 / .44);
+  --camera-scrim: rgb(5 6 10 / .46);
 }
 
 /* The gutter widens with the screen. */

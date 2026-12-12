@@ -81,32 +81,52 @@ function colScanFeedback(audit, onResult, onLeaveCopy) {
   const latestName = el("strong", {class: "col-scan-latest-name"});
   const latestDetail = el("small", {class: "col-scan-latest-detail"});
   const latestText = el("span", {class: "col-scan-latest-copy"}, latestState, latestName, latestDetail);
+  const qtyBadge = el("span", {class: "col-scan-qty-badge", hidden: true});
   const latestToggle = el("button", {type: "button", class: "col-scan-latest-toggle",
     hidden: true, "aria-expanded": "false", onclick: () => {
       if (!latestToggle.hidden) disclose(latestToggle.getAttribute("aria-expanded") !== "true");
-    }}, latestText);
-  const resultRow = el("div", {class: "col-scan-outcome-row"}, outcome, latestToggle);
-  const corrections = el("div", {class: "col-scan-live-actions"});
+    }}, latestText, qtyBadge);
+  const latestRow = el("div", {class: "col-scan-latest-row", hidden: true}, latestToggle);
+  const resultRow = el("div", {class: "col-scan-outcome-row"}, outcome);
+  const corrections = el("div", {class: "col-scan-live-actions"}, latestRow);
   const removal = el("p", {class: "col-scan-removal", role: "status", tabindex: "-1", hidden: true});
-  const sound = el("input", {type: "checkbox", checked: true});
-  sound.checked = true;
-  const Audio = window.AudioContext || window.webkitAudioContext;
-  const vibration = typeof navigator.vibrate === "function" ? el("input", {type: "checkbox", checked: true}) : null;
-  if (vibration) vibration.checked = true;
-  let audio = null, captureEnd = 0;
+  const audioOwner = {};
+  colScanAudioRetain(audioOwner);
+  const soundEnabled = colScanSoundEnabled();
+  const sound = el("input", {type: "checkbox", checked: soundEnabled});
+  sound.checked = soundEnabled;
+  const hasAudio = colScanAudioSupported();
+  const vibration = typeof navigator.vibrate === "function" ? el("input", {type: "checkbox", checked: colScanVibrateEnabled()}) : null;
+  if (vibration) {
+    vibration.checked = colScanVibrateEnabled();
+    vibration.addEventListener("change", () => colScanSetVibrateEnabled(vibration.checked));
+  }
+  let liveCues = null;
   let outcomeCard = null, waitingResult = null;
   const indicators = el("div", {class: "col-scan-indicators"}, captured, resultRow, corrections, removal);
-  const test = el("button", {type: "button", class: "btn btn-quiet", text: "Test sound",
-    onclick: async () => { await unlock(); cue("added"); }});
-  const cueControls = Audio || vibration ? el("div", {class: "actions col-scan-sound"},
-    Audio ? el("label", {class: "check"}, sound, " Sound cues") : null, Audio ? test : null,
+  const test = el("button", {type: "button", class: "btn btn-quiet", text: "Test sound", disabled: !soundEnabled,
+    onclick: async () => { await unlock(); colScanAudioCue("added"); }});
+  const cueControls = hasAudio || vibration ? el("div", {class: "actions col-scan-sound"},
+    hasAudio ? el("label", {class: "check"}, sound, " Sound cues") : null, hasAudio ? test : null,
     vibration ? el("label", {class: "check"}, vibration, " Vibrate on detection") : null) : null;
   const element = el("div", {class: "col-scan-feedback"}, indicators, cueControls);
+
+  function syncLatestRow() {
+    latestRow.hidden = latestToggle.hidden && !latestRow.querySelector(".col-scan-undo");
+  }
+
+  function syncSoundControls() {
+    const enabled = colScanSoundEnabled();
+    sound.checked = enabled;
+    test.disabled = !enabled;
+  }
+  const unsubscribeAudio = colScanOnAudioChange(syncSoundControls);
 
   function disclose(expanded) {
     const wasOpen = latestToggle.getAttribute("aria-expanded") === "true";
     indicators.classList.toggle("col-scan-show-corrections", expanded);
     latestToggle.setAttribute("aria-expanded", String(expanded));
+    if (expanded) liveCues?.clearSnap();
     if (wasOpen && !expanded) {
       if (waitingResult) {
         const next = waitingResult;
@@ -118,14 +138,16 @@ function colScanFeedback(audit, onResult, onLeaveCopy) {
     }
   }
 
-  function showLatest(source, status, name, detail, edition) {
+  function showLatest(source, status, name, detail, edition, quantity = 0, pulseQty = false) {
     latestToggle.dataset.source = source;
     latestToggle.hidden = false;
     latestState.textContent = status;
     latestName.textContent = name;
     latestDetail.textContent = detail;
     latestDetail.hidden = !detail;
+    colScanUpdateQtyBadge(qtyBadge, quantity, pulseQty);
     latestToggle.setAttribute("aria-label", [status, name, detail, "Scan controls"].filter(Boolean).join(" · "));
+    syncLatestRow();
     const oldImage = latestToggle.querySelector("img");
     if (oldImage && edition && oldImage.dataset.set === edition.set &&
         oldImage.dataset.number === String(edition.collector_number)) return;
@@ -133,7 +155,8 @@ function colScanFeedback(audit, onResult, onLeaveCopy) {
     if (edition?.img_small) {
       const image = colScanCandidateImage(edition);
       if (image) {
-        image.classList.add("col-scan-latest-image");
+        image.setAttribute("class", "col-scan-latest-image col-scan-latest-thumb");
+        image.classList.add("col-scan-latest-image", "col-scan-latest-thumb");
         image.dataset.set = edition.set;
         image.dataset.number = edition.collector_number;
         image.addEventListener("error", () => image.remove(), {once: true});
@@ -145,6 +168,11 @@ function colScanFeedback(audit, onResult, onLeaveCopy) {
   function clearLatest() {
     latestToggle.hidden = true;
     delete latestToggle.dataset.source;
+    colScanUpdateQtyBadge(qtyBadge, 0);
+    colScanClearData(latestRow, "state");
+    colScanClearData(latestRow, "cue");
+    colScanClearData(latestRow, "pulse");
+    syncLatestRow();
     disclose(false);
   }
 
@@ -155,43 +183,31 @@ function colScanFeedback(audit, onResult, onLeaveCopy) {
     else if (!removal.hidden) removal.focus({preventScroll: true});
   }
 
-  // Mobile browsers require a user gesture before audio can play. Unlock on the
-  // camera/file control itself, before any permissions prompt or image decoding.
-  async function unlock() {
-    if (!sound.checked || !Audio) return;
-    try {
-      audio ||= new Audio();
-      if (audio.state !== "running") await audio.resume();
-    } catch (_) { /* Reading and visual feedback still work. */ }
-  }
-  function cue(status) {
-    if (!sound.checked || audio?.state !== "running") return;
-    const notes = status === "ready" ? [1040] : status === "capture" ? [640] : status === "added" || status === "confirmed" ? [660, 990]
-      : status === "failed" ? [240, 240, 240] : [620, 390];
-    try {
-      const start = status === "capture" ? audio.currentTime : Math.max(audio.currentTime, captureEnd);
-      if (status === "capture") captureEnd = start + .12;
-      notes.forEach((frequency, index) => {
-        const at = start + .13 * index, end = at + .10;
-        const tone = audio.createOscillator(), level = audio.createGain();
-        tone.frequency.value = frequency;
-        level.gain.setValueAtTime(.15, at);
-        level.gain.exponentialRampToValueAtTime(.001, end);
-        tone.connect(level); level.connect(audio.destination);
-        tone.onended = () => { tone.disconnect(); level.disconnect(); };
-        tone.start(at); tone.stop(end);
-      });
-    } catch (_) { /* Audio output can vanish when devices disconnect. */ }
+  function unlock() {
+    return colScanAudioUnlock();
   }
   function close() {
-    audio?.close().catch(() => {});
-    audio = null; captureEnd = 0;
+    unsubscribeAudio();
+    colScanAudioRelease(audioOwner);
+    liveCues = null;
   }
   sound.addEventListener("change", () => {
-    test.disabled = !sound.checked;
-    if (sound.checked) unlock(); else close();
+    colScanSetSoundEnabled(sound.checked);
+    if (sound.checked) unlock();
   });
-  return {element, indicators, cueControls, outcome, resultRow, corrections, latestToggle, unlock, ready: () => cue("ready"),
+  return {element, indicators, cueControls, outcome, resultRow, corrections, latestRow, latestToggle, syncLatestRow,
+    attachCues(next) { liveCues = next || null; },
+    updateQty(source, quantity, pulse = true) {
+      if (latestToggle.hidden || (source && latestToggle.dataset.source !== source)) return;
+      colScanUpdateQtyBadge(qtyBadge, quantity, pulse);
+      if (pulse && quantity >= 2) colScanPulseElement(latestRow, "duplicate");
+    },
+    unlock,
+    ready() {
+      liveCues?.clearSnap();
+      liveCues?.pulse("ready");
+      colScanAudioCue("ready");
+    },
     closeLatest: () => disclose(false),
     detected() {
       if (!vibration?.checked || document.hidden) return;
@@ -202,9 +218,16 @@ function colScanFeedback(audit, onResult, onLeaveCopy) {
       captured.hidden = false;
       captured.dataset.source = label;
       delete captured.dataset.settled;
+      colScanPulseElement(captured, "capture");
       clear(captured).append(el("strong", {text: label + " captured"}), el("span", {class: "col-scan-capture-help", text: ". " + instruction}));
-      if (latestToggle.hidden) showLatest(label, label.replace(/^Live card (\d+)$/, "Captured #$1"), "Reading card…", "");
-      cue("capture");
+      if (latestToggle.hidden) {
+        showLatest(label, label.replace(/^Live card (\d+)$/, "Captured #$1"), "Reading card…", "");
+        colScanSetData(latestRow, "state", "capture");
+        colScanPulseElement(latestRow, "capture");
+      }
+      liveCues?.showSnap();
+      liveCues?.pulse("capture");
+      colScanAudioCue("capture");
     },
     removed(source, text, focus) {
       const belongs = label => label === source || label?.startsWith(source + " · ");
@@ -230,15 +253,19 @@ function colScanFeedback(audit, onResult, onLeaveCopy) {
       if (focused) focusTrayAction();
     },
     result(status, label, source, card, printing) {
+      const visualCue = status === "added" && card?.quantity >= 2 ? "duplicate" : colScanNormalizeCue(status);
       if (source && (source === captured.dataset.source || captured.dataset.source?.startsWith(source + " · "))) {
         captured.dataset.settled = "true";
+        colScanPulseElement(captured, visualCue);
       }
+      if (status === "review" || status === "partial" || status === "failed") liveCues?.clearSnap();
+      liveCues?.pulse(visualCue);
       const result = {status, label, source, card, printing};
       // The active read can finish while an earlier copy's correction controls are open.
       if (latestToggle.getAttribute("aria-expanded") === "true" && latestToggle.dataset.source !== source)
         waitingResult = result;
       else showResult(result);
-      cue(status);
+      colScanAudioCue(status);
     },
     close, focusTrayAction,
   };
@@ -268,7 +295,11 @@ function colScanFeedback(audit, onResult, onLeaveCopy) {
       detail = [edition.set.toUpperCase() + " " + edition.collector_number, COL_FINISH_WORDS[edition.finish]]
         .filter(Boolean).join(" · ");
     }
-    showLatest(source || "", statusLine, name, detail, edition);
+    const quantity = (status === "added" || status === "confirmed") && card?.quantity >= 2 ? card.quantity : 0;
+    const rowCue = status === "added" && quantity >= 2 ? "duplicate" : colScanNormalizeCue(status);
+    showLatest(source || "", statusLine, name, detail, edition, quantity, quantity >= 2);
+    colScanSetData(latestRow, "state", status);
+    colScanPulseElement(latestRow, rowCue);
     onResult?.(source, card, printing);
   }
 }
@@ -284,6 +315,7 @@ function colScanDrawUndo(ctx) {
     const focused = document.activeElement === button;
     button.remove();
     ctx.captureUndo = button = null;
+    ctx.feedback.syncLatestRow?.();
     if (focused && ctx.live?.active) ctx.feedback.focusTrayAction();
   }
   if (!available) return;
@@ -300,8 +332,9 @@ function colScanDrawUndo(ctx) {
         }
       }});
     button.capture = capture;
-    ctx.feedback.corrections.append(button);
+    (ctx.feedback.latestRow || ctx.feedback.corrections).append(button);
   }
+  ctx.feedback.syncLatestRow?.();
   // A newer capture may still be in the queue while an earlier result is being corrected.
   // Move the control visually so focus stays on the same button as its result arrives.
   const latest = ctx.feedback.latestToggle;
@@ -422,8 +455,12 @@ function colScanDrawCopies(ctx) {
   target.copies = 1 + (duplicates?.quantity || 0);
   target.minus.disabled = disabled;
   target.plus.disabled = disabled || target.card.quantity >= (ctx.audit ? Number.MAX_SAFE_INTEGER : 999);
+  const previousLabel = target.count.textContent;
   const label = plural(target.copies, "copy", "copies");
-  if (target.count.textContent !== label) target.count.textContent = label;
+  if (previousLabel !== label) {
+    target.count.textContent = label;
+    if (previousLabel) ctx.feedback.updateQty?.(target.source, target.card.quantity, true);
+  }
 }
 
 /** A finish correction belongs to the displayed recognition result. Undo belongs to the latest presentation. */
@@ -571,9 +608,12 @@ function colScanObserveHint(session, words, now, textIssue) {
 
 /** A manual whole-card retry has a shutter throughout. Use the same frame
  * checks to help the collector decide when to tap it. */
-function colScanObserveRetryHint(view, video, guide, outline, now, glare) {
+function colScanObserveRetryHint(view, video, guide, outline, now, glare, cues = null) {
   const inGuide = outline?.guideCorners && colLiveInGuide(outline.guideCorners);
-  if (!inGuide) glare.clear();
+  if (!inGuide) {
+    glare.clear();
+    cues?.observePrinting(outline?.quad, null, false);
+  }
   if (view.hintSampleAt != null && now - view.hintSampleAt < 180) return;
   view.hintSampleAt = now;
   let words = null, issue;
@@ -586,11 +626,15 @@ function colScanObserveRetryHint(view, video, guide, outline, now, glare) {
       try {
         const quality = colLiveTextQuality(view.qualityCanvas, video, crop, [], outline.quad);
         glare.observe(quality.glareRegions);
+        cues?.observePrinting(outline.quad, quality, false);
         issue = quality.issue;
-      } catch (_) { glare.clear(); } // A failed preview measurement still leaves the manual shutter available.
+      } catch (_) {
+        glare.clear();
+        cues?.clearPrinting();
+      } // A failed preview measurement still leaves the manual shutter available.
       words = COL_SCAN_CAMERA_HINTS[issue] || null;
     }
-  }
+  } else cues?.clearPrinting();
   colScanObserveHint(view, words, now, issue);
 }
 
@@ -627,7 +671,7 @@ function colScanMovementPrompt(session, state, ready, retry, now, frame, corners
 
 /** The sensor image, top tools and bottom tray have separate layout areas. A
  * close-up retry borrows the stream and only needs its dedicated shutter. */
-function colScanCameraChrome(retry, status, previewSlot, shutter, settings, end) {
+function colScanCameraChrome(retry, status, previewSlot, shutter, settings, end, hudActions = null, printingCue = null) {
   const controls = el("div", {class: "actions col-scan-camera-controls"});
   const cameraView = el("div", {class: "col-scan-camera-view"});
   if (retry) {
@@ -646,7 +690,9 @@ function colScanCameraChrome(retry, status, previewSlot, shutter, settings, end)
   // Sample the same playing video at low resolution; no additional camera/decoder.
   const ambient = el("canvas", {class: "col-scan-camera-ambient", "aria-hidden": "true"});
   const tray = el("div", {class: "col-scan-camera-tray"}, modeSlot, shutter);
-  controls.append(end, targetSlot, settings);
-  cameraView.append(ambient, previewSlot, controls, status, tray);
+  const rightTools = hudActions || settings;
+  controls.append(end, targetSlot, rightTools);
+  if (printingCue) cameraView.append(ambient, previewSlot, controls, printingCue, status, tray);
+  else cameraView.append(ambient, previewSlot, controls, status, tray);
   return {cameraView, modeSlot, targetSlot, tray, ambient};
 }
