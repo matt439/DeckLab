@@ -409,3 +409,24 @@ class DirectMultipartParserTests(ServerTestCase):
             with self.assertRaises(collection_scan.ApiError) as err:
                 collection_scan.scan_photo_multipart(body_big, ctype_big)
         self.assertEqual(err.exception.status, 413)
+
+    def test_dispatch_handles_handlers_without_headers_or_mock_headers(self):
+        from types import SimpleNamespace
+        from decklab.lib import feature_routes
+
+        sent = []
+        plain = SimpleNamespace(
+            _allow=lambda *m: None,
+            _no_query=lambda q: None,
+            _write_body=lambda lim: b'{"profile":"matt"}',
+            _send_json=lambda code, body: sent.append((code, body)),
+        )
+        with mock.patch.object(collection_scan, "scan_photo", return_value={"ok": True}):
+            self.assertTrue(feature_routes.dispatch(plain, ["collection", "scan"], ""))
+        self.assertEqual(sent, [(200, {"ok": True})])
+
+        mocked = mock.Mock()
+        mocked._write_body.return_value = b'{"profile":"matt"}'
+        with mock.patch.object(collection_scan, "scan_photo", return_value={"ok": True}):
+            self.assertTrue(feature_routes.dispatch(mocked, ["collection", "scan"], ""))
+        mocked._send_json.assert_called_once_with(200, {"ok": True})
