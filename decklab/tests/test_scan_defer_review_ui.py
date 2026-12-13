@@ -23,46 +23,65 @@ class ScanDeferReviewAndSmoothnessTests(unittest.TestCase):
         self.run_js(r"""
           const width = 100, height = 140, left = 14, right = 88, top = 16, bottom = 122;
           const innerBottom = 113; // ~8.5% dark bottom border (9 px in 100x140 sample)
-          function makeCard({collectorBump = false, seamRow = null} = {}) {
+          function makeCard({collectorBump = false, bumpGray = 85, bumpHeight = 2} = {}) {
             const frame = new Uint8Array(width * height).fill(188);
-            if (seamRow !== null) {
-              for (let y = seamRow; y < height; y++) for (let x = 0; x < width; x++) frame[y * width + x] = 248;
-            }
             for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
-              let gray = 22;
+              let gray = 20;
               if (x >= left + 4 && x <= right - 4 && y >= top + 4 && y <= innerBottom) {
                 gray = y < 74 ? 95 + (x * 5 + y * 3) % 35 : 206;
               }
-              // Bright 1-px collector text / holo bump inside the dark bottom border (y=116),
-              // returning to black border at y=117..122 before the pale desk at y=123+.
-              if (collectorBump && y === innerBottom + 3 && x >= left + 5 && x <= right - 6) gray = 180;
+              // Realistic bilinear-downsampled collector text / holo bump (1-2 px tall,
+              // luma <= 142) inside the dark bottom border, returning to black border before desk.
+              if (collectorBump && y >= innerBottom + 3 && y < innerBottom + 3 + bumpHeight &&
+                  x >= left + 5 && x <= right - 6) gray = bumpGray;
               frame[y * width + x] = gray;
             }
             return frame;
           }
-          const withBump = colOutlineCorners(makeCard({collectorBump: true}), width, height);
-          assert(withBump, 'Card with bright bottom collector bump must still be outlined');
-          const bottomY = (withBump[2][1] + withBump[3][1]) / 2;
-          assert(Math.abs(bottomY - bottom) < 2.5,
-            'Bottom rim must reach physical edge (~122), not stop on collector bump (~116): ' + bottomY);
-          assert(Math.abs(withBump[2][1] - withBump[3][1]) < 2.5,
-            'Bottom edge must not tilt across collector/holo bump: ' + JSON.stringify(withBump));
-
-          // A stronger bright playmat seam 4 px beyond a medium mat must not pull colOutlineOuterEdges past the rim.
-          const matCard = new Uint8Array(width * height).fill(78);
-          for (let y = bottom + 4; y < height; y++) for (let x = 0; x < width; x++) matCard[y * width + x] = 240;
-          for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
-            let gray = 22;
-            if (x >= left + 4 && x <= right - 4 && y >= top + 4 && y <= bottom - 5) {
-              gray = y < 74 ? 95 + (x * 5 + y * 3) % 35 : 206;
-            }
-            matCard[y * width + x] = gray;
+          // Test both realistic 2-px gray=85 (<= 142, tests falling + 2-px rising edges) and 1-px bright bump.
+          for (const [bumpGray, bumpHeight] of [[85, 2], [180, 1]]) {
+            const withBump = colOutlineCorners(makeCard({collectorBump: true, bumpGray, bumpHeight}), width, height);
+            assert(withBump, 'Card with collector bump must still be outlined');
+            const bottomY = (withBump[2][1] + withBump[3][1]) / 2;
+            assert(Math.abs(bottomY - bottom) < 2.5,
+              `Bottom rim (gray=${bumpGray}, h=${bumpHeight}) must reach physical edge (~122), got ` + bottomY);
+            assert(Math.abs(withBump[2][1] - withBump[3][1]) < 2.5,
+              'Bottom edge must not tilt across collector/holo bump: ' + JSON.stringify(withBump));
           }
-          const innerCorners = [[left + 4, top + 4], [right - 4, top + 4], [right - 4, bottom - 5], [left + 4, bottom - 5]];
-          const outer = colOutlineOuterEdges(matCard, width, height, innerCorners);
-          const seamBottomY = (outer[2][1] + outer[3][1]) / 2;
-          assert(Math.abs(seamBottomY - bottom) < 2.5,
-            'Playmat-seam guard must stop at physical rim (~122), not seam (~126): ' + seamBottomY);
+
+          // Playmat-seam guard on medium mat (mat=78, border=22, bright seam=240 at +4 px)
+          // and dark mat (mat=5, border=55, bright seam=240 at +4 px; tests real falling edge onto darker mat).
+          for (const [matGray, borderGray, label] of [[78, 22, 'medium mat'], [5, 55, 'dark mat']]) {
+            const matCard = new Uint8Array(width * height).fill(matGray);
+            for (let y = bottom + 4; y < height; y++) for (let x = 0; x < width; x++) matCard[y * width + x] = 240;
+            for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
+              let gray = borderGray;
+              if (x >= left + 4 && x <= right - 4 && y >= top + 4 && y <= bottom - 5) {
+                gray = y < 74 ? 95 + (x * 5 + y * 3) % 35 : 206;
+              }
+              matCard[y * width + x] = gray;
+            }
+            const innerCorners = [[left + 4, top + 4], [right - 4, top + 4], [right - 4, bottom - 5], [left + 4, bottom - 5]];
+            const outer = colOutlineOuterEdges(matCard, width, height, innerCorners);
+            const seamBottomY = (outer[2][1] + outer[3][1]) / 2;
+            assert(Math.abs(seamBottomY - bottom) < 2.5,
+              `Playmat-seam guard (${label}) must stop at physical rim (~122), not seam (~126): ` + seamBottomY);
+          }
+
+          // Off-frame bottom rim (d+3 hits NaN beyond height): collector bump must not cause a false falling-edge trap.
+          const clippedH = 120;
+          const clipped = new Uint8Array(width * clippedH).fill(188);
+          for (let y = top; y < clippedH; y++) for (let x = left; x <= right; x++) {
+            let gray = 20;
+            if (x >= left + 4 && x <= right - 4 && y >= top + 4 && y <= innerBottom) gray = 206;
+            if (y >= innerBottom + 3 && y <= innerBottom + 4 && x >= left + 5 && x <= right - 6) gray = 85;
+            clipped[y * width + x] = gray;
+          }
+          const innerClipped = [[left + 4, top + 4], [right - 4, top + 4], [right - 4, innerBottom], [left + 4, innerBottom]];
+          const outerClipped = colOutlineOuterEdges(clipped, width, clippedH, innerClipped);
+          assert(outerClipped.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y)));
+          assert(Math.abs((outerClipped[2][1] + outerClipped[3][1]) / 2 - innerBottom) < 1,
+            'Off-frame bottom rim must not latch onto collector bump falling edge');
         """)
 
     def test_strip_only_roi_drawing_matches_full_card_and_stabilizes_canvas_width(self):

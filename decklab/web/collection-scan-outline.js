@@ -158,7 +158,7 @@ function colOutlineOuterEdges(luma, width, height, corners) {
       if (inner > 175 && inner - rim > 24 && inner - at(-cardWidth * .1) > 24) lightBorder++;
       if (rim < 142 && inner - rim > 24) {
         const values = [];
-        for (let d = 0; d <= limit + 3; d++) values.push(at(d));
+        for (let d = 0; d <= limit + 4; d++) values.push(at(d));
         strips.push({t, values, inner});
       }
     }
@@ -176,9 +176,19 @@ function colOutlineOuterEdges(luma, width, height, corners) {
           // A blurred fall from the pale panel into the rim is still the inner
           // edge. A darker surface beyond the rim needs a distinct second fall.
           if (beyond < dark && values[d-2] - dark > .45 * contrast) continue;
-          // On the bottom rim, white collector lettering or a holo stamp creates a thin
-          // bright bump inside the border before returning to the dark border.
-          if (side === 2 && beyond > dark && values[d+2] < 105 && values[d+2] < dark + .4 * contrast) continue;
+          if (side === 2) {
+            // On the bottom rim, bilinear-downsampled collector lettering or a holo stamp
+            // creates a 1-2 px bump before returning to the dark border. Reject both the
+            // rising edge into that bump and the falling edge returning to the dark rim.
+            if (beyond > dark) {
+              const dips = v => Number.isFinite(v) && v < 105 && v < dark + .4 * contrast;
+              if (dips(values[d+2]) || dips(values[d+3])) continue;
+            } else {
+              let minPrior = dark;
+              for (let k = 1; k <= d - 2; k++) if (values[k] < minPrior) minPrior = values[k];
+              if (dark - minPrior > .35 * contrast && beyond >= minPrior - 15) continue;
+            }
+          }
           // The support must be at the end of the same dark band that began at
           // the printed edge. Gaps for the lettering in a footer are expected.
           const middle = values[Math.round(d/2)];
