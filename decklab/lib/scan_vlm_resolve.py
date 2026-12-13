@@ -18,6 +18,12 @@ from .inventory import rules
 _VALID_LANGUAGES = frozenset(scan.LANGUAGES.values())
 _LEADING_ZEROS = re.compile(r"^0+(?=\d)")
 _CLOSE_TITLE_CUTOFF = 0.88
+_DEFOCUS_TITLE_BOX = (0.045, 0.036, 0.940, 0.118)
+_DEFOCUS_TITLE_SIZE = (895, 115)
+_DEFOCUS_FOOTER_BOX = (0.015, 0.907, 0.400, 0.993)
+_DEFOCUS_FOOTER_SIZE = (385, 120)
+_DEFOCUS_TITLE_LAP = 60.0
+_DEFOCUS_FOOTER_LAP = 70.0
 
 
 def _strip_zeros(value):
@@ -116,15 +122,61 @@ def _corners_pair(primary, alternate, answer, corners_fn):
     alt_bytes = _photo_bytes(alternate) if alternate is not None else None
     if alt_bytes == pri_bytes:
         alt_bytes = None
+    burst_corners = answer.get("_burst_corners")
+    if isinstance(burst_corners, (tuple, list)) and len(burst_corners) == 2:
+        pri_corners = burst_corners[0] or None
+        alt_corners = (burst_corners[1] or None) if alt_bytes is not None else None
+    else:
+        pri_corners = None
+        alt_corners = None
     existing = _answer_corners(answer)
     selected = answer.get("selected_frame")
-    pri_corners = existing if existing and (alt_bytes is None or selected != "alternate") else None
-    alt_corners = existing if existing and alt_bytes is not None and selected == "alternate" else None
+    if pri_corners is None and existing and (alt_bytes is None or selected != "alternate"):
+        pri_corners = existing
+    if alt_corners is None and existing and alt_bytes is not None and selected == "alternate":
+        alt_corners = existing
     if pri_corners is None and corners_fn is not None:
         pri_corners = corners_fn(pri_bytes)
     if alt_bytes is not None and alt_corners is None and corners_fn is not None:
         alt_corners = corners_fn(alt_bytes)
     return pri_bytes, pri_corners, alt_bytes, alt_corners
+
+
+def _has_valid_ocr(answer):
+    read = answer.get("read") or {}
+    if read.get("name") or read.get("sets") or read.get("numbers"):
+        return True
+    return any(p.get("how") in scan_burst.EDITION_MATCHES for p in (answer.get("proposals") or ()))
+
+
+def _defocus_metrics(pri_bytes, pri_corners, alt_bytes, alt_corners, answer):
+    """Return (max_title_lap, max_footer_lap) when all rectified frames are hopelessly defocused, else None."""
+    if not (pri_bytes and pri_corners) or _has_valid_ocr(answer):
+        return None
+    frames = [(pri_bytes, pri_corners)]
+    if alt_bytes is not None:
+        if not alt_corners:
+            return None
+        frames.append((alt_bytes, alt_corners))
+    title_laps = []
+    footer_laps = []
+    for photo, corners in frames:
+        decoded = scan_vlm._decode_bgr(photo)
+        if decoded is None:
+            return None
+        cv2, np, bgr = decoded
+        matrix = scan_vlm._norm_transform(cv2, np, corners, (bgr.shape[1], bgr.shape[0]))
+        if matrix is None:
+            return None
+        title = scan_vlm._warp_panel(cv2, np, bgr, matrix, _DEFOCUS_TITLE_BOX, _DEFOCUS_TITLE_SIZE)
+        footer = scan_vlm._warp_panel(cv2, np, bgr, matrix, _DEFOCUS_FOOTER_BOX, _DEFOCUS_FOOTER_SIZE)
+        title_laps.append(float(cv2.Laplacian(cv2.cvtColor(title, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var()))
+        footer_laps.append(float(cv2.Laplacian(cv2.cvtColor(footer, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var()))
+    max_title = max(title_laps)
+    max_footer = max(footer_laps)
+    if max_title < _DEFOCUS_TITLE_LAP and max_footer < _DEFOCUS_FOOTER_LAP:
+        return round(max_title, 1), round(max_footer, 1)
+    return None
 
 
 def _candidate_names(answer):
@@ -244,7 +296,7 @@ def _name_only_answer(answer, resolved_name, vlm_lang, vlm_set, vlm_num):
     result = {
         k: v for k, v in answer.items()
         if k not in ("frame_conflict", "name_conflict", "agreed_name", "rejected_edition", "title_observations",
-                     "stamp_check", "stamp_source", "nonfoil_panel")
+                     "stamp_check", "stamp_source", "nonfoil_panel", "_burst_corners")
     }
     if "visual" in result and result["visual"].get("names") != [resolved_name]:
         vis = dict(result["visual"])
@@ -306,6 +358,7 @@ def _apply_twins_and_finish(answer, read, updated_read, printing, paper, reprint
         if k not in (
             "frame_conflict", "name_conflict", "collector_conflict", "agreed_name",
             "rejected_edition", "title_observations", "nonfoil_panel", "stamp_check", "stamp_source",
+            "_burst_corners",
         )
     }
     if "visual" in base_out and resolved_name not in (base_out["visual"].get("names") or ()):
@@ -390,9 +443,21 @@ def _apply_twins_and_finish(answer, read, updated_read, printing, paper, reprint
         )
         return base_out
 
+    pixel_dot_same_printing = (
+        answer.get("nonfoil_panel") == (resolved_name, code, number, lang)
+        or (
+            bool(read.get("pixel_dot") or read.get("nonfoil"))
+            and not answer.get("collector_conflict")
+            and not answer.get("frame_conflict")
+            and not read.get("language_conflict")
+            and read.get("sets") == [code.upper()]
+            and read.get("numbers") == [number]
+            and read.get("language") == lang
+        )
+    )
     can_confirm_nonfoil = (
         vlm_mark == "dot"
-        and vlm_legibility == "clear"
+        and (vlm_legibility == "clear" or (vlm_legibility == "partial" and pixel_dot_same_printing))
         and vlm.get("prerelease_date_stamp") is False
         and bool(lang)
         and not updated_read.get("language_conflict")
@@ -452,6 +517,10 @@ def escalate(primary, alternate, answer, *, corners_fn=None):
     if not needs_escalation(answer):
         return answer
     pri_bytes, pri_corners, alt_bytes, alt_corners = _corners_pair(primary, alternate, answer, corners_fn)
+    if (defocused := _defocus_metrics(pri_bytes, pri_corners, alt_bytes, alt_corners, answer)) is not None:
+        max_title, max_footer = defocused
+        scan_trace.event("vlm", skipped="defocused", max_title_lap=max_title, max_footer_lap=max_footer)
+        return answer
     vlm = scan_vlm.read_card(pri_bytes, pri_corners, alt_bytes, alt_corners)
     if vlm is None or vlm.get("is_mtg_card") is not True:
         return answer

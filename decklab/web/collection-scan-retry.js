@@ -358,6 +358,23 @@ function colScanPromptForCapture(ctx, source) {
 }
 
 function colScanCameraNames(ctx, entry) {
+  const expected = colScanExpectedArtPrintings(ctx, entry);
+  if (expected.length) {
+    const select = colScanSelect(ctx, false, entry.proposals, entry, entry.source);
+    const name = expected[0].canonical_name;
+    return el("div", {class: "col-scan-choices", role: "group", "aria-label": "Expected printings"},
+      ...expected.map(choice => el("button", {type: "button", class: "btn col-scan-pick",
+        text: colScanLabel(choice, ctx.audit?.mode),
+        onclick: event => {
+          if (!colScanControlHere(ctx, event.currentTarget) || ctx.cameraReview?.entry !== entry) return;
+          select(choice, event.currentTarget);
+        }})),
+      el("button", {type: "button", class: "btn btn-quiet", text: "Other printings…", onclick: event => {
+        if (!colScanControlHere(ctx, event.currentTarget) || ctx.cameraReview?.entry !== entry) return;
+        ctx.name.value = name;
+        findScanName(ctx, event.currentTarget, true);
+      }}));
+  }
   const names = new Set(entry.proposals.map(p => p.canonical_name || p.name));
   return el("div", {class: "col-scan-choices", role: "group", "aria-label": "Card names"}, [...names].map(name =>
     el("button", {type: "button", class: "btn col-scan-pick", text: name, onclick: event => {

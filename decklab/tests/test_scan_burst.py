@@ -351,3 +351,39 @@ class BurstAndPanelRegressionTests(unittest.TestCase):
             _, no_art = scan_burst.choose(([name, "R 0723", "FDN ★ EN"], first), (["Adaptive Auiomaton"], weak))
             self.assertTrue(no_art["frame_conflict"])
             self.assertNotIn("agreed_name", no_art)
+
+    def test_choose_preserves_corners_from_both_frames_across_outcomes(self):
+        name = "Solemn Simulacrum"
+        paper = self._paper(name, ("dsc", "253", ("nonfoil",), False), ("c20", "251", ("nonfoil",), False))
+        pri_c = [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]
+        alt_c = [[0.15, 0.12], [0.85, 0.12], [0.85, 0.88], [0.15, 0.88]]
+        out_c = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]
+        self.assertEqual(scan_burst.frame_corners({"visual": {"corners": pri_c}}), pri_c)
+        self.assertEqual(scan_burst.frame_corners({"collector_visual": {"corners": alt_c}}), alt_c)
+        self.assertEqual(scan_burst.frame_corners({"collector_outline": out_c}), out_c)
+        self.assertIsNone(scan_burst.frame_corners({}))
+
+        first = self._answer(name, {("dsc", "253"): paper[("dsc", "253")]}, sets=["DSC"], numbers=["253"],
+                             language="en", name_exact=True, how="name and number",
+                             collector_visual={"confidence": "strong", "names": [name], "corners": pri_c})
+        second = self._answer(name, paper, language="en", name_exact=True, how="name",
+                              visual={"confidence": "strong", "names": [name], "corners": alt_c})
+        with patch.object(capture.scan_printing_review, "paper_for", return_value=paper), \
+                patch.object(scan.cards, "printing", side_effect=lambda *k: paper.get(k)):
+            _, chosen = scan_burst.choose(([name, "R 0253", "DSC • EN"], first), ([name], second))
+            self.assertEqual(chosen["_burst_corners"], (pri_c, alt_c))
+
+            # Frame conflict and name conflict both preserve both frames' corners.
+            other_paper = self._paper("Llanowar Elves", ("fdn", "227", ("nonfoil",), False))
+            rival = self._answer("Llanowar Elves", other_paper, sets=["FDN"], numbers=["227"],
+                                 language="en", name_exact=True, how="name and number")
+            rival["collector_outline"] = out_c
+            _, frame_diff = scan_burst.choose(([name, "R 0253", "DSC • EN"], first), (["Llanowar Elves"], rival))
+            self.assertTrue(frame_diff.get("frame_conflict"))
+            self.assertEqual(frame_diff["_burst_corners"], (pri_c, out_c))
+
+            rival_conflict = dict(rival, name_conflict=True)
+            _, named = scan_burst.choose(([name, "R 0253", "DSC • EN"], first), (["Llanowar Elves"], rival_conflict))
+            self.assertTrue(named.get("frame_conflict"))
+            self.assertEqual(named["selected_frame"], "alternate")
+            self.assertEqual(named["_burst_corners"], (pri_c, out_c))

@@ -142,6 +142,7 @@ ACCESS = MappingProxyType({
     ('POST', 'collection/import/preview'): 'inventory-edit',
     ('POST', 'collection/import/apply'): 'inventory-edit',
     ('POST', 'collection/scan'): 'cards-audit',  # Intake additionally needs collection.edit.
+    ('POST', 'collection/scan-warm'): 'cards-audit',  # Same own-space intake/audit guard as a scan.
     ('POST', 'collection/scan-diagnostics'): 'cards-audit',  # Named household scans only.
     ('POST', 'collection/scan/printings'): 'cards-audit',  # Same own-space intake/audit guard as a scan.
     ('POST', 'collection/scan/sets'): 'cards-audit',      # Own-space intake, audit or token scanner.
@@ -481,6 +482,7 @@ def route_tables():
         ("collection", "import", "preview"): (collection_edit.import_preview, collection_edit.MAX_IMPORT_BODY),
         ("collection", "import", "apply"): collection_edit.import_apply,
         ("collection", "scan"): (collection_scan.scan_photo, collection_scan.MAX_BURST_BODY),
+        ("collection", "scan-warm"): (collection_scan.warm_scanner, collection_scan.MAX_WARM_BODY),
         ("collection", "scan-diagnostics"): (scan_diagnostics.receive, scan_diagnostics.MAX_BODY),
         ("collection", "scan", "printings"): (scan_printings.compare, collection_scan.MAX_SCAN_BODY),
         ("collection", "scan", "sets"): (scan_sets.lookup, collection_scan.MAX_SCAN_BODY),

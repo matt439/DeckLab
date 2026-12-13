@@ -59,12 +59,13 @@ import binascii
 import re
 import tempfile
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
 
 from decklab.lib import accessory_fetch, accessory_upload, cards, inventory, scan, scan_art, scan_burst, scan_focus, scan_visual
-from decklab.lib import scan_capture_printing, scan_collector_line_art, scan_collector_retry, scan_collector_transfer
+from decklab.lib import scan_capture_printing, scan_collector_line, scan_collector_line_art, scan_collector_retry, scan_collector_transfer
 from decklab.lib import scan_printing_review, scan_set_model, scan_trace, scan_vlm, scan_vlm_resolve
 from decklab.lib.inventory import rules
 
@@ -79,6 +80,8 @@ from .settings import _writer
 MAX_PHOTO = accessory_fetch.MAX_IMAGE           # bytes of a photo (4 MiB), as the Sleeves & boxes page's
 MAX_SCAN_BODY = accessory_upload.MAX_BASE64 + 4096
 MAX_BURST_BODY = MAX_SCAN_BODY + accessory_upload.MAX_BASE64
+MAX_WARM_BODY = 4096
+WARM_COOLDOWN_S = 15.0
 MAX_SIDE = 4000                                 # reject oversized photos before OCR or image decoding
 MAX_LINES = 60                                  # lines read that are answered and proposed from
 HEAD_LINES = 20                                 # of them from the top (the name); the rest from the bottom (the printing)
@@ -90,6 +93,9 @@ TOO_BIG = "That photo is more than 4 MiB. Take it again, or choose a smaller one
 NOT_A_PHOTO = "That isn't a JPEG or PNG photo, or it's incomplete. Take it again."
 
 _scan_lock = threading.Lock()
+_warm_lock = threading.Lock()
+_warm_inflight = False
+_warm_last = None
 
 
 def _photo(value):
@@ -157,7 +163,7 @@ def _footer_context(value):
     return context
 
 
-def _recognize_text(photo, ext, footer):
+def _recognize_text(photo, ext, footer, *, defer_whole=False, prefocused=None):
     if footer is not None:
         name = cards.resolve(footer["name"])
         if not name:
@@ -172,7 +178,8 @@ def _recognize_text(photo, ext, footer):
         return scan_art.review_choices(photo, answer)
 
     def read_card(path):
-        return scan_focus.read_card(path, OCR, cut_lines, review_choices)
+        return scan_focus.read_card(path, OCR, cut_lines, review_choices,
+                                    defer_whole=defer_whole, prefocused=prefocused)
 
     lines, answer = _read_photo(photo, ext, read_card)
     # Footer-only evidence was already checked against the reference image before
@@ -208,6 +215,8 @@ def _illustration_choices(photo, *, expected_name=None):
     if names:
         scan_trace.event("artwork-decision", outcome="suggested", names=list(names), confidence=result["confidence"])
         choice = {"names": names, "confidence": result["confidence"], "corners": result["corners"]}
+        if "orientation" in result:
+            choice["orientation"] = result["orientation"]
         # Only compare the unambiguous front of a conventional card. Alternate
         # faces can legitimately have a different illustration in the catalogue.
         hit = result["candidates"][0]
@@ -306,8 +315,10 @@ def _recognize(photo, ext, footer=None):
         lines, answer = _recognize_text(photo, ext, footer)
         scan_trace.read("ocr-result", lines, answer, outcome="collector-close-up")
         return lines, answer
+    can_defer_whole = OCR is scan.ocr and scan.platform_engines() == ("tesseract",) and scan_visual.available()
+    whole_deferred = None
     try:
-        lines, answer = _recognize_text(photo, ext, None)
+        lines, answer = _recognize_text(photo, ext, None, defer_whole=can_defer_whole)
     except scan.OcrUnavailable:
         scan_trace.event("ocr-result", outcome="unavailable")
         visual = _illustration_choices(photo)
@@ -315,6 +326,7 @@ def _recognize(photo, ext, footer=None):
             raise
         lines, answer = [], scan.propose([])
     else:
+        whole_deferred = answer.pop("_whole_deferred", None)
         if answer.get("name_conflict"):
             if answer.get("title_observations"):
                 visual = _illustration_choices(photo)
@@ -330,6 +342,23 @@ def _recognize(photo, ext, footer=None):
             return lines, answer
         scan_trace.read("ocr-result", lines, answer, outcome="check-illustration")
         visual = _illustration_choices(photo, expected_name=answer["read"]["name"] if answer["read"]["name_exact"] else None)
+        if whole_deferred and not (visual and visual["confidence"] == "strong" and len(visual["names"]) == 1):
+            prefocused = (None, None) if whole_deferred == "none" else (lines, answer)
+            try:
+                lines, answer = _recognize_text(photo, ext, None, prefocused=prefocused)
+            except scan.OcrUnavailable:
+                if not visual:
+                    raise
+                lines, answer = [], scan.propose([])
+            else:
+                if answer.get("name_conflict"):
+                    return lines, answer
+                choices = answer["proposals"]
+                if (choices and choices[0]["how"] in ("name and number", "art and number")
+                        and choices[0]["set"].upper() in answer["read"]["sets"]
+                        and choices[0]["collector_number"] in answer["read"]["numbers"]):
+                    scan_trace.read("ocr-result", lines, answer, outcome="name-resolved")
+                    return lines, answer
     if visual:
         if visual["confidence"] == "strong" and len(visual["names"]) == 1:
             lines, answer = _check_art_title(photo, ext, lines, answer, visual)
@@ -392,13 +421,43 @@ def _needs_finish_recheck(first, second, answer):
     return len((cards.printing(*key) or {}).get("finishes") or ()) >= 2
 
 
-def _recheck_burst_finish(photos, first, second, result):
+def _recheck_burst_finish(photos, first, second, result, *, discovered_corners=None):
     recheck = getattr(scan_capture_printing, "recheck_burst_finish", None)
     if recheck is None or not _needs_finish_recheck(first, second, result[1]):
         return result
     expected = scan_capture_printing._known_name(result[1]) or result[1]["read"].get("name")
-    corners_fn = (lambda photo: _corners_for_photo(photo, expected_name=expected)) if expected else _corners_for_photo
+
+    def corners_fn(photo):
+        found = _corners_for_photo(photo, expected_name=expected) if expected else _corners_for_photo(photo)
+        if found and discovered_corners is not None:
+            if photo == photos[0] and discovered_corners[0] is None:
+                discovered_corners[0] = found
+            elif photo == photos[1] and discovered_corners[1] is None:
+                discovered_corners[1] = found
+        return found
+
     return recheck(photos, first, second, result, corners_for_photo=corners_fn)
+
+
+def _attach_burst_corners(result, corners):
+    lines, answer = result
+    pri_corners, alt_corners = corners
+    selected = answer.get("selected_frame")
+    sel_corners = scan_burst.frame_corners(answer)
+    if selected == "primary" and pri_corners is None:
+        pri_corners = sel_corners
+    elif selected == "alternate" and alt_corners is None:
+        alt_corners = sel_corners
+    return lines, dict(answer, _burst_corners=(pri_corners, alt_corners))
+
+
+def _finish_burst_pair(photos, first, second, *, denoise_collector=False):
+    corners = [scan_burst.frame_corners(first[1]), scan_burst.frame_corners(second[1])]
+    result = scan_burst.choose(first, second)
+    result = _recheck_burst_finish(photos, first, second, result, discovered_corners=corners)
+    result = scan_collector_retry.recover(photos, first, second, result, denoise=denoise_collector)
+    result = scan_collector_transfer.recover(photos, (first, second), result, _illustration_choices)
+    return _attach_burst_corners(result, corners)
 
 
 def _recognize_burst(primary, alternate, *, denoise_collector=False):
@@ -418,15 +477,13 @@ def _recognize_burst(primary, alternate, *, denoise_collector=False):
             raise first_err
         if first_err:
             scan_trace.event("burst", outcome="primary-unavailable", selected_frame="alternate")
-            return second[0], dict(second[1], selected_frame="alternate")
+            return second[0], dict(second[1], selected_frame="alternate",
+                                   _burst_corners=(None, scan_burst.frame_corners(second[1])))
         if second_err:
             scan_trace.event("burst", outcome="alternate-unavailable", selected_frame="primary")
-            return first[0], dict(first[1], selected_frame="primary")
-        result = scan_burst.choose(first, second)
-        photos = primary[0], alternate[0]
-        result = _recheck_burst_finish(photos, first, second, result)
-        result = scan_collector_retry.recover(photos, first, second, result, denoise=denoise_collector)
-        return scan_collector_transfer.recover(photos, (first, second), result, _illustration_choices)
+            return first[0], dict(first[1], selected_frame="primary",
+                                  _burst_corners=(scan_burst.frame_corners(first[1]), None))
+        return _finish_burst_pair((primary[0], alternate[0]), first, second, denoise_collector=denoise_collector)
     try:
         first = _read_frame(*primary, recover_line=alternate == primary)
     except scan.OcrUnavailable:
@@ -434,22 +491,20 @@ def _recognize_burst(primary, alternate, *, denoise_collector=False):
             raise
         scan_trace.event("burst", outcome="primary-unavailable", selected_frame="alternate")
         lines, answer = _read_frame(*alternate, name="alternate", recover_line=False)
-        return lines, dict(answer, selected_frame="alternate")
+        return lines, dict(answer, selected_frame="alternate",
+                           _burst_corners=(None, scan_burst.frame_corners(answer)))
     if alternate != primary:
         try:
             second = _read_frame(*alternate, name="alternate", recover_line=False)
         except scan.OcrUnavailable:
             scan_trace.event("burst", outcome="alternate-unavailable", selected_frame="primary")
         else:
-            result = scan_burst.choose(first, second)
-            photos = primary[0], alternate[0]
-            result = _recheck_burst_finish(photos, first, second, result)
-            result = scan_collector_retry.recover(photos, first, second, result, denoise=denoise_collector)
-            return scan_collector_transfer.recover(photos, (first, second), result, _illustration_choices)
+            return _finish_burst_pair((primary[0], alternate[0]), first, second, denoise_collector=denoise_collector)
     else:
         scan_trace.event("burst", outcome="identical-frames", selected_frame="primary")
     lines, answer = first
-    return lines, dict(answer, selected_frame="primary")
+    return lines, dict(answer, selected_frame="primary",
+                       _burst_corners=(scan_burst.frame_corners(answer), None))
 
 
 def _owned_counts(space):
@@ -498,7 +553,8 @@ def _proposals(found, space, *, count_owned=True):
 
 def describe_capture(answer, space=None, *, count_owned=False):
     """Include the printing choices the phone uses to resolve the observed finish."""
-    result = dict(answer, proposals=_proposals(answer["proposals"], space, count_owned=count_owned))
+    clean = {k: v for k, v in answer.items() if not k.startswith("_")}
+    result = dict(clean, proposals=_proposals(answer["proposals"], space, count_owned=count_owned))
     if "unmarked_choices" in answer:
         result["unmarked_choices"] = _proposals(answer["unmarked_choices"], space, count_owned=False)
     return result
@@ -536,6 +592,8 @@ def recognize_capture(primary, alternate=None, footer=None, *, denoise_collector
         answer = scan_capture_printing.check_missing_source(scan_capture_printing.check_stamped_finish(answer))
         if not footer and scan_vlm.enabled():
             answer = scan_vlm_resolve.escalate(primary, alternate, answer, corners_fn=_corners_for_photo)
+        if any(k.startswith("_") for k in answer):
+            answer = {k: v for k, v in answer.items() if not k.startswith("_")}
         alt_selected = bool(alternate and answer.get("selected_frame") == "alternate")
         frames = [(photo, not alt_selected)]
         if alternate and alternate != primary:
@@ -558,7 +616,7 @@ def recognize_capture(primary, alternate=None, footer=None, *, denoise_collector
             # can clear its language after the original proposals were made.
             "proposals": [dict(p, language=read["language"]) for p in answer["proposals"]], **manual,
             **({"visual": {k: v for k, v in answer["visual"].items()
-                           if k not in ("front_illustration_id", "top_illustration_id", "top_name")}}
+                           if k not in ("front_illustration_id", "top_illustration_id", "top_name", "orientation")}}
                if "visual" in answer else {}),
             **{k: answer[k] for k in ("selected_frame", "frame_conflict", "name_conflict", "collector_conflict",
                                       "agreed_name", "stamp_check") if k in answer},
@@ -607,3 +665,61 @@ def scan_photo(body):
     if recording_saved is not None:
         result["recording_saved"] = recording_saved
     return result
+
+
+def _warm_scan_models():
+    """Load local visual, collector PP-OCRv5, and optional VLM runtimes on a background thread."""
+    try:
+        scan_visual.available()
+    except Exception:  # noqa: BLE001 - best-effort GPU/model warmup
+        pass
+    try:
+        scan_collector_line.optional_fields(b"\x00", ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)))
+    except Exception:  # noqa: BLE001 - best-effort collector model warmup
+        pass
+    try:
+        if scan_vlm.enabled():
+            getattr(scan_vlm, "warm", lambda: False)()
+    except Exception:  # noqa: BLE001 - best-effort VLM warmup
+        pass
+
+
+def _run_warm():
+    global _warm_inflight
+    try:
+        _warm_scan_models()
+    finally:
+        with _warm_lock:
+            _warm_inflight = False
+
+
+def _start_warm():
+    """Kick off at most one deduplicated daemon warm-up thread per cooldown window."""
+    global _warm_inflight, _warm_last
+    now = time.monotonic()
+    with _warm_lock:
+        if _warm_inflight or (_warm_last is not None and now - _warm_last < WARM_COOLDOWN_S):
+            return False
+        _warm_inflight = True
+        _warm_last = now
+    thread = threading.Thread(target=_run_warm, name="decklab-scan-warm", daemon=True)
+    try:
+        thread.start()
+    except RuntimeError:
+        with _warm_lock:
+            _warm_inflight = False
+        return False
+    return True
+
+
+def warm_scanner(body):
+    """Non-blocking warm-up ping fired when a collector or auditor opens the live scanner."""
+    data = _parse_body(body, MAX_WARM_BODY)
+    profile = _writer(data)
+    space = space_param(data.get("space"))
+    guard.require_space_write(profile, "cards.audit", space)
+    _keys(data, ("profile",), ("space", "audit"))
+    if "audit" in data:
+        _flag(data, "audit")
+    _start_warm()
+    return {"ok": True, "warming": True}

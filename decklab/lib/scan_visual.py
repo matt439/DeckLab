@@ -12,7 +12,7 @@ import threading
 import time
 from io import BytesIO
 
-from decklab.lib import cards, scan, scan_model, scan_ort, scan_trace
+from decklab.lib import accessory_fetch, cards, scan, scan_model, scan_ort, scan_trace
 from decklab.lib.card_index import NON_GAME_LAYOUTS
 
 # The pinned bundle takes a 256-square detector window in a 640px scene. Its
@@ -80,7 +80,7 @@ def _usable_quad(quad, orientation, width, height):
     return min(lengths[0] + lengths[2], lengths[1] + lengths[3]) / 2 >= MIN_CARD_EDGE
 
 
-def _answer(arts, indices, scores, corners):
+def _answer(arts, indices, scores, corners, orientation=None):
     """Apply the score and separation tests *before* filtering the other suggestions."""
     if len(scores) < 2 or len(indices) != len(scores) or not all(math.isfinite(s) for s in scores):
         scan_trace.event("artwork-search", outcome="invalid-scores")
@@ -111,7 +111,10 @@ def _answer(arts, indices, scores, corners):
     contenders = zip(indices[:1], scores[:1]) if strong else zip(indices, scores)
     candidates = [dict(arts[i], score=float(s)) for i, s in contenders
                   if s >= cutoff and arts[i]["illustration_id"] != BLANK_ILLUSTRATION]
-    return {"confidence": outcome, "corners": corners, "candidates": candidates}
+    result = {"confidence": outcome, "corners": corners, "candidates": candidates}
+    if orientation is not None:
+        result["orientation"] = round(float(orientation), 4)
+    return result
 
 
 def _fills_frame(corners, width, height):
@@ -169,6 +172,48 @@ def _reduce_reflection(np, scene):
     return adjusted
 
 
+def _decode_scene(np, photo):
+    """Decode JPEG/PNG bytes and resize to SCENE_SIZE RGBA using OpenCV when available, else Pillow."""
+    ext = accessory_fetch.sniff(photo)
+    if ext not in ("jpg", "png"):
+        raise ValueError("Unsupported image format")
+    dims = accessory_fetch.dimensions(photo, ext)
+    if dims is not None and (min(dims) < 16 or max(dims) > 4000):
+        scan_trace.event("artwork-detect", outcome="image-size")
+        return None
+    try:
+        import cv2
+    except (ImportError, OSError):
+        cv2 = None
+    if cv2 is not None:
+        try:
+            buf = np.frombuffer(photo, dtype=np.uint8)
+            flags = cv2.IMREAD_COLOR | getattr(cv2, "IMREAD_IGNORE_ORIENTATION", 0)
+            bgr = cv2.imdecode(buf, flags)
+            if bgr is not None and bgr.ndim == 3 and bgr.shape[2] >= 3:
+                src_h, src_w = bgr.shape[:2]
+                if min(src_w, src_h) < 16 or max(src_w, src_h) > 4000:
+                    scan_trace.event("artwork-detect", outcome="image-size")
+                    return None
+                scale = SCENE_SIZE / max(src_w, src_h)
+                size = (max(1, round(src_w * scale)), max(1, round(src_h * scale)))
+                interp = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_CUBIC
+                resized = cv2.resize(bgr[:, :, :3], size, interpolation=interp)
+                return cv2.cvtColor(resized, cv2.COLOR_BGR2RGBA)
+        except cv2.error:
+            pass
+    from PIL import Image
+
+    with Image.open(BytesIO(photo), formats=("JPEG", "PNG")) as original:
+        if min(original.size) < 16 or max(original.size) > 4000:
+            scan_trace.event("artwork-detect", outcome="image-size")
+            return None
+        scale = SCENE_SIZE / max(original.size)
+        size = tuple(max(1, round(n * scale)) for n in original.size)
+        with original.convert("RGBA") as rgba, rgba.resize(size, Image.Resampling.LANCZOS) as small:
+            return np.asarray(small)
+
+
 class _Runtime:
     def __init__(self, directory):
         # These packages belong to the optional install. Normal scans still work without them.
@@ -221,20 +266,13 @@ class _Runtime:
         embedding, = self.embedder.run(None, {"scene": scene, "quad": quad})
         indices, scores = self.search.run(None, {"embeddings": embedding, "mask": self.mask})
         corners = tuple((float(x) / width, float(y) / height) for x, y in quad)
-        return _answer(self.arts, indices, scores, corners)
+        return _answer(self.arts, indices, scores, corners, orientation)
 
     def identify(self, photo, *, expected_name=None):
-        from PIL import Image
-
-        with Image.open(BytesIO(photo), formats=("JPEG", "PNG")) as original:
-            if min(original.size) < 16 or max(original.size) > 4000:
-                scan_trace.event("artwork-detect", outcome="image-size")
-                return None
-            scale = SCENE_SIZE / max(original.size)
-            size = tuple(max(1, round(n * scale)) for n in original.size)
-            with original.convert("RGBA") as rgba, rgba.resize(size, Image.Resampling.LANCZOS) as small:
-                scene = self.np.asarray(small)
-        width, height = size
+        scene = _decode_scene(self.np, photo)
+        if scene is None:
+            return None
+        height, width = scene.shape[:2]
         center = (width / 2, height / 2)
         initial = self._search_window(scene, center, SCENE_SIZE)
         if initial and initial["confidence"] == "strong":

@@ -506,3 +506,42 @@ class LiveScanQueueTests(unittest.TestCase):
             ctx.sheet.close();
           }
         """)
+
+    def test_settled_review_opens_without_flashing_finishing_current_card(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          const status = ctx.live.element.querySelector('.col-scan-live-status');
+          const seen = [];
+          const protoDesc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(status), 'textContent');
+          let ownText = status.textContent;
+          Object.defineProperty(status, 'textContent', {
+            configurable: true,
+            get() { return protoDesc?.get ? protoDesc.get.call(this) : ownText; },
+            set(value) {
+              seen.push(String(value));
+              if (protoDesc?.set) protoDesc.set.call(this, value);
+              else ownText = String(value);
+            },
+          });
+          let reads = 0, releaseInFlight;
+          apiWrite = async () => {
+            if (++reads === 1) return GHALTA;
+            return new Promise(resolve => { releaseInFlight = resolve; });
+          };
+          await start(ctx);
+          await frames(card, 6);
+          assert.equal(ctx.cameraReview?.entry?.source, 'Live card 1');
+          assert(!seen.some(t => t.includes('Finishing the current card before review')),
+            'Settled card with nothing in flight must not flash Finishing the current card');
+          assert(!status.textContent.includes('Finishing the current card before review'));
+
+          // Opening batch review while a second read IS actually in flight still shows the wait message.
+          foot(ctx, 'camera').click(); await frames(mat, 6);
+          await frames(card, 6);
+          assert(releaseInFlight, 'Second read must be in flight');
+          ctx.live.element.querySelector('.col-scan-live-review').click();
+          assert(status.textContent.includes('Finishing the current card before review'),
+            'True in-flight read still informs the collector before opening review');
+          releaseInFlight(ELVES); await flush();
+          ctx.sheet.close();
+        """)

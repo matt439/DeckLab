@@ -1,8 +1,13 @@
 /* Pick two views of one physical card using the legibility of its name and collector panel. */
 "use strict";
 
-function colLiveKeepStill(canvas, video, crop) {
-  const scale = Math.min(1, COL_SCAN_SIDE / Math.max(crop.width, crop.height));
+const COL_LIVE_SIDE = 1800;             // cap live bursts to cut upload bytes while keeping collector glyphs crisp
+const COL_LIVE_QUALITY = 0.80;          // JPEG quality for live bursts (manual photo uploads keep COL_SCAN_QUALITY)
+const COL_LIVE_BLUR_MIN = 8;            // minimum title/collector detail (rejects defocused frames like q=15.5)
+const COL_LIVE_SCORE_MIN = 26;          // minimum combined title+footer score for edition captures
+
+function colLiveKeepStill(canvas, video, crop, maxSide = COL_SCAN_SIDE) {
+  const scale = Math.min(1, maxSide / Math.max(crop.width, crop.height));
   const width = Math.max(1, Math.round((crop.sideways ? crop.height : crop.width) * scale));
   const height = Math.max(1, Math.round((crop.sideways ? crop.width : crop.height) * scale));
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
@@ -10,9 +15,9 @@ function colLiveKeepStill(canvas, video, crop) {
 }
 
 /** toBlob snapshots both canvases before the next presentation may reuse them. */
-function encodePresentation(session, includeAlternate) {
-  const best = colScanEncodeCanvas(session.still).catch(() => null);
-  const alternate = includeAlternate && session.second ? colScanEncodeCanvas(session.alternateStill).catch(() => null) : null;
+function encodePresentation(session, includeAlternate, quality = COL_LIVE_QUALITY) {
+  const best = colScanEncodeCanvas(session.still, quality).catch(() => null);
+  const alternate = includeAlternate && session.second ? colScanEncodeCanvas(session.alternateStill, quality).catch(() => null) : null;
   session.best = session.second = null;
   return {best, alternate};
 }
@@ -166,7 +171,7 @@ function colLiveTextQuality(canvas, video, crop, motion, outline, nameOnly = fal
     // pixels, so rotation and rounding do not create sharpness through resampling.
     const rows = Math.max(1, Math.round(Math.hypot(mbl[0]-mtl[0], mbl[1]-mtl[1])));
     const cols = Math.max(1, Math.round(Math.hypot(mtr[0]-mtl[0], mtr[1]-mtl[1])));
-    let energy = 0, count = 0, white = 0, ink = 0, lit = 0;
+    let energy = 0, gx2 = 0, gy2 = 0, count = 0, white = 0, ink = 0, lit = 0;
     for (let row = 0; row < rows; row++) {
       const v = (row+.5)/rows;
       const ax = mtl[0] + v*(mbl[0]-mtl[0]), ay = mtl[1] + v*(mbl[1]-mtl[1]);
@@ -180,6 +185,8 @@ function colLiveTextQuality(canvas, video, crop, motion, outline, nameOnly = fal
         // A hard specular boundary or a few noisy pixels should not outweigh a whole line of text.
         const edge = laplacian / (1 + laplacian / 192);
         energy += edge*edge;
+        const gx = gray[i+1] - gray[i-1], gy = gray[i+w] - gray[i-w];
+        gx2 += gx*gx; gy2 += gy*gy;
         if (light >= 246) white++;
         if (light < 115) ink++;
         if (light > 48) lit++;
@@ -187,11 +194,17 @@ function colLiveTextQuality(canvas, video, crop, motion, outline, nameOnly = fal
       }
     }
     count = Math.max(1, count);
-    return {detail: Math.sqrt(energy/count), white: white/count, ink: ink/count, lit: lit/count};
+    const aniso = Math.max(gx2, gy2) / Math.max(1, Math.min(gx2, gy2));
+    return {detail: Math.sqrt(energy/count), aniso, white: white/count, ink: ink/count, lit: lit/count};
   }
   const name = panel(.05, .81, .028, .137, "title"), collector = panel(.032, .68, .90, .987, "collector");
   const title = name.detail, footer = collector.detail;
-  const score = title + footer + Math.min(title, footer);
+  const rawScore = title + footer + Math.min(title, footer);
+  // Motion smear stretches edges along one axis while erasing perpendicular strokes.
+  // Smoothly penalize high directional anisotropy so crisp frames beat smeared ones.
+  const isoWeight = a => a > 2.4 ? Math.max(.45, (2.4 / a) ** 1.5) : 1;
+  const effTitle = title * isoWeight(name.aniso || 1), effFooter = footer * isoWeight(collector.aniso || 1);
+  const score = effTitle + effFooter + Math.min(effTitle, effFooter);
   // Give autofocus or a small adjustment time to help only when the signal is especially poor.
   let issue = "";
   const washed = p => p.white > .78 && p.ink < .02 && p.detail < 7;
@@ -207,7 +220,9 @@ function colLiveTextQuality(canvas, video, crop, motion, outline, nameOnly = fal
   if (washedName || (!nameOnly && washedFooter)) issue = "glare";
   else if (clipped) issue = "clipped";
   else if (name.lit < .006 || (!nameOnly && collector.lit < .006)) issue = "dark";
-  else if (name.detail < 3 || (!nameOnly && !blankWhiteFooter && collector.detail < 3)) issue = "blur";
+  else if (name.detail < COL_LIVE_BLUR_MIN ||
+      (!nameOnly && !blankWhiteFooter && (collector.detail < COL_LIVE_BLUR_MIN || rawScore < COL_LIVE_SCORE_MIN)))
+    issue = "blur";
   if (outline) {
     // An older white-bordered printing can be blank across the bottom. A broad
     // collector reflection should cross the edge of that strip onto the face.
@@ -218,7 +233,8 @@ function colLiveTextQuality(canvas, video, crop, motion, outline, nameOnly = fal
     }
     panel(.68, .982, .535, .645, "symbol");
   }
-  return {score, hash, title, footer, issue, glareRegions};
+  return {score, rawScore, hash, title, footer, aniso: Math.max(name.aniso || 1, nameOnly ? 1 : (collector.aniso || 1)),
+    issue, glareRegions};
 }
 
 /** Only glare over a field this capture needs should ask the collector to wait or tilt. */
@@ -229,7 +245,7 @@ function colLiveRequiredGlare(quality, nameOnly) {
 
 /** Two full-resolution canvases cover this one uninterrupted presentation. Give the
  * alternate credit for text that glare or focus obscured in the best overall frame. */
-function colLiveConsiderFrame(session, video, guide, motion, outline) {
+function colLiveConsiderFrame(session, video, guide, motion, outline, maxSide = COL_LIVE_SIDE) {
   const crop = colOutlineStillCrop(video, guide, outline);
   session.qualityCanvas ||= document.createElement("canvas");
   const quality = colLiveTextQuality(session.qualityCanvas, video, crop, motion, outline, session.nameOnly);
@@ -267,18 +283,41 @@ function colLiveConsiderFrame(session, video, guide, motion, outline) {
     }
     return quality.score >= previous.score;
   }
+  // Avoid synchronous high-resolution canvas copies during sustained blur or negligible score jitter.
+  if (quality.issue === "blur" && session.best) {
+    if (!session.best.issue || quality.score < session.best.score * 1.05) return quality;
+  }
   if (!session.best || preferPrimary(session.best)) {
+    const sameClear = session.best && !quality.issue && !session.best.issue &&
+      clarity(quality) === clarity(session.best) && fields(quality).length === fields(session.best).length &&
+      fields(quality).every(({field}) => obscures(session.best, field));
+    if (sameClear && session.second && quality.score < session.best.score * 1.03) return quality;
     if (session.best && (!session.second || compareAlternates(quality, session.best, session.second) >= 0)) {
       session.alternateStill ||= document.createElement("canvas");
       [session.still, session.alternateStill] = [session.alternateStill, session.still];
       session.second = session.best;
     }
-    colLiveKeepStill(session.still, video, crop);
+    colLiveKeepStill(session.still, video, crop, maxSide);
     session.best = quality;
-  } else if (!session.second || compareAlternates(session.best, quality, session.second) > 0) {
+  } else if (quality.issue !== "blur" && (!session.second || compareAlternates(session.best, quality, session.second) > 0)) {
     session.alternateStill ||= document.createElement("canvas");
-    colLiveKeepStill(session.alternateStill, video, crop);
+    colLiveKeepStill(session.alternateStill, video, crop, maxSide);
     session.second = quality;
   }
   return quality;
+}
+
+/** Evaluate a settled frame, holding through persistent blur or active autofocus sharpening. */
+function colLiveObserveSteadyFrame(session, video, crop, frame, quad) {
+  const prevScore = session.detector.samples === 1 ? 0 : (session.lastQualityScore || 0);
+  const quality = colLiveConsiderFrame(session, video, crop, frame, quad, COL_LIVE_SIDE);
+  session.lastQualityScore = quality.score;
+  const glareRegions = colLiveRequiredGlare(quality, session.nameOnly);
+  const frameIssue = quality.issue || (glareRegions.length ? "glare" : "");
+  let textIssue = session.best.issue || (colLiveRequiredGlare(session.best, session.nameOnly).length ? "glare" : "");
+  // One lucky borderline frame must not mask ongoing blur or fire mid-AF convergence.
+  if (!textIssue && frameIssue === "blur" && session.best.score < 32) textIssue = "blur";
+  if (!textIssue && prevScore > 0 && quality.score >= 1.22 * prevScore) textIssue = "focus";
+  session.textIssue = textIssue;
+  return {quality, glareRegions, frameIssue, textIssue};
 }

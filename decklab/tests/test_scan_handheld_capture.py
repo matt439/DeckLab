@@ -189,6 +189,42 @@ class AutomaticStartupTests(unittest.TestCase):
           assert(detector.latched, 'Unfamiliar textured background still stays latched');
         """)
 
+    def test_ae_luminance_drift_and_prior_surface_unlatch_fast_without_weakening_unfamiliar_guard(self):
+        self.run_detector("""
+          // A textured room background whose exposure rebounds by +40 luma after card removal.
+          const base = mat.map((_, i) => Math.floor(i / 40) < 17 ? 205 : i % 40 < 23 ? 135 : 165);
+          const brightened = base.map(v => Math.min(255, v + 40));
+          const sig = colLiveSurfaceSignature(base);
+          assert(colLiveReturnedToSurface(brightened, sig),
+            'Pure AE luminance shift (+40) with matching pattern must still match verifiedSurface');
+          const inverted = base.map(v => 255 - v);
+          assert(!colLiveReturnedToSurface(inverted, sig), 'Inverted surface must not match');
+
+          // Card 1 verifies base (900ms); Card 2 rebounds +40 AE and unlatches fast (270ms),
+          // confirming base into priorSurface; Card 3 pivots to an unfamiliar pose (900ms);
+          // Card 4 returns to base and unlatches fast (270ms) via priorSurface;
+          // Card 5 over an unfamiliar inverted surface still stays latched.
+          detector.reset(mat, true);
+          assert.equal(present(card, 12), 1);
+          for (let i = 0; i < 11; i++) detector.advance(base, now += 90);
+          assert(!detector.latched, 'First removal verifies base surface');
+          assert.equal(present(card, 12), 1);
+          for (let i = 0; i < 3; i++) assert.equal(detector.advance(brightened, now += 90), 'clear');
+          assert.equal(detector.advance(brightened, now += 90), 'waiting',
+            'AE +40 luminance drift unlatches in 270ms and promotes confirmed surface to priorSurface');
+          assert.equal(present(card, 12), 1);
+          const shiftedPose = mat.map((_, i) => (i % 40) < 20 ? 195 : 115);
+          for (let i = 0; i < 11; i++) detector.advance(shiftedPose, now += 90);
+          assert(!detector.latched, 'Pivoted pose unlatches after 900ms while preserving confirmed priorSurface');
+          assert.equal(present(card, 12), 1);
+          for (let i = 0; i < 3; i++) assert.equal(detector.advance(base, now += 90), 'clear');
+          assert.equal(detector.advance(base, now += 90), 'waiting',
+            'Returning to original background after one pivoted card unlatches in 270ms');
+          assert.equal(present(card, 12), 1);
+          for (let i = 0; i < 9; i++) assert.equal(detector.advance(inverted, now += 90), 'clear');
+          assert(detector.latched, 'Unfamiliar textured background still stays latched');
+        """)
+
     def test_two_step_box_downscale_averages_high_res_blocks(self):
         self.run_detector("""
           const sample = {width: 40, height: 56, toDataURL() { return ''; }, getContext() { throw Error('should use _down'); }};

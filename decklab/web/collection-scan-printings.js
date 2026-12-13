@@ -389,6 +389,27 @@ function colSectionPrintingChoices(ctx, printings, name) {
   return candidates.sort((a, b) => rank(a) - rank(b));
 }
 
+/** Expected section printings for a single visual-only match, ready for 1-tap confirmation. */
+function colScanExpectedArtPrintings(ctx, entry) {
+  if (ctx.audit?.mode !== "section" || !entry?.proposals?.length) return [];
+  if (!entry.proposals.every(p => p.how === "illustration")) return [];
+  const names = [...new Set(entry.proposals.map(p => p.canonical_name || p.name).filter(Boolean))];
+  if (names.length !== 1) return [];
+  const [name] = names;
+  const seen = new Set(), expected = [];
+  for (const row of ctx.audit.rows || []) {
+    if (row.manual || (row.canonical_name || row.name) !== name || !row.set || !row.collector_number) continue;
+    const finish = Object.hasOwn(COL_FINISH_WORDS, row.finish) ? row.finish : "";
+    if (!finish) continue;
+    const key = [row.set, row.collector_number, finish].join("|");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    expected.push({name: row.name || name, canonical_name: name, set: row.set, collector_number: row.collector_number,
+      finish, finishes: [finish], expectedHere: true, explicitFinish: true, recordedFinishesOnly: true});
+  }
+  return expected;
+}
+
 function colScanMatchesPrintedDetail(printing, key, value) {
   const values = key === "set" ? printing.footer_codes || [printing.set] : [printing.footer_number || printing.collector_number];
   return values.some(v => v.toLowerCase() === value.toLowerCase());

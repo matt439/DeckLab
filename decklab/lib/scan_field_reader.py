@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 import statistics
 
-from . import scan, scan_ort, scan_printing_match
+from . import accessory_fetch, scan, scan_ort, scan_printing_match
 from .accessory_fetch import MAX_IMAGE
 
 MODEL_SHA = "c3461add59bb4323ecba96a492ab75e06dda42467c9e3d0c18db5d1d21924be8"
@@ -153,13 +153,43 @@ def literal_value(field, text):
     return (match[1].lstrip("0") or "0") if match else ""
 
 
+def _decode_bgr(photo, cv, np):
+    """Decode JPEG/PNG bytes to BGR using OpenCV first, falling back to Pillow."""
+    ext = accessory_fetch.sniff(photo)
+    if ext not in ("jpg", "png"):
+        return None
+    dims = accessory_fetch.dimensions(photo, ext)
+    if dims is not None and (min(dims) < 64 or max(dims) > 4000):
+        return None
+    try:
+        buf = np.frombuffer(photo, dtype=np.uint8)
+        flags = cv.IMREAD_COLOR | getattr(cv, "IMREAD_IGNORE_ORIENTATION", 0)
+        image = cv.imdecode(buf, flags)
+        if image is not None and image.ndim == 3 and image.shape[2] >= 3:
+            height, width = image.shape[:2]
+            if min(width, height) < 64 or max(width, height) > 4000:
+                return None
+            return image[:, :, :3]
+    except cv.error:
+        pass
+    from PIL import Image
+
+    try:
+        with Image.open(BytesIO(photo), formats=("JPEG", "PNG")) as original:
+            if min(original.size) < 64 or max(original.size) > 4000:
+                return None
+            with original.convert("RGB") as rgb:
+                return cv.cvtColor(np.asarray(rgb), cv.COLOR_RGB2BGR)
+    except (Image.DecompressionBombError, OSError, OverflowError, SyntaxError, TypeError, ValueError, cv.error):
+        return None
+
+
 def read_fields(photo, corners, reader, *, geometry):
     """Return literal fields and original pixel locations for exactly one source.
 
     Only 'crop' means the input is already an upright, tightly rectified card.
     Missing geometry on an original exposure cannot be replaced with its image bounds.
     """
-    from PIL import Image
     import cv2 as cv
     import numpy as np
 
@@ -172,16 +202,14 @@ def read_fields(photo, corners, reader, *, geometry):
     if not 0 < len(photo) <= MAX_IMAGE or (geometry != "crop" and corners is None):
         return result
     try:
-        with Image.open(BytesIO(photo), formats=("JPEG", "PNG")) as original:
-            width, height = original.size
-            if min(original.size) < 64 or max(original.size) > 4000:
-                return result
-            if geometry == "crop":
-                corners = _rect(0, 0, (width-1) / width, (height-1) / height)
-            with original.convert("RGB") as rgb:
-                image = cv.cvtColor(np.asarray(rgb), cv.COLOR_RGB2BGR)
-            result["corners"], lines = located_lines(image, corners)
-    except (Image.DecompressionBombError, OSError, OverflowError, SyntaxError, TypeError, ValueError, cv.error):
+        image = _decode_bgr(photo, cv, np)
+        if image is None:
+            return result
+        height, width = image.shape[:2]
+        if geometry == "crop":
+            corners = _rect(0, 0, (width-1) / width, (height-1) / height)
+        result["corners"], lines = located_lines(image, corners)
+    except (OSError, OverflowError, SyntaxError, TypeError, ValueError, cv.error):
         return result
     for field, (line, source) in lines.items():
         text, score = reader.read(line)

@@ -2,6 +2,8 @@
  * can be identified while its foil treatment is still unknown. */
 "use strict";
 
+const COL_STACK_FINISH_CYCLE = ["", "nonfoil", "foil"];
+
 function sectionStackFinishField(ctx) {
   if (ctx.audit?.mode !== "section") return null;
   ctx.stackFinish = el("select", {"aria-label": "Finish of this stack"},
@@ -10,6 +12,26 @@ function sectionStackFinishField(ctx) {
   ctx.stackFinish.value = "";
   ctx.stackFinishField = el("label", {class: "field"}, el("span", {text: "Finish of this stack"}), ctx.stackFinish);
   ctx.stackFinishSlot = el("div", {}, ctx.stackFinishField);
+  const chip = ctx.stackFinishChip = el("button", {type: "button", class: "btn col-scan-stack-finish-chip",
+    "aria-pressed": "false", "data-finish": "mixed"});
+  const sync = ctx.syncStackFinishChip = () => {
+    const value = ctx.stackFinish.value || "";
+    const label = value ? COL_FINISH_WORDS[value] || value : "Mixed";
+    chip.textContent = "Finish: " + label;
+    chip.setAttribute("aria-pressed", String(Boolean(value)));
+    chip.setAttribute("aria-label", "Finish of this stack: " + label + ". Tap to change.");
+    colScanSetData(chip, "finish", value || "mixed");
+    chip.disabled = Boolean(ctx.stackFinish.disabled);
+  };
+  chip.addEventListener("click", () => {
+    if (chip.disabled) return;
+    const current = ctx.stackFinish.value || "";
+    const index = COL_STACK_FINISH_CYCLE.indexOf(current);
+    ctx.stackFinish.value = COL_STACK_FINISH_CYCLE[(index + 1) % COL_STACK_FINISH_CYCLE.length];
+    sync();
+  });
+  ctx.stackFinish.addEventListener("change", sync);
+  sync();
   return ctx.stackFinishSlot;
 }
 

@@ -310,6 +310,7 @@ def merged_finish_marks(*reads):
     usable = (foil or nonfoil) and not conflict
     return {"foil": foil and not conflict, "nonfoil": nonfoil and not conflict, "foil_conflict": conflict,
             "foil_asterisk": usable and foil and all(r.get("foil_asterisk", False) for r in reads if r.get("foil")),
+            "pixel_dot": usable and nonfoil and any(r.get("pixel_dot") for r in reads),
             **{key: usable and any(r.get(key) for r in reads)
                for key in ("finish_mark_near_number", "finish_confirmed")}}
 

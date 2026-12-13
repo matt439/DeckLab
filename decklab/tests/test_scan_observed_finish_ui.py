@@ -303,3 +303,38 @@ class ObservedFinishTests(unittest.TestCase):
           assert(ctx.stackFinishSlot.contains(ctx.stackFinish));
           assert.equal(ctx.stackFinish.value,'nonfoil');
         """)
+
+    def test_live_hud_stack_finish_chip_cycles_and_syncs_with_settings_select(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target, mode: 'section'});
+          apiWrite = async () => answer({});
+          await start(ctx);
+          const chip = ctx.live.modeSlot.querySelector('.col-scan-stack-finish-chip');
+          assert(chip && !chip.hidden, 'Section live camera mounts 1-tap stack finish chip in modeSlot');
+          assert.equal(chip.textContent, 'Finish: Mixed');
+          assert.equal(chip.getAttribute('aria-pressed'), 'false');
+          // Tap 1: Mixed -> Non-foil (auto-resolves multi-finish copy with zero modal).
+          chip.click();
+          assert.equal(ctx.stackFinish.value, 'nonfoil');
+          assert.equal(chip.textContent, 'Finish: Non-foil');
+          assert.equal(chip.getAttribute('aria-pressed'), 'true');
+          await frames(card, 8);
+          assert(!ctx.cameraReview, 'HUD Non-foil chip settles multi-finish copy without review modal');
+          same(ctx.pending.map(c => [c.finish, c.quantity]), [['nonfoil', 1]]);
+          // Tap 2: Non-foil -> Foil; Tap 3: Foil -> Mixed.
+          chip.click();
+          assert.equal(ctx.stackFinish.value, 'foil');
+          assert.equal(chip.textContent, 'Finish: Foil');
+          chip.click();
+          assert.equal(ctx.stackFinish.value, '');
+          assert.equal(chip.textContent, 'Finish: Mixed');
+          // Selecting Etched in Settings syncs back to the HUD chip.
+          ctx.stackFinish.value = 'etched';
+          ctx.stackFinish.fire('change');
+          assert.equal(chip.textContent, 'Finish: Etched');
+          assert.equal(chip.getAttribute('aria-pressed'), 'true');
+          // Stopping camera removes the HUD chip cleanly.
+          clickText(ctx.live.element, 'Stop camera'); await flush();
+          assert(!ctx.live.modeSlot.contains(chip));
+          ctx.sheet.close();
+        """)

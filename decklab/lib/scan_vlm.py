@@ -15,7 +15,7 @@ from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from decklab.lib import config, scan, scan_printing_match, scan_trace
+from decklab.lib import accessory_fetch, config, scan, scan_printing_match, scan_trace
 from decklab.lib.accessory_fetch import MAX_IMAGE
 
 _LOG = logging.getLogger(__name__)
@@ -35,10 +35,12 @@ DEFAULT_TEMPERATURE = 0.0
 
 ALLOWED_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 NVIDIA_SMI_TIMEOUT_S = 2.0
-HEALTH_POLL_INTERVAL_S = 0.2
+HEALTH_POLL_INTERVAL_S = 0.05
 STOP_WAIT_S = 3.0
 MIN_SIDE = 16
 MAX_SIDE = 4000
+FOOTER_MIN_SHARPNESS = 12.0
+FOOTER_RELATIVE_SHARPNESS = 0.45
 
 # Exact 960x544 JPEG Q95 composite geometry verified on Qwen3-VL-2B/4B by gpu-ops.
 COMPOSITE_SIZE = (960, 544)
@@ -550,6 +552,37 @@ def _ensure_server(cfg, host, port):
     return False, True
 
 
+def warm():
+    """Idempotently start/warm local llama-server when enabled and VRAM allows; never raises."""
+    try:
+        cfg = settings()
+        if not cfg["enabled"]:
+            return False
+        parsed = _parse_loopback_url(cfg["url"])
+        if parsed is None:
+            return False
+        host, port, _ = parsed
+        with _infer_lock:
+            with _state_lock:
+                global _in_flight
+                _in_flight += 1
+                _cancel_timer_locked()
+            try:
+                ready, _cold_started = _ensure_server(cfg, host, port)
+                if ready:
+                    with _state_lock:
+                        global _last_used
+                        _last_used = time.monotonic()
+                return bool(ready)
+            finally:
+                with _state_lock:
+                    _in_flight -= 1
+                    if _in_flight == 0 and _child_alive_locked():
+                        _schedule_idle_unload_locked(cfg["idle_unload_s"])
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def available():
     """Whether scan_vlm is enabled with a valid loopback URL and reachable server or runnable assets."""
     cfg = settings()
@@ -594,9 +627,31 @@ def _decode_bgr(photo):
     """Decode JPEG/PNG bytes into a BGR array if size is within supported bounds."""
     if not isinstance(photo, bytes) or not 0 < len(photo) <= MAX_IMAGE:
         return None
+    ext = accessory_fetch.sniff(photo)
+    if ext not in ("jpg", "png"):
+        return None
+    header_size = accessory_fetch.dimensions(photo, ext)
+    if header_size is not None:
+        hdr_w, hdr_h = header_size
+        if min(hdr_w, hdr_h) < MIN_SIDE or max(hdr_w, hdr_h) > MAX_SIDE:
+            return None
     try:
         import cv2
         import numpy as np
+    except ImportError:
+        return None
+    if header_size is not None:
+        try:
+            flags = cv2.IMREAD_COLOR | getattr(cv2, "IMREAD_IGNORE_ORIENTATION", 0)
+            bgr = cv2.imdecode(np.frombuffer(photo, np.uint8), flags)
+            if bgr is not None and bgr.ndim == 3:
+                height, width = bgr.shape[:2]
+                if min(width, height) < MIN_SIDE or max(width, height) > MAX_SIDE:
+                    return None
+                return cv2, np, bgr
+        except (ValueError, TypeError, cv2.error):
+            pass
+    try:
         from PIL import Image
     except ImportError:
         return None
@@ -724,7 +779,7 @@ def build_composite(primary_photo, primary_corners=None, alternate_photo=None, a
 
     _place_panel(cv2, canvas, "card_1", warp(pri_bgr, pri_m, NORM_FULL, PANEL_RECTS["card_1"][0]))
     _place_panel(cv2, canvas, "title_1", warp(pri_bgr, pri_m, NORM_TITLE, PANEL_RECTS["title_1"][0]))
-    _place_panel(cv2, canvas, "footer_1", warp(pri_bgr, pri_m, NORM_FOOTER, PANEL_RECTS["footer_1"][0]))
+    pri_footer = warp(pri_bgr, pri_m, NORM_FOOTER, PANEL_RECTS["footer_1"][0])
 
     type_panel = warp(pri_bgr, pri_m, NORM_TYPE, PANEL_RECTS["type"][0])
     sym_panel = warp(pri_bgr, pri_m, NORM_SYM_STAMP, PANEL_RECTS["sym_stamp"][0])
@@ -732,7 +787,20 @@ def build_composite(primary_photo, primary_corners=None, alternate_photo=None, a
     if alt_m is not None and alt_bgr is not None:
         _place_panel(cv2, canvas, "card_2_art", warp(alt_bgr, alt_m, NORM_ART, PANEL_RECTS["card_2_art"][0]))
         _place_panel(cv2, canvas, "title_2", warp(alt_bgr, alt_m, NORM_TITLE, PANEL_RECTS["title_2"][0]))
-        _place_panel(cv2, canvas, "footer_2", warp(alt_bgr, alt_m, NORM_FOOTER, PANEL_RECTS["footer_2"][0]))
+        alt_footer = warp(alt_bgr, alt_m, NORM_FOOTER, PANEL_RECTS["footer_2"][0])
+        pri_footer_sharp = _sharpness(cv2, pri_footer)
+        alt_footer_sharp = _sharpness(cv2, alt_footer)
+        if alt_footer_sharp > pri_footer_sharp:
+            f1_panel, f1_sharp = alt_footer, alt_footer_sharp
+            f2_panel, f2_sharp = pri_footer, pri_footer_sharp
+        else:
+            f1_panel, f1_sharp = pri_footer, pri_footer_sharp
+            f2_panel, f2_sharp = alt_footer, alt_footer_sharp
+        _place_panel(cv2, canvas, "footer_1", f1_panel)
+        if f2_sharp < FOOTER_RELATIVE_SHARPNESS * f1_sharp or f2_sharp < FOOTER_MIN_SHARPNESS:
+            _place_panel(cv2, canvas, "footer_2", None, label=f"{PANEL_RECTS['footer_2'][2]} (omitted: blurry)")
+        else:
+            _place_panel(cv2, canvas, "footer_2", f2_panel)
         _place_panel(cv2, canvas, "card_2", warp(alt_bgr, alt_m, NORM_FULL, PANEL_RECTS["card_2"][0]))
         alt_type = warp(alt_bgr, alt_m, NORM_TYPE, PANEL_RECTS["type"][0])
         if _sharpness(cv2, alt_type) > _sharpness(cv2, type_panel):
@@ -741,6 +809,7 @@ def build_composite(primary_photo, primary_corners=None, alternate_photo=None, a
         if _sharpness(cv2, alt_sym) > _sharpness(cv2, sym_panel):
             sym_panel = alt_sym
     else:
+        _place_panel(cv2, canvas, "footer_1", pri_footer)
         for key in ("card_2_art", "title_2", "footer_2", "card_2"):
             _place_panel(cv2, canvas, key, None, label=f"{PANEL_RECTS[key][2]} (none)")
 

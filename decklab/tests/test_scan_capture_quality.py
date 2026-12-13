@@ -345,3 +345,110 @@ class CaptureQualityTests(unittest.TestCase):
           await frames(card,15); assert.equal(calls.length,2);
           ctx.sheet.close();
         """)
+
+    def test_defocused_frame_holds_blur_and_af_ramp_waits_for_focus_plateau(self):
+        self.run_js("""
+          // A defocused frame with blurred border edges (title ~4, footer ~7, score ~15)
+          // must still flag blur instead of clearing the old < 3 floor (80ef C06 regression).
+          const video = {videoWidth: 400, videoHeight: 640};
+          const crop = {sideways: false, x: 0, y: 0, width: 400, height: 640};
+          const quad = [[.15, .10], [.85, .10], [.85, .90], [.15, .90]];
+          function makeCanvas(pixel) {
+            return {getContext: () => ({setTransform(){}, resetTransform(){}, drawImage(){},
+              getImageData(x, y, w, h) {
+                const data = new Uint8ClampedArray(4 * w * h);
+                for (let i = 0; i < w * h; i++) data.fill(pixel(x + i % w, y + Math.floor(i / w)), 4 * i, 4 * i + 3);
+                return {data};
+              }})};
+          }
+          // Soft gentle wave: edge detail ~4-5 (would have passed < 3, must fail < 8 / score < 26).
+          const soft = colLiveTextQuality(makeCanvas((x, y) => Math.round(130 + 9 * Math.sin(x * .6) * Math.sin(y * .6))),
+            video, crop, mat, quad, false);
+          assert(soft.title > 3 && soft.title < COL_LIVE_BLUR_MIN, 'Expected soft title detail in (3, 8): ' + soft.title);
+          assert.equal(soft.issue, 'blur');
+
+          // Sticky blur + AF-ramp hold via colLiveObserveSteadyFrame.
+          const session = {still: document.createElement('canvas'), detector: {samples: 1}, nameOnly: false};
+          colLiveKeepStill = () => {};
+          let next;
+          colLiveTextQuality = () => next;
+          next = {hash: 1, title: 9, footer: 9, score: 27, issue: '', glareRegions: []};
+          colLiveObserveSteadyFrame(session, video, crop, card, quad);
+          assert.equal(session.textIssue, '');
+          session.detector.samples = 2;
+          next = {hash: 2, title: 4, footer: 5, score: 13, issue: 'blur', glareRegions: []};
+          colLiveObserveSteadyFrame(session, video, crop, card, quad);
+          assert.equal(session.textIssue, 'blur', 'Borderline best frame must not mask ongoing blur');
+          // AF jump >= 1.22x holds for a plateau without triggering a movement hint.
+          session.detector.samples = 1;
+          next = {hash: 3, title: 11, footer: 11, score: 33, issue: '', glareRegions: []};
+          colLiveObserveSteadyFrame(session, video, crop, card, quad);
+          assert.equal(session.textIssue, '');
+          session.detector.samples = 2;
+          next = {hash: 4, title: 16, footer: 16, score: 48, issue: '', glareRegions: []};
+          colLiveObserveSteadyFrame(session, video, crop, card, quad);
+          assert.equal(session.textIssue, 'focus', 'Active AF sharpening (+45%) holds one frame');
+          assert.equal(colScanFrameHint(session, 'steady', card, null), null);
+          session.detector.samples = 3;
+          next = {hash: 5, title: 17, footer: 17, score: 51, issue: '', glareRegions: []};
+          colLiveObserveSteadyFrame(session, video, crop, card, quad);
+          assert.equal(session.textIssue, '', 'Focus plateau releases capture');
+        """)
+
+    def test_anisotropic_motion_smear_scores_below_crisp_isotropic_frame(self):
+        self.run_js("""
+          const video = {videoWidth: 400, videoHeight: 640};
+          const crop = {sideways: false, x: 0, y: 0, width: 400, height: 640};
+          const quad = [[.15, .10], [.85, .10], [.85, .90], [.15, .90]];
+          function measure(pixel) {
+            const canvas = {getContext: () => ({setTransform(){}, resetTransform(){}, drawImage(){},
+              getImageData(x, y, w, h) {
+                const data = new Uint8ClampedArray(4 * w * h);
+                for (let i = 0; i < w * h; i++) data.fill(pixel(x + i % w, y + Math.floor(i / w)), 4 * i, 4 * i + 3);
+                return {data};
+              }})};
+            return colLiveTextQuality(canvas, video, crop, mat, quad, false);
+          }
+          const crisp = measure((x, y) => ((Math.floor(x / 2) + Math.floor(y / 2)) % 2) ? 45 : 195);
+          // Pure horizontal smear (strong vertical gradient, zero horizontal gradient -> huge aniso).
+          const smeared = measure((x, y) => (Math.floor(y / 2) % 2) ? 45 : 195);
+          assert(crisp.aniso < 2.0, 'Isotropic frame should have low anisotropy: ' + crisp.aniso);
+          assert(smeared.aniso > 10, 'Smeared frame should have high anisotropy: ' + smeared.aniso);
+          assert(smeared.score < smeared.rawScore * .6, 'Anisotropy penalty must cut smeared score');
+          assert(crisp.score > smeared.score, 'Crisp isotropic frame must beat directional smear');
+        """)
+
+    def test_live_payload_cap_and_blur_copy_skip(self):
+        self.run_js("""
+          // Live still caps long side to COL_LIVE_SIDE (1800) and encodes at COL_LIVE_QUALITY (0.80).
+          const video = {videoWidth: 2160, videoHeight: 3840};
+          const crop = colScanLiveCrop(2160, 3840, false);
+          const still = document.createElement('canvas');
+          colLiveKeepStill(still, video, crop, COL_LIVE_SIDE);
+          assert.equal(Math.max(still.width, still.height), COL_LIVE_SIDE);
+          const qualities = [];
+          const realToBlob = still.toBlob;
+          still.toBlob = (cb, type, q) => { qualities.push([type, q]); realToBlob(cb, type, q); };
+          const session = {still, best: {score: 50}, second: null};
+          const {best} = encodePresentation(session, true, COL_LIVE_QUALITY);
+          await best;
+          same(qualities, [['image/jpeg', COL_LIVE_QUALITY]]);
+
+          // colLiveConsiderFrame skips redundant high-res canvas copies during blur and <3% jitter.
+          let copies = 0, measured;
+          colLiveKeepStill = () => { copies++; };
+          colLiveTextQuality = () => measured;
+          const s = {still: document.createElement('canvas'), detector: {samples: 0}};
+          const feed = q => { measured = q; s.detector.samples++; colLiveConsiderFrame(s, video, crop, card, null); };
+          feed({hash: 1, title: 4, footer: 4, score: 12, issue: 'blur', glareRegions: []});
+          assert.equal(copies, 1);
+          feed({hash: 2, title: 4.1, footer: 4.1, score: 12.3, issue: 'blur', glareRegions: []});
+          assert.equal(copies, 1, 'Repeated blur with <5% change skips redundant copy');
+          feed({hash: 3, title: 18, footer: 18, score: 54, issue: '', glareRegions: []});
+          feed({hash: 4, title: 17, footer: 17, score: 51, issue: '', glareRegions: []});
+          assert.equal(copies, 3);
+          feed({hash: 5, title: 18.1, footer: 18.1, score: 54.5, issue: '', glareRegions: []});
+          assert.equal(copies, 3, 'Sub-3% score jitter with both slots filled skips redundant copy');
+          feed({hash: 6, title: 4, footer: 4, score: 12, issue: 'blur', glareRegions: []});
+          assert.equal(copies, 3, 'Blur frame cannot overwrite clear primary or alternate');
+        """)

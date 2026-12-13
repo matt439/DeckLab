@@ -4,6 +4,8 @@ import unittest
 from decklab.tests import test_collection_scan_ui as scan_ui
 
 CAMERA = r"""
+  const realWarmScanner = colScanWarmScanner;
+  colScanWarmScanner = () => {};
   let now = 0, elapsedId = 0;
   const intervals = new Map();
   globalThis.setInterval = window.setInterval = fn => {

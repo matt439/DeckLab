@@ -322,23 +322,23 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           const cleanQuad = [[.15, .10], [.85, .10], [.85, .90], [.15, .90]];
           const clippedQuad = [[.00, .10], [.70, .10], [.70, .95], [.005, .992]];
           // Pure helper unit assertions across all 5 states.
-          const clearInfo = colScanPrintingVisibility(cleanQuad, {footer: 5, issue: '', glareRegions: []}, false);
+          const clearInfo = colScanPrintingVisibility(cleanQuad, {footer: 12, issue: '', glareRegions: []}, false);
           assert.equal(clearInfo.state, 'clear');
           assert.equal(clearInfo.label, 'Set visible');
           assert.equal(clearInfo.corners.length, 4);
-          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 5, issue: 'glare',
+          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 12, issue: 'glare',
             glareRegions: [{field: 'title', corners: cleanQuad}]}, false).state, 'clear', 'Title-only glare leaves set visible');
-          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 5, issue: '',
+          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 12, issue: '',
             glareRegions: [{field: 'collector', corners: cleanQuad}]}, false).state, 'glare');
-          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 5, issue: '',
+          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 12, issue: '',
             glareRegions: [{field: 'symbol', corners: cleanQuad}]}, false).state, 'clear',
             'Symbol-only glare must not misattribute amber Glare on set to the bottom-left collector box');
-          assert.equal(colScanPrintingVisibility(clippedQuad, {footer: 5, issue: '', glareRegions: []}, false).state, 'clipped');
-          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 2.1, issue: '', glareRegions: []}, false).state, 'low');
-          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 5, issue: 'blur', glareRegions: []}, false).state, 'low');
-          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 5, issue: 'dark', glareRegions: []}, false).state, 'low');
-          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 5, issue: '', glareRegions: []}, true).state, 'idle');
-          assert.equal(colScanPrintingVisibility(null, {footer: 5, issue: '', glareRegions: []}, false).state, 'idle');
+          assert.equal(colScanPrintingVisibility(clippedQuad, {footer: 12, issue: '', glareRegions: []}, false).state, 'clipped');
+          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 6.5, issue: '', glareRegions: []}, false).state, 'low');
+          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 12, issue: 'blur', glareRegions: []}, false).state, 'low');
+          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 12, issue: 'dark', glareRegions: []}, false).state, 'low');
+          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 12, issue: '', glareRegions: []}, true).state, 'idle');
+          assert.equal(colScanPrintingVisibility(null, {footer: 12, issue: '', glareRegions: []}, false).state, 'idle');
 
           // End-to-end DOM integration on the live scanner (storage/intake vs nameOnly deck audit).
           let mockQuality = {score: 4, hash: 1, title: 4, footer: 1.5, issue: 'blur', glareRegions: []};
@@ -361,7 +361,7 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           assert(zone.querySelector('polygon').getAttribute('points').split(' ').length === 4);
           assert(glareOverlay.hidden, 'Printing zone overlay stays separate from glare overlay');
           // 2. Glare on collector -> Glare on set.
-          mockQuality = {score: 12, hash: 20, title: 6, footer: 6, issue: '',
+          mockQuality = {score: 36, hash: 20, title: 12, footer: 12, issue: '',
             glareRegions: [{field: 'collector', corners: [[.18,.84],[.42,.84],[.42,.88],[.18,.88]]}]};
           await frames(card, 1);
           assert.equal(zone.getAttribute('data-state'), 'glare');
@@ -377,7 +377,7 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           // 4. Clean frame after clearing mat -> Set visible, then capture clears back to idle.
           await frames(mat, 8);
           mockQuad = cleanQuad;
-          mockQuality = {score: 12, hash: 60, title: 6, footer: 6, issue: '', glareRegions: []};
+          mockQuality = {score: 36, hash: 60, title: 12, footer: 12, issue: '', glareRegions: []};
           await frames(card, 1);
           assert.equal(zone.getAttribute('data-state'), 'clear');
           assert.equal(cue.getAttribute('data-state'), 'clear');
@@ -390,7 +390,7 @@ class ScanFeedbackCuesTests(unittest.TestCase):
 
           // Deck box audit (nameOnly) keeps printing visibility indicator idle/hidden.
           mockQuad = cleanQuad;
-          mockQuality = {score: 12, hash: 80, title: 6, footer: 6, issue: '', glareRegions: []};
+          mockQuality = {score: 36, hash: 80, title: 12, footer: 12, issue: '', glareRegions: []};
           navigator.mediaDevices.getUserMedia = async () => trackFixture().stream;
           as('matt', MAY.admin);
           const deckCtx = openAuditScan({title: 'Main deck', space: 'home', mode: 'deck', current: () => true, finish(){}});
@@ -492,7 +492,7 @@ class ScanFeedbackCuesTests(unittest.TestCase):
         self.run_js("""
           const cleanQuad = [[.15, .10], [.85, .10], [.85, .90], [.15, .90]];
           colOutlineFrame = () => cleanQuad;
-          let quality = {score: 12, hash: 1, title: 6, footer: 6, issue: '', glareRegions: []};
+          let quality = {score: 36, hash: 1, title: 12, footer: 12, issue: '', glareRegions: []};
           colLiveTextQuality = () => ({...quality, hash: ++quality.hash});
           const reading = {ok: true, space: 'home', read: {name: 'Llanowar Elves', name_exact: true, sets: ['FDN'], numbers: []},
             proposals: [{name: 'Llanowar Elves', set: 'fdn', collector_number: '227', how: 'name', finishes: ['nonfoil']}]};
@@ -515,13 +515,13 @@ class ScanFeedbackCuesTests(unittest.TestCase):
             const zone = host.querySelector('.col-scan-printing-zone');
             const cue = host.querySelector('.col-scan-printing-cue');
             assert(zone && cue, 'Both printing zone and pill must be mounted in retry flow');
-            quality = {score: 12, hash: 10, title: 6, footer: 6, issue: '',
+            quality = {score: 36, hash: 10, title: 12, footer: 12, issue: '',
               glareRegions: [{field: 'collector', corners: cleanQuad}]};
             await frames(card, 3);
             assert(!zone.hidden && !cue.hidden, 'Printing cue must stay visible during retry');
             assert.equal(zone.getAttribute('data-state'), 'glare');
             assert.equal(cue.getAttribute('data-state'), 'glare');
-            quality = {score: 12, hash: 20, title: 6, footer: 6, issue: '', glareRegions: []};
+            quality = {score: 36, hash: 20, title: 12, footer: 12, issue: '', glareRegions: []};
             await frames(card, 3);
             assert.equal(zone.getAttribute('data-state'), 'clear');
             assert.equal(cue.getAttribute('data-state'), 'clear');
@@ -573,6 +573,51 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           preview.open = false; preview.fire('toggle');
           assert(img.hidden && !fallback.hidden, 'Toggling closed a broken photo keeps broken img hidden');
           ctx.sheet.close();
+        """)
+
+    def test_low_light_torch_nudge_and_camera_warmup_with_30fps_constraints(self):
+        self.run_js("""
+          // 1. Low-light torch nudge activates after 8 dim frames when torch is supported and off.
+          let torchOn = false;
+          const torchTrack = trackFixture();
+          torchTrack.track.getCapabilities = () => ({torch: true});
+          torchTrack.track.getSettings = () => ({torch: torchOn});
+          torchTrack.track.applyConstraints = async c => { torchOn = Boolean(c?.advanced?.[0]?.torch); };
+          const requestedConstraints = [];
+          navigator.mediaDevices.getUserMedia = async constraints => {
+            requestedConstraints.push(constraints);
+            return torchTrack.stream;
+          };
+          const warms = [];
+          colScanWarmScanner = realWarmScanner;
+          apiWrite = async (path, body, method, options) => {
+            warms.push({path, body, method, options});
+            if (path === '/api/collection/scan-warm') throw new Error('offline server');
+            return ELVES;
+          };
+          const ctx = openScanSheet(draw());
+          await start(ctx);
+          same(requestedConstraints[0].video.frameRate, {ideal: 30, min: 15});
+          assert.equal(warms.length, 1, 'Live camera open triggers one non-blocking warm-up ping');
+          same([warms[0].path, warms[0].body, warms[0].method], ['/api/collection/scan-warm', {space: 'home'}, 'POST']);
+          assert(ctx.live.active, 'Warm-up rejection must never interrupt camera startup');
+
+          const torch = ctx.live.element.querySelector('.col-scan-torch');
+          assert(torch && !torch.hidden);
+          assert.equal(torch.getAttribute('data-nudge'), null);
+          const dim = new Uint8Array(40 * 56).fill(60);
+          await frames(dim, 8);
+          assert.equal(torch.getAttribute('data-nudge'), 'low-light', 'Persistent dim scene nudges torch pill');
+          assert(torch.getAttribute('aria-label').includes('low light'));
+          torch.click(); await flush();
+          assert.equal(torch.getAttribute('aria-pressed'), 'true');
+          assert.equal(torch.getAttribute('data-nudge'), null, 'Enabling torch clears low-light nudge');
+          torch.click(); await flush();
+          await frames(dim, 8);
+          assert.equal(torch.getAttribute('data-nudge'), 'low-light');
+          await frames(mat, 1);
+          assert.equal(torch.getAttribute('data-nudge'), null, 'Bright frame immediately clears low-light nudge');
+          ctx.live.stop(); ctx.sheet.close();
         """)
 
 

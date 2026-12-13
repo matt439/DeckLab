@@ -639,6 +639,143 @@ class ScanVlmTests(unittest.TestCase):
             self.assertEqual(trace_exit[0]["outcome"], "server-exited")
             self.assertIsNone(scan_vlm.status()["pid"])
 
+    def test_health_poll_interval_is_50ms(self):
+        self.assertEqual(scan_vlm.HEALTH_POLL_INTERVAL_S, 0.05)
+
+    @unittest.skipUnless(scan_printing_match.available(), "optional scanner image libraries")
+    def test_decode_bgr_uses_cv2_imdecode_and_falls_back_to_pil(self):
+        import cv2
+        from PIL import Image
+
+        card_png = _make_card_png(120, 168)
+        decoded = scan_vlm._decode_bgr(card_png)
+        self.assertIsNotNone(decoded)
+        self.assertEqual(decoded[2].shape[:2], (168, 120))
+
+        # Non-JPEG/PNG bytes and oversized PNG/JPEG headers are rejected before cv2.imdecode.
+        buf_bmp = BytesIO()
+        with Image.new("RGB", (64, 64), (10, 20, 30)) as img:
+            img.save(buf_bmp, format="BMP")
+        self.assertIsNone(scan_vlm._decode_bgr(buf_bmp.getvalue()))
+        huge_png_hdr = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + (5000).to_bytes(4, "big") + (5000).to_bytes(4, "big")
+        huge_jpg_hdr = b"\xff\xd8\xff\xc0\x00\x0b\x08" + (5000).to_bytes(2, "big") + (5000).to_bytes(2, "big")
+        with patch.object(cv2, "imdecode") as imdec_skip:
+            self.assertIsNone(scan_vlm._decode_bgr(huge_png_hdr))
+            self.assertIsNone(scan_vlm._decode_bgr(huge_jpg_hdr))
+        imdec_skip.assert_not_called()
+
+        # EXIF Orientation=6 JPEG keeps raw unrotated (height, width) matching PIL/scan_visual.
+        exif_buf = BytesIO()
+        with Image.new("RGB", (120, 80), (40, 80, 120)) as img:
+            exif = img.getexif()
+            exif[0x0112] = 6
+            img.save(exif_buf, format="JPEG", exif=exif.tobytes())
+        exif_decoded = scan_vlm._decode_bgr(exif_buf.getvalue())
+        self.assertIsNotNone(exif_decoded)
+        self.assertEqual(exif_decoded[2].shape[:2], (80, 120))
+
+        # When cv2.imdecode returns None or raises cv2.error, PIL fallback still decodes cleanly.
+        with patch.object(cv2, "imdecode", return_value=None) as imdec:
+            fallback_none = scan_vlm._decode_bgr(card_png)
+        imdec.assert_called_once()
+        self.assertIsNotNone(fallback_none)
+        self.assertEqual(fallback_none[2].shape[:2], (168, 120))
+
+        with patch.object(cv2, "imdecode", side_effect=cv2.error("boom")):
+            fallback_err = scan_vlm._decode_bgr(card_png)
+        self.assertIsNotNone(fallback_err)
+        self.assertEqual(fallback_err[2].shape[:2], (168, 120))
+
+    @unittest.skipUnless(scan_printing_match.available(), "optional scanner image libraries")
+    def test_build_composite_promotes_sharper_footer_and_omits_blurry_footer_2(self):
+        from PIL import Image, ImageDraw
+
+        def card_with_footer(*, crisp, phase=0):
+            width, height = 480, 672
+            buf = BytesIO()
+            with Image.new("RGB", (width, height), (28, 32, 42)) as img:
+                draw = ImageDraw.Draw(img)
+                draw.rectangle((48, 67, width - 48, height - 67), outline=(180, 180, 180), width=3)
+                if crisp:
+                    for x in range(56 + phase, 145, 4):
+                        for y in range(562, 598, 4):
+                            color = (245, 245, 245) if ((x + y) // 4) % 2 == 0 else (15, 15, 15)
+                            draw.rectangle((x, y, x + 2, y + 2), fill=color)
+                img.save(buf, format="PNG")
+            return buf.getvalue()
+
+        blurry = card_with_footer(crisp=False)
+        crisp_a = card_with_footer(crisp=True, phase=0)
+        crisp_b = card_with_footer(crisp=True, phase=2)
+
+        # Primary blurry + alternate crisp -> sharp footer promoted to FOOTER_1, blurry FOOTER_2 omitted.
+        comp_omit = scan_vlm.build_composite(blurry, CORNERS, crisp_a, CORNERS)
+        _, _, bgr_omit = scan_vlm._decode_bgr(comp_omit)
+        f1_x0, f1_y0, f1_x1, f1_y1 = scan_vlm.PANEL_RECTS["footer_1"][0]
+        f2_x0, f2_y0, f2_x1, f2_y1 = scan_vlm.PANEL_RECTS["footer_2"][0]
+        self.assertGreater(float(bgr_omit[f1_y0:f1_y1, f1_x0:f1_x1].std()), 30.0)
+        self.assertLess(float(bgr_omit[f2_y0:f2_y1, f2_x0:f2_x1].std()), 3.0)
+
+        # Two crisp footers -> both FOOTER_1 and FOOTER_2 populated.
+        comp_both = scan_vlm.build_composite(crisp_a, CORNERS, crisp_b, CORNERS)
+        _, _, bgr_both = scan_vlm._decode_bgr(comp_both)
+        self.assertGreater(float(bgr_both[f1_y0:f1_y1, f1_x0:f1_x1].std()), 30.0)
+        self.assertGreater(float(bgr_both[f2_y0:f2_y1, f2_x0:f2_x1].std()), 30.0)
+
+    def test_warm_is_idempotent_and_respects_enabled_url_vram_and_idle_unload(self):
+        # Disabled -> False without spawning.
+        self._patch_cfg({"enabled": False})
+        with patch("decklab.lib.scan_vlm.subprocess.Popen") as popen:
+            self.assertFalse(scan_vlm.warm())
+        popen.assert_not_called()
+
+        # Non-loopback URL -> False without raising.
+        self._patch_cfg({"enabled": True, "url": "http://example.com:8645"})
+        self.assertFalse(scan_vlm.warm())
+
+        # Unexpected exception inside settings() -> safe False without raising.
+        with patch("decklab.lib.scan_vlm.settings", side_effect=RuntimeError("boom")):
+            self.assertFalse(scan_vlm.warm())
+
+        srv = _FakeVlmServer()
+        self.addCleanup(srv.close)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / "llama-server"
+            model = root / "qwen3-vl.gguf"
+            binary.write_bytes(b"stub")
+            model.write_bytes(b"stub")
+            self._patch_cfg(
+                {
+                    "enabled": True,
+                    "url": srv.url,
+                    "binary": str(binary),
+                    "model": str(model),
+                    "min_free_vram_mib": 4500,
+                    "idle_unload_s": 0.15,
+                }
+            )
+            # Low VRAM -> yields cleanly and returns False.
+            low_smi = subprocess.CompletedProcess(args=["nvidia-smi"], returncode=0, stdout="1200\n", stderr="")
+            with patch("decklab.lib.scan_vlm.subprocess.run", return_value=low_smi), \
+                    patch("decklab.lib.scan_vlm.subprocess.Popen") as popen:
+                self.assertFalse(scan_vlm.warm())
+            popen.assert_not_called()
+
+            # Sufficient VRAM -> spawns once, returns True, second warm() is idempotent, idle timer unloads.
+            ok_smi = subprocess.CompletedProcess(args=["nvidia-smi"], returncode=0, stdout="7600\n", stderr="")
+            proc = _FakeProcess(pid=7711)
+            with patch("decklab.lib.scan_vlm.subprocess.run", return_value=ok_smi), \
+                    patch("decklab.lib.scan_vlm.subprocess.Popen", return_value=proc) as popen:
+                self.assertTrue(scan_vlm.warm())
+                self.assertTrue(scan_vlm.warm())
+            popen.assert_called_once()
+            self.assertEqual(scan_vlm.status()["pid"], 7711)
+            deadline = time.monotonic() + 2.0
+            while not proc.terminated and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(proc.terminated)
+
 
 if __name__ == "__main__":
     unittest.main()

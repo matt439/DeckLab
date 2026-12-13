@@ -664,6 +664,233 @@ class ScanVlmResolveTests(unittest.TestCase):
         self.assertEqual(res_on["proposals"][0]["language"], "en")
         self.assertEqual(res_on["proposals"][0]["how"], "art and number")
 
+    def test_policy_b_corroborated_partial_nonfoil_confirms_and_clears_stamped_twin(self):
+        vlm_m12 = _vlm(
+            name="Adaptive Automaton", set_code="M12", collector_number="201",
+            finish_mark="dot", legibility="partial", prerelease_date_stamp=False,
+        )
+        # Case 1: matching nonfoil_panel on plain multi-finish card (mirrors C01).
+        ans_panel = _answer(
+            read={"name": "Adaptive Automaton", "name_exact": False, "sets": ["M12"], "numbers": ["201"],
+                  "foil": False, "nonfoil": True, "language": "en"},
+            proposals=[_proposal(self.printings[("m12", "201")], how="name and number")],
+            nonfoil_panel=("Adaptive Automaton", "m12", "201", "en"),
+        )
+        # Case 2: pixel_dot on read without nonfoil_panel, exact printing and language match.
+        ans_pixel = _answer(
+            read={"name": "Adaptive Automaton", "name_exact": True, "sets": ["M12"], "numbers": ["201"],
+                  "foil": False, "nonfoil": True, "pixel_dot": True, "language": "en"},
+            proposals=[_proposal(self.printings[("m12", "201")], how="name and number")],
+        )
+        with (
+            _patch_catalogue(self.printings, self.by_name),
+            mock.patch("decklab.lib.scan_set_model.catalogue", return_value={}),
+            mock.patch("decklab.lib.scan_vlm.read_card", return_value=vlm_m12),
+        ):
+            out_panel = scan_vlm_resolve.escalate(b"p1", b"p2", ans_panel)
+            out_pixel = scan_vlm_resolve.escalate(b"p1", b"p2", ans_pixel)
+            for out in (out_panel, out_pixel):
+                self.assertTrue(out["read"]["finish_confirmed"])
+                self.assertTrue(out["read"]["nonfoil"])
+                self.assertFalse(out["read"]["foil"])
+                self.assertFalse(scan_vlm_resolve.needs_escalation(out))
+
+        # Case 3: prerelease twin (dom/234 vs foil-only pdom/234s, mirrors C10) clears stamp_check.
+        ans_twin = _answer(
+            read={"name": "Traxos, Scourge of Kroog", "name_exact": True, "sets": ["DOM"], "numbers": ["234"],
+                  "foil": False, "nonfoil": True, "pixel_dot": True, "language": "en"},
+            proposals=[
+                _proposal(self.printings[("dom", "234")], how="name and number"),
+                _proposal(self.printings[("pdom", "234s")], how="name and number", finish="foil"),
+            ],
+            nonfoil_panel=("Traxos, Scourge of Kroog", "dom", "234", "en"),
+            stamp_check="Check the artwork for a prerelease date stamp.",
+            stamp_source=("dom", "234"),
+        )
+        vlm_traxos = _vlm(
+            name="Traxos, Scourge of Kroog", set_code="DOM", collector_number="234",
+            finish_mark="dot", legibility="partial", prerelease_date_stamp=False,
+        )
+        with (
+            _patch_catalogue(self.printings, self.by_name),
+            mock.patch("decklab.lib.scan_set_model.catalogue", return_value={}),
+            mock.patch("decklab.lib.scan_vlm.read_card", return_value=vlm_traxos),
+        ):
+            out_twin = scan_vlm_resolve.escalate(b"p1", b"p2", ans_twin)
+        self.assertTrue(out_twin["read"]["finish_confirmed"])
+        self.assertTrue(out_twin["read"]["nonfoil"])
+        self.assertNotIn("stamp_check", out_twin)
+        self.assertEqual([(p["set"], p["collector_number"]) for p in out_twin["proposals"]], [("dom", "234")])
+
+    def test_policy_b_blocks_uncorroborated_mismatched_or_conflicted_partial_nonfoil(self):
+        vlm_partial_dot = _vlm(
+            name="Adaptive Automaton", set_code="M12", collector_number="201",
+            finish_mark="dot", legibility="partial", prerelease_date_stamp=False,
+        )
+        vlm_partial_star = _vlm(
+            name="Adaptive Automaton", set_code="M12", collector_number="201",
+            finish_mark="star", foil_visual="foil", legibility="partial", prerelease_date_stamp=False,
+        )
+        blocked_cases = (
+            # Uncorroborated partial dot (foil hallucination guard: 5858#04 / a439#03)
+            ("uncorroborated", vlm_partial_dot, _answer(
+                read={"name": "Adaptive Automaton", "name_exact": True, "sets": ["M12"], "numbers": ["201"],
+                      "foil": False, "language": "en"},
+                proposals=[_proposal(self.printings[("m12", "201")], how="name and number")],
+            )),
+            # pixel_dot on wrong printing
+            ("wrong_printing", vlm_partial_dot, _answer(
+                read={"name": "Adaptive Automaton", "name_exact": True, "sets": ["FDN"], "numbers": ["723"],
+                      "foil": False, "nonfoil": True, "pixel_dot": True, "language": "en"},
+                proposals=[_proposal(self.printings[("m12", "201")], how="name")],
+                nonfoil_panel=("Adaptive Automaton", "fdn", "723", "en"),
+            )),
+            # collector_conflict without matching nonfoil_panel
+            ("collector_conflict", vlm_partial_dot, _answer(
+                read={"name": "Adaptive Automaton", "name_exact": True, "sets": ["M12"], "numbers": ["201"],
+                      "foil": False, "nonfoil": True, "pixel_dot": True, "language": "en"},
+                proposals=[_proposal(self.printings[("m12", "201")], how="name and number")],
+                collector_conflict=True,
+            )),
+            # frame_conflict without matching nonfoil_panel
+            ("frame_conflict", vlm_partial_dot, _answer(
+                read={"name": "Adaptive Automaton", "name_exact": True, "sets": ["M12"], "numbers": ["201"],
+                      "foil": False, "nonfoil": True, "pixel_dot": True, "language": "en"},
+                proposals=[_proposal(self.printings[("m12", "201")], how="name and number")],
+                frame_conflict=True,
+            )),
+            # OCR foil or foil_conflict blocks partial dot
+            ("ocr_foil", vlm_partial_dot, _answer(
+                read={"name": "Adaptive Automaton", "name_exact": True, "sets": ["M12"], "numbers": ["201"],
+                      "foil": True, "pixel_dot": True, "language": "en"},
+                proposals=[_proposal(self.printings[("m12", "201")], how="name and number")],
+                nonfoil_panel=("Adaptive Automaton", "m12", "201", "en"),
+            )),
+            # Partial star never confirms foil even if OCR saw foil
+            ("partial_star", vlm_partial_star, _answer(
+                read={"name": "Adaptive Automaton", "name_exact": True, "sets": ["M12"], "numbers": ["201"],
+                      "foil": True, "language": "en"},
+                proposals=[_proposal(self.printings[("m12", "201")], how="name and number", finish="foil")],
+            )),
+        )
+        with (
+            _patch_catalogue(self.printings, self.by_name),
+            mock.patch("decklab.lib.scan_set_model.catalogue", return_value={}),
+        ):
+            for label, vlm_out, ans in blocked_cases:
+                with self.subTest(case=label), mock.patch("decklab.lib.scan_vlm.read_card", return_value=vlm_out):
+                    out = scan_vlm_resolve.escalate(b"p1", b"p2", ans)
+                    self.assertFalse(out["read"].get("finish_confirmed"), label)
+
+    def test_burst_corners_reused_without_calling_corners_fn_and_stripped(self):
+        c1 = [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]
+        c2 = [[0.12, 0.12], [0.88, 0.12], [0.88, 0.88], [0.12, 0.88]]
+        c_fallback = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]
+        base = _answer(
+            read={"name": "Adaptive Automaton", "name_exact": True, "sets": ["M12"], "numbers": ["201"],
+                  "foil": False, "language": "en"},
+            proposals=[_proposal(self.printings[("m12", "201")], how="name and number")],
+            _burst_corners=(c1, c2),
+        )
+        corners_calls = []
+        with (
+            _patch_catalogue(self.printings, self.by_name),
+            mock.patch("decklab.lib.scan_set_model.catalogue", return_value={}),
+            mock.patch("decklab.lib.scan_vlm.read_card", return_value=_vlm()) as read_mock,
+        ):
+            resolved = scan_vlm_resolve.escalate(
+                (b"pri", "jpg"), (b"alt", "jpg"), base,
+                corners_fn=lambda b: corners_calls.append(b) or c_fallback,
+            )
+        self.assertEqual(corners_calls, [])
+        self.assertEqual(read_mock.call_args.args, (b"pri", c1, b"alt", c2))
+        self.assertNotIn("_burst_corners", resolved)
+
+        # Partial _burst_corners=(c1, None) only calls corners_fn for the missing alternate slot.
+        partial_base = dict(base, _burst_corners=(c1, None))
+        with (
+            _patch_catalogue(self.printings, self.by_name),
+            mock.patch("decklab.lib.scan_set_model.catalogue", return_value={}),
+            mock.patch("decklab.lib.scan_vlm.read_card", return_value=_vlm()) as read_mock,
+        ):
+            scan_vlm_resolve.escalate(
+                (b"pri", "jpg"), (b"alt", "jpg"), partial_base,
+                corners_fn=lambda b: corners_calls.append(b) or c_fallback,
+            )
+        self.assertEqual(corners_calls, [b"alt"])
+        self.assertEqual(read_mock.call_args.args, (b"pri", c1, b"alt", c_fallback))
+
+    @unittest.skipUnless(scan_vlm.scan_printing_match.available(), "optional scanner image libraries")
+    def test_defocused_burst_short_circuits_vlm_and_traces_skip(self):
+        from io import BytesIO
+
+        from PIL import Image, ImageDraw
+
+        from decklab.lib import scan_trace
+
+        def make_card(*, crisp_title=False, shade=100):
+            buf = BytesIO()
+            with Image.new("RGB", (480, 672), (shade, shade, shade)) as img:
+                if crisp_title:
+                    draw = ImageDraw.Draw(img)
+                    for x in range(30, 440, 4):
+                        for y in range(28, 76, 4):
+                            c = (245, 245, 245) if ((x + y) // 4) % 2 == 0 else (10, 10, 10)
+                            draw.rectangle((x, y, x + 2, y + 2), fill=c)
+                img.save(buf, format="PNG")
+            return buf.getvalue()
+
+        corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+        blur_a = make_card(crisp_title=False, shade=95)
+        blur_b = make_card(crisp_title=False, shade=105)
+        crisp = make_card(crisp_title=True, shade=100)
+        empty_ocr = _answer(
+            read={"name": None, "name_exact": False, "sets": [], "numbers": [], "foil": False, "language": ""},
+            proposals=[_proposal(self.printings[("c14", "270")], how="name")],
+            visual={"confidence": "review", "names": ["Steel Hellkite"], "corners": corners},
+            _burst_corners=(corners, corners),
+        )
+        with (
+            _patch_catalogue(self.printings, self.by_name),
+            mock.patch("decklab.lib.scan_set_model.catalogue", return_value={}),
+            mock.patch("decklab.lib.scan_vlm.read_card", return_value=_vlm()) as read_mock,
+            scan_trace.capture() as trace,
+        ):
+            skipped = scan_vlm_resolve.escalate(blur_a, blur_b, empty_ocr)
+        read_mock.assert_not_called()
+        self.assertIs(skipped, empty_ocr)
+        vlm_events = [e for e in trace if e.get("stage") == "vlm"]
+        self.assertEqual(len(vlm_events), 1)
+        self.assertEqual(vlm_events[0]["skipped"], "defocused")
+        self.assertLess(vlm_events[0]["max_title_lap"], 60.0)
+        self.assertLess(vlm_events[0]["max_footer_lap"], 70.0)
+
+        # Single-frame defocused capture (alt_bytes=None) also short-circuits VLM cleanly.
+        single_empty = dict(empty_ocr, _burst_corners=(corners, None))
+        with (
+            _patch_catalogue(self.printings, self.by_name),
+            mock.patch("decklab.lib.scan_set_model.catalogue", return_value={}),
+            mock.patch("decklab.lib.scan_vlm.read_card", return_value=_vlm()) as read_mock,
+            scan_trace.capture() as single_trace,
+        ):
+            skipped_single = scan_vlm_resolve.escalate(blur_a, None, single_empty)
+        read_mock.assert_not_called()
+        self.assertIs(skipped_single, single_empty)
+        self.assertEqual([e["skipped"] for e in single_trace if e.get("stage") == "vlm"], ["defocused"])
+
+        # Alternate frame present WITHOUT corners, crisp title, or valid OCR token must NOT short-circuit VLM.
+        missing_alt_corners = dict(empty_ocr, _burst_corners=(corners, None))
+        with_ocr = dict(empty_ocr, read={**empty_ocr["read"], "sets": ["C14"]})
+        with (
+            _patch_catalogue(self.printings, self.by_name),
+            mock.patch("decklab.lib.scan_set_model.catalogue", return_value={}),
+            mock.patch("decklab.lib.scan_vlm.read_card", return_value=None) as read_mock,
+        ):
+            scan_vlm_resolve.escalate(blur_a, blur_b, missing_alt_corners, corners_fn=lambda _: None)
+            scan_vlm_resolve.escalate(crisp, blur_b, empty_ocr)
+            scan_vlm_resolve.escalate(blur_a, blur_b, with_ocr)
+        self.assertEqual(read_mock.call_count, 3)
+
 
 if __name__ == "__main__":
     unittest.main()

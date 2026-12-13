@@ -338,7 +338,7 @@ def _high_similarity_title(read):
                for face in scan.cards.fold(read["name"]).split(" // "))
 
 
-def read_card(path, ocr, cut_lines, review_choices=None):
+def read_card(path, ocr, cut_lines, review_choices=None, *, defer_whole=False, prefocused=None):
     """(bounded OCR lines, proposals), reading the original if the strips aren't conclusive."""
     focused_names = set()
     fractions = {}
@@ -471,44 +471,59 @@ def read_card(path, ocr, cut_lines, review_choices=None):
         return result
 
     native_engines = scan.platform_engines() if ocr is scan.ocr else ()
-    if native_engines == ("tesseract",):
-        # Native block recognition can read three separate pages in one process.
-        # Other engines (including an injected reader) use a single composite.
-        try:
-            focused_lines = scan_tesseract_card.focused_lines(path, card_bounds)
-        except scan.OcrUnavailable:
-            focused_lines = None
-        scan_trace.event("ocr-engine", engine="tesseract-blocks",
-                         outcome="unavailable" if focused_lines is None else "read" if focused_lines else "empty")
+    if prefocused is not None:
+        if prefocused[0] is None:
+            return with_title(interpret(ocr(path), "whole"))
+        focused = prefocused
+        for total, rows in scan.fraction_rows(focused[0]).items():
+            fractions.setdefault(total, set()).update(row[row.index("/"):] for row in rows)
+        if focused[1]["read"].get("name_exact"):
+            focused_names.add(focused[1]["read"]["name"])
     else:
-        strips = path.with_name("title-footer.png")
-        focused_lines = ocr(strips) if _write_strips(path, strips) else None
-    if focused_lines is None:
-        return with_title(interpret(ocr(path), "whole"))
-    focused = restore_fraction(interpret(_clean_focused_lines(focused_lines), "focused"))
-    if _quality(focused[1])[0] or (native_engines == ("tesseract",) and focused[1]["read"]["name_exact"]):
-        return with_title(focused)
-    # On Linux, try the fast rectified title crop before expensive whole-card Tesseract
-    # when focused OCR already read a high-similarity title or a literal collector number.
-    if (native_engines == ("tesseract",)
-            and (_high_similarity_title(focused[1]["read"]) or focused[1]["read"]["numbers"])
-            and not scan_scene_text.is_flat_label(path)):
-        title = get_rectified()
-        candidate = scan.propose(title) if title else None
-        located = candidate["read"] if candidate else None
-        if located and located["name_exact"]:
-            f_read = focused[1]["read"]
-            different_footer = any(p["how"] in ("number", "name and number", "art and number")
-                                   and p["canonical_name"] != located["name"] for p in focused[1]["proposals"])
-            different_direct = (f_read.get("name_direct") and f_read["name"] != located["name"]
-                                and len(f_read["name"]) > 2)
-            if different_footer or different_direct:
-                return cut_lines([*title, *focused[0]]), _title_disagreement(focused[1], candidate)
-            reread = interpret([*title, *focused[0]], "rectified-title")
-            if reread[1]["read"]["name_exact"]:
-                marks = scan.merged_finish_marks(f_read, reread[1]["read"])
-                titled = scan.merge_language(reread[1], f_read, reread[1]["read"])
-                return reread[0], scan.apply_finish_marks(titled, marks)
+        if native_engines == ("tesseract",):
+            # Native block recognition can read three separate pages in one process.
+            # Other engines (including an injected reader) use a single composite.
+            try:
+                focused_lines = scan_tesseract_card.focused_lines(path, card_bounds)
+            except scan.OcrUnavailable:
+                focused_lines = None
+            scan_trace.event("ocr-engine", engine="tesseract-blocks",
+                             outcome="unavailable" if focused_lines is None else "read" if focused_lines else "empty")
+        else:
+            strips = path.with_name("title-footer.png")
+            focused_lines = ocr(strips) if _write_strips(path, strips) else None
+        if focused_lines is None:
+            if defer_whole and native_engines == ("tesseract",):
+                return [], dict(scan.propose([]), _whole_deferred="none")
+            return with_title(interpret(ocr(path), "whole"))
+        focused = restore_fraction(interpret(_clean_focused_lines(focused_lines), "focused"))
+        if _quality(focused[1])[0] or (native_engines == ("tesseract",) and focused[1]["read"]["name_exact"]):
+            return with_title(focused)
+        # On Linux, try the fast rectified title crop before expensive whole-card Tesseract
+        # when focused OCR already read a high-similarity title or a literal collector number.
+        # When deferring whole OCR for visual-first localization, only run heuristic rectification
+        # if focused OCR already read a collector number (otherwise visual supplies exact corners).
+        early_trigger = (focused[1]["read"]["numbers"] if defer_whole
+                         else (_high_similarity_title(focused[1]["read"]) or focused[1]["read"]["numbers"]))
+        if native_engines == ("tesseract",) and early_trigger and not scan_scene_text.is_flat_label(path):
+            title = get_rectified()
+            candidate = scan.propose(title) if title else None
+            located = candidate["read"] if candidate else None
+            if located and located["name_exact"]:
+                f_read = focused[1]["read"]
+                different_footer = any(p["how"] in ("number", "name and number", "art and number")
+                                       and p["canonical_name"] != located["name"] for p in focused[1]["proposals"])
+                different_direct = (f_read.get("name_direct") and f_read["name"] != located["name"]
+                                    and len(f_read["name"]) > 2)
+                if different_footer or different_direct:
+                    return cut_lines([*title, *focused[0]]), _title_disagreement(focused[1], candidate)
+                reread = interpret([*title, *focused[0]], "rectified-title")
+                if reread[1]["read"]["name_exact"]:
+                    marks = scan.merged_finish_marks(f_read, reread[1]["read"])
+                    titled = scan.merge_language(reread[1], f_read, reread[1]["read"])
+                    return reread[0], scan.apply_finish_marks(titled, marks)
+        if defer_whole and native_engines == ("tesseract",):
+            return focused[0], dict(focused[1], _whole_deferred="focused")
     try:
         whole = interpret(ocr(path), "whole")
     except scan.OcrUnavailable:
