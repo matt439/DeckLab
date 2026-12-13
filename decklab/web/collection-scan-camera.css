@@ -616,13 +616,48 @@
   .col-scan-camera-tray .col-scan-tray-button { padding: 2px var(--s-2); gap: 1px; }
 }
 
+@media (max-width: 47.99rem) and (min-height: 30.01rem) {
+  .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray:has(.col-scan-empty-guide:not([hidden])):has(.col-scan-stack-finish-chip:not([hidden])) {
+    grid-template-areas:
+      "queued queued queued"
+      "latest latest undo"
+      "earlier earlier earlier"
+      "fix fix fix"
+      "copies copies copies"
+      "retry retry retry"
+      "room room room"
+      "removed removed removed"
+      "finish empty empty"
+      "mode shutter review";
+  }
+  .col-scan-camera-tray:has(.col-scan-empty-guide:not([hidden])) .col-scan-stack-finish-chip {
+    margin-block-end: var(--s-1); white-space: normal;
+  }
+  .col-scan-camera-tray:has(.col-scan-stack-finish-chip:not([hidden])) .col-scan-empty-guide {
+    justify-self: end; margin-block-end: var(--s-1); padding-inline: var(--s-2);
+  }
+}
+
 @media (max-height: 45rem) {
-  .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray:has(.col-scan-empty-guide:not([hidden])) {
+  .card-scan-sheet:has(.col-scan-workspace:not([hidden]) .col-scan-main-camera .col-scan-stop:not([hidden])) {
+    --camera-pad: max(var(--s-2), env(safe-area-inset-bottom));
+  }
+  .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-controls {
+    gap: var(--s-1);
+    padding-block: max(var(--s-1), env(safe-area-inset-top)) 2px;
+  }
+  .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray {
     padding-block-start: var(--s-1);
   }
+  .col-scan-camera-tray .col-scan-stack-finish-chip { margin-block-end: var(--s-1); }
   .col-scan-camera-tray .col-scan-latest-row:not([hidden]):has(> :not([hidden])) {
     padding-block-end: var(--s-1); margin-block-end: var(--s-1);
   }
+  .col-scan-latest-copy {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2);
+  }
+  .col-scan-latest-copy .col-scan-latest-name { flex: 1 0 100%; order: -1; font-size: var(--fs-btn); }
+  .col-scan-latest-copy small { font-size: var(--fs-xs); }
   .col-scan-camera-tray .col-scan-latest-toggle:not([hidden]) {
     padding-block: 2px var(--s-1); margin-bottom: 2px;
   }
@@ -636,11 +671,18 @@
 }
 @media (max-height: 40rem) {
   .card-scan-sheet:has(.col-scan-workspace:not([hidden]) .col-scan-main-camera .col-scan-stop:not([hidden])) {
-    --camera-pad: max(var(--s-2), env(safe-area-inset-bottom));
+    --camera-pad: max(var(--s-1), env(safe-area-inset-bottom));
   }
   .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-controls {
     padding-block: max(var(--s-1), env(safe-area-inset-top)) 2px;
   }
+  .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-view > .col-scan-live-status {
+    font-size: var(--fs-xs);
+  }
+  .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray {
+    padding-block-start: var(--s-1);
+  }
+  .col-scan-camera-tray .col-scan-stack-finish-chip { margin-block-end: var(--s-1); }
   .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray:has(.col-scan-empty-guide:not([hidden])) {
     padding-block-start: 0;
   }
@@ -649,6 +691,11 @@
   }
   .col-scan-camera-tray .col-scan-latest-row > .col-scan-latest-toggle:not([hidden]) {
     padding-block: 2px;
+  }
+}
+@media (max-width: 359px) and (max-height: 40rem) {
+  .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-top-center:has(.scan-target-button) .col-scan-hud-count {
+    display: none;
   }
 }
 @media (min-width: 36rem) and (max-height: 30rem) {

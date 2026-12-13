@@ -30,7 +30,9 @@ async function checkScannerModes(review) {
     await page.getByRole('button', {name, exact:true, pressed:true}).waitFor();
   }
   const reviewCount = (count, bucket) => page.getByRole('button', {
-    name:new RegExp('^Review ' + count + ' scanned cards?\\. ' + count + ' ' + bucket + '\\b'),
+    name: bucket === 'counted'
+      ? new RegExp('^Review ' + count + ' scanned cards?\\. ' + count + ' of 3 expected · 2 by hand\\b')
+      : new RegExp('^Review ' + count + ' scanned cards?\\. ' + count + ' ' + bucket + '\\b'),
   });
   async function checkBottomControl(control, width, height) {
     const bounds = await control.boundingBox();
@@ -49,6 +51,10 @@ async function checkScannerModes(review) {
     await holdNextScanResponse(page);
     await page.getByRole('link', {name:'Scan', exact:true}).first().click();
     await checkMode('Add');
+    await page.locator('.scan-target-badge:visible').filter({hasText:'Add to collection'}).waitFor();
+    const stopPill = page.locator('.col-scan-stop:visible');
+    await stopPill.waitFor();
+    assert.equal(await stopPill.evaluate(node => getComputedStyle(node, '::after').content), '"Stop"');
     await page.waitForFunction(() => Boolean(window.firstBurstAnswer));
     await page.evaluate(() => {
       const feed = [...document.querySelectorAll('video')].find(video => video.srcObject);
@@ -68,7 +74,10 @@ async function checkScannerModes(review) {
     await selectStorage();
     await page.evaluate(() => window.releaseScannerResponse());
     await checkMode('Audit');
-    await reviewCount(0, 'counted').waitFor();
+    const storageTray = reviewCount(0, 'counted');
+    await storageTray.waitFor();
+    assert.equal(await storageTray.locator('.col-scan-tray-count').innerText(), 'Review 0/3');
+    await page.locator('.col-scan-hud-count:visible').filter({hasText:'0 / 3 expected'}).waitFor();
     review.select('matt', 'scan-mystic-star');
     const uncertainRead = page.waitForResponse(reply =>
       reply.request().method() === 'POST' && new URL(reply.url()).pathname === '/api/collection/scan');
@@ -84,6 +93,8 @@ async function checkScannerModes(review) {
     assert.equal(await page.locator('.col-scan-card-review .col-scan-source-photo:visible').count(), 0);
     await finish.getByRole('button', {name:'Non-foil', exact:true}).click();
     await reviewCount(1, 'counted').waitFor();
+    assert.equal(await page.locator('.col-scan-tray-button:visible .col-scan-tray-count').innerText(), 'Review 1/3');
+    await page.locator('.col-scan-hud-count:visible').filter({hasText:'1 / 3 expected'}).waitFor();
     const active = page.locator('.col-scan-latest-name:visible');
     assert.match(await active.innerText(), /Elvish Mystic/);
     assert.match(await page.locator('.col-scan-latest-toggle:visible').innerText(), /SFT 2.*Non-foil/i,
@@ -95,6 +106,8 @@ async function checkScannerModes(review) {
     await button('Add').click();
     await checkMode('Add');
     await reviewCount(1, 'pending').waitFor();
+    await page.locator('.scan-target-badge:visible').filter({hasText:'Add to collection'}).waitFor();
+    await page.locator('.col-scan-hud-count:visible').filter({hasText:'1 to add'}).waitFor();
     assert.match(await active.innerText(), /Llanowar Elves/, 'The late result retained its original Add batch');
     for (const [width, height] of [[320,568], [393,852]]) {
       await page.setViewportSize({width, height});
@@ -160,7 +173,9 @@ async function checkScannerModes(review) {
         await page.getByRole('button', {name:'Check later and continue scanning'}).click();
       }
       const count = total - 1;
-      await page.getByRole('button', {name:new RegExp('^Review ' + total + ' scanned cards. ' + count + ' counted · 1 to check')}).waitFor();
+      await page.getByRole('button', {
+        name:new RegExp('^Review ' + total + ' scanned cards\\. ' + count + ' of 3 expected · 2 by hand · 1 to check'),
+      }).waitFor();
       if (total < 4) {
         await page.evaluate(() => { window.auditFixtureCard = false; });
         await waitFrames();
@@ -179,8 +194,11 @@ async function checkScannerModes(review) {
     assert(corroborated.nonfoil && corroborated.finish_confirmed, 'A clear, repeated mark supports automatic finish');
     await button('Undo #5').focus();
     await page.evaluate(() => window.releaseScannerResponse());
-    const previousAudit = page.getByRole('button', {name:/^Review 5 scanned cards\. 4 counted · 1 to check/});
+    const previousAudit = page.getByRole('button', {
+      name:/^Review 5 scanned cards\. 4 of 3 expected \(1 over\) · 2 by hand · 1 to check/,
+    });
     await previousAudit.waitFor();
+    await page.locator('.col-scan-hud-count[data-over="true"]:visible').filter({hasText:'4 / 3 (+1)'}).waitFor();
     assert.equal(await page.getByRole('region', {name:'Check captured card'}).count(), 0);
     const latest = page.locator('.col-scan-latest-toggle:visible');
     const undo = button('Undo #5 · Elvish Mystic');
@@ -244,6 +262,7 @@ async function checkScannerModes(review) {
     await page.keyboard.press('Escape');
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('heading', {name:'Discard all scan batches?'}).waitFor();
+    await checkCompactConfirm(dialog);
     assert.match(await dialog.innerText(), /Add new cards/);
     assert.match(await dialog.innerText(), /Household box/);
     await button('Keep scanning').click();
@@ -330,4 +349,117 @@ async function checkScannerModes(review) {
   }
 }
 
-module.exports = {checkScannerModes};
+async function checkCompactConfirm(confirm) {
+  const fit = await confirm.evaluate(node => {
+    const d = node.getBoundingClientRect(), inner = node.querySelector('.sheet-inner').getBoundingClientRect();
+    return {hasConfirm: node.classList.contains('sheet-confirm'), dh: Math.round(d.height),
+      ih: Math.round(inner.height), vh: innerHeight};
+  });
+  assert(fit.hasConfirm && fit.dh <= fit.ih + 4 && fit.dh < fit.vh * .68,
+    'Confirm dialog must fit its content without blank void: ' + JSON.stringify(fit));
+}
+
+async function checkStorageDeclineFlows(review, context, page, width, section, before) {
+  const dialog = () => page.locator('dialog[open]').last();
+  const btn = (root, name) => root.getByRole('button', {name, exact: true});
+  if (width === 393) {
+    await btn(dialog(), 'Decline audit').click();
+    await dialog().getByRole('heading', {name: 'Decline this audit?', exact: true}).waitFor();
+    await checkCompactConfirm(dialog());
+    await btn(dialog(), 'Return to review').click();
+    await btn(dialog(), 'Accept & apply audit').waitFor();
+    await btn(dialog(), 'Decline audit').click();
+    await btn(dialog(), 'Decline and discard').click();
+    await page.locator('dialog[open]').waitFor({state: 'hidden'});
+  } else if (width === 320) {
+    const [saved] = await Promise.all([
+      page.waitForResponse(r => new URL(r.url()).pathname === '/api/collection/storage-map'
+        && r.request().method() === 'POST' && !r.request().postDataJSON()?.preview),
+      btn(dialog(), 'Save for later').click(),
+    ]);
+    assert(saved.ok(), 'Save for later failed: ' + saved.status());
+    await dialog().locator('.col-map-history .audit-difference').first().waitFor();
+    const declineSaved = btn(dialog(), 'Decline saved audit');
+    await declineSaved.waitFor();
+    const chrome = await declineSaved.evaluate(node => {
+      const s = getComputedStyle(node);
+      return {border: s.borderTopStyle, borderColor: s.borderTopColor, bg: s.backgroundColor};
+    });
+    assert(chrome.border !== 'none' && chrome.borderColor !== 'rgba(0, 0, 0, 0)' && chrome.bg !== 'rgba(0, 0, 0, 0)',
+      'Decline saved audit needs visible button chrome: ' + JSON.stringify(chrome));
+    await declineSaved.click();
+    await dialog().getByRole('heading', {name: 'Decline this saved audit?', exact: true}).waitFor();
+    await checkCompactConfirm(dialog());
+    const [dismissed] = await Promise.all([
+      page.waitForResponse(r => new URL(r.url()).pathname === '/api/collection/storage-map'
+        && r.request().method() === 'POST' && r.request().postDataJSON()?.dismiss === true),
+      btn(dialog(), 'Decline and discard').click(),
+    ]);
+    assert(dismissed.ok(), 'Decline saved audit failed: ' + dismissed.status());
+    await dialog().getByText('Saved audit declined and removed.', {exact: true}).waitFor();
+  }
+  const latest = await review.readFixture(context, '/api/collection/storage-map?space=home&section=' + encodeURIComponent(section));
+  assert.equal(latest.section.audit, null, 'Declined audit must leave no saved audit');
+  assert.deepEqual((await review.readFixture(context, '/api/collection/rows?space=home')).rows, before.rows,
+    'Declining must not change inventory');
+}
+
+function scanRequestBody(request) {
+  const type = request.headers()['content-type'] || '';
+  if (!type.startsWith('multipart/form-data')) return request.postDataJSON();
+  const boundary = /boundary=([^\s;]+)/i.exec(type)?.[1]?.replace(/^"|"$/g, '');
+  const raw = request.postDataBuffer(), sep = Buffer.from('--' + boundary), crlf = Buffer.from('\r\n\r\n');
+  let body = {}, pos = raw.indexOf(sep);
+  while (pos >= 0) {
+    const start = pos + sep.length;
+    if (raw[start] === 45 && raw[start + 1] === 45) break;
+    const next = raw.indexOf(sep, start);
+    if (next < 0) break;
+    const headEnd = raw.indexOf(crlf, start);
+    if (headEnd > start && headEnd < next) {
+      const name = /\bname="([^"]+)"/.exec(raw.subarray(start, headEnd).toString('utf8'))?.[1];
+      const value = raw.subarray(headEnd + 4, next - 2);
+      if (name === 'meta') body = {...body, ...JSON.parse(value.toString('utf8'))};
+      else if (name) body[name] = value.toString('base64');
+    }
+    pos = next;
+  }
+  return body;
+}
+
+/** Measure the card guide inside the active camera, including any edges behind a floating control. */
+async function phoneCameraLayout(scan) {
+  return scan.evaluate(node => {
+    const rect = selector => node.querySelector(selector).getBoundingClientRect();
+    const coords = ({x, y, width, height}) => [x, y, width, height].map(Math.round);
+    const guide = rect('.col-scan-live-guide'), preview = rect('.col-scan-camera-preview');
+    const frame = node.querySelector('.col-scan-live-frame'), video = rect('.col-scan-live-frame video');
+    const x = Math.max(0, preview.left, video.left), y = Math.max(0, preview.top, video.top);
+    const right = Math.min(innerWidth, preview.right, video.right), bottom = Math.min(innerHeight, preview.bottom, video.bottom);
+    const unobscured = [guide.top + 3, guide.top + guide.height / 2, guide.bottom - 3].every(row =>
+      [guide.left + 3, guide.left + guide.width / 2, guide.right - 3].every(column =>
+        frame.contains(document.elementFromPoint(column, row))));
+    return {
+      viewport: [innerWidth, innerHeight], scrollTop: node.querySelector('.sheet-body').scrollTop,
+      clearVideo: coords({x, y, width: right - x, height: bottom - y}), guide: coords(guide), unobscured,
+      status: coords(rect('.col-scan-live-status')), review: coords(rect('.col-scan-tray-button')),
+      capture: coords(rect('.col-scan-shutter')),
+    };
+  });
+}
+
+function checkPhoneGuide(layout) {
+  const [width, height] = layout.viewport;
+  const [x, y, w, h] = layout.guide, [vx, vy, vw, vh] = layout.clearVideo;
+  const report = JSON.stringify(layout);
+  assert(x >= vx - 1 && y >= vy - 1 && x + w <= vx + vw + 1 && y + h <= vy + vh + 1,
+    'The guide should fit inside the displayed video: ' + report);
+  assert(layout.unobscured, 'The card name, art and collector number must stay clear of controls: ' + report);
+  const [sx, sy, sw, sh] = layout.status;
+  assert(sw > 80 && sh >= 16 && sx >= -1 && sy >= 0 && sx + sw <= width + 1 && sy + sh <= height + 1,
+    'Keep the physical instruction readable after the latest result arrives: ' + report);
+  const minimum = width === 320 ? 200 : height <= 700 ? 265 : 310;
+  assert(w >= minimum, 'The guide should leave room to align a physical card at this phone size: ' + report);
+}
+
+module.exports = {checkScannerModes, checkCompactConfirm, checkStorageDeclineFlows, scanRequestBody, phoneCameraLayout, checkPhoneGuide};

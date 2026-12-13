@@ -17,8 +17,9 @@
      before every card is ticked): --track and --ink-3, still focusable, its reason beside it, and its click
      moves focus to the first thing in the way (the page's job). Native disabled stays for busy and frozen.
    - .btn-quiet is the tertiary: secondary ink, no box. .btn-quiet.btn-inline lines up with the text above it.
-   - .btn-danger is a destructive tertiary (Remove…, Stop): red words, no box. The red fill
-     (.btn-danger.btn-primary) is only for the last step of a confirm sheet.
+   - .btn-danger is a destructive tertiary (Remove…, Stop): red words, no box. .btn-danger.btn-secondary adds a soft
+     edge when a destructive action stands alone, and the red fill (.btn-danger.btn-primary) is only for the last step
+     of a confirm sheet.
    - .btn-discard is "Discard changes": a tertiary in --ink-2, neither accent nor red. */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2);
@@ -42,6 +43,8 @@
 .btn-quiet.btn-inline:active:not(:disabled, [aria-disabled="true"]) { background: transparent; }
 .btn-danger { border-color: transparent; background: transparent; color: var(--weak-ink); }
 .btn-danger:not(.btn-primary):active:not(:disabled, [aria-disabled="true"]) { background: var(--weak-soft); }
+.btn-danger.btn-secondary { border-color: var(--crit); background: var(--weak-soft); color: var(--weak-ink); }
+.btn-danger.btn-secondary:active:not(:disabled, [aria-disabled="true"]) { background: var(--crit-soft); }
 .btn-danger.btn-primary { background: var(--crit); color: var(--on-crit); box-shadow: none; }
 .btn-danger.btn-primary:active:not(:disabled, [aria-disabled="true"]) { background: var(--crit); }
 .btn-discard { border-color: transparent; background: transparent; color: var(--ink-2); }
@@ -94,6 +97,7 @@ a[href] .link-label, a.link-label[href],
   .btn-primary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--accent); filter: brightness(1.08); }
   .btn-danger.btn-primary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--crit); }
   .btn-danger:not(.btn-primary):hover:not(:disabled, [aria-disabled="true"]) { background: var(--weak-soft); }
+  .btn-danger.btn-secondary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--crit-soft); border-color: var(--crit-ink); }
   .btn-quiet.btn-inline:hover:not(:disabled, [aria-disabled="true"]) { background: transparent; text-decoration: underline; }
 }
 /* A keyboard hint in a lab button ("New deck N"): only with a mouse at lab width, never on touch (3.3). Not
@@ -696,7 +700,7 @@ dialog.sheet::backdrop { background: var(--scrim); }
 dialog.sheet.sheet-confirm,
 dialog.sheet.card-scan-sheet.sheet-confirm {
   width: min(440px, calc(100vw - 2 * var(--s-4)));
-  height: auto;
+  height: fit-content;
   max-height: min(80vh, 520px);
   max-height: min(80dvh, 520px);
   margin: auto;
@@ -715,7 +719,8 @@ dialog.sheet.card-scan-sheet.sheet-confirm > .sheet-inner > .sheet-body {
   dialog.sheet.sheet-confirm,
   dialog.sheet.card-scan-sheet.sheet-confirm {
     width: 100%; max-width: 100%;
-    height: auto;
+    height: fit-content;
+    inset-block-start: auto;
     margin: auto 0 0;
     border-radius: var(--r-panel) var(--r-panel) 0 0;
     max-height: 75vh; max-height: 75dvh;

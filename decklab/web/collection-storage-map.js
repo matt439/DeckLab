@@ -235,9 +235,12 @@ function storageMapSheetActions(ctx, ...items) {
   } })));
 }
 
-function storageMapReport(ctx, message, kind = "warn") {
+function storageMapReport(ctx, message, kind = "warn", reveal = false) {
   clear(ctx.status);
-  if (message) ctx.status.append(el("p", { class: `box box-${kind}`, role: "status", text: message }));
+  if (!message) return;
+  const box = el("p", { class: `box box-${kind}`, role: "status", text: message });
+  ctx.status.append(box);
+  if (reveal) box.scrollIntoView?.({ block: "nearest" });
 }
 
 function storageMapDetailPath(ctx) {
@@ -282,7 +285,7 @@ async function loadStorageMapSection(ctx, resume = null) {
   } catch (error) {
     if (!storageMapSheetHere(ctx)) return;
     clear(ctx.content);
-    storageMapReport(ctx, error.message, "crit");
+    storageMapReport(ctx, error.message, "crit", true);
     storageMapSheetActions(ctx, { text: "Try again", value: "retry", onclick: () => loadStorageMapSection(ctx, resume) });
   }
 }
@@ -444,7 +447,7 @@ function storageMapAuditHistory(ctx, audit) {
   const date = audit.audited_at && Number.isFinite(when.valueOf())
     ? el("time", { datetime: audit.audited_at, text: COL_STORAGE_MAP_DATE.format(when) }) : "Date unavailable";
   const dismissButton = canDismiss ? el("div", { class: "actions col-map-saved-actions" },
-    el("button", { type: "button", class: "btn btn-discard", text: "Decline saved audit", onclick: event => {
+    el("button", { type: "button", class: "btn btn-sm btn-secondary btn-danger", text: "Decline saved audit", onclick: event => {
       const trigger = event.currentTarget, data = ctx.data;
       if (!storageMapCheckHere(ctx, trigger) || [...document.querySelectorAll("dialog[open]")].at(-1) !== ctx.sheet.dialog) return;
       confirmDeclineAudit({
@@ -487,7 +490,7 @@ async function dismissSavedStorageAudit(ctx) {
     if (!here()) return;
     ctx.busy = false;
     const uncertain = !error.status || error.status >= 500 || (error.status >= 200 && error.status < 300);
-    storageMapReport(ctx, error.message, error.status === 409 || uncertain ? "warn" : "crit");
+    storageMapReport(ctx, error.message, error.status === 409 || uncertain ? "warn" : "crit", true);
     if (error.status === 409 || uncertain) {
       storageMapSheetActions(ctx, { text: "Reload section", value: "reload", kind: "primary", onclick: () => loadStorageMapSection(ctx) });
     } else {
@@ -856,7 +859,9 @@ async function refreshStorageMapScan(ctx, capture, status, attempted = null) {
   } catch (error) {
     if (!here()) return;
     ctx.busy = capture.busy = false;
-    clear(status).append(el("p", {class:"box box-warn", role:"status", text:error.message}));
+    const err = el("p", {class:"box box-warn", role:"status", text:error.message});
+    clear(status).append(err);
+    err.scrollIntoView?.({ block: "nearest" });
     sheetActions(capture.sheet, [{text:"Reload section", value:"reload", kind:"primary",
       onclick: event => {
         if (event.currentTarget.isConnected && [...document.querySelectorAll("dialog[open]")].at(-1) === capture.sheet.dialog)
@@ -1030,11 +1035,16 @@ function storageMapResolution(ctx, review, controls) {
       if (!mounted() || seq !== sequence) return;
       receipt = null;
       if (initial) options = null;
-      clear(status).append(el("p", { class: "box box-warn", text: error.message }),
-        el("button", { type: "button", class: "btn", text: "Retry review", onclick: () => { if (actionable()) preview(initial); } }));
-      if (error.status === 409) status.append(el("button", { type: "button", class: "btn", text: "Refresh section", onclick: () => {
-        if (actionable()) reloadStorageMapChoices(ctx, review, controls);
-      } }));
+      const err = el("div", { class: "box box-warn", role: "alert", tabindex: "-1" },
+        el("p", { text: error.message }),
+        el("div", { class: "actions" },
+          el("button", { type: "button", class: "btn", text: "Retry review", onclick: () => { if (actionable()) preview(initial); } }),
+          error.status === 409 ? el("button", { type: "button", class: "btn", text: "Refresh section", onclick: () => {
+            if (actionable()) reloadStorageMapChoices(ctx, review, controls);
+          } }) : null));
+      clear(status).append(err);
+      err.scrollIntoView?.({ block: "nearest" });
+      if (!initial) err.focus?.({ preventScroll: true });
     } finally {
       if (mounted() && seq === sequence) { reading = false; updateAction(); }
     }
@@ -1055,7 +1065,11 @@ async function saveStorageMapAudit(ctx, review, { capture, status = ctx.status, 
   const here = () => storageMapSheetHere(ctx) && storageMapCanAudit(cv, data) && ctx.data === data && !controls.closed &&
     controls.dialog.getAttribute("open") !== null && status.isConnected;
   if (!here() || ctx.busy || review.locked || capture?.auditLocked) return;
-  const say = (message, kind = "warn") => clear(status).append(el("p", { class: `box box-${kind}`, role: "status", text: message }));
+  const say = (message, kind = "warn", reveal = false) => {
+    const box = el("p", { class: `box box-${kind}`, role: "status", text: message });
+    clear(status).append(box);
+    if (reveal) box.scrollIntoView?.({ block: "nearest" });
+  };
   ctx.busy = true;
   if (capture) capture.busy = true;
   say("Saving audit…", "info");
@@ -1099,7 +1113,7 @@ async function saveStorageMapAudit(ctx, review, { capture, status = ctx.status, 
       const resume = canRecompare ? { expect: data.expect, review, rows: data.rows, canEdit: false, recompare: true }
         : uncertain && !review.saved ? { expect: data.expect, review, canEdit } : null;
       say(uncertain ? "The audit save could not be confirmed. Reload this section to check." :
-        `${error.message} Reload this section to ${capture || canRecompare ? "review your retained count" : "check the current records"}.`);
+        `${error.message} Reload this section to ${capture || canRecompare ? "review your retained count" : "check the current records"}.`, "warn", true);
       const reload = { text: "Reload section", value: "reload", kind: "primary", onclick: () => {
         if (!here() || ctx.busy || [...document.querySelectorAll("dialog[open]")].at(-1) !== controls.dialog) return;
         ctx.auditOpen = true;
@@ -1114,7 +1128,7 @@ async function saveStorageMapAudit(ctx, review, { capture, status = ctx.status, 
         controls.foot.querySelector('[data-action="reload"]')?.focus();
       }
     } else {
-      say(error.message, "crit");
+      say(error.message, "crit", true);
       for (const button of controls.foot.querySelectorAll("button")) button.disabled = false;
     }
   }

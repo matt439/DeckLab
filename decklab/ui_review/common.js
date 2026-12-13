@@ -264,7 +264,7 @@ class Review {
         && ['/api/profiles/matt/wishlist', '/api/profiles/user1/wishlist'].includes(url.pathname);
       const sharing = this.suite === 'families' && same && method === 'PUT' && url.pathname === '/api/visibility';
       if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !audit && !evaluation && !buying && !precon && !firstUse && !scanner && !dice && !wishlist && !sharing)) {
-        const telemetry = same && method === 'POST' && ['/api/visit', '/api/errors/report'].includes(url.pathname);
+        const telemetry = same && method === 'POST' && ['/api/visit', '/api/errors/report', '/api/collection/scan-warm'].includes(url.pathname);
         this.report.network.blocked.push({ method, url: this.safeUrl(url.href),
           category: telemetry ? 'expected_fixture_telemetry' : 'unexpected_blocked_request' });
         // Suppress the beacon inside the browser boundary: no app route or database write.

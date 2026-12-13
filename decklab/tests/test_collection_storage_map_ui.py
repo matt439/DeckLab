@@ -682,7 +682,8 @@ class StorageMapUiTests(unittest.TestCase):
             };
             chooseSection('white').click(); await flush();
             const declineBtn = action('Decline saved audit');
-            assert(declineBtn && declineBtn.getAttribute('class').includes('btn-discard'));
+            const cls = declineBtn && declineBtn.getAttribute('class') || '';
+            assert(cls.includes('btn-sm') && cls.includes('btn-secondary') && cls.includes('btn-danger'), cls);
             declineBtn.click();
             const confirm = openDialog();
             assert(confirm.classList.contains('sheet-confirm'));
@@ -693,5 +694,48 @@ class StorageMapUiTests(unittest.TestCase):
             assert(openDialog().textContent.includes('Saved audit declined and removed.'));
             assert(!chooseSection('white').textContent.includes('Needs review'));
             colCloseSheets();
+          }
+        """)
+
+    def test_storage_map_errors_scroll_into_view_on_preview_save_and_dismiss(self):
+        self.run_js("""
+          const scrolled = [];
+          Node.prototype.scrollIntoView = function(opts) { scrolled.push([this.textContent, opts]); };
+          try {
+            const audit = {current: true, needs_review: true, expected: 5, observed: 3, missing: 2, extra: 0,
+              mismatch_rows: 1, differences: [{...rows[0], expected: 3, observed: 1}]};
+            render({sections: [{...white, audit}, red, black, empty, unknown]});
+            api = async () => detail({can_reconcile: true, section: {...white, audit}});
+            const options = {[rows[0].key]: {owned: 3, next_owned: 1, blocked: null}};
+            let mode = 'preview-409';
+            apiWrite = async (path, body) => {
+              if (body.preview && !Object.keys(body.decisions || {}).length) return {section_id:'white', expect:'proof', options};
+              if (mode === 'preview-409') throw new ApiError(409, 'Conflict on preview.');
+              if (mode === 'dismiss-409') throw new ApiError(409, 'Conflict on dismiss.');
+              if (body.preview) return {section_id:'white', expect:'proof', options, receipt:'r1'};
+              throw new ApiError(400, 'Save failed.');
+            };
+            chooseSection('white').click(); await flush();
+            const radio = openDialog().querySelector('.audit-difference').querySelectorAll('input')[1];
+            radio.checked = true; radio.fire('change');
+            action('Preview choices').click(); await flush();
+            assert(scrolled.some(([text, opts]) => text.includes('Conflict on preview.') && opts?.block === 'nearest'),
+              JSON.stringify(scrolled));
+            assert(action('Retry review') && action('Refresh section'));
+            assert.equal(document.activeElement.getAttribute('role'), 'alert');
+            scrolled.length = 0;
+            mode = 'save-400';
+            action('Retry review').click(); await flush();
+            action('Accept & apply audit').click(); await flush();
+            assert(scrolled.some(([text, opts]) => text.includes('Save failed.') && opts?.block === 'nearest'),
+              JSON.stringify(scrolled));
+            scrolled.length = 0;
+            mode = 'dismiss-409';
+            action('Decline saved audit').click();
+            button(openDialog(), 'Decline and discard').click(); await flush();
+            assert(scrolled.some(([text, opts]) => text.includes('Conflict on dismiss.') && opts?.block === 'nearest'),
+              JSON.stringify(scrolled));
+          } finally {
+            delete Node.prototype.scrollIntoView;
           }
         """)

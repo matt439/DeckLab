@@ -56,6 +56,8 @@ const {Review} = require('./decklab/ui_review/common.js');
   }
   assert.deepEqual(await request('POST',review.origin+'/api/visit'), [['fulfill',204]]);
   assert.equal(review.report.network.blocked[0].category,'expected_fixture_telemetry');
+  assert.deepEqual(await request('POST',review.origin+'/api/collection/scan-warm'), [['fulfill',204]]);
+  assert.equal(review.report.network.blocked[1].category,'expected_fixture_telemetry');
   assert.deepEqual(await request('POST',review.origin+'/api/collection'), [['abort','blockedbyclient']]);
   assert.deepEqual(await request('POST','https://example.com/api/visit'), [['abort','blockedbyclient']]);
   assert.deepEqual(await request('GET',review.origin+'/app.js'), [['continue']]);
