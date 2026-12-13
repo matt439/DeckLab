@@ -927,6 +927,10 @@ class PgStore:
         return pg_collection_audits.put(self, space, section_id, expected_revision, review, actor, message,
                                         reconcile=reconcile, resolve_saved=resolve_saved)
 
+    def collection_audit_delete(self, space, section_id, expected_revision, actor, message):
+        from . import pg_collection_audits
+        return pg_collection_audits.delete(self, space, section_id, expected_revision, actor, message)
+
     # ------------------------------------------------------------------ the simulations mode
 
     def simulation_mode(self):
