@@ -75,8 +75,6 @@ def needs_escalation(answer, *, footer=None):
         return True
     if any(read.get(k) for k in ("language_conflict", "foil_conflict")):
         return True
-    if read.get("name_exact") is not True or not read.get("name"):
-        return True
     proposals = answer.get("proposals") or []
     edition_props = [p for p in proposals if p.get("how") in scan_burst.EDITION_MATCHES]
     editions = {(p.get("set"), p.get("collector_number")) for p in edition_props}
@@ -85,8 +83,20 @@ def needs_escalation(answer, *, footer=None):
     key = next(iter(editions))
     if not (key[0] and key[1]):
         return True
-    if any(p.get("canonical_name") and p["canonical_name"] != read["name"] for p in edition_props):
-        return True
+    edition_names = {p.get("canonical_name") or p.get("name") for p in edition_props if p.get("canonical_name") or p.get("name")}
+    visual = answer.get("visual") or {}
+    strong_art_settled = (
+        all(p.get("how") == "art and number" for p in edition_props)
+        and len(edition_names) == 1
+        and visual.get("confidence") == "strong"
+        and visual.get("names") == [next(iter(edition_names))]
+        and read.get("name") in (None, next(iter(edition_names)))
+    )
+    if not strong_art_settled:
+        if read.get("name_exact") is not True or not read.get("name"):
+            return True
+        if any(p.get("canonical_name") and p["canonical_name"] != read["name"] for p in edition_props):
+            return True
     registry = scan_set_model.catalogue()
     if not _edition_matches_read(key, read, registry, answer):
         return True
@@ -96,6 +106,12 @@ def needs_escalation(answer, *, footer=None):
     if len(finishes) == 1:
         sole = finishes[0]
         if sole == "nonfoil" and read.get("foil"):
+            if (
+                read.get("foil_asterisk") is True
+                and not read.get("finish_mark_near_number")
+                and not read.get("finish_confirmed")
+            ):
+                return False
             return True
         return bool(sole in ("foil", "etched") and read.get("nonfoil"))
     if not scan_burst.confirmed_finish(answer):
@@ -150,24 +166,26 @@ def _has_valid_ocr(answer):
 
 
 def _defocus_metrics(pri_bytes, pri_corners, alt_bytes, alt_corners, answer):
-    """Return (max_title_lap, max_footer_lap) when all rectified frames are hopelessly defocused, else None."""
+    """Return ((max_title_lap, max_footer_lap)|None, (decoded_pri, decoded_alt)|None) while reusing decoded BGR."""
     if not (pri_bytes and pri_corners) or _has_valid_ocr(answer):
-        return None
-    frames = [(pri_bytes, pri_corners)]
+        return None, None
+    frames = [(0, pri_bytes, pri_corners)]
     if alt_bytes is not None:
         if not alt_corners:
-            return None
-        frames.append((alt_bytes, alt_corners))
+            return None, None
+        frames.append((1, alt_bytes, alt_corners))
     title_laps = []
     footer_laps = []
-    for photo, corners in frames:
+    decoded_pair = [None, None]
+    for slot, photo, corners in frames:
         decoded = scan_vlm._decode_bgr(photo)
         if decoded is None:
-            return None
+            return None, (tuple(decoded_pair) if any(decoded_pair) else None)
+        decoded_pair[slot] = decoded
         cv2, np, bgr = decoded
         matrix = scan_vlm._norm_transform(cv2, np, corners, (bgr.shape[1], bgr.shape[0]))
         if matrix is None:
-            return None
+            return None, tuple(decoded_pair)
         title = scan_vlm._warp_panel(cv2, np, bgr, matrix, _DEFOCUS_TITLE_BOX, _DEFOCUS_TITLE_SIZE)
         footer = scan_vlm._warp_panel(cv2, np, bgr, matrix, _DEFOCUS_FOOTER_BOX, _DEFOCUS_FOOTER_SIZE)
         title_laps.append(float(cv2.Laplacian(cv2.cvtColor(title, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var()))
@@ -175,8 +193,8 @@ def _defocus_metrics(pri_bytes, pri_corners, alt_bytes, alt_corners, answer):
     max_title = max(title_laps)
     max_footer = max(footer_laps)
     if max_title < _DEFOCUS_TITLE_LAP and max_footer < _DEFOCUS_FOOTER_LAP:
-        return round(max_title, 1), round(max_footer, 1)
-    return None
+        return (round(max_title, 1), round(max_footer, 1)), tuple(decoded_pair)
+    return None, tuple(decoded_pair)
 
 
 def _candidate_names(answer):
@@ -254,6 +272,37 @@ def _paper_map(resolved_name, fallback_printing=None):
     return paper
 
 
+def _observed_art_id(answer):
+    return (
+        answer.get("front_illustration_id")
+        or (answer.get("visual") or {}).get("front_illustration_id")
+        or (answer.get("collector_visual") or {}).get("front_illustration_id")
+    )
+
+
+def _lookup_unknown_set_variant(vlm_set, vlm_num, resolved_name, answer):
+    """Recover a single-char OCR set-code typo only when set is unknown, number is exact, hit is unique, and art agrees."""
+    if not (vlm_set and vlm_num) or scan.known_set_code(vlm_set):
+        return None
+    norm_num = _strip_zeros(vlm_num.lower())
+    hits = {}
+    for variant in scan._set_variants(vlm_set)[1:]:
+        cand = _lookup_printing(variant, vlm_num)
+        if cand is None or cards.resolve(cand["name"]) != resolved_name:
+            continue
+        cand_num = (cand.get("collector_number") or "").lower()
+        if cand_num not in (vlm_num.lower(), norm_num):
+            continue
+        hits[(cand["set"], cand["collector_number"])] = cand
+    if len(hits) != 1:
+        return None
+    printing = next(iter(hits.values()))
+    art = _observed_art_id(answer)
+    if art and scan_capture_printing._art_contradicts(printing, art):
+        return None
+    return printing
+
+
 def _name_only_answer(answer, resolved_name, vlm_lang, vlm_set, vlm_num):
     """Keep confirmed card name while holding unresolved or missing printings in review."""
     read = answer.get("read") or {}
@@ -263,6 +312,11 @@ def _name_only_answer(answer, resolved_name, vlm_lang, vlm_set, vlm_num):
         and (p.get("canonical_name") or p.get("name")) == resolved_name
         for p in editions
     )
+    unattested_vlm = not vlm_set or not scan.known_set_code(vlm_set)
+    if existing_valid and unattested_vlm and not answer.get("name_conflict"):
+        if read.get("name_exact") is True and read.get("name") == resolved_name:
+            return answer
+        return {**answer, "read": {**read, "name": resolved_name, "name_exact": True}}
     if not answer.get("frame_conflict") and not answer.get("name_conflict") and (not editions or existing_valid):
         if read.get("name_exact") is True and read.get("name") == resolved_name:
             return answer
@@ -289,7 +343,7 @@ def _name_only_answer(answer, resolved_name, vlm_lang, vlm_set, vlm_num):
     if not existing:
         paper = _paper_map(resolved_name)
         existing = [scan._proposal(p, resolved_name, "name", updated_read) for p in list(paper.values())[:scan.MAX_NAME_ONLY]]
-    if vlm_set and vlm_num:
+    if vlm_set and vlm_num and scan.known_set_code(vlm_set):
         message = f"Read {resolved_name}, but {vlm_set.upper()} {vlm_num} is not in the catalogue: choose the printing."
     else:
         message = f"Read {resolved_name}; its printing wasn't read, so choose the printing."
@@ -517,11 +571,16 @@ def escalate(primary, alternate, answer, *, corners_fn=None):
     if not needs_escalation(answer):
         return answer
     pri_bytes, pri_corners, alt_bytes, alt_corners = _corners_pair(primary, alternate, answer, corners_fn)
-    if (defocused := _defocus_metrics(pri_bytes, pri_corners, alt_bytes, alt_corners, answer)) is not None:
+    defocused, decoded = _defocus_metrics(pri_bytes, pri_corners, alt_bytes, alt_corners, answer)
+    if defocused is not None:
         max_title, max_footer = defocused
         scan_trace.event("vlm", skipped="defocused", max_title_lap=max_title, max_footer_lap=max_footer)
         return answer
-    vlm = scan_vlm.read_card(pri_bytes, pri_corners, alt_bytes, alt_corners)
+    vlm = (
+        scan_vlm.read_card(pri_bytes, pri_corners, alt_bytes, alt_corners, decoded=decoded)
+        if decoded is not None
+        else scan_vlm.read_card(pri_bytes, pri_corners, alt_bytes, alt_corners)
+    )
     if vlm is None or vlm.get("is_mtg_card") is not True:
         return answer
 
@@ -538,6 +597,8 @@ def escalate(primary, alternate, answer, *, corners_fn=None):
         return answer
 
     direct_printing = _lookup_printing(vlm_set, vlm_num)
+    if direct_printing is None:
+        direct_printing = _lookup_unknown_set_variant(vlm_set, vlm_num, resolved_name, answer)
     printing_corroborated = (
         direct_printing is not None and cards.resolve(direct_printing["name"]) == resolved_name
     )

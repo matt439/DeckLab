@@ -125,12 +125,14 @@ def _patch_catalogue(printings, by_name):
         stripped = " ".join("".join(ch for ch in low if ch.isalnum() or ch.isspace()).split())
         return fold_map.get(stripped)
 
+    known_sets = {s for s, _ in printings}
     return mock.patch.multiple(
         "decklab.lib.cards",
         printing=lambda s, n: printings.get((str(s).lower(), str(n))),
         named_printing_keys=lambda exact: list(by_name.get(exact, [])),
         card=lambda exact: {"name": exact, "paper": True} if exact in by_name else None,
         resolve=fake_resolve,
+        has_set=lambda code: str(code).lower() in known_sets,
     )
 
 
@@ -600,8 +602,8 @@ class ScanVlmResolveTests(unittest.TestCase):
             self.assertEqual((resolved["proposals"][0]["set"], resolved["proposals"][0]["collector_number"]), (expected_set.lower(), expected_num))
 
     def test_vlm_footer_misread_preserves_settled_art_and_number_with_inexact_ocr_name(self):
-        # Baseline art-and-number single-finish match (e.g. Steel Hellkite with name_exact=False) must not regress if VLM misreads set
-        baseline = _answer(
+        # Settled single-finish art-and-number + strong visual (C01) short-circuits VLM altogether.
+        settled = _answer(
             read={"name": None, "name_exact": False, "sets": ["C14"], "numbers": ["270"], "foil": False, "language": "en"},
             proposals=[_proposal(self.printings[("c14", "270")], how="art and number")],
             visual={"confidence": "strong", "names": ["Steel Hellkite"], "corners": [(0, 0), (1, 0), (1, 1), (0, 1)]},
@@ -610,13 +612,33 @@ class ScanVlmResolveTests(unittest.TestCase):
         with (
             _patch_catalogue(self.printings, self.by_name),
             mock.patch("decklab.lib.scan_set_model.catalogue", return_value={}),
-            mock.patch("decklab.lib.scan_vlm.read_card", return_value=vlm_bad_set),
+            mock.patch("decklab.lib.scan_vlm.read_card", return_value=vlm_bad_set) as read_mock,
         ):
-            out = scan_vlm_resolve.escalate(b"primary", None, baseline)
-        self.assertEqual(out["read"]["name"], "Steel Hellkite")
-        self.assertTrue(out["read"]["name_exact"])
+            self.assertFalse(scan_vlm_resolve.needs_escalation(settled))
+            out = scan_vlm_resolve.escalate(b"primary", None, settled)
+        read_mock.assert_not_called()
+        self.assertIs(out, settled)
         self.assertEqual(out["read"]["sets"], ["C14"])
         self.assertEqual(out["proposals"][0]["how"], "art and number")
+
+        # Unsettled multi-finish art-and-number with inexact OCR name still escalates and preserves edition on VLM misread.
+        unsettled = _answer(
+            read={"name": None, "name_exact": False, "sets": ["M12"], "numbers": ["201"], "foil": False, "language": "en"},
+            proposals=[_proposal(self.printings[("m12", "201")], how="art and number")],
+            visual={"confidence": "strong", "names": ["Adaptive Automaton"], "corners": [(0, 0), (1, 0), (1, 1), (0, 1)]},
+        )
+        vlm_bad_m12 = _vlm(name="Adaptive Automaton", set_code="RDN", collector_number="201")
+        with (
+            _patch_catalogue(self.printings, self.by_name),
+            mock.patch("decklab.lib.scan_set_model.catalogue", return_value={}),
+            mock.patch("decklab.lib.scan_vlm.read_card", return_value=vlm_bad_m12) as read_mock,
+        ):
+            out2 = scan_vlm_resolve.escalate(b"primary", None, unsettled)
+        read_mock.assert_called_once()
+        self.assertEqual(out2["read"]["name"], "Adaptive Automaton")
+        self.assertTrue(out2["read"]["name_exact"])
+        self.assertEqual(out2["read"]["sets"], ["M12"])
+        self.assertEqual(out2["proposals"][0]["how"], "art and number")
 
     def test_recognize_capture_api_disabled_footer_and_enabled_integration(self):
         unsettled = _answer(

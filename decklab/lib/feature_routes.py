@@ -557,7 +557,19 @@ def dispatch(handler, route, query):
         handler._allow("POST")
         handler._no_query(query)
         function, limit = posts[key] if isinstance(posts[key], tuple) else (posts[key], None)
-        answer = function(handler._write_body(limit))
+        content_type = (handler.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if key == ("collection", "scan") and content_type == "multipart/form-data":
+            handler.check_write(content_types=("application/json", "multipart/form-data"))
+            raw_body = handler._read_body(limit)
+            from decklab.lib.api import collection_scan
+            answer = collection_scan.scan_photo_multipart(
+                raw_body,
+                handler.headers.get("Content-Type") or "",
+                identity=handler.identity,
+                home_only=handler._home_only,
+            )
+        else:
+            answer = function(handler._write_body(limit))
         handler._send_json(_status(key, answer), answer)
         return True
     return False

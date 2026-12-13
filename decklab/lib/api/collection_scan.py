@@ -91,11 +91,32 @@ _DEFAULT_OCR = OCR
 _DEFAULT_SCAN_OCR = scan.ocr
 TOO_BIG = "That photo is more than 4 MiB. Take it again, or choose a smaller one (JPEG or PNG)."
 NOT_A_PHOTO = "That isn't a JPEG or PNG photo, or it's incomplete. Take it again."
+_MULTIPART_ALLOWED = frozenset({"meta", "photo", "alternate_photo"})
+_MULTIPART_MAX_PARTS = 4
+_MULTIPART_MAX_HEADERS = 2048
+_BOUNDARY_RE = re.compile(r"^[0-9A-Za-z'()+_,\-./:=?]{1,70}$")
 
 _scan_lock = threading.Lock()
 _warm_lock = threading.Lock()
 _warm_inflight = False
 _warm_last = None
+
+
+def _photo_bytes(data):
+    """(bytes, "jpg"|"png") from validated raw photo bytes: complete JPEG or PNG within size and dimension caps."""
+    if not isinstance(data, (bytes, bytearray)) or not data:
+        raise ApiError(400, NOT_A_PHOTO)
+    data = bytes(data)
+    if len(data) > MAX_PHOTO:
+        raise ApiError(413, TOO_BIG)
+    ext = accessory_fetch.sniff(data)
+    complete = accessory_upload._jpeg(data) if ext == "jpg" else accessory_upload._png(data) if ext == "png" else False
+    if not complete:
+        raise ApiError(400, NOT_A_PHOTO)
+    size = accessory_fetch.dimensions(data, ext)
+    if size is None or not all(16 <= side <= MAX_SIDE for side in size):
+        raise ApiError(400, f"That photo can't be read: photos of 16 to {MAX_SIDE:,} pixels a side can be.")
+    return data, ext
 
 
 def _photo(value):
@@ -108,16 +129,7 @@ def _photo(value):
         data = base64.b64decode(value, validate=True)
     except (ValueError, binascii.Error):
         raise ApiError(400, "The photo didn't arrive whole (it isn't valid base64). Take it again.") from None
-    if len(data) > MAX_PHOTO:
-        raise ApiError(413, TOO_BIG)
-    ext = accessory_fetch.sniff(data)
-    complete = accessory_upload._jpeg(data) if ext == "jpg" else accessory_upload._png(data) if ext == "png" else False
-    if not complete:
-        raise ApiError(400, NOT_A_PHOTO)
-    size = accessory_fetch.dimensions(data, ext)
-    if size is None or not all(16 <= side <= MAX_SIDE for side in size):
-        raise ApiError(400, f"That photo can't be read: photos of 16 to {MAX_SIDE:,} pixels a side can be.")
-    return data, ext
+    return _photo_bytes(data)
 
 
 def _read_photo(data, ext, reader):
@@ -280,8 +292,8 @@ def _check_art_title(photo, ext, lines, answer, visual):
         title = next((line for line in title_lines if line.strip()), None)
         if not title:
             return lines, answer
-        located = scan.propose([title])
-        if not located["read"]["name_exact"]:
+        located_name = scan_focus.exact_title([title])
+        if not located_name:
             # The printed name can start to the left of the usual OCR crop.
             # Only retry when the artwork and literal collector details agree.
             # The wider crop must independently read the complete title.
@@ -293,10 +305,10 @@ def _check_art_title(photo, ext, lines, answer, visual):
             title = longer_than(title, widen_left=True)
             if not title:
                 return lines, answer
-        elif located["read"]["name"] != name:
-            longer = longer_than(located["read"]["name"])
+        elif located_name != name:
+            longer = longer_than(located_name)
             if not longer:
-                return cut_lines([title, *lines]), _title_conflict(located, visual)
+                return cut_lines([title, *lines]), _title_conflict(scan.propose([title]), visual)
             title = longer
     # The title comes from the pictured card. Keep the original collector evidence
     # and disagreements accumulated from other crops of this same exposure.
@@ -623,24 +635,7 @@ def recognize_capture(primary, alternate=None, footer=None, *, denoise_collector
             "message": answer["message"], "unread": False}
 
 
-def scan_photo(body):
-    """Recognize one capture and optionally retain its original frames for diagnostics."""
-    data = _parse_body(body, MAX_BURST_BODY)
-    profile = _writer(data)
-    space = space_param(data.get("space"))
-    action = "cards.audit" if data.get("audit") is True else "collection.edit"
-    guard.require_space_write(profile, action, space)
-    _keys(data, ("profile", "photo"), ("space", "audit", "footer", "alternate_photo", "diagnostics", "recording"))
-    audit = _flag(data, "audit")
-    diagnostics = _flag(data, "diagnostics")
-    if "footer" in data and not audit:
-        raise ApiError(400, "A collector close-up needs an audit in progress")
-    if "footer" in data and "alternate_photo" in data:
-        raise ApiError(400, "A collector close-up takes one photo. Use an alternate only with a whole-card capture.")
-    recording = scan_diagnostics.capture_key(data["recording"], profile, space) if "recording" in data else None
-    footer = _footer_context(data["footer"]) if "footer" in data else None
-    primary = _photo(data["photo"])
-    alternate = _photo(data["alternate_photo"]) if "alternate_photo" in data else None
+def _execute_scan(profile, space, audit, diagnostics, recording, footer, primary, alternate):
     if not recording:
         _require_cards()
     if not _scan_lock.acquire(blocking=False):
@@ -667,10 +662,194 @@ def scan_photo(body):
     return result
 
 
+def scan_photo(body):
+    """Recognize one capture and optionally retain its original frames for diagnostics."""
+    data = _parse_body(body, MAX_BURST_BODY)
+    profile = _writer(data)
+    space = space_param(data.get("space"))
+    action = "cards.audit" if data.get("audit") is True else "collection.edit"
+    guard.require_space_write(profile, action, space)
+    _keys(data, ("profile", "photo"), ("space", "audit", "footer", "alternate_photo", "diagnostics", "recording"))
+    audit = _flag(data, "audit")
+    diagnostics = _flag(data, "diagnostics")
+    if "footer" in data and not audit:
+        raise ApiError(400, "A collector close-up needs an audit in progress")
+    if "footer" in data and "alternate_photo" in data:
+        raise ApiError(400, "A collector close-up takes one photo. Use an alternate only with a whole-card capture.")
+    recording = scan_diagnostics.capture_key(data["recording"], profile, space) if "recording" in data else None
+    footer = _footer_context(data["footer"]) if "footer" in data else None
+    primary = _photo(data["photo"])
+    alternate = _photo(data["alternate_photo"]) if "alternate_photo" in data else None
+    return _execute_scan(profile, space, audit, diagnostics, recording, footer, primary, alternate)
+
+
+def _split_params(text):
+    parts, buf, quoted = [], [], False
+    for ch in text:
+        if ch == '"':
+            quoted = not quoted
+            buf.append(ch)
+        elif ch == ";" and not quoted:
+            parts.append("".join(buf).strip())
+            buf = []
+        else:
+            buf.append(ch)
+    if quoted:
+        raise ApiError(400, "Malformed quoted header parameter")
+    parts.append("".join(buf).strip())
+    return parts
+
+
+def _extract_boundary(content_type):
+    if not isinstance(content_type, str) or not content_type.strip():
+        raise ApiError(415, "Send the body as application/json or multipart/form-data")
+    segments = _split_params(content_type)
+    if segments[0].lower() != "multipart/form-data":
+        raise ApiError(415, "Send the body as application/json or multipart/form-data")
+    boundary = None
+    for param in segments[1:]:
+        if not param:
+            continue
+        if "=" not in param:
+            raise ApiError(400, "Malformed Content-Type header")
+        key, value = param.split("=", 1)
+        if key.strip().lower() != "boundary":
+            continue
+        if boundary is not None:
+            raise ApiError(400, "Content-Type must specify only one boundary")
+        val = value.strip()
+        if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+            val = val[1:-1]
+        if not _BOUNDARY_RE.fullmatch(val):
+            raise ApiError(400, "Malformed multipart boundary")
+        boundary = val
+    if boundary is None:
+        raise ApiError(400, "Missing multipart boundary")
+    return boundary.encode("ascii")
+
+
+def _parse_part_name(raw_headers):
+    if len(raw_headers) > _MULTIPART_MAX_HEADERS:
+        raise ApiError(400, "Multipart part headers are too large")
+    try:
+        header_text = raw_headers.decode("latin-1")
+    except UnicodeDecodeError:
+        raise ApiError(400, "Malformed multipart part headers") from None
+    disposition = None
+    for line in header_text.split("\r\n"):
+        if not line or line[0] in (" ", "\t") or ":" not in line:
+            raise ApiError(400, "Malformed multipart part headers")
+        hname, hval = line.split(":", 1)
+        hkey = hname.strip().lower()
+        hval = hval.strip()
+        if hkey == "content-disposition":
+            if disposition is not None:
+                raise ApiError(400, "Duplicate Content-Disposition header")
+            disposition = hval
+        elif hkey == "content-transfer-encoding" and hval.lower() not in ("binary", "8bit"):
+            raise ApiError(400, "Unsupported Content-Transfer-Encoding in multipart part")
+    if not disposition:
+        raise ApiError(400, "Multipart part is missing Content-Disposition")
+    segs = _split_params(disposition)
+    if segs[0].lower() != "form-data":
+        raise ApiError(400, "Multipart part must use Content-Disposition: form-data")
+    part_name = None
+    for seg in segs[1:]:
+        if not seg or "=" not in seg:
+            continue
+        k, v = seg.split("=", 1)
+        if k.strip().lower() != "name":
+            continue
+        if part_name is not None:
+            raise ApiError(400, "Duplicate multipart part name parameter")
+        v = v.strip()
+        if len(v) >= 2 and v[0] == '"' and v[-1] == '"':
+            v = v[1:-1]
+        part_name = v
+    if not part_name:
+        raise ApiError(400, "Multipart part is missing a name")
+    return part_name
+
+
+def _parse_multipart(body, content_type):
+    """Parse strict RFC 7578 multipart/form-data body into {part_name: bytes} without decoding images."""
+    if not isinstance(body, (bytes, bytearray)) or not body:
+        raise ApiError(400, "The multipart request body is empty")
+    if len(body) > MAX_BURST_BODY:
+        raise ApiError(413, f"The request body is limited to {MAX_BURST_BODY} bytes")
+    boundary = _extract_boundary(content_type)
+    delim = b"--" + boundary
+    open_delim = delim + b"\r\n"
+    if not body.startswith(open_delim):
+        raise ApiError(400, "Malformed multipart body")
+    pos = len(open_delim)
+    next_delim = b"\r\n" + delim
+    parts = {}
+    count = 0
+    while True:
+        count += 1
+        if count > _MULTIPART_MAX_PARTS:
+            raise ApiError(400, "Too many multipart parts")
+        idx = body.find(next_delim, pos)
+        if idx < 0:
+            raise ApiError(400, "The multipart request didn't arrive whole")
+        chunk = body[pos:idx]
+        sep = chunk.find(b"\r\n\r\n")
+        if sep < 0:
+            raise ApiError(400, "Malformed multipart part headers")
+        part_name = _parse_part_name(chunk[:sep])
+        if part_name not in _MULTIPART_ALLOWED:
+            raise ApiError(400, f"Unknown multipart part {part_name!r}")
+        if part_name in parts:
+            raise ApiError(400, f"Duplicate multipart part {part_name!r}")
+        parts[part_name] = bytes(chunk[sep + 4:])
+        after = idx + len(next_delim)
+        tail = body[after : after + 2]
+        if tail == b"--":
+            if body[after + 2 :] not in (b"", b"\r\n"):
+                raise ApiError(400, "Unexpected trailing data after multipart closing boundary")
+            break
+        if tail != b"\r\n":
+            raise ApiError(400, "Malformed multipart boundary")
+        pos = after + 2
+    return parts
+
+
+def scan_photo_multipart(body, content_type, *, identity=None, home_only=None):
+    """Recognize one binary multipart/form-data capture (meta JSON + photo + optional alternate_photo)."""
+    parts = _parse_multipart(body, content_type)
+    if "meta" not in parts:
+        raise ApiError(400, "Multipart scan request is missing the 'meta' part")
+    data = _parse_body(parts["meta"], MAX_WARM_BODY)
+    if identity is not None:
+        if "profile" in data:
+            data["profile"] = identity["profile"]
+    elif home_only is not None:
+        home_only(data.get("profile"))
+    profile = _writer(data)
+    space = space_param(data.get("space"))
+    action = "cards.audit" if data.get("audit") is True else "collection.edit"
+    guard.require_space_write(profile, action, space)
+    _keys(data, ("profile",), ("space", "audit", "footer", "diagnostics", "recording"))
+    audit = _flag(data, "audit")
+    diagnostics = _flag(data, "diagnostics")
+    if "footer" in data and not audit:
+        raise ApiError(400, "A collector close-up needs an audit in progress")
+    if "footer" in data and "alternate_photo" in parts:
+        raise ApiError(400, "A collector close-up takes one photo. Use an alternate only with a whole-card capture.")
+    if "photo" not in parts:
+        raise ApiError(400, "Multipart scan request is missing the 'photo' part")
+    recording = scan_diagnostics.capture_key(data["recording"], profile, space) if "recording" in data else None
+    footer = _footer_context(data["footer"]) if "footer" in data else None
+    primary = _photo_bytes(parts["photo"])
+    alternate = _photo_bytes(parts["alternate_photo"]) if "alternate_photo" in parts else None
+    return _execute_scan(profile, space, audit, diagnostics, recording, footer, primary, alternate)
+
+
 def _warm_scan_models():
     """Load local visual, collector PP-OCRv5, and optional VLM runtimes on a background thread."""
     try:
-        scan_visual.available()
+        scan_visual.warm()
     except Exception:  # noqa: BLE001 - best-effort GPU/model warmup
         pass
     try:

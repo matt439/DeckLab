@@ -32,6 +32,7 @@ _scan_lock = threading.Lock()
 _loaded = None
 _generation = None
 _retry_at = 0
+_warmed_runtime = None
 
 
 def card_name(hit):
@@ -268,6 +269,15 @@ class _Runtime:
         corners = tuple((float(x) / width, float(y) / height) for x, y in quad)
         return _answer(self.arts, indices, scores, corners, orientation)
 
+    def warm(self):
+        """Run one dummy detector+embed+search pass so CUDA/cuDNN and ORT kernels compile before the first scan."""
+        scene = self.np.zeros((SCENE_SIZE, 460, 4), dtype=self.np.uint8)
+        window = _window(self.np, scene, (230.0, SCENE_SIZE / 2), SCENE_SIZE)
+        self.detector.run(None, {"window": window})
+        quad = self.np.array([[100.0, 80.0], [360.0, 80.0], [360.0, 560.0], [100.0, 560.0]], dtype=self.np.float32)
+        embedding, = self.embedder.run(None, {"scene": scene, "quad": quad})
+        self.search.run(None, {"embeddings": embedding, "mask": self.mask})
+
     def identify(self, photo, *, expected_name=None):
         scene = _decode_scene(self.np, photo)
         if scene is None:
@@ -364,6 +374,26 @@ def _runtime():
 def available():
     """Whether this process can use the installed local gallery and all three ONNX graphs."""
     return _runtime() is not None
+
+
+def warm():
+    """Load the visual runtime and run one dummy inference pass so GPU/ORT kernels are warm."""
+    global _warmed_runtime
+    if not available():
+        return False
+    runtime = _runtime()
+    if runtime is None:
+        return False
+    with _scan_lock:
+        if _warmed_runtime is runtime:
+            return True
+        try:
+            runtime.warm()
+        except Exception as error:  # noqa: BLE001 - best-effort warmup never breaks scans
+            logging.getLogger(__name__).debug("Visual scan warm-up skipped (%s).", type(error).__name__)
+            return False
+        _warmed_runtime = runtime
+        return True
 
 
 def identify(photo, *, expected_name=None):

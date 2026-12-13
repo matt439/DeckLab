@@ -218,8 +218,9 @@ inventory writes answer 503 with "reason": "database":
     POST /api/collection/import/apply    body {"profile", "space", "token", "sha256", "skip_problems"?, "skip_groups"?,
                                          "confirm_existing"?}: merge and keep the upload. A scan batch increasing
                                          an already-owned printing needs explicit confirmation.
-    POST /api/collection/scan            body {"profile", "space", "photo", "alternate_photo"?, "audit"?, "footer"?,
-                                         "diagnostics"?, "recording"?}:
+    POST /api/collection/scan            application/json body {"profile", "space", "photo", "alternate_photo"?,
+                                         "audit"?, "footer"?, "diagnostics"?, "recording"?} or multipart/form-data
+                                         (meta JSON + binary photo + optional alternate_photo):
                                          one card, up to two frames (4 MiB each), or one collector close-up.
                                          Audit skips the owned-quantity lookup. Diagnostics adds a recognition trace.
                                          Recording can stage the original frames for a signed-in household batch.

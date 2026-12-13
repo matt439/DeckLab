@@ -430,20 +430,25 @@ class ScanVlmTests(unittest.TestCase):
 
     def test_schema_order_pattern_and_prompt_prefix_order(self):
         keys = list(scan_vlm.JSON_SCHEMA["properties"])
-        self.assertLess(keys.index("collector_number"), keys.index("set_code"))
+        self.assertLess(keys.index("num"), keys.index("set"))
         self.assertNotIn("copyright_year", keys)
+        self.assertNotIn("foil_visual", keys)
         self.assertEqual(
-            scan_vlm.JSON_SCHEMA["properties"]["collector_number"]["pattern"],
+            scan_vlm.JSON_SCHEMA["properties"]["num"]["pattern"],
             r"^(|[A-Za-z0-9/-]{1,12})$",
         )
         self.assertEqual(
-            scan_vlm.JSON_SCHEMA["properties"]["language"]["pattern"],
+            scan_vlm.JSON_SCHEMA["properties"]["lg"]["pattern"],
             r"^(|[A-Z]{2,3})$",
         )
         pattern = re.compile(scan_vlm.SET_CODE_PATTERN)
-        for valid in ("", "CMM", "FDN", "DOM", "DSC", "SPM", "PLST", "PSPM", "MH2", "C17", "10E", "40K", "MB1"):
+        for valid in (
+            "", "CMM", "FDN", "DOM", "DSC", "SPM", "PLST", "PSPM", "MH2", "10E", "40K", "MB1",
+            "C13", "C14", "C15", "C16", "C17", "C18", "C19", "C20", "C21",
+            "M10", "M11", "M12", "M13", "M14", "M15", "M19", "M20", "M21",
+        ):
             self.assertRegex(valid, pattern)
-        for invalid in ("R0253", "U0672", "C0385", "A123"):
+        for invalid in ("M06", "R02", "U06", "C03", "R06", "U12", "M00", "C00", "R0253", "U0672", "C0385", "A123"):
             self.assertNotRegex(invalid, pattern)
 
         srv = _FakeVlmServer()
@@ -455,15 +460,14 @@ class ScanVlmTests(unittest.TestCase):
                     "message": {
                         "content": json.dumps(
                             {
-                                "is_mtg_card": True,
-                                "name": "Traxos, Scourge of Kroog",
-                                "collector_number": "234/269",
-                                "set_code": "DOM",
-                                "finish_mark": "dot",
-                                "language": "EN",
-                                "foil_visual": "nonfoil",
-                                "prerelease_date_stamp": False,
-                                "legibility": "clear",
+                                "mtg": True,
+                                "n": "Traxos, Scourge of Kroog",
+                                "num": "234/269",
+                                "set": "DOM",
+                                "mk": "dot",
+                                "lg": "EN",
+                                "pre": False,
+                                "leg": "clear",
                             }
                         )
                     }
@@ -473,6 +477,8 @@ class ScanVlmTests(unittest.TestCase):
         card_png = _make_card_png()
         res = scan_vlm.read_card(card_png, CORNERS, composite=card_png)
         self.assertEqual(res["collector_number"], "234")
+        self.assertEqual(res["set_code"], "dom")
+        self.assertEqual(res["foil_visual"], "unclear")
         self.assertEqual(srv.requests[0]["max_tokens"], 180)
         messages = srv.requests[0]["messages"]
         self.assertEqual(len(messages), 1)
@@ -708,19 +714,22 @@ class ScanVlmTests(unittest.TestCase):
         crisp_a = card_with_footer(crisp=True, phase=0)
         crisp_b = card_with_footer(crisp=True, phase=2)
 
-        # Primary blurry + alternate crisp -> sharp footer promoted to FOOTER_1, blurry FOOTER_2 omitted.
+        # Primary blurry + alternate crisp -> sharp footer promoted to footer_1_num/set, blurry footer_2 omitted.
         comp_omit = scan_vlm.build_composite(blurry, CORNERS, crisp_a, CORNERS)
         _, _, bgr_omit = scan_vlm._decode_bgr(comp_omit)
-        f1_x0, f1_y0, f1_x1, f1_y1 = scan_vlm.PANEL_RECTS["footer_1"][0]
-        f2_x0, f2_y0, f2_x1, f2_y1 = scan_vlm.PANEL_RECTS["footer_2"][0]
-        self.assertGreater(float(bgr_omit[f1_y0:f1_y1, f1_x0:f1_x1].std()), 30.0)
-        self.assertLess(float(bgr_omit[f2_y0:f2_y1, f2_x0:f2_x1].std()), 3.0)
+        for key in ("footer_1_num", "footer_1_set"):
+            x0, y0, x1, y1 = scan_vlm.PANEL_RECTS[key][0]
+            self.assertGreater(float(bgr_omit[y0:y1, x0:x1].std()), 30.0)
+        for key in ("footer_2_num", "footer_2_set"):
+            x0, y0, x1, y1 = scan_vlm.PANEL_RECTS[key][0]
+            self.assertLess(float(bgr_omit[y0:y1, x0:x1].std()), 3.0)
 
-        # Two crisp footers -> both FOOTER_1 and FOOTER_2 populated.
+        # Two crisp footers -> both footer_1 and footer_2 num/set sub-panels populated.
         comp_both = scan_vlm.build_composite(crisp_a, CORNERS, crisp_b, CORNERS)
         _, _, bgr_both = scan_vlm._decode_bgr(comp_both)
-        self.assertGreater(float(bgr_both[f1_y0:f1_y1, f1_x0:f1_x1].std()), 30.0)
-        self.assertGreater(float(bgr_both[f2_y0:f2_y1, f2_x0:f2_x1].std()), 30.0)
+        for key in ("footer_1_num", "footer_1_set", "footer_2_num", "footer_2_set"):
+            x0, y0, x1, y1 = scan_vlm.PANEL_RECTS[key][0]
+            self.assertGreater(float(bgr_both[y0:y1, x0:x1].std()), 30.0)
 
     def test_warm_is_idempotent_and_respects_enabled_url_vram_and_idle_unload(self):
         # Disabled -> False without spawning.
@@ -762,7 +771,7 @@ class ScanVlmTests(unittest.TestCase):
                 self.assertFalse(scan_vlm.warm())
             popen.assert_not_called()
 
-            # Sufficient VRAM -> spawns once, returns True, second warm() is idempotent, idle timer unloads.
+            # Sufficient VRAM -> spawns once, prefills LCP prefix once, second warm() is idempotent, idle timer unloads.
             ok_smi = subprocess.CompletedProcess(args=["nvidia-smi"], returncode=0, stdout="7600\n", stderr="")
             proc = _FakeProcess(pid=7711)
             with patch("decklab.lib.scan_vlm.subprocess.run", return_value=ok_smi), \
@@ -770,6 +779,9 @@ class ScanVlmTests(unittest.TestCase):
                 self.assertTrue(scan_vlm.warm())
                 self.assertTrue(scan_vlm.warm())
             popen.assert_called_once()
+            self.assertEqual(len(srv.requests), 1)
+            self.assertEqual(srv.requests[0]["max_tokens"], 1)
+            self.assertEqual(srv.requests[0]["messages"][0]["content"][0]["text"], scan_vlm.USER_PROMPT)
             self.assertEqual(scan_vlm.status()["pid"], 7711)
             deadline = time.monotonic() + 2.0
             while not proc.terminated and time.monotonic() < deadline:
