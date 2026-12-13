@@ -46,10 +46,11 @@
 .btn-danger.btn-primary:active:not(:disabled, [aria-disabled="true"]) { background: var(--crit); }
 .btn-discard { border-color: transparent; background: transparent; color: var(--ink-2); }
 .btn-discard:active:not(:disabled, [aria-disabled="true"]) { background: var(--hover); }
+.btn-sm { padding: var(--s-1) var(--s-3); font-size: var(--fs-sm); }
 .btn:disabled, .btn[disabled], .btn:not(.btn-primary)[aria-disabled="true"] { opacity: .55; cursor: not-allowed; filter: none; }
-.btn-primary:disabled { box-shadow: none; }
-.btn-primary[aria-disabled="true"] {
-  background: var(--track); color: var(--ink-3); border-color: transparent; box-shadow: none; filter: none; cursor: not-allowed;
+.btn-primary:disabled, .btn-primary[disabled], .btn-primary[aria-disabled="true"] {
+  opacity: 1; background: var(--track); color: var(--ink-2); border-color: var(--border-strong);
+  box-shadow: none; filter: none; cursor: not-allowed;
 }
 
 /* Accent links can sit beside other actions or feature a destination with its purpose. */
@@ -689,6 +690,43 @@ dialog.sheet::backdrop { background: var(--scrim); }
     border-radius: var(--r-panel) 0 0 var(--r-panel);
   }
   dialog.sheet.sheet-side .sheet-inner { height: 100%; max-height: 100%; }
+}
+/* Compact confirmation dialogs (discard, decline): size to content instead of filling the viewport,
+   including when rendered inside a full-height scanner sheet. */
+dialog.sheet.sheet-confirm,
+dialog.sheet.card-scan-sheet.sheet-confirm {
+  width: min(440px, calc(100vw - 2 * var(--s-4)));
+  height: auto;
+  max-height: min(80vh, 520px);
+  max-height: min(80dvh, 520px);
+  margin: auto;
+}
+dialog.sheet.sheet-confirm > .sheet-inner,
+dialog.sheet.card-scan-sheet.sheet-confirm > .sheet-inner {
+  height: auto;
+  max-height: min(80vh, 520px);
+  max-height: min(80dvh, 520px);
+}
+dialog.sheet.sheet-confirm > .sheet-inner > .sheet-body,
+dialog.sheet.card-scan-sheet.sheet-confirm > .sheet-inner > .sheet-body {
+  flex: 0 1 auto;
+}
+@media (max-width: 599px) {
+  dialog.sheet.sheet-confirm,
+  dialog.sheet.card-scan-sheet.sheet-confirm {
+    width: 100%; max-width: 100%;
+    height: auto;
+    margin: auto 0 0;
+    border-radius: var(--r-panel) var(--r-panel) 0 0;
+    max-height: 75vh; max-height: 75dvh;
+  }
+  dialog.sheet.sheet-confirm > .sheet-inner,
+  dialog.sheet.card-scan-sheet.sheet-confirm > .sheet-inner {
+    height: auto;
+    max-height: 75vh; max-height: 75dvh;
+  }
+  dialog.sheet.card-scan-sheet.sheet-confirm > .sheet-inner > .sheet-head { padding-top: var(--s-2); }
+  dialog.sheet.card-scan-sheet.sheet-confirm > .sheet-inner > .sheet-foot { flex-direction: column; }
 }
 
 /* ------------------------------------------------------------------- menus */

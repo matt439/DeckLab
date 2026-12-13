@@ -94,9 +94,10 @@ class SectionScanUiTests(unittest.TestCase):
           assert(openDialog().textContent.includes('Closing clears the counted cards'));
           action('Back to scanning').click();
           assert.equal(countInput('Counted for ' + label).value, '2');
-          action('Finish audit').click(); action('Close report').click();
-          assert(action('Keep scanning'));
-          action('Discard batch').click();
+          action('Finish audit').click();
+          assert(!action('Back to scanning').getAttribute('class').includes('btn-primary'));
+          assert(action('Close report').getAttribute('class').includes('btn-primary'));
+          action('Close report').click();
           assert(action('Look up cards') && !action('Count by hand'));
           same(writes, []);
         """)
@@ -133,10 +134,10 @@ class SectionScanUiTests(unittest.TestCase):
           action('Finish audit').click();
           assert(openDialog().textContent.includes('Review your count'));
           assert(openDialog().textContent.includes('2 expected (estimate) · 0 counted'));
-          assert(openDialog().textContent.includes('2 cards unlisted'));
+          assert(openDialog().textContent.includes('2 extra'));
           assert(openDialog().textContent.includes('Outside this audit') && openDialog().textContent.includes('1 × Forest'));
           assert.equal(writes.length, 0);
-          action('Save audit').click(); await flush();
+          action('Accept & save audit').click(); await flush();
           same(writes, [['/api/collection/storage-map', {space:'home', section:'white', expect:'proof',
             counts:{'fdn|1|nonfoil':3, 'fdn|1|foil':0, 'token-aa':1}, extra:0, unlisted:[
               {set:'fdn', collector_number:'1', finish:'etched', quantity:1},
@@ -161,7 +162,7 @@ class SectionScanUiTests(unittest.TestCase):
           drawScanResult(capture, {proposals:[], message:'Unreadable'});
           action('Finish audit').click();
           assert(openDialog().textContent.includes('1 unresolved photo'));
-          assert(!action('Save audit'));
+          assert(!action('Accept & save audit'));
           assert(!action('Done'));
           action('Review unidentified photos').click();
           assert.equal(capture.unsure.length,1);
@@ -184,13 +185,14 @@ class SectionScanUiTests(unittest.TestCase):
           for (let i=0; i<5; i++) addScanCard(capture, rows[0]);
           action('Finish audit').click();
           assert(openDialog().textContent.includes('Check the printing and finish'));
+          assert(openDialog().textContent.includes('FDN 1 · Foil (short 2) ↔ FDN 1 · Non-foil (+2 extra)'));
           action('Recount differences').click();
           const inputs = openDialog().querySelectorAll('input');
           inputs.find(node => node.getAttribute('aria-label').endsWith('Non-foil')).value='3';
           inputs.find(node => node.getAttribute('aria-label').endsWith('Foil')).value='2';
           action('Review corrected counts').click();
           assert(!action('Recount differences')); assert.equal(writes.length,0);
-          action('Save audit').click(); await flush();
+          action('Accept & save audit').click(); await flush();
           same(writes,[['/api/collection/storage-map',{space:'home',section:'white',expect:'proof',
             counts:{'fdn|1|nonfoil':3,'fdn|1|foil':2}, extra:0}]]);
         """)
@@ -232,18 +234,18 @@ class SectionScanUiTests(unittest.TestCase):
           addScanCard(capture, rows[1]); addScanCard(capture, newlyListed);
           countInput('Counted for Goblin token').value = '2';
           action('Finish audit').click();
-          const oldSave = action('Save audit');
+          const oldSave = action('Accept & save audit');
           oldSave.click(); await flush();
           assert(openDialog().textContent.includes('Someone else saved a count.'));
           action('Reload section').click(); await flush();
           assert(openDialog().textContent.includes('Your physical counts are retained'));
-          assert(action('Back to scanning') && action('Save audit'));
+          assert(action('Back to scanning') && action('Accept & save audit'));
           assert.equal(reads, 2);
           oldSave.click(); assert.equal(writes.length, 1);
           action('Back to scanning').click();
           assert.equal(countInput('Counted for Goblin token').value, '2');
           addScanCard(capture, rows[0]); action('Finish audit').click();
-          action('Save audit').click(); await flush();
+          action('Accept & save audit').click(); await flush();
           same(writes[1], {space:'home',section:'white',expect:'proof-2',
             counts:{[rows[0].key]:1,[newlyListed.key]:1},extra:2,
             unlisted:[{set:'fdn',collector_number:'1',finish:'foil',quantity:1}]});
@@ -266,16 +268,16 @@ class SectionScanUiTests(unittest.TestCase):
             apiWrite = async () => { writes++; throw new TypeError('Network request interrupted'); };
             chooseSection('white').click(); await flush();
             action('Look up cards').click(); addScanCard(capture, rows[0]); action('Finish audit').click();
-            const save = action('Save audit'); save.click(); await flush();
+            const save = action('Accept & save audit'); save.click(); await flush();
             const reload = action('Reload section'); assert(reload);
             reload.click(); reload.click(); save.click();
             assert.equal(reads, 2); assert.equal(writes, 1); finishRead(); await flush();
             if (matched) {
               assert(openDialog().textContent.includes('recorded audit matches your count'));
-              assert(!action('Save audit'));
+              assert(!action('Accept & save audit'));
             } else {
               assert(openDialog().textContent.includes('latest audit recorded 1 card with different counts'));
-              assert(action('Back to scanning') && action('Save audit'));
+              assert(action('Back to scanning') && action('Accept & save audit'));
               action('Back to scanning').click();
               same(capture.pending.map(p => [p.finish,p.quantity]), [['nonfoil',1]]);
             }
@@ -303,8 +305,8 @@ class SectionScanUiTests(unittest.TestCase):
           session.choose({key:capture.sessionKey, open:() => { throw Error('Lost the draft'); },
             refresh:ctx => ctx.refreshStorageTarget(fresh)});
           assert.equal(session.active, capture);
-          action('Finish audit').click(); assert(openDialog().textContent.includes('1 card counted · 2 cards expected'));
-          action('Save audit').click(); await flush();
+          action('Finish audit').click(); assert(openDialog().textContent.includes('1 counted · 2 expected'));
+          action('Accept & save audit').click(); await flush();
           same(writes[0],{space:'home',section:'white',expect:'updated',counts:{[rows[1].key]:0},extra:0,
             unlisted:[{set:'fdn',collector_number:'1',finish:'nonfoil',quantity:1}]});
           action('Look up cards').click();

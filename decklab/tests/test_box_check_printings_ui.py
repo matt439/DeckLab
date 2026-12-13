@@ -42,13 +42,21 @@ class BoxCheckPrintingsUiTests(unittest.TestCase):
     def test_partial_unknown_or_unavailable_printings_preserve_saved_assignments(self):
         self.run_js(r'''
           const name='Recorded Elf',m19={set:'m19',collector_number:'314',finish:'nonfoil',quantity:1};
+          const fdn={set:'fdn',collector_number:'227',finish:'nonfoil',quantity:1};
           const compare = (rows,count) => boxAuditPrintingDifferences(offers(),new Map([[name,rows]]),{},new Map([[name,count]]));
           const part = (counted,printingSuggestions) => ({section:'Deck',counted,printingSuggestions});
-          same(compare([part(1,[m19])],2),[]); // another physical copy was counted by hand
-          same(compare([part(2,[m19])],2),[]); // same section, name read but second footer missed
-          same(compare([part(1,[{...m19,finish:''}])],1),[]);
+          // Partial scan matching the recorded printing creates no noise.
+          same(compare([part(1,[fdn])],2),[]);
+          same(compare([part(1,[{...fdn,finish:''}])],1),[]);
+          // Partial or finish-unconfirmed scan that conflicts with the recorded printing surfaces a blocked diff.
+          const [partialMismatch]=compare([part(1,[m19])],2);
+          assert(partialMismatch.disabledReason.includes('Only some copies had their printing scanned'));
+          const [partialSection]=compare([part(2,[m19])],2);
+          assert(partialSection.disabledReason.includes('Only some copies had their printing scanned'));
+          const [unconfirmedFinish]=compare([part(1,[{...m19,finish:''}])],1);
+          assert(unconfirmedFinish.disabledReason.includes('Finish unconfirmed in scan'));
           const [wrong]=compare([part(1,[{...m19,collector_number:'7'}])],1);
-          assert(wrong.disabledReason.includes('missing from the collection'));assert(wrong.scanned.includes('M19 7'));
+          assert(wrong.disabledReason.includes('Not in your collection'));assert(wrong.scanned.includes('M19 7'));
           const [reserved]=compare([part(2,[{...m19,quantity:2}])],2); // only one free
           assert(reserved.disabledReason.includes('too few available'));assert(reserved.scanned.includes('2 × M19 314'));
           same(compare([part(1,[{...m19,quantity:-1}])],1),[]);
@@ -85,14 +93,15 @@ class BoxCheckPrintingsUiTests(unittest.TestCase):
           same(manual.scannedLines,[m19]);
         ''')
 
-    def test_complete_extra_printing_can_be_accepted_for_collection_check_at_preview(self):
+    def test_unowned_extra_printing_is_disabled_to_prevent_preview_400(self):
         self.run_js(r'''
           const name='Spare Elf',p={set:'m19',collector_number:'314',finish:'foil',quantity:1};
           const diff=(p,count)=>boxAuditPrintingDifferences({},new Map([[name,[
             {section:'Sideboard',counted:count,printingSuggestions:[p]}
           ]]]),{},new Map([[name,count]]));
           const [extra]=diff(p,1);
-          same(extra.currentLines,[]);same(extra.scannedLines,[p]);assert(!extra.disabledReason);
+          same(extra.currentLines,[]);same(extra.scannedLines,[p]);
+          assert(extra.disabledReason.includes('Not in your collection'));
           same(diff({...p,finish:''},1),[]);same(diff(p,2),[]);
         ''')
 

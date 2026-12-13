@@ -56,14 +56,15 @@ class CardAuditResultTests(unittest.TestCase):
           assert.equal(document.activeElement, hand);
           hand.value = '1'; finish(ctx);
           assert(words(ctx).includes('4 counted · 4 expected'));
-          assert(words(ctx).includes('All expected cards accounted for. No extras.'));
+          assert(words(ctx).includes('All 4 expected cards accounted for. No differences.'));
+          assert(ctx.sheet.body.querySelector('.audit-summary').getAttribute('class').includes('box-good'));
           foot(ctx,'back').click(); assert.equal(hand.value, '1');
           hand.value='0'; finish(ctx);
           assert(words(ctx).includes('Missing (1)') && words(ctx).includes(marker));
-          foot(ctx,'done').click(); assert(!ctx.sheet.closed);
-          button(ctx.sheet.dialog,'Keep scanning').click(); assert(ctx.auditReview);
-          foot(ctx,'done').click(); button(ctx.sheet.dialog,'Discard batch').click();
-          assert(ctx.sheet.closed); same(writes, []);
+          assert(!foot(ctx,'back').getAttribute('class').includes('btn-primary'));
+          assert(foot(ctx,'done').getAttribute('class').includes('btn-primary'));
+          foot(ctx,'done').click();
+          assert(ctx.sheet.closed); assert(!ctx.auditReview); same(writes, []);
         """)
 
     def test_empty_stack_reports_expected_list_and_equal_counts_disclose_unresolved_photos(self):
@@ -100,7 +101,7 @@ class CardAuditResultTests(unittest.TestCase):
           foot(ctx, 'review-recount').click(); assert.equal(document.activeElement, marker);
           assert.equal(ctx.pending[0].finish, 'foil'); assert.equal(ctx.pending[0].quantity, 2);
           marker.value = '1'; foot(ctx, 'review-recount').click();
-          assert(words(ctx).includes('All expected cards accounted for.'));
+          assert(words(ctx).includes('All 3 expected cards accounted for. No differences.'));
           foot(ctx, 'back').click();
           assert.equal(ctx.pending.length,1); assert.equal(ctx.pending[0].quantity,2);
           assert.equal(ctx.pending[0].finish, 'nonfoil');
@@ -173,7 +174,7 @@ class CardAuditResultTests(unittest.TestCase):
           same(ctx.pending.map(c => [c.name,c.quantity]), [[wrong.name,1],[elves.name,1]]);
           one(wrong.name).click(); finish(ctx);
           assert(words(ctx).includes('1 counted · 1 expected'));
-          assert(words(ctx).includes('No extras'));
+          assert(words(ctx).includes('No differences.'));
           assert(!words(ctx).includes(wrong.name));
           same(writes, []);
         """)
@@ -316,4 +317,58 @@ class CardAuditResultTests(unittest.TestCase):
             assert.equal(ctx.unsure.length,number - 1); same(ctx.pending,[]); same(writes,[]);
             ctx.sheet.close(); assert.equal(ctx.reviewPhotos.size,0);
           }
+        """)
+
+    def test_savable_audit_shows_swap_summary_chips_recount_spacing_and_confirmed_decline(self):
+        self.run_js("""
+          const elves = ELVES.proposals[0];
+          const token = {key:'token-a', name:'Physical token', manual:true, quantity:1};
+          const ctx = open('section', [{...elves, quantity:2}, token], {
+            review: () => ({label: 'Accept & save audit', save: () => writes.push('saved')}),
+          });
+          assert(ctx.manualCountsGroup && ctx.countsPanel.contains(ctx.manualCountsGroup));
+          count(ctx, {...elves, finish:'foil'}, 2);
+          ctx.sheet.body.querySelector('[aria-label="Counted for Physical token"]').value = '1';
+          finish(ctx);
+          const summary = ctx.sheet.body.querySelector('.audit-summary');
+          assert(summary && summary.getAttribute('class').includes('box-warn') && summary.textContent.includes('4 differences · 2 missing · 2 extra'));
+          assert(summary.textContent.includes('3 counted · 3 expected'));
+          const recount = ctx.sheet.body.querySelector('.audit-recount-bar');
+          assert(recount && ctx.sheet.body.children.indexOf(recount) > ctx.sheet.body.children.indexOf(summary));
+          assert(ctx.sheet.body.querySelectorAll('.audit-diff-chip').length === 2);
+          const decline = foot(ctx, 'decline');
+          assert(decline && decline.getAttribute('class').includes('btn-discard'));
+          decline.click();
+          const confirm = document.querySelectorAll('dialog[open]').at(-1);
+          assert(confirm.classList.contains('sheet-confirm'));
+          assert(confirm.textContent.includes('Decline this audit?'));
+          button(confirm, 'Return to review').click();
+          assert(!ctx.sheet.closed && ctx.auditReview);
+          decline.click();
+          const confirm2 = document.querySelectorAll('dialog[open]').at(-1);
+          const discard = button(confirm2, 'Decline and discard');
+          assert(discard.getAttribute('class').includes('btn-danger'));
+          discard.click();
+          assert(ctx.sheet.closed && !ctx.auditReview);
+          same(writes, []);
+        """)
+
+    def test_camera_session_decline_passes_decline_copy_for_zero_diff_and_diffs(self):
+        self.run_js("""
+          const elves = ELVES.proposals[0];
+          const calls = [];
+          const ctx = open('section', [{...elves, quantity:1}], {
+            review: () => ({label: 'Accept & save audit', save: () => writes.push('saved')}),
+          });
+          count(ctx, elves, 1);
+          finish(ctx);
+          ctx.cameraSession = {active: ctx, here: () => true, permitted: () => true, discardBatch: (batch, opts) => calls.push([batch, opts])};
+          assert(ctx.sheet.body.querySelector('.audit-summary').getAttribute('class').includes('box-good'));
+          foot(ctx, 'decline').click();
+          assert.equal(calls.length, 1);
+          assert.equal(calls[0][0], ctx);
+          assert.equal(calls[0][1].title, 'Decline this audit?');
+          assert.equal(calls[0][1].retainLabel, 'Return to review');
+          assert.equal(calls[0][1].discardLabel, 'Decline and discard');
+          same(writes, []);
         """)

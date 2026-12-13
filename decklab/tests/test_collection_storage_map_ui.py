@@ -67,7 +67,7 @@ class StorageMapUiTests(unittest.TestCase):
           const writes=[];
           apiWrite=async (path,body)=>{ writes.push([path,body]); return {section:{...white,audit:{expected:5,observed:5,
               revision:1,extra:0,missing:0,surplus:0,mismatch_rows:0,differences:[],current:true}},expect:'next'}; };
-          action('Save audit').click(); await flush();
+          action('Accept & save audit').click(); await flush();
           assert.equal(writes.length,1);
           assert.equal(writes[0][0],'/api/collection/storage-map');
           same(writes[0][1].counts,{'fdn|1|nonfoil':3,'fdn|1|foil':2});
@@ -91,7 +91,7 @@ class StorageMapUiTests(unittest.TestCase):
           addScanCard(add, rows[0]);
           session.choose({key:audit.sessionKey, open:() => { throw Error('Lost the audit'); }});
           button(audit.sheet.foot,'Finish audit').click();
-          button(audit.sheet.foot,'Save audit').click(); await flush();
+          button(audit.sheet.foot,'Accept & save audit').click(); await flush();
           assert(finishSave);
           audit.sheet.dismiss();
           assert(!audit.sheet.closed && audit.busy, 'The in-flight audit owns the dialog until its receipt arrives');
@@ -171,16 +171,19 @@ class StorageMapUiTests(unittest.TestCase):
           let groups=openDialog().querySelectorAll('.audit-difference');
           assert.equal(groups.length,2);assert(groups[0].textContent.includes('Keep current 3'));
           assert(groups[0].textContent.includes('Accept counted 2'));assert(groups[1].textContent.includes('Accept counted 1'));
+          assert(groups[0].textContent.includes('Owned total: 7 → 6'));
           assert(groups.every(g=>g.querySelectorAll('input').every(input=>!input.checked)));
+          assert(action('Preview choices').disabled);
+          assert(action('Save for later'));
           const pick=(i,which)=>{const radio=groups[i].querySelectorAll('input')[which];radio.checked=true;radio.fire('change');};
-          pick(0,1);pick(1,0);assert.equal(action('Save audit'),null);
+          pick(0,1);pick(1,0);assert.equal(action('Accept & save audit'),null);
           action('Preview choices').click();await flush();
           const choices={[rows[0].key]:'scanned',[rows[1].key]:'current'};
           same(writes[1].decisions,choices);assert(!writes[1].receipt);
           assert(openDialog().textContent.includes('total owned 7 → 6'));
-          pick(1,1);assert.equal(action('Save reviewed choices'),null);pick(1,0);
+          pick(1,1);assert.equal(action('Accept & apply audit'),null);pick(1,0);
           action('Preview choices').click();await flush();
-          action('Save reviewed choices').click();await flush();
+          action('Accept & apply audit').click();await flush();
           same(writes[3].decisions,choices);assert.equal(writes[3].receipt,'selection-proof');
           assert(!writes[3].preview);same(writes[3].counts,{[rows[0].key]:2,[rows[1].key]:1});
           assert(openDialog().textContent.includes('All differences reviewed'));
@@ -206,7 +209,7 @@ class StorageMapUiTests(unittest.TestCase):
           assert(writes[1].saved);assert(!writes[1].counts);
           same(writes[1].decisions,{[rows[1].key]:'current'});
           action('Clear choices').click();
-          assert.equal(action('Save reviewed choices'),null);assert(action('Preview choices').disabled);
+          assert.equal(action('Accept & apply audit'),null);assert(action('Preview choices').disabled);
           assert.equal(writes.length,2);
         """)
 
@@ -221,13 +224,16 @@ class StorageMapUiTests(unittest.TestCase):
           const options={[first.key]:{owned:3,next_owned:0,blocked:null},[second.key]:{owned:0,next_owned:3,blocked:null}};
           apiWrite=async(path,body)=>({section_id:'white',expect:'proof',options,receipt:'ready'});
           chooseSection('white').click();await flush();
-          for(const group of openDialog().querySelectorAll('.audit-difference')){
+          const groups = openDialog().querySelectorAll('.audit-difference');
+          assert(groups[0].textContent.includes('Owned total: 3 → 0 · Removes printing from collection'));
+          assert(groups[1].textContent.includes('Owned total: 0 → 3 · Adds new holding'));
+          for(const group of groups){
             const scanned=group.querySelectorAll('input')[1];scanned.checked=true;scanned.fire('change');
           }
           action('Preview choices').click();await flush();
           assert(openDialog().textContent.includes('Removes this printing and its recorded storage location'));
           assert(openDialog().textContent.includes('Records a new holding in Storage box · Row 1 · White creatures'));
-          assert(action('Save reviewed choices'));
+          assert(action('Accept & apply audit'));
         """)
 
     def test_historical_and_unidentified_differences_can_keep_current_without_adjusting_inventory(self):
@@ -248,10 +254,10 @@ class StorageMapUiTests(unittest.TestCase):
             const [current,scanned]=group.querySelectorAll('input'); assert(scanned.disabled);assert(!current.disabled);
             current.checked=true;current.fire('change');
           }
-          action('Preview choices').click();await flush();action('Save reviewed choices').click();await flush();
+          action('Preview choices').click();await flush();action('Accept & apply audit').click();await flush();
           same(writes[2].decisions,{'legacy-0':'current',unidentified:'current'});assert.equal(writes[2].receipt,'receipt');
-          assert(!openDialog().textContent.includes('Needs review'));assert(!openDialog().textContent.includes('The count matched'));
-          assert(openDialog().textContent.includes('3 unidentified copies · Kept current'));
+          assert(!openDialog().textContent.includes('Needs review'));assert(!openDialog().textContent.includes('No differences'));
+          assert(openDialog().textContent.includes('3 unidentified copies') && openDialog().textContent.includes('Kept current'));
         """)
 
     def test_changed_expectations_recompare_the_observations_and_invalidate_previous_choices(self):
@@ -271,7 +277,7 @@ class StorageMapUiTests(unittest.TestCase):
           countInput(nonfoil).value='2';countInput(foil).value='1';action('Review count').click();await flush();
           const pick=openDialog().querySelector('.audit-difference').querySelectorAll('input')[1];
           pick.checked=true;pick.fire('change');action('Preview choices').click();await flush();
-          action('Save reviewed choices').click();await flush();assert(action('Reload section'));
+          action('Accept & apply audit').click();await flush();assert(action('Reload section'));
           action('Reload section').click();await flush();
           assert(openDialog().textContent.includes('Your physical counts are retained'));
           assert(openDialog().textContent.includes('Keep current 6'));assert(openDialog().textContent.includes('Accept counted 2'));
@@ -439,14 +445,14 @@ class StorageMapUiTests(unittest.TestCase):
           assert.equal(countInput(nonfoil).value, '0');
           assert.equal(countInput(foil).value, '2');
           action('Review count').click();
-          assert(openDialog().textContent.includes('3 cards missing'));
-          assert(openDialog().textContent.includes('1 card unlisted'));
+          assert(openDialog().textContent.includes('3 missing'));
+          assert(openDialog().textContent.includes('1 unidentified copy'));
           assert(openDialog().textContent.includes('3 expected · 0 counted'));
           assert(!openDialog().textContent.includes('FDN 1 · Foil'));
           assert.equal(writes.length, 0);
           action('Edit count').click();
           assert.equal(countInput(nonfoil).value, '0');
-          action('Review count').click(); action('Save audit').click(); await flush();
+          action('Review count').click(); action('Accept & save audit').click(); await flush();
           same(writes, [['/api/collection/storage-map', {space: 'home', section: 'white', expect: 'proof',
             counts: {'fdn|1|nonfoil': 0, 'fdn|1|foil': 2}, extra: 1}]]);
           assert(openDialog().textContent.includes('Audit saved.'));
@@ -480,12 +486,12 @@ class StorageMapUiTests(unittest.TestCase):
           chooseSection('white').click(); await flush();
           action('Count by hand').click(); action('Unentered counts match').click();
           action('Review count').click();
-          assert(openDialog().textContent.includes('The count matched the estimates shown.'));
+          assert(openDialog().textContent.includes('All 5 expected cards match the estimates shown. No differences.'));
           assert(!openDialog().textContent.includes('null'));
-          action('Save audit').click(); await flush();
+          action('Accept & save audit').click(); await flush();
           assert.equal(writes, 1); assert.equal(reads, 2);
           assert(openDialog().textContent.includes('This section changed.'));
-          assert.equal(action('Save audit'), null);
+          assert.equal(action('Accept & save audit'), null);
           action('Reload section').click(); await flush();
           assert.equal(reads, 3); assert(action('Count by hand')); assert.equal(writes, 1);
         """)
@@ -509,19 +515,19 @@ class StorageMapUiTests(unittest.TestCase):
             chooseSection('white').click(); await flush();
             action('Count by hand').click(); countInput(nonfoil).value = '0';
             action('Unentered counts match').click(); action('Review count').click();
-            action('Save audit').click(); await flush();
-            assert.equal(action('Save audit'), null);
+            action('Accept & save audit').click(); await flush();
+            assert.equal(action('Accept & save audit'), null);
             assert(openDialog().textContent.includes('save could not be confirmed'));
             action('Reload section').click(); await flush();
             action('Try again').click(); await flush();
             assert.equal(writes, 1);
             if (committed) {
               assert(openDialog().textContent.includes('Last audited'));
-              assert.equal(action('Save audit'), null);
+              assert.equal(action('Accept & save audit'), null);
               assert(openDialog().textContent.includes('3 expected · 0 counted'));
             } else {
               assert(openDialog().textContent.includes('Review your count'));
-              assert(action('Save audit'));
+              assert(action('Accept & save audit'));
               action('Edit count').click();
               assert.equal(countInput(nonfoil).value, '0');
             }
@@ -568,14 +574,14 @@ class StorageMapUiTests(unittest.TestCase):
           assert(openDialog().textContent.includes('Beta'));
           action('Unentered counts match').click(); action('Review count').click();
           assert(openDialog().textContent.includes('0 expected · 1 counted')); assert.equal(writes.length, 0);
-          action('Save audit').click(); await flush();
+          action('Accept & save audit').click(); await flush();
           same(writes[0].unlisted, [{set: 'fdn', collector_number: '2', finish: 'etched', quantity: 1}]);
           assert.equal(writes[0].extra, 0);
           assert(chooseSection('white').textContent.includes('Needs review'));
           assert(chooseSection('white').textContent.includes('Changed since audit'));
           assert(action('Keep for later')); assert(action('Review collection copies'));
           action('Count by hand').click(); action('Unentered counts match').click();
-          action('Review count').click(); action('Save audit').click(); await flush();
+          action('Review count').click(); action('Accept & save audit').click(); await flush();
           assert.equal(writes[1].expect, 'next-proof'); assert(!writes[1].unlisted);
           assert(chooseSection('white').textContent.includes('Count matched'));
           assert(!physicalRows()[0].querySelector('summary').textContent.includes('Needs review'));
@@ -595,11 +601,97 @@ class StorageMapUiTests(unittest.TestCase):
           chooseSection('white').click(); await flush();
           assert(physicalRows()[0].querySelector('summary').textContent.includes('Needs review'));
           action('Count by hand').click(); action('Unentered counts match').click();
-          action('Review count').click(); action('Save audit').click(); await flush();
+          action('Review count').click(); action('Accept & save audit').click(); await flush();
           action('Reload section').click(); await flush();
-          assert(openDialog().textContent.includes('The count matched.'));
+          assert(openDialog().textContent.includes('All 5 expected cards accounted for. No differences.'));
           action('Close').click();
           assert.equal(document.activeElement, chooseSection('white'));
           assert(chooseSection('white').textContent.includes('Count matched'));
           assert(!physicalRows()[0].querySelector('summary').textContent.includes('Needs review'));
+        """)
+
+    def test_reconcilable_review_supports_bulk_controls_save_for_later_and_confirmed_decline(self):
+        self.run_js("""
+          render(); let finishPreview; const writes = [];
+          api = async () => detail({can_reconcile: true});
+          const options = {
+            [rows[0].key]: {owned: 5, next_owned: 3, blocked: null},
+            [rows[1].key]: {owned: 2, next_owned: 1, blocked: 'Check packed copies first.'},
+          };
+          apiWrite = async (path, body) => {
+            writes.push(body);
+            if (body.preview && writes.length === 1) return new Promise(resolve => { finishPreview = () => resolve({section_id:'white', expect:'proof', options}); });
+            if (body.preview) return {section_id:'white', expect:'proof', options, receipt:'r1'};
+            return {expect:'next', rows, section:{...white, audit:{current:true, needs_review:true, expected:5, observed:2, mismatch_rows:2, missing:3, extra:0, differences:[]}}};
+          };
+          chooseSection('white').click(); await flush();
+          action('Count by hand').click(); countInput(nonfoil).value='1'; countInput(foil).value='1';
+          action('Review count').click();
+          // While initial preview(true) is in flight, Preview choices is disabled and no plain rows flash.
+          assert(action('Preview choices').disabled);
+          assert.equal(openDialog().querySelectorAll('.audit-difference').length, 0);
+          await Promise.resolve(); finishPreview(); await flush();
+          assert.equal(openDialog().querySelectorAll('.audit-difference').length, 2);
+          assert(action('Preview choices').disabled, 'Must not silently save with zero choices');
+          assert(action('Accept all counted').getAttribute('class').includes('btn-sm'));
+          assert(action('Keep all current').getAttribute('class').includes('btn-sm'));
+          action('Accept all counted').click();
+          const groups = openDialog().querySelectorAll('.audit-difference');
+          assert(groups[0].querySelectorAll('input')[1].checked);
+          assert(!groups[1].querySelectorAll('input')[1].checked, 'Blocked row must be skipped by Accept all');
+          assert(openDialog().textContent.includes('1 blocked difference cannot be accepted automatically'));
+          assert(!action('Preview choices').disabled);
+          action('Keep all current').click();
+          assert(openDialog().querySelectorAll('.audit-difference').every(g => g.querySelectorAll('input')[0].checked));
+          action('Clear choices').click();
+          assert(action('Preview choices').disabled);
+          // Decline audit confirms and returns to section detail without writing.
+          const writesBeforeDecline = writes.length;
+          action('Decline audit').click();
+          const confirm = openDialog();
+          assert(confirm.classList.contains('sheet-confirm'));
+          button(confirm, 'Return to review').click();
+          assert(action('Save for later'));
+          action('Decline audit').click();
+          button(openDialog(), 'Decline and discard').click();
+          assert.equal(writes.length, writesBeforeDecline);
+          assert(action('Count by hand'));
+          // Explicit Save for later writes unresolved audit intentionally.
+          action('Count by hand').click(); countInput(nonfoil).value='1'; countInput(foil).value='1';
+          action('Review count').click(); await flush();
+          action('Save for later').click(); await flush();
+          const savedWrite = writes.find(body => !body.preview);
+          assert(savedWrite && !savedWrite.decisions);
+        """)
+
+    def test_saved_audit_can_be_declined_when_current_or_stale_with_cards_audit_only(self):
+        self.run_js("""
+          for (const current of [true, false]) {
+            clear(main);
+            as('user1', {...MAY.user1, audit_spaces: ['home']});
+            const audit = {current, needs_review: true, expected: 5, observed: 3, missing: 2, extra: 1,
+              mismatch_rows: 2, differences: [{...rows[0], expected: 3, observed: 1}]};
+            render({can_audit: true, editable: false, sections: [{...white, audit}, red, black, empty, unknown]});
+            assert(chooseSection('white').textContent.includes(current ? '2 missing · 1 extra' : 'Changed since audit'));
+            api = async () => detail({can_audit: true, editable: false, can_reconcile: true, section: {...white, audit}});
+            const writes = [];
+            apiWrite = async (path, body) => {
+              writes.push([path, body]);
+              if (body.preview) return {section_id:'white', expect:'proof', options:{[rows[0].key]:{owned:3,next_owned:1,blocked:null}}};
+              return {section: {...white, audit: null}, rows, expect: '0:fresh'};
+            };
+            chooseSection('white').click(); await flush();
+            const declineBtn = action('Decline saved audit');
+            assert(declineBtn && declineBtn.getAttribute('class').includes('btn-discard'));
+            declineBtn.click();
+            const confirm = openDialog();
+            assert(confirm.classList.contains('sheet-confirm'));
+            assert(button(confirm, 'Decline and discard').getAttribute('class').includes('btn-danger'));
+            button(confirm, 'Decline and discard').click(); await flush();
+            const dismissCall = writes.find(([, body]) => body.dismiss === true);
+            same(dismissCall, ['/api/collection/storage-map', {space: 'home', section: 'white', expect: 'proof', saved: true, dismiss: true}]);
+            assert(openDialog().textContent.includes('Saved audit declined and removed.'));
+            assert(!chooseSection('white').textContent.includes('Needs review'));
+            colCloseSheets();
+          }
         """)

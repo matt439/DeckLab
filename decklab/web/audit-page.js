@@ -57,10 +57,13 @@ function drawAuditTargets(targets, savedDifferences, space, current) {
     followUp: data => {
       const saved = auditStorageSections(data, space).filter(row => storageAuditNeedsReview(row.audit));
       if (saved.length) savedDifferences.append(el("section", { class: "audit-saved" }, el("h2", { text: "Saved differences" }),
-        el("ul", {}, saved.map(row => el("li", {}, el("a", {
-          href: colHash(space, "map") + "&" + new URLSearchParams({ "review-section": row.id }),
-          text: `Review ${auditSectionName(row)}`,
-        }))))));
+        el("ul", {}, saved.map(row => {
+          const summary = storageMapAuditDiffText(row.audit);
+          return el("li", {}, el("a", {
+            href: colHash(space, "map") + "&" + new URLSearchParams({ "review-section": row.id }),
+          }, el("span", { text: `Review ${auditSectionName(row)}` }),
+            summary ? el("span", { class: "audit-saved-summary", text: summary }) : null));
+        }))));
     },
   }, current);
   if (canScanNewCopies(space)) {
@@ -101,9 +104,9 @@ function auditSectionName(row) {
   return [...new Set([row.container, row.place, row.label].filter(Boolean))].join(" · ");
 }
 
-function auditStorageChoices(sections, space) {
+function auditStorageChoiceGroups(sections, space) {
   const groups = [];
-  for (const [container, rows] of storageMapGroup(sections.filter(row => row.auditable !== false))) {
+  for (const [container, rows] of storageMapGroup(sections)) {
     // Undivided rows are the choices themselves and can share one box heading.
     const divided = rows.some(row => row.colour || row.label !== (row.place || container));
     const places = new Map();
@@ -115,7 +118,10 @@ function auditStorageChoices(sections, space) {
         places.set(place, group);
         groups.push(group);
       }
-      const count = storageMapCount(row.quantity), review = storageAuditNeedsReview(row.audit) && "Saved differences";
+      const count = storageMapCount(row.quantity);
+      const diffText = storageMapAuditDiffText(row.audit);
+      const review = storageAuditNeedsReview(row.audit)
+        ? ["Saved differences", diffText].filter(Boolean).join(" · ") : null;
       places.get(place).append(el("a", { class: "audit-target-link", "data-colour": row.colour,
         href: colHash(space, "map") + "&" + new URLSearchParams({ "scan-section": row.id }),
         "aria-label": [auditSectionName(row), count, review].filter(Boolean).join(", ") },
@@ -124,6 +130,19 @@ function auditStorageChoices(sections, space) {
           review ? el("small", { class: "col-map-needs-review", text: review }) : null),
         el("span", { class: "col-map-section-count", text: count })));
     }
+  }
+  return groups;
+}
+
+function auditStorageChoices(sections, space) {
+  const auditable = sections.filter(row => row.auditable !== false);
+  const populated = auditable.filter(row => row.quantity > 0 || storageAuditNeedsReview(row.audit));
+  const empty = auditable.filter(row => row.quantity === 0 && !storageAuditNeedsReview(row.audit));
+  const groups = auditStorageChoiceGroups(populated, space);
+  if (empty.length) {
+    groups.push(el("details", { class: "audit-empty-sections" },
+      el("summary", { text: `Empty sections (${thousands(empty.length)})` }),
+      ...auditStorageChoiceGroups(empty, space)));
   }
   return groups;
 }

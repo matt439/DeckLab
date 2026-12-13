@@ -22,7 +22,7 @@ class BoxCheckUiTests(unittest.TestCase):
             && !input.closest('.box-check-printing'));
           const found=(sheet,index,value)=>{const input=nums(sheet)[index];input.value=value;input.fire('input');return input;};
           const reviewButton=sheet=>button(sheet.dialog,'Review differences');
-          const dateButton=sheet=>button(sheet.dialog,'Save check date');
+          const dateButton=sheet=>button(sheet.dialog,'Accept & save check date');
           const allFound=sheet=>localChecks(sheet).forEach(input=>{input.checked=true;input.fire('change');});
           const reviewed=sheet=>{allFound(sheet);reviewButton(sheet).click();return sheet;};
           const observed=()=>[{section:'Commander',row:0,quantity:1},{section:'Companion',row:0,quantity:1},
@@ -170,7 +170,7 @@ class BoxCheckUiTests(unittest.TestCase):
           button(dialog,'Review scan findings').click();
           selectCount(dialog,'Sideboard','Packed sideboard card','current');
           apiWrite = async (path,body) => { writes.push([path,body]); return boxAnswer({expected_cards:4,found_cards:4}); };
-          button(dialog,'Save check date').click(); await settle();
+          button(dialog,'Accept & save check date').click(); await settle();
           assert.equal(writes.length,1); assert.equal(writes[0][0],'/api/deck/box-check');
           assert.equal(writes[0][1].expect,data.decks[0].box_check.expect);
           same(writes[0][1].rows,[{section:'Deck',row:0,quantity:1},{section:'Sideboard',row:0,quantity:3}]);
@@ -235,7 +235,15 @@ class BoxCheckUiTests(unittest.TestCase):
     def test_local_counts_cancel_and_reopen_make_no_requests_or_saved_packing_ticks(self):
         self.run_js(r'''
           const {sheet,view}=await openBox();const calls=[];apiWrite=async(path,body)=>{calls.push([path,body]);throw Error('Local counts must not write');};
-          allFound(sheet);found(sheet,2,'1');extraCard(sheet);button(sheet.dialog,'Cancel').click();assert(!view.reviewing);assert.equal(calls.length,0);
+          allFound(sheet);found(sheet,2,'1');extraCard(sheet);
+          assert(button(sheet.body,'Remove extra').getAttribute('class').includes('btn-sm'));
+          button(sheet.dialog,'Decline audit').click();
+          const confirm=document.querySelectorAll('dialog[open]').at(-1);
+          assert(confirm.classList.contains('sheet-confirm'));
+          button(confirm,'Return to review').click();assert(view.reviewing);
+          button(sheet.dialog,'Decline audit').click();
+          button(document.querySelectorAll('dialog[open]').at(-1),'Decline and discard').click();
+          assert(!view.reviewing);assert.equal(calls.length,0);
           view.results.querySelector('.pack-box-check').click();const fresh=[...assemblySheets].at(-1);assert(fresh!==sheet);
           assert(nums(fresh).every(input=>input.value===''));assert.equal(localChecks(fresh).length,7);assert.equal(calls.length,0);
         ''')
@@ -263,7 +271,7 @@ class BoxCheckUiTests(unittest.TestCase):
           }
           assert(page.textContent.includes('Recorded Elf'));assert(button(page,'Review count').disabled);
           assert(!main.querySelector('.pack-choose'));
-          button(page,'Cancel').click();assert.equal(location.hash,deckHref('casual/a'));
+          button(page,'Decline audit').click();assert.equal(location.hash,deckHref('casual/a'));
 
           state.profile={id:'user2',space:'user2'};
           state.may={spaces:['user2'],see_inventory:['home','user2']};
@@ -288,7 +296,7 @@ class BoxCheckUiTests(unittest.TestCase):
           showBoxReview(oldId,routeToken);await settle();
           const page={body:main.querySelector('.box-check-page')};
           assert(page.body.querySelectorAll('.box-check-row').length);
-          allFound(page);button(page.body,'Review count').click();button(page.body,'Save check date').click();await settle();
+          allFound(page);button(page.body,'Review count').click();button(page.body,'Accept & save check date').click();await settle();
           same(calls,[['/api/deck/box-check','casual/a']]);
           button(page.body,'Done').click();assert.equal(location.hash,deckHref('casual/a'));
         ''')
@@ -302,13 +310,13 @@ class BoxCheckUiTests(unittest.TestCase):
           await scanMove(page);
           assert.equal(calls.length,0);
           assert(page.textContent.includes('Choose a count for each difference'));
-          assert(!button(page,'Save check date'));
+          assert(!button(page,'Accept & save check date'));
           assert(!button(page,'Preview corrected box'));
           selectCount(page,'Main deck','Recorded Elf','current');
-          assert(!button(page,'Save check date'));
+          assert(!button(page,'Accept & save check date'));
           selectCount(page,'Sideboard','Recorded Elf','current');
           assert.equal(calls.length,0);
-          const fixed=button(page,'Save check date');
+          const fixed=button(page,'Accept & save check date');
           fixed.click();await settle();fixed.click();
           same(calls,[['/api/deck/box-check',{id:'casual/a',expect:'b'.repeat(64),recipe_sha256:'d'.repeat(64),
             rows:[{section:'Deck',row:0,quantity:2},{section:'Deck',row:1,quantity:1},
@@ -338,7 +346,7 @@ class BoxCheckUiTests(unittest.TestCase):
           await scanMove(page,['Opt']);
           for(const [section,name] of [['Main deck','Recorded Elf'],['Sideboard','Recorded Elf'],['Sideboard','Opt']])
             selectCount(page,section,name,'current');
-          button(page,'Save check date').click();await settle();
+          button(page,'Accept & save check date').click();await settle();
           assert.equal(writes.length,1);same(writes[0][1].extras,[]);
           button(page,'Review scan findings').click();
           assert(differenceRow(page,'Main deck','Recorded Elf'));
@@ -475,7 +483,9 @@ class BoxCheckUiTests(unittest.TestCase):
           const a=await open('casual/a');found(a,0,'0');button(a.body,'Pause count').click();
           const b=await open('casual/b');found(b,0,'2');button(b.body,'Pause count').click();
           const first=await open('casual/a');assert.equal(nums(first)[0].value,'0');
-          button(first.body,'Cancel').click();
+          button(first.body,'Decline audit').click();
+          button(document.querySelectorAll('dialog[open]').at(-1),'Decline and discard').click();
+          assert(!pausedBoxChecks.has('casual/a'));
           const second=await open('casual/b');assert.equal(nums(second)[0].value,'2');
         ''')
 
@@ -493,15 +503,15 @@ class BoxCheckUiTests(unittest.TestCase):
           button(page.body,'Review count').click();const writes=[];
           apiWrite=async(path,body)=>{writes.push({path,body});throw new ApiError(409,'The deck changed.',{});};
           resolveAll(page.body,'current');
-          button(page.body,'Save check date').click();await settle();
-          assert.equal(writes.length,1);assert(!button(page.body,'Save check date'));
+          button(page.body,'Accept & save check date').click();await settle();
+          assert.equal(writes.length,1);assert(!button(page.body,'Accept & save check date'));
           expect='c'.repeat(64);button(page.body,'Reload box').click();await settle();page=opened.at(-1);
           assert.equal(writes.length,1,'Reload never retries the write');
           assert(page.body.textContent.includes('The packed checklist still matches'));
           button(page.body,'Back to counts').click();assert.equal(nums(page)[3].value,'19');
           assert.equal(extraInput(page,'Extra card exact canonical name').value,'Mountain');
-          button(page.body,'Review count').click();assert(!button(page.body,'Save check date'));
-          resolveAll(page.body,'current');button(page.body,'Save check date').click();await settle();
+          button(page.body,'Review count').click();assert(!button(page.body,'Accept & save check date'));
+          resolveAll(page.body,'current');button(page.body,'Accept & save check date').click();await settle();
           assert.equal(writes.length,2);assert.equal(writes[1].body.expect,expect);
           resumeKey='e'.repeat(64);button(page.body,'Reload box').click();await settle();page=opened.at(-1);
           assert(page.body.textContent.includes('The box changed since your saved count'));
@@ -676,7 +686,7 @@ class BoxCheckUiTests(unittest.TestCase):
           assert(button(page,'Preview corrected box'),'Paused choices against unchanged evidence can resume');
           selectCount(page,'Main deck',name,'current');
           assert(!button(page,'Preview corrected box'));
-          const keep=button(page,'Save check date');
+          const keep=button(page,'Accept & save check date');
           assert(!keep||keep.disabled,'Two selected printings cannot fit one accepted copy');
           selectCount(page,'Main deck',name,'scanned');
           selectCount(page,'Printings in box',name,'scanned');
@@ -717,7 +727,7 @@ class BoxCheckUiTests(unittest.TestCase):
           button(dialog,'Cancel').click();button(dialog,'Discard batch').click();await settle();
           const review=button(page,'Review scan findings');
           assert(!review||review.disabled);
-          assert(!button(page,'Save check date'));
+          assert(!button(page,'Accept & save check date'));
         ''')
 
     def test_paused_review_requires_same_physical_generation_and_uses_fresh_deck_hash(self):
@@ -771,7 +781,8 @@ class BoxCheckUiTests(unittest.TestCase):
           const {sheet}=await openBox();allFound(sheet);found(sheet,0,'0');found(sheet,2,'1');found(sheet,3,'21');found(sheet,5,'0');extraCard(sheet);
           reviewButton(sheet).click();const text=sheet.body.textContent;
           for(const words of ['Commander: 1 x Recorded commander','Deck: 1 x Recorded Elf','Deck: 1 x Unnamed physical placeholder (marked for Missing spell)',
-            'Deck: 1 x Forest','Sideboard: 2 x Mountain','29 cards counted · 29 recorded'])assert(text.includes(words),words);
+            'Deck: 1 x Forest','Sideboard: 2 x Mountain','29 counted · 29 recorded','6 differences · 3 missing · 3 extra'])assert(text.includes(words),words);
+          assert(sheet.body.querySelector('.audit-summary').getAttribute('class').includes('box-warn'));
           assert(!dateButton(sheet));assert.equal(sheet.body.querySelectorAll('.audit-difference').length,5);
           button(sheet.dialog,'Back to counts').click();same(nums(sheet).slice(0,7).map(input=>input.value),['0','1','1','21','1','0','3']);
           assert(reviewButton(sheet));assert(!dateButton(sheet));
@@ -784,7 +795,9 @@ class BoxCheckUiTests(unittest.TestCase):
           const old=dateButton(sheet);old.focus();old.click();old.fire('click');assert.equal(calls.length,1);assert(view.saving);
           same(calls,[['/api/deck/box-check',{id:'casual/a',expect:'b'.repeat(64),recipe_sha256:'d'.repeat(64),rows:observed(),extras:[]}]]);
           assert(nums(sheet).every(input=>input.disabled));resolve(boxAnswer());await settle();assert(!view.saving);assert(button(sheet.dialog,'Done'));
-          assert(sheet.body.textContent.includes('Last box check recorded: 2026-10-27'));assert(sheet.body.textContent.includes('Review differences'));
+          assert(sheet.body.textContent.includes('Last box check recorded: 2026-10-27'));
+          assert(sheet.body.textContent.includes('Box count matches'));
+          assert(sheet.body.querySelector('.audit-summary').getAttribute('class').includes('box-good'));
           assert.equal(JSON.stringify(view.selected),before);assert.equal(view.buildKit,kit);old.fire('click');assert.equal(calls.length,1);
         ''')
 
@@ -973,7 +986,7 @@ class BoxCheckUiTests(unittest.TestCase):
           let resolve;apiWrite=async(path,body)=>body.confirm ? new Promise(done=>resolve=done) : preview;
           button(sheet.dialog,'Preview corrected box').click();await settle();
           button(sheet.dialog,'Save corrected box').click();await settle();assert(resolve);
-          sheet.dismiss();closeHeader(sheet).click();button(sheet.dialog,'Cancel').fire('click');assert(!sheet.closed);
+          sheet.dismiss();closeHeader(sheet).click();button(sheet.dialog,'Decline audit').fire('click');assert(!sheet.closed);
           resolve({...preview,saved:true,revision:2,sha256:'c'.repeat(64),checked_on:'2026-10-27'});await settle();
           assert(button(sheet.dialog,'Done'));
         ''')
@@ -1008,6 +1021,38 @@ class BoxCheckUiTests(unittest.TestCase):
           delete data.owned;assert.equal(deckAssemblySection(data),null);
           assert.equal(boxCheckDate('2026-02-30'),null);assert.equal(boxCheckDate('2026-02-29'),null);assert.equal(boxCheckDate('2024-02-29'),'2024-02-29');
           assert.equal(boxCheckDateNote({box_checked_on:null}),null);assert.equal(boxCheckDateNote({box_checked_on:'not a date'}),null);
+        ''')
+
+    def test_stage1_surfaces_printing_mismatch_and_stage3_bulk_controls_skip_blocked_diffs(self):
+        self.run_js(r'''
+          const elf='Recorded Elf';
+          const opt=(set,num,free,rec=0,finish='nonfoil')=>({set,collector_number:num,finish,label:set.toUpperCase()+' '+num,set_name:'',free,recorded:rec});
+          const physical=contents({sections:{Deck:[real(elf,1)]},card_count:1});
+          const page=await openBoxScan({scan:{available:true},audit_printings:{[elf]:{held:1,recorded:0,options:[opt('fdn','227',1)]}}},physical);
+          let scan; const start=startCardAudit; globalThis.startCardAudit=t=>(scan=start(t));
+          try { button(page,'Scan Main deck').click(); } finally { globalThis.startCardAudit=start; }
+          drawScanResult(scan,{read:{name:elf,name_exact:true,sets:['FDN'],numbers:['227'],foil:true},
+            proposals:[{name:elf,set:'fdn',collector_number:'227',finish:'foil',finishes:['foil'],how:'name and number'}]});
+          button(scan.sheet.dialog,'Finish audit').click();
+          // Stage 1 must NOT show green clean match when scanned printing differs from sole owned printing.
+          assert(scan.sheet.body.querySelector('.audit-summary').getAttribute('class').includes('box-warn'));
+          assert(scan.sheet.body.textContent.includes('1 printing differs'));
+          assert(!scan.sheet.body.textContent.includes('No differences'));
+          button(scan.sheet.dialog,'Use this count').click(); await settle();
+          extraCard({body: page},'Opt','1','Sideboard');
+          button(page,'Review scan findings').click();
+          const summary=page.querySelector('.audit-summary');
+          assert(summary.getAttribute('class').includes('box-warn') && summary.textContent.includes('2 differences · 1 extra · 1 printing differs'));
+          assert(button(page,'Accept all scanned').getAttribute('class').includes('btn-sm'));
+          button(page,'Accept all scanned').click();
+          const printField=differenceRow(page,'Printings in box',elf);
+          assert(!printField.querySelectorAll('input')[1].checked,'Blocked printing must stay unchecked');
+          assert(differenceRow(page,'Sideboard','Opt').querySelectorAll('input')[1].checked);
+          assert(page.textContent.includes('1 blocked difference cannot be accepted automatically'));
+          button(page,'Keep all current').click();
+          assert(button(page,'Accept & save check date'));
+          button(page,'Clear choices').click();
+          assert(button(page,'Preview chosen values').disabled);
         ''')
 
 

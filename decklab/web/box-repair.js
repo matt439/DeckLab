@@ -123,11 +123,6 @@ function boxRepairPreviewValid(answer, deck, evidence, review) {
 function boxRepairPreviewParts(answer) {
   const parts = [el("h4", { text: "The corrected box record" }),
     el("p", { text: `${plural(answer.card_count, "card")} packed in this box. Based on the ${listName(answer.version)}.` })];
-  for (const section of BOX_CHECK_SECTIONS) {
-    const rows = answer.sections[section]; if (!rows?.length) continue;
-    parts.push(el("section", {}, el("h5", { text: section }),
-      el("ul", { class: "box-repair-rows" }, rows.map(row => el("li", { text: row.quantity + " x " + packBoxRowWords(row) })))));
-  }
   const freed = answer.freed.map(row => row.quantity + " " + row.name).join(", ");
   const held = answer.held.map(row => row.quantity + " " + row.name).join(", ");
   parts.push(el("p", { text: freed ? "Free for other decks again: " + freed + "." : "No cards are freed for other decks." }),
@@ -147,6 +142,17 @@ function boxRepairPreviewParts(answer) {
   if (tokens.no_longer_made?.length) parts.push(el("p", { class: "sub", text: "The corrected cards no longer make: " + tokens.no_longer_made.join(", ") + "." }));
   if (tokens.newly_made?.length) parts.push(el("p", { class: "sub", text: "The corrected cards now also make: " + tokens.newly_made.join(", ") + "." }));
   parts.push(el("p", { class: "sub", text: "Saving updates the recorded contents, the check date and which cards this box reserves." }));
+  const sections = BOX_CHECK_SECTIONS.flatMap(section => {
+    const rows = answer.sections[section];
+    if (!rows?.length) return [];
+    return [el("section", {}, el("h5", { text: section }),
+      el("ul", { class: "box-repair-rows" }, rows.map(row => el("li", { text: row.quantity + " x " + packBoxRowWords(row) }))))];
+  });
+  if (sections.length) {
+    parts.push(el("details", { class: "box-repair-list" },
+      el("summary", { text: `Show full corrected box list (${plural(answer.card_count, "card")})` }),
+      ...sections));
+  }
   return parts;
 }
 

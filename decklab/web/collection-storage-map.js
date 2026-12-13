@@ -156,11 +156,26 @@ function storageAuditNeedsReview(audit) {
   return Boolean(audit && (audit.needs_review ?? Boolean(audit.mismatch_rows || audit.extra)));
 }
 
+function storageMapAuditDiffText(audit) {
+  if (!storageAuditNeedsReview(audit)) return "";
+  if (audit.current === false) return "Changed since audit";
+  const missing = audit.missing || 0, unidentified = audit.unidentified_extra || 0;
+  const extra = Math.max(0, (audit.surplus || 0) + (audit.extra || 0) - unidentified);
+  return [
+    missing ? `${num(missing)} missing` : null,
+    extra ? `${num(extra)} extra` : null,
+    unidentified ? `${num(unidentified)} unidentified` : null,
+  ].filter(Boolean).join(" · ");
+}
+
 function storageMapAuditStatus(audit) {
   if (!audit) return ["Never audited"];
   const comparison = audit.current === null ? "Current counts unavailable"
     : audit.current === false ? "Changed since audit" : null;
-  if (storageAuditNeedsReview(audit)) return ["Needs review", comparison].filter(Boolean);
+  if (storageAuditNeedsReview(audit)) {
+    const counts = audit.current === false ? null : storageMapAuditDiffText(audit);
+    return ["Needs review", counts, comparison].filter(Boolean);
+  }
   if (audit.mismatch_rows || audit.extra) return [comparison || "Differences reviewed"];
   return [comparison || (audit.estimated ? "Count matched estimates" : "Count matched")];
 }
@@ -208,10 +223,13 @@ function openStorageMapSection(cv, section, trigger, { auditOpen = false, startS
 }
 
 function storageMapSheetActions(ctx, ...items) {
-  const completed = ctx.scannerDetail && ctx.saved && !items.length;
-  const text = !items.length && storageAuditNeedsReview(ctx.data?.section.audit) ? "Keep for later" : completed ? "Done" : "Close";
-  const actions = [{ text, value: "close", onclick: () => completed ? ctx.sheet.close() : ctx.sheet.dismiss(), disabled: ctx.busy }, ...items];
-  sheetActions(ctx.sheet, actions.filter(Boolean).map(action => ({ ...action, onclick: event => {
+  const flat = items.filter(Boolean);
+  const completed = ctx.scannerDetail && ctx.saved && !flat.length;
+  const text = !flat.length && storageAuditNeedsReview(ctx.data?.section.audit) ? "Keep for later" : completed ? "Done" : "Close";
+  const hasDecline = flat.some(item => item.value === "decline");
+  const actions = hasDecline ? flat
+    : [{ text, value: "close", onclick: () => completed ? ctx.sheet.close() : ctx.sheet.dismiss(), disabled: ctx.busy }, ...flat];
+  sheetActions(ctx.sheet, actions.map(action => ({ ...action, onclick: event => {
     if (storageMapSheetHere(ctx) && !ctx.busy && event.currentTarget.isConnected && ctx.sheet.foot.contains(event.currentTarget)
         && [...document.querySelectorAll("dialog[open]")].at(-1) === ctx.sheet.dialog) action.onclick(event.currentTarget);
   } })));
@@ -419,33 +437,82 @@ function startStorageSectionCapture(data, current, review, sessionCurrent) {
 
 function storageMapAuditHistory(ctx, audit) {
   if (!audit) return el("p", { text: "This section has never been audited." });
-  const reconcilable = audit.current === true && ctx.data.can_reconcile && storageAuditNeedsReview(audit);
+  const needsReview = storageAuditNeedsReview(audit);
+  const reconcilable = audit.current === true && ctx.data.can_reconcile && needsReview;
+  const canDismiss = needsReview && storageMapCanAudit(ctx.cv, ctx.data) && Boolean(ctx.data.expect);
   const when = new Date(audit.audited_at);
   const date = audit.audited_at && Number.isFinite(when.valueOf())
     ? el("time", { datetime: audit.audited_at, text: COL_STORAGE_MAP_DATE.format(when) }) : "Date unavailable";
+  const dismissButton = canDismiss ? el("div", { class: "actions col-map-saved-actions" },
+    el("button", { type: "button", class: "btn btn-discard", text: "Decline saved audit", onclick: event => {
+      const trigger = event.currentTarget, data = ctx.data;
+      if (!storageMapCheckHere(ctx, trigger) || [...document.querySelectorAll("dialog[open]")].at(-1) !== ctx.sheet.dialog) return;
+      confirmDeclineAudit({
+        title: "Decline this saved audit?",
+        body: "This removes the saved audit record for this section without changing your collection counts.",
+        trigger, here: () => storageMapSheetHere(ctx) && storageMapCanAudit(ctx.cv, ctx.data) && ctx.data === data && !ctx.busy,
+        onConfirm: () => dismissSavedStorageAudit(ctx),
+      });
+    } })) : null;
   return el("section", { class: "col-map-history" },
     el("h3", { tabindex: "-1" }, "Last audited ", date),
-    storageAuditNeedsReview(audit) ? el("p", { class: "col-map-needs-review", text: "Needs review" }) : null,
+    needsReview ? el("p", { class: "col-map-needs-review", text: "Needs review" }) : null,
     audit.current === false ? el("p", { class: "box box-warn", text: "The expected contents have changed since this audit. Count the section again before applying choices." }) : null,
     audit.current === null ? el("p", { class: "box box-info", text: "Current counts are unavailable for comparison." }) : null,
     storageMapAuditSummary(audit),
     storageMapPrintingSwaps(audit.differences),
-    reconcilable ? storageMapResolution(ctx, { audit, saved: true }, {}) : storageMapDifferenceList(audit.differences, ctx),
+    reconcilable ? storageMapResolution(ctx, { audit, saved: true }, {}) : storageMapDifferenceGroups(audit.differences, ctx),
     reconcilable ? null : storageMapUnidentified(audit),
-    !reconcilable && storageAuditNeedsReview(audit) && ctx.cv.editable ? storageMapFollowUp() : null);
+    dismissButton,
+    !reconcilable && needsReview && ctx.cv.editable ? storageMapFollowUp() : null);
+}
+
+async function dismissSavedStorageAudit(ctx) {
+  const { cv, id } = ctx, data = ctx.data;
+  const here = () => storageMapSheetHere(ctx) && storageMapCanAudit(cv, data) && ctx.data === data && Boolean(data.expect);
+  if (!here() || ctx.busy) return;
+  ctx.busy = true;
+  storageMapReport(ctx, "Declining saved audit…", "info");
+  for (const button of ctx.sheet.foot.querySelectorAll("button")) button.disabled = true;
+  try {
+    const answer = await apiWrite(COL_STORAGE_MAP_API, { space: cv.space, section: id, expect: data.expect, saved: true, dismiss: true });
+    if (!here()) return;
+    if (answer?.section?.id !== id || answer.section.audit !== null) throw new ApiError(0, "The saved audit could not be declined.");
+    ctx.busy = false;
+    ctx.data = { ...data, section: answer.section, rows: answer.rows || data.rows, expect: answer.expect ?? null };
+    syncStorageMapSection(cv, answer.section);
+    drawStorageMapDetail(ctx);
+    storageMapReport(ctx, "Saved audit declined and removed.", "good");
+  } catch (error) {
+    if (!here()) return;
+    ctx.busy = false;
+    const uncertain = !error.status || error.status >= 500 || (error.status >= 200 && error.status < 300);
+    storageMapReport(ctx, error.message, error.status === 409 || uncertain ? "warn" : "crit");
+    if (error.status === 409 || uncertain) {
+      storageMapSheetActions(ctx, { text: "Reload section", value: "reload", kind: "primary", onclick: () => loadStorageMapSection(ctx) });
+    } else {
+      for (const button of ctx.sheet.foot.querySelectorAll("button")) button.disabled = false;
+    }
+  }
 }
 
 function storageMapAuditSummary(audit, partial = false) {
-  const found = `${storageMapCount(audit.observed)} counted · ${storageMapCount(audit.expected)} expected`;
-  if (!audit.mismatch_rows && !audit.extra) return el("p", { text: partial ? found :
-    `${found}. The count matched${audit.estimated ? " the estimates shown" : ""}.` });
-  if (!storageAuditNeedsReview(audit)) return el("p", { text: found + ". All differences reviewed." });
-  const changes = [
-    audit.missing ? `${storageMapCount(audit.missing)} missing` : null,
-    audit.surplus ? `${storageMapCount(audit.surplus)} over the listed counts` : null,
-    audit.extra ? `${storageMapCount(audit.extra)} unlisted` : null,
-  ].filter(Boolean);
-  return el("p", { text: `${found}. ${changes.length ? changes.join(" · ") + "." : "Differences found."}` });
+  const allReviewed = Boolean((audit.mismatch_rows || audit.extra) && !storageAuditNeedsReview(audit));
+  let missing = audit.missing || 0;
+  const unidentified = audit.unidentified_extra || 0;
+  let extra = Math.max(0, (audit.surplus || 0) + (audit.extra || 0) - unidentified);
+  if (!allReviewed && !missing && !extra && !unidentified && Array.isArray(audit.differences)) {
+    for (const row of audit.differences) {
+      if (row.expected > row.observed) missing += row.expected - row.observed;
+      else if (row.observed > row.expected) extra += row.observed - row.expected;
+    }
+  }
+  return auditSummaryBanner({
+    observed: audit.observed, expected: audit.expected,
+    missing: allReviewed ? 0 : missing, extra: allReviewed ? 0 : extra,
+    unidentified: allReviewed ? 0 : unidentified,
+    estimated: Boolean(audit.estimated), allReviewed, partial,
+  });
 }
 
 function storageMapRowPrinting(row) {
@@ -461,17 +528,38 @@ function storageMapRowIdentity(row) {
 }
 
 function storageMapPrintingSwaps(rows = []) {
-  const short = new Set(rows.filter(row => row.set && !row.manualLabel && row.expected > row.observed).map(row => row.name));
-  const names = [...new Set(rows.filter(row => row.set && !row.manualLabel && row.observed > row.expected &&
-    short.has(row.name)).map(row => row.name))];
-  if (!names.length) return null;
+  const byName = new Map();
+  for (const row of rows) {
+    if (!row.set || row.manualLabel || row.expected === row.observed) continue;
+    const entry = byName.get(row.name) || { short: [], extra: [] };
+    if (row.expected > row.observed) entry.short.push(row);
+    else entry.extra.push(row);
+    byName.set(row.name, entry);
+  }
+  const pairs = [...byName].filter(([, entry]) => entry.short.length && entry.extra.length);
+  if (!pairs.length) return null;
+  const describe = (list, short) => list.map(row =>
+    `${storageMapRowPrinting(row)} (${short ? `short ${num(row.expected - row.observed)}` : `+${num(row.observed - row.expected)} extra`})`).join(", ");
   return el("div", { class: "box box-info" }, el("strong", { text: "Check the printing and finish" }),
     el("p", { text: "These cards show extra copies of one printing or finish and missing copies of another. Compare the set, collector number and foil treatment on the physical cards." }),
-    el("ul", {}, names.map(name => el("li", { text: name }))));
+    el("ul", {}, pairs.map(([name, { short, extra }]) =>
+      el("li", { text: `${name}: ${describe(short, true)} ↔ ${describe(extra, false)}` }))));
 }
 
 function storageMapExpected(row) {
   return `${thousands(row.quantity)} expected${row.estimated ? " (estimate)" : ""}`;
+}
+
+function storageMapDifferenceGroups(rows, ctx, choose) {
+  if (!rows?.length) return null;
+  const missing = rows.filter(row => row.key !== "unidentified" && row.expected > row.observed);
+  const extra = rows.filter(row => row.key !== "unidentified" && row.observed > row.expected);
+  const unidentified = rows.filter(row => row.key === "unidentified");
+  const sumDelta = list => list.reduce((sum, row) => sum + Math.abs(row.expected - row.observed), 0);
+  return el("div", { class: "audit-diff-groups" },
+    missing.length ? auditDifferenceGroup(`Missing (${num(sumDelta(missing))})`, storageMapDifferenceList(missing, ctx, choose)) : null,
+    extra.length ? auditDifferenceGroup(`Extra / Unlisted (${num(sumDelta(extra))})`, storageMapDifferenceList(extra, ctx, choose)) : null,
+    unidentified.length ? auditDifferenceGroup(`Unidentified copies (${num(sumDelta(unidentified))})`, storageMapDifferenceList(unidentified, ctx, choose)) : null);
 }
 
 function storageMapDifferenceList(rows, ctx, choose) {
@@ -481,12 +569,17 @@ function storageMapDifferenceList(rows, ctx, choose) {
     const printing = storageMapRowPrinting(row);
     const label = correction === "token" ? "Review token copies" : "Review collection copies";
     const control = !row.choice && choose?.(row);
+    const short = row.expected > row.observed;
+    const delta = Math.abs(row.expected - row.observed);
+    const kind = row.key === "unidentified" ? "unidentified" : short ? "missing" : "extra";
+    const chipText = kind === "unidentified" ? `${num(delta)} unidentified` : short ? `Short ${num(delta)}` : `+${num(delta)} extra`;
     return el("li", {},
       control || [el("span", {}, el("strong", { text: row.name }),
         printing ? el("span", { class: "sub", text: printing }) : null),
-      el("span", {}, el("strong", { text: row.expected > row.observed ? `Short ${num(row.expected - row.observed)}` :
-        `${num(row.observed - row.expected)} extra` }),
-        el("span", { class: "sub", text: `${row.expected} expected${row.estimated ? " (estimate)" : ""} · ${row.observed} counted` })),
+      el("span", { class: "audit-diff-row-counts" },
+        auditDiffChip(kind, chipText),
+        el("span", { class: "sub audit-diff-compare",
+          text: `${num(row.expected)} expected${row.estimated ? " (estimate)" : ""} · ${num(row.observed)} counted` })),
       row.choice ? el("span", { class: "col-map-decision", text: row.choice === "current" ? "Kept current" : "Accepted scanned" }) : null],
       correction ? el("button", { type: "button", class: "btn btn-secondary col-map-correction", text: label,
         "aria-label": `${label}: ${row.name}${printing ? `, ${printing}` : ""}`, onclick: event => {
@@ -594,10 +687,25 @@ function reviewStorageMapAudit(ctx) {
 
 function drawStorageMapCountReview(ctx, review, canEdit = true) {
   storageMapReport(ctx, null);
+  const choose = Boolean(ctx.data.can_reconcile && storageAuditNeedsReview(review.audit));
   const heading = el("h3", { text: "Review your count", tabindex: "-1" });
-  add(clear(ctx.content), [heading, ...storageMapReviewContent(ctx, review, 0, true, { canEdit })]);
-  storageMapSheetActions(ctx, canEdit ? { text: "Edit count", value: "edit", onclick: () => editStorageMapAudit(ctx) } : null,
-    { text: "Save audit", value: "save", kind: "primary", onclick: () => storageMapReviewAction(ctx, review, { canEdit }) });
+  const parts = storageMapReviewContent(ctx, review, 0, true, { canEdit });
+  add(clear(ctx.content), [heading, parts.summary, ...parts.rest]);
+  const decline = { text: "Decline audit", value: "decline", kind: "discard", onclick: trigger => {
+    confirmDeclineAudit({
+      ...auditDeclineOptions(), trigger,
+      here: () => storageMapSheetHere(ctx) && !ctx.busy,
+      onConfirm: () => { ctx.auditOpen = false; drawStorageMapDetail(ctx); },
+    });
+  } };
+  const saveLater = choose ? { text: "Save for later", value: "save-later",
+    onclick: () => saveStorageMapAudit(ctx, review, { canEdit }) } : null;
+  const primary = choose
+    ? { text: "Preview choices", value: "save", kind: "primary", disabled: true, onclick: () => review.reviewChoices?.() }
+    : { text: "Accept & save audit", value: "save", kind: "primary", onclick: () => saveStorageMapAudit(ctx, review, { canEdit }) };
+  storageMapSheetActions(ctx, decline,
+    canEdit ? { text: "Edit count", value: "edit", onclick: () => editStorageMapAudit(ctx) } : null,
+    saveLater, primary);
   heading.focus();
 }
 
@@ -619,20 +727,30 @@ function storageMapMakeReview(data, counts, unlisted, extra) {
 
 function storageMapReviewContent(ctx, review, unresolved, canSave, controls) {
   const { audit } = review;
-  const choose = canSave && ctx.data.can_reconcile && storageAuditNeedsReview(audit);
-  return [storageMapAuditSummary(audit, Boolean(unresolved)), storageMapPrintingSwaps(audit.differences),
-    choose ? storageMapResolution(ctx, review, controls) : storageMapDifferenceList(audit.differences), choose ? null : storageMapUnidentified(audit),
+  const choose = Boolean(canSave && ctx.data.can_reconcile && storageAuditNeedsReview(audit));
+  const summary = unresolved ? auditSummaryBanner({
+    observed: audit.observed, expected: audit.expected, missing: audit.missing || 0,
+    extra: Math.max(0, (audit.surplus || 0) + (audit.extra || 0) - (audit.unidentified_extra || 0)),
+    unidentified: audit.unidentified_extra || 0, unresolved, estimated: Boolean(audit.estimated),
+  }) : storageMapAuditSummary(audit, false);
+  const rest = [
+    storageMapPrintingSwaps(audit.differences),
+    choose ? storageMapResolution(ctx, review, controls) : storageMapDifferenceGroups(audit.differences),
+    choose ? null : storageMapUnidentified(audit),
     audit.estimated ? el("p", { class: "sub", text: "Some expected counts are estimates. Check which printings are held elsewhere before correcting inventory." }) : null,
-    unresolved ? el("p", { class: "box box-warn", text: `Provisional count. Identify or discard ${plural(unresolved, "unresolved photo")} before saving the audit.` }) : null,
     canSave && !choose ? el("p", { class: "sub", text: storageAuditNeedsReview(audit) ?
-      "Save audit records what you found. You can then review each difference against your owned copies." :
-      "Save audit records this count for the section." }) : null];
+      "Accept & save audit records what you found. You can then review each difference against your owned copies." :
+      "Accept & save audit records this count for the section." }) : null,
+  ];
+  return { choose, summary, rest };
 }
 
 function storageMapUnidentified(audit) {
   if (!audit.unidentified_extra) return null;
-  return el("p", { class: "sub", text: plural(audit.unidentified_extra, "unidentified copy", "unidentified copies") +
-    (audit.unidentified_choice === "current" ? " · Kept current" : "") });
+  return el("div", { class: "box box-warn" },
+    el("strong", { text: plural(audit.unidentified_extra, "unidentified copy", "unidentified copies") }),
+    el("p", { class: "sub", text: audit.unidentified_choice === "current" ? "Kept current."
+      : "Identify these cards by printing and finish in a count before changing collection totals." }));
 }
 
 function reviewStorageMapScan(ctx, data, { scanned, manualCounts, unresolved }, capture) {
@@ -652,12 +770,19 @@ function reviewStorageMapScan(ctx, data, { scanned, manualCounts, unresolved }, 
   }
   const review = storageMapMakeReview(data, counts, [...unlisted.values()], extra);
   const status = el("div", { class: "col-sheet-message", "aria-live": "polite" });
-  const canSave = review && !unresolved && unlisted.size <= 2000;
+  const canSave = Boolean(review && !unresolved && unlisted.size <= 2000);
+  const parts = review ? storageMapReviewContent(ctx, review, unresolved, canSave, { capture, status }) : null;
+  const choose = Boolean(parts?.choose);
   return {
-    content: [status, ...(review ? storageMapReviewContent(ctx, review, unresolved, canSave, { capture, status }) : []),
+    status,
+    summary: parts?.summary || null,
+    content: [...(parts ? parts.rest : []),
       !review || unlisted.size > 2000 ? el("p", { class: "box box-warn",
         text: "This audit has too many counted copies or unlisted printings. Check your counts." }) : null],
-    save: canSave ? () => storageMapReviewAction(ctx, review, { capture, status }) : null,
+    label: choose ? "Preview choices" : "Accept & save audit",
+    saveDisabled: choose,
+    saveForLater: canSave && choose ? () => saveStorageMapAudit(ctx, review, { capture, status }) : null,
+    save: canSave ? () => (choose ? review.reviewChoices?.() : saveStorageMapAudit(ctx, review, { capture, status })) : null,
   };
 }
 
@@ -711,6 +836,7 @@ async function refreshStorageMapScan(ctx, capture, status, attempted = null) {
     if (newer && storageMapRecordedCount(audit, attempted)) {
       ctx.saved = true;
       capture.saved = true;
+      capture.auditReview = false;
       ctx.data = data;
       if (ctx.sheet === capture.sheet) mountScannerStorageDetail(ctx);
       syncStorageMapSection(ctx.cv, data.section);
@@ -760,11 +886,6 @@ function storageMapReviewBody(ctx, review) {
       ({ set: row.set, collector_number: row.collector_number, finish: row.finish, quantity: row.quantity })) } : {}) };
 }
 
-function storageMapReviewAction(ctx, review, controls) {
-  if (Object.keys(review.decisions || {}).length) return review.reviewChoices?.();
-  return saveStorageMapAudit(ctx, review, controls);
-}
-
 /** A receipt covers one explicit choice for each selected difference. A new selection
  * invalidates it, and a reopened audit reads the current section before offering choices. */
 function storageMapResolution(ctx, review, controls) {
@@ -778,14 +899,32 @@ function storageMapResolution(ctx, review, controls) {
   const source = storageMapReviewBody(ctx, review);
   const list = el("div");
   const status = el("div", { role: "status", "aria-live": "polite" });
-  const later = el("button", { type: "button", class: "btn btn-quiet", text: "Clear choices", hidden: true,
-    onclick: () => { if (actionable()) { for (const key of Object.keys(decisions)) delete decisions[key]; changed(); draw(); } } });
+  const selectable = () => options ? rows.filter(row => !row.choice && row.key && Object.hasOwn(options, row.key)) : [];
+  const bulk = auditBulkControls({
+    acceptLabel: review.counted ? "Accept all counted" : "Accept all scanned",
+    disabled: true, canAccept: false, hasChoices: false,
+    onAcceptAll: () => {
+      if (!actionable() || !options) return;
+      for (const row of selectable()) if (!options[row.key].blocked) decisions[row.key] = "scanned";
+      changed(); draw();
+    },
+    onKeepAll: () => {
+      if (!actionable() || !options) return;
+      for (const row of selectable()) decisions[row.key] = "current";
+      changed(); draw();
+    },
+    onClear: () => {
+      if (!actionable()) return;
+      for (const key of Object.keys(decisions)) delete decisions[key];
+      changed(); draw();
+    },
+  });
   const next = review.saved ? el("button", { type: "button", class: "btn btn-primary", disabled: true,
     text: "Preview choices", onclick: () => review.reviewChoices() }) : null;
   const panel = el("section", { class: "col-map-resolution" },
     el("h3", { text: "Resolve differences" }),
     el("p", { class: "sub", text: "Choose a quantity for each difference you want to settle. Leave a row unselected to review it later." }),
-    list, status, el("div", { class: "actions" }, later, next));
+    bulk.node, list, status, next ? el("div", { class: "actions" }, next) : null);
   let options, receipt, sequence = 0, reading = false;
   const mounted = () => storageMapSheetHere(ctx) && ctx.data === data && !sheet.closed &&
     panel.isConnected && sheet.dialog.contains(panel);
@@ -796,10 +935,12 @@ function storageMapResolution(ctx, review, controls) {
     const chosen = Object.keys(decisions).length;
     const button = next || sheet.foot.querySelector('[data-action="save-audit"]') || sheet.foot.querySelector('[data-action="save"]');
     if (button) {
-      button.textContent = chosen || review.saved ? receipt ? "Save reviewed choices" : "Preview choices" : "Save audit";
-      button.disabled = Boolean(ctx.busy || (chosen && reading) || (review.saved && !chosen));
+      button.textContent = receipt ? "Accept & apply audit" : "Preview choices";
+      button.disabled = Boolean(ctx.busy || reading || !options || !chosen);
     }
-    later.hidden = !chosen;
+    const items = selectable();
+    const blockedCount = items.filter(row => Boolean(options[row.key].blocked)).length;
+    bulk.update({ hasChoices: chosen > 0, canAccept: items.length > blockedCount, blockedCount, disabled: Boolean(ctx.busy || reading || !options) });
   }
   function changed() {
     sequence++;
@@ -808,20 +949,34 @@ function storageMapResolution(ctx, review, controls) {
     clear(status);
     updateAction();
   }
+  function rowImpact(row, option) {
+    if (option.blocked || !Number.isSafeInteger(option.owned) || !Number.isSafeInteger(option.next_owned)) return { impact: null, impactTone: "" };
+    const base = `Owned total: ${num(option.owned)} → ${num(option.next_owned)}`;
+    if (option.next_owned === 0) return { impact: `${base} · Removes ${row.key.startsWith("token-") ? "token" : "printing"} from collection`, impactTone: "warn" };
+    if (option.owned === 0) return { impact: `${base} · Adds new holding`, impactTone: "warn" };
+    return { impact: base, impactTone: "" };
+  }
   function draw() {
-    const differences = storageMapDifferenceList(rows, review.saved ? ctx : null, row => {
-      if (!options || !row.key || !Object.hasOwn(options, row.key)) return null;
+    if (!options) { clear(list); updateAction(); return; }
+    const groups = storageMapDifferenceGroups(rows, review.saved ? ctx : null, row => {
+      if (!row.key || !Object.hasOwn(options, row.key)) return null;
       const option = options[row.key];
       const identity = row.manualLabel || (row.set ? [row.name, storageMapRowPrinting(row)].join(" · ") : row.name);
-      return auditDifferenceChoice({ label: identity, detail: row.location || (!row.set && row.description), current: row.expected,
-        scanned: row.observed, counted: review.counted, selected: decisions[row.key], disabledReason: option.blocked,
+      const { impact, impactTone } = rowImpact(row, option);
+      return auditDifferenceChoice({
+        label: identity, detail: row.location || (!row.set && row.description),
+        current: row.expected, scanned: row.observed, counted: review.counted,
+        kind: row.key === "unidentified" ? "unidentified" : (row.expected > row.observed ? "missing" : "extra"),
+        beforeLabel: "Expected", impact, impactTone,
+        selected: decisions[row.key], disabledReason: option.blocked,
         onChoose: choice => {
-          if (!actionable() || choice === "scanned" && option.blocked) return;
+          if (!actionable() || (choice === "scanned" && option.blocked)) return;
           decisions[row.key] = choice;
           changed();
-        } });
+        },
+      });
     });
-    add(clear(list), [differences]);
+    add(clear(list), [groups]);
     updateAction();
   }
   async function preview(initial) {
@@ -849,6 +1004,7 @@ function storageMapResolution(ctx, review, controls) {
       }
       clear(status);
       if (initial) {
+        reading = false;
         draw();
       } else {
         receipt = answer.receipt;
@@ -888,7 +1044,7 @@ function storageMapResolution(ctx, review, controls) {
     if (receipt) return saveStorageMapAudit(ctx, review, controls, { decisions: { ...decisions }, receipt });
     return preview(false);
   };
-  draw();
+  clear(status).append(loadingBox("Checking which totals can change…", { small: true }));
   Promise.resolve().then(() => preview(true));
   return panel;
 }
@@ -918,7 +1074,7 @@ async function saveStorageMapAudit(ctx, review, { capture, status = ctx.status, 
     ctx.busy = false;
     if (capture) capture.busy = false;
     ctx.saved = true;
-    if (capture) capture.saved = true;
+    if (capture) { capture.saved = true; capture.auditReview = false; }
     ctx.data = { ...data, section: answer.section, rows: answer.rows || data.rows, expect: answer.expect || null };
     const cameraSheet = capture && ctx.sheet === capture.sheet;
     if (cameraSheet) mountScannerStorageDetail(ctx);

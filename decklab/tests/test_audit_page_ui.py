@@ -157,7 +157,7 @@ class AuditPageTests(unittest.TestCase):
           same(scan.audit.rows.map(row => row.key), rows.map(row => row.key));
           for (const row of rows) for (let i=0; i<row.quantity; i++) addScanCard(scan,row);
           button(sheet.foot,'Finish audit').click(); assert.equal(writes.length,0);
-          button(sheet.foot,'Save audit').click(); await flush();
+          button(sheet.foot,'Accept & save audit').click(); await flush();
           same(writes, [['/api/collection/storage-map', {space:'home', section:'white', expect:'proof',
             counts:{'fdn|1|nonfoil':3, 'fdn|1|foil':2}, extra:0}]]);
           assert(sheet.body.textContent.includes('Last audited'));
@@ -501,4 +501,23 @@ class AuditPageTests(unittest.TestCase):
           await showCardAudits(routeToken);
           assert(!main.querySelectorAll('a').some(link => link.getAttribute('href').includes('review-section=')));
           assert(!main.textContent.includes(white.label));
+        """)
+
+    def test_hub_shows_concise_saved_diff_counts_and_folds_empty_sections(self):
+        self.run_js("""
+          const stale = {...red, audit:{current:false, needs_review:true, missing:2, extra:1, expected:2, observed:1, mismatch_rows:2}};
+          const currentDiff = {...white, audit:{current:true, needs_review:true, missing:2, extra:1, expected:5, observed:4, mismatch_rows:2}};
+          const index = {space:'home', can_audit:true, ready:true, sections:[currentDiff, stale, empty]};
+          api = async path => path === '/api/decks' ? {decks:[]} : index;
+          location.hash = '#/audit';
+          await showCardAudits(routeToken);
+          const savedBox = main.querySelector('.audit-saved');
+          assert(savedBox.textContent.includes('2 missing · 1 extra'));
+          assert(savedBox.textContent.includes('Changed since audit'));
+          const storagePicker = main.querySelectorAll('.scan-task').filter(node => node.tag === 'details')[1];
+          const emptyFold = storagePicker.querySelector('.audit-empty-sections');
+          assert(emptyFold && emptyFold.tag === 'details' && !emptyFold.open);
+          assert(emptyFold.querySelector('summary').textContent.includes('Empty sections (1)'));
+          assert(emptyFold.contains(targetLink('#/collection?view=map&scan-section=green')));
+          assert(!emptyFold.contains(targetLink('#/collection?view=map&scan-section=white')));
         """)
