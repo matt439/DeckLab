@@ -78,10 +78,11 @@ class FooterEvidenceTests(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["memory_limit"], scan.TESSERACT_MEMORY)
             self.assertEqual(run.call_args.kwargs["env"]["OMP_THREAD_LIMIT"], "1")
 
-    def test_second_contrast_pass_requires_observed_catalogue_letters_and_compatible_number(self):
+    def test_optional_reader_merge_requires_observed_catalogue_letters_and_compatible_number(self):
         codes = [{"set": "dsc"}, {"set": "c20"}]
         with patch.object(footer, "_write_panel", return_value=True), \
-                patch.object(footer, "_isolated_panel", return_value=True), patch.object(footer, "_lines") as reader, \
+                patch.object(footer, "_lines") as reader, \
+                patch.object(footer, "_optional_collector_lines") as opt_reader, \
                 patch.object(scan.cards, "has_set", return_value=False):
             for first, second, expected in (
                     (["R 0253", "OSC • EN"], ["DSC • EN"], {"set": "dsc", "number": "253", "language": "en"}),
@@ -92,18 +93,21 @@ class FooterEvidenceTests(unittest.TestCase):
                     (["C20 • EN"], ["R 0253", "DSC • EN"], {"conflict": True}),
                     (["R 0253", "ABC • EN"], ["R 0253", "DSC • EN"], {"conflict": True})):
                 with self.subTest(first=first, second=second):
-                    reader.side_effect = [first, second]
+                    reader.return_value = first
+                    opt_reader.return_value = second
                     self.assertEqual(footer.evidence(b"photo", codes, CORNERS, registry={}, include_marks=True),
                                      expected)
 
     def test_a_real_set_code_outside_the_named_candidates_still_disputes_a_similar_code(self):
         candidates = [{"set": "dom"}]
         with patch.object(footer, "_write_panel", return_value=True), \
-                patch.object(footer, "_isolated_panel", return_value=True), patch.object(footer, "_lines") as reader, \
+                patch.object(footer, "_lines") as reader, \
+                patch.object(footer, "_optional_collector_lines") as opt_reader, \
                 patch.object(scan.cards, "has_set", side_effect=lambda code: code in {"ddm", "dom"}):
             for first, second in (("DOM", "DDM"), ("DDM", "DOM")):
                 with self.subTest(first=first):
-                    reader.side_effect = [[first + " • EN"], ["R 0253", second + " • EN"]]
+                    reader.return_value = [first + " • EN"]
+                    opt_reader.return_value = ["R 0253", second + " • EN"]
                     self.assertEqual(footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True),
                                      {"conflict": True})
 
@@ -198,48 +202,43 @@ class FooterEvidenceTests(unittest.TestCase):
         words = [("007D/300", 77, 70, 181, 35), ("C", 280, 73, 22, 29), ("TST:EN", 78, 120, 190, 31)]
         self.assertEqual(footer._fraction_above_language(words, "TST", "en"), "7d")
 
-    def test_dot_survives_a_corrected_code_but_cannot_erase_a_literal_star(self):
-        positions = [("FON", 40, 70, 76, 28), ("EN", 140, 70, 53, 28)]
-        for original, corrected, conflict in (("+", "-", False), ("*", "-", False),
-                                               ("★", "-", True), ("☆", "-", True), ("+", "★", True)):
-            def ocr(path, **kwargs):
-                if kwargs.get("single_line"):
-                    return [f"FDN {corrected} EN"]
-                kwargs["positions"].extend(positions)
-                return ["R 0227", f"FON {original} EN"]
+    def test_observed_dot_backfills_finish_mark_near_number_when_optional_reader_supplies_number(self):
+        positions = [("CMM", 40, 70, 76, 28), ("EN", 140, 70, 53, 28)]
 
-            with self.subTest(original=original, corrected=corrected), \
-                    patch.object(footer, "_lines", side_effect=ocr), patch.object(footer, "_code_line", return_value=True), \
-                    patch.object(footer, "_write_panel", return_value=True), patch.object(footer, "_centered_dot", return_value=True), \
-                    patch.object(scan.cards, "has_set", return_value=False):
-                result = footer.evidence(b"photo", [{"set": "fdn"}], CORNERS, registry={}, include_marks=True)
-                self.assertEqual(result["set"], "fdn")
-                self.assertEqual(bool(result.get("foil_conflict")), conflict)
-                self.assertEqual(bool(result.get("nonfoil")), not conflict)
+        def ocr(path, **kwargs):
+            kwargs["positions"].extend(positions)
+            return ["CMM + EN"]
+
+        with patch.object(footer, "_write_panel", return_value=True), \
+                patch.object(footer, "_lines", side_effect=ocr), \
+                patch.object(footer, "_centered_dot", return_value=True), \
+                patch.object(footer, "_optional_collector_lines", return_value=["R 0385", "CMM EN"]):
+            result = footer.evidence(
+                b"photo", [{"set": "cmm", "collector_number": "385", "finishes": ["nonfoil", "foil"]}],
+                CORNERS, registry={}, include_marks=True,
+            )
+        self.assertEqual(result["set"], "cmm")
+        self.assertEqual(result["number"], "385")
+        self.assertTrue(result.get("nonfoil"))
+        self.assertTrue(result.get("pixel_dot"))
+        self.assertTrue(result.get("finish_mark_near_number"))
 
     def test_disputed_language_and_finish_keep_agreed_printing_fields(self):
         candidates = [{"set": "dsc"}]
         with patch.object(footer, "_write_panel", return_value=True), \
-                patch.object(footer, "_isolated_panel", return_value=True), patch.object(footer, "_lines") as reader:
-            for passes, expected in (
-                    ([["DSC ★ EN", "DSC • FR", "R 0253"]], {"foil_conflict": True, "language_conflict": True}),
-                    ([["DSC ★ EN", "DSC EN", "R 0253"]], {"language": "en", "foil": True}),
-                    ([["DSC • EN"], ["DSC ★ EN", "R 0253"]], {"language": "en", "foil_conflict": True}),
-                    ([["DSC EN"], ["DSC • EN", "R 0253"]], {"language": "en"}),
-                    ([["DSC • FR"], ["DSC • EN", "R 0253"]], {"language_conflict": True, "nonfoil": True}),
-                    ([["DSC • FR", "DSC • EN"], ["DSC • EN", "R 0253"]], {"language_conflict": True, "nonfoil": True})):
-                with self.subTest(passes=passes):
-                    reader.side_effect = passes
+                patch.object(footer, "_lines") as reader, \
+                patch.object(footer, "_optional_collector_lines") as opt_reader:
+            for first_pass, opt_pass, expected in (
+                    (["DSC ★ EN", "DSC • FR", "R 0253"], [], {"foil_conflict": True, "language_conflict": True}),
+                    (["DSC ★ EN", "DSC EN", "R 0253"], [], {"language": "en", "foil": True}),
+                    (["DSC EN"], ["DSC • EN", "R 0253"], {"language": "en"}),
+                    (["DSC • FR"], ["DSC • EN", "R 0253"], {"language_conflict": True, "nonfoil": True}),
+                    (["DSC • FR", "DSC • EN"], ["DSC • EN", "R 0253"], {"language_conflict": True, "nonfoil": True})):
+                with self.subTest(first_pass=first_pass, opt_pass=opt_pass):
+                    reader.return_value = first_pass
+                    opt_reader.return_value = opt_pass
                     self.assertEqual(footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True),
                                      {"set": "dsc", "number": "253", **expected})
-
-    def test_targeted_word_with_a_competing_code_is_kept_for_review(self):
-        with patch.object(footer, "_write_panel", return_value=True), patch.object(footer, "_code_line", return_value=True), \
-                patch.object(footer, "_isolated_panel") as wider, patch.object(footer, "_lines") as reader:
-            reader.side_effect = [["R 0253", "OSC • EN"], ["DOM • EN"]]
-            self.assertEqual(footer.evidence(b"photo", [{"set": "dsc"}], CORNERS, registry={}, include_marks=True),
-                             {"conflict": True})
-            wider.assert_not_called()
 
     def test_manual_close_up_preserves_the_printing_when_language_or_finish_disagrees(self):
         original = {"name": "Test Card", "set": "dsc", "collector_number": "253", "finishes": ["nonfoil", "foil"]}
@@ -253,31 +252,6 @@ class FooterEvidenceTests(unittest.TestCase):
                     self.assertEqual((result["read"]["language"], result["read"]["foil"]), ("", foil))
                     self.assertTrue(result["read"]["language_conflict"])
                     self.assertEqual(result["proposals"][0]["how"], "name and number")
-
-    def test_unknown_tesseract_word_is_reread_on_its_own_line_at_native_type_size(self):
-        from PIL import Image, ImageDraw
-
-        def panel(photo, corners, path):
-            with Image.new("L", (925, 246), "white") as image:
-                ImageDraw.Draw(image).rectangle((100, 145, 180, 175), fill="black")
-                image.save(path)
-            return True
-
-        def recognize(path, *, positions=None, single_line=False):
-            if positions is not None:
-                positions.append(("OSC", 100, 145, 81, 31))
-                return ["R 0253", "OSC • EN"]
-            self.assertTrue(single_line)
-            with Image.open(path) as image:
-                self.assertLess(image.width, 250)
-                self.assertLess(image.height, 115)
-                self.assertEqual(image.getextrema(), (0, 255))
-            return ["DsC-EN"]
-
-        with patch.object(footer, "_write_panel", side_effect=panel), patch.object(footer, "_lines", side_effect=recognize), \
-                patch.object(scan.cards, "has_set", return_value=False):
-            self.assertEqual(footer.evidence(b"photo", [{"set": "dsc"}], CORNERS, registry={}),
-                             {"set": "dsc", "number": "253"})
 
     def test_dark_rim_locates_card_inside_tall_photo_and_ignores_an_unframed_surface(self):
         from PIL import Image, ImageDraw
@@ -406,13 +380,11 @@ class FooterEvidenceTests(unittest.TestCase):
     def test_optional_collector_reader_fills_missing_edition_and_preserves_conflicts(self):
         candidates = [{"set": "dsc"}, {"set": "c20"}]
         with patch.object(footer, "_write_panel", return_value=True), \
-                patch.object(footer, "_isolated_panel", return_value=False), \
                 patch.object(footer, "_lines", return_value=[]), \
                 patch.object(footer, "_optional_collector_lines", return_value=["R 0253", "DSC • EN"]):
             self.assertEqual(footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True),
                              {"set": "dsc", "number": "253", "language": "en"})
         with patch.object(footer, "_write_panel", return_value=True), \
-                patch.object(footer, "_isolated_panel", return_value=False), \
                 patch.object(footer, "_lines", return_value=["R 0254"]), \
                 patch.object(footer, "_optional_collector_lines", return_value=["R 0253", "DSC • EN"]):
             self.assertEqual(footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True),
@@ -478,14 +450,12 @@ class FooterEvidenceTests(unittest.TestCase):
                  {"set": "fdn", "number": "250", "language": "en"})):
             with self.subTest(lines=lines), \
                     patch.object(footer, "_write_panel", return_value=True), \
-                    patch.object(footer, "_isolated_panel", return_value=False), \
                     patch.object(footer, "_lines", return_value=lines), \
                     patch.object(footer, "_optional_collector_lines", return_value=opt), \
                     patch.object(scan.cards, "has_set", return_value=False):
                 self.assertEqual(footer.evidence(b"photo", full, CORNERS, registry={}, include_marks=True), expected)
         # Real candidate number conflicting with optional reader must still dispute.
         with patch.object(footer, "_write_panel", return_value=True), \
-                patch.object(footer, "_isolated_panel", return_value=False), \
                 patch.object(footer, "_lines", return_value=["U 0260"]), \
                 patch.object(footer, "_optional_collector_lines", return_value=["U 0250", "FDN • EN"]):
             self.assertEqual(footer.evidence(b"photo", full, CORNERS, registry={}, include_marks=True),
@@ -519,25 +489,32 @@ class FooterEvidenceTests(unittest.TestCase):
                     with self.subTest(tilt=tilt, mark=mark, blur=blur):
                         self.assertEqual(footer._centered_dot(path, positions, "FDN", "en"), mark == "dot")
 
-    def test_merge_fields_allows_variant_code_with_trailing_separator_glyph(self):
-        with patch.object(scan.cards, "has_set", side_effect=lambda code: code in {"fdn", "sld", "pm12"}):
-            for first, second in (({"set": "fons", "number": "723"}, {"set": "fon", "number": "723"}),
-                                  ({"set": "fon", "number": "723"}, {"set": "fons", "number": "723"})):
-                with self.subTest(first=first, second=second):
-                    self.assertEqual(footer._merge_fields(first, second, {"FDN"}, {}),
-                                     {"set": "fon", "number": "723"})
-            # Absent from candidate codes, non-separator 4th char, or known set codes must not merge.
-            self.assertIsNone(footer._merge_fields({"set": "fons", "number": "723"}, {"set": "fon", "number": "723"},
-                                                   {"M12"}, {}))
-            self.assertIsNone(footer._merge_fields({"set": "fonz", "number": "723"}, {"set": "fon", "number": "723"},
-                                                   {"FDN"}, {}))
-            self.assertIsNone(footer._merge_fields({"set": "slds", "number": "1"}, {"set": "sld", "number": "1"},
-                                                   {"5LD"}, {}))
-            self.assertIsNone(footer._merge_fields({"set": "pm12", "number": "1"}, {"set": "pm1", "number": "1"},
-                                                   {"PM1", "PMI"}, {}))
-        with patch.object(scan.cards, "has_set", side_effect=lambda code: code in {"fdn", "fons"}):
-            self.assertIsNone(footer._merge_fields({"set": "fons", "number": "723"}, {"set": "fon", "number": "723"},
-                                                   {"FDN"}, {}))
+    def test_centered_dot_filters_line1_top_bleed_without_accepting_stars(self):
+        import math
+        from PIL import Image, ImageDraw, ImageFont
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "panel.png"
+            font = ImageFont.load_default(size=39)
+            for mark in ("dot", "star"):
+                image = Image.new("L", (320, 180), 240)
+                draw = ImageDraw.Draw(image)
+                # Line-1 bleed grazing the top of the taller Paddle language box (y=58..64).
+                draw.rectangle((38, 58, 200, 64), fill=25)
+                for x, ch in zip((36, 62, 88, 152, 180), "SPMEN"):
+                    draw.text((x, 76), ch, font=font, fill=25, anchor="lt")
+                if mark == "dot":
+                    draw.ellipse((128, 85, 138, 95), fill=25)
+                else:
+                    pts = [(133 + (8 if i % 2 == 0 else 3.2) * math.sin(i * math.pi / 5),
+                            90 - (8 if i % 2 == 0 else 3.2) * math.cos(i * math.pi / 5)) for i in range(10)]
+                    draw.polygon(pts, fill=25)
+                image.save(path)
+                with self.subTest(mark=mark):
+                    self.assertEqual(
+                        footer._centered_dot(path, [], "SPM", "en", box=(34, 61, 212, 114)),
+                        mark == "dot",
+                    )
 
     def test_optional_collector_reader_is_invoked_at_most_once_per_evidence_call(self):
         candidates = [{"set": "fdn", "collector_number": "723", "finishes": ["nonfoil", "foil"]}]
@@ -549,7 +526,6 @@ class FooterEvidenceTests(unittest.TestCase):
             return ["R 0723"]
 
         with patch.object(footer, "_write_panel", return_value=True), \
-                patch.object(footer, "_isolated_panel", return_value=False), \
                 patch.object(footer, "_lines", side_effect=ocr), \
                 patch.object(footer, "_centered_dot", return_value=False), \
                 patch.object(footer, "_optional_collector_fields", return_value=opt) as opt_fields:

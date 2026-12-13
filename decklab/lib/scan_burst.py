@@ -3,7 +3,7 @@
 import re
 from itertools import zip_longest
 
-from . import cards, scan, scan_art, scan_capture_printing, scan_printing_review, scan_set_model, scan_trace
+from . import cards, scan, scan_art, scan_capture_printing, scan_ctc, scan_printing_review, scan_set_model, scan_trace
 
 EDITION_MATCHES = {"name and number", "art and number", scan.REFERENCE_MATCH}
 _FOOTER_FRACTION = re.compile(rf"(\d{{1,4}}[a-z]?)\s*[-/]\s*\d{{3,4}}(?:\s+[{scan.RARITIES}])?['’.,]?", re.I)
@@ -267,69 +267,78 @@ def _art_overrides_name_conflict(conflict_frame, clean_frame):
     return same_footer or (bool(rival_names) and all(len(n) <= 2 for n in rival_names))
 
 
-def _agreed_panel_frame(primary, alternate):
-    """Resolve when both frames agree on card + artwork and their collector panels share the same edition."""
-    for winner_frame, other_frame in ((primary, alternate), (alternate, primary)):
-        winner, other = winner_frame[1], other_frame[1]
-        w_read, o_read = winner["read"], other["read"]
-        if (winner.get("collector_conflict") or w_read.get("foil_conflict") or w_read.get("language_conflict")
-                or o_read.get("foil_conflict") or o_read.get("language_conflict")):
-            continue
-        editions = _editions(winner)
-        if len(editions) != 1 or len(w_read["sets"]) != 1 or len(w_read["numbers"]) != 1:
-            continue
-        key = (code, number) = next(iter(editions))
-        if w_read["numbers"] != [number]:
-            continue
-        names = _names(winner)
-        if len(names) != 1 or names != _names(other):
-            continue
-        name, = names
-        if w_read["name"] not in (None, name) or o_read["name"] not in (None, name):
-            continue
-        if not (_confirmed_name(winner, name) and _confirmed_name(other, name)):
-            continue
-        if _strong_art_name(winner) != name and _strong_art_name(other) != name:
-            continue
-        if w_read["language"] and o_read["language"] and w_read["language"] != o_read["language"]:
-            continue
-        if (w_read["foil"] and o_read.get("nonfoil")) or (w_read.get("nonfoil") and o_read["foil"]):
-            continue
-        o_sets = [s.lower() for s in o_read["sets"]]
-        w_set = w_read["sets"][0].lower()
-        if not o_sets or number not in o_read["numbers"]:
-            continue
-        if code not in o_sets and not (w_set == code and other.get("collector_conflict")):
-            continue
-        registry = scan_set_model.catalogue()
-        if w_set != code and (scan.known_set_code(w_set, registry) or not scan._single_char_ocr_noise(code, w_set)
-                              or w_read["foil"] != o_read["foil"]):
-            continue
-        if any(s != code and (scan.known_set_code(s, registry) or not scan._single_char_ocr_noise(code, s))
-               for s in o_sets):
-            continue
-        paper = scan_printing_review.paper_for(name)
-        if not paper or scan_printing_review.may_share_marks(key, paper, registry):
-            continue
-        scope = {"set": code, "number": number} if w_set == code and code in o_sets else {"number": number}
-        matches = {k for k in paper if scan_printing_review._matches_footer(k, scope, registry)}
-        if matches != {key}:
-            continue
-        if any(n != number and any(scan_printing_review._matches_footer(k, {"set": code, "number": n}, registry)
-                                   for k in paper)
-               for n in o_read["numbers"]):
-            continue
-        return winner_frame, code.upper()
-    return None
+def _ctc_burst_frame(primary, alternate):
+    """Aggregate per-frame constrained CTC scores across a burst when both frames agree on card name."""
+    p_ans, a_ans = primary[1], alternate[1]
+    p_ctc, a_ctc = p_ans.get("_ctc"), a_ans.get("_ctc")
+    if not (p_ctc or a_ctc):
+        return None
+    p_ed, a_ed = _editions(p_ans), _editions(a_ans)
+    if (len(p_ed) == 1 and p_ed == a_ed and not _conflict(p_ans, a_ans)
+            and not p_ans.get("collector_conflict") and not a_ans.get("collector_conflict")):
+        return None
+    p_read, a_read = p_ans["read"], a_ans["read"]
+    if p_read["name_exact"] and a_read["name_exact"] and p_read["name"] != a_read["name"]:
+        return None
+    p_names, a_names = _names(p_ans), _names(a_ans)
+    if not p_names or not a_names or len(p_names) != 1 or p_names != a_names:
+        return None
+    name, = p_names
+    if any(r["name"] not in (None, name) or r.get("language_conflict") or r.get("foil_conflict")
+           for r in (p_read, a_read)):
+        return None
+    if p_read["language"] and a_read["language"] and p_read["language"] != a_read["language"]:
+        return None
+    if (p_read["foil"] and a_read.get("nonfoil")) or (p_read.get("nonfoil") and a_read["foil"]):
+        return None
+    agg = scan_ctc.aggregate_burst_ctc(p_ctc, a_ctc)
+    if not agg or not agg.get("accepted"):
+        return None
+    paper = scan_printing_review.paper_for(name)
+    if not paper:
+        return None
+    registry = scan_set_model.catalogue()
+    ctc_set, ctc_num = agg["top1"]
+    ctc_lang = agg.get("language") or ""
+    fields = {"set": ctc_set, "number": ctc_num}
+    ctc_matches = [(k, p) for k, p in paper.items()
+                   if scan_printing_review._matches_footer(k, fields, registry)]
+    if not ctc_matches:
+        return None
+    for ans in (p_ans, a_ans):
+        art = scan_capture_printing._art_id(ans)
+        if scan_capture_printing._ctc_conflicts_with_read(ans["read"], paper, registry, ctc_matches, ctc_num, art):
+            return None
+    languages = {lang for lang in (p_read["language"], a_read["language"], ctc_lang) if lang}
+    if len(languages) > 1:
+        return None
+    language = next(iter(languages), "")
+
+    def rank(frame):
+        ctc = frame[1].get("_ctc")
+        score = ctc["by_key"][(ctc_set, ctc_num)][0] if ctc and (ctc_set, ctc_num) in ctc.get("by_key", {}) else -1e9
+        return (score, _quality(frame))
+
+    better = max((primary, alternate), key=rank)
+    lines, base = better
+    updated_read = dict(base["read"], sets=[ctc_set.upper()], numbers=[ctc_num], language=language)
+    how = "name and number" if updated_read["name_exact"] else "art and number"
+    choices = [scan._proposal(p, name, how, updated_read) for _, p in ctc_matches]
+    message = (f"Matched {name}, {choices[0]['set'].upper()} {choices[0]['collector_number']}."
+               if len(choices) == 1 else f"Several printings of {name} share this footer. Check the printing.")
+    resolved_ans = dict(base, read=updated_read, proposals=choices, message=message)
+    resolved_ans.pop("collector_conflict", None)
+    resolved_ans = scan_capture_printing.check_reprints(resolved_ans)
+    return (lines, resolved_ans), better is primary
 
 
 def _nonexistent_blurry_footer(exact, weak):
-    """Ignore a non-existent (set, number) read on a blurry non-exact frame against a valid exact match."""
+    """Ignore a non-existent (set, number) read on a weak frame against a valid exact match."""
     e_read, w_read = exact["read"], weak["read"]
     if (not e_read["name_exact"] or exact.get("collector_conflict") or len(_editions(exact)) != 1
             or len(e_read["sets"]) != 1 or len(e_read["numbers"]) != 1):
         return False
-    if (w_read["name_exact"] or _editions(weak) or not (w_read["sets"] or w_read["numbers"])
+    if (_editions(weak) or not (w_read["sets"] or w_read["numbers"])
             or w_read.get("foil_conflict") or w_read.get("language_conflict")):
         return False
     name = e_read["name"]
@@ -460,18 +469,22 @@ def choose(primary, alternate):
         review = _disputed(frame[1], other[1])
         scan_trace.event("burst", outcome="text-art-conflict", selected_frame=selected)
         return frame[0], dict(review, selected_frame=selected, message=frame[1]["message"], _burst_corners=burst_corners)
-    literal = _literal_frame(primary, alternate)
-    agreed = None if literal else _agreed_panel_frame(primary, alternate)
-    better = literal or (agreed[0] if agreed else max((primary, alternate), key=_quality))
-    outcome = "literal-footer" if literal else "panel-agreement" if agreed else "stronger-read"
+    ctc_burst = _ctc_burst_frame(primary, alternate)
+    literal = None if ctc_burst else _literal_frame(primary, alternate)
+    if ctc_burst:
+        better, picked_primary = ctc_burst
+        outcome = "burst-ctc"
+        other_frame = alternate if picked_primary else primary
+    else:
+        better = literal or max((primary, alternate), key=_quality)
+        picked_primary = better is primary
+        outcome = "literal-footer" if literal else "stronger-read"
+        other_frame = alternate if picked_primary else primary
     lines, answer = better
-    if agreed and answer["read"]["sets"] != [agreed[1]]:
-        answer = dict(answer, read=dict(answer["read"], sets=[agreed[1]]))
-    other_frame = alternate if better is primary else primary
     other = other_frame[1]
     reads = answer["read"], other["read"]
     names = _names(answer)
-    resolved = literal is not None or agreed is not None
+    resolved = ctc_burst is not None or literal is not None
     blurry_noise = not resolved and _nonexistent_blurry_footer(answer, other)
     compatible = (not blurry_noise and len(names) == 1 and names == _names(other)
                   and not any(a.get("collector_conflict") for a in (answer, other))
@@ -485,7 +498,7 @@ def choose(primary, alternate):
         answer = combined
         compatible = True
         outcome = "complementary-footer"
-    answer = dict(answer, selected_frame="primary" if better is primary else "alternate",
+    answer = dict(answer, selected_frame="primary" if picked_primary else "alternate",
                   _burst_corners=burst_corners)
     scan_trace.event("burst", outcome=outcome, selected_frame=answer["selected_frame"])
 

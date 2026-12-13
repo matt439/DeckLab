@@ -100,7 +100,7 @@ def _code_box(cv, np, region):
     return strict
 
 
-def _symbol_box(cv, np, region):
+def _symbol_box(cv, np, region, *, min_edge=16, max_height=78):
     """Find the type-line borders, then isolate its rightmost contrasting glyph."""
     # A pair of horizontal edges spanning half the search window distinguishes
     # the narrow type line from art and rules, even on a bottom-line full art.
@@ -108,7 +108,7 @@ def _symbol_box(cv, np, region):
     edges = np.median(np.abs(grey[2:] - grey[:-2]), axis=1)
     top = 50 + int(np.argmax(edges[50:106]))
     bottom = top + 58 + int(np.argmax(edges[top+58:top+95]))
-    if min(edges[top], edges[bottom]) < 16:
+    if min(edges[top], edges[bottom]) < min_edge:
         return None
     cy = (top+bottom)//2
     paper = np.median(region[:, 60:119], axis=1)
@@ -129,7 +129,7 @@ def _symbol_box(cv, np, region):
         # Ignore the type bar's horizontal rim when measuring glyph height.
         rows &= np.max(np.abs(paper[interior] - background), axis=1) < 45
         ys = np.flatnonzero(rows)
-        if ys.size and 12 <= ys[-1]-ys[0]+1 <= 78:
+        if ys.size and 12 <= ys[-1]-ys[0]+1 <= max_height:
             return int(x), int(top+4+ys[0]), int(right), int(top+5+ys[-1])
     return None
 
@@ -299,7 +299,10 @@ def _washout(np, pixels):
 def _patch(cv, np, source, matrix, region_box, task):
     left, top, right, bottom = region_box
     window = _sample(cv, np, source, matrix, region_box, (right - left, bottom - top))
-    box = _code_box(cv, np, window) if task == "code" else _symbol_box(cv, np, window)
+    # Relaxed symbol thresholds are used only here (printing_check ranking via
+    # scan_set_model), never for unnumbered auto-add in scan_printing_match.
+    box = (_code_box(cv, np, window) if task == "code"
+           else _symbol_box(cv, np, window, min_edge=8, max_height=88))
     if box is None:
         return None
     x, y, right, bottom = box

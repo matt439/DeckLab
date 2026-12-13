@@ -1,7 +1,7 @@
 """Resolve an uncertain whole-card scan from the collector panel on that same frame."""
 
-from . import (cards, scan, scan_collector_rows, scan_focus, scan_printing_footer, scan_printing_review,
-               scan_set_model, scan_trace, scan_visual)
+from . import (cards, scan, scan_collector_rows, scan_field_reader, scan_focus, scan_printing_footer,
+               scan_printing_review, scan_set_model, scan_trace, scan_visual)
 
 
 def _known_name(answer):
@@ -265,6 +265,101 @@ def _merge_panel_reads(first, retry, paper, registry):
     return winner, use_retry
 
 
+def _ctc_conflicts_with_read(read, paper, registry, ctc_matches, ctc_num, art):
+    """Never let CTC silently override contradicting art, a known rival set code, or a valid rival number."""
+    if art and all(_art_contradicts(p, art) for _, p in ctc_matches):
+        return True
+    for code in read["sets"]:
+        low = code.lower()
+        if (_known_code(low, paper, registry)
+                and not any(scan_printing_review._matches_footer(k, {"set": low}, registry) for k, _ in ctc_matches)):
+            return True
+    for num in read["numbers"]:
+        if num == ctc_num:
+            continue
+        rival_keys = [k for k in paper if scan_printing_review._matches_footer(k, {"number": num}, registry)]
+        if rival_keys and (not art or not all(_art_contradicts(paper[k], art) for k in rival_keys)):
+            return True
+    return False
+
+
+def _apply_ctc(photo, answer, read, paper, registry, name, corners, ctc):
+    """Apply an accepted constrained BGR CTC result while preserving finish and conflict safety."""
+    ctc_set, ctc_num = ctc["top1"]
+    ctc_lang = ctc.get("language") or ""
+    fields = {"set": ctc_set, "number": ctc_num}
+    ctc_matches = [(k, p) for k, p in paper.items()
+                   if scan_printing_review._matches_footer(k, fields, registry)]
+    if not ctc_matches or _ctc_conflicts_with_read(read, paper, registry, ctc_matches, ctc_num, _art_id(answer)):
+        return None
+    languages = {lang for lang in (read["language"], ctc_lang) if lang}
+    language_conflict = bool(read.get("language_conflict") or len(languages) > 1)
+    language = "" if language_conflict else next(iter(languages), "")
+    replaced = (read["sets"] != [ctc_set.upper()] or read["numbers"] != [ctc_num])
+    mark_read = {"foil_conflict": read.get("foil_conflict")} if replaced else read
+    marks = scan.merged_finish_marks(mark_read)
+    needs_finish = (
+        len(ctc_matches) > 1
+        or any(len(p.get("finishes") or ()) >= 2
+               or next(scan_printing_review.reproduced_fronts(k, paper, registry), None) is not None
+               for k, p in ctc_matches)
+    )
+    nonfoil_panel = None
+    if needs_finish and not language_conflict and not read.get("finish_confirmed") and not marks.get("foil_conflict"):
+        dot_ok = scan_printing_footer.measure_nonfoil_dot(
+            photo, corners, ctc_set.upper(), language or "en", code_quad=ctc.get("code_quad"))
+        if dot_ok:
+            if read.get("foil") and not read.get("foil_asterisk"):
+                marks = scan.merged_finish_marks({"foil_conflict": True})
+            else:
+                dot_ev = {"nonfoil": True, "pixel_dot": True, "finish_mark_near_number": True}
+                base = dict(mark_read, foil=False, foil_asterisk=False) if mark_read.get("foil_asterisk") else mark_read
+                marks = scan.merged_finish_marks(base, dot_ev)
+                if language and not marks.get("foil_conflict"):
+                    nonfoil_panel = (name, ctc_set, ctc_num, language)
+        else:
+            finish_ev = scan_printing_footer.evidence(
+                photo, paper.values(), corners, registry=registry,
+                include_marks=True, first_pass_only=True, expected_code=ctc_set)
+            if (finish_ev and not finish_ev.get("conflict")
+                    and finish_ev.get("set") in (None, ctc_set)
+                    and finish_ev.get("number") in (None, ctc_num)):
+                ev_lang = finish_ev.get("language") or ""
+                if finish_ev.get("language_conflict") or (language and ev_lang and ev_lang != language):
+                    language_conflict = True
+                    language = ""
+                    marks = scan.merged_finish_marks(
+                        {"foil_conflict": marks.get("foil_conflict") or finish_ev.get("foil_conflict")})
+                else:
+                    if not language and ev_lang:
+                        language = ev_lang
+                    if (finish_ev.get("set") == ctc_set and not finish_ev.get("finish_mark_near_number")
+                            and ((finish_ev.get("foil") and not finish_ev.get("foil_asterisk"))
+                                 or finish_ev.get("pixel_dot"))):
+                        finish_ev = dict(finish_ev, finish_mark_near_number=True)
+                    base = (dict(mark_read, foil=False, foil_asterisk=False)
+                            if finish_ev.get("pixel_dot") and mark_read.get("foil_asterisk") else mark_read)
+                    marks = scan.merged_finish_marks(base, finish_ev)
+                    if (finish_ev.get("pixel_dot") and finish_ev.get("finish_mark_near_number")
+                            and finish_ev.get("nonfoil") and language and not marks.get("foil_conflict")):
+                        nonfoil_panel = (name, ctc_set, ctc_num, language)
+    updated = dict(read, **marks, sets=[ctc_set.upper()], numbers=[ctc_num], language=language)
+    if language_conflict:
+        updated["language_conflict"] = True
+    how = "name and number" if read["name_exact"] else "art and number"
+    choices = [scan._proposal(p, name, how, updated) for _, p in ctc_matches]
+    message = (f"Matched {name}, {choices[0]['set'].upper()} {choices[0]['collector_number']}."
+               if len(choices) == 1 else f"Several printings of {name} share this footer. Check the printing.")
+    out = dict(answer, read=updated, proposals=choices, message=message)
+    if nonfoil_panel:
+        out["nonfoil_panel"] = nonfoil_panel
+    if read["name_exact"]:
+        out["collector_outline"] = corners
+    scan_trace.event("printing-ctc", outcome="matched", set=ctc_set, number=ctc_num,
+                     score=round(ctc["tot"], 2), margin=round(ctc["margin"], 2))
+    return out
+
+
 def refine(photo, answer):
     """Keep title, footer and any reference confirmation tied to one physical copy."""
     original_read = read = answer["read"]
@@ -284,18 +379,28 @@ def refine(photo, answer):
         if cleaned is not read:
             read = cleaned
             answer = dict(answer, read=read)
-    if len(read["sets"]) > 1 or len(read["numbers"]) > 1:
-        return answer
-    previous = _literal(read)
+    multi_set = len(read["sets"]) > 1
+    multi_num = len(read["numbers"]) > 1
+    if multi_set or multi_num:
+        if not clean_paper:
+            return answer
+        known_sets = [s for s in read["sets"] if _known_code(s.lower(), clean_paper, registry)]
+        valid_nums = [n for n in read["numbers"]
+                      if any(scan_printing_review._matches_footer(k, {"number": n}, registry) for k in clean_paper)]
+        if len(known_sets) > 1 or len(valid_nums) > 1:
+            return answer
+    multi_unknown = multi_set or multi_num
+    previous = {} if multi_unknown else _literal(read)
     # A guessed set spelling is still worth rereading, even for a single-finish
     # edition. A second frame can otherwise appear to contradict the first.
     correction = None
-    if (name and len(previous) == 2 and len(confirmed) == 1 and confirmed[0]["canonical_name"] == name
+    if (not multi_unknown and name and len(previous) == 2 and len(confirmed) == 1
+            and confirmed[0]["canonical_name"] == name
             and confirmed[0]["collector_number"] == previous["number"]
             and confirmed[0]["set"] in scan._set_variants(previous["set"])[1:]
             and not scan.known_set_code(previous["set"])):
         correction = {"set": confirmed[0]["set"], "number": previous["number"]}
-    finish_only = len(previous) == 2 and bool(confirmed) and not correction
+    finish_only = not multi_unknown and len(previous) == 2 and bool(confirmed) and not correction
     if finish_only:
         if any(read.get(k) for k in ("finish_confirmed", "foil_conflict", "language_conflict")):
             return answer
@@ -332,6 +437,16 @@ def refine(photo, answer):
     if not corners:
         scan_trace.event("printing-panel", outcome="no-outline")
         return answer
+    if not finish_only:
+        ctc = scan_field_reader.score_printings_ctc(photo, corners, paper, registry, hint_language=read["language"])
+        if ctc is not None:
+            answer = dict(answer, _ctc=ctc)
+            if ctc.get("accepted"):
+                resolved = _apply_ctc(photo, answer, read, paper, registry, name, corners, ctc)
+                if resolved is not None:
+                    return resolved
+    if multi_unknown:
+        return answer
     evidence = _panel_evidence(photo, corners, paper, registry, read, previous, finish_only)
     # The outer rim can cross the edge of the phone's crop. Keep a successful
     # in-frame read. Try the projected rim when the first panel was inconclusive.
@@ -343,7 +458,7 @@ def refine(photo, answer):
         visual_orientation = (collector_visual or {}).get("orientation")
     high_orientation = isinstance(visual_orientation, (int, float)) and visual_orientation >= 0.85
     review_partial = (not correction and bool(visual_corners) and not finish_only
-                      and not (not evidence and high_orientation)
+                      and not high_orientation
                       and not any(evidence.get(k) for k in ("conflict", "foil_conflict", "language_conflict"))
                       and not _panel_matches(evidence, paper, registry))
     if (not correction and not (answer.get("visual") or collector_visual)

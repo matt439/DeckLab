@@ -970,13 +970,13 @@ class CapturePrintingTests(unittest.TestCase):
         self.assertEqual(vis_refined.get("nonfoil_panel"), (name, "cmm", "385", "en"))
         self.assertTrue(vis_refined["read"].get("pixel_dot"))
 
-    def test_review_partial_skips_second_pass_only_when_high_orientation_and_empty(self):
+    def test_review_partial_skips_second_pass_when_high_orientation(self):
         vc = [[0.05, 0.05], [0.95, 0.05], [0.95, 0.95], [0.05, 0.95]]
         alt = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
         for orientation, ev_return, expect_retry in (
             (0.90, {}, False),
             (0.84, {}, True),
-            (0.90, {"set": "dsc"}, True),
+            (0.90, {"set": "dsc"}, False),
         ):
             with self.subTest(orientation=orientation, ev=ev_return):
                 self.ocr.reset_mock()
