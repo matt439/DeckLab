@@ -362,6 +362,138 @@ class StorageMapTests(CollectionEditTestCase):
         view = storage_map.view()
         self.assertFalse(view["ready"])
         self.assertApiError(409, self.record, review)
+        self.assertApiError(409, self.call, storage_map.record, "matt", space="home",
+                            section=review["section"]["id"], expect=review["expect"], saved=True, dismiss=True)
+
+    def test_dismiss_saved_audit_clears_current_and_stale_audits_without_inventory_writes(self):
+        with mock.patch.object(pool, "load_pool", return_value=pool.Pool(Counter(), {}, [])):
+            review = self.review()
+            before = self.magic_files()
+            counts = {row["key"]: row["quantity"] for row in review["rows"]}
+            counts["fdn|227|nonfoil"] -= 1
+            saved = self.record(review, counts, extra=1)
+            self.assertTrue(saved["section"]["audit"]["current"])
+            self.assertTrue(saved["section"]["audit"]["needs_review"])
+
+            # Shared home auditor (cards.audit without collection.edit) can dismiss a current saved audit.
+            with self.as_("user1"):
+                cleared = self.call(storage_map.record, "user1", space="home", section=review["section"]["id"],
+                                    expect=saved["expect"], saved=True, dismiss=True)
+            self.assertIsNone(cleared["section"]["audit"])
+            self.assertEqual(cleared["rows"], review["rows"])
+            self.assertTrue(cleared["expect"].startswith("0:"))
+            self.assertEqual(cleared["expect"], self.review()["expect"])
+            self.assertIsNone(self.review()["section"]["audit"])
+            self.assertEqual(self.magic_files(), before)
+            self.assertEqual(self.writes, [])
+            # Dismissing again with the old revision conflicts.
+            self.assertApiError(409, self.call, storage_map.record, "user1", space="home",
+                                section=review["section"]["id"], expect=saved["expect"], saved=True, dismiss=True)
+
+            # Record again, then change inventory so the saved audit becomes stale (current: False, needs_review: True).
+            again = self.record(self.review(), counts)
+            _write(self.box.magic / "collection.csv", COLLECTION.replace("227,nonfoil,5", "227,nonfoil,4"))
+            stale_before = self.magic_files()
+            stale = self.review()
+            self.assertFalse(stale["section"]["audit"]["current"])
+            self.assertTrue(stale["section"]["audit"]["needs_review"])
+            with self.as_("user1"):
+                dismissed = self.call(storage_map.record, "user1", space="home", section=stale["section"]["id"],
+                                      expect=stale["expect"], saved=True, dismiss=True)
+            self.assertIsNone(dismissed["section"]["audit"])
+            self.assertEqual(dismissed["rows"], stale["rows"])
+            self.assertEqual(dismissed["expect"], self.review()["expect"])
+            self.assertTrue(dismissed["expect"].startswith("0:"))
+            self.assertEqual(self.magic_files(), stale_before)
+            self.assertEqual(self.writes, [])
+
+            # Integer revision is also accepted and allows recording a fresh audit afterwards.
+            third = self.record(self.review(), {row["key"]: row["quantity"] for row in stale["rows"]}, extra=1)
+            dismissed_int = self.call(storage_map.record, "matt", space="home", section=stale["section"]["id"],
+                                      expect=third["section"]["audit"]["revision"], saved=True, dismiss=True)
+            self.assertIsNone(dismissed_int["section"]["audit"])
+            fresh = self.record(self.review())
+            self.assertEqual(fresh["section"]["audit"]["revision"], 1)
+            self.assertFalse(fresh["section"]["audit"]["needs_review"])
+            self.assertEqual(again["section"]["audit"]["revision"], 1)
+
+    def test_dismiss_saved_audit_for_manually_filed_empty_divider_returns_clean_empty_section(self):
+        location_file = self.box.magic / "locations.csv"
+        _write(location_file, "set,collector_number,finish,location\nfdn,227,nonfoil,Row 3\n")
+        review = self.review(place="Row 3")
+        self.record(review, extra=1)
+        location_file.unlink()
+        stale = self.review(place="Row 3")
+        self.assertFalse(stale["section"]["audit"]["current"])
+        cleared = self.call(storage_map.record, "matt", space="home", section=stale["section"]["id"],
+                            expect=stale["expect"], saved=True, dismiss=True)
+        self.assertIsNone(cleared["section"]["audit"])
+        self.assertEqual(cleared["rows"], [])
+        self.assertIsNone(cleared["expect"])
+        self.assertFalse(any(item["id"] == stale["section"]["id"] for item in storage_map.view()["sections"]))
+
+    def test_dismiss_saved_audit_enforces_permissions_non_disclosure_and_payload_validation(self):
+        home = self.review()
+        saved = self.record(home, extra=1)
+        ident = home["section"]["id"]
+        valid = {"space": "home", "section": ident, "expect": saved["expect"], "saved": True, "dismiss": True}
+
+        # Personal collector can dismiss their own saved audit.
+        self.box.state.space_storage_put("user2", [{"name": "Box", "order": "colour-type"}], 0,
+                                         state.Actor("user2", "User2", "tunnel"), "Set user2 box")
+        with self.as_("user2"):
+            own = self.review("Green creatures", "user2")
+            own_saved = self.record(own, extra=1, profile="user2")
+            own_cleared = self.call(storage_map.record, "user2", space="user2", section=own["section"]["id"],
+                                    expect=own_saved["expect"], saved=True, dismiss=True)
+            self.assertIsNone(own_cleared["section"]["audit"])
+
+            # Other space cannot dismiss home's audit even when home's collection is Public or payload is invalid.
+            with mock.patch.object(guard, "public_spaces", return_value=frozenset({"home"})):
+                self.assertApiError(403, self.call, storage_map.record, "user2", **valid,
+                                    contains=guard.COLLECTION_HIDDEN)
+                self.assertApiError(403, self.call, storage_map.record, "user2", space="home", section="bad",
+                                    expect="bad", saved=False, dismiss=True, contains=guard.COLLECTION_HIDDEN)
+
+        # Admin cannot dismiss another space's audit.
+        with self.as_("matt"):
+            self.assertApiError(403, self.call, storage_map.record, "matt", space="user2",
+                                section=ident, expect=saved["expect"], saved=True, dismiss=True,
+                                contains=guard.COLLECTION_HIDDEN)
+
+        # Home member without shared_audits cannot dismiss.
+        with self.as_("user1"):
+            with mock.patch("decklab.lib.api.settings._config_profiles",
+                            return_value=[{"id": "user1", "name": "User1", "role": "member",
+                                           "space": "home", "shared_audits": False}]):
+                self.assertApiError(403, self.call, storage_map.record, "user1", **valid,
+                                    contains=guard.COLLECTION_HIDDEN)
+
+        # Conflicting or malformed payloads return 400 without modifying the saved audit.
+        bad_payloads = (
+            {**valid, "saved": False},
+            {k: v for k, v in valid.items() if k != "saved"},
+            {**valid, "preview": True},
+            {**valid, "decisions": {"fdn|227|nonfoil": "current"}},
+            {**valid, "receipt": "a" * 64},
+            {**valid, "counts": {}, "extra": 0},
+            {**valid, "dismiss": "yes"},
+            {**valid, "expect": "bad"},
+            {**valid, "expect": "1"},
+            {**valid, "expect": None},
+            {**valid, "expect": True},
+            {**valid, "expect": -1},
+            {**valid, "section": "not-a-hash"},
+        )
+        for bad in bad_payloads:
+            with self.subTest(bad=bad):
+                self.assertApiError(400, self.call, storage_map.record, "matt", **bad)
+
+        # Revision mismatch returns 409 without modifying the saved audit.
+        for wrong in ("0:" + "a" * 64, "9:" + "a" * 64, 0, 9):
+            with self.subTest(wrong=wrong):
+                self.assertApiError(409, self.call, storage_map.record, "matt", **{**valid, "expect": wrong})
+        self.assertEqual(self.review()["section"]["audit"], saved["section"]["audit"])
 
 
 class StorageMapHttpTests(ServerTestCase):
@@ -378,9 +510,17 @@ class StorageMapHttpTests(ServerTestCase):
         body = json.dumps({"space": "home", "profile": "user1", "section": section["id"], "expect": review["expect"],
                            "counts": observed, "extra": 1}).encode()
         write = {**named, **WRITE}
+        origin = {**write, "Origin": f"http://127.0.0.1:{self.port}"}
         self.assertError(endpoint, 403, "POST", body, {**write, "Origin": "http://untrusted.example"})
-        saved = self.get_json(endpoint, method="POST", headers={**write, "Origin": f"http://127.0.0.1:{self.port}"},
-                              body=body)
+        saved = self.get_json(endpoint, method="POST", headers=origin, body=body)
         loaded = self.get_json(detail_url, headers=named)
         self.assertEqual(loaded["section"], saved["section"])
         self.assertEqual(loaded["section"]["audit"]["observed"], section["quantity"] + 1)
+
+        dismiss_body = json.dumps({"space": "home", "profile": "user1", "section": section["id"],
+                                   "expect": saved["expect"], "saved": True, "dismiss": True}).encode()
+        self.assertError(endpoint, 403, "POST", dismiss_body, {**write, "Origin": "http://untrusted.example"})
+        cleared = self.get_json(endpoint, method="POST", headers=origin, body=dismiss_body)
+        self.assertIsNone(cleared["section"]["audit"])
+        self.assertEqual(self.get_json(detail_url, headers=named)["section"]["audit"], None)
+        self.assertError(endpoint, 409, "POST", dismiss_body, origin)

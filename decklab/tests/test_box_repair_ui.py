@@ -44,6 +44,12 @@ class BoxRepairUiTests(unittest.TestCase):
           assert.equal(calls[0][1].expect,'b'.repeat(64));assert.equal(calls[0][1].rows[2].quantity,1);
           for(const words of ['1 x Recorded Elf','Free for other decks again: 1 Recorded Elf','Now held by this deck: 2 Opt','1 more Opt',
             'Packed token cards stay as recorded: 1 Dog // Beast','Recheck exact printings for Recorded Elf'])assert(sheet.body.textContent.includes(words),words);
+          const fullList = sheet.body.querySelector('.box-repair-list');
+          assert(fullList && fullList.tag === 'details' && !fullList.open);
+          assert(fullList.querySelector('summary').textContent.includes('Show full corrected box list (28 cards)'));
+          assert(fullList.querySelector('.box-repair-rows'));
+          const text = sheet.body.textContent;
+          assert(text.indexOf('Free for other decks again:') < text.indexOf('Show full corrected box list'));
           assert(repairSave(sheet));assert(!dateButton(sheet));
         ''')
 

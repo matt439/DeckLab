@@ -101,3 +101,27 @@ def put(store, space, section_id, expected_revision, review, actor, message, *, 
             return _record(cur.fetchone())
 
     return store._call(work)
+
+
+def delete(store, space, section_id, expected_revision, actor, message):
+    space = space_storage.space_id(space)
+    section_id = audit.section_key(section_id)
+    expected_revision = audit.expectation(expected_revision)
+    _, message, _ = rules.check_write(actor, message)
+    if store._batch() is not None:
+        raise Invalid(audit.INDEPENDENT)
+
+    def work(c):
+        with store._change(c, actor, message, None, space_ids=(space,), isolation="read committed") as (cur, _):
+            if not _ready(cur):
+                raise audit.MissingSchema(audit.MIGRATE)
+            store._lock(cur, f"space-storage:{space}")
+            row = cur.execute(_SELECT + " and section_id = %s", (space, section_id)).fetchone()
+            previous = _record(row) if row else None
+            if previous is None or previous["revision"] != expected_revision:
+                raise Conflict(audit.CHANGED)
+            cur.execute("delete from collection_section_audit where space_id = %s and section_id = %s",
+                        (space, section_id))
+            return previous
+
+    return store._call(work)

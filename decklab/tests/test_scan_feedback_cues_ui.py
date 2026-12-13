@@ -699,14 +699,14 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           assert.equal(latestReading.textContent, 'Reading #1…');
           assert(latestToggle.hidden, 'Card #1 uses consistent inline Reading #1… without redundant Captured #1 toggle');
 
-          // Clear shutter flash, then settle Card #1 as added: NO 2nd green flash; HUD chip shows 1 counted.
+          // Clear shutter flash, then settle Card #1 as added: NO 2nd green flash; HUD chip shows 1 to add.
           flushTimers();
           assert.equal(flash.getAttribute('data-cue'), null);
           resolvers.shift()(ELVES); await flush();
           assert.equal(flash.getAttribute('data-cue'), null, 'Settling added card must not fire a 2nd full-viewfinder flash');
           assert(latestReading.hidden, 'Reading indicator clears once settled');
           assert(!latestToggle.hidden && latestToggle.textContent.includes('Llanowar Elves'));
-          assert(!hudCount.hidden && hudCount.textContent === '1 counted');
+          assert(!hudCount.hidden && hudCount.textContent === '1 to add');
 
           // Card #2 captured while OCR is still pending: inline tray immediately shows Reading #2… while #1 stays clickable.
           await frames(mat, 4);
@@ -719,7 +719,7 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           resolvers.shift()(ELVES); await flush();
           assert.equal(flash.getAttribute('data-cue'), null, 'Duplicate added card must not fire a 2nd full-viewfinder flash');
           assert(latestReading.hidden);
-          assert.equal(hudCount.textContent, '2 counted');
+          assert.equal(hudCount.textContent, '2 to add');
           assert.equal(latestToggle.dataset.source, 'Live card 2');
 
           // Review and failed results still fire amber/red viewfinder flashes.

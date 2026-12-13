@@ -39,7 +39,7 @@ function openTokenScan(view, pending = []) {
   document.addEventListener("visibilitychange", forgetHidden);
   window.addEventListener("pagehide", forgetSetPhoto);
   guardScanBatch(sheet, () => tokScanHere(ctx), () => scanBatchDescription(ctx.pending, "token card"),
-    () => ctx.reviewing && ctx.busy);
+    () => ctx.reviewing && ctx.busy, () => (ctx.reviewing ? "Return to review" : "Keep scanning"));
   ctx.input = el("input", { id: id("photo"), type: "file", accept: "image/*", capture: "environment", class: "col-file col-scan-photo" });
   ctx.input.addEventListener("change", () => {
     const file = ctx.input.files && ctx.input.files[0];
@@ -212,9 +212,14 @@ function tokScanCopy(pending) {
 /** Add printings to a pending card's choices, each once: only printings with its front face. */
 function tokScanAddChoices(card, printings) {
   for (const p of printings || []) {
-    if (!p || !p.set || !(p.faces || []).some((f) => tokFold(f) === tokFold(card.front))
-      || card.choices.some((c) => c.set === p.set && c.collector_number === p.collector_number)) continue;
-    card.choices.push({ set: p.set, collector_number: p.collector_number, set_name: p.set_name || "", faces: [...p.faces] });
+    if (!p || !p.set || !(p.faces || []).some((f) => tokFold(f) === tokFold(card.front))) continue;
+    const existing = card.choices.find((c) => c.set === p.set && c.collector_number === p.collector_number);
+    if (existing) {
+      if (p.img_small && !existing.img_small) existing.img_small = p.img_small;
+      continue;
+    }
+    card.choices.push({ set: p.set, collector_number: p.collector_number, set_name: p.set_name || "", faces: [...p.faces],
+      ...(p.img_small ? { img_small: p.img_small } : {}) });
   }
 }
 
@@ -229,13 +234,14 @@ function tokScanSame(ctx, card) {
 function tokScanMerge(same, card) {
   same.quantity += card.quantity;
   same.single = Boolean(same.single) && Boolean(card.single);
+  if (card.img_small && !same.img_small) same.img_small = card.img_small;
   tokScanAddChoices(same, card.choices);
 }
 
 /** Put a token card on the pending list (one more copy when it's there), its back blank and not single-sided. */
 function addScanToken(ctx, p, choices = [p]) {
   const card = { front: p.front, back: "", single: false, set: p.set || "", collector_number: p.set ? p.collector_number : "",
-    faces: p.set ? [...p.faces] : [], quantity: 1, choices: [] };
+    faces: p.set ? [...p.faces] : [], ...(p.img_small ? { img_small: p.img_small } : {}), quantity: 1, choices: [] };
   tokScanAddChoices(card, [p, ...choices]);
   const same = tokScanSame(ctx, card);
   if (same) {
@@ -302,6 +308,7 @@ function tokScanPrinting(ctx, card, identity) {
     card.set = c ? c.set : "";
     card.collector_number = c ? c.collector_number : "";
     card.faces = c ? [...c.faces] : [];
+    card.img_small = c?.img_small || "";
     if (tokScanOtherFace(card)) card.single = false;
     tokScanJoin(ctx, card, "printing", select);
   } }, el("option", { value: "", text: "Printing not recorded" }),
@@ -362,26 +369,30 @@ function drawTokenScanPending(ctx) {
         tokScanJoin(ctx, card, "copies", qty);
       } });
     const problem = tokScanProblem(ctx, card);
-    const row = el("li", { class: "col-scan-line" },
-      el("span", { class: "col-scan-what", text: tokScanLabel(card) }),
-      tokScanPrinting(ctx, card, identity), ...tokScanBack(ctx, card, identity), qty,
-      el("button", { type: "button", class: "btn btn-quiet", text: "Take out", "aria-label": `Take ${identity} off the list`,
-        "data-token-scan-editor": "remove", onclick: event => {
-          if (!tokScanEditing(ctx, event.currentTarget)) return;
-          const index = ctx.pending.indexOf(card), focused = document.activeElement === event.currentTarget;
-          ctx.pending.splice(index, 1);
-          if (ctx.last === card) { ctx.last = null; clear(ctx.result); }
-          drawTokenScanPending(ctx);
-          if (focused) tokScanFocusEditor(ctx, ctx.pending[Math.min(index, ctx.pending.length - 1)], "remove");
-        } }),
-      problem ? el("p", { class: "box box-warn", role: "alert", text: problem }) : null);
+    const offered = card.set ? card.choices.find((c) => c.set === card.set && c.collector_number === card.collector_number) : null;
+    const remove = el("button", { type: "button", class: "btn btn-quiet", text: "Remove", "aria-label": `Remove ${identity} from the list`,
+      "data-token-scan-editor": "remove", onclick: event => {
+        if (!tokScanEditing(ctx, event.currentTarget)) return;
+        const index = ctx.pending.indexOf(card), focused = document.activeElement === event.currentTarget;
+        ctx.pending.splice(index, 1);
+        if (ctx.last === card) { ctx.last = null; clear(ctx.result); }
+        drawTokenScanPending(ctx);
+        if (focused) tokScanFocusEditor(ctx, ctx.pending[Math.min(index, ctx.pending.length - 1)], "remove");
+      } });
+    const row = el("li", { class: "col-scan-line col-scan-batch-item" },
+      colScanBatchThumb(card, offered, true),
+      el("div", { class: "col-scan-batch-main" },
+        el("div", { class: "col-scan-batch-head" }, el("span", { class: "col-scan-what", text: tokScanLabel(card) })),
+        el("div", { class: "col-scan-batch-controls" },
+          tokScanPrinting(ctx, card, identity), ...tokScanBack(ctx, card, identity), qty, remove),
+        problem ? el("p", { class: "box box-warn", role: "alert", text: problem }) : null));
     ctx.editors.set(card, row);
     ctx.list.append(row);
   });
   if (!ctx.pending.length) ctx.list.append(el("li", { class: "sub", text: "Nothing yet." }));
   if (ctx.pending.length > TOK_SCAN_MAX) {
     ctx.list.append(el("li", { class: "box box-warn", role: "alert",
-      text: `At most ${TOK_SCAN_MAX} lines can be added at once: take some out, and add them afterwards.` }));
+      text: `At most ${TOK_SCAN_MAX} lines can be added at once: remove some, and add them afterwards.` }));
   }
   drawTokenScanFoot(ctx);
 }

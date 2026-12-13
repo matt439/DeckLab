@@ -58,10 +58,22 @@ async function checkFinish(review, mode, width, height) {
     }), 'The finish choice must be visible and tappable at phone width');
     await page.screenshot({path:path.join(review.out, mode + '-finish-question-' + width + '.png'), animations:'disabled'});
     await button(editor, 'View batch').tap();
-    await tray.getByText(/1 finish choice pending/).waitFor();
+    await tray.getByText('Choose finish', {exact:true}).waitFor();
+    assert.doesNotMatch(await tray.innerText(), /First pass|finish choice pending/);
+    assert.match(await scan.locator('.col-scan-diag-details .col-scan-first-pass').textContent(),
+      /First pass · 1 live scan · 0 printing checks \(0%\) · 0 finish-only prompts · 1 finish choice pending/);
     await tray.getByRole('button', {name:/^Check .*Live card 1/}).tap();
     await nonfoil.tap();
     if (await tray.isVisible()) await button(scan, 'Back to camera').tap();
+
+    async function checkDiagnostics(pattern) {
+      await camera.getByRole('button', {name:/^Camera settings/}).tap();
+      const diag = camera.locator('.col-scan-diag-details');
+      await diag.waitFor();
+      if (!(await diag.evaluate(node => node.open))) await diag.locator('summary').tap();
+      await diag.locator('.col-scan-first-pass').filter({hasText: pattern}).waitFor();
+      await button(camera, 'Back to camera').tap();
+    }
 
     await present('scan-shared-footer', 2);
     await button(finishes, 'Foil').tap();
@@ -72,8 +84,10 @@ async function checkFinish(review, mode, width, height) {
     await promo.tap();
     await present('scan-missing-finish', 3);
     await button(finishes, 'Non-foil').tap();
+    await checkDiagnostics(/First pass · 3 live scans · 1 printing check \(33\.3%\) · 2 finish-only prompts/);
     await camera.locator('.col-scan-tray-button').tap();
-    await tray.getByText(/First pass · 3 live scans · 1 printing check \(33.3%\) · 2 finish-only prompts/).waitFor();
+    await tray.waitFor();
+    assert.doesNotMatch(await tray.innerText(), /First pass/);
     const groups = tray.locator('.col-scan-line');
     assert.equal(await groups.count(), 3);
     for (const group of await groups.all()) assert.equal(await group.getByRole('spinbutton').inputValue(), '1');
@@ -81,8 +95,10 @@ async function checkFinish(review, mode, width, height) {
     await present('scan-shared-footer', 4);
     await editor.getByText('Choose the printing directly', {exact:true}).tap();
     await editor.getByRole('button', {name:/^Choose PTST 151s/i}).tap();
+    await checkDiagnostics(/First pass · 4 live scans · 2 printing checks \(50%\) · 2 finish-only prompts/);
     await camera.locator('.col-scan-tray-button').tap();
-    await tray.getByText(/First pass · 4 live scans · 2 printing checks \(50%\) · 2 finish-only prompts/).waitFor();
+    await tray.waitFor();
+    assert.doesNotMatch(await tray.innerText(), /First pass/);
     assert.equal(await groups.count(), 3, 'Choosing the promo directly must increase its existing group');
     result.counted = [];
     for (const group of await groups.all()) {

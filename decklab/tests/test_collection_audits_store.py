@@ -46,6 +46,10 @@ class AuditEvidenceTests(unittest.TestCase):
         self.assertIsNone(collection_audit_row(row, ["home"]))
         self.assertEqual(collection_audit_row(row, ["user2"]),
                          {"table": "collection_section_audit", "op": "UPDATE", "summary": "Collection audit recorded"})
+        deleted = {"key": {"space_id": "user2"}, "op": "DELETE", "before": {"space_id": "user2", **SUMMARY}, "after": None}
+        self.assertIsNone(collection_audit_row(deleted, ["home"]))
+        self.assertEqual(collection_audit_row(deleted, ["user2"]),
+                         {"table": "collection_section_audit", "op": "DELETE", "summary": "Collection audit removed"})
 
     def test_memory_store_rechecks_and_keeps_latest_own_space_count(self):
         store, fresh = MemoryStore(), object()
@@ -64,6 +68,41 @@ class AuditEvidenceTests(unittest.TestCase):
         self.assertEqual(updated["revision"], 2)
         self.assertEqual(store.collection_audits("home"), {"ready": True, "sections": {SECTION: updated}})
         self.assertEqual(store.collection_audits("user2"), {"ready": True, "sections": {}})
+
+    def test_memory_store_delete_checks_revision_logs_delete_and_isolates_spaces(self):
+        store, fresh = MemoryStore(), object()
+        with patch.object(inventory, "backend", return_value=SimpleNamespace(load=lambda: fresh)):
+            home = store.collection_audit_record("home", SECTION, 0, lambda *_: SUMMARY, ACTOR, "Record home audit")
+            other = store.collection_audit_record("user2", SECTION, 0, lambda *_: SUMMARY, ACTOR, "Record user2 audit")
+        with self.assertRaises(Conflict):
+            store.collection_audit_delete("home", SECTION, 0, ACTOR, "Dismiss home audit")
+        with self.assertRaises(Conflict):
+            store.collection_audit_delete("home", SECTION, 2, ACTOR, "Dismiss home audit")
+        with self.assertRaises(Invalid):
+            with store.batch(ACTOR, "Batch"):
+                store.collection_audit_delete("home", SECTION, 1, ACTOR, "Dismiss home audit")
+        self.assertEqual(store.collection_audits("home")["sections"][SECTION], home)
+        removed = store.collection_audit_delete("home", SECTION, 1, ACTOR, "Dismiss home audit")
+        self.assertEqual(removed, home)
+        self.assertEqual(store.collection_audits("home"), {"ready": True, "sections": {}})
+        self.assertEqual(store.collection_audits("user2"), {"ready": True, "sections": {SECTION: other}})
+        change = store.changes()[-1]
+        self.assertEqual(change["message"], "Dismiss home audit")
+        self.assertEqual(len(change["rows"]), 1)
+        row = change["rows"][0]
+        self.assertEqual((row["table"], row["op"], row["key"], row["after"]),
+                         ("collection_section_audit", "DELETE", {"space_id": "home", "section_id": SECTION}, None))
+        self.assertEqual(row["before"]["revision"], 1)
+        with self.assertRaises(Conflict):
+            store.collection_audit_delete("home", SECTION, 1, ACTOR, "Dismiss again")
+        with self.assertRaises(Conflict):
+            store.collection_audit_delete("home", SECTION, 0, ACTOR, "Dismiss missing")
+        with patch.object(inventory, "backend", return_value=SimpleNamespace(load=lambda: fresh)):
+            recreated = store.collection_audit_record("home", SECTION, 0, lambda *_: SUMMARY, ACTOR, "Record fresh audit")
+        self.assertEqual(recreated["revision"], 1)
+        store.collection_audits_ready = False
+        with self.assertRaises(collection_audits.MissingSchema):
+            store.collection_audit_delete("home", SECTION, 1, ACTOR, "Missing migration")
 
 
 class AuditEvidenceDbTests(db_support.DbTestCase):
@@ -202,5 +241,25 @@ class AuditEvidenceDbTests(db_support.DbTestCase):
             self.assertEqual(self.store.collection_audits("user2"), {"ready": False, "sections": {}})
             with self.assertRaises(collection_audits.MissingSchema):
                 self.store.collection_audit_record("user2", SECTION, 0, stale, ACTOR, "Record collection audit")
+            with self.assertRaises(collection_audits.MissingSchema):
+                self.store.collection_audit_delete("user2", SECTION, 1, ACTOR, "Dismiss collection audit")
         finally:
             migrate.apply(dbname=self.dbname, say=lambda *_: None)
+
+    def test_delete_audits_removal_checks_revision_and_leaves_inventory_untouched(self):
+        saved = self.store.collection_audit_record("user2", SECTION, 0, lambda *_: SUMMARY, ACTOR,
+                                                   "Record collection audit")
+        with self.assertRaises(Conflict):
+            self.store.collection_audit_delete("user2", SECTION, 2, ACTOR, "Dismiss collection audit")
+        removed = self.store.collection_audit_delete("user2", SECTION, saved["revision"], ACTOR,
+                                                     "Dismiss collection audit")
+        self.assertEqual(removed, saved)
+        self.assertEqual(self.store.collection_audits("user2"), {"ready": True, "sections": {}})
+        with self.assertRaises(Conflict):
+            self.store.collection_audit_delete("user2", SECTION, 1, ACTOR, "Dismiss again")
+        with self.connect("ro") as c:
+            self.assertEqual(pg_collection_audits.check(c), (True, False, "0 saved collection section audits"))
+            self.assertEqual(c.execute("select revision from inventory_revision").fetchone(), (1,))
+            self.assertEqual(c.execute("select quantity from collection_card where space_id = 'user2'").fetchone(), (5,))
+            ops = c.execute("select op from audit.row_change where table_name = 'collection_section_audit' order by id")
+            self.assertEqual(ops.fetchall(), [("INSERT",), ("DELETE",)])

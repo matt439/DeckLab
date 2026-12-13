@@ -628,6 +628,21 @@ class HeadlineTests(unittest.TestCase):
             change.update(message="import 1 cards into your collection from uploaded file scan-2026-10-29.csv")
             self.assertNotIn("scans", activity.visible_change(change, USER2S, BY_ID)["kinds"])
 
+    def test_collection_audit_removal_headline_and_space_scoping(self):
+        home_delete = _row("collection_section_audit", "DELETE", {"space_id": "home", "section_id": "a" * 64},
+                           before={"space_id": "home", "section_id": "a" * 64, "revision": 1})
+        shown = self.show([home_delete], scope=HOME, actor="user1")
+        self.assertEqual(shown["headline"], "User1 removed collection audit evidence")
+        self.assertEqual(shown["kinds"], ["collection"])
+        self.assertEqual(shown["rows"], [{"table": "collection_section_audit", "op": "DELETE",
+                                          "summary": "Collection audit removed"}])
+        self.assertIsNone(self.show([home_delete], scope=USER2S, actor="user1"))
+        user2_delete = _row("collection_section_audit", "DELETE", {"space_id": "user2", "section_id": "b" * 64},
+                            before={"space_id": "user2", "section_id": "b" * 64, "revision": 1})
+        self.assertEqual(self.show([user2_delete], scope=USER2S, actor="user2")["headline"],
+                         "User2 removed collection audit evidence")
+        self.assertIsNone(self.show([user2_delete], scope=ADMIN, actor="user2"))
+
     def test_a_receipt_names_its_seller_and_what_arrived(self):
         rows = [_component("2026-10-05-shop-c", "pending", "received"),
                 *(_card_row("home", f"Card {i}", i) for i in range(3)),

@@ -281,16 +281,60 @@ def _save_choices(summary, choices):
         summary["mismatch_rows"] += 1
 
 
+def _dismiss_revision(value):
+    if type(value) is int and 0 <= value < audits.MAX_COUNT:
+        return value
+    expect = _EXPECT.fullmatch(value) if isinstance(value, str) else None
+    if expect:
+        return int(expect[1])
+    raise ApiError(400, "Open the section again before dismissing its saved audit.")
+
+
+def _dismiss(profile, space, data):
+    ident = _section_id(data["section"])
+    version = _dismiss_revision(data["expect"])
+    with state_errors():
+        try:
+            store = state.store()
+            store.collection_audit_delete(space, ident, version, _web_actor(profile),
+                                          "Dismiss a collection storage audit")
+            with nullcontext() if inventory.is_pinned() else inventory.pinned():
+                setup = storage_setting.read(space, seed=False)
+                stale = inventory.pinned_stale()
+                found, _ = sections.build(space, setup, ())
+                selected = next((item for item in found if item["id"] == ident), None)
+                active = selected is not None
+                if not active:
+                    retained, _ = sections.build(space, setup, {ident})
+                    selected = next((item for item in retained if item["id"] == ident), None)
+        except audits.MissingSchema:
+            raise ApiError(409, audits.MIGRATE, reason="migration") from None
+    if selected is None:
+        selected = {"id": ident, "label": "Removed storage section", "container": None, "place": None,
+                    "colour": None, "auditable": False, "quantity": 0, "token_quantity": 0, "rows": []}
+    fresh = setup["ready"] and not stale
+    recordable = active and fresh and selected["auditable"]
+    return {"section": _public(space, selected, None, detail=True, fresh=fresh),
+            "rows": selected["rows"],
+            "expect": f"0:{_digest(space, selected)}" if recordable else None}
+
+
 def record(body):
-    """Preview or record a section count and the individual differences the collector has resolved."""
+    """Preview, record or dismiss a section count and the individual differences the collector has resolved."""
     data = _parse_body(body, MAX_BODY)
     profile = _writer(data)
     space = space_param(data.get("space"))
     _private(space, profile)
     prior = _flag(data, "saved")
     preview = _flag(data, "preview")
+    dismiss = _flag(data, "dismiss")
+    if dismiss:
+        if not prior:
+            raise ApiError(400, "Only a saved audit can be dismissed.")
+        _keys(data, ("profile", "section", "expect", "saved", "dismiss"), ("space",))
+        return _dismiss(profile, space, data)
     required = ("profile", "section", "expect") + (() if prior else ("counts", "extra"))
-    optional = ("space", "saved", "decisions", "receipt", "preview") + (() if prior else ("unlisted",))
+    optional = ("space", "saved", "decisions", "receipt", "preview", "dismiss") + (() if prior else ("unlisted",))
     _keys(data, required, optional)
     ident = _section_id(data["section"])
     expect = _EXPECT.fullmatch(data["expect"]) if isinstance(data["expect"], str) else None

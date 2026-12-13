@@ -13,12 +13,14 @@
    mouse under 1000 px, 32 in the lab). One .btn-primary per view.
    - .btn alone is the secondary (.btn-secondary says so explicitly): ink words on a lightly tinted
      surface with a visible edge, including inside a panel.
-   - .btn-primary: the accent fill. With aria-disabled="true" it's a primary that can't act yet (Mark as built
-     before every card is ticked): --track and --ink-3, still focusable, its reason beside it, and its click
-     moves focus to the first thing in the way (the page's job). Native disabled stays for busy and frozen.
+   - .btn-primary: the accent fill. Disabled or aria-disabled="true" primaries are drawn, not faded (--track,
+     --ink-2 and --border-strong); aria-disabled stays focusable with its reason beside it (Mark as built before
+     every card is ticked), and its click moves focus to the first thing in the way (the page's job). Native
+     disabled stays for busy, frozen and unmet-choice primaries.
    - .btn-quiet is the tertiary: secondary ink, no box. .btn-quiet.btn-inline lines up with the text above it.
-   - .btn-danger is a destructive tertiary (Remove…, Stop): red words, no box. The red fill
-     (.btn-danger.btn-primary) is only for the last step of a confirm sheet.
+   - .btn-danger is a destructive tertiary (Remove…, Stop): red words, no box. .btn-danger.btn-secondary adds a soft
+     edge when a destructive action stands alone, and the red fill (.btn-danger.btn-primary) is only for the last step
+     of a confirm sheet.
    - .btn-discard is "Discard changes": a tertiary in --ink-2, neither accent nor red. */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2);
@@ -42,14 +44,17 @@
 .btn-quiet.btn-inline:active:not(:disabled, [aria-disabled="true"]) { background: transparent; }
 .btn-danger { border-color: transparent; background: transparent; color: var(--weak-ink); }
 .btn-danger:not(.btn-primary):active:not(:disabled, [aria-disabled="true"]) { background: var(--weak-soft); }
+.btn-danger.btn-secondary { border-color: var(--crit); background: var(--weak-soft); color: var(--weak-ink); }
+.btn-danger.btn-secondary:active:not(:disabled, [aria-disabled="true"]) { background: var(--crit-soft); }
 .btn-danger.btn-primary { background: var(--crit); color: var(--on-crit); box-shadow: none; }
 .btn-danger.btn-primary:active:not(:disabled, [aria-disabled="true"]) { background: var(--crit); }
 .btn-discard { border-color: transparent; background: transparent; color: var(--ink-2); }
 .btn-discard:active:not(:disabled, [aria-disabled="true"]) { background: var(--hover); }
+.btn-sm { padding: var(--s-1) var(--s-3); font-size: var(--fs-sm); }
 .btn:disabled, .btn[disabled], .btn:not(.btn-primary)[aria-disabled="true"] { opacity: .55; cursor: not-allowed; filter: none; }
-.btn-primary:disabled { box-shadow: none; }
-.btn-primary[aria-disabled="true"] {
-  background: var(--track); color: var(--ink-3); border-color: transparent; box-shadow: none; filter: none; cursor: not-allowed;
+.btn-primary:disabled, .btn-primary[disabled], .btn-primary[aria-disabled="true"] {
+  opacity: 1; background: var(--track); color: var(--ink-2); border-color: var(--border-strong);
+  box-shadow: none; filter: none; cursor: not-allowed;
 }
 
 /* Accent links can sit beside other actions or feature a destination with its purpose. */
@@ -93,6 +98,7 @@ a[href] .link-label, a.link-label[href],
   .btn-primary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--accent); filter: brightness(1.08); }
   .btn-danger.btn-primary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--crit); }
   .btn-danger:not(.btn-primary):hover:not(:disabled, [aria-disabled="true"]) { background: var(--weak-soft); }
+  .btn-danger.btn-secondary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--crit-soft); border-color: var(--crit-ink); }
   .btn-quiet.btn-inline:hover:not(:disabled, [aria-disabled="true"]) { background: transparent; text-decoration: underline; }
 }
 /* A keyboard hint in a lab button ("New deck N"): only with a mouse at lab width, never on touch (3.3). Not
@@ -689,6 +695,44 @@ dialog.sheet::backdrop { background: var(--scrim); }
     border-radius: var(--r-panel) 0 0 var(--r-panel);
   }
   dialog.sheet.sheet-side .sheet-inner { height: 100%; max-height: 100%; }
+}
+/* Compact confirmation dialogs (discard, decline): size to content instead of filling the viewport,
+   including when rendered inside a full-height scanner sheet. */
+dialog.sheet.sheet-confirm,
+dialog.sheet.card-scan-sheet.sheet-confirm {
+  width: min(440px, calc(100vw - 2 * var(--s-4)));
+  height: fit-content;
+  max-height: min(80vh, 520px);
+  max-height: min(80dvh, 520px);
+  margin: auto;
+}
+dialog.sheet.sheet-confirm > .sheet-inner,
+dialog.sheet.card-scan-sheet.sheet-confirm > .sheet-inner {
+  height: auto;
+  max-height: min(80vh, 520px);
+  max-height: min(80dvh, 520px);
+}
+dialog.sheet.sheet-confirm > .sheet-inner > .sheet-body,
+dialog.sheet.card-scan-sheet.sheet-confirm > .sheet-inner > .sheet-body {
+  flex: 0 1 auto;
+}
+@media (max-width: 599px) {
+  dialog.sheet.sheet-confirm,
+  dialog.sheet.card-scan-sheet.sheet-confirm {
+    width: 100%; max-width: 100%;
+    height: fit-content;
+    inset-block-start: auto;
+    margin: auto 0 0;
+    border-radius: var(--r-panel) var(--r-panel) 0 0;
+    max-height: 75vh; max-height: 75dvh;
+  }
+  dialog.sheet.sheet-confirm > .sheet-inner,
+  dialog.sheet.card-scan-sheet.sheet-confirm > .sheet-inner {
+    height: auto;
+    max-height: 75vh; max-height: 75dvh;
+  }
+  dialog.sheet.card-scan-sheet.sheet-confirm > .sheet-inner > .sheet-head { padding-top: var(--s-2); }
+  dialog.sheet.card-scan-sheet.sheet-confirm > .sheet-inner > .sheet-foot { flex-direction: column; }
 }
 
 /* ------------------------------------------------------------------- menus */

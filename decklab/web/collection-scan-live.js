@@ -280,7 +280,7 @@ class ColScanLiveDetector {
 /** The page owns each accepted still. Keep permission requests, streams and callbacks local to this sheet. */
 function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, captureError, interrupted, submit, onStart, onChange, onCapture, onSettled, onBatchStopped, feedback, audit,
   scanMode, space, getStackFinish, recordingOwner = isCurrent, retry = null, acquireCamera, captureText = "Capture card"}) {
-  const start = el("button", {type: "button", class: audit ? "btn btn-primary" : "btn", text: "Start live camera"});
+  const start = el("button", {type: "button", class: "btn", text: "Start live camera"});
   const end = el("button", {type: "button", class: "btn col-scan-stop", hidden: true, text: "Stop camera"});
   const footer = retry === "footer";
   const shutter = el("button", {type: "button", class: "btn btn-primary col-scan-shutter", hidden: true,
@@ -314,8 +314,9 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     text: "Settings", "aria-label": "Camera settings", "aria-expanded": "false"});
   const hud = retry ? null : colScanHudActions({settings, isHere: () => Boolean(run?.playing && here()),
     getTrack: () => run?.track, onUnlock: () => feedback.unlock?.()});
+  const settingsHeading = el("h3", {text: "Camera settings", hidden: true});
   const back = el("button", {type: "button", class: "btn col-scan-settings-back", text: "Back to camera", hidden: true});
-  const settingsPanel = el("div", {class: "col-scan-camera-preferences"}, back, placement, picker, positionField, manualOption, deferOption);
+  const settingsPanel = el("div", {class: "col-scan-camera-preferences"}, settingsHeading, back, placement, picker, positionField, manualOption, deferOption);
   const {cameraView, modeSlot, targetSlot, hudCount, tray, ambient} = colScanCameraChrome(
     retry, status, previewSlot, shutter, settings, end, hud?.element, footer ? null : cues.printingCue);
   hud?.bindGestureUnlock(cameraView);
@@ -341,7 +342,11 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     else settings.dataset.diagnostic = phase;
     settings.setAttribute("aria-label", "Camera settings" + (phase === "idle" ? "" : " · " + label));
   }});
-  if (debug) settingsPanel.append(debug.element);
+  const firstPass = el("p", {class: "sub col-scan-first-pass", hidden: true});
+  if (debug) {
+    debug.element.querySelector(".col-scan-diag-details")?.append(firstPass);
+    settingsPanel.append(debug.element);
+  }
   function cameraInfo(session) {
     const camera = session.track?.getSettings?.() || {};
     return {videoWidth: video.videoWidth, videoHeight: video.videoHeight, crop: session.crop,
@@ -367,16 +372,32 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       debug.motion(action, capturedScene ? {capturedScene: colScanLuma64(capturedScene), capturedPatch: colScanLuma64(capturedPatch)} : {});
     session.debugInterrupted = true;
   }
-  function setCount(cards = 0, pending = 0) {
+  function setCount(cards = 0, pending = 0, opts = {}) {
     if (!hudCount) return;
     const total = cards + pending;
-    if (!total) {
+    const hasExpected = opts.audit && typeof opts.expected === "number";
+    if (!total && !hasExpected) {
       hudCount.hidden = true;
       hudCount.textContent = "";
+      colScanClearData(hudCount, "over");
       return;
     }
-    hudCount.textContent = cards > 0 ? `${cards} counted` : `#${total}`;
+    if (hasExpected) {
+      const over = cards > opts.expected;
+      if (over) colScanSetData(hudCount, "over", "true");
+      else colScanClearData(hudCount, "over");
+      hudCount.textContent = over ? `${cards} / ${opts.expected} (+${cards - opts.expected})`
+        : opts.expected > 0 ? `${cards} / ${opts.expected} expected` : "0 expected";
+      hudCount.hidden = false;
+      return;
+    }
+    colScanClearData(hudCount, "over");
+    hudCount.textContent = cards > 0 ? `${cards} ${opts.audit ? "counted" : "to add"}` : `#${total}`;
     hudCount.hidden = false;
+  }
+  function setFirstPass(text) {
+    firstPass.textContent = text || "";
+    firstPass.hidden = !text;
   }
   let instruction = "";
   function say(words = instruction, state = (words === instruction ? status.dataset.state : "")) {
@@ -467,7 +488,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
 
   function closeSettings(focus = true) {
     if (back.hidden) return false;
-    back.hidden = true;
+    settingsHeading.hidden = back.hidden = true;
     root.classList.remove("col-scan-show-settings");
     cameraView.inert = false;
     settings.setAttribute("aria-expanded", "false");
@@ -485,7 +506,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     cameraView.inert = true;
     settings.setAttribute("aria-expanded", "true");
     root.classList.add("col-scan-show-settings");
-    back.hidden = false; back.focus({preventScroll: true});
+    settingsHeading.hidden = back.hidden = false; back.focus({preventScroll: true});
   });
   back.addEventListener("click", () => closeSettings());
   settingsPanel.addEventListener("keydown", event => {
@@ -1112,7 +1133,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   }
 
   return {element: root, previewSlot, modeSlot, targetSlot, hudCount, tray, settingsPanel, debug, cues, clearSnap: cues.clearSnap,
-    setCount, start: begin, stop, dispose() { hud?.dispose(); }, closeSettings, withdraw, pauseForRetry,
+    setCount, setFirstPass, start: begin, stop, dispose() { hud?.dispose(); }, closeSettings, withdraw, pauseForRetry,
     resumeReads() { if (run?.queue.length && !run.pause && current(run)) readQueue(run); },
     finish: finished => finishCamera("Camera stopped.", finished), finishQueued() {
     if (!run?.queue.length || !here()) return false;

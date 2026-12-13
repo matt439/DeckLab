@@ -145,3 +145,42 @@ class ScanTrayTests(unittest.TestCase):
           assert.equal(ctx.cameraReview.entry, first);
           assert(button(ctx.cameraReview.panel, 'Retry card'));
         """)
+
+    def test_audit_hud_and_tray_show_expected_progress_over_state_and_manual_counts(self):
+        self.run_js("""
+          as('matt', MAY.admin);
+          const ctx = openAuditScan({current: () => true, space: 'home', mode: 'deck', title: 'Main deck',
+            scan: {available: true},
+            rows: [{name: 'Llanowar Elves', quantity: 2}, {name: 'Marked placeholder', quantity: 1, manual: true}],
+            finish() {}});
+          const manual = el('section', {class: 'manual-test'}, el('h3', {text: 'Count by hand'}),
+            el('input', {type: 'text', value: '1', 'aria-label': 'Counted for Marked placeholder'}));
+          ctx.manualCountsGroup = manual;
+          ctx.countsPanel.append(manual);
+          apiWrite = async () => ELVES;
+          await start(ctx);
+          const hud = ctx.live.element.querySelector('.col-scan-hud-count');
+          assert(!hud.hidden && hud.textContent === '0 / 2 expected', hud.textContent);
+          assert(!hud.getAttribute('data-over'));
+          assert.equal(ctx.trayButton.querySelector('.col-scan-tray-count').textContent, 'Review 0/2');
+          await frames(card, 9);
+          assert.equal(hud.textContent, '1 / 2 expected');
+          assert.equal(ctx.trayButton.querySelector('.col-scan-tray-count').textContent, 'Review 1/2');
+          await frames(mat, 6); await frames(card, 9);
+          assert.equal(hud.textContent, '2 / 2 expected');
+          assert(!hud.getAttribute('data-over'));
+          await frames(mat, 6); await frames(card, 9);
+          assert.equal(hud.textContent, '3 / 2 (+1)');
+          assert.equal(hud.getAttribute('data-over'), 'true');
+          assert.equal(ctx.trayButton.querySelector('.col-scan-tray-count').textContent, 'Review 3/2');
+          ctx.trayButton.click(); await flush();
+          const tray = ctx.cameraReview.panel;
+          assert(ctx.cameraReview.headline.textContent.startsWith('3 of 2 expected (1 over) · 1 by hand · 0 to check'), ctx.cameraReview.headline.textContent);
+          assert(!ctx.cameraReview.summary.textContent.includes('First pass'));
+          assert(tray.contains(manual), 'Hand-counted group renders inside tray before Finish audit');
+          foot(ctx, 'camera').click(); await flush();
+          assert(ctx.countsPanel.contains(manual), 'Hand-counted group restores to countsPanel on leaving tray');
+          ctx.live.stop();
+          assert.equal(ctx.countedTitle.textContent, 'Counted cards (3 of 2 expected)');
+          ctx.sheet.close();
+        """)

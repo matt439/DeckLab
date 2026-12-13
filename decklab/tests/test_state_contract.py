@@ -14,10 +14,12 @@ import copy
 import os
 import threading
 import unittest
+from contextlib import nullcontext
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest import mock
 
-from decklab.lib import state
+from decklab.lib import inventory, state
 from decklab.lib.state import Actor, Conflict, Invalid, Unavailable, rules
 from decklab.lib.state.memory import MemoryStore
 from decklab.tests import db_support
@@ -653,6 +655,49 @@ class StoreContract:
         self.assertEqual(store.new_deck_draft("matt", "home", ""), {"revision": 2, "draft": None})
         self.assertEqual(self.trail(), before)
 
+    # ------------------------------------------------------------------ collection section audits
+
+    def collection_audit_fixture(self):
+        return mock.patch.object(inventory, "backend", return_value=SimpleNamespace(load=lambda: None))
+
+    def test_collection_audit_delete_checks_revision_and_audits_removal(self):
+        section = "a" * 64
+        summary = {"digest": "c" * 64, "expected": 3, "observed": 2, "missing": 1, "surplus": 0, "extra": 0,
+                   "mismatch_rows": 1,
+                   "differences": [{"name": "Forest", "set": "fdn", "collector_number": "280", "finish": "nonfoil",
+                                    "expected": 3, "observed": 2}]}
+        store = self.store
+        with self.collection_audit_fixture():
+            home = store.collection_audit_record("home", section, 0, lambda *_: summary, MATT, "Record home audit")
+            other = store.collection_audit_record("user2", section, 0, lambda *_: summary, MATT, "Record user2 audit")
+        before_trail = len(self.trail())
+        for bad_rev in (0, 2):
+            with self.subTest(bad_rev=bad_rev), self.assertRaises(Conflict):
+                store.collection_audit_delete("home", section, bad_rev, USER1, "Dismiss home audit")
+        for bad_args in (("home", "", 1), ("home", section, -1), ("home", section, True)):
+            with self.subTest(bad_args=bad_args), self.assertRaises(Invalid):
+                store.collection_audit_delete(*bad_args, USER1, "Dismiss home audit")
+        with self.assertRaises(Invalid):
+            with store.batch(USER1, "Batch"):
+                store.collection_audit_delete("home", section, 1, USER1, "Dismiss home audit")
+        self.assertEqual(len(self.trail()), before_trail)
+        removed = store.collection_audit_delete("home", section, 1, USER1, "Dismiss home audit")
+        self.assertEqual(removed, home)
+        self.assertEqual(store.collection_audits("home"), {"ready": True, "sections": {}})
+        self.assertEqual(store.collection_audits("user2"), {"ready": True, "sections": {section: other}})
+        change = self.trail()[0]
+        self.assertEqual((change["actor"], change["message"]), ("user1", "Dismiss home audit"))
+        row, = change["rows"]
+        self.assertEqual((row["table"], row["op"], row["key"], row["after"]),
+                         ("collection_section_audit", "DELETE", {"space_id": "home", "section_id": section}, None))
+        self.assertEqual(row["before"]["revision"], 1)
+        for stale in (0, 1):
+            with self.subTest(stale=stale), self.assertRaises(Conflict):
+                store.collection_audit_delete("home", section, stale, USER1, "Dismiss again")
+        with self.collection_audit_fixture():
+            recreated = store.collection_audit_record("home", section, 0, lambda *_: summary, MATT, "Record again")
+        self.assertEqual(recreated["revision"], 1)
+
 
 class MemoryStoreTests(StoreContract, unittest.TestCase):
 
@@ -702,6 +747,11 @@ class PgStoreTests(StoreContract, db_support.DbTestCase):
                     kind, slug = deck_id.split("/")
                     cur.execute("insert into deck (id, space_id, kind, slug, revision) values (%s, 'home', %s, %s, 1) "
                                 "on conflict do nothing", (deck_id, kind, slug))
+
+    def collection_audit_fixture(self):
+        with self.connect("owner") as c:
+            c.execute("insert into inventory_revision (revision) values (1) on conflict do nothing")
+        return nullcontext()
 
     def test_an_unreachable_database_trips_the_breaker(self):
         from decklab.lib.state import pg

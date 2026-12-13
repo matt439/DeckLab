@@ -568,6 +568,30 @@ class MemoryStore:
             self._collection_audits.setdefault(space, {})[section_id] = after
             return self._collection_audit_view(after)
 
+    def collection_audit_delete(self, space, section_id, expected_revision, actor, message):
+        from . import collection_audits as audit, space_storage
+
+        space = space_storage.space_id(space)
+        section_id = audit.section_key(section_id)
+        expected_revision = audit.expectation(expected_revision)
+        _, message, _ = rules.check_write(actor, message)
+        with self._lock:
+            self._check()
+            if self._batch is not None:
+                raise Invalid(audit.INDEPENDENT)
+            if not self.collection_audits_ready:
+                raise audit.MissingSchema(audit.MIGRATE)
+            sections = self._collection_audits.get(space, {})
+            before = sections.get(section_id)
+            if before is None or before["revision"] != expected_revision:
+                raise Conflict(audit.CHANGED)
+            self._log(actor, message, None, [("collection_section_audit", "DELETE", ("space_id", "section_id"),
+                                              before, None)])
+            del sections[section_id]
+            if not sections:
+                self._collection_audits.pop(space, None)
+            return self._collection_audit_view(before)
+
     @staticmethod
     def _collection_audit_view(row):
         return _copy({key: value for key, value in row.items() if key != "space_id"})

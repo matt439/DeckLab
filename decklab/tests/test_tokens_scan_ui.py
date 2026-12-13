@@ -56,8 +56,12 @@ class TokenScanUiTests(unittest.TestCase):
           assert.equal(ctx.pending[0].quantity, 3);
           reviewTokenScan(ctx);
           ctx.sheet.dialog.querySelector('.sheet-close').click();
+          assert(ctx.sheet.dialog.classList.contains('sheet-confirm'));
           assert.equal(ctx.sheet.heading.textContent, 'Discard this batch?');
-          button(ctx.sheet.dialog, 'Discard batch').click();
+          assert(button(ctx.sheet.dialog, 'Return to review'));
+          const discard = button(ctx.sheet.dialog, 'Discard batch');
+          assert(discard && discard.matches('.btn-danger'));
+          discard.click();
           assert(ctx.sheet.closed);
           const next = openTokenScan(draw()); assert.equal(next.pending.length, 0);
           next.name.value = 'Rabbit'; addTypedToken(next); foot(next,'cancel').click();
@@ -432,4 +436,21 @@ class TokenScanUiTests(unittest.TestCase):
           apiWrite = async (path, body) => { calls.push([path, body]); return {...TREASURE, space:'user2'}; };
           await shoot(ctx);
           same(calls[0], ['/api/tokens/scan', {photo: 'QUJD', space: 'user2'}]);
+        """)
+
+    def test_token_pending_rows_use_batch_item_thumbnails_and_remove_label(self):
+        self.run_js("""
+          const ctx = openTokenScan(draw());
+          const withArt = {...FISH, proposals: [{...FISH.proposals[0], img_small: '/img/tblb-7.jpg'}]};
+          apiWrite = async () => withArt;
+          await shoot(ctx);
+          ctx.name.value = 'Treasure'; addTypedToken(ctx);
+          const rows = [...ctx.list.querySelectorAll('.col-scan-batch-item')];
+          assert.equal(rows.length, 2);
+          assert.equal(rows[0].querySelector('.col-scan-batch-thumb')?.querySelector('img')?.getAttribute('src'), '/img/tblb-7.jpg');
+          assert.equal(rows[1].querySelector('.col-scan-batch-thumb-empty'), null);
+          const remove = button(rows[0], 'Remove');
+          assert(remove && !button(rows[0], 'Take out'));
+          remove.click();
+          same(ctx.pending.map(c => c.front), ['Treasure']);
         """)

@@ -774,3 +774,18 @@ class CollectionScanUiTests(unittest.TestCase):
           replacement.querySelector('button').fire('click');
           same(ctx.pending.map(c => [c.set,c.quantity]), [['fdn',999]]);
         """)
+
+    def test_add_mode_eyebrow_and_confirm_sheet_classes(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          const task = ctx.sheet.heading.parentNode.querySelector('.col-scan-task');
+          assert(task && task.textContent === 'Adding to home collection');
+          addScanCard(ctx, ELVES.proposals[0]);
+          ctx.sheet.dismiss();
+          assert(ctx.sheet.dialog.classList.contains('sheet-confirm'));
+          assert(button(ctx.sheet.dialog, 'Keep scanning').matches('.btn-primary'));
+          assert(button(ctx.sheet.dialog, 'Discard batch').matches('.btn-danger'));
+          button(ctx.sheet.dialog, 'Keep scanning').click();
+          assert(!ctx.sheet.dialog.classList.contains('sheet-confirm'));
+          ctx.sheet.close();
+        """)

@@ -4,28 +4,163 @@
 const CARD_AUDIT_TEMPORARY = "Closing clears the counted cards and this difference report.";
 let auditChoiceGroup = 0;
 
+/** Semantic exception chip (icon + text, never colour alone). */
+function auditDiffChip(kind, text) {
+  if (!text) return null;
+  const tone = kind === "missing" ? "chip-crit" : kind === "printing" ? "chip-info" : "chip-warn";
+  return el("span", {class: `chip ${tone} audit-diff-chip`, text});
+}
+
+/** Shared audit summary banner: distinguishes zero-diff matches from swaps and partial counts. */
+function auditSummaryBanner({
+  observed, expected, missing = 0, extra = 0, printing = 0, unidentified = 0,
+  unresolved = 0, estimated = false, allReviewed = false, expectedLabel = "expected", partial = false,
+}) {
+  const parts = [
+    missing ? `${num(missing)} missing` : null,
+    extra ? `${num(extra)} extra` : null,
+    printing ? (printing === 1 ? "1 printing differs" : `${num(printing)} printings differ`) : null,
+    unidentified ? plural(unidentified, "unidentified copy", "unidentified copies") : null,
+  ].filter(Boolean);
+  const diffTotal = missing + extra + printing + unidentified;
+  const counts = `${num(observed)} counted · ${num(expected)} ${expectedLabel}`;
+  let boxClass, headline, note = null;
+  if (unresolved > 0) {
+    boxClass = "box box-warn audit-summary";
+    headline = ["Provisional count", plural(unresolved, "unresolved photo"), ...parts].join(" · ");
+    note = "Identify or discard unresolved photos before accepting this audit.";
+  } else if (allReviewed) {
+    boxClass = "box box-good audit-summary";
+    headline = "All differences reviewed.";
+  } else if (!diffTotal) {
+    boxClass = partial || estimated ? "box box-info audit-summary" : "box box-good audit-summary";
+    headline = partial ? "Count matches so far."
+      : expected === 0 ? "Section is empty as expected. No differences."
+      : estimated ? `All ${num(expected)} expected cards match the estimates shown. No differences.`
+      : `All ${num(expected)} expected cards accounted for. No differences.`;
+  } else {
+    boxClass = "box box-warn audit-summary";
+    headline = `${plural(diffTotal, "difference")} · ${parts.join(" · ")}`;
+  }
+  return el("div", {class: boxClass, role: "status"},
+    el("p", {class: "audit-summary-head", text: headline}),
+    el("p", {class: "audit-summary-counts", text: counts}),
+    note ? el("p", {class: "audit-summary-note", text: note}) : null);
+}
+
+function auditDifferenceGroup(title, items) {
+  if (!items || (Array.isArray(items) && !items.length)) return null;
+  return el("section", {class: "audit-diff-group"}, el("h4", {text: title}), items);
+}
+
+/** Explicit bulk choice buttons (Accept all / Keep all / Clear) with blocked-item notice. */
+function auditBulkControls({
+  onAcceptAll, onKeepAll, onClear, blockedCount = 0,
+  acceptLabel = "Accept all scanned", canAccept = true, hasChoices = false, disabled = false,
+}) {
+  const acceptBtn = el("button", {type: "button", class: "btn btn-sm", text: acceptLabel,
+    disabled: disabled || !canAccept, onclick: event => onAcceptAll?.(event)});
+  const keepBtn = el("button", {type: "button", class: "btn btn-sm", text: "Keep all current",
+    disabled, onclick: event => onKeepAll?.(event)});
+  const clearBtn = el("button", {type: "button", class: "btn btn-sm", text: "Clear choices",
+    disabled: disabled || !hasChoices, hidden: !hasChoices, onclick: event => onClear?.(event)});
+  const note = el("p", {class: "sub audit-bulk-note", role: "status"});
+  const setNote = blocked => {
+    note.textContent = blocked > 0
+      ? `${plural(blocked, "blocked difference")} cannot be accepted automatically and will stay unchanged.` : "";
+  };
+  setNote(blockedCount);
+  const node = el("div", {class: "audit-bulk-controls"},
+    el("div", {class: "actions"}, acceptBtn, keepBtn, clearBtn), note);
+  return {
+    node, acceptBtn, keepBtn, clearBtn, note,
+    update({hasChoices: chosen = hasChoices, canAccept: accept = canAccept, blockedCount: blocked = blockedCount, disabled: off = disabled} = {}) {
+      hasChoices = chosen; canAccept = accept; blockedCount = blocked; disabled = off;
+      acceptBtn.disabled = disabled || !canAccept;
+      keepBtn.disabled = disabled;
+      clearBtn.hidden = !hasChoices;
+      clearBtn.disabled = disabled || !hasChoices;
+      setNote(blockedCount);
+    },
+  };
+}
+
+function auditDeclineOptions(overrides = {}) {
+  const body = overrides.body || "No counts or changes will be saved.";
+  const discardLabel = overrides.discardLabel || "Decline and discard";
+  return {
+    title: overrides.title || "Decline this audit?",
+    body, notice: body,
+    retainLabel: overrides.retainLabel || "Return to review",
+    discardLabel, label: discardLabel,
+  };
+}
+
+/** Compact confirmation modal for declining/discarding an audit without saving. */
+function confirmDeclineAudit({
+  title = "Decline this audit?", body = "No counts or changes will be saved.",
+  retainLabel = "Return to review", discardLabel = "Decline and discard",
+  onConfirm, here, trigger,
+}) {
+  const hash = location.hash, profile = state.profile;
+  const focusBack = trigger || document.activeElement;
+  const stillHere = () => location.hash === hash && state.profile === profile && (!here || here());
+  let confirmed = false;
+  const sheet = openSheet(title, {history: false, onClose: () => {
+    if (!confirmed && focusBack?.isConnected) focusBack.focus();
+  }});
+  sheet.dialog.classList.add("sheet-confirm");
+  const paragraphs = Array.isArray(body) ? body : [body];
+  add(sheet.body, paragraphs.filter(Boolean).map(text => el("p", {text})));
+  sheetActions(sheet, [
+    {text: retainLabel, value: "return", kind: "primary", onclick: () => sheet.close(false)},
+    {text: discardLabel, value: "decline", kind: "danger", onclick: () => {
+      if (!stillHere()) { sheet.close(false); return; }
+      confirmed = true;
+      sheet.close(true);
+      onConfirm?.();
+    }},
+  ]);
+  sheet.foot.querySelector(".btn-primary")?.focus();
+  return sheet;
+}
+
 /** One physical difference, with an independent, keyboard-operable choice for its saved value. */
-function auditDifferenceChoice({label, detail, current, scanned, selected, onChoose, disabledReason, counted = false}) {
+function auditDifferenceChoice({
+  label, detail, current, scanned, selected, onChoose, disabledReason,
+  counted = false, kind, beforeLabel = "Expected", impact, impactTone,
+}) {
   const group = "audit-difference-" + ++auditChoiceGroup;
   const source = counted ? "counted" : "scanned";
+  const sourceWord = counted ? "Counted" : "Scanned";
+  const numeric = Number.isSafeInteger(current) && Number.isSafeInteger(scanned);
+  const resolvedKind = kind || (numeric ? (current > scanned ? "missing" : "extra") : "printing");
+  const chipText = resolvedKind === "unidentified" ? `${num(scanned)} unidentified`
+    : resolvedKind === "printing" ? "Printing differs"
+    : numeric && current > scanned ? `Short ${num(current - scanned)}`
+    : numeric && scanned > current ? `+${num(scanned - current)} extra` : "";
+  const comparison = numeric ? `${beforeLabel} ${num(current)} → ${sourceWord} ${num(scanned)}` : null;
   function option(key, action, value, disabled = false) {
     const input = el("input", {type: "radio", name: group, value: key, checked: selected === key, disabled,
       "aria-describedby": disabled ? group + "-reason" : null,
       onchange: () => { if (input.checked && !input.disabled) onChoose(key); }});
+    input.checked = selected === key;
     return el("label", {class: "audit-difference-option"}, input,
       el("span", {}, action, " ", el("strong", {text: typeof value === "number" ? num(value) : value})));
   }
-  let delta;
-  if (Number.isSafeInteger(current) && Number.isSafeInteger(scanned) && current !== scanned) {
-    delta = num(Math.abs(scanned - current)) + (scanned > current ? " more " : " fewer ") + source;
-  }
-  const description = detail || delta ? group + "-detail" : null;
-  return el("fieldset", {class: "audit-difference", "aria-describedby": description},
+  const metaId = detail || comparison || chipText ? group + "-detail" : null;
+  const impactId = impact ? group + "-impact" : null;
+  const describedBy = [metaId, impactId].filter(Boolean).join(" ") || null;
+  return el("fieldset", {class: "audit-difference", "aria-describedby": describedBy},
     el("legend", {text: label}),
-    description ? el("p", {id: description, class: "sub audit-difference-detail"}, detail, detail && delta ? " · " : "", delta) : null,
-    el("div", {class: "audit-difference-options"},
+    metaId ? el("div", {id: metaId, class: "audit-difference-meta"},
+      auditDiffChip(resolvedKind, chipText),
+      detail ? el("span", {class: "sub audit-difference-detail", text: detail}) : null,
+      comparison ? el("span", {class: "audit-difference-compare", text: comparison}) : null) : null,
+    el("div", {class: "audit-difference-options" + (numeric ? "" : " audit-difference-options-stack")},
       option("current", "Keep current", current), option("scanned", "Accept " + source, scanned, Boolean(disabledReason))),
-    disabledReason ? el("p", {id: group + "-reason", class: "sub", text: disabledReason}) : null);
+    impact ? el("p", {id: impactId, class: "audit-difference-impact" + (impactTone === "warn" ? " is-warn" : ""), text: impact}) : null,
+    disabledReason ? el("p", {id: group + "-reason", class: "sub audit-difference-reason", text: disabledReason}) : null);
 }
 
 function cardAuditLabel(row, mode) {
@@ -113,13 +248,14 @@ function startCardAudit(target) {
 
   function drawFields() {
     group?.remove();
-    if (!fields.length) return;
+    if (!fields.length) { ctx.manualCountsGroup = null; return; }
     const onlyUnlisted = fields.length === 1 && fields[0].row.key === "unlisted-tokens";
     group = el(onlyUnlisted ? "details" : "section", {},
       el(onlyUnlisted ? "summary" : "h3", { text: onlyUnlisted ? "Found a token card?" : "Count by hand" }),
       el("p", { class: "sub", text: target.mode === "section" ? "Check both faces of each printed token. Enter a count for each, including zero."
         : "Set marked placeholders aside. Enter the number you found for each, including zero." }),
       fields.map(field => field.node));
+    ctx.manualCountsGroup = group;
     ctx.countsPanel.append(group);
   }
 
@@ -177,14 +313,35 @@ function updateCardAuditObservation(ctx, item, count, removals) {
   clear(ctx.result);
 }
 
-function cardAuditDifferences(title, items) {
+function cardAuditDifferences(title, items, kind) {
   if (!items.length) return null;
   const quantity = items.reduce((sum, item) => sum + Math.abs(item.expected - item.observed), 0);
-  return el("section", {}, el("h3", { text: `${title} (${num(quantity)})` }),
-    el("ul", { class: "col-scan-list" }, items.map(item => el("li", { class: "col-scan-line" },
-      el("strong", { class: "col-scan-what", text: item.label }),
-      el("span", { text: `${num(item.expected)} expected${item.estimated ? " (estimate)" : ""} · ${num(item.observed)} counted` }),
-      el("strong", { text: item.expected > item.observed ? `Short ${num(item.expected - item.observed)}` : `${num(item.observed - item.expected)} extra` })))));
+  const resolvedKind = kind || (items[0].expected > items[0].observed ? "missing" : "extra");
+  return el("section", { class: "audit-diff-group" },
+    el("h4", { text: `${title} (${num(quantity)})` }),
+    el("ul", { class: "audit-diff-list" }, items.map(item => {
+      const short = item.expected > item.observed;
+      const delta = Math.abs(item.expected - item.observed);
+      return el("li", { class: "audit-diff-row" },
+        el("div", { class: "audit-diff-row-main" },
+          el("strong", { text: item.label }),
+          el("span", { class: "audit-diff-compare",
+            text: `${num(item.expected)} expected${item.estimated ? " (estimate)" : ""} · ${num(item.observed)} counted` })),
+        el("div", { class: "audit-diff-row-counts" },
+          auditDiffChip(resolvedKind, short ? `Short ${num(delta)}` : `+${num(delta)} extra`)));
+    })));
+}
+
+function cardAuditPrintingDifferences(diffs) {
+  if (!diffs?.length) return null;
+  return el("section", { class: "audit-diff-group" },
+    el("h4", { text: `Printing & finish differences (${num(diffs.length)})` }),
+    el("ul", { class: "audit-diff-list" }, diffs.map(diff => el("li", { class: "audit-diff-row" },
+      el("div", { class: "audit-diff-row-main" },
+        el("strong", { text: diff.name }),
+        el("span", { class: "audit-diff-compare", text: `Recorded: ${diff.current} → Scanned: ${diff.scanned}` }),
+        diff.disabledReason ? el("span", { class: "sub audit-difference-reason", text: diff.disabledReason }) : null),
+      el("div", { class: "audit-diff-row-counts" }, auditDiffChip("printing", "Printing differs"))))));
 }
 
 function cardAuditReviewChecks(ctx) {
@@ -204,7 +361,10 @@ function showCardAuditResult(ctx, result, unresolved, review, apply) {
   const beforeDismiss = sheet.beforeDismiss;
   ctx.auditReview = true;
   const heading = el("h3", { text: review ? "Review your count" : "Audit results", tabindex: "-1" });
-  const noDiff = !result.missing.length && !result.extra.length;
+  const missingCount = result.missing.reduce((sum, item) => sum + (item.expected - item.observed), 0);
+  const extraCount = result.extra.reduce((sum, item) => sum + (item.observed - item.expected), 0);
+  const printingDiffs = review?.printingDiffs || [];
+  const noCountDiff = !result.missing.length && !result.extra.length;
   const here = event => ctx.auditReview && !ctx.auditLocked && !ctx.busy && colScanHere(ctx) && !sheet.body.hidden &&
     event.currentTarget.isConnected && sheet.dialog.contains(event.currentTarget) &&
     [...document.querySelectorAll("dialog[open]")].at(-1) === sheet.dialog;
@@ -218,54 +378,91 @@ function showCardAuditResult(ctx, result, unresolved, review, apply) {
     drawScanFoot(ctx);
   };
   ctx.backFromAuditReport = restoreCapture;
-  const content = review?.content ?? [
-    el("p", { text: `${num(result.observed)} counted · ${num(result.expected)} expected` }),
-    el("p", { class: "sub", text: ctx.audit.persistence || CARD_AUDIT_TEMPORARY }),
-    unresolved ? el("p", { class: "box box-warn", text: `Provisional count with ${plural(unresolved, "unresolved photo")}. Only identified cards and hand counts are included.` }) : null,
-    result.estimated ? el("p", { class: "sub", text: "Some expected loose counts are estimates because the copies held elsewhere are uncertain." }) : null,
-    noDiff ? el("p", { class: unresolved || result.estimated ? "box box-info" : "box box-good",
-      text: unresolved || result.estimated ? "The counted quantities match the expected quantities shown." : "All expected cards accounted for. No extras." }) : null,
-    cardAuditDifferences("Missing", result.missing), cardAuditDifferences("Extra", result.extra),
-    review?.message ? el("p", { class: "box box-warn", text: review.message }) : null];
-  clear(sheet.body);
-  add(sheet.body, [heading,
-    !noDiff ? el("button", { type: "button", class: "btn btn-secondary", text: "Recount differences",
+  sheet.dialog.addEventListener("close", () => { ctx.auditReview = false; }, { once: true });
+  const recountBar = !noCountDiff ? el("div", { class: "actions audit-recount-bar" },
+    el("button", { type: "button", class: "btn btn-secondary", text: "Recount differences",
       onclick: event => {
         if (here(event)) editCardAuditDifferences(ctx, [...result.missing, ...result.extra], here,
           edits => { restoreCapture(); apply(edits); }, () => { restoreCapture(); reviewScan(ctx); });
-      } }) : null,
-    ...content, result.outside.size ? el("section", {}, el("h3", { text: "Outside this audit" }),
-      el("p", { class: "sub", text: "Loose quantities are unknown for these basic lands." }),
-      el("ul", {}, [...result.outside].map(([name, qty]) => el("li", { text: `${num(qty)} × ${name}` })))) : null]);
+      } })) : null;
+  const outsideSection = result.outside.size ? el("section", { class: "audit-diff-group" },
+    el("h4", { text: "Outside this audit" }),
+    el("p", { class: "sub", text: "Loose quantities are unknown for these basic lands." }),
+    el("ul", {}, [...result.outside].map(([name, qty]) => el("li", { text: `${num(qty)} × ${name}` })))) : null;
+  const bodyParts = review?.content
+    ? (review.summary ? [heading, review.status, review.summary, recountBar, ...review.content, outsideSection]
+      : [heading, ...review.content, recountBar, outsideSection])
+    : [
+      heading,
+      auditSummaryBanner({ observed: result.observed, expected: result.expected, missing: missingCount,
+        extra: extraCount, printing: printingDiffs.length, unresolved, estimated: result.estimated }),
+      recountBar,
+      el("p", { class: "sub", text: ctx.audit.persistence || CARD_AUDIT_TEMPORARY }),
+      result.estimated ? el("p", { class: "sub", text: "Some expected loose counts are estimates because the copies held elsewhere are uncertain." }) : null,
+      cardAuditDifferences("Missing", result.missing, "missing"),
+      cardAuditDifferences("Extra", result.extra, "extra"),
+      cardAuditPrintingDifferences(printingDiffs),
+      review?.message ? el("p", { class: "box box-warn", text: review.message }) : null,
+      outsideSection,
+    ];
+  clear(sheet.body);
+  add(sheet.body, bodyParts);
   sheet.beforeDismiss = warning => !ctx.busy && beforeDismiss?.(warning) !== false;
-  let next;
+  const declineAction = { text: "Decline audit", value: "decline", kind: "discard", onclick: event => {
+    if (!here(event)) return;
+    const opts = auditDeclineOptions();
+    if (ctx.cameraSession) ctx.cameraSession.discardBatch(ctx, opts);
+    else confirmDeclineAudit({ ...opts, trigger: event.currentTarget, here: () => ctx.auditReview && !ctx.busy && !sheet.closed,
+      onConfirm: () => {
+        ctx.auditReview = false;
+        ctx.backFromAuditReport = null;
+        sheet.beforeDismiss = beforeDismiss;
+        sheet.close();
+      } });
+  } };
+  const backAction = { text: "Back to scanning", value: "back", onclick: event => {
+    if (!here(event)) return;
+    restoreCapture();
+    if (ctx.pending.length) {
+      ctx.counted.focus({preventScroll: true});
+      ctx.counted.scrollIntoView({block: "start"});
+    } else sheet.foot.querySelector('[data-action="finish"]')?.focus();
+  } };
+  let actionsList;
   if (unresolved) {
-    next = { text: "Review unidentified photos",
+    actionsList = [declineAction, backAction, { text: "Review unidentified photos",
       value: "checks", kind: "primary", onclick: event => {
         if (!here(event)) return;
         restoreCapture();
         cardAuditReviewChecks(ctx);
-      } };
+      } }];
   } else if (review?.save) {
-    next = { text: review.label || "Save audit", value: "save-audit", kind: "primary", onclick: event => {
-      if (here(event) && !ctx.unsure.length) review.save();
-    } };
+    actionsList = [
+      declineAction,
+      backAction,
+      review.saveForLater ? { text: "Save for later", value: "save-later", onclick: event => {
+        if (here(event) && !ctx.unsure.length) review.saveForLater();
+      } } : null,
+      { text: review.label || "Accept & save audit", value: "save-audit", kind: "primary",
+        disabled: Boolean(review.saveDisabled), onclick: event => {
+          if (here(event) && !ctx.unsure.length) review.save();
+        } },
+    ];
   } else if (!review) {
-    next = { text: "Close report", value: "done", onclick: event => {
-      if (here(event)) ctx.cameraSession ? ctx.cameraSession.discardBatch(ctx) : sheet.dismiss();
-    } };
+    actionsList = [
+      backAction,
+      { text: "Close report", value: "done", kind: "primary", onclick: event => {
+        if (!here(event)) return;
+        ctx.auditReview = false;
+        ctx.backFromAuditReport = null;
+        sheet.beforeDismiss = beforeDismiss;
+        sheet.close();
+      } },
+    ];
+  } else {
+    actionsList = [declineAction, backAction];
   }
-  sheetActions(sheet, [
-    { text: "Back to scanning", value: "back", kind: next?.kind ? undefined : "primary", onclick: event => {
-      if (!here(event)) return;
-      restoreCapture();
-      if (ctx.pending.length) {
-        ctx.counted.focus({preventScroll: true});
-        ctx.counted.scrollIntoView({block: "start"});
-      } else sheet.foot.querySelector('[data-action="finish"]')?.focus();
-    } },
-    next,
-  ]);
+  sheetActions(sheet, actionsList);
   sheet.body.scrollTop = 0;
   heading.focus();
 }

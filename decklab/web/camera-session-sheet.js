@@ -42,6 +42,7 @@ function createCameraSessionSheet({onDismiss, onBatchClose, onClose}) {
     // Back all use the same native dismissal and history handling.
     sheet.heading.parentNode.append(close);
     dialog.replaceChildren(batch.inner);
+    dialog.classList.toggle("sheet-confirm", Boolean(sheet.confirmingDiscard?.()));
     dialog.setAttribute("aria-labelledby", sheet.heading.id);
     if (restoreFocus) close.focus({preventScroll: true});
   }

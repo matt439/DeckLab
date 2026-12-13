@@ -115,7 +115,7 @@ function colScanCountedFinish(ctx, card) {
   if (!editions.some(printing => finishesFor(printing).length)) return null;
   const name = card.name;
   const identity = ctx.nameOnly ? name : colScanLabel(card, "section");
-  const change = el("button", {type: "button", class: "btn btn-quiet", text: "Change one copy’s finish",
+  const change = el("button", {type: "button", class: "btn", text: "Change one copy’s finish",
     "aria-label": `Change one copy’s finish for ${identity}`, "aria-expanded": "false", "data-scan-editor": "copy-finish"});
   const panel = el("fieldset", {class: "field", hidden: true});
   function close() {
@@ -483,8 +483,12 @@ function colScanAssess(ctx, answer, stackFinish) {
     const hit = printings.find(p => p.set === suggestion.printing.set && p.collector_number === suggestion.printing.collector_number);
     colScanRememberFinishes(ctx, suggestion.printing, hit?.finishes);
   }
-  const textChoices = ctx.nameOnly ? [...new Set(printings.map(p => p.canonical_name || p.name))].map(name =>
-    suggestion && name === suggestion.name ? {name, printingSuggestion: suggestion.printing} : {name}) :
+  const textChoices = ctx.nameOnly ? [...new Set(printings.map(p => p.canonical_name || p.name))].map(name => {
+    const hit = suggestion && name === suggestion.name
+      ? printings.find(p => p.set === suggestion.printing.set && p.collector_number === suggestion.printing.collector_number && p.img_small) : null;
+    const img_small = (hit || printings.find(p => (p.canonical_name || p.name) === name && p.img_small))?.img_small;
+    return {name, ...(img_small ? {img_small} : {}), ...(suggestion && name === suggestion.name ? {printingSuggestion: suggestion.printing} : {})};
+  }) :
     sectionScanFinishes(ctx, colSectionPrintingChoices(ctx, printings, answer.read?.name),
       answer.read?.finish_confirmed ? {...answer.read, finishEdition: colScanFinishEdition(answer)} : answer.read, stackFinish);
   let sure = ctx.nameOnly ? textChoices.length === 1 && printings.every(p => p.how === "name" || colScanStrong(p))
@@ -1000,14 +1004,18 @@ function colScanRemovalFields(options, required, identity) {
   }};
 }
 
-function colScanBatchThumb(card, offered) {
+function colScanBatchThumb(card, offered, omitWhenEmpty = false) {
   const src = offered?.img_small || card.img_small;
+  if (!src?.startsWith("/img/")) {
+    return omitWhenEmpty ? null : el("span", {class: "col-scan-batch-thumb col-scan-batch-thumb-empty", "aria-hidden": "true"});
+  }
   const box = el("span", {class: "col-scan-batch-thumb", "aria-hidden": "true"});
-  if (src?.startsWith("/img/")) {
-    const img = el("img", {src, alt: "", width: 40, height: 56, loading: "lazy", decoding: "async"});
-    img.addEventListener("error", () => { img.remove(); box.classList.add("col-scan-batch-thumb-empty"); }, {once: true});
-    box.append(img);
-  } else box.classList.add("col-scan-batch-thumb-empty");
+  const img = el("img", {src, alt: "", width: 40, height: 56, loading: "lazy", decoding: "async"});
+  img.addEventListener("error", () => {
+    if (omitWhenEmpty) box.remove();
+    else { img.remove(); box.classList.add("col-scan-batch-thumb-empty"); }
+  }, {once: true});
+  box.append(img);
   return box;
 }
 
@@ -1030,7 +1038,7 @@ function colScanPendingRow(ctx, card, identity) {
     const recorded = (card.printingSuggestions || []).map(p => `${p.quantity} × ${p.set.toUpperCase()} ${p.collector_number} · ${COL_FINISH_WORDS[p.finish] || "Finish unchecked"}`);
     const finishParts = colScanCountedFinish(ctx, card);
     return el("li", {class: "col-scan-line col-scan-batch-item"},
-      colScanBatchThumb(card),
+      colScanBatchThumb(card, null, true),
       el("div", {class: "col-scan-batch-main"},
         el("div", {class: "col-scan-batch-head"},
           el("div", {class: "col-scan-what"}, card.name,

@@ -6,7 +6,8 @@
 
 /** The deck's validated offers, {name: {held, recorded, options}}, or {} (no picker) when they're malformed. */
 function boxCheckPrintingOffers(meta, includeAudit = false) {
-  const offers = meta?.printings;
+  const raw = meta?.printings;
+  const offers = raw == null && includeAudit && meta?.audit_printings ? {} : raw;
   if (!offers || typeof offers !== "object" || Array.isArray(offers)) return {};
   const whole = (n, max = 9999) => Number.isSafeInteger(n) && n >= 0 && n <= max;
   const text = (s) => typeof s === "string" && s.length > 0 && s.length <= 300 && !/[\u0000-\u001f\u007f]/.test(s);
@@ -162,18 +163,39 @@ function boxAuditPrintingDifferences(offers, evidenceByName, selectedPrintings, 
     if (suggestions.some(p => !Number.isSafeInteger(p.quantity) || p.quantity < 1 || !p.set || !p.collector_number ||
         (p.finish !== "" && !Object.hasOwn(COL_FINISH_WORDS, p.finish)))) continue;
     const finishKnown = suggestions.every(p => p.finish);
-    // Newly found card names have no saved box row or offer. A fully identified
-    // new printing is checked against live inventory by the corrected-box preview.
-    const unowned = offer && suggestions.some(p => !offer.options.some(o => p.set === o.set && p.collector_number === o.collector_number &&
+    const unowned = !offer || suggestions.some(p => !offer.options.some(o => p.set === o.set && p.collector_number === o.collector_number &&
       (!p.finish || p.finish === o.finish)));
-    if (!unowned && (!complete || !finishKnown)) continue;
+    const sole = offer?.options.length === 1 && !offer.recorded ? offer.options[0] : null;
+    // Surface a blocked informational diff whenever partial or finish-unconfirmed scan
+    // evidence conflicts with the recorded or sole-owned printing, rather than dropping it.
+    let partialMismatch = false;
+    if (!complete || !finishKnown) {
+      if (!offer) continue;
+      if (unowned) {
+        partialMismatch = true;
+      } else if (offer.recorded > 0) {
+        const used = new Map();
+        for (const p of suggestions) {
+          const match = offer.options.find(o => o.recorded > 0 && p.set === o.set &&
+            p.collector_number === o.collector_number && (!p.finish || p.finish === o.finish));
+          if (!match) { partialMismatch = true; break; }
+          const next = (used.get(match) || 0) + p.quantity;
+          if (next > match.recorded) { partialMismatch = true; break; }
+          used.set(match, next);
+        }
+      } else if (sole) {
+        partialMismatch = suggestions.some(p => p.set !== sole.set || p.collector_number !== sole.collector_number ||
+          (p.finish && p.finish !== sole.finish));
+      }
+      if (!partialMismatch) continue;
+    }
     const { picks, unresolved } = offer
       ? boxCheckPrintingScan(offer, suggestions, manual ? Math.max(offer.held, observed) : observed)
-      : {picks: new Map(), unresolved: false};
+      : {picks: new Map(), unresolved: true};
     const currentLines = offer ? linesFor(offer, new Map(offer.options.map(option => [option, option.recorded]))) : [];
-    let scannedLines = offer ? linesFor(offer, picks) : [];
+    let scannedLines = offer && !partialMismatch ? linesFor(offer, picks) : [];
     let disabledReason = "";
-    if (unresolved || !offer) {
+    if (unresolved || !offer || partialMismatch) {
       // Retain what was read even when none of those physical copies can be assigned.
       // Count unknown finishes as observations only. The save requires exact identities.
       const byPrinting = new Map();
@@ -184,11 +206,12 @@ function boxAuditPrintingDifferences(offers, evidenceByName, selectedPrintings, 
         else byPrinting.set(key, {set, collector_number, finish, quantity});
       }
       scannedLines = [...byPrinting.values()];
-      if (unresolved) disabledReason = unowned ? "This printing or finish is missing from the collection. Review the collection before accepting it."
-        : "There are too few available copies of this printing. Check the collection and other deck boxes before accepting it.";
+      if (unowned) disabledReason = "Not in your collection — add it or keep current printing.";
+      else if (unresolved) disabledReason = "There are too few available copies of this printing. Check the collection and other deck boxes before accepting it.";
+      else if (!finishKnown) disabledReason = "Finish unconfirmed in scan — check the physical finish or keep current printing.";
+      else disabledReason = "Only some copies had their printing scanned — scan all copies or record printings manually.";
     }
     if (JSON.stringify(currentLines) === JSON.stringify(scannedLines)) continue;
-    const sole = offer?.options.length === 1 && !offer.recorded ? offer.options[0] : null;
     if (sole && !manual && !disabledReason) continue;
     const current = describe(currentLines, offer?.held || 0) + (sole
       ? ` (only owned printing: ${sole.set.toUpperCase()} ${sole.collector_number} · ${COL_FINISH_WORDS[sole.finish]})` : "");
@@ -211,7 +234,7 @@ function boxCheckPrintingChanges(controls, confirmed) {
 }
 
 /** "Sol Ring: SLD 2807" lines for the review step. */
-function boxCheckPrintingSummary(changes, note = "Save check date saves these to the deck's Printings in box in the same save.") {
+function boxCheckPrintingSummary(changes, note = "Accept & save check date saves these to the deck's Printings in box in the same save.") {
   const names = Object.keys(changes || {});
   if (!names.length) return null;
   return el("section", { class: "box-check-printings-review" }, el("h4", { text: "Printings to record" }),

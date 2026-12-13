@@ -209,15 +209,19 @@
   box-shadow: var(--camera-shadow-hud); font-family: var(--font); cursor: pointer;
   transition: background-color .14s ease, border-color .14s ease, color .14s ease;
 }
-.col-scan-main-camera .col-scan-camera-controls .btn:is(.col-scan-stop, .col-scan-torch, .col-scan-sound-toggle, .col-scan-camera-settings) {
+.col-scan-main-camera .col-scan-camera-controls .btn:is(.col-scan-torch, .col-scan-sound-toggle, .col-scan-camera-settings) {
   position: relative; width: var(--tap); height: var(--tap); min-width: var(--tap); min-height: var(--tap);
   padding: 0; border-radius: 50%; overflow: visible; align-items: center; justify-content: center;
+}
+.col-scan-main-camera .col-scan-camera-controls .col-scan-stop {
+  grid-column: 1; justify-self: start; position: relative;
+  min-height: var(--tap); padding: 0 var(--s-3); gap: var(--s-2); border-radius: var(--r-pill);
+  font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap;
 }
 .col-scan-main-camera .col-scan-camera-controls .btn svg {
   width: 20px; height: 20px; flex: none;
   fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
 }
-.col-scan-main-camera .col-scan-camera-controls .col-scan-stop { grid-column: 1; justify-self: start; }
 .col-scan-main-camera .col-scan-camera-controls > .col-scan-camera-settings { grid-column: 3; justify-self: end; }
 .col-scan-main-camera:has(.col-scan-stop:not([hidden]))
   :is(.col-scan-torch:not([hidden]), .col-scan-sound-toggle:not([hidden]), .col-scan-camera-settings:not([hidden])) {
@@ -247,10 +251,12 @@
   background: var(--camera-warn); border: 2px solid var(--camera-base);
 }
 .col-scan-camera-settings[data-diagnostic="ready"]::after { background: var(--camera-ok); }
-.col-scan-main-camera .col-scan-camera-controls .col-scan-stop::before { content: "×"; }
-.col-scan-main-camera .col-scan-camera-controls .col-scan-camera-settings::before { content: "⋯"; }
-.col-scan-main-camera .col-scan-camera-controls .btn:is(.col-scan-stop, .col-scan-camera-settings)::before {
-  font-size: var(--fs-xl); line-height: 1;
+.col-scan-main-camera .col-scan-camera-controls .col-scan-stop::before {
+  content: ""; width: 10px; height: 10px; flex: none; background: currentColor; border-radius: 1px;
+}
+.col-scan-main-camera .col-scan-camera-controls .col-scan-stop::after { content: "Stop"; line-height: 1; }
+.col-scan-main-camera .col-scan-camera-controls .col-scan-camera-settings::before {
+  content: "⋯"; font-size: var(--fs-xl); line-height: 1;
 }
 .col-scan-main-camera .col-scan-camera-controls .col-scan-camera-label {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
@@ -270,6 +276,18 @@
   font-size: var(--fs-xs); font-weight: var(--fw-bold); line-height: var(--lh-tight);
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
+.col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-hud-count[data-over="true"] {
+  border-color: var(--camera-warn); background: var(--camera-warn-soft); color: var(--camera-warn);
+}
+.col-scan-main-camera .scan-target-badge {
+  display: inline-flex; align-items: center; min-height: 28px; padding: 2px var(--s-3);
+  border: 1px solid var(--camera-border); border-radius: var(--r-pill);
+  background: var(--camera-glass); color: var(--camera-ink-soft);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--camera-shadow-hud);
+  font-size: var(--fs-xs); font-weight: var(--fw-semibold); line-height: var(--lh-tight);
+  white-space: nowrap;
+}
 .scan-target-button {
   min-height: var(--tap); max-width: 100%; padding: var(--s-1) var(--s-3); border-radius: var(--r-pill);
   font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-tight);
@@ -285,6 +303,7 @@
     padding-inline: max(var(--s-2), env(safe-area-inset-left)) max(var(--s-2), env(safe-area-inset-right));
   }
   .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-hud-actions { gap: var(--s-1); }
+  .col-scan-main-camera .col-scan-camera-controls .col-scan-stop { padding: 0 var(--s-2); gap: var(--s-1); }
 }
 
 /* ----------------------------------------------------------- status pill */
@@ -347,6 +366,7 @@
     "room room room"
     "removed removed removed"
     "empty empty empty"
+    "finish finish finish"
     "mode shutter review";
   grid-auto-rows: max-content; align-content: start; align-items: center;
   width: min(100%, 36rem); justify-self: center; position: relative;
@@ -403,10 +423,10 @@
 }
 .col-scan-latest-toggle::after {
   content: ""; flex: none; width: .48em; height: .48em; margin-inline: auto var(--s-1);
-  border: solid var(--camera-ink-soft); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg);
+  border: solid var(--camera-ink-soft); border-width: 1.5px 1.5px 0 0; transform: rotate(135deg);
   transition: transform .14s ease;
 }
-.col-scan-latest-toggle[aria-expanded="true"]::after { transform: rotate(135deg); }
+.col-scan-latest-toggle[aria-expanded="true"]::after { transform: rotate(-45deg); }
 .col-scan-latest-copy { display: grid; gap: 2px; min-width: 0; line-height: var(--lh-tight); }
 .col-scan-latest-copy .col-scan-latest-name {
   display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-1);
@@ -483,11 +503,7 @@
 
 /* Expanded latest controls, stepper & action bar */
 .col-scan-camera-tray .col-scan-indicators:not(.col-scan-show-corrections)
-  :is(.col-scan-finish, .col-scan-copy-stepper, .col-scan-on-feed, .col-scan-latest-actions) { display: none; }
-.col-scan-camera-tray .col-scan-latest-actions {
-  grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center;
-  justify-content: space-between; gap: var(--s-2); padding-block: 0 var(--s-2);
-}
+  :is(.col-scan-finish, .col-scan-copy-stepper, .col-scan-on-feed) { display: none; }
 .col-scan-camera-tray :is(.col-scan-finish, .col-scan-copy-stepper, .col-scan-undo, .col-scan-on-feed) {
   margin-block-end: var(--s-2);
 }
@@ -514,7 +530,7 @@
 .col-scan-camera-tray .col-scan-removal {
   grid-area: removed; color: var(--camera-ink-soft); font-size: var(--fs-sm); margin-block: 0 var(--s-2);
 }
-.col-scan-camera-tray .col-scan-live-actions > :not(.col-scan-latest-row, .col-scan-latest-actions, .col-scan-undo, .col-scan-earlier-captures, .col-scan-on-feed, .col-scan-copy-stepper, .col-scan-tray-button) {
+.col-scan-camera-tray .col-scan-live-actions > :not(.col-scan-latest-row, .col-scan-undo, .col-scan-earlier-captures, .col-scan-on-feed, .col-scan-copy-stepper, .col-scan-tray-button) {
   grid-area: room;
 }
 .col-scan-camera-tray .btn, .col-scan-camera-tray select, .col-scan-mode-slot button {
@@ -527,16 +543,14 @@
 .col-scan-camera-tray select option { color: var(--camera-ink); background: var(--camera-surface); }
 
 /* Mode switch (segmented pill), recovery shutter & violet Review CTA */
-.col-scan-tray-bar {
-  grid-column: 1 / -1; display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1.15fr);
-  align-items: center; gap: var(--s-1); width: 100%;
-}
 .col-scan-mode-slot {
   grid-area: mode; min-width: 0; justify-self: start;
   display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-1);
 }
-.col-scan-tray-bar .col-scan-mode-slot { grid-area: auto; grid-column: 1; }
+.col-scan-mode-slot:has(.col-scan-stack-finish-chip:not([hidden])) { display: contents; }
+.col-scan-mode-slot:has(.col-scan-stack-finish-chip:not([hidden])) > .scan-mode-switch {
+  grid-area: mode; justify-self: start;
+}
 .scan-mode-switch { display: inline-flex; flex-wrap: wrap; gap: 2px; }
 .col-scan-mode-slot .scan-mode-switch {
   padding: 2px; border: 1px solid var(--camera-border); border-radius: var(--r-md);
@@ -551,6 +565,7 @@
   background: var(--camera-accent-soft); box-shadow: inset 0 0 0 1px var(--camera-accent-border);
 }
 .col-scan-mode-slot .col-scan-stack-finish-chip {
+  grid-area: finish; justify-self: start; margin-block-end: var(--s-2);
   min-height: var(--tap); padding: var(--s-1) var(--s-2); border: 1px solid var(--camera-border);
   border-radius: var(--r-pill); background: var(--camera-surface-2); color: var(--camera-ink-soft);
   font-size: var(--fs-xs); font-weight: var(--fw-semibold); white-space: nowrap; cursor: pointer;
@@ -564,7 +579,6 @@
   width: var(--tap); height: var(--tap); overflow: hidden; white-space: nowrap; text-indent: -9999px;
   border: 2px solid var(--camera-ink); border-radius: 50%; background: transparent;
 }
-.col-scan-tray-bar .col-scan-shutter { grid-area: auto; grid-column: 2; }
 .col-scan-camera-tray .col-scan-shutter::after {
   content: ""; position: absolute; inset: 3px; background: var(--camera-ink); border-radius: 50%;
 }
@@ -589,7 +603,6 @@
   font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums;
   box-shadow: var(--camera-shadow-hud);
 }
-.col-scan-tray-bar .col-scan-tray-button { grid-area: auto; grid-column: 3; }
 .col-scan-tray-check {
   display: inline-block; padding: 1px var(--s-2); border-radius: var(--r-pill);
   background: var(--camera-warn); color: var(--camera-base);
@@ -599,17 +612,52 @@
 
 @media (max-width: 359px) {
   .col-scan-camera-tray .col-scan-latest-row > .col-scan-undo { padding-inline: var(--s-2); }
-  .col-scan-mode-slot button { padding: var(--s-1); }
+  .col-scan-mode-slot .scan-mode-switch button { padding: var(--s-1); }
   .col-scan-camera-tray .col-scan-tray-button { padding: 2px var(--s-2); gap: 1px; }
 }
 
+@media (max-width: 47.99rem) and (min-height: 30.01rem) {
+  .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray:has(.col-scan-empty-guide:not([hidden])):has(.col-scan-stack-finish-chip:not([hidden])) {
+    grid-template-areas:
+      "queued queued queued"
+      "latest latest undo"
+      "earlier earlier earlier"
+      "fix fix fix"
+      "copies copies copies"
+      "retry retry retry"
+      "room room room"
+      "removed removed removed"
+      "finish empty empty"
+      "mode shutter review";
+  }
+  .col-scan-camera-tray:has(.col-scan-empty-guide:not([hidden])) .col-scan-stack-finish-chip {
+    margin-block-end: var(--s-1); white-space: normal;
+  }
+  .col-scan-camera-tray:has(.col-scan-stack-finish-chip:not([hidden])) .col-scan-empty-guide {
+    justify-self: end; margin-block-end: var(--s-1); padding-inline: var(--s-2);
+  }
+}
+
 @media (max-height: 45rem) {
-  .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray:has(.col-scan-empty-guide:not([hidden])) {
+  .card-scan-sheet:has(.col-scan-workspace:not([hidden]) .col-scan-main-camera .col-scan-stop:not([hidden])) {
+    --camera-pad: max(var(--s-2), env(safe-area-inset-bottom));
+  }
+  .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-controls {
+    gap: var(--s-1);
+    padding-block: max(var(--s-1), env(safe-area-inset-top)) 2px;
+  }
+  .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray {
     padding-block-start: var(--s-1);
   }
+  .col-scan-camera-tray .col-scan-stack-finish-chip { margin-block-end: var(--s-1); }
   .col-scan-camera-tray .col-scan-latest-row:not([hidden]):has(> :not([hidden])) {
     padding-block-end: var(--s-1); margin-block-end: var(--s-1);
   }
+  .col-scan-latest-copy {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2);
+  }
+  .col-scan-latest-copy .col-scan-latest-name { flex: 1 0 100%; order: -1; font-size: var(--fs-btn); }
+  .col-scan-latest-copy small { font-size: var(--fs-xs); }
   .col-scan-camera-tray .col-scan-latest-toggle:not([hidden]) {
     padding-block: 2px var(--s-1); margin-bottom: 2px;
   }
@@ -623,11 +671,18 @@
 }
 @media (max-height: 40rem) {
   .card-scan-sheet:has(.col-scan-workspace:not([hidden]) .col-scan-main-camera .col-scan-stop:not([hidden])) {
-    --camera-pad: max(var(--s-2), env(safe-area-inset-bottom));
+    --camera-pad: max(var(--s-1), env(safe-area-inset-bottom));
   }
   .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-controls {
     padding-block: max(var(--s-1), env(safe-area-inset-top)) 2px;
   }
+  .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-view > .col-scan-live-status {
+    font-size: var(--fs-xs);
+  }
+  .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray {
+    padding-block-start: var(--s-1);
+  }
+  .col-scan-camera-tray .col-scan-stack-finish-chip { margin-block-end: var(--s-1); }
   .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-tray:has(.col-scan-empty-guide:not([hidden])) {
     padding-block-start: 0;
   }
@@ -636,6 +691,11 @@
   }
   .col-scan-camera-tray .col-scan-latest-row > .col-scan-latest-toggle:not([hidden]) {
     padding-block: 2px;
+  }
+}
+@media (max-width: 359px) and (max-height: 40rem) {
+  .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-top-center:has(.scan-target-button) .col-scan-hud-count {
+    display: none;
   }
 }
 @media (min-width: 36rem) and (max-height: 30rem) {
@@ -650,6 +710,7 @@
       "retry retry retry retry"
       "room room room room"
       "removed removed removed removed"
+      "finish finish finish finish"
       "mode shutter empty review";
   }
 }
@@ -670,34 +731,35 @@
 
 /* ------------------------------------------------------- camera settings */
 
-.col-scan-main-camera:has(.col-scan-stop:not([hidden])) > :is(.col-scan-camera-preferences, .col-scan-settings) {
+.col-scan-main-camera:has(.col-scan-stop:not([hidden])) > .col-scan-camera-preferences {
   display: none;
 }
-.col-scan-main-camera.col-scan-show-settings:has(.col-scan-stop:not([hidden])) > :is(.col-scan-camera-preferences, .col-scan-settings) {
+.col-scan-main-camera.col-scan-show-settings:has(.col-scan-stop:not([hidden])) > .col-scan-camera-preferences {
   display: grid; position: absolute; z-index: 3; inset: auto 0 0; gap: var(--s-3); margin: auto;
   width: min(100%, 36rem); max-height: 85%; padding: var(--s-4) var(--s-4) var(--camera-pad); overflow: auto;
   border-top: 1px solid var(--camera-border); border-radius: var(--r-panel) var(--r-panel) 0 0;
   background: var(--camera-surface); color: var(--camera-ink); box-shadow: var(--camera-shadow-sheet);
   color-scheme: dark;
 }
-.col-scan-main-camera :is(.col-scan-camera-preferences, .col-scan-settings) > * { grid-column: 1; }
-.col-scan-main-camera.col-scan-show-settings :is(.col-scan-camera-preferences, .col-scan-settings) :is(.sub, .field, .field > span, p) {
+.col-scan-main-camera .col-scan-camera-preferences > * { grid-column: 1; }
+.col-scan-main-camera.col-scan-show-settings .col-scan-camera-preferences > h3 { margin: 0; font-size: var(--fs-lg); }
+.col-scan-main-camera.col-scan-show-settings .col-scan-camera-preferences :is(.sub, .field, .field > span, p) {
   color: var(--camera-ink-soft);
 }
-.col-scan-main-camera.col-scan-show-settings :is(.col-scan-camera-preferences, .col-scan-settings) :is(.check, label.check, summary, h3, h4, strong) {
+.col-scan-main-camera.col-scan-show-settings .col-scan-camera-preferences :is(.check, label.check, summary, h3, h4, strong) {
   color: var(--camera-ink);
 }
-.col-scan-main-camera.col-scan-show-settings :is(.col-scan-camera-preferences, .col-scan-settings) input[type="checkbox"] {
+.col-scan-main-camera.col-scan-show-settings .col-scan-camera-preferences input[type="checkbox"] {
   accent-color: var(--camera-lock);
 }
-.col-scan-main-camera.col-scan-show-settings :is(.col-scan-camera-preferences, .col-scan-settings) :is(.btn, select, input:not([type="checkbox"], [type="radio"])) {
+.col-scan-main-camera.col-scan-show-settings .col-scan-camera-preferences :is(.btn, select, input:not([type="checkbox"], [type="radio"])) {
   background-color: var(--camera-surface-2); border-color: var(--camera-border);
   box-shadow: none; color: var(--camera-ink); min-height: var(--tap);
 }
-.col-scan-main-camera.col-scan-show-settings :is(.col-scan-camera-preferences, .col-scan-settings) .btn-primary {
+.col-scan-main-camera.col-scan-show-settings .col-scan-camera-preferences .btn-primary {
   background: var(--camera-cta-bg); border-color: var(--camera-accent-border); color: var(--camera-cta-ink);
 }
-.col-scan-main-camera.col-scan-show-settings :is(.col-scan-camera-preferences, .col-scan-settings) select option {
+.col-scan-main-camera.col-scan-show-settings .col-scan-camera-preferences select option {
   background: var(--camera-surface); color: var(--camera-ink);
 }
 .col-scan-main-camera.col-scan-show-settings .col-scan-diag-details {
@@ -710,7 +772,7 @@
 /* ------------------------------------------- dark-continuous card review */
 
 .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-view.col-scan-editing {
-  grid-template: minmax(0, 1fr) fit-content(68%) / minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) fit-content(74%) / minmax(0, 1fr);
   grid-template-areas: "preview" "editor";
 }
 .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden]))
@@ -719,7 +781,7 @@
 }
 .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden]))
   .col-scan-camera-view.col-scan-editing:has(.col-scan-card-review[data-prompt="identify"]) {
-  grid-template-rows: minmax(0, 1fr) fit-content(74%);
+  grid-template-rows: minmax(0, 1fr) fit-content(76%);
 }
 .card-scan-sheet .col-scan-main-camera:has(.col-scan-stop:not([hidden]))
   .col-scan-camera-view.col-scan-editing > :is(.col-scan-camera-controls, .col-scan-camera-tray, .col-scan-live-status, .col-scan-printing-cue) {
@@ -727,13 +789,14 @@
 }
 .col-scan-editing .col-scan-card-review {
   grid-area: editor; justify-self: center; width: min(100%, 36rem); overflow: auto;
-  overscroll-behavior: contain; padding: var(--s-4);
+  overscroll-behavior: contain; padding: var(--s-4) var(--s-4) calc(var(--s-5) + var(--s-4));
+  scroll-padding-bottom: var(--s-5);
   border-top: 1px solid var(--camera-border); border-radius: var(--r-panel) var(--r-panel) 0 0;
   background: var(--camera-surface); color: var(--camera-ink); box-shadow: var(--camera-shadow-sheet);
   color-scheme: dark; z-index: 1;
 }
 .col-scan-editing .col-scan-card-review[data-prompt="identify"] {
-  gap: var(--s-2); padding: var(--s-3) var(--s-4);
+  gap: var(--s-2); padding: var(--s-3) var(--s-4) calc(var(--s-5) + var(--s-4));
 }
 .col-scan-editing .col-scan-card-review[data-prompt="identify"] .box {
   padding-block: var(--s-2); margin: 0;
@@ -845,6 +908,9 @@
 .scan-target-panel h3 { margin: 0 0 var(--s-3); color: inherit; font-size: var(--fs-lg); }
 .scan-target-panel h4 { margin: var(--s-3) 0 var(--s-1); color: var(--camera-ink-soft); }
 .scan-target-panel :is(.sub, .loading, .audit-target-group) { color: var(--camera-ink-soft); }
+.scan-target-panel .empty {
+  color: var(--camera-ink-soft); background: var(--camera-surface-2); border-color: var(--camera-border);
+}
 .scan-target-panel > .actions,
 .scan-target-panel .scan-target-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-block-start: var(--s-3); }
 .scan-target-panel .btn {
@@ -878,7 +944,7 @@
   .col-scan-camera-tray .btn:hover:not(:disabled):not(.col-scan-tray-button),
   .col-scan-mode-slot button:hover:not([aria-pressed="true"]),
   .col-scan-editing .col-scan-card-review .btn:hover:not(:disabled):not(.btn-primary),
-  .col-scan-main-camera.col-scan-show-settings :is(.col-scan-camera-preferences, .col-scan-settings) .btn:hover:not(:disabled):not(.btn-primary),
+  .col-scan-main-camera.col-scan-show-settings .col-scan-camera-preferences .btn:hover:not(:disabled):not(.btn-primary),
   .scan-target-panel .btn:hover:not(:disabled) {
     background: var(--camera-control-hover);
   }
@@ -914,7 +980,7 @@
     width: 100%; height: 100%; max-height: none; justify-self: stretch;
     border-top: 0; border-inline-start: 1px solid var(--camera-border); border-radius: 0;
     padding: var(--s-4); background: var(--camera-surface); box-shadow: none;
-    grid-template-rows: auto auto auto auto auto auto auto auto minmax(var(--s-3), 1fr) auto;
+    grid-template-rows: auto auto auto auto auto auto auto auto minmax(var(--s-3), 1fr) auto auto;
     align-content: stretch;
   }
   .col-scan-camera-tray .col-scan-empty-guide { align-self: end; }
@@ -936,7 +1002,7 @@
     justify-content: flex-end; gap: var(--s-3); padding-inline: var(--s-5);
   }
   .card-scan-sheet:has(.col-scan-editing) .sheet-foot .btn-danger.btn-quiet { margin-right: 0; }
-  .col-scan-main-camera.col-scan-show-settings:has(.col-scan-stop:not([hidden])) > :is(.col-scan-camera-preferences, .col-scan-settings) {
+  .col-scan-main-camera.col-scan-show-settings:has(.col-scan-stop:not([hidden])) > .col-scan-camera-preferences {
     inset: 0 0 0 auto; width: min(100%, 26rem); max-height: 100%; height: 100%; margin: 0;
     border-top: 0; border-inline-start: 1px solid var(--camera-border); border-radius: 0;
     align-content: start; padding: var(--s-5);

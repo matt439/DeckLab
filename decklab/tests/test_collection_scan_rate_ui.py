@@ -26,18 +26,22 @@ class LiveStorageCheckRateTests(unittest.TestCase):
           assert(ctx.busy); assert.equal(colScanFirstPassSummary(ctx),pass);
           finishSecond(unclear); await flush();
           const half = 'First pass · 2 live scans · 1 printing check (50%) · 0 finish-only prompts';
+          const diag = () => ctx.live.element.querySelector('.col-scan-diag-details')?.querySelector('.col-scan-first-pass');
           button(ctx.cameraReview.panel,'View batch').click(); await flush();
-          assert(ctx.cameraReview.summary.textContent.includes(half),ctx.cameraReview.summary.textContent);
+          assert(!ctx.cameraReview.summary.textContent.includes('First pass'),ctx.cameraReview.summary.textContent);
+          assert(!diag().hidden && diag().textContent === half, diag().textContent);
           foot(ctx,'camera').click(); await flush();
           clickText(ctx.live.element, 'Stop camera'); await flush();
-          assert(!ctx.captureHint.hidden && ctx.captureHint.textContent.includes(half));
+          assert(ctx.captureHint.hidden && !ctx.captureHint.textContent.includes('First pass'));
+          assert(!diag().hidden && diag().textContent === half);
           const held = ctx.unsure[0];
           assert.equal(drawScanResult(ctx,exact,held.source,held),'added');
           assert.equal(ctx.unsure.length,0); assert.equal(ctx.pending[0].quantity,3);
           drawScanResult(ctx,exact,'Photo 1'); drawScanResult(ctx,exact,'Page 1 · Card 2');
           assert.equal(colScanFirstPassSummary(ctx),half);
           assert(colScanUndoCapture(ctx,ctx.lastCapture));
-          assert.equal(ctx.captureHint.textContent,pass);
+          assert.equal(diag().textContent,pass);
+          assert(ctx.captureHint.hidden);
         """)
 
     def test_interrupted_failed_and_excluded_captures_have_one_outcome_each(self):
@@ -65,7 +69,8 @@ class LiveStorageCheckRateTests(unittest.TestCase):
             drawScanResult(ctx, exact, 'Live card 2');
             const words = 'First pass · 2 live scans · 0 printing checks (0%) · 1 finish-only prompt';
             assert.equal(colScanFirstPassSummary(ctx), words);
-            assert(ctx.captureHint.textContent.includes(words));
+            assert.equal(ctx.live.element.querySelector('.col-scan-diag-details')?.querySelector('.col-scan-first-pass')?.textContent, words);
+            assert(!ctx.captureHint.textContent.includes('First pass'));
             // Selecting a finish cannot turn the original question into an automatic read.
             assert.equal(drawScanResult(ctx, exact, 'Live card 1', ctx.unsure[0]), 'added');
             assert.equal(colScanFirstPassSummary(ctx), words);
@@ -90,7 +95,8 @@ class LiveStorageCheckRateTests(unittest.TestCase):
               ? 'First pass · 1 live scan · 0 printing checks (0%) · 1 finish-only prompt'
               : 'First pass · 1 live scan · 1 printing check (100%) · 0 finish-only prompts';
             assert.equal(colScanFirstPassSummary(ctx), summary);
-            assert(ctx.captureHint.textContent.includes(summary), ctx.captureHint.textContent);
+            assert.equal(ctx.live.element.querySelector('.col-scan-diag-details')?.querySelector('.col-scan-first-pass')?.textContent, summary);
+            assert(!ctx.captureHint.textContent.includes('First pass'), ctx.captureHint.textContent);
             ctx.sheet.close();
           }
         """)

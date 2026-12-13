@@ -57,7 +57,7 @@ function drawScannerAuditTargets(host, { space, current, choose, cancel }) {
       const boxes = (data.decks || []).filter(libBoxDeckScope).sort((a, b) => a.title.localeCompare(b.title));
       for (const box of boxes) list.append(action(box.title, () => sections(box.id, box.title), {},
         el("strong", { text: box.title }), libColours(box)?.pips(20)));
-      if (!boxes.length) list.append(el("p", { text: "No built deck boxes are available to audit." }));
+      if (!boxes.length) list.append(emptyBox("No built deck boxes are available to audit."));
     });
   }
   function sections(id, title) {
@@ -85,18 +85,18 @@ function drawScannerAuditTargets(host, { space, current, choose, cancel }) {
           const name = auditSectionName(row);
           const context = [row.place !== row.label && row.place, storageMapCount(row.quantity),
             storageAuditNeedsReview(row.audit) && "Saved differences"].filter(Boolean).join(" · ");
-          group.append(action(name, () => detail(row.id), { class: "btn scan-target-option audit-target-link", "data-colour": row.colour },
+          group.append(action(name, () => detail(row.id, name), { class: "btn scan-target-option audit-target-link", "data-colour": row.colour },
             el("span", { class: "col-map-swatch", "aria-hidden": true }),
             el("span", { class: "scan-target-copy" }, el("strong", { text: row.label }),
               context ? el("small", { class: "sub", text: context }) : null)));
         }
         list.append(group);
       }
-      if (!sections.length) list.append(el("p", { text: "No storage sections are available to audit." }));
+      if (!sections.length) list.append(emptyBox("No storage sections are available to audit."));
     });
   }
-  function detail(id) {
-    load("Choose a storage section", colPath(COL_STORAGE_MAP_API, space, new URLSearchParams({ section: id })), storage, data => {
+  function detail(id, label = "") {
+    load(label ? "Opening " + label : "Loading storage section", colPath(COL_STORAGE_MAP_API, space, new URLSearchParams({ section: id })), storage, data => {
       if (data.space !== space || data.section?.id !== id || data.section.auditable === false ||
           (data.can_audit ?? data.editable) !== true || !Array.isArray(data.rows) || !Array.isArray(data.excluded_names) ||
           typeof data.scan?.available !== "boolean") throw new Error("This section is unavailable to audit.");
@@ -159,7 +159,8 @@ function drawScannerBoxReview(session, box, data, deck, evidence, owner, receive
   box.reviewedMetadata = JSON.stringify(evidence.meta);
   box.editor = packReviewBoxCheck(view, deck, Object.assign(sheet, {scan:true, progress, received, reload,
     returnHash:boxCheckAddress(deck.id, true), leaveScan:session.leaveFor, boxSaved:box.boxSaved,
-    discardBox:() => session.discardBatch(box),
+    discardBox:() => session.discardBatch(box, {title:"Decline this box audit?",
+      body:"No counts or changes will be saved.", retainLabel:"Return to review", discardLabel:"Decline and discard"}),
     openSection:(section, maxExtras) => session.choose(scannerBoxTarget(data, deck, evidence, section, owner, maxExtras)),
     saving:value => { box.busy = value; }}));
 }

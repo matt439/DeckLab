@@ -978,3 +978,64 @@ class AuditCaptureTests(unittest.TestCase):
             'Unexpected card name falls back to standard name lookup button');
           ctx.sheet.close();
         """)
+
+    def test_ui_kit_primary_buttons_settings_heading_thumbnails_and_tile_order(self):
+        self.run_js("""
+          const ctx = openAuditScan({...target, mode: 'deck', scan: {available: true},
+            rows: [{name: 'Llanowar Elves', quantity: 2}]});
+          const startBtn = button(ctx.live.element, 'Start live camera');
+          const shown = node => { for (let p = node; p; p = p.parentNode) if (p.hidden) return false; return true; };
+          assert(!startBtn.matches('.btn-primary'), 'Start live camera stays secondary alongside Finish audit');
+          assert.equal(ctx.sheet.dialog.querySelectorAll('.btn-primary').filter(shown).length, 1);
+
+          // Deck audit captures img_small when present and omits empty placeholder when absent.
+          const withArt = {...ELVES, proposals: [{...ELVES.proposals[0], img_small: '/img/fdn-227.jpg'}]};
+          drawScanResult(ctx, withArt, 'Photo 1');
+          const artRow = ctx.editors.get(ctx.pending[0]);
+          assert.equal(artRow.querySelector('.col-scan-batch-thumb')?.querySelector('img')?.getAttribute('src'), '/img/fdn-227.jpg');
+          addScanCard(ctx, {name: 'Forest'});
+          const plainRow = ctx.editors.get(ctx.pending[1]);
+          assert.equal(plainRow.querySelector('.col-scan-batch-thumb-empty'), null);
+
+          // Camera settings heading appears only while settings panel is open.
+          const heading = ctx.live.settingsPanel.querySelector('h3');
+          assert(heading && heading.textContent === 'Camera settings' && heading.hidden);
+          await start(ctx);
+          button(ctx.live.element, 'Settings').click();
+          assert(!heading.hidden);
+          ctx.live.closeSettings();
+          assert(heading.hidden);
+          ctx.sheet.close();
+
+          // Section audit: close-up retry is secondary outside single-card review, primary inside it,
+          // printing tiles keep code before set name with or without image, and finish button has .btn chrome.
+          navigator.mediaDevices.getUserMedia = async () => trackFixture().stream;
+          const sec = openAuditScan({...target, mode: 'section', scan: {available: true}});
+          const partial = {ok: true, space: 'home', read: {name: 'Ghalta, Primal Hunger', name_exact: true, sets: ['RIX'], numbers: []},
+            proposals: [proposal('Ghalta, Primal Hunger', 'rix', '130', 'name', {set_name: 'Rivals of Ixalan', img_small: '/img/rix-130.jpg'}),
+              proposal('Ghalta, Primal Hunger', 'sft', '1', 'name', {set_name: 'Safari Fixture'})]};
+          drawScanResult(sec, partial, 'Photo 2');
+          const stoppedCloseup = button(sec.feedback.indicators, 'Read number close-up');
+          assert(stoppedCloseup && !stoppedCloseup.matches('.btn-primary'));
+          api = async () => ({name: 'Ghalta, Primal Hunger', printings: [
+            {set: 'rix', collector_number: '130', set_name: 'Rivals of Ixalan', finishes: ['nonfoil'], img_small: '/img/rix-130.jpg'},
+            {set: 'sft', collector_number: '1', set_name: 'Safari Fixture', finishes: ['nonfoil']}]});
+          await start(sec);
+          colScanOpenCameraReview(sec, sec.unsure[0]); await flush();
+          const reviewCloseup = button(sec.cameraReview.panel, 'Read number close-up');
+          assert(reviewCloseup && reviewCloseup.matches('.btn-primary'));
+          const tiles = [...sec.result.querySelectorAll('.col-scan-printing-tile')];
+          assert.equal(tiles.length, 2);
+          for (const tile of tiles) {
+            const tags = [...tile.children].map(n => (n.tagName || n.tag).toLowerCase());
+            const s = tags.indexOf('strong'), sm = tags.indexOf('small');
+            assert(s >= 0 && sm > s, 'Code must precede set name: ' + tags.join(','));
+          }
+          sec.live.stop();
+          drawScanResult(sec, {read: {name: 'Llanowar Elves', name_exact: true, sets: ['FDN'], numbers: ['227']},
+            proposals: [{...ELVES.proposals[0], finishes: ['nonfoil', 'foil']}]}, 'Photo 3');
+          sec.result.querySelectorAll('.col-scan-pick').find(b => b.textContent.includes('Non-foil')).click();
+          const changeFinish = sec.list.querySelector('[data-scan-editor="copy-finish"]');
+          assert(changeFinish.matches('.btn') && !changeFinish.matches('.btn-quiet'));
+          sec.sheet.close();
+        """)

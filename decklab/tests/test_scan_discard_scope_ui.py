@@ -93,3 +93,38 @@ class ScanDiscardScopeTests(unittest.TestCase):
           assert.equal(add.pending[0].quantity, 1);
           assert.equal(add.unsure.length, 0);
         """)
+
+    def test_decline_options_apply_sheet_confirm_danger_button_and_return_to_review(self):
+        self.run_js("""
+          const session = await launch(), add = session.active;
+          addScanCard(add, ELVES.proposals[0]); add.live.stop();
+          await choose(session, storage('Row 1'));
+          const audit = session.active;
+          audit.live.stop();
+          audit.auditReview = true;
+
+          // Reviewing defaults retain label to Return to review and toggles sheet-confirm cleanly.
+          addScanCard(audit, ELVES.proposals[0]);
+          audit.sheet.beforeDismiss({title: 'Discard Row 1?', discardLabel: 'Discard this batch'});
+          assert(audit.sheet.dialog.classList.contains('sheet-confirm'));
+          const back = button(audit.sheet.dialog, 'Return to review');
+          const discard = button(audit.sheet.dialog, 'Discard this batch');
+          assert(back && back.matches('.btn-primary'));
+          assert(discard && discard.matches('.btn-danger'));
+          back.click();
+          assert(!audit.sheet.dialog.classList.contains('sheet-confirm'));
+
+          // cameraSession.discardBatch(ctx, opts) supports explicit Decline copy even on an empty batch.
+          audit.pending.length = 0;
+          session.discardBatch(audit, {title: 'Decline this audit?', body: 'No counts or changes will be saved.',
+            retainLabel: 'Return to review', discardLabel: 'Decline and discard'});
+          assert(audit.sheet.dialog.classList.contains('sheet-confirm'));
+          assert.equal(audit.sheet.heading.textContent, 'Decline this audit?');
+          assert(audit.sheet.dialog.textContent.includes('No counts or changes will be saved.'));
+          const decline = button(audit.sheet.dialog, 'Decline and discard');
+          assert(decline && decline.matches('.btn-danger'));
+          decline.click();
+          assert(audit.sheet.closed);
+          assert.equal(session.active, add);
+          assert(!add.sheet.dialog.classList.contains('sheet-confirm'));
+        """)

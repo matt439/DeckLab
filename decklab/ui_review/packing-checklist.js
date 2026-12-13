@@ -163,10 +163,15 @@ async function reviewStorageAudit(review, result) {
     await dialog.getByRole('button', {name: 'Unentered counts match', exact: true}).click();
     await dialog.getByRole('textbox', {name: /^Counted for Synthetic spare Elf, SFT 11/}).fill('0');
     await dialog.getByRole('button', {name: 'Review count', exact: true}).press('Enter');
-    const discrepancy = dialog.getByText('1 card missing', {exact: false});
+    const discrepancy = dialog.locator('.audit-summary.box-warn').filter({hasText: '1 missing'});
     await discrepancy.waitFor();
+    assert.equal(await dialog.getByRole('button', {name: 'Preview choices', exact: true}).isDisabled(), true);
+    await dialog.getByRole('button', {name: 'Decline audit', exact: true}).click();
+    const declineConfirm = page.locator('dialog.sheet-confirm[open]').last();
+    await declineConfirm.getByRole('heading', {name: 'Decline this audit?', exact: true}).waitFor();
+    await declineConfirm.getByRole('button', {name: 'Return to review', exact: true}).click();
     const answer = await submitted(page, '/api/collection/storage-map', () =>
-      dialog.getByRole('button', {name: 'Save audit', exact: true}).press('Enter'));
+      dialog.getByRole('button', {name: 'Save for later', exact: true}).press('Enter'));
     const audit = answer.section.audit;
     assert.equal(audit.revision, 1);
     assert.equal(audit.missing, 1);
@@ -187,6 +192,7 @@ async function reviewStorageAudit(review, result) {
     await savedSection.click();
     await history.waitFor();
     await discrepancy.waitFor();
+    await dialog.getByRole('button', {name: 'Decline saved audit', exact: true}).waitFor();
     const correction = dialog.getByRole('button', {name: /^Review collection copies: Synthetic spare Elf, SFT 11/});
     await correction.click();
     const panel = page.getByRole('region', {name: 'Storage audit difference', exact: true});
@@ -275,10 +281,16 @@ async function reviewBuiltBox(review, result, deckId, packingSelections) {
     assert.equal(await found.inputValue(), '0', 'Pausing before review preserves the explicit count');
     await box.getByText('Your paused count is ready to continue.', {exact: true}).waitFor();
     await found.fill('0');
-    await box.getByRole('button', {name: 'Cancel', exact: true}).click();
+    await box.getByRole('button', {name: 'Decline audit', exact: true}).click();
+    const confirmDecline = page.locator('dialog.sheet-confirm[open]').last();
+    await confirmDecline.getByRole('heading', {name: 'Decline this box audit?', exact: true}).waitFor();
+    await confirmDecline.getByRole('button', {name: 'Return to review', exact: true}).click();
+    assert.equal(await found.inputValue(), '0', 'Returning from decline keeps the unfinished count');
+    await box.getByRole('button', {name: 'Decline audit', exact: true}).click();
+    await confirmDecline.getByRole('button', {name: 'Decline and discard', exact: true}).click();
     await openBox();
     await found.waitFor();
-    assert.equal(await found.inputValue(), '', 'Cancelling discards an unfinished count');
+    assert.equal(await found.inputValue(), '', 'Declining discards an unfinished count');
     await box.getByRole('checkbox', {name: 'Deck: all 1 ' + CARD + ' found', exact: true}).check();
     await box.getByRole('button', {name: 'Review count', exact: true}).click();
     await box.getByRole('button', {name: 'Pause count', exact: true}).click();
@@ -286,8 +298,9 @@ async function reviewBuiltBox(review, result, deckId, packingSelections) {
     await box.getByRole('button', {name: 'Back to counts', exact: true}).click();
     assert.equal(await found.inputValue(), '1', 'Keeping a count restores it on the next visit');
     await box.getByRole('button', {name: 'Review count', exact: true}).click();
+    await box.locator('.audit-summary.box-good').waitFor();
     const saved = await submitted(page, '/api/deck/box-check', () =>
-      box.getByRole('button', {name: 'Save check date', exact: true}).click());
+      box.getByRole('button', {name: 'Accept & save check date', exact: true}).click());
     assert.equal(saved.id, deckId);
     assert.equal(saved.expected_cards, 1);
     assert.equal(saved.found_cards, 1);
@@ -312,7 +325,7 @@ async function reviewBuiltBox(review, result, deckId, packingSelections) {
     await difference.getByRole('radio', {name: 'Accept scanned 0', exact: true}).waitFor();
     await difference.getByRole('radio', {name: 'Keep current 1', exact: true}).check();
     const fixed = await submitted(page, '/api/deck/box-check', () =>
-      box.getByRole('button', {name: 'Save check date', exact: true}).click());
+      box.getByRole('button', {name: 'Accept & save check date', exact: true}).click());
     assert.deepEqual([fixed.expected_cards, fixed.found_cards, fixed.missing, fixed.extra], [1, 1, [], []]);
     await box.getByRole('button', {name: 'Done', exact: true}).click();
     await entry.waitFor();
@@ -352,6 +365,7 @@ async function reviewCorrectedBox(review, context, page, result, deckId) {
     box.getByRole('button', {name: 'Preview corrected box', exact: true}).press('Enter'));
   const heading = box.getByRole('heading', {name: 'The corrected box record', exact: true});
   await heading.waitFor();
+  assert.equal(await box.locator('.box-repair-list').getAttribute('open'), null);
   assert(await heading.evaluate(node => node === document.activeElement), 'Keyboard focus was lost after previewing the correction');
   assert.deepEqual(preview.freed.map(row => [row.name, row.quantity]), [[CARD, 1]]);
   assert.equal(preview.sections.Deck[0].name, 'Forest');
