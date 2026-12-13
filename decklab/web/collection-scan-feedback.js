@@ -669,7 +669,7 @@ function colScanMovementPrompt(session, state, ready, retry, now, frame, corners
   }
   const card = retry ? "this card" : captured ? "the next card" : "a card";
   const words = "Place " + card + " inside the corners" + (session.crop?.sideways ? ", top to the left." : ", upright.");
-  return {state: ready ? "ready" : state, words};
+  return {state: ready ? "ready" : state === "align" ? "waiting" : state, words};
 }
 
 /** The sensor image, top tools and bottom tray have separate layout areas. A

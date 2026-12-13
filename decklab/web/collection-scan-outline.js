@@ -2,6 +2,59 @@
  * current video frame; the alignment guide only limits the region to search. */
 "use strict";
 
+const COL_LIVE_WIDTH = 40, COL_LIVE_HEIGHT = 56;
+
+/** Pixel differences after allowing a small overall shift from camera auto-exposure. */
+function colLiveDifference(a, b) {
+  let shift = 0;
+  for (let i = 0; i < a.length; i++) shift += a[i] - b[i];
+  shift = Math.max(-32, Math.min(32, shift / a.length));
+  let sum = 0, changed = 0;
+  for (let i = 0; i < a.length; i++) {
+    const delta = Math.abs(a[i] - b[i] - shift);
+    sum += delta;
+    if (delta > 17) changed++;
+  }
+  return {mean: sum / a.length, fraction: changed / a.length};
+}
+
+function colLiveDetail(frame) {
+  let edges = 0;
+  for (let y = 1; y < COL_LIVE_HEIGHT; y++) {
+    for (let x = 1; x < COL_LIVE_WIDTH; x++) {
+      const i = y * COL_LIVE_WIDTH + x;
+      edges += Math.abs(frame[i] - frame[i - 1]) + Math.abs(frame[i] - frame[i - COL_LIVE_WIDTH]);
+    }
+  }
+  return edges / (2 * (COL_LIVE_HEIGHT - 1) * (COL_LIVE_WIDTH - 1));
+}
+
+/** A plain surface in a different position can also signal that the guide is clear. */
+function colLivePlainFrame(frame) {
+  let min = 255, max = 0;
+  for (const pixel of frame) {
+    min = Math.min(min, pixel); max = Math.max(max, pixel);
+    if (max - min > 20) return false;
+  }
+  return true;
+}
+
+/** Average the 40×56 guide into 5×7 tiles. Fine print can move a pixel in a
+ * handheld shot even when the card itself stays in the same position. */
+function colLiveTiles(frame, size = 8, left = 0, top = 0) {
+  const tiles = new Uint8Array(35);
+  for (let i = 0; i < tiles.length; i++) {
+    const start = left + i % 5 * size + (top + Math.floor(i / 5) * size) * COL_LIVE_WIDTH;
+    let sum = 0;
+    for (let y = 0; y < size; y++) {
+      const row = start + y * COL_LIVE_WIDTH;
+      for (let x = 0; x < size; x++) sum += frame[row + x];
+    }
+    tiles[i] = Math.round(sum / (size * size));
+  }
+  return tiles;
+}
+
 /** Near-vertical lines in a signed horizontal edge map. Swap x/y for horizontal lines.
  * Vote at the line's midpoint so a slightly tilted edge spans adjacent bins. */
 function colOutlineSides(edges, width, height, transpose) {
@@ -118,11 +171,14 @@ function colOutlineOuterEdges(luma, width, height, corners) {
         for (const {t, values, inner} of strips) {
           const d = Math.round(mid + (t - .5) * slope);
           if (d < 2 || d > limit) continue;
-          const dark = values[d-1], contrast = Math.abs(values[d+1] - dark);
+          const dark = values[d-1], beyond = values[d+1], contrast = Math.abs(beyond - dark);
           if (!Number.isFinite(contrast) || dark > 142 || inner - dark < 20 || contrast < 18) continue;
           // A blurred fall from the pale panel into the rim is still the inner
           // edge. A darker surface beyond the rim needs a distinct second fall.
-          if (values[d+1] < dark && values[d-2] - dark > .45 * contrast) continue;
+          if (beyond < dark && values[d-2] - dark > .45 * contrast) continue;
+          // On the bottom rim, white collector lettering or a holo stamp creates a thin
+          // bright bump inside the border before returning to the dark border.
+          if (side === 2 && beyond > dark && values[d+2] < 105 && values[d+2] < dark + .4 * contrast) continue;
           // The support must be at the end of the same dark band that began at
           // the printed edge. Gaps for the lettering in a footer are expected.
           const middle = values[Math.round(d/2)];
@@ -132,7 +188,8 @@ function colOutlineOuterEdges(luma, width, height, corners) {
         }
         if (votes >= 10) {
           first ||= mid;
-          if (score > best) { best = score; offset = mid; tilt = slope; }
+          const weighted = side === 2 ? score - Math.abs(slope) * 25 : score;
+          if (weighted > best) { best = weighted; offset = mid; tilt = slope; }
         }
       }
     }
@@ -343,6 +400,21 @@ function colLiveDrawCard(context, video, crop, width, height) {
     context.resetTransform();
   } else {
     context.drawImage(video, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
+  }
+}
+
+/** Rasterize only one upright sub-rectangle (x0, y0, w, h) from the video crop onto canvas. */
+function colLiveDrawCardRegion(context, video, crop, width, height, x0, y0, w, h) {
+  if (crop.sideways) {
+    const sx = crop.x + y0 * crop.width / height, sw = h * crop.width / height;
+    const sy = crop.y + (width - x0 - w) * crop.height / width, sh = w * crop.height / width;
+    context.setTransform(0, 1, -1, 0, width, 0);
+    context.drawImage(video, sx, sy, sw, sh, y0, width - x0 - w, h, w);
+    context.resetTransform();
+  } else {
+    const sx = crop.x + x0 * crop.width / width, sw = w * crop.width / width;
+    const sy = crop.y + y0 * crop.height / height, sh = h * crop.height / height;
+    context.drawImage(video, sx, sy, sw, sh, x0, y0, w, h);
   }
 }
 

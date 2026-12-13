@@ -346,7 +346,7 @@ function colScanReviewPlaces(panel, nodes) {
 
 /** A required check belongs to the numbered photo, even if another one is already queued. */
 function colScanPromptForCapture(ctx, source) {
-  if (!ctx.live?.canReview || !colScanVisible(ctx)) return;
+  if (!ctx.live?.canReview || !colScanVisible(ctx) || colScanDeferReviewEnabled()) return;
   const result = source && ctx.unsure.find(entry => entry.source === source);
   if (result) result.promptPending = true;
   // A read may finish while the collector is already choosing or reviewing something else.
@@ -563,7 +563,7 @@ function colScanPhotoActions(ctx, entry, focused = false) {
     ? colScanRecognizeButton(ctx, [entry]) : null;
   const setLookup = frame?.photo && photo ? scanSetLookupControl({space: ctx.space,
     mode: ctx.audit ? "audit" : "collection", label: "Identify the set in this photo",
-    photo: () => frame.photo, corners: () => frame.corners,
+    photo: () => colScanPhotoBase64(frame.photo), corners: () => frame.corners,
     current: () => colScanVisible(ctx) && ctx.reviewPhotos?.get(entry) === frame}) : null;
   const exclude = !focused && ctx.audit?.mode === "section";
   if (!exclude && !recognize && !setLookup) return photo;
@@ -1040,7 +1040,7 @@ function colScanInlineRetry({ctx, footer, source, name, evidence, tiltField, cur
             captured.scene = colLiveTiles(frame); captured.patch = colLiveCardPatch(frame);
           } catch (_) { /* A readable still can be retried without a motion signature. */ }
         }
-        const photo = await colScanEncodeCanvas(camera.still);
+        const photo = await colScanEncodeCanvas(camera.still, COL_SCAN_QUALITY, {binary: true});
         if (closed || !current()) return;
         pause.captured = captured;
         delivered = true;
@@ -1165,7 +1165,7 @@ async function colScanRetryPhoto(ctx, {footer, name, source, evidence, tiltField
         encoding = true; file.disabled = true;
         capture();
         try {
-          const photo = await colScanShrink(picked);
+          const photo = await colScanShrink(picked, {binary: true});
           if (here()) sheet.close(photo);
         } catch (error) {
           if (here()) failed(error.message || "This photo couldn't be read. Try this copy again.");

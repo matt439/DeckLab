@@ -224,11 +224,19 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
     const capture = captureFor(source);
     if (!capture || capture.error || capture.outcome || capture.photo || capture.images_omitted) return;
     // Reserve room for the detector trace, guide samples and results in the 64 MiB replay file.
-    const chars = (photo?.length || 0) + (alternate?.length || 0);
+    const chars = colScanPhotoChars(photo) + colScanPhotoChars(alternate);
     if (imageChars + chars > 48 * 1024 * 1024) { capture.images_omitted = true; return; }
     imageChars += chars;
-    if (photo) capture.photo = photo;
-    if (alternate) capture.alternate_photo = alternate;
+    const owner = report;
+    const store = (field, value) => {
+      if (!value) return;
+      if (!colScanIsBlob(value)) { capture[field] = value; return; }
+      colScanPhotoBase64(value).then(encoded => {
+        if (report === owner && !capture.images_omitted) capture[field] = encoded;
+      }).catch(() => {});
+    };
+    store("photo", photo);
+    store("alternate_photo", alternate);
   }
 
   function recognition(source, summary) {

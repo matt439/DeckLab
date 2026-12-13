@@ -9,12 +9,19 @@ const COL_SCAN_BUSY_DELAYS = [350, 1000, 2500, 4000]; // allow another scanner's
 /** Keep the camera copy and its request body fixed across retries, including any diagnostic capture reference. */
 async function colScanReadRequest(body, {printing = false, retryBusy = false, signal, current, onRetry}) {
   const path = printing ? "/api/collection/scan/printings" : "/api/collection/scan";
+  const multipart = !printing && colScanSupportsMultipart() && colScanIsBlob(body.photo) &&
+    (!body.alternate_photo || colScanIsBlob(body.alternate_photo));
+  let jsonBody = body;
+  if (!multipart && (colScanIsBlob(body.photo) || colScanIsBlob(body.alternate_photo))) {
+    jsonBody = {...body, ...(colScanIsBlob(body.photo) ? {photo: await colScanPhotoBase64(body.photo)} : {}),
+      ...(colScanIsBlob(body.alternate_photo) ? {alternate_photo: await colScanPhotoBase64(body.alternate_photo)} : {})};
+  }
   let busyRetries = 0, retriedConnection = false;
   for (let attempt = 1; ; attempt++) {
     if (signal.aborted || !current()) throw Error("This scan is no longer open.");
     let delay;
     try {
-      return await apiWrite(path, body, "POST", {signal});
+      return await apiWrite(path, multipart ? colScanMultipartBody(body) : jsonBody, "POST", {signal});
     } catch (error) {
       if (!retryBusy || signal.aborted || !current()) throw error;
       if (error.status === 429 && busyRetries < COL_SCAN_BUSY_DELAYS.length) {
@@ -41,7 +48,7 @@ function colScanCanHoldPhoto(ctx, outstanding = 0, reservedPhotoBytes = outstand
   const frames = ctx.reviewPhotos;
   if ((frames?.size || 0) + outstanding >= COL_SCAN_UNSURE_MAX) return false;
   let size = reservedPhotoBytes + COL_SCAN_IMAGE_CHARS;
-  for (const frame of frames?.values() || []) size += frame.photo.length;
+  for (const frame of frames?.values() || []) size += colScanPhotoChars(frame.photo);
   return size <= COL_SCAN_REVIEW_CHARS;
 }
 
@@ -89,8 +96,8 @@ function colScanUpdateKeepNames(ctx) {
 function colScanCanReplacePhoto(ctx, entry, photo) {
   const photos = ctx.reviewPhotos;
   if (!photos?.has(entry) && photos?.size >= COL_SCAN_UNSURE_MAX) return false;
-  let size = photo.length;
-  for (const [other, frame] of photos || []) if (other !== entry) size += frame.photo.length;
+  let size = colScanPhotoChars(photo);
+  for (const [other, frame] of photos || []) if (other !== entry) size += colScanPhotoChars(frame.photo);
   return size <= COL_SCAN_REVIEW_CHARS;
 }
 
@@ -135,6 +142,7 @@ function colScanHoldPhoto(ctx, entry, photo, corners, previous = null) {
 }
 
 function colScanPhotoBlob(photo) {
+  if (colScanIsBlob(photo)) return photo;
   if (typeof Uint8Array.fromBase64 === "function") return new Blob([Uint8Array.fromBase64(photo)], {type: "image/jpeg"});
   const raw = atob(photo), bytes = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
@@ -152,7 +160,8 @@ async function colScanLoadThumbnail(frame, image) {
     const blob = await colScanJpeg(canvas);
     if (frame.photo) frame.thumbUrl = URL.createObjectURL(blob);
   } catch (_) {
-    if (frame.photo) frame.thumbUrl = "data:image/jpeg;base64," + frame.photo;
+    if (frame.photo) frame.thumbUrl = colScanIsBlob(frame.photo) ? URL.createObjectURL(frame.photo)
+      : "data:image/jpeg;base64," + frame.photo;
   } finally {
     bitmap?.close();
     if (canvas) canvas.width = canvas.height = 1;
@@ -173,7 +182,8 @@ function colScanPhotoPreview(ctx, entry, focused = false) {
   const caption = el("span", {text: "View captured photo"});
   const preview = frame.preview = el("details", {class: "col-scan-source-photo"}, el("summary", {}, image, caption));
   if (typeof IntersectionObserver !== "function") {
-    image.setAttribute("src", "data:image/jpeg;base64," + frame.photo);
+    image.setAttribute("src", colScanIsBlob(frame.photo)
+      ? (frame.thumbUrl ||= URL.createObjectURL(frame.photo)) : "data:image/jpeg;base64," + frame.photo);
     return preview;
   }
   frame.observer = new IntersectionObserver(entries => {
@@ -359,7 +369,9 @@ async function colScanRunComparisons(ctx) {
       frame.queued = false;
       colScanRefreshComparison(ctx, frame);
       try {
-        const answer = await colScanReadRequest({space: ctx.space, name, photo: frame.photo,
+        const photo = await colScanPhotoBase64(frame.photo);
+        if (!current()) continue;
+        const answer = await colScanReadRequest({space: ctx.space, name, photo,
           ...(ctx.audit ? {audit: true} : {}), ...(frame.corners ? {corners: frame.corners} : {})},
         {printing: true, retryBusy: frame.retryBusy, signal: request.signal, current});
         if (!current()) continue;

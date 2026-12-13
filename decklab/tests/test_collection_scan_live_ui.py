@@ -7,12 +7,13 @@ CAMERA = r"""
   const realWarmScanner = colScanWarmScanner;
   colScanWarmScanner = () => {};
   let now = 0, elapsedId = 0;
-  const intervals = new Map();
-  globalThis.setInterval = window.setInterval = fn => {
-    intervals.set(++elapsedId, fn);
-    return elapsedId;
-  };
+  const intervals = new Map(), realTimeout = globalThis.setTimeout, realClear = globalThis.clearTimeout;
+  globalThis.setInterval = window.setInterval = fn => (intervals.set(++elapsedId, fn), elapsedId);
   globalThis.clearInterval = window.clearInterval = id => intervals.delete(id);
+  globalThis.setTimeout = window.setTimeout = (fn, ms, ...a) => {
+    if (ms !== 90) return realTimeout(fn, ms, ...a);
+    const id = ++elapsedId; intervals.set(id, () => { intervals.delete(id); fn(...a); }); return id; };
+  globalThis.clearTimeout = window.clearTimeout = id => intervals.delete(id) || realClear(id);
   globalThis.performance = { now: () => now };
   globalThis.isSecureContext = window.isSecureContext = true;
   const mat = new Uint8Array(40 * 56).fill(205);

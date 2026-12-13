@@ -999,12 +999,15 @@ async function api(path, options = {}) {
  * page open on the phone can't make changes), and for a POST the profile making the change. options:
  * api()'s poll and wakeHop. */
 function apiWrite(path, body, method = "POST", options = {}) {
-  const data = method === "POST" ? { profile: state.profile && state.profile.id, ...body } : body;
+  const multipart = typeof FormData === "function" && body instanceof FormData;
+  const data = !multipart && method === "POST" ? { profile: state.profile && state.profile.id, ...body } : body;
   const { poll, wakeHop, signal } = options || {};
+  const headers = multipart ? { Accept: "application/json", "X-Deck-Lab": "1" }
+    : { Accept: "application/json", "Content-Type": "application/json", "X-Deck-Lab": "1" };
   return api(path, {
     method,
-    headers: { Accept: "application/json", "Content-Type": "application/json", "X-Deck-Lab": "1" },
-    body: JSON.stringify(data),
+    headers,
+    body: multipart ? data : JSON.stringify(data),
     ...(poll === undefined ? {} : { poll }),
     ...(wakeHop === undefined ? {} : { wakeHop }),
     ...(signal === undefined ? {} : { signal }),
