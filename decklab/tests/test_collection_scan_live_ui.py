@@ -436,7 +436,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert(ctx.live.tray.contains(ctx.feedback.indicators));
           assert(view.indexOf(preview) >= 0 && view.indexOf(preview) < view.indexOf(status));
           assert(view.indexOf(status) < view.indexOf(ctx.live.tray));
-          assert(status.textContent.includes('Move the card out'));
+          assert(status.textContent.includes('Move card out for next'));
           await frames(plain, 3);
           await frames(card, 8);
           assert.equal(encoded.length, 1, 'Momentary loss of detail must not count the same card twice');

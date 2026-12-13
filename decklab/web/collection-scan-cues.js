@@ -303,6 +303,11 @@ function colScanPrintingVisibility(outline, quality, nameOnly = false) {
   return {state: "clear", corners, label: COL_SCAN_PRINTING_LABELS.clear};
 }
 
+function colScanSnapText(label) {
+  const numbered = /^Live card (\d+)$/.exec(label || "");
+  return numbered ? "✓ Captured #" + numbered[1] : "✓ Captured";
+}
+
 /** Silent-first viewfinder flash, capture badge, and live printing-zone visibility cues. */
 function colScanCues({frame, guide, snap}) {
   const flash = el("span", {class: "col-scan-cue-flash", "aria-hidden": "true"});
@@ -321,7 +326,8 @@ function colScanCues({frame, guide, snap}) {
       frame.append(printingZone, flash);
     }
   }
-  let pulseTimer = null, pulsePhase = "b", guideCue = "";
+  const clearGuideStates = new Set(["captured", "clear", "wait-clear"]);
+  let pulseTimer = null, pulsePhase = "b", guideCue = "", guidePrevState = "clear";
 
   function clearFlash() {
     clearTimeout(pulseTimer);
@@ -339,7 +345,9 @@ function colScanCues({frame, guide, snap}) {
     colScanSetData(flash, "cue", cue);
     colScanSetData(flash, "pulse", pulsePhase);
     if (cue === "review" || cue === "failed") {
-      if (guide && (guide.dataset?.state === "captured" || guideCue)) {
+      const current = guide?.dataset?.state;
+      if (guide && (clearGuideStates.has(current) || guideCue)) {
+        if (clearGuideStates.has(current)) guidePrevState = current;
         guideCue = cue;
         colScanSetData(guide, "state", cue);
       }
@@ -348,7 +356,7 @@ function colScanCues({frame, guide, snap}) {
       pulseTimer = null;
       const activeCue = guideCue;
       guideCue = "";
-      if (activeCue && guide && guide.dataset?.state === activeCue) colScanSetData(guide, "state", "captured");
+      if (activeCue && guide && guide.dataset?.state === activeCue) colScanSetData(guide, "state", guidePrevState);
       colScanClearData(flash, "cue");
       colScanClearData(flash, "pulse");
     }, COL_SCAN_CUE_MS[cue] || 400);
@@ -356,7 +364,10 @@ function colScanCues({frame, guide, snap}) {
   }
 
   function guideState(state) {
-    if (state === "captured" && guideCue) return guideCue;
+    if (clearGuideStates.has(state) && guideCue) {
+      guidePrevState = state;
+      return guideCue;
+    }
     guideCue = "";
     return state;
   }
@@ -365,8 +376,11 @@ function colScanCues({frame, guide, snap}) {
     if (snap) snap.hidden = true;
   }
 
-  function showSnap() {
-    if (snap) snap.hidden = false;
+  function showSnap(text) {
+    if (snap) {
+      if (text) snap.textContent = text;
+      snap.hidden = false;
+    }
   }
 
   function clearPrinting() {
@@ -499,6 +513,10 @@ function colScanHudActions({settings, isHere, getTrack, onUnlock}) {
     }
   }
 
+  function resetLightStreak() {
+    dimStreak = 0;
+  }
+
   function bindGestureUnlock(cameraView) {
     if (!cameraView) return;
     cameraView.addEventListener("pointerdown", event => {
@@ -508,5 +526,5 @@ function colScanHudActions({settings, isHere, getTrack, onUnlock}) {
     });
   }
 
-  return {element, torch, soundToggle, setActive, observeLight, syncAudio, bindGestureUnlock, dispose};
+  return {element, torch, soundToggle, setActive, observeLight, resetLightStreak, syncAudio, bindGestureUnlock, dispose};
 }

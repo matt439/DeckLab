@@ -400,6 +400,76 @@ class AutomaticStartupTests(unittest.TestCase):
             'Stray bare-table outline with small difference remains rejected');
         """)
 
+    def test_bare_gradient_surface_unlatches_at_900ms_despite_shifted_tile_correlation(self):
+        self.run_detector("""
+          // A card with dark upper art and pale lower rules box.
+          const topDarkCard = Uint8Array.from(mat, (_, i) => {
+            const x = i % 40, y = Math.floor(i / 40);
+            if (x < 4 || x >= 36 || y < 5 || y >= 51) return 150;
+            if (x < 7 || x >= 33 || y < 8 || y >= 48) return 18;
+            if (y < 28) return (x + y) % 2 ? 42 : 84;
+            return (x + y) % 2 ? 196 : 232;
+          });
+          // A smooth, low-detail desk with a vertical lighting gradient shifted downward so
+          // unshifted whole-frame comparison sees a different scene, yet a shifted overlap in
+          // colLiveCardLeft correlates >= 0.65 with the dark-top / pale-bottom card.
+          const gradientDesk = Uint8Array.from(mat, (_, i) => {
+            const y = Math.floor(i / 40);
+            return Math.max(25, Math.min(175, Math.round(35 + Math.max(0, y - 16) * 3.4)));
+          });
+          detector.reset(mat, true);
+          detector.latch(colLiveTiles(topDarkCard), colLiveCardPatch(topDarkCard), colLiveDetail(topDarkCard));
+          assert(colLiveDetail(gradientDesk) <= 9.5, 'Gradient desk has low detail');
+          assert(colLiveOtherScene(colLiveTiles(gradientDesk), detector.capturedScene),
+            'Whole-frame scene comparison recognizes the desk is not the card');
+          assert(!colLiveCardLeft(colLiveTiles(gradientDesk), detector.capturedScene),
+            'Fixture reproduces shifted-tile gradient false-negative in colLiveCardLeft');
+          assert(!colLivePatchVisible(gradientDesk, detector.capturedPatch));
+
+          // Preserve the full 900ms safety window: still latched after 9 frames (810ms).
+          for (let i = 0; i < 9; i++) assert.equal(detector.advance(gradientDesk, now += 90), 'clear');
+          assert(detector.latched, 'Must not unlatch before the 900ms unfamiliar-surface window');
+          // Unlatch cleanly once the 900ms window completes.
+          let stepState = 'clear';
+          for (let i = 0; i < 3 && stepState === 'clear'; i++) stepState = detector.advance(gradientDesk, now += 90);
+          assert.equal(stepState, 'waiting', 'Bare low-detail gradient desk must unlatch at 900ms');
+          assert(!detector.latched);
+        """)
+
+    def test_unlatch_timer_waits_for_card_outline_to_leave_before_starting(self):
+        self.run_detector("""
+          // A distinct outlined card frame (e.g. another card entering or the lifted card shifting)
+          // whose content differs from the captured card while a real card rim is still outlined.
+          const leaving = Uint8Array.from(mat, (_, i) => {
+            const x = i % 40, y = Math.floor(i / 40);
+            if (x < 5 || x > 34 || y < 7 || y > 48) return 150;
+            if (x < 8 || x > 31 || y < 10 || y > 45) return 18;
+            return (Math.floor(x / 3) + Math.floor(y / 4)) % 2 ? 220 : 70;
+          });
+          const bareDesk = Uint8Array.from(mat, (_, i) => {
+            const y = Math.floor(i / 40);
+            return Math.round(55 + y * 1.1);
+          });
+          const quad = [[5, 7], [34, 7], [34, 48], [5, 48]];
+          detector.reset(mat, true);
+          detector.latch(colLiveTiles(card), colLiveCardPatch(card), colLiveDetail(card));
+          assert(detector.previousCardMayHaveLeft(leaving), 'Fixture looks distinct from captured card');
+          assert(colLiveCardCorners(leaving, quad, true), 'Fixture has a valid outlined card rim');
+
+          // Four ticks where the card is still outlined must not start or poison surfaceSince.
+          for (let i = 0; i < 4; i++) {
+            assert.equal(detector.advance(leaving, now += 90, quad), 'clear');
+            assert.equal(detector.surfaceSince, null, 'surfaceSince must not start while rim is outlined');
+          }
+          // Once the rim is gone, a single 900ms bare window unlatches cleanly without a double-wait reset.
+          let firstWaiting = 0;
+          for (let i = 1; i <= 12; i++) {
+            if (detector.advance(bareDesk, now += 90) === 'waiting') { firstWaiting = i; break; }
+          }
+          assert.equal(firstWaiting, 11, 'Bare desk should unlatch on the first 900ms window without restarting');
+          assert(!detector.latched);
+        """)
+
     def test_learn_surface_sets_verified_surface_for_fast_first_capture_unlatch(self):
         self.run_detector("""
           // Reset with an explicit mat keeps verifiedSurface null until removal.
