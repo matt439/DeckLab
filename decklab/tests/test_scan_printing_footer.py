@@ -334,8 +334,8 @@ class FooterEvidenceTests(unittest.TestCase):
     def test_tesseract_rereads_only_the_located_title_as_a_single_line(self):
         from PIL import Image
 
-        def propose(lines):
-            return {"read": {"name_exact": lines == ["Shivan Reef"]}}
+        def resolve(name):
+            return "Shivan Reef" if name == "Shivan Reef" else None
 
         def single_line(path, *, single_line):
             self.assertTrue(single_line)
@@ -348,7 +348,9 @@ class FooterEvidenceTests(unittest.TestCase):
             Image.new("L", (640, 894), 40).save(path)
             with patch.object(scan, "platform_engines", return_value=("tesseract",)), \
                     patch.dict(scan.ENGINES, tesseract=lambda _: ["[Shivan Reef"]), \
-                    patch.object(footer, "_lines", side_effect=single_line), patch.object(scan, "propose", propose):
+                    patch.object(footer, "_lines", side_effect=single_line), \
+                    patch.object(scan.cards, "resolve", resolve), \
+                    patch.object(scan, "propose", side_effect=AssertionError("propose must not run")):
                 self.assertEqual(scan_focus.rectified_title(path, scan.ocr, CORNERS), ["Shivan Reef"])
 
     def test_localized_whole_words_must_match_one_complete_longer_face(self):
