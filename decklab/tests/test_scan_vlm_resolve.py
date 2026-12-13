@@ -913,6 +913,60 @@ class ScanVlmResolveTests(unittest.TestCase):
             scan_vlm_resolve.escalate(blur_a, blur_b, with_ocr)
         self.assertEqual(read_mock.call_count, 3)
 
+    def test_strong_art_settled_accepts_name_and_number_with_strict_guards(self):
+        corners = [(0, 0), (1, 0), (1, 1), (0, 1)]
+        strong = {"confidence": "strong", "names": ["Adaptive Automaton"], "corners": corners}
+        base_read = {
+            "name": "Adaptive Automaton",
+            "name_exact": False,
+            "sets": ["M12"],
+            "numbers": ["201"],
+            "foil": False,
+            "nonfoil": True,
+            "finish_confirmed": True,
+            "finish_mark_near_number": True,
+            "language": "en",
+        }
+        settled = _answer(
+            read=dict(base_read),
+            proposals=[_proposal(self.printings[("m12", "201")], how="name and number")],
+            visual=strong,
+        )
+        settled_collector_visual = _answer(
+            read=dict(base_read),
+            proposals=[_proposal(self.printings[("m12", "201")], how="name and number")],
+            visual=None,
+            collector_visual=strong,
+        )
+        must_escalate = (
+            ("no_visual", _answer(read=dict(base_read), proposals=[_proposal(self.printings[("m12", "201")], how="name and number")], visual=None)),
+            ("review_visual", _answer(read=dict(base_read), proposals=[_proposal(self.printings[("m12", "201")], how="name and number")],
+                                      visual={"confidence": "review", "names": ["Adaptive Automaton"], "corners": corners})),
+            ("wrong_visual_name", _answer(read=dict(base_read), proposals=[_proposal(self.printings[("m12", "201")], how="name and number")],
+                                          visual={"confidence": "strong", "names": ["Steel Hellkite"], "corners": corners})),
+            ("multi_visual_names", _answer(read=dict(base_read), proposals=[_proposal(self.printings[("m12", "201")], how="name and number")],
+                                           visual={"confidence": "strong", "names": ["Adaptive Automaton", "Steel Hellkite"], "corners": corners})),
+            ("disagreeing_read_name", _answer(read={**base_read, "name": "Steel Hellkite"},
+                                              proposals=[_proposal(self.printings[("m12", "201")], how="name and number")], visual=strong)),
+            ("unconfirmed_finish", _answer(read={**base_read, "nonfoil": False, "finish_confirmed": False, "finish_mark_near_number": False},
+                                           proposals=[_proposal(self.printings[("m12", "201")], how="name and number")], visual=strong)),
+            ("stamp_check", _answer(read=dict(base_read), proposals=[_proposal(self.printings[("m12", "201")], how="name and number")],
+                                    visual=strong, stamp_check=True)),
+            ("collector_conflict", _answer(read=dict(base_read), proposals=[_proposal(self.printings[("m12", "201")], how="name and number")],
+                                           visual=strong, collector_conflict=True)),
+            ("frame_conflict", _answer(read=dict(base_read), proposals=[_proposal(self.printings[("m12", "201")], how="name and number")],
+                                       visual=strong, frame_conflict=True)),
+        )
+        with (
+            _patch_catalogue(self.printings, self.by_name),
+            mock.patch("decklab.lib.scan_set_model.catalogue", return_value={}),
+        ):
+            self.assertFalse(scan_vlm_resolve.needs_escalation(settled))
+            self.assertFalse(scan_vlm_resolve.needs_escalation(settled_collector_visual))
+            for label, candidate in must_escalate:
+                with self.subTest(case=label):
+                    self.assertTrue(scan_vlm_resolve.needs_escalation(candidate), label)
+
 
 if __name__ == "__main__":
     unittest.main()

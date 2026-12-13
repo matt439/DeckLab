@@ -66,7 +66,7 @@ from pathlib import Path
 
 from decklab.lib import accessory_fetch, accessory_upload, cards, inventory, scan, scan_art, scan_burst, scan_focus, scan_visual
 from decklab.lib import scan_capture_printing, scan_collector_line, scan_collector_line_art, scan_collector_retry, scan_collector_transfer
-from decklab.lib import scan_printing_review, scan_set_model, scan_trace, scan_vlm, scan_vlm_resolve
+from decklab.lib import scan_ctc, scan_printing_review, scan_set_model, scan_trace, scan_vlm, scan_vlm_resolve
 from decklab.lib.inventory import rules
 
 from . import guard, scan_diagnostics
@@ -175,7 +175,7 @@ def _footer_context(value):
     return context
 
 
-def _recognize_text(photo, ext, footer, *, defer_whole=False, prefocused=None):
+def _recognize_text(photo, ext, footer, *, defer_whole=False, prefocused=None, corners=None):
     if footer is not None:
         name = cards.resolve(footer["name"])
         if not name:
@@ -191,7 +191,7 @@ def _recognize_text(photo, ext, footer, *, defer_whole=False, prefocused=None):
 
     def read_card(path):
         return scan_focus.read_card(path, OCR, cut_lines, review_choices,
-                                    defer_whole=defer_whole, prefocused=prefocused)
+                                    defer_whole=defer_whole, prefocused=prefocused, corners=corners)
 
     lines, answer = _read_photo(photo, ext, read_card)
     # Footer-only evidence was already checked against the reference image before
@@ -347,7 +347,8 @@ def _recognize(photo, ext, footer=None):
                     return lines, dict(answer, collector_visual=visual)
             return lines, answer
         choices = answer["proposals"]
-        if (choices and choices[0]["how"] in ("name and number", "art and number")
+        if (answer["read"]["name_exact"]
+                and choices and choices[0]["how"] in ("name and number", "art and number")
                 and choices[0]["set"].upper() in answer["read"]["sets"]
                 and choices[0]["collector_number"] in answer["read"]["numbers"]):
             scan_trace.read("ocr-result", lines, answer, outcome="name-resolved")
@@ -357,7 +358,10 @@ def _recognize(photo, ext, footer=None):
         if whole_deferred and not (visual and visual["confidence"] == "strong" and len(visual["names"]) == 1):
             prefocused = (None, None) if whole_deferred == "none" else (lines, answer)
             try:
-                lines, answer = _recognize_text(photo, ext, None, prefocused=prefocused)
+                lines, answer = _recognize_text(
+                    photo, ext, None, prefocused=prefocused,
+                    corners=visual.get("corners") if visual else None,
+                )
             except scan.OcrUnavailable:
                 if not visual:
                     raise
@@ -366,11 +370,12 @@ def _recognize(photo, ext, footer=None):
                 if answer.get("name_conflict"):
                     return lines, answer
                 choices = answer["proposals"]
-                if (choices and choices[0]["how"] in ("name and number", "art and number")
+                if (answer["read"]["name_exact"]
+                        and choices and choices[0]["how"] in ("name and number", "art and number")
                         and choices[0]["set"].upper() in answer["read"]["sets"]
                         and choices[0]["collector_number"] in answer["read"]["numbers"]):
                     scan_trace.read("ocr-result", lines, answer, outcome="name-resolved")
-                    return lines, answer
+                    return lines, dict(answer, collector_visual=visual) if visual else answer
     if visual:
         if visual["confidence"] == "strong" and len(visual["names"]) == 1:
             lines, answer = _check_art_title(photo, ext, lines, answer, visual)
@@ -572,11 +577,30 @@ def describe_capture(answer, space=None, *, count_owned=False):
     return result
 
 
+def _settled_numbered_modern(answer):
+    """Return True when the capture already settled on one numbered modern printing (no unmarked review needed)."""
+    read = answer.get("read") or {}
+    if not (read.get("sets") and read.get("numbers")):
+        return False
+    if scan_vlm_resolve.needs_escalation(answer):
+        return False
+    edition_props = [p for p in (answer.get("proposals") or ()) if p.get("how") in scan_burst.EDITION_MATCHES]
+    if not edition_props:
+        return False
+    code, number = str(edition_props[0]["set"]).lower(), edition_props[0]["collector_number"]
+    printed_code, _ = scan_set_model.printed_identity((code, number))
+    excluded = scan_set_model.EARLY_NAMES.keys() | scan_set_model.STAMPED_REPRINTS
+    if code in excluded or printed_code in excluded:
+        return False
+    registry = scan_set_model.catalogue()
+    return registry.get(printed_code, {}).get("symbol", {}).get("can_be_absent") is not True
+
+
 def _unmarked_review(answer, photo):
-    visual = answer.get("visual", {})
+    visual = answer.get("visual") or {}
     names = visual.get("names", [])
     name = answer["read"].get("name") or (names[0] if len(names) == 1 else None)
-    if not name or answer.get("frame_conflict") or answer.get("name_conflict"):
+    if not name or answer.get("frame_conflict") or answer.get("name_conflict") or _settled_numbered_modern(answer):
         return {}
     choices = scan_printing_review.unmarked_choices(name)
     if not choices:
@@ -847,14 +871,18 @@ def scan_photo_multipart(body, content_type, *, identity=None, home_only=None):
 
 
 def _warm_scan_models():
-    """Load local visual, collector PP-OCRv5, and optional VLM runtimes on a background thread."""
+    """Load local visual, collector PP-OCRv5, CTC set-size table, and optional VLM runtimes on a background thread."""
     try:
         scan_visual.warm()
     except Exception:  # noqa: BLE001 - best-effort GPU/model warmup
         pass
     try:
-        scan_collector_line.optional_fields(b"\x00", ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)))
+        scan_collector_line.warm()
     except Exception:  # noqa: BLE001 - best-effort collector model warmup
+        pass
+    try:
+        scan_ctc.warm()
+    except Exception:  # noqa: BLE001 - best-effort CTC set-size warmup
         pass
     try:
         if scan_vlm.enabled():

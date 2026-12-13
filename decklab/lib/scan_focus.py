@@ -352,7 +352,7 @@ def _high_similarity_title(read):
                for face in scan.cards.fold(read["name"]).split(" // "))
 
 
-def read_card(path, ocr, cut_lines, review_choices=None, *, defer_whole=False, prefocused=None):
+def read_card(path, ocr, cut_lines, review_choices=None, *, defer_whole=False, prefocused=None, corners=None):
     """(bounded OCR lines, proposals), reading the original if the strips aren't conclusive."""
     focused_names = set()
     fractions = {}
@@ -360,7 +360,9 @@ def read_card(path, ocr, cut_lines, review_choices=None, *, defer_whole=False, p
 
     def get_rectified():
         if not rectified_cache:
-            rectified_cache.append(rectified_title(path, ocr))
+            rectified_cache.append(
+                rectified_title(path, ocr, corners=corners) if corners else rectified_title(path, ocr)
+            )
         return rectified_cache[0]
 
     def interpret(raw_lines, source):
@@ -517,25 +519,26 @@ def read_card(path, ocr, cut_lines, review_choices=None, *, defer_whole=False, p
         # rectified-title too so scan_visual supplies exact corners first.
         if defer_whole and native_engines == ("tesseract",):
             return focused[0], dict(focused[1], _whole_deferred="focused")
-        # On Linux, try the fast rectified title crop before expensive whole-card Tesseract
-        # when focused OCR already read a high-similarity title or a literal collector number.
-        early_trigger = _high_similarity_title(focused[1]["read"]) or focused[1]["read"]["numbers"]
-        if native_engines == ("tesseract",) and early_trigger and not scan_scene_text.is_flat_label(path):
-            title = get_rectified()
-            located_name = exact_title(title) if title else None
-            if located_name:
-                f_read = focused[1]["read"]
-                different_footer = any(p["how"] in ("number", "name and number", "art and number")
-                                       and p["canonical_name"] != located_name for p in focused[1]["proposals"])
-                different_direct = (f_read.get("name_direct") and f_read["name"] != located_name
-                                    and len(f_read["name"]) > 2)
-                if different_footer or different_direct:
-                    return cut_lines([*title, *focused[0]]), _title_disagreement(focused[1], scan.propose(title))
-                reread = interpret([*title, *focused[0]], "rectified-title")
-                if reread[1]["read"]["name_exact"]:
-                    marks = scan.merged_finish_marks(f_read, reread[1]["read"])
-                    titled = scan.merge_language(reread[1], f_read, reread[1]["read"])
-                    return reread[0], scan.apply_finish_marks(titled, marks)
+    # On Linux, try the fast rectified title crop before expensive whole-card Tesseract
+    # when focused OCR already read a high-similarity title or a literal collector number.
+    # Runs both on direct calls and on prefocused visual-review retries (reusing visual corners).
+    early_trigger = _high_similarity_title(focused[1]["read"]) or focused[1]["read"]["numbers"]
+    if native_engines == ("tesseract",) and early_trigger and not scan_scene_text.is_flat_label(path):
+        title = get_rectified()
+        located_name = exact_title(title) if title else None
+        if located_name:
+            f_read = focused[1]["read"]
+            different_footer = any(p["how"] in ("number", "name and number", "art and number")
+                                   and p["canonical_name"] != located_name for p in focused[1]["proposals"])
+            different_direct = (f_read.get("name_direct") and f_read["name"] != located_name
+                                and len(f_read["name"]) > 2)
+            if different_footer or different_direct:
+                return cut_lines([*title, *focused[0]]), _title_disagreement(focused[1], scan.propose(title))
+            reread = interpret([*title, *focused[0]], "rectified-title")
+            if reread[1]["read"]["name_exact"]:
+                marks = scan.merged_finish_marks(f_read, reread[1]["read"])
+                titled = scan.merge_language(reread[1], f_read, reread[1]["read"])
+                return reread[0], scan.apply_finish_marks(titled, marks)
     try:
         whole = interpret(ocr(path), "whole")
     except scan.OcrUnavailable:

@@ -4,7 +4,7 @@ import threading
 import time
 from unittest import mock
 
-from decklab.lib import access, feature_routes, scan, scan_burst, scan_capture_printing, scan_collector_line
+from decklab.lib import access, feature_routes, scan, scan_burst, scan_capture_printing, scan_collector_line, scan_ctc
 from decklab.lib import scan_focus, scan_image, scan_printing_footer, scan_printing_review, scan_tesseract_card
 from decklab.lib import scan_trace, scan_visual, scan_vlm, scan_vlm_resolve
 from decklab.lib.api import collection_scan
@@ -301,18 +301,21 @@ class ScanWarmApiTests(collection.CollectionEditTestCase):
             self.assertEqual(len(calls), 2)
 
     def test_warm_models_degrades_safely_on_errors_and_missing_vlm_warm(self):
-        with mock.patch.object(scan_visual, "available", side_effect=RuntimeError("no gpu")), \
-                mock.patch.object(scan_collector_line, "optional_fields", side_effect=OSError("bad onnx")), \
+        with mock.patch.object(scan_visual, "warm", side_effect=RuntimeError("no gpu")), \
+                mock.patch.object(scan_collector_line, "warm", side_effect=OSError("bad onnx")), \
+                mock.patch.object(scan_ctc, "warm", side_effect=OSError("bad set list")), \
                 mock.patch.object(scan_vlm, "enabled", return_value=True):
             # Must never raise when individual models fail or scan_vlm.warm is absent.
             collection_scan._warm_scan_models()
 
         warm_fn = mock.Mock(return_value=True)
-        with mock.patch.object(scan_visual, "available", return_value=True) as vis, \
-                mock.patch.object(scan_collector_line, "optional_fields", return_value={}) as col, \
+        with mock.patch.object(scan_visual, "warm", return_value=True) as vis, \
+                mock.patch.object(scan_collector_line, "warm", return_value=True) as col, \
+                mock.patch.object(scan_ctc, "warm", return_value=True) as ctc, \
                 mock.patch.object(scan_vlm, "enabled", return_value=True), \
                 mock.patch.object(scan_vlm, "warm", warm_fn, create=True):
             collection_scan._warm_scan_models()
         vis.assert_called_once()
         col.assert_called_once()
+        ctc.assert_called_once()
         warm_fn.assert_called_once()

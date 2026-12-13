@@ -1163,7 +1163,7 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertTrue(self.scan()["ok"])
 
     def test_one_photo_limit_includes_the_unmarked_model_read(self):
-        names = []
+        self.lines, names = ["Llanowar Elves"], []
         def choices(name):
             names.append(name)
             self.assertTrue(cs._scan_lock.locked())
