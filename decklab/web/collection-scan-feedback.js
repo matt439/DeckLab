@@ -86,10 +86,12 @@ function colScanFeedback(audit, onResult, onLeaveCopy) {
     hidden: true, "aria-expanded": "false", onclick: () => {
       if (!latestToggle.hidden) disclose(latestToggle.getAttribute("aria-expanded") !== "true");
     }}, latestText, qtyBadge);
-  const latestRow = el("div", {class: "col-scan-latest-row", hidden: true}, latestToggle);
+  const latestReading = el("span", {class: "col-scan-latest-reading", hidden: true});
+  const latestRow = el("div", {class: "col-scan-latest-row", hidden: true}, latestReading, latestToggle);
   const resultRow = el("div", {class: "col-scan-outcome-row"}, outcome);
   const corrections = el("div", {class: "col-scan-live-actions"}, latestRow);
   const removal = el("p", {class: "col-scan-removal", role: "status", tabindex: "-1", hidden: true});
+  const pendingReads = [];
   const audioOwner = {};
   colScanAudioRetain(audioOwner);
   const soundEnabled = colScanSoundEnabled();
@@ -112,7 +114,31 @@ function colScanFeedback(audit, onResult, onLeaveCopy) {
   const element = el("div", {class: "col-scan-feedback"}, indicators, cueControls);
 
   function syncLatestRow() {
-    latestRow.hidden = latestToggle.hidden && !latestRow.querySelector(".col-scan-undo");
+    latestRow.hidden = latestToggle.hidden && latestReading.hidden && !latestRow.querySelector(".col-scan-undo");
+  }
+
+  function syncReading() {
+    if (!pendingReads.length) {
+      latestReading.hidden = true;
+      latestReading.textContent = "";
+    } else {
+      const active = pendingReads[pendingReads.length - 1];
+      const numbered = /^Live card (\d+)$/.exec(active);
+      const short = numbered ? "#" + numbered[1] : active;
+      latestReading.textContent = pendingReads.length > 1
+        ? `Reading ${short}… (${pendingReads.length} in flight)`
+        : `Reading ${short}…`;
+      latestReading.hidden = false;
+    }
+    syncLatestRow();
+  }
+
+  function dropPending(predicate) {
+    let changed = false;
+    for (let i = pendingReads.length - 1; i >= 0; i--) {
+      if (predicate(pendingReads[i])) { pendingReads.splice(i, 1); changed = true; }
+    }
+    if (changed) syncReading();
   }
 
   function syncSoundControls() {
@@ -195,7 +221,7 @@ function colScanFeedback(audit, onResult, onLeaveCopy) {
     colScanSetSoundEnabled(sound.checked);
     if (sound.checked) unlock();
   });
-  return {element, indicators, cueControls, outcome, resultRow, corrections, latestRow, latestToggle, syncLatestRow,
+  return {element, indicators, cueControls, outcome, resultRow, corrections, latestRow, latestReading, latestToggle, syncLatestRow,
     attachCues(next) { liveCues = next || null; },
     updateQty(source, quantity, pulse = true) {
       if (latestToggle.hidden || (source && latestToggle.dataset.source !== source)) return;
@@ -220,17 +246,15 @@ function colScanFeedback(audit, onResult, onLeaveCopy) {
       delete captured.dataset.settled;
       colScanPulseElement(captured, "capture");
       clear(captured).append(el("strong", {text: label + " captured"}), el("span", {class: "col-scan-capture-help", text: ". " + instruction}));
-      if (latestToggle.hidden) {
-        showLatest(label, label.replace(/^Live card (\d+)$/, "Captured #$1"), "Reading card…", "");
-        colScanSetData(latestRow, "state", "capture");
-        colScanPulseElement(latestRow, "capture");
-      }
-      liveCues?.showSnap();
+      if (label && !pendingReads.includes(label)) pendingReads.push(label);
+      syncReading();
+      liveCues?.showSnap(colScanSnapText(label));
       liveCues?.pulse("capture");
       colScanAudioCue("capture");
     },
     removed(source, text, focus) {
       const belongs = label => label === source || label?.startsWith(source + " · ");
+      dropPending(belongs);
       if (belongs(waitingResult?.source)) waitingResult = null;
       if (belongs(captured.dataset.source)) captured.hidden = true;
       if (!outcome.dataset.source || belongs(outcome.dataset.source)) {
@@ -253,13 +277,16 @@ function colScanFeedback(audit, onResult, onLeaveCopy) {
       if (focused) focusTrayAction();
     },
     result(status, label, source, card, printing) {
+      if (source) dropPending(item => item === source || source.startsWith(item + " · "));
       const visualCue = status === "added" && card?.quantity >= 2 ? "duplicate" : colScanNormalizeCue(status);
       if (source && (source === captured.dataset.source || captured.dataset.source?.startsWith(source + " · "))) {
         captured.dataset.settled = "true";
         colScanPulseElement(captured, visualCue);
       }
-      if (status === "review" || status === "partial" || status === "failed") liveCues?.clearSnap();
-      liveCues?.pulse(visualCue);
+      if (status === "review" || status === "partial" || status === "failed") {
+        liveCues?.clearSnap();
+        liveCues?.pulse(visualCue);
+      }
       const result = {status, label, source, card, printing};
       // The active read can finish while an earlier copy's correction controls are open.
       if (latestToggle.getAttribute("aria-expanded") === "true" && latestToggle.dataset.source !== source)
@@ -650,8 +677,11 @@ function colScanMovementPrompt(session, state, ready, retry, now, frame, corners
     session.cameraHint = null;
     session.holdUntil = 0;
     const clear = retry || !captured || session.rearmAfterRetry;
-    return {state: "captured", words: clear ? "Move the previous card out. Leave the corners empty." :
-      "Captured. Move the card out."};
+    if (!clear && now - session.lastCapture >= 1800) {
+      return {state: "wait-clear", words: "Clear the corners to scan next."};
+    }
+    return {state: "clear", words: clear ? "Move the previous card out. Leave the corners empty." :
+      "Move card out for next."};
   }
   if (state === "waiting" && !ready) {
     session.cameraHint = null;
@@ -690,13 +720,15 @@ function colScanCameraChrome(retry, status, previewSlot, shutter, settings, end,
   end.setAttribute("aria-label", "Stop camera");
   const modeSlot = el("div", {class: "col-scan-mode-slot"});
   const targetSlot = el("div", {class: "col-scan-target-slot"});
+  const hudCount = el("span", {class: "col-scan-hud-count", hidden: true, "aria-live": "off"});
+  const topCenter = el("div", {class: "col-scan-top-center"}, targetSlot, hudCount);
   // Only the unused margins of mismatched sensor/screen ratios need a soft fill.
   // Sample the same playing video at low resolution; no additional camera/decoder.
   const ambient = el("canvas", {class: "col-scan-camera-ambient", "aria-hidden": "true"});
   const tray = el("div", {class: "col-scan-camera-tray"}, modeSlot, shutter);
   const rightTools = hudActions || settings;
-  controls.append(end, targetSlot, rightTools);
+  controls.append(end, topCenter, rightTools);
   if (printingCue) cameraView.append(ambient, previewSlot, controls, printingCue, status, tray);
   else cameraView.append(ambient, previewSlot, controls, status, tray);
-  return {cameraView, modeSlot, targetSlot, tray, ambient};
+  return {cameraView, modeSlot, targetSlot, hudCount, tray, ambient};
 }

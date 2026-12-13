@@ -11,9 +11,14 @@ from unittest import mock
 from decklab.lib import (
     cards,
     scan,
+    scan_collector_line,
+    scan_ctc,
+    scan_field_reader,
     scan_focus,
     scan_printing_footer,
     scan_printing_match,
+    scan_printing_review,
+    scan_set_model,
     scan_tesseract_card,
     scan_visual,
     scan_vlm,
@@ -384,3 +389,275 @@ class VlmHardeningAndResolverTests(unittest.TestCase):
         ):
             scan_vlm_resolve.escalate(crisp_png, None, empty_ocr)
         self.assertEqual(len(decode_calls), 1)
+
+
+class P1WarmFocusAndUnmarkedTests(collection.CollectionEditTestCase):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(scan_collector_line, "_warmed_reader", None))
+
+    def test_collector_line_warm_runs_dummy_48x320_once_and_degrades_cleanly(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("optional numpy unavailable")
+
+        reader = object.__new__(scan_field_reader.PaddleReader)
+        reader.session = mock.Mock()
+        reader.session.run.return_value = [np.zeros((1, 40, 10), dtype=np.float32)]
+
+        with mock.patch.object(scan_collector_line, "get_reader", return_value=reader):
+            self.assertTrue(scan_collector_line.warm())
+            self.assertTrue(scan_collector_line.warm())
+
+        reader.session.run.assert_called_once()
+        tensor = reader.session.run.call_args.args[1]["x"]
+        self.assertEqual(tensor.shape, (1, 3, 48, 320))
+        self.assertEqual(tensor.dtype, np.float32)
+
+        with mock.patch.object(scan_collector_line, "get_reader", return_value=None):
+            self.assertFalse(scan_collector_line.warm())
+
+        failing = mock.Mock()
+        failing.warm.side_effect = RuntimeError("ort cuda init failed")
+        with mock.patch.object(scan_collector_line, "get_reader", return_value=failing):
+            self.assertFalse(scan_collector_line.warm())
+        failing.warm.side_effect = None
+        with mock.patch.object(scan_collector_line, "get_reader", return_value=failing):
+            self.assertTrue(scan_collector_line.warm())
+
+    def test_ctc_warm_loads_set_sizes_and_degrades_cleanly(self):
+        with mock.patch.object(scan_ctc, "_set_sizes", return_value={"fdn": 272}) as loader:
+            self.assertTrue(scan_ctc.warm())
+        loader.assert_called_once()
+        with mock.patch.object(scan_ctc, "_set_sizes", return_value={}):
+            self.assertFalse(scan_ctc.warm())
+        with mock.patch.object(scan_ctc, "_set_sizes", side_effect=OSError("missing SetList.json")):
+            self.assertFalse(scan_ctc.warm())
+
+    def test_recognize_runs_visual_for_similar_title_name_and_number_but_skips_for_exact_name(self):
+        corners = ((0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9))
+        visual_hit = {"confidence": "strong", "names": ["Llanowar Elves"], "corners": corners}
+        with (
+            mock.patch.object(collection_scan, "OCR", return_value=["Llanowar Elvcs", "0227 C", "FDN • EN"]),
+            mock.patch.object(collection_scan, "_illustration_choices", return_value=visual_hit) as vis,
+        ):
+            _, similar = collection_scan._recognize(b"photo", "png")
+        vis.assert_called_once()
+        self.assertFalse(similar["read"]["name_exact"])
+        self.assertEqual(similar["proposals"][0]["how"], "name and number")
+        self.assertEqual(similar.get("visual"), visual_hit)
+
+        with (
+            mock.patch.object(collection_scan, "OCR", return_value=["Llanowar Elves", "0227 C", "FDN • EN"]),
+            mock.patch.object(collection_scan, "_illustration_choices", return_value=visual_hit) as vis_exact,
+        ):
+            _, exact = collection_scan._recognize(b"photo", "png")
+        vis_exact.assert_not_called()
+        self.assertTrue(exact["read"]["name_exact"])
+        self.assertEqual(exact["proposals"][0]["how"], "name and number")
+
+    def test_prefocused_retry_runs_early_rectified_title_with_visual_corners_before_whole_ocr(self):
+        corners = ((0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9))
+        focused_lines = ["Llanowar Elvcs", "EN"]
+        focused_answer = scan.propose(focused_lines)
+        self.assertFalse(focused_answer["read"]["name_exact"])
+        self.assertTrue(scan_focus._high_similarity_title(focused_answer["read"]))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "card.png"
+            path.write_bytes(b"photo")
+            whole = mock.Mock(side_effect=AssertionError("whole OCR must not run when rectified-title resolves"))
+            with (
+                mock.patch.object(scan, "platform_engines", return_value=("tesseract",)),
+                mock.patch.dict(scan.ENGINES, {"tesseract": whole}),
+                mock.patch.object(scan_focus.scan_scene_text, "is_flat_label", return_value=False),
+                mock.patch.object(scan_focus, "rectified_title", return_value=["Llanowar Elves"]) as rect,
+            ):
+                lines, answer = scan_focus.read_card(
+                    path, scan.ocr, list,
+                    prefocused=(focused_lines, focused_answer), corners=corners,
+                )
+        whole.assert_not_called()
+        rect.assert_called_once_with(path, scan.ocr, corners=corners)
+        self.assertTrue(answer["read"]["name_exact"])
+        self.assertEqual(answer["read"]["name"], "Llanowar Elves")
+        self.assertIn("Llanowar Elves", lines)
+
+    def test_prefocused_retry_falls_back_to_whole_when_no_early_trigger_or_non_exact_rectified(self):
+        corners = ((0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "card.png"
+            path.write_bytes(b"photo")
+            # 1. No high-similarity title and no collector number -> skips early rectified-title, runs whole OCR first.
+            no_trigger_lines = ["Unreadable Noise"]
+            no_trigger_ans = scan.propose(no_trigger_lines)
+            order = []
+            whole_1 = mock.Mock(side_effect=lambda p: order.append("whole") or ["Llanowar Elves"])
+            rect_1 = mock.Mock(side_effect=lambda *a, **kw: order.append("rectified") or ["Llanowar Elves"])
+            with (
+                mock.patch.object(scan, "platform_engines", return_value=("tesseract",)),
+                mock.patch.dict(scan.ENGINES, {"tesseract": whole_1}),
+                mock.patch.object(scan_focus.scan_scene_text, "is_flat_label", return_value=False),
+                mock.patch.object(scan_focus, "rectified_title", side_effect=rect_1),
+            ):
+                _, ans_1 = scan_focus.read_card(
+                    path, scan.ocr, list,
+                    prefocused=(no_trigger_lines, no_trigger_ans), corners=corners,
+                )
+            self.assertEqual(order[0], "whole")
+            whole_1.assert_called_once()
+            self.assertEqual(ans_1["read"]["name"], "Llanowar Elves")
+
+            # 2. High-similarity title whose rectified-title is still non-exact -> falls back cleanly to whole OCR.
+            sim_lines = ["Llanowar Elvcs"]
+            sim_ans = scan.propose(sim_lines)
+            whole_2 = mock.Mock(return_value=["Llanowar Elves"])
+            with (
+                mock.patch.object(scan, "platform_engines", return_value=("tesseract",)),
+                mock.patch.dict(scan.ENGINES, {"tesseract": whole_2}),
+                mock.patch.object(scan_focus.scan_scene_text, "is_flat_label", return_value=False),
+                mock.patch.object(scan_focus, "rectified_title", return_value=["Llanowar Elvcs"]) as rect_2,
+            ):
+                _, ans_2 = scan_focus.read_card(
+                    path, scan.ocr, list,
+                    prefocused=(sim_lines, sim_ans), corners=corners,
+                )
+            rect_2.assert_called_once_with(path, scan.ocr, corners=corners)
+            whole_2.assert_called_once()
+            self.assertEqual(ans_2["read"]["name"], "Llanowar Elves")
+
+    def test_recognize_prefocused_visual_review_reuses_corners_and_skips_whole(self):
+        corners = ((0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9))
+        review_visual = {"confidence": "review", "names": ["Llanowar Elves"], "corners": corners}
+        whole = mock.Mock(side_effect=AssertionError("whole OCR must not run"))
+        with (
+            mock.patch.object(scan, "platform_engines", return_value=("tesseract",)),
+            mock.patch.dict(scan.ENGINES, {"tesseract": whole}),
+            mock.patch.object(scan_visual, "available", return_value=True),
+            mock.patch.object(collection_scan, "_illustration_choices", return_value=review_visual),
+            mock.patch.object(scan_tesseract_card, "focused_lines", return_value=["Llanowar Elvcs"]),
+            mock.patch.object(scan_focus.scan_scene_text, "is_flat_label", return_value=False),
+            mock.patch.object(scan_focus, "rectified_title", return_value=["Llanowar Elves"]) as rect,
+        ):
+            _, answer = collection_scan._recognize(b"photo", "png")
+        whole.assert_not_called()
+        self.assertEqual(rect.call_count, 1)
+        self.assertEqual(rect.call_args.kwargs.get("corners"), corners)
+        self.assertTrue(answer["read"]["name_exact"])
+        self.assertEqual(answer["read"]["name"], "Llanowar Elves")
+        self.assertEqual(answer.get("collector_visual"), review_visual)
+
+    def test_unmarked_review_skips_settled_modern_and_preserves_unmarked_and_unsettled(self):
+        printings, by_name = _make_catalogue()
+        printings[("dsc", "253")] = {
+            "set": "dsc", "collector_number": "253", "name": "Solemn Simulacrum",
+            "finishes": ["nonfoil"], "frame_effects": [], "promo_types": [],
+            "released_at": "2024-09-27", "illustration_id": "art-solemn-dsc",
+            "layout": "normal", "games": ["paper"], "digital": False,
+        }
+        by_name["Solemn Simulacrum"].append(("dsc", "253"))
+        printings[("lea", "161")] = {
+            "set": "lea", "collector_number": "161", "name": "Adaptive Automaton",
+            "finishes": ["nonfoil"], "frame_effects": [], "promo_types": [],
+            "released_at": "1993-08-05", "illustration_id": "art-lea",
+            "layout": "normal", "games": ["paper"], "digital": False,
+        }
+        by_name["Adaptive Automaton"].append(("lea", "161"))
+        printings[("mb2", "201")] = {
+            "set": "mb2", "collector_number": "201", "name": "Adaptive Automaton",
+            "finishes": ["nonfoil"], "frame_effects": [], "promo_types": [],
+            "released_at": "2024-08-02", "illustration_id": "art-mb2",
+            "layout": "normal", "games": ["paper"], "digital": False,
+        }
+        by_name["Adaptive Automaton"].append(("mb2", "201"))
+        printings[("prm", "10")] = {
+            "set": "prm", "collector_number": "10", "name": "Adaptive Automaton",
+            "finishes": ["nonfoil"], "frame_effects": [], "promo_types": [],
+            "released_at": "2020-01-01", "illustration_id": "art-prm",
+            "layout": "normal", "games": ["paper"], "digital": False,
+        }
+        by_name["Adaptive Automaton"].append(("prm", "10"))
+        registry = {
+            "dsc": {"symbol": {"can_be_absent": False}},
+            "m12": {"symbol": {"can_be_absent": False}},
+            "prm": {"symbol": {"can_be_absent": True}},
+        }
+        corners = [(0, 0), (1, 0), (1, 1), (0, 1)]
+        settled_cases = (
+            ("single_finish_modern", _answer(
+                read={"name": "Solemn Simulacrum", "name_exact": True, "sets": ["DSC"], "numbers": ["253"], "foil": False, "language": "en"},
+                proposals=[_proposal(printings[("dsc", "253")], how="name and number")],
+            )),
+            ("confirmed_multi_finish_modern", _answer(
+                read={"name": "Adaptive Automaton", "name_exact": True, "sets": ["M12"], "numbers": ["201"],
+                      "foil": False, "nonfoil": True, "finish_confirmed": True, "language": "en"},
+                proposals=[_proposal(printings[("m12", "201")], how="name and number")],
+            )),
+            ("strong_art_settled_modern", _answer(
+                read={"name": "Adaptive Automaton", "name_exact": False, "sets": ["M12"], "numbers": ["201"],
+                      "foil": False, "nonfoil": True, "finish_confirmed": True, "language": "en"},
+                proposals=[_proposal(printings[("m12", "201")], how="name and number")],
+                visual={"confidence": "strong", "names": ["Adaptive Automaton"], "corners": corners},
+            )),
+        )
+        kept_cases = (
+            ("name_only_unmarked", _answer(
+                read={"name": "Adaptive Automaton", "name_exact": True, "sets": [], "numbers": [], "foil": False, "language": "en"},
+                proposals=[_proposal(printings[("m12", "201")], how="name")],
+            )),
+            ("number_only_no_set", _answer(
+                read={"name": "Adaptive Automaton", "name_exact": True, "sets": [], "numbers": ["201"], "foil": False, "language": "en"},
+                proposals=[_proposal(printings[("m12", "201")], how="name and number")],
+            )),
+            ("early_set_lea", _answer(
+                read={"name": "Adaptive Automaton", "name_exact": True, "sets": ["LEA"], "numbers": ["161"], "foil": False, "language": "en"},
+                proposals=[_proposal(printings[("lea", "161")], how="name and number")],
+            )),
+            ("stamped_reprint_mb2", _answer(
+                read={"name": "Adaptive Automaton", "name_exact": True, "sets": ["MB2"], "numbers": ["201"], "foil": False, "language": "en"},
+                proposals=[_proposal(printings[("mb2", "201")], how="name and number")],
+            )),
+            ("can_be_absent_set", _answer(
+                read={"name": "Adaptive Automaton", "name_exact": True, "sets": ["PRM"], "numbers": ["10"], "foil": False, "language": "en"},
+                proposals=[_proposal(printings[("prm", "10")], how="name and number")],
+            )),
+            ("unconfirmed_multi_finish", _answer(
+                read={"name": "Adaptive Automaton", "name_exact": True, "sets": ["M12"], "numbers": ["201"], "foil": False, "language": "en"},
+                proposals=[_proposal(printings[("m12", "201")], how="name and number")],
+            )),
+            ("collector_conflict", _answer(
+                read={"name": "Solemn Simulacrum", "name_exact": True, "sets": ["DSC"], "numbers": ["253"], "foil": False, "language": "en"},
+                proposals=[_proposal(printings[("dsc", "253")], how="name and number")],
+                collector_conflict=True,
+            )),
+            ("similar_title_without_strong_art", _answer(
+                read={"name": "Solemn Simulacrum", "name_exact": False, "sets": ["DSC"], "numbers": ["253"], "foil": False, "language": "en"},
+                proposals=[_proposal(printings[("dsc", "253")], how="name and number")],
+                visual=None,
+            )),
+        )
+        with (
+            _patch_catalogue(printings, by_name),
+            mock.patch.object(scan_set_model, "catalogue", return_value=registry),
+        ):
+            for label, ans in settled_cases:
+                with (
+                    self.subTest(settled=label),
+                    mock.patch.object(scan_printing_review, "unmarked_choices", return_value=[{"set": "lea"}]) as choices_mock,
+                    mock.patch.object(scan_set_model, "inspect", return_value=({}, {"symbol": "present"})) as inspect_mock,
+                ):
+                    self.assertEqual(collection_scan._unmarked_review(ans, b"photo"), {})
+                    choices_mock.assert_not_called()
+                    inspect_mock.assert_not_called()
+
+            for label, ans in kept_cases:
+                with (
+                    self.subTest(kept=label),
+                    mock.patch.object(scan_printing_review, "unmarked_choices", return_value=[{"set": "lea"}]) as choices_mock,
+                    mock.patch.object(scan_set_model, "inspect", return_value=({}, {"symbol": "absent"})) as inspect_mock,
+                ):
+                    out = collection_scan._unmarked_review(ans, b"photo")
+                    choices_mock.assert_called_once()
+                    inspect_mock.assert_called_once()
+                    self.assertEqual(out["symbol_state"], "unmarked")

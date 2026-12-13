@@ -635,3 +635,50 @@ class FooterEvidenceTests(unittest.TestCase):
             sdraw.polygon(pts, fill=40)
             star_img.save(path)
             self.assertFalse(footer._centered_dot(path, positions, "SPM", "en"))
+
+    def test_first_pass_only_centered_dot_recovers_missing_number_from_optional_reader(self):
+        candidates = [{"set": "spm", "collector_number": "166", "finishes": ["nonfoil", "foil"]}]
+        boxes = [("SPM", 36, 70, 84, 28), ("EN", 152, 70, 56, 28)]
+
+        def fake_lines(result):
+            def _read(_path, *, positions=None, **_kw):
+                if positions is not None:
+                    positions.extend(boxes)
+                return list(result)
+            return _read
+
+        # 1. Missing number in pass 1 with matching expected_code + dot -> recovers number from optional reader.
+        with patch.object(footer, "_write_panel", return_value=True), \
+                patch.object(footer, "_lines", side_effect=fake_lines(["SPM EN"])), \
+                patch.object(footer, "_centered_dot", return_value=True), \
+                patch.object(footer, "_optional_collector_lines", return_value=["R 0166", "SPM • EN"]) as opt:
+            ev = footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True,
+                                 first_pass_only=True, expected_code="spm")
+        opt.assert_called_once()
+        self.assertEqual(ev.get("set"), "spm")
+        self.assertEqual(ev.get("number"), "166")
+        self.assertEqual(ev.get("language"), "en")
+        self.assertTrue(ev.get("nonfoil"))
+        self.assertTrue(ev.get("pixel_dot"))
+        self.assertTrue(ev.get("finish_mark_near_number"))
+
+        # 2. Number already present in pass 1 -> fast path skips optional reader.
+        with patch.object(footer, "_write_panel", return_value=True), \
+                patch.object(footer, "_lines", side_effect=fake_lines(["R 0166", "SPM EN"])), \
+                patch.object(footer, "_centered_dot", return_value=True), \
+                patch.object(footer, "_optional_collector_lines") as opt_fast:
+            ev_fast = footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True,
+                                      first_pass_only=True, expected_code="spm")
+        opt_fast.assert_not_called()
+        self.assertEqual(ev_fast.get("number"), "166")
+        self.assertTrue(ev_fast.get("finish_mark_near_number"))
+
+        # 3. Conflicting set in optional reader must never fill number or finish_mark_near_number.
+        with patch.object(footer, "_write_panel", return_value=True), \
+                patch.object(footer, "_lines", side_effect=fake_lines(["SPM EN"])), \
+                patch.object(footer, "_centered_dot", return_value=True), \
+                patch.object(footer, "_optional_collector_lines", return_value=["R 0166", "DOM • EN"]):
+            ev_bad = footer.evidence(b"photo", candidates, CORNERS, registry={}, include_marks=True,
+                                     first_pass_only=True, expected_code="spm")
+        self.assertNotIn("number", ev_bad)
+        self.assertFalse(ev_bad.get("finish_mark_near_number"))

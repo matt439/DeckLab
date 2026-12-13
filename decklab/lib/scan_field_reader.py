@@ -41,6 +41,13 @@ class PaddleReader:
         labels = self.session.get_modelmeta().custom_metadata_map["character"].splitlines()
         self.alphabet = ["", *labels, " "]
 
+    def warm(self):
+        """Run one dummy 48x320 inference pass so CUDA/cuDNN and ORT kernels compile before the first scan."""
+        import numpy as np
+
+        tensor = np.zeros((1, 3, 48, 320), dtype=np.float32)
+        self.session.run(None, {"x": tensor})
+
     def _infer_probs(self, line):
         import cv2 as cv
         import numpy as np

@@ -322,6 +322,191 @@ class ScanDeferReviewAndSmoothnessTests(unittest.TestCase):
           assert.equal(again.state, 'waiting', 'New brief align blip starts a fresh 200ms window');
         """)
 
+    def test_live_tick_cadence_paces_from_tick_start_and_enforces_16ms_floor(self):
+        self.run_js(r"""
+          // Record every timer delay requested by scheduleTick and expose rVFC hook.
+          const scheduledDelays = [];
+          const pendingTimers = new Map();
+          let rvfcCb = null, frameSeq = 0;
+          const origSetTimeout = globalThis.setTimeout, origClearTimeout = globalThis.clearTimeout;
+          globalThis.setTimeout = window.setTimeout = (fn, ms, ...args) => {
+            if (ms >= 16 && ms <= 90) {
+              scheduledDelays.push(ms);
+              const id = ++elapsedId;
+              pendingTimers.set(id, () => { pendingTimers.delete(id); fn(...args); });
+              return id;
+            }
+            return origSetTimeout(fn, ms, ...args);
+          };
+          globalThis.clearTimeout = window.clearTimeout = id => pendingTimers.delete(id) || origClearTimeout(id);
+
+          const realSample = colLiveSample;
+          let tickWorkMs = 0, sampleCalls = 0;
+          colLiveSample = (sample, ...args) => {
+            if (sample.width === COL_LIVE_WIDTH) {
+              sampleCalls++;
+              now += tickWorkMs;
+            }
+            return realSample(sample, ...args);
+          };
+          const ctx = openScanSheet(draw());
+          const video = ctx.live.element.querySelector('video');
+          video.requestVideoFrameCallback = cb => { rvfcCb = cb; return ++frameSeq; };
+          video.cancelVideoFrameCallback = () => { rvfcCb = null; };
+          await start(ctx);
+          scheduledDelays.length = 0;
+          sampleCalls = 0;
+
+          // 1. A 65ms tick schedules the next timer in 25ms (90ms from start, not 155ms).
+          now = 1000;
+          tickWorkMs = 65;
+          image = mat;
+          rvfcCb(now, {presentedFrames: ++frameSeq});
+          assert.equal(sampleCalls, 1);
+          assert.equal(now, 1065, 'Mock tick advanced clock by 65ms');
+          assert.equal(scheduledDelays.at(-1), 25,
+            'Expected 25ms remaining budget (90ms from tick start), got ' + scheduledDelays.at(-1));
+
+          // 2. rVFC at +80ms from start (15ms after end) must wait; at +90ms from start (25ms after end) runs.
+          now = 1080;
+          rvfcCb(now, {presentedFrames: ++frameSeq});
+          assert.equal(sampleCalls, 1, 'rVFC before 90ms from tick start must not run early');
+          now = 1090;
+          tickWorkMs = 85;
+          rvfcCb(now, {presentedFrames: ++frameSeq});
+          assert.equal(sampleCalls, 2, 'rVFC at 90ms from tick start runs on budget');
+          assert.equal(now, 1175);
+          assert.equal(scheduledDelays.at(-1), 16,
+            'Heavy 85ms tick must clamp timer delay to 16ms breathing room');
+
+          // 3. After an 85ms tick (end=1175), rVFC at +95ms from start (1185, only 10ms after end) must yield.
+          now = 1185;
+          tickWorkMs = 0;
+          rvfcCb(now, {presentedFrames: ++frameSeq});
+          assert.equal(sampleCalls, 2, 'rVFC must yield at least 16ms after tick end');
+          now = 1191;
+          rvfcCb(now, {presentedFrames: ++frameSeq});
+          assert.equal(sampleCalls, 3, 'rVFC runs once both >=90ms from start and >=16ms from end hold');
+
+          colLiveSample = realSample;
+          globalThis.setTimeout = window.setTimeout = origSetTimeout;
+          globalThis.clearTimeout = window.clearTimeout = origClearTimeout;
+          ctx.live.stop(); ctx.sheet.close();
+        """)
+
+    def test_shared_high_res_readback_matches_outline_and_motion_with_one_draw(self):
+        self.run_js(r"""
+          function makeCardVideo(vw, vh, sideways) {
+            const data = new Uint8ClampedArray(vw * vh * 4);
+            const crop = colScanLiveCrop(vw, vh, sideways);
+            for (let y = 0; y < vh; y++) for (let x = 0; x < vw; x++) {
+              // Map (x, y) into normalized card coords inside crop.
+              const u = (x - crop.x) / crop.width, v = (y - crop.y) / crop.height;
+              const cx = sideways ? 1 - v : u, cy = sideways ? u : v;
+              let lum = 190;
+              if (cx >= 0.10 && cx <= 0.90 && cy >= 0.10 && cy <= 0.90) {
+                if (cx < 0.16 || cx > 0.84 || cy < 0.15 || cy > 0.85) lum = 22;
+                else lum = ((Math.floor(cx * 20) + Math.floor(cy * 24)) % 2) ? 60 : 185;
+              }
+              const k = 4 * (y * vw + x);
+              data[k] = data[k + 1] = data[k + 2] = lum; data[k + 3] = 255;
+            }
+            return {videoWidth: vw, videoHeight: vh, data, crop};
+          }
+          function makeHighResCanvas(width, height, counter) {
+            const c = {width, height, toDataURL() { return 'data:,'; }};
+            let buf = new Uint8ClampedArray(width * height * 4);
+            let mat2d = [1, 0, 0, 1, 0, 0];
+            function ensureSize() {
+              if (buf.length !== c.width * c.height * 4) buf = new Uint8ClampedArray(c.width * c.height * 4);
+            }
+            c.getContext = () => ({
+              setTransform(a, b, cc, d, e, f) { mat2d = [a, b, cc, d, e, f]; },
+              resetTransform() { mat2d = [1, 0, 0, 1, 0, 0]; },
+              drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh) {
+                ensureSize();
+                counter.draws++;
+                const [a, b, cc, d, e, f] = mat2d;
+                for (let py = 0; py < Math.ceil(dh); py++) for (let px = 0; px < Math.ceil(dw); px++) {
+                  const tx = dx + px + .5, ty = dy + py + .5;
+                  const cx = Math.floor(a * tx + cc * ty + e), cy = Math.floor(b * tx + d * ty + f);
+                  if (cx < 0 || cx >= c.width || cy < 0 || cy >= c.height) continue;
+                  const vx = Math.max(0, Math.min(src.videoWidth - 1, Math.floor(sx + (px + .5) * sw / dw)));
+                  const vy = Math.max(0, Math.min(src.videoHeight - 1, Math.floor(sy + (py + .5) * sh / dh)));
+                  const si = 4 * (vy * src.videoWidth + vx), di = 4 * (cy * c.width + cx);
+                  buf[di] = src.data[si]; buf[di + 1] = src.data[si + 1];
+                  buf[di + 2] = src.data[si + 2]; buf[di + 3] = 255;
+                }
+              },
+              getImageData(x, y, w, h) {
+                ensureSize();
+                counter.reads++;
+                const out = new Uint8ClampedArray(4 * w * h);
+                for (let row = 0; row < h; row++) {
+                  const off = 4 * ((y + row) * c.width + x);
+                  out.set(buf.subarray(off, off + 4 * w), 4 * row * w);
+                }
+                return {data: out};
+              },
+            });
+            return c;
+          }
+          const origCreate = document.createElement;
+          let activeCounter = {draws: 0, reads: 0};
+          document.createElement = tag => tag === 'canvas' ? makeHighResCanvas(1, 1, activeCounter) : origCreate(tag);
+          try {
+            for (const sideways of [false, true]) {
+              const vw = sideways ? 1280 : 720, vh = sideways ? 720 : 1280;
+              const video = makeCardVideo(vw, vh, sideways);
+
+              activeCounter = {draws: 0, reads: 0};
+              const sampleOld = makeHighResCanvas(40, 56, activeCounter);
+              const outlineOld = makeHighResCanvas(100, 140, activeCounter);
+              const frameOld = colLiveSample(sampleOld, video, video.crop);
+              const quadOld = colOutlineFrame(outlineOld, video, video.crop);
+              assert.equal(activeCounter.draws, 2);
+              assert.equal(activeCounter.reads, 2);
+
+              activeCounter = {draws: 0, reads: 0};
+              const sampleNew = makeHighResCanvas(40, 56, activeCounter);
+              const outlineNew = makeHighResCanvas(100, 140, activeCounter);
+              const shared = colOutlineFrameAndSample(outlineNew, sampleNew, video, video.crop);
+              assert(shared, 'High-res stream must take the shared readback path');
+              assert.equal(activeCounter.draws, 1, 'Shared readback must draw video once');
+              assert.equal(activeCounter.reads, 1, 'Shared readback must call getImageData once');
+              same(shared.quad, quadOld, 'Outline quad must match colOutlineFrame exactly');
+              const tileDiff = colLiveDifference(colLiveTiles(frameOld), colLiveTiles(shared.frame));
+              assert(tileDiff.mean <= 3.5, `Expected low tile diff for sideways=${sideways}, got ${tileDiff.mean}`);
+            }
+          } finally {
+            document.createElement = origCreate;
+          }
+        """)
+
+    def test_observe_light_dim_streak_resets_between_cards(self):
+        self.run_js(r"""
+          const torchTrack = trackFixture();
+          torchTrack.track.getCapabilities = () => ({torch: true});
+          torchTrack.track.getSettings = () => ({torch: false});
+          torchTrack.track.applyConstraints = async () => {};
+          navigator.mediaDevices.getUserMedia = async () => torchTrack.stream;
+          const ctx = openScanSheet(draw());
+          apiWrite = async () => ELVES;
+          await start(ctx);
+          const torch = ctx.live.element.querySelector('.col-scan-torch');
+          const dimCard = Uint8Array.from(card, v => Math.round(v * .45));
+          const realQuality = colLiveTextQuality;
+          colLiveTextQuality = () => ({hash: 1, title: 18, footer: 18, score: 54, issue: '', glareRegions: []});
+          // Two dark-art cards that each settle cleanly and capture must not accumulate dimStreak to 8.
+          await frames(dimCard, 4);
+          await frames(mat, 4);
+          await frames(dimCard, 4);
+          assert.equal(torch.getAttribute('data-nudge'), null,
+            'Separate dark-art cards must reset dimStreak on capture/non-steady and not false-nudge torch');
+          colLiveTextQuality = realQuality;
+          ctx.live.stop(); ctx.sheet.close();
+        """)
+
 
 if __name__ == "__main__":
     unittest.main()

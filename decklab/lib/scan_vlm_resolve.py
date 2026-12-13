@@ -84,9 +84,9 @@ def needs_escalation(answer, *, footer=None):
     if not (key[0] and key[1]):
         return True
     edition_names = {p.get("canonical_name") or p.get("name") for p in edition_props if p.get("canonical_name") or p.get("name")}
-    visual = answer.get("visual") or {}
+    visual = answer.get("visual") or answer.get("collector_visual") or {}
     strong_art_settled = (
-        all(p.get("how") == "art and number" for p in edition_props)
+        all(p.get("how") in ("art and number", "name and number") for p in edition_props)
         and len(edition_names) == 1
         and visual.get("confidence") == "strong"
         and visual.get("names") == [next(iter(edition_names))]

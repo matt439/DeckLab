@@ -55,6 +55,102 @@ function colLiveTiles(frame, size = 8, left = 0, top = 0) {
   return tiles;
 }
 
+/** Defocus and exposure can erase edges while preserving the broad arrangement
+ * of light and dark. Require a change in both appearance and spatial pattern. */
+function colLiveOtherScene(a, b, partial = false) {
+  const difference = colLiveDifference(a, b);
+  const similarLevels = difference.mean < 15 || difference.fraction < .3;
+  if (!partial && similarLevels) return false;
+  const average = tiles => tiles.reduce((sum, value) => sum + value, 0) / tiles.length;
+  const meanA = average(a), meanB = average(b);
+  let aa = 0, bb = 0, ab = 0, distance = 0;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i] - meanA, y = b[i] - meanB;
+    aa += x*x; bb += y*y; ab += x*y;
+    distance += Math.abs(a[i] - b[i]);
+  }
+  // A small overlap must contain a pattern and have comparable brightness.
+  // Two untextured areas alone give little evidence of the same moving card.
+  if (partial && (distance > 45 * a.length || Math.min(aa, bb) < 64 * a.length)) return true;
+  return !similarLevels && (ab < .65 * Math.sqrt(aa * bb) || Math.min(aa, bb) < a.length * 9);
+}
+
+/** A clipped card can lose its outline before it leaves the guide. Compare
+ * overlapping portions after a shift of up to eight horizontal or sixteen
+ * vertical motion pixels, retaining at least twenty of the 35 tiles. */
+function colLiveCardLeft(current, captured) {
+  if (!colLiveOtherScene(current, captured)) return false;
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -1; dx <= 1; dx++) {
+    if (dx === 0 && dy === 0) continue;
+    const a = [], b = [];
+    for (let y = Math.max(0, -dy); y < Math.min(7, 7 - dy); y++) {
+      for (let x = Math.max(0, -dx); x < Math.min(5, 5 - dx); x++) {
+        a.push(current[y * 5 + x]);
+        b.push(captured[(y + dy) * 5 + x + dx]);
+      }
+    }
+    if (!colLiveOtherScene(a, b, true)) return false;
+  }
+  return true;
+}
+
+// The smaller 4×4 tiles sample the card's interior when the surrounding mat
+// dominates what remains of the whole-guide pattern after a turn or slide.
+const COL_PATCH_LEFT = 8, COL_PATCH_TOP = 12;
+function colLiveCardPatch(frame) {
+  return colLiveTiles(frame, 4, COL_PATCH_LEFT, COL_PATCH_TOP);
+}
+
+/** Precompute which interior tiles remain visible after each shift or rotation. */
+function colLivePatchPoses() {
+  const poses = [];
+  function addPose(dx, dy, angle) {
+    const cos = Math.cos(angle), sin = Math.sin(angle), pairs = [];
+    for (let i = 0; i < 35; i++) {
+      const x = COL_PATCH_LEFT + 2 + 4*(i % 5) - COL_LIVE_WIDTH/2;
+      const y = COL_PATCH_TOP + 2 + 4*Math.floor(i/5) - COL_LIVE_HEIGHT/2;
+      const left = Math.round(COL_LIVE_WIDTH/2 - 2 + dx + x*cos - y*sin);
+      const top = Math.round(COL_LIVE_HEIGHT/2 - 2 + dy + x*sin + y*cos);
+      if (left >= 0 && left <= COL_LIVE_WIDTH-4 && top >= 0 && top <= COL_LIVE_HEIGHT-4)
+        pairs.push([i, top * (COL_LIVE_WIDTH + 1) + left]);
+    }
+    if (pairs.length >= 18) poses.push(pairs);
+  }
+  for (let degrees = 15; degrees < 360; degrees += 15) addPose(0, 0, degrees * Math.PI/180);
+  for (let dx = -20; dx <= 20; dx += 4) for (let dy = -24; dy <= 24; dy += 4)
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) addPose(dx, dy, 0);
+  return poses;
+}
+
+let colLivePoses;
+function colLivePatchVisible(frame, captured) {
+  colLivePoses ??= colLivePatchPoses();
+  // One summed-area table gives the sum of any 4×4 box in four reads.
+  const stride = COL_LIVE_WIDTH + 1, down = 4 * stride;
+  const table = new Uint32Array(stride * (COL_LIVE_HEIGHT + 1));
+  for (let y = 0; y < COL_LIVE_HEIGHT; y++) {
+    let row = 0;
+    for (let x = 0; x < COL_LIVE_WIDTH; x++) {
+      row += frame[y * COL_LIVE_WIDTH + x];
+      const i = y * stride + x + 1;
+      table[i + stride] = table[i] + row;
+    }
+  }
+  for (const pose of colLivePoses) {
+    let sumA = 0, sumB = 0, aa = 0, bb = 0, error = 0;
+    for (const [j, i] of pose) {
+      const a = captured[j], b = Math.round((table[i+down+4] - table[i+down] - table[i+4] + table[i]) / 16);
+      sumA += a; sumB += b;
+      aa += a*a; bb += b*b;
+      error += (a-b)*(a-b);
+    }
+    // Require contrast in both patches and error small relative to their pattern.
+    const n = pose.length, variation = Math.min(aa - sumA*sumA/n, bb - sumB*sumB/n);
+    if (variation >= 12*12*n && error <= 18*18*n && error <= .25*variation) return true;
+  }
+  return false;
+}
+
 /** Near-vertical lines in a signed horizontal edge map. Swap x/y for horizontal lines.
  * Vote at the line's midpoint so a slightly tilted edge spans adjacent bins. */
 function colOutlineSides(edges, width, height, transpose) {
@@ -542,7 +638,7 @@ function colLiveTileCorrelation(a, b) {
   return Math.min(aa, bb) >= a.length * 100 ? ab / Math.sqrt(aa * bb) : 0;
 }
 
-function colLiveSample(sample, video, crop) {
+function colLiveSample(sample, video, crop, rawOut = null) {
   const sw = crop.sideways ? crop.height : crop.width;
   const sh = crop.sideways ? crop.width : crop.height;
   const luma = new Uint8Array(sample.width * sample.height);
@@ -556,6 +652,7 @@ function colLiveSample(sample, video, crop) {
     ctx.imageSmoothingQuality = "high";
     colLiveDrawCard(ctx, video, crop, dw, dh);
     const rgba = ctx.getImageData(0, 0, dw, dh).data, area = scale * scale;
+    if (rawOut) { rawOut.rgba = rgba; rawOut.dw = dw; rawOut.dh = dh; }
     for (let y = 0; y < sample.height; y++) {
       for (let x = 0; x < sample.width; x++) {
         let sum = 0;
@@ -578,26 +675,100 @@ function colLiveSample(sample, video, crop) {
   return luma;
 }
 
-/** Convert an upright, bordered search region back into normalized video coordinates. */
-function colOutlineFrame(canvas, video, crop, observe) {
+/** Search margin around the upright guide so a rim slightly outside can still be tracked. */
+function colOutlineRegion(video, crop) {
   // Portrait and widescreen sensors have space above and below the upright
   // guide even when its sides nearly fill the sensor. Search each dimension
   // independently so a title just beyond the guide can still be measured.
   const width = Math.min(video.videoWidth, Math.round(crop.width * 1.26));
   const height = Math.min(video.videoHeight, Math.round(crop.height * 1.26));
-  const region = {width, height, x: (video.videoWidth - width) / 2, y: (video.videoHeight - height) / 2,
+  return {width, height, x: (video.videoWidth - width) / 2, y: (video.videoHeight - height) / 2,
     sideways: crop.sideways};
+}
+
+/** Convert upright outline coordinates back into normalized video coordinates. */
+function colOutlineToVideo(quad, region, canvasWidth, canvasHeight, video) {
+  return quad?.map(([x, y]) => {
+    const u = x / canvasWidth, v = y / canvasHeight;
+    return [(region.x + region.width * (region.sideways ? v : u)) / video.videoWidth,
+      (region.y + region.height * (region.sideways ? 1 - u : v)) / video.videoHeight];
+  });
+}
+
+/** Area-average the upright motion guide crop from an already-readback outline RGBA buffer. */
+function colLiveSubsampleRgba(rgba, dw, dh, region, crop, width, height) {
+  let dx0, dxSpan, dy0, dySpan;
+  if (region.sideways) {
+    dx0 = ((region.y + region.height - crop.y - crop.height) / region.height) * dw;
+    dxSpan = (crop.height / region.height) * dw;
+    dy0 = ((crop.x - region.x) / region.width) * dh;
+    dySpan = (crop.width / region.width) * dh;
+  } else {
+    dx0 = ((crop.x - region.x) / region.width) * dw;
+    dxSpan = (crop.width / region.width) * dw;
+    dy0 = ((crop.y - region.y) / region.height) * dh;
+    dySpan = (crop.height / region.height) * dh;
+  }
+  const luma = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const y0 = dy0 + (y / height) * dySpan, y1 = dy0 + ((y + 1) / height) * dySpan;
+    const iy0 = Math.max(0, Math.floor(y0)), iy1 = Math.min(dh - 1, Math.ceil(y1) - 1);
+    for (let x = 0; x < width; x++) {
+      const x0 = dx0 + (x / width) * dxSpan, x1 = dx0 + ((x + 1) / width) * dxSpan;
+      const ix0 = Math.max(0, Math.floor(x0)), ix1 = Math.min(dw - 1, Math.ceil(x1) - 1);
+      let sum = 0, weight = 0;
+      for (let sy = iy0; sy <= iy1; sy++) {
+        const wy = Math.min(y1, sy + 1) - Math.max(y0, sy);
+        if (wy <= 0) continue;
+        for (let sx = ix0; sx <= ix1; sx++) {
+          const wx = Math.min(x1, sx + 1) - Math.max(x0, sx);
+          if (wx <= 0) continue;
+          const w = wx * wy, k = (sy * dw + sx) * 4;
+          sum += w * (77 * rgba[k] + 150 * rgba[k + 1] + 29 * rgba[k + 2]);
+          weight += w;
+        }
+      }
+      luma[y * width + x] = weight > 0 ? sum / (256 * weight) : 0;
+    }
+  }
+  return luma;
+}
+
+/** Share one high-resolution GPU readback between the 100-wide outline search and 40x56 motion sample. */
+function colOutlineFrameAndSample(canvas, sample, video, crop, observe) {
+  const region = colOutlineRegion(video, crop);
+  const sampleHeight = Math.round(100 * (region.sideways ? region.width / region.height : region.height / region.width));
+  const rsw = region.sideways ? region.height : region.width;
+  const rsh = region.sideways ? region.width : region.height;
+  if (typeof canvas.toDataURL !== "function" || typeof document?.createElement !== "function" ||
+      Math.max(rsw / 100, rsh / sampleHeight) <= 3 ||
+      crop.x < region.x || crop.y < region.y ||
+      crop.x + crop.width > region.x + region.width || crop.y + crop.height > region.y + region.height) {
+    return null;
+  }
+  const probe = canvas.getContext?.("2d", {willReadFrequently: true});
+  if (!probe || typeof probe.drawImage !== "function" || probe.drawImage.length < 3) return null;
   if (canvas.width !== 100) canvas.width = 100;
-  const sampleHeight = Math.round(100 * (crop.sideways ? width / height : height / width));
+  if (canvas.height !== sampleHeight) canvas.height = sampleHeight;
+  const raw = {};
+  const outlineLuma = colLiveSample(canvas, video, region, raw);
+  if (!raw.rgba) return null;
+  const frame = colLiveSubsampleRgba(raw.rgba, raw.dw, raw.dh, region, crop, sample.width, sample.height);
+  const quad = colOutlineCorners(outlineLuma, 100, sampleHeight);
+  observe?.(outlineLuma, 100, sampleHeight, quad, region);
+  return {frame, quad: colOutlineToVideo(quad, region, 100, sampleHeight, video)};
+}
+
+/** Convert an upright, bordered search region back into normalized video coordinates. */
+function colOutlineFrame(canvas, video, crop, observe) {
+  const region = colOutlineRegion(video, crop);
+  if (canvas.width !== 100) canvas.width = 100;
+  const sampleHeight = Math.round(100 * (region.sideways ? region.width / region.height : region.height / region.width));
   if (canvas.height !== sampleHeight) canvas.height = sampleHeight;
   const luma = colLiveSample(canvas, video, region);
   const quad = colOutlineCorners(luma, canvas.width, canvas.height);
   observe?.(luma, canvas.width, canvas.height, quad, region);
-  return quad?.map(([x, y]) => {
-    const u = x / canvas.width, v = y / canvas.height;
-    return [(region.x + width * (crop.sideways ? v : u)) / video.videoWidth,
-      (region.y + height * (crop.sideways ? 1 - u : v)) / video.videoHeight];
-  });
+  return colOutlineToVideo(quad, region, canvas.width, canvas.height, video);
 }
 
 /** Require successive fresh observations. Short losses under glare keep one presentation. */

@@ -637,11 +637,10 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                                 dot_ok = _centered_dot(path, positions, target, lang, fuzzy_code=True, box=box)
                         if not dot_ok:
                             continue
-                        if code == target and first.get("language") == lang:
+                        if code == target and first.get("language") == lang and (adjacent or "number" in first):
                             first.pop("foil", None)
                             first.update(nonfoil=True, pixel_dot=True)
-                            if adjacent or "number" in first:
-                                first["finish_mark_near_number"] = True
+                            first["finish_mark_near_number"] = True
                             observed_dot = True
                             break
                         opt_lines = get_opt_lines()

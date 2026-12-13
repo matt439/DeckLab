@@ -59,6 +59,7 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           assert.equal(snap.textContent, '✓ Captured');
           await frames(card, 4);
           assert(!snap.hidden, 'Capture shows the snap badge');
+          assert.equal(snap.textContent, '✓ Captured #1');
           assert.equal(flash.getAttribute('data-cue'), 'capture');
           // Resolve immediately (well before the 550ms hide timer) with an uncertain card.
           respond(GHALTA); await flush();
@@ -101,7 +102,8 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           assert.equal(flash.getAttribute('data-cue'), 'ready');
           await frames(card, 10);
           assert.equal(ctx.pending[0].quantity, 2);
-          assert.equal(flash.getAttribute('data-cue'), 'duplicate');
+          assert.notEqual(flash.getAttribute('data-cue'), 'duplicate', 'No 2nd full-viewfinder flash on counted duplicate');
+          assert.notEqual(flash.getAttribute('data-cue'), 'added', 'No 2nd full-viewfinder flash on counted card');
           assert.equal(latestRow.getAttribute('data-cue'), 'duplicate');
           assert.equal(captured.getAttribute('data-cue'), 'duplicate');
           assert(!badge.hidden && badge.textContent === '×2');
@@ -467,13 +469,13 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           await start(ctx);
           const guide = ctx.live.element.querySelector('.col-scan-live-guide');
           await frames(card, 4);
-          assert.equal(guide.dataset.state, 'captured');
+          assert.equal(guide.dataset.state, 'clear');
           // Keep card latched (do not open modal review by using a name-only failure or paused review).
           respond({ok: true, space: 'home', unread: true, message: 'No text', proposals: []});
           await flush();
           if (ctx.cameraReview) { foot(ctx, 'camera').click(); await flush(); }
           // Trigger failed pulse while card is latched and verify subsequent 90ms ticks do not clobber it.
-          colScanSetData(guide, 'state', 'captured');
+          colScanSetData(guide, 'state', 'clear');
           ctx.live.cues.pulse('failed');
           assert.equal(guide.dataset.state, 'failed');
           await frames(card, 2);
@@ -629,6 +631,108 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           await frames(card, 3);
           assert.equal(torch.getAttribute('data-nudge'), null, 'Bright steady card clears low-light nudge');
           colLiveTextQuality = realQuality;
+          ctx.live.stop(); ctx.sheet.close();
+        """)
+
+    def test_silent_mode_capture_badge_action_pill_wait_clear_and_early_dismiss(self):
+        self.run_js(r"""
+          const ctx = openScanSheet(draw());
+          apiWrite = async () => ELVES;
+          await start(ctx);
+          const snap = ctx.live.element.querySelector('.col-scan-live-snap');
+          const status = ctx.live.element.querySelector('.col-scan-live-status');
+          const guide = ctx.live.element.querySelector('.col-scan-live-guide');
+          const emptyGuide = ctx.live.element.querySelector('.col-scan-empty-guide');
+
+          // Card #1 capture: top badge shows numbered confirmation; bottom pill is action-only neutral clear.
+          await frames(card, 4);
+          assert(!snap.hidden && snap.textContent === '✓ Captured #1');
+          assert.equal(guide.dataset.state, 'clear');
+          assert.equal(status.dataset.state, 'clear');
+          assert(status.textContent.includes('Move card out for next.'));
+          assert(!status.textContent.includes('Captured.'), 'Bottom pill must not repeat Captured.');
+
+          // Still latched at 630ms: top badge clears, neutral clear state remains.
+          await frames(card, 7);
+          assert(snap.hidden, 'Snap badge clears after ~550ms');
+          assert.equal(guide.dataset.state, 'clear');
+          assert.equal(status.dataset.state, 'clear');
+
+          // Latched >= 1,800ms: flips brackets and status pill to amber wait-clear; >= 2,000ms offers Guide is empty.
+          await frames(card, 14);
+          assert.equal(guide.dataset.state, 'wait-clear');
+          assert.equal(status.dataset.state, 'wait-clear');
+          assert(status.textContent.includes('Clear the corners to scan next.'));
+          await frames(card, 3);
+          assert(!emptyGuide.hidden, 'Guide is empty recovery still appears at >=2000ms during wait-clear');
+
+          // Remove card and capture #2: moving card out early dismisses ✓ Captured #2 before 550ms.
+          await frames(mat, 4);
+          await frames(card, 4);
+          assert(!snap.hidden && snap.textContent === '✓ Captured #2');
+          // One shifted/leaving frame at +90ms (<550ms) clears the top snap badge early.
+          const moved = Uint8Array.from(mat, (_, i) => ((Math.floor((i % 40) / 5) + Math.floor(Math.floor(i / 40) / 7)) % 2 ? 120 : 60));
+          await frames(moved, 1);
+          assert(snap.hidden, 'Moving card out clears top snap badge early before 550ms');
+          ctx.live.stop(); ctx.sheet.close();
+        """)
+
+    def test_silent_mode_single_green_flash_hud_count_chip_and_consistent_tray_reading(self):
+        self.run_js(r"""
+          const ctx = openScanSheet(draw());
+          const resolvers = [];
+          apiWrite = () => new Promise(resolve => { resolvers.push(resolve); });
+          await start(ctx);
+          const flash = ctx.live.element.querySelector('.col-scan-cue-flash');
+          const hudCount = ctx.live.element.querySelector('.col-scan-hud-count');
+          const latestRow = ctx.feedback.latestRow;
+          const latestReading = ctx.feedback.latestReading;
+          const latestToggle = ctx.feedback.latestToggle;
+          assert(hudCount && hudCount.hidden, 'HUD count chip starts hidden at zero');
+          assert(latestReading && latestReading.hidden);
+
+          // Card #1 captured: 1 green capture flash, HUD chip shows #1, inline tray shows Reading #1….
+          await frames(card, 4);
+          assert.equal(flash.getAttribute('data-cue'), 'capture');
+          assert(!hudCount.hidden && hudCount.textContent === '#1');
+          assert(!latestRow.hidden && !latestReading.hidden);
+          assert.equal(latestReading.textContent, 'Reading #1…');
+          assert(latestToggle.hidden, 'Card #1 uses consistent inline Reading #1… without redundant Captured #1 toggle');
+
+          // Clear shutter flash, then settle Card #1 as added: NO 2nd green flash; HUD chip shows 1 counted.
+          flushTimers();
+          assert.equal(flash.getAttribute('data-cue'), null);
+          resolvers.shift()(ELVES); await flush();
+          assert.equal(flash.getAttribute('data-cue'), null, 'Settling added card must not fire a 2nd full-viewfinder flash');
+          assert(latestReading.hidden, 'Reading indicator clears once settled');
+          assert(!latestToggle.hidden && latestToggle.textContent.includes('Llanowar Elves'));
+          assert(!hudCount.hidden && hudCount.textContent === '1 counted');
+
+          // Card #2 captured while OCR is still pending: inline tray immediately shows Reading #2… while #1 stays clickable.
+          await frames(mat, 4);
+          await frames(card, 4);
+          assert.equal(flash.getAttribute('data-cue'), 'capture');
+          assert(!latestReading.hidden && latestReading.textContent === 'Reading #2…',
+            'Card #2 must show inline Reading #2… immediately instead of freezing on #1');
+          assert.equal(latestToggle.dataset.source, 'Live card 1', 'Card #1 remains accessible while #2 reads');
+          flushTimers();
+          resolvers.shift()(ELVES); await flush();
+          assert.equal(flash.getAttribute('data-cue'), null, 'Duplicate added card must not fire a 2nd full-viewfinder flash');
+          assert(latestReading.hidden);
+          assert.equal(hudCount.textContent, '2 counted');
+          assert.equal(latestToggle.dataset.source, 'Live card 2');
+
+          // Review and failed results still fire amber/red viewfinder flashes.
+          await frames(mat, 4);
+          await frames(card, 4);
+          flushTimers();
+          resolvers.shift()(GHALTA); await flush();
+          assert.equal(flash.getAttribute('data-cue'), 'review', 'Uncertain card still fires amber viewfinder flash');
+          foot(ctx, 'discard-scan').click(); await flush();
+          await frames(mat, 8);
+          apiWrite = async () => { throw new ApiError(500, 'Read failed'); };
+          await frames(card, 4);
+          assert.equal(flash.getAttribute('data-cue'), 'failed', 'Failed card still fires red viewfinder flash');
           ctx.live.stop(); ctx.sheet.close();
         """)
 

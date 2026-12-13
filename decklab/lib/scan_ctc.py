@@ -59,6 +59,14 @@ def _set_sizes():
     return {}
 
 
+def warm():
+    """Pre-load the cached MTGJSON set-size table without network requests; never raises."""
+    try:
+        return bool(_set_sizes())
+    except Exception:  # noqa: BLE001 - best-effort warmup never breaks scans
+        return False
+
+
 def batch_ctc_logprob(log_probs, targets_list):
     """Vectorized exact CTC forward log-probability for a batch of label sequences."""
     import numpy as np

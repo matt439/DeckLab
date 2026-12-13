@@ -1045,6 +1045,7 @@ function updateScanCount(ctx) {
   colScanDrawCopies(ctx);
   colScanUpdateKeepNames(ctx);
   const cards = ctx.pending.reduce((n, c) => n + c.quantity, 0);
+  ctx.live?.setCount?.(cards, ctx.unsure.length + (ctx.live.waiting?.(ctx.lastLiveSettled) || 0));
   if (ctx.trayButton) colScanUpdateTray(ctx, cards);
   const capturing = ctx.live?.active || ctx.grid?.active;
   if (ctx.downloadBatch) {
