@@ -1,11 +1,22 @@
 /* A scanner needs room for the camera and the physical-copy review together. Its
  * headings and actions stay in view while the batch or a long list scrolls. */
-dialog.sheet.card-scan-sheet {
+dialog.sheet.card-scan-sheet:not(.sheet-confirm) {
   width: min(100rem, calc(100% - 2 * var(--s-3)));
   height: calc(100vh - 2 * var(--s-3)); height: calc(100dvh - 2 * var(--s-3));
   max-height: none; margin: auto;
 }
-.card-scan-sheet > .sheet-inner { height: 100%; max-height: none; }
+.card-scan-sheet:not(.sheet-confirm) > .sheet-inner { height: 100%; max-height: none; }
+.card-scan-sheet .sheet-head:has(.col-scan-task) {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--s-2);
+}
+.card-scan-sheet .sheet-head .col-scan-task {
+  display: block; grid-column: 1; grid-row: 1;
+  font-size: var(--fs-eyebrow); font-weight: var(--fw-semibold); color: var(--ink-2);
+  letter-spacing: .04em; text-transform: uppercase; line-height: var(--lh-tight);
+}
+.card-scan-sheet.sheet-confirm .sheet-head .col-scan-task { display: none; }
+.card-scan-sheet .sheet-head:has(.col-scan-task) h2 { grid-column: 1; grid-row: 2; }
+.card-scan-sheet .sheet-head:has(.col-scan-task) .sheet-close { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 .card-scan-sheet .sheet-body { min-height: 0; }
 .card-scan-sheet .sheet-head, .card-scan-sheet .sheet-foot { flex: none; }
 @media (min-width: 600px) {
@@ -44,8 +55,8 @@ dialog.sheet.card-scan-sheet {
 .col-audit-tips p { margin-block: var(--s-1); }
 .col-scan-counts > .col-audit-empty:not(:has([role="status"]:not([hidden]))) { display: none; }
 @media (max-width: 599px), (max-height: 500px) {
-  dialog.sheet.card-scan-sheet { width: 100%; height: 100vh; height: 100dvh; border-radius: 0; }
-  dialog.sheet.card-scan-sheet > .sheet-inner::before { display: none; }
+  dialog.sheet.card-scan-sheet:not(.sheet-confirm) { width: 100%; height: 100vh; height: 100dvh; border-radius: 0; }
+  dialog.sheet.card-scan-sheet:not(.sheet-confirm) > .sheet-inner::before { display: none; }
   .card-scan-sheet .sheet-head { padding-top: max(var(--s-2), env(safe-area-inset-top)); }
   .card-scan-sheet .sheet-inner { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
   .card-scan-sheet .sheet-foot { flex-direction: row; padding-block-start: var(--s-2); }
@@ -55,7 +66,7 @@ dialog.sheet.card-scan-sheet {
   width: min(100%, calc(60dvh * var(--col-live-ratio, 1.33)));
 }
 .col-scan-camera-view, .col-scan-camera-preview, .col-scan-camera-preferences { display: contents; }
-.col-scan-camera-settings, .col-scan-task { display: none; }
+.col-scan-camera-settings { display: none; }
 .col-scan-review-brief, .col-scan-outcome-brief { display: none; }
 .col-scan-on-feed { display: flex; flex-wrap: wrap; gap: var(--s-1); align-items: center; }
 .col-scan-camera-view .col-scan-tally { color: var(--ink); font-weight: var(--fw-semibold); }
@@ -276,9 +287,9 @@ dialog.sheet.card-scan-sheet {
   align-items: end; gap: var(--s-1); white-space: normal; overflow-wrap: anywhere; align-content: end;
   padding: var(--s-2); scroll-snap-align: start; font-size: var(--fs-sm); line-height: var(--lh-tight);
 }
-.col-scan-printing-tile img { width: 3.75rem; height: 5.25rem; object-fit: contain; border-radius: var(--r-sm); }
+.col-scan-printing-tile img { grid-row: 1; width: 3.75rem; height: 5.25rem; object-fit: contain; border-radius: var(--r-sm); }
 .col-scan-printing-tile strong { grid-row: 2; }
-.col-scan-printing-tile small { color: inherit; }
+.col-scan-printing-tile small { grid-row: 3; color: inherit; }
 .col-scan-strip-finish .actions { margin: 0; }
 .col-scan-card-review .col-scan-pick {
   width: 100%; justify-content: start; border-color: var(--btn-border); color: var(--ink);

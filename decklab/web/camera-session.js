@@ -52,9 +52,14 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     if (!permitted(ctx)) return "Unavailable scan target";
     return ctx.audit?.sessionLabel || [ctx.audit?.deckTitle, ctx.audit?.title].filter(Boolean).join(" · ") || "Add new cards";
   }
-  function discardBatch(ctx) {
+  function discardBatch(ctx, opts = {}) {
     if (document.hidden || !attached(ctx, true) || picker || waiting) return;
-    const scope = {title: `Discard ${batchLabel(ctx)}?`, label: hasOtherWork() ? "Discard this batch" : "Discard batch"};
+    const scope = {
+      title: opts.title || `Discard ${batchLabel(ctx)}?`,
+      ...(opts.body ? {body: opts.body} : {}),
+      ...(opts.retainLabel ? {retainLabel: opts.retainLabel} : {}),
+      discardLabel: opts.discardLabel || (hasOtherWork() ? "Discard this batch" : "Discard batch"),
+    };
     if (ctx.sheet.beforeDismiss?.(scope) !== false) ctx.sheet.close();
   }
   function removePicker() {
@@ -159,6 +164,8 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
       ctx.targetButton = el("button", {type:"button", class:"scan-target-button", "data-scan-target":"",
         text:label, "aria-label":"Change audit target, " + label,
         onclick: () => { if (attachedAction(ctx) && !picker) chooseAudit(); }});
+    } else if (!ctx.neutral) {
+      ctx.targetBadge = el("span", {class:"scan-target-badge", text:"Add to collection"});
     }
     ctx.modeFallback = el("div", {class:"scan-mode-fallback"});
     ctx.sheet.body.insertBefore(ctx.modeFallback, ctx.sheet.body.firstChild);
@@ -172,6 +179,10 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
     if (ctx.targetButton) {
       const targetHost = live && ctx.live.targetSlot ? ctx.live.targetSlot : ctx.modeFallback;
       if (ctx.targetButton.parentNode !== targetHost) targetHost.append(ctx.targetButton);
+    } else if (ctx.targetBadge) {
+      if (live && ctx.live.targetSlot) {
+        if (ctx.targetBadge.parentNode !== ctx.live.targetSlot) ctx.live.targetSlot.append(ctx.targetBadge);
+      } else ctx.targetBadge.remove();
     }
     ctx.modeFallback.hidden = Boolean(live || ctx.grid?.active || ctx.neutral);
   }
@@ -248,7 +259,7 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
       box = {sheet, boxReview:true, sessionKey:key, audit:{sessionLabel:label}, current:() => ownBoxDeck(deck.id),
         busy:false, saved:false, boxSaved() { box.saved = true; retireUsed(); }};
       guardScanBatch(sheet, () => active === box && permitted(box), () => box.saved ? "" : "Closing clears this box count.",
-        () => box.busy);
+        () => box.busy, () => "Return to review");
       batches.set(key, box);
     }
     capture.backFromAuditReport();
@@ -290,11 +301,12 @@ function openScanCamera({space, current, initialMode = "add", cv = null, initial
   function problem(message) {
     waiting = null;
     const panel = showPanel();
-    clear(panel).append(el("p", {role:"alert", text:message}));
-    if (canScanNewCopies(space)) panel.append(el("button", {class:"btn", type:"button", text:"Try Add again", onclick:selectAdd}));
-    if (canAuditCollection(space)) panel.append(el("button", {class:"btn", type:"button", text:"Choose an audit", onclick:chooseAudit}));
-    panel.append(el("button", {class:"btn", type:"button", text:"Close", onclick:() => active.neutral ? shell.native.close() : cancel()}));
-    panel.querySelector("button").focus({preventScroll:true});
+    const buttons = el("div", {class:"actions"},
+      canScanNewCopies(space) ? el("button", {class:"btn", type:"button", text:"Try Add again", onclick:selectAdd}) : null,
+      canAuditCollection(space) ? el("button", {class:"btn", type:"button", text:"Choose an audit", onclick:chooseAudit}) : null,
+      el("button", {class:"btn", type:"button", text:"Close", onclick:() => active.neutral ? shell.native.close() : cancel()}));
+    clear(panel).append(el("p", {role:"alert", text:message}), buttons);
+    buttons.querySelector("button").focus({preventScroll:true});
   }
   function chooseAudit() {
     if (!attachedAction(active) || !canAuditCollection(space)) return;

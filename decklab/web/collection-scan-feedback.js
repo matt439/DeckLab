@@ -28,6 +28,33 @@ function colScanFirstPassSummary(ctx) {
       "finish choice pending", "finish choices pending")].filter(Boolean).join(" · ");
 }
 
+/** Expected scannable and hand-counted totals for an active audit target, or null when not supplied. */
+function colScanExpectedCounts(ctx) {
+  const rows = ctx.audit && !ctx.audit.unlisted && Array.isArray(ctx.audit.rows) ? ctx.audit.rows : null;
+  if (!rows) return null;
+  let cards = 0, manual = 0;
+  for (const row of rows) {
+    const qty = Number(row.quantity) || 0;
+    if (row.manual) manual += qty;
+    else cards += qty;
+  }
+  return {cards, manual};
+}
+
+function colScanTraySummary(ctx, cards, required, queued, optional) {
+  const expected = colScanExpectedCounts(ctx);
+  const total = cards + required + queued;
+  const button = ctx.audit && expected && expected.cards > 0 ? `Review ${cards}/${expected.cards}` : `Review ${total}`;
+  const counted = !ctx.audit ? `${cards} pending`
+    : !expected ? `${cards} counted`
+    : expected.cards > 0 ? `${cards} of ${expected.cards} expected` + (cards > expected.cards ? ` (${cards - expected.cards} over)` : "")
+    : `${cards} counted · 0 expected`;
+  const detail = [counted, expected?.manual ? `${expected.manual} by hand` : "",
+    `${required} to check`, optional && plural(optional, "optional printing"),
+    queued && `${queued} awaiting recognition`].filter(Boolean).join(" · ");
+  return {button, detail, aria: `Review ${plural(total, "scanned card")}. ${detail}`};
+}
+
 /** Counting a deck copy by name and identifying its physical printing are separate outcomes. */
 function colScanReadFeedback(ctx, answer, result, source) {
   const label = (...parts) => [source, ...parts].filter(Boolean).join(" · ");

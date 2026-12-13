@@ -147,7 +147,7 @@ function colScanTiltField(ctx, entry) {
 function colScanRetryControls(ctx, entry) {
   if (!ctx.reads || !entry) return null;
   const tilt = Boolean(colScanTiltField(ctx, entry));
-  const button = (label, footer) => el("button", {type: "button", class: footer ? "btn btn-primary" : "btn",
+  const button = (label, footer) => el("button", {type: "button", class: footer && ctx.cameraReview?.entry === entry ? "btn btn-primary" : "btn",
     text: label, "aria-haspopup": ctx.live?.canReview ? null : "dialog", onclick: event => {
       if (!colScanControlHere(ctx, event.currentTarget, ctx.live?.active)) return;
       const review = ctx.cameraReview;
@@ -250,26 +250,20 @@ function colScanUpdateTray(ctx, cards) {
   if (button.hidden) return;
   const required = ctx.unsure.length;
   const queued = ctx.live.waiting?.(ctx.lastLiveSettled) || 0;
-  const total = cards + required + queued;
   const optional = ctx.pending.reduce((n, card) => n + (ctx.retryCopies?.get(card)?.length || 0), 0);
   if (!ctx.trayCount) {
     ctx.trayCount = el("span", {class: "col-scan-tray-count"});
     ctx.trayCheck = el("small", {class: "col-scan-tray-check"});
     button.append(ctx.trayCount, ctx.trayCheck);
   }
-  ctx.trayCount.textContent = `Review ${total}`;
+  const summary = colScanTraySummary(ctx, cards, required, queued, optional);
+  ctx.trayCount.textContent = summary.button;
   ctx.trayCheck.textContent = required ? `${required} to check` : optional ? `${optional} optional` : "";
   ctx.trayCheck.hidden = !required && !optional;
-  const counted = `${cards} ${ctx.audit ? "counted" : "pending"}`;
-  const detail = [counted, `${required} to check`, optional && plural(optional, "optional printing"),
-    queued && `${queued} awaiting recognition`].filter(Boolean).join(" · ");
-  button.setAttribute("aria-label", `Review ${plural(total, "scanned card")}. ${detail}`);
+  button.setAttribute("aria-label", summary.aria);
   const review = ctx.cameraReview;
   if (review?.batchPanel) {
-    review.headline.textContent = detail;
-    const firstPass = colScanFirstPassSummary(ctx);
-    review.telemetry.textContent = firstPass;
-    review.telemetry.hidden = !firstPass;
+    review.headline.textContent = summary.detail;
     review.finish.disabled = Boolean(ctx.busy || ctx.picking || (!ctx.audit && (required || (!cards && !queued))));
     for (const [entry, row] of review.checkRows) {
       if (!colScanRetryExists(ctx, entry)) {
@@ -285,8 +279,7 @@ function colScanUpdateTray(ctx, cards) {
 function colScanDrawTray(ctx, review) {
   const heading = el("h3", {tabindex: "-1", text: "Scanned cards"});
   review.headline = el("p", {class: "col-scan-batch-headline"});
-  review.telemetry = el("p", {class: "sub col-scan-batch-telemetry", hidden: true});
-  review.summary = el("div", {class: "col-scan-batch-summary", role: "status"}, review.headline, review.telemetry);
+  review.summary = el("div", {class: "col-scan-batch-summary", role: "status"}, review.headline);
   review.checkRows = new Map();
   const checks = review.checks = el("ul", {class: "col-scan-list col-scan-batch-checks"});
   const addCheck = entry => {
@@ -324,7 +317,7 @@ function colScanDrawTray(ctx, review) {
   ctx.sheet.dialog.classList.add("col-scan-reviewing");
   ctx.sheet.foot.classList.add("col-scan-batch-footer");
   review.places = [
-    ...colScanReviewPlaces(scroll, [ctx.message, ctx.counted]),
+    ...colScanReviewPlaces(scroll, [ctx.message, ctx.manualCountsGroup?.parentNode ? ctx.manualCountsGroup : null, ctx.counted].filter(Boolean)),
     ...colScanReviewPlaces(panel, [ctx.sheet.foot]),
   ];
   clear(ctx.message);

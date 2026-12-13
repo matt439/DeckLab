@@ -44,7 +44,7 @@ class ScannerBoxDraftTests(unittest.TestCase):
           const writes=[];
           apiWrite=async(path,body)=>{writes.push([path,body]);return boxAnswer({expected_cards:2,found_cards:2});};
           button(dialog,'Review scan findings').click();
-          button(dialog,'Save check date').click(); await settle();
+          (button(dialog,'Accept & save check date') || button(dialog,'Save check date')).click(); await settle();
           assert.equal(writes.length,1);
           same(writes[0][1].rows, [{section:'Deck',row:0,quantity:1},{section:'Sideboard',row:0,quantity:1}]);
           assert(side.sheet.closed && mainScan.sheet.closed);
@@ -156,4 +156,26 @@ class ScannerBoxDraftTests(unittest.TestCase):
           button(dialog,'Finish audit').click();
           assert(side.auditReview);
           assert.match(dialog.textContent, /Missing \(1\)/);
+        """)
+
+    def test_box_review_decline_uses_decline_copy_and_return_to_review(self):
+        self.run_js(r"""
+          addScanCard(side, {name: 'Recorded Elf'});
+          use();
+          const editor = session.active;
+          assert(editor.boxReview);
+          editor.sheet.discardBox();
+          assert(dialog.classList.contains('sheet-confirm'));
+          assert.equal(editor.sheet.heading.textContent, 'Decline this box audit?');
+          assert(dialog.textContent.includes('No counts or changes will be saved.'));
+          const back = button(dialog, 'Return to review');
+          const decline = button(dialog, 'Decline and discard');
+          assert(back && back.matches('.btn-primary'));
+          assert(decline && decline.matches('.btn-danger'));
+          back.click();
+          assert(!dialog.classList.contains('sheet-confirm'));
+          editor.sheet.dismiss();
+          assert(button(dialog, 'Return to review'));
+          button(dialog, 'Discard batch').click();
+          assert(editor.sheet.closed);
         """)

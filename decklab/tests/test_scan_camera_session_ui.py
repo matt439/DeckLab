@@ -442,3 +442,40 @@ class ScannerModeTests(unittest.TestCase):
           button(audit.sheet.dialog, 'Keep scanning').click(); await flush();
           assert.equal(audit.pending[0].quantity, 1);
         """)
+
+    def test_add_target_badge_empty_boxes_section_loading_title_and_problem_actions(self):
+        self.run_js("""
+          const session = await launch(), add = session.active;
+          const badge = add.live.targetSlot.querySelector('.scan-target-badge');
+          assert(badge && badge.textContent === 'Add to collection');
+          const task = add.sheet.heading.parentNode.querySelector('.col-scan-task');
+          assert(task && task.textContent === 'Adding to home collection');
+          add.live.stop();
+          assert(!add.live.targetSlot.querySelector('.scan-target-badge'));
+
+          // Target picker uses emptyBox for empty decks/storage and section-specific title while loading.
+          session.chooseAudit(); await flush();
+          const panel = add.sheet.dialog.querySelector('.scan-target-panel');
+          api = async () => ({decks: []});
+          panel.querySelector('[aria-label="Deck box"]').click(); await flush();
+          assert(panel.querySelector('.empty'), 'Empty deck list uses emptyBox');
+          button(panel, 'Back').click();
+          let finishDetail;
+          api = path => path.includes('section=s1')
+            ? new Promise(resolve => { finishDetail = resolve; })
+            : Promise.resolve({space: 'home', can_audit: true, sections: [
+              {id: 's1', label: 'Green creatures', place: 'Row 1', colour: 'G', quantity: 10, auditable: true}]});
+          panel.querySelector('[aria-label="Storage section"]').click(); await flush();
+          panel.querySelector('[aria-label="Row 1 · Green creatures"]').click();
+          assert.equal(panel.querySelector('h3').textContent, 'Opening Row 1 · Green creatures');
+          finishDetail({space: 'home', can_audit: false, section: {id: 's1', auditable: false}}); await flush();
+          button(panel, 'Back').click(); await flush();
+          button(panel, 'Cancel').click();
+
+          // Target open failure wraps recovery buttons in .actions.
+          session.choose({key: 'broken', label: 'Broken', open: () => null});
+          await flush();
+          const errPanel = add.sheet.dialog.querySelector('.scan-target-panel');
+          const actions = errPanel.querySelector('.actions');
+          assert(actions && button(actions, 'Close'));
+        """)
