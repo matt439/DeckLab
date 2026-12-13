@@ -13,9 +13,10 @@
    mouse under 1000 px, 32 in the lab). One .btn-primary per view.
    - .btn alone is the secondary (.btn-secondary says so explicitly): ink words on a lightly tinted
      surface with a visible edge, including inside a panel.
-   - .btn-primary: the accent fill. With aria-disabled="true" it's a primary that can't act yet (Mark as built
-     before every card is ticked): --track and --ink-3, still focusable, its reason beside it, and its click
-     moves focus to the first thing in the way (the page's job). Native disabled stays for busy and frozen.
+   - .btn-primary: the accent fill. Disabled or aria-disabled="true" primaries are drawn, not faded (--track,
+     --ink-2 and --border-strong); aria-disabled stays focusable with its reason beside it (Mark as built before
+     every card is ticked), and its click moves focus to the first thing in the way (the page's job). Native
+     disabled stays for busy, frozen and unmet-choice primaries.
    - .btn-quiet is the tertiary: secondary ink, no box. .btn-quiet.btn-inline lines up with the text above it.
    - .btn-danger is a destructive tertiary (Remove…, Stop): red words, no box. .btn-danger.btn-secondary adds a soft
      edge when a destructive action stands alone, and the red fill (.btn-danger.btn-primary) is only for the last step

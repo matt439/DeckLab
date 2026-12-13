@@ -304,8 +304,12 @@ class ComponentTests(unittest.TestCase):
         outline = re.search(r"\.chip-outline, \.status-outline \{([^}]*)\}", css).group(1)
         self.assertNotIn("accent", outline)
         self.assertIn('status("outline", "Part received")', _function(_scripts(), "shopOrderChip"))
-        # The can't-act-yet primary is drawn, not faded, and stays focusable (aria-disabled, not disabled).
-        self.assertRegex(css, r'\.btn-primary\[aria-disabled="true"\] \{[^}]*background: var\(--track\); color: var\(--ink-3\)')
+        # Disabled and can't-act-yet primaries are drawn, not faded, at accessible contrast.
+        self.assertRegex(
+            css,
+            r'\.btn-primary:disabled, \.btn-primary\[disabled\], \.btn-primary\[aria-disabled="true"\] '
+            r'\{[^}]*opacity: 1; background: var\(--track\); color: var\(--ink-2\); border-color: var\(--border-strong\);',
+        )
 
     def test_hover_only_with_a_mouse(self):
         # 3.3: a touch screen keeps a hover look stuck after a tap, so the components' hovers are only under
