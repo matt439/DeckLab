@@ -56,6 +56,8 @@ NORM_ART = (0.050, 0.120, 0.950, 0.620)
 NORM_TITLE = (0.040, 0.038, 0.940, 0.116)
 NORM_TYPE = (0.040, 0.544, 0.940, 0.624)
 NORM_FOOTER = (0.018, 0.916, 0.255, 0.988)
+NORM_FOOTER_NUM = (0.018, 0.924, 0.255, 0.958)
+NORM_FOOTER_SET = (0.018, 0.952, 0.255, 0.988)
 NORM_SYM_STAMP = (0.680, 0.440, 0.960, 0.628)
 
 PANEL_RECTS = {
@@ -64,8 +66,10 @@ PANEL_RECTS = {
     "title_1": ((204, 16, 580, 72), (204, 0, 376), "TITLE_1"),
     "title_2": ((584, 16, 960, 72), (584, 0, 376), "TITLE_2"),
     "type": ((204, 92, 696, 144), (204, 76, 492), "TYPE"),
-    "footer_1": ((204, 164, 696, 340), (204, 148, 492), "FOOTER_1 (5x)"),
-    "footer_2": ((204, 360, 696, 536), (204, 344, 492), "FOOTER_2 (5x)"),
+    "footer_1_num": ((204, 164, 696, 244), (204, 148, 492), "COLLECTOR_NUM"),
+    "footer_1_set": ((204, 264, 696, 344), (204, 248, 492), "SET_AND_FINISH"),
+    "footer_2_num": ((204, 364, 696, 444), (204, 348, 492), "COLLECTOR_NUM_2"),
+    "footer_2_set": ((204, 464, 696, 544), (204, 448, 492), "SET_AND_FINISH_2"),
     "sym_stamp": ((700, 92, 960, 312), (700, 76, 260), "SYM_STAMP (2.5x)"),
     "card_2": ((754, 332, 906, 544), (700, 316, 260), "CARD_2"),
 }
@@ -74,74 +78,69 @@ FINISH_MARKS = frozenset({"dot", "star", "none", "unclear"})
 FOIL_VISUALS = frozenset({"foil", "nonfoil", "unclear"})
 LEGIBILITIES = frozenset({"clear", "partial", "unreadable"})
 COLLECTOR_NUMBER_PATTERN = r"^(|[A-Za-z0-9/-]{1,12})$"
-SET_CODE_PATTERN = r"^(|[A-Z]{2,5}|[A-Z]{2,4}[0-9]|[A-Z][0-9]{2}|[A-Z]{2}[0-9]{2}|[0-9][A-Z0-9]{2,3})$"
+# Reject Line-1 rarity+number leaks ([CURM]0[0-9] and [UR][0-9]{2}) while preserving all 18 real C13-C21 / M10-M21 sets.
+SET_CODE_PATTERN = (
+    r"^(|[A-Z]{2,5}|[A-Z]{2,4}[0-9]"
+    r"|(?:[ABDEFGHIJKLNOPQSTVWXYZ][0-9]{2}|[CM][1-9][0-9])"
+    r"|[A-Z]{2}[0-9]{2}|[0-9][A-Z0-9]{2,3})$"
+)
 LANGUAGE_PATTERN = r"^(|[A-Z]{2,3})$"
 
-# collector_number precedes set_code to match Line 1 -> Line 2 top-to-bottom footer reading.
+# Compact keys keep output ~40 tokens; num precedes set to match Line 1 -> Line 2 top-to-bottom footer reading.
 JSON_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": [
-        "is_mtg_card",
-        "name",
-        "collector_number",
-        "set_code",
-        "finish_mark",
-        "language",
-        "foil_visual",
-        "prerelease_date_stamp",
-        "legibility",
-    ],
+    "required": ["mtg", "n", "num", "set", "mk", "lg", "pre", "leg"],
     "properties": {
-        "is_mtg_card": {"type": "boolean"},
-        "name": {"type": "string"},
-        "collector_number": {"type": "string", "pattern": COLLECTOR_NUMBER_PATTERN},
-        "set_code": {"type": "string", "pattern": SET_CODE_PATTERN},
-        "finish_mark": {"type": "string", "enum": ["dot", "star", "none", "unclear"]},
-        "language": {"type": "string", "pattern": LANGUAGE_PATTERN},
-        "foil_visual": {"type": "string", "enum": ["foil", "nonfoil", "unclear"]},
-        "prerelease_date_stamp": {"type": "boolean"},
-        "legibility": {"type": "string", "enum": ["clear", "partial", "unreadable"]},
+        "mtg": {"type": "boolean"},
+        "n": {"type": "string"},
+        "num": {"type": "string", "pattern": COLLECTOR_NUMBER_PATTERN},
+        "set": {"type": "string", "pattern": SET_CODE_PATTERN},
+        "mk": {"type": "string", "enum": ["dot", "star", "none", "unclear"]},
+        "lg": {"type": "string", "pattern": LANGUAGE_PATTERN},
+        "pre": {"type": "boolean"},
+        "leg": {"type": "string", "enum": ["clear", "partial", "unreadable"]},
     },
 }
 
 SYSTEM_PROMPT = (
     "You inspect a composite image of a Magic: The Gathering card capture and output "
-    "strict JSON only. If the image is an UNRECTIFIED SCENE without a Magic card (e.g. a "
+    "strict compact JSON only. If the image is an UNRECTIFIED SCENE without a Magic card (e.g. a "
     "table, floor, room, or box) or does not clearly show a Magic card, set "
-    "is_mtg_card=false and leave card fields empty. Never invent illegible characters."
+    "mtg=false and leave card fields empty. Never invent illegible characters."
 )
 
 USER_PROMPT = (
-    "Read this Magic: The Gathering card inspection sheet and return JSON only.\n"
+    "Read this Magic: The Gathering card inspection sheet and return compact JSON only.\n"
     "Panels:\n"
     "- Top-left / bottom-right: full card 1 and full card 2 (plus mid-left art crop).\n"
     "- Top-middle: TITLE_1 and TITLE_2, with TYPE line below.\n"
-    "- Bottom-middle: FOOTER_1 (top) and FOOTER_2 (bottom) are 5x magnified crops of the bottom-left collector block. Each footer has two lines:\n"
-    "  Line 1 (upper): optional 1-letter rarity (C, U, R, or M) + collector number (digits, optionally '/total' or suffix).\n"
-    "  Line 2 (lower): 3-to-5 letter SET_CODE + tiny separator mark + 2-letter LANGUAGE.\n"
+    "- Bottom-middle (5x magnified collector footer, split by line):\n"
+    "  COLLECTOR_NUM (and COLLECTOR_NUM_2): Line 1 ONLY - optional 1-letter rarity (C, U, R, or M) + collector number.\n"
+    "  SET_AND_FINISH (and SET_AND_FINISH_2): Line 2 ONLY - 3-to-5 letter SET_CODE + tiny separator mark + 2-letter LANGUAGE.\n"
     "- Right: 2.5x SYM_STAMP (expansion symbol + lower-right art corner).\n"
-    "Rules:\n"
-    "1. is_mtg_card: true if an MTG card appears (even if blurry); false ONLY for non-card scenes (floor, table, blank). When false, set text fields='', finish_mark='none', foil_visual='nonfoil', prerelease_date_stamp=false, legibility='unreadable'.\n"
-    "2. name: exact card name from the sharper title strip.\n"
-    "3. collector_number: ONLY the number digits/suffix from Line 1 of the clearer footer (drop the single C/U/R/M rarity letter and leading zeros; for fraction 'n/total' keep only numerator before '/'). NEVER guess: return '' if smeared/illegible.\n"
-    "4. set_code: ONLY the 3-5 uppercase letters on Line 2 BEFORE the mark (NEVER return a rarity+number token from Line 1!). Return '' if smeared/illegible.\n"
-    "5. finish_mark: check ONLY the tiny mark on Line 2 strictly between set_code and language (IGNORE the right-side set expansion symbol in TYPE/SYM_STAMP!). 'dot' = small round dot/dash; 'star' = clear 5-point star; 'none' = pre-2015 without separator; 'unclear' = blurred.\n"
-    "6. language: 2-3 uppercase letters on Line 2 AFTER the mark; '' if illegible.\n"
-    "7. foil_visual: 'foil' ONLY if vivid rainbow/prismatic bands visibly shift across the card art/frame between CARD_1 and CARD_2 (ignore neutral gray/silver metallic artifact borders and the bottom holo oval); else 'nonfoil' or 'unclear'.\n"
-    "8. prerelease_date_stamp: true ONLY if a metallic gold stamped date/year appears on the lower-right artwork corner in SYM_STAMP.\n"
-    "9. legibility: 'clear' if set_code, collector_number, and finish_mark are legible in FOOTER_1 or FOOTER_2; 'partial' if blurry/incomplete; 'unreadable' if illegible or non-card."
+    "Keys & Rules:\n"
+    "1. mtg: true if an MTG card appears (even if blurry); false ONLY for non-card scenes (floor, table, blank). When false, set n='', num='', set='', mk='none', lg='', pre=false, leg='unreadable'.\n"
+    "2. n: exact card name from the sharper title strip.\n"
+    "3. num: ONLY collector number digits/suffix from COLLECTOR_NUM (drop the single C/U/R/M rarity letter and leading zeros; for fraction 'n/total' keep only numerator before '/'). NEVER guess: return '' if smeared/illegible.\n"
+    "4. set: ONLY the 3-5 uppercase letters on the left of SET_AND_FINISH BEFORE the mark (NEVER read a rarity+number token from COLLECTOR_NUM!). Return '' if smeared/illegible.\n"
+    "5. mk: check ONLY the tiny mark in SET_AND_FINISH strictly between set and language (IGNORE the right-side set expansion symbol in TYPE/SYM_STAMP!). 'dot' = small round dot/dash; 'star' = clear 5-point star; 'none' = pre-2015 without separator; 'unclear' = blurred.\n"
+    "6. lg: 2-3 uppercase letters in SET_AND_FINISH AFTER the mark; '' if illegible.\n"
+    "7. pre: true ONLY if a metallic gold stamped date/year appears on the lower-right artwork corner in SYM_STAMP.\n"
+    "8. leg: 'clear' if set, num, and mk are legible; 'partial' if blurry/incomplete; 'unreadable' if illegible or non-card."
 )
 
 _state_lock = threading.RLock()
 _infer_lock = threading.Lock()
 _proc = None
 _proc_key = None
+_prefix_warmed_target = None
 _last_used = 0.0
 _in_flight = 0
 _idle_timer = None
 _atexit_registered = False
 _warned_once = set()
+_SET_CODE_RE = re.compile(SET_CODE_PATTERN)
 _FENCED_JSON = re.compile(r"^```(?:json)?\s*\n?(.*?)\n?\s*```$", re.DOTALL | re.IGNORECASE)
 _LEADING_RARITY = re.compile(r"^[CURMSLPTB]\s+", re.IGNORECASE)
 _TRAILING_RARITY = re.compile(r"\s+[CURMSLPTB]$", re.IGNORECASE)
@@ -387,12 +386,13 @@ def _register_atexit_locked():
 
 def unload():
     """Stop any managed llama-server child process cleanly."""
-    global _proc, _proc_key
+    global _proc, _proc_key, _prefix_warmed_target
     with _state_lock:
         _cancel_timer_locked()
         proc = _proc
         _proc = None
         _proc_key = None
+        _prefix_warmed_target = None
     if proc is None:
         return
     try:
@@ -552,8 +552,32 @@ def _ensure_server(cfg, host, port):
     return False, True
 
 
+def _prefill_prompt_prefix(host, port, timeout_s):
+    """Send a 1-token text-only completion so llama-server caches the static USER_PROMPT KV prefix."""
+    body = {
+        "model": "local",
+        "temperature": DEFAULT_TEMPERATURE,
+        "max_tokens": 1,
+        "messages": [{"role": "user", "content": [{"type": "text", "text": USER_PROMPT}]}],
+    }
+    encoded = json.dumps(body).encode("utf-8")
+    conn = None
+    try:
+        conn = http.client.HTTPConnection(host, port, timeout=timeout_s)
+        conn.request("POST", "/v1/chat/completions", body=encoded, headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        resp.read()
+        return resp.status == 200
+    except (OSError, http.client.HTTPException, TimeoutError):
+        return False
+    finally:
+        if conn is not None:
+            conn.close()
+
+
 def warm():
-    """Idempotently start/warm local llama-server when enabled and VRAM allows; never raises."""
+    """Idempotently start/warm local llama-server and prefill its LCP prompt prefix; never raises."""
+    global _in_flight, _last_used, _prefix_warmed_target
     try:
         cfg = settings()
         if not cfg["enabled"]:
@@ -564,14 +588,18 @@ def warm():
         host, port, _ = parsed
         with _infer_lock:
             with _state_lock:
-                global _in_flight
                 _in_flight += 1
                 _cancel_timer_locked()
             try:
                 ready, _cold_started = _ensure_server(cfg, host, port)
                 if ready:
                     with _state_lock:
-                        global _last_used
+                        target = (host, port, id(_proc) if _child_alive_locked() else None, USER_PROMPT)
+                        already_warmed = _prefix_warmed_target == target
+                    if not already_warmed and _prefill_prompt_prefix(host, port, min(cfg["timeout_s"], 5.0)):
+                        with _state_lock:
+                            _prefix_warmed_target = target
+                    with _state_lock:
                         _last_used = time.monotonic()
                 return bool(ready)
             finally:
@@ -692,7 +720,12 @@ def _warp_panel(cv2, np, bgr, photo_to_norm, norm_box, output_size):
     )
 
 
-def _sharpness(cv2, panel):
+def _sharpness(cv2, panel, *, glyph_band=False):
+    if glyph_band:
+        height = panel.shape[0]
+        y0, y1 = int(height * 0.30), int(height * 0.95)
+        if y1 > y0:
+            panel = panel[y0:y1, :]
     gray = cv2.cvtColor(panel, cv2.COLOR_BGR2GRAY)
     return float(cv2.Laplacian(gray, cv2.CV_32F).var())
 
@@ -744,9 +777,16 @@ def _unrectified_composite(cv2, np, primary_bgr, alternate_bgr):
     return canvas
 
 
-def build_composite(primary_photo, primary_corners=None, alternate_photo=None, alternate_corners=None):
+def build_composite(
+    primary_photo,
+    primary_corners=None,
+    alternate_photo=None,
+    alternate_corners=None,
+    *,
+    decoded=None,
+):
     """Build a 960x544 JPEG Q95 multi-panel composite (or unrectified scene fallback when corners are absent)."""
-    decoded_pri = _decode_bgr(primary_photo)
+    decoded_pri = decoded[0] if decoded is not None and decoded[0] is not None else _decode_bgr(primary_photo)
     if decoded_pri is None:
         return None
     cv2, np, pri_bgr = decoded_pri
@@ -755,7 +795,7 @@ def build_composite(primary_photo, primary_corners=None, alternate_photo=None, a
     alt_bgr = None
     alt_m = None
     if alternate_photo is not None and alternate_photo != primary_photo:
-        decoded_alt = _decode_bgr(alternate_photo)
+        decoded_alt = decoded[1] if decoded is not None and decoded[1] is not None else _decode_bgr(alternate_photo)
         if decoded_alt is not None:
             _, _, alt_bgr = decoded_alt
             alt_m = _norm_transform(cv2, np, alternate_corners, (alt_bgr.shape[1], alt_bgr.shape[0]))
@@ -779,7 +819,6 @@ def build_composite(primary_photo, primary_corners=None, alternate_photo=None, a
 
     _place_panel(cv2, canvas, "card_1", warp(pri_bgr, pri_m, NORM_FULL, PANEL_RECTS["card_1"][0]))
     _place_panel(cv2, canvas, "title_1", warp(pri_bgr, pri_m, NORM_TITLE, PANEL_RECTS["title_1"][0]))
-    pri_footer = warp(pri_bgr, pri_m, NORM_FOOTER, PANEL_RECTS["footer_1"][0])
 
     type_panel = warp(pri_bgr, pri_m, NORM_TYPE, PANEL_RECTS["type"][0])
     sym_panel = warp(pri_bgr, pri_m, NORM_SYM_STAMP, PANEL_RECTS["sym_stamp"][0])
@@ -787,20 +826,24 @@ def build_composite(primary_photo, primary_corners=None, alternate_photo=None, a
     if alt_m is not None and alt_bgr is not None:
         _place_panel(cv2, canvas, "card_2_art", warp(alt_bgr, alt_m, NORM_ART, PANEL_RECTS["card_2_art"][0]))
         _place_panel(cv2, canvas, "title_2", warp(alt_bgr, alt_m, NORM_TITLE, PANEL_RECTS["title_2"][0]))
-        alt_footer = warp(alt_bgr, alt_m, NORM_FOOTER, PANEL_RECTS["footer_2"][0])
-        pri_footer_sharp = _sharpness(cv2, pri_footer)
-        alt_footer_sharp = _sharpness(cv2, alt_footer)
+        pri_footer = _warp_panel(cv2, np, pri_bgr, pri_m, NORM_FOOTER, (492, 176))
+        alt_footer = _warp_panel(cv2, np, alt_bgr, alt_m, NORM_FOOTER, (492, 176))
+        pri_footer_sharp = _sharpness(cv2, pri_footer, glyph_band=True)
+        alt_footer_sharp = _sharpness(cv2, alt_footer, glyph_band=True)
         if alt_footer_sharp > pri_footer_sharp:
-            f1_panel, f1_sharp = alt_footer, alt_footer_sharp
-            f2_panel, f2_sharp = pri_footer, pri_footer_sharp
+            f1_src, f1_sharp = (alt_bgr, alt_m), alt_footer_sharp
+            f2_src, f2_sharp = (pri_bgr, pri_m), pri_footer_sharp
         else:
-            f1_panel, f1_sharp = pri_footer, pri_footer_sharp
-            f2_panel, f2_sharp = alt_footer, alt_footer_sharp
-        _place_panel(cv2, canvas, "footer_1", f1_panel)
+            f1_src, f1_sharp = (pri_bgr, pri_m), pri_footer_sharp
+            f2_src, f2_sharp = (alt_bgr, alt_m), alt_footer_sharp
+        _place_panel(cv2, canvas, "footer_1_num", warp(*f1_src, NORM_FOOTER_NUM, PANEL_RECTS["footer_1_num"][0]))
+        _place_panel(cv2, canvas, "footer_1_set", warp(*f1_src, NORM_FOOTER_SET, PANEL_RECTS["footer_1_set"][0]))
         if f2_sharp < FOOTER_RELATIVE_SHARPNESS * f1_sharp or f2_sharp < FOOTER_MIN_SHARPNESS:
-            _place_panel(cv2, canvas, "footer_2", None, label=f"{PANEL_RECTS['footer_2'][2]} (omitted: blurry)")
+            for key in ("footer_2_num", "footer_2_set"):
+                _place_panel(cv2, canvas, key, None, label=f"{PANEL_RECTS[key][2]} (omitted: blurry)")
         else:
-            _place_panel(cv2, canvas, "footer_2", f2_panel)
+            _place_panel(cv2, canvas, "footer_2_num", warp(*f2_src, NORM_FOOTER_NUM, PANEL_RECTS["footer_2_num"][0]))
+            _place_panel(cv2, canvas, "footer_2_set", warp(*f2_src, NORM_FOOTER_SET, PANEL_RECTS["footer_2_set"][0]))
         _place_panel(cv2, canvas, "card_2", warp(alt_bgr, alt_m, NORM_FULL, PANEL_RECTS["card_2"][0]))
         alt_type = warp(alt_bgr, alt_m, NORM_TYPE, PANEL_RECTS["type"][0])
         if _sharpness(cv2, alt_type) > _sharpness(cv2, type_panel):
@@ -809,8 +852,9 @@ def build_composite(primary_photo, primary_corners=None, alternate_photo=None, a
         if _sharpness(cv2, alt_sym) > _sharpness(cv2, sym_panel):
             sym_panel = alt_sym
     else:
-        _place_panel(cv2, canvas, "footer_1", pri_footer)
-        for key in ("card_2_art", "title_2", "footer_2", "card_2"):
+        _place_panel(cv2, canvas, "footer_1_num", warp(pri_bgr, pri_m, NORM_FOOTER_NUM, PANEL_RECTS["footer_1_num"][0]))
+        _place_panel(cv2, canvas, "footer_1_set", warp(pri_bgr, pri_m, NORM_FOOTER_SET, PANEL_RECTS["footer_1_set"][0]))
+        for key in ("card_2_art", "title_2", "footer_2_num", "footer_2_set", "card_2"):
             _place_panel(cv2, canvas, key, None, label=f"{PANEL_RECTS[key][2]} (none)")
 
     _place_panel(cv2, canvas, "type", type_panel)
@@ -832,7 +876,9 @@ def _normalize_set_code(value):
     if not text:
         return None
     cleaned = re.sub(r"[^a-z0-9]", "", text.lower())
-    return cleaned if 2 <= len(cleaned) <= 6 else None
+    if not (2 <= len(cleaned) <= 6) or not _SET_CODE_RE.fullmatch(cleaned.upper()):
+        return None
+    return cleaned
 
 
 def _normalize_collector_number(value):
@@ -863,6 +909,10 @@ def _normalize_language(value):
     return None
 
 
+def _pick(payload, compact_key, legacy_key, default=None):
+    return payload[compact_key] if compact_key in payload else payload.get(legacy_key, default)
+
+
 def _parse_model_json(content):
     if not isinstance(content, str):
         return None
@@ -876,7 +926,7 @@ def _parse_model_json(content):
         return None
     if not isinstance(payload, dict):
         return None
-    is_mtg = payload.get("is_mtg_card")
+    is_mtg = _pick(payload, "mtg", "is_mtg_card")
     if not isinstance(is_mtg, bool):
         return None
     if not is_mtg:
@@ -892,10 +942,10 @@ def _parse_model_json(content):
             "copyright_year": None,
             "legibility": "unreadable",
         }
-    finish_mark = payload.get("finish_mark")
-    foil_visual = payload.get("foil_visual")
-    prerelease = payload.get("prerelease_date_stamp")
-    legibility = payload.get("legibility")
+    finish_mark = _pick(payload, "mk", "finish_mark")
+    foil_visual = payload["foil_visual"] if "foil_visual" in payload else "unclear"
+    prerelease = _pick(payload, "pre", "prerelease_date_stamp")
+    legibility = _pick(payload, "leg", "legibility")
     if (
         finish_mark not in FINISH_MARKS
         or foil_visual not in FOIL_VISUALS
@@ -905,10 +955,10 @@ def _parse_model_json(content):
         return None
     return {
         "is_mtg_card": True,
-        "name": _normalize_text(payload.get("name")),
-        "set_code": _normalize_set_code(payload.get("set_code")),
-        "collector_number": _normalize_collector_number(payload.get("collector_number")),
-        "language": _normalize_language(payload.get("language")),
+        "name": _normalize_text(_pick(payload, "n", "name")),
+        "set_code": _normalize_set_code(_pick(payload, "set", "set_code")),
+        "collector_number": _normalize_collector_number(_pick(payload, "num", "collector_number")),
+        "language": _normalize_language(_pick(payload, "lg", "language")),
         "finish_mark": finish_mark,
         "foil_visual": foil_visual,
         "prerelease_date_stamp": prerelease,
@@ -967,6 +1017,7 @@ def read_card(
     alternate_corners=None,
     *,
     composite=None,
+    decoded=None,
 ):
     """Run local VLM structured card reading on a rectified composite, returning parsed dict or None."""
     cfg = settings()
@@ -979,9 +1030,12 @@ def read_card(
         return None
     host, port, _ = parsed
 
-    image_bytes = composite if isinstance(composite, bytes) and composite else build_composite(
-        primary_photo, primary_corners, alternate_photo, alternate_corners
-    )
+    if isinstance(composite, bytes) and composite:
+        image_bytes = composite
+    elif decoded is not None:
+        image_bytes = build_composite(primary_photo, primary_corners, alternate_photo, alternate_corners, decoded=decoded)
+    else:
+        image_bytes = build_composite(primary_photo, primary_corners, alternate_photo, alternate_corners)
     if not image_bytes:
         scan_trace.event("vlm-escalation", outcome="composite-failed")
         return None

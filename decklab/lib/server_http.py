@@ -948,10 +948,10 @@ class Handler(BaseHTTPRequestHandler):
         self._home_only(params.get("profile"))
         return params
 
-    def check_write(self):
+    def check_write(self, *, content_types=("application/json",)):
         """Refuse a POST or PUT that another web page could have sent (see the
         module docstring): 403 for a foreign Origin or Sec-Fetch-Site or no
-        X-Deck-Lab header, 415 for a body that isn't sent as JSON. Runs
+        X-Deck-Lab header, 415 for an unsupported Content-Type. Runs
         before the body is read, so a refused body closes the connection."""
         foreign = api.ApiError(403, "Changes can only be made from Deck Lab's own page (this request came "
                                     "from another site)")
@@ -969,8 +969,10 @@ class Handler(BaseHTTPRequestHandler):
             raise api.ApiError(403, f"Changes need the header \"{name}: {value}\", which Deck Lab's page sends: "
                                     f"reload the page and try again")
         content_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-        if content_type != "application/json":
-            raise api.ApiError(415, "Send the body as JSON (Content-Type: application/json)")
+        if content_type not in content_types:
+            if content_types == ("application/json",):
+                raise api.ApiError(415, "Send the body as JSON (Content-Type: application/json)")
+            raise api.ApiError(415, f"Send the body as {' or '.join(content_types)}")
 
     def _write_body(self, limit=None):
         """check_write(), then the body (at most limit bytes, api.MAX_EDIT_BODY

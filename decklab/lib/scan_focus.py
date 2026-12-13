@@ -211,7 +211,7 @@ def rectified_title(path, ocr, corners=None):
                 return []
             lines = ocr(title_path)
             use_line_reader = ocr is scan.ocr and scan.platform_engines() == ("tesseract",)
-            if not use_line_reader or scan.propose(lines)["read"]["name_exact"]:
+            if not use_line_reader or exact_title(lines):
                 return lines
             # Sparse page recognition can mistake the raised end of the title
             # bar for a bracket. Read slightly farther in at normal type size,
@@ -220,7 +220,7 @@ def rectified_title(path, ocr, corners=None):
             try:
                 if _write_title(image, corners, (640, 894), (41, 41, 493, 67), title_path, cutoff=1):
                     closer = scan_printing_footer._lines(title_path, single_line=True)
-                    if scan.propose(closer)["read"]["name_exact"]:
+                    if exact_title(closer):
                         return closer
             except scan.OcrUnavailable:
                 pass
@@ -304,6 +304,20 @@ def _direct_title(line):
     if not name and (mana := scan._MANA_TAIL.search(line)):
         name = scan.cards.resolve(line[:mana.start()])
     return name
+
+
+def exact_title(lines):
+    """Return the canonical card name when the first non-blank line resolves directly (O(1), no fuzzy scan)."""
+    lines = tuple(lines)
+    title = next(filter(None, map(scan._clean, lines)), None)
+    if not title:
+        return None
+    read = scan.read_lines(lines)
+    for line in read["names"][:scan.NAME_LINES]:
+        name = _direct_title(line)
+        if name:
+            return name if line == title else None
+    return None
 
 
 def _clean_focused_lines(lines):
@@ -444,24 +458,24 @@ def read_card(path, ocr, cut_lines, review_choices=None, *, defer_whole=False, p
         if (read["name_exact"] and not unlocalized) or known_printing:
             return result
         title = get_rectified()
-        candidate = scan.propose(title) if title else None
-        located = candidate["read"] if candidate else None
-        if located and located["name_exact"]:
+        located_name = exact_title(title) if title else None
+        if located_name:
             corroborated_footer = any(p["how"] in ("number", "name and number", "art and number")
-                                      and p["canonical_name"] == located["name"] for p in answer["proposals"])
-            short_noise = (unlocalized and not flat and len(read["name"]) <= 2 and len(located["name"]) > 2
+                                      and p["canonical_name"] == located_name for p in answer["proposals"])
+            short_noise = (unlocalized and not flat and len(read["name"]) <= 2 and len(located_name) > 2
                            and (read["name"] not in focused_names or corroborated_footer))
-            different_title = unlocalized and located["name"] != read["name"] and not short_noise
+            different_title = unlocalized and located_name != read["name"] and not short_noise
             different_footer = any(p["how"] in ("number", "name and number", "art and number")
-                                   and p["canonical_name"] != located["name"] for p in answer["proposals"])
+                                   and p["canonical_name"] != located_name for p in answer["proposals"])
             if different_title or different_footer:
-                return cut_lines([*title, *lines]), _title_disagreement(answer, candidate)
+                return cut_lines([*title, *lines]), _title_disagreement(answer, scan.propose(title))
             reread = interpret([*title, *lines], "rectified-title")
             if reread[1]["read"]["name_exact"]:
                 marks = scan.merged_finish_marks(answer["read"], reread[1]["read"])
                 titled = scan.merge_language(reread[1], answer["read"], reread[1]["read"])
                 return reread[0], scan.apply_finish_marks(titled, marks)
         if unlocalized:
+            located = scan.propose(title)["read"] if title and not flat else None
             if not flat and (_corroborates_name(read["name"], located, lines)
                              or scan_partial_title.matches(path, ocr, read["name"])):
                 return result
@@ -499,31 +513,29 @@ def read_card(path, ocr, cut_lines, review_choices=None, *, defer_whole=False, p
         focused = restore_fraction(interpret(_clean_focused_lines(focused_lines), "focused"))
         if _quality(focused[1])[0] or (native_engines == ("tesseract",) and focused[1]["read"]["name_exact"]):
             return with_title(focused)
+        # When deferring whole OCR for visual-first localization, defer heuristic
+        # rectified-title too so scan_visual supplies exact corners first.
+        if defer_whole and native_engines == ("tesseract",):
+            return focused[0], dict(focused[1], _whole_deferred="focused")
         # On Linux, try the fast rectified title crop before expensive whole-card Tesseract
         # when focused OCR already read a high-similarity title or a literal collector number.
-        # When deferring whole OCR for visual-first localization, only run heuristic rectification
-        # if focused OCR already read a collector number (otherwise visual supplies exact corners).
-        early_trigger = (focused[1]["read"]["numbers"] if defer_whole
-                         else (_high_similarity_title(focused[1]["read"]) or focused[1]["read"]["numbers"]))
+        early_trigger = _high_similarity_title(focused[1]["read"]) or focused[1]["read"]["numbers"]
         if native_engines == ("tesseract",) and early_trigger and not scan_scene_text.is_flat_label(path):
             title = get_rectified()
-            candidate = scan.propose(title) if title else None
-            located = candidate["read"] if candidate else None
-            if located and located["name_exact"]:
+            located_name = exact_title(title) if title else None
+            if located_name:
                 f_read = focused[1]["read"]
                 different_footer = any(p["how"] in ("number", "name and number", "art and number")
-                                       and p["canonical_name"] != located["name"] for p in focused[1]["proposals"])
-                different_direct = (f_read.get("name_direct") and f_read["name"] != located["name"]
+                                       and p["canonical_name"] != located_name for p in focused[1]["proposals"])
+                different_direct = (f_read.get("name_direct") and f_read["name"] != located_name
                                     and len(f_read["name"]) > 2)
                 if different_footer or different_direct:
-                    return cut_lines([*title, *focused[0]]), _title_disagreement(focused[1], candidate)
+                    return cut_lines([*title, *focused[0]]), _title_disagreement(focused[1], scan.propose(title))
                 reread = interpret([*title, *focused[0]], "rectified-title")
                 if reread[1]["read"]["name_exact"]:
                     marks = scan.merged_finish_marks(f_read, reread[1]["read"])
                     titled = scan.merge_language(reread[1], f_read, reread[1]["read"])
                     return reread[0], scan.apply_finish_marks(titled, marks)
-        if defer_whole and native_engines == ("tesseract",):
-            return focused[0], dict(focused[1], _whole_deferred="focused")
     try:
         whole = interpret(ocr(path), "whole")
     except scan.OcrUnavailable:

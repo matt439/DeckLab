@@ -605,18 +605,30 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           const torch = ctx.live.element.querySelector('.col-scan-torch');
           assert(torch && !torch.hidden);
           assert.equal(torch.getAttribute('data-nudge'), null);
-          const dim = new Uint8Array(40 * 56).fill(60);
-          await frames(dim, 8);
-          assert.equal(torch.getAttribute('data-nudge'), 'low-light', 'Persistent dim scene nudges torch pill');
+          const dimDesk = new Uint8Array(40 * 56).fill(40);
+          await frames(dimDesk, 10);
+          assert.equal(torch.getAttribute('data-nudge'), null, 'Empty dark desk during waiting must not nudge torch');
+          const dimCard = Uint8Array.from(card, v => Math.round(v * .45));
+          const realQuality = colLiveTextQuality;
+          let darkSteady = true;
+          colLiveTextQuality = () => darkSteady
+            ? {hash: 1, title: 4, footer: 4, score: 12, issue: 'dark', glareRegions: []}
+            : {hash: 2, title: 18, footer: 18, score: 54, issue: '', glareRegions: []};
+          await frames(dimCard, 10);
+          assert.equal(torch.getAttribute('data-nudge'), 'low-light', 'Persistent dim steady card nudges torch pill');
           assert(torch.getAttribute('aria-label').includes('low light'));
           torch.click(); await flush();
           assert.equal(torch.getAttribute('aria-pressed'), 'true');
           assert.equal(torch.getAttribute('data-nudge'), null, 'Enabling torch clears low-light nudge');
           torch.click(); await flush();
-          await frames(dim, 8);
+          await frames(dimDesk, 6);
+          await frames(dimCard, 10);
           assert.equal(torch.getAttribute('data-nudge'), 'low-light');
-          await frames(mat, 1);
-          assert.equal(torch.getAttribute('data-nudge'), null, 'Bright frame immediately clears low-light nudge');
+          darkSteady = false;
+          await frames(dimDesk, 6);
+          await frames(card, 3);
+          assert.equal(torch.getAttribute('data-nudge'), null, 'Bright steady card clears low-light nudge');
+          colLiveTextQuality = realQuality;
           ctx.live.stop(); ctx.sheet.close();
         """)
 

@@ -16,8 +16,9 @@ function colLiveKeepStill(canvas, video, crop, maxSide = COL_SCAN_SIDE) {
 
 /** toBlob snapshots both canvases before the next presentation may reuse them. */
 function encodePresentation(session, includeAlternate, quality = COL_LIVE_QUALITY) {
-  const best = colScanEncodeCanvas(session.still, quality).catch(() => null);
-  const alternate = includeAlternate && session.second ? colScanEncodeCanvas(session.alternateStill, quality).catch(() => null) : null;
+  const best = colScanEncodeCanvas(session.still, quality, {binary: true}).catch(() => null);
+  const alternate = includeAlternate && session.second
+    ? colScanEncodeCanvas(session.alternateStill, quality, {binary: true}).catch(() => null) : null;
   session.best = session.second = null;
   return {best, alternate};
 }
@@ -130,11 +131,13 @@ function colLiveTextQuality(canvas, video, crop, motion, outline, nameOnly = fal
   const sourceHeight = crop.sideways ? crop.width : crop.height;
   const cardWidth = outline ? Math.hypot((outline[1][0]-outline[0][0])*video.videoWidth,
     (outline[1][1]-outline[0][1])*video.videoHeight) : sourceWidth;
-  const width = Math.max(1, Math.min(sourceWidth, 1024, Math.round(640*sourceWidth/Math.max(1,cardWidth))));
+  const rawWidth = Math.max(1, Math.min(sourceWidth, 1024, Math.round(640*sourceWidth/Math.max(1,cardWidth))));
+  const snapped = sourceWidth > 640 ? Math.min(sourceWidth, 1024, Math.max(64, Math.round(rawWidth / 64) * 64)) : rawWidth;
+  const width = sourceWidth > 640 && canvas.width >= 64 && canvas.width <= sourceWidth &&
+    Math.abs(canvas.width - rawWidth) <= Math.max(48, rawWidth * .10) ? canvas.width : snapped;
   const height = Math.max(1, Math.round(width * sourceHeight / sourceWidth));
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
   const context = canvas.getContext("2d", {willReadFrequently: true});
-  colLiveDrawCard(context, video, crop, width, height);
   const corners = outline?.map(([x, y]) => {
     const u = (x * video.videoWidth - crop.x) / crop.width, v = (y * video.videoHeight - crop.y) / crop.height;
     return [(crop.sideways ? 1 - v : u) * width, (crop.sideways ? u : v) * height];
@@ -153,6 +156,7 @@ function colLiveTextQuality(canvas, video, crop, motion, outline, nameOnly = fal
     const w = Math.min(width, Math.ceil(Math.max(...xs))+1) - x0;
     const h = Math.min(height, Math.ceil(Math.max(...ys))+1) - y0;
     if (w < 3 || h < 3) return {detail: 0, white: 0, ink: 0, lit: 0};
+    colLiveDrawCardRegion(context, video, crop, width, height, x0, y0, w, h);
     const rgba = context.getImageData(x0, y0, w, h).data;
     if (field && outline) {
       const region = colLiveGlareRegion(field, [left, right, top, bottom], point, outline, rgba, x0, y0, w, h);
@@ -162,16 +166,16 @@ function colLiveTextQuality(canvas, video, crop, motion, outline, nameOnly = fal
     const gray = new Uint8Array(w*h);
     for (let i = 0; i < gray.length; i++)
       gray[i] = (77 * rgba[4*i] + 150 * rgba[4*i+1] + 29 * rgba[4*i+2]) >> 8;
-    // Measure collector sharpness strictly over the bottom-left printing box so
-    // frame borders or artist text outside it cannot mask a soft set code.
-    const [ml, mr, mt, mb] = field === "collector" ? COL_LIVE_GLARE_FIELDS.collector : [left, right, top, bottom];
-    const [mtl, mtr, mbr, mbl] = field === "collector"
-      ? [point(ml, mt), point(mr, mt), point(mr, mb), point(ml, mb)] : [tl, tr, br, bl];
+    // Measure title and collector sharpness strictly inside their text strips so
+    // outer frame borders or artist text outside them cannot inflate blur scores.
+    const inner = field === "title" || field === "collector";
+    const [ml, mr, mt, mb] = inner ? COL_LIVE_GLARE_FIELDS[field] : [left, right, top, bottom];
+    const [mtl, mtr, mbr, mbl] = inner ? [point(ml, mt), point(mr, mt), point(mr, mb), point(ml, mb)] : [tl, tr, br, bl];
     // Follow the printed panel inside a tilted outline. Measure edges in the native
     // pixels, so rotation and rounding do not create sharpness through resampling.
     const rows = Math.max(1, Math.round(Math.hypot(mbl[0]-mtl[0], mbl[1]-mtl[1])));
     const cols = Math.max(1, Math.round(Math.hypot(mtr[0]-mtl[0], mtr[1]-mtl[1])));
-    let energy = 0, gx2 = 0, gy2 = 0, count = 0, white = 0, ink = 0, lit = 0;
+    let energy = 0, count = 0, white = 0, ink = 0, lit = 0;
     for (let row = 0; row < rows; row++) {
       const v = (row+.5)/rows;
       const ax = mtl[0] + v*(mbl[0]-mtl[0]), ay = mtl[1] + v*(mbl[1]-mtl[1]);
@@ -185,8 +189,6 @@ function colLiveTextQuality(canvas, video, crop, motion, outline, nameOnly = fal
         // A hard specular boundary or a few noisy pixels should not outweigh a whole line of text.
         const edge = laplacian / (1 + laplacian / 192);
         energy += edge*edge;
-        const gx = gray[i+1] - gray[i-1], gy = gray[i+w] - gray[i-w];
-        gx2 += gx*gx; gy2 += gy*gy;
         if (light >= 246) white++;
         if (light < 115) ink++;
         if (light > 48) lit++;
@@ -194,17 +196,11 @@ function colLiveTextQuality(canvas, video, crop, motion, outline, nameOnly = fal
       }
     }
     count = Math.max(1, count);
-    const aniso = Math.max(gx2, gy2) / Math.max(1, Math.min(gx2, gy2));
-    return {detail: Math.sqrt(energy/count), aniso, white: white/count, ink: ink/count, lit: lit/count};
+    return {detail: Math.sqrt(energy/count), white: white/count, ink: ink/count, lit: lit/count};
   }
   const name = panel(.05, .81, .028, .137, "title"), collector = panel(.032, .68, .90, .987, "collector");
   const title = name.detail, footer = collector.detail;
-  const rawScore = title + footer + Math.min(title, footer);
-  // Motion smear stretches edges along one axis while erasing perpendicular strokes.
-  // Smoothly penalize high directional anisotropy so crisp frames beat smeared ones.
-  const isoWeight = a => a > 2.4 ? Math.max(.45, (2.4 / a) ** 1.5) : 1;
-  const effTitle = title * isoWeight(name.aniso || 1), effFooter = footer * isoWeight(collector.aniso || 1);
-  const score = effTitle + effFooter + Math.min(effTitle, effFooter);
+  const score = title + footer + Math.min(title, footer);
   // Give autofocus or a small adjustment time to help only when the signal is especially poor.
   let issue = "";
   const washed = p => p.white > .78 && p.ink < .02 && p.detail < 7;
@@ -221,7 +217,7 @@ function colLiveTextQuality(canvas, video, crop, motion, outline, nameOnly = fal
   else if (clipped) issue = "clipped";
   else if (name.lit < .006 || (!nameOnly && collector.lit < .006)) issue = "dark";
   else if (name.detail < COL_LIVE_BLUR_MIN ||
-      (!nameOnly && !blankWhiteFooter && (collector.detail < COL_LIVE_BLUR_MIN || rawScore < COL_LIVE_SCORE_MIN)))
+      (!nameOnly && !blankWhiteFooter && (collector.detail < COL_LIVE_BLUR_MIN || score < COL_LIVE_SCORE_MIN)))
     issue = "blur";
   if (outline) {
     // An older white-bordered printing can be blank across the bottom. A broad
@@ -233,8 +229,7 @@ function colLiveTextQuality(canvas, video, crop, motion, outline, nameOnly = fal
     }
     panel(.68, .982, .535, .645, "symbol");
   }
-  return {score, rawScore, hash, title, footer, aniso: Math.max(name.aniso || 1, nameOnly ? 1 : (collector.aniso || 1)),
-    issue, glareRegions};
+  return {score, hash, title, footer, issue, glareRegions};
 }
 
 /** Only glare over a field this capture needs should ask the collector to wait or tilt. */
@@ -291,7 +286,16 @@ function colLiveConsiderFrame(session, video, guide, motion, outline, maxSide = 
     const sameClear = session.best && !quality.issue && !session.best.issue &&
       clarity(quality) === clarity(session.best) && fields(quality).length === fields(session.best).length &&
       fields(quality).every(({field}) => obscures(session.best, field));
-    if (sameClear && session.second && quality.score < session.best.score * 1.03) return quality;
+    if (sameClear && session.second && quality.score < session.best.score * 1.03) {
+      const secondStrong = !session.second.issue && session.second.score >= session.best.score * .90 &&
+        fields(session.best).every(({field}) => !obscures(session.second, field) || obscures(quality, field));
+      if (!secondStrong && compareAlternates(session.best, quality, session.second) > 0) {
+        session.alternateStill ||= document.createElement("canvas");
+        colLiveKeepStill(session.alternateStill, video, crop, maxSide);
+        session.second = quality;
+      }
+      return quality;
+    }
     if (session.best && (!session.second || compareAlternates(quality, session.best, session.second) >= 0)) {
       session.alternateStill ||= document.createElement("canvas");
       [session.still, session.alternateStill] = [session.alternateStill, session.still];

@@ -159,8 +159,8 @@ function colScanCanvas(width, height, longSide) {
   return canvas;
 }
 
-/** The photo as base64 JPEG bytes, respecting the camera's orientation metadata. */
-async function colScanShrink(file) {
+/** The photo as JPEG bytes (base64 by default, or binary Blob when options.binary is set). */
+async function colScanShrink(file, options = {}) {
   let picture;
   try { picture = await createImageBitmap(file, { imageOrientation: "from-image" }); }
   catch (_) { throw new Error("That photo couldn't be opened. Take it again."); }
@@ -168,7 +168,7 @@ async function colScanShrink(file) {
   try {
     canvas.getContext("2d").drawImage(picture, 0, 0, canvas.width, canvas.height);
   } finally { picture.close(); }
-  try { return await colScanEncodeCanvas(canvas); }
+  try { return await colScanEncodeCanvas(canvas, COL_SCAN_QUALITY, options); }
   finally { canvas.width = canvas.height = 1; }
 }
 
@@ -180,13 +180,47 @@ function colScanWarmScanner(space) {
   } catch (_) { /* Warm-up must never interrupt camera startup. */ }
 }
 
+function colScanIsBlob(value) {
+  return typeof Blob === "function" && value instanceof Blob;
+}
+
+function colScanPhotoChars(photo) {
+  if (!photo) return 0;
+  return typeof photo === "string" ? photo.length : 4 * Math.ceil((photo.size || 0) / 3);
+}
+
+function colScanSupportsMultipart() {
+  return typeof FormData === "function" && typeof Blob === "function";
+}
+
+async function colScanPhotoBase64(photo) {
+  if (!photo || typeof photo === "string") return photo || "";
+  const url = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("That photo couldn't be read. Take it again."));
+    reader.readAsDataURL(photo);
+  });
+  return url.slice(url.indexOf(",") + 1);
+}
+
+function colScanMultipartBody(body) {
+  const {photo, alternate_photo, ...rest} = body;
+  const meta = {profile: state.profile && state.profile.id, ...rest};
+  const form = new FormData();
+  form.append("meta", JSON.stringify(meta));
+  form.append("photo", photo, "primary.jpg");
+  if (alternate_photo && !meta.footer) form.append("alternate_photo", alternate_photo, "alternate.jpg");
+  return form;
+}
+
 async function colScanJpeg(canvas, quality = COL_SCAN_QUALITY) {
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
   if (!blob) throw new Error("That photo couldn't be made smaller to send. Take it again.");
   return blob;
 }
 
-async function colScanEncodeCanvas(canvas, quality = COL_SCAN_QUALITY) {
+async function colScanEncodeCanvas(canvas, quality = COL_SCAN_QUALITY, {binary = false} = {}) {
   const {width, height} = canvas;
   let blob = await colScanJpeg(canvas, quality);
   if (blob.size > COL_SCAN_MAX && Math.max(width, height) > COL_SCAN_SMALL_SIDE) {
@@ -202,11 +236,6 @@ async function colScanEncodeCanvas(canvas, quality = COL_SCAN_QUALITY) {
     }
   }
   if (blob.size > COL_SCAN_MAX) throw new Error("That photo is still more than 4 MiB once made smaller. Take it again.");
-  const url = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("That photo couldn't be read. Take it again."));
-    reader.readAsDataURL(blob);
-  });
-  return url.slice(url.indexOf(",") + 1);
+  if (binary && colScanSupportsMultipart() && colScanIsBlob(blob)) return blob;
+  return colScanPhotoBase64(blob);
 }

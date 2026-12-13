@@ -266,16 +266,30 @@ class BurstAndPanelRegressionTests(unittest.TestCase):
                 self.assertTrue(disputed.get("frame_conflict"))
                 self.assertTrue(all(p["how"] == "name" for p in disputed["proposals"]))
 
-    def test_agreed_panel_and_artwork_resolve_despite_other_frame_collector_conflict(self):
+    def test_burst_ctc_resolves_despite_other_frame_collector_conflict(self):
         name = "Adaptive Automaton"
         paper = self._paper(name, ("fdn", "723", ("foil",), False), ("brr", "1", ("nonfoil", "foil"), False))
         strong = {"confidence": "strong", "names": [name], "corners": CORNERS}
-        primary = self._answer(name, {("fdn", "723"): paper[("fdn", "723")]}, sets=["FON"], numbers=["723"],
-                               language="en", name_exact=True, how="name and number", collector_visual=strong)
+        ctc_pri = {
+            "top1": ("fdn", "723"), "language": "en", "tot": -4.0, "code_lp": -1.5, "num_lp": -2.5,
+            "margin": 30.0, "accepted": True,
+            "by_key": {("fdn", "723"): (-4.0, -1.5, -2.5, "en"), ("brr", "1"): (-34.0, -18.0, -16.0, "en")},
+        }
+        ctc_alt = {
+            "top1": ("fdn", "723"), "language": "en", "tot": -25.0, "code_lp": -12.0, "num_lp": -13.0,
+            "margin": 12.0, "accepted": False,
+            "by_key": {("fdn", "723"): (-25.0, -12.0, -13.0, "en"), ("brr", "1"): (-37.0, -19.0, -18.0, "en")},
+        }
+        primary = dict(
+            self._answer(name, {("fdn", "723"): paper[("fdn", "723")]}, sets=["FON"], numbers=["723"],
+                         language="en", name_exact=True, how="name and number", collector_visual=strong),
+            _ctc=ctc_pri,
+        )
         alternate = dict(
-            self._answer(name, paper, sets=["FDN"], numbers=["1", "723"], language="en",
+            self._answer(name, paper, sets=["FON"], numbers=["723"], language="en",
                          name_exact=False, how="name", visual=strong),
             collector_conflict=True,
+            _ctc=ctc_alt,
         )
         alternate["read"]["name"] = name
         with patch.object(capture.scan_printing_review, "paper_for", return_value=paper), \
@@ -287,10 +301,11 @@ class BurstAndPanelRegressionTests(unittest.TestCase):
             self.assertEqual(chosen["read"]["numbers"], ["723"])
             self.assertEqual(chosen["proposals"][0]["how"], "name and number")
 
-            # Negative control: if extra number exists in the same set, stay disputed with agreed_name.
+            # Negative control: if competing real printing number appears on other frame, stay disputed.
             same_set_paper = self._paper(name, ("fdn", "723", ("foil",), False), ("fdn", "1", ("foil",), False))
+            rival_alt = dict(alternate, read=dict(alternate["read"], sets=["FDN"], numbers=["1", "723"]))
             with patch.object(capture.scan_printing_review, "paper_for", return_value=same_set_paper):
-                _, disputed = scan_burst.choose(([name, "R 0723"], primary), (["Adaptive Auiomaton"], alternate))
+                _, disputed = scan_burst.choose(([name, "R 0723"], primary), (["Adaptive Auiomaton"], rival_alt))
             self.assertTrue(disputed.get("frame_conflict"))
             self.assertEqual(disputed.get("agreed_name"), name)
 
@@ -302,24 +317,26 @@ class BurstAndPanelRegressionTests(unittest.TestCase):
                                language="en", nonfoil=True, finish_mark_near_number=True,
                                name_exact=True, how="name and number")
         primary["read"]["finish_confirmed"] = True
-        blurry = self._answer(name, paper, sets=["DSCO"], numbers=["283"], language="en",
-                              name_exact=False, how="name", visual=strong)
-        blurry["read"]["name"] = name
         with patch.object(capture.scan_printing_review, "paper_for", return_value=paper), \
                 patch.object(scan.cards, "printing", side_effect=lambda *k: paper.get(k)), \
                 patch.object(scan.cards, "has_set", side_effect=lambda c: c.lower() in {"dsc", "c20"}):
-            for frames, expected in ((((name, primary), (["Solemn Sintulacrunt"], blurry)), "primary"),
-                                     (((["Solemn Sintulacrunt"], blurry), (name, primary)), "alternate")):
-                with self.subTest(expected=expected):
-                    _, chosen = scan_burst.choose(*frames)
-                    self.assertFalse(chosen.get("frame_conflict"))
-                    self.assertEqual(chosen["selected_frame"], expected)
-                    self.assertEqual((chosen["read"]["sets"], chosen["read"]["numbers"]), (["DSC"], ["253"]))
-                    self.assertTrue(chosen["read"].get("finish_confirmed"))
+            # Both blurry title (name_exact=False) and sharp title (name_exact=True) with bogus unknown set
+            # and non-printing number cannot cause false frames-conflict against a valid exact frame.
+            for exact_title in (False, True):
+                blurry = self._answer(name, paper, sets=["DSCO"], numbers=["283"], language="en",
+                                      name_exact=exact_title, how="name", visual=strong)
+                blurry["read"]["name"] = name
+                for frames, expected in ((((name, primary), (["Solemn Sintulacrunt"], blurry)), "primary"),
+                                         (((["Solemn Sintulacrunt"], blurry), (name, primary)), "alternate")):
+                    with self.subTest(exact_title=exact_title, expected=expected):
+                        _, chosen = scan_burst.choose(*frames)
+                        self.assertFalse(chosen.get("frame_conflict"))
+                        self.assertEqual(chosen["selected_frame"], expected)
+                        self.assertEqual((chosen["read"]["sets"], chosen["read"]["numbers"]), (["DSC"], ["253"]))
+                        self.assertTrue(chosen["read"].get("finish_confirmed"))
 
-            # Negative controls: known set code, real printing number of the card, or exact title still conflict.
-            for bad_kw in (dict(sets=["C20"], numbers=["283"]), dict(sets=["DSCO"], numbers=["251"]),
-                           dict(sets=["DSCO"], numbers=["283"], name_exact=True)):
+            # Negative controls: known set code or real printing number of the card still conflict.
+            for bad_kw in (dict(sets=["C20"], numbers=["283"]), dict(sets=["DSCO"], numbers=["251"])):
                 rival = self._answer(name, paper, language="en", how="name", visual=strong,
                                      **({"name_exact": False} | bad_kw))
                 rival["read"]["name"] = name

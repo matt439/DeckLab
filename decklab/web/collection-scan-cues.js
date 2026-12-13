@@ -17,6 +17,7 @@ let colScanSharedAudioPrimed = false;
 let colScanCaptureEnd = 0;
 let colScanSoundPref = null;
 let colScanVibratePref = null;
+let colScanDeferReviewPref = null;
 const colScanAudioOwners = new Set();
 const colScanAudioListeners = new Set();
 
@@ -58,6 +59,18 @@ function colScanVibrateEnabled() {
 function colScanSetVibrateEnabled(enabled) {
   colScanVibratePref = Boolean(enabled);
   local.set("scan-vibrate", colScanVibratePref ? "1" : "0");
+}
+
+function colScanDeferReviewEnabled() {
+  const stored = local.get("scan-defer-review");
+  if (stored === "1") return true;
+  if (stored === "0") return false;
+  return colScanDeferReviewPref === true;
+}
+
+function colScanSetDeferReviewEnabled(enabled) {
+  colScanDeferReviewPref = Boolean(enabled);
+  local.set("scan-defer-review", colScanDeferReviewPref ? "1" : "0");
 }
 
 function colScanNotifyAudio() {
@@ -470,7 +483,7 @@ function colScanHudActions({settings, isHere, getTrack, onUnlock}) {
     setTorchNudge(false);
   }
 
-  function observeLight(frame) {
+  function observeLight(frame, quality = null) {
     if (!active || torch.hidden || torch.getAttribute("aria-pressed") === "true" || !frame?.length) {
       dimStreak = 0;
       setTorchNudge(false);
@@ -478,7 +491,7 @@ function colScanHudActions({settings, isHere, getTrack, onUnlock}) {
     }
     let sum = 0;
     for (let i = 0; i < frame.length; i++) sum += frame[i];
-    if (sum / frame.length < 105) {
+    if (quality?.issue === "dark" || sum / frame.length < 105) {
       if (++dimStreak >= 8) setTorchNudge(true);
     } else {
       dimStreak = 0;

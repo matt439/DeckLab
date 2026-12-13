@@ -2,21 +2,80 @@
 import math
 import re
 from bisect import bisect_left
+from collections import deque
 from io import BytesIO
 from itertools import accumulate, groupby
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 
-from decklab.lib import scan, scan_frame, scan_set_model
+from decklab.lib import accessory_fetch, scan, scan_frame, scan_set_model
 from decklab.lib.accessory_fetch import MAX_IMAGE
 
 OCR_SECONDS = 3
 CARD_WIDTH = 1700
 
 
+def _pil_to_cv_matrix(np, matrix):
+    """Align Pillow's (x+0.5, y+0.5) perspective sampling with OpenCV's (x, y) pixel centers."""
+    a, b, c, d, e, f, g, h = matrix
+    m = np.float64(((a, b, c), (d, e, f), (g, h, 1.0)))
+    t_plus = np.float64(((1.0, 0.0, 0.5), (0.0, 1.0, 0.5), (0.0, 0.0, 1.0)))
+    t_minus = np.float64(((1.0, 0.0, -0.5), (0.0, 1.0, -0.5), (0.0, 0.0, 1.0)))
+    return t_minus @ m @ t_plus
+
+
+def _write_panel_cv(photo, corners, path):
+    """Fast OpenCV perspective warp for the collector panel; returns None to fall back to Pillow."""
+    ext = accessory_fetch.sniff(photo)
+    if ext not in ("jpg", "png"):
+        return False
+    dims = accessory_fetch.dimensions(photo, ext)
+    if dims is not None and (min(dims) < 64 or max(dims) > 4000):
+        return False
+    try:
+        import cv2 as cv
+        import numpy as np
+    except (ImportError, OSError):
+        return None
+    try:
+        flags = cv.IMREAD_GRAYSCALE | getattr(cv, "IMREAD_IGNORE_ORIENTATION", 0)
+        grey = cv.imdecode(np.frombuffer(photo, np.uint8), flags)
+        if grey is None or grey.ndim != 2:
+            return None
+        src_h, src_w = grey.shape
+        if min(src_w, src_h) < 64 or max(src_w, src_h) > 4000:
+            return False
+        width, height = CARD_WIDTH, 2375
+        left, top = round(width * .015), round(height * .907)
+        matrix = scan_frame.panel_transform(corners, (src_w, src_h), width, height, left, top)
+        if matrix is None:
+            return False
+        size = (round(width * .53), height - top)
+        panel = cv.warpPerspective(
+            grey, _pil_to_cv_matrix(np, matrix), size,
+            flags=cv.INTER_CUBIC | cv.WARP_INVERSE_MAP,
+        )
+        lo, hi = int(panel.min()), int(panel.max())
+        if hi > lo:
+            panel = np.clip((panel.astype(np.float32) - lo) * (255.0 / (hi - lo)) + 0.5, 0, 255).astype(np.uint8)
+        if float(np.median(panel)) < 128:
+            panel = 255 - panel
+        sheet = cv.copyMakeBorder(panel, 12, 12, 12, 12, cv.BORDER_CONSTANT, value=255)
+        ok, encoded = cv.imencode(".png", sheet, [cv.IMWRITE_PNG_COMPRESSION, 1])
+        if not ok:
+            return None
+        Path(path).write_bytes(encoded.tobytes())
+        return True
+    except (ArithmeticError, OSError, TypeError, ValueError, cv.error):
+        return None
+
+
 def _write_panel(photo, corners, path):
     """Sample the lower-left collector panel directly from the original camera pixels."""
+    cv_result = _write_panel_cv(photo, corners, path)
+    if cv_result is not None:
+        return cv_result
     try:
         from PIL import Image, ImageOps, ImageStat
     except (ImportError, OSError):
@@ -252,6 +311,47 @@ def _reject_dark_shape(metrics):
             or metrics["star5"] > .045 or metrics["center"] < .7)
 
 
+def _strip_top_bleed(ink, *, max_frac=0.45):
+    """Remove 2D ink components touching y=0 that stay in the upper band (Line-1 bleed)."""
+    w, h = ink.size
+    if h < 10:
+        return ink
+    pix = ink.load()
+    seeds = [x for x in range(w) if pix[x, 0]]
+    if not seeds:
+        return ink
+    limit_y = max_frac * h
+    visited = set()
+    to_clear = []
+    for sx in seeds:
+        if (sx, 0) in visited:
+            continue
+        comp = []
+        queue = deque([(sx, 0)])
+        visited.add((sx, 0))
+        max_y = 0
+        while queue:
+            x, y = queue.popleft()
+            comp.append((x, y))
+            if y > max_y:
+                max_y = y
+            for ny in (y - 1, y, y + 1):
+                if ny < 0 or ny >= h:
+                    continue
+                for nx in (x - 1, x, x + 1):
+                    if 0 <= nx < w and (nx, ny) not in visited and pix[nx, ny]:
+                        visited.add((nx, ny))
+                        queue.append((nx, ny))
+        if max_y < limit_y:
+            to_clear.extend(comp)
+    if to_clear:
+        ink = ink.copy()
+        out = ink.load()
+        for x, y in to_clear:
+            out[x, y] = 0
+    return ink
+
+
 def _centered_dot(path, positions, code, language, *, fuzzy_code=False, box=None):
     """Check the glyph on the original panel between the observed set and language."""
     from PIL import Image
@@ -276,7 +376,7 @@ def _centered_dot(path, positions, code, language, *, fuzzy_code=False, box=None
             passing = []
             for fraction in (.30, .35, .45, .55, .60):
                 level = dark + fraction * (light - dark)
-                ink = row.point(lambda value: 255 if value < level else 0)
+                ink = _strip_top_bleed(row.point(lambda value: 255 if value < level else 0))
                 runs = []
                 for occupied, group in groupby(enumerate(ink.getprojection()[0]), key=lambda item: bool(item[1])):
                     if occupied:
@@ -330,65 +430,6 @@ def _centered_dot(path, positions, code, language, *, fuzzy_code=False, box=None
                     and max(widths) <= 1.5 * min(widths))
 
 
-def _isolated_panel(source, output):
-    from PIL import Image, ImageFilter, ImageOps, ImageStat
-
-    # Isolate the number, code and language from the artist credit, bringing
-    # out the fine edges in small letters blurred by the phone camera.
-    try:
-        with Image.open(source) as panel, panel.crop((0, 0, 12 + round(.24 * CARD_WIDTH), panel.height)) as crop:
-            # Trim an inverted bright text box at the top so contrast stretching
-            # focuses on the low-contrast collector lettering on foil cards.
-            inner = crop.crop((12, 12, crop.width, max(13, crop.height - 12)))
-            if inner.height >= 40:
-                top_band = inner.crop((0, 0, inner.width, round(inner.height * .26)))
-                bot_band = inner.crop((0, round(inner.height * .32), inner.width, inner.height))
-                if ImageStat.Stat(top_band).median[0] < 95 and ImageStat.Stat(bot_band).median[0] > 155:
-                    for y in range(round(inner.height * .38)):
-                        row = inner.crop((0, y, inner.width, y + 1))
-                        if ImageStat.Stat(row).median[0] >= 120:
-                            inner = inner.crop((0, max(0, y - 4), inner.width, inner.height))
-                            break
-            contrasted = ImageOps.autocontrast(inner, cutoff=1)
-            with contrasted.filter(ImageFilter.UnsharpMask(radius=2, percent=175, threshold=2)) as sharpened, \
-                    ImageOps.expand(sharpened, 8, fill=255) as sheet:
-                sheet.save(output, "PNG")
-        return True
-    except (OSError, ValueError):
-        return False
-
-
-def _code_line(source, output, code, positions, language=None):
-    """Isolate Tesseract's unrecognized code and its adjacent language at normal type size."""
-    from PIL import Image, ImageOps
-
-    words = [(x, y, w, h) for word, x, y, w, h in positions if word.upper() == code]
-    pair = _language_box(positions, code, language)
-    if not code or (not pair and len(words) != 1):
-        return False
-    if pair:
-        x, y, right, bottom = pair
-        w, h = right - x, bottom - y
-    else:
-        x, y, w, h = words[0]
-    if not (0 <= x <= 250 and 0 <= y <= 220 and 6 <= w <= 220 and 6 <= h <= 60):
-        return False
-    with Image.open(source) as panel:
-        margin = round((.45 if pair else .77) * h)
-        box = (max(0, x - margin), max(0, y - margin),
-               min(panel.width, x + (w if pair else 3*w) + margin), min(panel.height, y + h + margin))
-        with panel.crop(box) as line:
-            # OCR has already located the capitals. Aim for a 16-pixel cap
-            # height so small holes in curved letters survive segmentation.
-            # At typical panel sizes, halve directly. Subpixel resampling of
-            # capitals which already span about 32px can erase their hairlines.
-            scale = .5 if not pair and 24 <= h <= 36 else 16 / h
-            size = tuple(max(1, int(side * scale)) for side in line.size)
-            with line.resize(size, Image.Resampling.LANCZOS) as sized, ImageOps.expand(sized, 30, fill=255) as sheet:
-                sheet.save(output, "PNG")
-    return True
-
-
 def _optional_collector_lines(photo, corners):
     from . import scan_collector_line
 
@@ -407,26 +448,17 @@ def _optional_collector_fields(photo, corners):
     return helper(photo, corners) or {}
 
 
-def _paddle_language_box(photo, corners, panel_path, target_code, language, opt_fields):
+def _project_quad_to_panel(photo, corners, panel_path, quad):
     from PIL import Image
 
-    code_field = (opt_fields.get("fields") or {}).get("code") or {}
-    quad = code_field.get("source_quad")
     if not quad or len(quad) != 4:
         return None
-    suffixes = {word for word, tag in scan.LANGUAGES.items() if tag == language}
-    text = "".join(ch for ch in scan._clean(code_field.get("text", "")).upper() if ch.isalnum())
-    if len(text) <= 2 or text[-2:] not in suffixes:
-        return None
-    prefix = text[:-2]
-    matches = (prefix == target_code or (len(prefix) == len(target_code) and sum(a != b for a, b in zip(prefix, target_code)) <= 1)
-               or (len(prefix) == len(target_code) + 1 and (
-                   prefix[:-1] == target_code or sum(a != b for a, b in zip(prefix[:-1], target_code)) <= 1)))
-    if not matches:
-        return None
+    ext = accessory_fetch.sniff(photo)
+    src_size = accessory_fetch.dimensions(photo, ext) if ext in ("jpg", "png") else None
     try:
-        with Image.open(BytesIO(photo), formats=("JPEG", "PNG")) as src:
-            src_size = src.size
+        if src_size is None:
+            with Image.open(BytesIO(photo), formats=("JPEG", "PNG")) as src:
+                src_size = src.size
         with Image.open(panel_path) as panel_img:
             panel_w, panel_h = panel_img.size
     except (OSError, ValueError):
@@ -454,6 +486,41 @@ def _paddle_language_box(photo, corners, panel_path, target_code, language, opt_
     if not (0 <= left <= 250 and 18 <= box_h <= 65 and 3 * box_h <= right - left <= 10 * box_h):
         return None
     return (left, top, right, bottom)
+
+
+def _paddle_language_box(photo, corners, panel_path, target_code, language, opt_fields):
+    code_field = (opt_fields.get("fields") or {}).get("code") or {}
+    quad = code_field.get("source_quad")
+    if not quad or len(quad) != 4:
+        return None
+    suffixes = {word for word, tag in scan.LANGUAGES.items() if tag == language}
+    text = "".join(ch for ch in scan._clean(code_field.get("text", "")).upper() if ch.isalnum())
+    if len(text) <= 2 or text[-2:] not in suffixes:
+        return None
+    prefix = text[:-2]
+    matches = (prefix == target_code or (len(prefix) == len(target_code) and sum(a != b for a, b in zip(prefix, target_code)) <= 1)
+               or (len(prefix) == len(target_code) + 1 and (
+                   prefix[:-1] == target_code or sum(a != b for a, b in zip(prefix[:-1], target_code)) <= 1)))
+    if not matches:
+        return None
+    return _project_quad_to_panel(photo, corners, panel_path, quad)
+
+
+def measure_nonfoil_dot(photo, corners, code, language, *, code_quad=None):
+    """Measure the nonfoil dot on the straightened panel using an already-located code quad."""
+    if not corners or not code or not code_quad or not isinstance(photo, bytes) or not 0 < len(photo) <= MAX_IMAGE:
+        return False
+    try:
+        with TemporaryDirectory(prefix="decklab-dot-") as folder:
+            path = Path(folder) / "panel.png"
+            if not _write_panel(photo, corners, path):
+                return False
+            box = _project_quad_to_panel(photo, corners, path, code_quad)
+            if not box:
+                return False
+            return _centered_dot(path, [], code.upper(), language or "en", fuzzy_code=True, box=box)
+    except (OSError, ValueError):
+        return False
 
 
 def _strip_marks(fields):
@@ -494,18 +561,6 @@ def _merge_fields(first, second, codes, registry):
                     second = merged
                 else:
                     return None
-            elif key == "set" and first[key].upper() not in codes and second[key].upper() not in codes:
-                short, long = sorted((first[key], second[key]), key=len)
-                if (len(short) == 3 and len(long) == 4 and long[:3] == short
-                        and long[3].lower() in frozenset("axe4*+s5")
-                        and not scan.known_set_code(short, registry)
-                        and not scan.known_set_code(long, registry)
-                        and any(v.upper() in codes for v in scan._set_variants(short)[1:])):
-                    merged = dict(first, **second)
-                    merged[key] = short
-                    second = merged
-                else:
-                    return None
             else:
                 return None
     merged = first | second
@@ -522,7 +577,7 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
         return {}
     first = {}
     observed_dot = False
-    corrected_pair = conflicting_star = False
+    conflicting_star = False
     disputed = {"conflict": True} if include_marks else {}
     printings = list(printings)
     full_printings = bool(printings) and all("collector_number" in p for p in printings)
@@ -566,7 +621,7 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                     and (adjacent or "number" not in first)
                     and not first.get("nonfoil") and not first.get("foil_conflict")):
                 observed_dot = _centered_dot(path, positions, code, first["language"])
-            if (first_pass_only and expected_code and positions and include_marks
+            if (first_pass_only and expected_code and include_marks
                     and not first.get("nonfoil") and (not first.get("foil") or asterisk)
                     and not first.get("foil_conflict")):
                 target = expected_code.upper()
@@ -574,7 +629,7 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                     for lang in ((first["language"],) if first.get("language") else ("en",)):
                         dot_ok = (observed_dot and first.get("language") == lang
                                   and (code == target or target.lower() in scan._set_variants(code.lower())))
-                        if not dot_ok:
+                        if not dot_ok and positions:
                             dot_ok = _centered_dot(path, positions, target, lang, fuzzy_code=True)
                         if not dot_ok:
                             box = _paddle_language_box(photo, corners, path, target, lang, get_opt_fields())
@@ -650,11 +705,12 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                                       and not _attested_printing(first, printings, registry))
             if conflicting_star and observed_dot and code in codes:
                 first["foil_conflict"] = True
-            if (not first_pass_only and was_partial and positions and include_marks
+            if (not first_pass_only and was_partial and include_marks
                     and code in codes and "number" in first and first.get("language")
-                    and not first.get("nonfoil") and (not first.get("foil") or asterisk)
+                    and (not first.get("nonfoil") or (observed_dot and not first.get("finish_mark_near_number")))
+                    and (not first.get("foil") or asterisk)
                     and not first.get("foil_conflict") and not conflicting_star):
-                dot_ok = observed_dot or _centered_dot(path, positions, code, first["language"], fuzzy_code=True)
+                dot_ok = observed_dot or (bool(positions) and _centered_dot(path, positions, code, first["language"], fuzzy_code=True))
                 if not dot_ok:
                     box = _paddle_language_box(photo, corners, path, code, first["language"], get_opt_fields())
                     if box:
@@ -663,44 +719,6 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                     first.pop("foil", None)
                     first.update(nonfoil=True, pixel_dot=True, finish_mark_near_number=True)
                     observed_dot = True
-            if first_pass_only or (code in codes and "number" in first and not unattested):
-                return first
-            isolated = path.with_name("code-and-language.png")
-            single = code not in codes and _code_line(path, isolated, code, positions, first.get("language"))
-            if not single and not _isolated_panel(path, isolated):
-                return first
-            second = _fields(_lines(isolated, single_line=single), codes, include_marks)
-            corrected_pair = (single and second is not None and second.get("set", "").upper() in codes
-                              and second.get("language") == first.get("language") and not second.get("language_conflict"))
-            if corrected_pair:
-                conflicting_star = conflicting_star or second.get("foil") or second.get("foil_conflict")
-            # Try the wider crop when the isolated word was unreadable or merely
-            # repeated the first read. Keep any new evidence, including a competing code.
-            if single and second is not None and second.items() <= first.items():
-                if _isolated_panel(path, isolated):
-                    second = _fields(_lines(isolated), codes, include_marks)
+            return first
     except (scan.OcrUnavailable, OSError):
         return first or {}
-    if second is None:
-        return disputed
-    # Sharpening a soft dot can make it look star-shaped. Only the original
-    # panel can establish a treatment. A contrary read of the same mark
-    # still leaves its treatment unresolved.
-    if code in codes and second.get("set") == first.get("set") and scan.merged_finish_marks(first, second)["foil_conflict"]:
-        first.pop("foil", None)
-        first.pop("nonfoil", None)
-        first.pop("finish_mark_near_number", None)
-        first.pop("finish_confirmed", None)
-        first["foil_conflict"] = True
-    _strip_marks(second)
-    merged = _merge_fields(first, second, codes, registry)
-    if merged is None:
-        return disputed
-    if corrected_pair and observed_dot and adjacent:
-        # The tightly cropped code/language pair corrected a letter, so the
-        # separator measured on that same line belongs to the corrected footer.
-        if conflicting_star:
-            merged["foil_conflict"] = True
-        else:
-            merged.update(nonfoil=True, pixel_dot=True, finish_mark_near_number=True)
-    return merged

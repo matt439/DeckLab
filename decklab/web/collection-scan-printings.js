@@ -680,7 +680,16 @@ function colScanCameraPrintings(ctx, entry, name, catalogue = null, savePrinting
   const current = () => review === ctx.cameraReview && ctx.result.contains(root) && colScanHere(ctx) && location.hash === ctx.route;
   if (!ctx.nameOnly) {
     const compare = colScanCompareChoices(ctx, entry, name, catalogue || candidates);
-    if (compare) browse.append(el("details", {}, el("summary", {text: "Compare with captured photo"}), compare));
+    if (compare) {
+      const panel = el("details", {}, el("summary", {text: "Compare with captured photo"}), compare);
+      panel.addEventListener("toggle", () => {
+        if (!panel.open || !current()) return;
+        const frame = ctx.reviewPhotos?.get(entry);
+        if (frame && (frame.name !== name || (!frame.answer && !frame.request && !frame.queued && !frame.error)))
+          colScanQueueComparison(ctx, entry, name);
+      });
+      browse.append(panel);
+    }
   }
 
   let pendingPrinting, loadingCatalogue = false;

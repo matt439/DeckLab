@@ -395,7 +395,7 @@ class CaptureQualityTests(unittest.TestCase):
           assert.equal(session.textIssue, '', 'Focus plateau releases capture');
         """)
 
-    def test_anisotropic_motion_smear_scores_below_crisp_isotropic_frame(self):
+    def test_title_strip_excludes_outer_frame_and_crisp_frame_replaces_weak_second(self):
         self.run_js("""
           const video = {videoWidth: 400, videoHeight: 640};
           const crop = {sideways: false, x: 0, y: 0, width: 400, height: 640};
@@ -409,13 +409,38 @@ class CaptureQualityTests(unittest.TestCase):
               }})};
             return colLiveTextQuality(canvas, video, crop, mat, quad, false);
           }
-          const crisp = measure((x, y) => ((Math.floor(x / 2) + Math.floor(y / 2)) % 2) ? 45 : 195);
-          // Pure horizontal smear (strong vertical gradient, zero horizontal gradient -> huge aniso).
-          const smeared = measure((x, y) => (Math.floor(y / 2) % 2) ? 45 : 195);
-          assert(crisp.aniso < 2.0, 'Isotropic frame should have low anisotropy: ' + crisp.aniso);
-          assert(smeared.aniso > 10, 'Smeared frame should have high anisotropy: ' + smeared.aniso);
-          assert(smeared.score < smeared.rawScore * .6, 'Anisotropy penalty must cut smeared score');
-          assert(crisp.score > smeared.score, 'Crisp isotropic frame must beat directional smear');
+          // Sharp frame border above (.028-.042) and below (.108-.137) the title text strip,
+          // sharp mana symbols at u>=.77, and sharp collector box, but soft inner title [.060,.75,.049,.101].
+          const softInnerTitle = measure((x, y) => {
+            const u = (x / 400 - .15) / .70, v = (y / 640 - .10) / .80;
+            const ink = Math.floor(x / 2) % 2 === 0 && Math.floor(y / 2) % 2 === 0;
+            if ((v >= .025 && v <= .042) || (v >= .108 && v <= .14)) return ink ? 30 : 195;
+            if (u >= .77 && v >= .042 && v <= .108) return ink ? 30 : 195;
+            if (v >= .92 && v <= .98) return ink ? 30 : 195;
+            return 155;
+          });
+          assert(softInnerTitle.title < 2 && softInnerTitle.footer > 10,
+            'Outer frame strokes must not inflate inner title detail: ' + softInnerTitle.title);
+          assert.equal(softInnerTitle.issue, 'blur');
+
+          // Score uses direct title + footer + min(title, footer) without directional anisotropy distortion.
+          const crisp = measure((x, y) => (Math.floor(y / 2) % 2) ? 45 : 195);
+          assert(Math.abs(crisp.score - (crisp.title + crisp.footer + Math.min(crisp.title, crisp.footer))) < 1e-6);
+
+          // A 1.00-1.03x crisp frame must still replace a weak/blurry second frame instead of being dropped.
+          let measured;
+          colLiveTextQuality = () => measured;
+          colLiveKeepStill = canvas => { canvas.exposure = measured.hash; };
+          const s = {still: document.createElement('canvas'), detector: {samples: 0}};
+          const feed = q => { measured = q; s.detector.samples++; colLiveConsiderFrame(s, video, crop, card, null); };
+          feed({hash: 1, title: 4, footer: 4, score: 12, issue: 'blur', glareRegions: []});
+          feed({hash: 2, title: 18, footer: 18, score: 54, issue: '', glareRegions: []});
+          assert.equal(s.best.hash, 2);
+          assert.equal(s.second.hash, 1);
+          feed({hash: 3, title: 18.2, footer: 18.2, score: 54.6, issue: '', glareRegions: []});
+          assert.equal(s.best.hash, 2);
+          assert.equal(s.second.hash, 3, 'Crisp 1.01x frame must replace blurry alternate');
+          assert.equal(s.alternateStill.exposure, 3);
         """)
 
     def test_live_payload_cap_and_blur_copy_skip(self):

@@ -585,7 +585,7 @@ async function scanPhoto(ctx, file) {
   ctx.photoCount = (ctx.photoCount || 0) + 1;
   const capture = colScanAcceptCapture(ctx, "Photo " + ctx.photoCount);
   ctx.feedback.capture(capture.source);
-  const result = await colScanRead(ctx, capture, () => colScanShrink(file),
+  const result = await colScanRead(ctx, capture, () => colScanShrink(file, {binary: true}),
     () => ctx.audit ? colScanVisible(ctx) : colScanHere(ctx), {singlePhoto: true});
   if (colScanVisible(ctx) && !ctx.live?.active && !ctx.grid?.active)
     (ctx.result.querySelector(".col-scan-search-printings") || ctx.feedback.indicators).scrollIntoView({block: "nearest"});
@@ -662,7 +662,7 @@ function drawScanResult(ctx, answer, source = "", previous = null, photo = null,
   let unsure = sure ? null : remember(makeEntry(message));
   if (unsure) {
     colScanHoldPhoto(ctx, unsure, photo, answer.visual?.corners, previous);
-    if (!ctx.nameOnly && !colScanDisputed(answer) && !needsFinish && answer.read?.name_exact)
+    if (!ctx.nameOnly && !ctx.live?.active && !colScanDisputed(answer) && !needsFinish && answer.read?.name_exact)
       colScanQueueComparison(ctx, unsure, answer.read.name);
   }
   colScanShowLiveRetry(ctx, unsure);
@@ -785,7 +785,6 @@ async function findScanName(ctx, trigger = ctx.name, fromArt = false) {
     if (ctx.nameOnly) {
       ctx.result.append(colScanChoices(ctx, [{name: answer.name}], false, [], unsure));
     } else if (ctx.cameraReview?.entry === unsure && unsure) {
-      colScanQueueComparison(ctx, unsure, answer.name);
       ctx.cameraReview.panel.querySelector("h3").textContent = "Choose printing · " + (unsure.source || `Photo ${unsure.id}`);
       ctx.cameraReview.panel.dataset.prompt = "printing";
       ctx.typed.hidden = true;

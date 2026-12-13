@@ -2,60 +2,9 @@
  * Cropped stills go through the same one-photo review flow in capture order. */
 "use strict";
 
-const COL_LIVE_WIDTH = 40, COL_LIVE_HEIGHT = 56;
 const COL_LIVE_QUEUE = 50;              // Each presentation becomes at most one copy.
 const COL_LIVE_QUEUE_BYTES = 32 * 1024 * 1024;  // Base64 image payloads held for processing.
-
-/** Pixel differences after allowing a small overall shift from camera auto-exposure. */
-function colLiveDifference(a, b) {
-  let shift = 0;
-  for (let i = 0; i < a.length; i++) shift += a[i] - b[i];
-  shift = Math.max(-32, Math.min(32, shift / a.length));
-  let sum = 0, changed = 0;
-  for (let i = 0; i < a.length; i++) {
-    const delta = Math.abs(a[i] - b[i] - shift);
-    sum += delta;
-    if (delta > 17) changed++;
-  }
-  return {mean: sum / a.length, fraction: changed / a.length};
-}
-
-function colLiveDetail(frame) {
-  let edges = 0;
-  for (let y = 1; y < COL_LIVE_HEIGHT; y++) {
-    for (let x = 1; x < COL_LIVE_WIDTH; x++) {
-      const i = y * COL_LIVE_WIDTH + x;
-      edges += Math.abs(frame[i] - frame[i - 1]) + Math.abs(frame[i] - frame[i - COL_LIVE_WIDTH]);
-    }
-  }
-  return edges / (2 * (COL_LIVE_HEIGHT - 1) * (COL_LIVE_WIDTH - 1));
-}
-
-/** A plain surface in a different position can also signal that the guide is clear. */
-function colLivePlainFrame(frame) {
-  let min = 255, max = 0;
-  for (const pixel of frame) {
-    min = Math.min(min, pixel); max = Math.max(max, pixel);
-    if (max - min > 20) return false;
-  }
-  return true;
-}
-
-/** Average the 40×56 guide into 5×7 tiles. Fine print can move a pixel in a
- * handheld shot even when the card itself stays in the same position. */
-function colLiveTiles(frame, size = 8, left = 0, top = 0) {
-  const tiles = new Uint8Array(35);
-  for (let i = 0; i < tiles.length; i++) {
-    const start = left + i % 5 * size + (top + Math.floor(i / 5) * size) * COL_LIVE_WIDTH;
-    let sum = 0;
-    for (let y = 0; y < size; y++) {
-      const row = start + y * COL_LIVE_WIDTH;
-      for (let x = 0; x < size; x++) sum += frame[row + x];
-    }
-    tiles[i] = Math.round(sum / (size * size));
-  }
-  return tiles;
-}
+const COL_LIVE_TICK_MS = 90;            // Non-overlapping live detector cadence.
 
 /** Defocus and exposure can erase edges while preserving the broad arrangement
  * of light and dark. Require a change in both appearance and spatial pattern. */
@@ -432,6 +381,9 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     text: "Guide is empty", title: "Use the empty guide as the background and resume automatic capture."});
   const manual = el("input", {type: "checkbox", class: "col-scan-manual"});
   const manualOption = el("label", {class: "check", hidden: true}, manual, " Show manual capture button");
+  const deferReview = el("input", {type: "checkbox", class: "col-scan-defer-review"});
+  deferReview.checked = colScanDeferReviewEnabled();
+  const deferOption = el("label", {class: "check", hidden: true}, deferReview, " Check cards after scanning");
   const camera = el("select", {}, el("option", {value: "", text: "Automatic camera"}));
   const picker = el("label", {class: "field", hidden: true}, el("span", {text: "Camera"}), camera);
   const cardPosition = el("select", {}, el("option", {value: "auto", text: "Fit camera frame"}),
@@ -455,7 +407,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   const hud = retry ? null : colScanHudActions({settings, isHere: () => Boolean(run?.playing && here()),
     getTrack: () => run?.track, onUnlock: () => feedback.unlock?.()});
   const back = el("button", {type: "button", class: "btn col-scan-settings-back", text: "Back to camera", hidden: true});
-  const settingsPanel = el("div", {class: "col-scan-camera-preferences"}, back, placement, picker, positionField, manualOption);
+  const settingsPanel = el("div", {class: "col-scan-camera-preferences"}, back, placement, picker, positionField, manualOption, deferOption);
   const {cameraView, modeSlot, targetSlot, tray, ambient} = colScanCameraChrome(
     retry, status, previewSlot, shutter, settings, end, hud?.element, footer ? null : cues.printingCue);
   hud?.bindGestureUnlock(cameraView);
@@ -589,7 +541,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     cues.reset();
     feedback.attachCues?.(null);
     end.hidden = shutter.hidden = emptyGuide.hidden = preview.hidden = picker.hidden = true;
-    placement.hidden = positionField.hidden = manualOption.hidden = true;
+    placement.hidden = positionField.hidden = manualOption.hidden = deferOption.hidden = true;
   }
 
   function closeSettings(focus = true) {
@@ -605,6 +557,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   }
   settings.addEventListener("click", () => {
     if (!run?.playing || !here()) return;
+    deferReview.checked = colScanDeferReviewEnabled();
     interruptDetector(run);
     run.detectionState = null; run.best = run.second = null;
     clearOutline(run);
@@ -625,7 +578,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     const restoreFocus = here() && (root.contains(document.activeElement) || session.returnFocus);
     run = null;
     session.pause?.cancel();
-    clearInterval(session.timer);
+    clearTimeout(session.timer);
+    session.timer = null;
     window.removeEventListener("pagehide", session.leave);
     document.removeEventListener("visibilitychange", session.visibility);
     releaseCamera(session);
@@ -688,6 +642,18 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       && !video.paused && video.readyState >= video.HAVE_CURRENT_DATA && video.videoWidth > 0 && video.videoHeight > 0;
   }
 
+  function scheduleTick(session) {
+    clearTimeout(session.timer);
+    session.timer = null;
+    if (run !== session) return;
+    session.timer = setTimeout(() => {
+      session.timer = null;
+      if (run !== session) return;
+      tick(session);
+      if (run === session) scheduleTick(session);
+    }, COL_LIVE_TICK_MS);
+  }
+
   // The UI heartbeat runs even on a frozen camera. Only an actual video frame can
   // contribute to a burst or prove the guide was cleared between identical copies.
   function watchFrames(session) {
@@ -696,6 +662,12 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       if (run !== session || !session.stream) return;
       session.presentedFrame = metadata.presentedFrames;
       session.frameCallback = video.requestVideoFrameCallback(presented);
+      if (session.playing && !session.ticking && performance.now() - (session.lastTickAt ?? -Infinity) >= COL_LIVE_TICK_MS) {
+        clearTimeout(session.timer);
+        session.timer = null;
+        tick(session);
+        if (run === session) scheduleTick(session);
+      }
     };
     session.frameCallback = video.requestVideoFrameCallback(presented);
   }
@@ -819,8 +791,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       item.cancelEncoding = () => resolve([]);
       Promise.all([best, alternate]).then(images => {
         debug?.images(label, images[0] || images[1], images[0] && images[1]);
-        item.bytes = (images[0]?.length || 0) + (images[1]?.length || 0);
-        item.reviewBytes = Math.max(images[0]?.length || 0, images[1]?.length || 0);
+        item.bytes = colScanPhotoChars(images[0]) + colScanPhotoChars(images[1]);
+        item.reviewBytes = Math.max(colScanPhotoChars(images[0]), colScanPhotoChars(images[1]));
         resolve(images);
       });
     });
@@ -841,6 +813,17 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   }
 
   function tick(session) {
+    if (run !== session || session.ticking) return;
+    session.ticking = true;
+    try {
+      tickStep(session);
+    } finally {
+      session.ticking = false;
+      session.lastTickAt = performance.now();
+    }
+  }
+
+  function tickStep(session) {
     if (run !== session) return;
     if (!snap.hidden && performance.now() - session.lastCapture >= 550) cues.clearSnap();
     if (session.pause) {
@@ -954,7 +937,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       if (fresh) {
         observeGuide();
         if (session.detector) {
-          if (!session.detector.latched) hud?.observeLight?.(frame);
+          if (session.detectionState === "steady") hud?.observeLight?.(frame, frameQuality);
           glare.observe(session.detectionState === "steady" ? glareRegions : []);
           if (session.detectionState === "steady" && frameQuad) cues.observePrinting(frameQuad, frameQuality, session.nameOnly);
           else if (session.detectionState === "align" && observation?.quad) cues.observePrinting(observation.quad, null, session.nameOnly);
@@ -1026,7 +1009,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     start.hidden = true; end.hidden = false;
     end.focus();
     guide.dataset.state = "waiting"; say("Opening the camera…");
-    session.timer = setInterval(() => tick(session), 90);
+    scheduleTick(session);
     feedback.attachCues?.(cues); feedback.unlock?.(); onChange?.();
     try {
       if (!current(session)) { if (run === session) stop(); return; }
@@ -1057,7 +1040,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       session.lastFrameAt = performance.now();
       watchFrames(session);
       shutter.hidden = !retry && !manual.checked;
-      manualOption.hidden = Boolean(retry); shutter.disabled = true;
+      deferReview.checked = colScanDeferReviewEnabled();
+      manualOption.hidden = deferOption.hidden = Boolean(retry); shutter.disabled = true;
       tick(session);
       onStart?.(); showDevices(session);
       const body = root.closest(".sheet-body");
@@ -1083,6 +1067,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   });
   cardPosition.addEventListener("change", () => { if (run) tick(run); });
   manual.addEventListener("change", () => { if (run) tick(run); });
+  deferReview.addEventListener("change", () => colScanSetDeferReviewEnabled(deferReview.checked));
   function manualFrameAvailable() {
     return run && !run.draining && !shutter.hidden && back.hidden && feedback.latestToggle?.getAttribute("aria-expanded") !== "true"
       && here() && frameReady(run) && !captureWait(run)

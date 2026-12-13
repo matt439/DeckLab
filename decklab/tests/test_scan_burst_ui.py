@@ -5,7 +5,6 @@ from decklab.tests import test_collection_scan_live_ui as live_ui
 from decklab.tests import test_collection_scan_ui as scan_ui
 from decklab.tests.test_collection_scan_visual_ui import VISUAL
 
-
 BURST = """
   const scanPath = '/api/collection/scan', comparePath = scanPath + '/printings';
   const primary = 'cHJpbWFyeQ==', alternate = 'YWx0ZXJuYXRl';
@@ -42,6 +41,8 @@ class BurstCaptureHandoffTests(unittest.TestCase):
           await present(ctx, 'Live card 1'); await flush();
           same(ctx.pending, []);
           assert.equal(ctx.unsure.length, 1);
+          assert.equal(comparisons.length, 0, 'Live captures defer /api/collection/scan/printings until requested');
+          matchingButton(ctx.result, 'Compare printings with photo').click(); await flush();
           assert.equal(comparisons.length, 1);
           same([comparisons[0].photo, comparisons[0].corners, comparisons[0].name], [alternate, corners, cardName]);
 

@@ -64,7 +64,7 @@ def _recover_frame(photo, frame, illustration_choices):
     registry = scan_set_model.catalogue()
     # An unmapped set can display another set's literal footer (for example,
     # a promotional printing). Counting unchanged native answers remains possible.
-    if any(key[0] not in registry for key in paper):
+    if registry and any(key[0] not in registry for key in paper):
         return frame
     options = {}
     original_code = read["sets"][0].lower() if read["sets"] else None

@@ -19,7 +19,7 @@ async function gridCropJpeg(picture, rect) {
   const canvas = colScanCanvas(rect.width, rect.height, COL_SCAN_SIDE);
   try {
     canvas.getContext("2d").drawImage(picture, rect.x, rect.y, rect.width, rect.height, 0, 0, canvas.width, canvas.height);
-    return await colScanEncodeCanvas(canvas);
+    return await colScanEncodeCanvas(canvas, COL_SCAN_QUALITY, {binary: true});
   } finally { canvas.width = canvas.height = 1; }
 }
 
