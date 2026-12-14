@@ -166,7 +166,7 @@ class CollectionGuardsUiTests(unittest.TestCase):
           api = () => new Promise(resolve => { rows = resolve; });
           apiWrite = async () => { writes++; return saved(); };
           const pending = saveCollectionSheet(ctx); await flush();
-          location.hash = '#/wishlist'; showWishlist = () => {}; noteVisit = () => {}; route();
+          location.hash = '#/shopping?tab=want'; showShopping = () => {}; noteVisit = () => {}; route();
           rows({sha256: 'latest', rows: [original]}); await pending;
           assert.equal(document.querySelectorAll('dialog').length, 0, document.body.textContent); assert.equal(colSheets.size, 0);
           assert.equal(writes, 0);

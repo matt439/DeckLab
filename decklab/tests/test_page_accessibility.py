@@ -63,7 +63,7 @@ class NamesAndLandmarksTests(unittest.TestCase):
 
     def test_each_queue_table_region_has_its_own_name(self):
         present = _function(_text("shopping-queue.js"), "shopQueuePresentation")
-        self.assertIn('"aria-label": group === "long-term" ? "Long-term plan" : "Purchase queue"', present)
+        self.assertIn('"aria-label": group === "long-term" ? "Later" : "Purchase queue"', present)
 
     def test_the_add_part_is_a_group_inside_its_named_pane(self):
         part = _function(_text("editor-cards.js"), "addPart")

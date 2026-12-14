@@ -142,9 +142,9 @@ class LibraryStartTests(unittest.TestCase):
           editable = true;
           location.hash = "#/collection?open=precon"; route(); await flush();
           const before = document.querySelectorAll("dialog").length;
-          location.hash = "#/wishlist"; showWishlist = () => {}; noteVisit = () => {}; route(); await tick();
+          location.hash = "#/wishlist"; showShopping = () => {}; noteVisit = () => {}; route(); await tick();
           assert.equal(document.querySelectorAll("dialog").length, before);
-          assert.equal(location.hash, "#/wishlist");
+          assert.equal(location.hash, "#/shopping?tab=want");
         """)
 
 

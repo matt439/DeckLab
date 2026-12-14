@@ -131,18 +131,21 @@ class DeckPageUiTests(unittest.TestCase):
           qty.value = '7'; buttonText(chooser, 'Add from list').click();
           assert.equal(sheet.querySelector('.upgrade-checklist-rows').children.length, 0);
           qty.value = '2'; buttonText(chooser, 'Add from list').click();
-          const plans = () => sheet.querySelector('.upgrade-checklist-rows').querySelectorAll('select');
-          same(plans().map(plan => plan.value), ['check', 'check']);
-          plans()[0].value = 'buy'; plans()[0].fire('change');
+          const elfRow = () => sheet.querySelector('[data-card-name="Elf"]');
+          assert.equal(elfRow().dataset.cardTotal, '2');
+          assert(elfRow().textContent.includes('2 to check'));
+          elfRow().querySelector('[data-step="buy:+"]').click();
           assert(sheet.querySelectorAll('textarea').some(control => control.value === '1 Elf'));
           assert.equal(writes.length, 0);
           buttonText(sheet, 'Save checklist').click(); await flush();
           colCloseSheets();
           sheet = await openChecklist();
-          same(plans().map(plan => plan.value), ['buy', 'check']);
-          plans()[0].value = 'set_aside'; plans()[0].fire('change');
+          assert.equal(elfRow().querySelectorAll('output')[1].textContent, '1');
+          assert(elfRow().textContent.includes('1 to check'));
+          elfRow().querySelector('[data-step="buy:-"]').click();
+          elfRow().querySelector('[data-step="set_aside:+"]').click();
           buttonText(sheet, 'Save checklist').click(); await flush();
-          same(saved.rows, [{name: 'Elf', choice: 'set_aside'}, {name: 'Elf', choice: 'check'}]);
+          same(saved.rows, [{name: 'Elf', choice: 'check'}, {name: 'Elf', choice: 'set_aside'}]);
           same(reads, [path, path]);
         """)
 
