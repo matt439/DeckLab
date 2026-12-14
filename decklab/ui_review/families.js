@@ -179,12 +179,6 @@ async function tokenWalkthrough(review, page, data, result) {
   assert(await treasure.evaluate(node=>node===document.activeElement),'Missing-token viewer should return focus to its card');
   await needed.click();assert(await treasure.isHidden());
 
-  const tokens=page.locator('.tok-page');
-  await tokens.getByRole('button',{name:'More',exact:true}).click();
-  await tokens.getByRole('menuitem',{name:'Dice and counters',exact:true}).click();
-  await tokens.getByRole('heading',{name:'Dice and counters',exact:true}).waitFor();
-  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Dice and counters');
-
   const [response]=await Promise.all([tokenRead(review,page,'home'),page.reload({waitUntil:'domcontentloaded'})]);
   assert(response.ok());
   const reloaded=await response.json();
@@ -192,6 +186,11 @@ async function tokenWalkthrough(review, page, data, result) {
   await search.waitFor();
   assert.equal(await search.inputValue(),stored.back,'Token search preference was lost on reload');
   await pair.waitFor();
+
+  await page.goto(review.pageUrl('/#/accessories',result.spec.theme),{waitUntil:'domcontentloaded'});
+  await page.getByRole('heading',{name:'Dice and counters',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Dice & counters',exact:true}).click();
+  await page.getByRole('heading',{name:'Dice and counters',exact:true}).waitFor();
   result.tokenWalkthrough={name:'Dog / Beast',faces:[stored.front,stored.back],quantity:stored.quantity,
     missingCard:'Synthetic Treasure',savedSearch:stored.back,inventoryUnchanged:true};
 }

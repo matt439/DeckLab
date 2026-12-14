@@ -252,7 +252,7 @@ run('editor', async review => {
     await otherSources.press('Enter');
     assert.equal(await wishes.isVisible(), false);
     assert(await searchField.isVisible());
-    await page.getByRole('button', { name: 'Close Add cards', exact: true }).click();
+    await page.locator('dialog.sheet-search[open]').getByRole('button', { name: 'Done', exact: true }).click();
     await searchField.waitFor({ state: 'hidden' });
     report.cases.add_source_priority = { search_and_collection_direct: true, wishlist_on_request: true };
     report.cases.empty_blocker = { before: await state(page), actions: [] };

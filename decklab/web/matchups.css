@@ -192,6 +192,10 @@
 @media (min-width: 600px) {
   .shell-status:not([hidden]) { flex: 1 1 0; justify-content: flex-end; container-type: inline-size; }
 }
+@container (max-width: 110px) {
+  .shell-status > .run-activity { width: var(--tap); padding: 0; }
+  .shell-status > .run-activity .run-activity-label { display: none; }
+}
 @container (max-width: 43px) {
   .shell-status > .run-activity { display: none; }
 }

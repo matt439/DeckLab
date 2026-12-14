@@ -87,6 +87,12 @@ async function receiptChecks(review,page,result) {
   await toolbar.evaluate(node => window.scrollTo(0,scrollY+node.getBoundingClientRect().top-80));
   result.metrics=await measure(page,result.spec.width);
   await screenshot(review,page,result);
+  // Layout, preferences and filters are local controls. No fill, bulk tick, preview or arrival action is invoked.
+  const layout=toolbar.getByRole('group',{name:'Layout',exact:true});
+  await activate(layout.getByRole('button',{name:'List',exact:true}));
+  assert.equal(await layout.getByRole('button',{name:'List',exact:true}).getAttribute('aria-pressed'),'true');
+  assert.equal(await check().isChecked(),true,'Layout lost the local selection');
+  await activate(layout.getByRole('button',{name:'Pictures',exact:true}));
   let scope=toolbar;
   const tools=toolbar.getByRole('button',{name:'Tools',exact:true});
   if(await tools.isVisible()) {
@@ -96,12 +102,6 @@ async function receiptChecks(review,page,result) {
     result.toolsOpen=await measure(page,result.spec.width);
     await screenshot(review,page,result,'-tools');
   }
-  // Layout, preferences and filters are local controls. No fill, bulk tick, preview or arrival action is invoked.
-  const layout=scope.getByRole('group',{name:'Layout',exact:true});
-  await activate(layout.getByRole('button',{name:'List',exact:true}));
-  assert.equal(await layout.getByRole('button',{name:'List',exact:true}).getAttribute('aria-pressed'),'true');
-  assert.equal(await check().isChecked(),true,'Layout lost the local selection');
-  await activate(layout.getByRole('button',{name:'Pictures',exact:true}));
   const clean=scope.locator('.rcpt-clean input');
   const original=await clean.isChecked();
   if(result.spec.root200) {await clean.focus();await clean.press('Space');await clean.press('Space');}

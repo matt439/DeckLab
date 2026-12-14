@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const assert = require('node:assert/strict');
 const {run} = require('./common.js');
 const {checkHandsFreeReview} = require('./shared-audits.js');
+const {scanRequestBody} = require('./scanner-mode-switch.js');
 const {installSyntheticCamera} = require('./shared-audit-camera.js');
 const {verifyScannerGlare} = require('./scanner-glare.js');
 
@@ -79,12 +80,12 @@ async function checkUnmarkedSetReview(page, review) {
   await page.setViewportSize(previousSize);
 }
 
-async function collectionEntryPoints(page) {
+async function collectionEntryPoints(page, {empty = false} = {}) {
   const single = page.getByRole('button', {name: 'Add a card', exact: true});
   const intake = page.getByRole('button', {name: 'Import', exact: true});
   const mapTab = page.getByRole('link', {name: 'Storage map', exact: true});
   const {width, height} = page.viewportSize();
-  for (const action of [single, intake, mapTab]) {
+  for (const action of (empty ? [single, intake] : [single, intake, mapTab])) {
     await action.waitFor();
     const box = await action.boundingBox();
     assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height,
@@ -218,7 +219,7 @@ async function verifyTiltedIntake(review, context, page) {
   const url = '/api/collection/scan', reads = [];
   const before = await review.readFixture(context, '/api/collection/rows?space=home');
   page.on('request', request => {
-    if (request.method() === 'POST' && new URL(request.url()).pathname === url) reads.push(request.postDataJSON());
+    if (request.method() === 'POST' && new URL(request.url()).pathname === url) reads.push(scanRequestBody(request));
   });
   await installSyntheticCamera(page, true);
   review.select('matt', 'scan-name-only');
@@ -457,16 +458,16 @@ run('first-use', async review => {
         await page.goto(review.pageUrl(target,theme),{waitUntil:'domcontentloaded'});
         if(mode==='help') {
           await page.getByRole('heading',{name:'Help',exact:true}).waitFor();
-          const glossary = page.locator('details').filter({has: page.getByText('Deck Lab terms', {exact: true})});
-          assert.equal(await glossary.evaluate(node => node.open), false);
-          await glossary.locator('summary').click();
-          assert((await page.locator('#main').innerText()).includes('Purchase list'));
+          const glossary = page.locator('section').filter({has: page.getByRole('heading',{name:'Deck Lab terms',exact:true})});
+          await glossary.waitFor();
+          assert((await glossary.innerText()).includes('Purchase list'));
+          assert.equal(await page.locator('#help-recovery').evaluate(node => node.open), false);
         } else {
-          const {single, intake} = await collectionEntryPoints(page);
+          const {single, intake} = await collectionEntryPoints(page, {empty: true});
           assert.equal(await page.getByRole('navigation',{name:'Collection view'}).count(),0);
           assert.equal(await page.getByRole('button',{name:'Filter cards'}).count(),0);
-          const methods = ['Scan new copies','Import a list','Add a precon'];
-          for(const name of methods) assert.equal(await page.getByRole('button',{name,exact:true}).count(),0);
+          const methods = ['Scan new copies','Import a list…','Add a precon…'];
+          for(const name of methods) assert.equal(await page.getByRole('menuitem',{name,exact:true}).count(),0);
           if(mode==='empty') {
             await single.click();
             const sheet = page.locator('dialog[open]').last();
@@ -475,14 +476,12 @@ run('first-use', async review => {
             await sheet.locator('[data-action=cancel]').click();
           } else await intake.click();
           if(mode==='pile') {
-            let sheet=page.locator('dialog[open]').last();
-            for(const name of methods) assert.equal(await sheet.getByRole('button',{name,exact:true}).count(),1);
-            assert.match(await sheet.innerText(), /adds copies to the collection/i);
-            assert.equal(await sheet.locator('a[href="#/audit?mode=audit"]').count(), 1);
+            const importMenu = page.getByRole('menu');
+            for(const name of methods) assert.equal(await importMenu.getByRole('menuitem',{name,exact:true}).count(),1);
             await page.screenshot({path:path.join(review.out,`guide-${width}-${theme}.png`),fullPage:false});
             await denyCamera(page);
-            await sheet.getByRole('button',{name:'Scan new copies',exact:true}).click();
-            sheet=page.locator('dialog[open]').last();
+            await importMenu.getByRole('menuitem',{name:'Scan new copies',exact:true}).click();
+            let sheet=page.locator('dialog[open]').last();
             await sheet.getByText(/Camera access was declined/).waitFor();
             await sheet.getByRole('button',{name:'Find its printings',exact:true}).waitFor();
             assert(await sheet.getByLabel('Take a photo of a card',{exact:true}).isVisible());
@@ -549,12 +548,13 @@ run('first-use', async review => {
             await sheet.getByRole('button',{name:'Cancel',exact:true}).click();
             await sheet.getByRole('button',{name:'Discard batch',exact:true}).click();
             await intake.click();
-            await page.locator('dialog[open]').last().locator('[data-action=cancel]').click();
+            await page.getByRole('menu').waitFor({state:'visible'});
+            await page.keyboard.press('Escape');
             assert.equal(await page.locator('dialog[open]').count(),0);
             if (width === 393 && theme === 'light') await checkUnmarkedSetReview(page, review);
           }
           if(mode==='import') {
-            await page.getByRole('button',{name:'Import a list',exact:true}).click();
+            await page.getByRole('menuitem',{name:'Import a list…',exact:true}).click();
             const sheet = page.locator('dialog[open]').last();
             const file = sheet.locator('input[type=file]'), sourceHelp = sheet.locator('.col-import-help');
             await file.waitFor();

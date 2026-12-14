@@ -232,6 +232,7 @@ async function historyDownload(review, page, result) {
   // A bookmarked game launcher should also lead the returning player to their archive.
   await navigate(review, page, result.spec, member ? '/#/help' : '/#/play?id=' + COMMANDER + '&action=start');
   await page.waitForURL(url => url.hash === '#/help');
+  await page.locator('#help-recovery > summary').click();
   const button = page.getByRole('button', {name: 'Download game history (JSON)', exact: true});
   await button.waitFor();
   assert.equal(await page.locator('a[href^="#/play"]').count(), 0);

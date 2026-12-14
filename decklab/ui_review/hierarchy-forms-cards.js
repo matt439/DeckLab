@@ -122,7 +122,8 @@ async function commanderCase(review,page,result) {
   await capture(review,section,result,'readiness');
   await effects.press('Enter');
   await effects.locator('..').getByRole('button',{name:'Overrun',exact:true}).waitFor();
-  assert.equal(await effects.locator('..').locator('summary').filter({hasText:'Three-card combos'}).locator('..').evaluate(n => n.open),false);
+  await effects.locator('..').getByRole('heading',{name:'Three-card combos',exact:true}).waitFor();
+  assert.equal(await effects.locator('..').locator('details').count(),0);
   await effects.press('Enter');
   const link = section.getByRole('link',{name:'Review rules',exact:true});
   await link.press('Enter');

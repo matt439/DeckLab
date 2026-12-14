@@ -349,7 +349,7 @@ function rcptSyncCleanBoxes(view) {
   document.querySelectorAll(".rcpt-clean input").forEach((box) => { box.checked = view.cleanOnTick; });
 }
 
-/** The phone's Tools sheet: the layout switch and the bulk tools. */
+/** The phone's Tools sheet: the bulk tools (the layout switch sits inline in the toolbar). */
 function rcptToolsSheet(view, comp) {
   if (!receiptEditable(view)) return;
   const sheet = openReceiptSheet(view, { title: "Tools" });

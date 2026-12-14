@@ -75,12 +75,14 @@ run('shopping-reviews',async review=>{
         assert.deepEqual(body.cards,{rows:[{name:'Llanowar Elves',set:'sft',collector_number:'1',finish:'nonfoil',quantity:2,condition:'',language:'',notes:''}],checks:[]});
         assert.deepEqual(body.fulfils,[{row:1,quantity:2}]);assert(!JSON.stringify(body).includes('price_aud'));
         assert.equal(body.tokens.csv,csv(tokenRow));assert.equal(body.product.csv,csv(productRow));
-        return reply(route,{preview:'synthetic-order',tables:{written:[],skipped:[]},watchlist_reduced:[{name:card.name,quantity:2,left:1}],
+        return reply(route,{preview:'synthetic-order',order:body.record.id,tables:{written:[],skipped:[]},watchlist_reduced:[{name:card.name,quantity:2,left:1}],
           component_rows:{tokens:[tokenRow],product:[productRow]},warnings:['Check the product printing.']});
       }));
       await page.goto(review.pageUrl('/#/shopping',theme),{waitUntil:'domcontentloaded'});
       await page.getByRole('heading',{name:'Shopping',exact:true}).waitFor();
       if(mode==='reference'){
+        const panel=page.locator('.shop-queue-panel');
+        if(!(await panel.evaluate(node=>node.open))) await panel.locator(':scope > summary').click();
         const reveal=page.getByRole('button',{name:'Show shop snapshot for Llanowar Elves',exact:true});
         if(await reveal.isVisible())await reveal.click();
         await page.getByRole('button',{name:'Use this as the reference',exact:true}).click();
@@ -105,6 +107,7 @@ run('shopping-reviews',async review=>{
         await dialog.getByText('Paste a card list',{exact:true}).click();
         await dialog.getByLabel('Cards to add').fill('2 Llanowar Elves (SFT) 1 nonfoil');
         await dialog.getByRole('button',{name:'Add pasted cards',exact:true}).click();
+        await dialog.getByText('Apply this order to the purchase queue',{exact:true}).click();
         await dialog.locator('[data-order-fulfils="1"]').check();
         await dialog.locator('[data-order-fulfils-quantity="1"]').fill('2');
         assert.equal(await dialog.locator('[data-order-fulfils="2"]').isChecked(),false);

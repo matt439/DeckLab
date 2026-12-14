@@ -229,14 +229,16 @@ run('forge-pods', async review => {
           for(let index=1;index<4;index++) await page.locator('#fp-deck-'+index).selectOption(SIDES[index].id+'|target');
         }
         const start=page.getByRole('button',{name:'Start',exact:true});
+        const checkBtn=page.getByRole('button',{name:'Check this pod',exact:true});
         assert.equal(await start.count(),0);assert.equal(starts,0);
-        await page.getByRole('button',{name:'Check this pod',exact:true}).click();
-        await page.getByRole('heading',{name:'Ready to start',exact:true}).waitFor();
-        assert.equal(checks,1);assert.equal(starts,0,'A plan never launches a run');
         if(spec.mode==='blocked') {
-          assert(await start.isDisabled());
+          assert(await checkBtn.isDisabled());
           assert((await page.locator('#fp-start-reason').innerText()).includes('Only an admin'));
+          assert.equal(checks,0);assert.equal(starts,0,'Blocked start should not plan or launch a run');
         } else {
+          await checkBtn.click();
+          await page.getByRole('heading',{name:'Ready to start',exact:true}).waitFor();
+          assert.equal(checks,1);assert.equal(starts,0,'A plan never launches a run');
           assert(await start.isEnabled());
           if(precon) {
             const plan=page.locator('.fp-plan');
@@ -313,7 +315,7 @@ run('forge-pods', async review => {
         clientWidth:document.documentElement.clientWidth,shares:[...document.querySelectorAll('.fp-share')].map(node=>node.innerText),
         choices:[...document.querySelectorAll('.fp-deck')].map(node=>({value:node.value,width:node.getBoundingClientRect().width}))}));
       assert(result.metrics.scrollWidth<=result.metrics.clientWidth+1,'Document overflow');
-      assert.equal(result.synthetic_requests.length,precon?3:spec.mode==='ready'?2:spec.mode==='blocked'?1:0);
+      assert.equal(result.synthetic_requests.length,precon?3:spec.mode==='ready'?2:0);
       result.png=`${spec.mode}-${layout}.png`;
       await page.screenshot({path:path.join(review.out,result.png),fullPage:false,animations:'disabled'});
       assert.equal(result.page_errors.length,0,'Uncaught browser error');

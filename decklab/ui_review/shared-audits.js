@@ -847,6 +847,7 @@ async function checkScanStart(review, page, name) {
   const scan = dialog(page);
   const live = scan.getByRole('region', {name: 'Live camera', exact: true});
   await live.locator('video').waitFor();
+  await live.locator('.col-scan-tray-button').waitFor();
   await checkInView(live.locator('.col-scan-tray-button'));
   await saveAuditImage(page, path.join(review.out, name + '-' + page.viewportSize().width));
   await button(live, 'Stop camera').click();
@@ -867,9 +868,13 @@ async function enterScanner(review, page, card = false) {
   // before the ordinary Scan navigation can ask the browser for a real camera.
   await page.goto(review.pageUrl('/#/collection'));
   await page.reload();
-  await page.getByRole('link', {name: 'Audit cards', exact: true}).waitFor();
+  await page.getByRole('link', {name: 'Storage map', exact: true}).waitFor();
   await installSyntheticCamera(page, true, card);
   await page.getByRole('link', {name:'Scan', exact:true}).first().click();
+  await page.waitForFunction(() => Boolean(document.querySelector('dialog[open]') || document.querySelector('[data-open-scanner]')));
+  if (!(await page.locator('dialog[open]').count())) {
+    await button(page, 'Open camera').click();
+  }
   await button(page, 'Storage section').waitFor();
 }
 
@@ -908,12 +913,14 @@ async function auditStorage(review, context, page, viewport) {
   assert(section);
   await white.press('Enter');
   await checkScanStart(review, page, 'scan-storage-start');
+  if (width === 393) await page.evaluate(() => localStorage.setItem('decklab_scan_debug', '1'));
   await openHousehold();
   let corrections, finishCorrections;
   if (width < 500 && context.browser().browserType().name() === 'chromium') {
     // Test the scanner on a separate audit, then discard that unsaved count.
     const scan = dialog(page);
     await checkHandsFreeReview(review, page, scan, 'user1');
+    if (width === 393) await page.evaluate(() => localStorage.removeItem('decklab_scan_debug'));
     await openHousehold();
     corrections = await checkStorageScanCorrections(review, page, dialog(page));
     assert.deepEqual((await inventory()).rows, before.rows, 'Correcting scan mistakes changed the household inventory');
@@ -942,7 +949,8 @@ async function auditStorage(review, context, page, viewport) {
     const reopened = await context.newPage();
     try {
       await reopened.goto(review.pageUrl('/#/audit'));
-      await button(dialog(reopened), 'Cancel').click();
+      await reopened.waitForFunction(() => Boolean(document.querySelector('dialog[open]') || document.querySelector('[data-open-scanner]')));
+      if (await reopened.locator('dialog[open]').count()) await button(dialog(reopened), 'Cancel').click();
       await reopened.getByRole('link', {name: /^Review Household box\b/}).click();
       await dialog(reopened).getByText('Accepted scanned', {exact: true}).first().waitFor();
     } finally {
