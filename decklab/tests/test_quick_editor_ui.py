@@ -300,7 +300,8 @@ class QuickEditorUiTests(unittest.TestCase):
           const ed=begin(), draft=draftRecord(ed);
           draft.base.prose={notes:'Older plan',substitutes:'Saved private text'};
           draft.prose={notes:'My deck notes',substitutes:'Saved private text'};
-          closeEditor();startEditor({mode:'edit',view:view(),keptDraft:draft});
+          local.set(draftKey(ed),JSON.stringify(draft));
+          closeEditor();startEditor({mode:'edit',view:view()});
           assert.equal(editor.prose.notes,'My deck notes');same(draftBody().prose,{notes:'My deck notes'});
           assert(!JSON.stringify(draftBody()).includes('Saved private text'));
         """)

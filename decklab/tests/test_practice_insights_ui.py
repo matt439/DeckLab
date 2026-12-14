@@ -26,13 +26,28 @@ class PracticeInsightUiTests(unittest.TestCase):
                                 capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_pair_timing_and_colour_wait_denominators_are_explicit(self):
+    def test_headline_panels_keep_opening_hands_screw_flood_and_commander_timing_without_secondary_tables(self):
         self.run_js(r'''
-          const timing=practiceCommanderPanel(result,metrics);assert(timing.textContent.includes('Leader A'));assert(timing.textContent.includes('Leader B'));
-          assert(timing.textContent.includes('earliest affordable'));assert(timing.textContent.includes('among games with a cast'));
-          assert(timing.textContent.includes('20.0%'));assert(timing.textContent.includes('80.0%'));
-          const waits=practiceCastability(metrics);assert(waits.textContent.includes('50.0%'));assert(waits.textContent.includes('10 of 20 turns'));
-          assert(waits.textContent.includes('2 blocked turns on average in 5 games'));assert(waits.textContent.includes('Simulation estimate'));
+          const turns = [1, 2, 3, 4, 5].map(turn => ({turn, chance: 0.9, average: turn + 0.2}));
+          const run = {
+            mulligans: {rate: 0.2, free_rate: 0.1, kept: [{cards: 7, share: 0.8}, {cards: 6, share: 0.2}]},
+            land_drops: {on_time: turns, mana: turns},
+            stuck: {games: 0.15, turns: [2, 3, 4], missed_drops: 0.8, missed_turns: 6},
+            flood: {turns: 0.1, games: 0.2, from_turn: 4, to_turn: 8, game_turns: 3},
+            colours: {by_turn: [{colour: 'G', name: 'green', chances: [0.8, 0.9]}], screw_turns: 0.05},
+            commanders: metrics.commanders,
+          };
+          const panels = setupPanels(result, run);
+          assert.equal(panels.length, 4);
+          const allText = panels.map(p => p.textContent).join('\n');
+          assert(allText.includes('Keepable 7-card hands') && allText.includes('80.0%'));
+          assert(allText.includes('Mana screw and flood') && allText.includes('15.0%') && allText.includes('5.0%'));
+          assert(allText.includes('Land drops on time'));
+          const timing = practiceCommanderPanel(result, metrics);
+          assert(timing.textContent.includes('Leader A') && timing.textContent.includes('Leader B'));
+          assert(timing.textContent.includes('earliest affordable') && timing.textContent.includes('among games with a cast'));
+          assert(timing.textContent.includes('20.0%') && timing.textContent.includes('40.0%'));
+          for (const panel of panels) assert.equal(panel.querySelector('table'), null);
         ''')
 
     def test_exact_opening_land_odds_count_only_the_library_before_mulligans(self):

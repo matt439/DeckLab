@@ -11,7 +11,7 @@ from decklab.tests.test_web import NODE, WEB, _run_page, _text
 
 MOVED = ("reapplyList", "reapplyFields", "rebase", "draftKey", "queueDraft", "saveDraft", "draftStored",
          "readDraft", "removeDraft", "timeWords")
-ADDED = ("draftRecord", "draftHasPrivateSubstitutionEdit", "recoverPrivateEditorDraft", "draftObject", "draftEnvelope",
+ADDED = ("draftRecord", "keptDraftAt", "draftHasPrivateSubstitutionEdit", "recoverPrivateEditorDraft", "draftObject", "draftEnvelope",
          "readRecoveryDraft", "readableEditorDraft", "observeDeviceDraft")
 
 

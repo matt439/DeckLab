@@ -92,13 +92,7 @@ function reapplyFields(base, mine, latest) {
  * re-applied on top. Returns notes about anything that couldn't be re-applied exactly. */
 function rebase(ed, view, mine, base) {
   const latest = view.lists[ed.version];
-  let lists;
-  let notes = [];
-  if (typeof editorHasLinkedPromotion === "function" && editorHasLinkedPromotion(mine, base)) {
-    lists = copyList(mine.lists); // The linked pair is reconciled together below, without quantity deltas.
-  } else {
-    ({ lists, notes } = reapplyList(base.lists, mine.lists, latest || {}));
-  }
+  const { lists, notes } = reapplyList(base.lists, mine.lists, latest || {});
   const latestFields = pickFields(view.fields);
   const f = reapplyFields(pickFields(base.fields), { ...latestFields, ...mine.fields }, latestFields);
   // Keep edited notes when the latest save also changed them.
@@ -142,13 +136,12 @@ function recoverPrivateEditorDraft(ed, opts, draft) {
       }
       try {
         downloadJsonFile({ format_version: 1, profile: ed.profile, id: ed.id, version: ed.version,
-          ...(opts.keptDraft ? { kept: opts.kept?.draft || { content: draft } } : { device: draft }) }, "decklab-deck-draft.json");
+          device: draft }, "decklab-deck-draft.json");
       } catch (_) {
         message.textContent = "The original draft could not be downloaded. It is still available to recover.";
         return;
       }
       restoreEditor(ed, opts, draft);
-      if (opts.keptDraft) saveDraft(ed);
     } });
   add(clear($("#main")), [crumb(deckHref(ed.id), ed.title), el("h1", { text: "Recover your private draft" }),
     el("p", { text: "This draft contains an edit to the old substitution notes. Download the original draft to keep that edit. The editor resumes your other changes." }),
@@ -179,28 +172,37 @@ function saveDraft(ed) {
     if (removed) draftStored(ed, true);
     return removed;
   }
-  // keptDraftMark (editor-kept-drafts.js): which draft kept for later this is, on this device only.
   const key = draftKey(ed), current = local.get(key, DRAFT_STORAGE_UNREADABLE);
   const expected = observeDeviceDraft(ed, key, current);
   if (current === DRAFT_STORAGE_UNREADABLE || current !== expected) {
     draftStored(ed, false, current !== DRAFT_STORAGE_UNREADABLE);
     return false;
   }
-  const mark = typeof keptDraftMark === "function" ? keptDraftMark(ed) : {};
-  const value = JSON.stringify({ ...draftRecord(ed), ...mark });
+  const value = JSON.stringify(draftRecord(ed));
   const saved = local.set(key, value);
   if (saved) ed.deviceDrafts.set(key, value);
   draftStored(ed, saved);
   return saved;
 }
 
-/** The draft saveDraft keeps on this device, and Save draft for later keeps on the PC (editor-kept-drafts.js). */
+/** The draft saveDraft keeps on this device. */
 function draftRecord(ed) {
   return {
     v: 1, saved: Date.now(), sha256: ed.sha256 || null,
     base: { lists: sendList(ed.base.lists), fields: ed.base.fields, prose: ed.base.prose || null, ...editorConsideringBase(ed) },
     lists: keepList(ed.lists), fields: ed.fields, addSection: ed.addSection, ...editorConsideringSnapshot(ed), ...editorKitSnapshot(ed),
     prose: ed.prose || null, markCurrent: !!ed.markCurrent };
+}
+
+/** Draft API coordinates for Help's read-only draft recovery download (settings.js). */
+function keptDraftAt(ed) {
+  if (ed.mode === "new") {
+    const body = { space: ed.space, ...(ed.from ? { source: ed.from } : {}) };
+    return { path: "/api/deck/new-draft", body,
+      read: `/api/deck/new-draft?space=${encodeURIComponent(ed.space)}${ed.from ? `&source=${encodeURIComponent(ed.from)}` : ""}` };
+  }
+  return { path: "/api/deck/draft", body: { id: ed.id, version: ed.version },
+    read: `/api/deck/draft?id=${encodeURIComponent(ed.id)}&version=${encodeURIComponent(ed.version)}` };
 }
 
 function draftStored(ed, saved, conflict = false) {

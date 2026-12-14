@@ -26,7 +26,7 @@ function deckConsideringSection(data) {
   const edit = editable ? el("a", { class: "btn btn-quiet", href: consideringEditHref(data, null),
     text: "Edit Considering" }) : null;
   if (edit) section.append(edit);
-  section.append(el("p", { class: "sub", text: "Saved ideas for later. The editor can move them into the deck or sideboard for review." }),
+  section.append(el("p", { class: "sub", text: "Saved ideas for later. Move them into the deck or sideboard in the editor." }),
     el("div", {}, info.lines.map(line => {
       const availability = consideringFreeWords(line);
       return cardRow(line.card, { qty: line.qty, name: line.name, meta: availability || undefined,

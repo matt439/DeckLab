@@ -6,8 +6,7 @@ The editor scripts load in this order, before the matchup and application script
                         lists, header fields, the write-up, undo history and the editor's keys, entering
                         and leaving the editor, and sheets (dialogs) and busy buttons
     editor-drafts.js    re-applying changes onto a newer file (rebase()) and drafts kept on this device
-    editor-kept-drafts.js  drafts kept for later on the PC, for the same profile on another device (E2-S16)
-    editor-considering.js  saved alternatives, their separate draft lifecycle, controls and review
+    editor-considering.js  per-deck Considering scratch list, controls and review
     editor-screen.js    drawing the editor: banners, the Cards and Notes tabs, the side panel (Add, Stats,
                         Checks), changed() and the bar
     editor-details.js   Deck details: the header fields, the Sleeves and Deck box pickers, setField()
@@ -621,8 +620,7 @@ function showNewDeckUnavailable() {
 
 function showNewDeck(params, token) {
   if (!createTargets().some(target => target.space === ownSpace())) return showNewDeckUnavailable();
-  const openPrecon = params.get("open") === "precon";
-  if ((openPrecon || params.has("commander")) && params.has("space") && params.get("space") !== ownSpace()) return showNewDeckUnavailable();
+  if (params.has("commander") && params.has("space") && params.get("space") !== ownSpace()) return showNewDeckUnavailable();
   const from = params.get("from");
   setTitle("New deck");
   // The library says which titles are taken (someone may have made a deck since it was last read);
@@ -650,13 +648,12 @@ function showNewDeck(params, token) {
   const kind = params.get("kind") === "commander" ? "commander" : "casual";
   clear($("#main"));
   const commander = kind === "commander" && params.get("commander");
-  if (commander || openPrecon) {
+  if (commander) {
     const clean = new URLSearchParams({ kind });
     if (params.get("space")) clean.set("space", params.get("space"));
     history.replaceState(history.state, "", `#/new?${clean}`);
   }
-  const onOpen = commander ? kept => startFromCommander(commander, params.get("partner"), kept)
-    : openPrecon ? openBookmarkedPreconStart : null;
+  const onOpen = commander ? () => startFromCommander(commander, params.get("partner")) : null;
   startEditor({ mode: "new", kind, onOpen });
   afterRender();
 }
@@ -697,8 +694,7 @@ function startEditor(opts) {
   ed.lists = copyList(ed.base.lists);
   ed.fields = { ...ed.base.fields };
   if (ed.base.prose) ed.prose = { ...ed.base.prose };
-  const deviceDraft = readDraft(ed);
-  const draft = opts.keptDraft || (opts.restoreDraft === false ? null : deviceDraft);
+  const draft = opts.restoreDraft === false ? null : readDraft(ed);
   if (ed.mode === "edit" && draftHasPrivateSubstitutionEdit(draft)) {
     if (editor) { editor.leaving = true; closeEditor(); }
     recoverPrivateEditorDraft(ed, opts, draft);
@@ -733,11 +729,9 @@ function restoreEditor(ed, opts, draft) {
   syncSections();
   ed.dirty = isDirty();
   ed.snap = snapshot(ed);
-  const keptRead = typeof loadKeptDraft === "function"
-    ? loadKeptDraft(ed, opts.kept, { mark: !opts.keptDraft && draft ? draft.kept : null, after: opts.keptAfter }) : null;
   drawEditor();
   scheduleCheck(0);
-  opts.onOpen?.(keptRead);
+  opts.onOpen?.();
 }
 
 /** The sections on offer: the kind's, plus any the list has. The Add-to choice stays one of them. */
@@ -907,7 +901,7 @@ function recordHistory(ed = editor) {
 /** Ctrl+Z: back to the state before the last change. False when there's nothing to undo. */
 function undoLast() {
   const ed = editor;
-  if (!editorKeyboardCurrent(ed) || ed.saving || ed.promoting || ed.asking || ed.leaving || !ed.history?.length
+  if (!editorKeyboardCurrent(ed) || ed.saving || ed.asking || ed.leaving || !ed.history?.length
     || document.querySelector("dialog[open]") || keyboardMenuOpen()) return false;
   const focus = editorUndoFocus(ed), consideringFocus = editorConsideringUndoFocus(ed);
   const was = JSON.parse(ed.history.pop());

@@ -1,4 +1,4 @@
-"""Previously suggested swaps still resume, rebase and save through the Considering editor."""
+"""Legacy local drafts with retired consideringMoves fields still resume, rebase and save cleanly."""
 import json
 import subprocess
 import unittest
@@ -43,10 +43,10 @@ class EditorLegacySwapDraftUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
-    def test_restored_linked_swap_uses_normal_check_save_and_retains_undo_state(self):
+    def test_restored_legacy_swap_draft_uses_normal_check_save_and_undo(self):
         self.run_js(r"""
           const ed=resumeSuggested();assert(isDirty());assert.equal(ed.notice.kind,'draft');
-          const target=sendList(ed.lists),alternatives=plainConsidering(ed),tracking=structuredClone(ed.consideringMoves);
+          const target=sendList(ed.lists),alternatives=plainConsidering(ed);
           assert.equal(ed.lists.Deck.find(line=>line.name===elves.name).qty,2);
           const promoted=ed.lists.Deck.find(line=>line.name===bolt.name);same(sendLine(promoted),sendLine({...swapSource,qty:2}));
           same(alternatives,[sendLine({...swapSource,qty:1}),sendLine(candidates[1])]);
@@ -54,7 +54,7 @@ class EditorLegacySwapDraftUiTests(unittest.TestCase):
           assert.equal(draftBody().fields,undefined);assert.equal(draftBody().prose,undefined);
           const originalSnapshot=snapshot(ed);
           quantity(ed,0,2);assert.equal(ed.history.length,1);assert(undoLast());assert.equal(snapshot(ed),originalSnapshot);
-          same(ed.consideringMoves,tracking);same(draftBody().lists,{target,considering:alternatives});
+          same(draftBody().lists,{target,considering:alternatives});
           const calls=[];apiWrite=async(path,body)=>{
             calls.push([path,structuredClone(body)]);
             if(path==='/api/deck/check')return swapChecked(body);
@@ -64,24 +64,23 @@ class EditorLegacySwapDraftUiTests(unittest.TestCase):
           };
           await saveNow();same(calls.map(([path])=>path),['/api/deck/check','/api/deck/save']);
           for(const [,body]of calls)same(body.lists,{target,considering:alternatives});
-          assert(editor!==ed);assert(!isDirty());assert.equal(editor.consideringMoves.length,0);
+          assert(editor!==ed);assert(!isDirty());
           same(plainConsidering(editor),alternatives);same(sendList(editor.lists),target);
           assert.equal(local.get(draftKey(editor)),null);
         """)
 
-    def test_concurrent_planned_or_considering_edit_rebases_as_complete_pair_requiring_review(self):
+    def test_concurrent_edit_rebases_legacy_draft_through_ordinary_list_and_considering_rules(self):
         self.run_js(r"""
-          const ed=resumeSuggested(),target=sendList(ed.lists),alternatives=plainConsidering(ed);
+          const ed=resumeSuggested(),alternatives=plainConsidering(ed);
           assert(saveDraft(ed));
           const latest=structuredClone(swapView);latest.sha256='b'.repeat(64);
           latest.lists.target.Deck[0].qty=3;latest.lists.target.Deck[1].qty=57;
           latest.lists.considering[0].qty=4;
           startEditor({mode:'edit',view:latest,version:'target'});
-          same(sendList(editor.lists),target);same(plainConsidering(editor),alternatives);
-          assert(editor.promotionReview);assert(editorPromotionReviewNeeded(editor));
-          assert(editor.notice.notes.some(note=>note.includes('complete linked draft')));
-          let saves=0;apiWrite=async(path,body)=>{if(path==='/api/deck/save')saves++;return swapChecked(body);};
-          await saveNow();assert.equal(saves,0);
-          const sheet=document.querySelector('dialog'),ack=sheet.querySelector('.editor-promotion-ack');
-          assert(ack&&!ack.checked);assert(sheet.querySelector('[data-action="save"]').disabled);
+          assert.equal(editor.notice.kind,'draft-changed');
+          assert.equal(editor.lists.Deck.find(line=>line.name===elves.name).qty,1);
+          assert.equal(editor.lists.Deck.find(line=>line.name===bolt.name).qty,2);
+          same(plainConsidering(editor),alternatives);
+          assert(editor.notice.notes.some(note=>/Considering changed/.test(note)));
+          assert.equal(document.querySelector('.editor-promotion-ack'),null);
         """)

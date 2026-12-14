@@ -1,90 +1,54 @@
-/* Saved-deck alternatives in the editor. Considering is a separate draft, outside playable sections,
- * counts, availability, packing and Forge. Changes use the editor's normal check, history and save. */
+/* Per-deck Considering scratch list in the editor: stays outside playable sections, counts,
+ * availability, packing and Forge. Edits and moves use the editor's normal undo, check and save. */
 "use strict";
 
 function editorConsideringCopy(lines) { return (lines || []).map(newLine); }
 function editorConsideringSignature(lines) { return listSignature({ Deck: lines || [] }); }
 function editorConsideringSupported(ed = editor) {
-  return !!(ed?.mode === "edit" && Array.isArray(ed.view?.lists?.considering) && !ed.consideringUnavailable);
+  return !!(ed?.mode === "edit" && Array.isArray(ed.view?.lists?.considering));
 }
 function initEditorConsidering(ed) {
   if (!editorConsideringSupported(ed)) return;
   ed.considering = editorConsideringCopy(ed.view.lists.considering);
   ed.base.considering = editorConsideringCopy(ed.view.lists.considering);
-  ed.consideringMoves = [];
 }
 function editorConsideringChanged(ed = editor) {
-  return !!(ed?.mode === "edit" && Array.isArray(ed.considering)
-    && (!Array.isArray(ed.base?.considering)
-      || editorConsideringSignature(ed.considering) !== editorConsideringSignature(ed.base.considering)));
+  return !!(editorConsideringSupported(ed) && Array.isArray(ed.considering)
+    && editorConsideringSignature(ed.considering) !== editorConsideringSignature(ed.base?.considering));
 }
 function editorConsideringSnapshot(ed) {
-  return Array.isArray(ed.considering) ? { considering: ed.considering.map(l => ({ ...sendLine(l), card: l.card })),
-    consideringMoves: ed.consideringMoves || [],
-    promotionReview: !!ed.promotionReview, promotionAccepted: ed.promotionAccepted || null,
-    promotionAcknowledged: ed.promotionAcknowledged || null, promotionUnavailable: !!ed.promotionUnavailable } : {};
+  return Array.isArray(ed.considering) ? { considering: ed.considering.map(l => ({ ...sendLine(l), card: l.card })) } : {};
 }
 function editorConsideringBase(ed) {
   return Array.isArray(ed.base.considering) ? { considering: ed.base.considering.map(sendLine) } : {};
 }
 function editorConsideringDraft(saved) {
-  const out = {};
-  for (const key of ["considering", "consideringMoves", "promotionReview", "promotionAccepted", "promotionAcknowledged", "promotionUnavailable"]) {
-    if (Object.hasOwn(saved, key)) out[key] = saved[key];
-  }
-  return out;
+  return saved && Object.hasOwn(saved, "considering") ? { considering: saved.considering } : {};
 }
 function restoreEditorConsidering(ed, saved) {
-  // Missing in an old draft means keep the fetched list; an explicit empty array means clear it.
-  if (!Array.isArray(saved?.considering) || ed.mode !== "edit") return;
+  // Missing in an older draft keeps the fetched list; an explicit empty array clears it.
+  if (!editorConsideringSupported(ed) || !Array.isArray(saved?.considering)) return;
   ed.considering = editorConsideringCopy(saved.considering);
-  ed.consideringMoves = Array.isArray(saved.consideringMoves) ? saved.consideringMoves : [];
-  ed.promotionReview = !!saved.promotionReview;
-  ed.promotionAccepted = saved.promotionAccepted || null;
-  ed.promotionAcknowledged = saved.promotionAcknowledged || null;
-  ed.promotionUnavailable = !!saved.promotionUnavailable;
-  if (ed.promotionUnavailable && ed.view?.lists?.target != null && Array.isArray(ed.view.lists.considering)) {
-    ed.promotionUnavailable = false; ed.promotionReview = true; ed.promotionAcknowledged = null;
-  }
-  if (!Array.isArray(ed.view?.lists?.considering)) {
-    const knownBase = Array.isArray(saved.base?.considering) || Array.isArray(ed.base.considering);
-    if (knownBase) ed.base.considering = editorConsideringCopy(saved.base?.considering || ed.base.considering);
-    else delete ed.base.considering;
-    ed.consideringUnavailable = !knownBase || editorConsideringChanged(ed);
-  }
 }
 
-/** Whole-list three-way rebase preserves category-only edits, ordering and duplicate printing rows.
- * Concurrent edits keep this complete draft and name that choice for the subsequent review. */
+/** Rebase Considering onto the latest saved list: keep local edits when changed, else take latest. */
 function rebaseEditorConsidering(ed, view, mine, base, notes) {
-  if (rebaseEditorPromotions(ed, view, mine, base, notes)) return;
-  ed.consideringMoves = []; ed.promotionReview = false; ed.promotionAcknowledged = null; ed.promotionAccepted = null; ed.promotionUnavailable = false;
   const latest = view.lists?.considering;
-  const hadMine = Array.isArray(mine.considering);
+  if (!Array.isArray(latest)) { delete ed.considering; delete ed.base.considering; return; }
   const knownBase = Array.isArray(base.considering), was = knownBase ? base.considering : undefined;
-  const changedHere = hadMine && (!knownBase || editorConsideringSignature(mine.considering) !== editorConsideringSignature(was));
-  if (!Array.isArray(latest)) {
-    ed.consideringUnavailable = changedHere;
-    if (changedHere) {
-      ed.considering = editorConsideringCopy(mine.considering);
-      if (knownBase) ed.base.considering = editorConsideringCopy(was);
-      else delete ed.base.considering;
-      notes.push("Considering could not be loaded. Your alternatives are kept on this device; reload it before saving.");
-    } else { delete ed.considering; delete ed.base.considering; }
-    return;
-  }
-  ed.consideringUnavailable = false;
+  const changedHere = Array.isArray(mine.considering)
+    && (!knownBase || editorConsideringSignature(mine.considering) !== editorConsideringSignature(was));
   ed.base.considering = editorConsideringCopy(latest);
   ed.considering = editorConsideringCopy(changedHere ? mine.considering : latest);
-  if (changedHere && editorConsideringSignature(latest) !== editorConsideringSignature(was)
+  if (changedHere && knownBase && editorConsideringSignature(latest) !== editorConsideringSignature(was)
       && editorConsideringSignature(latest) !== editorConsideringSignature(mine.considering)) {
-    notes.push("Considering changed in the latest version too. Your complete alternatives list is kept; review it before saving.");
+    notes.push("Considering changed in the latest version too. Your draft keeps your Considering list; review it before saving.");
   }
 }
 
 function editorConsideringMutable(ed = editor, inSheet = false) {
   return editorConsideringSupported(ed) && editorKeyboardCurrent(ed) && !ed.readOnly && !ed.saving
-    && ed.tab === "cards" && ed.dom.considering?.isConnected && !ed.promoting && !ed.asking && !ed.leaving
+    && ed.tab === "cards" && ed.dom.considering?.isConnected && !ed.asking && !ed.leaving
     && !keyboardMenuOpen() && (inSheet || !document.querySelector("dialog[open]"));
 }
 function editorConsideringLine(ed, uid) { return ed.considering?.find(l => l.uid === uid); }
@@ -94,33 +58,28 @@ function drawEditorConsidering() {
   if (!host || ed.tab !== "cards") return;
   ed.dom.considering?.remove();
   ed.dom.considering = null;
-  if (!editorConsideringSupported(ed)) {
-    if (ed.consideringUnavailable) host.append(el("p", { class: "box box-warn", text:
-      "Considering could not be loaded. Your alternatives are kept on this device; reload the deck before saving." }));
-    return;
-  }
+  if (!editorConsideringSupported(ed)) return;
   const empty = !ed.considering.length;
   const section = ed.dom.considering = el("section", { id: "edit-considering", class: `edit-considering${empty ? " is-empty" : ""}`,
     "aria-labelledby": "h-edit-considering" });
   const heading = el("h2", { id: "h-edit-considering", text: "Considering" });
   const explanation = el("p", { class: "sub", text:
-    "Alternatives for this deck. They stay outside its playable list, counts and packing. Save keeps these changes with the deck." });
-  const add = !ed.readOnly ? el("button", { type: "button", class: "btn btn-quiet editor-considering-add",
+    "Ideas for this deck. They stay outside its playable list, counts and packing. Save keeps these changes with the deck." });
+  const addButton = !ed.readOnly ? el("button", { type: "button", class: "btn btn-quiet editor-considering-add",
     "data-focus": "considering:add", text: empty ? "Add a card" : "Add a card to consider",
     "aria-label": "Add a card to consider", onclick: (event) => {
       if (ed.dom.considering === section && section.isConnected && section.contains(event.currentTarget)) openEditorConsideringAdd(ed);
     } }) : null;
   if (empty) {
     heading.append(el("span", { class: "editor-considering-count", text: "(0)", "aria-label": "0 cards" }));
-    section.append(el("div", { class: "editor-considering-head" }, heading, add),
+    section.append(el("div", { class: "editor-considering-head" }, heading, addButton),
       el("details", { class: "editor-considering-help" }, el("summary", { text: "About Considering" }), explanation));
   } else {
     section.append(heading, explanation,
       el("div", { class: "editor-considering-rows" }, ed.considering.map(line => editorConsideringRow(ed, line))));
-    if (add) section.append(add);
+    if (addButton) section.append(addButton);
   }
   host.append(section);
-  drawEditorPromotionState(ed, section);
   markEditorConsideringRows();
 }
 
@@ -149,7 +108,6 @@ function editorConsideringRow(ed, line) {
     if (!Number.isInteger(value) || value < 1 || value > MAX_COPIES) { input.value = String(line.qty); return; }
     if (line.qty === value) return;
     line.qty = value; input.value = String(value);
-    // Keep the focused quantity and action controls mounted while its card caption updates.
     updateEditorConsideringCard(row, line);
     changed({ list: false });
   };
@@ -171,13 +129,28 @@ function editorConsideringRow(ed, line) {
         drawEditorConsidering(); changed({ list: false });
         ed.dom.considering?.querySelector(".editor-considering-add")?.focus();
       } })));
-  if (editorPromotionAvailable(ed)) row.append(el("div", { class: "editor-considering-moves" },
-    [["Deck", "main", "Move to Planned"], ["Sideboard", "side", "Move to Planned sideboard"]].map(([section, key, label]) =>
+  row.append(el("div", { class: "editor-considering-moves" },
+    [["Deck", "main", "Move to Main"], ["Sideboard", "side", "Move to Sideboard"]].map(([section, key, label]) =>
       el("button", { type: "button", class: `btn btn-quiet editor-considering-move-${key}`, text: label,
-        "aria-label": `${line.name}: ${label}`, onclick: (event) => {
-          if (current()) promoteEditorConsidering(ed, line, section, row, event.currentTarget);
+        "aria-label": `${line.name}: ${label}`, onclick: () => {
+          if (current()) moveEditorConsidering(ed, line, section);
         } }))));
   return row;
+}
+
+/** Move a Considering row into Main or Sideboard as an ordinary local edit (one Undo step). */
+function moveEditorConsidering(ed, line, section) {
+  if (!editorConsideringMutable(ed) || !["Deck", "Sideboard"].includes(section)
+      || editorConsideringLine(ed, line.uid) !== line) return false;
+  if (!Number.isInteger(line.qty) || line.qty < 1 || line.qty > MAX_COPIES) return false;
+  const into = ed.lists[section] || (ed.lists[section] = []);
+  const same = into.find(l => lineKey(l) === lineKey(line) && (l.category || "") === (line.category || ""));
+  if (same && same.qty + line.qty <= MAX_COPIES) same.qty += line.qty;
+  else placeLine(into, newLine(line));
+  ed.considering = ed.considering.filter(l => l.uid !== line.uid);
+  syncSections(); drawEditorConsidering(); changed();
+  ed.dom.considering?.querySelector(".editor-considering-add")?.focus();
+  return true;
 }
 
 function editorFocusConsidering(ed, proposal) {
@@ -186,7 +159,7 @@ function editorFocusConsidering(ed, proposal) {
   if (proposal === null || !editorConsideringMutable(ed) || proposal.length > 200) return;
   const name = proposal.trim();
   if (name && ed.considering.some(line => line.name.toLowerCase() === name.toLowerCase())) {
-    toast(`${name} is already in this Considering draft.`);
+    toast(`${name} is already in Considering.`);
     return;
   }
   openEditorConsideringAdd(ed, name);
@@ -204,7 +177,7 @@ function openEditorConsideringAdd(ed = editor, proposal = "") {
   const message = el("p", { class: "form-error", role: "alert" });
   sheet.body.append(el("p", { class: "sub", text: "Added to this draft. Save the deck to keep it." }),
     el("label", { for: nameId, text: "Card name" }), name, el("label", { for: qtyId, text: "Copies" }), qty, message);
-  const add = () => {
+  const addLine = () => {
     if (sheet.closed || sheet.dialog.getAttribute("open") == null || keyboardDialog() !== sheet.dialog
         || !editorConsideringMutable(ed, true) || ed.dom.considering !== section || !section.isConnected) return;
     const n = Number(qty.value || 0);
@@ -214,11 +187,10 @@ function openEditorConsideringAdd(ed = editor, proposal = "") {
     sheet.close(); drawEditorConsidering(); changed({ list: false });
     ed.dom.considering?.querySelector(".editor-considering-add")?.focus();
   };
-  sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.close() }, { text: "Add", kind: "primary", value: "add", onclick: add }]);
+  sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.close() }, { text: "Add", kind: "primary", value: "add", onclick: addLine }]);
   return sheet;
 }
 
-/** A separate flat UID mapping: alternative errors must never mark the playable Deck[index]. */
 function fillEditorConsideringCards(answer, sent) {
   const ed = editor, lines = answer.lists?.considering, uids = sent.considering;
   if (!Array.isArray(lines) || !Array.isArray(uids) || lines.length !== uids.length
@@ -232,13 +204,13 @@ function fillEditorConsideringCards(answer, sent) {
     }
   });
 }
+
 function markEditorConsideringRows() {
   const ed = editor, root = ed?.dom?.considering;
   if (!root) return;
   for (const row of root.querySelectorAll(".editor-considering-row")) {
     row.classList.remove("is-blocked");
     row.querySelectorAll(".edit-block").forEach(p => p.remove());
-    // A Commander deck's Game Changer chip (E9-S30, editor-cards.js), under the row so its stepper stays put.
     row.querySelectorAll(".editor-considering-gc").forEach(p => p.remove());
     const line = editorConsideringLine(ed, row.getAttribute("data-considering-uid"));
     const chip = line ? gameChangerChip(line.card, ed) : null;
@@ -251,17 +223,17 @@ function markEditorConsideringRows() {
     if (row) { row.classList.add("is-blocked"); row.append(el("p", { class: "edit-block", text: block.problem })); }
   }
 }
+
 function editorConsideringReview(body, answer) {
-  if (!answer.changes?.considering && !editor.promotionReview) return;
+  if (!answer.changes?.considering) return;
   const lines = Array.isArray(answer.lists?.considering) && !answer.blocks?.some(b => b.list === "considering")
     ? answer.lists.considering : editor.considering;
-  body.append(el("h3", { text: "Considering will be saved as:" }));
-  body.append(lines.length ? el("ul", { class: "review-list" }, lines.map(l =>
-    el("li", { text: `${l.qty} ${l.name} (${printingText(l)})${l.category ? ` · ${l.category}` : ""}` })))
-    : el("p", { text: "No alternatives: clears Considering." }));
+  body.append(el("h3", { text: "Considering will be saved as:" }),
+    lines.length ? el("ul", { class: "review-list" }, lines.map(l =>
+      el("li", { text: `${l.qty} ${l.name} (${printingText(l)})${l.category ? ` · ${l.category}` : ""}` })))
+      : el("p", { text: "No cards: clears Considering." }));
 }
 
-/** Undo recreates UIDs: recover the exact printing/category occurrence, then its nearby row or Add. */
 function editorConsideringUndoFocus(ed) {
   const active = document.activeElement, root = ed.dom.considering;
   if (!editorConsideringMutable(ed) || !active?.isConnected || !root.contains(active)) return null;
@@ -285,187 +257,4 @@ function restoreEditorConsideringUndoFocus(ed, saved) {
   const target = row?.querySelector(saved.kind) || row?.querySelector(".editor-considering-qty")
     || ed.dom.considering.querySelector(".editor-considering-add");
   if (target?.isConnected && !target.disabled && !target.hidden) target.focus({ preventScroll: true });
-}
-
-// A promotion is one linked change to Planned and Considering.
-function editorPromotionAvailable(ed = editor) {
-  return editorConsideringSupported(ed) && ed.view?.lists?.target != null && !ed.promotionUnavailable;
-}
-function editorPromotionPair(target, considering) {
-  return { target: sendList(target || {}), considering: (considering || []).map(sendLine) };
-}
-function editorPromotionSignature(pair) {
-  return JSON.stringify([listSignature(pair.target), editorConsideringSignature(pair.considering)]);
-}
-function editorPromotionReviewKey(ed = editor) {
-  return JSON.stringify([ed.sha256, editorPromotionSignature(editorPromotionPair(ed.lists, ed.considering))]);
-}
-function editorPromotionReviewNeeded(ed = editor) {
-  return !!ed.promotionReview && ed.promotionAcknowledged !== editorPromotionReviewKey(ed);
-}
-function editorHasLinkedPromotion(mine, base) {
-  if (!Array.isArray(mine.consideringMoves) || !mine.consideringMoves.length) return false;
-  const target = mine.lists;
-  const was = base.lists;
-  return !was || !Array.isArray(base.considering)
-    || editorPromotionSignature(editorPromotionPair(target, mine.considering)) !== editorPromotionSignature(editorPromotionPair(was, base.considering));
-}
-
-/** Match copy capacities, most-specific printings first. Missing set/number may be filled; supplied
- * printing, finish and category may not change, and normalization may not lose or invent copies. */
-function editorPromotionFaithful(proposed, checked) {
-  const sections = new Set([...Object.keys(proposed || {}), ...Object.keys(checked || {})]);
-  for (const section of sections) {
-    const left = (checked?.[section] || []).map(l => ({ ...l, remaining: l.qty }));
-    const ordered = [...(proposed?.[section] || [])].sort((a, b) => Number(!!b.set) + Number(!!b.number) - Number(!!a.set) - Number(!!a.number));
-    for (const line of ordered) {
-      let need = line.qty;
-      for (const found of left) {
-        if ((line.card?.name || line.name).toLowerCase() !== found.name.toLowerCase()
-            || (line.category || "") !== (found.category || "") || (line.finish || "nonfoil") !== (found.finish || "nonfoil")
-            || line.set && line.set.toLowerCase() !== found.set || line.number && line.number !== found.number) continue;
-        const take = Math.min(need, found.remaining); need -= take; found.remaining -= take;
-        if (!need) break;
-      }
-      if (need) return false;
-    }
-    if (left.some(l => l.remaining)) return false;
-  }
-  return true;
-}
-
-function editorPromotionMessage(ed, text) {
-  ed.promotionError = text;
-  const root = ed.dom.considering;
-  if (!root?.isConnected) return;
-  let note = root.querySelector(".editor-promotion-error");
-  if (!note) { note = el("p", { class: "box box-warn editor-promotion-error", role: "alert" }); root.append(note); }
-  note.textContent = text;
-}
-
-/** Validate the complete proposed pair first. Until it answers for this exact draft, neither list
- * changes. New-printing overflows and unknown names are refused by the normal authoritative checker. */
-async function promoteEditorConsidering(ed, line, section, row, button) {
-  if (!editorConsideringMutable(ed) || !editorPromotionAvailable(ed) || !["Deck", "Sideboard"].includes(section)
-      || !row.isConnected || !ed.dom.considering.contains(row) || editorConsideringLine(ed, line.uid) !== line) return false;
-  if (!Number.isInteger(line.qty) || line.qty < 1 || line.qty > MAX_COPIES) {
-    editorPromotionMessage(ed, "Choose 1 to 99 copies before moving this alternative."); return false;
-  }
-  const owner = editorWriteOwner(ed), root = ed.dom.considering, before = snapshot(ed), sha = ed.sha256;
-  const target = copyList(ed.lists);
-  const promoted = newLine(line);
-  (target[section] || (target[section] = [])).push(promoted);
-  const considering = ed.considering.filter(l => l !== line);
-  const body = draftBody();
-  body.lists = { ...(body.lists || {}), target: sendList(target), considering: considering.map(sendLine) };
-  const current = () => owner() && root === ed.dom.considering && root.isConnected && row.isConnected
-    && root.contains(row) && ed.tab === "cards" && ed.sha256 === sha && !document.querySelector("dialog[open]")
-    && !keyboardMenuOpen() && snapshot(ed) === before && editorConsideringLine(ed, line.uid) === line;
-  ed.promoting = true;
-  if (button) busy(button, "Checking...");
-  drawBar();
-  let answer;
-  try {
-    answer = await apiWrite("/api/deck/check", body);
-    if (!current()) return false;
-    if (answer.file_changed) { editorPromotionMessage(ed, "The deck changed. Load the latest version before moving this alternative."); return false; }
-    if (answer.blocks?.length) { editorPromotionMessage(ed, answer.blocks.map(b => b.problem).join(" ")); return false; }
-    if (!answer.lists?.target || !Array.isArray(answer.lists.considering)
-        || !editorPromotionFaithful(target, answer.lists.target)
-        || !editorPromotionFaithful({ Deck: considering }, { Deck: answer.lists.considering })) {
-      editorPromotionMessage(ed, "This move would change a printing, finish or category, or merge away copies. The alternative has been kept; choose matching rows before moving it.");
-      return false;
-    }
-    // Pin checked defaults only after fidelity passes: inventory changes before Save must not
-    // reselect a different printing or finish for the newly playable cards.
-    const validatedTarget = copyList(answer.lists.target);
-    ed.lists = validatedTarget;
-    ed.considering = considering;
-    ed.consideringMoves = [...(ed.consideringMoves || []), { source: sendLine(line), section }];
-    ed.promotionAccepted = { local: editorPromotionSignature(editorPromotionPair(validatedTarget, considering)),
-      pair: editorPromotionPair(answer.lists.target, answer.lists.considering) };
-    ed.promotionAcknowledged = null;
-    ed.promotionError = null;
-    ed.promoting = false;
-    syncSections(); drawEditor(); changed({ list: false });
-    ed.dom.considering?.querySelector(".editor-considering-add")?.focus();
-    return true;
-  } catch (e) {
-    if (!(e instanceof ApiError)) throw e;
-    if (current()) editorPromotionMessage(ed, e.message);
-    return false;
-  } finally {
-    ed.promoting = false;
-    if (button?.isConnected && button.dataset.busy) unbusy(button);
-    if (owner()) drawBar();
-  }
-}
-
-/** Pending linked moves never use quantity deltas against a newer Planned list. Identical accepted
- * outcomes are already applied; a divergent pair requires review of the complete replacement. */
-function rebaseEditorPromotions(ed, view, mine, base, notes) {
-  if (!Array.isArray(mine.consideringMoves) || !mine.consideringMoves.length) return false;
-  const mineTarget = mine.lists;
-  const baseTarget = base.lists;
-  const pair = editorPromotionPair(mineTarget, mine.considering);
-  const old = editorPromotionPair(baseTarget, base.considering);
-  const local = editorPromotionSignature(pair), was = editorPromotionSignature(old);
-  if (baseTarget && Array.isArray(base.considering) && local === was) return false;
-  const available = view.lists?.target != null && Array.isArray(view.lists.considering);
-  const latest = available ? editorPromotionPair(view.lists.target, view.lists.considering) : null;
-  const accepted = mine.promotionAccepted;
-  const applied = latest && (editorPromotionSignature(latest) === local || accepted?.pair && accepted.local === local
-    && editorPromotionSignature(latest) === editorPromotionSignature(accepted.pair));
-  const chosenTarget = applied ? view.lists.target : mineTarget;
-  const chosenConsidering = applied ? view.lists.considering : mine.considering;
-  ed.lists = copyList(chosenTarget);
-  ed.base.lists = copyList(available ? view.lists.target : baseTarget);
-  ed.considering = editorConsideringCopy(chosenConsidering);
-  if (available || Array.isArray(base.considering)) ed.base.considering = editorConsideringCopy(available ? view.lists.considering : base.considering);
-  ed.consideringMoves = applied ? [] : mine.consideringMoves;
-  ed.promotionUnavailable = !available;
-  ed.consideringUnavailable = !available;
-  ed.promotionReview = !applied && available && (mine.promotionReview || !baseTarget || !Array.isArray(base.considering)
-    || editorPromotionSignature(latest) !== was);
-  ed.promotionAccepted = applied ? null : accepted;
-  ed.promotionAcknowledged = null;
-  if (!available) notes.push("The linked Planned and Considering move is kept on this device. Reload both lists before saving.");
-  else if (ed.promotionReview) notes.push("Planned or Considering changed in the latest version too. Your complete linked draft is kept; review both replacement lists before saving.");
-  return true;
-}
-
-function drawEditorPromotionState(ed, section) {
-  if (ed.promotionError) editorPromotionMessage(ed, ed.promotionError);
-  if (ed.promotionUnavailable) section.append(el("p", { class: "box box-warn", text: "The linked move is kept on this device. Reload both lists before saving." }));
-}
-
-function editorPromotionReview(body, answer, sheet) {
-  const ed = editor;
-  if (ed.promotionReview) {
-    const target = answer.lists?.target && !answer.blocks?.some(b => b.list === "target") ? answer.lists.target : ed.lists;
-    const rows = Object.entries(target).flatMap(([section, lines]) => lines.map(l => el("li", {
-      text: `${sectionTitle(section)}: ${l.qty} ${l.name} (${printingText(l)})${l.category ? ` · ${l.category}` : ""}` })));
-    body.append(el("h3", { text: "Planned will be saved as:" }), rows.length ? el("ul", { class: "review-list" }, rows)
-      : el("p", { text: "No cards: clears Planned." }));
-  }
-  if (!ed.promotionReview) return false;
-  const key = editorPromotionReviewKey(ed), current = editorWriteOwner(ed, sheet);
-  const input = el("input", { type: "checkbox", class: "editor-promotion-ack" });
-  const control = { input, body };
-  sheet.promotionReviewControl = control;
-  input.checked = !editorPromotionReviewNeeded(ed);
-  input.addEventListener("change", () => {
-    if (!input.isConnected || sheet.body !== body || !body.contains(input) || sheet.promotionReviewControl !== control
-        || !current() || key !== editorPromotionReviewKey(ed) || ed.saving || ed.promoting) {
-      input.checked = !!ed.promotionReview && !editorPromotionReviewNeeded(ed);
-      return;
-    }
-    ed.promotionAcknowledged = input.checked ? key : null;
-    const save = sheet.foot.querySelector('[data-action="save"]');
-    if (save) save.disabled = !!answer.blocks?.length || editorPromotionReviewNeeded(ed);
-  });
-  body.append(el("div", { class: "box box-warn" }, el("h3", { text: "Review the complete linked move" }),
-    el("p", { text: "The latest Planned or Considering list changed too. Saving replaces both with the complete lists shown here; review any latest changes before continuing." }),
-    el("label", {}, input, " I reviewed both complete lists and want to save this draft.")));
-  return editorPromotionReviewNeeded(ed);
 }

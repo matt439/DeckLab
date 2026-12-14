@@ -87,7 +87,6 @@ function practiceProgress() {
     update(answer) {
       const { done, total } = answer.progress || {};
       if (answer.queued && answer.ahead > 0) {
-        // (Queued with none ahead is the moment before a free thread picks it up.)
         title.textContent = "Waiting for another simulation";
         const n = answer.ahead;
         text.textContent = `${plural(n, "other run")} ${n === 1 ? "is" : "are"} ahead of this one; ` +
@@ -140,49 +139,23 @@ function drawPractice(body, result, data) {
   function choose(id) {
     state.practiceSetup[result.kind] = id;
     buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(ids[i] === id)));
-    // The rule numbers (CR 103.8a) are in the sources at the bottom.
     setupText.textContent = setups.find((s) => s.id === id).text.replace(/\s*\(CR [^)]*\)/g, "");
     clear(panels).append(...setupPanels(result, result.results[id]));
-    // Drawn with the deck page (drawDeck draws the charts once the page is in place), the charts
-    // wait for that; afterwards they're drawn now.
     if (body.isConnected) drawCharts();
   }
   add(clear(body), [
-    warningsBox(result.warnings, "About these practice games"),     // null when there are none
+    warningsBox(result.warnings, "About these practice games"),
     el("p", { class: "sub", text: `Deck Lab draw and mana model · ${listName(data.version)} · ${thousands(result.games)} games per setup, first ${result.turns} turns played alone.` }),
     el("div", { class: "setup-pick" },
       el("div", { class: "segmented", role: "group", "aria-label": "Which practice games to show" }, buttons)),
     setupText,
     panels,
-    practiceIntro(result, data, ...practiceAbout(result)),
-    practiceFinePrint(result)]);
+    practiceIntro(result, ...practiceAbout(result))]);
   choose(ids.includes(remembered) ? remembered : ids[0]);
 }
 
-function practiceIntro(result, data, ...more) {
-  const games = thousands(result.games);
-  const d = result.deck;
-  const lands = `${d.cards} cards, ${plural(d.lands, "land")}` +
-    (d.spell_lands ? ` and ${plural(d.spell_lands, "spell // land card")}` : "");
-  const what = result.kind === "commander"
-    ? `${games} practice games of each kind below (multiplayer, and 1v1 on the play and on the draw)`
-    : `${games} practice games on the play and ${games} on the draw`;
-  return explain("How the practice games work",
-    `Deck Lab played ${what} with this deck (${lands}), each for its first ${result.turns} turns and alone: ` +
-      "there's no opponent.",
-    "The simulated player follows simple rules. It mulligans a 7-card hand with fewer than 2 or more than 5 " +
-      "lands. Each turn it plays a land if it has one, then casts the most expensive spells it can pay for. Mana " +
-      "creatures help from the turn after they're cast, and ramp spells fetch a basic land. " +
-      (result.kind === "commander" ? "The commander is cast from the command zone as soon as it fits. " : "") +
-      "Card draw, Treasure and cost reductions aren't counted.",
-    "So this measures the deck's mana and consistency: how often it has the lands and colours to cast its " +
-      "spells on time. It says nothing about how well the deck plays against an opponent.",
-    ...more);
-}
-
 function setupPanels(result, r) {
-  return [mulliganPanel(r), landDropPanel(r), stuckPanel(r), practiceColourPanel(r), manaUsedPanel(r),
-    firstBigPanel(r, result), practiceCommanderPanel(result, r)].filter(Boolean);
+  return [mulliganPanel(r), stuckPanel(r), landDropPanel(r), practiceCommanderPanel(result, r)].filter(Boolean);
 }
 
 /** A figure with a short unit, a name and one sentence saying what it means. */
@@ -193,51 +166,50 @@ function statRow(value, unit, name, sentence) {
     el("div", { class: "stat-words" }, el("b", { text: name }), el("p", { text: sentence })));
 }
 
-/** Rows of shares (0 to 1) as bars on a 0-100% scale, with the value at the end. */
-function shareList(items) {
-  return el("ul", { class: "bar-list share-list" }, items.map((item) => {
-    const bar = el("span", { class: "bar" + (item.share ? "" : " zero"), "aria-hidden": "true" });
-    bar.style.width = `${Math.max(0, Math.min(1, item.share || 0)) * 100}%`;
-    return el("li", {}, el("div", { class: "row" },
-      el("span", { class: "bar-label", text: item.label }), el("span", {}, bar),
-      el("span", { class: "bar-count", text: pct(item.share) })));
-  }));
-}
-
-/** A table of numbers in a "more" box: the chart's table view. */
-function numbersTable(summary, heads, rows) {
-  return el("details", { class: "more" }, el("summary", { text: summary }),
-    el("table", { class: "data practice-table" },
-      el("thead", {}, el("tr", {}, heads.map((h, i) => el("th", { scope: "col", class: i ? "num" : null, text: h })))),
-      el("tbody", {}, rows.map((row) => el("tr", {},
-        el("th", { scope: "row", text: row[0] }),
-        row.slice(1).map((cell) => el("td", { class: "num", text: cell })))))));
-}
-
 // Opening hands -----------------------------------------------------------------
 
 function mulliganPanel(r) {
   const m = r.mulligans;
   const free = m.free_rate != null;
   const kept7 = (m.kept.find((k) => k.cards === 7) || { share: 0 }).share;
-  // In multiplayer about half of all 7s go back for the free mulligan, by design and at no cost, so the
-  // number that costs cards comes first.
-  const tiles = free
-    ? [tile("Kept fewer than 7", pct(1 - kept7), "of games: mulligans that cost a card"),
-      tile("Took the free mulligan", pct(m.free_rate), "of games: a new 7 at no cost")]
-    : [tile("Mulligans", pct(m.rate), "of games")];
+  const tiles = [
+    tile("Keepable 7-card hands", pct(kept7), free ? "of games (including free mulligan)" : "of games, without mulliganing"),
+    free ? tile("Kept fewer than 7", pct(1 - kept7), "of games: mulligans that cost a card")
+      : tile("Mulligans", pct(m.rate), "of games"),
+    free ? tile("Took the free mulligan", pct(m.free_rate), "of games: a new 7 at no cost") : null,
+  ].filter(Boolean);
   return el("section", { class: "panel", "aria-labelledby": "h-mulligans" },
     el("h3", { id: "h-mulligans", text: "Opening hands" }),
-    el("div", { class: "tiles" }, tiles),
-    el("h4", { text: "Cards in the hand kept" }),
-    shareList(m.kept.map((k) => ({ label: `${k.cards} cards`, share: k.share }))),
-    explain("What's a mulligan?", "A mulligan is shuffling away an opening hand you don't want and drawing 7 new cards; then you put " +
-      "one card on the bottom for each mulligan so far. The simulated player keeps 7 cards with 2 to 5 lands." +
-      (free ? " In a multiplayer game the first mulligan is free (you keep 7), so it throws a free 7 back " +
-        "unless it has 3 to 5 lands." : "")));
+    el("div", { class: "tiles" }, tiles));
 }
 
-// Land drops --------------------------------------------------------------------
+// Mana screw and flood ----------------------------------------------------------
+
+function stuckPanel(r) {
+  const s = r.stuck;
+  const f = r.flood;
+  const c = r.colours;
+  const rows = [];
+  if (s.games != null) {
+    rows.push(statRow(pct(s.games), "of games", "Stuck on lands",
+      `On turn ${orList(s.turns)} you had no land to play while holding a spell one more land would have cast.`));
+  }
+  if (f.turns != null) {
+    rows.push(statRow(pct(f.turns), `of turns ${f.from_turn} to ${f.to_turn}`, "Flooded",
+      "Your hand had no spells left, only lands or nothing, so there was nothing to spend mana on."));
+  }
+  if (c?.by_turn?.length && c.screw_turns != null) {
+    rows.push(statRow(pct(c.screw_turns), "of turns", "Colour screw",
+      "Enough total mana for a spell in hand, but missing a needed colour."));
+  }
+  return el("section", { class: "panel", "aria-labelledby": "h-stuck" },
+    el("h3", { id: "h-stuck", text: "Mana screw and flood" }),
+    el("ul", { class: "stat-rows" }, rows),
+    el("p", { class: "sub" }, `Missed land drops: ${num(s.missed_drops)} of turns 1 to ${s.missed_turns} on average.`,
+      f.games != null ? ` Games flooded on ${f.game_turns} or more turns: ${pct(f.games)}.` : ""));
+}
+
+// Key turn land drops -----------------------------------------------------------
 
 function landDropPanel(r) {
   const onTime = r.land_drops.on_time;
@@ -260,10 +232,8 @@ function landDropPanel(r) {
     for (const g of chart.querySelectorAll(".col")) g.classList.toggle("active", Number(g.dataset.i) === i);
     add(clear(detail), [
       el("p", {}, el("b", { text: `Turn ${t}` })),
-      el("p", { text: `${pct(onTime[t - 1].chance)} of games had played a land from hand on each of turns 1 to ` +
-        `${t}, so their ${ordinal(t)} land by turn ${t}.` }),
-      el("p", { text: `${pct(m.chance)} had at least ${t} mana, counting mana creatures, rocks and ramp ` +
-        `(${num(m.average)} mana on average).` })]);
+      el("p", { text: `${pct(onTime[t - 1].chance)} of games played their ${ordinal(t)} land from hand by turn ${t}.` }),
+      el("p", { text: `${pct(m.chance)} had at least ${t} mana, counting ramp (${num(m.average)} mana on average).` })]);
   };
   chartJobs.push([chart, (width) => {
     drawChanceColumns(chart, groups, width, { classes: ["seg-1", "seg-2"], onPick: show,
@@ -278,35 +248,18 @@ function landDropPanel(r) {
       el("li", {}, el("span", { class: "swatch", style: "background: var(--series-2)" }),
         "At least N mana on turn N, with ramp")),
     chart,
-    detail,
-    numbersTable(`All ${onTime.length} turns as a table`,
-      ["Turn N", "Nth land from hand", "At least N mana, with ramp", "Average mana"],
-      onTime.map((d, i) => [String(d.turn), pct(d.chance), mana[i] ? pct(mana[i].chance) : "?",
-        mana[i] ? num(mana[i].average) : "?"])),
-    explain("What's a land drop?", "A land drop is playing a land from your hand; you can play one a turn. Missing one " +
-      "early is the most common way to fall behind. Ramp (mana creatures, mana rocks and spells that fetch lands) " +
-      "makes up for missed drops.", "A land that entered tapped counts as mana on the turn it's played."));
+    detail);
 }
 
-/** Columns of chances (0 to 1) in groups of one column per series, on a 0-100% scale, or with
- * fit, a scale up to a round number above the largest (for shares of games that add up to 1).
- * groups: [{label, values: [chance or null], classes?: [class per value], aria}]. */
-function drawChanceColumns(host, groups, width, { classes, onPick, label, fit = false }) {
+/** Columns of chances (0 to 1) in groups of one column per series, on a 0-100% scale. */
+function drawChanceColumns(host, groups, width, { classes, onPick, label }) {
   const series = Math.max(...groups.map((g) => g.values.length));
   const height = 216;
   const m = { top: 22, right: 4, bottom: 28, left: 40 };
   const plotW = width - m.left - m.right;
   const plotH = height - m.top - m.bottom;
-  let top = 1;
-  let ticks = [0.25, 0.5, 0.75, 1];
-  if (fit) {
-    const largest = Math.max(1, ...groups.flatMap((g) => g.values.filter((v) => v != null).map((v) => v * 100)));
-    const scale = niceScale(Math.min(100, largest));
-    top = Math.min(100, scale.top) / 100;
-    ticks = [];
-    for (let v = scale.step; v <= Math.min(100, scale.top); v += scale.step) ticks.push(v / 100);
-  }
-  const y = (v) => m.top + plotH * (1 - Math.max(0, Math.min(top, v)) / top);
+  const ticks = [0.25, 0.5, 0.75, 1];
+  const y = (v) => m.top + plotH * (1 - Math.max(0, Math.min(1, v)));
   const base = y(0);
   const band = plotW / groups.length;
   const gap = 2;
@@ -345,210 +298,48 @@ function drawChanceColumns(host, groups, width, { classes, onPick, label, fit = 
   host.replaceChildren(svg);
 }
 
-// Stuck and flooded -------------------------------------------------------------
-
-function stuckPanel(r) {
-  const s = r.stuck;
-  const f = r.flood;
-  const rows = [];
-  if (s.games != null) {
-    rows.push(statRow(pct(s.games), "of games", "Stuck on lands",
-      `On turn ${orList(s.turns)} you had no land to play, while holding a spell one more land would have let ` +
-      "you cast."));
-  }
-  if (f.turns != null) {
-    rows.push(statRow(pct(f.turns), `of turns ${f.from_turn} to ${f.to_turn}`, "Flooded",
-      "Your hand had no spells left, only lands or nothing, so there was nothing to spend your mana on."));
-  }
-  return el("section", { class: "panel", "aria-labelledby": "h-stuck" },
-    el("h3", { id: "h-stuck", text: "Too few lands, too many" }),
-    el("ul", { class: "stat-rows" }, rows),
-    el("p", { class: "sub" }, `Missed land drops: ${num(s.missed_drops)} of turns 1 to ${s.missed_turns} on average.`,
-      f.games != null ? ` Games flooded on ${f.game_turns} or more turns: ${pct(f.games)}.` : ""));
-}
-
-// Colours -----------------------------------------------------------------------
-
-function practiceColourPanel(r) {
-  const c = r.colours;
-  const panel = el("section", { class: "panel", "aria-labelledby": "h-practice-colours" },
-    el("h3", { id: "h-practice-colours", text: "Colours" }));
-  const how = explain("What's colour screw?", "A source of a colour is a land, mana creature or mana rock that makes " +
-    "that colour of mana. Colour screw is having enough mana for a spell but not the right colours.");
-  if (!c.by_turn.length) {
-    panel.append(el("p", { class: "sub", text: "This deck's spells need no coloured mana." }), practiceCastability(r), how);
-    return panel;
-  }
-  const turns = c.by_turn[0].chances.map((_, i) => i + 1);
-  const cell = (x) => {
-    // The number, with a thin bar under it so the rise over the turns shows at a glance.
-    const fill = el("span");
-    fill.style.width = `${Math.max(0, Math.min(1, x || 0)) * 100}%`;
-    return el("td", { class: "num" }, pctShort(x), el("span", { class: "meter", "aria-hidden": "true" }, fill));
-  };
-  const rows = c.by_turn.map((row) => el("tr", {},
-    el("th", { scope: "row" },
-      el("span", { class: "colour-name" }, colourPips(row.colour.split("")), capitalise(row.name))),
-    row.chances.map(cell)));
-  panel.append(
-    el("p", { class: "sub", text: "Chance of having at least one source of each colour, by turn:" }),
-    el("div", { class: "chance-scroll", role: "region", tabindex: "0",
-      "aria-label": `Chance of a source of each colour on turns 1 to ${turns.length}` },
-    el("table", { class: "data chance-table" },
-      el("caption", { class: "sr-only", text: `Chance of a source of each colour on turns 1 to ${turns.length}` }),
-      el("colgroup", {}, el("col"), turns.map(() => el("col", { class: "c-turn" }))),
-      el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Turn" }),
-        turns.map((t) => el("th", { scope: "col", class: "num", text: String(t) })))),
-      el("tbody", {}, rows))),
-    el("ul", { class: "stat-rows" },
-      statRow(pct(c.screw_turns), "of turns", "Colour screw",
-        "You had enough mana in all for a spell in your hand, but not the colours it needs (you may still have " +
-        "cast something else)."),
-      statRow(pct(c.screw_wasted_turns), "of turns", "Colour screw with mana left over",
-        "The same, on turns where you also couldn't spend all your mana.")),
-    practiceCastability(r), how);
-  return panel;
-}
-
-// Mana used ---------------------------------------------------------------------
-
-function manaUsedPanel(r) {
-  const u = r.mana_used;
-  return el("section", { class: "panel", "aria-labelledby": "h-used" },
-    el("h3", { id: "h-used", text: "Mana used" }),
-    el("ul", { class: "stat-rows" },
-      statRow(pct(u.share), "of your mana", "Mana spent",
-        `Of all the mana your lands and other sources could make on turns 1 to ${u.by_turn.length}, the share ` +
-        "you spent on spells."),
-      statRow(pct(u.all_used), "of turns", "Every mana used",
-        "Turns (with any mana at all) where you spent all of it. Cheap spells help fill the gaps.")),
-    numbersTable("Each turn as a table", ["Turn", "Mana spent", "All used"],
-      u.by_turn.map((d) => [String(d.turn), pct(d.share), pct(d.all_used)])));
-}
-
-// First 4-drop ------------------------------------------------------------------
-
-function firstBigPanel(r, result) {
-  const b = r.first_big;
-  const panel = el("section", { class: "panel", "aria-labelledby": "h-big" },
-    el("h3", { id: "h-big", text: `First ${b.min_mv}-drop` }));
-  const how = explain(`What's a ${b.min_mv}-drop?`, `A ${b.min_mv}-drop is a spell with mana value ${b.min_mv} or more: ` +
-    "often a deck's biggest threats. This is the turn the first one was cast" +
-    (result.kind === "commander" ? " (the commander counts)." : "."));
-  if (!b.in_deck || !b.by_turn) {
-    panel.append(el("p", { class: "sub", text: b.note || "There's nothing to show." }), how);
-    return panel;
-  }
-  const lastTurn = b.by_turn.length;
-  const turnCols = b.by_turn.map((d) => ({
-    label: String(d.turn),
-    values: [d.share],
-    classes: [d.turn <= b.min_mv ? "seg-1" : "seg-muted"],
-    aria: `Turn ${d.turn}: ${pct(d.share)} of games`,
-    words: `${pct(d.share)} of games cast their first ${b.min_mv}-drop on turn ${d.turn}.`,
-  }));
-  turnCols.push({ label: "later", values: [b.never], classes: ["seg-muted"],
-    aria: `Not by turn ${lastTurn}: ${pct(b.never)} of games`,
-    words: `${pct(b.never)} of games hadn't cast one by turn ${lastTurn}.` });
-  const chart = el("div", { class: "chart" });
-  const detail = el("div", { class: "chart-detail", "aria-live": "polite" },
-    noneSelected("Tap or point at a turn for its numbers."));
-  let active = -1;
-  const show = (i) => {
-    active = i;
-    for (const g of chart.querySelectorAll(".col")) g.classList.toggle("active", Number(g.dataset.i) === i);
-    add(clear(detail), [el("p", { text: turnCols[i].words })]);
-  };
-  chartJobs.push([chart, (width) => {
-    drawChanceColumns(chart, turnCols, width, { classes: ["seg-1"], onPick: show, fit: true,
-      label: `The turn the first ${b.min_mv}-drop was cast` });
-    if (active >= 0) show(active);
-  }]);
-  let running = 0;
-  const table = b.by_turn.map((d) => {
-    running += d.share || 0;
-    return [String(d.turn), pct(d.share), pct(running)];
-  });
-  table.push([`Not by ${lastTurn}`, pct(b.never), ""]);
-  panel.append(
-    el("div", { class: "tiles" },
-      tile(`By turn ${b.min_mv}`, pct(b.by_turn_4), "of games"),
-      tile("Average turn", num(b.average_turn, 1), "when one was cast"),
-      tile(`Not by turn ${lastTurn}`, pct(b.never), "of games")),
-    el("ul", { class: "legend", "aria-label": "Legend" },
-      el("li", {}, el("span", { class: "swatch", style: "background: var(--series-1)" }), `By turn ${b.min_mv}`),
-      el("li", {}, el("span", { class: "swatch", style: "background: var(--series-muted)" }), "Later")),
-    chart,
-    detail,
-    numbersTable("As a table", ["Turn", "That turn", "By then"], table),
-    el("p", { class: "sub", text: `${plural(b.in_deck, "card")} in the deck ` +
-      `${b.in_deck === 1 ? "has" : "have"} mana value ${b.min_mv} or more (an X spell counts at its smallest X).` }),
-    how);
-  return panel;
-}
-
-// Small print -------------------------------------------------------------------
-
-/** The run's own facts (games, turns, seed, how long it took) and how close its numbers are, as two
- * paragraphs for the folded "How the practice games work". */
-function practiceAbout(result) {
-  const games = thousands(result.games);
-  // A 95% range: 1.96 standard errors of a 50% chance, the widest there is.
-  const margin = 196 * Math.sqrt(0.25 / result.games);
-  const seed = result.seed_source === "decklist"
-    ? `seed ${result.seed} (made from the decklist, so the same list always gets the same numbers)`
-    : `seed ${result.seed}`;
-  // The page usually gets the result from the PC's saved copy, even just after the run.
-  const took = `Worked out in ${num(result.seconds)} s on ${plural(result.workers, "worker process", "worker processes")}` +
-    (result.saved === false ? "; not saved on the PC." : " and saved on the PC.");
-  return [el("p", { class: "sub" }, `${games} games of each kind, ${result.turns} turns each, ${seed}. ${took}`),
-    el("p", { class: "sub" }, `For a per-game chance near 50%, the approximate 95% sampling margin is ±${num(margin, 1)} percentage points. ` +
-      "That range measures variation between simulated games under the model's fixed choices.")];
-}
-
-function practiceFinePrint(result) {
-  const c = result.cards || {};
-  const names = (list, what) => el("ul", { class: "sources-list" }, list.map((x) => el("li", {},
-    cardLink({ name: x.name, qty: x.qty }), " ", what(x))));
-  const sources = Object.values(result.sources || {});
-  return el("div", { class: "fine-print" },
-    el("details", { class: "more" }, el("summary", { text: "Every rule the simulated player follows" }),
-      el("ul", { class: "sources-list" }, (result.rules || []).map((rule) => el("li", { text: rule })))),
-    c.special && c.special.length ? el("details", { class: "more" },
-      el("summary", { text: `Cards read in a special way (${c.special.length})` }),
-      names(c.special, (x) => x.rule)) : null,
-    c.not_modelled && c.not_modelled.length ? el("details", { class: "more" },
-      el("summary", { text: `What isn't counted for some cards (${c.not_modelled.length})` }),
-      names(c.not_modelled, (x) => x.what)) : null,
-    sources.length ? el("details", { class: "more" }, el("summary", { text: "Where the rules come from" }),
-      el("ul", { class: "sources-list" }, sources.map((s) => el("li", {},
-        el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer", text: s.title }), ` (${s.date})`)))) : null);
-}
-
-// Commander timing and colour-wait diagnostics (folded from practice-insights.js) ----------------
+// Commander timing --------------------------------------------------------------
 
 function practiceCommanderPanel(result, r) {
   if (result.kind !== "commander") return null;
   const root = el("section", { class: "panel", "aria-labelledby": "h-practice-commanders" },
     el("h3", { id: "h-practice-commanders", text: "Commander timing" }),
-    el("p", { class: "sub", text: "Simulation estimate: the earliest affordable first cast under the model's fixed casting choices. This isn't advice about when to play a commander; no opponent, commander tax or recasts are modelled." }));
+    el("p", { class: "sub", text: "Simulation estimate: earliest affordable first cast under the model's fixed casting choices. No opponent, commander tax or recasts are modelled." }));
   if (!r.commanders?.length) {
     root.append(el("p", { text: "Commander timing couldn't be checked for this list." }));
     return root;
   }
-  for (const row of r.commanders) root.append(el("h4", {}, cardLink({ name: row.name })),
-    el("div", { class: "tiles" }, tile("Average first turn", num(row.average_turn, 2), "among games with a cast"),
-      tile(`Not by turn ${result.turns}`, pct(row.never), "of all simulated games")),
-    numbersTable("First cast by turn", ["Turn", "Cast by then"], (row.by_turn || []).map(turn => [String(turn.turn), pct(turn.chance)])));
+  for (const row of r.commanders) {
+    root.append(el("h4", {}, cardLink({ name: row.name })),
+      el("div", { class: "tiles" },
+        tile("Average first turn", num(row.average_turn, 2), "among games with a cast"),
+        tile(`Not by turn ${result.turns}`, pct(row.never), "of all simulated games")));
+  }
   return root;
 }
 
-function practiceCastability(r) {
-  const rows = (r.castability || []).filter(row => row.blocked_turns > 0).slice(0, 5);
-  return el("details", { class: "more practice-castability" }, el("summary", { text: "Spells the mana fails most" }),
-    el("p", { class: "sub", text: "Simulation estimate, highest colour-wait share first. Each spell name counts once per turn held with enough total mana; only unpayable colours count as a wait. Average wait counts blocked turns in games with a wait. Commanders waiting in the command zone are separate." }),
-    rows.length ? el("ul", { class: "sources-list" }, rows.map(row => el("li", {}, cardLink({ name: row.name }),
-      `: ${pct(row.blocked_share)} — ${thousands(row.blocked_turns)} of ${thousands(row.enough_mana_turns)} turns held with enough mana; ` +
-      `${num(row.average_wait, 2)} blocked turns on average in ${plural(row.games_waited, "game")} with a wait.`)))
-      : el("p", { text: r.castability ? "No held spell had a measured colour wait in these games." : "Per-spell colour waits weren't measured in this result." }));
+// Model notes -------------------------------------------------------------------
+
+function practiceIntro(result, ...more) {
+  const games = thousands(result.games);
+  const d = result.deck;
+  const lands = `${d.cards} cards, ${plural(d.lands, "land")}` +
+    (d.spell_lands ? ` and ${plural(d.spell_lands, "spell // land card")}` : "");
+  const what = result.kind === "commander"
+    ? `${games} practice games of each kind below (multiplayer, and 1v1 on the play and on the draw)`
+    : `${games} practice games on the play and ${games} on the draw`;
+  return explain("How the practice games work",
+    `Deck Lab played ${what} with this deck (${lands}), each for its first ${result.turns} turns alone (no opponent).`,
+    "The simulated player keeps 7-card hands with 2 to 5 lands (3 to 5 on a free multiplayer mulligan), plays a land each turn if able, and casts its most expensive affordable spells. " +
+      (result.kind === "commander" ? "The commander is cast from the command zone as soon as it fits. " : "") +
+      "Card draw, Treasure and cost reductions aren't counted.",
+    ...more);
+}
+
+function practiceAbout(result) {
+  const margin = 196 * Math.sqrt(0.25 / result.games);
+  const took = `Worked out in ${num(result.seconds)} s` +
+    (result.saved === false ? "; not saved on the PC." : " and saved on the PC.");
+  return [el("p", { class: "sub" }, `${thousands(result.games)} games per setup, ${result.turns} turns each, seed ${result.seed}. ${took}`),
+    el("p", { class: "sub" }, `For a per-game chance near 50%, the approximate 95% sampling margin is ±${num(margin, 1)} percentage points.`)];
 }

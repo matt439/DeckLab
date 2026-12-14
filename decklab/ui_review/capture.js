@@ -62,7 +62,7 @@ async function metrics(page) {
       recordTarget: box([...document.querySelectorAll('button')].find(node => node.textContent.trim() === 'Review arrival')),
       actionBar: box(document.querySelector('.rcpt-bar')),
       editorSaveButtons: [...document.querySelectorAll('button')]
-        .filter(node => /^(Save|Check|Save draft for later)$/.test(node.textContent.trim()))
+        .filter(node => /^(Save|Check)$/.test(node.textContent.trim()))
         .map(node => ({ text: node.textContent.trim(), box: box(node) })),
       headingText: [...document.querySelectorAll('#main h1,#main h2,#main h3')].map(node => node.textContent.trim()),
       typeSamples: ['.page-head h1', '#main h2', '#main h3', '.nav-item', '.tabbar a',

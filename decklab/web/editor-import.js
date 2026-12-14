@@ -251,14 +251,13 @@ function afterBulkChange(sections) {
  * section as one change (one Undo step, kept in the draft), titled with its name when the title is empty.
  * A draft of a new deck already holding cards is kept as it is, and says why the commander wasn't added.
  * The route has already consumed commander= so reloading restores the draft. */
-async function startFromCommander(name, partner = null, keptRead = null) {
+async function startFromCommander(name, partner = null) {
   const ed = editor, initial = ed.snap;
   const current = () => editorKeyboardCurrent(ed) && ed.mode === "new" && ed.snap === initial
     && !ed.saving && !ed.asking && !ed.leaving && !document.querySelector("dialog[open]");
-  await keptRead;
   if (!current()) return false;
   const names = partner && partner !== name ? [name, partner] : [name];
-  if (ed.notice || ed.kept?.draft || isDirty() || Object.values(ed.lists).some(list => list.length)) {
+  if (ed.notice || isDirty() || Object.values(ed.lists).some(list => list.length)) {
     const already = names.every((n) => (ed.lists.Commander || []).some((l) => l.name === n));
     if (!already) toast(`Your unsaved new deck is still here, so ${names.join(" and ")} ${names.length > 1 ? "weren't" : "wasn't"} added. Save or discard it, then start from the commander again.`);
     return false;
@@ -439,19 +438,6 @@ function choiceSheet(title, placeholder, words, find, onPick) {
   input.focus();
   run();
   return sheet;
-}
-
-/** A former trial bookmark opens the ordinary list picker after the editor has restored its drafts. */
-async function openBookmarkedPreconStart(keptRead) {
-  const ed = editor;
-  await keptRead;
-  if (!editorKeyboardCurrent(ed) || ed.saving || ed.asking || ed.leaving
-      || document.querySelector("dialog[open]")) return;
-  if (ed.notice || ed.kept?.draft || isDirty()) {
-    toast("Review your existing new-deck draft before starting another deck.");
-    return;
-  }
-  openPreconStart();
 }
 
 /** Put the validated published list into the editor draft. */

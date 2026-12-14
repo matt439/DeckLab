@@ -12,7 +12,7 @@ const TYPE_PRIORITY = [["Creature", "Creatures"], ["Land", "Lands"], ["Planeswal
   ["Artifact", "Artifacts"], ["Enchantment", "Enchantments"]];
 // The deck page's tabs: [name in the address, words].
 const DECK_TABS = [["cards", "Cards"], ["analysis", "Analysis"]];
-const ADVANCED_DECK_TEST_PARTS = ["advanced", "pod", "crosscheck"];
+const ADVANCED_DECK_TEST_PARTS = ["advanced", "pod"];
 const DECK_TEST_PARTS = ["gauntlet", "tests", ...ADVANCED_DECK_TEST_PARTS, "matchups"];
 // The Cards tab's filters: [name in the address, words, what a card's marks must have].
 const CARD_FILTERS = [["all", "All"], ["missing", "Missing"], ["coming", "On the way"],
@@ -253,7 +253,6 @@ function deckAddress(screen) {
   if (tab === "cards" && filter !== "all") params.set("filter", filter); else params.delete("filter");
   if (part) params.set("part", part); else params.delete("part");
   if (part !== "pod") params.delete("pod");
-  if (part !== "crosscheck") params.delete("check");
   const hash = `#/deck?${params.toString()}`;
   if (hash !== location.hash) history.replaceState(history.state, "", hash);
   syncDeckNeighbours(screen);
@@ -320,8 +319,8 @@ function deckBuildLink(data, primary) {
 }
 
 function deckPackingOffered(data) {
-  const { id, status, trial } = data.summary;
-  return !trial && canPackCollection(deckSpaceOf(id)) && (status === "built" || !deckNeedsMainCards(data));
+  const { id, status } = data.summary;
+  return canPackCollection(deckSpaceOf(id)) && (status === "built" || !deckNeedsMainCards(data));
 }
 
 /** The status pill: Idea, Building or Built, or what a read-only deck is. */
@@ -395,7 +394,7 @@ function deckMoreItems(data) {
       if (token === routeToken && profile === state.profile?.id) openCompareChooser(data);
     } } : null,
     !s.read_only ? { label: "History", href: `#/history?id=${id}&v=${data.version}` } : null,
-    !s.read_only && !s.trial && (canEditDeck(s) || (data.usual_opponents || []).length)
+    !s.read_only && (canEditDeck(s) || (data.usual_opponents || []).length)
       ? { label: (data.usual_opponents || []).length ? `Usual opponents (${data.usual_opponents.length})…` : "Usual opponents…",
         onclick: () => {
           if (token !== routeToken || profile !== state.profile?.id || deckScreen?.data !== data) return;
@@ -702,7 +701,7 @@ function cardsParts(data, screen) {
   const availability = availabilityBanner(data, screen);
   const box = deckAssemblySection(data);
   return [built ? null : availability, heading, screen.cardsBar, built ? availability : null, list, box,
-    guideSection(data), keyCardsPart(data), data.summary.trial ? ptrDeckNotice(data) : null,
+    guideSection(data), keyCardsPart(data),
     deckKit(data), productStorageSection(data), tokensSection(data), improve, ownedSection(data),
     legacyAlternativeSection(data.legacy_alternative, { id: "sec-legacy", open: screen.view.part === "legacy", drafts: true }),
     archivedTableSection(data.archived_table)];

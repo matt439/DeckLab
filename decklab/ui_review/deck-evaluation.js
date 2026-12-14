@@ -433,7 +433,7 @@ async function consideringMove(review, page, context) {
   await choices.getByRole('link', {name:'Edit Considering'}).waitFor();
   assert.equal(await choices.getByRole('button', {name:/suggest a small swap/i}).count(), 0);
   await choices.getByRole('link', {name:'Edit Considering'}).click();
-  await page.getByRole('button', {name:'Opt: Move to Planned sideboard', exact:true}).click();
+  await page.getByRole('button', {name:'Opt: Move to Sideboard', exact:true}).click();
   await page.waitForFunction(() => editor.lists.Sideboard?.some(card => card.name === 'Opt'));
   await save();
   const after = await readDeck(review, context, id);
@@ -921,19 +921,13 @@ run('deck-evaluation', async review => {
     const testProof = {};
     report.proposed = await compare(page, {testBaseline:report.home_test.tested_list, testProof});
     report.paired_evidence = await reviewPairedEvidence(review, context, report, report.home_test.tested_list, testProof);
-    await page.getByRole('button', {name: 'More ways to save'}).click();
-    await post(page, '/api/deck/draft', () => page.getByText('Save draft for later', {exact: true}).click());
+    await page.evaluate(() => { saveDraft(editor); editor.leaving = true; });
     const unchanged = await readDeck(review, context, HOME);
     assert.equal(listText(unchanged.sections), sourceList);
     assert.deepEqual(box(unchanged), packed);
 
-    await context.close();
-    ({context, page} = await session('matt'));
-    await open(review, page, '#/deck?id=' + HOME);
-    await page.getByRole('link', {name: 'Edit cards', exact: true}).click();
-    await page.getByText('A draft kept for later', {exact: true}).click();
-    await page.getByRole('button', {name: 'Resume draft', exact: true}).click();
-    await page.getByRole('heading', {name: 'You picked up the draft kept for later'}).waitFor();
+    await page.reload({waitUntil: 'domcontentloaded'});
+    await page.getByRole('button', {name: 'Discard them', exact: true}).waitFor();
     assert.deepEqual(await compare(page, {keepIdea:true}), report.proposed);
     const idea = await readDeck(review, context, 'commander/woodland-variation');
     assert.equal(idea.summary.status, 'idea');

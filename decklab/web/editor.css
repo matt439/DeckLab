@@ -19,7 +19,6 @@
 .edit-read-only { color: var(--ink-2); font-size: var(--fs-sm); margin: var(--s-2) 0 0; }
 .edit-banners .banner { margin-top: var(--s-2); }
 .edit-banners .banner h2 { font-size: var(--fs-md); }
-.edit-banners .edit-kept-offer { margin-block-start: var(--s-2); }
 
 /* ------------------------------------------------------------ deck details */
 
@@ -709,7 +708,6 @@ dialog.sheet-search .ac-option { grid-template-columns: 44px minmax(0, 1fr) auto
 .editor-considering-row.is-blocked { border-left: 3px solid var(--crit); padding-left: var(--s-2); }
 .editor-considering-add { margin-top: var(--s-2); }
 .editor-considering-moves { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); }
-.editor-promotion-error { margin-top: var(--s-3); }
 @media (max-width: 599px) {
   .editor-considering-row { grid-template-columns: minmax(0, 1fr); }
   .editor-considering-actions { justify-content: flex-end; flex-wrap: wrap; }

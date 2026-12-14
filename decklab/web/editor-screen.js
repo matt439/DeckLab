@@ -182,8 +182,6 @@ function drawBanners() {
   const ed = editor;
   const host = ed.dom.banners;
   if (!host) return;
-  const offer = host.querySelector(".edit-kept-offer");
-  const keepOfferOpen = offer && offer.dataset.revision === String(ed.kept?.revision) && offer.getAttribute("open") !== null;
   clear(host);
   if (typeof boxEditorContextBanner === "function") add(host, [boxEditorContextBanner(ed)]);
   if (ed.draftRemoveFailed) {
@@ -235,7 +233,6 @@ function drawBanners() {
           onclick: (e) => reapplyLatest(null, null, e.currentTarget) }),
         el("button", { type: "button", class: "btn btn-discard", text: "Discard my changes", onclick: () => askDiscardChanges(null) }))));
   }
-  if (typeof keptDraftBanner === "function") add(host, [keptDraftBanner(ed, keepOfferOpen)]);
 }
 
 /** "Discard my changes" (the banner, the review, a save's 409) asks first; sheet: the one it's in, or null. */
@@ -964,9 +961,9 @@ function updateEditorBarChanges(ed, p) {
     ? `${plural(summary.added, "copy", "copies")} added, ${plural(summary.removed, "copy", "copies")} removed.` : "";
   p.historyActions.hidden = !dirty && !ed.history?.length;
   p.bar.classList.toggle("has-history-actions", !p.historyActions.hidden);
-  p.undo.disabled = !ed.history?.length || !!ed.saving || !!ed.promoting || !!ed.asking || !!ed.leaving;
+  p.undo.disabled = !ed.history?.length || !!ed.saving || !!ed.asking || !!ed.leaving;
   p.discard.hidden = ed.mode !== "edit" || !!ed.readOnly || !dirty;
-  p.discard.disabled = !!ed.saving || !!ed.promoting || !!ed.asking || !!ed.leaving;
+  p.discard.disabled = !!ed.saving || !!ed.asking || !!ed.leaving;
 }
 
 /** The bar's count, its checks button, Add (the Quick edit's) and the split Save. Its elements are made
@@ -1014,13 +1011,11 @@ function drawBar() {
     if (!ed.readOnly) {
       p.save = el("button", { type: "button", class: "btn btn-primary bar-save", onclick: () => saveNow(),
         "data-focus": "save" }, ed.mode === "new" ? "Create" : "Save", p.dot);
-      // The Quick edit's ▾ holds only Save draft for later (editor-kept-drafts.js), shown while it's offered.
-      const kept = () => (typeof keptDraftMenu === "function" ? keptDraftMenu(ed) : []);
-      p.saveMore = ed.quick && typeof keptDraftMenu !== "function" ? null : el("button", { type: "button",
+      p.saveMore = ed.quick ? null : el("button", { type: "button",
         class: "btn btn-primary bar-save-more", "aria-label": "More ways to save", "aria-haspopup": "menu",
-        "data-focus": "bar:save-more", text: "▾", hidden: ed.quick || null,
-        onclick: () => openMenu(p.saveMore, ed.quick ? kept() : [{ text: ed.mode === "new" ? "Create & view deck"
-          : "Save & view deck", onclick: () => saveNow({ viewAfter: true }) }, ...kept()]) });
+        "data-focus": "bar:save-more", text: "▾",
+        onclick: () => openMenu(p.saveMore, [{ text: ed.mode === "new" ? "Create & view deck"
+          : "Save & view deck", onclick: () => saveNow({ viewAfter: true }) }]) });
       p.saveGroup = el("div", { class: "bar-save-group" }, p.save, p.saveMore);
     }
     // The full editor's stable Forge panel owns the one original secondary Test row.
@@ -1055,8 +1050,7 @@ function drawBar() {
   updateEditorBarChanges(ed, p);
   const mainSave = ed.mode === "new" || ed.dirty;
   for (const b of [p.save, p.saveMore]) if (b) b.classList.toggle("btn-primary", mainSave);
-  if (p.saveMore && ed.quick) p.saveMore.hidden = !keptDraftMenu(ed).length;
-  if (p.save && !p.save.dataset.busy) p.save.disabled = !!ed.consideringUnavailable || !!ed.promotionUnavailable || !!ed.promoting;
+  if (p.save && !p.save.dataset.busy) p.save.disabled = false;
   if (p.test) {
     vtSyncTestRow(p.test);
     if (ed.dom.forge) ed.dom.forge.hidden = p.test.hidden;
