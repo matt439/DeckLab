@@ -525,18 +525,14 @@ class ReceiptBoardTests(unittest.TestCase):
           assert.equal(lines()[0].textContent,'Read as: 2/2 · green');
           assert(lines()[1].textContent.includes("'Token Creature — Bird' is kept but not compared."));
           assert.equal(lines()[1].querySelectorAll('.note-warn').length,0);
-          // Typing: only the line redraws (the same field stays, focused), with a warning and a one-tap fix.
+          // Typing: only the line redraws (the same field stays, focused), showing what was parsed and any kept note.
           const front=sb.querySelector('[aria-label="Front details"]');front.focus();
-          front.value='4/4 whte flyng';front.fire('input');
-          assert.equal(sb.querySelector('[aria-label="Front details"]'),front);assert.equal(document.activeElement,front);
-          assert.equal(comp.rows[0].values.front_details,'4/4 whte flyng');
-          assert(lines()[0].textContent.includes("'4/4 whte flyng' isn't read: did you mean 4/4; white; flying?"));
-          assert(lines()[0].textContent.includes('Nothing here is read yet.'));
           front.value='4/4; whte; flying';front.fire('input');
+          assert.equal(sb.querySelector('[aria-label="Front details"]'),front);assert.equal(document.activeElement,front);
+          assert.equal(comp.rows[0].values.front_details,'4/4; whte; flying');
           assert(lines()[0].textContent.startsWith('Read as: 4/4 · flying'));
-          assert(lines()[0].textContent.includes("'whte' isn't read: did you mean white?"));
-          lines()[0].querySelectorAll('button').find(b=>b.textContent==='Use 4/4; white; flying').click();
-          assert.equal(comp.rows[0].values.front_details,'4/4; white; flying');
+          assert(lines()[0].textContent.includes("'whte' is kept but not compared."));
+          front.value='4/4; white; flying';front.fire('input');
           const again=v.sheet.sheet.body.querySelectorAll('.tok-reading')[0];
           assert.equal(again.textContent,'Read as: 4/4 · white · flying');
           // Blank details: no line at all.

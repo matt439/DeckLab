@@ -23,7 +23,10 @@
 }
 button.acc-tile { cursor: pointer; }
 .acc-tile .acc-thumb-fill { border-radius: var(--r-lg); border: 1px solid var(--border); background: var(--surface-chip); }
-button.acc-tile:hover .acc-thumb-fill { border-color: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  button.acc-tile:hover .acc-thumb-fill { border-color: var(--accent); }
+  .acc-pick-tile:hover { background: var(--hover); }
+}
 .acc-tile-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .acc-tile-name {
   font-weight: var(--fw-semibold); overflow-wrap: break-word; hyphens: auto;
@@ -58,7 +61,7 @@ button.acc-tile:hover .acc-thumb-fill { border-color: var(--accent); }
 .acc-panels > details > summary > h2 { display: inline; margin: 0; }
 @media (min-width: 1000px) { .acc-panels { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); } }
 .acc-holder-list, .acc-product-list { list-style: none; padding: 0; margin: var(--s-2) 0 0; display: grid; gap: var(--s-2); }
-.acc-holder { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; min-height: 44px; gap: var(--s-3); }
+.acc-holder { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; min-height: var(--tap); gap: var(--s-3); }
 .acc-product-pick { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s-3); align-items: center; }
 .acc-holder-words { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .acc-holder-words small { color: var(--ink-2); font-size: var(--fs-sm); }
@@ -79,7 +82,7 @@ button.acc-tile:hover .acc-thumb-fill { border-color: var(--accent); }
   border-radius: var(--r-sm); overflow: hidden; background: var(--surface-chip); color: var(--ink-2);
 }
 .acc-thumb-fill { display: flex; width: 100%; height: auto; aspect-ratio: 1 / 1; border-radius: 0; }
-.acc-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.acc-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 /* A cropped picture: a frame of the crop's shape, the picture scaled and moved inside it (accessoryThumb). */
 .acc-crop { position: relative; display: block; width: 100%; max-height: 100%; overflow: hidden; }
 .acc-crop.acc-crop-tall { width: auto; height: 100%; max-width: 100%; }
@@ -102,41 +105,16 @@ button.acc-tile:hover .acc-thumb-fill { border-color: var(--accent); }
 .acc-sheet-message .box { margin: 0; }
 .acc-picture { display: grid; gap: var(--s-2); }
 .acc-photo-settings > :not(summary) { margin-top: var(--s-3); }
+.acc-photo-settings input[type="file"] { max-width: 100%; }
+.acc-photo-settings input[type="file"]::file-selector-button {
+  min-height: var(--tap); padding: var(--s-2) var(--s-3); margin-inline-end: var(--s-2);
+  border: 1px solid var(--border); border-radius: var(--r-pill);
+  background: var(--surface-2); color: var(--ink); font: inherit; font-weight: var(--fw-semibold); cursor: pointer;
+}
 .acc-preview { margin: 0; max-width: 240px; }
 .acc-preview figcaption { margin-top: var(--s-1); font-size: var(--fs-sm); }
 .acc-picture-actions { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
 .acc-no-picture { margin: 0; }
-/* The cropper: the whole picture, shaded outside the box, with corner handles big enough for a finger. */
-.acc-cropper { display: grid; gap: var(--s-2); }
-.acc-cropper > p { margin: 0; }
-.acc-crop-stage { position: relative; justify-self: start; margin: 14px; background: var(--surface-chip); user-select: none; -webkit-user-select: none; }
-.acc-crop-clip { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.acc-crop-shade { position: absolute; box-shadow: 0 0 0 9999px var(--scrim); }
-.acc-crop-stage img { display: block; max-width: 100%; max-height: min(60vh, 480px); pointer-events: none; }
-.acc-crop-stage.acc-crop-loading { width: min(100%, 240px); aspect-ratio: 1 / 1; background: var(--surface-chip); }
-.acc-crop-loading > img, .acc-crop-loading > .acc-crop-clip { visibility: hidden; }
-.acc-crop-box {
-  position: absolute; box-sizing: border-box; cursor: move; touch-action: none;
-  border: 2px solid var(--on-scrim); outline: 1px solid var(--scrim-edge);
-}
-.acc-crop-box:focus-visible { outline: 3px solid var(--link); outline-offset: 0; }
-.acc-crop-handle {
-  position: absolute; width: 28px; height: 28px; touch-action: none;
-  background: var(--on-scrim); border: 2px solid var(--scrim-edge); border-radius: 50%;
-}
-.acc-crop-nw { left: -14px; top: -14px; cursor: nwse-resize; }
-.acc-crop-ne { right: -14px; top: -14px; cursor: nesw-resize; }
-.acc-crop-sw { left: -14px; bottom: -14px; cursor: nesw-resize; }
-.acc-crop-se { right: -14px; bottom: -14px; cursor: nwse-resize; }
-@media (pointer: fine) {
-  .acc-crop-handle { width: 16px; height: 16px; }
-  .acc-crop-nw, .acc-crop-sw { left: -8px; } .acc-crop-ne, .acc-crop-se { right: -8px; }
-  .acc-crop-nw, .acc-crop-ne { top: -8px; } .acc-crop-sw, .acc-crop-se { bottom: -8px; }
-}
-@media (forced-colors: active) {
-  .acc-crop-box { border-color: Highlight; }
-  .acc-crop-handle { background: Highlight; }
-}
 .acc-fields { display: grid; gap: var(--s-4); }
 .acc-field-quantity > label { font-size: var(--fs-sm); color: var(--ink-2); font-weight: var(--fw-semibold); }
 .acc-packs { margin-top: var(--s-1); }
@@ -154,7 +132,6 @@ button.acc-tile:hover .acc-thumb-fill { border-color: var(--accent); }
   border: 1px solid var(--border-strong); border-radius: var(--r-md);
   background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer;
 }
-.acc-pick-tile:hover { background: var(--hover); }
 .acc-pick-tile[aria-pressed="true"] { background: var(--selected); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .acc-pick-tile[data-taken="true"] .acc-thumb { opacity: 0.6; }
 .acc-pick-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
@@ -165,7 +142,6 @@ button.acc-tile:hover .acc-thumb-fill { border-color: var(--accent); }
 .acc-pick-other > summary { min-height: var(--tap); align-content: center; cursor: pointer; }
 
 @media (min-width: 600px) {
-  .acc-link-field { grid-template-columns: minmax(0, 1fr) auto; }
   .acc-fields { grid-template-columns: 1fr 1fr; }
   .acc-field-notes { grid-column: 1 / -1; }
 }
@@ -194,3 +170,13 @@ button.acc-tile:hover .acc-thumb-fill { border-color: var(--accent); }
 
 /* The edit sheet's heading takes focus on a touch screen (accSheetFocus): no ring for that. */
 .acc-sheet-title:focus { outline: none; }
+
+/* Dice and counters (E7-S24): physical table kit folded into Sleeves & boxes. */
+.dice-panel { margin-top: var(--s-5); }
+.dice-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); }
+.dice-head h2 { margin: 0; font-size: var(--fs-lg); }
+.dice-rows { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s-2); }
+.dice-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-height: var(--tap);
+  border-top: 1px solid var(--border); padding-top: var(--s-2); }
+.dice-row-name { min-width: 0; overflow-wrap: anywhere; }
+.dice-form { display: grid; gap: var(--s-3); }

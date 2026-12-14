@@ -1,7 +1,7 @@
 """Interact with an independent set lookup through the actual scanner UI component."""
 import unittest
 
-from decklab.tests import test_collection_scan_ui as scanner, test_tokens_scan_ui as tokens
+from decklab.tests import test_collection_scan_ui as scanner
 
 
 SETUP = """
@@ -243,18 +243,4 @@ class ScanSetLookupUiTests(unittest.TestCase):
           const file=panel.querySelector('input[type="file"]');file.files=[{}];file.fire('change');await flush();
           assert.equal(calls[1].body.mode,'collection');assert.equal(calls[1].body.photo,'QUJD');
           lookup(panel,'lea');select(panel,'lea').click();same(ctx.pending,[]);
-        """)
-
-    def test_token_result_reuses_last_photo_without_adding_a_token(self):
-        tokens.TokenScanUiTests.run_js(self, SETUP + """
-          const ctx=openTokenScan(draw({scan:{available:true}}));
-          apiWrite=async(path,body)=>{
-            calls.push({path,body}); return path==='/api/tokens/scan'?FISH:answer; };
-          ctx.input.files=[{name:'token.jpg'}];ctx.input.fire('change');await flush();
-          const panel=ctx.result.querySelector('.scan-set-lookup');
-          assert.equal(panel.querySelector('summary').textContent,'Identify the set in this photo');
-          assert.equal(calls.length,1);const count=ctx.pending.length;
-          panel.open=true;panel.fire('toggle');await flush();
-          assert.equal(calls[1].body.mode,'token');assert.equal(calls[1].body.photo,calls[0].body.photo);
-          lookup(panel,'leb');select(panel,'leb').click();assert.equal(ctx.pending.length,count);
         """)

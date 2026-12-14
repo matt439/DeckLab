@@ -37,14 +37,13 @@ class PreconFilingUiTests(unittest.TestCase):
           assert.equal(guide().querySelectorAll('input').length,0);assert.equal(calls.length,1);
         ''')
 
-    def test_optional_tokens_keep_original_receipts_and_are_not_playable_filing_copies(self):
+    def test_precon_tokens_link_to_tokens_page_and_are_not_playable_filing_copies(self):
         self.run_js(r'''
-          const ctx=await open();choose(ctx);let body;
+          const ctx=await open();let body;
+          assert(ctx.area.querySelector('a[href="#/tokens"]'));
           apiWrite=async(path,payload)=>{body=payload;return filed();};await addPrecon(ctx);
-          same(body,{space:'home',file:'Fixture_TST',title:'Fixture deck',sha256:'collection-first',
-            add_tokens:true,tokens_sha256:'a'.repeat(64),tokens_source_sha256:'c'.repeat(64)});
-          assert.equal(state.saved.answer.precon.tokens,3);const box=showSaved();
-          assert(box.textContent.includes('3 token cards also added as unconfirmed rows'));
+          same(body,{space:'home',file:'Fixture_TST',title:'Fixture deck',sha256:'collection-first'});
+          assert(!('tokens' in state.saved.answer.precon));const box=showSaved();
           assert(guide().textContent.includes('4 copies'));assert(!guide().textContent.includes('7 copies'));
           for(const token of ['Dog','The Monarch','Source suggestion'])assert(!guide().textContent.includes(token));
         ''')

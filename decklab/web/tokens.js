@@ -17,8 +17,7 @@
  *
  * Each space (lib/spaces.py) has its own tokens: #/tokens?space=<id> shows one (the visitor's own by
  * default), every GET and write names it (?space= and "space"; home's leaves it out), and the add, edit
- * and remove controls show only where the visitor may change the tokens (canEditSpace). More's "Scan token cards…"
- * (tokens-scan.js) reads photos of token cards on the PC into a pending list added as one change. */
+ * and remove controls show only where the visitor may change the tokens (canEditSpace). */
 "use strict";
 
 const TOK_FIELDS = ["front", "back", "set", "front_collector_number", "back_collector_number", "finish",
@@ -251,149 +250,18 @@ function tokReadDetails(text, keywords = TOK_KEYWORDS) {
   return facts;
 }
 
-// Words that are never a typo for a colour or keyword: the words of type lines and notes ("card" is one
-// letter from ward, "blank" from black). The words of the token face names are added (tokPlainWords):
-// "Clue" isn't blue. The server's _PLAIN_WORDS in lib/tokens/details.py.
-const TOK_PLAIN_WORDS = ["card", "token", "emblem", "creature", "artifact", "enchantment", "land", "legendary",
-  "equipment", "vehicle", "printed", "side", "front", "back", "word", "words", "hard", "glue", "clue", "blank",
-  "while", "write", "waste", "each", "warm"];
-const TOK_PUNCT = ".:;()\"'";
-
-/** A word without the punctuation at its ends, in lower case (the server's strip(_PUNCT).lower()). */
-function tokBareWord(word) {
-  let start = 0, end = word.length;
-  while (start < end && TOK_PUNCT.includes(word[start])) start++;
-  while (end > start && TOK_PUNCT.includes(word[end - 1])) end--;
-  return word.slice(start, end).toLowerCase();
+/** Format structured token face fields into the canonical semicolon details string (preserving extra notes). */
+function tokFormatDetails({ pt = "", colours = null, abilities = "", extra = "" } = {}) {
+  const cleanPt = String(pt || "").trim().toUpperCase();
+  const colourText = colours === null ? "" : !colours.length ? "colourless"
+    : TOK_COLOURS.filter((c) => colours.includes(c)).join(" and ");
+  const cleanAbilities = String(abilities || "").split(",").map((s) => s.trim()).filter(Boolean).join(", ");
+  const cleanExtra = String(extra || "").split(";").map((s) => s.trim()).filter(Boolean).join("; ");
+  return [cleanPt, colourText, cleanAbilities, cleanExtra].filter(Boolean).join("; ");
 }
 
-/** A part's words, bare (tokBareWord), without "and" and dashes: "4/4 white and blue." -> 4/4, white, blue. */
-function tokWords(part) {
-  return (part.match(/[^\s,]+/g) || []).map(tokBareWord).filter((w) => w && !["and", "—", "-", "–"].includes(w));
-}
-
-/** TOK_PLAIN_WORDS and every word of the face names given. */
-function tokPlainWords(names) {
-  return new Set([...TOK_PLAIN_WORDS, ...(names || []).flatMap((n) => n.split(/\s+/).map(tokBareWord))]);
-}
-
-/** The edits (insert, delete, change, swap two neighbours) that turn a into b (the server's _distance). */
-function tokEdits(a, b) {
-  const rows = [Array.from({ length: b.length + 1 }, (_, j) => j)];
-  for (let i = 1; i <= a.length; i++) {
-    const row = [i];
-    for (let j = 1; j <= b.length; j++) {
-      row[j] = Math.min(rows[i - 1][j] + 1, row[j - 1] + 1, rows[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], rows[i - 2][j - 2] + 1);
-    }
-    rows.push(row);
-  }
-  return rows[a.length][b.length];
-}
-
-// The words of the keywords ("first", "strike", ...), sorted.
-const TOK_KEYWORD_WORDS = [...new Set(TOK_KEYWORDS.flatMap((k) => k.split(" ")))].sort();
-
-/** The colour or keyword word a word is a likely typo of ("whte" -> "white"), or null: one edit for words
- * of 4-5 letters, two for longer ones. */
-function tokNear(word, plain) {
-  if (word.length < 4 || plain.has(word) || !/^\p{L}+$/u.test(word)) return null;
-  const limit = word.length <= 5 ? 1 : 2;
-  let best = null, bestDistance = Infinity;
-  for (const option of [...TOK_COLOURS, "colourless", ...TOK_KEYWORD_WORDS]) {
-    const d = tokEdits(word, option);
-    if (d < bestDistance) { best = option; bestDistance = d; }
-  }
-  return bestDistance > 0 && bestDistance <= limit ? best : null;
-}
-
-/** What a run of words says, one item at a time: [kind, text] with kind "pt", "colour", "keyword",
- * "lacks" or null (not understood). */
-function tokReadWords(words, keywords) {
-  const out = [];
-  let i = 0;
-  while (i < words.length) {
-    const word = words[i];
-    if (TOK_PT.test(word)) { out.push(["pt", word.toUpperCase()]); i++; continue; }
-    if (word === "colourless" || word === "colorless") { out.push(["colour", "colourless"]); i++; continue; }
-    if (word.split("-").every((w) => TOK_COLOURS.includes(w))) {           // "white-blue"
-      word.split("-").forEach((w) => out.push(["colour", w])); i++; continue;
-    }
-    const lacks = word === "no" && i + 1 < words.length;
-    const start = lacks ? i + 1 : i;
-    let found = false;
-    for (const size of [3, 2, 1]) {          // the longest keyword first: "first strike", "ward {2}"
-      if (start + size > words.length) continue;
-      const text = words.slice(start, start + size).join(" ");
-      if (tokKeyword(text, keywords)) { out.push([lacks ? "lacks" : "keyword", text]); i = start + size; found = true; break; }
-    }
-    if (!found) { out.push([null, word]); i++; }
-  }
-  return out;
-}
-
-/** The details understood items are written as: P/T, then colours joined with "and" in WUBRG order, then
- * keywords comma-joined (tokSplitDescription's order); null when they can't be one face's details (two
- * P/Ts, colourless with a colour). */
-function tokCanonical(items) {
-  const pts = items.filter(([kind]) => kind === "pt").map(([, text]) => text);
-  const colours = new Set(items.filter(([kind]) => kind === "colour").map(([, text]) => text));
-  if (pts.length > 1 || (colours.has("colourless") && colours.size > 1)) return null;
-  const keywords = [...new Set(items.filter(([kind]) => kind === "keyword" || kind === "lacks")
-    .map(([kind, text]) => (kind === "lacks" ? "no " : "") + text))];
-  const colourText = ["colourless", ...TOK_COLOURS].filter((c) => colours.has(c)).join(" and ");
-  return [pts[0] || "", colourText, keywords.join(", ")].filter(Boolean).join("; ");
-}
-
-/** The parts of a details string that aren't read and look like mistakes rather than notes, as
- * { part, message, rewrite } (the server's details_mistakes, kept to the same rules):
- * - a part whose words are mostly a P/T, colours or keywords, missing its ";" ("4/4 white flying",
- *   "white, flying"): "separate them with ';'";
- * - a part whose every word is understood or a letter or two off a colour or keyword ("whte", "4/4
- *   flyng"): "did you mean white?".
- * Type lines, rules text and notes such as "printed pink" are left alone: most of their words are neither.
- * rewrite is what the part most likely meant ("4/4; white; flying"), or null. names: the token face names. */
-function tokDetailsMistakes(text, keywords = TOK_KEYWORDS, names = []) {
-  const plain = tokPlainWords(names);
-  const found = [];
-  for (const part of String(text || "").split(";").map((s) => s.trim())) {
-    if (!part || TOK_UNKNOWN.test(part) || !tokReadDetails(part, keywords).extra.length) continue;
-    const items = tokReadWords(tokWords(part), keywords);
-    // Each word not understood: its likely fix, itself when it's part of a keyword ("strike" in "frist
-    // strike"), or null.
-    const near = items.map(([kind, word]) => kind ? null
-      : tokNear(word, plain) || (TOK_KEYWORD_WORDS.includes(word) ? word : null));
-    // A "no" before a keyword's typo ("no flyng") is understood: it's "no flying".
-    const fixes = near.map((fix, k) => !items[k][0] && items[k][1] === "no" && k + 1 < items.length
-      && TOK_KEYWORD_WORDS.includes(near[k + 1]) ? "no" : fix);
-    const typos = items.map(([, word], k) => fixes[k] && fixes[k] !== word ? fixes[k] : null).filter(Boolean);
-    const known = items.filter(([kind]) => kind).length;
-    const unknown = items.filter(([kind], k) => !kind && !fixes[k]).length;
-    const again = tokReadWords(items.map(([, word], k) => fixes[k] || word).join(" ").split(" "), keywords);
-    if (typos.length && !unknown && again.every(([kind]) => kind)) {
-      // Only when the fixes make colours and keywords ("frist" alone isn't one).
-      const rewrite = tokCanonical(again);
-      found.push({ part, message: `did you mean ${rewrite || typos.join(" and ")}?`, rewrite });
-    } else if (known && known > items.length - known) {
-      const rewrite = known === items.length ? tokCanonical(items) : null;
-      found.push({ part, message: tokSeparate(rewrite), rewrite });
-    }
-  }
-  return found;
-}
-
-/** What a part missing its separators is told: "separate them with ';' (4/4; white)", "list them with
- * commas (flying, trample)" or "write it as 4/4" (the server's _separate). */
-function tokSeparate(rewrite) {
-  if (rewrite === null || rewrite.includes(";")) return "separate them with ';'" + (rewrite ? ` (${rewrite})` : "");
-  return rewrite.includes(",") ? `list them with commas (${rewrite})` : `write it as ${rewrite}`;
-}
-
-/** A details string's reading for the line under its field (null when it's blank): read, the facts as
- * words ("4/4", "white", "no deathtouch", "colour unknown"); notes, one per unread part, a likely mistake
- * (tokDetailsMistakes) with what's wrong, or kept but not compared; and fix, the whole text with each
- * mistake put right, when that's clear. names: the token face names, whose words are never typos. */
-function tokDetailsAdvice(text, keywords = TOK_KEYWORDS, names = []) {
+/** Summary of what a details string records (null when blank), used by receipt token review and tests. */
+function tokDetailsAdvice(text, keywords = TOK_KEYWORDS) {
   const parts = String(text || "").split(";").map((s) => s.trim()).filter(Boolean);
   if (!parts.length) return null;
   const facts = tokReadDetails(text, keywords);
@@ -402,61 +270,20 @@ function tokDetailsAdvice(text, keywords = TOK_KEYWORDS, names = []) {
     ...facts.has, ...facts.lacks.map((k) => `no ${k}`),
     ...facts.unknown.map((a) => ({ pt: "power/toughness unknown", colors: "colour unknown", keywords: "abilities unknown" })[a])]
     .filter(Boolean);
-  const mistakes = new Map(tokDetailsMistakes(text, keywords, names).map((m) => [m.part, m]));
-  const notes = facts.extra.map((part) => {
-    const mistake = mistakes.get(part);
-    return mistake ? { part, mistake: true, message: `'${part}' isn't read: ${mistake.message}${mistake.message.endsWith("?") ? "" : "."}` }
-      : { part, mistake: false, message: `'${part}' is kept but not compared.` };
-  });
-  return { read, notes, fix: tokDetailsFix(parts, mistakes, keywords) };
+  const notes = facts.extra.map((part) => ({ part, mistake: false, message: `'${part}' is kept but not compared.` }));
+  return { read, notes, fix: null };
 }
 
-/** The whole details text with each mistake put right, or null. The facts already read and the rewrites
- * are written once together (tokCanonical), where the first of them was, so a rewrite's colour joins the
- * ones already there rather than replacing them; null when they can't be one face's (two P/Ts, colourless
- * with a colour, a keyword it both has and lacks). Unread notes and unknowns stay as typed. */
-function tokDetailsFix(parts, mistakes, keywords) {
-  if (![...mistakes.values()].some((m) => m.rewrite)) return null;
-  const items = [], kept = [];
-  let at = null;
-  for (const part of parts) {
-    const mistake = mistakes.get(part);
-    const text = mistake ? mistake.rewrite : part;
-    const read = !text || TOK_UNKNOWN.test(text) || tokReadDetails(text, keywords).extra.length ? null
-      : tokReadWords(tokWords(text), keywords);
-    if (!read || !read.every(([kind]) => kind)) { kept.push(part); continue; }
-    if (at === null) at = kept.length;
-    // The same P/T twice is one ("4/4; 4/4 whte").
-    items.push(...read.filter(([kind, t]) => kind !== "pt" || !items.some(([k, u]) => k === "pt" && u === t)));
-  }
-  const has = items.filter(([kind]) => kind === "keyword").map(([, t]) => tokKeyword(t, keywords));
-  if (items.some(([kind, t]) => kind === "lacks" && has.includes(tokKeyword(t, keywords)))) return null;
-  const written = tokCanonical(items);
-  if (!written) return null;
-  kept.splice(at, 0, written);
-  return kept.join("; ");
-}
-
-/** The line under a details field: "Read as: 4/4 · white · flying", a warning for each likely mistake
- * with a one-tap fix when the right text is clear, and a quiet note for parts kept but not compared.
- * line.refresh(text) redraws only the line, so typing keeps the field's focus and caret; use(text) puts
- * a fix in. It never stops a save. names: the token face names (or a function giving them, as they load). */
-function tokReadingLine(use, keywords = TOK_KEYWORDS, names = []) {
+/** Compact "Read as" helper line for callers editing a raw details field (such as receipts.js). */
+function tokReadingLine(_use, keywords = TOK_KEYWORDS) {
   const line = el("div", { class: "tok-reading" });
   line.refresh = (text) => {
     clear(line);
-    const advice = tokDetailsAdvice(text, keywords, typeof names === "function" ? names() : names);
+    const advice = tokDetailsAdvice(text, keywords);
     if (!advice) return;
     line.append(el("p", { class: "field-hint tok-reading-read",
       text: advice.read.length ? `Read as: ${advice.read.join(" · ")}` : "Nothing here is read yet." }));
-    const mistakes = advice.notes.filter((n) => n.mistake);
-    if (mistakes.length) {
-      line.append(el("div", { class: "note note-warn tok-reading-warn", role: "status" }, el("div", {},
-        mistakes.map((n) => el("p", { text: n.message })),
-        advice.fix ? el("button", { type: "button", class: "btn btn-quiet tok-reading-fix tok-sheet-mutate",
-          text: `Use ${advice.fix}`, onclick: () => use(advice.fix) }) : null)));
-    }
-    for (const n of advice.notes.filter((n) => !n.mistake)) {
+    for (const n of advice.notes) {
       line.append(el("p", { class: "field-hint tok-reading-kept", text: n.message }));
     }
   };
@@ -592,8 +419,6 @@ function drawTokens(data, token, space = HOME_SPACE) {
   view.notices = el("div");
   view.panels = el("div", { class: "tok-panels" });
   view.lists = el("div");
-  view.dice = !verified ? null : el("details", { class: "panel pack-extra" },
-    el("summary", { text: "Dice and counters" }), diceTokensPanel(view));
   view.count = el("p", { class: "result-count tok-count", role: "status" });
   view.filterButtons = TOK_FILTERS.map(([key, text]) => el("button", { type: "button", "data-filter": key,
     "aria-pressed": String(view.filter === key), text,
@@ -611,11 +436,7 @@ function drawTokens(data, token, space = HOME_SPACE) {
       description: "Token and reminder cards. A double-sided card counts once.",
       primary: view.canEdit ? el("button", { type: "button", class: "btn btn-primary tok-mutate", text: "Add a token card",
         "data-focus": "add", onclick: () => addToken(view) }) : null,
-      more: [view.canEdit ? { label: "Scan token cards…", onclick: () => openTokenScan(view) } : null,
-        verified ? { label: "Dice and counters", onclick: () => {
-          view.dice.open = true;
-          view.dice.querySelector("summary").focus();
-        } } : null,
+      more: [mayDo("see_accessories") ? { label: routeH1("accessories"), href: "#/accessories" } : null,
         { label: "Refresh", onclick: () => refreshTokens(view) }] }),
     tokSpacePicker(space),
     unsupported ? el("p", { class: "box box-info", text: `${spaceName(space)}'s tokens can't be shown until Deck Lab's server is updated.` })
@@ -628,11 +449,6 @@ function drawTokens(data, token, space = HOME_SPACE) {
       el("div", { class: "segmented tok-filter", role: "group", "aria-label": "Show" }, view.filterButtons),
       view.count),
     view.panels, view.lists,
-    view.dice,
-    view.canEdit ? el("details", { class: "panel pack-extra tok-advanced" }, el("summary", { text: "Packed token allocation" }),
-      el("div", { class: "tok-redistribute" },
-        el("button", { type: "button", class: "btn", text: "Review token allocation", onclick: () => openTokenPlan(view) }),
-        el("p", { class: "sub", text: "Preview how token cards can be shared across built decks and intact products." }))) : null,
   ]);
   $("#main").append(root);
   updateTokens(view);
@@ -658,9 +474,6 @@ function updateTokens(view, focus) {
   if (data.inventory_stale) view.notices.append(note("Showing the last recorded tokens list."));
   if (data.needs_complete === false) {
     view.notices.append(note("Tokens still needed could not be fully checked."));
-  }
-  if (data.exists && data.sorted === false) {
-    view.notices.append(el("p", { class: "box box-info", text: "Not in the standard order; the next save sorts it." }));
   }
   if (data.index_ready === false) {
     view.notices.append(el("p", { class: "box box-info", text: "Name checks are off until the card data is rebuilt." }));
@@ -841,7 +654,16 @@ function tokCard(view, row, label) {
     viewerItem(open, card, "tokens", caption);
   }
   if (example) tokRibbonOnLoad(tile);
+  tokCleanNoArtTile(tile);
   return tile;
+}
+
+/** Token tiles show a subtle emblem behind or in place of art so name and P/T aren't printed twice. */
+function tokCleanNoArtTile(tile) {
+  const placeholder = tile.querySelector(".card-tile-text");
+  if (!placeholder) return;
+  placeholder.setAttribute("aria-hidden", "true");
+  clear(placeholder).append(el("span", { class: "tok-thumb-fallback tok-thumb-target", "aria-hidden": "true" }));
 }
 
 /** The "Example art" ribbon shows only once the example picture has loaded: a tile still showing its words
@@ -887,6 +709,7 @@ function tokMissingPanel(data, space = HOME_SPACE, open = false) {
       chips: (item.decks || []).map((d) => tokDeckChip(d.id, d.link, d.title)) });
     const open = node.querySelector(".card-tile-open");
     if (open) viewerItem(open, card, "tokens-missing", words);
+    tokCleanNoArtTile(node);
     return node;
   };
   const group = (items, title, words) => items.length ? el("div", { class: "tok-missing-group" },

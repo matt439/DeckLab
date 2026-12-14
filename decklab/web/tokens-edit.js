@@ -95,6 +95,71 @@ function tokSharedWords(row) {
     + `${and(row.shared.map((h) => `${h.title}${(h.quantity || 1) > 1 ? ` ×${h.quantity}` : ""}`))}.`;
 }
 
+const TOK_COLOUR_CHIPS = [["W", "white", "White"], ["U", "blue", "Blue"], ["B", "black", "Black"],
+  ["R", "red", "Red"], ["G", "green", "Green"], ["C", "colourless", "Colourless"]];
+
+/** Structured face details (P/T, WUBRG/C colour chips, abilities, optional extra note) synced to one
+ * backing details string so existing saved rows round-trip cleanly without hand-typing semicolons. */
+function tokDetailsEditor(ctx, key, label, initialValue, id) {
+  const hidden = el("input", { id: id(key), type: "hidden", value: initialValue });
+  const pt = el("input", { id: id(`${key}-pt`), type: "text", class: "tok-pt-input", maxlength: 16,
+    autocomplete: "off", placeholder: "e.g. 1/1" });
+  const abilities = el("input", { id: id(`${key}-abilities`), type: "text", maxlength: 180,
+    autocomplete: "off", placeholder: "e.g. flying, lifelink" });
+  const extra = el("input", { id: id(`${key}-extra`), type: "text", maxlength: 200,
+    autocomplete: "off", placeholder: "Optional note (e.g. colour unconfirmed)" });
+  const colours = new Set();
+  let colourless = false;
+  const chipGroup = el("div", { class: "tok-color-chips", role: "group", "aria-label": `${label} colour` });
+  const syncChips = () => {
+    for (const button of chipGroup.children) {
+      const name = button.dataset.colour;
+      button.setAttribute("aria-pressed", String(name === "colourless" ? colourless : !colourless && colours.has(name)));
+    }
+  };
+  const writeValue = () => {
+    const selected = colourless ? [] : colours.size ? TOK_COLOURS.filter((c) => colours.has(c)) : null;
+    hidden.value = tokFormatDetails({ pt: pt.value, colours: selected, abilities: abilities.value, extra: extra.value });
+  };
+  const syncFrom = (raw) => {
+    const text = String(raw || "");
+    hidden.value = text;
+    const facts = tokReadDetails(text, ctx.keywords);
+    pt.value = facts.pt || "";
+    colours.clear();
+    colourless = Array.isArray(facts.colours) && facts.colours.length === 0;
+    if (Array.isArray(facts.colours)) facts.colours.forEach((c) => colours.add(c));
+    abilities.value = [...facts.has, ...facts.lacks.map((k) => `no ${k}`)].join(", ");
+    const unknowns = facts.unknown.map((a) => ({ pt: "P/T unknown", colors: "colour unknown", keywords: "abilities unknown" })[a]);
+    extra.value = [...unknowns, ...facts.extra].filter(Boolean).join("; ");
+    syncChips();
+  };
+  for (const [code, name, words] of TOK_COLOUR_CHIPS) {
+    chipGroup.append(el("button", { type: "button", class: "tok-color-chip tok-sheet-mutate", "data-colour": name,
+      "aria-pressed": "false", "aria-label": words, title: words, onclick: () => {
+        if (name === "colourless") { colourless = !colourless; if (colourless) colours.clear(); }
+        else { colourless = false; if (colours.has(name)) colours.delete(name); else colours.add(name); }
+        syncChips();
+        writeValue();
+      } }, el("span", { class: `id-pip id-pip-${code.toLowerCase()}`, "aria-hidden": "true", text: code })));
+  }
+  for (const input of [pt, abilities, extra]) input.addEventListener("input", writeValue);
+  syncFrom(initialValue);
+  const setDisabled = (disabled) => {
+    hidden.disabled = disabled;
+    pt.disabled = abilities.disabled = extra.disabled = disabled;
+    for (const button of chipGroup.children) button.disabled = disabled;
+  };
+  const fieldset = el("fieldset", { class: "tok-details-group" },
+    el("legend", { text: label }), hidden,
+    el("div", { class: "tok-details-row" },
+      el("label", { class: "field tok-field-pt", for: pt.id }, el("span", { text: "P/T" }), pt),
+      el("div", { class: "field tok-field-colour" }, el("span", { text: "Colour" }), chipGroup)),
+    el("label", { class: "field", for: abilities.id }, el("span", { text: "Abilities" }), abilities),
+    el("label", { class: "field", for: extra.id }, el("span", { text: "Other details" }), extra));
+  return { fieldset, hidden, syncFrom, setDisabled };
+}
+
 function tokFields(ctx, row) {
   const id = (key) => `tok-${key}-${ctx.sheet.heading.id}`;
   const listId = id("names");
@@ -103,25 +168,21 @@ function tokFields(ctx, row) {
   const text = (key, extra = {}) => el("input", { id: id(key), type: "text", maxlength: TOK_LIMITS[key],
     value: value(key), autocomplete: "off", ...extra });
   const nameInput = (key) => text(key, { list: listId, autocapitalize: "words", spellcheck: "false" });
-  const details = (key) => text(key, { placeholder: "e.g. 1/1; green; flying", "aria-describedby": id("details-help") });
+  const frontDetails = tokDetailsEditor(ctx, "front_details", "Front details", value("front_details"), id);
+  const backDetails = tokDetailsEditor(ctx, "back_details", "Back details", value("back_details"), id);
+  ctx.detailEditors = { front_details: frontDetails, back_details: backDetails };
   const finish = el("select", { id: id("finish") }, [["", "Not recorded"], ["nonfoil", "Non-foil"], ["foil", "Foil"],
     ["etched", "Etched"]].map(([v, t]) => el("option", { value: v, text: t })));
   finish.value = value("finish");
   const quantity = el("input", { id: id("quantity"), type: "number", inputmode: "numeric", min: 1, max: 9999, step: 1,
     value: row ? String(row.quantity) : "1" });
-  ctx.inputs = { front: nameInput("front"), back: nameInput("back"), front_details: details("front_details"),
-    back_details: details("back_details"), quantity,
+  ctx.inputs = { front: nameInput("front"), back: nameInput("back"), front_details: frontDetails.hidden,
+    back_details: backDetails.hidden, quantity,
     set: text("set", { autocapitalize: "none", spellcheck: "false", placeholder: "e.g. tltr" }),
     front_collector_number: text("front_collector_number", { autocapitalize: "none", spellcheck: "false" }),
     back_collector_number: text("back_collector_number", { autocapitalize: "none", spellcheck: "false" }),
     finish, notes: el("textarea", { id: id("notes"), rows: 3, maxlength: TOK_LIMITS.notes, autocomplete: "off" }) };
   ctx.inputs.notes.value = value("notes");
-  ctx.reading = {};
-  for (const key of ["front_details", "back_details"]) {
-    const input = ctx.inputs[key];
-    ctx.reading[key] = tokReadingLine((text) => { input.value = text; tokRefreshReading(ctx); input.focus(); }, ctx.keywords, () => ctx.names);
-    input.addEventListener("input", () => ctx.reading[key].refresh(input.value));
-  }
   ctx.suggest = {};
   for (const key of ["front", "back"]) {
     ctx.suggest[key] = el("div", { class: "tok-suggest", "aria-live": "polite" });
@@ -150,17 +211,13 @@ function tokFields(ctx, row) {
       el("button", { type: "button", class: "btn tok-sheet-mutate", text: "Swap front and back",
         onclick: () => tokSwap(ctx) }),
       el("label", { class: "tok-check", for: single.id }, single, el("span", { text: "Single-sided (checked)" }))),
-    el("div", { class: "tok-details" }, field("front_details", "Front details", ctx.inputs.front_details),
-      ctx.reading.front_details),
-    el("div", { class: "tok-details" }, field("back_details", "Back details", ctx.inputs.back_details),
-      ctx.reading.back_details),
+    frontDetails.fieldset,
+    backDetails.fieldset,
     el("p", { id: id("details-help"), class: "field-hint tok-help",
-      text: "The names are just the token's name (Angel, not White Angel 4/4 flying); its power/toughness, colour and "
-        + "abilities go here, separated by ';'. Leave blank if you haven't checked. Write 'no deathtouch' to rule something out; 'colour unconfirmed' for unknowns." }),
+      text: "The names are just the token's name (Angel, not White Angel 4/4 flying). Leave details blank if you haven't checked." }),
     field("quantity", "Quantity", quantity),
     field("notes", "Notes", ctx.inputs.notes));
   tokSingleChanged(ctx, true);
-  tokRefreshReading(ctx);
   return el("div", { class: "tok-sheet-fields" }, ctx.datalist, grid, printing);
 }
 
@@ -171,11 +228,11 @@ function tokOfferName(ctx, key) {
   const input = ctx.inputs[key];
   const split = tokSplitDescription(input.value, ctx.names);
   if (split) {
-    const details = ctx.inputs[`${key}_details`];
+    const detailsKey = `${key}_details`;
     box.append(el("button", { type: "button", class: "btn btn-quiet tok-sheet-mutate",
       text: `Use ${split.name}, with "${split.details}" in ${key === "back" ? "Back" : "Front"} details`,
-      onclick: () => { input.value = split.name; details.value = split.details;
-        clear(box); tokRefreshReading(ctx); input.focus(); } }));
+      onclick: () => { input.value = split.name; ctx.detailEditors[detailsKey].syncFrom(split.details);
+        clear(box); input.focus(); } }));
     return;
   }
   const better = tokSuggest(input.value, ctx.names);
@@ -196,13 +253,9 @@ function tokSwap(ctx) {
     ["front_collector_number", "back_collector_number"]]) {
     [i[a].value, i[b].value] = [i[b].value, i[a].value];
   }
+  ctx.detailEditors.front_details.syncFrom(i.front_details.value);
+  ctx.detailEditors.back_details.syncFrom(i.back_details.value);
   for (const key of ["front", "back"]) clear(ctx.suggest[key]);
-  tokRefreshReading(ctx);
-}
-
-/** Redraws the "Read as" lines under both details fields (after a change the page made, not a keystroke). */
-function tokRefreshReading(ctx) {
-  for (const [key, line] of Object.entries(ctx.reading || {})) line.refresh(ctx.inputs[key].value);
 }
 
 /** Notes without "single-sided verified" (and the "; " that joined it): "printing unconfirmed". */
@@ -231,7 +284,8 @@ function tokSingleChanged(ctx, first = false) {
     ctx.priorBack = null;
   }
   for (const input of back) input.disabled = single;
-  if (!first) tokRefreshReading(ctx);
+  ctx.detailEditors?.back_details.setDisabled(single);
+  if (!first) ctx.detailEditors?.back_details.syncFrom(i.back_details.value);
 }
 
 function tokSheetBusy(ctx, busy) {

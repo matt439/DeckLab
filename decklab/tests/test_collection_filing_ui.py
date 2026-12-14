@@ -38,12 +38,12 @@ class CollectionFilingUiTests(unittest.TestCase):
           cv.rows = null; cv.sha256 = 'unreviewed-collection';
           api = () => assert.fail('Saving the reviewed import must use its own revision');
           apiWrite = async (path, body) => { calls.push([path, body]); return answer; };
-          await applyImport(ctx, false);
+          await applyImport(ctx, true);
           same(calls, [['/api/collection/import/apply', {space: 'home', token: preview.token,
-            sha256: preview.sha256, skip_groups: ['g1', 'g3']}]]);
+            sha256: preview.sha256, skip_problems: true}]]);
           assert.equal(reloads, 1); assert(ctx.sheet.closed); assert.equal(state.colNotice.profile, 'matt');
           assert(state.colNotice.words.includes('Imported 4 cards'));
-          assert(state.colNotice.words.includes('2 source set groups left out'));
+          assert(state.colNotice.words.includes('2 rows with problems skipped'));
           answer.filing.added[0].name = 'Changed server object'; answer.filing.added[0].quantity = 700;
           preview.source_rows[1].row.quantity = '800'; preview.source_rows[1].row.name = 'Changed preview';
           const fresh = view(); assert(guide()); assert.equal(state.colNotice, null);

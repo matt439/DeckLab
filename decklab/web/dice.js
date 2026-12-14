@@ -1,7 +1,6 @@
-/* Dice and counters (E7-S24): the Tokens page's panel listing a space's owned dice and counters, kept apart
- * from its token cards, with an add/edit sheet for the space's token editors (GET /api/dice, POST
- * /api/dice/save), and the deck page's words for whether they cover a need (tokenCountersPart's cover).
- * Loaded after tokens.js and tokens-edit.js, whose page state (view, tokensActive) it reads. */
+/* Dice and counters (E7-S24): physical table-kit section on Sleeves & boxes listing a space's owned dice
+ * and counters with an add/edit sheet for the space's editors (GET /api/dice, POST /api/dice/save), and
+ * the deck page's words for whether they cover a need (tokenCountersPart's cover). */
 "use strict";
 
 const DICE_SIZES = ["d4", "d6", "d8", "d10", "d12", "d20", "spindown"];
@@ -38,7 +37,7 @@ function diceTokensPanel(view) {
     disabled: true, onclick: () => openDiceSheet(box) }) : null;
   box.root = el("section", { class: "panel dice-panel", "aria-labelledby": "dice-title" },
     el("div", { class: "dice-head" }, el("h2", { id: "dice-title", text: "Dice and counters" }), box.add),
-    el("p", { class: "sub", text: "Owned dice and counters, apart from the token cards. A die or a counter with no kind stands for any kind on the deck pages." }),
+    el("p", { class: "sub", text: "Owned dice and counters. A die or a counter with no kind stands for any kind on the deck pages." }),
     box.message, box.list);
   box.list.append(loadingBox("Loading dice and counters…", { small: true }));
   loadDice(box);
@@ -46,7 +45,8 @@ function diceTokensPanel(view) {
 }
 
 function diceActive(box) {
-  return box.root.isConnected && tokensActive(box.view);
+  if (!box.root.isConnected) return false;
+  return typeof box.view.isActive === "function" ? box.view.isActive() : tokensActive(box.view);
 }
 
 function validDiceList(box, data) {

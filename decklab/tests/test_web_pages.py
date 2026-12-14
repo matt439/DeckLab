@@ -21,7 +21,7 @@ class PageSourceTests(unittest.TestCase):
                 self.assertRegex(script, rf"(?m)^(?:async )?function {name}\(")
         self.assertIn('if (path === "accessories") return mayDo("see_accessories") ? showAccessories(token) : '
                       'showNoAccessories();', _function(_text("app.js"), "route"))
-        for path in ('"/api/accessories"', '"/api/accessories/fetch"', '"/api/accessories/save"',
+        for path in ('"/api/accessories"', '"/api/accessories/save"',
                      '"/api/accessories/assign"'):
             with self.subTest(path=path):
                 self.assertIn(path, script)
@@ -32,7 +32,7 @@ class PageSourceTests(unittest.TestCase):
                 self.assertNotIn(gone, script)
         # Retired persistence state must not return; a comment about a local crop draft is unrelated.
         self.assertNotIn("uncommitted", _function(script, "saveFromSheet"))
-        self.assertIn('placeholder: "Product or picture link"', script)
+        self.assertIn('placeholder: "Product or shop link (optional)"', script)
         self.assertIn('type: "url", inputmode: "url"', script)
         self.assertIn('type: "number", inputmode: "numeric"', script)
         self.assertIn("Count every sleeve of this design, loose ones too", script)
@@ -47,7 +47,7 @@ class PageSourceTests(unittest.TestCase):
             self.assertIn(f"@media (min-width: {width})", css)
         self.assertIn("minmax(min(100%, 150px), 1fr)", css)
         self.assertIn("@media (forced-colors: active)", css)
-        self.assertIn("min-height: 44px", css)
+        self.assertIn("min-height: var(--tap)", css)
         # WP9: click to edit (Remove at the sheet's bottom), no "Not in use" chip (unused is the usual case), a
         # read-only visitor's details sheet (notes and shop link), a dashed slot for nothing chosen,
         # products' sleeves and boxes through the kit picker (no select that saves on change), and the built
@@ -94,9 +94,9 @@ class PageSourceTests(unittest.TestCase):
                 body = _function(script, name)
                 self.assertIn("const seq = ++view.seq", body)
                 self.assertIn("tokensActive(view) || seq !== view.seq", body)
-        # Pictures only from Deck Lab's own card-image route; the details field's help as the plan words it.
+        # Pictures only from Deck Lab's own card-image route; structured details fields instead of a semicolon mini-language.
         self.assertIn('url.startsWith("/img/")', _function(script, "tokenThumb"))
-        self.assertIn('placeholder: "e.g. 1/1; green; flying"', script)
+        self.assertIn('function tokDetailsEditor(', script)
         self.assertIn('type: "number", inputmode: "numeric"', script)
         self.assertIn("rebaseFields(", _function(script, "showTokenConflict"))
         self.assertIn("function rebaseFields(mine, base, theirs, keys)", _text("core.js"))
@@ -109,7 +109,7 @@ class PageSourceTests(unittest.TestCase):
         self.assertIn("@media (max-width: 359px)", css)
         self.assertIn(".tok-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }", css)   # 2 a row on a phone
         self.assertIn("@media (forced-colors: active)", css)
-        self.assertIn("min-height: 44px", css)
+        self.assertIn("min-height: var(--tap)", css)
         self.assertIn("object-fit: contain", css)
         # WP9: token tiles (cards-ui.js tokenTile) that open their sheet, with Remove at the sheet's bottom and the
         # notes in it; example art for a face name labelled as such, never taken for the printing; deck chips;
@@ -158,13 +158,13 @@ class PageSourceTests(unittest.TestCase):
         self.assertIn('el("summary", { text: "Filter changes" })', _function(script, "activityDraw"))
         self.assertIn('el("summary", { text: "Affected records" })', _function(script, "activityRows"))
         self.assertIn("@media (forced-colors: active)", css)
-        self.assertIn("min-height: 44px", css)
+        self.assertIn("min-height: var(--tap)", css)
         self.assertIn("overflow-wrap: anywhere", css)
 
     def test_the_collection_page_edits_a_space(self):
         # The Collection page (collection.js, with precon-add.js): spaces, the endpoints of the accounts milestone, writes tied to
         # the page that started them, conflicts put back on top field by field, and a phone-first layout.
-        script = "\n".join(_text(name) for name in ("collection.js", "collection-import-sheet.js", "collection-import-groups.js", "collection-rows.js", "collection-cards.js", "collection-bulk.js",
+        script = "\n".join(_text(name) for name in ("collection.js", "collection-import-sheet.js", "collection-rows.js", "collection-cards.js", "collection-bulk.js",
                                                      "collection-guards.js", "collection-scan.js", "camera-stream.js",
                                                      "camera-session-sheet.js", "camera-session.js", "scan-targets.js", "collection-scan-visual.js",
                                                      "precon-add.js", "precon-coverage.js"))
@@ -222,7 +222,7 @@ class PageSourceTests(unittest.TestCase):
         self.assertEqual(_function(script, "drawCollectionResults").count("colPager("), 2)
         self.assertEqual(_function(script, "drawColRowList").count("colPager("), 2)
         self.assertIn("th-sort", _function(script, "colRowTable"))
-        self.assertIn('"collection-rows"', _function(script, "colRowLine"))
+        self.assertIn('"collection-lab-rows"', _function(script, "colRowLine"))
         self.assertIn("Condition or language not recorded", _function(script, "drawColRowList"))
         self.assertNotIn("Remove", _function(script, "colRowLine"))
         self.assertIn('"Remove…", kind: "danger btn-quiet"', _function(script, "openCollectionSheet"))

@@ -18,13 +18,12 @@ const ACC_KINDS = {
   deck_box: { title: "Deck boxes", one: "Deck box", unit: ["box", "boxes"], add: "+ Add a new deck box" },
   playmat: { title: "Playmats", one: "Playmat", unit: ["playmat", "playmats"], add: "+ Add a new playmat" },
 };
-const ACC_FILTERS = [["all", "All"], ["sleeves", "Sleeves"], ["deck_box", "Deck boxes"], ["playmat", "Playmats"]];
+const ACC_FILTERS = [["all", "All"], ["sleeves", "Sleeves"], ["deck_box", "Deck boxes"], ["playmat", "Playmats"], ["dice", "Dice & counters"]];
 const ACC_ROW_KEYS = ["kind", "brand", "name", "colour", "quantity", "capacity", "crop", "link", "image_source", "notes"];
 const ACC_FIELD_WORDS = { kind: "Kind", brand: "Brand", name: "Name", colour: "Colour", quantity: "Quantity", capacity: "Holds", crop: "Crop",
   link: "Link", image_source: "Picture address", notes: "Notes" };
 const ACC_LIMITS = { brand: 40, name: 80, colour: 40, notes: 300, link: 500 };     // the server's limits
 const ACC_SLEEVE_PACKS = [50, 60, 100];
-const ACC_MIN_CROP = 0.02;          // the server's smallest crop width or height (a fraction of the picture)
 
 
 // ------------------------------------------------------------ shared pieces
@@ -235,16 +234,20 @@ function accessoriesActive(view) {
 
 function drawAccessories(data, token) {
   const root = el("div", { class: "acc-page" });
-  const view = { root, token, profile: state.profile?.id, seq: 0, data, busy: false, canEdit: Boolean(state.profile) && mayDo("accessories"),
-    filter: local.get("accessories.filter") || "all" };
+  const view = { root, token, profile: state.profile?.id, space: ownSpace(), seq: 0, data, busy: false,
+    canEdit: Boolean(state.profile) && mayDo("accessories"), filter: local.get("accessories.filter") || "all" };
   if (!ACC_FILTERS.some(([key]) => key === view.filter)) view.filter = "all";
   view.message = el("div", { class: "acc-message", role: "status", "aria-live": "polite" });
   view.notices = el("div");
   view.products = el("div", { class: "acc-panels" });
   view.lists = el("div");
-  view.filterButtons = ACC_FILTERS.map(([key, text]) => el("button", { type: "button", "data-filter": key,
-    "aria-pressed": String(view.filter === key), text,
+  view.dice = seesInventory(view.space) && typeof diceTokensPanel === "function"
+    ? diceTokensPanel({ root, token, profile: view.profile, space: view.space, canEdit: canEditSpace(view.space),
+      isActive: () => accessoriesActive(view) }) : null;
+  view.filterButtons = ACC_FILTERS.filter(([key]) => key !== "dice" || view.dice).map(([key, text]) => el("button", { type: "button",
+    "data-filter": key, "aria-pressed": String(view.filter === key), text,
     onclick: () => { view.filter = key; local.set("accessories.filter", key); updateAccessories(view); } }));
+  if (view.filter === "dice" && !view.dice) view.filter = "all";
   add(root, [
     ...pageHead({ crumb: ["#/collection", routeH1("collection")], title: routeH1("accessories"),
       primary: view.canEdit ? el("button", { type: "button", class: "btn btn-primary acc-mutate", text: "Add",
@@ -253,7 +256,7 @@ function drawAccessories(data, token) {
     view.canEdit ? null : el("p", { class: "sub acc-read-only", text: "You have read-only access to these accessories." }),
     view.notices, view.message,
     el("div", { class: "segmented acc-filter", role: "group", "aria-label": "Show" }, view.filterButtons),
-    view.lists, view.products,
+    view.lists, view.dice, view.products,
   ]);
   $("#main").append(root);
   updateAccessories(view);
@@ -276,25 +279,28 @@ function updateAccessories(view) {
   view.playmatsOpen = view.lists.querySelector(".acc-playmats")?.open ?? view.playmatsOpen;
   clear(view.lists);
   const items = data.items || [];
+  if (view.dice) view.dice.hidden = view.filter !== "all" && view.filter !== "dice";
   // The head's Add is the page's one primary button.
   const addButton = () => view.canEdit
     ? el("button", { type: "button", class: "btn acc-mutate", text: "Add", onclick: () => addAccessory(view) }) : null;
-  if (!items.length) view.lists.append(emptyBox("No sleeves, deck boxes or playmats yet.", addButton()));
-  for (const [kind, words] of Object.entries(ACC_KINDS)) {
-    if (view.filter !== "all" && view.filter !== kind) continue;
-    const rows = items.filter((item) => item.kind === kind);
-    if (!rows.length) continue;
-    const id = `acc-${kind}-title`;
-    const folded = kind === "playmat" && view.filter === "all";
-    const heading = el("h2", { id, text: `${words.title} (${rows.length})` });
-    view.lists.append(el(folded ? "details" : "section", { class: folded ? "acc-section acc-playmats" : "acc-section",
-      "aria-labelledby": id, open: folded && view.playmatsOpen },
-      folded ? el("summary", { "data-focus": "playmats" }, heading) : heading,
-      el("ul", { class: "acc-grid" }, rows.map((item) => accCard(view, item)))));
-  }
-  // Rows, but none of the kind the filter shows.
-  if (items.length && !view.lists.children.length) {
-    view.lists.append(emptyBox(`No ${ACC_KINDS[view.filter].title.toLowerCase()} yet.`, addButton(), { live: true }));
+  if (view.filter !== "dice") {
+    if (!items.length) view.lists.append(emptyBox("No sleeves, deck boxes or playmats yet.", addButton()));
+    for (const [kind, words] of Object.entries(ACC_KINDS)) {
+      if (view.filter !== "all" && view.filter !== kind) continue;
+      const rows = items.filter((item) => item.kind === kind);
+      if (!rows.length) continue;
+      const id = `acc-${kind}-title`;
+      const folded = kind === "playmat" && view.filter === "all";
+      const heading = el("h2", { id, text: `${words.title} (${rows.length})` });
+      view.lists.append(el(folded ? "details" : "section", { class: folded ? "acc-section acc-playmats" : "acc-section",
+        "aria-labelledby": id, open: folded && view.playmatsOpen },
+        folded ? el("summary", { "data-focus": "playmats" }, heading) : heading,
+        el("ul", { class: "acc-grid" }, rows.map((item) => accCard(view, item)))));
+    }
+    // Rows, but none of the kind the filter shows.
+    if (items.length && !view.lists.children.length) {
+      view.lists.append(emptyBox(`No ${ACC_KINDS[view.filter].title.toLowerCase()} yet.`, addButton(), { live: true }));
+    }
   }
   setAccessoriesBusy(view, view.busy);
   window.scrollTo(0, y);
@@ -446,7 +452,7 @@ async function refreshAccessories(view) {
 
 function addAccessory(view) {
   if (!accessoriesActive(view) || view.busy) return;
-  const kind = view.filter !== "all" ? view.filter : "sleeves";
+  const kind = ACC_KINDS[view.filter] ? view.filter : "sleeves";
   openAccessorySheet({ kind, sha256: view.data.sha256, ...accSheetHooks(view) });
 }
 
@@ -566,19 +572,13 @@ function openAccessorySheet({ kind = "sleeves", onSaved, onLatest, row = null, s
   ctx.message = el("div", { class: "acc-sheet-message", role: "status", "aria-live": "polite", tabindex: "-1" });
   ctx.picture = el("div", { class: "acc-picture" });
   const link = el("input", { id: `acc-link-${sheet.heading.id}`, type: "url", inputmode: "url", autocomplete: "off",
-    autocapitalize: "none", spellcheck: "false", maxlength: ACC_LIMITS.link, placeholder: "Product or picture link",
+    autocapitalize: "none", spellcheck: "false", maxlength: ACC_LIMITS.link, placeholder: "Product or shop link (optional)",
     value: row ? row.link || "" : "" });
   ctx.inputs.link = link;
-  ctx.find = el("button", { type: "button", class: "btn acc-sheet-mutate", text: "Find picture",
-    onclick: () => findPicture(ctx) });
-  link.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") { event.preventDefault(); findPicture(ctx); }
-  });
   ctx.linkField = el("div", { class: "acc-link-field" },
-    el("label", { class: "field", for: link.id }, el("span", { text: "Link to the product or its picture" }), link),
-    ctx.find);
+    el("label", { class: "field", for: link.id }, el("span", { text: "Product or shop link (optional)" }), link));
   ctx.photoSettings = el("details", { class: "acc-photo-settings pack-fold" }, el("summary", { text: "Picture and product link" }),
-    ctx.linkField, accPhotoControls(ctx), ctx.picture);
+    accPhotoControls(ctx), ctx.picture, ctx.linkField);
   add(ctx.form, [
     accFields(ctx, row, row ? row.kind : kind), ctx.message, ctx.photoSettings,
     editing && removeBlocked ? el("p", { id: `acc-why-${sheet.heading.id}`, class: "field-hint acc-why", text: removeBlocked }) : null]);
@@ -668,29 +668,6 @@ function accSheetFoot(ctx) {
   }
 }
 
-/** Fill a fetch's guesses into the sheet's fields; returns the words for the fields filled. Adding, a
- * guess fills any field not typed into (a later Find picture replaces an earlier guess). Editing, the
- * saved values stay: a guess fills only a field left blank, and never the kind; nor does it change the
- * kind of a sheet opened from a picker for one kind (lockKind). */
-function accApplyGuess(ctx, guess) {
-  const filled = [];
-  for (const key of ["kind", "brand", "name", "quantity"]) {
-    const value = guess[key];
-    if (value == null || value === "" || ctx.touched.has(key)) continue;
-    if (key === "kind" && (!ACC_KINDS[value] || ctx.editing || ctx.lockKind)) continue;
-    if (ctx.editing && String(ctx.inputs[key].value).trim() !== "") continue;
-    ctx.inputs[key].value = String(value);
-    filled.push(ACC_FIELD_WORDS[key].toLowerCase());
-    if (key === "kind") accKindChanged(ctx);
-  }
-  return filled;
-}
-
-/** ["name", "brand"] -> "name and brand". */
-function saidList(words) {
-  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
-}
-
 /** The form as a save's row, or null (with the problem said) when it can't be saved. */
 function accFormRow(ctx) {
   const value = (key) => ctx.inputs[key].value.trim();
@@ -715,14 +692,13 @@ function accFormRow(ctx) {
   const pic = ctx.pic;
   return { kind: ctx.inputs.kind.value, brand: value("brand"), name: value("name"), colour: value("colour"), quantity,
     capacity: capacityText === "" ? null : capacity, link: value("link"), notes: value("notes"),
-    image_source: pic.mode === "staged" ? pic.image_source : pic.mode === "keep" ? (ctx.row.image_source || "") : "",
-    crop: pic.mode === "none" ? "" : pic.crop || "" };
+    image_source: pic.mode === "keep" ? (ctx.row.image_source || "") : "",
+    crop: pic.mode === "keep" ? (pic.crop || "") : "" };
 }
 
 function accImageBody(ctx) {
   const pic = ctx.pic;
-  return pic.mode === "upload" ? { upload: pic.upload }
-    : pic.mode === "staged" ? { token: pic.token } : pic.mode === "keep" ? "keep" : null;
+  return pic.mode === "upload" ? { upload: pic.upload } : pic.mode === "keep" ? "keep" : null;
 }
 
 function accSaveBusy(ctx, saving) {
@@ -748,7 +724,6 @@ function accSaveBusy(ctx, saving) {
 
 async function saveFromSheet(ctx) {
   if (ctx.busy || ctx.unconfirmed || !accSheetHere(ctx)) return;
-  if (ctx.activeCrop && !ctx.activeCrop.commit()) return;
   const row = accFormRow(ctx);
   if (!row) return;
   const body = { action: ctx.editing ? "edit" : "add", row, image: accImageBody(ctx) };

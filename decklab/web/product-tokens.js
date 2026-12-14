@@ -1,6 +1,32 @@
 /* A whole owned/intact product's packed-token record. Holder identity comes only from API producer metadata. */
 "use strict";
 
+const tokenPlanSheets = new Set();
+
+function closeTokenPlanSheets() {
+  for (const sheet of [...tokenPlanSheets]) {
+    if (sheet.tokenPlanContext) sheet.tokenPlanContext.abandoned = true;
+    sheet.close();
+    tokenPlanSheets.delete(sheet);
+  }
+}
+
+/** Refresh the original page after the sheet's Back entry has landed. */
+function tokenPackingAfterClose(sheet, current, refresh) {
+  if (!current()) return;
+  const entry = sheet.entry;
+  const stop = () => { window.removeEventListener("popstate", landed); window.removeEventListener("hashchange", stop); };
+  const landed = () => {
+    stop();
+    if (current() && (!entry || history.state?.sheet !== entry.token
+        && history.state?.pos === entry.pos - 1)) {
+      refresh();
+    }
+  };
+  if (!entry || entry.fromHistory || history.state?.sheet !== entry.token) landed();
+  else { window.addEventListener("popstate", landed); window.addEventListener("hashchange", stop); }
+}
+
 function productTokenEvidence(packed) {
   const product = packed?.product, hash = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
   if (!product || typeof product !== "object" || Array.isArray(product)

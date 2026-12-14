@@ -109,23 +109,17 @@ class AccessoryUploadInteractionTests(unittest.TestCase):
           assert.equal(posts().length, 3); assert.equal(saved.length, 3);
         """)
 
-    def test_replacement_crop_and_row_are_saved_in_one_request(self):
+    def test_replacement_photo_and_row_are_saved_in_one_request(self):
         self.run_js(r"""
           const {sheet, ctx} = opened({row: existing});
           choose(ctx); readers.at(-1).finish(); await flush();
-          button(ctx.picture, /^Crop/).click();
-          ctx.picture.querySelector('.acc-crop-stage').querySelector('img').fire('load');
-          const area = ctx.picture.querySelector('.acc-crop-box');
-          area.fire('keydown', {key: 'ArrowLeft', shiftKey: true});
-          button(ctx.picture, 'Done').click();
-          assert(ctx.pic.crop && ctx.pic.crop !== existing.crop);
-          const crop = ctx.pic.crop;
+          assert.equal(button(ctx.picture, /^Crop|Change crop/), undefined);
           assert.equal(requests.length, 0);
           button(sheet.foot, 'Save').click(); await flush();
           assert.equal(requests.length, 1);
           const body = posts()[0].body;
           same(body.image, {upload: 'AQID'}); assert.equal(body.id, existing.id);
-          assert.equal(body.row.crop, crop); assert.equal(body.row.image_source, '');
+          assert.equal(body.row.crop, ''); assert.equal(body.row.image_source, '');
           assert.equal(body.row.notes, existing.notes); assert.equal(body.sha256, 's1');
         """)
 
@@ -159,31 +153,25 @@ class AccessoryUploadInteractionTests(unittest.TestCase):
           assert.equal(requests.length, 0); sheet.close();
         """)
 
-    def test_pending_read_blocks_find_save_and_another_read(self):
+    def test_pending_read_blocks_save_and_another_read(self):
         self.run_js(r"""
           const {sheet, ctx} = opened(); ctx.inputs.link.value = 'https://shop.test/product';
           choose(ctx);
-          assert(ctx.photoInput.disabled && ctx.find.disabled && button(sheet.foot, 'Save').disabled);
-          await findPicture(ctx); await saveFromSheet(ctx); accReadPhoto(ctx, file({name: 'second.png'}));
+          assert(ctx.photoInput.disabled && button(sheet.foot, 'Save').disabled);
+          await saveFromSheet(ctx); accReadPhoto(ctx, file({name: 'second.png'}));
           assert.equal(readers.length, 1); assert.equal(requests.length, 0);
           readers[0].finish(); await flush();
-          assert(!ctx.photoInput.disabled && !ctx.find.disabled && !button(sheet.foot, 'Save').disabled);
+          assert(!ctx.photoInput.disabled && !button(sheet.foot, 'Save').disabled);
           sheet.close();
         """)
 
-    def test_pending_fetch_and_save_block_device_reads(self):
+    def test_pending_save_blocks_device_reads(self):
         self.run_js(r"""
-          const fetchAnswer = held(); respond = () => fetchAnswer.promise;
-          const {sheet, ctx} = opened(); ctx.inputs.link.value = 'https://shop.test/product';
-          const finding = findPicture(ctx); await flush();
-          accReadPhoto(ctx, file()); await saveFromSheet(ctx);
-          assert.equal(readers.length, 0); assert.equal(requests.length, 1);
-          fetchAnswer.resolve({token: 'found', preview_url: '/accessory-img/staged/found', width: 80, height: 100});
-          await finding; await flush();
+          const {sheet, ctx} = opened();
           choose(ctx); readers.at(-1).finish(); await flush();
           const saveAnswer = held(); respond = () => saveAnswer.promise;
           button(sheet.foot, 'Save').click(); await flush();
-          accReadPhoto(ctx, file()); await findPicture(ctx); await saveFromSheet(ctx);
+          accReadPhoto(ctx, file()); await saveFromSheet(ctx);
           assert.equal(readers.length, 1); assert.equal(posts().length, 1);
           saveAnswer.resolve({ok: true, data: {items: []}}); await flush();
         """)
@@ -207,14 +195,10 @@ class AccessoryUploadInteractionTests(unittest.TestCase):
           assert.equal(requests.length, 0); assert.equal(saved.length, 0);
         """)
 
-    def test_failed_save_retains_the_photo_crop_and_typed_draft_for_retry(self):
+    def test_failed_save_retains_the_photo_and_typed_draft_for_retry(self):
         self.run_js(r"""
           const {sheet, ctx} = opened(); choose(ctx); readers[0].finish(); await flush();
           ctx.inputs.notes.value = 'A note I typed';
-          button(ctx.picture, /^Crop/).click();
-          ctx.picture.querySelector('.acc-crop-stage').querySelector('img').fire('load');
-          ctx.picture.querySelector('.acc-crop-box').fire('keydown', {key: 'ArrowLeft', shiftKey: true});
-          button(ctx.picture, 'Done').click();
           respond = async () => {throw new Error('Try the save again');};
           button(sheet.foot, 'Save').click(); await flush();
           assert(!sheet.closed); assert(ctx.message.textContent.includes('Try the save again'));
