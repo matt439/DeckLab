@@ -264,9 +264,10 @@ def web_revision():
     return revision
 
 
-def _asset_matches(remembered, root, web_dir, name, stat_key, version):
-    if remembered is None or remembered[0] != root or remembered[1][:len(version)] != version \
-            or remembered[2].get("decklab/web/" + name) != stat_key:
+def _assets_match(remembered, root, web_dir, stats_by_name, version):
+    if remembered is None or remembered[0] != root or remembered[1][:len(version)] != version or not stats_by_name:
+        return False
+    if any(remembered[2].get("decklab/web/" + name) != stat_key for name, stat_key in stats_by_name.items()):
         return False
     try:
         return os.path.samefile(web_dir, root / "decklab" / "web")
@@ -274,30 +275,30 @@ def _asset_matches(remembered, root, web_dir, name, stat_key, version):
         return False
 
 
-def asset_is_current(web_dir, name, stat_key, version, length=16):
+def assets_are_current(web_dir, stats_by_name, version, length=16):
     """Whether version (a stamped URL's ?v=, the web revision's first `length` characters)
-    is the current web revision and the file `name` under web_dir (such as "app.js"), now
-    at stat_key (st_mtime_ns, st_size), is the very file that revision was worked out from:
-    only then may its answer be kept for good (E11-S64).
-
-    It's cheap: it compares against the last fingerprint web_revision() took (each page load
-    takes one), and re-reads the web files itself only on a mismatch, at most once every
-    ASSET_RECHECK_SECONDS. A wrong "no" only costs a conditional request later; it never
-    says yes for a file changed since the fingerprint (short of an edit that keeps both
-    the size and the modified time).
-    """
+    is the current web revision and every file in stats_by_name ({name: (st_mtime_ns, st_size)})
+    under web_dir matches what that revision was worked out from (E11-S64)."""
     global _web_assets_checked
-    if not isinstance(version, str) or len(version) != length:
+    if not isinstance(version, str) or len(version) != length or not stats_by_name:
         return False
     root = Path(_root or _DEFAULT_ROOT)
-    if _asset_matches(_web_assets, root, web_dir, name, stat_key, version):
+    if _assets_match(_web_assets, root, web_dir, stats_by_name, version):
         return True
     now = time.monotonic()
     if _web_assets_checked is not None and now - _web_assets_checked < ASSET_RECHECK_SECONDS:
         return False
     _web_assets_checked = now
     web_revision()
-    return _asset_matches(_web_assets, root, web_dir, name, stat_key, version)
+    return _assets_match(_web_assets, root, web_dir, stats_by_name, version)
+
+
+def asset_is_current(web_dir, name, stat_key, version, length=16):
+    """Whether version (a stamped URL's ?v=, the web revision's first `length` characters)
+    is the current web revision and the file `name` under web_dir (such as "app.js"), now
+    at stat_key (st_mtime_ns, st_size), is the very file that revision was worked out from:
+    only then may its answer be kept for good (E11-S64)."""
+    return assets_are_current(web_dir, {name: stat_key}, version, length)
 
 
 def status():
