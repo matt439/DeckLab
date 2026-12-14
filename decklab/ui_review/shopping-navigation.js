@@ -158,15 +158,15 @@ run('shopping-navigation', async review => {
       await page.getByRole('button', {name: 'Choose decks…'}).click();
       const picker = page.getByRole('dialog', {name: 'Choose decks'});
       const search = picker.getByRole('searchbox', {name: 'Search decks'});
-      await picker.getByRole('checkbox', {name: 'Synthetic deck 1', exact: true}).check();
+      await picker.getByRole('checkbox', {name: /Synthetic deck 1\b/}).check();
       await search.fill('does not exist');
       await picker.getByText('No decks match that search.', {exact: true}).waitFor();
       await search.fill('Deck 7');
-      await picker.getByRole('checkbox', {name: 'Synthetic deck 7', exact: true}).check();
+      await picker.getByRole('checkbox', {name: /Synthetic deck 7\b/}).check();
       assert.equal(await picker.getByRole('checkbox').count(), 1);
       await search.fill('');
-      assert(await picker.getByRole('checkbox', {name: 'Synthetic deck 1', exact: true}).isChecked());
-      assert(await picker.getByRole('checkbox', {name: 'Synthetic deck 7', exact: true}).isChecked());
+      assert(await picker.getByRole('checkbox', {name: /Synthetic deck 1\b/}).isChecked());
+      assert(await picker.getByRole('checkbox', {name: /Synthetic deck 7\b/}).isChecked());
       await picker.getByRole('button', {name: 'Cancel', exact: true}).click();
       // The page menu is a second entrance when a selected purchase list is long.
       await page.locator('.page-head').getByRole('button', {name: 'More', exact: true}).click();

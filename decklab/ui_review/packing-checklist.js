@@ -125,8 +125,7 @@ async function openFromCollection(review, context, result, checkStorage = false)
     await capacity.getByText('Storage capacity · Over capacity', {exact: true}).click();
     assert((await capacity.innerText()).toLowerCase().includes(container.toLowerCase()));
     assert((await capacity.innerText()).includes(`about ${home ? 3 : 4} cards for about 2 places`));
-    await tools.click();
-    await menu.getByRole('menuitem', {name: 'Storage map', exact: true}).click();
+    await page.getByRole('link', {name: 'Storage map', exact: true}).click();
     const map = page.locator('.col-map-capacity.box-warn');
     await map.waitFor();
     result.storageCapacity = await map.innerText();
@@ -150,8 +149,7 @@ async function reviewStorageAudit(review, result) {
     const collection = '/api/collection/rows?space=' + (home ? 'home' : result.profile);
     const before = await review.readFixture(context, collection);
     await page.goto(review.pageUrl('/#/collection'), {waitUntil: 'domcontentloaded'});
-    await page.getByRole('button', {name: 'Collection tools', exact: true}).click();
-    await page.getByRole('menuitem', {name: 'Storage map', exact: true}).click();
+    await page.getByRole('link', {name: 'Storage map', exact: true}).click();
     const section = page.locator('.col-map-row .col-map-section').filter({hasText: home ? 'Household box' : 'Personal box'});
     await section.click();
     const dialog = page.getByRole('dialog');

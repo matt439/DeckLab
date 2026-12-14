@@ -228,9 +228,10 @@ async function navigationChecks(page, result) {
   const tools = page.getByRole('button',{name:'Collection tools',exact:true});
   assert.equal(await tools.getAttribute('aria-expanded'),'false');
   assert.equal(await page.getByRole('menuitem',{name:'Tokens',exact:true}).count(),0);
+  await page.getByRole('link',{name:'Storage map',exact:true}).waitFor();
   await tools.click();
   const collectionMenu = page.getByRole('menu');
-  const order = ['Storage map','Sleeves & boxes','Tokens'];
+  const order = ['Storage setup','Sleeves & boxes','Tokens'];
   for(const label of order) {
     await collectionMenu.getByRole('menuitem',{name:label,exact:true}).waitFor();
   }

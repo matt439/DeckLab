@@ -601,7 +601,9 @@ async function reviewPairedEvidence(review, context, report, baseline, proof) {
     assert.match(await saved.innerText(), /Harmonize.*Forest/s);
     await saved.click();
     await page.waitForURL(url => url.hash === '#/variant?test=' + TESTED_CHANGE);
-    assert.match(await page.locator('.vt-by').innerText(), new RegExp(`${baseline.slice(0, 8)}.*${proposed.slice(0, 8)}`));
+    assert(!new RegExp(baseline.slice(0, 8)).test(await page.locator('.vt-by').innerText()));
+    await page.locator('.vt-how > summary').click();
+    assert.match(await page.locator('.vt-how').innerText(), new RegExp(`${baseline.slice(0, 8)}.*${proposed.slice(0, 8)}`));
     assert.match(await page.locator('.vt-verdict h2').innerText(), /\+3\.0 points/);
     const recipe = page.locator('.vt-tested-list');
     await recipe.locator('summary').click();

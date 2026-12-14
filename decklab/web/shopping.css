@@ -184,8 +184,9 @@
 .shop-by-shop-head { display: grid; gap: var(--s-1); }
 .shop-by-shop-head h3 { margin: 0; font-size: var(--fs-md); }
 .shop-by-shop-head .sub { margin: 0; font-size: var(--fs-sm); }
+.shop-match-slot { min-width: 0; }
 .shop-match-slot:empty { display: none; }
-.shop-match-slot > .shop-clear-match { max-width: 100%; text-align: left; overflow-wrap: anywhere; }
+.shop-match-slot > .shop-clear-match { max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .shop-store-choices {
   display: flex; flex-wrap: wrap; gap: var(--s-2);
   min-width: 0; margin: 0; padding: 0; border: 0;
@@ -228,7 +229,7 @@
 .shop-queue-row > .card-row .name { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .shop-queue-row > .card-row .name small { font-weight: var(--fw-regular); }
 .shop-queue-deck {
-  display: inline-flex; align-items: center; min-height: var(--ctl-h);
+  display: inline-flex; align-items: center; min-height: var(--tap);
   font-size: var(--fs-sm); overflow-wrap: anywhere; justify-self: start;
 }
 .shop-queue-deck > .deck-swatch, .shop-group h3 .deck-swatch { margin-right: var(--s-1); }
@@ -262,10 +263,10 @@
 .shop-snapshot-shop { color: var(--ink); font-weight: var(--fw-semibold); }
 .shop-snapshot-price { color: var(--ink); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .shop-snapshot-printing a {
-  display: inline-flex; align-items: center; min-height: var(--ctl-h); padding: 2px var(--s-2);
+  display: inline-flex; align-items: center; min-height: var(--tap); padding: 2px var(--s-2);
   border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface-2);
 }
-.shop-reference-open { min-height: var(--ctl-h); font-size: var(--fs-xs); }
+.shop-reference-open { min-height: var(--tap); font-size: var(--fs-xs); }
 .shop-queue-notes { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
 .shop-queue-back { box-shadow: inset 3px 0 0 var(--good); background: var(--good-soft); }
 .shop-queue-row[data-shop-match="true"] { border-color: var(--accent); background: var(--accent-soft); }
@@ -274,6 +275,7 @@
   transform: translateY(-50%); width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .shop-queue-actions { display: grid; justify-items: start; gap: var(--s-2); padding-top: var(--s-2); border-top: 1px solid var(--divider); }
 .shop-queue-actions > .actions { gap: var(--s-2); }
+.shop-queue-actions .btn { min-height: var(--tap); }
 .shop-queue-actions .menu { top: calc(100% + var(--s-1)); left: 0; }
 .shop-queue-actions .form-error { width: 100%; }
 .shop-queue-row :is(.card-row, .shop-snapshot a):focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
@@ -294,6 +296,10 @@
   .shop-queue-row > :is(.shop-snapshot, .shop-snapshot-list, .shop-queue-notes) {
     grid-column: 1 / -1; padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: var(--surface-2);
   }
+}
+@media (min-width: 1000px) and (pointer: fine) {
+  .shop-queue-deck, .shop-snapshot-printing a, .shop-reference-open { min-height: var(--ctl-h); }
+  .shop-queue-actions .btn { min-height: var(--btn-h); }
 }
 
 /* The long-term plan, grouped by deck. */
