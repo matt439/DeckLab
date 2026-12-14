@@ -7,7 +7,6 @@ const {run} = require('./common.js');
 const {checkHandsFreeReview} = require('./shared-audits.js');
 const {scanRequestBody} = require('./scanner-mode-switch.js');
 const {installSyntheticCamera} = require('./shared-audit-camera.js');
-const {verifyScannerGlare} = require('./scanner-glare.js');
 
 async function post(page, endpoint, action) {
   const [response] = await Promise.all([
@@ -42,14 +41,7 @@ async function denyCamera(page) {
 
 async function checkUnmarkedSetReview(page, review) {
   const sheet = await openIntake(page, 'Scan new copies');
-  const lookup = sheet.getByText('Identify a set without adding a card', {exact:true});
-  const catalogue = await post(page, '/api/collection/scan/sets', () => lookup.click());
-  assert.equal(catalogue.source, 'local_index');
-  await sheet.getByRole('searchbox', {name:'Search all paper sets by name or code'}).fill('fdn');
-  await sheet.getByRole('button', {name:'Foundations (FDN)'}).click();
-  await sheet.getByText('Selected Foundations (FDN).').waitFor();
-  assert.equal(await sheet.getByRole('button', {name:'Review 1 card', exact:true}).count(), 0);
-  await lookup.click();
+  assert.equal(await sheet.locator('.scan-set-lookup').count(), 0);
 
   await sheet.getByPlaceholder("The card's exact name").fill('Black Lotus');
   await sheet.getByRole('button', {name:'Find its printings', exact:true}).click();
@@ -397,9 +389,7 @@ async function qualifyIntake(review) {
   const operations = [['scan-save', 'matt', verifyScannedImport], ['file-save', 'user2', verifyFileImport]];
   if (review.browser.browserType().name() === 'chromium')
     operations.unshift(['scan-decisions', 'matt', verifyLiveDecisions], ['scan-tilt', 'matt', verifyTiltedIntake],
-      ['scan-live', 'matt', verifyLiveIntake],
-      ['glare-upright', 'matt', (r, c, p) => verifyScannerGlare(r, c, p, true)],
-      ['glare-sideways', 'matt', (r, c, p) => verifyScannerGlare(r, c, p, false)]);
+      ['scan-live', 'matt', verifyLiveIntake]);
   for (const [mode, profile, operation] of operations) {
     const spec = {mode, width:mode === 'scan-decisions' ? 320 : 393, height:mode === 'scan-decisions' ? 568 : 900,
       coarse:true, theme:'light'};
@@ -488,13 +478,13 @@ run('first-use', async review => {
             const batch = sheet.getByRole('button',{name:'Batch tools',exact:true});
             assert.equal(await batch.getAttribute('aria-expanded'),'false');
             const live = sheet.getByRole('button',{name:'Start live camera',exact:true});
-            const files=sheet.getByLabel('Choose grid or scanner images',{exact:true});
-            assert(await live.isVisible() && !await files.isVisible());
+            const keepSettings = sheet.getByText('Keep settings for the next cards',{exact:true});
+            assert(await live.isVisible() && !await keepSettings.isVisible());
+            assert.equal(await sheet.locator('.col-scan-grid').count(), 0);
             await page.screenshot({path:path.join(review.out,`scan-${width}-${theme}.png`),fullPage:false});
             await batch.click();
             await live.waitFor();
-            assert(await files.isVisible());
-            assert(await files.evaluate(input=>input.multiple && input.accept==='image/*'));
+            assert(await keepSettings.isVisible());
             await batch.click();
             await page.route('**/api/printings?*', route=>route.fulfill({status:200,json:{
               name:'Llanowar Elves',printings:Array.from({length:21},(_,index)=>({set:'fdn',

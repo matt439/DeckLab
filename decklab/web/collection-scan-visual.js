@@ -68,28 +68,27 @@ function colScanUpdateKeepNames(ctx) {
   if (!ctx.nameOnly || !ctx.feedback) return;
   const optional = ctx.pending.some(card => ctx.retryCopies?.get(card)?.length);
   if (!optional) { ctx.keepNames?.remove(); return; }
-  const live = ctx.live?.active, grid = ctx.grid?.active;
+  const live = ctx.live?.active;
   const button = ctx.keepNames ||= el("button", {type: "button", class: "btn",
     text: "Keep counted names and continue", title: "Finish all optional printing checks and release their photos.",
     onclick: event => {
       const control = event.currentTarget;
-      if (!colScanControlHere(ctx, control, ctx.live?.active || ctx.grid?.running) || ctx.retryOpening || ctx.cameraReview) return;
+      if (!colScanControlHere(ctx, control, ctx.live?.active) || ctx.retryOpening || ctx.cameraReview) return;
       const focused = document.activeElement === control;
       const copies = ctx.pending.flatMap(card => ctx.retryCopies?.get(card) || []);
       if (copies.some(entry => entry.card === ctx.last)) { ctx.last = null; clear(ctx.result); }
       for (const entry of copies) colScanForgetCopy(ctx, entry);
       drawScanPending(ctx); drawScanUnsure(ctx);
       colScanSay(ctx, "info", `Kept the counted names and identified printings for ${plural(copies.length, "copy", "copies")}.`);
-      ctx.grid?.continueAfterReview();
       if (focused) {
         const next = ctx.live?.active ? ctx.live.element.querySelector(".col-scan-camera-controls button:not([disabled]):not([hidden])")
-          : ctx.grid?.active ? ctx.grid.actions.querySelector("button:not([disabled]):not([hidden])") : ctx.input;
+          : ctx.input;
         (next || ctx.checks).focus({preventScroll: true});
       }
     }});
-  button.disabled = Boolean(ctx.picking || ctx.cameraReview || ctx.retryOpening || (ctx.busy && !live && !ctx.grid?.running));
+  button.disabled = Boolean(ctx.picking || ctx.cameraReview || ctx.retryOpening || (ctx.busy && !live));
   // A stalled camera shows the way forward beside the guide. Keep its regular view clear while space remains.
-  const host = grid ? ctx.grid.actions : live && !colScanCanHoldPhoto(ctx) ? ctx.feedback.corrections : ctx.feedback.element;
+  const host = live && !colScanCanHoldPhoto(ctx) ? ctx.feedback.corrections : ctx.feedback.element;
   if (button.parentNode !== host) host.append(button);
 }
 

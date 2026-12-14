@@ -643,7 +643,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
             await frames(card, 15);
             await frames(mat, 7);
             if (physical === 0) {
-              assert(ctx.captureIntro.hidden && ctx.photoField.hidden && ctx.grid.element.hidden && ctx.setLookup.hidden);
+              assert(ctx.captureIntro.hidden && ctx.photoField.hidden);
               assert(!ctx.captureHint.hidden && ctx.captureHint.textContent.includes('1 pending'));
               assert.equal(foot(ctx, 'review'), null);
               assert(ctx.downloadBatch.hidden && ctx.batchToggle.disabled);
@@ -662,7 +662,7 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           const stop = ctx.live.element.querySelector('[aria-label="Stop camera"]');
           stop.focus(); stop.click();
           assert(document.activeElement === ctx.checks, 'Stop opens the waiting physical copy for review');
-          assert(!ctx.captureIntro.hidden && !ctx.photoField.hidden && !ctx.grid.element.hidden && !ctx.setLookup.hidden);
+          assert(!ctx.captureIntro.hidden && !ctx.photoField.hidden);
           assert(ctx.captureHint.hidden);
           assert(ctx.live.element.querySelector('.col-scan-diag-details')?.querySelector('.col-scan-first-pass')?.textContent.includes('3 live scans · 1 printing check (33.3%) · 0 finish-only prompts'));
           assert(foot(ctx, 'review') && !ctx.downloadBatch.hidden && !ctx.batchToggle.disabled);

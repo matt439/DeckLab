@@ -42,6 +42,7 @@ function colScanDebugIdentity(card, printing = card) {
 }
 
 function colScanDebugEnabled() {
+  if (typeof state !== "undefined" && state?.profile?.role === "admin") return true;
   try {
     const hash = location.hash || "";
     const hashQuery = hash.includes("?") ? hash.slice(hash.indexOf("?") + 1) : "";

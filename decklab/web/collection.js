@@ -49,8 +49,7 @@ const COL_LANGUAGES = [["", "Not recorded"], ["en", "English"], ["ja", "Japanese
   ["he", "Hebrew"], ["la", "Latin"], ["grc", "Ancient Greek"], ["ar", "Arabic"],
   ["sa", "Sanskrit"], ["ph", "Phyrexian"], ["qya", "Quenya"]];
 const COL_FILTER_KEYS = ["q", "color", "type", "role", "mv", "availability", "page"];
-const COL_AVAILABILITY = [["all", "All"], ["free", "Free now"], ["incoming", "On the way"], ["held", "Held"],
-  ["spare", "Spare"]];
+const COL_AVAILABILITY = [["all", "All"], ["free", "Free now"], ["incoming", "On the way"], ["held", "Held"]];
 const COL_IMPORT_MAX = 4 * 1024 * 1024;     // bytes: the server's limit (collection_edit.MAX_IMPORT; 20,000 rows)
 const COL_NOTES_MAX = 500;
 const COL_ROWS_PAGE = 100;                  // Card list rows a page
@@ -633,7 +632,7 @@ function colFilters(cv) {
   return form;
 }
 
-/** The readable pool's choices can arrive after an unavailable Spare view. Preserve bookmarked selections. */
+/** Keep type and role choices in sync with the readable pool while preserving bookmarked selections. */
 function colFindFacets(cv, data, previous = null) {
   for (const [key, node] of Object.entries(cv.findFacets)) {
     const choices = data[`${key}s`] || [];
@@ -781,21 +780,16 @@ function drawCollectionResults(cv, data) {
     return;
   }
   const go = (page) => colFilter(cv, "page", page > 1 ? String(page) : "");
-  const counted = data.spares?.ready === false ? "Spare copies unavailable"
-    : filtered ? `${plural(data.total || 0, "card name")} match` : plural(data.total || 0, "card name");
+  const counted = filtered ? `${plural(data.total || 0, "card name")} match` : plural(data.total || 0, "card name");
   clear(cv.results);
   add(cv.results, [
     notices,
     el("div", { class: "col-result-head" },
       el("p", { class: "result-count", role: "status", tabindex: "-1", text: counted }),
-      data.spares?.ready && data.spares.copy?.text && ownSpace() === cv.space && seesInventory(cv.space) ? el("button", {type: "button", class: "btn btn-quiet col-spare-copy", text: "Copy list",
-        onclick: event => colCopySpares(cv, data, event.currentTarget)}) : null,
       colPager(data.page, data.pages, go, "Pages, top")),
-    data.spares ? el("p", {class: data.spares.ready ? "sub col-spare-note" : "box box-warn col-spare-note", role: "status",
-      text: data.spares.message || data.spares.note || "Spare copies couldn't be confirmed."}) : null,
     cards.length ? [el("div", { class: "col-find-lab" },
       el("div", { class: "card-tiles col-tiles" }, cards.map((row) => colTile(cv, row)))),
-      el("div", { class: "col-find-casual" }, colFindRows(cv, cards))] : data.spares?.ready === false ? null : colFindEmpty(cv, filtered, data.total || 0),
+      el("div", { class: "col-find-casual" }, colFindRows(cv, cards))] : colFindEmpty(cv, filtered, data.total || 0),
     colPager(data.page, data.pages, go, "Pages, bottom")]);
 }
 
@@ -822,32 +816,21 @@ function colFindCounts(cv, row) {
     free: !row.basic && free > 0 ? `${free} ${cv.findStale ? "recorded free" : "free now"}` : null,
     incoming: row.incoming > 0 ? `${row.incoming} on the way` : null,
     held: !row.basic && held > 0 ? `${held} ${short ? "reserved" : "held"}` : null,
-    spare: row.spares?.spare > 0 ? `${row.spares.spare} spare` : null,
   };
   const filter = cv.query.get("availability") || "all";
   const lead = counts[filter] || counts.all;
   const facts = Object.values(counts).filter(words => words && words !== lead);
   if (!row.basic && owned > 0 && (free == null || short)) facts.push("Availability to check");
   if (row.basic) facts.push("Deck allocation not tracked");
-  if (row.spares?.printing_uncertain) facts.push("Printing assignment unconfirmed");
   return { lead, facts, label: [row.name, lead, ...facts, row.card ? null : "Name not matched"].filter(Boolean).join(", ") };
 }
 
-/** A spare count is by card name. Let the reader inspect the server's full calculation on demand. */
-function colSpareCalculation(row) {
-  if (!row.spares) return null;
-  return el("details", {class: "col-spare-reason"},
-    el("summary", {text: "Spare calculation", "aria-label": `Spare calculation for ${row.name}`}),
-    el("p", {text: row.spares.reason + (row.spares.printing_uncertain ? " Check the deck boxes." : "")}));
-}
-
-/** The viewer's rules panel can show holder links and the spare calculation. */
+/** The viewer's rules panel can show holder links alongside the availability summary. */
 function colFindCaption(cv, row) {
   const { lead, facts } = colFindCounts(cv, row);
   return el("div", { class: "col-viewer-words" },
     el("span", { class: "col-viewer-counts", text: lead }),
     facts.length ? el("span", { class: "col-viewer-note", text: facts.join(" · ") }) : null,
-    colSpareCalculation(row),
     row.holders && row.holders.length ? el("span", { class: "col-viewer-decks" }, "Reserved copies: ",
       row.holders.map((h, i) => [i ? ", " : "", `${h.quantity} in `, h.id ? colViewerLink(deckHref(h.id), h.title) : h.title])) : null);
 }
@@ -871,7 +854,7 @@ function colTile(cv, row) {
   add(tile.querySelector(".card-tile-open"), [
     el("span", {class: "col-find-count", text: lead}),
     facts.length ? el("span", {class: "col-find-meta", text: facts.join(" · ")}) : null]);
-  add(tile, [colFindIdentity(row.card), colSpareCalculation(row)]);
+  add(tile, [colFindIdentity(row.card)]);
   return tile;
 }
 
@@ -893,36 +876,8 @@ function colFindRows(cv, cards) {
       row.card?.type_line ? el("span", { class: "col-find-type", text: row.card.type_line })
         : el("span", { class: "col-find-type" }, row.card ? "Type not recorded" : status("warn", "Name not matched")));
     if (row.card) viewerItem(node, row.card, "collection-find", caption, () => colFindViewerActions(cv, row));
-    return el("li", { class: "col-find-row" }, node, colSpareCalculation(row));
+    return el("li", { class: "col-find-row" }, node);
   }));
-}
-
-/** The response owns every matching line across pages; changes invalidate a pending copy/fallback. */
-async function colCopySpares(cv, data, button) {
-  const copy = data.spares?.copy, text = copy?.text, seq = cv.findSeq, query = cv.query.toString(), hash = location.hash;
-  const current = () => colActive(cv) && cv.query.get("availability") === "spare" && cv.findSeq === seq
-    && cv.query.toString() === query && location.hash === hash && button.isConnected && cv.results.contains(button)
-    && !cv.busy && ownSpace() === cv.space && seesInventory(cv.space) && !document.querySelector("dialog[open]")
-    && cv.results.getAttribute("aria-busy") !== "true" && data.spares?.copy === copy && copy?.text === text;
-  if (!current() || button.disabled || data.spares?.ready !== true || typeof copy?.text !== "string"
-      || !copy.text || copy.text.length > 2 * 1024 * 1024) return;
-  button.disabled = true;
-  try {
-    if (!navigator.clipboard?.writeText) throw Error("Clipboard unavailable");
-    await navigator.clipboard.writeText(text);
-    if (current()) toast("Spare list copied.");
-  } catch (_) {
-    if (!current()) return;
-    const sheet = colOpenSheet("Copy spare list", {wide: true});
-    const area = el("textarea", {readonly: "", rows: 12, class: "export-copy col-spare-copy-text", spellcheck: "false",
-      "aria-label": "Spare cards list"});
-    area.value = text;
-    sheet.body.append(el("p", {text: "Select and copy this price-free list. Untagged lines need a physical printing check."}), area);
-    sheetActions(sheet, [{text: "Close", onclick: () => sheet.close()}]);
-    area.focus(); area.select();
-  } finally {
-    if (button.isConnected) button.disabled = false;
-  }
 }
 
 /** "Edit copies": the rows that hold a card (one per printing), each opening its sheet, and Add another

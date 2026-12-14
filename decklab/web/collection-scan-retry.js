@@ -552,15 +552,11 @@ function colScanPhotoActions(ctx, entry, focused = false) {
   const photo = colScanPhotoPreview(ctx, entry, focused);
   const frame = ctx.reviewPhotos?.get(entry);
   if (photo) colScanGuardPhotoThumb(photo, frame);
-  const recognize = entry.readFailed && photo && !ctx.grid?.running && (focused || !ctx.live?.active)
+  const recognize = entry.readFailed && photo && (focused || !ctx.live?.active)
     ? colScanRecognizeButton(ctx, [entry]) : null;
-  const setLookup = frame?.photo && photo ? scanSetLookupControl({space: ctx.space,
-    mode: ctx.audit ? "audit" : "collection", label: "Identify the set in this photo",
-    photo: () => colScanPhotoBase64(frame.photo), corners: () => frame.corners,
-    current: () => colScanVisible(ctx) && ctx.reviewPhotos?.get(entry) === frame}) : null;
   const exclude = !focused && ctx.audit?.mode === "section";
-  if (!exclude && !recognize && !setLookup) return photo;
-  return el("div", {class: "col-scan-photo-actions"}, photo, recognize, setLookup,
+  if (!exclude && !recognize) return photo;
+  return el("div", {class: "col-scan-photo-actions"}, photo, recognize,
     exclude ? colScanDiscardButton(ctx, entry) : null);
 }
 
@@ -569,7 +565,7 @@ function colScanRecognizeButton(ctx, entries) {
   const label = entries.length === 1 ? "Retry saved photo" : "Retry all " + entries.length + " failed photos";
   const button = el("button", {type: "button", class: "btn", text: label, disabled: ctx.busy || ctx.picking,
     onclick: async () => {
-      if (!colScanControlHere(ctx, button) || ctx.retryOpening || ctx.grid?.running) return;
+      if (!colScanControlHere(ctx, button) || ctx.retryOpening) return;
       const review = ctx.cameraReview;
       if (ctx.live?.active && !(review?.panel && entries.length === 1 && review.entry === entries[0])) return;
       for (const entry of entries) {
@@ -577,7 +573,7 @@ function colScanRecognizeButton(ctx, entries) {
         if (!frame?.photo || !entry.readFailed || !ctx.unsure.includes(entry)) continue;
         const current = () => colScanVisible(ctx) && ctx.cameraReview === review && ctx.unsure.includes(entry) &&
           ctx.reviewPhotos?.get(entry) === frame;
-        if (!current() || ctx.busy || ctx.picking || ctx.grid?.running) break;
+        if (!current() || ctx.busy || ctx.picking) break;
         const result = await colScanRead(ctx, entry.capture, () => frame.photo, current, {previous: entry});
         if (result === "failed") break;
         if (review?.entry === entry && ctx.cameraReview === review) {
@@ -962,7 +958,7 @@ async function retryAuditPhoto(ctx, entry, footerOnly, review = null, guided = f
           colScanOpenCameraReview(ctx, entry, review?.fromBatch, retryNote);
         else colScanPromptForCapture(ctx, source);
       }
-      if (request && colScanVisible(ctx) && !ctx.live?.active && !ctx.grid?.active)
+      if (request && colScanVisible(ctx) && !ctx.live?.active)
         ctx.feedback.indicators.scrollIntoView?.({block: "nearest"});
     }
   }
@@ -1019,7 +1015,6 @@ function colScanInlineRetry({ctx, footer, source, name, evidence, tiltField, cur
     async function snapshot() {
       if (closed || encoding || delivered || capture.disabled || !current() || !camera.ready() || performance.now() - lastFrameAt > 1200) return;
       encoding = capture.disabled = true;
-      camera.glare.clear();
       camera.cues?.clearPrinting();
       try {
         const crop = camera.geometry(view, performance.now(), footer);
@@ -1083,11 +1078,10 @@ function colScanInlineRetry({ctx, footer, source, name, evidence, tiltField, cur
           say("Hold the text in the guide, then tap " + prompt.capture + ".");
           return;
         }
-        if (fresh) colScanObserveRetryHint(view, camera.video, crop, outline, now, camera.glare, camera.cues);
-        say(camera.glare.words || view.cameraHint?.shown || "Frame this card " + (crop.sideways ? "with its top to the left" : "upright") +
+        if (fresh) colScanObserveRetryHint(view, camera.video, crop, outline, now, camera.cues);
+        say(view.cameraHint?.shown || "Frame this card " + (crop.sideways ? "with its top to the left" : "upright") +
           ". Tap " + captureText + " when its text is sharp.");
       } catch (_) {
-        camera.glare.clear();
         camera.cues?.clearPrinting();
         if (previousCard && camera.detector.latched) { capture.disabled = true; return; }
         say("Hold this card in the guide and tap " + captureText + ".");
@@ -1106,7 +1100,7 @@ function colScanInlineRetry({ctx, footer, source, name, evidence, tiltField, cur
 /** Acquire one replacement image. The parent retains the counted copy until it accepts that image. */
 async function colScanRetryPhoto(ctx, {footer, name, source, evidence, tiltField, current, borrowed, interrupt}) {
   const owner = () => colScanHere(ctx) && !ctx.auditReview && location.hash === ctx.route && current();
-  if ((footer && !ctx.audit) || ctx.retryCaptureOpen || ctx.grid?.running || !owner() || !colScanVisible(ctx)) return null;
+  if ((footer && !ctx.audit) || ctx.retryCaptureOpen || !owner() || !colScanVisible(ctx)) return null;
   ctx.retryCaptureOpen = true;
   try {
     if (borrowed?.retake) return borrowed.stream

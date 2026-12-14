@@ -138,7 +138,7 @@ class ScanMultipartClientTests(unittest.TestCase):
           globalThis.setTimeout = prevTimeout;
         """)
 
-    def test_retained_blob_preview_lazy_printings_and_set_lookup_convert_only_on_demand(self):
+    def test_retained_blob_preview_and_lazy_printings_convert_only_on_demand(self):
         self.run_js(r"""
           as('matt', MAY.admin);
           const jpeg = new Uint8Array([0xff, 0xd8, 0xaa, 0xbb, 0xcc]);
@@ -167,12 +167,6 @@ class ScanMultipartClientTests(unittest.TestCase):
               return {ok: true, status: 200, headers: {get: () => null},
                 json: async () => ({ok: true, space: 'home', name, proposals: [printing], compared: 1, message: 'Matched.'})};
             }
-            if (url === '/api/collection/scan/sets') {
-              const payload = JSON.parse(options.body);
-              assert.equal(payload.photo, expectedB64);
-              return {ok: true, status: 200, headers: {get: () => null},
-                json: async () => ({ok: true, space: 'home', catalogue: [], suggestions: []})};
-            }
             throw Error('Unexpected fetch ' + url);
           };
           await shoot(ctx);
@@ -188,12 +182,7 @@ class ScanMultipartClientTests(unittest.TestCase):
           const preview = ctx.sheet.body.querySelector('.col-scan-source-photo');
           const img = preview && preview.querySelector('img');
           assert(img && img.getAttribute('src').startsWith('blob:'), 'Blob preview renders via object URL');
-
-          // Secondary "Identify the set in this photo" lazily converts Blob to base64 JSON.
-          const setLookup = ctx.sheet.body.querySelector('.scan-set-lookup');
-          assert(setLookup);
-          setLookup.open = true; setLookup.fire('toggle'); await flush();
-          assert.equal(apiCalls.at(-1).url, '/api/collection/scan/sets');
+          assert.equal(ctx.sheet.body.querySelector('.scan-set-lookup'), null);
 
           ctx.sheet.close();
           assert(revokedUrls.length >= 1, 'Closing sheet revokes Blob preview object URL');
@@ -210,7 +199,7 @@ class ScanMultipartClientTests(unittest.TestCase):
             if (tag === 'canvas') node.toBlob = (cb, type) => cb(new Blob([raw], {type}));
             return node;
           };
-          // Default colScanShrink (used by tokens-scan.js & scan-set-lookup.js) still returns base64 string.
+          // Default colScanShrink (used by tokens-scan.js) still returns base64 string.
           const b64 = await shrinkCameraPhoto({name: 'token.jpg'});
           assert.equal(b64, expectedB64);
           // Binary mode returns Blob directly when FormData is present.

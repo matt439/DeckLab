@@ -18,8 +18,7 @@ async function checkFinish(review, mode, width, height) {
   });
   try {
     await page.goto(review.pageUrl('/#/collection'));
-    assert.equal(await page.evaluate(() => colScanDebugEnabled()), false, 'Scan diagnostics must stay hidden by default');
-    await page.evaluate(() => localStorage.setItem('decklab_scan_debug', '1'));
+    assert.equal(await page.evaluate(() => colScanDebugEnabled()), true, 'Scan diagnostics are enabled automatically for admins');
     const inventory = () => review.readFixture(context, '/api/collection/rows?space=home');
     const before = await inventory();
     assert.match(before.sha256, /^[0-9a-f]{64}$/, 'Inventory comparison requires the fixture revision');

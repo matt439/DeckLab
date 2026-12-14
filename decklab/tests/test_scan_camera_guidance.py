@@ -14,7 +14,7 @@ class ScanCameraGuidanceTests(unittest.TestCase):
         self.run_js("""
           const session = {detector: {}, lastCapture: -Infinity};
           const prompt = (state, time, frame) => colScanMovementPrompt(session, state, true, false, time, frame).words;
-          for (const [issue, action] of [['glare', 'reflection'], ['dark', 'from the side'], ['blur', 'blurry']]) {
+          for (const [issue, action] of [['clipped', 'all four card edges'], ['dark', 'from the side'], ['blur', 'blurry']]) {
             session.textIssue = issue;
             assert(!prompt('steady', 0, card).includes(action));
             assert(!prompt('steady', 400).includes(action), 'A frozen preview supplies no observations');
@@ -111,9 +111,9 @@ class ScanCameraGuidanceTests(unittest.TestCase):
             [(guide.x + v*guide.width)/video.videoWidth, (guide.y + (1-u-shift)*guide.height)/video.videoHeight]);
           let outline = quad(0);
           colOutlineFrame = () => outline;
-          colLiveTextQuality = () => ({issue:'glare'});
+          colLiveTextQuality = () => ({issue:'blur'});
           await frames(card, 6);
-          assert.match(popup.textContent, /move the reflection/);
+          assert.match(popup.textContent, /text stays blurry/);
           const shutter = button(popup, 'Capture card');
           assert(!shutter.disabled, 'The user can take this photo with a quality hint visible');
           // The card moves between the last guidance sample and the shutter tap.
