@@ -423,7 +423,9 @@ class ReceiptBoardTests(unittest.TestCase):
           d.components[0].check_targeting={available:true,payload_sha256:'a'.repeat(64),row_sha256s:['b'.repeat(64),'c'.repeat(64)]};
           d.components[0].check_targets=[{row:2,row_sha256:'c'.repeat(64)}];
           clear(main);const w=drawReceipt(d,routeToken);
-          assert.equal(rcptFlag(w.comps[0],w.comps[0].rows[0]),'');assert(rcptFlag(w.comps[0],w.comps[0].rows[1]));
+          // Part-level checks live in To check rather than injecting into tiles or row flags.
+          assert.equal(rcptFlag(w.comps[0],w.comps[0].rows[0]),'');assert.equal(rcptFlag(w.comps[0],w.comps[0].rows[1]),'');
+          assert(w.comps[0].checkPanel.textContent.includes('Verify the pairing of Golem // Bird'));
           w.comps[0].checks=[true];assert.equal(rcptFlag(w.comps[0],w.comps[0].rows[1]),'');
           let title=null;askReceiptChoice=async(v,t)=>{title=t;return null;};await rcptTickAll(w,w.comps[0]);
           assert.equal(title,'Tick all 3 token cards?');

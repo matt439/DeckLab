@@ -188,7 +188,8 @@ class ReceiptPicturesCssTests(unittest.TestCase):
         self.assertRegex(receipt, r"\.rcpt-picture-label\s+\.rcpt-picture-done\s*\{\s*display:\s*none")
         casual = receipt.index("@media (max-width: 999px)")
         self.assertGreater(casual, receipt.index("filter: brightness(.7)"))
-        self.assertRegex(receipt[casual:], r"\.rcpt-grid\s+\.rcpt-picture-label\.is-ticked\s+\.card-tile-back\s*\{\s*opacity:\s*\.42;\s*filter:\s*none")
+        self.assertNotIn("opacity: .42", receipt)
+        self.assertRegex(receipt[casual:], r"\.rcpt-grid\s+\.rcpt-picture-label\.is-ticked\s+\.card-tile-back\s*\{\s*filter:\s*brightness\(\.7\)")
         self.assertRegex(receipt[casual:], r"\.card-tile-pic:has\(> :is\(\.card-tile-img, \.card-tile-back\)\)\s*>\s*\.rcpt-picture-done\s*\{[^}]*width:\s*40px;\s*height:\s*40px;[^}]*pointer-events:\s*none")
 
 

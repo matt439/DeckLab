@@ -208,10 +208,8 @@ function rcptMakeComp(view, c, index) {
 // ------------------------------------------------------------------ sections
 
 function rcptDrawBoard(view) {
-  const checkFocus = new Map(view.comps.map(comp => [comp, rcptParkCheckControls(comp)]));
   clear(view.parts);
   for (const comp of view.comps) view.parts.append(rcptSection(view, comp));
-  for (const comp of view.comps) rcptPlaceCheckControls(view, comp, checkFocus.get(comp));
 }
 
 function rcptSection(view, comp) {
@@ -272,7 +270,7 @@ function rcptGridClass(view) {
 function rcptChecksCard(view, comp) {
   if (!comp.checkTexts || JSON.stringify(comp.checkTexts) !== JSON.stringify(comp.c.checks)) {
     comp.checkBoxes = comp.c.checks.map((text, i) => el("input", { type: "checkbox", checked: comp.checks[i] || null,
-      "aria-labelledby": `rcpt-${comp.index}-check-text-${i}`, "aria-describedby": `rcpt-${comp.index}-check-scope-${i}`, onchange: (e) => {
+      "aria-labelledby": `rcpt-${comp.index}-check-text-${i}`, onchange: (e) => {
         if (!receiptEditable(view) || !comp.selected || !view.comps.includes(comp) || comp.checkBoxes[i] !== e.currentTarget
             || !e.currentTarget.isConnected || !comp.section.contains(e.currentTarget)) {
           if (comp.checkBoxes[i] === e.currentTarget) e.currentTarget.checked = Boolean(comp.checks[i]);
@@ -280,18 +278,18 @@ function rcptChecksCard(view, comp) {
         }
         comp.checks[i] = e.currentTarget.checked; rcptDrawGrid(view, comp); rcptChanged(view);
       } }));
-    comp.checkScopes = comp.c.checks.map((text, i) => el("span", {class: "sr-only", id: `rcpt-${comp.index}-check-scope-${i}`}));
     comp.checkLabels = comp.c.checks.map((text, i) => el("label", { class: "choice rcpt-check" },
-      comp.checkBoxes[i], el("span", {}, el("span", {text, id: `rcpt-${comp.index}-check-text-${i}`}), comp.checkScopes[i])));
+      comp.checkBoxes[i], el("span", { text, id: `rcpt-${comp.index}-check-text-${i}` })));
     comp.checkTexts = [...comp.c.checks];
   }
-  comp.checkFallback = el("div", {class: "rcpt-check-fallback"}, comp.checkLabels);
+  comp.checkBoxes.forEach((box, i) => { box.checked = Boolean(comp.checks[i]); });
   comp.checkPanel = el("div", { class: "box rcpt-checks", id: `rcpt-${comp.index}-checks` },
-    el("h3", { text: "To check" }), comp.checkFallback);
+    el("div", { class: "rcpt-checks-head" }, el("h3", { text: "To check" }), comp.checksDone),
+    comp.checkLabels);
   return comp.checkPanel;
 }
 
-/** Filters get the board width. On a phone Tools opens layout and per-part bulk tools in a sheet. */
+/** Filters get the board width. Pictures / List stays inline on phones; Tools opens per-part bulk tools in a sheet. */
 function rcptToolbar(view, comp) {
   const words = (wide, narrow) => [el("span", { class: "rcpt-wide", text: wide }), el("span", { class: "rcpt-narrow", text: narrow })];
   comp.filterButtons = [["all", "All", "All"], ["todo", "Not checked", "To do"],
@@ -304,10 +302,10 @@ function rcptToolbar(view, comp) {
   return el("div", { class: "rcpt-toolbar" },
     el("div", { class: "rcpt-toolbar-row" },
       el("div", { class: "segmented segmented-quiet rcpt-filters", role: "group", "aria-label": "Show" }, comp.filterButtons),
-      el("div", { class: "segmented rcpt-layout", role: "group", "aria-label": "Layout" }, comp.layoutButtons)),
-    el("div", { class: "rcpt-toolbar-row rcpt-toolbar-utilities" },
-      el("button", { type: "button", class: "btn rcpt-tools-button", "aria-haspopup": "dialog", text: "Tools",
-        onclick: () => rcptToolsSheet(view, comp) })),
+      el("div", { class: "rcpt-toolbar-controls" },
+        el("div", { class: "segmented rcpt-layout", role: "group", "aria-label": "Layout" }, comp.layoutButtons),
+        el("button", { type: "button", class: "btn rcpt-tools-button", "aria-haspopup": "dialog", text: "Tools",
+          onclick: () => rcptToolsSheet(view, comp) }))),
     el("div", { class: "rcpt-toolbar-row rcpt-tools" }, tools.nodes));
 }
 
@@ -343,7 +341,6 @@ function rcptTools(view, comp, inSheet, done = () => {}) {
     const blanks = comp.rows.filter((row) => rcptBlank(comp, row)).length;
     fill.hidden = !blanks; fillButton.textContent = `Apply to ${plural(blanks, "row")}`;
   }
-  if (inSheet) nodes.unshift(rcptField("Layout", el("div", { class: "segmented", role: "group", "aria-label": "Layout" }, rcptLayoutButtons(view))));
   return { nodes, fill, fillButton };
 }
 
@@ -382,7 +379,6 @@ function rcptRefreshAll(view) {
 }
 
 function rcptDrawGrid(view, comp) {
-  const checkFocus = rcptParkCheckControls(comp);
   clear(comp.grid);
   comp.allBlank = rcptAllBlank(comp);
   if (comp.allBlank) {
@@ -392,7 +388,6 @@ function rcptDrawGrid(view, comp) {
     row.tile = rcptTile(view, comp, row, false);
     comp.grid.append(row.tile);
   }
-  rcptPlaceCheckControls(view, comp, checkFocus);
   rcptEmptyState(view, comp);
   rcptToolbarCounts(view, comp);
   rcptSyncSelected(view);
@@ -555,14 +550,13 @@ function rcptDeckChip(decks, waiting) {
 }
 
 /** A row's notes worth a ⚑ (not the arrival notes, not "listed as …" provenance, not what Condition ? or
- * Back ? already says) and an unticked check associated with its original order row, for the ⚑ chip; "" for none. */
+ * Back ? already says), for the ⚑ chip; "" for none. */
 function rcptFlag(comp, row) {
   const v = row.values;
   const backOpen = comp.kind === "tokens" && rcptBackOpen(row);
   const notes = rcptCleanNotes(v.notes, comp.kind, v).notes.split(/;\s*/).filter((p) => p && !RCPT_PROVENANCE.test(p)
     && !RCPT_BLANK_NOTE.test(p) && !(backOpen && (RCPT_UNVERIFIED.test(p) || /\bback\b|reverse|pairing/i.test(p))));
-  const check = rcptRowChecks(comp, row).find(check => !comp.checks[check.number - 1])?.text;
-  return [notes.join("; "), check].filter(Boolean).join(" · ");
+  return notes.join("; ");
 }
 
 /** True when a token row's back still has to be confirmed: an unresolved pairing note, or a blank back that isn't
@@ -615,11 +609,9 @@ function rcptRefreshTile(view, comp, row) {
   const parent = row.tile && row.tile.parentNode;
   // The first card given a condition or language brings the others' "not set" chips back: draw them all.
   if (!parent || typeof parent.replaceChild !== "function" || rcptAllBlank(comp) !== comp.allBlank) { rcptDrawGrid(view, comp); return; }
-  const checkFocus = rcptParkCheckControls(comp);
   const fresh = rcptTile(view, comp, row, false);
   parent.replaceChild(fresh, row.tile);
   row.tile = fresh;
-  rcptPlaceCheckControls(view, comp, checkFocus);
   rcptEmptyState(view, comp);
   rcptToolbarCounts(view, comp);
   rcptSyncSelected(view);
@@ -677,7 +669,6 @@ function rcptFillSheet(view, focusHeading = false) {
   sheet.heading.textContent = comp.kind === "tokens" ? (v.back ? `${v.front} // ${v.back}` : v.front) : v.name;
   const body = clear(sheet.body);
   add(body, [rcptSheetPicture(view, comp, row),
-    rcptRowCheckStrip(comp, row),
     rcptCopies(view, comp, row),
     comp.kind === "tokens" ? rcptTokenFields(view, comp, row) : rcptCardFields(view, comp, row)]);
   const decks = rcptDecks(comp, row);

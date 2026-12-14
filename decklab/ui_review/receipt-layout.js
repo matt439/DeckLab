@@ -82,7 +82,7 @@ async function checkCase(review,page,result,context) {
     const layout=await measure(page),{exactShortcut,orderDetails,shellTop,shellBottom}=layout;
     assert.equal(layout.rootFont,`${16*result.spec.textScale/100}px`);
     assert(exactShortcut.centerReceivesPointer&&exactShortcut.height>=44,'Shortcut is obscured or too small');
-    assert(exactShortcut.y>=shellTop.bottom&&exactShortcut.bottom<=Math.min(orderDetails.y,shellBottom.y),
+    assert(exactShortcut.y>=shellTop.bottom&&exactShortcut.bottom<=Math.min(orderDetails.y,shellBottom?.height?shellBottom.y:layout.innerHeight),
       'Shortcut must be visible in the header before Order details at first load');
     assert(exactShortcut.x>=0&&exactShortcut.right<=layout.innerWidth&&!layout.documentOverflow);
     result.initialShortcut=exactShortcut;
@@ -146,22 +146,20 @@ async function checkCase(review,page,result,context) {
   }
   await page.evaluate(()=>scrollTo(0,0));
   result.top=await measure(page);await shot(review,page,result,'top');
-  const tools=page.locator('.rcpt-toolbar').first().getByRole('button',{name:'Tools',exact:true});
-  let scope=page.locator('.rcpt-toolbar').first();
+  const toolbar=page.locator('.rcpt-toolbar').first();
+  const tools=toolbar.getByRole('button',{name:'Tools',exact:true});
   if(await tools.isVisible()) {
     await click(tools,'open Tools');
-    scope=page.getByRole('dialog',{name:'Tools',exact:true});
-    await scope.waitFor({state:'visible'});
+    const dialog=page.getByRole('dialog',{name:'Tools',exact:true});
+    await dialog.waitFor({state:'visible'});
     result.tools=await measure(page);await shot(review,page,result,'tools');
+    await click(dialog.getByRole('button',{name:'Done',exact:true}),'close Tools');
   }
-  const layout=scope.getByRole('group',{name:'Layout',exact:true});
+  const layout=toolbar.getByRole('group',{name:'Layout',exact:true});
   await click(layout.getByRole('button',{name:'List',exact:true}),'switch to List');
   assert.equal(await layout.getByRole('button',{name:'List',exact:true}).getAttribute('aria-pressed'),'true');
   assert(await first.isChecked(),'List layout lost the checked copy');
   await click(layout.getByRole('button',{name:'Pictures',exact:true}),'return to Pictures');
-  if(await scope.getAttribute('role')==='dialog'||await scope.evaluate(node=>node.tagName==='DIALOG')) {
-    await click(scope.getByRole('button',{name:'Done',exact:true}),'close Tools');
-  }
   const last=page.locator('.rcpt-grid input[type=checkbox]').last();
   const wasChecked=await last.isChecked();
   await click(last,'last card check','Space');
