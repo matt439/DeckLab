@@ -1,4 +1,4 @@
-"""Saved-variant buying facts and response ownership, using real scripts and disposable Node DOM."""
+"""Saved-variant refresh, focus, stop-handle, and response ownership over disposable Node DOM."""
 import json
 import subprocess
 import unittest
@@ -10,29 +10,20 @@ SETUP = """
   state.profile = {id: 'matt', name: 'Matt', role: 'admin', space: 'home', collector: true};
   state.may = deriveMay(state.profile, false); routeToken = 9;
   let writes = 0;
-  apiWrite = () => { writes += 1; throw new Error('Buying facts must be read-only'); };
-  const buying = (extra = {}) => ({ready: true, availability_ready: true, queue_ready: true,
-    availability_problem: null, queue_problem: null, basic_added: [], omitted: {},
-    basis: 'Saved tested list; current home supply.', rows: [{name: 'New Card', added: 3,
-      ready_added: 1, incoming_added: 1, missing_added: 1, references: [], estimate: null, queued: []}], ...extra});
-  const answer = (facts = buying()) => ({status: 'done', test: {test: 'a'.repeat(64),
+  apiWrite = () => { writes += 1; throw new Error('Read path must be read-only'); };
+  const answer = (words = 'Better') => ({status: 'done', test: {test: 'a'.repeat(64),
     base: {id: 'casual/example', title: 'Example', version: 'target'}, variant: {changes: {add: [[3, 'New Card']], remove: []}}},
-    opponents: [], field: null, verdict: 'better', words: 'Better', buying: facts});
+    opponents: [], field: null, verdict: 'better', words});
   const makePage = (data = answer()) => {
     const page = {token: routeToken, test: 'a'.repeat(64), profile: state.profile.id, timer: 0, refreshSeq: 0,
       host: el('div', {class: 'vt-page'}), problem: el('p'), data};
     main.append(page.problem, page.host); return page;
   };
-  const mount = data => {
-    const page = makePage(data), section = vtBuyingSection(page, data);
-    if (section) page.host.append(section); return {page, section};
-  };
   const savedVerdictPanel = vtVerdictPanel;
-  vtVerdictPanel = () => el('section', {class: 'vt-panel', text: 'Saved verdict'});
   vtRows = () => el('div');
   const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => {resolve = a; reject = b;});
     return {promise, resolve, reject}; };
-  const newerAnswer = name => { const data = answer(); data.buying.rows[0].name = name; return data; };
+  const newerAnswer = label => answer(label);
 """
 
 
@@ -43,70 +34,6 @@ class VariantBuyingUiTests(unittest.TestCase):
                                 capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
-
-    def test_stock_incoming_and_queue_are_distinct_with_zero_aud_reference(self):
-        self.run_js("""
-          const data = answer();
-          data.buying.rows[0].references = [{aud: 0, shop: 'Example shop', checked: '2026-10-28',
-            printing: 'exact', set: 'tst', collector_number: '2', finish: 'nonfoil'}];
-          data.buying.rows[0].queued = [{quantity: 5, state: 'long_term', purpose: 'another deck',
-            printing: 'exact', set: 'tst', collector_number: '9', finish: 'foil'}];
-          const {section} = mount(data), text = section.textContent;
-          assert(text.includes('1 ready from the collection; 1 on the way; 1 still to find'));
-          assert(text.includes('A$0.00 each at Example shop')); assert(text.includes('checked 2026-10-28'));
-          assert(text.includes('TST 2, nonfoil')); assert(text.includes('5 copies: Long term for another deck; TST 9, foil'));
-          assert(text.includes('shown separately')); assert(!text.includes('Nothing to buy'));
-          assert.equal(section.querySelectorAll('button').length, 0); assert.equal(writes, 0);
-        """)
-
-    def test_partial_facts_keep_prices_and_show_each_problem_once(self):
-        self.run_js("""
-          const data = answer(buying({ready: false, availability_ready: false, queue_ready: false,
-            availability_problem: 'Saved recipe changed.', queue_problem: 'Queue unavailable.',
-            reason: 'Saved recipe changed. Queue unavailable.'}));
-          Object.assign(data.buying.rows[0], {ready_added: null, incoming_added: null, missing_added: null,
-            estimate: {aud: 1.2, rate: 1.5, price_date: '2026-10-27', rate_date: '2026-10-26',
-              set: 'tst', collector_number: '3', finish: 'foil'}});
-          const {section} = mount(data), text = section.textContent;
-          assert(text.includes('Availability unknown')); assert(text.includes('Cached Scryfall estimate: A$1.20'));
-          assert(text.includes('1 USD = 1.5 AUD (2026-10-26)')); assert(text.includes('Prices 2026-10-27'));
-          assert.equal(text.split('Saved recipe changed.').length - 1, 1);
-          assert.equal(text.split('Queue unavailable.').length - 1, 1);
-          assert(text.includes('Existing queue requests could not be checked'));
-          assert(!text.includes('No existing queue request')); assert(!text.includes('Nothing to buy'));
-        """)
-
-    def test_omissions_and_basic_names_do_not_claim_all_additions_are_in_shopping(self):
-        self.run_js("""
-          const data = answer(buying({basic_added: [{name: 'Forest', added: 2}],
-            omitted: {rows: 4, basic_added: 2, queued: 3, references: 5}}));
-          const {section} = mount(data), text = section.textContent;
-          assert(text.includes('2 Forest')); assert(text.includes('Plain basic lands are assumed available'));
-          for (const words of ['4 additional added card names', '2 additional basic land names',
-            '3 additional queue requests', '5 additional recorded price references']) assert(text.includes(words));
-          assert(!text.includes('are in Shopping')); assert(text.includes('No dated price available'));
-        """)
-
-    def test_home_record_gate_rejects_member_and_anonymous_even_with_public_inventory(self):
-        self.run_js("""
-          for (const profile of [{id: 'user2', role: 'member', space: 'user2'}, null]) {
-            state.profile = profile; state.may = {see_inventory: null, see_home_records: false};
-            assert.equal(vtBuyingSection({token: routeToken}, answer()), null);
-          }
-          state.profile = {id: 'user1', role: 'member', space: 'home'};
-          state.may = deriveMay(state.profile, false); assert(vtBuyingSection({}, answer()));
-        """)
-
-    def test_legacy_live_and_malformed_numeric_facts_never_make_buying_claims(self):
-        self.run_js("""
-          assert.equal(vtBuyingSection({}, {status: 'done'}), null);
-          assert.equal(vtBuyingSection({}, {...answer(), status: 'running'}), null);
-          const data = answer(); Object.assign(data.buying.rows[0], {ready_added: 99, references: null,
-            estimate: {aud: NaN, rate: 1.5, price_date: 'bad', rate_date: 'bad'}});
-          const {section} = mount(data), text = section.textContent;
-          assert(text.includes('Availability unknown')); assert(text.includes('No dated price available'));
-          for (const word of ['NaN', 'Infinity', 'undefined', 'Nothing to buy']) assert(!text.includes(word));
-        """)
 
     def test_older_success_cannot_replace_newer_same_page_evidence(self):
         self.run_js("""
@@ -240,14 +167,12 @@ class VariantBuyingUiTests(unittest.TestCase):
           assert.equal(page.data, previous);
         """)
 
-    def test_refresh_clears_scheduled_timer_and_detached_retry_does_nothing(self):
+    def test_refresh_clears_scheduled_timer(self):
         self.run_js("""
-          const data = answer(buying({ready: false, availability_ready: false, availability_problem: 'Try later.'}));
-          const {page, section} = mount(data), retry = section.querySelector('button');
+          const page = makePage();
           const cleared = []; clearTimeout = value => cleared.push(value); page.timer = 42;
           let reads = 0; api = async () => {reads += 1; return answer();};
-          await vtRefresh(page); assert(cleared.includes(42)); assert.equal(reads, 1);
-          retry.fire('click'); await Promise.resolve(); assert.equal(reads, 1); assert.equal(writes, 0);
+          await vtRefresh(page); assert(cleared.includes(42)); assert.equal(reads, 1); assert.equal(writes, 0);
         """)
 
     def test_initial_load_answer_belongs_to_the_starting_profile(self):

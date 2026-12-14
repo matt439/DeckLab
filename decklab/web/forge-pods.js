@@ -116,10 +116,17 @@ function fpChoiceProblem(ctx) {
   return null;
 }
 
-function fpStartProblem(ctx) {
+function fpRunBlocked(ctx) {
   const a = ctx.answer;
   if (a?.simulations?.may_start === false) return a.simulations.why_not || "You cannot start simulations right now.";
   if (a?.forge?.ready === false) return a.forge.problem || "Forge is not ready on the PC.";
+  return null;
+}
+
+function fpStartProblem(ctx) {
+  const blocked = fpRunBlocked(ctx);
+  if (blocked) return blocked;
+  const a = ctx.answer;
   if (fpPlaying(a)) return "This pod is already waiting or playing.";
   if (ctx.uncertain) return "Refresh the run before starting again; the PC did not confirm the last request.";
   if (fpChoiceProblem(ctx)) return fpChoiceProblem(ctx);
@@ -129,11 +136,16 @@ function fpStartProblem(ctx) {
 }
 
 function fpControls(ctx) {
-  const problem = fpChoiceProblem(ctx), busy = fpBusy(ctx);
-  ctx.check.disabled = busy || !!problem || fpPlaying(ctx.answer) || ctx.uncertain;
+  const problem = fpChoiceProblem(ctx), blocked = fpRunBlocked(ctx), busy = fpBusy(ctx);
+  ctx.check.disabled = busy || !!blocked || !!problem || fpPlaying(ctx.answer) || ctx.uncertain;
   ctx.start.disabled = busy || !!fpStartProblem(ctx);
   ctx.startActions.hidden = !ctx.plan;
-  ctx.reason.textContent = ctx.plan || ctx.uncertain ? fpStartProblem(ctx) || "" : problem || "";
+  if (ctx.blockedNotice) {
+    ctx.blockedNotice.textContent = blocked || "";
+    ctx.blockedNotice.hidden = !blocked;
+  }
+  ctx.reason.textContent = blocked || (ctx.plan || ctx.uncertain ? fpStartProblem(ctx) || "" : problem || "");
+  ctx.reason.setAttribute("class", blocked ? "sr-only" : "sub run-blocked");
   ctx.reason.hidden = !ctx.reason.textContent;
   if (!ctx.savedDetail) {
     ctx.selectedControls.forEach((control, i) => { control.disabled = busy || i === ctx.fixedSeat; });
@@ -172,6 +184,7 @@ function fpForm(ctx) {
     onclick: () => fpCheck(ctx) });
   ctx.start = el("button", { type: "button", class: "btn btn-primary", text: "Start", "aria-describedby": "fp-start-reason",
     onclick: () => fpStart(ctx) });
+  ctx.blockedNotice = el("p", { class: "note note-warn fp-blocked", role: "status", hidden: true });
   ctx.reason = el("p", { class: "sub run-blocked", id: "fp-start-reason" });
   ctx.review = el("div", { class: "fp-plan", "aria-live": "polite" });
   ctx.message = el("div", { class: "fp-message", role: "status" });
@@ -179,6 +192,7 @@ function fpForm(ctx) {
   const actions = [el("div", { class: "actions" }, ctx.check), ctx.review, ctx.startActions, ctx.reason, ctx.message];
   if (ctx.savedDetail) return el("section", { class: "box fp-chooser", "aria-labelledby": "fp-choose-heading" },
     el("h2", { id: "fp-choose-heading", text: "Resume this pod" }),
+    ctx.blockedNotice,
     el("p", { text: `Check the saved lists and remaining games in this ${ctx.games}-game sample before resuming.` }), actions);
   const selectDeck = index => {
     const select = el("select", { class: "fp-deck", id: `fp-deck-${index}`, onchange: () => {
@@ -217,6 +231,7 @@ function fpForm(ctx) {
   ctx.gamesControl.value = String(ctx.games);
   return el("section", { class: "box fp-chooser", "aria-labelledby": "fp-choose-heading" },
     el("h2", { id: "fp-choose-heading", text: "Choose the pod" }),
+    ctx.blockedNotice,
     el("div", { class: "fp-field" }, el("label", { for: "fp-lineup", text: "Lineup" }), ctx.lineupControl),
     ctx.lineupHelp, ctx.lineupInfo,
     el("div", { class: "fp-choices" }, ctx.deckFields),
@@ -691,17 +706,26 @@ function fpResultPart(answer) {
   }
   const shares = el("ul", { class: "fp-shares", role: "list", "aria-label": "Win share by deck" });
   const lists = el("ul");
+  let hasPlot = false;
   for (const [index, row] of rows.entries()) {
     const side = sides.find(deck => deck.id === row.id) || sides[index] || row;
     const title = side.title || row.title || `Deck ${index + 1}`;
-    shares.append(fpShareRow(title, row, counted));
-    const list = side.version === "target" || side.version === "owned" ? listName(side.version) : "List version unavailable";
+    const item = fpShareRow(title, row, counted);
+    if (item.querySelector(".fp-share-plot")) hasPlot = true;
+    shares.append(item);
+    const list = side.version === "owned" ? listName("owned") : side.version === "target" ? "Saved list" : "List version unavailable";
     const reference = FP_KEY.test(side.card_sha || "") ? `List ID ${side.card_sha.slice(0, 8)}` : null;
     const wins = Number.isInteger(row.wins) && row.wins >= 0
       ? `${plural(row.wins, "win")} in ${thousands(counted)} counted pods` : "Wins not recorded";
     lists.append(el("li", {}, el("strong", { text: title }), " · ", fpPreconSource(side) || list,
       ` · ${metaWords(reference, wins)}`));
   }
+  const axis = hasPlot ? el("div", { class: "fp-share-axis", "aria-hidden": "true" },
+    el("span", { class: "fp-axis-scale" },
+      el("span", { class: "fp-axis-start", text: "0%" }),
+      el("span", { class: "fp-axis-equal", text: "25%" }),
+      el("span", { class: "fp-axis-end", text: "100%" })),
+    el("span", { class: "fp-axis-spacer" })) : null;
   details.append(el("p", { text: "The dashed mark shows a 25% equal share. Bands show 95% Wilson intervals on a 0–100% scale." }));
   const outcomes = metaWords(
     plural(counted, "counted pod game"),
@@ -711,7 +735,7 @@ function fpResultPart(answer) {
   add(details, [outcomes ? el("p", { text: outcomes }) : null, lists,
     answer.lineup || result.lineup ? fpSeatBreakdown(sides[0], byDeck?.[sides[0]?.id]?.by_seat) : null,
     el("p", { class: "sub", text: "These are statistics only. After a Forge AI decision times out, individual games cannot be replayed exactly." })]);
-  add(section, [shares, notice, qualification, details]);
+  add(section, [shares, axis, notice, qualification, details]);
   return section;
 }
 

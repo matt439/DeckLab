@@ -20,6 +20,11 @@
 .fp-share-plot { position: relative; flex: 1 1 6rem; height: var(--range-h-compact); background: var(--range-track); border-radius: var(--r-pill); }
 .fp-share-plot::after { content: ""; position: absolute; left: 25%; top: -3px; bottom: -3px; border-left: 1px dashed var(--ink-3); }
 .fp-share-stats .sub { flex: 0 1 16ch; font-size: var(--fs-sm); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.fp-share-axis { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3); max-width: 44rem; padding-top: var(--s-1); }
+.fp-axis-scale { position: relative; flex: 1 1 6rem; display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: var(--fs-axis); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.fp-axis-equal { position: absolute; left: 25%; transform: translateX(-50%); white-space: nowrap; }
+.fp-axis-spacer { flex: 0 1 16ch; }
+.fp-blocked { margin: 0; }
 .fp-result-details { overflow-wrap: anywhere; }
 .fp-history-list .mu-names { overflow-wrap: anywhere; }
 @media (max-width: 599px) {

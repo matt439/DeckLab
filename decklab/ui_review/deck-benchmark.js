@@ -152,6 +152,8 @@ async function deckBenchmark(review, context, id, profile) {
     await page.route('**/api/gauntlet/history?*', route => {
       const params = new URL(route.request().url()).searchParams;
       assert.equal(params.get('id'), id);
+      if (!params.get('archive')) return route.fulfill({json: {deck: {id, version: 'target'}, format: 'commander',
+        state: 'none', sample: {id: SAMPLE, size: 2}, lists: [], steps: [], complete: true, notes: []}});
       archive.push(params.get('archive'));
       if (params.get('archive') === 'samples') return route.fulfill({json: {samples: [{
         sample: SAMPLE, list_sha: deck.card_sha, versions: ['target'], standard: true, current: true,
@@ -264,7 +266,7 @@ async function deckBenchmark(review, context, id, profile) {
     assert.equal(await page.getByRole('link', {name: 'Simulate', exact: true}).count(), 0);
     await duel.getByText(/Opponents awaiting games/).click();
     for (const title of OPPONENTS) await duel.getByText(title, {exact: true}).waitFor();
-    assert.match(await duel.innerText(), /Forge 1v1/);
+    assert.match(await duel.innerText(), /Popular .* decks \(1v1\)/);
     assert.match(await duel.innerText(), /200 new games/);
     assert.deepEqual(writes, []);
     await duel.getByRole('button', {name: 'Start Forge gauntlet', exact: true}).click();
@@ -287,7 +289,7 @@ async function deckBenchmark(review, context, id, profile) {
     await duel.getByText('Results by group and opponent', {exact: true}).click();
     for (const title of OPPONENTS) await duel.getByText(title, {exact: true}).waitFor();
     assert.deepEqual(archive, []);
-    await duel.locator('summary').filter({hasText: /^Earlier outside tests$/}).click();
+    await duel.locator('summary').filter({hasText: /^History & earlier lists$/}).click();
     await duel.locator('summary').filter({hasText: /Current saved list/}).click();
     await duel.locator('summary').filter({hasText: /^View tested list$/}).click();
     const recipe = duel.locator('details[open]').filter({has: page.locator('summary', {hasText: /View tested list/})}).last();

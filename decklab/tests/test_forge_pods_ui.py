@@ -210,7 +210,12 @@ class ForgePodsUiTests(unittest.TestCase):
     def test_simulation_refusal_explains_start_without_any_run_write(self):
         self.run_js(r"""
           const simulations={may_start:false,why_not:'Simulations are paused. Ask an admin to enable them.'};
-          await draw({simulations});chooseFour();writeAnswers=[planned({simulations})];
+          await draw({simulations});
+          // Refusal is surfaced immediately before choosing 4 decks or clicking Check this pod.
+          assert(main.querySelector('.fp-blocked').textContent.includes(simulations.why_not));
+          assert.equal(main.querySelector('.fp-blocked').hidden,false);
+          assert(blocked(button('Check this pod')));
+          chooseFour();writeAnswers=[planned({simulations})];
           const check=button('Check this pod');if(check&&!blocked(check)){check.click();await settle();}
           assert(main.textContent.includes(simulations.why_not));
           const start=button('Start');assert(blocked(start));
@@ -227,6 +232,7 @@ class ForgePodsUiTests(unittest.TestCase):
           assert(main.textContent.includes('40%'));assert(main.textContent.includes('17–69%'));
           assert.equal(main.textContent.split('95% Wilson intervals').length-1,1);
           assert.equal(main.textContent.split('25% equal share').length-1,1);
+          same(main.querySelector('.fp-axis-scale').children.map(n=>n.textContent),['0%','25%','100%']);
           assert(main.textContent.includes('10 counted pod games'));
           assert(main.textContent.includes('4 wins in 10 counted pods'));
           assert(main.textContent.includes('2 draws included'));assert(main.textContent.includes('3 clock stops excluded'));

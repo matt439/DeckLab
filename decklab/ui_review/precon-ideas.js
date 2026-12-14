@@ -159,7 +159,7 @@ async function startIdea(review, context, page, space) {
 
 async function earlierResult(page) {
   const tests = page.locator('#sec-gauntlet');
-  await tests.getByText('Earlier outside tests', {exact: true}).click();
+  await tests.getByText('History & earlier lists', {exact: true}).click();
   const receipt = tests.getByText(/^Standard sample.*8 games added/);
   await receipt.click();
   const detail = receipt.locator('..');

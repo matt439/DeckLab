@@ -128,8 +128,8 @@ class GauntletUiTests(unittest.TestCase):
           loadDeck('casual/test');
           pending.get('casual/test')(base()); await settle();
           const evidence = panel('analysis').querySelector('#sec-gauntlet');
-          assert(evidence.textContent.includes(listName('target')));
-          assert(evidence.textContent.includes('Forge 1v1 against outside opponents'));
+          assert(evidence.textContent.includes('Popular 60-card decks (1v1)'));
+          assert(!evidence.textContent.includes('Planned list'));
           assert(evidence.textContent.includes('No games against popular decks yet.'));
           const shown = evidence.textContent;
           pending.get('casual/first')(played()); await settle();
@@ -303,13 +303,20 @@ class GauntletUiTests(unittest.TestCase):
           let finish;
           const job={status:'running',done:7,total:20,may_stop:true,pairs:{}};
           let current=base({status:'running',job});
-          api=async path=>path.startsWith('/api/gauntlet/history')?new Promise(r=>{finish=r;}):structuredClone(current);
+          api=async path=>{
+            if(path.startsWith('/api/gauntlet/history')){
+              if(path.includes('archive=samples'))return {samples:[]};
+              return new Promise(r=>{finish=r;});
+            }
+            return structuredClone(current);
+          };
           const node=await draw();
-          buttonText(node,'Show earlier lists').click();await settle();
+          const disc=node.querySelector('.gt-history-disclosure');
+          disc.open=true;disc.fire('toggle');await settle();
           current=base({deck:{...current.deck,card_sha:'b'.repeat(64)}});
           flushTimers();await settle();
           finish({lists:[]});await settle();
-          assert(buttonText(node,'Show earlier lists'));
+          assert(buttonText(node,'Reload earlier lists'));
           assert(!node.textContent.includes('No earlier list of this deck has results'));
         """)
 
@@ -344,7 +351,7 @@ class GauntletUiTests(unittest.TestCase):
           same(layout.children.map(n=>n.getAttribute('class')),['gt-main','gt-side']);
           const head=node.querySelector('.gt-headline');
           assert.equal(layout.querySelector('.gt-main').children[0],head);
-          assert(head.textContent.includes('Against 3 popular 60-card decks:'),head.textContent);
+          assert(node.textContent.includes('Popular 60-card decks (1v1)'));
           assert(head.textContent.includes('47'));assert(head.textContent.includes('300 games'));
           assert.equal(head.querySelector('.gt-tally').textContent,'Ahead of 1 · even with 1 · behind 1');
           assert(head.querySelector('.fresh'));assert(!head.textContent.includes('tested so far'));

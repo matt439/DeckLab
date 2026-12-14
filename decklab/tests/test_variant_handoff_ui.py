@@ -27,7 +27,7 @@ SETUP = """
     const page = {token: routeToken, profile: state.profile.id, test: testId, data, host: el('div')};
     const panel = vtVerdictPanel(page, data); page.host.append(panel); main.append(page.host);
     const actions = [...panel.querySelectorAll('button')];
-    const back = actions.find(b => b.textContent === 'Back to the editor');
+    const back = actions.find(b => b.textContent === 'Open current editor');
     const save = actions.find(b => b.textContent === 'Review tested change in editor');
     const lists = {Deck: [{qty: 1, name: 'Shock', set: 'tst', number: '1'}, {qty: 59, name: 'Forest'}],
       Sideboard: [{qty: 1, name: 'Negate'}]};
@@ -53,10 +53,15 @@ class VariantHandoffUiTests(unittest.TestCase):
               const f = fixture(id, 'target', may);
               if (may === undefined) delete f.data.may_edit;
               const panel = vtVerdictPanel(f.page, f.data).textContent;
-              assert.equal(panel.includes('Back to the editor'), may === true);
+              assert.equal(panel.includes('Open current editor'), may === true);
               assert.equal(panel.includes('Review tested change in editor'), may === true);
             }
           }
+          const errored = fixture('casual/example', 'target', true);
+          errored.data.status = 'error';
+          const errText = vtVerdictPanel(errored.page, errored.data).textContent;
+          assert(errText.includes('Open current editor'));
+          assert(!errText.includes('Review tested change in editor'));
           for (const id of ['product/example', 'pairing/a+b', 'gauntlet:example', 'user2/product/example',
               'other/user2/casual/example', 'casual/', '/casual/example']) {
             const f = fixture(id); assert(!f.save); assert(!f.back);

@@ -303,16 +303,26 @@ function ccResult(result, note) {
       : [String(completed), ccRate(counts.win_rate), ccRange(counts),
         ...(changed ? [ccRate(engine.variant?.win_rate), difference] : []), String(unfinished)];
     return el("tr", { role: "row" }, el("th", { scope: "row", role: "rowheader", text: name === "forge" ? "Forge" : "XMage" }),
-      values.map((value, index) => el("td", { role: "cell" },
+      values.map((value, index) => el("td", { role: "cell", class: "num" },
         el("span", { class: "cc-metric", "aria-hidden": "true", text: headings[index + 1] }),
         el("span", { class: "cc-value", text: value }))));
   });
   const opponent = result.decks?.opponent?.title || "the chosen opponent";
+  const engineVersions = ["forge", "xmage"].map((name) => {
+    const engine = result.engines?.[name], title = name === "forge" ? "Forge" : "XMage";
+    return engine?.version ? el("p", { class: "sub", text: `${title} ${engine.version}` }) : null;
+  }).filter(Boolean);
+  const engineWarnings = ["forge", "xmage"].map((name) => {
+    const engine = result.engines?.[name], title = name === "forge" ? "Forge" : "XMage";
+    return engine?.missing_cards?.length ? el("p", { class: "box box-warn", text: `${title} does not support: ${engine.missing_cards.join(", ")}.` })
+      : engine?.problem ? el("p", { class: "box box-warn", text: `${title}: ${engine.problem}` }) : null;
+  }).filter(Boolean);
+  const diagnostics = [...engineVersions, note ? el("p", { class: "sub", text: note }) : null].filter(Boolean);
   return el("div", { class: "box cc-result" }, el("h3", { text: `Saved check: ${result.decks?.baseline?.title || "Checked deck"} vs ${opponent}` }),
     el("details", { class: "more cc-lists" }, el("summary", { "data-cc-focus": "lists", text: "Lists tested" }),
       el("ul", {}, Object.entries(result.decks || {}).map(([role, deck]) => {
         const title = deck.title || deck.id;
-        const version = role === "variant" ? "Proposed edit" : deck.version ? listName(deck.version) : "Saved list";
+        const version = role === "variant" ? "Proposed edit" : deck.version === "owned" ? listName("owned") : "Saved list";
         const reference = deck.card_sha ? ` · List ID ${deck.card_sha.slice(0, 8)}` : "";
         return el("li", { text: `${title} · ${version}${reference}` });
       }))),
@@ -321,16 +331,12 @@ function ccResult(result, note) {
     el("div", { class: "cc-table" }, el("table", { class: "data", role: "table" },
       el("caption", { text: "Each simulator’s score" }),
       el("thead", { role: "rowgroup" }, el("tr", { role: "row" },
-        headings.map((text) => el("th", { scope: "col", role: "columnheader", text })))),
+        headings.map((text, index) => el("th", { scope: "col", role: "columnheader", class: index > 0 ? "num" : null, text })))),
       el("tbody", { role: "rowgroup" }, rows))),
-    ...["forge", "xmage"].map((name) => {
-      const engine = result.engines?.[name], title = name === "forge" ? "Forge" : "XMage";
-      return [engine?.version ? el("p", { class: "sub", text: `${title} ${engine.version}` }) : null,
-        engine?.missing_cards?.length ? el("p", { class: "box box-warn", text: `${title} does not support: ${engine.missing_cards.join(", ")}.` })
-          : engine?.problem ? el("p", { class: "box box-warn", text: `${title}: ${engine.problem}` }) : null];
-    }),
+    engineWarnings,
     el("p", { class: "sub", text: result.agreement?.text || "Compare the two scores; agreement does not establish human playing strength." }),
-    note ? el("p", { class: "sub", text: note }) : null);
+    diagnostics.length ? el("details", { class: "more cc-details" },
+      el("summary", { "data-cc-focus": "details", text: "Engine details" }), diagnostics) : null);
 }
 
 function ccControls(ctx, disabled) {

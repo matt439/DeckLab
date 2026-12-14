@@ -27,7 +27,9 @@ HISTORY = DAY + """
         compare:{same:2,before:{rate:.41,low:.33,high:.49},now:{rate:.6,low:.5,high:.7},moved:1}}],
     complete:false,notes:["Not every earlier list was looked at, so this isn't every list."],max_lists:8};
   const reads=[];let historyAnswer=hist;
+  const openHistory=(node)=>{const d=node.querySelector('.gt-history-disclosure');d.open=true;d.fire('toggle');return d;};
   api=async(path)=>{reads.push(path);if(path.startsWith('/api/gauntlet/history?')){
+    if(path.includes('archive=samples'))return {samples:[]};
     if(historyAnswer instanceof Error)throw historyAnswer;return structuredClone(historyAnswer);}
     return structuredClone(view);};
 """
@@ -45,10 +47,10 @@ class GauntletHistoryUiTests(unittest.TestCase):
         self.run_js("""
           const node=await draw();
           assert(!reads.some((p)=>p.startsWith('/api/gauntlet/history')));
-          buttonText(node,'Show earlier lists').click();await settle();
-          same(reads.filter((p)=>p.startsWith('/api/gauntlet/history')),
+          const disc=openHistory(node);await settle();
+          assert.equal(disc.querySelector('summary').textContent,'History & earlier lists');
+          same(reads.filter((p)=>p.startsWith('/api/gauntlet/history')&&!p.includes('archive=')),
             ['/api/gauntlet/history?id=casual%2Ftest&version=target&profile=matt']);
-          assert(!buttonText(node,'Show earlier lists'));
           assert(node.querySelector('.gt-history').querySelector('h3').textContent==='Earlier lists');
         """)
 
@@ -67,7 +69,7 @@ class GauntletHistoryUiTests(unittest.TestCase):
           };
           const node=await draw();
           assert.equal(calls.length,1);
-          const archive=node.querySelectorAll('details').find(n=>n.querySelector('summary')?.textContent==='Earlier outside tests');
+          const archive=node.querySelectorAll('details').find(n=>n.querySelector('summary')?.textContent==='History & earlier lists');
           archive.open=true;archive.fire('toggle');await settle();
           assert.equal(calls.length,2);
           const sample=archive.querySelector('details');
@@ -82,7 +84,7 @@ class GauntletHistoryUiTests(unittest.TestCase):
     def test_each_list_and_step(self):
         self.run_js("""
           const node=await draw();
-          buttonText(node,'Show earlier lists').click();await settle();
+          openHistory(node);await settle();
           const rows=[...node.querySelectorAll('.gt-history-row')];
           assert.equal(rows.length,3);
           assert(rows[0].textContent.startsWith('This list (saved 2 Nov): 60% (50–70) against 2 of 3 opponents, tested 2 Nov.'),
@@ -104,14 +106,14 @@ class GauntletHistoryUiTests(unittest.TestCase):
           historyAnswer={...hist,lists:[hist.lists[0],hist.lists[2]],complete:true,notes:[],
             steps:[{added:[],removed:[],more_added:0,more_removed:0,compare:null,uncompared:'no_shared'}]};
           let node=await draw();
-          buttonText(node,'Show earlier lists').click();await settle();
+          openHistory(node);await settle();
           const step=node.querySelector('.gt-history-step').textContent;
           assert(step.includes('No played card changed.'));
           assert(step.includes('No opponent tested against both lists'));
           assert(!node.querySelector('.gt-history-note'));
           historyAnswer={...hist,state:'none',lists:[hist.lists[0]],steps:[],complete:true,notes:[]};
           clear(main);node=await draw();
-          buttonText(node,'Show earlier lists').click();await settle();
+          openHistory(node);await settle();
           assert(node.textContent.includes('No earlier list of this deck has results against the standard sample.'));
           assert(!node.querySelector('.gt-history-list'));
         """)
@@ -120,7 +122,7 @@ class GauntletHistoryUiTests(unittest.TestCase):
         self.run_js("""
           historyAnswer=Object.assign(new Error('down'),{status:500});
           const node=await draw();
-          buttonText(node,'Show earlier lists').click();await settle();
+          openHistory(node);await settle();
           assert(node.querySelector('.gt-history').querySelector('.load-failed'));
           historyAnswer=hist;
           buttonText(node,'Try again').click();await settle();

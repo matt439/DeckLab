@@ -114,6 +114,8 @@ class CrosscheckUiTests(unittest.TestCase):
           const rows=node.querySelector('tbody').children;
           same(rows.map(row=>row.children.map(cell=>cell.querySelector('.cc-value')?.textContent || cell.textContent)),[
             ['Forge','8','50.0%','30.0–70.0%','2'],['XMage','8','25.0%','5.0–45.0%','2']]);
+          assert(node.querySelectorAll('thead th').slice(1).every(th=>th.getAttribute('class')==='num'));
+          assert([...rows].every(row=>row.children.slice(1).every(td=>td.getAttribute('class')==='num')));
           assert(node.textContent.includes('XMage does not support: New Card.'));
           assert(node.textContent.includes('Compare the scores separately.'));
           assert(!node.textContent.includes('37.5%'));

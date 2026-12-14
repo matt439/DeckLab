@@ -52,9 +52,9 @@ empty state keep to the widths of the matchup controls (.mu-run-buttons, .card-g
 .gt-credit, .gt-built { margin-top: var(--s-2); }
 .gt-muted { opacity: 0.6; }
 
-/* E3-S33: the headline over the sample's opponents (also the Overview's panel), in ink like every win rate. */
-.gt-headline, .gt-headline-panel { display: grid; gap: var(--s-2); min-width: 0; max-width: 46rem; }
-.gt-headline > p, .gt-headline-panel > p { margin: 0; }
+/* E3-S33: the headline over the sample's opponents, in ink like every win rate. */
+.gt-headline { display: grid; gap: var(--s-2); min-width: 0; max-width: 46rem; }
+.gt-headline > p { margin: 0; }
 .gt-headline-what { font-size: var(--fs-md); }
 
 /* E3-S51: the typical turn of games won and lost, under the headline and on each group and opponent. */
@@ -78,9 +78,13 @@ muted range bar (no band). */
 .gt-stale { display: grid; gap: var(--s-2); }
 .gt-stale > .sub { margin: 0; }
 
-/* E3-S50: the figure across the list's saved versions, a short timeline with the step between each two. */
-.gt-history { display: grid; gap: var(--s-2); min-width: 0; max-width: 46rem; margin-top: var(--s-3); }
-.gt-history > h3 { margin: 0; }
+/* E3-S50: the figure across the list's saved versions, folded alongside archived outside runs. */
+.gt-history-disclosure { max-width: 46rem; }
+.gt-history-sections { display: grid; gap: var(--s-3); margin-top: var(--s-2); min-width: 0; }
+.gt-history-slot:empty { display: none; }
+.gt-history-subhead { margin: 0 0 var(--s-1); font-size: var(--fs-md); }
+.gt-history { display: grid; gap: var(--s-2); min-width: 0; max-width: 46rem; }
+.gt-history > h3 { margin: 0; font-size: var(--fs-md); }
 .gt-history-list { display: grid; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
 .gt-history-row { display: grid; gap: var(--s-1); min-width: 0; }
 .gt-history-row > p { margin: 0; overflow-wrap: anywhere; }
