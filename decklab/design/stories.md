@@ -528,7 +528,7 @@ Evidence:
 
 **E2-S16** · Matt · could · L · partial
 
-Awaiting: phone, ipad
+Awaiting: decision
 
 As a multi-device deck builder, I want to pick up an unsaved edit on another device, so that I can start on the iPad and finish at the PC.
 
@@ -548,6 +548,8 @@ Now (2026-10-29, first slice): [drafts kept for later](../HISTORY.md#drafts-kept
 Second slice (2026-10-29): [the Quick edit and new decks](../HISTORY.md#drafts-kept-for-later-in-the-quick-edit-and-for-new-decks-2026-10-29-e2-s16-second-slice). The phone's Quick edit has **Save draft for later** in a ▾ shown only while there is a draft to keep. A never-saved new deck's draft is kept per profile, space and source deck (migration `0019_new_deck_drafts.sql`, written, not applied) through `GET`/`POST /api/deck/new-draft`, which ask on every read and write that the viewer may see the space and add decks to it (no admin override) and may see the deck it copies, before any draft is read; Create clears it from every device. Evidence: `lib/api/deck_drafts.py` (new_draft_view, save_new_draft), `state/pg_deck_drafts.py`, `web/editor-kept-drafts.js` (keptDraftAt), `web/editor-screen.js` (drawBar), `tests/test_deck_drafts.py`, `tests/test_editor_kept_drafts_ui.py`, `tests/test_space_export.py`, `tests/test_space_apply.py`.
 
 Remaining (2026-11-11): acceptance on the household's real devices. TODO's recorded setup receipt already lists migrations 0018 and 0019 as applied by 2026-10-30; this goal performed no live migration. Check same-profile resume, competing kept/local drafts and save/discard across the actual household devices. Simulated clients do not establish touch/Safari or device durability acceptance.
+
+2026-12-14: PR `#185` retired the server-stored kept-drafts UI (`editor-kept-drafts.js`). Per-device `localStorage` autosave and **Help → Data recovery → Recover a deck draft** remain (use **Status: idea** or **Copy as new deck** for saved work in progress). Awaiting Matt's decision to close this story as `not_wanted`.
 
 **E2-S19** · User1 · could · S · built
 
@@ -1253,6 +1255,8 @@ strength or rules correctness. Galion is genuinely absent from the pinned
 engine and Thranduil's implementation lacks the requested adventure identity.
 Left: deploy the corrected bridge through the normal update path and repeat
 bounded live qualification, preserving explicit unsupported-card limits.
+
+2026-12-14: PR `#185` retired the browser XMage cross-check UI (`crosscheck.js`) to CLI-only while keeping the Python CLI, API, and live qualification gate intact.
 
 **E3-S41** · Matt · could · M · built
 
@@ -3289,9 +3293,11 @@ The optional local illustration model recovers names for intake and physical aud
 
 Deck-box capture prioritizes the name. Intake checks whether an apparent collector number came from the denominator of a fraction and whether strong artwork evidence contradicts it. The live scanner rereads the bottom strip and checks the printing against its pictured illustration. The experimental replay also compares lower-left List stamps. Missing catalogue entries can still lead the experimental verifier to select the wrong ordinary printing. The household trial measures first-pass checks, false counts, finish and verified copies per hour. [Live collector-line comparison](scanner-robustness-investigation.md#collector-line-transfer-to-the-live-scanner) · [Stamp experiments](scanner-robustness-investigation.md#first-implementation)
 
-Gap: Real household phone and webcam capture, printed card and token photos on those devices, reflection through sleeves and binder pockets, and end-to-end physical throughput await a hands-on check.
+2026-12-14: PRs `#175`–`#185` added optional CUDA (`scan_gpu`) and local `llama.cpp` Qwen3-VL escalation (`scan_vlm`), constrained BGR CTC decoding, burst/footer/focus/warm-up/multipart improvements, silent-first L-corner HUD cues, explicit audit accept/decline flows, dismissible storage audits, and admin-gated diagnostics, while retiring binder-page grid cropping, glare polygon overlays, standalone set lookup, and browser token scanning.
 
-In the next household trial, aim for fewer than ten manual printing checks per hundred storage presentations. Count finish-only choices separately and include them in the elapsed time. Use the numbered correction or retry on the camera feed and record the stack for replay. Try 10–20 real photos per phone, including old cards, foils, sleeves and tokens. Run the [100-card comparison](scanning-spike.md#compare-cards-per-hour) and check exact printing, finish and quantity against the physical copies.
+Gap: Real household phone and webcam capture, printed card photos on those devices, reflection through sleeves, and end-to-end physical throughput await a hands-on check.
+
+In the next household trial, aim for fewer than ten manual printing checks per hundred storage presentations. Count finish-only choices separately and include them in the elapsed time. Use the numbered correction or retry on the camera feed and record the stack for replay. Try 10–20 real photos per phone, including old cards, foils and sleeves. Run the [100-card comparison](scanning-spike.md#compare-cards-per-hour) and check exact printing, finish and quantity against the physical copies.
 
 **E7-S33** · Matt · should · S · built
 
@@ -4020,6 +4026,8 @@ Awaiting: phone, ipad
 Left: check the chooser, progress pill and results on the actual household
 phone and iPad. API/engine evidence does not qualify those touch/browser views.
 
+2026-12-14: PR `#185` replaced the manual **Check this pod → Start** gate with debounced automatic validation and made standalone `#/forge-pods?key=` links read-only.
+
 **E9-S12** · Matt · should · S · built
 
 As a buyer planning a Commander deck I'll build later, I want its cards kept as a long-term buying plan, so that any shop order can be topped up with them to share postage.
@@ -4739,6 +4747,8 @@ As a player, I want to recover the parts of historical games and sideboard plans
 - Given an owner switches games back to Private, subsequent downloads omit records that reader could see only through the withdrawn grant.
 
 The historical [download](../README.md#download-game-history) is read-only. [HTTP fixtures](../tests/test_play_download.py) cover the two participants, an unrelated account and a trusted home visitor.
+
+2026-12-14: PR `#185` retired the browser game-history download controls and the **Who sees what** `games` switch while keeping read-only records and backend API/CLI access intact.
 
 **E10-S33** · User1 · should · M · built
 
@@ -5548,6 +5558,8 @@ Slice 14 implementation finished 2026-10-26: numeric MV and retained sorting, ch
 
 Decided (Matt, 2026-10-31): Collection's colour filter matches **colour identity**, since Matt mostly plays Commander now (question 6 closed). Matt checks touch and Safari on the household's devices with the MacBook connected (2026-10-31).
 
+2026-12-14: PR `#185` completed Wave 1–4 UI/UX simplification across the shell, decks, editor, packing, shopping/wishlist, collection, kit, and simulations, alongside the scanner and audit UI overhaul (PRs `#178`, `#184`). Household iPhone/iPad Safari, keyboard, and VoiceOver checks remain open.
+
 <a id="e11-s31"></a>
 
 **E11-S31** · Matt · could · M · partial
@@ -6125,6 +6137,8 @@ Live HTTP checks (2026-11-18) verified gzip and immutable caching for a current
 versioned asset through the direct home listener and NAS gate. No phone/iPad
 cold or repeat load was timed. The pre-change device baseline is unavailable,
 so there is no measured before/after gain to report.
+
+2026-12-14: PR `#185` added zero-build-step in-memory `/app.css` and `/app.js` bundling (`decklab/lib/web_bundle.py`) with mtime/size auto-invalidation, gzip, `ETag`/`304`, and immutable revision caching. Phone/iPad cold and repeat timings remain open.
 
 **E11-S65** · Matt · could · M · built
 
