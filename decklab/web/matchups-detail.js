@@ -1,5 +1,5 @@
-/* One saved matchup, the pair page: its verdict (matchups-results.js) and the pair's earlier results.
-Loaded after matchups.js and matchups-overview.js and before matchups-results.js and matchups-cards.js.
+/* Read-only historical 1v1 duel archive (#/matchup?key=...): its verdict (matchups-results.js) and earlier results.
+Loaded after matchups.js and matchups-overview.js and before matchups-results.js.
 The classic scripts share helpers; resultPart is called only once the page is running. */
 "use strict";
 
@@ -28,37 +28,19 @@ function showMatchup(params, token) {
     for (const [name, value] of Object.entries(asked)) q.set(name, value);
   }
   q.set("profile", state.profile.id);
-  // The card names this page links to the viewer are its two decks' (loadPairExtras), never the last deck
-  // page's left over.
+  // Clear any card map left from another page; archived duels render card names as plain text.
   state.cards = new Map();
   // updates: the route's refresh control; history: the pair's earlier results, null until known.
   const page = { token, url: `/api/matchup?${q}`, asked, data: null, updates: null, history: null,
     refreshStatus: matchupRefreshStatus() };
-  load(page.url, token, (data) => { drawMatchup(page, data); follow(page); loadPairExtras(page); }, MATCHUP_ERROR);
+  load(page.url, token, (data) => { drawMatchup(page, data); follow(page); loadPairHistory(page); }, MATCHUP_ERROR);
 }
 
-/** What the page reads once after its first answer, then draws itself again with: the pair's other saved
- * results (MU-m1, from /api/matchups) and its two decks' cards (from /api/deck: their lists today), so the card
- * names in its tables open the card viewer, a swipe going through each table. A deck that can't be read leaves
- * its names as plain text. */
-async function loadPairExtras(page) {
-  const sides = (page.data && page.data.sides) || [];
-  const history = api("/api/matchups").then((answer) => answer.results || [], () => []);
-  const decks = Promise.all(sides.map((side) => side.id
-    ? api(`/api/deck?id=${encodeURIComponent(side.id)}&version=target&omit=matchups`).catch(() => null)
-    : null));
-  const [results, answers] = await Promise.all([history, decks]);
+/** Read the pair's other saved results once after the first answer, then redraw with them. */
+async function loadPairHistory(page) {
+  const results = await api("/api/matchups").then((answer) => answer.results || [], () => []);
   if (page.token !== routeToken || page.closed) return;
   page.history = results;
-  const cards = new Map();
-  for (const answer of answers) {
-    for (const lines of Object.values((answer && answer.sections) || {})) {
-      for (const line of lines) {
-        if (line.card && !cards.has(line.card.name)) cards.set(line.card.name, line.card);
-      }
-    }
-  }
-  state.cards = cards;
   redrawMatchup(page);
 }
 

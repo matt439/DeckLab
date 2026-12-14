@@ -1,6 +1,6 @@
 /* Finished-matchup verdicts, trust labels, scores and details of the engine that played them.
-Loaded after matchups.js, matchups-overview.js and matchups-detail.js, before matchups-cards.js.
-Shared helpers and per-card panels are called only once all deferred scripts have loaded. */
+Loaded after matchups.js, matchups-overview.js and matchups-detail.js.
+Shared helpers are called only once all deferred scripts have loaded. */
 "use strict";
 
 // --------------------------------------------------------------- the result
@@ -188,10 +188,10 @@ function caveatLine(r, data, titles, newer) {
 }
 
 /** A finished matchup (MU-04): the verdict first ("Boros Burn is a big favourite: wins about 9 in 10")
- * with the first deck's win rate as a hero figure, how long ago it was played (stale once a list has changed
- * since) and its range bar with the 20 / 50 / 80 axis (sim-ui.js), at most one caveat line and links to both decks; then "Why we're confident" and "Details",
- * closed; then the per-card numbers and how the games were played, closed too. ctx.newer: a newer result of
- * these lists (its ListItem), when this one is an earlier engine's. */
+ * with the first deck's win rate as a hero figure, how long ago it was played and its range bar with the
+ * 20 / 50 / 80 axis (sim-ui.js), at most one caveat line and links to both decks; then "Why we're confident",
+ * "Details" and "How these games were played", closed. ctx.newer: a newer result of these lists (its ListItem),
+ * when this one is an earlier engine's. */
 function resultPart(data, ctx = {}) {
   const r = data.result;
   const [ta, tb] = sideTitles(data.sides);
@@ -225,7 +225,7 @@ function resultPart(data, ctx = {}) {
     el("div", { class: "panels" }, scorePanel(r, ta, tb, wr), playDrawPanel(r, ta), otherPanel(r)),
     el("div", { class: "panels mu-ai" }, data.sides.map((s, i) => el("section", { class: "panel" },
       el("h3", { text: `${[ta, tb][i]}: what Forge's AI can't play` }), aiLimitsParts(s.ai, s.title, { brief: muted }))))));
-  add(reading, [castsPart(r, data.sides), howPart(r, data)]);
+  add(reading, [howPart(r, data)]);
   return section;
 }
 
@@ -300,38 +300,6 @@ function otherPanel(r) {
       "a few of those in a big run make no real difference." }));
 }
 
-/** How each deck's cards played: the per-card numbers (cardStatsPart) when either side has counted games
- * with card data (r.cards, from the card log), else every nonland card each deck cast, how often and in
- * how many games. Card data with no counted games (every card log failed its checks, or an earlier version
- * of the card log kept them) adds why there are no
- * per-card numbers to the casts table, which counts every game; with no casts either, that's said on its
- * own. null when the result has none of these. */
-function castsPart(r, sides) {
-  if (r.cards && r.cards.some((side) => side && side.games)) return cardStatsPart(r, sides);
-  const stats = (r.cards || []).find(Boolean);
-  if (!r.casts || !r.casts.some((list) => list && list.length)) return stats ? cardStatsPart(r, sides) : null;
-  return el("details", { class: "more mu-casts" },
-    el("summary", { text: "What each deck cast" }),
-    el("p", { class: "sub", text: `Out of ${thousands(r.games)} games. "Games" is the share of games the card ` +
-      `was cast in at least once. A card never cast is flagged above once ${NEVER_CAST_GAMES} games have ` +
-      "been counted." }),
-    stats ? cardStatsCoverage(stats) : null,
-    el("div", { class: "panels" }, sideTitles(sides).map((title, i) => {
-      const list = [...(r.casts[i] || [])].sort((x, y) => y.games - x.games || x.name.localeCompare(y.name));
-      return el("section", { class: "panel" }, el("h3", { text: title }),
-        el("table", { class: "data casts-table" },
-          el("colgroup", {}, el("col"), el("col", { class: "c-n" }), el("col", { class: "c-n" }), el("col", { class: "c-share" })),
-          el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Card" }),
-            el("th", { scope: "col", class: "num", text: "Copies" }), el("th", { scope: "col", class: "num", text: "Casts" }),
-            el("th", { scope: "col", class: "num", text: "Games" }))),
-          el("tbody", {}, list.map((c) => el("tr", { class: c.casts ? null : "is-missing" },
-            el("th", { scope: "row" }, cardLink({ name: c.name }, `matchup-casts-${i}`)),
-            el("td", { class: "num", text: String(c.qty) }),
-            el("td", { class: "num missing-n", text: thousands(c.casts) }),
-            el("td", { class: "num", text: r.games ? pctShort(c.games / r.games) : "?" }))))));
-    })));
-}
-
 /** Links from a saved duel to the two decks and the reverse view of a current result. */
 function actionsPart(data) {
   const [a, b] = data.sides;
@@ -340,23 +308,6 @@ function actionsPart(data) {
     current ? el("a", { href: matchupHref(b, a), text: "Swap sides" }) : null,
     ...[a, b].map(side => el("a", { href: deckHref(side.id) + "&tab=analysis&part=matchups",
       text: `Open ${side.title}` })));
-}
-
-/** "How these games were played"'s line about the card log (runs[].card_log): kept in every run, some or
- * none. null when there are no runs. */
-function cardLogWords(runs) {
-  if (!runs.length) return null;
-  const on = runs.filter((run) => run.card_log === true).length;
-  if (on === runs.length) {
-    return "Every run kept Deck Lab's card log, which follows every card through the games for the per-card " +
-      "numbers. The games are the same as plain Forge's.";
-  }
-  if (on) {
-    return `The card log, which follows every card through the games for the per-card numbers, was kept in ${on} ` +
-      `of the ${plural(runs.length, "run")}: the table says why not in the others.`;
-  }
-  return "No run kept the card log, which follows every card through the games, so there are no per-card " +
-    "numbers: the table says why.";
 }
 
 /** How a result's games were set up, by its engine's kind (r.engine; an older server's results have
@@ -390,11 +341,7 @@ function howPart(r, data) {
     clock ? `A game still going after ${durationWords(clock)} is stopped and counted as a timeout.` : null,
     r.failed_batches ? `${plural(r.failed_batches, "batch", "batches")} failed; their games aren't counted.` : null,
     earlierEngine(r) && r.engine.words ? r.engine.words : null,
-    cardLogWords(runs),
   ].filter(Boolean);
-  // Each run's card log is marked only when some run went without it (runs from before Milestone 8 have no
-  // card_log at all).
-  const mixed = runs.some((run) => run.card_log !== true);
   const reasons = r.loss_reasons || [];
   return el("details", { class: "more mu-how" },
     el("summary", { text: "How these games were played" }),
@@ -403,20 +350,14 @@ function howPart(r, data) {
       el("caption", { class: "sr-only", text: "Each run: when, who, games asked for and played" }),
       el("thead", {}, el("tr", {}, ["When", "Who", "Asked", "Played"].map((t, i) =>
         el("th", { scope: "col", class: i > 1 ? "num" : null, text: t })))),
-      el("tbody", {}, runs.map((run) => [el("tr", {},
+      el("tbody", {}, runs.map((run) => el("tr", {},
         el("td", {}, momentWords(run.when), run.stopped ? [" ", status("plain", "Stopped")] : null,
           run.checkpoint ? el("small", { class: "sub", text: "Checkpoint: completed chunks saved; run unfinished." }) : null,
           run.recovered ? el("small", { class: "sub", text: run.recovery_note || "Recovered completed games from an interrupted run." }) : null,
           run.error ? el("small", { class: "sub run-error", text: run.error }) : null),
         el("td", { text: run.by || "?" }),
         el("td", { class: "num", text: thousands(run.asked || 0) }),
-        el("td", { class: "num", text: thousands(run.played || 0) })),
-      // Whether the run kept the card log, across the table's width (a reason can be a long sentence, and is
-      // a whole one, so it follows "Card log off." rather than a colon).
-      mixed ? el("tr", { class: "label-row" }, el("td", { colspan: 4, class: "run-cardlog" },
-        run.card_log === true ? "Card log on."
-          : run.card_log === false ? ["Card log off.", run.card_log_problem ? ` ${run.card_log_problem}` : null]
-            : "No card log: played before Deck Lab kept one.")) : null])))) : null,
+        el("td", { class: "num", text: thousands(run.played || 0) })))))) : null,
     reasons.length ? [el("h4", { text: "How the games ended" }),
       el("ul", { class: "sources-list" }, reasons.map((x) => el("li", { text: `${capitalise(x.reason)}: ${gamesWords(x.games)}` })))] : null,
     r.updated ? el("p", { class: "sub", text: `Saved ${momentWords(r.updated)}.` }) : null);

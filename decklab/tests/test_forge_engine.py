@@ -633,29 +633,6 @@ class PageTests(EngineCase):
             self.skipTest("Node.js isn't installed")
 
     def test_the_deck_page_says_what_another_engine_played(self):
-        # list_cards' and list_ai's other_engine_games: right after the engine changes, a list's only card data is
-        # in earlier engines' results, and the page mustn't say none of its games was played with the card log.
-        stats = lambda **more: dict({"games": 0, "bad": 0, "old": 0, "of": 0, "matchups": 0, "enough": False,   # noqa: E731
-                                     "min_games": 800, "min_split": 30, "basis": "drawn", "early_of": 0,
-                                     "rows": [], "commander": []}, **more)
-        current = {"results": [{"sides": [{"current": True}]}]}
-        stub = "globalThis.cardLink = (entry) => el('span', {}, entry.name); "
-        only, one, some, also_old, page = _run_page([
-            f"cardStatsCoverage({json.dumps(stats(other_engine_games=3600))}, true)",
-            f"cardStatsCoverage({json.dumps(stats(other_engine_games=1))}, true)",
-            f"cardStatsCoverage({json.dumps(stats(games=400, of=400, matchups=1, enough=True, other_engine_games=3600))}, true)",
-            f"cardStatsCoverage({json.dumps(stats(old=200, of=200, other_engine_games=3600))}, true)",
-            f"{stub}deckCardStats({json.dumps(dict(current, cards=stats(other_engine_games=3600)))}, 'target list')"])
-        self.assertEqual(only, "No per-card numbers yet.This list's 3,600 games were played with an earlier engine, or "
-                               "without the card log, and these numbers count only today's engine's games.")
-        self.assertTrue(one.startswith("No per-card numbers yet.This list's 1 game was played with an earlier engine"), one)
-        self.assertEqual(some, "From this list's 400 games, across 1 matchup, every one with card data. 3,600 more of "
-                               "this list's games were played with an earlier engine, or without the card log, so "
-                               "they're left out.")
-        self.assertTrue(also_old.endswith(" 3,600 more were played with an earlier "
-                                          "engine, or without the card log, so they're left out."), also_old)
-        self.assertEqual(page, "How its cards played" + only)
-        self.assertNotIn("played with the card log,", page)
         # The never-cast check (forge.list_ai) waits for today's engine's games, and says why with earlier ones.
         ai = {"cannot_play": [], "commander_unplayable": False, "team_pump": None, "pilot": None, "unknown": [],
               "problem": None}

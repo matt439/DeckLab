@@ -8,7 +8,6 @@ from decklab.tests.test_forge_cardlog import HEADER, Script, dl
 from decklab.lib.api import development as development_api
 from decklab.tests.test_role_cards import RoleCardsTestCase, GHALTA_ID
 from decklab.tests.test_deck_privacy_readers import _as
-from decklab.tests.test_web import NODE, _run_page
 
 
 def observed(lands=2, drawn=1, rounds=2):
@@ -157,25 +156,3 @@ class DevelopmentApiTests(RoleCardsTestCase):
         self.assertEqual(answer, {"games": 3})
         self.assertEqual(read.call_args.kwargs["pilot"], {"profile": "Default", "switches": []})
         sees.assert_called_once()
-
-
-@unittest.skipUnless(NODE, "needs Node.js")
-class DevelopmentUiTests(unittest.TestCase):
-    def test_real_renderer_shows_observed_ranges_unknown_data_and_ignores_stale_profile(self):
-        tallied = {"games": 2, "untallied": 4, "bad": 1, "note": "Actual draws exclude opening hands.",
-                   "rounds": [{"round": 1, "games": 2, "lands": {"median": 2.5, "low": 2, "high": 3},
-                               "drawn": {"median": 1, "low": 0, "high": 2}},
-                              {"round": 2, "games": 0, "lands": None, "drawn": None}]}
-        import json
-        text, empty, stale = _run_page([
-            "await (async()=>{state.profile={id:'matt'};api=async()=>(" + json.dumps(tallied) + ");const part=deckDevelopmentPart({summary:{id:'casual/example'}});part.isConnected=true;await new Promise(r=>setTimeout(r,5));return part;})()",
-            "await (async()=>{api=async()=>({games:0,why:'No tallied development games yet.'});const part=deckDevelopmentPart({summary:{id:'casual/example'}});part.isConnected=true;await new Promise(r=>setTimeout(r,5));return part;})()",
-            "await (async()=>{let reply;api=()=>new Promise(r=>reply=r);const part=deckDevelopmentPart({summary:{id:'casual/example'}});part.isConnected=true;await new Promise(r=>setTimeout(r,5));state.profile={id:'user1'};reply({games:100,why:'STALE PRIVATE RESULT'});await Promise.resolve();return part;})()"
-        ])
-        self.assertIn("2 tallied list appearances", text)
-        self.assertIn("2.5 (2–3)", text)
-        self.assertIn("0–2", text)
-        self.assertIn("—", text)
-        self.assertIn("No tallied", empty)
-        self.assertNotIn("Lands in play", empty)
-        self.assertNotIn("STALE", stale)

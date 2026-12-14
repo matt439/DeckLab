@@ -33,7 +33,6 @@ from decklab.lib.forge import cardlog
 from decklab.tests import test_forge
 from decklab.tests.test_forge_cardlog import Script, dl, listed, plain_game, read
 from decklab.tests.test_forge_cardstats import EXPECTED0, EXPECTED1, CardStatsCase, rate, record
-from decklab.tests.test_web import NODE, _run_page
 
 cardstats = forge.cardstats
 saved = forge.saved
@@ -481,109 +480,6 @@ class CommandLineTests(CardStatsCase):
         self.assertTrue(bears.endswith(", won more when drawn (leans with game length)"), bears)
         self.assertIn("won drawn / not", text)
         self.assertNotIn("by t3", text)
-
-
-# ============================================================ the page's words
-
-@unittest.skipUnless(NODE, "Node.js isn't installed")
-class PageWordsTests(CardStatsCase):
-
-    STUB = "globalThis.cardLink = (entry) => el('span', {}, entry.name); "
-
-    def notes(self, stats, *names):
-        return _run_page([f"cardStatsNotes({json.dumps(named(stats, name))}, {json.dumps(stats)}, "
-                          f"{json.dumps(named(stats, name)['land'] is True)}, false)" for name in names])
-
-    def test_a_cards_words(self):
-        stats = forge.side_cards(self.result(record3()), 0)
-        bears, rider, forest = self.notes(stats, "Grizzly Bears", "Murderous Rider // Swift End", "Forest")
-        self.assertEqual(bears, "Won 71.4% when in hand by turn 3, 33.3% when not: +38.1 points (+17 to +55), best "
-                                "estimate +10.3. Won more when in hand by turn 3. In hand by turn 3 in 70% of games. "
-                                "Drawn at any point: won 64.4%, 20.0% when not. 3 copies discarded or cycled from "
-                                "hand.")
-        # Out of the games that counted in hand by turn 3 (early_of), not every game.
-        self.assertTrue(rider.startswith("Not enough games to tell a win-rate difference yet: in hand by turn 3 in 10, "
-                                         "not in hand by turn 3 in 90 (it takes 30 of each). In hand by turn 3 in 10% "
-                                         "of games. Drawn at any point: won 40.0%, 63.5% when not."), rider)
-        # A land: its drawn rates, no verdict, as before.
-        self.assertEqual(forest, "Drawn in every one of the 100 games, which the deck won 60.0% of. No verdict for a "
-                                 "land.")
-        mixed = forge.side_cards(self.result(record3(), record()), 0)
-        rider = self.notes(mixed, "Murderous Rider // Swift End")[0]
-        self.assertTrue(rider.startswith("Not enough games to tell a win-rate difference yet: in hand by turn 3 in 10, "
-                                         "not in hand by turn 3 in 90 (it takes 30 of each)."), rider)
-
-    def test_what_the_verdicts_are_on_is_said_once(self):
-        early = forge.side_cards(self.result(record3()), 0)
-        mixed = forge.side_cards(self.result(record3(), record()), 0)
-        drawn = forge.side_cards(self.result(record()), 0)
-        older = {k: v for k, v in drawn.items() if k not in ("basis", "early_of")}
-        words = _run_page([f"cardStatsBasis({json.dumps(s)})" for s in (early, mixed, drawn)]
-                          + [f"cardStatsBasis({json.dumps(older)}) === null"])
-        on = ("Won more or less is judged on the games a copy was in hand by the deck's own turn 3 (the opening "
-              "hand, or drawn by then) against the rest. By turn 3 every game has seen about as many cards, so "
-              "this doesn't lean with game length as \"drawn at any point\" does (long games draw more cards); "
-              "each card's win rates when drawn follow its verdict.")
-        self.assertEqual(words[0], on)
-        self.assertEqual(words[1], on + " In hand by turn 3 was counted in 100 of the 200 games: an earlier card "
-                                        "log kept the rest.")
-        self.assertEqual(words[2], "These games were kept before Deck Lab counted whether a copy was in hand by turn "
-                                   "3, so won more or less is judged on the games a card was drawn in at any point. "
-                                   "That leans with game length: long games draw more cards, so a deck that wins its "
-                                   "long games has cards that look good for it.")
-        self.assertEqual(words[3], "true")          # an older server's stats: nothing said
-        # Both pages say it, before the key or the lead.
-        result = {"games": 102, "cards": [early, None], "casts": [[], []]}
-        part = _run_page([f"{self.STUB}cardStatsPart({json.dumps(result)}, {json.dumps([{'title': 'A'}, {'title': 'B'}])})"])[0]
-        self.assertLess(part.index("judged on the games a copy was in hand"), part.index("Best estimate"))
-        page = {"cards": early, "results": [{"sides": [{"current": True}]}]}
-        deck = _run_page([f"{self.STUB}deckCardStats({json.dumps(page)}, 'list')"])[0]
-        self.assertLess(deck.index("judged on the games a copy was in hand"), deck.index("Clear win-rate differences"))
-
-    def test_the_key_holds_for_both_bases(self):
-        # The key under cardStatsBasis describes the difference for either basis, and says a land's rates are
-        # its drawn ones (as its row shows them).
-        key = _run_page(["cardStatsKey(false)"])[0]
-        self.assertIn("Won ... whenThe deck's win rate in games where a copy was in hand by its own turn 3 (the "
-                      "opening hand, or drawn by then) and where none was, or, for games kept before Deck Lab counted "
-                      "that, where a copy was drawn at any point and where none was; and the difference in "
-                      "percentage points with its 95% range in brackets.", key)
-        self.assertIn("so game length alone can make a card drawn at any point look better or worse; by turn 3 "
-                      "every game has seen about as many cards.", key)
-        self.assertNotIn("Won ... when drawn", key)
-        self.assertIn("LandsNo win-rate verdict, only the two win rates, when a copy was drawn at any point and when "
-                      "not: the games without a copy of a land", key)
-
-    def test_early_numbers_count_the_games_the_verdicts_are_on(self):
-        # Beside version 2 games, the early numbers are the version 3 games (cardstats' "enough"), and the
-        # sentence says so instead of "Only 900 games so far" with 800 needed.
-        mixed = forge.side_cards(self.result(record3(), *[record() for _ in range(8)]), 0)
-        alone = forge.side_cards(self.result(record3()), 0)
-        mixed_words, alone_words = _run_page([f"cardStatsCoverage({json.dumps(s)})" for s in (mixed, alone)])
-        self.assertIn("Early numbers Only 100 of the 900 games counted in hand by turn 3, which the verdicts are on: "
-                      "read these as rough until there are 800 or more (with fewer, chance alone can move a card's "
-                      "win-rate difference by many points).", mixed_words)
-        self.assertIn("Early numbers Only 100 games so far: read these as rough until there are 800 or more",
-                      alone_words)
-
-    def test_the_deck_pages_lead(self):
-        stats = forge.side_cards(self.result(record3()), 0)
-        lead = _run_page([f"{self.STUB}standOutParts({json.dumps(stats)})"])[0]
-        self.assertIn("Clear win-rate differences: the deck's win rate when each was in hand by turn 3 against when "
-                      "none was, in percentage points, with the 95% range; only those that stand out among the 3 "
-                      "cards compared are listed. By turn 3 every game has seen about as many cards, so game length "
-                      "isn't what these say.", lead)
-        self.assertIn("Grizzly Bears+38.1 points (+17 to +55)", lead)          # its early rates' gap, as its row
-        self.assertIn("Lightning Bolt−58.3 points (−71 to −39)", lead)
-        self.assertNotIn("Long games draw more cards", lead)
-        # Judged on the early split, none standing out; and too few games to judge any.
-        unclear = dict(stats, rows=[dict(row, verdict="unclear", discovery=False) if row["judged"] else row
-                                    for row in stats["rows"]])
-        few = dict(stats, rows=[dict(row, judged=False) for row in stats["rows"]])
-        none, early = _run_page([f"{self.STUB}standOutParts({json.dumps(unclear)})",
-                                 f"{self.STUB}standOutParts({json.dumps(few)})"])
-        self.assertIn("won clearly more or less often when in hand by turn 3", none)
-        self.assertIn("a card needs 30 games in hand by turn 3 and as many not in hand by turn 3", early)
 
 
 if __name__ == "__main__":

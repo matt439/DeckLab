@@ -194,7 +194,6 @@ class DeckPageUiTests(unittest.TestCase):
           let activations = 0;
           deckPodLink = () => el('section', {id: 'sec-pod'},
             el('button', {text: 'Choose a pod', onclick: () => { activations++; }}));
-          crosscheckSection = () => el('section', {id: 'sec-crosscheck'});
           const draw = hash => { clear(main); location.hash = hash; drawDeck(page, deckViewOf(parseHash().params)); };
           const part = () => parseHash().params.get('part');
           const toggle = (node, open) => { node.open = open; node.fire('toggle'); };
@@ -222,30 +221,26 @@ class DeckPageUiTests(unittest.TestCase):
           gauntletSection = deckMatchupsPart = () => null;
           variantTestsVisible = () => false;
           deckPodLink = () => el('section', {id: 'sec-pod'});
-          crosscheckSection = () => el('section', {id: 'sec-crosscheck'});
           const key = 'a'.repeat(64);
-          for (const [part, field] of [['pod', 'pod']]) {
-            clear(main);
-            location.hash = `${deckHref(page.summary.id)}&tab=analysis&part=${part}&${field}=${key}`;
-            drawDeck(page, deckViewOf(parseHash().params));
-            const tests = main.querySelector('.deck-tests');
-            const advanced = main.querySelector('.deck-other-tests');
-            assert(tests.open && advanced.open);
-            tests.fire('toggle'); advanced.fire('toggle');
-            assert.equal(parseHash().params.get('part'), part);
-            assert.equal(parseHash().params.get(field), key);
-            advanced.open = false; advanced.fire('toggle');
-            assert.equal(parseHash().params.get('part'), 'gauntlet');
-            assert.equal(parseHash().params.get(field), null);
-          }
+          clear(main);
+          location.hash = `${deckHref(page.summary.id)}&tab=analysis&part=pod&pod=${key}`;
+          drawDeck(page, deckViewOf(parseHash().params));
+          const tests = main.querySelector('.deck-tests');
+          const advanced = main.querySelector('.deck-other-tests');
+          assert(tests.open && advanced.open);
+          tests.fire('toggle'); advanced.fire('toggle');
+          assert.equal(parseHash().params.get('part'), 'pod');
+          assert.equal(parseHash().params.get('pod'), key);
+          advanced.open = false; advanced.fire('toggle');
+          assert.equal(parseHash().params.get('part'), 'gauntlet');
+          assert.equal(parseHash().params.get('pod'), null);
           // The next deck can have a different format even though the navigation keeps this part.
           clear(main); deckPodLink = () => null;
           page.summary.id = 'casual/test'; page.summary.kind = 'casual';
           location.hash = `${deckHref(page.summary.id)}&part=pod&pod=${key}`;
           drawDeck(page, deckViewOf(parseHash().params));
-          assert(main.querySelector('.deck-other-tests').open);
-          assert(main.querySelector('#sec-crosscheck'));
-          assert.equal(parseHash().params.get('part'), 'advanced');
+          assert.equal(main.querySelector('.deck-other-tests'), null);
+          assert.equal(parseHash().params.get('part'), 'gauntlet');
           assert.equal(parseHash().params.get('pod'), null);
         """)
 

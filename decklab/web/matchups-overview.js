@@ -306,22 +306,14 @@ function listedRunStop(run) {
 }
 
 
-/** Forge isn't ready on the PC (not installed, no Java): say so. When it is, but the card log isn't (a
- * Java without the JDK's tools, or a Forge version the card log hasn't been checked with), a short note
- * says per-card stats are off and why. null when both are ready (or an older server doesn't say). */
+/** Forge isn't ready on the PC (not installed, no Java): say so. null when ready (or an older server doesn't say). */
 function forgeBox(forge) {
-  if (!forge) return null;
-  if (forge.ready === false) {
-    if (forge.installed === false) return markedBox("info", "h2", "Simulations are optional", [
-      el("p", {text: "Forge isn't installed. Collection and deck analysis remain available. Saved simulation results still show."}),
-      el("p", {text: "To enable simulations, the server's operator can follow SELF-HOSTING.md step 8."})]);
-    return markedBox("warn", "h2", "Forge isn't ready on the PC",
-      el("p", { text: (forge.problem || "Forge can't be started.") + " Saved results still show, but no new games can be played until it's fixed." }));
-  }
-  const log = forge.card_log;
-  if (!log || log.ready !== false) return null;
-  return el("p", { class: "mu-cardlog-off" }, status("warn", "Per-card stats are off"), " ",
-    (log.problem || "The card log can't be used on this PC.") + " Games still play as usual, without per-card numbers.");
+  if (!forge || forge.ready !== false) return null;
+  if (forge.installed === false) return markedBox("info", "h2", "Simulations are optional", [
+    el("p", {text: "Forge isn't installed. Collection and deck analysis remain available. Saved simulation results still show."}),
+    el("p", {text: "To enable simulations, the server's operator can follow SELF-HOSTING.md step 8."})]);
+  return markedBox("warn", "h2", "Forge isn't ready on the PC",
+    el("p", { text: (forge.problem || "Forge can't be started.") + " Saved results still show, but no new games can be played until it's fixed." }));
 }
 
 
@@ -371,11 +363,10 @@ function deckResultParts(m, version) {
 }
 
 /** The deck page's one line about this list's games played with an earlier engine, when none were played with
- * today's (so the AI checks and the per-card numbers below have nothing to count yet); null otherwise. Said
- * once here, in place of a sentence in each part. */
+ * today's (so the AI checks below have nothing to count yet); null otherwise. */
 function earlierEngineLine(m) {
   const ai = m.ai || {};
-  const other = Number(ai.other_engine_games) || Number((m.cards || {}).other_engine_games) || 0;
+  const other = Number(ai.other_engine_games) || 0;
   if (!other || Number(ai.games) > 0) return null;
   return el("p", { class: "sub mu-earlier-engine", text: `This list's ${gamesWords(other)} were all played with an ` +
     "earlier version of Forge's engine, so the checks below wait for games with today's." });

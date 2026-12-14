@@ -19,10 +19,11 @@ SETUP = r"""
   api=async(path,options)=>{calls.push({path,options});
     if(readAnswer instanceof Error)throw readAnswer;
     return typeof readAnswer==='function'?readAnswer(path,options):structuredClone(readAnswer);};
-  apiWrite=async(path,body)=>{writes.push({path,body});const answer=writeAnswers.length>1?writeAnswers.shift():writeAnswers[0];
-    if(answer instanceof Error)throw answer;return typeof answer==='function'?answer(path,body):structuredClone(answer);};
+  apiWrite=async(path,body,method,options)=>{writes.push({path,body,options});const answer=writeAnswers.length>1?writeAnswers.shift():writeAnswers[0];
+    if(answer instanceof Error)throw answer;return typeof answer==='function'?answer(path,body,options):structuredClone(answer);};
   toast=()=>{}; syncRunsPill=()=>{};
   const settle=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
+  const liveCheck=async()=>{flushTimers();await settle();};
   const poll=async()=>{flushTimers();await settle();flushTimers();await settle();};
   const key='a'.repeat(64),otherKey='b'.repeat(64);
   const choices=['a','b','c','d','e'].map((letter)=>({id:'commander/'+letter,version:'target',
@@ -66,13 +67,16 @@ class ForgePodsUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
-    def test_choosing_and_checking_never_starts_games_before_explicit_start(self):
+    def test_choosing_checks_live_and_never_starts_games_before_explicit_start(self):
         self.run_js(r"""
           await draw();assert.equal(main.querySelectorAll('.fp-deck').length,4,main.textContent);
+          assert.equal(button('Check this pod'),undefined);
+          assert(blocked(button('Start')));
           assert(main.textContent.includes('target bracket 2'));
-          chooseFour();assert.equal(writes.length,0);
           writeAnswers=[planned(),planned({status:'queued',job:{status:'queued',done:0,total:16,may_stop:true}})];
-          button('Check this pod').click();await settle();
+          chooseFour();assert.equal(writes.length,0);
+          assert(main.querySelector('.fp-plan').textContent.includes('Checking this pod'));
+          await liveCheck();
           assert.equal(writes.length,1);assert.equal(writes[0].path,'/api/forge/pods/plan');
           same(writes[0].body,{decks:choices.slice(0,4).map(({id,version})=>({id,version})),games:16});
           const start=button('Start');assert(!blocked(start));start.click();start.click();await settle();
@@ -81,13 +85,43 @@ class ForgePodsUiTests(unittest.TestCase):
           assert(main.querySelector('.fp-live'));
         """)
 
-    def test_changing_a_checked_pod_requires_another_check_before_start(self):
+    def test_rapid_changes_debounce_into_one_live_check(self):
         self.run_js(r"""
-          await draw();chooseFour();writeAnswers=[planned()];
-          button('Check this pod').click();await settle();assert(!blocked(button('Start')));
+          await draw();
+          const altSides=[choices[0],choices[1],choices[2],choices[4]];
+          writeAnswers=[planned({key:otherKey,sides:altSides,plan:{key:otherKey,games:16,completed:0,remaining:16}})];
+          chooseFour();choose(3,4);
+          assert.equal(writes.length,0);
+          await liveCheck();
+          assert.equal(writes.length,1);
+          same(writes[0].body,{decks:altSides.map(({id,version})=>({id,version})),games:16});
+          assert(!blocked(button('Start')));
+        """)
+
+    def test_changing_a_checked_pod_disables_start_and_ignores_stale_live_check(self):
+        self.run_js(r"""
+          await draw();
+          const altSides=[choices[0],choices[1],choices[2],choices[4]];
+          const pending=[];
+          writeAnswers=[planned(),
+            (path,body,options)=>new Promise(resolve=>pending.push({resolve,body,signal:options?.signal})),
+            (path,body,options)=>new Promise(resolve=>pending.push({resolve,body,signal:options?.signal}))];
+          chooseFour();await liveCheck();assert(!blocked(button('Start')));
           choose(3,4);assert(blocked(button('Start')));
-          if(button('Start'))button('Start').click();await settle();
+          button('Start').click();await settle();
           assert.equal(writes.length,1,'an obsolete plan cannot start new choices');
+          await liveCheck();assert.equal(writes.length,2);assert.equal(pending.length,1);
+          const games=main.querySelector('#fp-games');games.value='32';games.fire('change');
+          assert.equal(pending[0].signal.aborted,true);
+          assert(blocked(button('Start')));
+          await liveCheck();assert.equal(writes.length,3);assert.equal(pending.length,2);
+          pending[0].resolve(planned({key:otherKey,sides:altSides,plan:{key:otherKey,games:16,completed:0,remaining:16}}));
+          await settle();
+          assert(blocked(button('Start')),'stale check reply must not enable Start');
+          pending[1].resolve(planned({key:otherKey,sides:altSides,plan:{key:otherKey,games:32,completed:0,remaining:32}}));
+          await settle();
+          assert(!blocked(button('Start')));
+          assert(main.querySelector('.fp-plan').textContent.includes('32 pod games'));
         """)
 
     def test_analysis_opens_the_scoped_chooser_with_its_deck_fixed_in_seat_one(self):
@@ -117,7 +151,7 @@ class ForgePodsUiTests(unittest.TestCase):
           readAnswer=packet();main.append(deckPodLink(deck));await settle();
           for(let seat=1;seat<4;seat++)choose(seat,seat);
           const running=planned({status:'running',job:{done:3,total:16,may_stop:true}});
-          writeAnswers=[planned(),running];button('Check this pod').click();await settle();
+          writeAnswers=[planned(),running];await liveCheck();
           button('Start').click();await settle();assert.equal(writes.length,2);
           const query=new URLSearchParams(location.hash.split('?')[1]);
           assert.equal(query.get('pod'),key);assert.equal(query.get('part'),'pod');
@@ -136,7 +170,7 @@ class ForgePodsUiTests(unittest.TestCase):
           readAnswer=packet();main.append(deckPodLink(deck));await settle();
           for(let seat=1;seat<4;seat++)choose(seat,seat);
           let reply;writeAnswers=[planned(),()=>new Promise(resolve=>{reply=resolve;})];
-          button('Check this pod').click();await settle();button('Start').click();await settle();
+          await liveCheck();button('Start').click();await settle();
           deckScreen.view={tab:'cards'};location.hash=deckHref(deck.summary.id);
           const running=planned({status:'running',job:{done:3,total:16,may_stop:true}});
           reply(running);await settle();assert.equal(location.hash,deckHref(deck.summary.id));
@@ -159,17 +193,17 @@ class ForgePodsUiTests(unittest.TestCase):
           const plan=packet(preconPacket({key,lineup:lineup.id,sides:preconSides,
             plan:{games:16,completed:3,remaining:13,estimated_seconds:960}}));
           writeAnswers=[plan,{...plan,status:'queued',job:{done:3,total:16,may_stop:true}}];
-          button('Check this pod').click();await settle();
+          await liveCheck();
           assert.equal(writes.length,1);
           const body={decks:[{id:choices[0].id,version:'target'}],lineup:lineup.id,games:16};
-          same(writes[0],{path:'/api/forge/pods/plan',body});
+          same({path:writes[0].path,body:writes[0].body},{path:'/api/forge/pods/plan',body});
           const review=main.querySelector('.fp-plan');
           for(const deck of precons)assert(review.textContent.includes(deck.title));
           assert(review.textContent.includes('Forge bundled precon'));
           same(review.querySelectorAll('a').map(link=>link.getAttribute('href')),precons.slice(0,2).map(deck=>deck.source_url));
           assert(review.textContent.includes('16 min for 13 remaining games with one Forge worker'));
           assert(!blocked(button('Start')));button('Start').click();await settle();
-          same(writes[1],{path:'/api/forge/pods/run',body:{...body,expected_key:key}});
+          same({path:writes[1].path,body:writes[1].body},{path:'/api/forge/pods/run',body:{...body,expected_key:key}});
           assert.equal(writes.length,2);
         """)
 
@@ -177,11 +211,11 @@ class ForgePodsUiTests(unittest.TestCase):
         self.run_js(r"""
           await draw(preconPacket());selectLineup();choose(0,0);
           writeAnswers=[packet(preconPacket({key,lineup:lineup.id,sides:preconSides,plan:{games:16,completed:0,remaining:16}}))];
-          button('Check this pod').click();await settle();assert(!blocked(button('Start')));
+          await liveCheck();assert(!blocked(button('Start')));
           selectLineup('');assert(blocked(button('Start')));
           assert(main.querySelectorAll('.fp-deck').every(node=>!node.parentNode.hidden));
-          selectLineup();assert(blocked(button('Start')));assert.equal(writes.length,1);
           assert.equal(main.querySelector('.fp-plan').textContent,'');
+          selectLineup();assert(blocked(button('Start')));assert.equal(writes.length,1);
         """)
 
     def test_saved_precon_pod_names_lineup_and_verified_results_by_seat(self):
@@ -194,8 +228,8 @@ class ForgePodsUiTests(unittest.TestCase):
             result:saved,results:[{...saved,key:otherKey}]}));
           location.hash='#/forge-pods?key='+key;
           await showForgePods(new URLSearchParams('key='+key),routeToken);await settle();
-          assert(!main.querySelector('#fp-lineup'));assert(!main.querySelector('#fp-deck-0'));
-          assert(blocked(button('Start')));assert.equal(writes.length,0);
+          assert(!main.querySelector('.fp-chooser'));assert(!main.querySelector('#fp-lineup'));assert(!main.querySelector('#fp-deck-0'));
+          assert.equal(button('Start'),undefined);assert.equal(writes.length,0);
           const loaded=main.querySelector('.fp-results');
           for(const deck of preconSides)assert(loaded.textContent.includes(deck.title));
           assert(loaded.textContent.includes('10 counted pod games'));
@@ -207,22 +241,22 @@ class ForgePodsUiTests(unittest.TestCase):
           assert(main.querySelector('.fp-history').textContent.includes('Third Precon'));
         """)
 
-    def test_simulation_refusal_explains_start_without_any_run_write(self):
+    def test_simulation_refusal_explains_start_without_any_run_or_plan_write(self):
         self.run_js(r"""
           const simulations={may_start:false,why_not:'Simulations are paused. Ask an admin to enable them.'};
           await draw({simulations});
-          // Refusal is surfaced immediately before choosing 4 decks or clicking Check this pod.
+          // Refusal is surfaced immediately before choosing 4 decks.
           assert(main.querySelector('.fp-blocked').textContent.includes(simulations.why_not));
           assert.equal(main.querySelector('.fp-blocked').hidden,false);
-          assert(blocked(button('Check this pod')));
+          assert(blocked(button('Start')));
           chooseFour();writeAnswers=[planned({simulations})];
-          const check=button('Check this pod');if(check&&!blocked(check)){check.click();await settle();}
+          await liveCheck();
           assert(main.textContent.includes(simulations.why_not));
           const start=button('Start');assert(blocked(start));
-          if(start){assert.equal(start.getAttribute('aria-describedby'),'fp-start-reason');
-            assert(main.querySelector('#fp-start-reason').textContent.includes(simulations.why_not));start.click();}
-          await settle();
-          assert(!writes.some(({path})=>path.endsWith('/run')));
+          assert.equal(start.getAttribute('aria-describedby'),'fp-start-reason');
+          assert(main.querySelector('#fp-start-reason').textContent.includes(simulations.why_not));
+          start.click();await settle();
+          assert.equal(writes.length,0);
         """)
 
     def test_results_name_each_deck_range_draws_and_statistics_only_caveat(self):
@@ -271,7 +305,7 @@ class ForgePodsUiTests(unittest.TestCase):
           button('Stop').click();await settle();assert.equal(asked,1);assert.equal(writes.length,0);
           ask=async()=>{asked++;return 'stop';};writeAnswers=[packet({key,result,sides:result.sides,status:'done',notice:'Stopped.'})];
           button('Stop').click();await settle();assert.equal(asked,2);
-          assert.equal(writes.length,1);same(writes[0],{path:'/api/forge/pods/stop',body:{key}});
+          assert.equal(writes.length,1);same({path:writes[0].path,body:writes[0].body},{path:'/api/forge/pods/stop',body:{key}});
           assert(main.textContent.includes('Deck A'));assert(main.textContent.includes('40%'));
         """)
 
@@ -287,9 +321,9 @@ class ForgePodsUiTests(unittest.TestCase):
 
     def test_late_checked_plan_cannot_write_or_reveal_after_profile_switch(self):
         self.run_js(r"""
-          await draw();chooseFour();let release;
+          await draw();let release;
           writeAnswers=[()=>new Promise(resolve=>{release=resolve;})];
-          button('Check this pod').click();await settle();assert.equal(writes.length,1);
+          chooseFour();await liveCheck();assert.equal(writes.length,1);
           state.profile={id:'user2',name:'User2'};routeToken++;
           clear(main).append(el('p',{text:'New profile'}));
           release(planned());await settle();assert.equal(main.textContent,'New profile');
@@ -299,24 +333,24 @@ class ForgePodsUiTests(unittest.TestCase):
     def test_unknown_or_distant_brackets_and_duplicate_deck_versions_cannot_be_checked(self):
         self.run_js(r"""
           await draw({choices:choices.map((deck,index)=>({...deck,target_bracket:index===3?null:2}))});
-          chooseFour();assert(blocked(button('Check this pod')));
+          chooseFour();await liveCheck();assert(blocked(button('Start')));
           assert(main.textContent.includes('Set a target bracket'));
           await draw({choices:choices.map((deck,index)=>({...deck,target_bracket:index===3?4:2}))});
-          chooseFour();assert(blocked(button('Check this pod')));
+          chooseFour();await liveCheck();assert(blocked(button('Start')));
           assert(main.textContent.includes('at most one apart'));
           await draw({choices:[...choices,{...choices[0],version:'owned'}]});chooseFour();
           const fourth=main.querySelectorAll('.fp-deck')[3];
           fourth.value=fourth.querySelectorAll('option').find(node=>node.textContent.includes('Alternative list')).getAttribute('value');
-          fourth.fire('change');assert(blocked(button('Check this pod')));
+          fourth.fire('change');await liveCheck();assert(blocked(button('Start')));
           assert(main.textContent.includes('four different decks'));assert.equal(writes.length,0);
         """)
 
     def test_fresh_choices_invalidate_review_and_remove_a_deck_no_longer_visible(self):
         self.run_js(r"""
-          await draw();chooseFour();writeAnswers=[planned()];
-          button('Check this pod').click();await settle();assert(!blocked(button('Start')));
+          await draw();writeAnswers=[planned()];
+          chooseFour();await liveCheck();assert(!blocked(button('Start')));
           readAnswer=packet({choices:choices.filter(deck=>deck.id!=='commander/d')});await poll();
-          assert(blocked(button('Start')));assert(blocked(button('Check this pod')));
+          assert(blocked(button('Start')));
           assert.equal(main.querySelectorAll('.fp-deck')[3].value,'');
           assert(!main.querySelector('.fp-chooser').textContent.includes('Deck D'));
           assert.equal(writes.length,1);
@@ -334,19 +368,20 @@ class ForgePodsUiTests(unittest.TestCase):
 
     def test_uncertain_start_preserves_choices_and_requires_explicit_refresh_before_retry(self):
         self.run_js(r"""
-          await draw();chooseFour();writeAnswers=[planned(),new Error('The connection ended.')];
-          button('Check this pod').click();await settle();button('Start').click();await settle();
-          assert.equal(writes.length,2);assert(blocked(button('Start')));assert(blocked(button('Check this pod')));
+          await draw();writeAnswers=[planned(),new Error('The connection ended.'),planned()];
+          chooseFour();await liveCheck();button('Start').click();await settle();
+          assert.equal(writes.length,2);assert(blocked(button('Start')));
           assert(main.textContent.includes('did not confirm whether the run started'));
           const selected=main.querySelectorAll('.fp-deck').map(node=>node.value);
-          assert(selected.every(Boolean));button('Start').click();await settle();assert.equal(writes.length,2);
+          assert(selected.every(Boolean));button('Start').click();await liveCheck();assert.equal(writes.length,2);
           const readsBefore=calls.length;
           readAnswer=path=>{if(path==='/api/forge/pods?key='+key)throw new ApiError(404,'No saved pod run.');return packet();};
           button('Refresh').click();await settle();
           same(calls.slice(readsBefore).map(({path})=>path),['/api/forge/pods?key='+key,'/api/forge/pods']);
           assert.equal(JSON.stringify(main.querySelectorAll('.fp-deck').map(node=>node.value)),JSON.stringify(selected));
-          assert(!blocked(button('Check this pod')));assert(blocked(button('Start')));
-          assert.equal(writes.length,2);
+          await liveCheck();
+          assert(!blocked(button('Start')));
+          assert.equal(writes.length,3);assert.equal(writes[2].path,'/api/forge/pods/plan');
         """)
 
     def test_chooser_uses_history_for_empty_state_and_keeps_focus_on_a_saved_run(self):
@@ -371,22 +406,22 @@ class ForgePodsUiTests(unittest.TestCase):
           location.hash='#/forge-pods?key='+key;
           await showForgePods(new URLSearchParams('key='+key),routeToken);await settle();
           assert(calls[0].path.includes('key='+key));assert(main.textContent.includes('40%'));
+          assert(!main.querySelector('.fp-chooser'));
           const link=main.querySelector('.fp-history').querySelector('a');
           assert.equal(link.getAttribute('href'),'#/forge-pods?key='+otherKey);
           for(const deck of result.sides)assert(link.textContent.includes(deck.title));
           assert.equal(writes.length,0);
         """)
 
-    def test_saved_larger_sample_initializes_its_size_and_resumes_only_remaining_games(self):
+    def test_embedded_partial_sample_initializes_its_size_and_resumes_only_remaining_games(self):
         self.run_js(r"""
+          const deck={summary:{id:choices[0].id,kind:'commander'},version:'target'};
+          location.hash=fpDeckHref(deck.summary.id)+'&pod='+key;deckScreen={view:{tab:'analysis',part:'pod'}};
           readAnswer=packet({key,sides:result.sides,status:'done',
             result:{...result,games:32,planned:32,completed:9,remaining:23}});
-          location.hash='#/forge-pods?key='+key;
-          await showForgePods(new URLSearchParams('key='+key),routeToken);await settle();
-          assert(!main.querySelector('select'));assert(main.textContent.includes('32-game sample'));
           writeAnswers=[planned({plan:{key,games:32,completed:9,remaining:23}}),
             planned({status:'queued',job:{status:'queued',done:9,total:32,may_stop:true}})];
-          button('Check this pod').click();await settle();
+          main.append(deckPodLink(deck));await settle();await liveCheck();
           assert.equal(writes[0].body.games,32);
           assert(main.querySelector('.fp-plan').textContent.includes('9 of 32 planned pod games are already saved'));
           assert(main.querySelector('.fp-plan').textContent.includes('resumes the 23 remaining games'));
@@ -396,22 +431,26 @@ class ForgePodsUiTests(unittest.TestCase):
           assert(main.querySelector('.fp-live').textContent.includes('9 of 32'));
         """)
 
-    def test_saved_run_cannot_resume_a_different_set_of_lists(self):
+    def test_saved_permalink_is_read_only_for_partial_and_stopped_runs(self):
         self.run_js(r"""
-          readAnswer=packet({key,sides:result.sides,status:'done',result});
+          readAnswer=packet({key,sides:result.sides,status:'done',
+            result:{...result,games:32,planned:32,completed:9,remaining:23,state:'stopped'}});
           location.hash=fpHref(key);
-          await showForgePods(new URLSearchParams('key='+key),routeToken);await settle();
-          assert(!main.querySelector('select'));assert(main.textContent.includes('Resume this pod'));
-          writeAnswers=[planned({key:otherKey})];button('Check this pod').click();await settle();
-          assert(main.textContent.includes('saved lists or Forge engine have changed'));
+          await showForgePods(new URLSearchParams('key='+key),routeToken);await settle();await liveCheck();
+          assert(!main.querySelector('.fp-chooser'));assert(!main.querySelector('select'));
+          assert.equal(button('Start'),undefined);assert.equal(writes.length,0);
           assert(main.querySelector('.fp-results').textContent.includes('40%'));
-          assert(blocked(button('Start')));assert.equal(writes.length,1);
+          const stopped=packet({key,games:64,sides:choices.slice(0,4),status:'stopped',
+            notice:'This pod was stopped before any games finished.'});
+          await draw(stopped);await liveCheck();
+          assert(!main.querySelector('.fp-chooser'));assert(!main.textContent.includes('Pod win shares'));
+          assert(main.textContent.includes('stopped before any games finished'));assert.equal(writes.length,0);
         """)
 
     def test_complete_checked_sample_has_no_start_write(self):
         self.run_js(r"""
-          await draw();chooseFour();writeAnswers=[planned({plan:{key,games:16,completed:16,remaining:0}})];
-          button('Check this pod').click();await settle();
+          await draw();writeAnswers=[planned({plan:{key,games:16,completed:16,remaining:0}})];
+          chooseFour();await liveCheck();
           assert(main.querySelector('.fp-plan').textContent.includes('All 16 planned pod games are already saved'));
           assert(blocked(button('Start')));button('Start').click();await settle();
           assert.equal(writes.length,1);assert(!writes.some(({path})=>path.endsWith('/run')));
@@ -448,8 +487,8 @@ class ForgePodsUiTests(unittest.TestCase):
 
     def test_unconfirmed_start_refresh_finds_exact_run_without_repeating_start(self):
         self.run_js(r"""
-          await draw();chooseFour();writeAnswers=[planned(),new Error('Start response was lost.')];
-          button('Check this pod').click();await settle();button('Start').click();await settle();
+          await draw();writeAnswers=[planned(),new Error('Start response was lost.')];
+          chooseFour();await liveCheck();button('Start').click();await settle();
           const before=calls.length;readAnswer=packet({key,sides:result.sides,status:'running',
             job:{key,status:'running',done:5,total:16,may_stop:true}});
           button('Refresh').click();await settle();
@@ -466,44 +505,74 @@ class ForgePodsUiTests(unittest.TestCase):
             planned({sides:[{...choices[0],version:'owned'},...choices.slice(1,4)]}),
             planned({plan:{games:32,completed:0,remaining:32}}), planned({plan:{games:16,remaining:16}}),
             planned({plan:{games:16,completed:3,remaining:16}})]){
-            await draw();chooseFour();writeAnswers=[reply];
-            button('Check this pod').click();await settle();
+            await draw();writeAnswers=[reply];
+            chooseFour();await liveCheck();
             assert(blocked(button('Start')));assert(!main.textContent.includes('Ready to start'));
             assert(main.textContent.includes('did not return a reviewed pod'));
+            assert(button('Try again'));
           }
           assert(!writes.some(({path})=>path.endsWith('/run')));
         """)
 
     def test_unmatched_start_requires_exact_read_and_preserves_the_choices(self):
         self.run_js(r"""
-          await draw();chooseFour();
+          await draw();
           const running=planned({status:'running',job:{done:3,total:16,may_stop:true}});
           writeAnswers=[planned(),{...running,key:otherKey}];
-          button('Check this pod').click();await settle();button('Start').click();await settle();
+          chooseFour();await liveCheck();button('Start').click();await settle();
           assert.equal(location.hash,'#/forge-pods');
-          assert(!main.textContent.includes('Playing this pod'));assert(blocked(button('Check this pod')));
+          assert(!main.textContent.includes('Playing this pod'));assert(blocked(button('Start')));
           assert(main.textContent.includes('did not confirm whether the run started'));
           const selected=main.querySelectorAll('.fp-deck').map(select=>select.value);
           let release;readAnswer=()=>new Promise(resolve=>{release=resolve;});
           const before=calls.length;button('Refresh').click();button('Refresh').click();await settle();
           assert.equal(calls.length,before+1);assert.equal(calls.at(-1).path,'/api/forge/pods?key='+key);
           release({...running,key:otherKey});await settle();
-          assert.equal(location.hash,'#/forge-pods');assert(blocked(button('Check this pod')));
+          assert.equal(location.hash,'#/forge-pods');assert(blocked(button('Start')));
           assert.deepEqual(main.querySelectorAll('.fp-deck').map(select=>select.value),selected);
           readAnswer=running;button('Refresh').click();await settle();
           assert.equal(location.hash,fpHref(key));assert(main.textContent.includes('Playing this pod'));
           assert.equal(writes.filter(({path})=>path.endsWith('/run')).length,1);
         """)
 
-    def test_keyboard_focus_enters_the_review_without_moving_from_another_control(self):
+    def test_live_check_keeps_keyboard_focus_on_the_active_control(self):
         self.run_js(r"""
-          await draw();chooseFour();let release;
+          await draw();let release;
           writeAnswers=[()=>new Promise(resolve=>{release=resolve;})];
-          const check=button('Check this pod');check.focus();check.click();await settle();
-          release(planned());await settle();assert.equal(document.activeElement.textContent,'Ready to start');
-          check.focus();check.click();await settle();
-          const other=el('button',{text:'Something else'});main.append(other);other.focus();
-          release(planned());await settle();assert.equal(document.activeElement,other);
+          const fourth=main.querySelector('#fp-deck-3');fourth.focus();
+          chooseFour();await liveCheck();
+          release(planned());await settle();
+          assert.equal(document.activeElement,fourth);
+          assert(!blocked(button('Start')));
+        """)
+
+    def test_embedded_stop_rechecks_for_resume_and_completed_run_stays_clear(self):
+        self.run_js(r"""
+          const deck={summary:{id:choices[0].id,kind:'commander'},version:'target'};
+          location.hash=fpDeckHref(deck.summary.id);deckScreen={view:{tab:'analysis',part:'pod'}};
+          readAnswer=packet();main.append(deckPodLink(deck));await settle();
+          for(let seat=1;seat<4;seat++)choose(seat,seat);
+          const running=planned({status:'running',job:{done:8,total:16,may_stop:true,stop_handle:'stop:'+'9'.repeat(32)}});
+          const stopped=packet({key,sides:choices.slice(0,4),status:'done',notice:'Stopped.',
+            result:{...result,games:16,planned:16,completed:8,remaining:8,state:'stopped'}});
+          const resumePlan=planned({key,sides:choices.slice(0,4),result:stopped.result,notice:'Stopped.',
+            plan:{key,games:16,completed:8,remaining:8}});
+          writeAnswers=[planned(),running,stopped,resumePlan];
+          await liveCheck();button('Start').click();await settle();
+          ask=async()=> 'stop';button('Stop').click();await settle();await liveCheck();
+          assert.equal(writes.map(({path})=>path).join(','),
+            '/api/forge/pods/plan,/api/forge/pods/run,/api/forge/pods/stop,/api/forge/pods/plan');
+          assert(!blocked(button('Start')));
+          assert(main.querySelector('.fp-plan').textContent.includes('8 of 16 planned pod games are already saved'));
+          // A finished embedded pod reports completion clearly instead of a failed check.
+          const finished=packet({key,sides:choices.slice(0,4),status:'done',
+            result:{...result,games:16,planned:16,completed:16,remaining:0,state:'done'}});
+          stopMatchupRefresh();clear(main);writes.length=0;
+          location.hash=fpDeckHref(deck.summary.id)+'&pod='+key;readAnswer=finished;
+          main.append(deckPodLink(deck));await settle();await liveCheck();
+          assert.equal(writes.length,0);assert(blocked(button('Start')));
+          assert(main.querySelector('#fp-start-reason').textContent.includes('all its planned games'));
+          assert(!main.querySelector('#fp-start-reason').textContent.includes('did not complete'));
         """)
 
     def test_stop_confirmation_cannot_stop_a_replacement_of_the_same_pod(self):
@@ -515,18 +584,6 @@ class ForgePodsUiTests(unittest.TestCase):
           answer('stop');await settle();assert.equal(writes.length,0);
           ask=async()=> 'stop';writeAnswers=[packet({key,result,sides:result.sides,status:'done',notice:'Stopped.'})];
           button('Stop').click();await settle();
-          same(writes,[{path:'/api/forge/pods/stop',body:{key,stop_handle:currentHandle}}]);
+          same(writes.map(({path,body})=>({path,body})),[{path:'/api/forge/pods/stop',body:{key,stop_handle:currentHandle}}]);
           assert(main.textContent.includes('Stopped.'));
-        """)
-
-    def test_stopping_a_queued_pod_without_a_checkpoint_keeps_its_original_budget(self):
-        self.run_js(r"""
-          const games=64,sides=choices.slice(0,4);
-          const stopped=packet({key,games,sides,status:'stopped',notice:'This pod was stopped before any games finished.'});
-          await draw(stopped);
-          assert(main.textContent.includes('64-game sample'));assert(!main.querySelector('.fp-chooser').hidden);
-          assert(!main.textContent.includes('Pod win shares'));
-          writeAnswers=[planned({games,plan:{key,games,completed:0,remaining:games}})];
-          button('Check this pod').click();await settle();
-          assert.equal(writes[0].body.games,games);assert(!blocked(button('Start')));
         """)

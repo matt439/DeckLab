@@ -1,8 +1,6 @@
 """Web matchups tests; shared fixtures remain in test_web."""
 import unittest
 import json
-import random
-import re
 from decklab.tests.test_web import (
     MATCHUP_SCRIPTS, NODE, _function, _run_page, _scripts,
     _text,
@@ -149,18 +147,16 @@ class ReviewFixTests(unittest.TestCase):
     def test_the_deck_page_says_once_what_an_earlier_engine_played(self):
         ai = {"cannot_play": [], "commander_unplayable": False, "team_pump": None, "pilot": None, "unknown": [],
               "problem": None, "games": 0, "other_engine_games": 34800, "other_engine_commander_unplayable": True}
-        m = {"ai": ai, "cards": {"games": 0, "of": 0, "old": 0, "bad": 0, "other_engine_games": 34800}, "results": []}
-        line, parts, stats = _run_page([
+        m = {"ai": ai, "results": []}
+        line, parts = _run_page([
             f"earlierEngineLine({json.dumps(m)})",
             f"aiLimitsParts({json.dumps(ai)}, 'Gisa', {{ deckPage: true, otherSaid: true, "
-            f"earlier: earlierFlags({json.dumps(m)}) }}).map((n) => n.textContent).join('|')",
-            f"String(deckCardStats({json.dumps(m)}, 'list', {{ otherSaid: true }}))"])
+            f"earlier: earlierFlags({json.dumps(m)}) }}).map((n) => n.textContent).join('|')"])
         self.assertEqual(line, "This list's 34,800 games were all played with an earlier version of Forge's engine, "
                                "so the checks below wait for games with today's.")
         self.assertIn("Earlier games: commander never cast", parts)
         self.assertNotIn("Nothing held back", parts)                         # never an all-clear under that
         self.assertNotIn("34,800", parts)                                    # said once, in the line above
-        self.assertEqual(stats, "null")
 
 
 @unittest.skipUnless(NODE, "Node.js isn't installed")
@@ -235,164 +231,6 @@ class RunsPillTests(unittest.TestCase):
         self.assertEqual([runLeft for runLeft in _run_page(
             ["runLeftWords(20)", "runLeftWords(370)", "runLeftWords(4800)", "runLeftWords(7200)"], self.NAMES)],
             ["under a minute", "6 min", "1 h 20 min", "2 h"])
-
-
-@unittest.skipUnless(NODE, "Node.js isn't installed")
-class PageScriptTests(unittest.TestCase):
-    """The page's per-card words, run (_run_page): what a reader sees, not only what the source says."""
-
-    SENTENCE = re.compile(r"Won (\d+\.\d)% when drawn, (\d+\.\d)% when not: ([+−]?)(\d+\.\d) points "
-                          r"\((.+) to (.+)\)\. (Won more when drawn|Won less when drawn|No clear difference)\.")
-
-    @staticmethod
-    def split_call(yes, no, diff, verdict="unclear", land=False, judged=True, games=400, drawn=200):
-        """winSplitWords for a card drawn in drawn of games, with these win rates, difference and range."""
-        row = {"land": land, "judged": judged, "verdict": verdict, "diff": diff}
-        stats = {"games": games, "min_split": 30}
-        yes_rate = None if yes is None else {"value": yes, "games": drawn}
-        no_rate = None if no is None else {"value": no, "games": games - drawn}
-        return f"winSplitWords({json.dumps(row)}, {json.dumps(stats)}, 'drawn', {json.dumps(yes_rate)}, " \
-               f"{json.dumps(no_rate)}, {drawn})"
-
-    def test_the_difference_is_the_difference_of_the_rates_shown(self):
-        # Rates shown to whole percents beside an unrounded difference contradicted each other ("Won 44%
-        # when drawn, 44% when not: −1 point"). Both rates now have one decimal and the difference is theirs;
-        # the range is still the server's.
-        diff = {"value": -0.0063, "low": -0.08, "high": 0.06}
-        self.assertEqual(_run_page([self.split_call(0.4449, 0.4512, diff)]),
-                         ["Won 44.5% when drawn, 45.1% when not: −0.6 points (−8 to +6). No clear difference."])
-        rng = random.Random(8)
-        cases = [(0.4449, 0.4512), (0.5444, 0.5716), (0.4445, 0.4515), (0.45, 0.45), (1.0, 0.0), (0.0, 0.9996)]
-        cases += [(round(rng.random(), 4), round(rng.random(), 4)) for _ in range(300)]
-        calls = [self.split_call(yes, no, {"value": round(yes - no, 4), "low": -0.2, "high": 0.2})
-                 for yes, no in cases]
-        for (yes, no), words in zip(cases, _run_page(calls), strict=True):
-            with self.subTest(yes=yes, no=no):
-                found = self.SENTENCE.fullmatch(words)
-                self.assertIsNotNone(found, words)
-                shown_yes, shown_no, sign, size = found.group(1), found.group(2), found.group(3), found.group(4)
-                tenths = round(float(shown_yes) * 10) - round(float(shown_no) * 10)
-                self.assertEqual((-1 if sign == "−" else 1) * round(float(size) * 10), tenths, words)
-                self.assertEqual(sign, "+" if tenths > 0 else "−" if tenths < 0 else "", words)
-                # Each rate is the server's to within half a tenth of a point.
-                self.assertLessEqual(abs(float(shown_yes) - 100 * yes), 0.05 + 1e-9, words)
-                self.assertLessEqual(abs(float(shown_no) - 100 * no), 0.05 + 1e-9, words)
-                self.assertEqual(found.group(5, 6), ("−20", "+20"))
-        # A verdict still comes in words, from the server's verdict.
-        more = self.split_call(0.6109, 0.1778, {"value": 0.4331, "low": 0.3, "high": 0.52}, verdict="more")
-        self.assertTrue(_run_page([more])[0].endswith("+43.3 points (+30 to +52). Won more when drawn."))
-
-    def test_a_land_gets_its_win_rates_and_no_verdict(self):
-        # Games without a copy of a land were mostly short of lands, or of its colour: a land's row gives its
-        # two win rates and says it gets no verdict, not "Not enough games to tell" or a difference in points
-        # (even from a server that judged it).
-        diff = {"value": 0.4331, "low": 0.3, "high": 0.52}
-        plains = self.split_call(0.6109, 0.1778, diff, verdict=None, land=True, judged=False, games=1600, drawn=1555)
-        judged = self.split_call(0.6109, 0.1778, diff, verdict="more", land=True, games=1600, drawn=1555)
-        every = self.split_call(0.6, None, None, verdict=None, land=True, judged=False, games=100, drawn=100)
-        few = self.split_call(0.6, 0.5, diff, verdict=None, land=True, judged=False, games=40, drawn=30)
-        one = self.split_call(0.6, 0.0, diff, verdict=None, land=True, judged=False, games=101, drawn=100)
-        self.assertEqual(_run_page([plains, judged, every, few, one]), [
-            "Won 61.1% of the 1,555 games it was drawn in, 17.8% of the 45 games without a copy. No verdict for "
-            "a land.",
-            "Won 61.1% of the 1,555 games it was drawn in, 17.8% of the 45 games without a copy. No verdict for "
-            "a land.",
-            "Drawn in every one of the 100 games, which the deck won 60.0% of. No verdict for a land.",
-            "Won 60.0% of the 30 games it was drawn in, 50.0% of the 10 games without a copy. No verdict for a land.",
-            "Won 60.0% of the 100 games it was drawn in, 0.0% of the 1 game without a copy. No verdict for a land."])
-        # The key says once why, folded inside a collapsed disclosure; a spell's row is as before.
-        key, tag, summary = _run_page([
-            "cardStatsKey(false)",
-            "cardStatsKey(false).tag",
-            "cardStatsKey(false).children[0].textContent",
-        ])
-        self.assertEqual(tag, "details")
-        self.assertEqual(summary, "What these columns mean")
-        self.assertEqual(key.count("No win-rate verdict"), 1)
-        self.assertIn("games short of lands, or of its colour", key)
-        spell = self.split_call(0.6, 0.5, None, verdict=None, judged=False, games=40, drawn=30)
-        self.assertTrue(_run_page([spell])[0].startswith("Not enough games to tell a win-rate difference yet"))
-
-    def test_games_an_earlier_card_log_kept_are_said_to_be_so(self):
-        # Batches whose card record is an earlier version's (cardstats' "old": version 1 counted a cast Forge's
-        # AI couldn't finish as a cast) were played with the card log (their runs say "Card log on."), so the
-        # page never says they were played without it: it says an earlier card log kept them, apart from the
-        # games really played without one.
-        def stats(games=0, bad=0, old=0, of=0, matchups=0, **more):
-            return json.dumps(dict({"games": games, "bad": bad, "old": old, "of": of, "matchups": matchups,
-                                    "enough": games >= 100, "min_games": 100, "min_split": 30, "rows": [],
-                                    "commander": []}, **more))
-
-        earlier = "logged by an earlier version of the card log, which counted casts differently"
-        only, deck, one, also_bad, mixed, single, before = _run_page([
-            f"cardStatsCoverage({stats(old=400, of=400)})",
-            f"cardStatsCoverage({stats(old=400, of=400)}, true)",
-            f"cardStatsCoverage({stats(old=1, of=1)})",
-            f"cardStatsCoverage({stats(bad=2, old=400, of=502)})",
-            f"cardStatsCoverage({stats(games=200, bad=2, old=400, of=802, matchups=2)}, true)",
-            f"cardStatsCoverage({stats(games=200, old=1, of=201)})",
-            # An older server's stats have no "old": as before.
-            "cardStatsCoverage({games: 100, bad: 0, of: 300, enough: true})",
-        ])
-        self.assertEqual(only, f"No per-card numbers yet.The 400 games were {earlier}.")
-        self.assertEqual(deck, f"No per-card numbers yet.This list's 400 games were {earlier}.")
-        self.assertEqual(one, f"No per-card numbers yet.The 1 game was {earlier}.")
-        self.assertEqual(also_bad, f"No per-card numbers yet.400 of the 502 games were {earlier}, and the card log was "
-                                   "kept for 2 more games, but each game's log failed its checks (which make sure "
-                                   "every card move adds up).")
-        self.assertEqual(mixed, "From 200 of this list's 802 games, across 2 matchups: 200 were played without "
-                                f"the card log (before Deck Lab kept one, or while it was off); 400 were {earlier}, "
-                                "so they're left out; 2 games' card logs failed their checks (which make sure "
-                                "every card move adds up), so they're left out.")
-        self.assertEqual(single, f"From 200 of the 201 games: 1 was {earlier}, so it's left out.")
-        self.assertEqual(before, "From 100 of the 300 games: 200 were played without the card log (before Deck Lab "
-                                 "kept one, or while it was off).")
-        for words in (only, deck, one, also_bad, single):
-            self.assertNotIn("without the card log", words)
-        # The deck page: stats with only older games explain them (not "None of this list's saved games was
-        # played with the card log", which is for no card record at all); the matchup page's casts table does
-        # too. A matchup with no casts shows the per-card part with the same line.
-        result = {"games": 400, "cards": [json.loads(stats(old=400, of=400))] * 2,
-                  "casts": [[{"name": "Shock", "qty": 4, "casts": 300, "games": 250}], []]}
-        sides = [{"title": "Red"}, {"title": "Green"}]
-        no_casts = dict(result, casts=[[], []])
-        current = {"results": [{"sides": [{"current": True}]}]}
-        # deck.js's cardLink (the card names open the viewer), which these Node runs don't load.
-        stub = "globalThis.cardLink = (entry) => el('span', {}, entry.name); "
-        page, none, casts, alone = _run_page([
-            f"deckCardStats({json.dumps(dict(current, cards=json.loads(stats(old=400, of=400))))}, 'list')",
-            f"deckCardStats({json.dumps(dict(current, cards=None))}, 'list')",
-            f"{stub}castsPart({json.dumps(result)}, {json.dumps(sides)})",
-            f"castsPart({json.dumps(no_casts)}, {json.dumps(sides)})",
-        ])
-        self.assertEqual(page, f"How its cards playedNo per-card numbers yet.This list's 400 games were {earlier}.")
-        self.assertIn("None of this list's saved games was played with the card log", none)
-        self.assertIn("What each deck cast", casts)
-        self.assertIn(f"The 400 games were {earlier}", casts)
-        self.assertIn("Shock", casts)
-        self.assertEqual(alone, f"How each deck's cards playedNo per-card numbers yet.The 400 games were {earlier}.")
-
-    def test_the_deck_pages_lead_never_lists_a_land(self):
-        # "Clear win-rate differences" lists judged rows, and a land never is: Plains "+43 points" read as
-        # "add more Plains". Even a land a server judged is left out.
-        def row(name, land, verdict, value):
-            return {"name": name, "qty": 4, "land": land, "drawn_games": 300, "copies_drawn": 400, "cast": 300,
-                    "other_casts": 0, "stuck": 10, "stuck_share": 0.025, "judged": verdict is not None,
-                    "verdict": verdict, "wr_drawn": {"value": 0.5 + value / 2}, "wr_not": {"value": 0.5 - value / 2},
-                    "diff": {"value": value, "low": value - 0.1, "high": value + 0.1}}
-        both = {"games": 400, "min_split": 30, "commander": [],
-                "rows": [row("Shock", False, "more", 0.15), row("Plains", True, "more", 0.43),
-                         row("Forest", True, None, 0.26)]}
-        lands_only = dict(both, rows=both["rows"][1:])
-        stub = "globalThis.cardLink = (entry) => el('span', {}, entry.name); "
-        lead, alone = _run_page([f"{stub}standOutParts({json.dumps(both)})",
-                                 f"standOutParts({json.dumps(lands_only)})"])
-        self.assertIn("Clear win-rate differences", lead)
-        self.assertIn("Shock+15.0 points (+5 to +25)", lead)       # as its row in the table says it
-        self.assertNotIn("Plains+", lead)
-        self.assertNotIn("Forest+", lead)
-        self.assertNotIn("Clear win-rate differences", alone)
-        self.assertIn("Win-rate differences: too few games to tell yet", alone)
 
 
 if __name__ == "__main__":

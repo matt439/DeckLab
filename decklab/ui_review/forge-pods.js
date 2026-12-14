@@ -131,9 +131,10 @@ run('forge-pods', async review => {
         const selections=(precon?SIDES.slice(0,1):SIDES).map(side => ({id:side.id,version:'target'}));
         const requestChoices={profile:'matt',decks:selections,games:16,...(precon?{lineup:LINEUP.id}:{})};
         if(url.pathname==='/api/forge/pods/plan') {
-          checks++;assert.equal(starts,0);assert.deepEqual(body,requestChoices);
-          const plan=answer(spec.mode,'none',precon);plan.key=KEY;plan.sides=sides;
-          plan.plan=precon?{games:16,remaining:12,completed:4,estimated_seconds:864}:{games:16,remaining:16,completed:0};
+          checks++;if(!stops) assert.equal(starts,0);assert.deepEqual(body,requestChoices);
+          const plan=answer(stops?'partial':spec.mode,stops?'done':'none',precon);plan.key=KEY;plan.sides=sides;
+          plan.plan=stops?{games:16,remaining:8,completed:8,estimated_seconds:576}
+            :precon?{games:16,remaining:12,completed:4,estimated_seconds:864}:{games:16,remaining:16,completed:0};
           return route.fulfill({status:200,json:plan});
         }
         if(url.pathname==='/api/forge/pods/stop') {
@@ -167,15 +168,17 @@ run('forge-pods', async review => {
         await tests.getByRole('heading',{name:'Forge gauntlet',exact:true}).waitFor();
         assert.equal(await tests.getByRole('button',{name:'Choose a pod',exact:true}).count(), 0);
         if (spec.textScale) result.advancedDisclosure = await checkAdvancedDisclosure(page, tests.locator('#sec-advanced'));
-        else await tests.getByText('Four-player and XMage tests',{exact:true}).click();
-        await tests.getByRole('heading',{name:'XMage cross-check (1v1)',exact:true}).waitFor();
+        else await tests.getByText('Four-player pod tests',{exact:true}).click();
+        await tests.getByRole('heading',{name:'Four-player Commander pod',exact:true}).waitFor();
+        assert.equal(await tests.locator('#sec-crosscheck').count(), 0);
         assert.equal(reads,0);
         await tests.getByRole('button',{name:'Choose a pod',exact:true}).click();
       } else {
         await page.goto(review.pageUrl('/#/forge-pods'+(spec.mode==='partial'?'?key='+KEY:''),spec.theme),
           {waitUntil:'domcontentloaded'});
       }
-      await page.getByRole('heading',{name:fromDeck?'Choose the pod':'Resume this pod',exact:true}).waitFor();
+      await page.getByRole('heading',{name:fromDeck?'Choose the pod':'Pod win shares',exact:true}).waitFor();
+      if (!fromDeck) assert.equal(await page.locator('.fp-chooser').count(), 0);
       if (fromDeck) {
         assert.equal(await page.locator('#fp-deck-0').inputValue(), SIDES[0].id+'|target');
         assert(await page.locator('#fp-deck-0').isDisabled());
@@ -229,16 +232,17 @@ run('forge-pods', async review => {
           for(let index=1;index<4;index++) await page.locator('#fp-deck-'+index).selectOption(SIDES[index].id+'|target');
         }
         const start=page.getByRole('button',{name:'Start',exact:true});
-        const checkBtn=page.getByRole('button',{name:'Check this pod',exact:true});
-        assert.equal(await start.count(),0);assert.equal(starts,0);
+        assert.equal(await page.getByRole('button',{name:'Check this pod',exact:true}).count(),0);
+        assert.equal(await start.count(),1);assert.equal(starts,0);
         if(spec.mode==='blocked') {
-          assert(await checkBtn.isDisabled());
+          assert(await start.isDisabled());
+          assert(await page.locator('.fp-blocked').isVisible());
           assert((await page.locator('#fp-start-reason').innerText()).includes('Only an admin'));
+          await page.waitForTimeout(250);
           assert.equal(checks,0);assert.equal(starts,0,'Blocked start should not plan or launch a run');
         } else {
-          await checkBtn.click();
           await page.getByRole('heading',{name:'Ready to start',exact:true}).waitFor();
-          assert.equal(checks,1);assert.equal(starts,0,'A plan never launches a run');
+          assert.equal(checks,1);assert.equal(starts,0,'Live plan check never launches a run');
           assert(await start.isEnabled());
           if(precon) {
             const plan=page.locator('.fp-plan');

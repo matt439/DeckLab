@@ -41,7 +41,11 @@ SETUP = PAGE + """
   };
   const settle = async () => { for (let i = 0; i < 8; i += 1) await Promise.resolve(); };
   const asked = () => calls.filter((p) => p.startsWith('/api/deck/replacements'));
-  const draw = (page = makePage()) => { clear(main); main.append(el('div', {}, deckCardStats(matchups, 'list', {data: page}))); };
+  const draw = (page = makePage(), cardRow = statRow('Bolt')) => {
+    clear(main);
+    const box = neverCastReplacements(page, cardRow);
+    if (box) main.append(box);
+  };
   const boxes = () => main.querySelectorAll('.mu-replace');
   const draftKeyOf = 'draft.matt.casual/test.target';
 """
@@ -88,8 +92,9 @@ class DeckReplacementsUiTests(unittest.TestCase):
           draw(makePage()); await settle();
           same(boxes()[0].textContent, 'No free card in the pool fits its slot (Instant, red, mana value 0–2).');
           assert.equal(boxes()[0].querySelectorAll('button').length, 0);
-          // Without the deck page's answer (the matchup screens), nothing is asked.
-          calls.length = 0; clear(main); main.append(el('div', {}, deckCardStats(matchups, 'list')));
+          // Lands and missing data get no replacement lookup.
+          assert.equal(neverCastReplacements(page, statRow('Wastes', {land: true})), null);
+          calls.length = 0; clear(main); assert.equal(neverCastReplacements(null, statRow('Bolt')), null);
           await settle(); same(calls, []); same(boxes().length, 0);
         """)
 
@@ -99,7 +104,6 @@ class DeckReplacementsUiTests(unittest.TestCase):
           state.may = {see_inventory: ['user2'], deck_spaces: ['user2']};
           draw(); await settle();
           same(asked(), []); same(boxes().length, 0);
-          assert(main.textContent.includes('Drawn, never cast'));
           state.may = null;
           const hidden = makePage(); delete hidden.owned;
           draw(hidden); await settle();

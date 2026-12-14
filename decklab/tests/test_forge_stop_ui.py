@@ -237,26 +237,6 @@ class ForgeStopUiTests(unittest.TestCase):
           });
         """)
 
-    def test_crosscheck_uses_its_own_stop_endpoint_and_never_names_a_hidden_deck(self):
-        self.run_js("""
-          state.profile=admin;
-          const key='stop:'+'a'.repeat(32), run={...hiddenRun(key),kind:'crosscheck'};
-          let writes=[]; ask=async()=> 'stop';syncRunsPill=()=>{};
-          apiWrite=async(path,body)=>{writes.push([path,body]);return {stopped:true};};
-          noteRuns([run]);const icon=host.querySelector('.run-activity');
-          assert.equal(icon.getAttribute('aria-label'),'Simulations are running: show progress');icon.click();
-          const details=document.querySelector('#run-details'),stop=button(details);
-          assert.equal(details.querySelectorAll('a').length,0);
-          assert.equal(stop.getAttribute('aria-label'),'Stop the simulator check');stop.click();await flush();
-          same(writes,[['/api/matchup/stop',{key}]]);
-          const test='b'.repeat(64);
-          const handle='stop:'+'c'.repeat(32);
-          noteRuns([{...run,hidden:false,key:'crosscheck:'+test,link:'#/deck?id=fixture&tab=analysis&part=crosscheck',
-            stop_handle:handle}]);
-          button(details).click();await flush();
-          same(writes[1],['/api/crosscheck/stop',{test,stop_handle:handle}]);
-        """)
-
     def test_stop_rechecks_rights_person_and_route_after_confirmation(self):
         self.run_js("""
           const calls = []; apiWrite = async (...args) => { calls.push(args); return {}; };
