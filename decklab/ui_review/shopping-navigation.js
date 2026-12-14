@@ -4,9 +4,6 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const {run} = require('./common.js');
 
-const PRIMARY = ['shop-to-buy', 'shop-waiting'];
-const SECONDARY = ['shop-by-shop'];
-
 function payload() {
   const decks = Array.from({length: 7}, (_, i) => ({id: `casual/synthetic-${i + 1}`,
     title: `Synthetic deck ${i + 1}`, kind: 'casual', status: 'idea', player: 'matt', missing: i + 1, on_the_way: 0}));
@@ -30,42 +27,14 @@ async function measure(page) {
       const b = node.getBoundingClientRect();
       return {x: b.x, y: b.y, width: b.width, height: b.height, right: b.right, bottom: b.bottom};
     };
-    const links = [...document.querySelectorAll('.shop-jumps a')].filter(node => node.checkVisibility());
     return {width: document.documentElement.clientWidth, innerWidth, clientWidth: document.documentElement.clientWidth,
       scrollWidth: document.documentElement.scrollWidth, rootFont: getComputedStyle(document.documentElement).fontSize,
-      nav: box(document.querySelector('.shop-jumps')),
-      primaryColumns: document.querySelector('.shop-jumps').checkVisibility()
-        ? getComputedStyle(document.querySelector('.shop-jump-primary')).gridTemplateColumns.split(/\s+/).length : null,
+      jumps: document.querySelectorAll('.shop-jumps').length,
       overflow: [...document.querySelectorAll('body *')].filter(node => {
         const b = node.getBoundingClientRect(); return node.checkVisibility() && b.height > 0
           && (b.x < -1 || b.right > document.documentElement.clientWidth + 1);
-      }).slice(0, 12).map(node => ({tag: node.tagName, class: node.className, text: node.textContent.slice(0, 90), ...box(node)})),
-      links: links.map(node => {
-        const count = node.querySelector('.shop-jump-count');
-        const label = [...node.children].find(child => child !== count);
-        return {href: node.getAttribute('href'), text: node.textContent, ...box(node),
-          decoration: getComputedStyle(node).textDecorationLine,
-          count: count ? {text: count.textContent, insideLink: count.closest('a') === node, ...box(count)} : null,
-          label: label ? {decoration: getComputedStyle(label).textDecorationLine, ...box(label)} : null};
-      })};
+      }).slice(0, 12).map(node => ({tag: node.tagName, class: node.className, text: node.textContent.slice(0, 90), ...box(node)}))};
   });
-}
-
-function checkGeometry(metrics) {
-  assert(metrics.nav.x >= -1 && metrics.nav.right <= metrics.clientWidth + 1, 'Section navigation left the viewport');
-  assert(metrics.primaryColumns <= 2, 'Primary shortcuts must stay at most two across');
-  for (const link of metrics.links) {
-    assert(link.height >= 44, 'Section link lost its touch target');
-    assert(link.x >= -1 && link.right <= metrics.width + 1, 'Section link left the viewport');
-    assert.equal(link.label?.decoration, 'underline', 'Section destination needs an underlined label before hover');
-    assert.equal(link.decoration, 'none', 'The underline should be confined to the destination name');
-    if (!link.count) continue;
-    assert.equal(link.count.insideLink, true, 'Count is outside its section control');
-    assert(link.count.x >= link.x - 1 && link.count.right <= link.right + 1, 'Count left the control');
-    assert(link.count.y >= link.y - 1 && link.count.bottom <= link.bottom + 1, 'Count left the control');
-    assert(link.label, 'Count needs a visible label');
-    assert(link.count.x - link.label.right <= 13, 'Count is visually detached from its label');
-  }
 }
 
 async function checkSelectedList(page, review, spec) {
@@ -174,8 +143,9 @@ run('shopping-navigation', async review => {
       await page.route('**/api/shopping', route => route.fulfill({status: 200, contentType: 'application/json',
         body: JSON.stringify(payload())}));
       await page.goto(review.pageUrl('/#/shopping', spec.theme), {waitUntil: 'domcontentloaded'});
-      const nav = page.locator('.shop-jumps'); await nav.waitFor({state: 'attached'});
       const tasks = page.getByRole('navigation', {name: 'Shopping tasks'});
+      await tasks.waitFor();
+      assert.equal(await page.locator('.shop-jumps').count(), 0, 'Removed .shop-jumps box should stay absent');
       const buy = tasks.getByRole('link', {name: 'What to buy'});
       const orders = tasks.getByRole('link', {name: /^Orders & deliveries/});
       assert.equal(await buy.getAttribute('aria-current'), 'page');
@@ -184,7 +154,6 @@ run('shopping-navigation', async review => {
       if (spec.root200) await page.evaluate(() => {document.documentElement.style.fontSize = '200%';});
       const panel = page.locator('.shop-queue-panel'), queueSummary = panel.locator(':scope > summary');
       assert.equal(await panel.evaluate(node => node.open), false, 'Queue starts folded on the buying page');
-      assert.equal(await nav.isVisible(), false);
       assert.equal(await page.getByRole('button', {name: 'Add card to the purchase queue'}).isVisible(), false);
       await page.getByRole('button', {name: 'Choose decks…'}).click();
       const picker = page.getByRole('dialog', {name: 'Choose decks'});
@@ -206,57 +175,16 @@ run('shopping-navigation', async review => {
       assert(await queueSummary.evaluate(node => node === document.activeElement));
       await page.waitForTimeout(100);
       result.initial = await measure(page);
+      assert.equal(result.initial.jumps, 0);
       result.document_overflow = result.initial.scrollWidth > result.initial.clientWidth;
       assert.equal(result.document_overflow, false, 'Shopping caused document overflow');
-      if (spec.width >= 1281) {
-        assert.equal(await nav.isVisible(), false, 'Wide Shopping hides section shortcuts');
-      } else {
-        assert.equal(await nav.isVisible(), true);
-        assert.deepEqual(await nav.locator('.shop-jump-primary a').evaluateAll(nodes => nodes.map(node => node.hash.slice(1))), PRIMARY);
-        assert.deepEqual(await nav.locator('.shop-jump-secondary a').evaluateAll(nodes => nodes.map(node => node.hash.slice(1))), SECONDARY);
-        const more = nav.locator('.shop-jump-more'), summary = more.locator('summary');
-        assert.equal(await more.evaluate(node => node.open), false, 'Secondary destinations should start folded');
-        assert.equal(await summary.innerText(), 'More sections');
-        assert((await summary.boundingBox()).height >= 44, 'More sections lost its touch target');
-        assert.equal(await nav.locator('.shop-jump-secondary a').first().isVisible(), false);
-        checkGeometry(result.initial);
-        if (spec.width === 393 && !spec.root200) {
-          result.top_png = `shopping-${spec.width}-${spec.theme}-top.png`;
-          await page.screenshot({path: path.join(review.out, result.top_png), animations: 'disabled'});
-        }
-        if (spec.root200) {
-          result.stress_png = `shopping-${spec.width}-${spec.theme}-root200.png`;
-          await page.screenshot({path: path.join(review.out, result.stress_png), animations: 'disabled'});
-        }
-        await summary.focus(); await page.keyboard.press('Enter');
-        assert.equal(await more.evaluate(node => node.open), true, 'Native Enter did not open More sections');
-        result.expanded = await measure(page); checkGeometry(result.expanded);
-        result.nav_snapshot = await nav.ariaSnapshot();
-        if (spec.width === 393 && !spec.root200) {
-          result.expanded_png = `shopping-${spec.width}-${spec.theme}-expanded.png`;
-          await page.screenshot({path: path.join(review.out, result.expanded_png), animations: 'disabled'});
-        }
-        result.pointer_jumps = [];
-        if (!spec.root200) for (const id of [PRIMARY[0], SECONDARY[0]]) {
-          await nav.locator(`a[href="#${id}"]`).click();
-          const focus = await page.evaluate(() => ({id: document.activeElement?.id, hash: location.hash,
-            tabindex: document.activeElement?.getAttribute('tabindex')}));
-          assert.deepEqual(focus, {id, hash: '#/shopping', tabindex: '-1'}, 'Pointer section jump lost heading focus or changed route');
-          assert.equal(await more.evaluate(node => node.open), true, 'Pointer jump closed More sections');
-          result.pointer_jumps.push(focus);
-        }
-        result.jumps = [];
-        for (const id of [...PRIMARY, ...SECONDARY]) {
-          const link = nav.locator(`a[href="#${id}"]`);
-          await link.focus(); await page.keyboard.press('Enter');
-          const focus = await page.evaluate(() => ({id: document.activeElement?.id, hash: location.hash,
-            tabindex: document.activeElement?.getAttribute('tabindex')}));
-          assert.deepEqual(focus, {id, hash: '#/shopping', tabindex: '-1'}, 'Section jump changed its route or lost heading focus');
-          assert.equal(await more.evaluate(node => node.open), true, 'A section jump closed More sections');
-          result.jumps.push(focus);
-        }
-        await summary.focus(); await page.keyboard.press('Space');
-        assert.equal(await more.evaluate(node => node.open), false, 'Native Space did not close More sections');
+      if (spec.width === 393 && !spec.root200) {
+        result.top_png = `shopping-${spec.width}-${spec.theme}-top.png`;
+        await page.screenshot({path: path.join(review.out, result.top_png), animations: 'disabled'});
+      }
+      if (spec.root200) {
+        result.stress_png = `shopping-${spec.width}-${spec.theme}-root200.png`;
+        await page.screenshot({path: path.join(review.out, result.stress_png), animations: 'disabled'});
       }
       await orders.click();
       await page.getByRole('heading', {name: 'On the way', exact: true}).waitFor();

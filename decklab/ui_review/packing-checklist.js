@@ -308,8 +308,9 @@ async function reviewBuiltBox(review, result, deckId, packingSelections) {
     await box.getByRole('button', {name: 'Done', exact: true}).click();
     await entry.waitFor();
 
-    await page.getByRole('link', {name: 'Scan for differences', exact: true}).click();
-    await page.waitForURL(url => url.hash === '#/box-review?id=' + encodeURIComponent(deckId) + '&scan=1');
+    await openBox();
+    await box.locator('summary', {hasText: 'Scan box by section'}).click();
+    await box.getByRole('button', {name: 'Scan Main deck', exact: true}).click();
     const scan = page.locator('dialog[open]');
     await scan.getByRole('heading', {name:/Main deck/i}).waitFor();
     await scan.getByRole('button', {name: 'Finish audit', exact: true}).click();

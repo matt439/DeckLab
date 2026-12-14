@@ -58,7 +58,7 @@ async function metrics(page) {
         research: row.querySelector('.shop-queue-research') ? box(row.querySelector('.shop-queue-research')) : null,
         checks: [...row.querySelectorAll('[data-shop-snapshot]')].map(node => ({...box(node), shop: node.dataset.shopSnapshotShop,
           state: node.dataset.shopSnapshot, text: node.textContent.trim()}))})),
-      tableRegions: [...document.querySelectorAll('.shop-queue-table-wrap')].map(node => ({...box(node), scrollWidth: node.scrollWidth})),
+      tableRegions: document.querySelectorAll('.shop-queue-table-wrap').length,
       duplicates: {viewers: document.querySelectorAll('[data-shop-queue] .card-row[data-viewer]').length,
         moves: document.querySelectorAll('.shop-category-move').length,
         details: document.querySelectorAll('.shop-queue-edit').length, snapshots: document.querySelectorAll('.shop-snapshot-list').length}};
@@ -67,16 +67,14 @@ async function metrics(page) {
 
 function geometry(result) {
   assert.equal(result.scrollWidth > result.clientWidth, false, 'Queue page caused document overflow');
+  assert.equal(result.tableRegions, 0, 'Unified queue list should not render a legacy dual-DOM table');
   assert.deepEqual(result.duplicates, {viewers: 4, moves: 4, details: 4, snapshots: 4}, 'Queue controls or source nodes duplicated');
-  for (const region of result.tableRegions)
-    assert(region.x >= -1 && region.right <= result.clientWidth + 1, 'Lab scroll region left the viewport');
-  if (result.lab) return; // Table columns retain their existing local horizontal scrolling.
   for (const row of result.rows) {
     assert(row.x >= -1 && row.right <= result.clientWidth + 1, 'Queue card left the viewport');
     if (row.research) assert(row.research.x >= row.x - 1 && row.research.right <= row.right + 1, 'Reference left its card');
     for (const check of row.checks) assert(check.x >= row.x - 1 && check.right <= row.right + 1, 'Shop check left its card');
     for (const control of row.controls) {
-      assert(control.height >= 44, `Queue control lost its 44px target: ${control.label || control.text}`);
+      if (!result.lab) assert(control.height >= 44, `Queue control lost its 44px target: ${control.label || control.text}`);
       assert(control.x >= row.x - 1 && control.right <= row.right + 1, 'Queue control left its card');
     }
     for (let i = 0; i < row.controls.length; i++) for (let j = i + 1; j < row.controls.length; j++) {
@@ -92,18 +90,18 @@ async function activate(page, locator, stress) {
   else await locator.click();
 }
 
-async function sameNodes(page, originals, casual) {
-  const identity = await page.evaluate(({originals, casual}) => originals.map(original => {
+async function sameNodes(page, originals) {
+  const identity = await page.evaluate(originals => originals.map(original => {
     const current = document.querySelector(`[data-shop-queue="${original.id}"]`);
-    return {id: original.id, sameRow: !casual || current === original.row,
+    return {id: original.id, sameRow: current === original.row,
       viewer: current.querySelector('.card-row') === original.viewer,
       move: current.querySelector('.shop-category-move') === original.move,
       details: current.querySelector('.shop-queue-edit') === original.details,
       actions: current.querySelector('.shop-queue-actions') === original.actions,
       snapshot: original.snapshot.isConnected,
       checkNodes: original.checks.every(node => node.isConnected),
-      research: !casual || current.querySelector('.shop-queue-research') === original.research};
-  }), {originals, casual});
+      research: current.querySelector('.shop-queue-research') === original.research};
+  }), originals);
   for (const row of identity) for (const [key, value] of Object.entries(row))
     if (key !== 'id') assert.equal(value, true, `Queue ${row.id} replaced or detached ${key}`);
   return identity;
@@ -191,10 +189,11 @@ run('shopping-queue-cards', async review => {
       await page.waitForFunction(() => !document.querySelector('dialog.viewer[open]'));
       await page.waitForFunction(() => location.hash === '#/shopping');
       assert.equal(await first.locator('.card-row').evaluate(node => document.activeElement === node), true);
-      for (const order of ['shop', 'state', 'shop']) {
-        const control = page.locator(`[data-queue-order="${order}"]`); await activate(page, control, spec.root200);
-        await page.locator(`[data-queue-order="${order}"][aria-pressed="true"]`).waitFor();
-        await sameNodes(page, originals, true); geometry(await metrics(page));
+      for (const [choice, expected] of [['shop:Synthetic saved shop', 2], ['all', 0], ['shop:Synthetic saved shop', 2]]) {
+        const control = page.locator(`[data-shop-choice="${choice}"]`);
+        await control.check();
+        assert.equal(await page.locator('[data-shop-queue][data-shop-match="true"]').count(), expected);
+        await sameNodes(page, originals); geometry(await metrics(page));
       }
       const repeatResize = spec.root200 && spec.width === 600;
       if (repeatResize) {
@@ -220,7 +219,7 @@ run('shopping-queue-cards', async review => {
       for (let cycle = 1; cycle <= (repeatResize ? 3 : 1); cycle++) {
         for (const width of [1000, 1440, spec.width < 1000 ? spec.width : 393]) {
           await page.setViewportSize({width, height: 1000}); await page.waitForTimeout(100);
-          const rows = await sameNodes(page, originals, width < 1000);
+          const rows = await sameNodes(page, originals);
           geometry(await metrics(page));
           const moveFocused = await originalMoveFocused();
           result.density_identity.push({cycle, width, rows, moveFocused});
@@ -231,11 +230,11 @@ run('shopping-queue-cards', async review => {
       const chooser = first.getByRole('menu');
       await chooser.waitFor({state: 'visible'});
       result.move_after_resize = await chooser.getByRole('menuitem').allTextContents();
-      assert.deepEqual(result.move_after_resize, ['Waiting for stock', 'Waiting for reprint', 'Deferred', 'Long-term plan']);
+      assert.deepEqual(result.move_after_resize, ['Waiting for stock', 'Deferred', 'Long-term plan']);
       await page.keyboard.press('Escape');
       assert.equal(await chooser.isVisible(), false);
       assert.equal(await originalMoveFocused(), true, 'Closing the category chooser must return to the original Move');
-      assert.equal(await page.locator('[data-queue-order="shop"]').getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.locator('[data-shop-choice="shop:Synthetic saved shop"]').isChecked(), true);
       result.saved_reply_unchanged = await page.evaluate(async expected =>
         JSON.stringify(await (await fetch('/api/shopping')).json()) === expected, source);
       assert.equal(result.saved_reply_unchanged, true, 'Saved synthetic reply changed');

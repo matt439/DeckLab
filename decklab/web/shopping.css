@@ -228,7 +228,7 @@
 .shop-queue-row > .card-row .name { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .shop-queue-row > .card-row .name small { font-weight: var(--fw-regular); }
 .shop-queue-deck {
-  display: inline-flex; align-items: center; min-height: 36px;
+  display: inline-flex; align-items: center; min-height: var(--ctl-h);
   font-size: var(--fs-sm); overflow-wrap: anywhere; justify-self: start;
 }
 .shop-queue-deck > .deck-swatch, .shop-group h3 .deck-swatch { margin-right: var(--s-1); }
@@ -262,10 +262,10 @@
 .shop-snapshot-shop { color: var(--ink); font-weight: var(--fw-semibold); }
 .shop-snapshot-price { color: var(--ink); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .shop-snapshot-printing a {
-  display: inline-flex; align-items: center; padding: 2px var(--s-2);
+  display: inline-flex; align-items: center; min-height: var(--ctl-h); padding: 2px var(--s-2);
   border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface-2);
 }
-.shop-reference-open { min-height: 36px; font-size: var(--fs-xs); }
+.shop-reference-open { min-height: var(--ctl-h); font-size: var(--fs-xs); }
 .shop-queue-notes { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
 .shop-queue-back { box-shadow: inset 3px 0 0 var(--good); background: var(--good-soft); }
 .shop-queue-row[data-shop-match="true"] { border-color: var(--accent); background: var(--accent-soft); }
@@ -287,7 +287,7 @@
     align-items: start; gap: var(--s-2) var(--s-4); padding: var(--s-3) var(--s-4);
   }
   .shop-queue-row > .card-row { grid-column: 1; grid-row: 1; padding: 0; }
-  .shop-queue-row > .shop-queue-deck { grid-column: 1; grid-row: 2; padding-left: calc(40px + 22px + var(--s-3) * 2); min-height: 0; }
+  .shop-queue-row > .shop-queue-deck { grid-column: 1; grid-row: 2; padding-left: calc(40px + 22px + var(--s-3) * 2); }
   .shop-queue-row > .shop-queue-research { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
   .shop-queue-row > .shop-queue-actions { grid-column: 3; grid-row: 1 / span 2; justify-items: end; align-self: center;
     padding-top: 0; border-top: 0; }
