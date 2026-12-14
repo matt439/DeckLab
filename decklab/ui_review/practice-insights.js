@@ -23,7 +23,7 @@ function practice(){
 
 run('practice-insights', async review => {
   review.report.results = [];
-  review.report.scope = 'Opening hands, land drops, colour waits and commander timing from a saved synthetic mana model.';
+  review.report.scope = 'Opening hands, mana screw/flood, key land drops and commander timing from a saved synthetic mana model.';
   for (const theme of ['light', 'dark']) {
     for (const width of review.options.smoke ? [393] : [393, 820, 1440]) {
       const spec = { theme, width, height: 900, coarse: width < 1000 };
@@ -45,12 +45,13 @@ run('practice-insights', async review => {
         const root = page.locator('#sec-practice');
         await root.locator('summary').first().click();
         await root.getByRole('heading', { name: 'Opening hands', exact: true }).waitFor();
-        assert((await root.innerText()).includes('Kept fewer than 7'));
-        assert((await root.innerText()).includes('Land drops on time'));
-        assert((await root.innerText()).includes('Synthetic partner commander'));
-        const waits = root.locator('.practice-castability');
-        await waits.locator('summary').click();
-        assert((await waits.innerText()).includes('250 of 1,000 turns'));
+        const rootText = await root.innerText();
+        assert(rootText.includes('Keepable 7-card hands'));
+        assert(rootText.includes('Kept fewer than 7'));
+        assert(rootText.includes('Mana screw and flood'));
+        assert(rootText.includes('Land drops on time'));
+        assert(rootText.includes('Synthetic partner commander'));
+        assert.equal(await root.locator('table').count(), 0);
         await root.getByRole('button', { name: 'On the play, 1v1, you go first' }).click();
         assert.equal(await root.getByRole('combobox').count(), 0);
         assert.equal(await root.getByRole('button', { name: 'Run land trials' }).count(), 0);

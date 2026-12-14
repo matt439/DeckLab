@@ -84,8 +84,6 @@ class LargeTextTests(unittest.TestCase):
         self.assertIn("overflow-x: auto", _rule(stats, ".chance-scroll"))
         self.assertIn("position: static", _rule(stats, ".chance-scroll .chance-table th"))
         self.assertIn("min-width: 0; overflow-wrap: anywhere", _rule(stats, ".sources-list > li"))
-        # A scrolling region a keyboard can reach and a screen reader can name.
-        self.assertIn('el("div", { class: "chance-scroll", role: "region", tabindex: "0",', _text("practice.js"))
 
     def test_the_avatar_initial_stays_in_its_circle(self):
         self.assertIn("--fs-avatar: min(var(--fs-md), 18px);", _text("tokens.css"))

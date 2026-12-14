@@ -70,7 +70,7 @@ class HistoryStripTests(unittest.TestCase):
           assert(card); assert.equal(card.closest('details'), saved);
           same(saved.querySelectorAll('details').map(node => node.querySelector('summary').textContent),
             ['Card differences from the current list', 'Archived availability table']);
-          assert(sheet.foot.textContent.includes('Open planned list as a draft'));
+          assert(sheet.foot.textContent.includes('Open list as a draft'));
           saved.open = false; saved.fire('toggle'); saved.open = true; saved.fire('toggle');
           assert.equal(reads.length, 1);
         """)
@@ -174,7 +174,7 @@ class HistoryStripTests(unittest.TestCase):
             legacy_alternative:{list:'Deck\n4 Forest'}, archived_table:'Original shelf note'});
           const sheet = historySheet(rev, {current_unavailable:true, may_save:false}, 'casual/one', 'target', routeToken);
           assert(!sheet.body.textContent.includes('Compare stats with the deck now'));
-          assert(!sheet.foot.textContent.includes('Open planned list as a draft'));
+          assert(!sheet.foot.textContent.includes('Open list as a draft'));
           const saved = sheet.body.querySelector('.history-compare');
           assert.equal(saved.querySelector('summary').textContent, 'View saved list');
           saved.open = true; saved.fire('toggle');

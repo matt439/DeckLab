@@ -30,34 +30,39 @@ function shopQueuedCopies(queued) {
 /** A card's matching queue rows, one small line each: copies, state, what for, printing and research. */
 function shopQueuedList(queued) {
   return queued.length ? el("ul", {class: "shop-missing-queue"}, queued.map(entry => el("li", {},
-    el("span", {text: [queued.length > 1 ? `${entry.quantity} queued` : null, SHOPPING_STATES[entry.state] || entry.state || "State not recorded",
+    el("span", {text: [queued.length > 1 ? `${entry.quantity} queued` : null, shopQueueStateLabel(entry.state),
       entry.deck?.title || entry.for, shopPrinting(entry)].filter(Boolean).join(" · ")}),
     shopReference(entry),
-    entry.in_stock === "no" ? status("warn", "Out of stock when checked") : null)))
+    entry.in_stock === "no" && !shopSnapshotHasLiveStock(entry) ? status("warn", "Out of stock when checked") : null)))
     : null;
 }
 
-/** Group copies of the current queue without changing saved state, order or row identifiers. */
-function shopQueueGroups(rows, view) {
-  const groups = [["ready", "Ready", rows.filter(row => row.state === "ready")],
-    ["waiting", "Waiting", rows.filter(row => ["waiting_for_stock", "waiting_for_reprint"].includes(row.state))],
-    ["deferred", "Deferred", rows.filter(row => row.state === "deferred")],
-    ["other", "State not recorded", rows.filter(row => !SHOP_QUEUE_STATES.includes(row.state))]];
-  return shopQueuePresentation(groups.filter(([, , list]) => list.length), view);
+/** Group copies of the current queue into Ready to buy and Later without changing saved row identifiers. */
+function shopQueueGroups(rows, view, {headings = true} = {}) {
+  const groups = [
+    ["ready", "Ready to buy", rows.filter(row => shopQueueBucket(row.state) === "ready")],
+    ["later", "Later", rows.filter(row => shopQueueBucket(row.state) !== "ready")],
+  ];
+  return shopQueuePresentation(groups.filter(([, , list]) => list.length), view, {headings});
 }
 
-/** Every recorded stock/date fact stays on its canonical queue row, even without an image or price. */
+/** Recorded reference price/date facts on a queue row. Live stock snapshots supersede static in-stock flags
+ * so a row never shows contradictory "Out of stock when checked" beside a live "Back in stock" snapshot. */
 function shopQueueResearch(row) {
   const price = shopReference(row, {queue: true}), shop = shopQueueShop(row);
-  // Nothing recorded at all: one line, not three "not recorded"s.
-  if (!price && !shop && !String(row.checked || "").trim() && !["yes", "no"].includes(row.in_stock)) {
-    return el("span", {class: "shop-reference shop-queue-research"}, el("span", {text: "Not checked at a shop yet"}));
+  const checked = String(row.checked || "").trim();
+  const hasLive = shopSnapshotHasLiveStock(row);
+  const staticStock = !hasLive && ["yes", "no"].includes(row.in_stock) ? row.in_stock : null;
+  if (!price && !shop && !checked && !staticStock) {
+    return hasLive ? null
+      : el("span", {class: "shop-reference shop-queue-research"}, el("span", {text: "Not checked at a shop yet"}));
   }
   return el("span", {class: "shop-reference shop-queue-research"}, price,
     !price && shop ? el("span", {text: `Recorded at ${shop}`}) : null,
     !price ? [shopChecked(row.checked), el("small", {text: "Reference price not recorded."})] : null,
-    row.in_stock === "no" ? status("warn", "Out of stock when checked")
-      : el("span", {text: row.in_stock === "yes" ? "In stock when checked" : "Stock not recorded"}));
+    staticStock === "no" ? status("warn", "Out of stock when checked")
+      : staticStock === "yes" ? el("span", {text: "In stock when checked"})
+      : !hasLive ? el("span", {text: "Stock not recorded"}) : null);
 }
 
 function shopQueueShop(row) { return String(row.listed_at || "").trim(); }
@@ -82,13 +87,13 @@ function shopMatches(view, row) {
   return chosen !== "all" && shopQueueShop(row) === (chosen === "unchecked" ? "" : chosen.slice(5));
 }
 
-/** Matching marks existing rows. Reveal a matching long-term group through its existing Show all path. */
+/** Matching marks existing rows. Reveal any matching Later deck group through its existing Show all path. */
 function shopApplyMatches(view) {
   if (!view.root || !shopQueueActive(view)) return;
   shopNormalizeChoice(view);
   const chosen = view.shopChoice;
   if (chosen !== "all") {
-    const keys = new Set((view.data.to_buy || []).filter(row => row.state === "long_term" && shopMatches(view, row))
+    const keys = new Set((view.data.to_buy || []).filter(row => shopQueueBucket(row.state) !== "ready" && shopMatches(view, row))
       .map(row => row.deck ? row.deck.id : row.for || ""));
     for (const group of view.root.querySelectorAll("[data-long-key]"))
       if (keys.has(group.getAttribute("data-long-key"))) group.querySelector(".shop-long-more")?.click();
@@ -165,7 +170,7 @@ async function shopCopyShop(view, shop, button) {
       "aria-label": `List for ${shop}`, spellcheck: "false"});
     area.value = list.text;
     sheet.body.append(el("p", {text: "Select and copy the list below."}),
-      el("p", {class: "sub", text: `${plural(list.cards, "card")} from all queue categories, including long-term plans. ` +
+      el("p", {class: "sub", text: `${plural(list.cards, "card")} across Ready to buy and Later. ` +
         "Exact printing requests include the set, collector number and finish."}), area);
     sheetActions(sheet, [{text: "Close", onclick: () => sheet.close()}]);
     area.focus(); area.select();
@@ -191,7 +196,7 @@ function shopCloseCopySheets(view) {
   }
 }
 
-/** One read-only shop choice marks canonical rows across every saved category, including long-term. */
+/** One read-only top By shop filter/copy control marks canonical rows across every saved category, including long-term. */
 function shopByShop(view) {
   shopCloseCopySheets(view);
   if (!seesHomeInventory(state.may) || !(view.data.to_buy || []).length) return null;
@@ -199,8 +204,9 @@ function shopByShop(view) {
   const choices = shopChoices(view);
   // E11-S53: a household whose config.json turns every price-check shop off gets no daily snapshot.
   const off = typeof view.data.shops_off === "string" ? " No price-check shop is set up, so there's no daily shop snapshot." : "";
-  return shopSection("shop-by-shop", "By shop", 0,
-    `Mark queue rows last seen at a shop, including long-term plans. Prices and stock are dated references; check the shop before ordering.${off}`,
+  return el("section", {class: "shop-by-shop-bar", "aria-labelledby": "shop-by-shop"},
+    el("div", {class: "shop-by-shop-head"}, el("h3", {id: "shop-by-shop", text: "By shop"}),
+      el("p", {class: "sub", text: `Mark queue rows last seen at a shop (Ready to buy and Later). Check the shop before ordering.${off}`})),
     el("fieldset", {class: "shop-store-choices"}, el("legend", {class: "sr-only", text: "Mark queue rows by shop"}),
       choices.map((choice, index) => {
         const radio = el("input", {type: "radio", class: "shop-store-radio", name: "shopping-shop", value: choice.value,
@@ -213,7 +219,7 @@ function shopByShop(view) {
         radio.checked = choice.value === view.shopChoice;
         const copy = choice.value.startsWith("shop:") ? el("button", {type: "button", class: "btn btn-quiet shop-store-copy",
           text: "Copy list", "aria-label": `Copy this shop's list for ${choice.text}`, "data-copy-shop": choice.text,
-          title: "Copy all queue categories last seen at this shop, including long-term plans.",
+          title: "Copy all Ready to buy and Later rows last seen at this shop.",
           onclick: event => shopCopyShop(view, choice.text, event.currentTarget)}) : null;
         return el("div", {class: "shop-store-row"},
           el("label", {class: "shop-store-choice", for: radio.id}, radio,

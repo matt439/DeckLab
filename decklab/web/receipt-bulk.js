@@ -25,13 +25,13 @@ function rcptEverythingBar(view) {
   view.everythingBar = el("div", { class: "actions rcpt-everything-bar" }, view.everything);
 }
 
-/** A part's own shortcuts, beside its checks: All checks done, and (tokens) blank backs. */
+/** A part's own shortcuts: All checks done (inside To check) and (tokens) blank backs. */
 function rcptPartActions(view, comp) {
   comp.checksDone = comp.c.checks.length > 1 ? el("button", { type: "button", class: "btn rcpt-checks-done", text: "All checks done",
     onclick: () => rcptAllChecksDone(view, comp) }) : null;
   comp.backsBlank = comp.kind === "tokens" ? el("button", { type: "button", class: "btn rcpt-backs-blank", "aria-haspopup": "dialog",
     onclick: () => rcptBacksBlank(view, comp) }) : null;
-  comp.partActions = el("div", { class: "actions rcpt-part-actions" }, comp.checksDone, comp.backsBlank);
+  comp.partActions = el("div", { class: "actions rcpt-part-actions" }, comp.backsBlank);
   return comp.partActions;
 }
 
@@ -110,14 +110,14 @@ function rcptSyncBulk(view) {
     const checks = comp.checks.filter((done) => !done).length;
     const backs = comp.kind === "tokens" ? comp.rows.filter((row) => row.ticked && rcptBlankBackOpen(row)).length : 0;
     if (comp.checksDone) {
-      comp.checksDone.hidden = !comp.selected || !checks;
+      comp.checksDone.hidden = !editable || !comp.selected || !checks;
       comp.checksDone.textContent = `All ${plural(checks, "check")} done`;
     }
     if (comp.backsBlank) {
-      comp.backsBlank.hidden = !comp.selected || !backs;
+      comp.backsBlank.hidden = !editable || !comp.selected || !backs;
       comp.backsBlank.textContent = `Backs as recorded or blank (${backs})…`;
     }
-    comp.partActions.hidden = !editable || [comp.checksDone, comp.backsBlank].every((button) => !button || button.hidden);
+    comp.partActions.hidden = !editable || !comp.backsBlank || comp.backsBlank.hidden;
   }
 }
 
@@ -169,7 +169,10 @@ async function rcptAllChecksDone(view, comp) {
     ["Tick them only once you've done each one:", ...open.map((i) => `• ${comp.c.checks[i]}`)],
     [{ text: "Cancel", value: null }, { text: `Tick ${open.length === 1 ? "it" : `all ${open.length}`}`, kind: "primary", value: "yes" }]);
   if (answer !== "yes" || !receiptEditable(view) || !comp.selected || !view.comps.includes(comp)) return;
-  for (const i of open) comp.checks[i] = true;
+  for (const i of open) {
+    comp.checks[i] = true;
+    if (comp.checkBoxes?.[i]) comp.checkBoxes[i].checked = true;
+  }
   rcptDrawGrid(view, comp);
   rcptChanged(view);
   rcptFocusAfterBulk(view, comp);

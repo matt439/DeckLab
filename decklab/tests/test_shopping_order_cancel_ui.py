@@ -134,7 +134,7 @@ class ShoppingOrderCancelInteractionTests(unittest.TestCase):
           const sheet = openCancel(); type(sheet, 'reason', 'Shop cannot supply it');
           action(sheet, 'Preview change').click(); await settle();
           const preview = sheet.body.querySelector('.shop-order-preview').textContent;
-          for (const text of ['2 x Opt for Otters', 'Exact: DOM 60', 'Waiting for stock', 'Part cards: cancelled',
+          for (const text of ['2 x Opt for Otters', 'Exact: DOM 60', 'Later', 'Part cards: cancelled',
                               'Review this recorded queue restoration', 'Check delivery status first'])
             assert(preview.includes(text), text);
           assert(!sheet.body.textContent.includes('Deck tables'));

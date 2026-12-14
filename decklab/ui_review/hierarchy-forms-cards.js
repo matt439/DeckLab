@@ -122,7 +122,8 @@ async function commanderCase(review,page,result) {
   await capture(review,section,result,'readiness');
   await effects.press('Enter');
   await effects.locator('..').getByRole('button',{name:'Overrun',exact:true}).waitFor();
-  assert.equal(await effects.locator('..').locator('summary').filter({hasText:'Three-card combos'}).locator('..').evaluate(n => n.open),false);
+  await effects.locator('..').getByRole('heading',{name:'Three-card combos',exact:true}).waitFor();
+  assert.equal(await effects.locator('..').locator('details').count(),0);
   await effects.press('Enter');
   const link = section.getByRole('link',{name:'Review rules',exact:true});
   await link.press('Enter');
@@ -160,20 +161,16 @@ async function collectionCase(review,page,result) {
     const basic = {...card,name:'Synthetic snow land',card:{...card.card,name:'Synthetic snow land'},
       basic:true,owned:3,free_now:null,held:null,incoming:1};
     const others = data.cards.filter(row => row.card && !row.basic).map(row => ({
-      ...row, owned:3,free_now:2,incoming:1,held:1,
-      spares:filter==='spare' ? {spare:2,reason:'Two copies remain after deck reservations.',printing_uncertain:false} : null
+      ...row, owned:3,free_now:2,incoming:1,held:1
     }));
     data.cards = filter === 'incoming' ? [card,basic,...others] : [card,...others];
-    if (filter === 'spare') {
-      card.spares = {spare:1,reason:'One copy remains after deck reservations.',printing_uncertain:true};
-    }
     Object.assign(data,{total:data.cards.length,page:1,pages:1});
     await route.fulfill({json:data});
   });
   await page.goto(review.pageUrl('#/collection',result.theme));
   const options = page.getByRole('group',{name:'Show',exact:true});
   const rows = page.locator('.col-find-open:visible, .col-tiles .card-tile-open:visible');
-  for (const [filter,label] of [['free','Free now'],['incoming','On the way'],['spare','Spare']]) {
+  for (const [filter,label] of [['free','Free now'],['incoming','On the way'],['held','Held']]) {
     const reply = page.waitForResponse(r => new URL(r.url()).pathname==='/api/collection'
       && new URL(r.url()).searchParams.get('availability')===filter);
     await options.getByRole('button',{name:label,exact:true}).press('Enter');
@@ -184,13 +181,7 @@ async function collectionCase(review,page,result) {
     const count = entry.locator('.col-find-count');
     result.states[filter].lead = await count.count() ? await count.innerText() : null;
     if (filter==='incoming') result.basic = await rows.filter({hasText:'Synthetic snow land'}).innerText();
-    if (filter==='spare' && result.width<1000) result.nameLines = await wordLines(entry.locator('.col-find-name'),'Lantern');
-    const calculation = entry.locator('..').locator('.col-spare-reason summary');
-    if (filter==='spare' && await calculation.count()) {
-      await calculation.press('Enter');
-      result.calculation = await calculation.locator('..').innerText();
-      await calculation.press('Enter');
-    }
+    if (filter==='held' && result.width<1000) result.nameLines = await wordLines(entry.locator('.col-find-name'),'Lantern');
   }
   const entry = rows.last(); // Its original fixture identity also has rulings, combo and deck reads.
   await entry.press('Enter');
@@ -224,10 +215,8 @@ function verify(result) {
   } else {
     assert.equal(s.free.lead,'1 free now');
     assert.equal(s.incoming.lead,'2 on the way');
-    assert.equal(s.spare.lead,'1 spare');
+    assert.equal(s.held.lead,'5 held');
     assert.match(s.free.text,/6 owned/i);
-    assert.match(s.spare.text,/printing assignment.*unconfirmed/i);
-    assert.match(result.calculation,/One copy remains after deck reservations/);
     assert.match(result.basic,/allocation.*(untracked|not tracked|isn.t tracked)/i);
     if (result.width<1000) assert.equal(result.nameLines,1,'A short word at the start of the name should fit intact');
   }

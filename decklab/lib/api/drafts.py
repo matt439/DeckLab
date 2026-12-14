@@ -468,7 +468,7 @@ def _sleeve_warnings(draft, deck):
     status = draft.fields.get("status") or (deck.status if deck is not None else None)
     if not values["sleeves"]:
         if status == "built":
-            draft.warnings.append("This deck is built: set Sleeves to the colour of its sleeves")
+            draft.warnings.append("This deck is built: choose its Sleeves in Deck details")
         if not values["deck_box"]:
             return
     try:

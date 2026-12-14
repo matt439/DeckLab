@@ -229,30 +229,13 @@ async function simulations(review, page, result) {
 
 async function historyDownload(review, page, result) {
   const member = result.spec.workflow === 'member-history';
-  // A bookmarked game launcher should also lead the returning player to their archive.
+  // A bookmarked game launcher should redirect to Help, where retired browser downloads stay absent.
   await navigate(review, page, result.spec, member ? '/#/help' : '/#/play?id=' + COMMANDER + '&action=start');
   await page.waitForURL(url => url.hash === '#/help');
-  const button = page.getByRole('button', {name: 'Download game history (JSON)', exact: true});
-  await button.waitFor();
+  await page.locator('#help-recovery > summary').click();
+  assert.equal(await page.getByRole('button', {name: /Download.*game history/i}).count(), 0);
   assert.equal(await page.locator('a[href^="#/play"]').count(), 0);
-  const [file] = await Promise.all([page.waitForEvent('download'), button.click()]);
-  assert.equal(file.suggestedFilename(), 'decklab-game-history.json');
-  const chunks = [];
-  for await (const chunk of await file.createReadStream()) chunks.push(chunk);
-  const archive = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  assert.equal(archive.version, 1);
-  assert.deepEqual(archive.warnings, []);
-  assert.equal(archive.games.length, 1);
-  const [duel] = archive.games;
-  assert.equal(duel.id, '00000000000000000000000000000001');
-  const ownDeck = member ? 'user2/casual/member-fixture' : COMMANDER;
-  assert(duel.sides.some(side => side.id === ownDeck && side.sections));
-  assert.equal(duel.notes, member ? '' : 'Fixture game notes');
-  if (!member) {
-    assert(duel.sides.some(side => side.hidden && !side.sections));
-    assert(!JSON.stringify(archive).includes('user2/casual/member-fixture'));
-  }
-  await capture(review, page, result, 'history-download-' + (member ? 'member' : 'home'), button);
+  await capture(review, page, result, 'help-recovery-' + (member ? 'member' : 'home'), page.locator('#help-recovery'));
 
   await navigate(review, page, result.spec, '/#/deck?id=' + COMMANDER);
   await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
@@ -284,7 +267,7 @@ run('phone-workflows', async review => {
   const workflows = {cards: deckCards, 'private-inventory': deckCards, packing, simulations,
     'home-history': historyDownload, 'member-history': historyDownload};
   for (const layout of layouts) for (const [workflow, walk] of Object.entries(workflows)) {
-    const spec = {...layout, coarse: true, workflow, acceptDownloads: workflow.endsWith('-history')};
+    const spec = {...layout, coarse: true, workflow, acceptDownloads: false};
     const result = {spec, status: 'failed', page_errors: [], http_errors: [], captures: []};
     review.select(['private-inventory', 'member-history'].includes(workflow) ? 'user2' : 'matt');
     const context = await review.context(spec);

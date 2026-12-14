@@ -20,7 +20,9 @@ function productStorageSection(data) {
     el("h2", { id: "h-product-storage", text: "Product storage" }));
   const content = el("div");
   add(root, [content, productBoxDecks(data)]);
-  const ctx = { root, content, id, stem: id.split("/")[1], token: routeToken,
+  const stem = id.split("/")[1];
+  const fallbackTitle = data.box_label?.title || (/\(([^()]+)\)\s*$/.exec(data.summary?.title || "")?.[1] || "");
+  const ctx = { root, content, id, stem, title: fallbackTitle, token: routeToken,
     profile: state.profile?.id, seq: 0, busy: false, product: null };
   ctx.refresh = async () => {
     const seq = ++ctx.seq;
@@ -40,6 +42,12 @@ function productStorageSection(data) {
   };
   ctx.refresh();
   return root;
+}
+
+function productStorageTitle(ctx, name) {
+  const clean = typeof name === "string" ? name.trim() : "";
+  if (clean && clean !== ctx.stem) return clean;
+  return ctx.title || clean || ctx.stem;
 }
 
 /** Link the other decks in this intact product's box from its Product storage section. */
@@ -104,7 +112,7 @@ function openProductStorage(ctx, intact) {
       if (!here()) return;
       review.saved = true;
       clear(sheet.body);
-      add(sheet.body, [el("p", { text: `${answer.name || ctx.product.name} ${answer.intact === "yes"
+      add(sheet.body, [el("p", { text: `${productStorageTitle(ctx, answer.name || ctx.product.name)} ${answer.intact === "yes"
         ? "is now kept intact." : "is now broken up into storage."}` }),
       warningsBox(answer.warnings || [], "Saved, with notes")]);
       sheetActions(sheet, [{ text: "Done", kind: "primary", onclick: () => sheet.close() }]);
@@ -126,7 +134,7 @@ function openProductStorage(ctx, intact) {
         fingerprint: ctx.product.fingerprint });
       if (!here()) return;
       clear(sheet.body);
-      add(sheet.body, [el("p", { text: ctx.product.name }),
+      add(sheet.body, [el("p", { text: productStorageTitle(ctx, ctx.product.name) }),
         el("p", { text: !preview.ready ? preview.reason || "This change cannot be made yet."
           : intact === "yes" ? "Keep this product's decks together. Its cards will count as in use for other decks."
             : "Return this product's cards to storage so they are free for other decks." }),

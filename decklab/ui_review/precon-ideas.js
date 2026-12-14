@@ -3,9 +3,7 @@ const assert = require('node:assert/strict');
 const {run} = require('./common.js');
 
 const TITLE = 'Woodland Study';
-const FILE = 'WoodlandStudy_SFT';
 const LEGACY = 'casual/old-woodland-trial';
-const KEEP = 'Keep as a deck idea';
 
 function open(review, page, hash) {
   return page.goto(review.pageUrl(hash), {waitUntil: 'domcontentloaded'});
@@ -108,11 +106,9 @@ async function discoverCommanderIdea(review, context, page, space) {
 
 async function startIdea(review, context, page, space) {
   const initialStock = await readStock(review, context, space);
-  const bookmark = space === 'home' ? '#/matchups?open=precon' : '#/library?open=precon';
-  await open(review, page, bookmark);
+  const route = space === 'home' ? '#/new' : '#/new?space=' + encodeURIComponent(space);
+  await open(review, page, route);
   const picker = page.getByRole('dialog', {name: 'Use a published precon list'});
-  await picker.getByRole('button', {name: 'Cancel', exact: true}).click();
-  await picker.waitFor({state: 'hidden'});
   await page.getByText('Other ways to start', {exact: true}).click();
   assert.equal(await page.getByRole('button', {name: 'Try a precon', exact: true}).count(), 0);
   const ownedLink = await page.getByRole('link', {name: 'I own this precon'}).getAttribute('href');
@@ -136,7 +132,7 @@ async function startIdea(review, context, page, space) {
   await page.locator('.deck-tests > summary').click();
   const tests = page.locator('#sec-gauntlet');
   await tests.getByRole('heading', {name: 'Forge gauntlet', exact: true}).waitFor();
-  assert.match(await tests.innerText(), /Forge 1v1/);
+  assert.match(await tests.innerText(), /Popular 60-card decks \(1v1\)/);
   assert.deepEqual((await readStock(review, context, space)).rows, initialStock.rows);
 
   await open(review, page, ownedLink);
@@ -154,12 +150,12 @@ async function startIdea(review, context, page, space) {
   const quantities = rows => rows.reduce((sum, row) => sum + Number(row.quantity), 0);
   assert.equal(quantities(stockAfter.rows) - quantities(initialStock.rows), 8);
   assert.equal((await readDeck(review, context, saved.id)).summary.status, 'idea');
-  return {bookmark, idea: saved.id, owned: intake.deck.id, copies_added: 8};
+  return {route, idea: saved.id, owned: intake.deck.id, copies_added: 8};
 }
 
 async function earlierResult(page) {
   const tests = page.locator('#sec-gauntlet');
-  await tests.getByText('Earlier outside tests', {exact: true}).click();
+  await tests.getByText('History & earlier lists', {exact: true}).click();
   const receipt = tests.getByText(/^Standard sample.*8 games added/);
   await receipt.click();
   const detail = receipt.locator('..');
@@ -172,37 +168,13 @@ async function earlierResult(page) {
   return listId[1];
 }
 
-async function viewLegacy(review, context, page, editable) {
-  const before = await readDeck(review, context, LEGACY);
-  assert.equal(before.summary.trial, FILE);
+async function viewLegacy(review, context, page) {
   await open(review, page, '#/deck?id=' + LEGACY);
-  await page.getByRole('heading', {name: 'Saved precon trial'}).waitFor();
-  const keep = page.getByRole('button', {name: KEEP, exact: true});
-  assert.equal(await keep.count(), editable ? 1 : 0);
-  await page.locator('[aria-labelledby="h-overview-trial"]').getByRole('link', {name: 'Analysis'}).click();
-  const originalList = await earlierResult(page);
-  if (!editable) {
-    return originalList;
-  }
-  await page.getByRole('tab', {name: 'Cards', exact: true}).click();
-  await keep.waitFor();
-  const initialStock = await readStock(review, context, 'home');
-  await keep.click();
-  await page.getByRole('dialog').getByRole('button', {name: 'Cancel', exact: true}).click();
-  assert.equal((await readDeck(review, context, LEGACY)).summary.trial, FILE);
-  await keep.click();
-  await submit(page, '/api/precons/trial/keep', () =>
-    page.getByRole('dialog').getByRole('button', {name: KEEP, exact: true}).click());
-  await page.getByRole('heading', {name: 'Saved precon trial'}).waitFor({state: 'detached'});
-  const after = await readDeck(review, context, LEGACY);
-  assert(!after.summary.trial);
-  assert.equal(after.summary.id, LEGACY);
-  assert.equal(after.summary.status, 'idea');
-  assert.deepEqual(after.sections, before.sections);
-  assert.deepEqual((await readStock(review, context, 'home')).rows, initialStock.rows);
-  await open(review, page, '#/deck?id=' + LEGACY + '&tab=analysis&part=gauntlet');
-  assert.equal(await earlierResult(page), originalList);
-  return originalList;
+  await page.locator('#sec-cards').waitFor();
+  assert.equal(await page.getByRole('heading', {name: 'Saved precon trial'}).count(), 0);
+  await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
+  await page.locator('.deck-tests > summary').click();
+  return earlierResult(page);
 }
 
 run('precon-ideas', async review => {
@@ -230,7 +202,7 @@ run('precon-ideas', async review => {
       assert.deepEqual(precons, ['/api/precons/list', '/api/precons/preview', '/api/precons/add']);
       report.spaces[space].discovery_idea = await discoverIdea(review, context, page, space);
       report.spaces[space].commander_idea = await discoverCommanderIdea(review, context, page, space);
-      report.spaces[space].legacy_tested_list = await viewLegacy(review, context, page, space === 'home');
+      report.spaces[space].legacy_tested_list = await viewLegacy(review, context, page);
       assert.deepEqual(retired, []);
       assert.deepEqual(report.page_errors, []);
       assert.deepEqual(report.http_errors, []);

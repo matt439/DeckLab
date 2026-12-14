@@ -456,13 +456,16 @@ function resetStrayFields() {
   if (strayBuiltVersion() && ed.fields.built_version !== null) ed.fields.built_version = ed.base.fields.built_version;
 }
 
-/** Summarise the status, Commander bracket and number of edits in the closed details panel. */
+/** Summarise the status, Commander bracket and number of edits in the closed details panel.
+ * Quick Edit hoists Status directly above the fold, so its summary avoids repeating it. */
 function drawDetailsSummary() {
   const ed = editor;
   if (!ed.dom.detailsSummary) return;
   const f = ed.fields;
-  const bits = [STATUS_WORDS[f.status] || "No status"];
+  const quickEdit = ed.quick && ed.mode === "edit";
+  const bits = [];
+  if (!quickEdit) bits.push(STATUS_WORDS[f.status] || "No status");
   if (ed.kind === "commander" && f.target_bracket) bits.push(`Bracket ${f.target_bracket}`);
-  const n = Object.keys(changedFields()).length;
-  ed.dom.detailsSummary.textContent = bits.join(" · ") + (n ? ` · ${plural(n, "change")}` : "");
+  const n = Object.keys(changedFields()).filter((k) => !(quickEdit && k === "status")).length;
+  ed.dom.detailsSummary.textContent = bits.join(" · ") + (n ? `${bits.length ? " · " : ""}${plural(n, "change")}` : "");
 }

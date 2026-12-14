@@ -193,8 +193,8 @@ run('editor', async review => {
   report.scope = [
     'Empty-list Save review is blocked; Keep editing returns to the existing local draft.',
     'Footer disabled-state reproduction is an observation, never a requirement that the known bug remain.',
-    'Visible row Undo restores the local list; saved deck and kept server draft must remain unchanged.',
-    'Seeded server draft is resumed into this isolated browser; no draft publication or final Save is permitted.',
+    'Visible row Undo restores the local list; saved deck must remain unchanged.',
+    'Local per-device draft restores unsaved edits across reload; no final Save is permitted.',
     'Page model inspection is read-only; interactions use browser clicks without DOM value setters.',
   ];
   report.page_errors = [];
@@ -215,7 +215,6 @@ run('editor', async review => {
   const deckId = query.get('id');
   assert(deckId && deckId.startsWith('casual/'), 'Missing synthetic saved editor deck');
   const editPath = '/api/deck/edit?id=' + encodeURIComponent(deckId);
-  const draftPath = '/api/deck/draft?id=' + encodeURIComponent(deckId) + '&version=target';
   const screenshot = async name => {
     review.checkCancelled();
     await page.screenshot({ path: path.join(review.out, name), fullPage: false, animations: 'disabled', timeout: 30000 });
@@ -252,7 +251,7 @@ run('editor', async review => {
     await otherSources.press('Enter');
     assert.equal(await wishes.isVisible(), false);
     assert(await searchField.isVisible());
-    await page.getByRole('button', { name: 'Close Add cards', exact: true }).click();
+    await page.locator('dialog.sheet-search[open]').getByRole('button', { name: 'Done', exact: true }).click();
     await searchField.waitFor({ state: 'hidden' });
     report.cases.add_source_priority = { search_and_collection_direct: true, wishlist_on_request: true };
     report.cases.empty_blocker = { before: await state(page), actions: [] };
@@ -294,33 +293,19 @@ run('editor', async review => {
     const savedAfter = savedFields(await review.readFixture(context, editPath));
     assert.deepEqual(savedAfter, savedBefore, 'Saved deck changed during dry-run review');
     report.saved_after = { sha256: savedAfter.sha256, lists_digest: digest(savedAfter.lists), may_save: savedAfter.may_save };
-    const keptBefore = await review.readFixture(context, draftPath);
-    assert(keptBefore.draft, 'Disposable fixture must provide a seeded kept draft');
-    report.kept_before = { present: true, digest: digest(keptBefore) };
-    const resume = page.getByRole('button', { name: 'Resume draft', exact: true });
-    assert.equal(await resume.isVisible(), false, 'An unselected kept draft must leave the editing path clear');
-    await page.getByText('A draft kept for later', { exact: true }).click();
-    assert.equal(await resume.count(), 1, 'Seeded kept draft Resume draft control is missing');
-    await resume.click();
-    await page.waitForFunction(() => [...document.querySelectorAll('h2')].some(node =>
-      ['Use the draft kept for later?', 'You picked up the draft kept for later'].includes(node.textContent.trim())),
-    null, { timeout: 10000 });
-    let confirmation = null;
-    const useKept = page.getByRole('button', { name: 'Use the kept draft', exact: true });
-    if (await useKept.isVisible()) {
-      confirmation = await state(page);
-      await useKept.click(); // Explicit local replacement, never a server write.
-    }
-    await page.getByRole('heading', { name: 'You picked up the draft kept for later', exact: true }).waitFor();
+    assert.equal(await page.getByText('A draft kept for later', { exact: true }).count(), 0,
+      'Retired cross-device kept-draft banner must not appear');
+    await page.getByRole('button', { name: 'One more Forest', exact: true }).click();
     await checksSettled(page);
-    report.cases.kept_resume = { status: 'observed_same_browser_resume_only', confirmation, after: await state(page) };
-    await screenshot('03-kept-draft-resumed-390-light.png');
-    const keptAfter = await review.readFixture(context, draftPath);
-    assert.deepEqual(keptAfter, keptBefore, 'Server kept draft changed while resuming');
-    report.kept_after = { present: true, digest: digest(keptAfter) };
-    assert.deepEqual(savedFields(await review.readFixture(context, editPath)), savedBefore, 'Saved deck changed after resume');
+    await page.evaluate(() => { saveDraft(editor); editor.leaving = true; });
+    await page.reload({ waitUntil: 'networkidle', timeout: 30000 });
+    await page.getByRole('button', { name: 'Discard them', exact: true }).waitFor({ timeout: 15000 });
+    await checksSettled(page);
+    report.cases.local_draft_restore = { status: 'restored_on_reload', after: await state(page) };
+    await screenshot('03-local-draft-restored-390-light.png');
+    await page.evaluate(() => { removeDraft(editor); editor.leaving = true; });
+    assert.deepEqual(savedFields(await review.readFixture(context, editPath)), savedBefore, 'Saved deck changed after reload');
     report.saved_deck_unchanged = true;
-    report.server_kept_draft_unchanged = true;
 
     const commanderPage = await context.newPage();
     review.observe(commanderPage, report.page_errors, report.http_errors);

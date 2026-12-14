@@ -1,17 +1,7 @@
 /* Saved Forge results, deck Analysis and run progress. */
 
-/* ---------------------------------------------------------------- bars */
-
-/* Progress marked at a run's planned checks (checkBar, MU-11): a tick at each check. */
-.progress.mu-checkbar { position: relative; overflow: visible; }
-.mu-checks { position: absolute; inset: 0; pointer-events: none; }
-.mu-check { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink-2); }
-.mu-check.is-passed { background: var(--surface); }
-
 /* ---------------------------------------------------------------- rows */
 
-.mu-group { margin-top: var(--s-5); }
-.mu-group > h2 { display: flex; align-items: baseline; gap: var(--s-2); }
 .mu-list {
   list-style: none;
   display: grid;
@@ -40,15 +30,9 @@
 .mu-pct { min-width: 5.5em; text-align: right; }   /* room for "76% 71–80", so the bars of a list line up */
 .mu-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); font-size: var(--fs-sm); color: var(--ink-2); }
 .mu-row .progress { margin: var(--s-1) 0; }
-.mu-deck-actions { margin-top: var(--s-3); }
 .deck-section .ai-cards, .mu-ai .ai-cards { margin: var(--s-2) 0 var(--s-3); }
 .ai-cards p { margin: 0 0 var(--s-2); font-size: var(--fs-sm); }
 .ai-cards .status { white-space: normal; }
-/* The links stay inline (a wrapped line starts where the text does); a taller line and padding that doesn't
-   move the lines give each one a finger-sized target. */
-.mu-not-played { margin: var(--s-2) 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 2; }
-.mu-not-played-label { font-weight: var(--fw-semibold); color: var(--ink); }
-.mu-not-played a { padding: 8px 0; }
 .mu-all-earlier { align-items: center; max-width: 70ch; }
 .mu-all-earlier > p { flex: 1; min-width: 0; }
 .mu-all-earlier > .btn { flex: none; }
@@ -61,26 +45,17 @@
 .mu-earlier-results > .mu-list { margin-top: var(--s-2); }
 .mu-refresh-error { margin: var(--s-3) 0; color: var(--warn-text); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .mu-refresh-error:empty { display: none; }
-.mu-run-control { max-width: 32ch; }
-/* A pair page with no result yet: Play (or the run going) in the result's place (matchups-detail.js). */
+/* A pair page with no result yet: notice in the result's place (matchups-detail.js). */
 .mu-pair-run { min-width: 0; }
 
 .mu-key-swatch {
   width: 18px; height: 14px; border-radius: var(--r-sm); display: inline-block;
   background: var(--surface-2); outline: 1.5px dashed var(--ink-2); outline-offset: -1.5px;
 }
-.mu-modes { margin: var(--s-4) 0 var(--s-1); min-width: 0; }
 .games-label { display: block; margin-bottom: var(--s-2); font-size: var(--fs-sm); color: var(--ink-2); font-weight: var(--fw-semibold); }
 .mu-run-buttons { display: flex; width: 100%; max-width: 30rem; }
 .mu-run-buttons > * { flex: 1 1 0; }
-.games-pick .segmented { display: flex; width: 100%; max-width: 30rem; }
-.games-pick .segmented > * { flex: 1 1 0; padding-left: var(--s-1); padding-right: var(--s-1); font-variant-numeric: tabular-nums; }
 .rough-time { margin: var(--s-2) 0 0; font-size: var(--fs-sm); color: var(--ink-2); max-width: 40rem; }
-.mu-more-options { margin-top: var(--s-2); }
-.mu-more-options .games-pick { margin: var(--s-1) 0 var(--s-2); }
-.mu-already:not(:empty) { margin-top: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--r-md); background: var(--surface-2); font-size: var(--fs-sm); }
-.mu-already p { margin: 0; }
-.mu-play .actions, .mu-more .actions { margin-top: var(--s-3); }
 
 /* ------------------------------------------------------------ the pair page */
 
@@ -109,7 +84,6 @@
 .mu-result { display: grid; gap: var(--s-3); margin-top: var(--s-3); }
 .mu-result > * { margin: 0; }
 .mu-verdict > h2 { font-size: var(--fs-xl); line-height: var(--lh-tight); margin: 0 0 var(--s-2); }
-.mu-verdict-win > h2, .mu-verdict-loss > h2, .mu-verdict-even > h2 { color: var(--ink); }
 /* The first deck's win rate (a hero figure) with how long ago it was played, then its range bar. */
 .mu-figure { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); margin: var(--s-2) 0; }
 .mu-verdict > .range-bar { margin: 0 0 var(--s-3); max-width: 40rem; }
@@ -137,95 +111,19 @@
 .pilot-why { font-size: var(--fs-sm); color: var(--ink); }
 .score-table col.c-n { width: 4.2em; }
 .score-table col.c-share { width: 4.6em; }
-.casts-table col.c-n { width: 3.9em; }
-.casts-table col.c-share { width: 3.9em; }
-.casts-table th, .casts-table td { padding: 6px 4px; }
-.mu-casts > .panels { margin-top: var(--s-2); }
 .mu-links { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); margin: var(--s-3) 0 0; }
 .mu-links a { display: inline-flex; align-items: center; min-height: 44px; font-weight: var(--fw-semibold); }
-.mu-more { margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--border); }
-.mu-more > .sub { margin: var(--s-2) 0 0; }
 .runs-table { margin-top: var(--s-2); }
 .runs-table td:first-child { min-width: 8.5em; }   /* "1 Oct, 9:01 am" on one line on phones */
 .runs-table .run-error { display: block; color: var(--crit-ink); }
 .mu-how h4 { margin-top: var(--s-3); }
-.mu-casts > .sub, .mu-how > .sub, .mu-cards > .sub { color: var(--ink-2); font-size: var(--fs-sm); }
-.runs-table .run-cardlog { color: var(--ink-2); font-size: var(--fs-sm); }
+.mu-how > .sub { color: var(--ink-2); font-size: var(--fs-sm); }
 .mu-how .mu-z { color: var(--ink-2); }
 
-/* A run waiting or playing. */
-.mu-running .mu-running-head { display: flex; align-items: center; gap: var(--s-3); margin-bottom: var(--s-3); }
-.mu-running h2 { margin: 0; font-size: var(--fs-lg); }
-.mu-running p { margin: 0 0 var(--s-2); }
-.mu-running .sub { color: var(--ink-2); font-size: var(--fs-sm); }
-.mu-running .actions + .sub { margin-top: var(--s-3); }
-.mu-running .mu-plan { font-weight: var(--fw-semibold); }
-.mu-running .mu-via { margin-top: var(--s-2); }
-.mu-lost:empty { display: none; }
-.mu-lost { color: var(--warn-text); font-weight: var(--fw-semibold); }
-.mu-score { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--s-2); margin: var(--s-2) 0; }
-.mu-score:empty { display: none; }
-.mu-score div { padding: var(--s-2) var(--s-3); border-radius: var(--r-sm); background: var(--surface); min-width: 0; }
-.mu-score dt { font-size: var(--fs-sm); color: var(--ink-2); font-weight: var(--fw-semibold); }
-.mu-score dd { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
-.mu-live-range { margin: var(--s-1) 0 var(--s-2); }
-
-/* Per-card numbers from the card log (matchups-cards.js cardStatsPart, deckCardStats). The spells' and lands'
-   tables have three number columns of 3.2em and one of 2.8em (12.4em: about 179 px at the tables' 0.9rem
-   of 16 px), the commander's two and one (9.2em: about 132 px). A 390 px phone's panel is about 324 px
-   inside (16 px gutters, 16 px padding and a 1 px border each side), so a card's name keeps about 145 px
-   (a commander's about 190 px); the win rates go across the row under each card. Numbers are ink; a card
-   drawn and never cast says so in words as well as its tint. */
-.mu-cards > .sub, .mu-cards > .card-early { margin: var(--s-1) 0 var(--s-2); }
-.mu-cards > .panels { margin-top: var(--s-3); }
-.card-early { font-size: var(--fs-sm); }
-.card-early .status { white-space: normal; }
-.card-key { display: grid; gap: var(--s-1); max-width: 80ch; margin: var(--s-2) 0 var(--s-3); font-size: var(--fs-sm); color: var(--ink-2); }
-.card-key div { margin: 0; }
-.card-key dt { display: inline; font-weight: var(--fw-semibold); color: var(--ink); }
-.card-key dt::after { content: ": "; }
-.card-key dd { display: inline; margin: 0; }
-.card-groups { max-width: 46rem; }       /* a wide screen's rows stay easy to follow across */
-.card-groups h4 { margin: var(--s-4) 0 2px; font-size: var(--fs-sm); }
-.card-groups h4:first-child { margin-top: var(--s-1); }
-.card-table col.c-n { width: 3.2em; }
-.card-table col.c-turn { width: 2.8em; }
-.card-table th, .card-table td { padding: 6px 4px; }
-.card-table .num { padding: 6px 3px; white-space: nowrap; }     /* ">99%" on one line */
-.card-table .num:last-child { padding-right: 4px; }
-.card-table .name-cell { font-weight: var(--fw-semibold); }
-.card-table .name-cell .x { color: var(--ink-2); margin-left: var(--s-1); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.card-table .card-notes { margin: 0 0 var(--s-1); font-size: var(--fs-sm); color: var(--ink); line-height: 1.4; }
-.card-table .card-notes .status { white-space: normal; }
-.card-range { white-space: nowrap; }
-/* Tap-sized names (components.css and deck.css, pointer: coarse) are as wide as the name here, so its ×N stays beside
-   it, in cells with 6 px by 4 px padding; the row's numbers sit level with the name's middle. */
-@media (pointer: coarse) {
-  table.data.card-table .name-cell .card-link { margin: -6px -4px -2px; padding: 0 4px; width: auto; max-width: calc(100% + 8px); }
-  table.data.card-table tbody > tr:first-child > td { vertical-align: middle; }
-}
-.stand-out { list-style: none; display: grid; gap: var(--s-3); margin: var(--s-2) 0 var(--s-1); padding: 0; font-size: var(--fs-sm); }
-.stand-out p { margin: 0; }
-.stand-out .card-link { font-size: var(--fs-sm); }
-/* A card and its number on one line: the name wraps inside its button, the number keeps to the right. */
-.stand-out-cards { list-style: none; display: grid; gap: var(--s-1); max-width: 30rem; margin: var(--s-2) 0 0; padding: 0; }
-.stand-out-cards > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--s-3); }
-.stand-out-cards .card-link { justify-self: start; max-width: 100%; }
-.stand-out-n { text-align: right; }
-/* A card never cast's free replacements (deck-swaps.js neverCastReplacements): the whole row's width, below it. */
-.stand-out-cards .mu-replace { grid-column: 1 / -1; margin: var(--s-1) 0 var(--s-2); min-width: 0; }
-.stand-out-cards .mu-replace .swap-list { display: grid; gap: var(--s-2); margin-top: var(--s-1); }
-.drawn-names li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s-2); }
-.stand-out-n, .drawn-n { font-size: var(--fs-sm); color: var(--ink); font-variant-numeric: tabular-nums; }
-.stand-out .sub { margin-top: var(--s-1); font-size: var(--fs-sm); }
+/* Cards never cast with drawn counts (matchups.js neverCastNames). */
 .drawn-names { display: grid; gap: var(--s-1); }
-.mu-cardlog-off { margin: var(--s-2) 0 var(--s-3); font-size: var(--fs-sm); }
-.mu-cardlog-off .status { white-space: normal; }
-/* Per-card verdicts (R11): a card's best estimate stays on one line beside its range, as the range does. */
-.card-best { white-space: nowrap; }
-/* What the verdicts are on ("in hand by turn 3", card log version 3: cardStatsBasis): a sentence as long as
-   the key's, kept to the key's measure on a wide screen. */
-.card-basis { max-width: 80ch; }
+.drawn-names li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s-2); }
+.drawn-n { font-size: var(--fs-sm); color: var(--ink); font-variant-numeric: tabular-nums; }
 
 /* ------------------------------------------------------------ the run activity (runs-pill.js) */
 
@@ -235,6 +133,10 @@
    places beside the logo) there's no icon, never one over the nav; the phone's top bar and wider bars have room. */
 @media (min-width: 600px) {
   .shell-status:not([hidden]) { flex: 1 1 0; justify-content: flex-end; container-type: inline-size; }
+}
+@container (max-width: 110px) {
+  .shell-status > .run-activity { width: var(--tap); padding: 0; }
+  .shell-status > .run-activity .run-activity-label { display: none; }
 }
 @container (max-width: 43px) {
   .shell-status > .run-activity { display: none; }
@@ -265,34 +167,4 @@
   .mu-pair-body > .mu-earlier-results { grid-area: earlier; }
   .mu-pair-body .mu-sides { grid-template-columns: 1fr; margin-top: var(--s-3); }
   .mu-pair-run + .mu-decks .mu-sides { margin-top: 0; }
-}
-
-/* Keep a single score table with its headers at every width. Narrow rows put the metrics under each simulator. */
-#sec-crosscheck, .cc-content, .cc-result { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
-.cc-controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); margin-bottom: var(--s-3); }
-.cc-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-1); min-width: 0; }
-.cc-field select { display: block; width: 100%; max-width: 100%; min-width: 0; }
-.cc-table { container: crosscheck / inline-size; min-width: 0; }
-.cc-table table.data { table-layout: auto; }
-.cc-table table.data th { position: static; }
-.cc-table table.data caption { text-align: left; margin-bottom: var(--s-2); }
-.cc-metric { display: none; }
-.cc-value { font-variant-numeric: tabular-nums; }
-@container crosscheck (max-width: 36em) {
-  .cc-table table, .cc-table caption, .cc-table tbody { display: block; }
-  .cc-table thead {
-    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
-    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
-  }
-  .cc-table table.data tbody tr:not(.label-row) {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2) var(--s-3);
-    height: auto; border-top: 1px solid var(--border); padding-block: var(--s-2);
-  }
-  .cc-table table.data tr > :is(th, td) { border: 0; padding: 0; overflow-wrap: anywhere; }
-  .cc-table table.data tbody th { grid-column: 1 / -1; }
-  .cc-metric { display: block; color: var(--ink-2); }
-  .cc-value { font-weight: var(--fw-semibold); }
-}
-@media (min-width: 600px) {
-  .cc-controls { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 }

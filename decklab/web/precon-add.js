@@ -1,7 +1,6 @@
 /* "Add a precon" on the Collection page (lib/api/precons.py): find a published precon (MTGJSON's lists),
  * preview its cards, then add them to the space's collection and make its built deck in one save. Opened
- * from collection.js's head; reads collection.js, collection-filing.js and precon-token-choices.js globals
- * at call time. */
+ * from collection.js's head; reads collection.js and collection-filing.js globals at call time. */
 "use strict";
 
 const PRECON_SEARCH_MS = 250;       // wait this long after typing before searching
@@ -50,6 +49,7 @@ function openPreconSheet(cv, file = null) {
 function backToPrecons(ctx) {
   clearTimeout(ctx.timer);
   ctx.preview = null;
+  ctx.previewStale = false;
   ctx.searchField.hidden = false;
   ctx.sheet.heading.textContent = `Add a precon to ${ctx.whose}`;
   sheetActions(ctx.sheet, [{ text: "Cancel", value: "cancel", onclick: () => ctx.sheet.close() }]);
@@ -94,6 +94,7 @@ async function previewPrecon(ctx, deck, keptTitle = null) {
   clearTimeout(ctx.timer);            // a search typed just before the pick would cover the preview
   const seq = ++ctx.seq;
   ctx.preview = null;
+  ctx.previewStale = false;
   clear(ctx.area);
   ctx.searchField.hidden = true;
   ctx.sheet.heading.textContent = deck.name;
@@ -123,7 +124,7 @@ function preconLine(c) {
 
 /** Source receipts and choices belong to the current preview, person and connected sheet. */
 function preconBonusOwner(ctx, choice) {
-  return choice && !ctx.sheet.closed && !ctx.tokenPreviewStale && colActive(ctx.cv) && ctx.bonusChoice === choice
+  return choice && !ctx.sheet.closed && !ctx.previewStale && colActive(ctx.cv) && ctx.bonusChoice === choice
     && ctx.preview === choice.preview && ctx.seq === choice.seq && state.profile?.id === choice.profile
     && routeToken === choice.token && location.hash === choice.hash && ctx.cv.root === choice.root
     && JSON.stringify(choice.preview.bonus_import) === choice.signature && ctx.area.isConnected
@@ -211,10 +212,9 @@ function drawPreconPreview(ctx) {
     p.cards_only ? null : ctx.titleNote,
     leftOut.length || (p.tokens && p.tokens.length) ? el("p", { class: "sub" },
       leftOut.length ? `Not added: ${leftOut.join(", ")}. ` : "",
-      !p.token_import && p.tokens && p.tokens.length ? ["Its token cards (", p.tokens.map((t) => `${t.count} ${t.name}`).join(", "),
-        ") aren't added: record them on the ", el("a", { href: "#/tokens", text: "Tokens page" }), " once checked."] : null) : null,
+      p.tokens && p.tokens.length ? ["Its token cards (", p.tokens.map((t) => `${t.count} ${t.name}`).join(", "),
+        ") aren't added: record them on the ", el("a", { href: tokHash(ctx.cv.space), text: "Tokens page" }), " once checked."] : null) : null,
     (p.notes || []).length ? el("p", { class: "sub precon-notes" }, p.notes.join(" ")) : null,
-    preconTokenChoice(ctx),
     preconBonusChoice(ctx),
     Object.entries(lists).map(([section, lines]) => el("section", { class: "precon-section" },
       el("h3", { text: `${section === "Deck" ? p.cards_only ? "Cards" : "Deck" : section} (${num(counts[section] || 0)})` }),
@@ -235,37 +235,28 @@ async function addPrecon(ctx) {
   const cv = ctx.cv;
   const p = ctx.preview;
   if (ctx.busy || ctx.sheet.closed || !p || !p.ready || !p.editable || !cv.editable || !canEditSpace(cv.space)
-      || !colActive(cv) || ctx.tokenPreviewStale || ctx.bonusMalformed) return;
+      || !colActive(cv) || ctx.previewStale || ctx.bonusMalformed) return;
   const bonusReview = ctx.bonusChoice;
   if (bonusReview && (!preconBonusOwner(ctx, bonusReview)
       || [...document.querySelectorAll("dialog[open]")].at(-1) !== ctx.sheet.dialog
       || bonusReview.options.some(row => row.node.checked !== row.accepted))) return;
   const bonus = bonusReview ? { bonus_source_sha256: bonusReview.offer.source_sha256,
     bonus_choices: bonusReview.options.filter(row => row.accepted).map(row => row.row.source_row) } : {};
-  const tokensChosen = ctx.tokenChoice?.node.checked === true;
-  const tokenReview = ctx.tokenChoice, tokenSelection = tokensChosen ? preconTokenSelection(ctx) : null;
-  if (tokensChosen && !tokenSelection) return;
   const requestHash = location.hash;
   const title = ctx.titleInput.value.trim();
   if (!title && !p.cards_only) { ctx.titleNote.textContent = "The deck needs a title."; ctx.titleInput.focus(); return; }
   ctx.busy = true;
-  preconTokensBusy(ctx, true);
   for (const row of bonusReview?.options || []) row.node.disabled = true;
   for (const button of ctx.sheet.foot.querySelectorAll("button")) button.disabled = true;
   clear(ctx.message).append(loadingBox(`Adding ${p.deck.name}…`));
   try {
     const answer = await apiWrite("/api/precons/add", { space: cv.space, file: p.deck.file, title, sha256: p.sha256,
-      ...bonus,
-      ...(tokensChosen ? { add_tokens: true, tokens_sha256: tokenSelection.offer.sha256,
-        tokens_source_sha256: tokenSelection.offer.source_sha256,
-        ...(tokenSelection.choices ? { tokens_choices: tokenSelection.choices } : {}) } : {}) });
+      ...bonus });
     cv.rows = null;
     invalidateLibrary(); // The confirmed write stands even if its review is no longer the current UI.
     if (ctx.sheet.closed || !colActive(cv) || ctx.preview !== p || requestHash !== location.hash
-        || tokensChosen && !preconTokenOwner(ctx, tokenReview) || bonusReview && !preconBonusOwner(ctx, bonusReview)) return;
+        || bonusReview && !preconBonusOwner(ctx, bonusReview)) return;
     const added = answer.collection && answer.collection.added;
-    const tokenCount = tokensChosen && answer.tokens?.cards === tokenSelection.cards && answer.tokens?.rows === tokenSelection.rows
-      ? tokenSelection.cards : null;
     if (p.cards_only) {
       if (answer.cards_only !== true || answer.deck !== null) throw Error("The cards-only result could not be confirmed. Check the collection before adding again.");
       const words = `${Number.isSafeInteger(added?.cards) ? plural(added.cards, "card") : "Cards"} from ${p.deck.name} added to ${ctx.whose}. No deck was created.`;
@@ -276,9 +267,6 @@ async function addPrecon(ctx) {
       clear(ctx.message).append(el("div", { class: "box box-good", role: "status", text: words }));
       const receiptCv = { ...cv, message: ctx.area };
       clear(ctx.area);
-      if (tokensChosen) ctx.area.append(el("p", { class: tokenCount === null ? "box box-warn" : "sub", text: tokenCount === null
-        ? "The token addition count was not confirmed. Check the Tokens page before adding any again."
-        : `${plural(tokenCount, "token card")} also added as unconfirmed rows. Check their printings and reverse faces on the Tokens page.` }));
       if (filing) add(ctx.area, [colFilingGuide(receiptCv, filing)]);
       sheetActions(ctx.sheet, [{ text: "Close", kind: "primary", onclick: () => ctx.sheet.close() }]);
       return;
@@ -290,17 +278,15 @@ async function addPrecon(ctx) {
     const filing = colFilingSnapshot(answer.collection, cv, "precon");
     state.saved = { hash, profile: state.profile?.id, version: "target", mode: "new", answer: { ...answer.deck,
       precon: { name: p.deck.name, whose: ctx.whose, cards: added ? added.cards : 0,
-        ...(filing ? { filing } : {}),
-        ...(tokensChosen ? { tokens: tokenCount, tokens_uncertain: tokenCount === null } : {}) } } };
+        ...(filing ? { filing } : {}) } } };
     state.scroll.delete(hash);        // open the deck at the top, where the box is
     toast("");                        // an older note would cover the box
     location.hash = hash;
   } catch (error) {
     if (error.status >= 500 || !error.data) { cv.rows = null; invalidateLibrary(); }
     if (ctx.sheet.closed || !colActive(cv) || ctx.preview !== p || requestHash !== location.hash
-        || tokensChosen && !preconTokenOwner(ctx, tokenReview) || bonusReview && !preconBonusOwner(ctx, bonusReview)) return;
+        || bonusReview && !preconBonusOwner(ctx, bonusReview)) return;
     ctx.busy = false;
-    preconTokensBusy(ctx, false);
     for (const row of bonusReview?.options || []) row.node.disabled = Boolean(row.row.problem);
     for (const button of ctx.sheet.foot.querySelectorAll("button")) button.disabled = false;
     const data = error.data || {};
@@ -309,23 +295,20 @@ async function addPrecon(ctx) {
       // save may have gone in, and adding again would add the cards twice.
       cv.rows = null;
       invalidateLibrary();
-      ctx.tokenPreviewStale = true;
-      preconTokensBusy(ctx, true);
+      ctx.previewStale = true;
       for (const row of bonusReview?.options || []) row.node.disabled = true;
       clear(ctx.message).append(el("div", { class: "box box-crit", role: "alert" }, el("p", { text: error.message }),
         el("p", { text: `It isn't known whether its cards went into ${ctx.whose}. Look there${p.cards_only
-          ? tokensChosen ? " and on the Tokens page" : "" : ` (and on the Decks page${tokensChosen ? " and Tokens page" : ""})`} before adding it again.` })));
+          ? "" : " (and on the Decks page)"} before adding it again.` })));
       sheetActions(ctx.sheet, [{ text: "Close", kind: "primary", value: "close",
         onclick: () => { ctx.sheet.close(); if (colActive(cv)) colReload(cv, error.message); } }]);
       return;
     }
-    if (error.status === 409 && (data.token_conflict || data.bonus_conflict || (tokensChosen || bonusReview) && data.sha256)) {
-      ctx.tokenPreviewStale = true;
-      preconTokensBusy(ctx, true);
+    if (error.status === 409 && (data.bonus_conflict || bonusReview && data.sha256)) {
+      ctx.previewStale = true;
       for (const row of bonusReview?.options || []) row.node.disabled = true;
       clear(ctx.message).append(el("div", { class: "box box-warn", role: "alert" }, el("p", { text: error.message }),
-        el("p", { text: bonusReview ? "Nothing was added. Preview again to review the current collection and bonus cards before choosing what to add."
-          : "Nothing was added. Preview again to review the current collection and token list, then choose whether to add the token cards." })));
+        el("p", { text: "Nothing was added. Preview again to review the current collection and bonus cards before choosing what to add." })));
       sheetActions(ctx.sheet, [ctx.back, { text: "Preview again", kind: "primary", onclick: event => {
         if (preconAddHere(ctx, p, event.currentTarget) && colActive(cv) && !ctx.busy) previewPrecon(ctx, p.deck, ctx.titleInput.value.trim());
       } }]);

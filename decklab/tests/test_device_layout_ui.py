@@ -68,10 +68,6 @@ class DeviceLayoutFileTests(unittest.TestCase):
     def test_quick_edit_steppers_are_full_size(self):
         self.assertIn(".is-quick .edit-row .edit-stepper .step { width: var(--tap); }", _text("editor.css"))
 
-    def test_more_links_look_like_links(self):
-        self.assertIn('class: "btn btn-quiet deck-more-link inspect-label"', _text("deck.js"))
-        self.assertNotIn(".deck-more-link::after", _text("deck.css"))
-
     def test_card_peek_from_1400_px(self):
         # A MacBook Air still has the shared peek beside a deck. The full editor already has three panes.
         css = _styles()
@@ -325,13 +321,13 @@ class ComponentTests(unittest.TestCase):
                     self.assertNotRegex(rest, r"(^|[,}\s])" + selector)
 
     def test_every_notice_is_amber_with_an_icon_for_its_kind(self):
-        # 4.5: info, out of date and check notices are all --warn-soft with an inset --warn-line; only the icon
-        # says which. --info-* is left to the info pills.
+        # Warning/stale notices stay amber (--warn-soft / --warn-line); calm .box-info uses --info-*.
         css = _css("components.css")
-        self.assertRegex(css, r"\.box-warn, \.box-stale, \.box-info \{[^}]*background: var\(--warn-soft\); [^}]*inset 0 0 0 1px var\(--warn-line\)")
+        self.assertRegex(css, r"\.box-warn, \.box-stale \{[^}]*background: var\(--warn-soft\); [^}]*inset 0 0 0 1px var\(--warn-line\)")
+        self.assertRegex(css, r"\.box-info \{[^}]*background: var\(--info-soft\); [^}]*inset 0 0 0 1px var\(--info-line\)")
         self.assertRegex(re.search(r"^\.note \{([^}]*)\}", css, re.M).group(1), r"background: var\(--warn-soft\)")
         self.assertEqual([sel.strip() for sel in re.findall(r"([^\n{}]*)\{[^}]*var\(--info-soft\)", css)],
-                         [".chip-info, .status-info"])
+                         [".chip-info, .status-info", ".box-info"])
     def test_sizes_on_touch(self):
         css = _css("components.css")
         # A segmented track stays 44 on touch: its segments fill it (no inset), rather than growing it to 50.
@@ -387,8 +383,9 @@ class ShellTests(unittest.TestCase):
 
     def test_optional_tasks_live_in_more_at_both_densities(self):
         routes = _text("core.js")
-        for path in ("wishlist", "help"):
+        for path in ("activity", "help"):
             self.assertRegex(routes, rf'path: "{path}",[^}}]*nav: "more"')
+        self.assertNotIn('path: "wishlist",', routes)
         for path in ("assembly", "accessories", "tokens"):
             self.assertRegex(routes, rf'path: "{path}",[^}}]*parent: "collection"')
         self.assertNotIn('path: "play",', routes)
@@ -400,10 +397,10 @@ class ShellTests(unittest.TestCase):
         shell = _css("shell.css")
         self.assertNotRegex(shell, r"has-edit-bar[^{]*\{[^}]*--shell-bottom: 0px")
         self.assertNotIn("rcpt-bar", shell)
-        # Only an on-screen keyboard over the editor's search puts it away.
+        # Only an on-screen keyboard over the editor's search or a dedicated task route puts the tab bar away.
         casual = _block(shell, SHELL_CASUAL)
-        self.assertIn("body.has-shell.keyboard-up { --shell-bottom: 0px; }", casual)
-        self.assertIn("body.has-shell.keyboard-up .tabbar:not([hidden]) { display: none; }", casual)
+        self.assertIn('body.has-shell.keyboard-up, body.has-shell[data-task-route="1"] { --shell-bottom: 0px; }', casual)
+        self.assertIn('body.has-shell.keyboard-up .tabbar:not([hidden]),\n  body.has-shell[data-task-route="1"] .tabbar:not([hidden]) { display: none; }', casual)
 
     def test_a_pages_bar_sits_on_the_tab_bar(self):
         tokens = _css("tokens.css")
@@ -413,7 +410,7 @@ class ShellTests(unittest.TestCase):
         edit = _rule(_css("editor.css"), ".edit-bar")
         self.assertIn("bottom: max(var(--shell-bottom, 0px), var(--editor-keyboard-bottom, 0px))", edit)
         casual = _block(_css("shell.css"), SHELL_CASUAL)
-        self.assertIn("body.has-shell:not(.keyboard-up) :is(.action-bar, .edit-bar) { min-height: var(--bar-h); padding-bottom: var(--s-2); }", casual)
+        self.assertIn('body.has-shell:not(.keyboard-up, [data-task-route="1"]) :is(.action-bar, .edit-bar) { min-height: var(--bar-h); padding-bottom: var(--s-2); }', casual)
         # A toast goes above both bars, at either density.
         self.assertIn("bottom: calc(var(--shell-bottom) + var(--bar-h) + var(--s-2))", casual)
         self.assertIn("body:is(.has-edit-bar, :has(#main .action-bar)) .toast {", _css("components.css"))
@@ -617,7 +614,7 @@ class SimComponentTests(unittest.TestCase):
     # with Forge's strong and weak colours only on flags and verdicts, and the run activity in place of the pill.
     def test_numbers_are_mono_and_never_coloured(self):
         css = _css("sim-ui.css")
-        for selector in (".sim-num", ".wr-value", ".wr-range", ".range-axis", ".flag-rate", ".swap-qty", ".swap-points"):
+        for selector in (".sim-num", ".wr-value", ".wr-range", ".range-axis", ".swap-qty", ".swap-points"):
             with self.subTest(selector=selector):
                 self.assertIn("font-family: var(--font-mono)", _rule(css, selector))
         self.assertIn("color: var(--ink)", _rule(css, ".wr"))
@@ -634,10 +631,6 @@ class SimComponentTests(unittest.TestCase):
 
     def test_flags_and_verdicts_wear_forges_colours(self):
         css = _css("sim-ui.css")
-        self.assertIn("background: var(--strong-soft); color: var(--strong-ink)", _rule(css, ".flag-strong"))
-        self.assertIn("background: var(--weak-soft); color: var(--weak-ink)", _rule(css, ".flag-weak"))
-        self.assertIn("min-height: var(--flag-h)", _rule(css, ".flag"))
-        self.assertIn(".flag-weak .flag-chevron { transform: rotate(180deg); }", css)
         self.assertIn("background: var(--strong-soft); color: var(--strong-ink)", _rule(css, ".swap-verdict-better"))
         self.assertIn("background: var(--weak-soft); color: var(--weak-ink)", _rule(css, ".swap-verdict-worse"))
         self.assertIn("box-shadow: inset 0 0 0 1px var(--ink-4)", _rule(css, ".swap-verdict-likely-better, .swap-verdict-likely-worse"))
@@ -681,7 +674,8 @@ class SimComponentTests(unittest.TestCase):
     def test_the_run_activity(self):
         css = _css("sim-ui.css")
         button = _rule(css, ".run-activity")
-        self.assertIn("width: var(--tap); height: var(--tap)", button)
+        self.assertIn("min-width: var(--tap); min-height: var(--btn-h)", button)
+        self.assertIn("border-radius: var(--r-pill)", button)
         ring = _rule(css, ".activity-ring")
         self.assertIn("border-top-color: var(--accent)", ring)
         self.assertIn("animation: spin", ring)
@@ -690,7 +684,7 @@ class SimComponentTests(unittest.TestCase):
         self.assertIn(".activity-ring { animation: none; border-color: var(--accent); }", still)
         self.assertIn(".activity-ring::after {", still)
         # Touch gets :active; a mouse its hover.
-        self.assertIn(".run-activity:active { background: var(--accent-soft); }", css)
+        self.assertIn(".run-activity:active { background: var(--accent-track); }", css)
         # Forced colours: the ring's arc stays apart from its track (else it looks still), one even ring when still,
         # and the badge's amber icon and a muted point are forced too, as specific as their own colours.
         forced = _block(css, "(forced-colors: active)")
@@ -828,19 +822,6 @@ class SimComponentUiTests(unittest.TestCase):
           assert.equal(freshnessBadge("2026-10-22T13:05:12", {now}).textContent, "tested 3 days ago");
           same([0, 1, 13, 30, 31, 89, 90, 400, 800].map(ageWords),
             ["today", "yesterday", "13 days ago", "30 days ago", "4 weeks ago", "12 weeks ago", "3 months ago", "a year ago", "2 years ago"]);
-        """)
-
-    def test_flags(self):
-        self.run_js("""
-          const strong = forgeFlag("strong", {name: "Izzet Otters", rate: {value: 0.64}});
-          assert.equal(strong.getAttribute("class"), "flag flag-strong");
-          assert.equal(strong.textContent, "Strong against Izzet Otters64%");
-          assert.equal(strong.querySelector(".sr-only").textContent, "Strong against ");
-          assert.equal(strong.children[0].getAttribute("aria-hidden"), "true");
-          const weak = forgeFlag("weak");
-          assert.equal(weak.getAttribute("class"), "flag flag-weak");
-          assert.equal(weak.textContent, "weak against");
-          assert.equal(forgeFlag("weak", {short: true}).textContent, "weak");
         """)
 
     def test_a_swap_test_result(self):

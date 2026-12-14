@@ -1,14 +1,13 @@
 /* Deck Lab's Forge results (sim-ui.js and runs-pill.js; design/visual-design.md 4.9): the win-rate figure, the
-   range bar, the freshness badge, the strong and weak flags, a test of a change and the run activity with its
-   details. Moved from components.css unchanged (2026-11-05); loaded right after it and before cards-ui.css, with
-   its forced-colours overrides at the end, after the rules they override. Page files lay these out but never
-   restyle them. */
+   range bar, the freshness badge, a test of a change and the run activity with its details. Moved from
+   components.css unchanged (2026-11-05); loaded right after it and before cards-ui.css, with its forced-colours
+   overrides at the end, after the rules they override. Page files lay these out but never restyle them. */
 
 /* ------------------------------------------------------------ Forge results */
 
 /* Forge's result pieces (sim-ui.js; design/visual-design.md 4.9): the same at both densities, only their sizes
-   change. Every Forge number is mono and in ink, never coloured good or bad: only the flags and the verdict pills
-   wear Forge's strong and weak colours, and always with words. None is accent but a run's own controls. */
+   change. Every Forge number is mono and in ink, never coloured good or bad: only verdict pills wear Forge's strong
+   and weak colours, and always with words. None is accent but a run's own controls. */
 .sim-num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
 /* The win-rate figure: inline in a row ("61% 59–63"), on a tile (with "Forge field"), or a hero beside its range
@@ -69,25 +68,6 @@
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16.2 10.4a6.2 6.2 0 1 1-1.9-4.9'/%3E%3Cpath d='M15 2.4v3.4h-3.4'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
-/* Strong and weak flags: a round pill, a chevron (up or down), the opponent's name (it truncates, the flag stays)
-   and the mono win rate. */
-.flag {
-  display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; max-width: 100%;
-  min-height: var(--flag-h); padding: 0 var(--s-3) 0 var(--s-2);
-  border-radius: var(--r-pill);
-  font-size: var(--fs-flag); font-weight: var(--fw-semibold); line-height: 1; white-space: nowrap;
-}
-.flag-strong { background: var(--strong-soft); color: var(--strong-ink); }
-.flag-weak { background: var(--weak-soft); color: var(--weak-ink); }
-.flag-chevron {
-  width: 10px; height: 10px; flex: none; background: currentColor;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 6.6 5 3.4l3 3.2' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 6.6 5 3.4l3 3.2' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-}
-.flag-weak .flag-chevron { transform: rotate(180deg); }
-.flag-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.flag-rate { flex: none; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-
 /* A test of a change: the swap (its quantities in mono), the difference in points, its verdict pill and its range.
    The +1 and −1 of a curve or count change are neutral (.is-neutral): green and red mean better and worse. */
 .swap-result { display: grid; gap: var(--s-1); min-width: 0; }
@@ -114,19 +94,26 @@
    still ring with a dot under reduced motion). Its details, a popover under it from 1,000 px or a sheet below,
    hold each run on --accent-soft with its progress ring and Stop. */
 .run-activity {
-  display: inline-grid; place-items: center; flex: none;
-  width: var(--tap); height: var(--tap); padding: 0;
-  border: 0; border-radius: 50%;
-  background: none; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); flex: none;
+  min-width: var(--tap); min-height: var(--btn-h); padding: 0 var(--s-3);
+  border: 0; border-radius: var(--r-pill);
+  background: var(--accent-soft); color: var(--accent-strong);
+  box-shadow: inset 0 0 0 1px var(--run-line);
+  font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; white-space: nowrap;
+  cursor: pointer;
 }
 .run-activity[aria-expanded="true"] { box-shadow: 0 0 0 1px var(--accent); }
 @media (hover: hover) and (pointer: fine) {
-  .run-activity:hover { background: var(--hover); }
+  .run-activity:hover { background: var(--accent-track); }
 }
-.run-activity:active { background: var(--accent-soft); }
+.run-activity:active { background: var(--accent-track); }
+@media (max-width: 599px) {
+  .run-activity { width: var(--tap); padding: 0; }
+  .run-activity-label { display: none; }
+}
 .activity-ring {
-  display: grid; place-items: center; box-sizing: border-box;
-  width: var(--activity-size); height: var(--activity-size);
+  display: grid; place-items: center; box-sizing: border-box; flex: none;
+  width: var(--ring-size); height: var(--ring-size);
   border: 2.5px solid var(--ring-track); border-top-color: var(--accent); border-radius: 50%;
   animation: spin 2.4s linear infinite;
 }
@@ -168,9 +155,17 @@
 .run-waiting-name { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
 .run-waiting-ahead { grid-column: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-meta); color: var(--ink-3); }
 .run-waiting-list .run-stop { grid-column: 2; grid-row: 1 / 3; }
+.run-recovery { margin-top: var(--s-1); }
+.run-recovery-list { display: grid; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.run-recovery-list > li { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--s-2); min-height: var(--btn-h); padding-top: var(--s-2); border-top: 1px solid var(--border); }
+.run-recovery-list > li:first-child { padding-top: 0; border-top: 0; }
+.run-recovery-meta { display: grid; gap: var(--s-1); min-width: 0; overflow-wrap: anywhere; }
+.run-recovery-meta > p { margin: 0; }
+.run-recovery-title { font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.run-recovery-list .actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0; }
 @media (forced-colors: active) {
-  .range-track, .flag, .fresh, .swap-verdict { border: 1px solid CanvasText; }
-  .range-point, .range-band, .fresh-icon, .flag-chevron, .activity-ring::after, .run-stop-glyph { forced-color-adjust: none; background: CanvasText; }
+  .range-track, .fresh, .swap-verdict { border: 1px solid CanvasText; }
+  .range-point, .range-band, .fresh-icon, .activity-ring::after, .run-stop-glyph { forced-color-adjust: none; background: CanvasText; }
   /* As specific as the theme's own colours for these, which would otherwise be drawn as they are. */
   .fresh:is(.is-aging, .is-stale, .is-unsaved) .fresh-icon, .range-bar.is-muted .range-point { background: CanvasText; }
   /* The ring's arc is its top border: kept apart from its track, so it still shows it turning. */

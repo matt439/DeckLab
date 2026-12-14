@@ -1,8 +1,27 @@
-/* Private, name-only checklists. Each row is one physical copy. */
+/* Private, name-only checklists. Copies of the same card group into one row. */
 "use strict";
 
 const UPGRADE_CHOICES = { check: "Check at home", set_aside: "Set aside", buy: "Buy" };
 const UPGRADE_MAX_COPIES = 200;
+
+function upgradeCardKey(name) {
+  return name.normalize("NFC").toLowerCase();
+}
+
+function upgradeGroups(rows) {
+  const map = new Map();
+  for (const row of rows) {
+    const key = upgradeCardKey(row.name);
+    let group = map.get(key);
+    if (!group) {
+      group = { key, name: row.name, check: 0, set_aside: 0, buy: 0, total: 0 };
+      map.set(key, group);
+    }
+    group[row.choice]++;
+    group.total++;
+  }
+  return [...map.values()];
+}
 
 function upgradeSingleLine(text) {
   return [...text].length <= 150 && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029\ud800-\udfff]/u.test(text);
@@ -30,7 +49,7 @@ function upgradeBuyText(rows) {
   const purchases = new Map();
   for (const row of rows) {
     if (row.choice !== "buy") continue;
-    const key = row.name.normalize("NFC").toLowerCase();
+    const key = upgradeCardKey(row.name);
     const entry = purchases.get(key);
     if (entry) entry.quantity++;
     else purchases.set(key, { name: row.name, quantity: 1 });
@@ -114,7 +133,7 @@ function drawUpgradeChecklist(view, saved, seed = []) {
   const root = el("div", { class: "upgrade-checklist" });
   const here = () => current() && sheet.body.contains(root);
   const active = node => here() && !view.busy && !confirming && sheet.dialog.contains(node);
-  let baseline = saved, rows = saved.rows.map(row => ({ ...row })), conflict = false, confirming = false, unconfirmed = null;
+  let baseline = saved, rows = saved.rows.map(row => ({ ...row })), conflict = false, confirming = false, unconfirmed = null, userEdited = false;
   let returnFocus;
   const title = el("input", { type: "text", value: saved.title, maxlength: 300, autocomplete: "off" });
   const names = el("textarea", { rows: 3, placeholder: "Arcane Signet", spellcheck: "false" });
@@ -162,33 +181,126 @@ function drawUpgradeChecklist(view, saved, seed = []) {
     check.hidden = !unconfirmed;
     title.disabled = names.disabled = addButton.disabled = view.busy;
     if (deckPicker) deckPicker.disabled = view.busy;
-    for (const control of list.querySelectorAll("select,button")) control.disabled = view.busy;
+    for (const control of list.querySelectorAll("select,button")) {
+      control.disabled = view.busy || control.dataset.atLimit === "true";
+    }
     save.disabled = view.busy || conflict || Boolean(unconfirmed) || !dirty();
     check.disabled = reload.disabled = copy.disabled = close.disabled = view.busy;
     progress.textContent = view.busy ? "Working…" : conflict ? "The saved checklist changed on another device. Reloading replaces your edits."
       : unconfirmed ? "Check the saved checklist before trying to save again."
-      : dirty() ? "Unsaved changes" : baseline.revision ? "Checklist saved" : "";
+      : dirty() ? (userEdited ? "Unsaved changes" : "Not saved yet") : baseline.revision ? "Checklist saved" : "";
+  }
+  function applyGroupCounts(group) {
+    let first = -1;
+    const kept = [];
+    for (const row of rows) {
+      if (upgradeCardKey(row.name) === group.key) {
+        if (first < 0) first = kept.length;
+      } else kept.push(row);
+    }
+    const next = [
+      ...Array.from({ length: group.check }, () => ({ name: group.name, choice: "check" })),
+      ...Array.from({ length: group.set_aside }, () => ({ name: group.name, choice: "set_aside" })),
+      ...Array.from({ length: group.buy }, () => ({ name: group.name, choice: "buy" })),
+    ];
+    if (first < 0) first = kept.length;
+    kept.splice(first, 0, ...next);
+    rows = kept;
+  }
+  function stepGroupChoice(group, field, delta) {
+    const other = field === "set_aside" ? "buy" : "set_aside";
+    if (delta > 0) {
+      if (group[field] >= group.total) return false;
+      if (group.check > 0) group.check--;
+      else if (group[other] > 0) group[other]--;
+      else return false;
+      group[field]++;
+    } else {
+      if (group[field] <= 0) return false;
+      group[field]--;
+      group.check++;
+    }
+    applyGroupCounts(group);
+    return true;
   }
   function drawRows() {
     clear(list);
-    for (const [index, row] of rows.entries()) {
-      const select = el("select", { "aria-label": `Plan for ${row.name}, copy on line ${index + 1}`,
-        onchange: event => {
+    const groups = upgradeGroups(rows);
+    for (const [index, group] of groups.entries()) {
+      const remaining = group.total > 1 ? el("small", { class: "sub upgrade-checklist-remaining" }) : null;
+      const syncRemaining = () => {
+        if (remaining) remaining.textContent = group.check ? `${group.check} to check` : "All sorted";
+      };
+      let controlNode;
+      if (group.total === 1) {
+        const currentChoice = group.buy ? "buy" : group.set_aside ? "set_aside" : "check";
+        const select = el("select", { "aria-label": `Plan for ${group.name}`,
+          onchange: event => {
+            if (!active(event.currentTarget)) return;
+            group.check = select.value === "check" ? 1 : 0;
+            group.set_aside = select.value === "set_aside" ? 1 : 0;
+            group.buy = select.value === "buy" ? 1 : 0;
+            applyGroupCounts(group);
+            userEdited = true;
+            clear(message); sync();
+          } }, Object.entries(UPGRADE_CHOICES).map(([value, text]) => el("option", { value, text })));
+        select.value = currentChoice;
+        controlNode = select;
+      } else {
+        const steppers = [];
+        const refreshCard = () => {
+          syncRemaining();
+          for (const item of steppers) item.sync();
+        };
+        const makeStepper = (field, label) => {
+          const minus = el("button", { type: "button", class: "step", text: "−",
+            "aria-label": `Fewer ${label.toLowerCase()} for ${group.name}`, "data-step": `${field}:-` });
+          const out = el("output", { "aria-label": `${label} copies of ${group.name}`, text: String(group[field]) });
+          const plus = el("button", { type: "button", class: "step", text: "+",
+            "aria-label": `More ${label.toLowerCase()} for ${group.name}`, "data-step": `${field}:+` });
+          const apply = (delta, trigger, fallback) => {
+            if (!active(trigger) || !stepGroupChoice(group, field, delta)) return;
+            userEdited = true;
+            clear(message);
+            refreshCard();
+            sync();
+            if (trigger.disabled && fallback.isConnected && !fallback.disabled) fallback.focus({ preventScroll: true });
+          };
+          minus.addEventListener("click", () => apply(-1, minus, plus));
+          plus.addEventListener("click", () => apply(1, plus, minus));
+          return {
+            node: el("div", { class: "upgrade-checklist-stepper" },
+              el("span", { class: "upgrade-checklist-step-label", text: label }),
+              el("div", { class: "stepper" }, minus, out, plus)),
+            sync: () => {
+              out.textContent = String(group[field]);
+              minus.dataset.atLimit = group[field] <= 0 ? "true" : "";
+              plus.dataset.atLimit = group[field] >= group.total ? "true" : "";
+            },
+          };
+        };
+        steppers.push(makeStepper("set_aside", "Set aside"), makeStepper("buy", "Buy"));
+        refreshCard();
+        controlNode = el("div", { class: "upgrade-checklist-split" }, steppers.map(item => item.node));
+      }
+      const remove = el("button", { type: "button", class: "btn btn-quiet upgrade-checklist-remove", text: "Remove",
+        "aria-label": group.total > 1 ? `Remove ${group.name} (${group.total} copies)` : `Remove ${group.name}`,
+        onclick: event => {
           if (!active(event.currentTarget)) return;
-          row.choice = select.value;
-          clear(message); sync();
-        } }, Object.entries(UPGRADE_CHOICES).map(([value, text]) => el("option", { value, text })));
-      select.value = row.choice;
-      const remove = el("button", { type: "button", class: "btn btn-quiet", text: "Remove",
-        "aria-label": `Remove ${row.name}, line ${index + 1}`, onclick: event => {
-          if (!active(event.currentTarget)) return;
-          rows.splice(index, 1);
+          group.check = group.set_aside = group.buy = 0;
+          applyGroupCounts(group);
+          userEdited = true;
           clear(message); drawRows(); sync();
-          const next = list.children[Math.min(index, rows.length - 1)]?.querySelector("button");
+          const next = list.children[Math.min(index, list.children.length - 1)]?.querySelector(".upgrade-checklist-remove");
           if (!next) moreCopies.open = true;
           (next || names).focus();
         } });
-      list.append(el("li", {}, el("strong", { text: row.name }), select, remove));
+      list.append(el("li", { class: "upgrade-checklist-card", "data-card-name": group.name,
+        "data-card-total": String(group.total) },
+        el("div", { class: "upgrade-checklist-card-head" }, el("strong", { text: group.name }),
+          group.total > 1 ? el("span", { class: "upgrade-checklist-qty", text: `×${group.total}` }) : null,
+          remaining),
+        el("div", { class: "upgrade-checklist-controls" }, controlNode, remove)));
     }
   }
   function addNames() {
@@ -201,7 +313,7 @@ function drawUpgradeChecklist(view, saved, seed = []) {
     sync();
     return true;
   }
-  function addCopies(batch) {
+  function addCopies(batch, byUser = true) {
     if (!batch.length || rows.length + batch.length > UPGRADE_MAX_COPIES) {
       message.textContent = "Choose cards to add, up to 200 copies across the checklist.";
       return false;
@@ -211,6 +323,7 @@ function drawUpgradeChecklist(view, saved, seed = []) {
       return false;
     }
     rows.push(...batch.map(name => ({ name, choice: "check" })));
+    if (byUser) userEdited = true;
     clear(message); drawRows(); sync();
     return true;
   }
@@ -240,6 +353,7 @@ function drawUpgradeChecklist(view, saved, seed = []) {
         throw new ApiError(502, "Deck Lab couldn't verify this checklist save.");
       }
       baseline = result;
+      userEdited = false;
       if (!deck) context.textContent = result.title;
     } catch (error) {
       if (!here()) return;
@@ -326,12 +440,12 @@ function drawUpgradeChecklist(view, saved, seed = []) {
       message.textContent = "Buy list selected. Use your device’s Copy action.";
     }
   }
-  function edit() { if (here()) { clear(message); sync(); } }
+  function edit() { if (here()) { userEdited = true; clear(message); sync(); } }
   title.addEventListener("input", edit);
   names.addEventListener("input", edit);
   const context = el("p", {class: "upgrade-checklist-title", text: deck?.summary.title || saved.title});
   title.addEventListener("input", () => { context.textContent = title.value.trim(); });
-  add(root, [context, el("p", {class: "sub", text: "Each row is one copy. Save to resume on another device."}),
+  add(root, [context, el("p", {class: "sub", text: "Copies are grouped by card. Save to resume on another device."}),
     totals, list, moreCopies, buyField, progress, message, reload, check]);
   clear(sheet.body).append(root);
   clear(sheet.foot).append(close, copy, save);
@@ -352,13 +466,13 @@ function drawUpgradeChecklist(view, saved, seed = []) {
     if (!here()) return true;
     if (view.busy) return false;
     if (confirming) { keepEditing(); return false; }
-    if (!dirty()) return true;
+    if (!userEdited || !dirty()) return true;
     returnFocus = document.activeElement;
     confirming = true; root.hidden = sheet.foot.hidden = true; discardPanel.hidden = false;
     keep.focus(); return false;
   };
   drawRows(); sync();
-  if (seed.length) addCopies(seed);
+  if (seed.length) addCopies(seed, false);
 }
 
 /** Names and copy counts come from the displayed deck list, independent of collection records. */

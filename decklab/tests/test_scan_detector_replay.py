@@ -282,10 +282,10 @@ class ScanDetectorReplayTests(unittest.TestCase):
         ui = debug_ui.scan_ui
         scenario = ui.FIXTURE + debug_ui.live_ui.CAMERA + debug_ui.RECORDING + r"""
           const ctx = open();
-          let seq = 0, glareOnFrame = false;
+          let seq = 0, blurOnFrame = false;
           colLiveTextQuality = () => ({
-            score: 12, hash: ++seq, title: 6, footer: 6, issue: '',
-            glareRegions: glareOnFrame ? [{field: 'title', corners: [[.1,.1],[.4,.1],[.4,.2],[.1,.2]]}] : [],
+            score: blurOnFrame ? 12 : 36, hash: ++seq, title: blurOnFrame ? 4 : 12, footer: blurOnFrame ? 4 : 12,
+            issue: blurOnFrame ? 'blur' : '',
           });
           apiWrite = async () => {
             now += 100;
@@ -303,10 +303,10 @@ class ScanDetectorReplayTests(unittest.TestCase):
           now += 30;
           ctx.live.debug.snapshot(mid);
           await frames(card, 1);
-          // Frame 2 has glare while session.best from frame 1 is clean -> records frameIssue without holding textIssue.
-          glareOnFrame = true;
+          // Frame 2 has blur while session.best from frame 1 is clean (score >= 32) -> records frameIssue without holding textIssue.
+          blurOnFrame = true;
           await frames(card, 1);
-          glareOnFrame = false;
+          blurOnFrame = false;
           await frames(card, 4);
           // A repeated request() lookup on the same source must not overwrite initial request_ms.
           now += 500;
@@ -328,7 +328,7 @@ class ScanDetectorReplayTests(unittest.TestCase):
         self.assertIsInstance(cap.get("request_ms"), int)
         self.assertLess(cap["request_ms"], cap["ms"] + 50)
         self.assertEqual(cap.get("response_ms"), 245)
-        self.assertTrue(any(row.get("frameIssue") == "glare" for row in recording["motion"] if row["action"] == "frame"))
+        self.assertTrue(any(row.get("frameIssue") == "blur" for row in recording["motion"] if row["action"] == "frame"))
         # Drop our synthetic mid-settle snapshot before running replay_scan_detector on the real session trace.
         recording["motion"].remove(snap)
         result = self.run_replay(recording)

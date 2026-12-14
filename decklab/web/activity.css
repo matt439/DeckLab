@@ -25,7 +25,8 @@
   font-size: var(--fs-sm); }
 .activity-where::before { content: "·"; margin-right: var(--s-2); }
 .activity-message, .activity-reason { margin: var(--s-2) 0 0; overflow-wrap: anywhere; }
-.activity-reason { color: var(--ink-2); font-size: var(--fs-sm); }
+.activity-reason { color: var(--ink-2); font-size: var(--fs-meta); }
+.activity-review-undo { margin-top: var(--s-2); }
 .activity-detail { min-width: 0; }
 .activity-rows { list-style: none; margin: var(--s-2) 0 0; padding: 0; border-top: 1px solid var(--border);
   font-size: var(--fs-sm); color: var(--ink-2); }

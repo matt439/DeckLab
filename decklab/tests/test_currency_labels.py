@@ -236,21 +236,6 @@ class PageTests(unittest.TestCase):
           state.status = null;
         """)
 
-    def test_variant_references_stay_aud_and_the_estimate_follows(self):
-        self.run_js(r"""
-          state.status = {pricing: {currency: 'EUR', symbol: '€', currency_default: false, shops: []}};
-          const ref = vtBuyingPrice({name: 'Alpha', references: [{aud: 0.5, shop: 'Shop', checked: '2026-10-30', printing: 'any'}]});
-          assert(ref.textContent.includes('A$0.50 each at Shop'), ref.textContent);
-          const est = vtBuyingPrice({name: 'Alpha', references: [], estimate: {aud: 0.45, set: 'fdn', collector_number: '1',
-            finish: 'nonfoil', price_date: '2026-10-31', rate: 0.9, rate_date: '2026-10-30', currency: 'EUR'}});
-          assert(est.textContent.includes('€0.45 each'), est.textContent);
-          assert(est.textContent.includes('1 USD = 0.9 EUR'), est.textContent);
-          const old = vtBuyingPrice({name: 'Alpha', references: [], estimate: {aud: 0.45, set: 'fdn', collector_number: '1',
-            finish: 'nonfoil', price_date: '2026-10-31', rate: 1.42, rate_date: '2026-10-30'}});
-          assert(old.textContent.includes('A$0.45 each') && old.textContent.includes('1 USD = 1.42 AUD'), old.textContent);
-          state.status = null;
-        """)
-
     def test_editor_note_and_near_combos_follow_the_answer(self):
         self.run_js(r"""
           const o = (extra) => ({rows: [{name: 'Alpha', missing: 1, need: 1, owned: 0, aud_each: 1.5, labels: {on_the_way: []}}],

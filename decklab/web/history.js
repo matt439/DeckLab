@@ -79,10 +79,18 @@ function historyMeta(rev, tag, id = null) {
     el("time", { datetime: rev.date, text: historyWhen(rev) }), el("span", { text: `Revision ${rev.revision}` }));
 }
 
-/** The server sends only the subject this viewer may read, or a plain summary for an outside reader. */
-function historySubject(rev) {
+/** The server sends only the subject this viewer may read, or a plain summary for an outside reader.
+ * Suppress raw auto-generated "save <title or slug>" messages whose headline and diff already say what changed. */
+function historySubject(rev, data = null) {
   const subject = rev.subject == null ? "" : String(rev.subject).trim();
-  return subject || null;
+  if (!subject) return null;
+  if (/^save\s+/i.test(subject)) {
+    const rest = subject.slice(5).trim().toLowerCase();
+    const title = (data?.title || "").trim().toLowerCase();
+    const id = (data?.id || "").trim().toLowerCase();
+    if (!rest || (title && rest === title) || (id && (rest === id || rest === id.split("/").pop()))) return null;
+  }
+  return subject;
 }
 
 /** What a revision did, in a few words: "Changed the planned list", "Marked it built", "Created the deck". */
@@ -200,7 +208,7 @@ function historyItem(rev, data, id, version, token) {
   }
   if (change.kind === "created" && change.size) lines.push(el("p", { class: "history-cards", text: historySizes(change.size) }));
   const fields = change.fields.filter((f) => change.kind !== "details" || f.key !== "Title");
-  const subject = historySubject(rev);
+  const subject = historySubject(rev, data);
   const pictures = rev.op === "D" ? null
     : historyPictures(entries, `history-${rev.revision}`, change.more || 0, showSheet);
   return el("article", { class: "history-rev" + (rev.op === "D" ? " history-deleted" : "") + (pictures ? " has-pictures" : "") },
@@ -306,7 +314,7 @@ function historyFitStrip(strip) {
 
 /** A folded save: who, when and its subject, a button that opens its sheet. */
 function historyFolded(rev, data, id, version, token) {
-  const subject = historySubject(rev);
+  const subject = historySubject(rev, data);
   return el("button", { type: "button", class: "history-folded-row", "aria-haspopup": "dialog",
     onclick: (e) => historySheet(rev, data, id, version, token, e.currentTarget) },
     historyMeta(rev, "span"),
@@ -346,7 +354,7 @@ function historySheet(rev, data, id, version, token, trigger) {
   const profile = state.profile, hash = location.hash;
   const here = () => token === routeToken && profile === state.profile && hash === location.hash;
   const { change, entries } = historyChange(rev);
-  const subject = historySubject(rev);
+  const subject = historySubject(rev, data);
   const body = [
     el("p", { class: "history-meta" }, el("span", { text: rev.author }), el("time", { datetime: rev.date, text: historyWhen(rev) }),
       el("span", { text: `Revision ${rev.revision}${rev.commit ? ` (git ${rev.commit})` : ""}` })),
@@ -415,7 +423,7 @@ function historySheet(rev, data, id, version, token, trigger) {
     if (here() && !goingToDraft && trigger?.isConnected) trigger.focus();
   } });
   add(sheet.body, body);
-  sheetActions(sheet, restorable && editable ? [{ text: "Open planned list as a draft", kind: "primary",
+  sheetActions(sheet, restorable && editable ? [{ text: "Open list as a draft", kind: "primary",
     onclick: () => {
       if (!here() || sheet.closed || !canEditDeck({id})) return;
       goingToDraft = true;
@@ -445,7 +453,7 @@ async function historyCompare(box, rev, id, version, token, { signal, current, r
     if (!historyRevisionMatches(old, id, rev.revision, version)) throw new ApiError(0, "The reply could not confirm this saved revision.");
     const archives = [legacyAlternativeSection(old.legacy_alternative), archivedTableSection(old.archived_table)];
     if (old.has_list === false) {
-      add(clear(box), [el("p", { text: "This revision has no saved planned list." }),
+      add(clear(box), [el("p", { text: "This revision has no saved decklist." }),
         warningsBox(old.warnings, "Revision warnings"), ...archives]);
       focusResult();
       return true;
@@ -501,7 +509,7 @@ function showRevisionEditor(params, token) {
     canonicalDeckAddress(id);
     if (legacy || data.has_list === false) {
       add($("#main"), [crumb(deckHistoryHref(id), "History"), el("h1", { text: `${data.title} · revision ${data.revision}` }),
-        data.has_list === false ? el("p", { text: "This revision has no saved planned list." }) : null,
+        data.has_list === false ? el("p", { text: "This revision has no saved decklist." }) : null,
         legacyAlternativeSection(data.legacy_alternative, { open: legacy, drafts: true }), archivedTableSection(data.archived_table)]);
       return;
     }

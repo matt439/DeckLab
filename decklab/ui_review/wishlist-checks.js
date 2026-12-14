@@ -25,10 +25,7 @@ async function checkWishlist(review, page, { unknown = false, zoom = false } = {
   if (unknown) assert(!(await sheet.innerText()).includes('None in your collection yet'));
   if (zoom) {
     await sheet.locator('textarea').fill('Unsaved synthetic note retained after Zoom.');
-    const source = sheet.locator('.wishlist-source-edit');
-    assert.equal(await source.evaluate(node => node.open), false);
-    await source.locator('summary').click();
-    await sheet.locator('input[id^="wish-source-"]').fill('magic/decks/casual/safari-fixture.md');
+    assert.equal(await sheet.locator('.wishlist-source-edit').count(), 0);
     await sheet.getByRole('button', { name: 'Choose…', exact: true }).click();
     const picker = page.getByRole('dialog', { name: "Llanowar Elves: the printing you'd like", exact: true });
     await picker.locator('.card-tile-open').first().click();
@@ -52,7 +49,6 @@ async function checkWishlist(review, page, { unknown = false, zoom = false } = {
       await viewer.waitFor({ state: 'hidden' });
       await page.waitForFunction(() => !history.state?.cardViewer);
       assert.equal(await sheet.locator('textarea').inputValue(), 'Unsaved synthetic note retained after Zoom.');
-      assert.equal(await sheet.locator('input[id^="wish-source-"]').inputValue(), 'magic/decks/casual/safari-fixture.md');
       assert((await sheet.locator('.wishlist-printing-words').innerText()).includes('SFT 1'));
       assert.equal(await sheet.getByRole('button', { name: 'Zoom: Llanowar Elves', exact: true })
         .evaluate(node => document.activeElement === node), true, 'Viewer did not restore focus to Zoom');
@@ -80,10 +76,8 @@ async function checkWishlistCancel(page) {
 async function openWishlist(review, page, profile, name) {
   review.select(profile);
   await page.goto('about:blank');
-  await page.goto(review.pageUrl('/#/library'), { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'More destinations', exact: true }).click();
-  await page.locator('#more-sheet').getByRole('link', { name: 'Wishlist', exact: true }).click();
-  await page.getByRole('heading', { name: `${name}'s wishlist`, exact: true }).waitFor();
+  await page.goto(review.pageUrl('/#/shopping?tab=want'), { waitUntil: 'domcontentloaded' });
+  await page.getByText(`Private to ${name}. Only you can see this list.`, { exact: true }).waitFor();
 }
 
 function wishlistRow(page, name) {
@@ -116,15 +110,13 @@ async function editHomeWishlist(review, page, api) {
   await wishlistRow(page, 'Opt').getByRole('button').click();
   const sheet = page.getByRole('dialog', { name: 'Opt', exact: true });
   const notes = 'Synthetic home wishlist note.';
-  const source = 'magic/decks/casual/safari-fixture.md';
+  assert.equal(await sheet.locator('.wishlist-source-edit').count(), 0);
   await sheet.getByRole('textbox', { name: 'Notes', exact: true }).fill(notes);
-  await sheet.getByText('Edit source link', { exact: true }).click();
-  await sheet.getByRole('textbox', { name: 'Source', exact: true }).fill(source);
   const saved = await wishlistWrite(review, page, api, 'set',
     () => sheet.getByRole('button', { name: 'Save', exact: true }).press('Enter'));
   assert.equal(saved.saved, true);
-  assert.deepEqual(saved.entries.filter(entry => entry.name === 'Opt').map(entry => [entry.notes, entry.source]),
-    [[notes, source]]);
+  assert.deepEqual(saved.entries.filter(entry => entry.name === 'Opt').map(entry => [entry.notes, entry.set]),
+    [[notes, '']]);
   await sheet.waitFor({ state: 'hidden' });
 }
 

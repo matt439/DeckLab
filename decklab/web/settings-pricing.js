@@ -5,7 +5,7 @@
  * showSettings() calls these. */
 "use strict";
 
-const PRICING_SOURCE_WORDS = {saved: "Set here", config: "From config.json", default: "The default"};
+const PRICING_SOURCE_WORDS = {saved: "Set here", config: "Server default", default: "The default"};
 
 function pricingAdmin() { return ownSpace() === HOME_SPACE && isAdminProfile(); }
 
@@ -68,9 +68,9 @@ function drawPricingSettings(host, data, token, profile) {
   }
   const ctx = {host, token, profile, revision: data.revision, busy: false, stale: false};
   ctx.here = () => ctx.form.isConnected && ctx.token === routeToken && ctx.profile === (state.profile && state.profile.id) && pricingAdmin();
-  const configCode = data.currency.config || "AUD, the default";
+  const defaultCurrency = data.currency.config ? `Server default (${data.currency.config})` : "Default (AUD)";
   ctx.currency = el("select", {id: "pricing-currency"},
-    el("option", {value: "", text: `Use config.json's (${configCode})`}),
+    el("option", {value: "", text: defaultCurrency}),
     data.currencies.map(item => el("option", {value: item.code, text: item.symbol && item.symbol.trim() !== item.code ? `${item.code} (${item.symbol.trim()})` : item.code})));
   ctx.currency.value = data.currency.saved || "";
   const configShops = data.shops.config ? data.shops.config.map(key => (data.shops.choices.find(shop => shop.key === key) || {name: key}).name) : null;
@@ -113,7 +113,7 @@ function drawPricingSettings(host, data, token, profile) {
       el("span", {class: "field-hint", text: "Prices are estimates, from Scryfall's US prices at the ECB's daily rate."})),
     el("fieldset", {class: "pricing-shops"}, el("legend", {text: "Price-check shops"}),
       el("label", {class: "choice", for: ctx.useConfig.id}, ctx.useConfig,
-        el("span", {text: ` Use config.json's (${configShops ? (configShops.length ? configShops.join(", ") : "none") : "all available shops, the default"})`})),
+        el("span", {text: configShops ? ` Use server default (${configShops.length ? configShops.join(", ") : "none"})` : " Use all available shops (default)"})),
       ctx.shops.map(item => item.label), ctx.off),
     ...(preferenceFields ? [preferenceFields] : []),
     ...notes, ctx.error, ctx.status, ctx.reload, el("div", {class: "actions"}, ctx.save));

@@ -57,7 +57,7 @@ class EditorCollectionKitUiTests(unittest.TestCase):
           saved.fields={...saved.fields,player:'wife',sleeves:'blue-sleeves'};
           saved.prose={...saved.prose,notes:'Private draft note'};
           saved.playerKitRows=[{field:'sleeves',id:'blue-sleeves'},{field:'deck_box',id:'large-box'}];
-          drawEditor=()=>{}; loadKeptDraft=()=>{}; readDraft=()=>saved;
+          drawEditor=()=>{}; readDraft=()=>saved;
           for (const sha256 of [ed.sha256,'b'.repeat(64)]) {
             startEditor({mode:'edit',view:{...ed.view,sha256}});
             const body=draftBody();

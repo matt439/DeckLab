@@ -12,7 +12,7 @@ import threading
 import traceback
 from pathlib import Path
 
-from decklab.lib import card_freshness, cards, config, currency, pricing_setting, shops
+from decklab.lib import card_freshness, cards, config, currency, inventory, pricing_setting, shops
 
 from . import common
 from .common import ApiError, _public
@@ -178,6 +178,19 @@ def _freshness(info, code):
     return {"stale": found["stale"], "warning": found["warning"]}
 
 
+def _pending_deliveries():
+    """Count of home orders with a pending component, only for viewers who may see home records."""
+    from . import guard
+    if not guard.sees_home_records():
+        return None
+    try:
+        inv = inventory.current()
+        return sum(1 for order in inv.orders
+                   if order.error is None and any(c.status == "pending" for c in order.components))
+    except Exception:       # noqa: BLE001 (status must answer even while inventory is unavailable)
+        return None
+
+
 def status():
     """GET /api/status: whether the card data is ready, and the cached rate.
 
@@ -194,7 +207,7 @@ def status():
     except Exception:
         settings = None
     code = currency.code(settings) if settings is not None else currency.DEFAULT
-    return {
+    answer = {
         "config": config.source_status(),
         "cards": {
             "ready": info is not None,
@@ -209,6 +222,10 @@ def status():
         "fx": _cached_rate(code),
         "pricing": pricing(code, settings) if settings is not None else None,
     }
+    pending = _pending_deliveries()
+    if pending is not None:
+        answer["pending_deliveries"] = pending
+    return answer
 
 
 def pricing(code=None, settings=None):

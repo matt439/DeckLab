@@ -22,7 +22,8 @@ function auditSummaryBanner({
     printing ? (printing === 1 ? "1 printing differs" : `${num(printing)} printings differ`) : null,
     unidentified ? plural(unidentified, "unidentified copy", "unidentified copies") : null,
   ].filter(Boolean);
-  const diffTotal = missing + extra + printing + unidentified;
+  const copyDiffs = missing + extra + unidentified;
+  const diffTotal = copyDiffs + printing;
   const counts = `${num(observed)} counted · ${num(expected)} ${expectedLabel}`;
   let boxClass, headline, note = null;
   if (unresolved > 0) {
@@ -40,7 +41,8 @@ function auditSummaryBanner({
       : `All ${num(expected)} expected cards accounted for. No differences.`;
   } else {
     boxClass = "box box-warn audit-summary";
-    headline = `${plural(diffTotal, "difference")} · ${parts.join(" · ")}`;
+    const lead = copyDiffs > 0 ? plural(copyDiffs, "card copy differs", "card copies differ") : null;
+    headline = [lead, ...parts].filter(Boolean).join(" · ");
   }
   return el("div", {class: boxClass, role: "status"},
     el("p", {class: "audit-summary-head", text: headline}),

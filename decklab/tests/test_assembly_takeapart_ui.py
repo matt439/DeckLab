@@ -234,3 +234,25 @@ class AssemblyTakeApartUiTests(unittest.TestCase):
           same(calls.map(([path])=>path),['/api/deck/save','/api/assembly/preview']);same(calls[1][1],{decks:selected()});
           same(view.selected,selected());assert(!view.saving);assert(!view.reviewing);
         ''')
+
+    def test_bulk_check_all_and_section_toggles_keep_state_synced_and_respect_readonly(self):
+        self.run_js(r'''
+          const {sheet}=await openTake();
+          const allBtn=button(sheet.body,'Check all returned');
+          const secBtn=button(sheet.body,'Check section');
+          assert(allBtn&&secBtn);assert(saveButton(sheet).disabled);
+          secBtn.click();
+          assert.equal(secBtn.textContent,'Uncheck section');
+          assert(saveButton(sheet).disabled,'only Deck section checked so far');
+          allBtn.click();
+          assert.equal(allBtn.textContent,'Uncheck all');
+          assert(localChecks(sheet).every(i=>i.checked));
+          assert(!saveButton(sheet).disabled);
+          allBtn.click();
+          assert.equal(allBtn.textContent,'Check all returned');
+          assert(localChecks(sheet).every(i=>!i.checked));
+          assert(saveButton(sheet).disabled);
+          sheet.close();
+          const ro=await openTake(contents({can_take_apart:false,why_not:'Read only'}));
+          assert(button(ro.sheet.body,'Check all returned').disabled);
+        ''')

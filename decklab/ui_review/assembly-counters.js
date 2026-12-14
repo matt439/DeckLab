@@ -60,10 +60,7 @@ async function recordedCounterKit(review) {
     assert(!before.rows.some(row => row.design === 'Fixture glass'));
     await page.goto(review.pageUrl('/#/collection'), {waitUntil:'domcontentloaded'});
     await page.getByRole('button', {name:'Collection tools', exact:true}).click();
-    await page.getByRole('menuitem', {name:'Tokens', exact:true}).click();
-    const tokens = page.locator('.tok-page');
-    await tokens.getByRole('button', {name:'More', exact:true}).click();
-    await tokens.getByRole('menuitem', {name:'Dice and counters', exact:true}).click();
+    await page.getByRole('menuitem', {name:'Sleeves & boxes', exact:true}).click();
     const dice = page.getByRole('region', {name:'Dice and counters', exact:true});
     await dice.getByRole('button', {name:'Add a die or counter', exact:true}).click();
     const sheet = page.getByRole('dialog', {name:'Add a die or counter', exact:true});

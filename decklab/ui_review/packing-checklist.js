@@ -125,8 +125,7 @@ async function openFromCollection(review, context, result, checkStorage = false)
     await capacity.getByText('Storage capacity · Over capacity', {exact: true}).click();
     assert((await capacity.innerText()).toLowerCase().includes(container.toLowerCase()));
     assert((await capacity.innerText()).includes(`about ${home ? 3 : 4} cards for about 2 places`));
-    await tools.click();
-    await menu.getByRole('menuitem', {name: 'Storage map', exact: true}).click();
+    await page.getByRole('link', {name: 'Storage map', exact: true}).click();
     const map = page.locator('.col-map-capacity.box-warn');
     await map.waitFor();
     result.storageCapacity = await map.innerText();
@@ -150,8 +149,7 @@ async function reviewStorageAudit(review, result) {
     const collection = '/api/collection/rows?space=' + (home ? 'home' : result.profile);
     const before = await review.readFixture(context, collection);
     await page.goto(review.pageUrl('/#/collection'), {waitUntil: 'domcontentloaded'});
-    await page.getByRole('button', {name: 'Collection tools', exact: true}).click();
-    await page.getByRole('menuitem', {name: 'Storage map', exact: true}).click();
+    await page.getByRole('link', {name: 'Storage map', exact: true}).click();
     const section = page.locator('.col-map-row .col-map-section').filter({hasText: home ? 'Household box' : 'Personal box'});
     await section.click();
     const dialog = page.getByRole('dialog');
@@ -223,7 +221,7 @@ async function reviewBuiltBox(review, result, deckId, packingSelections) {
       if ([packingPath, '/api/assembly/preview'].includes(pathname)) packingRequests.push(pathname);
     });
     await page.goto(review.pageUrl('/#/deck?id=' + encodeURIComponent(deckId)), {waitUntil: 'domcontentloaded'});
-    const entry = page.getByRole('link', {name: 'Review box', exact: true});
+    const entry = page.locator('.deck-head-actions').getByRole('link', {name: 'Review box', exact: true});
     await entry.waitFor();
     const edit = page.getByRole('link', {name: 'Edit cards', exact: true});
     for (const link of [edit, entry]) {
@@ -308,8 +306,9 @@ async function reviewBuiltBox(review, result, deckId, packingSelections) {
     await box.getByRole('button', {name: 'Done', exact: true}).click();
     await entry.waitFor();
 
-    await page.getByRole('link', {name: 'Audit box', exact: true}).click();
-    await page.waitForURL(url => url.hash === '#/box-review?id=' + encodeURIComponent(deckId) + '&scan=1');
+    await openBox();
+    await box.locator('summary', {hasText: 'Scan box by section'}).click();
+    await box.getByRole('button', {name: 'Scan Main deck', exact: true}).click();
     const scan = page.locator('dialog[open]');
     await scan.getByRole('heading', {name:/Main deck/i}).waitFor();
     await scan.getByRole('button', {name: 'Finish audit', exact: true}).click();
@@ -351,11 +350,11 @@ async function reviewCorrectedBox(review, context, page, result, deckId) {
   await page.goto(review.pageUrl('/#/deck?id=' + encodeURIComponent(deckId)), {waitUntil: 'domcontentloaded'});
   const before = await readDeck();
   assert.equal(await held(), 1);
-  await page.getByRole('link', {name: 'Review box', exact: true}).click();
+  await page.locator('.deck-head-actions').getByRole('link', {name: 'Review box', exact: true}).click();
   const box = page.locator('.box-check-page');
   await box.getByRole('spinbutton', {name: 'Deck: found physical quantity for ' + CARD}).fill('0');
   await box.getByRole('button', {name: 'Add extra card', exact: true}).click();
-  await box.getByRole('textbox', {name: 'Extra card exact canonical name'}).fill('Forest');
+  await box.getByRole('combobox', {name: 'Extra card exact canonical name'}).fill('Forest');
   await box.getByRole('spinbutton', {name: 'Extra physical quantity'}).fill('1');
   await box.getByRole('button', {name: 'Review count', exact: true}).click();
   await box.getByRole('group', {name: CARD, exact: true}).getByRole('radio', {name: 'Accept counted 0', exact: true}).check();

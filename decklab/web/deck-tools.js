@@ -240,30 +240,29 @@ function deckTestsDisclosure(data, screen) {
     if (!here() || !details.open || !advanced?.open) return;
     if (!screen.view.part) partChanged("advanced", true);
     screen.resumePod?.();
-    screen.resumeCrosscheck?.();
   };
   screen.loadTests = () => {
     if (!here() || !details.open) return;
     if (!loaded) {
       loaded = true;
       const edit = variantEditLink(data);
-      const pod = deckPodLink(data), crosscheck = crosscheckSection(data);
-      if (pod || crosscheck) {
-        const summary = el("summary", { text: pod ? "Four-player and XMage tests" : "XMage cross-check" });
+      const pod = deckPodLink(data);
+      if (pod) {
+        const summary = el("summary", { text: "Four-player pod tests" });
         advanced = screen.advancedTests = el("details", { class: "more deck-other-tests", id: "sec-advanced" },
-          summary, pod, crosscheck);
+          summary, pod);
         // Let native activation keep focus on the summary. Reveal the heading after it opens.
         summary.addEventListener("click", () => {
           if (advanced.open) return;
           requestAnimationFrame(() => {
             if (here() && details.open && advanced.open)
-              (pod || crosscheck).querySelector("h2")?.scrollIntoView({ block: "nearest" });
+              pod.querySelector("h2")?.scrollIntoView({ block: "nearest" });
           });
         });
         advanced.addEventListener("toggle", () => {
           if (!here() || !details.open) return;
           if (advanced.open) {
-            if (!["pod", "crosscheck"].includes(screen.view.part)) partChanged("advanced", true);
+            if (screen.view.part !== "pod") partChanged("advanced", true);
             if (advancedClosed) screen.resumeTests();
           } else if (ADVANCED_DECK_TEST_PARTS.includes(screen.view.part)) {
             partChanged(screen.view.part, false);
@@ -379,7 +378,7 @@ function deckMatchupsPart(data) {
 /** Draw the Matchups tab's content from m (/api/deck's "matchups"; null when the server couldn't load them,
  * then retry, when given, fetches them again),
  * with the matchup screens' pieces (matchups-overview.js deckResultParts, earlierEngineLine, earlierFlags;
- * matchups.js aiLimitsParts; matchups-cards.js deckCardStats; matchups-results.js pilotFlag). */
+ * matchups.js aiLimitsParts; matchups-results.js pilotFlag). */
 function drawDeckMatchups(host, data, m, retry = null) {
   const s = data.summary;
   clear(host);
@@ -406,7 +405,5 @@ function drawDeckMatchups(host, data, m, retry = null) {
     // Folded, unless the earlier games found something to warn about.
     m.ai ? el("details", {class: "more deck-mu-ai", open: earlier ? true : null},
       el("summary", {text: "What Forge's AI can't play"}),
-      aiLimitsParts(m.ai, s.title, {deckPage: true, otherSaid: !!otherLine, earlier})) : null,
-    deckCardStats(m, version, {otherSaid: !!otherLine, data}),
-    deckDevelopmentPart(data)]);
+      aiLimitsParts(m.ai, s.title, {deckPage: true, otherSaid: !!otherLine, earlier})) : null]);
 }

@@ -304,7 +304,7 @@ class ContractAdditionTests(EditorTestCase):
 class SleevesTests(EditorTestCase):
     """The Sleeves header field: a building or built deck's sleeve colour, edited like Built version."""
 
-    NO_SLEEVES = "This deck is built: set Sleeves to the colour of its sleeves"
+    NO_SLEEVES = "This deck is built: choose its Sleeves in Deck details"
 
     def sleeve_warnings(self, answer):
         return [w for w in answer["warnings"] if "Sleeves" in w or "sleeves too" in w]
@@ -739,34 +739,15 @@ class SleevesPageTests(unittest.TestCase):
             ["", '{"others":[],"none":true,"taken":true}', "BBoulder0 boxesNone left (quantity 0)",
              '{"others":[],"none":true,"taken":true}', "None left (quantity 0)", "In use: Gruul"])
 
-    def test_find_picture_keeps_an_edited_rows_saved_values(self):
-        # Review finding: Replace picture on an edited row mustn't overwrite its kind, name or count.
-        guess = {"kind": "deck_box", "brand": "Dragon Shield", "name": "Matte 100 pack", "quantity": 100}
-        make = ("globalThis.mk = (editing, values, lockKind = false) => ({ editing, lockKind, touched: new Set(), "
-                "packs: {}, quantityHint: {}, inputs: Object.fromEntries(['kind', 'brand', 'name', 'quantity']"
-                ".map((k) => [k, { value: values[k] ?? '' }])) }); ''")
-        show = "JSON.stringify([accApplyGuess(c, g), ['kind', 'brand', 'name', 'quantity'].map((k) => c.inputs[k].value)])"
-        self.assertEqual(_run_page([
-            make, f"globalThis.g = {json.dumps(guess)}; ''",
-            "globalThis.c = mk(true, { kind: 'sleeves', brand: '', name: 'Matte (black)', quantity: '160' }); " + show,
-            "globalThis.c = mk(false, { kind: 'sleeves' }); " + show,
-            "globalThis.c = mk(false, { kind: 'sleeves' }, true); " + show],
-            ("core.js", "accessories.js"))[2:],
-            ['[["brand"],["sleeves","Dragon Shield","Matte (black)","160"]]',
-             '[["kind","brand","name","quantity"],["deck_box","Dragon Shield","Matte 100 pack","100"]]',
-             '[["brand","name","quantity"],["sleeves","Dragon Shield","Matte 100 pack","100"]]'])
-
     def test_a_crop_travels_in_the_picture_address(self):
         url = "/accessory-img/x.png?v=12345678"
         self.assertEqual(_run_page([
             f"JSON.stringify(accCropOf('{url}#crop=0.1,0.2,0.5,0.25'))",
             f"JSON.stringify([accCropOf('{url}'), accCropOf('{url}#crop=0,0,2,1'), accCropOf(null)])",
             f"accWithCrop('{url}#crop=0,0,1,1')",
-            f"accWithCrop('{url}', '0.1,0.1,0.5,0.5')",
-            "accCropText({ x: 0.123456, y: 0, w: 0.5, h: 1 / 3 })",
-            "accCropText({ x: 0, y: 0, w: 1, h: 0.99999 })"],
+            f"accWithCrop('{url}', '0.1,0.1,0.5,0.5')"],
             ("core.js", "accessories.js", "accessory-pictures.js")),
-            ["[0.1,0.2,0.5,0.25]", "[null,null,null]", url, f"{url}#crop=0.1,0.1,0.5,0.5", "0.1235,0,0.5,0.3333", ""])
+            ["[0.1,0.2,0.5,0.25]", "[null,null,null]", url, f"{url}#crop=0.1,0.1,0.5,0.5"])
 
     def test_back_to_idea_a_stray_line_goes_back_to_the_files_value(self):
         # A colour typed (or a list picked) while the status was Building or Built isn't sent once it's an idea

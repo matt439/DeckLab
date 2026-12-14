@@ -15,10 +15,10 @@ class MatchupFileTests(unittest.TestCase):
         # Milestone 5: the page reads exactly the JSON the shared contract gives (GET /api/matchups and
         # /api/matchup, POST run and stop, the deck view's "matchups", the "matchup_games" setting). The deck
         # page's Matchups tab is deck-tools.js's.
-        script = _scripts([*MATCHUP_SCRIPTS, "deck-tools.js"])
+        script = _scripts([*MATCHUP_SCRIPTS, "runs-pill.js", "deck-tools.js"])
         for text in ('"/api/matchups"', "/api/matchup?", '"/api/matchup/stop"',
                      "not_meaningful", "commander_unplayable",
-                     "team_pump", "cannot_play", "never_cast", "games_per_min", "eta_s", "job.ahead", "current",
+                     "team_pump", "cannot_play", "never_cast", "games_per_min", "eta_s", "current",
                      "data.notice", "data.error", "data.matchups", "winrate", "on_play", "on_draw",
                      "r.starter", "ai_timeouts"):
             with self.subTest(text=text):
@@ -38,10 +38,10 @@ class MatchupFileTests(unittest.TestCase):
     def test_stopping_a_matchup_asks_first(self):
         script = _scripts([*MATCHUP_SCRIPTS, "runs-pill.js"])
         calls = [m.start() for m in re.finditer(r'apiWrite\("/api/matchup/stop"', script)]
-        self.assertEqual(len(calls), 2)     # the pair page, and an anonymous admin row/pill
+        self.assertEqual(len(calls), 1)     # anonymous admin row / top-bar run activity pill
         for at in calls:
             body = _enclosing_function(script, at)
-            self.assertTrue(body.startswith(("async function stopRun(", "async function stopListedRun(")), body[:40])
+            self.assertTrue(body.startswith("async function stopListedRun("), body[:40])
             self.assertLess(body.index("await ask("), body.index('apiWrite("/api/matchup/stop"'))
             self.assertIn('value: "stop"', body)
 
@@ -61,8 +61,9 @@ class MatchupFileTests(unittest.TestCase):
         parts = _function(app, "deckTabParts")
         self.assertIn("opening: practiceSection(data), tests: deckTestsDisclosure(data, screen)", parts)
         disclosure = _function(app, "deckTestsDisclosure")
-        for name in ["gauntletSection", "variantTestsSection", "deckPodLink", "crosscheckSection", "deckMatchupsPart"]:
+        for name in ["gauntletSection", "variantTestsSection", "deckPodLink", "deckMatchupsPart"]:
             self.assertIn(f"{name}(data)", disclosure)
+        self.assertNotIn("crosscheckSection", app)
         self.assertIn("ownedSection(data)", _function(app, "cardsParts"))
         self.assertIn('if (!("owned" in data)) return null;', _function(app, "ownedSection"))
         self.assertIn('id: "sec-matchups"', _function(_scripts(["deck-tools.js"]), "deckMatchupsPart"))
@@ -86,7 +87,6 @@ class MatchupFileTests(unittest.TestCase):
         self.assertIn('winRateFigure(wr, { size: "hero", what, games: r.games, barred: true })', verdict)
         self.assertIn("rangeBar(wr, { axis: true, muted, decorative: true })", verdict)
         self.assertIn("rangeKey()", verdict)
-        self.assertIn("rangeBar(job.range, { live: true", _function(script, "liveBox"))
         # Not a role="img" bar repeating the figure's words in a row link's name.
         self.assertNotRegex(row, r"rangeBar\([^)]*\bwhat\b")
         matchups = re.sub(r"/\*.*?\*/", "", _text("matchups.css"), flags=re.S)
@@ -104,16 +104,10 @@ class MatchupFileTests(unittest.TestCase):
         # games it finished), so no page text says "whole batches" any more.
         script = _scripts(MATCHUP_SCRIPTS)
         self.assertNotRegex(script, r"whole batches|batch(es)? (that )?finished|batches it")
-        stop = _function(script, "stopRun")
-        self.assertIn("Every game finished so far is kept and saved with the result", stop)
-        # "Never cast" is only flagged from forge's MIN_GAMES_NEVER_CAST counted games, and a stopped run
-        # can have fewer, so the casts table says when.
+        # "Never cast" is only flagged from forge's MIN_GAMES_NEVER_CAST counted games.
         forge = _lib_text("forge")
         flagged = re.search(r"^MIN_GAMES_NEVER_CAST = (\d+)", forge, re.M).group(1)
         self.assertIn(f"const NEVER_CAST_GAMES = {flagged};", script)
-        self.assertIn("once ${NEVER_CAST_GAMES} games", _function(script, "castsPart"))
-        # QUALITY-1: only counted games count towards it (a failed batch's games don't).
-        self.assertIn('"been counted."', _function(script, "castsPart"))
         self.assertIn("before any game finished", script[script.index("function noticeBox(") - 400:
                                                          script.index("function noticeBox(")])
 
@@ -159,21 +153,20 @@ class MatchupFileTests(unittest.TestCase):
         for name in re.findall(r'"([\w-]+)"', ids):
             with self.subTest(id=name):
                 self.assertRegex(script, rf'id: "{name}"')
-        self.assertIn("focusNews()", _function(script, "stopRun"))   # the run ended while Stop asked
 
     def test_matchup_boxes_carry_their_status_icon(self):
         # PAGE-6: status carries an icon and a word, so every crit, warn or info box on the matchup pages
-        # is a markedBox (its heading gets the icon), except the running box, which has its spinner.
+        # is a markedBox (its heading gets the icon).
         script = _scripts(MATCHUP_SCRIPTS)
         boxes = re.findall(r'class: [`"]box box-[^`"]*[`"]', script)
-        self.assertEqual(sorted(boxes), sorted(['class: `box box-${kind}`', 'class: "box box-info mu-running"']))
+        self.assertEqual(sorted(boxes), ['class: `box box-${kind}`'])
         self.assertIn('class: "box-head"', _function(script, "markedBox"))
         css = _styles()
         for kind in ("warn", "crit"):
             with self.subTest(kind=kind):
                 self.assertRegex(css, rf"\.status-{kind}::before, \.box-{kind} > \.box-head::before[^{{]*\{{")
-        # An info box's icon is the notices' stroke info circle (design/visual-design.md 4.5), a mask in --warn-icon.
-        self.assertRegex(css, r'\.box-info > \.box-head::before[^{]*\{[^}]*background: var\(--warn-icon\);[^}]*mask: url')
+        # An info box's icon is the stroke info circle in --info-ink.
+        self.assertRegex(css, r'\.box-info > \.box-head::before[^{]*\{[^}]*background: var\(--info-ink\);[^}]*mask: url')
 
     def test_team_pump_box_names_its_example_as_one(self):
         # PAGE-7: the box read as if it were about the deck it's on ("...too low: Selesnya Rabbits by 12 to
@@ -224,11 +217,9 @@ class MatchupFileTests(unittest.TestCase):
         self.assertIn("`pairing/${", _function(both, "sameDeckId"))
         self.assertEqual(both.count("new Promise((resolve) => setTimeout(resolve"), 1)
         self.assertIn("setTimeout(resolve", _function(both, "sleep"))
-        # A run's bar is marked at its planned checks (checkBar, MU-11), which is a progressBar too.
+        # Progress bars go through progressBar().
         self.assertIn("progressBar(", _function(both, "practiceProgress"))
-        self.assertIn("progressBar(label, tag)", _function(both, "checkBar"))
-        for name in ("liveBox", "runningRow"):
-            self.assertIn("checkBar(", _function(both, name))
+        self.assertIn("progressBar(", _function(both, "runningRow"))
 
 
     def test_matchup_page_reads_what_the_server_sends(self):
@@ -278,204 +269,17 @@ class MatchupFileTests(unittest.TestCase):
         self.assertIn("Math.min(MAX_BACKOFF, failures + 1)", _function(script, "watchMatchupUpdates"))
         self.assertIn("a practice run or a matchup", _scripts())
 
-    # Milestone 8: per-card numbers from the card log.
-
-    def test_card_stats_thresholds_mirror_forge(self):
-        # The page calls per-card numbers early, and holds back a card's win-rate verdict, by forge's own
-        # thresholds. The server sends them with the numbers (min_games, min_split); the page's copies are
-        # for wording without them, and must say the same.
-        script = _scripts(MATCHUP_SCRIPTS)
-        forge = _lib_text("forge")
-        for js, py in (("CARD_STATS_GAMES", "MIN_CARD_GAMES"), ("CARD_SPLIT_GAMES", "MIN_SPLIT_GAMES")):
-            with self.subTest(name=js):
-                value = re.search(rf"^{py} = (\d+)", forge, re.M).group(1)
-                self.assertIn(f"const {js} = {value};", script)
-        coverage = _function(script, "cardStatsCoverage")
-        self.assertIn("if (!stats.enough)", coverage)
-        self.assertIn("stats.min_games || CARD_STATS_GAMES", coverage)
-        self.assertIn('status("warn", "Early numbers")', coverage)
-        self.assertIn("stats.min_split || CARD_SPLIT_GAMES", _function(script, "winSplitWords"))
-
-    def test_card_stats_read_forges_keys(self):
-        # The page reads the keys forge's cardstats.py (CardStats, Row, CommanderRow), ai.py (a never_cast
-        # card's drawn_games), views.py (each run's card_log) and install.py (status's card_log) write, spelt
-        # the same on both sides; the api adds the deck page's pooled "cards".
-        script = _scripts(MATCHUP_SCRIPTS)
-        forge = _lib_text("forge")
-        keys = ("games", "bad", "old", "of", "matchups", "enough", "min_games", "min_split", "rows", "commander",
-                "name", "qty", "land", "drawn_games", "drawn_share", "copies_drawn", "cast", "cast_share", "stuck",
-                "stuck_share", "discarded", "other_casts", "avg_turn", "wr_drawn", "wr_not", "diff", "judged",
-                "verdict", "cast_games", "cast_share", "casts", "avg_first_turn", "wr_cast", "wr_not_cast",
-                "card_log", "card_log_problem")
-        for key in keys:
-            with self.subTest(key=key):
-                self.assertRegex(script, rf"\.{key}\b")
-                self.assertIn(f'"{key}"', forge)
-        self.assertIn("r.cards", _function(script, "castsPart"))
-        self.assertIn("m.cards", _function(script, "deckCardStats"))
-        self.assertIn('"cards"', _lib_text("api"))
-        for verdict in ('"more"', '"less"'):
-            self.assertIn(verdict, _function(script, "winSplitWords"))
-
-    def test_matchup_result_shows_each_sides_cards(self):
-        # castsPart is the per-card part when either side has counted games with card data, else "What each
-        # deck cast" as before: one panel per side, the commander first, then spells, then lands.
-        script = _scripts(MATCHUP_SCRIPTS)
-        casts = _function(script, "castsPart")
-        handoff = "if (r.cards && r.cards.some((side) => side && side.games)) return cardStatsPart(r, sides);"
-        self.assertLess(casts.index(handoff), casts.index('"What each deck cast"'))
-        # Card data whose games all failed their checks (games 0) keeps the casts table, which counts every
-        # game, and says there why there are no per-card numbers; only with no casts either is that said alone.
-        self.assertLess(casts.index('"What each deck cast"'), casts.index("stats ? cardStatsCoverage(stats) : null"))
-        self.assertIn("return stats ? cardStatsPart(r, sides) : null;", casts)
-        part = _function(script, "cardStatsPart")
-        self.assertIn('el("summary", { text: "How each deck\'s cards played" })', part)
-        self.assertIn('class: "more mu-cards"', part)
-        self.assertIn('el("div", { class: "panels" }, sideTitles(sides).map(', part)
-        self.assertIn("No card data for this deck.", part)
-        groups = _function(script, "cardStatsGroups")
-        self.assertLess(groups.index('"Commander"'), groups.index('"Spells"'))
-        self.assertLess(groups.index('"Spells"'), groups.index('"Lands"'))
-        self.assertIn("row.land === true", groups)
-        # "From N of M games", and why not the rest: earlier games were played before the card log, logged by
-        # an earlier version of it, or their card log failed its checks. The page calls the failed ones one
-        # thing, and says once what the checks do.
-        coverage = _function(script, "cardStatsCoverage")
-        self.assertIn("`From ${thousands(games)} of ", coverage)
-        self.assertIn("played without the card log (before", coverage)
-        # Games an earlier card log kept (stats.old) are told apart from those, not called played without it.
-        self.assertIn("logged by an earlier version of the card log, which counted casts", coverage)
-        self.assertIn("const without = Math.max(0, of - games - bad - old);", coverage)
-        self.assertIn('const checks = "(which make sure every card move adds up)";', coverage)
-        self.assertEqual(coverage.count("failed its"), 2)
-        self.assertIn("\"games' card logs failed their\"", coverage)
-        self.assertEqual(coverage.count("checks ${checks}"), 2)
-        self.assertNotRegex(script, r"didn't add up|logs? added up|didn't pass Deck Lab's checks")
-        # Card names open the card on the deck page only: the matchup page has no card data to show.
-        # Each side's names open the card viewer, one swipe group per deck.
-        self.assertIn("cardStatsGroups(r.cards[i], { links: true, group: `matchup-cards-${i}` })", part)
-        self.assertIn("cardStatsGroups(stats, { links: true })", _function(script, "deckCardStats"))
-        self.assertIn("if (links) return cardLink(", _function(script, "cardStatsName"))
-
-    def test_card_tables_fit_a_phone(self):
-        # 390 px: at most four narrow number columns, one <tbody> per card with the rest of its numbers across
-        # the row under it (tr.label-row), so no table is wider than its panel and names keep some room.
-        script = _scripts(MATCHUP_SCRIPTS)
-        css = _styles()
-        for name in ("cardStatsTable", "commanderStatsTable"):
-            body = _function(script, name)
-            with self.subTest(table=name):
-                self.assertLessEqual(body.count('el("col", { class: "c-'), 4)
-                self.assertLessEqual(len(re.findall(r'el\("td", \{ class: "num', body)), 4)
-                self.assertIn('el("tbody", { class:', body)
-                self.assertIn('el("tr", { class: "label-row" }', body)
-        widths = dict(re.findall(r"\.card-table col\.(c-n|c-turn) \{ width: ([\d.]+)em; \}", css))
-        self.assertEqual(set(widths), {"c-n", "c-turn"})
-        self.assertLessEqual(3 * float(widths["c-n"]) + float(widths["c-turn"]), 14)
-        self.assertRegex(css, r"\.card-table \.num \{[^}]*white-space: nowrap")
-        # Numbers are written in ink, never in a series colour; a card never cast says so in words too.
-        self.assertNotRegex(css, r"\.(card-table|stand-out|drawn-n)[^{]*\{[^}]*color: var\(--series")
-        self.assertIn('status("warn", lands ? "Drawn, never played" : "Drawn, never cast")',
-                      _function(script, "cardStatsNotes"))
-
-    def test_card_win_rates_say_only_what_they_can(self):
-        # A verdict in words only once a card is judged (min_split games each way); before that, "Not
-        # enough games to tell" with the counts. The difference always comes with its range, and the key says
-        # once what each figure means, including that long games draw more cards.
-        script = _scripts(MATCHUP_SCRIPTS)
-        words = _function(script, "winSplitWords")
-        self.assertLess(words.index("if (!row.judged"), words.index("Won more when ${act}"))
-        # A land is never judged (cardstats.py): its rates and "No verdict for a land", before any other
-        # words, and the key says once why (PageScriptTests run these).
-        self.assertLess(words.index("if (row.land === true && yes)"), words.index("if (!row.judged"))
-        self.assertIn("return `${rates} No verdict for a land.`;", words)
-        # The difference beside the rates is the difference of the rates as shown (one decimal each), and the
-        # deck page's lead shows the same one.
-        self.assertIn('el("b", { text: gapWords(yes, no) })', words)
-        self.assertIn("const gap = rateTenths(yes.value) - rateTenths(no.value);", _function(script, "gapWords"))
-        self.assertIn("`${gapWords(r.wr_drawn, r.wr_not)} (${pointsWords(r.diff.low)} to `",
-                      _function(script, "standOutParts"))
-        for text in ("Not enough games to tell", "Won more when ${act}", "Won less when ${act}",
-                     '"No clear difference"', "pointsWords(d.low)", "pointsWords(d.high)"):
-            with self.subTest(text=text):
-                self.assertIn(text, words)
-        key = _function(script, "cardStatsKey")
-        for text in ("Long games draw more cards", "as both cast and stuck",
-                     "not balanced for play and draw", "95% range", "lands beyond the turns",
-                     '["Lands", "No win-rate verdict, only the two win rates'):
-            with self.subTest(text=text):
-                self.assertIn(text, key)
-        self.assertIn("cardStatsKey(commander)", _function(script, "cardStatsPart"))
-        self.assertIn("cardStatsKey(", _function(script, "deckCardStats"))
-        # A range end that isn't 0 never prints as "0" (a clear verdict's range would seem to touch 0): it
-        # gets the decimals it needs instead of rounding to whole points.
-        points = _function(script, "pointsWords")
-        self.assertIn("while (v !== 0 && digits < 4 && Number(Math.abs(v).toFixed(digits)) === 0) digits++;", points)
-        self.assertIn('Number(size) === 0 ? "0"', points)
-        self.assertNotIn("Math.round", points)
-        # A card in nearly every game has too few games without it to compare with, and more games barely
-        # change that: it's said so, not "yet".
-        self.assertIn("const NEARLY_EVERY_GAME = 0.95;", script)
-        nearly = words.index("(inGames || 0) / games >= NEARLY_EVERY_GAME")
-        self.assertLess(nearly, words.index("Not enough games to tell a win-rate difference yet"))
-        self.assertIn("in nearly every game (", words)
-        self.assertIn("so there are no games without it to ", words)
-        # Casts from anywhere but the hand and discards are said for a card never drawn too (a card milled and
-        # cast from the graveyard): "Not drawn" no longer returns early. other_casts counts every zone but the
-        # hand and the command zone, the library included, so the words don't name only some of them.
-        notes = _function(script, "cardStatsNotes")
-        self.assertNotIn("return `Not drawn", notes)
-        self.assertLess(notes.index("Not drawn in any of the"), notes.index("if (row.other_casts)"))
-        self.assertIn("from anywhere but the hand (the ` +", notes)
-        self.assertIn('"graveyard, exile, the library...)"', notes)
-        self.assertNotIn("outside the hand", script)
-
-    def test_deck_page_leads_with_what_stands_out(self):
-        # "How its cards played" sits between "What Forge's AI can't play" and "Results": what stands out
-        # first (counted), then every card's numbers, collapsed.
-        script = _scripts(MATCHUP_SCRIPTS)
-        # Since the UI review (DK-13) the results come first, as they answer the question.
-        section = _function(_scripts(["deck-tools.js"]), "drawDeckMatchups")
-        ai = "aiLimitsParts(m.ai, s.title, {deckPage: true, otherSaid: !!otherLine, earlier})"
-        self.assertLess(section.index('text: "Simulated 1v1 matchups"'), section.index(ai))
-        self.assertLess(section.index(ai), section.index("deckCardStats(m, version, {otherSaid: !!otherLine, data})"))
-        deck = _function(script, "deckCardStats")
-        self.assertIn('el("h3", { text: "How its cards played" })', deck)
-        self.assertIn("cardStatsCoverage(stats, true, { otherSaid })", deck)
-        self.assertLess(deck.index("standOutParts(stats, "), deck.index('el("details", { class: "more mu-cards" }'))
-        lead = _function(script, "standOutParts")
-        for text in ("r.stuck_share >= STUCK_NOTED", "r.copies_drawn >= STUCK_MIN_COPIES", "slice(0, STUCK_SHOWN)",
-                     '"Most often stuck in hand: "', 'status("warn", "Drawn, never cast")', "slice(0, CLEAR_SHOWN)",
-                     "game length can be the cause rather than the card"):
-            with self.subTest(text=text):
-                self.assertIn(text, lead)
-        # What's said about stuck spells is said only of those drawn often enough to count, and names how
-        # many weren't (a 1-of drawn 15 times could be stuck more often than any counted spell).
-        self.assertIn("r.copies_drawn < STUCK_MIN_COPIES", lead)
-        # Its clear win-rate differences are judged rows, and never a land's.
-        self.assertIn("rows.filter((r) => r.judged && r.diff && r.wr_drawn && r.wr_not && r.land !== true)", lead)
-        self.assertIn("`no spell with ${STUCK_MIN_COPIES} or `", lead)
-        self.assertEqual(lead.count("${fewWords}"), 2)
-        self.assertNotIn('"no spell had more than "', lead)
-        # No card data and no saved results of this list (only the deck's earlier lists'): nothing to say.
-        # list_cards pools only this list's results, so "none of its saved games kept the card log" would be wrong.
-        self.assertIn("r.sides[0].current !== false)) return null;", deck)
-
-    def test_card_log_on_or_off_is_said(self):
-        # Status: per-card stats off, and why. Each run: whether it kept the card log. A card never cast:
-        # how often it was drawn, when card data covers it.
-        script = _scripts(MATCHUP_SCRIPTS)
-        box = _function(script, "forgeBox")
-        self.assertLess(box.index("forge.ready === false"), box.index("forge.card_log"))
-        self.assertIn('status("warn", "Per-card stats are off")', box)
-        self.assertIn("log.problem", box)
-        how = _function(script, "howPart")
-        self.assertIn("cardLogWords(runs)", how)
-        # A run's reason is a whole sentence, so it follows "Card log off." rather than a colon.
-        self.assertIn('run.card_log === false ? ["Card log off.", run.card_log_problem ? ` ${run.card_log_problem}`',
-                      how)
-        self.assertNotIn("No card log: ${run.card_log_problem", how)
-        self.assertIn('run.card_log === true', _function(script, "cardLogWords"))
+    def test_retired_per_card_and_development_views_stay_out_of_browser_matchups(self):
+        # Decision 3 & 4a: per-card stats, Simulated development and XMage cross-check remain CLI-only,
+        # while #/matchup stays a read-only historical 1v1 duel archive with verdict, range, games and caveats.
+        script = _scripts([*MATCHUP_SCRIPTS, "deck-tools.js", "runs-pill.js"])
+        for retired in ("cardStatsPart", "deckCardStats", "deckDevelopmentPart", "castsPart", "crosscheckSection"):
+            with self.subTest(retired=retired):
+                self.assertNotIn(retired, script)
+        css = _text("matchups.css")
+        for dead_css in (".card-table", ".stand-out", ".casts-table", "#sec-crosscheck", ".cc-table"):
+            with self.subTest(dead_css=dead_css):
+                self.assertNotIn(dead_css, css)
         parts = _function(script, "aiLimitsParts")
         self.assertIn('why === "never_cast" && cards.some((c) => c.drawn_games != null)', parts)
         self.assertIn("`drawn in ${gamesWords(c.drawn_games)}, never cast`", _function(script, "neverCastNames"))

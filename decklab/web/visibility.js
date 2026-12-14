@@ -5,7 +5,6 @@ complete public readers are ready, and enforces ownership and readiness again on
 const VISIBILITY_WORDS = {
   collection: ["Collection and tokens", "Shows your collection and physical token cards. Purchases, deliveries and raw imports stay private."],
   decks: ["Decks", "Shows each deck’s list and write-up, including its archived Alternative cards and any substitution notes previously shared with the current list. Your write-up can mention cards you own or ordered. Only your collection can read the original archive text and saved availability tables."],
-  games: ["Game history", "Public lets others download historical games involving your space. Hidden opponent decks stay anonymous, and sideboard plans stay private. Choosing Private changes future downloads."],
   accessories: ["Sleeves, deck boxes and playmats", "Shows these accessories and their pictures. A private holder deck stays anonymous."],
 };
 
@@ -13,7 +12,7 @@ const PUBLIC_AUDIENCE = "Public gives read-only access to everyone signed in to 
 const PREVIEW_UNKNOWN = "Deck Lab couldn't work out what this would show just now. You can still make it Public.";
 const PREVIEW_COUNTS = {
   collection: ["collection_rows", "collection_cards", "token_rows", "token_cards"],
-  decks: ["decks"], games: ["games"], accessories: ["kit_rows", "kit_pictures"],
+  decks: ["decks"], accessories: ["kit_rows", "kit_pictures"],
 };
 const VISIBILITY_READ = { wakeHop: false, cache: "no-store" };
 
@@ -31,12 +30,11 @@ function visibilityPreviewLines(thing, data) {
   }
   const n = key => data.counts[key];
   if (thing === "collection") {
-    return [`${plural(n("collection_rows"), "collection row")} (${plural(n("collection_cards"), "card")}) and ` +
-      `${plural(n("token_rows"), "token card row")} (${plural(n("token_cards"), "token card")}).`];
+    return [`${plural(n("collection_cards"), "collection card")} (${plural(n("collection_rows"), "printing")}) and ` +
+      `${plural(n("token_cards"), "token card")}.`];
   }
-  if (thing === "games") return [`${plural(n("games"), "game")} involving your decks.`];
   if (thing === "accessories") {
-    return [`${plural(n("kit_rows"), "sleeve, deck box or playmat row", "sleeve, deck box and playmat rows")}, ` +
+    return [`${plural(n("kit_rows"), "accessory", "accessories")} (sleeves, deck boxes and playmats), ` +
       `${num(n("kit_pictures"))} with pictures.`];
   }
   const lines = [`${plural(n("decks"), "deck")}, each write-up as written.`];
@@ -51,7 +49,7 @@ function visibilityPreviewLines(thing, data) {
 }
 
 /** The confirm sheet before a switch turns Public; true only on Confirm. A failed preview still offers it. */
-async function confirmPublic(row, label, profile, stillOnSwitch) {
+async function confirmPublic(row, label, profile, stillOnSwitch, onReady = null) {
   let data = null;
   try {
     const answer = await api(`/api/visibility/preview?owner=${encodeURIComponent(row.owner)}&thing=${encodeURIComponent(row.thing)}`,
@@ -61,6 +59,7 @@ async function confirmPublic(row, label, profile, stillOnSwitch) {
     data = null;
   }
   if (!stillOnSwitch()) return false;
+  onReady?.();
   const words = VISIBILITY_WORDS[row.thing];
   const previewKnown = visibilityPreviewReady(row.thing, data);
   const choice = await new Promise((resolve) => {
@@ -178,7 +177,7 @@ function drawVisibility(data, token, feedback = null) {
     lock(true);
     if (value) {
       status.textContent = "Working out what this would show…";
-      const confirmed = await confirmPublic(row, label, profile, current);
+      const confirmed = await confirmPublic(row, label, profile, current, () => { status.textContent = ""; });
       if (!current()) return;
       if (!confirmed) {
         status.textContent = "";

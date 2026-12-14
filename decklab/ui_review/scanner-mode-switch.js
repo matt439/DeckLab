@@ -327,8 +327,7 @@ async function checkScannerModes(review) {
     await page.locator('dialog[open]').waitFor({state:'hidden'});
     review.select('matt');
     await page.getByRole('link', {name:'Collection', exact:true}).first().click();
-    await button('Collection tools').click();
-    await page.getByRole('menuitem', {name:'Storage map', exact:true}).click();
+    await page.getByRole('link', {name:'Storage map', exact:true}).click();
     await page.locator('.col-map-row .col-map-section').filter({hasText:'Household box'}).click();
     await page.locator('[data-section-scan]').click();
     await checkMode('Audit');

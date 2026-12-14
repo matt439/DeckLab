@@ -201,6 +201,7 @@ function colResetPrintings(ctx) {
   ctx.printingName = "";
   ctx.chosen = -1;
   ctx.printings = [];
+  ctx.printingsCapped = false;
   clear(ctx.strip).append(el("p", { class: "sub", text: ctx.inputs.name.value.trim()
     ? "Find the card's printings to choose your copy." : "Choose the card first." }));
   clear(ctx.picture);
@@ -278,6 +279,7 @@ async function loadColPrintings(ctx, typed, keep = null) {
   if (answer.name && answer.name !== ctx.inputs.name.value) ctx.inputs.name.value = answer.name;   // Scryfall's exact name
   ctx.printingName = ctx.inputs.name.value.trim();
   ctx.printings = colPrintingList(answer);
+  ctx.printingsCapped = (answer.total || 0) > (answer.printings || []).length;
   ctx.printLookupName = ctx.printings.length ? ctx.printingName : "";
   const current = ctx.audit?.printing || keep || (ctx.row && ctx.row.name === answer.name ? ctx.row : null);
   if (!ctx.boxRepair && current && current.set && !ctx.printings.some((p) => p.set === current.set && p.collector_number === current.collector_number)) {
@@ -332,10 +334,11 @@ function drawColStrip(ctx, { focusChosen = false, revealChosen = true } = {}) {
       const again = ctx.strip.querySelector(".col-strip-find");
       if (again) { again.focus({ preventScroll: true }); again.setSelectionRange(selectionStart, selectionEnd, selectionDirection); }
     } }) : null;
+  const showBig = (ctx.printings.length > 1 || ctx.printingsCapped) && !ctx.audit;
   add(clear(ctx.strip), [
-    ctx.printings.length && !ctx.audit ? el("div", { class: "col-strip-tools" }, filter,
-      el("button", { type: "button", class: "btn col-sheet-mutate", text: "Bigger pictures…",
-        onclick: () => { if (seq === ctx.printSeq) colPickBig(ctx, name); } })) : null,
+    filter || showBig ? el("div", { class: "col-strip-tools" }, filter,
+      showBig ? el("button", { type: "button", class: "btn col-sheet-mutate", text: "Bigger pictures…",
+        onclick: () => { if (seq === ctx.printSeq) colPickBig(ctx, name); } }) : null) : null,
     ctx.printings.length ? el("div", { class: "col-strip", role: "group", "aria-label": `Printings of ${name}` }, tiles)
       : emptyBox("No printings found. Check the card's name.", el("button", { type: "button", class: "btn",
         text: "Change the name", onclick: () => { if (!ctx.sheet.closed) ctx.inputs.name.focus(); } }))]);
@@ -400,7 +403,14 @@ function colFillFinishes(ctx, keep = null) {
 
 function colSyncSaveButton(ctx) {
   const save = ctx.sheet.foot.querySelector('[data-action="save"]');
+  const waitingPick = !ctx.busy && ctx.printings.length > 1 && !ctx.printings[ctx.chosen]
+    && ctx.printingName === ctx.inputs.name.value.trim();
   if (save) save.disabled = ctx.busy || !ctx.printings[ctx.chosen] || ctx.printingName !== ctx.inputs.name.value.trim();
+  if (ctx.printingNote) {
+    const prompt = `Choose a printing above to enable ${ctx.editing ? "Save" : "Add"}.`;
+    if (waitingPick && !ctx.printingNote.textContent) ctx.printingNote.textContent = prompt;
+    else if (!waitingPick && ctx.printingNote.textContent === prompt) ctx.printingNote.textContent = "";
+  }
 }
 
 function colSheetBusy(ctx, busy) {

@@ -19,7 +19,7 @@ SETUP = SHELL + r'''
   loadSettingsMaintenance=()=>{};loadSettingsMembers=()=>{};
   let reloads=0;reloadDeckLab=()=>{reloads++;};
   const openSettings=async(id='matt')=>{as(id,false);location.hash='#/settings';routeToken++;
-    showSettings(new URLSearchParams(),routeToken);await flush();return byId('server-restart');};
+    showSettings(new URLSearchParams('part=about'),routeToken);await flush();return byId('server-restart');};
   const button=text=>main.querySelectorAll('button').find(node=>node.textContent===text);
   const words=()=>byId('server-restart-words').textContent;
 '''

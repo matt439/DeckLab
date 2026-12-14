@@ -13,21 +13,20 @@ never a block. Each deck's tokens come from the server's deck_tokens (lib/tokens
 const PACK_MAX = 12;                    // decks in one plan (lib/api/assembly.py MAX_DECKS)
 const PACK_DELAY = 250;                 // ms after a change before the plan is worked out again
 const PACK_GROUPS = [["built", "Built"], ["building", "Being built"], ["idea", "Ideas"], ["product", "Products"]];
-let packProductReviewReturn = null;        // one-use, in-memory intent for one person and assembly address
+
+function packVersionLabel(version) {
+  return version === "owned" ? listName(version) : "";
+}
 
 function showAssembly(params, token) {
   const hash = location.hash, profile = state.profile?.id;
   const here = () => token === routeToken && profile === state.profile?.id && hash === location.hash;
-  const returning = packProductReviewReturn;
-  if (returning && (returning.hash !== hash || returning.profile !== profile)) packProductReviewReturn = null;
   const query = new URLSearchParams();
   const id = addressDeckId(params.get("deck") || params.get("id"));
   if (id) { query.set("deck", id); query.set("version", "target"); }
   const selectedIds = !id && params.get("decks") ? params.get("decks").split(",", PACK_MAX) : [];
   const open = () => load([`/api/assembly?${query}`, "/api/assembly/checklist"], token, ([data, record]) => {
     if (!here()) return;
-    const restore = returning && packProductReviewReturn === returning;
-    if (restore) packProductReviewReturn = null;
     const choices = data.choices.filter(choice => !choice.error && choice.versions?.includes("target"));
     const recipe = [...new Set(selectedIds)].filter(id => choices.some(choice => choice.id === id))
       .map(id => ({ id, version: "target" }));
@@ -35,11 +34,9 @@ function showAssembly(params, token) {
     const direct = id ? [{ id: data.selections?.[0]?.id || id, version: query.get("version") }] : recipe;
     const matches = (a, b) => a.length === b.length && a.every((choice, i) =>
       choice.id === b[i].id && choice.version === b[i].version);
-    const resume = Boolean(saved.length && (restore ? matches(returning.recipe, saved)
-      : (!id && !selectedIds.length) || matches(direct, saved)));
+    const resume = Boolean(saved.length && ((!id && !selectedIds.length) || matches(direct, saved)));
     const available = saved.filter(d => choices.some(c => c.id === d.id && c.versions.includes(d.version)));
-    return drawAssembly(data, token, restore ? returning.recipe : resume ? available : recipe.length ? recipe : null,
-      Boolean(restore), record, resume);
+    return drawAssembly(data, token, resume ? available : recipe.length ? recipe : null, false, record, resume);
   });
   // Returning in this tab can otherwise read before the departed page's last choices reach the server.
   const pending = packChecklistWrites.get(JSON.stringify([profile, ownSpace()]));
@@ -55,7 +52,26 @@ function packGroupOf(choice) {
   return ["built", "building"].includes(choice.status) ? choice.status : "idea";
 }
 
-function drawAssembly(data, token, initialRecipe = null, returningFromProduct = Boolean(initialRecipe), record = null, resuming = false) {
+function packHeadFor(view, data) {
+  const from = view.fromDeck;
+  const single = from && view.selected.length === 1 && view.selected[0].id === from.id;
+  if (single) {
+    const deck = data?.decks?.find(item => item.id === from.id);
+    const status = deck?.completion?.status || view.choices.find(c => c.id === from.id)?.status;
+    return pageHead({ crumb: [deckHref(from.id), deck?.title || from.title || "The deck"],
+      title: status !== "built" ? "Build deck" : routeH1("assembly") });
+  }
+  return pageHead({ crumb: ["#/collection", "Collection"], title: routeH1("assembly"),
+    badge: accessoryThumb({ kind: "deck_box", name: "Deck box" }, 40),
+    description: "Each physical copy goes into one deck." });
+}
+
+function packSyncHead(view, data = view.data) {
+  if (!view.headSlot) return;
+  add(clear(view.headSlot), packHeadFor(view, data));
+}
+
+function drawAssembly(data, token, initialRecipe = null, _unusedReturn = false, record = null, resuming = false) {
   const sortKey = `packing-order.${state.profile?.id || "guest"}`;
   const view = { token, hash: location.hash, profile: state.profile?.id, space: ownSpace(), choices: data.choices.filter(item => !item.error && item.versions?.length),
     selected: (initialRecipe || data.selections || data.decks).map(packSelectedChoice), seq: 0, timer: null,
@@ -72,7 +88,7 @@ function drawAssembly(data, token, initialRecipe = null, returningFromProduct = 
   const params = parseHash().params;
   const requested = addressDeckId(params.get("deck") || params.get("id"));
   const from = requested && (data.selections?.[0]?.id || requested);
-  const fromDeck = from && (data.choices.find((item) => item.id === from) || { id: from, title: "The deck" });
+  view.fromDeck = from ? (data.choices.find((item) => item.id === from) || { id: from, title: "The deck" }) : null;
   view.chooserCount = el("span", { class: "pack-choose-count" });
   view.chooserHeading = el("h2", { class: "pack-choose-head", tabindex: "-1" },
     el("span", { class: "pack-choose-title", text: "Decks" }), view.chooserCount);
@@ -80,14 +96,13 @@ function drawAssembly(data, token, initialRecipe = null, returningFromProduct = 
     el("div", { class: "actions pack-presets" },
       el("button", { type: "button", class: "btn", text: "Built and being built", "data-pack-id": "", "data-pack-control": "preset", onclick: e => {
         if (!packChooserCanChange(view, e.currentTarget)) return;
-        view.sideboardChoosing?.clear();
         view.selected = view.choices.filter(c => ["built", "building"].includes(packGroupOf(c))).slice(0, PACK_MAX)
           .map(c => ({ id: c.id, version: "target" }));
         packChanged(view);
       } }),
       el("button", { type: "button", class: "btn btn-quiet", text: "Clear", "data-pack-id": "", "data-pack-control": "clear", onclick: e => {
         if (!packChooserCanChange(view, e.currentTarget)) return;
-        view.selected = []; view.sideboardChoosing?.clear(); packChanged(view);
+        view.selected = []; packChanged(view);
       } })),
     view.picks);
   view.chooserEmpty = emptyBox("No decks to choose yet.", el("a", { class: "btn", href: "#/library", text: "Go to the library" }));
@@ -99,12 +114,9 @@ function drawAssembly(data, token, initialRecipe = null, returningFromProduct = 
   view.chooserRail = el("div", { class: "pack-chooser-rail" });
   view.chooserSlot = el("div", { class: "pack-chooser-slot" }, view.chooserRail);
   view.planMain = el("div", { class: "pack-main" }, view.chooserEntry, view.chooserEmpty, view.messageSlot, view.progressNote, view.results);
-  add(view.root, [
-    pageHead({ crumb: fromDeck ? [deckHref(fromDeck.id), fromDeck.title || "The deck"] : ["#/collection", "Collection"],
-      title: fromDeck && data.decks[0]?.completion?.status !== "built" ? "Build deck" : routeH1("assembly"),
-      badge: fromDeck ? null : accessoryThumb({ kind: "deck_box", name: "Deck box" }, 40),
-      description: fromDeck ? null : "Each physical copy goes into one deck." }),
-    el("div", { class: "pack-layout" }, view.chooserSlot, view.planMain)]);
+  view.headSlot = el("div", { class: "pack-head-slot" });
+  packSyncHead(view, data);
+  add(view.root, [view.headSlot, el("div", { class: "pack-layout" }, view.chooserSlot, view.planMain)]);
   $("#main").append(view.root);
   view.run = () => packRun(view);
   packInitChooser(view);
@@ -112,8 +124,7 @@ function drawAssembly(data, token, initialRecipe = null, returningFromProduct = 
   packInitSteps(view);
   drawPackPicks(view);
   if (initialRecipe) {
-    // Fresh choices are useful immediately; allocations are never replayed from the departed plan or GET default.
-    view.productReturnRefresh = returningFromProduct;
+    // Fresh choices are useful immediately; allocations are never replayed from a GET default.
     view.sortControl.hidden = true;
     packRun(view);
   } else {
@@ -148,10 +159,7 @@ function drawPackPicks(view) {
               || (box.checked && !accepted && view.selected.length >= PACK_MAX)) { box.checked = accepted; return; }
           if (box.checked && !accepted) view.selected.push({ id: choice.id, version: "target" });
           else if (box.checked) return;
-          else {
-            view.selected = view.selected.filter(s => s.id !== choice.id);
-            view.sideboardChoosing?.delete(choice.id);
-          }
+          else view.selected = view.selected.filter(s => s.id !== choice.id);
           packChanged(view);
         } });
       return el("li", {}, el("label", { class: "choice" }, box, el("span", { text: choice.title })),
@@ -167,9 +175,18 @@ function drawPackPicks(view) {
   packChooserAfterDraw(view, presentation);
 }
 
-/** A choice changed: redraw the checklist and work the plan out again shortly after. */
+/** A choice changed: clear stale direct-deck URL/heading, redraw the checklist and preview again. */
 function packChanged(view) {
-  if (assemblyActive(view)) packProductReviewReturn = null;
+  const keepSingle = view.fromDeck && view.selected.length === 1 && view.selected[0].id === view.fromDeck.id;
+  if (!keepSingle) {
+    view.fromDeck = null;
+    const parsed = parseHash();
+    if (assemblyActive(view) && parsed.path === "assembly" && (parsed.params.has("deck") || parsed.params.has("id"))) {
+      history.replaceState(history.state, "", "#/assembly");
+      view.hash = location.hash;
+    }
+  }
+  packSyncHead(view);
   view.saveAfterPreview = true;
   if (view.checklist) { view.checklist.resume = null; view.checklist.resumed = false; }
   closeAssemblySheets(false);
@@ -199,7 +216,6 @@ async function packRun(view) {
     const result = await apiWrite("/api/assembly/preview", { decks: view.selected.map(item => ({ ...item })) });
     if (!assemblyActive(view) || seq !== view.seq) return;
     view.previewing = false;
-    view.productReturnRefresh = false;
     view.builtMessage = null;
     view.finishError = null;
     view.message.textContent = "";
@@ -252,25 +268,14 @@ async function packRun(view) {
       view.finish = null;
       view.bar = null;
       wirePackTicks(view);
-      // Running the same choices again is the retry; after a product review it's the stale note's Refresh plan.
-      // The reason stays on the status line (it follows the chooser into its sheet), so this note isn't announced again.
-      const again = (button) => {
-        if (!assemblyActive(view) || view.hash !== location.hash || !button.isConnected || !view.results.contains(button)
-            || view.seq !== seq || view.data !== null || view.previewing || view.saving || view.reviewing) return;
-        button.disabled = true; view.run();
-      };
-      if (!view.productReturnRefresh) {
-        const retry = problem.status === 400 ? null
-          : el("button", { type: "button", class: "btn", text: "Try again", onclick: () => again(retry) });
-        view.results.append(el("div", { class: "note note-crit pack-failed" },
-          el("p", { text: "The plan couldn't be worked out. Your decks are still chosen." }), retry));
-      } else {
-        const retry = el("button", { type: "button", class: "btn", text: "Refresh plan", onclick: () => {
-          if (view.productReturnRefresh) again(retry);
+      const retry = problem.status === 400 ? null
+        : el("button", { type: "button", class: "btn", text: "Try again", onclick: () => {
+          if (!assemblyActive(view) || view.hash !== location.hash || !retry.isConnected || !view.results.contains(retry)
+              || view.seq !== seq || view.data !== null || view.previewing || view.saving || view.reviewing) return;
+          retry.disabled = true; view.run();
         } });
-        view.results.append(el("div", { class: "note note-stale" },
-          el("p", { text: "Refresh the plan to see its card instructions. Your decks and sideboard choices are kept." }), retry));
-      }
+      view.results.append(el("div", { class: "note note-crit pack-failed" },
+        el("p", { text: "The plan couldn't be worked out. Your decks are still chosen." }), retry));
       view.results.removeAttribute("aria-busy");
     }
   }
@@ -284,39 +289,6 @@ function packIntactProduct(holder) {
         && product[key].length <= 1000 && !/[\u0000-\u001f\u007f]/.test(product[key]))
       || !/^product\/[^?#\s]+$/.test(product.deck_id)) return null;
   return product;
-}
-
-function packProductReviewHere(view, data, recipe, link) {
-  return assemblyActive(view) && view.hash === location.hash && seesHomeInventory(state.may)
-    && view.data === data && link.isConnected && view.results.contains(link)
-    && recipe === JSON.stringify(view.selected.map(packSelectedChoice));
-}
-
-/** Review the existing storage choice separately; one settled plan recipe survives Browser Back. */
-function packProductReviewLink(view, data, product) {
-  const href = deckHref(product.deck_id), recipe = JSON.stringify(view.selected.map(packSelectedChoice));
-  const link = el("a", { class: "btn", href, text: `Review ${product.title}`, onclick: event => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0) return;
-    event.preventDefault();
-    if (!packProductReviewHere(view, data, recipe, link)) return;
-    if (view.previewing || view.reviewing || view.saving || document.querySelector("dialog[open]")) {
-      packProductReviewReturn = null;
-      view.message.textContent = "Finish the current plan change before reviewing this product.";
-      return;
-    }
-    const progress = view.progress;
-    if (!progress?.loaded || progress.busy || progress.pending.size || progress.error) {
-      packProductReviewReturn = null;
-      view.message.textContent = progress?.error || progress?.pending.size
-        ? "Save the packing checklist before reviewing this product."
-        : "Wait for the packing checklist to finish loading, then review this product.";
-      return;
-    }
-    packProductReviewReturn = { profile: view.profile, hash: view.hash,
-      recipe: view.selected.map(packSelectedChoice) };
-    location.hash = href;
-  } });
-  return link;
 }
 
 function packIntactProductsPart(view, data) {
@@ -336,10 +308,10 @@ function packIntactProductsPart(view, data) {
   return el("section", { class: "panel pack-extra pack-intact-products", "aria-label": "Cards held in intact products" },
     el("h2", { text: "Cards held in intact products" }),
     el("p", { text: "These products keep their cards together. Review their storage choice before using any copies here. "
-      + "Use your browser's Back action to return to the same selected decks and refresh this plan." }),
+      + "Your saved packing checklist will reopen when you return." }),
     [...groups.values()].map(({ product, cards }) => el("div", {}, el("h3", { text: product.title }),
       el("ul", {}, [...cards].map(([name, quantity]) => el("li", { text: `${quantity} x ${name} held in this product` }))),
-      packProductReviewLink(view, data, product))));
+      el("a", { class: "btn", href: deckHref(product.deck_id), text: `Review ${product.title}` }))));
 }
 
 /** A tick in a list; physical context distinguishes kit variants with the same label. */
@@ -667,7 +639,6 @@ function packDeck(view, deck) {
       deck.build_scope ? el("p", { class: "sub pack-build-scope", text: packScopeWords(deck) }) : null,
       packCurrentBox(view, deck)),
     packBulkControl(view, deck),
-    packStandinsPart(view, deck),
     cardStep("pull", "Pull from storage", packFilesBasics(view) ? [...pulls, ...basics] : pulls, pulls.length ? packLocationNote(view) : null),
     moves.length && view.data.transfer_issue ? step("move", "Unavailable transfers",
       el("ul", {}, moves.map(row => el("li", { text: row.review })))) : cardStep("move", "Move from other decks", moves),
@@ -685,6 +656,7 @@ function packDeck(view, deck) {
       el("ul", { class: "pack-plain" }, waiting.flatMap(w => [
         w.waiting ? el("li", { class: "assembly-pending", text: `On the way: ${w.waiting} × ${w.name}` }) : null,
         w.missing ? el("li", { class: "assembly-pending", text: `To check: ${w.missing} × ${w.name}` }) : null]))) : null,
+    packStandinsPart(view, deck),
     tokenStep());
 }
 
@@ -761,11 +733,11 @@ function renderAssemblyPlan(view, data) {
   if ((data.sleeve_notes || []).length) {
     view.results.append(el("div", { class: "pack-sleeve-notes" }, note(...data.sleeve_notes.map((n) => n.note))));
   }
-  add(view.results, [assemblyTakeAlong(view, data)]);
-  add(view.results, [assemblyOptionalExtras(data)]);
+  add(view.results, [assemblyOptionalExtras(view, data)]);
   view.results.append(el("p", { class: "sub", text: data.note }));
   view.bar = packBuildBar(view);
   view.planMain.append(view.bar.node);
+  packSyncHead(view, data);
   wirePackTicks(view);
   packSwitcherAfterRender(view, presentation);
 }
@@ -789,7 +761,8 @@ function packCompletion(view, data) {
     count ? el("p", { class: "sub", text: "Marking built records the cards now in each box and reserves them for these decks: "
       + completion.decks.map(d => {
         const scope = data.decks.find(deck => deck.id === d.id)?.build_scope;
-        return `${d.title} (${listName(d.version)}${scope ? `; ${scope.label}` : ""})`;
+        const meta = [packVersionLabel(d.version), scope?.label].filter(Boolean).join("; ");
+        return meta ? `${d.title} (${meta})` : d.title;
       }).join(", ") + "." }) : null,
     warningsBox(data.buildWarnings || [], "Built, with notes"), error);
 }
@@ -851,25 +824,18 @@ async function packMarkBuilt(view) {
     if (!assemblyActive(view) || view.data !== data) return;
     packSaving(view, false);
     const updated = answer.plan;
-    // Keep the checked checklist in sight; a fresh allocation would make those completed pulls disappear.
-    const kept = { ...data, completion: updated.completion, buildWarnings: answer.warnings || [],
-      box_check_cards: updated.box_check_cards, take_along: updated.take_along,
-      decks: data.decks.map(deck => {
-        const saved = updated.decks.find(d => d.id === deck.id);
-        return { ...deck, ...(saved ? { completion: saved.completion, standins: saved.standins,
-          kit: saved.kit, sleeves: saved.sleeves, sleeves_need: saved.sleeves_need,
-          build_scope: saved.build_scope, remaining_intent: saved.remaining_intent,
-          take_apart: saved.take_apart, box_check: saved.box_check } : {}) };
-      }) };
+    // Show the freshly saved built state cleanly instead of stale pulls under "Packed in this box".
+    const next = { ...data, ...updated, buildWarnings: answer.warnings || [] };
     view.buildKit = {};
     view.boxPrintings = {};
+    view.restoredTicks = [];
     const built = new Set(answer.built.map(deck => deck.id));
     view.choices = view.choices.map(choice => built.has(choice.id) ? { ...choice, status: "built" } : choice);
     view.finishError = null;
     view.builtMessage = answer.built.length === 1 ? `${answer.built[0].title} is now marked built.`
       : `${answer.built.length} decks are now marked built.`;
     drawPackPicks(view);
-    renderAssemblyPlan(view, kept);
+    renderAssemblyPlan(view, next);
     if (view.checklist?.stored && view.checklist.recipe === JSON.stringify(view.checklist.stored.decks.map(packSelectedChoice))) {
       packSaveChecklist(view, true);
     }

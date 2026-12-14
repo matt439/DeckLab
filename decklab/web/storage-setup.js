@@ -86,7 +86,7 @@ function storageHoldsBox(ctx, c, k, box) {
   if (box.hidden) return box;
   const label = c.name.trim() || "this container";
   add(box, [el("legend", { text: "What each section holds" }),
-    el("small", { class: "field-hint", text: `Where these go and Build decks then say each card's section, such as “${sections[0]} · Creatures”.` }),
+    el("small", { class: "field-hint", text: `Where these go and Pack decks then say each card's section, such as “${sections[0]} · Creatures”.` }),
     sections.slice(0, 50).map((section, n) => {
       const select = el("select", { id: k(`holds-${n}`), "aria-label": `What ${section} of ${label} holds`,
         onchange: (e) => { c.holds[section] = e.target.value; } },
@@ -206,7 +206,7 @@ function storageFieldset(ctx, c, i, id) {
       el("label", { class: "field", for: name.id }, el("span", { text: "Name" }), name),
       el("label", { class: "field", for: order.id }, el("span", { text: "Filing order" }), order,
         el("small", { class: "field-hint", text: ctx.cv.space === HOME_SPACE
-          ? "The Card list and Build decks use this when you sort by storage."
+          ? "The Card list and Pack decks use this when you sort by storage."
           : "The Card list uses this when you sort by storage." })),
       guide,
       el("label", { class: "field", for: capacity.id }, el("span", { text: "Holds (cards)" }), capacity),
@@ -293,13 +293,6 @@ function storageCountLine(c) {
   if (c.cards === null || c.cards === undefined) return c.name;
   return c.capacity ? `${c.name}: about ${num(c.cards)} of ${storageCapacityPlaces(c.capacity)}${c.cards > c.capacity ? " (over capacity)" : ""}`
     : `${c.name}: about ${plural(c.cards, "card")}`;
-}
-
-function storageCounts(setup) {
-  if (!setup || !setup.containers.length) return el("p", { class: "sub", text: "No containers." });
-  return el("ul", { class: "storage-counts" }, setup.containers.map((c) => el("li", { text: storageCountLine(c) })),
-    setup.elsewhere ? el("li", { class: "sub", text: `Somewhere else: about ${plural(setup.elsewhere, "card")}` }) : null,
-    setup.unplaced ? el("li", { class: "sub", text: `No location and nowhere to go: about ${plural(setup.unplaced, "card")}` }) : null);
 }
 
 /** Consequences come before detail; a failed count must never look like a safe zero. */

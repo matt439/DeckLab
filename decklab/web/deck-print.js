@@ -181,7 +181,7 @@ function proxyIntro(target, copies) {
   const coming = (target.owned.rows || []).reduce((n, r) => n + rowLabels(r).on_the_way.reduce((m, [, q]) => m + q, 0), 0);
   return el("section", {class: "proxy-intro"},
     el("h1", {text: `${target.summary.title}: proxies`}),
-    el("p", {text: `${plural(fronts, "missing copy", "missing copies")} of the Planned list, ` +
+    el("p", {text: `${plural(fronts, "missing copy", "missing copies")} of the deck, ` +
       `${plural(copies.length, "card", "cards")} to cut out. For home games only.`}),
     el("p", {class: "print-warning", text: "Print at 100% (actual size, not fit to page): each card is 63 × 88 mm."}),
     coming ? el("p", {text: `${plural(coming, "copy is", "copies are")} on the way and not printed.`}) : null,
@@ -198,12 +198,12 @@ async function printProxies(data, owns = () => true, report = toast) {
     && seesInventory(space) && owns();
   if (!current()) return;
   if (data.version !== "target" || !deckAvailabilityConfirmed(data.owned)) {
-    report("Check the Planned list's availability before using the missing-card quantities.");
+    report("Check the deck's availability before using the missing-card quantities.");
     return;
   }
   const copies = proxyCopies(data);
-  if (copies === null) { report("The Planned list's availability isn't ready to print."); return; }
-  if (!copies.length) { report("Nothing in the Planned list is missing."); return; }
+  if (copies === null) { report("The deck's availability isn't ready to print."); return; }
+  if (!copies.length) { report("Nothing in this deck is missing."); return; }
   report(`Getting ${plural(copies.length, "card", "cards")} ready to print…`);
   const pictures = new Map();
   const sheet = el("article", {class: "print-sheet proxy-sheet"},

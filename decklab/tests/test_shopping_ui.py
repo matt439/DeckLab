@@ -35,6 +35,9 @@ class ShoppingInteractionTests(unittest.TestCase):
     def run_orders_js(self, scenario):
         return ShoppingInteractionTests.run_js(self, scenario, task="orders")
 
+    def run_queue_js(self, scenario):
+        return ShoppingInteractionTests.run_js(self, scenario, task="queue")
+
     def test_empty_collection_can_open_its_checklist_or_start_a_deck(self):
         self.run_js("""
           assert.equal(canBuildDecks(), false);
@@ -206,25 +209,24 @@ class ShoppingInteractionTests(unittest.TestCase):
         """)
 
     def test_queue_prices_and_text_safety(self):
-        self.run_js("""
+        self.run_queue_js("""
           drawShopping({...empty, to_buy: [row("<b>Alpha</b>", {quantity: 2, state: "waiting_for_stock",
             printing: "exact", set: "fdn", collector_number: "2", finish: "foil", listed_aud: "0.50",
             listed_at: "Card shop", in_stock: "no", checked: "2026-10-08"}), row("Beta")]});
-          const toBuy = main.querySelector("#shop-waiting").closest("section");
-          assert(toBuy.textContent.includes("<b>Alpha</b>"));
+          const later = main.querySelector("#shop-later").closest("section");
+          assert(later.textContent.includes("<b>Alpha</b>"));
           assert.equal(main.querySelector("b"), null);
-          assert(toBuy.textContent.includes("Waiting for stock"));
-          assert(toBuy.textContent.includes("Exact: FDN 2 foil"));
-          assert(toBuy.textContent.includes("A$0.50 at Card shop"));
-          assert(toBuy.textContent.includes("Out of stock when checked"));
-          // "Ready" is the normal case: no chip for it.
-          assert(!toBuy.textContent.includes("Ready to buy"));
+          assert(later.textContent.includes("Exact: FDN 2 foil"));
+          assert(later.textContent.includes("A$0.50 at Card shop"));
+          assert(later.textContent.includes("Out of stock when checked"));
+          assert(!later.textContent.includes("Ready to buy"));
           assert(!main.querySelector('#shop-to-buy').closest('section').textContent.includes('Alpha'));
+          assert(main.querySelector('#shop-to-buy').closest('section').textContent.includes('Beta'));
           assert(!main.textContent.includes("A$1.00"));
         """)
 
     def test_queue_links_deck_titles_without_interfering_with_the_card_viewer(self):
-        self.run_js("""
+        self.run_queue_js("""
           const card = {name: "Alpha", type_line: "Creature", mana_cost: "", img_small: "/img/fdn/1/small"};
           drawShopping({...empty, to_buy: [
             row("Alpha", {card, for: "Older title", deck: {id: "casual/otters", title: "Izzet Otters"}}),
@@ -250,7 +252,7 @@ class ShoppingInteractionTests(unittest.TestCase):
         """)
 
     def test_long_term_purchase_queue_and_jump_links(self):
-        self.run_js("""
+        self.run_queue_js("""
           const plan = Array.from({length: 14}, (_, i) => row(`Card ${i}`, {state: "long_term",
             deck: {id: "commander/alela", title: "Alela"}}));
           drawShopping({...empty, to_buy: [...plan, row("Lonely", {state: "long_term", for: "Later"})]});
@@ -263,11 +265,9 @@ class ShoppingInteractionTests(unittest.TestCase):
           groups[0].querySelector(".btn-quiet").click();
           assert.equal(groups[0].querySelectorAll(".card-row").length, 14);
           assert(groups[1].textContent.includes("Later"));
-          // Queue shortcuts stay with the folded queue so they don't compete with the buying list.
-          const jumps = main.querySelector(".shop-jumps");
-          assert(jumps.closest(".shop-queue-panel"));
-          same(jumps.querySelectorAll("a").map((a) => [a.getAttribute("href"), a.textContent]),
-            [["#shop-waiting", "Waiting / later"], ["#shop-by-shop", "By shop"]]);
+          // No redundant jump-links box; By shop sits directly inside the Purchase queue tab.
+          assert.equal(main.querySelector(".shop-jumps"), null);
+          assert(main.querySelector("#shop-by-shop").closest(".shop-queue-pane"));
         """)
 
     def test_done_marks_a_follow_up_after_its_undo_time(self):

@@ -160,9 +160,9 @@ def answers(entries, path=None, tags_date=None):
     or {"checked": False, "reason", "tags_date"} when there's no tag file to read."""
     try:
         tags, missing = read_tags(path)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError):
         return {"checked": False, "tags_date": tags_date,
-                "reason": f"Scryfall's oracle tags couldn't be read ({error}), so what the deck can answer "
+                "reason": "Scryfall's oracle tags couldn't be read, so what the deck can answer "
                           "wasn't worked out. Updating the card data downloads them."}
     kinds = [_kind_answer(kind, entries, tags, missing) for kind in KINDS]
     permanent_kinds = [k for k in KINDS if k["family"] == PERMANENT]

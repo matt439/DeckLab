@@ -58,12 +58,17 @@ function packOverlapHere(view) {
   return packSwitcherHere(view) && view.playableOverlap?.data === view.data;
 }
 
+function packOverlapParticipantName(p) {
+  const ver = packVersionLabel(p.version);
+  return ver ? `${p.title} (${ver})` : p.title;
+}
+
 function packOverlapPill(view, name, participant) {
   if (!participant || !packOverlapHere(view)) return null;
   const row = view.playableOverlap.names.get(name);
   if (!row?.participants.some(p => p.id === participant.id && p.version === participant.version)) return null;
   const others = row.participants.filter(p => p.id !== participant.id);
-  const full = "Also needed by " + others.map(p => `${p.title} (${listName(p.version)})`).join(", ");
+  const full = "Also needed by " + others.map(packOverlapParticipantName).join(", ");
   return el("span", { class: "status status-warn pack-overlap-pill", title: full },
     el("span", { class: "pack-overlap-short", "aria-hidden": "true", text: "Also needed" }),
     el("span", { class: "pack-overlap-full", text: full }));
@@ -131,7 +136,7 @@ function packPreferenceSelect(view, row) {
   const accepted = preference.preferred || "";
   const select = el("select", { "aria-label": `Give free copies of ${row.name} first to`, "data-pack-preference": row.name },
     el("option", { value: "", text: "Default selection order", selected: !accepted }),
-    preference.options.map(p => el("option", { value: p.id, text: `${p.title} (${listName(p.version)})`, selected: p.id === accepted })));
+    preference.options.map(p => el("option", { value: p.id, text: packOverlapParticipantName(p), selected: p.id === accepted })));
   select.value = accepted;
   overlap.controls.add(select);
   const restore = () => { select.value = view.selected.find(choice => Array.isArray(choice.prefer)
@@ -172,7 +177,7 @@ function packOverlapNotice(view) {
   const number = n => el("span", { class: "pack-overlap-number", text: String(n) });
   const rows = view.playableOverlap.rows.map(row => {
     const participants = row.participants.map(p => el("li", {},
-      el("strong", { text: `${p.title} (${listName(p.version)})` }),
+      el("strong", { text: packOverlapParticipantName(p) }),
       el("span", { class: "pack-overlap-facts" }, number(p.need), " needed; ", number(p.assigned), " assigned; ",
         number(p.waiting), " waiting; ", number(p.missing), " missing.")));
     return el("tr", {}, el("th", { scope: "row", text: row.name }),

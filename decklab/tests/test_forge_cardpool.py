@@ -22,7 +22,6 @@ from decklab.lib import forge
 from decklab.tests import test_forge
 from decklab.tests.test_forge import entry, sections
 from decklab.tests.test_forge_cardstats import LIST, CardStatsCase, record
-from decklab.tests.test_web import NODE, _run_page
 
 cardstats = forge.cardstats
 
@@ -358,97 +357,6 @@ class EarlyTests(unittest.TestCase):
         half = 1.96 * 0.5 * math.sqrt(1 / 400 + 1 / 400)
         one_of = 1.96 * 0.5 * math.sqrt(1 / (0.23 * 800) + 1 / (0.77 * 800))
         self.assertEqual((round(100 * half, 1), round(100 * one_of, 1)), (6.9, 8.2))
-
-
-# ============================================================ the page's words
-
-@unittest.skipUnless(NODE, "Node.js isn't installed")
-class PageWordsTests(CardStatsCase):
-
-    @staticmethod
-    def call(row, stats):
-        return f"winSplitWords({json.dumps(row)}, {json.dumps(stats)}, 'drawn', {json.dumps(row['wr_drawn'])}, " \
-               f"{json.dumps(row['wr_not'])}, {row['drawn_games']})"
-
-    def test_one_matchup_shows_its_best_estimate(self):
-        # Version 2 records (games kept before in hand by turn 3 was counted): a "won more" says it leans with
-        # game length.
-        stats = forge.side_cards(self.result(record()), 0)
-        self.assertEqual(_run_page([self.call(named(stats, "Grizzly Bears"), stats),
-                                    self.call(named(stats, "Giant Growth"), stats)]),
-                         ["Won 71.4% when drawn, 33.3% when not: +38.1 points (+17 to +55), best estimate +10.3. "
-                          "Won more when drawn (leans with game length).",
-                          "Won 60.0% when drawn, 60.0% when not: 0.0 points (−19 to +19), best estimate 0.0. "
-                          "No clear difference."])
-
-    def test_several_matchups_show_the_difference_matchup_by_matchup(self):
-        stats = forge.list_cards(sections(LIST), "constructed",
-                                 [matchup(self, 80, 80, 64, "c"), matchup(self, 20, 20, 4, "d")])
-        words = _run_page([self.call(named(stats, "Grizzly Bears"), stats)])[0]
-        self.assertTrue(words.startswith("Won 68.0% when drawn, 32.0% when not; matchup by matchup, 0.0 points (−"),
-                        words)
-        self.assertTrue(words.endswith(", best estimate 0.0. No clear difference."), words)
-        self.assertNotIn("36", words)
-
-    def test_a_range_clear_of_0_by_chance_says_so(self):
-        spells = {"Card 0": (500, 267), **{f"Card {i}": (500, 250) for i in range(1, 20)}}
-        stats = cardstats.card_rows(listed(list(spells)), "constructed", hand_pooled(spells), 1000)
-        words = _run_page([self.call(named(stats, "Card 0"), stats)])[0]
-        self.assertEqual(words, "Won 53.4% when drawn, 46.6% when not: +6.8 points (+1 to +13), best estimate "
-                                f"+{100 * named(stats, 'Card 0')['shrunk']:.1f}. No clear difference: among 20 cards "
-                                "compared, a range this far from 0 can turn up by chance.")
-
-    def test_one_card_compared_isnt_said_to_be_within_chance(self):
-        # Its p-value comes from a plain (Wald) se and its range from Newcombe's, so a lone card compared
-        # can have a range clear of 0 and still not be a discovery. "Among 1 card compared ... by chance"
-        # says nothing, so it's plain "No clear difference."
-        stats = cardstats.card_rows(listed(["Card 0"]), "constructed", hand_pooled({"Card 0": (500, 267)}), 1000)
-        row = dict(named(stats, "Card 0"), discovery=False, verdict="unclear")      # as such a card comes out
-        self.assertEqual(stats["compared"], 1)
-        self.assertGreater(row["diff"]["low"], 0)
-        words = _run_page([self.call(row, stats)])[0]
-        self.assertTrue(words.endswith(". No clear difference."), words)
-        stub = "globalThis.cardLink = (entry) => el('span', {}, entry.name); "
-        lone = dict(stats, rows=[row])
-        lead = _run_page([f"{stub}standOutParts({json.dumps(lone)})"])[0]
-        self.assertIn("none of the 1 card with the games to tell won clearly more or less often when drawn.", lead)
-        self.assertNotIn("chance", lead)
-
-    def test_the_deck_pages_lead(self):
-        stub = "globalThis.cardLink = (entry) => el('span', {}, entry.name); "
-        # A discovery over several matchups: the difference worked out matchup by matchup, as its row says.
-        stats = forge.list_cards(sections(LIST), "constructed",
-                                 [matchup(self, 70, 20, 18, "c"), matchup(self, 30, 80, 28, "d")])
-        lead = _run_page([f"{stub}standOutParts({json.dumps(stats)})"])[0]
-        self.assertIn("with the 95% range, worked out matchup by matchup. These games were kept before in hand by "
-                      "turn 3 was counted: long games draw more cards", lead)     # one card compared
-        self.assertIn("Grizzly Bears+25.0 points (+", lead)
-        self.assertNotIn("−8.0 points", lead)          # not the gap between the pooled rates (46% v 54%)
-        # One matchup and 20 cards compared, one of which stands out.
-        spells = {"Card 0": (500, 300), **{f"Card {i}": (500, 250) for i in range(1, 20)}}
-        clear = cardstats.card_rows(listed(list(spells)), "constructed", hand_pooled(spells), 1000)
-        lead = _run_page([f"{stub}standOutParts({json.dumps(clear)})"])[0]
-        self.assertIn("with the 95% range; only those that stand out among the 20 cards compared are listed. These ",
-                      lead)
-        self.assertIn("Card 0+20.0 points (+14 to +26)", lead)
-        # None stands out, one by chance: said with the count.
-        spells = {"Card 0": (500, 267), **{f"Card {i}": (500, 250) for i in range(1, 20)}}
-        chance = cardstats.card_rows(listed(list(spells)), "constructed", hand_pooled(spells), 1000)
-        lead = _run_page([f"{stub}standOutParts({json.dumps(chance)})"])[0]
-        self.assertIn("No clear win-rate difference: none of the 20 cards with the games to tell won clearly more or "
-                      "less often when drawn: 1 had a range clear of 0, which chance alone can do among that many "
-                      "cards.", lead)
-
-    def test_the_key_and_early_numbers(self):
-        key, early = _run_page(["cardStatsKey(false)",
-                                "cardStatsCoverage({games: 400, bad: 0, old: 0, of: 400, enough: false, "
-                                "min_games: 800})"])
-        self.assertIn("Best estimateThe difference pulled toward 0", key)
-        self.assertIn("worked out matchup by matchup", key)
-        self.assertIn("at most 1 in 10 verdicts is chance", key)
-        self.assertIn("Only 400 games so far: read these as rough until there are 800 or more (with fewer, chance "
-                      "alone can move a card's win-rate difference by many points).", early)
-        self.assertNotRegex(early, r"\d+ points")         # no number that could go stale beside min_games
 
 
 if __name__ == "__main__":

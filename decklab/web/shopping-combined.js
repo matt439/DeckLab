@@ -48,7 +48,13 @@ function shopCombinedSection(view) {
       if (!event.currentTarget.isConnected || !shopQueueActive(view)) return;
       shopCombinedChecklist(view);
     }}) : null;
+  const pendingBanner = view.home && view.waitingCount && !combined.chosen.length && !combined.busy && !combined.error && !result
+    ? el("div", {class: "box box-info shop-pending-banner"},
+        el("p", {text: `${plural(view.waitingCount, "delivery", "deliveries")} on the way.`}),
+        el("a", {class: "btn btn-quiet", href: shopTaskHref("orders", parseHash().params), text: "Open Orders & deliveries"}))
+    : null;
   const content = el("div", {class: "shop-combined-content"},
+    pendingBanner,
     el("div", {class: "actions"}, choose));
   if (combined.busy) content.append(loadingBox("Working out what to buy…", {small: true}));
   else if (combined.error) content.append(loadFailed("What to buy for these decks", combined.error,
@@ -118,7 +124,12 @@ function shopCombinedSheet(view) {
     const box = el("input", {type: "checkbox", value: deck.id, "data-combined-deck": deck.id,
       onchange: () => { if (box.checked) chosen.add(deck.id); else chosen.delete(deck.id); update(); }});
     box.checked = chosen.has(deck.id);
-    list.append(el("label", {class: "choice"}, box, el("span", {text: deck.title})));
+    const meta = [deck.status ? (STATUS_WORDS[deck.status] || capitalise(deck.status)) : null,
+      deck.kind === "commander" ? "Commander" : deck.kind === "casual" ? "60-card" : null].filter(Boolean).join(" · ");
+    list.append(el("label", {class: "choice shop-combined-choice"}, box,
+      el("span", {class: "shop-combined-choice-text"},
+        el("span", {class: "shop-combined-choice-title", text: deck.title}),
+        meta ? el("small", {class: "sub shop-combined-choice-meta", text: meta}) : null)));
   }
   update();
   return sheet;
@@ -184,10 +195,16 @@ function shopCombinedResult(result, view, check) {
       el("p", {class: "sub", text: `Scryfall prices from ${estimate.price_date}. The cheapest nonfoil printing is used when priced, otherwise the cheapest foil or etched printing.`}),
       ansCurrency(estimate) === "USD" ? null : el("p", {class: "sub", text:
         `1 USD = ${num(estimate.rate, 4)} ${ansCurrency(estimate)} (ECB rate of ${estimate.rate_date}).`})) : null;
+  const toBuy = rows.filter(row => row.missing > 0);
+  const covered = rows.filter(row => row.missing <= 0);
   return [summary, warningsBox(result.warnings, "Check the physical copies"), forDecks, check, review?.actions,
     !needed && pack && !totals.on_the_way ? pack : null,
-    rows.length ? el("div", {class: "shop-missing-rows shop-combined-rows"},
-      rows.map(row => shopCombinedRow(row, view, review?.update, confirmed))) : null,
+    toBuy.length ? el("div", {class: "shop-missing-rows shop-combined-rows"},
+      toBuy.map(row => shopCombinedRow(row, view, review?.update, confirmed))) : null,
+    covered.length ? el("div", {class: "shop-combined-incoming"},
+      el("h3", {text: "Already on the way"}),
+      el("div", {class: "shop-missing-rows shop-combined-rows"},
+        covered.map(row => shopCombinedRow(row, view, review?.update, confirmed)))) : null,
     !needed && pack && totals.on_the_way ? shopMoreBuyingActions([pack]) : null, estimateDetails];
 }
 
@@ -198,7 +215,7 @@ function shopCombinedRow(item, view, onChange, confirmed) {
   const row = cardRow(item.card || null, {name: item.name, meta: null, aside: null, viewerGroup: "shopping-combined"});
   const facts = [`${item.need} needed`, confirmed ? `${available} available now` : `About ${available} available now`];
   if (incoming) facts.push(`${incoming} incoming`);
-  if (queued.length) facts.push(`${shopQueuedCopies(queued)} queued`);
+  if (queued.length) facts.push(`${shopQueuedCopies(queued)} on purchase queue (still to buy)`);
   if (!confirmed && item.missing) facts.push(`${item.missing} may still be needed`);
   row.querySelector(".name").append(el("small", {class: "shop-combined-inputs", text: facts.join(" · ")}));
   const estimate = item.estimate;
@@ -257,10 +274,6 @@ function shopCombinedReview(view, result, pack) {
     fn(selected, button);
   }});
   const copy = action("Copy list", "btn-primary shop-combined-copy", (rows, button) => shopCopyPurchaseList(view, result, rows, button));
-  const checklist = action("Check selected copies…", "shop-combined-check-selected", rows => {
-    shopCombinedChecklist(view, rows.flatMap(row => Array(row.quantity).fill(row.name)));
-  });
-  const checklistLimit = el("small", {class: "sub", text: `The private checklist holds up to ${UPGRADE_MAX_COPIES} copies.`});
   const writer = view.home && mayDo("orders") && Boolean(view.data.queue_revision);
   const queue = writer ? action("Review queue…", "shop-combined-queue shop-queue-write", rows => {
     if (!view.busy && !view.stale) openQueueCombinedSheet(result.decks, () => {
@@ -286,8 +299,6 @@ function shopCombinedReview(view, result, pack) {
       : copies ? " · Price estimates unavailable" : "";
     status.textContent = rows ? `${selection}${price}.` : "Enter a whole number from zero to the missing quantity for each card.";
     copy.disabled = !copies || shopPurchaseCopyPending !== null;
-    checklist.disabled = !copies || copies > UPGRADE_MAX_COPIES;
-    checklistLimit.hidden = copies <= UPGRADE_MAX_COPIES;
     for (const button of [queue, order]) if (button) button.disabled = !copies || view.busy || view.stale;
   }
   view.syncPurchaseReview = update;
@@ -295,9 +306,10 @@ function shopCombinedReview(view, result, pack) {
   shopPurchaseCopyPending?.then(() => {
     if (copy.isConnected && shopQueueActive(view)) update();
   });
-  const more = shopMoreBuyingActions([pack, order, queue, checklist], checklistLimit);
+  const extra = [pack, queue].filter(Boolean);
+  const more = extra.length ? shopMoreBuyingActions(extra) : null;
   return {update, actions: el("div", {class: "shop-combined-review"}, status,
-    el("div", {class: "actions"}, copy), more)};
+    el("div", {class: "actions"}, copy, order), more)};
 }
 
 /** Serialize clipboard writes so an earlier selection cannot replace a later copy. */

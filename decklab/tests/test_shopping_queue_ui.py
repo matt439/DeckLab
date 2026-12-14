@@ -19,15 +19,11 @@ class ShoppingQueueInteractionTests(unittest.TestCase):
           const moveChoice = (n, label) => {
             const button = moveButton(n);
             assert(button, `Move control for queue row ${n}`);
-            button.click();
-            const menu = document.getElementById(button.getAttribute("aria-controls"));
-            assert.equal(menu.hidden, false);
-            const choice = menu.querySelectorAll("[role=menuitem]").find(item => item.textContent === label);
-            assert(choice, `Move destination ${label}`);
-            return choice;
+            assert.equal(button.textContent, `Move to ${label}`);
+            return button;
           };
           const moveTo = async (n, label) => {moveChoice(n, label).click(); await null; await null;};
-        """ + scenario)
+        """ + scenario, task="queue")
 
     def test_moves_both_directions_preserve_card_details_and_viewer(self):
         self.run_queue_js("""
@@ -49,13 +45,11 @@ class ShoppingQueueInteractionTests(unittest.TestCase):
           assert.equal(control.closest(".shop-queue-row").querySelector(".card-row"), viewer);
           viewer.click();
           assert.equal(inspections.at(-1).card.name, "Alpha");
-          const menu = moveChoice(3, "Long-term plan");
+          const moveLater = moveChoice(3, "Later");
           assert.equal(inspections.length, 1);
-          same(menu.parentNode.querySelectorAll("[role=menuitem]").map(item => item.textContent),
-            ["Waiting for stock", "Waiting for reprint", "Deferred", "Long-term plan"]);
-          menu.click(); await null; await null;
+          moveLater.click(); await null; await null;
           assert.equal(main.querySelector("#shop-to-buy"), null);
-          const later = main.querySelector("#shop-long-term").closest("section");
+          const later = main.querySelector("#shop-later").closest("section");
           assert(later.textContent.includes("Alpha"));
           assert(later.textContent.includes("4 cards"));
           assert(later.textContent.includes("Exact: FDN 2 foil"));
@@ -63,38 +57,32 @@ class ShoppingQueueInteractionTests(unittest.TestCase):
           assert.equal(document.activeElement, moveButton(3));
           same({...card, state: before.state}, before);
           await moveTo(3, "Ready to buy");
-          assert.equal(main.querySelector("#shop-long-term"), null);
+          assert.equal(main.querySelector("#shop-later"), null);
           const immediate = main.querySelector("#shop-to-buy").closest("section");
           assert(immediate.textContent.includes("Izzet Otters"));
           assert.equal(immediate.querySelector("h2").textContent, "Ready to buy");
           same(card, before);
           same(writes, [["/api/shopping/queue", {row: 3, state: "long_term", expect: "queue-v1"}],
             ["/api/shopping/queue", {row: 3, state: "ready", expect: "queue-v2"}]]);
-          same(messages, ["Alpha moved to Long-term plan.", "Alpha moved to Ready to buy."]);
+          same(messages, ["Alpha moved to Later.", "Alpha moved to Ready to buy."]);
         """)
 
-    def test_existing_states_update_groups_and_waiting_reasons_with_latest_revision(self):
+    def test_legacy_non_ready_rows_group_under_later_and_move_cleanly_to_ready(self):
         self.run_queue_js("""
           const writes = [];
           apiWrite = async (path, body) => {
             writes.push(body);
             return {saved: true, row: body.row, state: body.state, revision: `queue-v${writes.length + 1}`};
           };
-          drawShopping(queueData([queueRow(1), queueRow(2)]));
-          await moveTo(1, "Waiting for stock");
-          assert(moveButton(1).closest(".shop-queue-row").textContent.includes("Waiting for stock"));
-          assert.equal(moveButton(1).closest(".shop-queue-group").getAttribute("data-queue-group"), "waiting");
-          await moveTo(2, "Waiting for reprint");
-          assert(moveButton(2).closest(".shop-queue-row").textContent.includes("Waiting for reprint"));
-          assert.equal(moveButton(2).closest(".shop-queue-group").getAttribute("data-queue-group"), "waiting");
-          await moveTo(1, "Deferred");
-          const moved = moveButton(1).closest(".shop-queue-row");
-          assert.equal(moved.closest(".shop-queue-group").getAttribute("data-queue-group"), "deferred");
-          assert(!moved.querySelector(".card-row").textContent.includes("Waiting for stock"));
-          assert.equal(moved.querySelector(".card-row-chips"), null, 'saved category is the group, not a pill');
-          same(writes, [{row: 1, state: "waiting_for_stock", expect: "queue-v1"},
-            {row: 2, state: "waiting_for_reprint", expect: "queue-v2"},
-            {row: 1, state: "deferred", expect: "queue-v3"}]);
+          drawShopping(queueData([queueRow(1), queueRow(2, {state: "waiting_for_reprint"})]));
+          assert(main.querySelector("#shop-later").closest("section").contains(moveButton(2)));
+          await moveTo(2, "Ready to buy");
+          assert(main.querySelector("#shop-to-buy").closest("section").contains(moveButton(2)));
+          await moveTo(1, "Later");
+          assert(main.querySelector("#shop-later").closest("section").contains(moveButton(1)));
+          assert.equal(moveButton(1).closest(".shop-queue-row").querySelector(".card-row-chips"), null);
+          same(writes, [{row: 2, state: "ready", expect: "queue-v1"},
+            {row: 1, state: "long_term", expect: "queue-v2"}]);
         """)
 
     def test_only_authorized_viewers_with_revision_can_move(self):
@@ -106,7 +94,7 @@ class ShoppingQueueInteractionTests(unittest.TestCase):
             drawShopping(queueData([queueRow(1), queueRow(2, {state: "long_term"})]));
             assert.equal(main.querySelectorAll(".shop-category-move").length, may.orders ? 2 : 0);
             assert.equal(main.querySelector("#shop-to-buy").closest("section").querySelectorAll(".card-row").length, 1);
-            assert.equal(main.querySelector("#shop-long-term").closest("section").querySelectorAll(".card-row").length, 1);
+            assert.equal(main.querySelector("#shop-later").closest("section").querySelectorAll(".card-row").length, 1);
             assert.equal(main.querySelector("#shop-by-shop").closest("section").querySelectorAll(".shop-category-move").length, 0);
           }
           clear(main);
@@ -124,8 +112,8 @@ class ShoppingQueueInteractionTests(unittest.TestCase):
           apiWrite = (path, body) => {writes.push(body); return new Promise(resolve => {finish = resolve;});};
           const first = queueRow(1), second = queueRow(2);
           drawShopping(queueData([first, second]));
-          const repeated = moveChoice(1, "Long-term plan");
-          const other = moveChoice(2, "Deferred");
+          const repeated = moveChoice(1, "Later");
+          const other = moveChoice(2, "Later");
           repeated.click();
           assert(main.querySelectorAll(".shop-category-move").every(button => button.disabled));
           repeated.click(); other.click();
@@ -150,9 +138,9 @@ class ShoppingQueueInteractionTests(unittest.TestCase):
             const writes = [];
             apiWrite = async (path, body) => {writes.push(body); throw new ApiError(code, "Shopping changed meanwhile.");};
             drawShopping(queueData([card]));
-            await moveTo(1, "Long-term plan");
+            await moveTo(1, "Later");
             assert(main.querySelector("#shop-to-buy").closest("section").textContent.includes("Card 1"));
-            assert.equal(main.querySelector("#shop-long-term"), null);
+            assert.equal(main.querySelector("#shop-later"), null);
             same(card, before);
             const message = moveButton(1).closest(".shop-queue-row").querySelector("[role=alert]");
             assert.equal(message.hidden, false);
@@ -179,7 +167,7 @@ class ShoppingQueueInteractionTests(unittest.TestCase):
             const card = queueRow(1);
             apiWrite = () => new Promise((resolve, failure) => {finish = resolve; reject = failure;});
             drawShopping(queueData([card]));
-            moveChoice(1, "Long-term plan").click();
+            moveChoice(1, "Later").click();
             routeToken += 1;
             clear(main).append(el("p", {text: "Another page"}));
             if (fail) reject(new ApiError(409, "Changed elsewhere"));
@@ -205,7 +193,7 @@ class ShoppingQueueInteractionTests(unittest.TestCase):
           assert.equal(group.querySelectorAll(".card-row").length, 12);
           group.querySelectorAll("button").find(button => button.textContent === "Show all 14").click();
           assert.equal(group.querySelectorAll(".card-row").length, 14);
-          await moveTo(15, "Long-term plan");
+          await moveTo(15, "Later");
           assert.equal(main.querySelector(".shop-group").querySelectorAll(".card-row").length, 15);
           await moveTo(1, "Ready to buy");
           assert.equal(main.querySelector(".shop-group").querySelectorAll(".card-row").length, 14);

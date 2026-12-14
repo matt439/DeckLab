@@ -208,8 +208,8 @@ SETUP = SHELL + r'''
   const due={today:'2026-11-10',groups:6,announcement:null,
     due:[{id:'karsten',label:"Karsten's land and colour-source figures",words:'x'}],
     line:"Reference facts to review: Karsten's land and colour-source figures (last reviewed 2025-01-01; due every 365 days)."};
-  const open=async(id='matt')=>{as(id,false);location.hash='#/settings';routeToken++;
-    showSettings(new URLSearchParams(),routeToken);await flush();return byId('settings-reference');};
+  const open=async(id='matt')=>{as(id,false);location.hash='#/settings?part=about';routeToken++;
+    showSettings(new URLSearchParams('part=about'),routeToken);await flush();return byId('settings-reference');};
 '''
 
 

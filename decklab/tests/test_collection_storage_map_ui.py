@@ -51,7 +51,8 @@ class StorageMapUiTests(unittest.TestCase):
           as('user1', {...MAY.user1, audit_spaces: ['home']});
           const cv = render({can_audit:true, editable:false});
           assert.equal(cv.editable,false);
-          assert(main.querySelector('a[href="#/audit?mode=audit"]'));
+          assert(main.querySelector('.col-views').querySelector('a[href="#/collection?view=map"]'));
+          assert(main.textContent.includes('You can count and reconcile cards in Audit.'));
           assert(!button(main,'Add a card'));
           button(main,'Collection tools').click();
           assert(!main.textContent.includes('Storage setup'));
@@ -738,4 +739,13 @@ class StorageMapUiTests(unittest.TestCase):
           } finally {
             delete Node.prototype.scrollIntoView;
           }
+        """)
+
+    def test_token_rows_do_not_repeat_identical_printing_subtitle(self):
+        self.run_js("""
+          const dup = storageMapRowIdentity({name: 'Rabbit', manualLabel: 'Rabbit'});
+          assert.equal(dup.querySelector('.sub'), null);
+          assert.equal(dup.textContent, 'Rabbit');
+          const distinct = storageMapRowIdentity({name: 'Rabbit', set: 'tblb', collector_number: '3', finish: 'nonfoil'});
+          assert.equal(distinct.querySelector('.sub').textContent, 'TBLB 3 · Non-foil');
         """)

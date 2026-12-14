@@ -243,7 +243,8 @@ function packAttachSwitcher(view, data, panels) {
             || ctx.wide || view.previewing || view.saving || view.reviewing || document.querySelector("dialog[open]")) return;
         ctx.active = packParticipantKey(panel.deck); packSwitcherProject(view);
       } }, colours?.stripe(), el("strong", { text: panel.deck.title }),
-      el("span", { class: "pack-deck-choice-list", text: listName(panel.deck.version) }), colours?.pips(16));
+      packVersionLabel(panel.deck.version) ? el("span", { class: "pack-deck-choice-list", text: packVersionLabel(panel.deck.version) }) : null,
+      colours?.pips(16));
     ctx.nav.append(panel.button);
   }
   packSwitcherProject(view);
@@ -288,7 +289,6 @@ function packInitSwitcher(view) {
     const panel = returning || ctx.panels.find(p => p.node.contains(focus));
     if (!wide && panel) ctx.active = packParticipantKey(panel.deck);
     ctx.wide = wide; packSwitcherProject(view);
-    packStepsResize(view, wide);
     if (navPanel && wide && !document.querySelector("dialog[open]")) {
       packSwitcherFocus(view, navPanel.heading);
     } else if (panel && !panel.node.hidden && panel.node.contains(focus) && document.activeElement === focus) {

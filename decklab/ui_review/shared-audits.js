@@ -252,9 +252,7 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     review.select(profile, scene === 'intake' ? 'scan-artwork' : 'scan-missing-set');
     await camera.locator('video').waitFor();
     if (scene === 'storage') await selectStackFinish(scan);
-    const setLookup = scan.locator('.col-scan-inputs > .scan-set-lookup');
-    assert.equal(await setLookup.count(), 1);
-    assert.equal(await setLookup.isVisible(), false, 'Standalone set lookup must not extend the live viewfinder');
+    assert.equal(await scan.locator('.scan-set-lookup').count(), 0);
     await checkViewfinderSwipe(page, scan);
     await ready();
     assert.equal(reads.length, 0, 'An empty guide must not produce a scan');
@@ -443,8 +441,7 @@ async function checkHandsFreeReview(review, page, scan, profile) {
     await checkInView(camera.locator('.col-scan-camera-preview'));
     assert.equal(await camera.locator('video').evaluate(video => video.srcObject?.getVideoTracks()[0]?.readyState), 'live');
     assert.match(await reviewCard.innerText(), /Live card 1/);
-    assert.equal(await reviewCard.locator('.scan-set-lookup summary').isVisible(), true,
-      'Review retains the set lookup for this captured photo');
+    assert.equal(await reviewCard.locator('.scan-set-lookup').count(), 0);
     await checkFirstFrame(reviewCard, true);
     const back = button(scan, 'Check later and continue scanning');
     await checkInView(back);
@@ -466,7 +463,6 @@ async function checkHandsFreeReview(review, page, scan, profile) {
       await checkInView(camera.locator('.col-scan-latest-toggle'));
       await button(camera, 'Stop camera').click();
       await button(scan, 'Review 4 cards').waitFor();
-      assert.equal(await setLookup.isVisible(), true, 'Stopping capture restores the standalone set lookup');
     } else if (width === 393) {
       await reviewFirstCopy();
       await reviewCard.getByRole('group', {name:'Printings of Llanowar Elves'})
@@ -847,19 +843,14 @@ async function checkScanStart(review, page, name) {
   const scan = dialog(page);
   const live = scan.getByRole('region', {name: 'Live camera', exact: true});
   await live.locator('video').waitFor();
+  await live.locator('.col-scan-tray-button').waitFor();
   await checkInView(live.locator('.col-scan-tray-button'));
   await saveAuditImage(page, path.join(review.out, name + '-' + page.viewportSize().width));
   await button(live, 'Stop camera').click();
   await checkInView(button(scan, 'Finish audit'));
   const tips = scan.locator('details').filter({has: page.locator('summary').filter({hasText: /scanning tips/i})});
   assert.equal(await tips.evaluate(node => node.open), false, 'Detailed instructions should start folded');
-  const grid = button(scan, 'Grid or scanner images');
-  const files = scan.getByLabel('Choose grid or scanner images', {exact:true});
-  assert.equal(await files.isVisible(), false, 'Batch inputs should stay tucked away on opening');
-  await grid.click();
-  await files.waitFor();
-  await grid.click();
-  assert.equal(await files.isVisible(), false);
+  assert.equal(await scan.locator('.col-scan-grid').count(), 0);
 }
 
 async function enterScanner(review, page, card = false) {
@@ -867,9 +858,13 @@ async function enterScanner(review, page, card = false) {
   // before the ordinary Scan navigation can ask the browser for a real camera.
   await page.goto(review.pageUrl('/#/collection'));
   await page.reload();
-  await page.getByRole('link', {name: 'Audit cards', exact: true}).waitFor();
+  await page.getByRole('link', {name: 'Storage map', exact: true}).waitFor();
   await installSyntheticCamera(page, true, card);
   await page.getByRole('link', {name:'Scan', exact:true}).first().click();
+  await page.waitForFunction(() => Boolean(document.querySelector('dialog[open]') || document.querySelector('[data-open-scanner]')));
+  if (!(await page.locator('dialog[open]').count())) {
+    await button(page, 'Open camera').click();
+  }
   await button(page, 'Storage section').waitFor();
 }
 
@@ -908,12 +903,14 @@ async function auditStorage(review, context, page, viewport) {
   assert(section);
   await white.press('Enter');
   await checkScanStart(review, page, 'scan-storage-start');
+  if (width === 393) await page.evaluate(() => localStorage.setItem('decklab_scan_debug', '1'));
   await openHousehold();
   let corrections, finishCorrections;
   if (width < 500 && context.browser().browserType().name() === 'chromium') {
     // Test the scanner on a separate audit, then discard that unsaved count.
     const scan = dialog(page);
     await checkHandsFreeReview(review, page, scan, 'user1');
+    if (width === 393) await page.evaluate(() => localStorage.removeItem('decklab_scan_debug'));
     await openHousehold();
     corrections = await checkStorageScanCorrections(review, page, dialog(page));
     assert.deepEqual((await inventory()).rows, before.rows, 'Correcting scan mistakes changed the household inventory');
@@ -942,7 +939,8 @@ async function auditStorage(review, context, page, viewport) {
     const reopened = await context.newPage();
     try {
       await reopened.goto(review.pageUrl('/#/audit'));
-      await button(dialog(reopened), 'Cancel').click();
+      await reopened.waitForFunction(() => Boolean(document.querySelector('dialog[open]') || document.querySelector('[data-open-scanner]')));
+      if (await reopened.locator('dialog[open]').count()) await button(dialog(reopened), 'Cancel').click();
       await reopened.getByRole('link', {name: /^Review Household box\b/}).click();
       await dialog(reopened).getByText('Accepted scanned', {exact: true}).first().waitFor();
     } finally {

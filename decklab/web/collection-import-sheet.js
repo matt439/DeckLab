@@ -21,7 +21,7 @@ function colImportHelp(cv, sheet) {
   }}, el("option", {value: "", text: "Choose an app"}), sources.map(([name]) => el("option", {value: name, text: name})));
   return el("details", {class: "col-import-help"}, el("summary", {text: "Where to export, or start a CSV"}),
     el("label", {class: "field"}, el("span", {text: "Export source"}), picker), guide,
-    el("p", {class: "sub", text: "Keep the card name, quantity, set code, collector number and finish. A name-only list needs its set and number first. Use Add one card to choose a printing. Unknown condition and language stay blank. Spending and location columns are ignored."}),
+    el("p", {class: "sub", text: "Keep the card name, quantity, set code, collector number and finish. A name-only list needs its set and number first. Use Add a card to choose a printing. Unknown condition and language stay blank. Spending and location columns are ignored."}),
     el("button", {type: "button", class: "btn", text: "Download blank collection CSV", onclick: event => {
       if (sheet.closed || !event.currentTarget.isConnected || !colActive(cv)) return;
       const url = URL.createObjectURL(new Blob([COL_FIELDS.join(",") + "\n"], {type: "text/csv;charset=utf-8"}));
@@ -74,7 +74,6 @@ function openImportSheet(cv, scanned = null, {history = true} = {}) {
     const selection = ++ctx.seq;
     ctx.source = null;
     ctx.preview = null;
-    ctx.groupReview = null;
     clear(ctx.area);
     clear(ctx.message);
     sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.dismiss() }]);
@@ -151,7 +150,6 @@ async function previewImport(ctx, filename, text, scanStartedAt = null, previous
   const baseline = attempt?.repeats || previousRepeats;
   ctx.preview = null;
   ctx.confirmExisting = null;
-  ctx.groupReview = null;
   clear(ctx.area);
   if (!attempt && matched && matched.additionalText !== text) {
     showMatchedScanImport(ctx, matched);
@@ -294,11 +292,27 @@ function colImportBack(ctx) {
   return colScanBack(ctx) || {text: "Cancel", value: "cancel", onclick: () => ctx.sheet.dismiss()};
 }
 
+function colImportPrinting(row) {
+  return colPrinting(row) + (row.finish === "nonfoil" ? " · Non-foil" : "");
+}
+
+/** Each source line keeps its exact printing and quantity together at phone widths. */
+function colImportPreviewTable(sources, showLine = true) {
+  return el("div", {class: "col-import-table", role: "region", "aria-label": "Card import preview", tabindex: 0},
+    el("table", {class: "data"}, el("thead", {}, el("tr", {},
+      showLine ? el("th", {scope: "col", class: "col-import-line", text: "Line"}) : null,
+      el("th", {scope: "col", text: "Card and printing"}), el("th", {scope: "col", text: "Qty"}))),
+    el("tbody", {}, sources.map(({row, line, problem}) => el("tr", {class: problem !== null ? "col-problem" : null},
+      showLine ? el("td", {text: String(line ?? "–")}) : null,
+      el("td", {}, el("strong", {text: row.name || "Name not recorded"}),
+        el("span", {text: colImportPrinting(row)}), el("small", {text: colRowFacts(row)}),
+        problem !== null ? el("span", {text: problem || "Problem row"}) : null),
+      el("td", {class: "num", text: String(row.quantity ?? "–")}))))));
+}
+
 function drawImportPreview(ctx) {
   const p = ctx.preview;
   if (ctx.scanned) return drawScannedAdditions(ctx, p);
-  if (colImportHasGroups(p)) return drawImportGroups(ctx);
-  ctx.groupReview = null;
   const problems = p.problems || [];
   const bad = new Map(problems.map((x) => [x.line, x.message || "Problem row"]));
   const rows = p.rows || [];
@@ -394,19 +408,15 @@ async function applyImport(ctx, skipProblems) {
       (ctx.scanDraft?.matchedImport && ctx.scanDraft.matchedImport.additionalText !== ctx.source?.text) ||
       [...document.querySelectorAll("dialog[open]")].at(-1) !== ctx.sheet.dialog || document.hidden)) return;
   if (ctx.scanned && (!ctx.sheet.foot.querySelector('[data-action="import"]') || ctx.confirmExisting && !ctx.confirmExisting.checked)) return;
-  const groups = ctx.scanned ? null : colImportGroupRequest(ctx);
-  if (groups?.blocked) return;
   const reviewed = ctx.preview, selection = ctx.seq;
   const here = () => colImportHere(ctx) && selection === ctx.seq && ctx.preview === reviewed;
   const body = { space: cv.space, token: reviewed.token, sha256: reviewed.sha256 };
   if (ctx.confirmExisting?.checked) body.confirm_existing = true;
-  if (groups) body.skip_groups = groups.ids;
-  else if (skipProblems) body.skip_problems = true;
+  if (skipProblems) body.skip_problems = true;
   const controls = [...ctx.sheet.foot.querySelectorAll("button"), ctx.sheet.dialog.querySelector(".sheet-close"), ctx.input]
     .filter(Boolean).map(control => ({ control, disabled: control.disabled }));
   const trigger = document.activeElement;
   ctx.busy = true;
-  colImportGroupBusy(ctx, true, reviewed);
   for (const { control } of controls) control.disabled = true;
   clear(ctx.message).append(loadingBox("Importing…"));
   let answer;
@@ -425,7 +435,6 @@ async function applyImport(ctx, skipProblems) {
     const stale = status === 410 || (status === 409 && (error.data?.repreview_required || error.data?.sha256));
     if (uncertain || stale) {
       ctx.preview = null;
-      ctx.groupReview = null;
       clear(ctx.area);
       const repeats = uncertain ? (reviewed.repeat_imports || []).map(colImportHistoryKey) : null;
       if (uncertain && ctx.scanDraft) ctx.scanDraft.unconfirmedImport = {source: ctx.source, repeats};
@@ -437,7 +446,6 @@ async function applyImport(ctx, skipProblems) {
     return;
   } finally {
     ctx.busy = false;
-    colImportGroupBusy(ctx, false, reviewed);
     for (const { control, disabled } of controls) if (control.isConnected) control.disabled = disabled;
     if (trigger?.isConnected && document.activeElement === document.body) trigger.focus();
   }
@@ -449,7 +457,7 @@ async function applyImport(ctx, skipProblems) {
   const added = answer.added;
   const words = `Imported ${plural(added.cards, "card")} (${plural(added.rows, "row")}).`
     + (answer.skipped ? ` ${plural(answer.skipped, "row")} with problems skipped.` : "")
-    + colImportExcludedWords(answer) + colScanImportRate(ctx.source?.scanStartedAt, answer);
+    + colScanImportRate(ctx.source?.scanStartedAt, answer);
   const refresh = () => {
     if (colActive(cv) && !document.querySelector("dialog[open]"))
       colReload(cv, words, colFilingSnapshot(answer, cv), true, !!ctx.scanned);

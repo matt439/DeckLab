@@ -67,6 +67,20 @@ class VisibilityUiTests(unittest.TestCase):
           assert.equal(sent.length,0);
         """)
 
+    def test_retired_game_history_switch_is_hidden_leaving_three_active_cards(self):
+        self.run_js(r"""
+          await openVisibility([
+            {owner:'home',thing:'collection',public:false},
+            {owner:'home',thing:'decks',public:false},
+            {owner:'home',thing:'games',public:true},
+            {owner:'home',thing:'accessories',public:false},
+          ]);
+          same(main.querySelectorAll('[data-visibility-thing]').map(node => node.dataset.visibilityThing),
+            ['collection', 'decks', 'accessories']);
+          assert(!main.textContent.includes('Game history'));
+          assert(main.textContent.includes('All categories private'));
+        """)
+
     def test_flip_is_one_put_then_me_and_roster_refresh_and_current_value_changes(self):
         self.run_js(r"""
           await openVisibility(); state.library={old:true};
@@ -110,6 +124,8 @@ class VisibilityUiTests(unittest.TestCase):
           assert(text.includes('mention orders or purchases: Shop Deck'));
           assert(text.includes('visitors on the home network, even without a chosen profile'));
           assert(text.includes('Choose Private to remove this read access later'));
+          assert.equal(row('home','decks').querySelector('[role=status]').textContent,'',
+            'status clears as soon as the confirmation sheet opens');
           assert.equal(document.activeElement, sheet().querySelector('[data-action=cancel]'));
           assert.equal(sent.length,0);
           await answer('cancel');
@@ -118,7 +134,7 @@ class VisibilityUiTests(unittest.TestCase):
           assert(row('home','decks').querySelectorAll('button').every(button=>!button.disabled));
           previewAnswer={available:true,counts:{kit_rows:2,kit_pictures:1},mentions:[],more_mentions:0};
           row('home','accessories').querySelector('[data-public=true]').fire('click'); await flush();
-          assert(sheet().textContent.includes('2 sleeve, deck box and playmat rows, 1 with pictures'));
+          assert(sheet().textContent.includes('2 accessories (sleeves, deck boxes and playmats), 1 with pictures'));
           assert(sheet().textContent.includes('Make sleeves'));
           await answer('confirm');
           same(sent.map(s=>[s.body.owner,s.body.thing,s.body.public]),[['home','accessories',true]]);

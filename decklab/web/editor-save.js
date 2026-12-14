@@ -575,8 +575,7 @@ function finishSaveQuantity(ed) {
  * the deck once it's saved ("Save & view deck"). */
 async function saveNow({ viewAfter = false } = {}) {
   const ed = editor;
-  if (!ed || ed.readOnly || ed.saving || ed.committing || ed.promoting || ed.asking || ed.leaving || ed.profile !== state.profile?.id
-    || ed.consideringUnavailable || ed.promotionUnavailable) return;
+  if (!ed || ed.readOnly || ed.saving || ed.committing || ed.asking || ed.leaving || ed.profile !== state.profile?.id) return;
   const current = editorWriteOwner(ed);
   ed.viewAfter = viewAfter;
   const button = ed.dom.barParts && ed.dom.barParts.save;
@@ -600,7 +599,7 @@ async function saveNow({ viewAfter = false } = {}) {
     if (!current()) return;
     if (button) unbusy(button);
     const title = ed.mode === "new" ? titleProblem() : null;
-    if (!answer || answer.file_changed || answer.blocks.length || title || editorPromotionReviewNeeded(ed)) {
+    if (!answer || answer.file_changed || answer.blocks.length || title) {
       reviewSave(answer);
       return;
     }
@@ -725,7 +724,7 @@ function drawReview(sheet, a) {
           `${l.qty} ${l.name}` + (l.set ? ` (${printingText(l)})` : "") + (section !== "Deck" ? ` (${sectionWords(section)})` : "")))))
       : el("p", { text: "No cards yet: you can add them after it's created." }));
   } else if (cardChanges.length) {
-    const heading = isNew ? `Changes from ${ed.view.title}:` : "Changes to the planned list:";
+    const heading = isNew ? `Changes from ${ed.view.title}:` : "Changes to the list:";
     body.append(el("h3", { text: heading }));
     const bySection = new Map();
     for (const c of cardChanges) {
@@ -747,7 +746,6 @@ function drawReview(sheet, a) {
         el("span", { class: "review-mark", "aria-hidden": "true", text: "~" }), categoryChangeWords(c)))));
   }
   editorConsideringReview(body, a);
-  const promotionAck = editorPromotionReview(body, a, sheet);
   if (proseChanges.length || marker) {
     body.append(el("h3", { text: "Changes to the write-up:" }),
       el("ul", { class: "review-list" },
@@ -786,7 +784,7 @@ function drawReview(sheet, a) {
       !isNew && a.changes.decklist && !marker ? el("li", { text: "Adds a line saying the list changed in Deck Lab today, so the write-up (the Notes tab) can be brought up to date later." }) : null,
       el("li", { text: `The change is kept in the deck's history, under your name (${who}).` }))));
   sheetActions(sheet, [
-    { text: isNew ? "Create" : "Save", kind: "primary", disabled: blocks.length > 0 || promotionAck, value: "save",
+    { text: isNew ? "Create" : "Save", kind: "primary", disabled: blocks.length > 0, value: "save",
       onclick: (e) => doSave(sheet, e.currentTarget, { viewAfter: !!ed.viewAfter }) },
     { text: "Keep editing", onclick: () => sheet.dismiss() }]);
 }
@@ -796,9 +794,7 @@ function drawReview(sheet, a) {
 async function doSave(sheet, button, { viewAfter = false } = {}) {
   const ed = editor;
   const current = editorWriteOwner(ed, sheet);
-  if (!current() || ed.committing || ed.asking || ed.consideringUnavailable || ed.promotionUnavailable
-    || ed.promoting || editorPromotionReviewNeeded(ed)) return;
-  if (ed.keptBusy) { toast("Wait for the kept draft check before saving this deck."); return; }
+  if (!current() || ed.committing || ed.asking) return;
   const page = ed.dom.page, focus = document.activeElement, beforeDismiss = sheet?.beforeDismiss;
   const body = ed.mode === "new" ? { title: norm("title", ed.fields.title), ...draftBody() } : draftBody();
   // The pre-save check stays editable. Once the submitted list is frozen, keep edits out
@@ -857,9 +853,6 @@ async function doSave(sheet, button, { viewAfter = false } = {}) {
     return;
   }
   invalidateLibrary();               // the library's counts changed
-  // The draft kept for later that this editor resumed or kept is published now: gone from every device.
-  // Never waited for: the editor started below reads its kept draft once the discard has settled.
-  const published = typeof discardKeptAfterSave === "function" ? discardKeptAfterSave(ed) : null;
   const removed = removeDraft(ed);
   if (removed && viewAfter) {
     ed.leaving = true;
@@ -884,7 +877,7 @@ async function doSave(sheet, button, { viewAfter = false } = {}) {
   clearTimeout(ed.draftTimer);
   ed.leaving = true;
   startEditor({ mode: "edit", view: answer.deck, version, restoreDraft: false, pendingDraftKey: oldKey,
-    keptAfter: published, deviceDrafts: ed.deviceDrafts });
+    deviceDrafts: ed.deviceDrafts });
   Object.assign(editor, keep);
   drawEditor();
   if (!removed) {

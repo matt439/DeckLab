@@ -36,7 +36,7 @@ class AssemblyBulkUiTests(unittest.TestCase):
           const root=open(plan([deck,item('casual/b')])); await settle();
           const first=panels(root)[0], second=panels(root)[1];
           assert(first.querySelector('.pack-bulk-scope').textContent.includes('Alternative list: 5 card checks (9 cards)'));
-          assert(first.querySelector('.pack-bulk-scope').textContent.includes('All listed sections, including any sideboard'));
+          assert(!second.querySelector('.pack-bulk-scope').textContent.includes('Planned list'));
           assert(bulk(first).getAttribute('aria-label').includes('Elves (Alternative list)'));
           const optional=first.querySelectorAll('[data-pack-tick]').filter(n => n.tag === 'input');
           assert.equal(optional.length,2);

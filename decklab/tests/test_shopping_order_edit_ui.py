@@ -60,15 +60,15 @@ class ShoppingOrderEditInteractionTests(unittest.TestCase):
           apiWrite = async (path, body) => {writes.push([path, body]); return path.endsWith("/preview") ? previewAnswer : {saved: true};};
           const sheet = openEdit();
           assert.equal(field(sheet, "seller").value, ""); assert.equal(field(sheet, "ordered_on").value, "");
-          assert.equal(field(sheet, "sources").value, "magic/buylists/old.md");
+          assert.equal(sheet.body.querySelector("[data-order-change-field=sources]"), null);
+          assert(!sheet.body.textContent.includes("magic/buylists/old.md"));
           type(sheet, "notes", "Updated delivery note");
-          type(sheet, "sources", "magic/buylists/new.md\\n\\nmagic/decks/casual/otters.md");
           action(sheet, "Preview change").click(); await settle();
           same(writes[0], ["/api/shopping/order/change/preview", {expect: "revision-1", order: pending.id, action: "record",
-            values: {notes: "Updated delivery note", sources: ["magic/buylists/new.md", "magic/decks/casual/otters.md"]}}]);
+            values: {notes: "Updated delivery note"}}]);
           assert(sheet.body.querySelector(".shop-order-preview").textContent.includes("Not recorded"));
           assert(sheet.body.querySelector(".shop-order-preview").textContent.includes("Updated delivery note"));
-          assert(sheet.body.querySelector(".shop-order-preview").textContent.includes("magic/buylists/new.md"));
+          assert(!sheet.body.querySelector(".shop-order-preview").textContent.includes("magic/buylists/new.md"));
           assert(sheet.body.querySelector(".shop-order-preview").textContent.includes("Confirm the art"));
           action(sheet, "Save change").click(); action(sheet, "Saving…").click(); await settle();
           same(writes[1], ["/api/shopping/order/change/apply", {preview: "signed-change"}]);

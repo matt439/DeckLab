@@ -218,7 +218,7 @@ async function navigationChecks(page, result) {
   const more = page.locator(mobile ? '#more-sheet' : '#nav-more-menu');
   await more.waitFor();
   assert(await more.locator('a[data-route=help]').isVisible());
-  for(const target of ['assembly','tokens','accessories','matchups']) assert.equal(await more.locator(`a[data-route=${target}]`).count(),0);
+  for(const target of ['assembly','tokens','accessories','matchups','wishlist']) assert.equal(await more.locator(`a[data-route=${target}]`).count(),0);
   await more.locator('a[data-route=help]').click();
   await page.getByRole('heading',{name:'Help',level:1,exact:true}).waitFor();
   assert.equal(await more.isVisible(),false);
@@ -228,9 +228,10 @@ async function navigationChecks(page, result) {
   const tools = page.getByRole('button',{name:'Collection tools',exact:true});
   assert.equal(await tools.getAttribute('aria-expanded'),'false');
   assert.equal(await page.getByRole('menuitem',{name:'Tokens',exact:true}).count(),0);
+  await page.getByRole('link',{name:'Storage map',exact:true}).waitFor();
   await tools.click();
   const collectionMenu = page.getByRole('menu');
-  const order = ['Storage map','Sleeves & boxes','Tokens'];
+  const order = ['Storage setup','Sleeves & boxes','Tokens'];
   for(const label of order) {
     await collectionMenu.getByRole('menuitem',{name:label,exact:true}).waitFor();
   }
@@ -242,8 +243,8 @@ async function navigationChecks(page, result) {
     await page.locator('#avatar-button').click();
     await page.getByRole('link',{name:'Administration',exact:true}).click();
     await page.getByRole('heading',{name:'Administration',level:1,exact:true}).waitFor();
-    await page.getByRole('button',{name:'Service & data',exact:true}).click();
-    assert.equal(await page.evaluate(() => document.activeElement?.id),'settings-service');
+    await page.getByRole('tab',{name:'System',exact:true}).click();
+    assert.equal(await page.evaluate(() => document.activeElement?.id),'settings-system');
   }
   result.navigation_checked = true;
 }

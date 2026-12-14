@@ -42,12 +42,25 @@ details.more.lib-advanced-filters { margin: 0; }
   .lib-filters { justify-content: flex-start; }
 }
 
-/* Game Changer and ban changes (library-official.js, E9-S36): a quiet box, its cards a plain list. */
-.lib-official { margin: var(--s-2) 0; }
-.lib-official summary h2 { display: inline; margin: 0; font-size: inherit; }
-.lib-official-cards { margin: var(--s-2) 0 0; padding-left: var(--s-4); }
-.lib-official-card p { margin: var(--s-1) 0; overflow-wrap: anywhere; }
-.lib-official .sources-list li { overflow-wrap: anywhere; }
+/* Colour identity chips (library.js libColourPicker): WUBRG + Colourless + Unknown. */
+.lib-colours { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); }
+.lib-colour {
+  display: inline-grid; place-items: center; min-width: var(--ctl-h); height: var(--ctl-h);
+  padding: 0; border: 1px solid var(--border); border-radius: var(--r-pill);
+  background: var(--surface); color: var(--ink-2); font: inherit; font-size: var(--fs-sm);
+  cursor: pointer; opacity: .7;
+}
+.lib-colour-word { padding: 0 var(--s-2); font-weight: var(--fw-medium); }
+.lib-colour[aria-pressed="true"] {
+  opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent);
+  background: var(--accent-soft); color: var(--accent-strong);
+}
+@media (hover: hover) and (pointer: fine) {
+  .lib-colour:hover { opacity: 1; border-color: var(--border-strong); }
+}
+@media (pointer: coarse) {
+  .lib-colour { min-width: var(--tap); height: var(--tap); }
+}
 
 /* While choosing deck pictures: the decks that can change get an accent outline and a "Change picture"
    badge on their banner; the others are dimmed. */
@@ -229,11 +242,12 @@ button.deck-card { cursor: pointer; }
    with a 1 px --accent-line edge. */
 .deck-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .deck-rows > li { min-width: 0; }
-.lib-deck-row { display: grid; }
+.lib-deck-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s-1); }
 .lib-preview {
-  display: block; justify-self: start; text-align: start; overflow-wrap: anywhere;
-  margin-inline: calc(56px + var(--s-2) + var(--s-3)) var(--s-2);
+  flex: none; white-space: nowrap; padding-inline: var(--s-2);
+  font-size: var(--fs-sm); color: var(--ink-2);
 }
+.lib-preview[aria-pressed="true"] { color: var(--accent-strong); font-weight: var(--fw-semibold); }
 .deck-row {
   display: grid; grid-template-columns: 56px minmax(0, 1fr) minmax(0, 120px) minmax(0, 112px); align-items: center; gap: var(--s-3);
   width: 100%; min-height: var(--list-row-h);
@@ -293,7 +307,6 @@ button.deck-row { cursor: pointer; }
 @media (min-width: 2200px) {
   .deck-row { grid-template-columns: 64px minmax(0, 1fr) minmax(0, 180px) minmax(0, 160px); }
   .deck-row-art { width: 64px; height: 44px; }
-  .lib-preview { margin-inline-start: calc(64px + var(--s-2) + var(--s-3)); }
 }
 
 /* The detail pane: the selected deck's overview, sticky under the top bar. */

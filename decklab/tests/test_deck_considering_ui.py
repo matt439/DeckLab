@@ -82,7 +82,5 @@ class DeckConsideringUiTests(unittest.TestCase):
           const alternative = showCards(page).querySelectorAll('a').find(a => a.getAttribute('href')?.includes('focus=considering'));
           assert.equal(alternative.getAttribute('href'), '#/edit?id=casual%2Ftest&v=owned&focus=considering');
           const empty = makePage(); empty.considering = {sha256: 'b', lines: []};
-          const add = showCards(empty).querySelectorAll('a').find(a => a.getAttribute('href')?.includes('focus=considering'));
-          assert.equal(add.textContent, 'Add a card to consider…');
-          assert.equal(add.getAttribute('href'), '#/edit?id=casual%2Ftest&v=target&focus=considering&consider=');
+          assert.equal(showCards(empty), null);
         """)

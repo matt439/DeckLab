@@ -36,12 +36,20 @@ function rcptReceived(view) {
       .map(row => ({ ...row, values: { ...row.values } })) }));
 }
 
+function rcptAssignmentNoun(source, qty) {
+  return plural(qty, /^tokens\b/i.test(String(source || "")) ? "token card" : "card");
+}
+
 function rcptAssignments(answer, recorded = false) {
   if (!answer.assignments?.some(a => a.pending)) return null;
+  const multi = answer.assignments.length > 1;
   return el("div", { class: "rcpt-partial" }, el("h3", { text: "Arriving now and still on the way" }),
-    el("ul", {}, answer.assignments.map(a => el("li", { text:
-      `${a.source}: ${plural(a.received_quantity, "card")} ${recorded ? "received" : "to record"} as ${a.received}.`
-      + (a.pending ? ` ${plural(a.pending_quantity, "card")} ${a.pending_quantity === 1 ? "stays" : "stay"} pending as ${a.pending}.` : "") }))));
+    el("ul", {}, answer.assignments.map(a => {
+      const label = multi ? `${/^tokens\b/i.test(String(a.source || "")) ? "Token cards" : "Cards"}: ` : "";
+      const arriving = `${rcptAssignmentNoun(a.source, a.received_quantity)} ${recorded ? "recorded" : "arriving now"}`;
+      const staying = a.pending ? `; ${rcptAssignmentNoun(a.source, a.pending_quantity)} ${a.pending_quantity === 1 ? "stays" : "stay"} on the way` : "";
+      return el("li", { text: `${label}${arriving}${staying}.` });
+    })));
 }
 
 // ------------------------------------------------------------------ the action bar
@@ -111,9 +119,10 @@ function rcptSync(view) {
   const products = view.comps.filter((c) => c.selected && c.kind === "product").length;
   const checked = [p.copies ? `${p.ticked} of ${plural(p.copies, "copy", "copies")} checked` : "",
     products ? `${plural(products, "whole product")} selected` : ""].filter(Boolean).join(" · ");
+  const firstBlocker = blockers[0] ? (blockers[0].bar || blockers[0].text) : "";
   view.recordReason.textContent = view.reloadRequired
     ? (view.verifyApply ? "Check the current delivery before recording again." : "Reload this delivery before recording. The order changed.")
-    : blockers.length ? `${blockers[0].text}${blockers.length > 1 ? ` (${blockers.length} things to check.)` : ""}`
+    : blockers.length ? `${firstBlocker}${blockers.length > 1 ? ` (${blockers.length} things to check.)` : ""}`
       : checked;
   const outstanding = p.copies - p.ticked;
   view.progress.textContent = blockers.length || view.reloadRequired ? [checked,
@@ -194,10 +203,12 @@ function rcptClientBlockers(view) {
     const backs = comp.kind === "tokens" ? selected.filter(row => rcptBackOpen(row)) : [];
     if (backs.length === 1) out.push({ text: `${rcptRowName(comp, backs[0])}: say what its back is, or that it's blank.`, comp, row: backs[0] });
     else if (backs.length) out.push({ text: `${rcptTitle(comp.c, view.data)}: say what ${backs.length} backs are, or that they're blank `
-      + `(${backs.map(row => rcptRowName(comp, row)).join(", ")}).`, comp, row: backs[0] });
+      + `(${backs.map(row => rcptRowName(comp, row)).join(", ")}).`,
+    bar: `${rcptTitle(comp.c, view.data)}: say what ${backs.length} backs are`, comp, row: backs[0] });
     const open = comp.c.checks.flatMap((text, i) => comp.checks[i] ? [] : [i]);
     if (open.length) out.push({ text: open.length === 1 ? `Check not ticked: ${comp.c.checks[open[0]]}`
       : `${rcptTitle(comp.c, view.data)}: ${open.length} checks not ticked: ${open.map(i => comp.c.checks[i]).join("; ")}`,
+    bar: open.length === 1 ? "1 check not ticked" : `${open.length} checks not ticked`,
     target: comp.checkBoxes ? comp.checkBoxes[open[0]] : null });
   }
   const today = view.data.today || rcptToday();
@@ -343,8 +354,8 @@ function rcptPreviewSheet(view, answer) {
     el("p", { class: "sub", text: rcptFootnote(view) })]);
   view.applyButton = null;
   sheetActions(sheet, [
-    { text: "Record arrival", kind: "primary", value: "apply", onclick: () => applyDelivery(view) },
-    { text: "Back to checking", onclick: () => sheet.dismiss() }]);
+    { text: "Back to checking", onclick: () => sheet.dismiss() },
+    { text: "Record arrival", kind: "primary", value: "apply", onclick: () => applyDelivery(view) }]);
   view.applyButton = sheet.foot.querySelector("[data-action=apply]");
   view.sheetError = el("div", { role: "alert" });
   sheet.body.append(view.sheetError);
@@ -401,6 +412,12 @@ async function applyDelivery(view) {
   }
   invalidateLibrary();
   rcptDropDraft(view);
+  if (state.profile?.id === view.profile) {
+    if (!answer.remaining?.length && typeof shellDeliveries === "object" && shellDeliveries && shellDeliveries.count > 0 && typeof noteDeliveryCount === "function") {
+      noteDeliveryCount(shellDeliveries.count - 1);
+    }
+    if (typeof loadDeliveries === "function") loadDeliveries(true);
+  }
   if (!receiptActive(view)) return;
   view.received = received;
   view.preview = null; view.done = true;
@@ -418,13 +435,13 @@ function rcptApplyError(view, error) {
   if (!sheet || sheet.closed) return;
   const label = view.verifyApply ? "Check current delivery" :
     retry ? "Retry recording arrival" : view.reloadRequired ? "Reload the delivery" : "Preview again";
-  sheetActions(sheet, [{ text: label, kind: "primary", value: "apply", onclick: () => {
+  sheetActions(sheet, [{ text: "Back to checking", onclick: () => sheet.dismiss() }, { text: label, kind: "primary", value: "apply", onclick: () => {
     if (!receiptActive(view) || view.busy || sheet.closed) return;
     if (view.reloadRequired) return rcptReloadDelivery(view);
     if (retry) return applyDelivery(view);
     sheet.close();
     return previewDelivery(view);
-  } }, { text: "Back to checking", onclick: () => sheet.dismiss() }]);
+  } }]);
   view.applyButton = sheet.foot.querySelector("[data-action=apply]");
   view.applyButton?.focus();
 }
@@ -509,12 +526,13 @@ function receiptBusy(view, on) {
  * sleeves; the rest to storage), and the ways on. */
 function rcptSuccess(view, answer) {
   const received = view.received || rcptReceived(view);
-  add(clear(view.root), [pageHead({ crumb: ["#/shopping?view=orders", "Orders & deliveries"], title: "Arrival recorded",
+  add(clear(view.root), [pageHead({ crumb: ["#/shopping?view=orders", "Orders"], title: "Arrival recorded",
     description: `${view.data.seller || view.data.order} · arrived ${rcptDate(view.date.value)}` }),
   el("div", { class: "box box-good rcpt-recorded", role: "status" },
     el("h2", { text: rcptAddedWords(answer.totals) }), rcptOutcome(answer.totals)),
   rcptWhereTheyGo(view, received, answer.readiness, storageAdviceLocations(answer.storage_locations)), rcptAssignments(answer, true),
-  answer.remaining?.length ? el("p", { text: `Still on the way: ${answer.remaining.map(part => `${part.id} (${part.quantity})`).join(", ")}. Unticked cards are still pending.` }) : null,
+  answer.remaining?.length ? el("p", { text: `Still on the way: ${answer.remaining.map(part =>
+    plural(part.quantity, part.kind === "tokens" || /^tokens\b/i.test(String(part.id || "")) ? "token card" : "card")).join(", ")}. Unticked cards are still pending.` }) : null,
   el("div", { class: "actions rcpt-after" },
     answer.remaining?.length ? el("button", { type: "button", class: "btn btn-primary", text: "Continue pending delivery", onclick: () => {
       if (receiptActive(view)) route();

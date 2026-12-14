@@ -265,8 +265,7 @@ class CollectionHintsUiTests(unittest.TestCase):
           const latest = location.hash; afterClose = null; link.click(); assert(afterClose);
           cv.storage.rows[key].listed_holders[0].version = 'target';
           afterClose(); assert.equal(location.hash, latest, 'retained lab links recheck the current hint after close');
-          const thumbnail = tableRow(key).querySelector('.col-thumb');
-          assert.equal(typeof viewerGroup(thumbnail).items[0].caption, 'string');
+          assert.equal(tableRow(key).querySelector('.col-thumb'), null);
           const noHints = draw(); colSelectRow(noHints, key);
           assert.equal(typeof viewerGroup(tableRow(key).querySelector('.col-open')).items[0].caption, 'string');
           words.remove();

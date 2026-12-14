@@ -1,9 +1,9 @@
 /* Deck Lab's page: the shared pieces Forge's results are drawn with (design/visual-design.md 4.9; E11-S30 slice 6),
 styled once in sim-ui.css: a win rate as a figure (winRateFigure), its 95% range on the fixed 20-80% scale
-(rangeBar), how old a result or any other dated check is (freshnessBadge), "strong against" and "weak against"
-(forgeFlag) and a test of a change (swapResult). Every Forge number is set in mono, and none is coloured good or
-bad: the flags and the verdict pills say that, in words, in Forge's strong and weak colours. Each piece with a
-number has its words spoken from an element with a role, never an aria-label on a plain span.
+(rangeBar), how old a result or any other dated check is (freshnessBadge), and a test of a change (swapResult).
+Every Forge number is set in mono, and none is coloured good or bad: verdict pills say that, in words, in Forge's
+strong and weak colours. Each piece with a number has its words spoken from an element with a role, never an
+aria-label on a plain span.
 
 Loaded first of the matchup scripts (index.html): the saved matchup page, the deck’s outside benchmark, its
 tests of changes (variant.js) and the run activity (runs-pill.js) use them. Uses core.js's el, thousands and
@@ -223,23 +223,6 @@ function freshnessBadge(when, { verb = "tested", byDate = false, changed = false
   }
   return el("span", { class: `fresh fresh-${size} is-${kind}${onTint ? " on-tint" : ""}`, role: "img", "aria-label": spoken },
     el("span", { class: "fresh-icon", "aria-hidden": "true" }), el("span", { class: "fresh-words", text: words }));
-}
-
-
-// ------------------------------------------------------------------ strong and weak flags
-
-/** "Strong against" or "weak against" (4.9): a round pill in Forge's strong or weak colours with a chevron (up or
- * down), the opponent's name and the mono win rate. Without a name it says just "strong against" (after the
- * opponent's name in a list); short: "strong" or "weak" (a narrow touch cell). The words are always there for a
- * screen reader. */
-function forgeFlag(kind, { name = null, rate = null, short = false } = {}) {
-  const strong = kind === "strong";
-  const words = strong ? "strong against" : "weak against";
-  return el("span", { class: `flag flag-${strong ? "strong" : "weak"}` },
-    el("span", { class: "flag-chevron", "aria-hidden": "true" }),
-    name ? [el("span", { class: "sr-only", text: `${capitalise(words)} ` }), el("span", { class: "flag-name", text: name })]
-      : el("span", { class: "flag-words", text: short ? (strong ? "strong" : "weak") : words }),
-    rate && rate.value != null ? el("span", { class: "flag-rate", text: `${simPoints(rate.value)}%` }) : null);
 }
 
 

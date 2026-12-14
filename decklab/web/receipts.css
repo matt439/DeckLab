@@ -87,15 +87,18 @@
 .rcpt-section.is-off .rcpt-body { opacity: .6; }
 .rcpt-section.is-off :is(.rcpt-toolbar, .rcpt-checks, .rcpt-choices, .rcpt-check-guide) { display: none; }
 .rcpt-checks { margin: 0 0 var(--s-4); max-width: 900px; }
+.rcpt-checks-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); margin-bottom: var(--s-1); }
 .rcpt-checks h3 { margin: 0 0 var(--s-1); }
+.rcpt-checks-head h3 { margin: 0; }
+.rcpt-checks-done[hidden] { display: none; }
 .rcpt-check { align-items: flex-start; padding: var(--s-2) 0; }
 .rcpt-check input { margin-top: 3px; flex: none; }
 
-/* Filters occupy their own row on phones; per-part utilities stay beside the checking area.
+/* Filters occupy their own row on phones; Pictures / List stays inline beside Tools.
    Relative container width also keeps enlarged labels from squeezing into a narrow shared track. */
 .rcpt-toolbar { container: receipt-tools / inline-size; display: flex; flex-direction: column; gap: var(--s-2); margin-bottom: var(--s-4); }
 .rcpt-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
-.rcpt-toolbar-utilities { display: none; }
+.rcpt-toolbar-controls { display: flex; align-items: center; gap: var(--s-2); }
 .rcpt-fill { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .rcpt-fill-label { color: var(--ink-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .rcpt-fill select { width: auto; }
@@ -108,9 +111,9 @@
   .rcpt-toolbar { margin-bottom: var(--s-3); }
   .rcpt-toolbar-row { gap: var(--s-2); }
   .rcpt-filters { width: 100%; }
-  .rcpt-toolbar-utilities { display: flex; }
-  .rcpt-wide, .rcpt-layout, .rcpt-tools { display: none; }
-  .rcpt-narrow, .rcpt-tools-button { display: inline; }
+  .rcpt-toolbar-controls { width: 100%; justify-content: space-between; }
+  .rcpt-wide, .rcpt-tools { display: none; }
+  .rcpt-narrow { display: inline; }
   .rcpt-tools-button { display: inline-flex; flex: none; }
 }
 @container receipt-tools (max-width: 21rem) {
@@ -163,23 +166,14 @@
 }
 
 .rcpt-flag { cursor: help; }
-.rcpt-row-checks { min-width: 0; margin: var(--s-2) 0; padding: var(--s-2); border-left: 2px solid var(--warn-ink);
-  color: var(--ink-2); font-size: var(--fs-meta); overflow-wrap: anywhere; }
-.rcpt-row-checks p { margin: 0 0 var(--s-1); }
-.rcpt-row-checks ul { margin: 0; padding-left: var(--s-4); }
-.rcpt-row-check-controls .rcpt-check { min-height: 44px; padding: var(--s-2) 0; }
-.rcpt-check-scope { display: block; margin-top: var(--s-1); color: var(--ink-2); font-size: var(--fs-meta); overflow-wrap: anywhere; }
-.rcpt-row-checks.has-check-control > .rcpt-row-check-context { display: none; }
-.rcpt-row > .rcpt-row-checks { grid-column: 2; }
-.card-tile > .rcpt-row-checks { grid-column: 1 / -1; }
 
 /* A card checked as received: darker than other pages' ticked tiles (cards-ui.css), so what's
-   still to find in a mixed parcel stands out. */
+   still to find in a mixed parcel stands out without card text bleeding through. */
 .rcpt-grid .card-tile.is-ticked .card-tile-img,
 .rcpt-grid .card-tile.is-ticked .card-tile-back { filter: brightness(.7); }
 @media (max-width: 999px) {
   .rcpt-grid .rcpt-picture-label.is-ticked .card-tile-img,
-  .rcpt-grid .rcpt-picture-label.is-ticked .card-tile-back { opacity: .42; filter: none; }
+  .rcpt-grid .rcpt-picture-label.is-ticked .card-tile-back { filter: brightness(.7); }
   .rcpt-picture-label .card-tile-pic:has(> :is(.card-tile-img, .card-tile-back)) > .rcpt-picture-done { display: block; position: absolute; top: 50%; left: 50%;
     transform: translate(-50%, -50%); width: 40px; height: 40px; background-size: 24px; pointer-events: none; }
 }
@@ -194,12 +188,15 @@
 .rcpt-tick-cell > input { appearance: auto; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .rcpt-tick-cell:focus-within { outline: 3px solid var(--focus); outline-offset: -3px; }
 .rcpt-row-attention, .rcpt-row-part, .rcpt-row-details { display: none; }
-/* At narrow text widths, keep the complete card identity beneath the thumbnail/copy row.
-   Long status chips must not widen the page (and therefore the modal viewport) during a layout switch. */
-@container receipt-list (max-width: 28rem) {
-  .rcpt-row .card-row { min-width: 0; grid-template-columns: 40px 22px minmax(0, 1fr); }
-  .rcpt-row .card-row > .name { grid-column: 1 / -1; grid-row: 2; overflow-wrap: anywhere; }
+@media (max-width: 999px) {
+  .rcpt-row .card-row { min-width: 0; min-height: 52px; grid-template-columns: 32px 22px minmax(0, 1fr); gap: var(--s-2); padding: var(--s-1) var(--s-2); }
+  .rcpt-row .card-row .thumb, .rcpt-row .card-row .thumb-missing { width: 32px; height: 45px; }
+  .rcpt-row .card-row > .name { overflow-wrap: anywhere; }
   .rcpt-row .card-row-chips > * { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+}
+/* Only at extreme narrow widths (200% zoom), stack the card identity beneath the thumbnail/copy row. */
+@container receipt-list (max-width: 16rem) {
+  .rcpt-row .card-row > .name { grid-column: 1 / -1; grid-row: 2; }
 }
 @media (min-width: 1000px) {
   .rcpt-list { row-gap: 0; }
@@ -235,7 +232,9 @@
 }
 .rcpt-choice-card strong { font-size: var(--fs-md); }
 .rcpt-choice-card span { color: var(--ink-2); font-size: var(--fs-sm); }
-.rcpt-choice-card:hover:not(:disabled) { border-color: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  .rcpt-choice-card:hover:not(:disabled) { border-color: var(--accent); }
+}
 .rcpt-choice-card[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .rcpt-choice-card:disabled { cursor: default; opacity: .6; }
 .rcpt-choice-card:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
@@ -255,8 +254,14 @@
   background: var(--track); box-shadow: var(--shadow-img);
   cursor: zoom-in; touch-action: pan-y;
 }
-/* Phone inspection: a readable card with a full-width swipe area around it. */
-@media (max-width: 599px) { .rcpt-sheet-pic { width: min(320px, 100%); } }
+/* Phone inspection: a compact thumbnail beside the hint so edit controls sit above the fold. */
+@media (max-width: 599px) {
+  .rcpt-sheet-top { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: var(--s-2) var(--s-3); }
+  .rcpt-sheet-nav { grid-column: 1 / -1; }
+  .rcpt-sheet-pic { grid-column: 1; grid-row: 2; width: 96px; }
+  .rcpt-sheet-pic:only-child { grid-column: 1 / -1; grid-row: 1; width: 112px; justify-self: center; }
+  .rcpt-sheet-hint { grid-column: 2; grid-row: 2; text-align: left; }
+}
 .rcpt-sheet-pic:disabled { cursor: default; }
 .rcpt-sheet-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .rcpt-sheet-pic:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
@@ -279,9 +284,9 @@
 .rcpt-deck-title { min-width: 0; overflow-wrap: anywhere; }
 
 /* One Record action, with its blocker reason and native arrival date beside it. The measured bar may grow. */
-.rcpt-bar { flex-wrap: nowrap; }
+.rcpt-bar { flex-wrap: nowrap; background: var(--bar-bg); }
 .rcpt-bar.is-inline { position: static; }
-.rcpt-bar .action-bar-status { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: var(--s-1); }
+.rcpt-bar .action-bar-status { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 2px; }
 .rcpt-bar .actions { flex: 0 1 auto; align-items: center; justify-content: flex-end; }
 .rcpt-progress-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); }
 .rcpt-progress-row[hidden] { display: none; }
@@ -315,8 +320,9 @@
   .rcpt-bar .btn-primary { width: 100%; }
 }
 @media (max-width: 599px) {
-  .rcpt-bar { flex-direction: column; align-items: stretch; }
+  .rcpt-bar { flex-direction: column; align-items: stretch; gap: var(--s-1); padding-top: var(--s-2); padding-bottom: max(var(--s-2), env(safe-area-inset-bottom)); }
   .rcpt-bar .action-bar-status { flex: none; margin: 0; }
+  .rcpt-record-reason { font-size: var(--fs-sm); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .rcpt-bar .actions { justify-content: space-between; }
   .rcpt-date { flex: 1 1 0; min-width: 0; }
   .rcpt-date-word { display: none; }

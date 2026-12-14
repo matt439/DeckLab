@@ -121,8 +121,9 @@ function boxRepairPreviewValid(answer, deck, evidence, review) {
 }
 
 function boxRepairPreviewParts(answer) {
+  const ver = packVersionLabel(answer.version);
   const parts = [el("h4", { text: "The corrected box record" }),
-    el("p", { text: `${plural(answer.card_count, "card")} packed in this box. Based on the ${listName(answer.version)}.` })];
+    el("p", { text: `${plural(answer.card_count, "card")} packed in this box.${ver ? ` Based on the ${ver}.` : ""}` })];
   const freed = answer.freed.map(row => row.quantity + " " + row.name).join(", ");
   const held = answer.held.map(row => row.quantity + " " + row.name).join(", ");
   parts.push(el("p", { text: freed ? "Free for other decks again: " + freed + "." : "No cards are freed for other decks." }),

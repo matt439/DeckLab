@@ -412,7 +412,7 @@ class AddTests(PreconTestCase):
         self.assertNotIn("Played by", text)
         self.assertIn("- **Archetype:** Elves", text)
         self.assertIn("The list is MTGJSON's, from https://mtg.wiki/page/Elf_Theme.", text)   # not Wizards'
-        self.assertIn("This deck is built: set Sleeves", " ".join(answer["deck"]["warnings"]))
+        self.assertIn("This deck is built: choose its Sleeves in Deck details", " ".join(answer["deck"]["warnings"]))
         self.assertIn("Sideboard\n2 Pick Your Poison (MKM) 170", text)
         self.assertEqual(answer["deck"]["id"], "casual/my-elves")
         self.assertEqual(self.last_write(), ("import 10 cards into the home collection from the Elf Theme "

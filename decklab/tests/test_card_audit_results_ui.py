@@ -331,7 +331,7 @@ class CardAuditResultTests(unittest.TestCase):
           ctx.sheet.body.querySelector('[aria-label="Counted for Physical token"]').value = '1';
           finish(ctx);
           const summary = ctx.sheet.body.querySelector('.audit-summary');
-          assert(summary && summary.getAttribute('class').includes('box-warn') && summary.textContent.includes('4 differences · 2 missing · 2 extra'));
+          assert(summary && summary.getAttribute('class').includes('box-warn') && summary.textContent.includes('4 card copies differ · 2 missing · 2 extra'));
           assert(summary.textContent.includes('3 counted · 3 expected'));
           const recount = ctx.sheet.body.querySelector('.audit-recount-bar');
           assert(recount && ctx.sheet.body.children.indexOf(recount) > ctx.sheet.body.children.indexOf(summary));

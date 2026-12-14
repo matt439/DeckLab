@@ -134,8 +134,7 @@ function libGauntletRowCell(d) {
     cell.append(el("span", { class: "deck-row-untested", role: "img", "aria-label": words, text: "—" }));
     return cell;
   }
-  add(cell, [winRateFigure(f.rate, { what: libGauntletWords(f), games: f.stale ? null : gtRateGames(n), barred: true }),
-    rangeBar(f.rate, { compact: true, decorative: true }),
+  add(cell, [winRateFigure(f.rate, { what: libGauntletWords(f), games: f.stale ? null : gtRateGames(n) }),
     libGauntletFresh(f, { size: "row", compact: true })]);
   return cell;
 }

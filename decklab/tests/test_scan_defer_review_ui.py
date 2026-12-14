@@ -146,9 +146,12 @@ class ScanDeferReviewAndSmoothnessTests(unittest.TestCase):
 
             // colLiveTextQuality must draw only tight strip ROIs (<25% of full canvas area).
             const probe = makeRasterCanvas(1, 1);
-            const quad = [[.15, .10], [.85, .10], [.85, .90], [.15, .90]];
+            const quad = [[.10, .10], [.90, .10], [.90, .90], [.10, .90]].map(([u, v]) => [
+              (crop.x + (sideways ? v : u) * crop.width) / vw,
+              (crop.y + (sideways ? 1 - u : v) * crop.height) / vh,
+            ]);
             colLiveTextQuality(probe, video, crop, mat, quad, false);
-            assert(probe.draws.length >= 2 && probe.draws.length <= 4, 'Expected tight strip draws: ' + probe.draws.length);
+            assert(probe.draws.length >= 2 && probe.draws.length <= 3, 'Expected tight strip draws: ' + probe.draws.length);
             const drawnArea = probe.draws.reduce((sum, d) => sum + d.dw * d.dh, 0);
             assert(drawnArea < .25 * probe.width * probe.height,
               'Strip-only ROI draws must rasterize <25% of card area, got ' + (drawnArea / (probe.width * probe.height)));
@@ -496,7 +499,7 @@ class ScanDeferReviewAndSmoothnessTests(unittest.TestCase):
           const torch = ctx.live.element.querySelector('.col-scan-torch');
           const dimCard = Uint8Array.from(card, v => Math.round(v * .45));
           const realQuality = colLiveTextQuality;
-          colLiveTextQuality = () => ({hash: 1, title: 18, footer: 18, score: 54, issue: '', glareRegions: []});
+          colLiveTextQuality = () => ({hash: 1, title: 18, footer: 18, score: 54, issue: ''});
           // Two dark-art cards that each settle cleanly and capture must not accumulate dimStreak to 8.
           await frames(dimCard, 4);
           await frames(mat, 4);

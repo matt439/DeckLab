@@ -13,7 +13,6 @@ const SIDE_KIND_WORDS = { casual: "60-card", commander: "Commander", product: "P
 const SEAT_BLOCK = 25;                  // the card log's engine swaps the decks' seats every this many games (forge/seeds.py)
 // A deck Forge's AI plays with its auto-profile on (forge's side "auto_profile"), as cli.AUTO_PROFILE_WORDS says it.
 const AUTO_PROFILE_WORDS = "Forge's AI plays this deck as a slower, non-aggro deck in every game";
-const AHEAD_LOOKS = [400, 800, 1600, 3200];     // Settle it's planned checks (forge/seqstats.py's HP_LOOKS)
 // Who started a run, when it wasn't a person: the replays, the command line and Claude's checks aren't shown (MU-07).
 const NOT_A_PERSON = /^(replay|command line|claude\b)/i;
 let gamesChoiceIds = 0;                 // ids for the games choices' labels
@@ -68,10 +67,9 @@ function itemHref(item) {
 /** A matchup page's address by its key. */
 function keyHref(key) { return `#/matchup?key=${encodeURIComponent(key)}`; }
 
-/** Whether the viewer may start a Forge run now (version.js's simulationsGate; yes when it isn't loaded, as the
- * server checks every start anyway), and the gate itself ({may, why}). */
+/** Whether the viewer may start a Forge run now (version.js's mayStartRuns; yes when it isn't loaded, as the
+ * server checks every start anyway). */
 function runsAllowed() { return typeof mayStartRuns !== "function" || mayStartRuns(); }
-function runGate() { return typeof simulationsGate === "function" ? simulationsGate() : { may: true, why: null }; }
 
 /** Who started a run, when it's a person ("Sam"); null for the replays, the command line and Claude's
  * checks (MU-07). */
@@ -160,39 +158,19 @@ function favouriteWords(share) {
 
 // ------------------------------------------------------------ progress
 
-/** A progress bar marked at a run's planned checks (MU-11): {node, set(done, total, checks)}, done and total in
- * games of the whole result, checks the games of each planned check (Settle it's 400, 800, 1,600 and 3,200),
- * each a tick on the bar, so the bar fills once towards the last check instead of dropping back at each. */
-function checkBar(label, tag = "div") {
-  const bar = progressBar(label, tag);
-  bar.node.setAttribute("class", `${bar.node.getAttribute("class")} mu-checkbar`);
-  const ticks = el("span", { class: "mu-checks", "aria-hidden": "true" });
-  bar.node.append(ticks);
-  return {
-    node: bar.node,
-    set(done, total, checks = []) {
-      bar.set(total ? done / total : 0);
-      clear(ticks).append(...checks.filter((n) => total && n > 0 && n < total).map((n) =>
-        el("span", { class: "mu-check" + (done >= n ? " is-passed" : ""), style: `left: ${(100 * n) / total}%` })));
-    },
-  };
-}
-
 /** A run's progress over the whole result, from its job or Running item (done and total of this run, and an
- * adaptive run's plan: games_before, planned, max, next_look): {done, total, checks, approx, next}. approx: the
+ * adaptive run's plan: games_before, planned, max, next_look): {done, total, approx, next}. approx: the
  * total is the plan so far (Precise plans more after its first check), shown as "~1,100". */
 function runProgress(job) {
   const plan = job && job.plan;
   const done = (job && job.done) || 0;
-  if (!plan) return { done, total: (job && job.total) || 0, checks: [], approx: false, next: null };
+  if (!plan) return { done, total: (job && job.total) || 0, approx: false, next: null };
   const before = plan.games_before || 0;
-  const max = plan.max || AHEAD_LOOKS[AHEAD_LOOKS.length - 1];
   if (plan.mode === "ahead") {
-    return { done: before + done, total: max, checks: AHEAD_LOOKS.filter((n) => n <= max), approx: false,
-      next: plan.next_look || null };
+    return { done: before + done, total: plan.max || 3200, approx: false, next: plan.next_look || null };
   }
   const planned = Math.max(plan.planned || 0, before + done);
-  return { done: before + done, total: planned, checks: planned > 400 ? [400] : [], approx: true, next: null };
+  return { done: before + done, total: planned, approx: true, next: null };
 }
 
 /** The sentence saying a playing run's warm workers couldn't start, so its games play one process at a time
@@ -236,9 +214,6 @@ function runChoiceControl(options, value, onPick, { label = "How long to play" }
   return { node, set(next) { current = next; show(); }, redraw: show };
 }
 
-const MODE_UNTIL = { assess: "Precise: until the win rate is known to within 3 points", ahead: "Settle it: until " +
-  "one deck is clearly ahead, or they're about even", fixed: null };
-
 /** An adaptive run's summary (result.adaptive_last, forge/adaptive.py) in a sentence, as
  * adaptive.words says it on the command line: why the run stopped. lead is the result's (the summary's
  * decision from the page's side), titles the page's two. null without a summary. */
@@ -278,9 +253,6 @@ function adaptiveDetails(summary) {
   if (!last || last.z == null || last.bound == null) return null;
   return `z = ${Math.abs(last.z).toFixed(2)}; needed ${last.bound.toFixed(2)}`;
 }
-
-/** A sentence's first letter in lower case ("Field run of X" -> "field run of X"). */
-function lowerFirst(text) { return text ? text[0].toLowerCase() + text.slice(1) : ""; }
 
 
 // ------------------------------------------------------------ AI limits

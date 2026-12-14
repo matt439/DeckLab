@@ -259,16 +259,19 @@ class CommanderNightUiTests(unittest.TestCase):
           assert.equal(nightButton('Save Commander night').disabled,false);
         """)
 
-    def test_removal_requires_reason_and_confirmation_then_clears_the_saved_night(self):
+    def test_removal_requires_confirmation_then_clears_the_saved_night(self):
         self.run_js(r"""
           await openNightSettings(); const remove = nightButton('Remove recorded night');
           remove.click(); await flush(); assert.equal(sent.length,0);
-          fieldValue('night-remove-reason','No longer our usual night'); remove.click(); await flush();
+          let dialog = document.querySelectorAll('dialog').at(-1);
+          assert(dialog && dialog.textContent.includes('Remove recorded Commander night?'));
+          dialog.querySelectorAll('button').find(b => b.textContent === 'Keep').click(); await flush();
           assert.equal(sent.length,0);
-          const confirm = main.querySelector('.commander-night-form').querySelector('[type=checkbox]');
-          confirm.checked = true; remove.click(); await flush();
+          remove.click(); await flush();
+          dialog = document.querySelectorAll('dialog').at(-1);
+          dialog.querySelectorAll('button').find(b => b.textContent === 'Remove recorded night').click(); await flush();
           same(sent,[{path:'/api/commander-night',method:'PUT',body:{profile:'matt',expect:3,night:null,
-            reason:'No longer our usual night'}}]);
+            reason:'Removed from Administration'}}]);
           assert(main.textContent.includes('Recorded Commander night removed.'));
           assert.equal(byId('night-name').value,''); assert.equal(nightButton('Remove recorded night'),undefined);
         """)

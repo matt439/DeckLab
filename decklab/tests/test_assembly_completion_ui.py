@@ -109,8 +109,8 @@ class AssemblyCompletionUiTests(unittest.TestCase):
           resolveSave({saved:true, built:data.completion.decks, plan:completed(data), warnings:[], tables:{}});
           await settle();
           assert.equal(location.hash, '#/assembly');
-          assert.equal(ticks().length, originalTiles.length);
-          same(checked(), ['true']);
+          assert(originalTiles.length > 0);
+          assert.equal(ticks().length, 0, 'stale pull steps are replaced after build');
           assert(!builtButton() || builtBlocked());
           assert.equal(main.querySelector('.pack-completion'), null);
           assert(/built/i.test(main.textContent));
@@ -130,7 +130,7 @@ class AssemblyCompletionUiTests(unittest.TestCase):
           ticks()[1].click(); await settle(); assert.equal(builtBlocked(),false);
           builtButton().click(); await settle();
           same(posts.map(p => p[1].decks), [[{id:'casual/a',version:'target'},{id:'casual/b',version:'owned'}]]);
-          same(checked(),['true','true']);
+          same(checked(),[]);
           assert.equal(main.querySelectorAll('.pack-deck').length,2);
           assert.equal(location.hash,'#/assembly');
           assert(!builtButton() || builtBlocked());
@@ -145,7 +145,7 @@ class AssemblyCompletionUiTests(unittest.TestCase):
           assert(main.textContent.includes('Elves is now marked built.'));
           assert(main.textContent.includes('Check the physical kit assignment.'));
           assert(!builtButton());
-          same(checked(),['true']);
+          same(checked(),[]);
         """)
 
     def test_ready_deck_without_card_tasks_can_be_completed(self):

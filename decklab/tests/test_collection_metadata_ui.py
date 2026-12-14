@@ -21,6 +21,7 @@ FIXTURE = SETUP + """
     return drawCollectionRows({space: 'home', sha256: 's1', rows, pictures: {}, prices, storage,
       editable: true, ...data}, 'home'); };
   const listed = () => main.querySelectorAll('tr').filter(tr => tr.getAttribute('data-key'));
+  const casual = () => main.querySelectorAll('.col-casual-row');
   const setBox = (id, checked) => { const input = main.querySelector(id); input.checked = checked; input.fire('change'); };
 """
 
@@ -46,7 +47,8 @@ class CollectionMetadataUiTests(unittest.TestCase):
             assert(cell.querySelector('.sr-only').textContent.includes(words));
             assert(!cell.querySelectorAll('span').some(node => node.getAttribute('aria-label')));
           }
-          const meta = first.querySelector('.col-cell-meta').textContent;
+          assert.equal(first.querySelector('.col-cell-meta'), null);
+          const meta = casual()[0].querySelector('.col-casual-meta').textContent;
           assert(meta.includes('Condition not recorded')); assert(meta.includes('Language not recorded'));
         """)
 
@@ -59,9 +61,10 @@ class CollectionMetadataUiTests(unittest.TestCase):
           const language = beta.querySelector('.col-td-language');
           assert.equal(language.querySelector('.col-detail-code').textContent, 'ja');
           assert.equal(language.querySelector('.col-detail-word').textContent, 'Japanese');
-          const meta = beta.querySelector('.col-cell-meta').textContent;
+          assert.equal(beta.querySelector('.col-cell-meta'), null);
+          const meta = casual()[1].querySelector('.col-casual-meta').textContent;
           assert(meta.includes('Lightly Played')); assert(meta.includes('Japanese'));
-          const usual = gamma.querySelector('.col-cell-meta').textContent;
+          const usual = casual()[2].querySelector('.col-casual-meta').textContent;
           assert(!usual.includes('Near Mint')); assert(!usual.includes('English'));
           const unknown = colDetail('', 'condition');
           assert(!unknown.textContent.includes('NM')); assert(!unknown.textContent.includes('Near Mint'));
@@ -77,7 +80,8 @@ class CollectionMetadataUiTests(unittest.TestCase):
             assert(finish.textContent.includes(words));
             assert(!finish.getAttribute('class').split(' ').includes('chip-good'));
             assert(!finish.getAttribute('class').split(' ').includes('chip-warn'));
-            const meta = listed()[index].querySelector('.col-cell-meta').textContent;
+            assert.equal(listed()[index].querySelector('.col-cell-meta'), null);
+            const meta = casual()[index].querySelector('.col-casual-meta').textContent;
             assert.equal(meta.split(words).length - 1, 1);
           }
         """)

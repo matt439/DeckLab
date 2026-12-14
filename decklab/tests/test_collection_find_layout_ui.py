@@ -109,10 +109,9 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
         self.run_js(r"""
           const card = record('Alpha', {owned:6, held:5, free_now:1});
           for (const [filter, lead] of Object.entries({
-            all:'6 owned', free:'1 free now', incoming:'2 on the way', held:'5 held', spare:'1 spare'
+            all:'6 owned', free:'1 free now', incoming:'2 on the way', held:'5 held'
           })) {
-            const spares = filter === 'spare' ? {spare:1, reason:'One copy exceeds the saved plans', printing_uncertain:true} : null;
-            drawFind({cards:[{...card, spares}]}, 'availability=' + filter);
+            drawFind({cards:[card]}, 'availability=' + filter);
             const tile = main.querySelector('.col-find-lab').querySelector('.card-tile-open');
             for (const node of [opener(0), tile]) {
               assert.equal(node.querySelector('.col-find-count').textContent, lead);
@@ -120,7 +119,6 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
               assert(!evidence.includes(lead));
               if (filter !== 'all') assert(evidence.startsWith('6 owned'), evidence);
               assert(node.getAttribute('aria-label').startsWith('Alpha, ' + lead));
-              if (spares) assert(evidence.includes('Printing assignment unconfirmed'));
             }
           }
           drawFind({cards:[{...found[3], incoming:2}]}, 'availability=incoming');
@@ -260,8 +258,8 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           toggle.click(); assert.equal(toggle.getAttribute('aria-expanded'), 'true');
           toggle.click(); assert.equal(toggle.getAttribute('aria-expanded'), 'false');
           const colour = main.querySelector('#collection-color');
-          assert(colour.closest('label').textContent.includes('Colour identity'));
-          colour.value = ''; colour.fire('change');
+          assert(colour.closest('.col-filter-color').textContent.includes('Colour identity'));
+          colour.querySelector('[data-color="G"]').click();
           assert.equal(cv.filterCount.textContent, '3'); assert(toggle.getAttribute('aria-label').includes('3 active'));
           const query = new URLSearchParams(paths.at(-1).split('?')[1]);
           same([query.get('q'), query.get('color'), query.get('type'), query.get('role'), query.get('mv'),
@@ -276,7 +274,7 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           assert.equal(cv.query.get('q'), 'exact'); const count = paths.length; flushTimers(); assert.equal(paths.length, count);
           const availability = main.querySelector('[aria-label=Show]');
           assert(availability.classList.contains('col-availability'));
-          same(availability.querySelectorAll('button').map(node => node.dataset.value), ['all', 'free', 'incoming', 'held', 'spare']);
+          same(availability.querySelectorAll('button').map(node => node.dataset.value), ['all', 'free', 'incoming', 'held']);
           for (const [index, value] of ['all', 'free', 'incoming', 'held'].entries()) {
             const choice = availability.querySelectorAll('button')[index]; choice.click();
             assert.equal(cv.query.get('availability'), value === 'all' ? null : value);
@@ -295,22 +293,21 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           const cv = drawFind({cards: [greenIdentity]}, 'color=G'), paths = [];
           api = async path => { paths.push(path); return answer([greenIdentity]); };
           const colour = main.querySelector('#collection-color');
-          assert(colour.closest('label').textContent.includes('Colour identity'));
-          assert(!colour.closest('label').textContent.includes('Card colour'));
-          const options = colour.querySelectorAll('option').map(node => [node.value, node.textContent]);
-          assert.equal(options.length, 33);
-          same(options.slice(0, 7), [['', 'Any'], ['W', 'Within White'], ['U', 'Within Blue'], ['B', 'Within Black'],
-            ['R', 'Within Red'], ['G', 'Within Green'], ['WU', 'Within White + Blue']]);
-          same(options.at(-2), ['WUBRG', 'Within White + Blue + Black + Red + Green']);
-          same(options.at(-1), ['C', 'Colourless only']);
-          assert.equal(colour.value, 'G');
+          assert(colour.closest('.col-filter-color').textContent.includes('Colour identity'));
+          assert(!colour.closest('.col-filter-color').textContent.includes('Card colour'));
+          const chips = colour.querySelectorAll('button');
+          same(chips.map(node => node.dataset.color), ['W', 'U', 'B', 'R', 'G', 'C']);
+          assert.equal(colour.querySelector('[data-color="G"]').getAttribute('aria-pressed'), 'true');
           same(casualRows()[0].querySelector('.id-pips').querySelectorAll('.id-pip').map(node => node.textContent), ['G']);
           assert(main.querySelector('.col-find-colour-note').textContent.includes('Colour identity'));
-          colour.value = 'UG'; colour.fire('change'); await Promise.resolve();
+          colour.querySelector('[data-color="U"]').click(); await Promise.resolve();
           const query = new URLSearchParams(paths.at(-1).split('?')[1]);
           assert.equal(query.get('color'), 'UG'); assert.equal(query.get('colors'), null);
           assert.equal(query.get('color_identity'), null); assert.equal(cv.query.get('color'), 'UG');
           assert.equal(cv.filterCount.textContent, '1');
+          colour.querySelector('[data-color="C"]').click(); await Promise.resolve();
+          assert.equal(cv.query.get('color'), 'C');
+          assert.equal(colour.querySelector('[data-color="G"]').getAttribute('aria-pressed'), 'false');
         """)
 
     def test_older_and_hand_typed_filter_addresses_still_load(self):
@@ -327,7 +324,16 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           token = ++routeToken; await showCollection(new URLSearchParams('color=purple'), token);
           query = new URLSearchParams(paths.at(-1).split('?')[1]);
           assert.equal(query.get('color'), null);
-          assert.equal(main.querySelector('#collection-color').value, '');
+          assert.equal(main.querySelector('#collection-color').querySelectorAll('[aria-pressed="true"]').length, 0);
+          for (const legacy of ['availability=spare&type=Creature', 'avail=spare&type=Creature']) {
+            token = ++routeToken; await showCollection(new URLSearchParams(legacy), token);
+            query = new URLSearchParams(paths.at(-1).split('?')[1]);
+            assert.equal(query.get('availability'), null);
+            assert.equal(query.get('type'), 'Creature');
+            assert.equal(main.querySelector('[data-value=all]').getAttribute('aria-pressed'), 'true');
+            assert.equal(main.querySelector('.col-spare-reason'), null);
+            assert.equal(main.querySelector('.col-spare-copy'), null);
+          }
         """)
 
     def test_paging_uses_existing_sizes_and_normalizes_server_page_without_new_history(self):
@@ -400,19 +406,21 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           assert(casualRows()[0].textContent.includes('Beta'));
         """)
 
-    def test_public_spare_bookmark_recovers_readable_type_and_role_choices(self):
+    def test_retired_spare_bookmark_falls_back_to_all_and_preserves_other_filters(self):
         self.run_js(r"""
-          const cv = drawFind({editable:false, types:[], roles:[], cards:[], total:0,
-            spares:{ready:false, message:'Spare copies depend on private plans.'}}, 'availability=spare&type=Creature');
-          const type = cv.filters.querySelector('#collection-type'), role = cv.filters.querySelector('#collection-role');
-          same(type.querySelectorAll('option').map(node => node.value), ['', 'Creature']);
-          assert.equal(type.value, 'Creature');
-          api = async () => answer([record('Alpha')], {editable:false});
-          cv.filters.querySelector('[data-value=all]').click(); await Promise.resolve(); await Promise.resolve();
+          const paths = [];
+          api = async path => { paths.push(path); return answer([record('Alpha')], {editable:false}); };
+          as('matt', MAY.admin);
+          const token = ++routeToken;
+          await showCollection(new URLSearchParams('availability=spare&type=Creature'), token);
+          const query = new URLSearchParams(paths.at(-1).split('?')[1]);
+          assert.equal(query.get('availability'), null);
+          assert.equal(query.get('type'), 'Creature');
+          const type = main.querySelector('#collection-type'), role = main.querySelector('#collection-role');
           same(type.querySelectorAll('option').map(node => node.value), ['', 'Creature', 'Land']);
           same(role.querySelectorAll('option').map(node => node.value), ['', 'ramp']);
           assert.equal(type.value, 'Creature');
-          assert.equal(cv.editable, false);
+          assert.equal(main.querySelector('[data-value=all]').getAttribute('aria-pressed'), 'true');
           assert.equal(actionsFor(opener(0)).length, 0);
         """)
 
@@ -480,7 +488,8 @@ def _declarations_at(css, selector, width, height=1000):
                 raise AssertionError("Unclosed CSS rule")
             body = text[start + 1:end - 1]
             if header.startswith("@media"):
-                query = header.removeprefix("@media").strip()
+                query = re.sub(r"(\d+(?:\.\d+)?)rem\b", lambda m: f"{round(float(m.group(1)) * 16)}px",
+                               header.removeprefix("@media").strip())
                 if "forced-colors" not in query and "prefers-" not in query and any(
                     _matches(alternative, device) for alternative in query.split(",")
                 ):

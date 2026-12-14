@@ -24,7 +24,10 @@ class PartialReceiptTests(unittest.TestCase):
           assert.equal(sent.verified,true);assert.equal(sent.rows.length,2);
           assert.equal(sent.rows[0].quantity,'2');assert.equal(sent.rows[0].condition,'');
           assert.equal(sent.rows[0].notes,'condition and language not recorded; check on arrival');
-          assert(body().includes('1 card to record as cards-2'));assert(body().includes('2 cards stay pending as cards'));
+          assert(body().includes('1 card arriving now; 2 cards stay on the way.'));
+          assert(!body().includes('cards-2'));assert(!body().includes('as cards'));
+          const footButtons=view.previewSheet.foot.querySelectorAll('button').map(b=>b.textContent);
+          same(footButtons,['Back to checking','Record arrival']);
           assert(!body().includes('go in with no condition or language recorded'));
         """)
 

@@ -11,63 +11,32 @@ function packScopeCurrent(view, picked, node) {
   return packChooserCanChange(view, node) && view.selected.includes(picked);
 }
 
-/** A recipe always includes the full main deck; sideboard quantities are an explicit final state. */
+/** A recipe always includes the full main deck; choose whole sideboard or main deck only. */
 function packSideboardChoice(view, choice, picked) {
   if (String(choice.id).startsWith("product/") || String(choice.id).startsWith("pairing/")) return null;
   const rows = picked && choice.sideboards?.[picked.version];
   if (!rows?.length) return null;
   const intended = rows.reduce((sum, row) => sum + row.quantity, 0);
   const chosen = picked.sideboard;
-  const custom = view.sideboardChoosing?.has(picked.id) || (chosen && Object.keys(chosen).length);
+  const custom = Boolean(chosen && Object.keys(chosen).length);
+  const count = chosen ? Object.values(chosen).reduce((sum, qty) => sum + qty, 0) : intended;
   const mode = custom ? "custom" : chosen ? "main" : "all";
+  const options = [["all", "Main deck + sideboard"], ["main", "Main deck only"]];
+  if (custom) options.push(["custom", `Custom sideboard (${count} of ${intended})`]);
   const select = el("select", { "aria-label": `${choice.title}: cards to assemble`,
     "data-pack-id": choice.id, "data-pack-control": "scope" },
-    [["all", "Main deck + whole sideboard"], ["main", "Main deck only"], ["custom", "Choose sideboard cards"]]
-      .map(([value, text]) => el("option", { value, text, selected: value === mode })));
+    options.map(([value, text]) => el("option", { value, text, selected: value === mode })));
   select.value = mode;
   const node = el("div", { class: "pack-sideboard-choice" },
     el("label", { class: "field" }, el("span", { text: "Cards to assemble" }), select));
   select.addEventListener("change", () => {
     if (!packScopeCurrent(view, picked, node)) return;
-    view.sideboardChoosing ||= new Set();
-    view.sideboardChoosing.delete(picked.id);
     if (select.value === "all") delete picked.sideboard;
     else if (select.value === "main") picked.sideboard = {};
-    else {
-      view.sideboardChoosing.add(picked.id);
-      picked.sideboard = chosen ? { ...chosen } : Object.fromEntries(rows.map(row => [row.name, row.quantity]));
-    }
+    else return;
     delete picked.prefer;
     packChanged(view);
   });
-  if (mode === "custom") {
-    const fields = el("div", { class: "pack-sideboard-quantities" });
-    const error = el("p", { class: "form-error", role: "alert" });
-    for (const row of rows) {
-      const qty = chosen?.[row.name] || 0;
-      const input = el("input", { type: "number", min: 0, max: row.quantity, step: 1, value: qty,
-        "data-pack-id": choice.id, "data-pack-control": `quantity:${row.name}`,
-        "aria-label": `${choice.title}: ${row.name} sideboard copies` });
-      input.addEventListener("change", () => {
-        if (!packScopeCurrent(view, picked, node)) return;
-        const value = String(input.value).trim(), number = Number(value);
-        if (!/^\d+$/.test(value) || !Number.isSafeInteger(number) || number > row.quantity) {
-          input.value = String(picked.sideboard?.[row.name] || 0);
-          error.textContent = `Choose a whole number from 0 to ${row.quantity} for ${row.name}.`;
-          return;
-        }
-        const next = { ...(picked.sideboard || {}) };
-        if (number) next[row.name] = number; else delete next[row.name];
-        picked.sideboard = next;
-        delete picked.prefer;
-        view.sideboardChoosing ||= new Set(); view.sideboardChoosing.add(picked.id);
-        packChanged(view);
-      });
-      fields.append(el("label", { class: "field" }, el("span", { text: `${row.name} (of ${row.quantity})` }), input));
-    }
-    node.append(fields, error);
-  }
-  const count = chosen ? Object.values(chosen).reduce((sum, qty) => sum + qty, 0) : intended;
   node.append(el("p", { class: "sub", text: `Full main deck + ${count} of ${intended} intended sideboard cards. `
     + "Packed sideboard cards omitted here will be put back. The intended list stays saved." }));
   return node;
@@ -108,12 +77,6 @@ function assembledMismatch(info) {
   return info?.changed === true ? `Recorded box differs from the ${listName(info.intended_version, true)}.` : null;
 }
 
-/** Whether the box holds the whole intended list. */
-function assembledComplete(info) {
-  return Boolean(info) && !info.changed && !info.remaining_count
-    && (info.sideboard_count || 0) >= (info.sideboard_intended || 0);
-}
-
 function deckAssemblySection(data) {
   const summary = data.summary, space = summary.space || deckSpaceOf(summary.id);
   if (!("owned" in data) || !seesInventory(space) || /^(product|pairing)\//.test(summary.id)) return null;
@@ -122,17 +85,14 @@ function deckAssemblySection(data) {
   if (!packed) return deckStandinsSection(data);
   const review = info && canAuditCollection(space);
   const checkAddress = review ? boxCheckAddress(summary.id, true) : null;
-  const scanLink = review && data.scan_audit && space === ownSpace()
-    ? el("a", { class: "btn", href: boxCheckAddress(summary.id, true, true), text: "Scan for differences" }) : null;
   return el("section", { class: "deck-section deck-assembly", "aria-label": "Physically assembled cards" },
     el("h2", { text: "Packed in this box" }),
     info ? el("p", { text: assembledCountWords(info) }) : null,
     info?.provisional ? el("p", { class: "sub", text: "This count came from an older deck list. Check the cards in the box to confirm it." }) : null,
     boxCheckDateNote(data),
     info?.changed ? el("p", { class: "sub", text: "The recorded contents differ from the saved deck list." }) : null,
-    checkAddress || scanLink ? el("div", { class: "actions" },
-      checkAddress ? el("a", { class: "btn", href: checkAddress, text: "Check packed cards by hand" }) : null,
-      scanLink) : null,
+    checkAddress ? el("div", { class: "actions" },
+      el("a", { class: "btn", href: checkAddress, text: "Review box" })) : null,
     deckStandinsSection(data, true),
     remainingIntentPart(info?.remaining, "Saved deck list cards outside the box"),
     deckPrintingsSection(data));

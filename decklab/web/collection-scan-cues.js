@@ -5,7 +5,6 @@
 const COL_SCAN_PRINTING_BOX = [.045, .39, .926, .973];
 const COL_SCAN_PRINTING_LABELS = {
   clear: "Set visible",
-  glare: "Glare on set",
   clipped: "Show bottom-left set",
   low: "Focus set code",
 };
@@ -288,11 +287,6 @@ function colScanPrintingVisibility(outline, quality, nameOnly = false) {
   const corners = colScanPrintingCorners(outline);
   const outside = ([x, y]) => x < .015 || x > .985 || y < .015 || y > .985;
   const clipped = outside(outline[3]) || corners.some(outside);
-  const regions = quality?.glareRegions || [];
-  const glare = Boolean(quality && (
-    regions.some(region => region.field === "collector") ||
-    (quality.issue === "glare" && !regions.some(region => region.field === "title" || region.field === "symbol"))));
-  if (glare) return {state: "glare", corners, label: COL_SCAN_PRINTING_LABELS.glare};
   if (clipped) return {state: "clipped", corners, label: COL_SCAN_PRINTING_LABELS.clipped};
   if (!quality) return {state: "idle", corners: null, label: ""};
   const footer = Number(quality.footer);

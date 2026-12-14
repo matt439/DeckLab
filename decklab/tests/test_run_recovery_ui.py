@@ -50,6 +50,10 @@ class RecoveryUiTests(unittest.TestCase):
           same(body.querySelectorAll('a').map(a=>a.getAttribute('href')),rows.map(r=>r.link));
           rows[1].link='#/forge-pods?key=invalid';
           assert(!recoveryAnswer(answer));assert.equal(writes.length,0);
+          assert(!recoveryAnswer({available:true,unfinished:[{...offer(),kind:'field'}]}));
+          assert(!recoveryAnswer({available:true,unfinished:[{...offer(),kind:'group'}]}));
+          assert(body.querySelector('.run-recovery-list'));
+          assert(body.querySelector('.run-recovery-meta'));
         ''')
 
     def test_disabled_changed_plan_cannot_resume_and_dismiss_never_reloads_or_starts_work(self):

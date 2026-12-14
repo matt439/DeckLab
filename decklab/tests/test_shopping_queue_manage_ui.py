@@ -43,7 +43,7 @@ class ShoppingQueueManagementInteractionTests(unittest.TestCase):
             "listed_aud", "listed_at", "in_stock", "checked", "notes", "state", "source"].map(key => [key, card[key] ?? ""]));
           const saved = (body, item, revision = "queue-v2") => ({saved: true, action: body.action,
             row: body.row || 1, revision, ...(item ? {item: raw(item)} : {})});
-        """ + scenario)
+        """ + scenario, task="queue")
 
     def test_add_and_details_follow_queue_permissions_and_revision(self):
         self.run_queue_js("""
@@ -55,7 +55,7 @@ class ShoppingQueueManagementInteractionTests(unittest.TestCase):
             assert.equal(Boolean(main.querySelector(".shop-queue-add")), Boolean(may.orders));
             assert.equal(main.querySelectorAll(".shop-queue-edit").length, may.orders ? 2 : 0);
             assert.equal(main.querySelector("#shop-to-buy").closest("section").querySelectorAll(".card-row").length, 1);
-            assert.equal(main.querySelector("#shop-long-term").closest("section").querySelectorAll(".card-row").length, 1);
+            assert.equal(main.querySelector("#shop-later").closest("section").querySelectorAll(".card-row").length, 1);
             assert.equal(main.querySelector("#shop-by-shop").closest("section").querySelectorAll(".shop-queue-edit").length, 0);
           }
           clear(main);
@@ -98,11 +98,10 @@ class ShoppingQueueManagementInteractionTests(unittest.TestCase):
             notes: "Buy together with the next order"});
           assert(sheet.closed);
           assert.equal(main.querySelector("#shop-to-buy"), null);
-          const plan = main.querySelector("#shop-long-term").closest("section");
+          const plan = main.querySelector("#shop-later").closest("section");
           assert(plan.textContent.includes("Alpha"));
           assert(plan.textContent.includes("3 cards"));
           assert(plan.textContent.includes("Izzet Otters"));
-          assert(main.querySelector("#shop-combined"));
           assert(details(1));
           assert.equal(messages.length, 1);
         """)
@@ -343,8 +342,8 @@ class ShoppingQueueManagementInteractionTests(unittest.TestCase):
             assert.equal(writes.length, 1);
             assert.equal(main.querySelectorAll(".card-row").length, 0);
             assert.equal(main.querySelector("#shop-to-buy"), null);
-            assert.equal(main.querySelector("#shop-long-term"), null);
-            assert(main.querySelector("#shop-combined"));
+            assert.equal(main.querySelector("#shop-later"), null);
+            assert(main.textContent.includes("Your purchase queue is empty."));
             assert(main.querySelector(".shop-layout"));
             assert(main.querySelector(".shop-queue-add"));
             assert.equal(document.activeElement, main.querySelector(".shop-queue-add"));
@@ -377,13 +376,13 @@ class ShoppingQueueManagementInteractionTests(unittest.TestCase):
           drawShell = () => {};
           loadSimulations = () => {};
           noteVisit = () => {};
-          showWishlist = async () => {clear(main).append(el("p", {text: "The next page"}));};
+          showShoppingWant = async () => {clear(main).append(el("p", {text: "The next page"}));};
           api = async path => path.endsWith("/settings") ? {theme: "system"} : {printings: [], total: 0};
           apiWrite = async () => {throw new Error("No queue save should be sent");};
           for (const leave of ["route", "who", "profile"]) {
             state.profile = state.profiles[0];
             state.may = {admin: true, orders: true, see_inventory: ["home"]};
-            location.hash = "#/shopping";
+            location.hash = "#/shopping?view=queue";
             clear(main);
             drawShopping(queueData([]));
             const parent = openAdd();

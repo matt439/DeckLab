@@ -62,23 +62,6 @@ class QueueWorkloadUiTests(unittest.TestCase):
           assert.equal(runAheadWork(null),null);
         """)
 
-    def test_matchup_progress_updates_work_then_removes_it_when_playing(self):
-        self.run_js(r"""
-          const live=liveBox({});
-          live.update({sides,job:waiting()});
-          const played=live.node.querySelector('.mu-played');
-          assert(played.textContent.includes('2 other runs are ahead of this one'));
-          assert(played.textContent.includes('1,200 games remaining in this queue.'));
-          live.update({sides,job:waiting({ahead:1,ahead_work:work(450,0,true)})});
-          assert(played.textContent.includes('1 other run is ahead of this one'));
-          assert(played.textContent.includes('Up to 450 games remaining in this queue.'));
-          assert(!played.textContent.includes('1,200'));
-          live.update({sides,job:waiting({status:'running',done:30})});
-          assert.equal(played.textContent,'30 of 200 games played.');
-          live.update({sides,job:waiting({ahead_work:undefined})});
-          assert.equal(played.textContent,'2 other runs are ahead of this one; it starts as soon as they\'re done.');
-        """)
-
     def test_deck_rows_and_top_bar_details_show_only_the_aggregate(self):
         self.run_js(r"""
           const queued=waiting(),coordinator=waiting({sides:null,title:'My benchmark',kind:'gauntlet'});

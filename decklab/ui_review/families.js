@@ -82,19 +82,19 @@ async function settingsLayout(page) {
 
 async function settingsSections(page, width) {
   const sections = [
-    ['deck-settings', ['#sim-workers', '#night-target']], ['buying', ['#pricing-minimum-condition']],
-    ['people', ['#settings-member-id']], ['service', ['#settings-maintenance-refresh']],
+    ['household', ['#sim-workers', '#night-target', '#pricing-minimum-condition']],
+    ['system', ['#settings-maintenance-refresh', '#settings-member-id']],
   ];
   const layouts = {};
-  const nav = page.getByRole('navigation', {name:'Administration sections'});
-  const select = part => nav.locator(`button[aria-controls="settings-${part}"]`);
-  assert.equal(await select('deck-settings').getAttribute('aria-expanded'), 'true');
+  const nav = page.getByRole('tablist', {name:'Administration sections'});
+  const select = part => nav.locator(`button[role="tab"][aria-controls="settings-${part}"]`);
+  assert.equal(await select('household').getAttribute('aria-selected'), 'true');
   const name = page.locator('#night-name'), original = await name.inputValue();
   await name.fill('Synthetic unsaved entry');
   for (const [part, fields] of sections) {
     await select(part).click();
     assert.equal(await page.locator('.settings-group:visible').count(), 1);
-    assert.equal(await select(part).getAttribute('aria-expanded'), 'true');
+    assert.equal(await select(part).getAttribute('aria-selected'), 'true');
     assert.equal(await page.evaluate(() => document.activeElement.id), `settings-${part}`);
     assert.equal(new URL(page.url()).hash, `#/settings?part=${part}`);
     for (const field of fields) await page.locator(field).first().waitFor();
@@ -110,7 +110,7 @@ async function settingsSections(page, width) {
     assert.deepEqual(layout.focusFailures, [], `Settings ${part} controls that did not receive focus`);
     layouts[part] = layout;
   }
-  await select('deck-settings').click();
+  await select('household').click();
   assert.equal(await name.inputValue(), 'Synthetic unsaved entry');
   await name.fill(original);
   await page.evaluate(() => scrollTo(0,0));
@@ -179,12 +179,6 @@ async function tokenWalkthrough(review, page, data, result) {
   assert(await treasure.evaluate(node=>node===document.activeElement),'Missing-token viewer should return focus to its card');
   await needed.click();assert(await treasure.isHidden());
 
-  const tokens=page.locator('.tok-page');
-  await tokens.getByRole('button',{name:'More',exact:true}).click();
-  await tokens.getByRole('menuitem',{name:'Dice and counters',exact:true}).click();
-  await tokens.getByRole('heading',{name:'Dice and counters',exact:true}).waitFor();
-  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Dice and counters');
-
   const [response]=await Promise.all([tokenRead(review,page,'home'),page.reload({waitUntil:'domcontentloaded'})]);
   assert(response.ok());
   const reloaded=await response.json();
@@ -192,6 +186,11 @@ async function tokenWalkthrough(review, page, data, result) {
   await search.waitFor();
   assert.equal(await search.inputValue(),stored.back,'Token search preference was lost on reload');
   await pair.waitFor();
+
+  await page.goto(review.pageUrl('/#/accessories',result.spec.theme),{waitUntil:'domcontentloaded'});
+  await page.getByRole('heading',{name:'Dice and counters',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Dice & counters',exact:true}).click();
+  await page.getByRole('heading',{name:'Dice and counters',exact:true}).waitFor();
   result.tokenWalkthrough={name:'Dog / Beast',faces:[stored.front,stored.back],quantity:stored.quantity,
     missingCard:'Synthetic Treasure',savedSearch:stored.back,inventoryUnchanged:true};
 }
@@ -468,7 +467,7 @@ run('families', async review => {
         assert.equal(await group.getByRole('button',{name:'Private',exact:true}).getAttribute('aria-pressed'),'true');
         await makePublic.click();
         const preview=page.getByRole('dialog',{name:'Make collection and tokens Public?'});
-        await preview.getByText('1 collection row (2 cards) and 1 token card row (1 token card).',{exact:true}).waitFor();
+        await preview.getByText('2 collection cards (1 printing) and 1 token card.',{exact:true}).waitFor();
         await preview.getByRole('button',{name:'Keep private',exact:true}).click();
         assert.equal(await makePublic.getAttribute('aria-pressed'),'false');
         await page.waitForFunction(()=>document.activeElement?.matches('[data-visibility-thing="collection"] [data-public="true"]'));

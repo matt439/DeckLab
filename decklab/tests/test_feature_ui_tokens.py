@@ -236,40 +236,46 @@ class TokensUiTests(unittest.TestCase):
           assert.equal(editInput('notes').value, 'single-sided verified (back is an advertisement)');
         """)
 
-    def test_token_sheet_says_how_details_are_read(self):
+    def test_token_sheet_uses_structured_details_and_preserves_saved_strings(self):
         self.run_js(self.TOKENS + """
           clear(main);
           drawTokens(tokensData, routeToken);
           labelled(main, 'Edit Goblin').click();
           const sheet = sheets()[0];
           const input = (key) => sheet.querySelectorAll('input').find(i => i.id && i.id.startsWith('tok-' + key + '-'));
-          const line = (n) => sheet.querySelectorAll('.tok-reading')[n];
-          // The saved details, read: the P/T, and the printed colour kept but not compared.
-          assert(line(0).textContent.startsWith('Read as: 1/1'));
-          assert(line(0).textContent.includes("'printed pink (not a Magic colour)' is kept but not compared."));
-          assert.equal(line(0).querySelectorAll('.note-warn').length, 0);
-          assert.equal(line(1).textContent, '');
-          // Typing redraws only the line: the field stays focused, and a likely mistake gets a fix.
-          const details = input('front_details'); details.focus();
-          details.value = '4/4 white flying'; details.fire('input');
-          assert.equal(document.activeElement, details); assert.equal(input('front_details'), details);
-          assert(line(0).textContent.includes("'4/4 white flying' isn't read: separate them with ';' (4/4; white; flying)."));
-          button(line(0), 'Use 4/4; white; flying').click();
-          assert.equal(details.value, '4/4; white; flying');
-          assert.equal(line(0).textContent, 'Read as: 4/4 · white · flying');
-          // A typo: "did you mean …?"; swapping the faces moves the lines with the text.
+          const groups = () => sheet.querySelectorAll('.tok-details-group');
+          const frontGroup = groups()[0], backGroup = groups()[1];
+          const [, pt, abilities, extra] = frontGroup.querySelectorAll('input');
+          const [, backPt, backAbilities] = backGroup.querySelectorAll('input');
+          // Untouched saved details are parsed into structured fields and keep the original saved string.
+          assert.equal(input('front_details').value, '1/1; printed pink (not a Magic colour)');
+          assert.equal(pt.value, '1/1');
+          assert(extra.value.includes('printed pink'));
+          // Editing structured fields updates front_details cleanly without typing semicolons.
+          pt.focus(); pt.value = '4/4'; pt.fire('input');
+          assert.equal(document.activeElement, pt);
+          frontGroup.querySelector('[data-colour="white"]').click();
+          abilities.value = 'flying'; abilities.fire('input');
+          extra.value = ''; extra.fire('input');
+          assert.equal(input('front_details').value, '4/4; white; flying');
+          // Swapping front and back moves both hidden values and structured controls.
           input('single').checked = false; input('single').fire('change');
           input('back').value = 'Spirit';
-          input('back_details').value = '2/2; deathtuch'; input('back_details').fire('input');
-          assert(line(1).textContent.includes("'deathtuch' isn't read: did you mean deathtouch?"));
+          backPt.value = '2/2'; backPt.fire('input');
+          backAbilities.value = 'deathtouch'; backAbilities.fire('input');
+          assert.equal(input('back_details').value, '2/2; deathtouch');
           button(sheet, 'Swap front and back').click();
-          assert(line(0).textContent.includes("did you mean deathtouch?"));
-          assert.equal(line(1).textContent, 'Read as: 4/4 · white · flying');
-          // It never stops a save.
+          assert.equal(input('front_details').value, '2/2; deathtouch');
+          assert.equal(input('back_details').value, '4/4; white; flying');
+          assert.equal(pt.value, '2/2');
+          assert.equal(backGroup.querySelector('[data-colour="white"]').getAttribute('aria-pressed'), 'true');
+          // Saving posts the exact formatted details string.
           const bodies = [];
           apiWrite = async (path, body) => { bodies.push(body); return {saved: true, index: 0, data: tokensData}; };
           sheet.querySelector('[data-action="save"]').click(); await settle();
-          assert.equal(bodies.length, 1); assert.equal(bodies[0].row.front_details, '2/2; deathtuch');
+          assert.equal(bodies.length, 1);
+          assert.equal(bodies[0].row.front_details, '2/2; deathtouch');
+          assert.equal(bodies[0].row.back_details, '4/4; white; flying');
         """)
 
     def test_token_same_card_and_conflict_reapply(self):
@@ -711,49 +717,7 @@ class TokensUiTests(unittest.TestCase):
             assert.equal(part.querySelectorAll('li').length, 0);
           }
           assert.equal(tokensSection({tokens: null}), null);
-          // The Overview's chip: only when a kind has none or a different card, and a jump to the part on the
-          // Cards tab. Nothing when every token is covered (WP7: chips only for problems).
-          const chip = deckTokensChip({tokens: deckTokensResult});
-          assert.equal(chip.textContent, 'No Raccoon token · Insect token differs');
-          // A token and a reminder missing: the token names keep "tokens", the reminder is named by itself.
-          assert.equal(deckTokensChip({tokens: {needs: [{name: 'Dragon', kind: 'token', state: 'none'},
-            {name: 'Treasure', kind: 'token', state: 'none'}, {name: 'The Monarch', kind: 'reminder', state: 'none'}],
-            counts: {kinds: 3, none: 3}}}).textContent, 'No Dragon or Treasure tokens, The Monarch');
-          assert.equal(deckTokensChip({tokens: {counts: {kinds: 2, none: 2}}}).textContent, "2 tokens you don't have");
-          assert(chip.querySelector('.status-warn'));
-          let opened = null; openDeckTab = (tab, opts) => { opened = [tab, opts.to]; };
-          chip.querySelector('button').click(); same(opened, ['cards', 'sec-tokens']);
-          assert.equal(deckTokensChip({tokens: {...deckTokensResult, counts: {kinds: 0}}}), null);
-          assert.equal(deckTokensChip({tokens: {...deckTokensResult, counts: {kinds: 2, ready: 2}}}), null);
-          assert.equal(deckTokensChip({tokens: {...deckTokensResult, counts: {kinds: 2, ready: 1, incoming: 1}}}), null);
           assert.equal(tokenStateChip('none').textContent, 'None owned');
-        """)
-
-    def test_deck_page_token_rows_keep_forge_estimates_short(self):
-        self.run_js(self.TOKENS + """
-          // E7-S33: the row's summary has a short labelled estimate, its body the full sentence; where the counts
-          // come from (or why there are none) is in the one closed "What Deck Lab can't see, and how it works these out" disclosure.
-          clear(main);
-          const words = 'Forge games peaked at 7; most games at most 4 (10 games of 100 made one)';
-          const zed = need('Zombie', 'ready', 'Have it: 8 cards', {usable: 8, cards: [card('Zombie', '', 8, 'front', 'exact')],
-            forge: {name: 'Zombie', games: 10, of: 100, peak: 7, most: 4, together: false, more: 0, words}});
-          const section = tokensSection({tokens: {...deckTokensResult, needs: [zed], copies: [], unlisted: [], note: '',
-            counts: {kinds: 1, ready: 1}, forge: {games: 100, matchups: 2, untallied: 0, note: 'Peaks from the card log.'}}});
-          const head = section.querySelector('.token-row');
-          assert.equal(head.querySelector('.token-row-count').textContent, '8 cards');
-          assert.equal(head.querySelector('.token-row-forge').textContent, 'Forge est. ≤4');
-          assert(!head.textContent.includes('peaked'));
-          const body = section.querySelector('.token-need-body');
-          assert(body.textContent.includes('Estimate from simulated games: ' + words));
-          const unseen = section.querySelectorAll('.deck-tokens-more');
-          assert.equal(unseen.length, 1);
-          assert(unseen[0].textContent.includes('Suggested counts from 100 simulated Forge games in 2 matchups: approximate'));
-          assert(unseen[0].textContent.includes('Peaks from the card log.'));
-          // No saved games: the reason is folded there too, and the row has no estimate.
-          const none = tokensSection({tokens: {...deckTokensResult, needs: [{...zed, forge: undefined}], copies: [], unlisted: [],
-            note: '', counts: {kinds: 1, ready: 1}, forge: {games: 0, why: 'No suggested counts yet.'}}});
-          assert.equal(none.querySelector('.token-row-forge'), null);
-          assert(none.querySelector('.deck-tokens-more').textContent.includes('No suggested counts yet.'));
         """)
 
     def test_deck_page_says_when_a_token_may_be_the_opponents(self):
@@ -789,11 +753,6 @@ class TokensUiTests(unittest.TestCase):
           assert.equal(side.length, 1);
           assert.equal(side[0].textContent, maybeWords);
           assert(side[0].getAttribute('class').includes('token-need-side-either'));
-          // The Overview's chip leaves the opponent's token out: only Elf and Treasure are the deck's problems.
-          const spirit = need('Spirit', 'none', 'None owned', {side: 'opponent'});
-          assert.equal(deckTokensChip({tokens: {needs: [spirit, need('Elf', 'none', 'None owned', {side: 'own'})],
-            counts: {kinds: 2, none: 2}}}).textContent, 'No Elf token');
-          assert.equal(deckTokensChip({tokens: {needs: [spirit], counts: {kinds: 1, none: 1}}}), null);
         """)
 
     def test_packing_ticks_count_the_opponents_tokens_apart(self):
@@ -925,43 +884,6 @@ class TokensUiTests(unittest.TestCase):
           assert.equal(tokenStateChip('in_use').textContent, 'Packed in other decks');
         """)
 
-    def test_plan_packed_token_cards_previews_then_applies(self):
-        self.run_js(self.TOKENS + """
-          clear(main);
-          local.get = () => null; local.set = () => true;
-          const view = drawTokens(tokensData, routeToken);
-          const plan = {space: 'home', sha256: 'c'.repeat(64), tokens_sha256: 'a'.repeat(64), changes: 1, warnings: [],
-            decks: [{id: 'casual/a', title: 'A Deck', before: null, after: '4 Zombie // Zombie Knight', changed: true,
-                     editable: true, spares: 3, short: ['Spirit'],
-                     lines: [{text: '4 Zombie // Zombie Knight', sides: ['Zombie side only, can be sleeved']}],
-                     packs: [{token: 'Zombie', card: 'Zombie / Zombie Knight', side: 'front', verdict: 'check'}]},
-                    {id: 'casual/c', title: 'C Deck', before: '1 Insect // Goblin', after: '1 Insect // Goblin',
-                     changed: false, editable: true, spares: 0, short: [],
-                     lines: [{text: '1 Insect // Goblin', sides: []}],
-                     packs: [{token: 'Insect', card: 'Insect / Goblin', side: 'front', verdict: 'differs'}]}]};
-          const asked = [], sent = [];
-          api = async (path, opts) => { asked.push(path); return plan; };
-          apiWrite = async (path, body) => { sent.push([path, body]); return {saved: 1, decks: ['casual/a']}; };
-          refreshTokens = () => {};
-          const sheet = openTokenPlan(view);
-          await settle();
-          same(asked, ['/api/tokens/plan']);
-          const text = sheet.dialog.textContent;
-          for (const words of ['A Deck', 'Packs: 4 Zombie // Zombie Knight (Zombie side only, can be sleeved)',
-                               'Now: not recorded', 'Zombie: Zombie / Zombie Knight (details not recorded)',
-                               '3 spare cards shared out to it', 'No card left for Spirit', 'C Deck (no change)',
-                               'Insect: Insect / Goblin (a stand-in: tell your opponent)']) {
-            assert(text.includes(words), words);
-          }
-          button(sheet.dialog, 'Apply to 1 deck').click(); await settle();
-          same(sent, [['/api/tokens/plan', {sha256: 'c'.repeat(64)}]]);
-          // A deck the viewer can't change: no Apply.
-          plan.decks[0].editable = false;
-          const blocked = openTokenPlan(view); await settle();
-          assert(blocked.dialog.textContent.includes("You can't change A Deck, so the plan can't be applied."));
-          assert(button(blocked.dialog, 'Apply to 1 deck').disabled);
-        """)
-
     def test_double_sided_token_cards_say_whether_both_sides_are_used(self):
         self.run_js(self.TOKENS + """
           // One row, Zombie / Zombie Knight, used for both its faces: both sides are needed, so no sleeve.
@@ -1038,7 +960,7 @@ class TokensUiTests(unittest.TestCase):
                                'Token data is being rebuilt', 'Shared tokens', 'Both decks can use these cards.',
                                'Zombie / Zombie Knight · 8 copies recorded', 'Otters · front: Zombie',
                                'Gandalf · back: Zombie Knight',
-                               'Token collection', "Some token rows can't be read (1)", 'magic/tokens.csv line 4: bad']) {
+                               'Manage token cards', "Some token rows can't be read (1)", 'magic/tokens.csv line 4: bad']) {
             assert(text.includes(words), words);
           }
           // The long words are the viewer's, never the tile's.

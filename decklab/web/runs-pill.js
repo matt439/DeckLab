@@ -155,14 +155,15 @@ function drawRunsPill() {
   if (!button || button.parentNode !== host) {
     button = el("button", { type: "button", class: "run-activity", "aria-expanded": "false", "aria-controls": "run-details",
       onclick: () => (runsPill.details ? closeRunDetails(true) : openRunDetails()) },
-    el("span", { class: "activity-ring", "aria-hidden": "true" }));
+    el("span", { class: "activity-ring", "aria-hidden": "true" }),
+    el("span", { class: "run-activity-label", "aria-hidden": "true" }));
     runsPill.button = button;
     host.replaceChildren(button);
   }
-  const name = runs.some(run => run.kind === "crosscheck")
-    ? (playing ? "Simulations are running: show progress" : "A simulation is waiting: show progress")
-    : playing ? "Forge is playing: show progress" : runs.length ? "A Forge run is waiting: show progress"
-      : "Unfinished-run recovery: show details";
+  const label = button.querySelector(".run-activity-label");
+  if (label) label.textContent = runs.length ? plural(runs.length, "run") : "Runs";
+  const name = playing ? "Forge is playing: show progress" : runs.length ? "A Forge run is waiting: show progress"
+    : "Unfinished-run recovery: show details";
   button.setAttribute("aria-label", name);
   button.setAttribute("title", name);
   button.setAttribute("class", `run-activity${playing ? "" : " is-waiting"}`);
@@ -197,7 +198,7 @@ function runEntry(run, named) {
   return el("div", { class: "run-entry" },
     progressRing(share, `Games played: ${thousands(p.done)} of ${total}`),
     el("div", { class: "run-entry-words" },
-      el("p", { class: "run-summary", role: "status" }, el("b", { text: run.kind === "crosscheck" ? "Playing: " : "Forge playing: " }), runsPillName(run)),
+      el("p", { class: "run-summary", role: "status" }, el("b", { text: "Forge playing: " }), runsPillName(run)),
       el("p", { class: "run-count" }, "game ", el("span", { class: "sim-num", text: thousands(p.done) }), " of ",
         el("span", { class: "sim-num", text: total }), left ? ` · about ${left} left` : null)),
     el("div", { class: "run-entry-actions" },
@@ -211,7 +212,7 @@ function runEntry(run, named) {
  * redraw, so the answer still finds its button. */
 function runStop(run, named) {
   if (!run.key || !["queued", "running"].includes(run.status) || !mayStopRuns(run)) return null;
-  const label = run.kind === "crosscheck" ? "Stop the simulator check" : "Stop the Forge run";
+  const label = "Stop the Forge run";
   const button = el("button", { type: "button", class: "btn run-stop", "data-focus": `${run.key}:stop`,
     "aria-label": named ? `${label}: ${runsPillName(run)}` : label,
     onclick: async () => {
@@ -233,9 +234,7 @@ async function stopListedRun(run, button) {
   if (answer !== "stop" || !here()) return;
   busy(button, "Stopping...");
   try {
-    if (!run.hidden && run.kind === "crosscheck") {
-      await apiWrite("/api/crosscheck/stop", { test: key.slice("crosscheck:".length), ...handle });
-    } else await apiWrite("/api/matchup/stop", { key, ...handle });
+    await apiWrite("/api/matchup/stop", { key, ...handle });
     if (!here()) return;
     if (typeof syncRunsPill === "function") syncRunsPill(true);
     matchupRefresh?.refresh();

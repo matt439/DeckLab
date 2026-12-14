@@ -30,6 +30,21 @@ function swapCandidateMeta(c) {
   return c.card && c.card.type_line && /\bLand\b/.test(c.card.type_line) ? copies : `${num(c.card ? c.card.cmc : 0)} mana · ${copies}`;
 }
 
+/** One candidate row shared by editor swaps, deck substitutes, never-cast replacements, dual lands and bracket fixes. */
+function swapCandidateRow(c, { viewerGroup, caption = undefined, meta = swapCandidateMeta(c), note = c.note?.text,
+  showIncoming = !c.basic && !c.here, extra = null, action = null, rowClass = "swap-row" } = {}) {
+  return el("li", { class: rowClass },
+    cardRow(c.card, { name: c.name, meta, viewerGroup,
+      chips: showIncoming ? [status("info", "On the way")] : [], caption }),
+    note ? el("p", { class: "sub swap-note", text: note }) : null,
+    extra, action);
+}
+
+/** Trailing count line when extra matching candidates were trimmed. */
+function swapMoreLine(more, singular = "more card fits", pluralWord = "more cards fit", tail = "these are the closest.") {
+  return more ? el("p", { class: "sub", text: `${plural(more, singular, pluralWord)}; ${tail}` }) : null;
+}
+
 /** The stand-ins sheet for a line of the proposed edit. */
 async function openSwapSheet(uid) {
   const ed = editor;
@@ -72,13 +87,9 @@ function drawSwapSheet(sheet, {line, section}, entry, answer, current, missing) 
     ? `Buying it: about ${ansMoney(entry.aud_each, answer)} each${answer.price_date ? ` (prices of ${answer.price_date})` : ""}.` : null;
   const rows = entry.candidates.map((c) => {
     const n = Math.min(line.qty, c.max_qty, missing);
-    const chips = !c.basic && !c.here ? [status("info", "On the way")] : [];
-    return el("li", { class: "swap-row" },
-      cardRow(c.card, { name: c.name, meta: swapCandidateMeta(c), chips, viewerGroup: "editor-swaps",
-        caption: `${c.name} for ${entry.name}` }),
-      el("p", { class: "sub swap-note", text: c.note.text }),
-      el("button", { type: "button", class: "btn swap-use", "aria-label": `Use ${n} ${c.name} for ${entry.name}`,
-        text: `Use ${n}`, onclick: () => { if (!sheet.closed && current()) { sheet.close(); applySwap(line.uid, entry, c, n); } } }));
+    return swapCandidateRow(c, { viewerGroup: "editor-swaps", caption: `${c.name} for ${entry.name}`,
+      action: el("button", { type: "button", class: "btn swap-use", "aria-label": `Use ${n} ${c.name} for ${entry.name}`,
+        text: `Use ${n}`, onclick: () => { if (!sheet.closed && current()) { sheet.close(); applySwap(line.uid, entry, c, n); } } }) });
   });
   add(clear(sheet.body), [
     el("p", { class: "sub swap-head", text: `${plural(missing, "copy", "copies")} missing · ${swapLooksFor(entry)}` }),
@@ -89,7 +100,7 @@ function drawSwapSheet(sheet, {line, section}, entry, answer, current, missing) 
       el("p", { text: "No free card fits (the same type, a shared colour, mana value within 1)." }),
       el("button", { type: "button", class: "btn", text: "Search My collection",
         onclick: () => { if (!sheet.closed && current()) { sheet.close(); searchCollectionFor({...entry, section}, answer); } } })),
-    entry.more ? el("p", { class: "sub", text: `${plural(entry.more, "more card fits", "more cards fit")}; these are the closest.` }) : null]);
+    swapMoreLine(entry.more)]);
 }
 
 /** The Add panel's My collection, in the missing card's type and colours (else the deck's). */

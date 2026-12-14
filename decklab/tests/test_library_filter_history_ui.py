@@ -29,7 +29,18 @@ class LibraryFilterHistoryTests(_Shelf):
           const filters=libraryFilters(new URLSearchParams(location.hash.split('?')[1]));drawLibrary(data,filters);
           const origin=location.hash,input=main.querySelector('#library-title-search');
           const openFilters=()=>{main.querySelector('.lib-filter-button').click();return openDialog();};
-          const choose=(sheet,key,value)=>{const select=sheet.querySelector('#sheet-filter-'+key);select.value=value;select.fire('change');};
+          const choose=(sheet,key,value)=>{
+            if(key==='color'){
+              const group=sheet.querySelector('#sheet-filter-color');
+              const wanted=value==='C'||value==='unknown'?[value]:[...value];
+              for(const btn of group.querySelectorAll('.lib-colour')){
+                const on=btn.getAttribute('aria-pressed')==='true';
+                if(on!==wanted.includes(btn.getAttribute('data-color')))btn.click();
+              }
+              return;
+            }
+            const select=sheet.querySelector('#sheet-filter-'+key);select.value=value;select.fire('change');
+          };
           const closeFilters=sheet=>sheet.querySelector('.sheet-close').click();
         ''' + scenario)
 

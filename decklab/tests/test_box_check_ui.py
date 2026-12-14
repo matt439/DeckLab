@@ -16,14 +16,28 @@ class BoxCheckUiTests(unittest.TestCase):
               'Missing spell':{...alpha,name:'Missing spell',img_small:'/img/represented-spell'}};return data;};
           const mountBox=async(physical=contents(),meta=boxMeta())=>{reset();state.may=null;mockApi(()=>{throw Error('Unexpected fixture request');});const data=boxPlan(physical,meta);
             const view=drawAssembly(data,routeToken);await settle();return{data,view,button:view.results.querySelector('.pack-box-check')};};
-          const openBox=async(physical=contents(),meta=boxMeta())=>{const made=await mountBox(physical,meta);made.button.click();
-            return{...made,sheet:[...assemblySheets].at(-1)};};
+          const openBox=async(physical=contents(),meta=boxMeta())=>{
+            reset();state.may=null;mockApi(()=>{throw Error('Unexpected fixture request');});
+            const data=boxPlan(physical,meta);
+            location.hash=boxCheckAddress('casual/a',true);
+            const root=el('div',{class:'box-check-page'});main.append(root);
+            const view={token:routeToken,hash:location.hash,profile:state.profile?.id,root,data,
+              selected:[{id:'casual/a',version:'target'}]};
+            const body=el('div'),progress=el('span'),bar=actionBar({status:progress});
+            bar.node.classList.add('box-check-bar');root.append(body,bar.node);
+            const foot=bar.node.querySelector('.actions');
+            let closed=false,reloads=0;
+            const close=()=>{closed=true;root.remove();location.hash=deckHref('casual/a');};
+            const check=packReviewBoxCheck(view,data.decks[0],{body,foot,progress,close,reload:()=>{reloads++;}});
+            const sheet={body,foot,dialog:root,close,get closed(){return closed||!root.isConnected;},get reloads(){return reloads;},check};
+            return{data,view,sheet,page:root,check};
+          };
           const nums=sheet=>sheet.body.querySelectorAll('input').filter(input=>input.getAttribute('type')==='number'
             && !input.closest('.box-check-printing'));
           const found=(sheet,index,value)=>{const input=nums(sheet)[index];input.value=value;input.fire('input');return input;};
-          const reviewButton=sheet=>button(sheet.dialog,'Review differences');
+          const reviewButton=sheet=>button(sheet.dialog,'Review count')||button(sheet.dialog,'Review scan findings');
           const dateButton=sheet=>button(sheet.dialog,'Accept & save check date');
-          const allFound=sheet=>localChecks(sheet).forEach(input=>{input.checked=true;input.fire('change');});
+          const allFound=sheet=>button(sheet.body,'Unentered counts match').click();
           const reviewed=sheet=>{allFound(sheet);reviewButton(sheet).click();return sheet;};
           const observed=()=>[{section:'Commander',row:0,quantity:1},{section:'Companion',row:0,quantity:1},
             {section:'Deck',row:0,quantity:2},{section:'Deck',row:1,quantity:20},{section:'Deck',row:2,quantity:1},
@@ -207,19 +221,32 @@ class BoxCheckUiTests(unittest.TestCase):
         self.run_js(r'''
           const {sheet}=await openBox();assert.equal(localChecks(sheet).length,7);assert(localChecks(sheet).every(input=>!input.checked));
           same(nums(sheet).map(input=>input.value),['','','','','','','']);assert(reviewButton(sheet).disabled);
-          for(const words of ['Commander','Companion','Deck','Sideboard','Recorded commander','Recorded companion','Recorded Elf','Forest',
+          for(const words of ['Commander','Companion','Main deck','Sideboard','Recorded commander','Recorded companion','Recorded Elf','Forest',
             'Named physical marker (marked for Represented spell)','Unnamed physical placeholder (marked for Missing spell)','Packed sideboard card',
-            'Card art represents names only','Save check date records the date','Counts and differences stay in this review'])assert(sheet.body.textContent.includes(words),words);
+            'Tick a card when every copy matches','Unentered counts match'])assert(sheet.body.textContent.includes(words),words);
           assert(!sheet.body.textContent.includes('2 x Alpha'));assert(!dateButton(sheet));
         ''')
 
     def test_art_uses_only_separate_name_map_and_anonymous_marker_has_no_intended_target_art(self):
         self.run_js(r'''
-          const {sheet}=await openBox(),images=sheet.body.querySelectorAll('img').map(img=>img.getAttribute('src')).filter(src=>src.startsWith('/img/'));
-          same(images,['/img/name-only-art']);assert(!images.includes('/img/intended-printing'));assert(!images.includes('/img/represented-spell'));
-          const tiles=sheet.body.querySelectorAll('.card-tile');assert.equal(tiles.length,7);
-          assert(tiles.every(tile=>tile.tag==='label'));assert(tiles.every(tile=>!tile.getAttribute('class').includes('is-foil')));
-          assert(tiles[5].textContent.includes('Unnamed physical placeholder'));
+          const {sheet}=await openBox(),images=sheet.body.querySelectorAll('img');
+          assert.equal(images.length,0);
+          const rows=sheet.body.querySelectorAll('.box-check-row');assert.equal(rows.length,7);
+          assert(rows.every(row=>!(row.getAttribute('class')||'').includes('is-foil')));
+          assert(rows[5].textContent.includes('Unnamed physical placeholder'));
+          // Unentered counts match fills only blank inputs and leaves already-entered counts intact.
+          found(sheet,2,'1');
+          button(sheet.body,'Unentered counts match').click();
+          same(nums(sheet).map(i=>i.value),['1','1','1','20','1','1','3']);
+          assert(button(sheet.body,'Unentered counts match').disabled);
+          // Add extra card attaches a datalist populated from /api/cards/search.
+          const searches=[];
+          api=async path=>{searches.push(path);return {cards:[{name:'Mountain'},{name:'Mountain Valley'}]};};
+          const extra=extraCard(sheet,'Mo','1','Sideboard');
+          const listId=extra.named.getAttribute('list');assert(listId);
+          flushTimers();await settle();
+          same(searches,['/api/cards/search?q=Mo&limit=8']);
+          same(sheet.body.querySelector('#'+listId).querySelectorAll('option').map(o=>o.value),['Mountain','Mountain Valley']);
         ''')
 
     def test_ticks_fill_full_quantity_and_untick_returns_to_unreviewed_zero_is_explicit(self):
@@ -234,17 +261,17 @@ class BoxCheckUiTests(unittest.TestCase):
 
     def test_local_counts_cancel_and_reopen_make_no_requests_or_saved_packing_ticks(self):
         self.run_js(r'''
-          const {sheet,view}=await openBox();const calls=[];apiWrite=async(path,body)=>{calls.push([path,body]);throw Error('Local counts must not write');};
+          const {sheet}=await openBox();const calls=[];apiWrite=async(path,body)=>{calls.push([path,body]);throw Error('Local counts must not write');};
           allFound(sheet);found(sheet,2,'1');extraCard(sheet);
           assert(button(sheet.body,'Remove extra').getAttribute('class').includes('btn-sm'));
           button(sheet.dialog,'Decline audit').click();
           const confirm=document.querySelectorAll('dialog[open]').at(-1);
           assert(confirm.classList.contains('sheet-confirm'));
-          button(confirm,'Return to review').click();assert(view.reviewing);
+          button(confirm,'Return to review').click();assert(!sheet.closed);
           button(sheet.dialog,'Decline audit').click();
           button(document.querySelectorAll('dialog[open]').at(-1),'Decline and discard').click();
-          assert(!view.reviewing);assert.equal(calls.length,0);
-          view.results.querySelector('.pack-box-check').click();const fresh=[...assemblySheets].at(-1);assert(fresh!==sheet);
+          assert(sheet.closed);assert.equal(calls.length,0);
+          const reopened=await openBox();const fresh=reopened.sheet;assert(fresh!==sheet);
           assert(nums(fresh).every(input=>input.value===''));assert.equal(localChecks(fresh).length,7);assert.equal(calls.length,0);
         ''')
 
@@ -734,22 +761,29 @@ class BoxCheckUiTests(unittest.TestCase):
         self.run_js(r'''
           const key='f'.repeat(64), opened=await openBox(contents(),boxMeta({resume_key:key})),profile=state.profile;
           allFound(opened.sheet);found(opened.sheet,2,'1');extraCard(opened.sheet,'Opt','2','Sideboard');
-          reviewButton(opened.sheet).click();button(opened.sheet.dialog,'Keep count for later').click();
-          assert(opened.sheet.closed);assert.equal(opened.button.textContent,'Resume box check');
+          reviewButton(opened.sheet).click();button(opened.sheet.dialog,'Pause count').click();
+          assert(opened.sheet.closed);
           clear(main);routeToken++;location.hash=boxCheckAddress('casual/a');
           const newHash='e'.repeat(64);
           const fresh=boxPlan(contents({sha256:newHash}),boxMeta({resume_key:key,expect:newHash}));
           const view=drawAssembly(fresh,routeToken);await settle();
-          assert.equal(state.profile,profile);assert.equal(view.results.querySelector('.pack-box-check').textContent,'Resume box check');
-          view.results.querySelector('.pack-box-check').click();
-          const sheet=[...assemblySheets][0];assert(!dateButton(sheet));assert(differenceRow(sheet.dialog,'Sideboard','Opt'));
+          assert.equal(state.profile,profile);
+          const link=view.results.querySelector('.pack-box-check');
+          assert.equal(link.textContent,'Resume box check');
+          assert.equal(link.getAttribute('href'),boxCheckAddress('casual/a',true));
+          clear(main);location.hash=boxCheckAddress('casual/a',true);
+          load=(path,token,draw)=>draw(fresh);
+          showBoxReview('casual/a',routeToken);await settle();
+          const root=main.querySelector('.box-check-page');
+          const sheet={body:root,dialog:root,foot:root.querySelector('.box-check-bar .actions')};
+          assert(!dateButton(sheet));assert(differenceRow(sheet.dialog,'Sideboard','Opt'));
           for(const text of ['Deck: 1 x Recorded Elf','Sideboard: 2 x Opt','The packed checklist still matches']) assert(sheet.body.textContent.includes(text),text);
           assert.equal(packBoxCheckDraftFor(fresh.decks[0]),null);
-          button(sheet.dialog,'Keep count for later').click();
+          button(sheet.dialog,'Pause count').click();
           const changed=boxPlan(contents({sha256:newHash}),boxMeta({resume_key:'d'.repeat(64),expect:newHash}));
           clear(main);routeToken++;
           const after=drawAssembly(changed,routeToken);await settle();
-          assert.equal(after.results.querySelector('.pack-box-check').textContent,'Count by hand');
+          assert.equal(after.results.querySelector('.pack-box-check').textContent,'Review box');
           assert(after.results.textContent.includes('could not be matched to this box'));
           state.profile={...profile};retireDepartedBoxChecks();assert.equal(pausedBoxChecks.size,0);
         ''')
@@ -781,7 +815,7 @@ class BoxCheckUiTests(unittest.TestCase):
           const {sheet}=await openBox();allFound(sheet);found(sheet,0,'0');found(sheet,2,'1');found(sheet,3,'21');found(sheet,5,'0');extraCard(sheet);
           reviewButton(sheet).click();const text=sheet.body.textContent;
           for(const words of ['Commander: 1 x Recorded commander','Deck: 1 x Recorded Elf','Deck: 1 x Unnamed physical placeholder (marked for Missing spell)',
-            'Deck: 1 x Forest','Sideboard: 2 x Mountain','29 counted · 29 recorded','6 differences · 3 missing · 3 extra'])assert(text.includes(words),words);
+            'Deck: 1 x Forest','Sideboard: 2 x Mountain','29 counted · 29 recorded','6 card copies differ · 3 missing · 3 extra'])assert(text.includes(words),words);
           assert(sheet.body.querySelector('.audit-summary').getAttribute('class').includes('box-warn'));
           assert(!dateButton(sheet));assert.equal(sheet.body.querySelectorAll('.audit-difference').length,5);
           button(sheet.dialog,'Back to counts').click();same(nums(sheet).slice(0,7).map(input=>input.value),['0','1','1','21','1','0','3']);
@@ -792,9 +826,9 @@ class BoxCheckUiTests(unittest.TestCase):
         self.run_js(r'''
           const {sheet,view}=await openBox();const before=JSON.stringify(view.selected),kit=view.buildKit={a:{sleeves:'keep'}};reviewed(sheet);
           let resolve;const calls=[];apiWrite=(path,body)=>{calls.push([path,body]);return new Promise(r=>resolve=r);};
-          const old=dateButton(sheet);old.focus();old.click();old.fire('click');assert.equal(calls.length,1);assert(view.saving);
+          const old=dateButton(sheet);old.focus();old.click();old.fire('click');assert.equal(calls.length,1);assert(button(sheet.dialog,'Saving check date.').disabled);
           same(calls,[['/api/deck/box-check',{id:'casual/a',expect:'b'.repeat(64),recipe_sha256:'d'.repeat(64),rows:observed(),extras:[]}]]);
-          assert(nums(sheet).every(input=>input.disabled));resolve(boxAnswer());await settle();assert(!view.saving);assert(button(sheet.dialog,'Done'));
+          assert(nums(sheet).every(input=>input.disabled));resolve(boxAnswer());await settle();assert(button(sheet.dialog,'Done'));
           assert(sheet.body.textContent.includes('Last box check recorded: 2026-10-27'));
           assert(sheet.body.textContent.includes('Box count matches'));
           assert(sheet.body.querySelector('.audit-summary').getAttribute('class').includes('box-good'));
@@ -885,7 +919,13 @@ class BoxCheckUiTests(unittest.TestCase):
           state.may={spaces:['user2'],deck_spaces:['user2'],see_inventory:['user2'],see_home_records:false};
           location.hash=boxCheckAddress(id,deck.version);
           const view=drawAssembly(data,routeToken);await settle();
-          view.results.querySelector('.pack-box-check').click();const sheet=[...assemblySheets].at(-1);
+          const link=view.results.querySelector('.pack-box-check');
+          assert.equal(link.getAttribute('href'),boxCheckAddress(id,true));
+          clear(main);location.hash=boxCheckAddress(id,true);
+          load=(path,token,draw)=>{assert.equal(path,'/api/deck/box-check?id='+encodeURIComponent(id));draw(data);};
+          showBoxReview(id,routeToken);await settle();
+          const root=main.querySelector('.box-check-page');
+          const sheet={body:root,dialog:root,foot:root.querySelector('.box-check-bar .actions')};
           reviewed(sheet);assert(!dateButton(sheet).disabled);
           const writes=capture((path,body)=>{
             assert.equal(path,'/api/deck/box-check');assert.equal(body.id,id);
@@ -918,8 +958,8 @@ class BoxCheckUiTests(unittest.TestCase):
         self.run_js(r'''
           for(const failure of [Error('Lost response'),new ApiError(409,'Changed',{}),null]){
             const {sheet}=await openBox();reviewed(sheet);let calls=0;apiWrite=async()=>{calls++;if(failure)throw failure;return boxAnswer({found_cards:28});};
-            const old=dateButton(sheet);old.focus();old.click();await settle();assert(button(sheet.dialog,'Reload plan'));assert(!dateButton(sheet));
-            assert(sheet.body.textContent.includes('Reload the plan before saving again'));old.fire('click');assert.equal(calls,1);
+            const old=dateButton(sheet);old.focus();old.click();await settle();assert(button(sheet.dialog,'Reload box'));assert(!dateButton(sheet));
+            assert(sheet.body.textContent.includes('Reload the box before saving again'));old.fire('click');assert.equal(calls,1);
           }
         ''')
 
@@ -929,7 +969,7 @@ class BoxCheckUiTests(unittest.TestCase):
             {expected_cards:30},{found_cards:28},{missing:[{section:'Deck',kind:'card',name:'Recorded Elf',for:null,quantity:1}]},
             {extra:[{section:'Sideboard',kind:'marker',name:null,for:'Secret',quantity:1}]}];
           for(const extra of invalid){const {sheet}=await openBox();reviewed(sheet);apiWrite=async()=>boxAnswer(extra);dateButton(sheet).click();await settle();
-            assert(!button(sheet.dialog,'Done'));assert(button(sheet.dialog,'Reload plan'));assert(!sheet.body.textContent.includes('Last box check recorded: 2026-10-27'));}
+            assert(!button(sheet.dialog,'Done'));assert(button(sheet.dialog,'Reload box'));assert(!sheet.body.textContent.includes('Last box check recorded: 2026-10-27'));}
         ''')
 
     def test_known_400_exact_name_refusal_preserves_counts_and_requires_new_local_review(self):
@@ -949,31 +989,30 @@ class BoxCheckUiTests(unittest.TestCase):
           const date='2026-10-27';
           const {sheet}=await openBox(contents(),boxMeta({checked_on:date}));reviewed(sheet);
           apiWrite=async()=>boxAnswer({saved:false,sha256:'b'.repeat(64),checked_on:date});dateButton(sheet).click();await settle();
-          assert(button(sheet.dialog,'Done'));assert(!button(sheet.dialog,'Reload plan'));
+          assert(button(sheet.dialog,'Done'));assert(!button(sheet.dialog,'Reload box'));
           for(const [meta,answer] of [[boxMeta(),boxAnswer({saved:false,sha256:'b'.repeat(64)})],
               [boxMeta({checked_on:date}),boxAnswer()]]){
             const current=await openBox(contents(),meta);reviewed(current.sheet);apiWrite=async()=>answer;
             dateButton(current.sheet).click();await settle();assert(!button(current.sheet.dialog,'Done'));
-            assert(button(current.sheet.dialog,'Reload plan'));
+            assert(button(current.sheet.dialog,'Reload box'));
           }
         ''')
 
     def test_done_refreshes_same_exact_recipe_only_after_history_landing_and_keeps_other_choices(self):
         self.run_js(r'''
-          const {sheet,view,data}=await openBox();const before=JSON.stringify(view.selected),kit=view.buildKit={a:{sleeves:'same'}};
-          sheet.entry={token:700,pos:3,done:false,fromHistory:false};history.state={sheet:700,pos:3};let refreshed=0;
-          view.run=()=>{refreshed++;assert.equal(JSON.stringify(view.selected),before);assert.equal(view.buildKit,kit);};
-          reviewed(sheet);apiWrite=async()=>boxAnswer();dateButton(sheet).click();await settle();assert.equal(refreshed,0);
-          button(sheet.dialog,'Done').click();assert.equal(refreshed,0);assert(view.reviewing);history.state={pos:2};window.fire('popstate');
-          assert.equal(refreshed,1);assert(!view.reviewing);assert.equal(JSON.stringify(view.selected),before);assert.equal(view.data,data);
-          window.fire('popstate');assert.equal(refreshed,1);
+          const {sheet,view,data}=await openBox();const before=JSON.stringify(view.selected);
+          reviewed(sheet);apiWrite=async()=>boxAnswer();dateButton(sheet).click();await settle();
+          assert.equal(view.boxCheckRefresh.data,data);
+          button(sheet.dialog,'Done').click();
+          assert(sheet.closed);assert.equal(location.hash,deckHref('casual/a'));
+          assert.equal(JSON.stringify(view.selected),before);assert.equal(view.data,data);
         ''')
 
     def test_closed_pending_known_success_reconciles_only_original_owner_without_repeating_save(self):
         self.run_js(r'''
-          const {sheet,view}=await openBox();reviewed(sheet);let resolve,calls=0,refreshed=0;view.run=()=>{refreshed++;};
-          apiWrite=()=>{calls++;return new Promise(r=>resolve=r);};dateButton(sheet).click();closeHeader(sheet).click();assert(sheet.closed);assert(view.saving);
-          resolve(boxAnswer());await settle();assert.equal(calls,1);assert.equal(refreshed,1);assert(!view.saving);assert(!view.reviewing);
+          const {sheet,view}=await openBox();reviewed(sheet);let resolve,calls=0;
+          apiWrite=()=>{calls++;return new Promise(r=>resolve=r);};dateButton(sheet).click();sheet.close();assert(sheet.closed);
+          resolve(boxAnswer());await settle();assert.equal(calls,1);assert(!sheet.body.textContent.includes('Last box check recorded'));
         ''')
 
     def test_count_sheet_cannot_be_dismissed_while_correcting_the_record(self):
@@ -986,7 +1025,8 @@ class BoxCheckUiTests(unittest.TestCase):
           let resolve;apiWrite=async(path,body)=>body.confirm ? new Promise(done=>resolve=done) : preview;
           button(sheet.dialog,'Preview corrected box').click();await settle();
           button(sheet.dialog,'Save corrected box').click();await settle();assert(resolve);
-          sheet.dismiss();closeHeader(sheet).click();button(sheet.dialog,'Decline audit').fire('click');assert(!sheet.closed);
+          assert(button(sheet.dialog,'Decline audit').disabled);
+          button(sheet.dialog,'Decline audit').fire('click');assert(!sheet.closed);
           resolve({...preview,saved:true,revision:2,sha256:'c'.repeat(64),checked_on:'2026-10-27'});await settle();
           assert(button(sheet.dialog,'Done'));
         ''')
@@ -994,12 +1034,12 @@ class BoxCheckUiTests(unittest.TestCase):
     def test_late_pending_result_and_later_history_event_cannot_take_over_changed_profile_page_or_recipe(self):
         self.run_js(r'''
           for(const mode of ['profile','route','hash','data','recipe','metadata']){
-            const {sheet,view,data}=await openBox();reviewed(sheet);let resolve,refresh=0;view.run=()=>{refresh++;};
-            apiWrite=()=>new Promise(r=>resolve=r);dateButton(sheet).click();sheet.close();
+            const {sheet,view,data}=await openBox();reviewed(sheet);let resolve;
+            apiWrite=()=>new Promise(r=>resolve=r);dateButton(sheet).click();
             if(mode==='profile')state.profile={id:'other'};if(mode==='route')routeToken++;if(mode==='hash')location.hash='#/library';
-            if(mode==='data')view.data={...view.data};if(mode==='recipe')view.selected[1].prefer=['Different'];
+            if(mode==='data')view.data={...view.data};if(mode==='recipe')view.selected[0].prefer=['Different'];
             if(mode==='metadata')data.decks[0].box_check.expect='e'.repeat(64);resolve(boxAnswer());await settle();
-            assert.equal(refresh,0,mode);window.fire('popstate');assert.equal(refresh,0,mode);
+            assert(!view.boxCheckRefresh,mode);assert(!sheet.body.textContent.includes('Last box check recorded'),mode);
           }
         ''')
 
@@ -1007,9 +1047,10 @@ class BoxCheckUiTests(unittest.TestCase):
         self.run_js(r'''
           for(const moved of [false,true])for(const failed of [false,true]){
             const {sheet}=await openBox();reviewed(sheet);let resolve,reject;apiWrite=()=>new Promise((r,no)=>{resolve=r;reject=no;});
-            dateButton(sheet).focus();dateButton(sheet).click();const close=closeHeader(sheet);if(moved)close.focus();
+            const other=el('button',{text:'Other'});main.append(other);
+            dateButton(sheet).focus();dateButton(sheet).click();if(moved)other.focus();
             if(failed)reject(Error('Lost response'));else resolve(boxAnswer());await settle();
-            if(moved)assert.equal(document.activeElement,close);else assert.equal(document.activeElement.getAttribute('role'),failed?'alert':'status');
+            if(moved)assert.equal(document.activeElement,other);else assert.equal(document.activeElement.getAttribute('role'),failed?'alert':'status');
           }
         ''')
 
@@ -1042,7 +1083,7 @@ class BoxCheckUiTests(unittest.TestCase):
           extraCard({body: page},'Opt','1','Sideboard');
           button(page,'Review scan findings').click();
           const summary=page.querySelector('.audit-summary');
-          assert(summary.getAttribute('class').includes('box-warn') && summary.textContent.includes('2 differences · 1 extra · 1 printing differs'));
+          assert(summary.getAttribute('class').includes('box-warn') && summary.textContent.includes('1 card copy differs · 1 extra · 1 printing differs'));
           assert(button(page,'Accept all scanned').getAttribute('class').includes('btn-sm'));
           button(page,'Accept all scanned').click();
           const printField=differenceRow(page,'Printings in box',elf);

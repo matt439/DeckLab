@@ -73,9 +73,8 @@ class GauntletWidthTests(unittest.TestCase):
         self.assertRegex(wide.group(1), r"\.gt-side:only-child > \.gt-play\s*\{\s*max-width:\s*40rem;\s*\}")
 
     def test_the_headline_and_run_time_wrap_and_stop_at_the_groups_width(self):
-        for sel in (".gt-headline", ".gt-headline-panel"):
-            self.assertEqual(_decl(self.rule(sel), "min-width"), "0", sel)
-            self.assertEqual(_decl(self.rule(sel), "max-width"), "46rem", sel)
+        self.assertEqual(_decl(self.rule(".gt-headline"), "min-width"), "0")
+        self.assertEqual(_decl(self.rule(".gt-headline"), "max-width"), "46rem")
         for sel in (".gt-tally", ".gt-time", ".gt-overnight"):
             self.assertEqual(_decl(self.rule(sel), "overflow-wrap"), "anywhere", sel)
 

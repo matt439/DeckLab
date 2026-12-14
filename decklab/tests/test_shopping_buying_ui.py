@@ -37,11 +37,12 @@ class ShoppingBuyingInteractionTests(unittest.TestCase):
           const sheetButton = (sheet, name) => sheet.dialog.querySelectorAll("button")
             .find(button => button.textContent === name);
           toast = () => {};
-        """ + scenario)
+        """ + scenario, task="queue")
 
     def test_shop_choices_count_canonical_rows_across_states_without_duplicate_research(self):
         self.run_buying_js(r"""
-          const queue=SHOP_QUEUE_STATES.map((state,i)=>row('Intent '+i,{queue_row:i+1,state,quantity:i+1,
+          const states = ['ready', 'waiting_for_stock', 'deferred', 'long_term', 'waiting_for_reprint'];
+          const queue=states.map((state,i)=>row('Intent '+i,{queue_row:i+1,state,quantity:i+1,
             listed_at:'  Store A  ',in_stock:i===0?'yes':i===1?'no':''}));
           queue.push(row('Token intent',{queue_row:6,is_token:true,quantity:8,listed_at:'   '}));
           const original=queue.map(item=>({...item}));let reads=0,writes=0;
@@ -63,7 +64,7 @@ class ShoppingBuyingInteractionTests(unittest.TestCase):
           assert(canonicalRow('Intent 2').textContent.includes('Stock not recorded'));
           chooseShop('shop:Store A');assert.equal(matchedQueue().length,5);
           assert.equal(canonicalQueue().length,6);assert.equal(reads,0);assert.equal(writes,0);
-          same(queue,original);assert(section.textContent.includes('check the shop before ordering'));
+          same(queue,original);assert(section.textContent.includes('Check the shop before ordering'));
         """)
 
     def test_shop_radio_marks_without_replacing_or_filtering_canonical_rows_and_clear_keeps_focus(self):
@@ -195,7 +196,7 @@ class ShoppingBuyingInteractionTests(unittest.TestCase):
           chooseShop("shop:Store");
           await shopMoveQueue(queued, "long_term", view, el("div"));
           assert.equal(main.querySelector("#shop-to-buy"), null);
-          assert(canonicalRow("Alpha").closest("section").textContent.includes("Long-term plan"));
+          assert(canonicalRow("Alpha").closest("section").textContent.includes("Later"));
           assert.equal(matchedQueue().length, 1);
           assert.equal(selectedShop(), "shop:Store");
         """)
@@ -213,7 +214,7 @@ class ShoppingBuyingInteractionTests(unittest.TestCase):
           assert(shopRadio('shop:Store').closest('label').textContent.includes('2 cards'));
           await shopMoveQueue(queued, "long_term", view, el("div"));
           assert.equal(selectedShop(), "shop:Store");assert.equal(matchedQueue().length,1);
-          assert.equal(main.querySelector('#shop-to-buy'),null);assert(canonicalRow('Alpha').closest('section').textContent.includes('Long-term plan'));
+          assert.equal(main.querySelector('#shop-to-buy'),null);assert(canonicalRow('Alpha').closest('section').textContent.includes('Later'));
           main.querySelector('.shop-clear-match').click();assert.equal(selectedShop(),'all');assert.equal(matchedQueue().length,0);
           assert.equal(shopSectionNode().querySelector('select'),null);assert.equal(shopSectionNode().querySelector('details'),null);
         """)
@@ -334,19 +335,18 @@ class ShoppingBuyingInteractionTests(unittest.TestCase):
           }
         """)
 
-    def test_immediate_groups_preserve_waiting_reasons_and_deferred_intent_without_state_chips(self):
+    def test_two_state_queue_maps_legacy_non_ready_rows_to_later_without_state_chips(self):
         self.run_buying_js(r"""
           const queue=[row('Ready item',{queue_row:1,state:'ready'}),row('Stock item',{queue_row:2,state:'waiting_for_stock'}),
             row('Reprint item',{queue_row:3,state:'waiting_for_reprint'}),row('Deferred item',{queue_row:4,state:'deferred'})];
           const original=queue.map(item=>[item.name,item.state,item.queue_row]);
           drawShopping(shoppingData(queue));const section=main.querySelector('#shop-to-buy').closest('section');
-          const waiting=main.querySelector('#shop-waiting').closest('section');
+          const later=main.querySelector('#shop-later').closest('section');
           assert(section.contains(canonicalRow('Ready item')));assert(!section.contains(canonicalRow('Stock item')));
-          assert(waiting.contains(canonicalRow('Stock item')));assert(waiting.contains(canonicalRow('Deferred item')));
-          assert(canonicalRow('Stock item').textContent.includes('Waiting for stock'));
-          assert(canonicalRow('Reprint item').textContent.includes('Waiting for reprint'));
+          assert(later.contains(canonicalRow('Stock item')));assert(later.contains(canonicalRow('Reprint item')));
+          assert(later.contains(canonicalRow('Deferred item')));
           for(const node of canonicalQueue())for(const chip of node.querySelectorAll('.status'))
-            assert(!['Waiting for stock','Waiting for reprint','Deferred','Ready to buy'].includes(chip.textContent));
+            assert(!['Waiting for stock','Waiting for reprint','Deferred','Ready to buy','Later'].includes(chip.textContent));
           same(queue.map(item=>[item.name,item.state,item.queue_row]),original);assert.equal(canonicalQueue().length,4);
         """)
 

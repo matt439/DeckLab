@@ -208,7 +208,7 @@ function activityCard(change, when, view) {
   // A message Deck Lab wrote from the rows (a page's save, a receipt) says what the headline says.
   const message = change.message && change.message !== headline && !ACTIVITY_OWN_WORDS.includes(change.source)
     && change.message !== summaries.join("; ") && !activityCommandOnly(change.message) ? change.message : null;
-  const rows = activityRows(change, view);
+  const rows = activityRows(change, view, href);
   return el("article", { class: "activity-change", "data-activity-id": change.id, tabindex: "-1" },
     el("h3", { class: "activity-headline" }, href ? el("a", { href, text: headline }) : headline),
     el("p", { class: "activity-meta" },
@@ -221,12 +221,13 @@ function activityCard(change, when, view) {
 }
 
 /** Keep one linked row immediately available. Fold a larger set so its details don't obscure other changes. */
-function activityRows(change, view) {
+function activityRows(change, view, headlineHref = null) {
   const rows = change.rows;
   if (!rows.length) return null;
   const cards = [];
   const parts = rows.map((row) => activityRow(row, change, view, cards));
   if (rows.length === 1 && !parts[0].matches("a") && !parts[0].matches("button")) return null;
+  if (rows.length === 1 && headlineHref && parts[0].matches("a") && parts[0].getAttribute("href") === headlineHref) return null;
   const list = el("ul", { class: "activity-rows" }, parts.map((part) => el("li", {}, part)));
   return rows.length === 1 ? list : el("details", { class: "activity-detail" },
     el("summary", { text: "Affected records" }), list);

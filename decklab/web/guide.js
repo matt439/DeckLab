@@ -41,16 +41,18 @@ function guideDeparted(departed) {
  * repository paths) stay readable text; no file content is treated as HTML. */
 function guideInline(text) {
   const parts = [];
-  const pattern = /\*\*([^*]+)\*\*|\*([^*]+)\*|`([^`]+)`|\[([^\]]+)\]\(([^)]+)\)/g;
+  const pattern = /\*\*([^*]+)\*\*|\*([^*]+)\*|`([^`]+)`|\[([^\]]+)\]\(([^)]+)\)|\[{1,2}([^\[\]]+)\]{1,2}(?!\()/g;
   let from = 0;
   for (const match of text.matchAll(pattern)) {
     parts.push(...guideCardText(text.slice(from, match.index)));
     if (match[1]) parts.push(el("strong", {}, guideInline(match[1])));
     else if (match[2]) parts.push(el("em", {}, guideCardText(match[2])));
     else if (match[3]) parts.push(el("code", { text: match[3] }));
-    else if (/^https?:\/\//i.test(match[5])) parts.push(el("a", {
+    else if (match[4] && /^https?:\/\//i.test(match[5])) parts.push(el("a", {
       href: match[5], target: "_blank", rel: "noopener noreferrer", text: match[4] }));
-    else parts.push(match[4]);
+    else if (match[4]) parts.push(match[4]);
+    else if (match[6] && state.cards && state.cards.has(match[6])) parts.push(cardLink({ name: match[6] }, "guide", { inline: true }));
+    else parts.push(...guideCardText(match[0]));
     from = match.index + match[0].length;
   }
   parts.push(...guideCardText(text.slice(from)));

@@ -86,7 +86,7 @@
 .col-scan-main-camera .col-scan-live-guide[data-state="clear"] {
   --guide-ink: var(--camera-ink-soft); --guide-glow: var(--camera-shadow-hud);
 }
-.col-scan-main-camera .col-scan-live-guide:is([data-state="glare"], [data-state="review"], [data-state="wait-clear"]) {
+.col-scan-main-camera .col-scan-live-guide:is([data-state="review"], [data-state="wait-clear"]) {
   --guide-ink: var(--camera-warn); --guide-glow: var(--camera-shadow-warn);
 }
 .col-scan-main-camera .col-scan-live-guide[data-state="failed"] {
@@ -111,13 +111,6 @@
 .col-scan-main-camera .col-scan-live-guide[data-state="wait-clear"] + .col-scan-detected-outline {
   stroke: var(--camera-warn); stroke-width: 2.5; stroke-dasharray: 6 4;
 }
-.col-scan-glare-overlay {
-  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
-  fill: none; stroke-linejoin: round;
-}
-.col-scan-glare-overlay polygon:first-child { stroke: var(--camera-base); stroke-width: 4px; }
-.col-scan-glare-overlay polygon:last-child { stroke: var(--camera-warn); stroke-width: 2.5px; stroke-dasharray: 7 3; }
-.col-scan-glare-overlay[hidden], .col-scan-glare-overlay g[hidden] { display: none; }
 
 /* Live printing visibility indicator: on-card collector zone + status micro-pill */
 .col-scan-live:has(.col-scan-stop:not([hidden])) .col-scan-printing-zone:not([hidden]):not([data-state="idle"]):not([data-state=""]) {
@@ -128,7 +121,7 @@
 .col-scan-printing-zone[data-state="clear"] polygon {
   stroke: var(--camera-ok); stroke-width: 2px; fill: var(--camera-ok-soft);
 }
-.col-scan-printing-zone:is([data-state="glare"], [data-state="clipped"], [data-state="low"]) polygon {
+.col-scan-printing-zone:is([data-state="clipped"], [data-state="low"]) polygon {
   stroke: var(--camera-warn); stroke-width: 2px; stroke-dasharray: 5 3; fill: var(--camera-warn-soft);
 }
 .col-scan-live:has(.col-scan-stop:not([hidden])) .col-scan-printing-cue:not([hidden]):not([data-state="idle"]):not([data-state=""]) {
@@ -151,7 +144,7 @@
 .col-scan-printing-cue[data-state="clear"] {
   --printing-cue-border: var(--camera-ok); --printing-cue-ink: var(--camera-ok);
 }
-.col-scan-printing-cue:is([data-state="glare"], [data-state="clipped"]) {
+.col-scan-printing-cue[data-state="clipped"] {
   --printing-cue-border: var(--camera-warn); --printing-cue-ink: var(--camera-warn);
 }
 .col-scan-printing-cue[data-state="low"] {
@@ -337,10 +330,10 @@
 .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-live-status[data-state="captured"]::before {
   background: var(--camera-ok);
 }
-.col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-live-status:is([data-state="glare"], [data-state="review"], [data-state="wait-clear"]) {
+.col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-live-status:is([data-state="review"], [data-state="wait-clear"]) {
   border-color: var(--camera-warn); color: var(--camera-warn);
 }
-.col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-live-status:is([data-state="glare"], [data-state="review"], [data-state="wait-clear"])::before {
+.col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-live-status:is([data-state="review"], [data-state="wait-clear"])::before {
   background: var(--camera-warn);
 }
 .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-live-status[data-state="failed"] {

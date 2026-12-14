@@ -37,7 +37,7 @@ function editorCategorySuggestButton() {
 function updateEditorCategorySuggest() {
   const ed = editor, button = ed?.dom?.categorySuggest;
   if (button) {
-    button.hidden = ed.tab !== "cards";
+    button.hidden = ed.tab !== "cards" || emptyList();
     button.disabled = !!(ed.readOnly || ed.saving || ed.asking || ed.leaving);
   }
 }

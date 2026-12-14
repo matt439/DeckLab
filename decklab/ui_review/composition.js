@@ -40,7 +40,7 @@ async function checkLibraryFilters(page, narrow) {
   const basic = narrow ? page.getByRole('button', {name: /^Filter(?: \(\d+\))?$/}) : disclosure;
   await basic.click();
   const colour = page.locator(narrow ? '#sheet-filter-color' : '#filter-color');
-  await colour.selectOption('G');
+  await colour.locator('[data-color="G"]').click();
   if (narrow) await page.getByRole('button', {name: /^Show \d+ decks?$/}).click();
   else {
     assert.equal(await disclosure.innerText(), 'More filters (1)');
@@ -50,7 +50,7 @@ async function checkLibraryFilters(page, narrow) {
   await page.waitForURL(url => new URLSearchParams(url.hash.split('?')[1]).get('color') === 'G');
   assert(await results.isVisible());
   await basic.click();
-  await colour.selectOption('');
+  await colour.locator('[data-color="G"]').click();
   if (narrow) await page.getByRole('button', {name: /^Show \d+ decks?$/}).click();
   else await disclosure.click();
   await page.waitForURL(url => !new URLSearchParams(url.hash.split('?')[1]).has('color'));
@@ -59,9 +59,9 @@ async function checkLibraryFilters(page, narrow) {
 async function checkNamedPreview(page) {
   const target = 'casual/safari-fixture';
   const label = 'Preview Synthetic home woodland deck';
-  const preview = page.getByText(label, {exact:true}).and(page.locator('.lib-preview'));
-  assert.equal(await preview.count(), 1, 'The deck name is visible on exactly one Preview button');
-  assert.equal(await preview.innerText(), label);
+  const preview = page.getByRole('button', {name: label, exact: true}).and(page.locator('.lib-preview'));
+  assert.equal(await preview.count(), 1, 'The deck name labels exactly one compact Preview button');
+  assert.equal(await preview.innerText(), 'Preview');
   assert.equal(await preview.getAttribute('data-id'), target);
   assert.notEqual(await page.locator('.lib-detail').getAttribute('data-id'), target, 'Another deck starts selected');
   const layout = await preview.evaluate(node => {

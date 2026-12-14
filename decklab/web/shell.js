@@ -34,11 +34,13 @@ const ICONS = {
   plan: "M9 6h11M9 12h11M9 18h11M4 5.5l1 1 1.8-2M4 11.5l1 1 1.8-2M4 17.5l1 1 1.8-2",
   wishlist: "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z",
   activity: "M3 12h4l3-7 4 14 3-7h4",
+  visibility: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
   settings: "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4",
   help: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4m.1 3h.01",
   more: "M5 12h.01M12 12h.01M19 12h.01",
   download: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
 };
+const TASK_ROUTES = new Set(["edit", "new", "assembly", "receipt"]);
 const MY_DEVICE = "myDevice";           // local storage: the id of the profile whose device this is
 const DELIVERIES_MS = 60000;            // how long a count of deliveries waiting is good for
 let shellDeliveries = { at: 0, count: 0, request: null };
@@ -173,18 +175,24 @@ function setUpShell() {
 
 // ------------------------------------------------------------------- draw
 
-/** Both More menus group the routes the current viewer can open. */
+/** Both More menus list the secondary destinations the current viewer can open. */
 function moreRouteGroups(routes, menu = false) {
+  const linkOf = (route) => el("a", { href: `#/${route.path}`, "data-route": route.path, role: menu ? "menuitem" : null,
+    onclick: menu ? closeMenus : null }, shellIcon(route.icon), el("span", { text: route.label }));
+  const tasks = new Set(routes.map((route) => route.task).filter(Boolean));
+  if (tasks.size <= 1) {
+    const items = routes.map((route) => (menu ? linkOf(route) : el("li", {}, linkOf(route))));
+    return menu ? items : [el("ul", {}, items)];
+  }
   const groups = new Map();
   for (const route of routes) {
-    if (!groups.has(route.task)) groups.set(route.task, []);
-    const link = el("a", { href: `#/${route.path}`, "data-route": route.path, role: menu ? "menuitem" : null,
-      onclick: menu ? closeMenus : null }, shellIcon(route.icon), el("span", { class: menu ? null : "link-label", text: route.label }));
-    groups.get(route.task).push(menu ? link : el("li", {}, link));
+    const key = route.task || "";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(menu ? linkOf(route) : el("li", {}, linkOf(route)));
   }
   return Array.from(groups, ([task, links]) => menu
-    ? el("div", { role: "group", "aria-label": task }, el("div", { class: "more-group-label", "aria-hidden": "true", text: task }), links)
-    : el("section", {}, el("h3", { class: "more-group-label", text: task }), el("ul", {}, links)));
+    ? el("div", { role: "group", "aria-label": task }, task ? el("div", { class: "more-group-label", "aria-hidden": "true", text: task }) : null, links)
+    : el("section", {}, task ? el("h3", { class: "more-group-label", text: task }) : null, el("ul", {}, links)));
 }
 
 /** Draw the navigation for the profile chosen (who sees which page), then mark the page on screen. */
@@ -192,7 +200,7 @@ function drawShell() {
   const profile = state.profile;
   if (!profile) return hideShell();
   document.body.classList.add("has-shell");
-  const main = navRoutes("main"), more = navRoutes("more"), account = navRoutes("account");
+  const main = navRoutes("main"), more = navRoutes("more");
 
   const nav = byId("main-nav");
   if (nav) {
@@ -207,7 +215,7 @@ function drawShell() {
       more.length ? el("li", { class: "menu-wrap" }, wireMenu(moreButton, moreMenu), moreMenu) : null));
   }
 
-  const sheetRoutes = [...more, ...account];
+  const sheetRoutes = [...more];
   const bar = byId("tabbar");
   if (bar) {
     add(clear(bar), [main.map((r) => navLink(r, "tab", true)),
@@ -246,6 +254,7 @@ function navLink(route, cls, icon = false) {
 function hideShell() {
   if (typeof closeGlobalSearch === "function") closeGlobalSearch(true);
   document.body.classList.remove("has-shell");
+  document.body.removeAttribute("data-task-route");
   for (const id of ["main-nav", "tabbar", "topbar-actions", "topbar-back", "global-search"]) {
     const node = byId(id);
     if (node) node.hidden = true;
@@ -301,14 +310,15 @@ function syncShell(path = parseHash().path) {
   registerShellKeyboardHelp();
   if (typeof syncGlobalSearch === "function") syncGlobalSearch();
   refreshKeyboardHints();
+  if (TASK_ROUTES.has(path)) document.body.setAttribute("data-task-route", "1");
+  else document.body.removeAttribute("data-task-route");
   const section = routeSection(path);
   for (const link of document.querySelectorAll("[data-route]")) {
     if (link.dataset.route === section.path) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
   for (const group of document.querySelectorAll("[data-route-group]")) {
-    const more = group.dataset.routeGroup === "more";
-    group.classList.toggle("is-current", section.nav === "more" || (!more && section.nav === "account"));
+    group.classList.toggle("is-current", section.nav === "more");
   }
   syncShellBack();
   syncShellTitle();
@@ -356,16 +366,19 @@ function openMoreSheet() {
 
 // ----------------------------------------------------------- deliveries
 
-/** The count of deliveries waiting (orders with a part still on the way), on the Shopping link: asked when a
- * profile is chosen (at most once a minute), and only for a visitor who may see home's orders; the Shopping
- * page brings it up to date from its own answer (noteDeliveries). */
+/** The count of deliveries waiting (orders with a part still on the way), on the Shopping link: read from
+ * /api/status's pending_deliveries (without fetching the full Shopping payload), only for a visitor who may
+ * see home's orders; the Shopping page also updates it directly from its own answer (noteDeliveries). */
 async function loadDeliveries(force = false) {
   if (!state.profile || !seesHomeInventory(state.may)) return showDeliveries(0);
+  if (!force && Number.isInteger(state.status?.pending_deliveries)) return noteDeliveryCount(state.status.pending_deliveries);
   if (shellDeliveries.request) return shellDeliveries.request;
   if (!force && Date.now() - shellDeliveries.at < DELIVERIES_MS) return showDeliveries(shellDeliveries.count);
   shellDeliveries.request = (async () => {
     try {
-      noteDeliveries(await api("/api/shopping"));
+      const status = await api("/api/status");
+      if (Number.isInteger(status?.pending_deliveries)) noteDeliveryCount(status.pending_deliveries);
+      else shellDeliveries.request = null;
     } catch (e) {
       shellDeliveries.request = null;         // the Shopping page says what's wrong; the badge just stays
     }
@@ -374,12 +387,17 @@ async function loadDeliveries(force = false) {
   return shellDeliveries.request;
 }
 
+function noteDeliveryCount(count) {
+  const n = Number.isInteger(count) && count > 0 ? count : 0;
+  shellDeliveries = { at: Date.now(), count: n, request: null };
+  showDeliveries(n);
+}
+
 /** Count the deliveries waiting in a /api/shopping answer (the Shopping page passes its own, so the badge is
  * as new as the page) and show them. */
 function noteDeliveries(data) {
   const count = ((data && data.orders) || []).filter((o) => (o.components || []).some((c) => c.status === "pending")).length;
-  shellDeliveries = { at: Date.now(), count, request: null };
-  showDeliveries(count);
+  noteDeliveryCount(count);
 }
 
 function showDeliveries(count) {

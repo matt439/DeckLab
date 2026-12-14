@@ -123,7 +123,7 @@ class CollectionScanUiTests(unittest.TestCase):
           apiWrite = () => { throw Error('The lookup must stay local'); };
           const lookUp = async (ctx, name) => { ctx.name.value = name; await findScanName(ctx); };
           const ctx = openStorageAuditUnlisted(settings);
-          assert(!ctx.live && !ctx.grid && !ctx.sheet.body.querySelector('input[type="file"]'));
+          assert(!ctx.live && !ctx.sheet.body.querySelector('input[type="file"]'));
           assert.equal(foot(ctx, 'finish').textContent, 'Use these printings');
           await lookUp(ctx, 'Forest');
           assert(ctx.message.textContent.includes('outside this audit'));
@@ -788,4 +788,52 @@ class CollectionScanUiTests(unittest.TestCase):
           button(ctx.sheet.dialog, 'Keep scanning').click();
           assert(!ctx.sheet.dialog.classList.contains('sheet-confirm'));
           ctx.sheet.close();
+        """)
+
+    def test_photos_preserve_detail_and_retry_only_the_captured_jpeg_when_too_large(self):
+        self.run_js(r"""
+          const bitmap = {width: 4200, height: 6000, closes: 0, close() { this.closes++; }};
+          const decoded = [], drawings = [];
+          const file = {type: 'image/jpeg', name: 'synthetic-card.jpg', size: 4096};
+          globalThis.createImageBitmap = async (source, options) => {
+            decoded.push({source, options}); return bitmap;
+          };
+          const originalCreate = document.createElement;
+          document.createElement = (tag) => {
+            const node = originalCreate(tag);
+            if (tag === 'canvas') {
+              node.getContext = () => ({
+                drawImage: (...args) => drawings.push({args, width: node.width, height: node.height}),
+                clearRect() {}, strokeRect() {}, fillRect() {}, save() {}, restore() {},
+              });
+              node.toBlob = (finish) => finish({size: 3, type: 'image/jpeg'});
+              node.toDataURL = () => 'data:image/jpeg;base64,QUJD';
+            }
+            return node;
+          };
+          globalThis.FileReader = class {
+            readAsDataURL() { this.result = 'data:image/jpeg;base64,QUJD'; this.onload(); }
+          };
+          assert.equal(await shrinkCameraPhoto(file), 'QUJD');
+          same([drawings[0].width, drawings[0].height], [2100, 3000]);
+          assert.equal(decoded[0].options.imageOrientation, 'from-image');
+          assert.equal(bitmap.closes, 1);
+          const still = document.createElement('canvas');
+          still.width = 3000; still.height = 2100;
+          const tooBig = {size: 4 * 1024 * 1024 + 1};
+          let encoded;
+          still.toBlob = callback => { encoded = callback; };
+          const pending = colScanEncodeCanvas(still);
+          // A phone rotation and the next presentation can replace the live canvas in flight.
+          still.width = 10; still.height = 20;
+          encoded(tooBig);
+          assert.equal(await pending, 'QUJD');
+          assert.equal(decoded[1].source, tooBig);
+          assert.equal(drawings[1].args[0], bitmap);
+          same([drawings[1].width, drawings[1].height], [2000, 1400]);
+          assert.equal(bitmap.closes, 2);
+
+          still.toBlob = callback => callback(tooBig);
+          await assert.rejects(colScanEncodeCanvas(still), /more than 4 MiB/);
+          assert.equal(decoded.length, 2, 'The retry has a fixed lower size bound');
         """)

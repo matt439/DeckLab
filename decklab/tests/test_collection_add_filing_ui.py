@@ -141,7 +141,21 @@ class CollectionAddFilingUiTests(unittest.TestCase):
           api=async path=>path.startsWith('/api/printings?') ? {name:'Forest',printings:[
             {set:'fdn',collector_number:'281',finishes:['nonfoil','foil']}]}
             : {basic:true,printings:[{set:'fdn',number:'281',finish:'foil'}]};
+          const single=openCollectionSheet(cv,null,{name:'Forest'});await flush();
+          assert.equal(button(single.strip,'Bigger pictures…'),null,'Hide Bigger pictures when only 1 printing');
+          colCloseSheets();
+          api=async path=>path.startsWith('/api/printings?') ? {name:'Forest',total:3,printings:[
+            {set:'fdn',collector_number:'281',finishes:['nonfoil','foil']}]}
+            : {basic:true,printings:[{set:'fdn',number:'281',finish:'foil'}]};
+          const capped=openCollectionSheet(cv,null,{name:'Forest'});await flush();
+          assert(button(capped.strip,'Bigger pictures…'),'Keep Bigger pictures when shortlist is capped');
+          colCloseSheets();
+          api=async path=>path.startsWith('/api/printings?') ? {name:'Forest',printings:[
+            {set:'fdn',collector_number:'281',finishes:['nonfoil','foil']},
+            {set:'dmu',collector_number:'274',finishes:['nonfoil']}]}
+            : {basic:true,printings:[{set:'fdn',number:'281',finish:'foil'}]};
           const ctx=openCollectionSheet(cv,null,{name:'Forest'});await flush();
+          assert(button(ctx.sheet.foot,'Add').disabled && ctx.printingNote.textContent.includes('Choose a printing above to enable Add.'));
           button(ctx.strip,'Bigger pictures…').click();await flush();
           const picker=openDialog();assert.notEqual(picker,ctx.sheet.dialog);
           assert(!button(picker,'Any printing'),'Collection must pick an exact printing of a basic');

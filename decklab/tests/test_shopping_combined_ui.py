@@ -36,9 +36,10 @@ class ShoppingCombinedTests(unittest.TestCase):
           history.replaceState = (s, unused, url) => { location.hash = url; };
           drawShopping(data);
           const tasks = main.querySelector(".shop-tasks");
+          same(tasks.querySelectorAll("[data-shop-task]").map(a => a.dataset.shopTask), ["buy", "want", "queue", "orders"]);
           assert(button("Choose decks…").matches(".btn-primary"));
           assert(!main.querySelector(".shop-combined-check"));
-          assert.equal(button("Check copies at home…").getAttribute("role"),"menuitem");
+          assert(!button("Check copies at home…"));
           button("Choose decks…").click();
           let sheet = document.body.querySelector(".sheet");
           let apply = sheet.querySelector(".btn-primary");
@@ -64,7 +65,7 @@ class ShoppingCombinedTests(unittest.TestCase):
           assert(!main.querySelector("#shop-missing-cards"));
         """)
 
-    def test_same_review_quantities_go_to_copy_queue_order_and_private_checklist(self):
+    def test_same_review_quantities_go_to_copy_queue_and_order_without_checklist_clutter(self):
         self.scenario("""
           const view = drawShopping(data), calls=[];
           api = async () => result;
@@ -74,16 +75,16 @@ class ShoppingCombinedTests(unittest.TestCase):
           openQueueCombinedSheet = (selection, saved, owner, quantities) => {
             assert.equal(owner,view); same(selection,decks); calls.push(quantities);
           };
-          openUpgradeChecklist = (current, deck, seed) => {assert(current()); assert.equal(deck,null); calls.push(seed);};
           assert(!main.querySelector(".shop-combined-check"));
+          assert(!button("Check selected copies…"));
           const more = main.querySelector(".shop-buying-actions");
-          assert(!more.open && more.contains(button("Check selected copies…")) && !more.contains(button("Copy list")));
-          const actions = more.querySelectorAll("button").map(node => node.textContent);
-          assert(actions.indexOf("Record ordered cards…") < actions.indexOf("Check selected copies…"));
+          assert(!more.open && more.contains(button("Review queue…")) && !more.contains(button("Copy list")));
+          assert(!more.contains(button("Record ordered cards…")), "Record ordered cards is surfaced in the primary action bar");
+          assert(button("Record ordered cards…"));
           setQty("Opt","1"); setQty("Shock","0");
           button("Review queue…").click(); button("Copy list").click(); button("Record ordered cards…").click();
-          button("Check selected copies…").click(); await flush();
-          same(calls,[{Opt:1}, "1 Opt", [{name:"Opt",quantity:1}], ["Opt"]]);
+          await flush();
+          same(calls,[{Opt:1}, "1 Opt", [{name:"Opt",quantity:1}]]);
           setQty("Opt","3");
           assert(button("Copy list").disabled && button("Review queue…").disabled);
           assert(main.textContent.includes("Enter a whole number"));
@@ -108,23 +109,20 @@ class ShoppingCombinedTests(unittest.TestCase):
           assert.equal(location.hash,"#/shopping?deck=casual%2Fformer-a");
           same(reads,["/api/shopping/combined?decks=casual%2Fformer-a"]);
           assert.equal(qty("Opt").value,"0");
-          let check;
-          openUpgradeChecklist = (current, deck) => { assert(current()); check=deck; };
-          button("Check selected copies…").click();
-          assert.equal(check.summary.id,decks[0].id);
+          assert(!button("Check selected copies…"));
         """)
 
-    def test_combined_reply_leaves_queue_focus_and_quantity_focus_survives_a_queue_redraw(self):
+    def test_combined_reply_leaves_tab_focus_and_quantity_focus_survives_redraw(self):
         self.scenario("""
           const view=drawShopping(data);
           let respond;
           api=()=>new Promise(resolve=>{respond=resolve;});
           const loading=shopCombinedLoad(view,[decks[0].id]);
-          const queueSummary = main.querySelector(".shop-queue-panel").querySelector("summary");
-          queueSummary.focus();
+          const queueTab = main.querySelector('[data-shop-task="queue"]');
+          queueTab.focus();
           respond({...result,decks:[decks[0]]}); await loading;
-          assert.equal(main.querySelector(".shop-queue-panel").querySelector("summary"), queueSummary);
-          assert.equal(document.activeElement, queueSummary);
+          assert.equal(main.querySelector('[data-shop-task="queue"]'), queueTab);
+          assert.equal(document.activeElement, queueTab);
           qty("Opt").focus(); setQty("Opt","1");
           view.redraw();
           assert.equal(document.activeElement, qty("Opt"));
@@ -179,10 +177,10 @@ class ShoppingCombinedTests(unittest.TestCase):
           assert(button("Check copies at home…") || main.querySelector(".shop-combined-check"));
           assert(main.querySelector(".shop-combined-check").matches(".btn-primary"));
           assert(!button("Copy list") && !button("Review queue…") && !button("Record ordered cards…"));
-          assert(!qty("Opt") && main.querySelector(".shop-queue-panel"));
+          assert(!qty("Opt") && main.querySelector('[data-shop-task="queue"]'));
         """)
 
-    def test_personal_deep_link_reads_no_home_records_and_uses_own_checklist(self):
+    def test_personal_deep_link_reads_no_home_records_and_shows_only_buy_and_want_tabs(self):
         self.scenario("""
           const mine = {id:"user2/casual/idea",title:"My deck",kind:"casual",space:"user2"};
           const planned = [{name:"Opt",qty:3},{name:"Shock",qty:2},{name:"Forest",qty:5}];
@@ -197,20 +195,24 @@ class ShoppingCombinedTests(unittest.TestCase):
           };
           await showShopping(routeToken); await flush();
           same(reads,["/api/shopping/combined","/api/shopping/combined?decks=user2%2Fcasual%2Fidea"]);
-          assert(!main.querySelector(".shop-tasks")); assert(!button("Review queue…"));
+          same(main.querySelectorAll("[data-shop-task]").map(a => a.dataset.shopTask), ["buy", "want"]);
+          assert(!button("Review queue…"));
           assert(!button("Record ordered cards…") && !main.querySelector(".shop-queue-add"));
+          assert(!button("Check copies at home…") && !button("Check selected copies…"));
           assert(main.textContent.includes("Check those boxes before buying."));
           assert(main.textContent.indexOf("Check those boxes before buying.") < main.textContent.indexOf("Copy list"));
-          let checked;
-          openUpgradeChecklist = (current, deck, seed) => { assert(current()); checked={deck, seed}; };
-          button("Check copies at home…").click();
-          same(checked.deck.summary,mine);
-          same(checked.deck.sections.cards,planned);
-          same(checked.seed,[]);
-          button("Check selected copies…").click(); same(checked.seed,["Opt","Opt","Shock"]);
           button("Copy list").click(); await flush();
           const area = document.body.querySelector("textarea");
           assert.equal(area.value,"2 Opt\\n1 Shock"); assert(area.selected);
+          // When collection counts are unconfirmed, personal space still gets Check copies at home…
+          api = async () => ({...result, counts_confirmed:false, decks:[{...mine, checklist_cards:planned}]});
+          await showShopping(routeToken); await flush();
+          let checked;
+          openUpgradeChecklist = (current, deck, seed) => { assert(current()); checked={deck, seed}; };
+          main.querySelector(".shop-combined-check").click();
+          same(checked.deck.summary,mine);
+          same(checked.deck.sections.cards,planned);
+          same(checked.seed,[]);
         """)
 
     def test_unavailable_counts_open_the_canonical_linked_checklist_from_its_saved_list(self):
@@ -231,21 +233,18 @@ class ShoppingCombinedTests(unittest.TestCase):
           same(checked.seed,[]);
         """)
 
-    def test_limit_only_applies_to_checklist_and_stale_copy_fallback_is_discarded(self):
+    def test_large_list_copies_freely_and_stale_copy_fallback_is_discarded(self):
         self.scenario("""
           const view=drawShopping(data);
           api=async()=>({...result,rows:[rowFor("Opt",201)],totals:{copies:201,cards:1}});
           await shopCombinedLoad(view,["casual/a"]);
-          assert(button("Check selected copies…").disabled && !button("Copy list").disabled);
-          assert(main.textContent.includes("200 copies"));
+          assert(!button("Check selected copies…") && !button("Copy list").disabled);
           let reject;
           navigator.clipboard={writeText:()=>new Promise((resolve,fail)=>{reject=fail;})};
           button("Copy list").click();
-          setQty("Opt","200"); assert(!button("Check selected copies…").disabled);
+          setQty("Opt","200");
           reject(new Error("Unavailable")); await flush();
           assert(!document.body.querySelector("textarea"));
-          openUpgradeChecklist=(current,deck,seed)=>{assert(current());assert.equal(seed.length,200);};
-          button("Check selected copies…").click();
         """)
 
     def test_incoming_covers_buying_but_packing_waits_and_queue_is_optional(self):
@@ -284,4 +283,40 @@ class ShoppingCombinedTests(unittest.TestCase):
           state.profile={id:"user2",space:"user2"}; clear(main).append(el("p",{text:"Other profile"}));
           finish(result); await other;
           assert.equal(main.textContent,"Other profile");
+        """)
+
+    def test_landing_deliveries_banner_deck_metadata_already_on_way_and_queued_wording(self):
+        self.scenario("""
+          const richDecks = [
+            {id:"casual/a", title:"Izzet Otters", kind:"casual", status:"building"},
+            {id:"commander/b", title:"Alela Fairies", kind:"commander", status:"idea"},
+          ];
+          const pending = order({id:"2026-10-01-shop", status:"pending"});
+          const view = drawShopping({...data, shopping_decks: richDecks, orders: [pending],
+            to_buy: [row("Opt", {quantity: 1, state: "ready"})]});
+          const banner = main.querySelector(".shop-pending-banner");
+          assert(banner, "Pending deliveries banner appears on landing when no decks are chosen");
+          assert(banner.textContent.includes("1 delivery on the way"));
+          assert.equal(banner.querySelector("a").getAttribute("href"), "#/shopping?view=orders");
+
+          // Choose decks shows status & kind metadata for each deck.
+          button("Choose decks…").click();
+          const sheet = document.body.querySelector(".sheet");
+          const metas = sheet.querySelectorAll(".shop-combined-choice-meta").map(n => n.textContent);
+          same(metas, ["Building · 60-card", "Idea · Commander"]);
+          sheet.querySelector(".sheet-close").click();
+
+          // Once decks are loaded: banner disappears, queued wording clarifies still-to-buy,
+          // and already-covered incoming rows sit under their own subheading.
+          api = async () => ({...result, decks: richDecks, totals: {copies: 2, cards: 1, on_the_way: 1}, rows: [
+            rowFor("Opt", 2, {queue: [{name:"Opt", quantity: 1, state: "ready"}]}),
+            rowFor("Brainstorm", 0, {need: 1, on_the_way: [{source: "Waiting order", copies: 1}]}),
+          ]});
+          await shopCombinedLoad(view, richDecks.map(d => d.id));
+          assert.equal(main.querySelector(".shop-pending-banner"), null);
+          assert(main.textContent.includes("1 on purchase queue (still to buy)"));
+          const subheads = main.querySelectorAll("#shop-combined ~ * h3, .shop-combined h3");
+          assert(main.querySelectorAll("h3").some(h => h.textContent === "Already on the way"));
+          assert(main.textContent.indexOf("Opt") < main.textContent.indexOf("Already on the way"));
+          assert(main.textContent.indexOf("Already on the way") < main.textContent.indexOf("Brainstorm"));
         """)

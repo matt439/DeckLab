@@ -193,18 +193,19 @@ class EditorSearchUiTests(unittest.TestCase):
           add.click(); inspect.fire('click', {stopPropagation(){}}); assert.equal(changes,0); assert.equal(inspections.length,0);
         """)
 
-    def test_quick_dismiss_suspends_early_enter_and_stale_close_keeps_replacement_search(self):
+    def test_quick_dismiss_cancels_early_enter_and_stale_close_keeps_replacement_search(self):
         self.run_quick(r"""
-          begin();openAddSheet();const old=editor.ac,ed=editor,dock=ed.dom.searchDock,before=listSignature(ed.lists);
+          begin();openAddSheet();const old=editor.ac,ed=editor,sheet=ed.dom.addSheet,before=listSignature(ed.lists);
+          assert.equal(sheet.heading.textContent,'Add cards · 60/60');
           const pending=[];api=()=>new Promise(resolve=>pending.push(resolve));
           old.input.value=elves.name;old.input.fire('input');old.input.fire('keydown',{key:'Enter',shiftKey:true});
-          assert(old.pickFirst);closeEditorSearchDock(dock);
-          assert(old.dockSuspended&&!old.cancelled);assert(!old.pickFirst);assert.equal(ed.ac,old);
+          assert(old.pickFirst);closeEditorAddSheet(ed);
+          assert(old.cancelled);assert(!old.pickFirst);assert.equal(ed.ac,null);
           pending[0]({cards:[elves]});await settle();assert.equal(listSignature(ed.lists),before);
-          openAddSheet();assert.equal(ed.ac,old);
+          const reopened=openAddSheet();const second=ed.ac;assert(second&&second!==old);
           main.append(cardSearch());const current=ed.ac;document.body.classList.add('is-searching');
-          closeEditorSearchDock(dock);assert.equal(ed.ac,current);assert(!current.cancelled);
-          assert(document.body.classList.contains('is-searching'));assert(old.cancelled);
+          reopened.close();assert.equal(ed.ac,current);assert(!current.cancelled);
+          assert(document.body.classList.contains('is-searching'));assert(second.cancelled);
         """)
 
     def test_close_editor_or_replacing_search_drops_late_exact_enter(self):

@@ -249,7 +249,7 @@ async function checkDeckRecords(review, context, page, currentList) {
   };
   page.on('request', countDeckWrite);
   try {
-    await revision.getByRole('button', {name: 'Open planned list as a draft', exact: true}).click();
+    await revision.getByRole('button', {name: 'Open list as a draft', exact: true}).click();
     await page.waitForFunction(() => document.querySelector('input[aria-label="Copies of Forest"]')?.value === '92');
     assert.equal(await page.locator('input[aria-label="Copies of Harmonize"]').inputValue(), '1');
     await page.getByRole('button', {name: 'Undo last change', exact: true}).click();
@@ -395,10 +395,10 @@ async function collectionAndVisits(review, page, space) {
   const menu = page.getByRole('menu');
   await menu.getByRole('menuitem', {name:'Download collection (CSV)', exact:true}).waitFor();
   assert.equal(await menu.getByRole('menuitem', {name:/trade|loan/i}).count(), 0);
-  assert.equal(await menu.getByRole('menuitem', {name:'Add by scan or import…', exact:true}).count(), 0);
+  assert.equal(await menu.getByRole('menuitem', {name:'Import', exact:true}).count(), 0);
   await tools.click();
-  await page.getByRole('button', {name:'Add by scan or import…', exact:true}).click();
-  await page.getByRole('button', {name:'Scan new copies', exact:true}).click();
+  await page.getByRole('button', {name:'Import', exact:true}).click();
+  await page.getByRole('menuitem', {name:'Scan new copies', exact:true}).click();
   await page.getByRole('dialog').getByRole('button', {name:'Find its printings'}).waitFor();
   await page.getByRole('button', {name:'Cancel', exact:true}).click();
 
@@ -418,7 +418,9 @@ async function consideringMove(review, page, context) {
   const save = () => post(page, '/api/deck/save', () =>
     page.getByRole('button', {name:/^Save(?: \(unsaved changes\))?$/}).click());
   await open(review, page, '#/deck?id=' + id);
-  await page.getByRole('link', {name:'Add a card to consider…'}).click();
+  assert.equal(await page.locator('.deck-considering').count(), 0);
+  await page.getByRole('link', {name:'Edit cards', exact:true}).click();
+  await page.locator('.editor-considering-add').click();
   const sheet = page.getByRole('dialog', {name:'Add a card to consider'});
   await sheet.getByLabel('Card name').fill('Opt');
   await sheet.getByRole('button', {name:'Add', exact:true}).click();
@@ -431,7 +433,7 @@ async function consideringMove(review, page, context) {
   await choices.getByRole('link', {name:'Edit Considering'}).waitFor();
   assert.equal(await choices.getByRole('button', {name:/suggest a small swap/i}).count(), 0);
   await choices.getByRole('link', {name:'Edit Considering'}).click();
-  await page.getByRole('button', {name:'Opt: Move to Planned sideboard', exact:true}).click();
+  await page.getByRole('button', {name:'Opt: Move to Sideboard', exact:true}).click();
   await page.waitForFunction(() => editor.lists.Sideboard?.some(card => card.name === 'Opt'));
   await save();
   const after = await readDeck(review, context, id);
@@ -481,16 +483,15 @@ async function analysis(review, page, profile) {
   readings.opening_lands = await stats.locator('.opening-lands').innerText();
   assert.match(readings.opening_lands, /%/);
   await lands.click();
-  const more = stats.locator('summary').filter({hasText: /^More analysis$/});
-  await more.click();
-  await stats.locator('summary').filter({hasText: /^Chance to draw$/}).click();
+  const oddsFold = stats.locator('summary').filter({hasText: /^Chance to draw$/});
+  await oddsFold.click();
   const odds = stats.locator('[aria-labelledby="h-odds"]');
   await odds.getByRole('checkbox', {name: /Harmonize/}).check();
   await odds.getByRole('button', {name: 'On the play', exact: true}).click();
   await odds.getByRole('spinbutton').fill('1');
   readings.opening_draw = await odds.locator('.odds-result').innerText();
   assert.match(readings.opening_draw, /7\.1%/);
-  await more.click();
+  await oddsFold.click();
   const roles = stats.locator('summary').filter({hasText: /^Card types and roles$/});
   await roles.click();
   const pool = stats.locator('.role-pool-part');
@@ -600,7 +601,9 @@ async function reviewPairedEvidence(review, context, report, baseline, proof) {
     assert.match(await saved.innerText(), /Harmonize.*Forest/s);
     await saved.click();
     await page.waitForURL(url => url.hash === '#/variant?test=' + TESTED_CHANGE);
-    assert.match(await page.locator('.vt-by').innerText(), new RegExp(`${baseline.slice(0, 8)}.*${proposed.slice(0, 8)}`));
+    assert(!new RegExp(baseline.slice(0, 8)).test(await page.locator('.vt-by').innerText()));
+    await page.locator('.vt-how > summary').click();
+    assert.match(await page.locator('.vt-how').innerText(), new RegExp(`${baseline.slice(0, 8)}.*${proposed.slice(0, 8)}`));
     assert.match(await page.locator('.vt-verdict h2').innerText(), /\+3\.0 points/);
     const recipe = page.locator('.vt-tested-list');
     await recipe.locator('summary').click();
@@ -918,19 +921,13 @@ run('deck-evaluation', async review => {
     const testProof = {};
     report.proposed = await compare(page, {testBaseline:report.home_test.tested_list, testProof});
     report.paired_evidence = await reviewPairedEvidence(review, context, report, report.home_test.tested_list, testProof);
-    await page.getByRole('button', {name: 'More ways to save'}).click();
-    await post(page, '/api/deck/draft', () => page.getByText('Save draft for later', {exact: true}).click());
+    await page.evaluate(() => { saveDraft(editor); editor.leaving = true; });
     const unchanged = await readDeck(review, context, HOME);
     assert.equal(listText(unchanged.sections), sourceList);
     assert.deepEqual(box(unchanged), packed);
 
-    await context.close();
-    ({context, page} = await session('matt'));
-    await open(review, page, '#/deck?id=' + HOME);
-    await page.getByRole('link', {name: 'Edit cards', exact: true}).click();
-    await page.getByText('A draft kept for later', {exact: true}).click();
-    await page.getByRole('button', {name: 'Resume draft', exact: true}).click();
-    await page.getByRole('heading', {name: 'You picked up the draft kept for later'}).waitFor();
+    await page.reload({waitUntil: 'domcontentloaded'});
+    await page.getByRole('button', {name: 'Discard them', exact: true}).waitFor();
     assert.deepEqual(await compare(page, {keepIdea:true}), report.proposed);
     const idea = await readDeck(review, context, 'commander/woodland-variation');
     assert.equal(idea.summary.status, 'idea');

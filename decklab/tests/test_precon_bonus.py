@@ -199,7 +199,7 @@ class BonusUiTests(unittest.TestCase):
           for(const data of [{bonus_conflict:true},{sha256:'collection-next',rows:[]}]){
             const ctx=await openBonus();ctx.titleInput.value='My reviewed title';const calls=[];
             apiWrite=async(path,body)=>{calls.push(body);throw new ApiError(409,'Preview changed',data);};await addPrecon(ctx);
-            assert(ctx.tokenPreviewStale);assert(!addButton(ctx));assert(textButton(ctx,'Preview again'));
+            assert(ctx.previewStale);assert(!addButton(ctx));assert(textButton(ctx,'Preview again'));
             await addPrecon(ctx);assert.equal(calls.length,1);let reads=0;
             api=async()=>{reads++;return bonusPreview({bonus_import:bonus({source_sha256:'e'.repeat(64)})});};
             textButton(ctx,'Preview again').click();await flush();assert.equal(reads,1);assert.equal(ctx.titleInput.value,'My reviewed title');
@@ -213,5 +213,5 @@ class BonusUiTests(unittest.TestCase):
           const ctx=await openBonus();let reject,writes=0;apiWrite=()=>{writes++;return new Promise((done,fail)=>reject=fail);};
           const pending=addPrecon(ctx);await addPrecon(ctx);assert.equal(writes,1);assert(ctx.bonusChoice.options.every(row=>row.node.disabled));
           tick(ctx,0,false);assert(ctx.bonusChoice.options[0].node.checked);reject(Error('Lost answer'));await pending;
-          assert(ctx.tokenPreviewStale);assert(!addButton(ctx));await addPrecon(ctx);assert.equal(writes,1);
+          assert(ctx.previewStale);assert(!addButton(ctx));await addPrecon(ctx);assert.equal(writes,1);
         ''')

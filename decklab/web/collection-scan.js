@@ -41,10 +41,10 @@ function openCollectionAddSheet(cv) {
     }}), el("span", {class: "lib-start-line", text: help}));
   sheet.body.append(
     el("p", {text: "Use this for newly acquired cards. Saving a batch adds copies to the collection."}),
-    el("p", {}, el("a", {href: "#/audit?mode=audit", text: "Audit cards you already own"})),
+    el("p", {}, el("a", {href: "#/audit?mode=audit", class: "col-scan-audit-link", text: "Audit cards you already own"})),
     el("ul", {class: "lib-start-ways"},
       choose("Scan new copies", scanAvailable(cv.data)
-        ? "Use a camera, image files or typed names. Check the printings and review the batch together."
+        ? "Use a camera, a card photo or typed names. Check the printings and review the batch together."
         : "Photo reading is unavailable on this server. Type names and review the batch together.",
         view => openScanCamera({cv:view, space:view.space, current:() => colActive(view)})),
       choose("Import a list", "Preview a collection export, typed list or a saved pending batch.", openImportSheet),
@@ -181,7 +181,7 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
       window.removeEventListener("pagehide", forgetPhoto);
       colScanClearPhoto(ctx);
       ctx.retryCaptureSheet?.close();
-      ctx.live?.debug?.discard(); ctx.captureRead?.controller.abort(); ctx.live?.stop(); ctx.live?.dispose?.(); ctx.grid?.stop(); ctx.feedback?.close();
+      ctx.live?.debug?.discard(); ctx.captureRead?.controller.abort(); ctx.live?.stop(); ctx.live?.dispose?.(); ctx.feedback?.close();
       ctx.feedbackSize?.disconnect();
       ctx.afterClose?.();
     } });
@@ -259,8 +259,7 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
       el("span", {}, "Take a photo", el("span", {class: physicalAudit ? "sr-only" : null, text: " of a card"})), ctx.input);
     ctx.captureHint = el("p", {class: "sub col-scan-tally", hidden: true});
     ctx.feedback.indicators.insertBefore(ctx.captureHint, ctx.feedback.indicators.firstChild);
-    ctx.live = colScanLive(colScanCaptureOptions(ctx, "grid"));
-    ctx.grid = colScanGrid(colScanCaptureOptions(ctx, "live"));
+    ctx.live = colScanLive(colScanCaptureOptions(ctx));
     const beforeDismiss = sheet.beforeDismiss;
     sheet.beforeDismiss = (scope = {}) => {
       if (ctx.cancelInlineRetry) { ctx.cancelInlineRetry(); return false; }
@@ -283,7 +282,7 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
   ctx.purpose = audit ? el("p", {}, audit.instructions, audit.notice ? " " + audit.notice : "") : el("div", {class: "box box-warn"},
       el("p", {text: `Saving this batch increases quantities in ${colWhose(space)}, including printings you already own.`}),
       el("button", {type: "button", class: "btn", text: "Audit cards already recorded", onclick: event => {
-        if (!colScanControlHere(ctx, event.currentTarget) || ctx.live?.active || ctx.grid?.active) return;
+        if (!colScanControlHere(ctx, event.currentTarget) || ctx.live?.active) return;
         if (cameraSession) cameraSession.chooseAudit();
         else sheet.discardScanThen(() => { location.hash = "#/audit?mode=audit"; });
       }}));
@@ -295,15 +294,12 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
       el("summary", {text: cues ? "Camera feedback and scanning tips" : "Scanning tips"}),
       cues, ctx.captureIntro, tips.map(text => el("p", {text}))) : null;
     inputs = [sectionStackFinishField(ctx), ctx.reads ? el("div", {class: "col-audit-camera-actions"}, ctx.live.element, ctx.photoField) : null,
-      ctx.feedbackSlot, ctx.reads ? colScanBatchTools(ctx, id) : null, ctx.message, ctx.result, typed, ctx.auditTips];
+      ctx.feedbackSlot, ctx.message, ctx.result, typed, ctx.auditTips];
   } else {
     inputs = [ctx.captureIntro, ctx.live?.element, ctx.photoField, ctx.feedbackSlot, typed, ctx.message, ctx.result,
       audit ? null : colScanBatchTools(ctx, id)];
   }
-  ctx.setLookup = !audit?.unlisted ? scanSetLookupControl({space, mode: audit ? "audit" : "collection",
-    current: () => colScanVisible(ctx) && !ctx.live?.active && !ctx.grid?.active,
-    label: "Identify a set without adding a card"}) : null;
-  const capture = el("div", {class: "col-scan-inputs"}, ctx.purpose, unavailable, inputs, ctx.setLookup);
+  const capture = el("div", {class: "col-scan-inputs"}, ctx.purpose, unavailable, inputs);
   ctx.correctionStatus = el("p", {class: "sub", role: "status", hidden: true});
   ctx.countedTitle = el("h3", { text: audit?.unlisted ? "Unlisted printings counted" : audit ? "Counted cards" : "To add" });
   ctx.counted = el("div", {tabindex: "-1"}, ctx.countedTitle,
@@ -365,21 +361,20 @@ function colScanCanEditDraft(ctx) {
 }
 
 function colScanBatchReady(ctx) {
-  return colScanCanEditDraft(ctx) && !ctx.busy && !ctx.cameraReview && !ctx.live?.active && !ctx.grid?.active;
+  return colScanCanEditDraft(ctx) && !ctx.busy && !ctx.cameraReview && !ctx.live?.active;
 }
 
-/** Check the original page both before uploading a crop and before showing its answer. */
-function colScanCaptureOptions(ctx, other) {
-  const inputOpen = () => other === "grid" || !ctx.batchPanel?.hidden;
-  const isCurrent = () => inputOpen() && colScanVisible(ctx);
-  const canRead = () => isCurrent() && !ctx.busy && !ctx.picking && !ctx[other]?.active && ctx.unsure.length < COL_SCAN_UNSURE_MAX;
-  const captureOpen = () => inputOpen() && colScanCanEditDraft(ctx) && !ctx.cameraReview && !ctx[other]?.active;
+/** Check the original page both before uploading a capture and before showing its answer. */
+function colScanCaptureOptions(ctx) {
+  const isCurrent = () => colScanVisible(ctx);
+  const canRead = () => isCurrent() && !ctx.busy && !ctx.picking && ctx.unsure.length < COL_SCAN_UNSURE_MAX;
+  const captureOpen = () => colScanCanEditDraft(ctx) && !ctx.cameraReview;
   const canScan = () => captureOpen() && !ctx.busy && ctx.unsure.length < COL_SCAN_UNSURE_MAX && colScanCanHoldPhoto(ctx);
   const onChange = () => {
     if (ctx.captureRead && !ctx.captureRead.current()) ctx.captureRead.controller.abort();
     if (!ctx.live?.active) colScanLeaveCameraReview(ctx, false);
     if (colScanHere(ctx) && !ctx.auditReview) {
-      if (!ctx.live?.active && !ctx.grid?.running && ctx.unsure.some(entry => entry.readFailed)) drawScanUnsure(ctx);
+      if (!ctx.live?.active && ctx.unsure.some(entry => entry.readFailed)) drawScanUnsure(ctx);
       else colScanPhotoDisabled(ctx);
       drawScanFoot(ctx);
     }
@@ -436,17 +431,12 @@ function colScanCaptureOptions(ctx, other) {
 }
 
 function colScanPhotoDisabled(ctx) {
-  const live = ctx.live?.active, grid = ctx.grid?.active;
-  if (ctx.setLookup) {
-    ctx.setLookup.hidden = Boolean(live || grid);
-    if (ctx.setLookup.hidden && ctx.setLookup.open) ctx.setLookup.open = false;
-  }
+  const live = ctx.live?.active;
   if (ctx.stackFinishField) {
     const slot = live ? ctx.live.settingsPanel : ctx.stackFinishSlot;
     if (ctx.stackFinishField.parentNode !== slot) slot.append(ctx.stackFinishField);
-    ctx.stackFinishSlot.hidden = Boolean(live || grid);
-    ctx.stackFinishField.hidden = Boolean(grid);
-    ctx.stackFinish.disabled = Boolean(grid || (!live && ctx.busy));
+    ctx.stackFinishSlot.hidden = Boolean(live);
+    ctx.stackFinish.disabled = Boolean(!live && ctx.busy);
     if (ctx.stackFinishChip) {
       if (live && ctx.live.modeSlot) {
         if (ctx.stackFinishChip.parentNode !== ctx.live.modeSlot) ctx.live.modeSlot.append(ctx.stackFinishChip);
@@ -458,21 +448,18 @@ function colScanPhotoDisabled(ctx) {
       ctx.syncStackFinishChip?.();
     }
   }
-  ctx.input.disabled = Boolean(ctx.busy || live || grid || ctx.unsure.length >= COL_SCAN_UNSURE_MAX || !colScanCanHoldPhoto(ctx));
-  if (ctx.batchToggle) ctx.batchToggle.disabled = Boolean(ctx.busy || ctx.picking || live || grid);
+  ctx.input.disabled = Boolean(ctx.busy || live || ctx.unsure.length >= COL_SCAN_UNSURE_MAX || !colScanCanHoldPhoto(ctx));
+  if (ctx.batchToggle) ctx.batchToggle.disabled = Boolean(ctx.busy || ctx.picking || live);
   if (!ctx.photoField) return;
-  ctx.captureIntro.hidden = Boolean(live || grid);
-  ctx.photoField.hidden = Boolean(live || grid);
-  ctx.live.element.hidden = Boolean(grid);
-  ctx.grid.element.hidden = Boolean(live);
-  ctx.purpose.hidden = Boolean(live || grid);
+  ctx.captureIntro.hidden = Boolean(live);
+  ctx.photoField.hidden = Boolean(live);
+  ctx.purpose.hidden = Boolean(live);
   if (ctx.auditTips) {
-    ctx.auditTips.hidden = Boolean(live || grid);
-    const cues = ctx.feedback.cueControls, parent = live || grid ? ctx.feedback.element : ctx.auditTips;
+    ctx.auditTips.hidden = Boolean(live);
+    const cues = ctx.feedback.cueControls, parent = live ? ctx.feedback.element : ctx.auditTips;
     if (cues && cues.parentNode !== parent) parent.append(cues);
-    ctx.batchToggle.hidden = Boolean(live);
   }
-  const host = live ? ctx.live.settingsPanel : grid ? ctx.grid.element : ctx.feedbackSlot;
+  const host = live ? ctx.live.settingsPanel : ctx.feedbackSlot;
   if (ctx.feedback.element.parentNode !== host) host.append(ctx.feedback.element);
   const indicators = ctx.feedback.indicators;
   const slot = ctx.live.previewSlot;
@@ -484,10 +471,9 @@ function colScanPhotoDisabled(ctx) {
     if (cap?.dataset.settled === "true" && /^Live card \d+/.test(cap.dataset.source || "")) cap.hidden = true;
   }
   colScanShowLiveRetry(ctx);
-  ctx.counted.hidden = ctx.list.hidden = Boolean((live && !ctx.cameraReview?.batchPanel) || grid);
+  ctx.counted.hidden = ctx.list.hidden = Boolean(live && !ctx.cameraReview?.batchPanel);
   if (!ctx.list.hidden && ctx.pendingRedraw) drawScanPending(ctx);
   ctx.live.refresh?.();
-  ctx.grid.refresh?.();
 }
 
 function colScanControlHere(ctx, node, allowBusy = false) {
@@ -540,6 +526,24 @@ function colScanDefaults(ctx, id) {
     el("p", {class: "sub", text: "A language read from a card wins over the kept language. A kept finish applies only when the chosen printing lists it. Reopening this sheet clears the kept settings."}));
 }
 
+/** Batch defaults and checkpoint export for adding new cards. */
+function colScanBatchTools(ctx, id) {
+  ctx.downloadBatch = el("button", {type: "button", class: "btn btn-quiet", text: "Download pending batch", hidden: true,
+    onclick: event => {
+      if (colScanControlHere(ctx, event.currentTarget)) downloadScanBatch(ctx);
+    }});
+  ctx.batchPanel = el("div", {id: id("batch"), class: "col-scan-batch-panel", hidden: true},
+    colScanDefaults(ctx, id), ctx.downloadBatch);
+  ctx.batchToggle = el("button", {type: "button", class: "btn btn-quiet", text: "Batch tools",
+    "aria-expanded": "false", "aria-controls": ctx.batchPanel.id, onclick: event => {
+      if (!colScanControlHere(ctx, event.currentTarget) || ctx.live?.active) return;
+      ctx.batchPanel.hidden = !ctx.batchPanel.hidden;
+      ctx.batchToggle.setAttribute("aria-expanded", String(!ctx.batchPanel.hidden));
+      colScanPhotoDisabled(ctx);
+    }});
+  return el("div", {class: "col-scan-batch"}, ctx.batchToggle, ctx.batchPanel);
+}
+
 /** Archive metadata, not photos. Each unresolved scan has one current set of choice controls. */
 function drawScanUnsure(ctx) {
   colScanPhotoDisabled(ctx);
@@ -550,7 +554,7 @@ function drawScanUnsure(ctx) {
     : `Choose a ${identity} or find it by name.`;
   ctx.checkCurrent.textContent += ctx.audit ? " Unresolved photos stay here until you identify or discard them."
     : " Identify or discard each photo before reviewing the batch.";
-  if (!ctx.live?.active && !ctx.grid?.running) {
+  if (!ctx.live?.active) {
     const failed = ctx.unsure.filter(entry => entry.readFailed && ctx.reviewPhotos?.has(entry));
     if (failed.length > 1) ctx.checkCurrent.append(" ", colScanRecognizeButton(ctx, failed));
   }
@@ -595,7 +599,7 @@ async function scanPhoto(ctx, file) {
   ctx.feedback.capture(capture.source);
   const result = await colScanRead(ctx, capture, () => colScanShrink(file, {binary: true}),
     () => ctx.audit ? colScanVisible(ctx) : colScanHere(ctx), {singlePhoto: true});
-  if (colScanVisible(ctx) && !ctx.live?.active && !ctx.grid?.active)
+  if (colScanVisible(ctx) && !ctx.live?.active)
     (ctx.result.querySelector(".col-scan-search-printings") || ctx.feedback.indicators).scrollIntoView({block: "nearest"});
   return result;
 }
@@ -1022,7 +1026,7 @@ function colScanFocusEditor(ctx, card, field) {
 
 /** The visible printing editors. The footer and import always count the whole batch. */
 function drawScanPending(ctx) {
-  if ((ctx.live?.active && !ctx.cameraReview?.batchPanel) || ctx.grid?.active) {
+  if (ctx.live?.active && !ctx.cameraReview?.batchPanel) {
     ctx.pendingRedraw = true;
     drawScanFoot(ctx);
     return;
@@ -1065,7 +1069,7 @@ function updateScanCount(ctx) {
       : "Counted cards";
   }
   if (ctx.trayButton) colScanUpdateTray(ctx, cards);
-  const capturing = ctx.live?.active || ctx.grid?.active;
+  const capturing = ctx.live?.active;
   if (ctx.downloadBatch) {
     ctx.downloadBatch.hidden = !cards || Boolean(capturing);
     ctx.downloadBatch.disabled = ctx.busy || ctx.picking || ctx.unsure.length > 0;
@@ -1080,8 +1084,7 @@ function updateScanCount(ctx) {
         : ctx.audit ? `${cards} counted` : `${cards} pending`;
       const checks = `${ctx.unsure.length} to check`;
       const prints = partials ? ` · ${plural(partials, "optional printing")}` : "";
-      const gridHint = ctx.grid?.active ? ". Finish or discard the images to review." : "";
-      ctx.captureHint.textContent = `${count} · ${checks}${prints}${gridHint}`;
+      ctx.captureHint.textContent = `${count} · ${checks}${prints}`;
     } else ctx.captureHint.textContent = stoppedHint || "";
   }
   const review = ctx.sheet.foot.querySelector('[data-action="review"]');
@@ -1104,7 +1107,7 @@ function drawScanFoot(ctx) {
     return;
   }
   const cards = updateScanCount(ctx);
-  const capturing = ctx.live?.active || ctx.grid?.active;
+  const capturing = ctx.live?.active;
   sheetActions(ctx.sheet, [{ text: ctx.cameraSession?.hasOtherWork() ? "Close this batch" : "Cancel", value: "cancel",
     onclick: () => ctx.cameraSession ? ctx.cameraSession.discardBatch(ctx) : ctx.sheet.dismiss() },
     !capturing && (ctx.audit || cards || ctx.unsure.length) ? { text: ctx.audit?.unlisted ? "Use these printings"

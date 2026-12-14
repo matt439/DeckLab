@@ -43,9 +43,15 @@ function colBulkActionCurrent(cv, control) {
     && cv.root?.contains(control) && !document.querySelector("dialog[open]") && !keyboardMenuOpen();
 }
 
+/** Per-row bulk checkboxes appear only while Edit rows is open (or rows remain selected). */
+function colBulkSelecting(cv) {
+  return Boolean(cv.editable && seesInventory(cv.space) && canEditSpace(cv.space)
+    && (cv.rowActions?.open || cv.bulkSelected?.size));
+}
+
 /** Native checkbox changes retain focus and mirror the one subset across both responsive row trees. */
 function colBulkRowChoice(cv, row) {
-  if (!cv.editable || !seesInventory(cv.space) || !canEditSpace(cv.space)) return null;
+  if (!colBulkSelecting(cv)) return null;
   const key = colBulkKey(row), revision = cv.sha256, rows = cv.rows;
   const input = el("input", { type: "checkbox", class: "col-mutate col-bulk-check", "data-bulk-key": key,
     "aria-label": `Select ${row.name} (${colPrinting(row)}) for batch changes`,
@@ -66,7 +72,7 @@ function colBulkRowChoice(cv, row) {
 function colBulkSync(cv, shown) {
   if (!cv.bulkButton) return;
   cv.bulkButton.hidden = !shown.length;
-  const words = `Set condition & language. ${plural(shown.length, "row")} shown`;
+  const words = `Set condition & language: ${plural(shown.length, "row")} shown`;
   cv.bulkButton.textContent = words;
   cv.bulkButton.setAttribute("aria-label", words);
   if (!cv.bulkSelected) return;

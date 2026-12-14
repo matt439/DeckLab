@@ -101,7 +101,9 @@ function packUpdateBar(view, ticks, cards, other) {
   progress.other.textContent = other.length ? `${done} of ${plural(other.length, "other step")}` : "";
   progress.spoken.textContent = [cards.length ? `Pulled ${pulled} of ${plural(total, "card")}` : null,
     other.length ? `${done} of ${plural(other.length, "other step")}` : null].filter(Boolean).join(" · ");
-  progress.state.textContent = ticks.length && ticks.every(t => t.done) ? "All packed."
+  const ready = Boolean(view.data?.ready);
+  progress.state.textContent = ticks.length && ticks.every(t => t.done)
+    ? (ready ? "All packed." : "Available cards checked.")
     : !view.ticks?.length ? "Nothing to tick in this plan." : "";
   packStepsProgress(view);
   if (!view.finish) return;
@@ -111,4 +113,64 @@ function packUpdateBar(view, ticks, cards, other) {
     view.finish.button.setAttribute("aria-disabled", String(!packCanFinish(view)));
     view.finish.button.textContent = view.saving ? "Marking built." : view.finish.label;
   }
+}
+
+/* Native <details> step disclosures with a live done checkmark badge (no auto-folding). */
+function packInitSteps(view) {
+  view.stepState = { data: null, records: [], saved: new Map(), disposed: false };
+}
+
+function packStepsHere(view) {
+  return packSwitcherHere(view) && view.stepState && !view.stepState.disposed && view.stepState.data === view.data;
+}
+
+function packStepsStart(view, data) {
+  const ctx = view.stepState;
+  if (!ctx || ctx.disposed) return;
+  ctx.saved = data ? new Map(ctx.records.map(step => [step.key, step.node.open])) : new Map();
+  ctx.data = data;
+  ctx.records = [];
+}
+
+function packRegisterStep(view, deck, kind, number, node) {
+  const ctx = view.stepState;
+  const key = JSON.stringify([deck.id, deck.version, kind]);
+  const step = { key, data: view.data, deck, node, number,
+    summary: node.querySelector("summary"), body: node.querySelector(".pack-step-body"),
+    badge: node.querySelector(".pack-step-n"), spoken: node.querySelector(".pack-step-spoken"),
+    done: false };
+  node.open = ctx.saved.has(key) ? ctx.saved.get(key) : number !== null;
+  ctx.records.push(step);
+}
+
+function packStepsProgress(view) {
+  if (!packStepsHere(view)) return;
+  for (const step of view.stepState.records) {
+    if (!step.node.isConnected || !view.results.contains(step.node)) continue;
+    const ticks = (view.ticks || []).filter(tick => step.body.contains(tick.node));
+    const done = ticks.length > 0 && ticks.every(tick => tick.done);
+    if (step.number !== null && !done && step.done && !step.node.open) step.node.open = true;
+    step.done = done;
+    step.node.classList.toggle("is-done", done);
+    step.badge.textContent = done || step.number === null ? "" : String(step.number);
+    step.spoken.textContent = `${step.number === null ? "Optional step" : `Step ${step.number}`}${done ? ", done" : ""}. `;
+  }
+}
+
+function packExpandStep(view, target) {
+  if (!packStepsHere(view)) return;
+  const step = view.stepState.records.find(item => item.body.contains(target));
+  if (step && step.node.isConnected && !step.node.open) step.node.open = true;
+}
+
+function packStepTargetShown(view, target) {
+  const step = view.stepState?.records.find(item => item.body.contains(target));
+  return !step || Boolean(step.node.isConnected && step.node.open);
+}
+
+function packDisposeSteps(view) {
+  if (!view.stepState) return;
+  view.stepState.disposed = true;
+  view.stepState.records = [];
+  view.stepState.saved.clear();
 }

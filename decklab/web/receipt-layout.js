@@ -11,7 +11,7 @@ function rcptHead(data, title, view = null) {
       e.currentTarget.setAttribute("aria-expanded", String(!open));
       e.currentTarget.textContent = open ? "More" : "Less";
     } }) : null;
-  const head = pageHead({ crumb: ["#/shopping?view=orders", "Orders & deliveries"], title: title || routeH1("receipt"),
+  const head = pageHead({ crumb: ["#/shopping?view=orders", "Orders"], title: title || routeH1("receipt"),
     description: data.seller || "Seller not recorded" });
   const progress = view ? el("div", { class: "rcpt-head-progress" }) : null;
   if (view) { view.headProgress = progress; rcptHeadProgress(view); }
@@ -90,6 +90,7 @@ function rcptSelectedValue(code, words, unknown) {
 function rcptSyncSelected(view) {
   if (!view.selectedSummary) return;
   const allowed = receiptActive(view) && !view.done && !view.readOnly && !view.reloadRequired && mayDo("receipts");
+  const hasCheckable = view.comps.some(c => c.selected && ["cards", "tokens"].includes(c.kind));
   let current = allowed ? rcptCurrentRow(view, view.selectedRow) : null;
   if (allowed && !current) {
     // A first visible row is context only, not a claim that it arrived or was inspected.
@@ -105,11 +106,11 @@ function rcptSyncSelected(view) {
     if (current?.comp === comp && current.row === row) row.open?.setAttribute("aria-current", "true");
     else row.open?.removeAttribute("aria-current");
   }
-  view.selectedSummary.hidden = !allowed;
+  view.selectedSummary.hidden = !allowed || !hasCheckable;
   view.selectedInspect.hidden = !current;
   view.selectedInspect.disabled = !receiptEditable(view);
   const facts = clear(view.selectedFacts);
-  if (!allowed) return;
+  if (!allowed || !hasCheckable) return;
   if (!current) {
     facts.append(noneSelected("Pick a visible card from a selected part to see its details."));
     return;
@@ -128,8 +129,6 @@ function rcptSyncSelected(view) {
   } else facts.append(el("p", { class: "sub", text: rcptBackOpen(row) ? "Reverse not confirmed" : v.back ? "Reverse recorded" : "Single-sided verified" }));
   if (parts.length > 1) facts.append(el("p", { class: "sub", text: `Part ${parts.indexOf(row) + 1} of ${parts.length}${row.ticked ? "" : "; still pending"}.` }));
   if (v.notes) facts.append(el("p", { class: "sub", text: `Notes: ${v.notes}` }));
-  const checks = rcptRowCheckStrip(comp, row);
-  if (checks) facts.append(checks);
   facts.append(el("p", { class: "sub", text: hidden ? "Hidden by the current view. Editing shows this row first." : "Details from this delivery; inspect to confirm what arrived." }));
   view.selectedInspect.textContent = hidden ? "Show row and edit details…" : "Edit details…";
   view.selectedInspect.setAttribute("aria-label", `${hidden ? "Show row and edit" : "Edit"} details for ${name}`);

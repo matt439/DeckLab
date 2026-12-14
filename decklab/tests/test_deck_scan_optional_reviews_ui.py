@@ -2,7 +2,6 @@
 import unittest
 
 from decklab.tests import test_collection_scan_ui as scan_ui
-from decklab.tests.test_collection_scan_grid_ui import GRID_IMAGE
 from decklab.tests.test_collection_scan_live_ui import CAMERA
 from decklab.tests.test_collection_scan_visual_ui import VISUAL
 from decklab.tests.test_scan_burst_ui import BURST
@@ -78,28 +77,6 @@ class DeckOptionalReviewTests(unittest.TestCase):
           assert.equal(row.quantity,49);
           await frames(mat,6); await frames(card,12);
           assert.equal(row.quantity,50); assert.equal(ctx.reviewPhotos.size,1);
-        """)
-
-    def test_bulk_action_resumes_remaining_scanner_files_at_the_next_selected_copy(self):
-        self.run_js(GRID_IMAGE, """
-          const ctx = audit('deck'), files = Array.from({length:100}, (_,i)=>({...file,name:'card-'+i+'.jpg'}));
-          let reads = 0;
-          apiWrite = async () => ++reads === 1 ? vision : nameRead;
-          button(ctx.sheet.body,'Grid or scanner images').click();
-          await loadGridImage(ctx.grid, files);
-          gridAction(ctx.grid,'Scan selected files'); await flush(3000);
-          const row = ctx.pending[0], unidentified = ctx.unsure[0];
-          assert.equal(row.quantity,49); assert(ctx.grid.active && !ctx.grid.running);
-          assert.equal(ctx.reviewPhotos.size,50);
-          const keep = button(ctx.grid.actions,'Keep counted names and continue');
-          assert(keep && !keep.disabled && ctx.counted.hidden);
-          keep.click(); await flush(2000);
-          assert.equal(reads,99); assert.equal(row.quantity,98);
-          button(ctx.grid.actions,'Keep counted names and continue').click(); await flush(200);
-          assert.equal(reads,100); assert.equal(row.quantity,99);
-          assert.equal(ctx.unsure[0],unidentified); assert(ctx.reviewPhotos.has(unidentified));
-          assert.equal(ctx.reviewPhotos.size,2);
-          assert(button(ctx.grid.element,'Finish batch')); assert(ctx.grid.active && !ctx.grid.running);
         """)
 
     def test_cancelled_retake_with_an_empty_guide_accepts_the_next_copy_immediately(self):

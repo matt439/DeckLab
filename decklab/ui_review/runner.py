@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TOOL = Path(__file__).resolve().parent
 FIXTURE_TYPE = "decklab-ui-review-v1"
 SUITES = ("capture", "editor", "composition", "variant-layout", "shell-layout", "task-layout",
-          "receipt-layout", "families", "zoom", "crosscheck", "assembly-counters", "precon-bonus", "compare-baselines", "first-use", "card-viewer-details", "deck-cuts", "bracket-fixes", "shopping-reviews", "shopping-queue-cards", "practice-insights", "accessory-photo-record", "collection-undo", "product-kit-undo", "order-queue-undo", "queue-workload", "forge-pods", "ui-priorities",
+          "receipt-layout", "families", "zoom", "assembly-counters", "precon-bonus", "compare-baselines", "first-use", "card-viewer-details", "deck-cuts", "bracket-fixes", "shopping-reviews", "shopping-queue-cards", "practice-insights", "accessory-photo-record", "collection-undo", "product-kit-undo", "order-queue-undo", "queue-workload", "forge-pods", "ui-priorities",
           "phone-workflows", "hierarchy-simulation", "hierarchy-forms-cards", "hierarchy-secondary",
           "packing-checklist", "shared-audits", "scanner-finish", "draft-recovery", "deck-evaluation", "buying-list", "shopping-navigation",
           "precon-ideas", "wishlist-checks")

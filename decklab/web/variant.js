@@ -152,25 +152,22 @@ function vtDraw(page, data, focusPage = true) {
   const started = t.created ? new Date(t.created) : null;
   const when = started && !Number.isNaN(started.getTime())
     ? started.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", hour12: false }) : null;
-  const baseId = /^[a-f0-9]{64}$/.test(base.card_sha || "") ? base.card_sha.slice(0, 8) : null;
-  const changedId = /^[a-f0-9]{64}$/.test(t.variant?.card_sha || "") ? t.variant.card_sha.slice(0, 8) : null;
-  const opponentList = typeof t.against === "object" && t.against?.version ? listName(t.against.version, true) : null;
+  const opponentList = typeof t.against === "object" && t.against?.version === "owned" ? listName("owned", true) : null;
   const back = crumb(`${deckHref(base.id, "target")}&tab=analysis&part=tests`, base.title || "Deck analysis");
   back.querySelector("a").setAttribute("data-vt-focus", "deck");
+  const baseVersionLabel = base.version === "owned" ? ` (${vtListWords("owned")})` : "";
   clear(page.host);
   add(page.host, [
     back,
-    el("h1", { class: "vt-title", text: `Your change to ${base.title || "the deck"} (${vtListWords(base.version)})` }),
+    el("h1", { class: "vt-title", text: `Your change to ${base.title || "the deck"}${baseVersionLabel}` }),
     vtChips((t.variant || {}).changes),
     el("p", { class: "sub vt-by", text: ["Forge simulation · 1v1", `Against ${vtAgainst(t)}${opponentList ? ` (${opponentList})` : ""}`,
-      baseId && changedId ? `List ${baseId} → ${changedId}` : null,
       t.by ? `started by ${t.by}${when ? `, ${when}` : ""}` : null]
       .filter(Boolean).join(" · ") }),
     el("div", { class: "vt-grid" },
       vtLive(data) ? vtLivePanel(page, data) : vtVerdictPanel(page, data),
       vtRows(data, vtSpan(data))),
     vtLive(data) ? null : vtGroups(data, vtSpan(data)),
-    vtBuyingSection(page, data),
   ]);
   for (const selector of open) {
     const detail = page.host.querySelector(selector);
@@ -231,225 +228,6 @@ function vtAnnounce(page, data) {
     : page.phase ? "The test is over." : "";
   page.phase = live ? data.status : null;
   if (phase && page.announcer.textContent !== phase) page.announcer.textContent = phase;
-}
-
-/** Saved test additions against current home inventory; queue intent remains a separate annotation. */
-function vtBuyingAllowed() {
-  return !!state.profile?.id && ownSpace() === HOME_SPACE && seesHomeInventory(state.may);
-}
-/** A recorded queue reference: the shop's own AUD listing, never converted (E11-S53), so always A$. */
-function vtBuyingMoney(value) {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? listedAud(value) : null;
-}
-/** The Scryfall estimate, in the estimate's own currency (its `currency`, AUD when absent). */
-function vtBuyingEstimate(value, estimate) {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? moneyIn(value, ansCurrency(estimate)) : null;
-}
-function vtBuyingPrinting(row) {
-  const printing = row.printing === "exact" || row.set
-    ? `${String(row.set || "").toUpperCase()} ${row.collector_number || ""}`.trim() : "any printing";
-  return `${printing}${row.finish ? `, ${row.finish}` : ""}`;
-}
-function vtBuyingCounts(row, available) {
-  const values = [row.ready_added, row.incoming_added, row.missing_added];
-  if (!available || !values.every(n => Number.isSafeInteger(n) && n >= 0)
-      || values.reduce((sum, n) => sum + n, 0) !== row.added) return "Availability unknown.";
-  const parts = [];
-  if (row.ready_added) parts.push(`${row.ready_added} ready from the collection`);
-  if (row.incoming_added) parts.push(`${row.incoming_added} on the way`);
-  if (row.missing_added) parts.push(`${row.missing_added} still to find`);
-  return parts.join("; ") + ".";
-}
-function vtBuyingPrice(row) {
-  const refs = (Array.isArray(row.references) ? row.references : []).filter(ref => ref && vtBuyingMoney(ref.aud) !== null);
-  if (refs.length) return el("ul", { class: "vt-buying-prices", "aria-label": `${row.name}: recorded references` },
-    refs.map(ref => el("li", { text: `${vtBuyingMoney(ref.aud)} each at ${ref.shop || "recorded shop"}; `
-      + `checked ${ref.checked || "date unavailable"}; ${vtBuyingPrinting(ref)}.` })));
-  const estimate = row.estimate, amount = estimate && vtBuyingEstimate(estimate.aud, estimate);
-  const dated = estimate && typeof estimate.rate === "number" && Number.isFinite(estimate.rate) && estimate.rate > 0
-    && /^\d{4}-\d{2}-\d{2}$/.test(estimate.price_date || "") && /^\d{4}-\d{2}-\d{2}$/.test(estimate.rate_date || "");
-  return el("p", { class: "vt-buying-price", text: amount === null || !dated ? "No dated price available."
-    : `Cached Scryfall estimate: ${amount} each; ${vtBuyingPrinting(estimate)}. `
-      + `Prices ${estimate.price_date}; 1 USD = ${estimate.rate} ${ansCurrency(estimate)} (${estimate.rate_date}).` });
-}
-function vtBuyingRequests(row, checked) {
-  if (!checked) return el("p", { class: "vt-buying-queue", text: "Existing queue requests could not be checked." });
-  const rows = Array.isArray(row.queued) ? row.queued : [];
-  if (!rows.length) return el("p", { class: "vt-buying-queue", text: "No existing queue request for this card." });
-  const states = { ready: "Ready", waiting_for_stock: "Waiting for stock", waiting_for_reprint: "Waiting for a reprint",
-    deferred: "Deferred", long_term: "Long term" };
-  return el("div", { class: "vt-buying-queue" }, el("p", { text: "Existing queue requests:" }),
-    el("ul", {}, rows.map(request => el("li", { text: `${plural(request.quantity, "copy", "copies")}: `
-      + `${states[request.state] || "Recorded request"}${request.purpose ? ` for ${request.purpose}` : ""}; `
-      + `${vtBuyingPrinting(request)}.` }))),
-    el("p", { class: "sub", text: "Queued requests are shown separately from collection and incoming coverage." }));
-}
-function vtBuyingSection(page, data) {
-  const buying = data.buying;
-  if (!buying || typeof buying !== "object" || vtLive(data) || !vtBuyingAllowed()) return null;
-  const section = el("section", { class: "vt-panel vt-buying", "aria-label": "Buying information for the additions" },
-    el("h2", { text: "Buying information for the additions" }));
-  if (buying.basis) section.append(el("p", { class: "sub", text: buying.basis }));
-  const reasons = [...new Set([buying.availability_problem, buying.queue_problem].filter(Boolean))];
-  if (!reasons.length && buying.reason) reasons.push(buying.reason);
-  if (reasons.length) section.append(el("div", { class: "vt-buying-problem", role: "status" },
-    reasons.map(text => el("p", { text }))));
-  const rows = (Array.isArray(buying.rows) ? buying.rows : []).filter(row => typeof row.name === "string"
-    && Number.isSafeInteger(row.added) && row.added > 0);
-  if (rows.length) section.append(el("ul", { class: "vt-buying-list" }, rows.map(row => {
-    return el("li", { class: "vt-buying-row" }, el("h3", { text: `${row.name}: ${plural(row.added, "added copy", "added copies")}` }),
-      el("p", { class: "vt-buying-coverage", text: vtBuyingCounts(row, buying.availability_ready) }),
-      vtBuyingPrice(row), vtBuyingRequests(row, buying.queue_ready), vtQueueButton(page, data, section, row));
-  })));
-  const basics = (Array.isArray(buying.basic_added) ? buying.basic_added : []).filter(row => row
-    && typeof row.name === "string" && Number.isSafeInteger(row.added) && row.added > 0);
-  if (basics.length) section.append(el("p", { class: "vt-buying-basics", text: "Basic land additions: "
-    + basics.map(row => `${row.added} ${row.name}`).join(", ") + ". Plain basic lands are assumed available." }));
-  const omitted = buying.omitted || {};
-  const limits = [["rows", "additional added card names"], ["basic_added", "additional basic land names"],
-    ["queued", "additional queue requests"], ["references", "additional recorded price references"]]
-    .filter(([key]) => Number.isSafeInteger(omitted[key]) && omitted[key] > 0)
-    .map(([key, words]) => `${num(omitted[key])} ${words}`);
-  if (limits.length) section.append(el("p", { class: "vt-buying-limit", text: `Summary limit: ${limits.join("; ")} omitted.` }));
-  if (!rows.length && !basics.length) section.append(el("p", { class: "vt-buying-empty", text: buying.ready
-    ? "This saved test has no card additions to price." : "Buying information could not be checked." }));
-  section.append(el("a", { class: "btn btn-quiet", href: "#/shopping", text: "Open Shopping" }));
-  if (!buying.ready) {
-    const retry = el("button", { type: "button", class: "btn btn-quiet", text: "Check again", onclick: async () => {
-      if (retry.disabled || !retry.isConnected || !section.contains(retry) || !page.host?.contains(section) || page.data !== data
-          || page.token !== routeToken || page.profile !== state.profile?.id || !vtBuyingAllowed()) return;
-      retry.disabled = true;
-      await vtRefresh(page);
-      if (retry.isConnected) retry.disabled = false;
-    } });
-    section.append(retry);
-  }
-  return section;
-}
-
-/** Queue intent is an explicit reviewed decision, separate from the saved test and its price evidence. */
-function vtQueueAllowed() { return vtBuyingAllowed() && isAdminProfile() && mayDo("orders"); }
-function vtQueueButton(page, data, section, row) {
-  const facts = data.buying;
-  if (!vtQueueAllowed() || data.status !== "done" || !facts?.ready || !facts.availability_ready || !facts.queue_ready
-      || !Number.isSafeInteger(row.missing_added) || row.missing_added <= 0 || !Array.isArray(row.queued) || row.queued.length) return null;
-  const button = el("button", {type: "button", class: "btn vt-queue-add", text: "Review for Shopping",
-    "aria-label": `Review ${row.name} for Shopping`, onclick: () => vtQueueSheet(page, data, section, row, button)});
-  return button;
-}
-
-function vtQueueSheet(page, data, section, row, trigger) {
-  const sourceCurrent = () => page.token === routeToken && page.profile === state.profile?.id && vtQueueAllowed()
-    && page.host?.isConnected && page.host.contains(section) && section.contains(trigger) && page.data === data;
-  if (!sourceCurrent() || !trigger.isConnected || trigger.disabled || page.queueBusy || (page.queueSheet && !page.queueSheet.closed)) return null;
-  const view = {root: page.host, token: page.token, profile: page.profile};
-  const sheet = shopTrackQueueSheet(openSheet({title: `Queue ${row.name}`, onClose: () => {
-    if (page.queueSheet === sheet) page.queueSheet = null;
-    if (sourceCurrent() && trigger.isConnected && !trigger.disabled) trigger.focus({preventScroll: true});
-  }}), view);
-  page.queueSheet = sheet;
-  const context = () => !sheet.closed && sheet.dialog.isConnected && page.queueSheet === sheet
-    && page.token === routeToken && page.profile === state.profile?.id && page.host?.isConnected && vtQueueAllowed();
-  const current = () => context() && sourceCurrent();
-  let choice = {printing: "any", set: "", collector_number: "", finish: "nonfoil"}, review = null, pending = false, picking = false, saving = false;
-  const owned = button => current() && !pending && !picking && !button.disabled && button.isConnected && sheet.dialog.contains(button);
-  const words = el("p", {class: "sub"}), options = el("div", {class: "actions"});
-  const details = el("div", {class: "vt-queue-review"});
-  const problem = el("p", {class: "vt-error", role: "alert", hidden: true});
-  const printing = el("button", {type: "button", class: "btn", text: "Choose exact printing", onclick: async () => {
-    if (!owned(printing)) return;
-    picking = true; actions();
-    try {
-      const picked = await pickPrinting(row.name, {current: choice.printing === "exact"
-        ? {set: choice.set, number: choice.collector_number, finish: choice.finish} : null,
-      title: `Printing for ${row.name}`, onOpen: picker => shopTrackQueueSheet(picker, view)});
-      if (!current()) return;
-      if (picked?.set && picked.number && ["nonfoil", "foil", "etched"].includes(picked.finish)) {
-        choice = {printing: "exact", set: picked.set, collector_number: String(picked.number), finish: picked.finish};
-        reset();
-      }
-    } catch (error) { if (current()) showProblem(error.message); }
-    finally { picking = false; if (current()) actions(); }
-  }});
-  const any = el("button", {type: "button", class: "btn btn-quiet", text: "Any printing, nonfoil", onclick: () => {
-    if (!owned(any)) return;
-    choice = {printing: "any", set: "", collector_number: "", finish: "nonfoil"}; reset(); actions();
-  }});
-  options.append(printing, any);
-  sheet.body.append(el("p", {text: "Review the copies still needed for this tested change, then choose whether to add them to Shopping."}),
-    words, options, details, problem);
-  function showProblem(text) { problem.textContent = text; problem.hidden = false; }
-  function reset() {
-    review = null; clear(details); problem.hidden = true;
-    words.textContent = vtBuyingPrinting(choice);
-  }
-  function actions() {
-    printing.disabled = any.disabled = pending || picking || !!review;
-    sheet.body.setAttribute("aria-busy", String(pending || picking));
-    const buttons = [{text: pending ? saving ? "Saving..." : "Checking..." : "Review request", kind: "primary", disabled: pending || picking,
-      onclick: event => preview(event.currentTarget)}, {text: "Cancel", onclick: () => sheet.close()}];
-    if (review) buttons.splice(0, 1,
-      {text: pending ? "Saving..." : "Add to Shopping", kind: "primary", disabled: pending,
-        onclick: event => save(event.currentTarget)},
-      {text: "Change request", disabled: pending, onclick: event => {if (owned(event.currentTarget)) {reset(); actions();}}});
-    sheetActions(sheet, buttons);
-  }
-  async function preview(button) {
-    if (!owned(button) || !sheet.foot.contains(button) || review) return;
-    pending = true; problem.hidden = true; actions();
-    try {
-      const answer = await apiWrite("/api/variant/queue/preview", {test: page.test, name: row.name, choice: {...choice}});
-      if (!current()) return;
-      clear(details);
-      if (answer.ready === false) {
-        details.append(el("p", {text: answer.reason || "This card already has a queue request. Review it in Shopping."}),
-          vtBuyingRequests({name: row.name, queued: answer.existing}, true),
-          el("a", {class: "btn", href: "#/shopping", text: "Open Shopping"}));
-        if (answer.omitted > 0) details.append(el("p", {text: `${num(answer.omitted)} additional requests omitted.`}));
-        return;
-      }
-      const p = answer.proposal, quantity = Number(p?.quantity);
-      if (answer.ready !== true || answer.test !== page.test || answer.name !== row.name || p?.name !== row.name
-          || typeof answer.preview !== "string" || !answer.preview || !Number.isSafeInteger(quantity) || quantity <= 0
-          || quantity > row.added || p.state !== "ready" || !answer.deck?.id || !Number.isFinite(answer.expires_in)
-          || answer.expires_in <= 0 || ["printing", "set", "collector_number", "finish"].some(key => p[key] !== choice[key]))
-        throw new Error("The request could not be reviewed. Check again before saving.");
-      review = Object.freeze({token: answer.preview, expires: Date.now() + Math.min(answer.expires_in, 600) * 1000,
-        proposal: Object.freeze({...p})});
-      add(details, [el("h3", {text: "Add this request?"}),
-        el("p", {text: `${plural(quantity, "copy", "copies")} of ${p.name}; ${vtBuyingPrinting(p)}; Ready to buy.`}),
-        el("p", {}, "For ", el("a", {href: deckHref(answer.deck.id, answer.deck.version), text: answer.deck.title || p.for})),
-        el("p", {}, "From ", el("a", {href: `#/variant?test=${page.test}`, text: "this saved test"})),
-        el("p", {text: answer.basis || "Current collection, incoming copies and existing queue requests checked."}),
-        warningsBox(answer.warnings, "Before buying this printing"),
-        el("p", {class: "sub", text: "The request keeps this printing choice. Check a shop's current price and stock before buying."})]);
-    } catch (error) { if (current()) {review = null; showProblem(error.message);} }
-    finally { pending = false; if (current()) actions(); }
-  }
-  async function save(button) {
-    if (!owned(button) || !sheet.foot.contains(button) || !review) return;
-    if (Date.now() >= review.expires) {reset(); showProblem("This review expired. Review the request again."); actions(); return;}
-    const accepted = review; review = null; pending = true; saving = true; page.queueBusy = true; problem.hidden = true; actions();
-    try {
-      const answer = await apiWrite("/api/variant/queue", {preview: accepted.token});
-      if (!context()) return;
-      if (answer.saved !== true || answer.test !== page.test || answer.name !== row.name
-          || answer.quantity !== Number(accepted.proposal.quantity)) throw new Error("The save could not be confirmed.");
-      trigger.disabled = true; trigger.textContent = "Added to Shopping";
-      clear(sheet.body).append(el("p", {role: "status", text: `${plural(answer.quantity, "copy", "copies")} of ${row.name} added to Shopping.`}),
-        el("a", {class: "btn", href: "#/shopping", text: "Open Shopping"}));
-      sheetActions(sheet, [{text: "Done", kind: "primary", onclick: () => sheet.close()}]);
-      vtRefresh(page);
-    } catch (error) {
-      if (!current()) return;
-      clear(details);
-      showProblem(error.status === 409 || error.status === 400 || error.status === 403 ? error.message
-        : "The save could not be confirmed. Open Shopping to check before reviewing another request.");
-      details.append(el("a", {class: "btn", href: "#/shopping", text: "Open Shopping"}));
-    } finally { pending = false; saving = false; page.queueBusy = false; if (current() && sheet.body.contains(problem)) actions(); }
-  }
-  reset(); actions();
-  return sheet;
 }
 
 /** The card counts stored with the tested proposal. Older results may only have the change summary. */
@@ -558,6 +336,9 @@ function vtHowItWorks(data) {
   if (m.of && m.games > 0.01 * m.of) {
     items.push(el("li", { class: "vt-warn", text: `${thousands(m.games)} of ${thousands(m.of)} matching game numbers had different or unknown starters and were excluded.` }));
   }
+  const baseId = /^[a-f0-9]{64}$/.test(t.base?.card_sha || "") ? t.base.card_sha.slice(0, 8) : null;
+  const changedId = /^[a-f0-9]{64}$/.test(t.variant?.card_sha || "") ? t.variant.card_sha.slice(0, 8) : null;
+  if (baseId && changedId) items.push(el("li", { text: `List IDs: ${baseId} → ${changedId}.` }));
   return el("details", { class: "vt-how" },
     el("summary", { text: "How this test works", "data-vt-focus": "how" }), el("ul", {}, items));
 }
@@ -569,11 +350,23 @@ function vtVerdictPanel(page, data) {
   const field = data.field;
   const one = !field && (data.opponents || []).length === 1 ? (data.opponents[0].paired || null) : null;
   const numbers = field || one;
+  const failed = data.status === "error" || t.outcome === "error";
   // Play more: to the next check, from a stopped test too, until the last check a test makes.
   const planned = Math.max(0, ...looks.filter((l) => !l.stopped).map((l) => l.games_per_opponent));
-  const canMore = data.may_extend === true && !data.error && t.outcome !== "error"
+  const canMore = data.may_extend === true && !data.error && !failed
     && (t.needs_recheck || t.outcome === "stopped" || looks.length > 0)
     && planned < 1600;
+  const canApply = !failed && vtMayEdit(data) && vtChangeWords(t.variant?.changes).length > 0;
+  const provenBetter = data.verdict === "better" && canApply;
+  const applyButton = canApply ? el("button", { type: "button", class: provenBetter ? "btn btn-primary" : "btn",
+    text: "Review tested change in editor", "data-vt-focus": "apply",
+    onclick: (event) => vtSaveChange(page, data, event.currentTarget) }) : null;
+  const moreButton = canMore ? el("button", { type: "button", class: provenBetter ? "btn" : "btn btn-primary",
+    text: "Simulate more games", "data-run": true, "data-vt-focus": "more", disabled: page.moreBusy,
+    onclick: event => vtMore(page, event.currentTarget) }) : null;
+  const currentEditorButton = vtMayEdit(data) ? el("button", { type: "button", class: "btn btn-quiet",
+    text: "Open current editor", "data-vt-focus": "edit",
+    onclick: (event) => vtEditorHandoff(page, data, event.currentTarget) }) : null;
   return el("section", { class: `vt-panel vt-verdict vt-${kind}` },
     el("h2", { class: "vt-words", text: data.words || (data.status === "none" ? "This test hasn't played yet" : "No verdict yet") }),
     data.error ? el("p", { class: "vt-error", text: data.error }) : null,
@@ -584,13 +377,8 @@ function vtVerdictPanel(page, data) {
     vtTestedList(t),
     vtHowItWorks(data),
     el("div", { class: "actions vt-actions" },
-      canMore ? el("button", { type: "button", class: "btn btn-primary", text: "Simulate more games", "data-run": true,
-        "data-vt-focus": "more", disabled: page.moreBusy, onclick: event => vtMore(page, event.currentTarget) }) : null,
-      vtMayEdit(data) ? el("button", { type: "button", class: "btn", text: "Back to the editor", "data-vt-focus": "edit",
-        onclick: (event) => vtEditorHandoff(page, data, event.currentTarget) }) : null,
-      vtMayEdit(data) && vtChangeWords(t.variant?.changes).length
-        ? el("button", { type: "button", class: "btn", text: "Review tested change in editor", "data-vt-focus": "apply",
-        onclick: (event) => vtSaveChange(page, data, event.currentTarget) }) : null));
+      ...(provenBetter ? [applyButton, moreButton, currentEditorButton]
+        : [moreButton, applyButton, currentEditorButton])));
 }
 
 async function vtMore(page, trigger) {
@@ -674,9 +462,14 @@ function vtGroups(data, span = vtSpan(data)) {
     // The scale sits under the bars' own column, so its 0 and ends line up with them.
     const foot = el("tfoot", { "aria-hidden": "true" },
       el("tr", {}, el("td", {}), el("td", {}), el("td", {}, vtAxis(span))));
-    return el("div", { class: "vt-group" }, el("h3", { id, text: title }),
-      el("table", { class: "vt-group-table", role: "table", "aria-labelledby": id }, head,
-        el("tbody", { role: "rowgroup" }, groups[key].map(row)), foot));
+    const table = el("table", { class: "vt-group-table", role: "table", "aria-labelledby": id }, head,
+      el("tbody", { role: "rowgroup" }, groups[key].map(row)), foot);
+    const unestimated = groups[key].every((g) => g.delta == null);
+    if (unestimated) {
+      return el("details", { class: "vt-group vt-group-empty" },
+        el("summary", { id, text: `${title} — no difference yet` }), table);
+    }
+    return el("div", { class: "vt-group" }, el("h3", { id, text: title }), table);
   });
   if (!parts.length) return null;
   return el("section", { class: "vt-rows vt-groups", "aria-labelledby": "vt-groups-h" },
@@ -866,7 +659,7 @@ function vtTestItem(t, version) {
   const how = t.needs_recheck ? "needs a new check" : { stopped: "stopped early", error: "couldn't finish" }[t.verdict]
     || (t.delta == null ? "not settled" : null);
   const facts = [`against ${against}`, t.games_per_opponent ? `${thousands(t.games_per_opponent)} games a deck` : null, how];
-  const basis = version ? `Forge simulation · 1v1 · ${listName(version)}` : "Forge simulation · 1v1";
+  const basis = version === "owned" ? `Forge simulation · 1v1 · ${listName("owned")}` : "Forge simulation · 1v1";
   return el("li", { class: "vt-test-item" },
     el("a", { href, class: "vt-test-link" }, el("span", { class: "link-label", text: basis }),
       swapResult({ changes: t.changes, delta: t.delta, low: t.low, high: t.high,

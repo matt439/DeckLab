@@ -487,13 +487,12 @@ const ROUTES = [
       || canScanNewCopies(profile?.space || HOME_SPACE, profile, may) },
   { path: "shopping", label: "Shopping", h1: "Shopping", title: "Shopping", icon: "shopping", nav: "main",
     visible: profile => Boolean(profile) },
-  { path: "wishlist", label: "Wishlist", h1: "Wishlist", title: "Wishlist", icon: "wishlist", nav: "more", task: "Manage cards and kit" },
-  { path: "activity", label: "Changes & undo", h1: "Changes & undo", title: "Changes & undo", icon: "activity", nav: "more", task: "Help and settings" },
-  { path: "help", label: "Help", h1: "Help", title: "Help", icon: "help", nav: "more", task: "Help and settings" },
-  { path: "visibility", label: "Who sees what", h1: "Who sees what", title: "Who sees what", icon: "settings", nav: "account",
-    task: "Help and settings", visible: (profile, may) => Boolean(profile) && Boolean(may && may.visibility && may.visibility.length) },
+  { path: "activity", label: "Changes & undo", h1: "Changes & undo", title: "Changes & undo", icon: "activity", nav: "more" },
+  { path: "help", label: "Help", h1: "Help", title: "Help", icon: "help", nav: "more" },
+  { path: "visibility", label: "Who sees what", h1: "Who sees what", title: "Who sees what", icon: "visibility", nav: "account",
+    visible: (profile, may) => Boolean(profile) && Boolean(may && may.visibility && may.visibility.length) },
   { path: "settings", label: "Administration", h1: "Administration", title: "Administration", icon: "settings", nav: "account",
-    task: "Help and settings", visible: (profile, may) => isAdminProfile(profile, may) },
+    visible: (profile, may) => isAdminProfile(profile, may) },
   // Child pages: reached from a page above, never from the nav.
   { path: "assembly", label: "Pack decks", h1: "Pack decks", title: "Pack decks", parent: "collection" },
   { path: "tokens", label: "Tokens", h1: "Tokens", title: "Tokens", parent: "collection" },
@@ -701,7 +700,33 @@ function menuButton(label, items, { aria = null, buttonClass = "btn btn-secondar
   return el("span", { class: "menu-wrap" }, wireMenu(button, menu), menu);
 }
 
-/** Open a popover from its button. Action menus use arrows between items. A panel of ordinary
+/** Shared keyboard handler for both popover menus (wireMenu) and overflow menus (openMenu):
+ * ArrowDown, ArrowUp, Home, End, Escape, Tab, skipping disabled/hidden items and ignoring modifiers or edits. */
+function menuKeyNavigate(menu, event, { items, onClose, tabCloses = true, onTabOut = null, preventScroll = false }) {
+  if (!keyboardMenuOwns(menu) || !menu.contains(event.target) || keyboardEditing(event.target)
+      || event.defaultPrevented || event.isComposing || event.keyCode === 229
+      || event.altKey || event.ctrlKey || event.metaKey || (event.shiftKey && event.key !== "Tab")) return;
+  // A held activation must not choose again when the menu returns focus to its button. Navigation may repeat.
+  if (event.repeat && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); return; }
+  if (event.key === "Tab") {
+    if (tabCloses) onClose(false);
+    else if (onTabOut) onTabOut();
+    return;
+  }
+  if (event.key === "Escape") { event.preventDefault(); onClose(true); return; }
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+  const list = items();
+  if (!list.length) return;
+  const at = list.indexOf(document.activeElement);
+  const next = event.key === "Home" ? 0
+    : event.key === "End" ? list.length - 1
+      : event.key === "ArrowDown" ? (at < 0 ? 0 : (at + 1) % list.length)
+        : (at < 0 ? list.length - 1 : (at - 1 + list.length) % list.length);
+  event.preventDefault();
+  list[next].focus(preventScroll ? { preventScroll: true } : undefined);
+}
+
+/** Open a popover from its button. Action menus use arrows, Home and End between items. A panel of ordinary
  * controls (the account panel) follows native tab order until focus leaves it. */
 function wireMenu(button, menu) {
   function closeAfterTab(event) {
@@ -726,30 +751,15 @@ function wireMenu(button, menu) {
     if (first && first.focus) first.focus();
   });
   menu.addEventListener("keydown", (event) => {
-    if (!keyboardMenuOwns(menu) || !button.isConnected || !menu.contains(event.target) || keyboardEditing(event.target)
-        || event.defaultPrevented || event.isComposing || event.keyCode === 229
-        || event.altKey || event.ctrlKey || event.metaKey || (event.shiftKey && event.key !== "Tab")) return;
-    // A held activation must not choose again when the menu returns focus to its button. Navigation may repeat.
-    if (event.repeat && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); return; }
-    if (event.key === "Tab") {
-      if (menu.getAttribute("role") === "menu") closeMenus();
-      else menu.addEventListener("focusout", closeAfterTab, { once: true });
-      return;
-    }
-    if (event.key === "Escape") {
-      closeMenus();
-      button.focus();
-      event.preventDefault();
-      return;
-    }
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    // An item a stylesheet hides at this width (the top bar's More from 1000 px, E11-S61) takes no focus.
-    const items = [...menu.querySelectorAll("[role=menuitem]")].filter((item) => !item.disabled
-      && item.getAttribute("aria-disabled") !== "true" && (!item.getClientRects || item.getClientRects().length > 0));
-    if (!items.length) return;
-    const at = items.indexOf(document.activeElement), down = event.key === "ArrowDown";
-    items[at < 0 ? (down ? 0 : items.length - 1) : (at + (down ? 1 : -1) + items.length) % items.length].focus();
-    event.preventDefault();
+    if (!button.isConnected) return;
+    menuKeyNavigate(menu, event, {
+      // An item a stylesheet hides at this width takes no focus.
+      items: () => [...menu.querySelectorAll("[role=menuitem]")].filter((item) => !item.disabled
+        && item.getAttribute("aria-disabled") !== "true" && (!item.getClientRects || item.getClientRects().length > 0)),
+      onClose: (refocus) => { closeMenus(); if (refocus) button.focus(); },
+      tabCloses: menu.getAttribute("role") === "menu",
+      onTabOut: () => menu.addEventListener("focusout", closeAfterTab, { once: true }),
+    });
   });
   return button;
 }
@@ -933,7 +943,11 @@ window.addEventListener("unhandledrejection", (event) => {
 
 let toastTimer = 0;
 function toast(message) {
+  // One visible toast at a time: clear any active undo toast when a plain toast replaces it.
+  const undo = document.getElementById("toast-undo");
+  if (undo) { clearTimeout(undo.timer); clear(undo); }
   const box = $("#toast");
+  if (!box) return;
   box.textContent = message;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { box.textContent = ""; }, 5000);

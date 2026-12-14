@@ -319,31 +319,24 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           assert.equal(torchHardware.track.stops, 1);
         """)
 
-    def test_live_printing_visibility_indicator_covers_clear_glare_clipped_low_and_name_only(self):
+    def test_live_printing_visibility_indicator_covers_clear_clipped_low_and_name_only(self):
         self.run_js("""
           const cleanQuad = [[.15, .10], [.85, .10], [.85, .90], [.15, .90]];
           const clippedQuad = [[.00, .10], [.70, .10], [.70, .95], [.005, .992]];
-          // Pure helper unit assertions across all 5 states.
-          const clearInfo = colScanPrintingVisibility(cleanQuad, {footer: 12, issue: '', glareRegions: []}, false);
+          // Pure helper unit assertions across all 4 states.
+          const clearInfo = colScanPrintingVisibility(cleanQuad, {footer: 12, issue: ''}, false);
           assert.equal(clearInfo.state, 'clear');
           assert.equal(clearInfo.label, 'Set visible');
           assert.equal(clearInfo.corners.length, 4);
-          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 12, issue: 'glare',
-            glareRegions: [{field: 'title', corners: cleanQuad}]}, false).state, 'clear', 'Title-only glare leaves set visible');
-          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 12, issue: '',
-            glareRegions: [{field: 'collector', corners: cleanQuad}]}, false).state, 'glare');
-          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 12, issue: '',
-            glareRegions: [{field: 'symbol', corners: cleanQuad}]}, false).state, 'clear',
-            'Symbol-only glare must not misattribute amber Glare on set to the bottom-left collector box');
-          assert.equal(colScanPrintingVisibility(clippedQuad, {footer: 12, issue: '', glareRegions: []}, false).state, 'clipped');
-          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 6.5, issue: '', glareRegions: []}, false).state, 'low');
-          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 12, issue: 'blur', glareRegions: []}, false).state, 'low');
-          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 12, issue: 'dark', glareRegions: []}, false).state, 'low');
-          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 12, issue: '', glareRegions: []}, true).state, 'idle');
-          assert.equal(colScanPrintingVisibility(null, {footer: 12, issue: '', glareRegions: []}, false).state, 'idle');
+          assert.equal(colScanPrintingVisibility(clippedQuad, {footer: 12, issue: ''}, false).state, 'clipped');
+          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 6.5, issue: ''}, false).state, 'low');
+          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 12, issue: 'blur'}, false).state, 'low');
+          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 12, issue: 'dark'}, false).state, 'low');
+          assert.equal(colScanPrintingVisibility(cleanQuad, {footer: 12, issue: ''}, true).state, 'idle');
+          assert.equal(colScanPrintingVisibility(null, {footer: 12, issue: ''}, false).state, 'idle');
 
           // End-to-end DOM integration on the live scanner (storage/intake vs nameOnly deck audit).
-          let mockQuality = {score: 4, hash: 1, title: 4, footer: 1.5, issue: 'blur', glareRegions: []};
+          let mockQuality = {score: 4, hash: 1, title: 4, footer: 1.5, issue: 'blur'};
           let mockQuad = cleanQuad;
           colOutlineFrame = () => mockQuad;
           colLiveTextQuality = () => ({...mockQuality, hash: ++mockQuality.hash});
@@ -352,8 +345,8 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           await start(ctx);
           const zone = ctx.live.element.querySelector('.col-scan-printing-zone');
           const cue = ctx.live.element.querySelector('.col-scan-printing-cue');
-          const glareOverlay = ctx.live.element.querySelector('.col-scan-glare-overlay');
           assert(zone && cue && zone.hidden && cue.hidden);
+          assert.equal(ctx.live.element.querySelector('.col-scan-glare-overlay'), null);
           // 1. Low sharpness -> Focus set code (holds steady without premature capture).
           await frames(card, 1);
           assert(!zone.hidden && !cue.hidden);
@@ -361,25 +354,17 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           assert.equal(cue.getAttribute('data-state'), 'low');
           assert(cue.textContent.includes('Focus set code'));
           assert(zone.querySelector('polygon').getAttribute('points').split(' ').length === 4);
-          assert(glareOverlay.hidden, 'Printing zone overlay stays separate from glare overlay');
-          // 2. Glare on collector -> Glare on set.
-          mockQuality = {score: 36, hash: 20, title: 12, footer: 12, issue: '',
-            glareRegions: [{field: 'collector', corners: [[.18,.84],[.42,.84],[.42,.88],[.18,.88]]}]};
-          await frames(card, 1);
-          assert.equal(zone.getAttribute('data-state'), 'glare');
-          assert.equal(cue.getAttribute('data-state'), 'glare');
-          assert(cue.textContent.includes('Glare on set'));
-          // 3. Clipped bottom-left -> Show bottom-left set.
+          // 2. Clipped bottom-left -> Show bottom-left set.
           mockQuad = clippedQuad;
-          mockQuality = {score: 4, hash: 40, title: 4, footer: 1.5, issue: 'blur', glareRegions: []};
+          mockQuality = {score: 4, hash: 40, title: 4, footer: 1.5, issue: 'blur'};
           await frames(card, 1);
           assert.equal(zone.getAttribute('data-state'), 'clipped');
           assert.equal(cue.getAttribute('data-state'), 'clipped');
           assert(cue.textContent.includes('Show bottom-left set'));
-          // 4. Clean frame after clearing mat -> Set visible, then capture clears back to idle.
+          // 3. Clean frame after clearing mat -> Set visible, then capture clears back to idle.
           await frames(mat, 8);
           mockQuad = cleanQuad;
-          mockQuality = {score: 36, hash: 60, title: 12, footer: 12, issue: '', glareRegions: []};
+          mockQuality = {score: 36, hash: 60, title: 12, footer: 12, issue: ''};
           await frames(card, 1);
           assert.equal(zone.getAttribute('data-state'), 'clear');
           assert.equal(cue.getAttribute('data-state'), 'clear');
@@ -392,7 +377,7 @@ class ScanFeedbackCuesTests(unittest.TestCase):
 
           // Deck box audit (nameOnly) keeps printing visibility indicator idle/hidden.
           mockQuad = cleanQuad;
-          mockQuality = {score: 36, hash: 80, title: 12, footer: 12, issue: '', glareRegions: []};
+          mockQuality = {score: 36, hash: 80, title: 12, footer: 12, issue: ''};
           navigator.mediaDevices.getUserMedia = async () => trackFixture().stream;
           as('matt', MAY.admin);
           const deckCtx = openAuditScan({title: 'Main deck', space: 'home', mode: 'deck', current: () => true, finish(){}});
@@ -494,7 +479,7 @@ class ScanFeedbackCuesTests(unittest.TestCase):
         self.run_js("""
           const cleanQuad = [[.15, .10], [.85, .10], [.85, .90], [.15, .90]];
           colOutlineFrame = () => cleanQuad;
-          let quality = {score: 36, hash: 1, title: 12, footer: 12, issue: '', glareRegions: []};
+          let quality = {score: 36, hash: 1, title: 12, footer: 12, issue: ''};
           colLiveTextQuality = () => ({...quality, hash: ++quality.hash});
           const reading = {ok: true, space: 'home', read: {name: 'Llanowar Elves', name_exact: true, sets: ['FDN'], numbers: []},
             proposals: [{name: 'Llanowar Elves', set: 'fdn', collector_number: '227', how: 'name', finishes: ['nonfoil']}]};
@@ -517,13 +502,12 @@ class ScanFeedbackCuesTests(unittest.TestCase):
             const zone = host.querySelector('.col-scan-printing-zone');
             const cue = host.querySelector('.col-scan-printing-cue');
             assert(zone && cue, 'Both printing zone and pill must be mounted in retry flow');
-            quality = {score: 36, hash: 10, title: 12, footer: 12, issue: '',
-              glareRegions: [{field: 'collector', corners: cleanQuad}]};
+            quality = {score: 12, hash: 10, title: 4, footer: 4, issue: 'blur'};
             await frames(card, 3);
             assert(!zone.hidden && !cue.hidden, 'Printing cue must stay visible during retry');
-            assert.equal(zone.getAttribute('data-state'), 'glare');
-            assert.equal(cue.getAttribute('data-state'), 'glare');
-            quality = {score: 36, hash: 20, title: 12, footer: 12, issue: '', glareRegions: []};
+            assert.equal(zone.getAttribute('data-state'), 'low');
+            assert.equal(cue.getAttribute('data-state'), 'low');
+            quality = {score: 36, hash: 20, title: 12, footer: 12, issue: ''};
             await frames(card, 3);
             assert.equal(zone.getAttribute('data-state'), 'clear');
             assert.equal(cue.getAttribute('data-state'), 'clear');
@@ -614,8 +598,8 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           const realQuality = colLiveTextQuality;
           let darkSteady = true;
           colLiveTextQuality = () => darkSteady
-            ? {hash: 1, title: 4, footer: 4, score: 12, issue: 'dark', glareRegions: []}
-            : {hash: 2, title: 18, footer: 18, score: 54, issue: '', glareRegions: []};
+            ? {hash: 1, title: 4, footer: 4, score: 12, issue: 'dark'}
+            : {hash: 2, title: 18, footer: 18, score: 54, issue: ''};
           await frames(dimCard, 10);
           assert.equal(torch.getAttribute('data-nudge'), 'low-light', 'Persistent dim steady card nudges torch pill');
           assert(torch.getAttribute('aria-label').includes('low light'));
@@ -734,6 +718,18 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           await frames(card, 4);
           assert.equal(flash.getAttribute('data-cue'), 'failed', 'Failed card still fires red viewfinder flash');
           ctx.live.stop(); ctx.sheet.close();
+        """)
+
+    def test_vibrate_toggle_is_hidden_on_fine_pointer_non_touch_desktop(self):
+        self.run_js("""
+          navigator.vibrate = () => true;
+          window.matchMedia('(hover: hover) and (pointer: fine)').matches = true;
+          window.matchMedia('(any-pointer: coarse)').matches = false;
+          const desktop = colScanFeedback(false);
+          assert(!desktop.element.textContent.includes('Vibrate on detection'));
+          window.matchMedia('(any-pointer: coarse)').matches = true;
+          const touch = colScanFeedback(false);
+          assert(touch.element.textContent.includes('Vibrate on detection'));
         """)
 
 

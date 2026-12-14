@@ -6,8 +6,7 @@ The editor scripts load in this order, before the matchup and application script
                         lists, header fields, the write-up, undo history and the editor's keys, entering
                         and leaving the editor, and sheets (dialogs) and busy buttons
     editor-drafts.js    re-applying changes onto a newer file (rebase()) and drafts kept on this device
-    editor-kept-drafts.js  drafts kept for later on the PC, for the same profile on another device (E2-S16)
-    editor-considering.js  saved alternatives, their separate draft lifecycle, controls and review
+    editor-considering.js  per-deck Considering scratch list, controls and review
     editor-screen.js    drawing the editor: banners, the Cards and Notes tabs, the side panel (Add, Stats,
                         Checks), changed() and the bar
     editor-details.js   Deck details: the header fields, the Sleeves and Deck box pickers, setField()
@@ -79,7 +78,6 @@ const HISTORY_MAX = 100;        // changes Ctrl+Z can take back
 
 let editor = null;              // the editor on screen, or null
 let lineIds = 0;                // ids for lines on the page (never sent)
-let sheetIds = 0;
 
 /** The full editor: any screen from 600 px (a tablet in portrait or landscape, a laptop, a desktop), with a
  * mouse, a trackpad or a finger, but not a touch screen 500 px tall or less: a phone on its side (852 x 330)
@@ -622,8 +620,7 @@ function showNewDeckUnavailable() {
 
 function showNewDeck(params, token) {
   if (!createTargets().some(target => target.space === ownSpace())) return showNewDeckUnavailable();
-  const openPrecon = params.get("open") === "precon";
-  if ((openPrecon || params.has("commander")) && params.has("space") && params.get("space") !== ownSpace()) return showNewDeckUnavailable();
+  if (params.has("commander") && params.has("space") && params.get("space") !== ownSpace()) return showNewDeckUnavailable();
   const from = params.get("from");
   setTitle("New deck");
   // The library says which titles are taken (someone may have made a deck since it was last read);
@@ -651,19 +648,18 @@ function showNewDeck(params, token) {
   const kind = params.get("kind") === "commander" ? "commander" : "casual";
   clear($("#main"));
   const commander = kind === "commander" && params.get("commander");
-  if (commander || openPrecon) {
+  if (commander) {
     const clean = new URLSearchParams({ kind });
     if (params.get("space")) clean.set("space", params.get("space"));
     history.replaceState(history.state, "", `#/new?${clean}`);
   }
-  const onOpen = commander ? kept => startFromCommander(commander, params.get("partner"), kept)
-    : openPrecon ? openBookmarkedPreconStart : null;
+  const onOpen = commander ? () => startFromCommander(commander, params.get("partner")) : null;
   startEditor({ mode: "new", kind, onOpen });
   afterRender();
 }
 
 function startEditor(opts) {
-  disposeEditorSearchDock(editor, { takeover: true });
+  closeEditorAddSheet(editor);
   const profile = state.profile;
   const ed = { mode: opts.mode, version: "target", profile: profile.id, checkSeq: 0, check: null, checkError: null,
     notice: null, lastAdded: null, flash: null, addSection: "Deck", leaving: false, asking: false,
@@ -698,8 +694,7 @@ function startEditor(opts) {
   ed.lists = copyList(ed.base.lists);
   ed.fields = { ...ed.base.fields };
   if (ed.base.prose) ed.prose = { ...ed.base.prose };
-  const deviceDraft = readDraft(ed);
-  const draft = opts.keptDraft || (opts.restoreDraft === false ? null : deviceDraft);
+  const draft = opts.restoreDraft === false ? null : readDraft(ed);
   if (ed.mode === "edit" && draftHasPrivateSubstitutionEdit(draft)) {
     if (editor) { editor.leaving = true; closeEditor(); }
     recoverPrivateEditorDraft(ed, opts, draft);
@@ -734,11 +729,9 @@ function restoreEditor(ed, opts, draft) {
   syncSections();
   ed.dirty = isDirty();
   ed.snap = snapshot(ed);
-  const keptRead = typeof loadKeptDraft === "function"
-    ? loadKeptDraft(ed, opts.kept, { mark: !opts.keptDraft && draft ? draft.kept : null, after: opts.keptAfter }) : null;
   drawEditor();
   scheduleCheck(0);
-  opts.onOpen?.(keptRead);
+  opts.onOpen?.();
 }
 
 /** The sections on offer: the kind's, plus any the list has. The Add-to choice stays one of them. */
@@ -756,7 +749,7 @@ function closeEditor() {
   if (!editor) return;
   const ed = editor;
   saveDraft(ed);
-  disposeEditorSearchDock(ed);
+  closeEditorAddSheet(ed);
   clearTimeout(ed.checkTimer);
   clearTimeout(ed.draftTimer);
   cancelEditorSearch(ed.ac);
@@ -834,7 +827,7 @@ async function leaveEditor(ask = true) {
       return false;
     }
     editor.leaving = true;
-    disposeEditorSearchDock(editor);
+    closeEditorAddSheet(editor);
     document.querySelectorAll("dialog.sheet").forEach((d) => d.close());   // a question left open, too
     return true;
   }
@@ -908,7 +901,7 @@ function recordHistory(ed = editor) {
 /** Ctrl+Z: back to the state before the last change. False when there's nothing to undo. */
 function undoLast() {
   const ed = editor;
-  if (!editorKeyboardCurrent(ed) || ed.saving || ed.promoting || ed.asking || ed.leaving || !ed.history?.length
+  if (!editorKeyboardCurrent(ed) || ed.saving || ed.asking || ed.leaving || !ed.history?.length
     || document.querySelector("dialog[open]") || keyboardMenuOpen()) return false;
   const focus = editorUndoFocus(ed), consideringFocus = editorConsideringUndoFocus(ed);
   const was = JSON.parse(ed.history.pop());
@@ -974,108 +967,3 @@ function editorKeys(e) {
   }
 }
 document.addEventListener("keydown", editorKeys);
-
-
-// ------------------------------------------------------------------ sheets
-
-/** A dialog (components.css dialog.sheet): a bottom sheet on phones, a box in the middle on wider screens,
- * and with side a panel on the right from 1,280 px (for editing a row beside its list). Closing it (the ×,
- * Escape, a tap outside it) calls onClose. Called as openSheet(title, opts) or openSheet({title, ...opts}),
- * where opts may also give body (nodes for the sheet's body) and actions (sheetActions' list). Returns
- * {dialog, heading, body, foot, closed, dismiss(), close(result)}. A beforeDismiss callback can return
- * false to keep a user's sheet open. Explicit completion and route/profile cleanup use close(). */
-function openSheet(title, opts = {}) {
-  if (title && typeof title === "object") { opts = title; title = opts.title || ""; }
-  const { onClose, wide, side } = opts;
-  const id = `sheet-${++sheetIds}`;
-  const heading = el("h2", { id, text: title });
-  const body = el("div", { class: "sheet-body" });
-  const foot = el("div", { class: "sheet-foot" });
-  const close = el("button", { type: "button", class: "btn btn-quiet sheet-close", "aria-label": "Close", text: "×" });
-  const dialog = el("dialog", { class: "sheet" + (wide ? " sheet-wide" : "") + (side ? " sheet-side" : ""), "aria-labelledby": id },
-    el("div", { class: "sheet-inner" }, el("div", { class: "sheet-head" }, heading, close), body, foot));
-  const sheet = { dialog, heading, body, foot, closed: false, result: null, entry: null,
-    dismiss() {
-      if (sheet.beforeDismiss?.() === false) {
-        // Back already landed on the page underneath. Give the retained sheet its own entry again.
-        if (sheet.entry?.fromHistory) {
-          releaseSheetEntry(sheet.entry);
-          sheet.entry = pushSheetEntry(() => sheet.dismiss());
-        }
-        return;
-      }
-      sheet.close();
-    },
-    close(result) { if (result !== undefined) sheet.result = result; if (dialog.open) dialog.close(); else finish(); } };
-  function finish() {
-    if (sheet.closed) return;
-    sheet.closed = true;
-    dialog.remove();
-    releaseSheetEntry(sheet.entry);     // core.js: Back steps off its entry, unless Back closed it
-    if (onClose) onClose(sheet.result);
-  }
-  close.addEventListener("click", () => sheet.dismiss());
-  dialog.addEventListener("cancel", event => {
-    if (sheet.beforeDismiss) { event.preventDefault(); sheet.dismiss(); }
-  });
-  dialog.addEventListener("click", (e) => {
-    if (e.target === dialog) sheet.dismiss();                                // outside the sheet
-    else sheetLinkClick(e, sheet.entry, () => sheet.close());               // a link: its page takes the entry
-  });
-  dialog.addEventListener("close", finish);
-  document.body.append(dialog);
-  if (opts.body) add(body, [opts.body]);
-  if (opts.actions) sheetActions(sheet, opts.actions);
-  if (typeof dialog.showModal === "function") dialog.showModal();
-  else dialog.setAttribute("open", "");
-  // A history entry, so a phone's Back closes the sheet (not the page). history: false for a sheet opened while
-  // the browser is moving through history (the editor's "Leave without saving?").
-  if (opts.history !== false) sheet.entry = pushSheetEntry(() => sheet.dismiss());
-  trackEditorSearchDockSheet(sheet);
-  return sheet;
-}
-
-/** Buttons for a sheet's foot: [{text, kind: "primary" | "danger" | "discard" | "", onclick}] ("discard" is
- * "Discard my changes": neither accent nor red; "danger" a destructive answer, "danger btn-quiet" Remove…). */
-function sheetActions(sheet, actions) {
-  clear(sheet.foot).append(...actions.filter(Boolean).map((a) => el("button", {
-    type: "button", class: `btn${a.kind ? ` btn-${a.kind}` : ""}`, disabled: a.disabled || null, onclick: a.onclick,
-    "data-action": a.value || null }, a.text)));
-}
-
-/** Ask a question in a sheet; resolves with the chosen value, or null if it was closed. opts: openSheet's
- * history. */
-function ask(title, paragraphs, choices, opts = {}) {
-  return new Promise((resolve) => {
-    const sheet = openSheet(title, { onClose: (result) => resolve(result == null ? null : result), history: opts.history });
-    sheet.body.append(...paragraphs.map((p) => el("p", { text: p })));
-    sheetActions(sheet, choices.map((c) => ({ ...c, onclick: () => sheet.close(c.value) })));
-    const first = sheet.foot.querySelector(".btn-primary");
-    if (first) first.focus();
-  });
-}
-
-// What a busy button held before its spinner (its words and any other nodes, such as Save's unsaved dot).
-const busyNodes = new WeakMap();
-
-function busy(button, text) {
-  button.disabled = true;
-  // Busy again (a second step of the same save): what it held before the first stays the thing to put back.
-  if (!busyNodes.has(button)) {
-    busyNodes.set(button, [...(button.childNodes || [])]);
-    button.dataset.text = button.textContent;
-  }
-  button.dataset.busy = "1";
-  button.setAttribute("aria-busy", "true");
-  clear(button).append(el("span", { class: "spinner spinner-small", "aria-hidden": "true" }), text);
-}
-
-function unbusy(button) {
-  button.disabled = false;
-  delete button.dataset.busy;
-  button.removeAttribute("aria-busy");
-  const nodes = busyNodes.get(button);
-  busyNodes.delete(button);
-  if (nodes && nodes.length) clear(button).append(...nodes);
-  else button.textContent = button.dataset.text || button.textContent;
-}

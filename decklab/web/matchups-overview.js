@@ -119,7 +119,7 @@ function watchMatchupUpdates({ token, host, url, active, interval = POLL_MS * LI
 function replaceMatchupContent(host, draw, fallbackFocus = null) {
   const label = (node) => node.getAttribute("data-refresh-key") || `${node.tagName}|${node.getAttribute("href") || ""}|${node.textContent}`;
   const focused = document.activeElement;
-  const inside = focused && host.contains(focused);
+  const inside = focused && focused !== host && host.contains(focused);
   const key = inside ? label(focused) : null;
   const href = inside ? focused.getAttribute("href") : null;
   const disclosureKey = detail => { const summary = detail.querySelector("summary"); return summary && label(summary); };
@@ -213,7 +213,7 @@ function edgeWords(value) {
 // ------------------------------------------------------------------- rows
 
 /** A row's names: "Boros Burn vs Dimir Control", or "vs Dimir Control" on the first deck's own page
- * (against); with no b, a's title alone (a multi-game test’s row, jobRow). */
+ * (against); with no b, a's title alone (a multi-game test's row). */
 function rowNames(a, b, against) {
   return el("span", { class: "mu-names link-label" }, against ? null : sideTitle(a),
     b ? [el("span", { class: "mu-vs-word", text: against ? "vs " : " vs " }), sideTitle(b)] : null);
@@ -263,22 +263,31 @@ function olderKey(items) {
     "Faded: one of the lists has changed since those games") : null;
 }
 
-/** A matchup waiting or being played, as a row with its progress (marked at its planned checks). A field
- * run or a variant test (wave 3's coordinators: no sides) is a row with its title, linking to its own page. */
+/** A run waiting or being played, as a row with its progress. */
 function runningRow(run, { against = false } = {}) {
-  if (!run.sides) return jobRow(run);
-  const [a, b] = run.sides;
   const waiting = run.status === "queued";
-  const bar = checkBar("Games played", "span");
+  const bar = progressBar("Games played", "span");
+  if (!run.sides) {
+    bar.set(run.total ? (run.done || 0) / run.total : 0);
+    const words = metaWords(waiting ? (run.ahead > 0 ? `${plural(run.ahead, "run")} ahead of it` : "Starting...")
+      : `${thousands(run.done || 0)} of ${thousands(run.total || 0)} games`, runAheadWork(run),
+      personName(run.by) && `started by ${run.by}`);
+    const link = !run.hidden && run.link;
+    return el("li", {}, el(link ? "a" : "div", { class: "mu-row", href: link || null },
+      rowNames({ title: run.title || "A run of many matchups" }, null, false),
+      bar.node,
+      el("span", { class: "mu-meta" }, status("info", waiting ? "Waiting" : "Playing"), el("span", { text: words })),
+      run.hidden ? el("div", { class: "actions" }, listedRunStop(run)) : null));
+  }
+  const [a, b] = run.sides;
   const p = runProgress(run);
-  bar.set(p.done, p.total, p.checks);
+  bar.set(p.total ? p.done / p.total : 0);
   const wins = run.wins || [0, 0];
-  const how = MODE_UNTIL[run.mode] ? MODE_UNTIL[run.mode].split(":")[0] : null;
   // One line of words (with who started it), so a wrapped line never starts with a separator.
   const words = waiting
     ? metaWords(run.ahead > 0 ? `${plural(run.ahead, "run")} ahead of it` : "Starting...", runAheadWork(run), personName(run.by))
     : metaWords(run.waiting || `${thousands(p.done)} of ${p.approx ? "~" : ""}${thousands(p.total)} games`,
-      run.waiting ? null : `${wins[0]}-${wins[1]} so far`, how, personName(run.by) && `started by ${run.by}`);
+      run.waiting ? null : `${wins[0]}-${wins[1]} so far`, personName(run.by) && `started by ${run.by}`);
   // After the waiting sentence: why it's slower than its estimate (E3-S26).
   const fallback = runFallback(run);
   return el("li", {}, el("a", { class: "mu-row", href: itemHref(run) },
@@ -286,22 +295,6 @@ function runningRow(run, { against = false } = {}) {
     bar.node,
     el("span", { class: "mu-meta" }, status("info", waiting ? "Waiting" : "Playing"),
       el("span", { text: words }), fallback ? el("span", { class: "mu-fallback", text: fallback }) : null)));
-}
-
-/** One deck benchmark, paired test, pod or simulator cross-check in progress. */
-function jobRow(run) {
-  const waiting = run.status === "queued";
-  const bar = progressBar("Games played", "span");
-  bar.set(run.total ? run.done / run.total : 0);
-  const words = metaWords(waiting ? (run.ahead > 0 ? `${plural(run.ahead, "run")} ahead of it` : "Starting...")
-    : `${thousands(run.done || 0)} of ${thousands(run.total || 0)} games`, runAheadWork(run),
-    personName(run.by) && `started by ${run.by}`);
-  const link = !run.hidden && run.link;
-  return el("li", {}, el(link ? "a" : "div", { class: "mu-row", href: link || null },
-    rowNames({ title: run.title || "A run of many matchups" }, null, false),
-    bar.node,
-    el("span", { class: "mu-meta" }, status("info", waiting ? "Waiting" : "Playing"), el("span", { text: words })),
-    run.hidden ? el("div", { class: "actions" }, listedRunStop(run)) : null));
 }
 
 /** Anonymous admin rows have no deck page to open. Their opaque job key can still stop the run. */
@@ -313,22 +306,14 @@ function listedRunStop(run) {
 }
 
 
-/** Forge isn't ready on the PC (not installed, no Java): say so. When it is, but the card log isn't (a
- * Java without the JDK's tools, or a Forge version the card log hasn't been checked with), a short note
- * says per-card stats are off and why. null when both are ready (or an older server doesn't say). */
+/** Forge isn't ready on the PC (not installed, no Java): say so. null when ready (or an older server doesn't say). */
 function forgeBox(forge) {
-  if (!forge) return null;
-  if (forge.ready === false) {
-    if (forge.installed === false) return markedBox("info", "h2", "Simulations are optional", [
-      el("p", {text: "Forge isn't installed. Collection and deck analysis remain available. Saved simulation results still show."}),
-      el("p", {text: "To enable simulations, the server's operator can follow SELF-HOSTING.md step 8."})]);
-    return markedBox("warn", "h2", "Forge isn't ready on the PC",
-      el("p", { text: (forge.problem || "Forge can't be started.") + " Saved results still show, but no new games can be played until it's fixed." }));
-  }
-  const log = forge.card_log;
-  if (!log || log.ready !== false) return null;
-  return el("p", { class: "mu-cardlog-off" }, status("warn", "Per-card stats are off"), " ",
-    (log.problem || "The card log can't be used on this PC.") + " Games still play as usual, without per-card numbers.");
+  if (!forge || forge.ready !== false) return null;
+  if (forge.installed === false) return markedBox("info", "h2", "Simulations are optional", [
+    el("p", {text: "Forge isn't installed. Collection and deck analysis remain available. Saved simulation results still show."}),
+    el("p", {text: "To enable simulations, the server's operator can follow SELF-HOSTING.md step 8."})]);
+  return markedBox("warn", "h2", "Forge isn't ready on the PC",
+    el("p", { text: (forge.problem || "Forge can't be started.") + " Saved results still show, but no new games can be played until it's fixed." }));
 }
 
 
@@ -378,11 +363,10 @@ function deckResultParts(m, version) {
 }
 
 /** The deck page's one line about this list's games played with an earlier engine, when none were played with
- * today's (so the AI checks and the per-card numbers below have nothing to count yet); null otherwise. Said
- * once here, in place of a sentence in each part. */
+ * today's (so the AI checks below have nothing to count yet); null otherwise. */
 function earlierEngineLine(m) {
   const ai = m.ai || {};
-  const other = Number(ai.other_engine_games) || Number((m.cards || {}).other_engine_games) || 0;
+  const other = Number(ai.other_engine_games) || 0;
   if (!other || Number(ai.games) > 0) return null;
   return el("p", { class: "sub mu-earlier-engine", text: `This list's ${gamesWords(other)} were all played with an ` +
     "earlier version of Forge's engine, so the checks below wait for games with today's." });

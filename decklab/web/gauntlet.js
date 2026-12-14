@@ -16,21 +16,63 @@ const GT_GROUPS = [["colour", "Colour"], ["identity_size", "Colours"], ["style",
 function gauntletSection(data) {
   const s = data.summary;
   if (s.id.startsWith(BOX_PREFIX)) return null;
+  const kindWord = s.kind === "commander" || /(?:^|\/)commander\//.test(s.id || "") ? "Commander" : "60-card";
+  const subtitle = el("p", { class: "sub", text: data.version === "owned"
+    ? `${listName("owned")} · Popular ${kindWord} decks (1v1)` : `Popular ${kindWord} decks (1v1)` });
   const pollNotice = el("p", { class: "sub", role: "status", hidden: true });
   const content = el("div", { class: "gt-content" }, loadingBox("Loading how this list does against popular decks…"));
-  const section = el("section", { class: "deck-section gt-section", id: "sec-gauntlet", "aria-labelledby": "h-gauntlet" },
-    el("h2", { id: "h-gauntlet", text: "Forge gauntlet" }),
-    el("p", { class: "sub", text: `${listName(data.version)} · Forge 1v1 against outside opponents.` }), pollNotice, content);
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const named = params.get("gsample");
-  const ctx = { section, content, pollNotice, token: routeToken, profile: state.profile?.id, id: s.id, version: data.version, answer: null,
-    sample: named && GT_SAMPLE_RE.test(named) ? named : null, lost: false, budget: null, by: "colour",
-    timer: 0, busy: false, asked: 0 };
-  section.append(gtArchiveDetails(ctx, "Earlier outside tests", { archive: "samples" }, answer =>
-    answer.samples?.length ? answer.samples.map(sample => gtArchivedSample(ctx, sample)) :
-      el("p", { class: "sub", text: "No outside test runs are recorded for this deck." })));
+  const ctx = { section: null, subtitle, content, pollNotice, token: routeToken, profile: state.profile?.id, id: s.id,
+    version: data.version, answer: null, sample: named && GT_SAMPLE_RE.test(named) ? named : null, lost: false,
+    budget: null, by: "colour", timer: 0, busy: false, asked: 0, history: null, archive: null };
+  const history = gtHistoryDisclosure(ctx);
+  const section = el("section", { class: "deck-section gt-section", id: "sec-gauntlet", "aria-labelledby": "h-gauntlet" },
+    el("h2", { id: "h-gauntlet", text: "Forge gauntlet" }), subtitle, pollNotice, content, history);
+  ctx.section = section;
   gtRefresh(ctx);
   return section;
+}
+
+/** One aligned disclosure for earlier lists (standard sample) and archived outside test runs. Both read lazily on open. */
+function gtHistoryDisclosure(ctx) {
+  const historySlot = el("div", { class: "gt-history-slot" });
+  const archiveSlot = el("div", { class: "gt-archive-slot" });
+  const details = el("details", { class: "more gt-history-disclosure" },
+    el("summary", { text: "History & earlier lists", "data-refresh-key": "gt-history-summary" }),
+    el("div", { class: "gt-history-sections" }, historySlot, archiveSlot));
+  ctx.historyDisclosure = details;
+  ctx.historySlot = historySlot;
+  ctx.archiveSlot = archiveSlot;
+  details.addEventListener("toggle", () => {
+    if (!details.open || !gtHere(ctx)) return;
+    if (ctx.answer?.catalogue && ctx.answer?.is_standard && !ctx.history) gtHistoryLoad(ctx);
+    if (!ctx.archive) gtArchiveLoad(ctx);
+  });
+  return details;
+}
+
+async function gtArchiveLoad(ctx) {
+  const profile = ctx.profile;
+  if (!gtHere(ctx) || ctx.archive?.loading) return;
+  const pending = { loading: true };
+  ctx.archive = pending;
+  clear(ctx.archiveSlot).append(loadingBox("Loading saved tests…", { small: true }));
+  const params = new URLSearchParams({ id: ctx.id, version: ctx.version, archive: "samples" });
+  if (profile) params.set("profile", profile);
+  try {
+    const answer = await api(`/api/gauntlet/history?${params}`);
+    if (!gtHere(ctx) || ctx.archive !== pending) return;
+    ctx.archive = { answer };
+    add(clear(ctx.archiveSlot), [
+      el("h3", { class: "gt-history-subhead", text: "Saved outside tests" }),
+      answer.samples?.length ? answer.samples.map(sample => gtArchivedSample(ctx, sample))
+        : el("p", { class: "sub", text: "No outside test runs are recorded for this deck." })]);
+  } catch (error) {
+    if (!gtHere(ctx) || ctx.archive !== pending) return;
+    ctx.archive = null;
+    clear(ctx.archiveSlot).append(loadFailed("Saved outside tests", error, () => gtArchiveLoad(ctx)));
+  }
 }
 
 /** Keep receipt reads off the benchmark's poll. Only the opened sample reads its exact saved pairs. */
@@ -158,14 +200,21 @@ function gtSavedSampleId(a) {
 }
 
 function gtDraw(ctx, a) {
-  if (ctx.answer?.deck?.card_sha !== a.deck?.card_sha || ctx.answer?.sample?.id !== a.sample?.id) ctx.history = null;
+  const listChanged = ctx.answer?.deck?.card_sha !== a.deck?.card_sha || ctx.answer?.sample?.id !== a.sample?.id;
+  if (listChanged) ctx.history = null;
   ctx.answer = a;
+  if (a.format && GT_FORMATS[a.format] && ctx.subtitle) {
+    const fmt = GT_FORMATS[a.format];
+    ctx.subtitle.textContent = ctx.version === "owned"
+      ? `${listName("owned")} · Popular ${fmt} decks (1v1)` : `Popular ${fmt} decks (1v1)`;
+  }
   if (a.catalogue) ctx.sample = gtSavedSampleId(a);
   ctx.pollNotice.hidden = true;
   ctx.pollNotice.textContent = "";
   gtAnnounce(ctx, a);
   gtAddress(ctx, a);
   gtReplace(ctx, () => gtDrawResults(ctx, a));
+  gtSyncHistorySlot(ctx, a);
 }
 
 function gtDrawResults(ctx, a) {
@@ -203,8 +252,8 @@ function gtDrawResults(ctx, a) {
     played ? el("details", { class: "more gt-breakdown" },
       el("summary", { text: "Results by group and opponent" }), gtGroups(ctx, a), gtRows(a))
       : gtWaitingOpponents(a.opponents || []),
-    gtHistory(ctx, a),
     el("details", { class: "more" }, el("summary", { text: "About these opponents" }),
+      a.is_standard && a.standard ? el("p", { class: "gt-small", text: `Standard sample · ${plural(a.standard.size, `${GT_FORMATS[a.format] || "Forge"} opponent`)}.` }) : null,
       el("p", { class: "gt-small", text: "Forge's AI plays best-of-one games."
         + (a.deck?.card_sha ? ` List ID ${a.deck.card_sha.slice(0, 8)}.` : "") }),
       a.is_standard ? el("p", { class: "gt-small", text: "Decks of this format use the same opponents so their results compare."
@@ -212,15 +261,13 @@ function gtDrawResults(ctx, a) {
       gtCredit(a), gtBuiltLine(a.catalogue), gtScreening(a.catalogue?.screening))]);
 }
 
-/** Whether this is the standard sample: a line saying so (after "That sample isn't saved on the PC." when the
- * address named one that isn't), or for another sample Back to the standard sample (not while it plays: a list
- * shows its playing run's sample until the run ends). */
+/** Whether this is an earlier sample (with Back to the standard sample) or a lost bookmark notice. */
 function gtStandardLine(ctx, a) {
   const std = a.standard;
   if (!std) return null;
   if (a.is_standard) {
-    return el("p", { class: "gt-small gt-standard", text: `${ctx.lost ? "That sample isn't saved on the PC. " : ""}` +
-      `Standard sample · ${plural(std.size, `${GT_FORMATS[a.format] || "Forge"} opponent`)}` });
+    return ctx.lost ? el("p", { class: "gt-small gt-standard",
+      text: `That sample isn't saved on the PC. Standard sample · ${plural(std.size, `${GT_FORMATS[a.format] || "Forge"} opponent`)}.` }) : null;
   }
   if (gtPlaying(a)) {
     return el("p", { class: "gt-small gt-standard",
@@ -292,7 +339,6 @@ function gtHeadline(a, { cls = "gt-headline" } = {}) {
   const decks = gtDecksWords(o.matchups ? { ...a, of: o.matchups } : a);
   const evidence = gtRateEvidence(a);
   return el("div", { class: cls },
-    el("p", { class: "gt-headline-what", text: `Against ${decks}:` }),
     el("div", { class: "gt-figure" },
       winRateFigure(rate, { size: "hero", what: `Win rate against these ${decks}`, games: gtRateGames(a) || null,
         barred: true }),
@@ -451,19 +497,20 @@ const GT_HISTORY_OLDER = { forge: "Tested only with an older Forge, so no figure
   catalogue: "Tested only against popular decks since rebuilt, so no figure today.",
   unknown: "Forge's version on the PC can't be confirmed now, so no figure." };
 
-/** The standard sample's Earlier lists (GET /api/gauntlet/history, asked for only when Show earlier lists is
- * pressed, then kept in ctx.history across the view's redraws): today's list, then up to eight earlier lists with
- * standard-sample results, newest first, each with when it was saved, its figure, range and opponents, and between
- * neighbours the cards added and taken out and both figures over the opponents both were tested against. Null for
- * another sample. */
+/** The standard sample's Earlier lists (GET /api/gauntlet/history, asked for only when History & earlier lists
+ * opens, then kept in ctx.history across redraws): today's list, then up to eight earlier lists with
+ * standard-sample results, newest first. Null for another sample or before loading. */
 function gtHistory(ctx, a) {
-  if (!a.is_standard) return null;
-  const box = el("div", { class: "gt-history" });
+  if (!a?.catalogue || !a.is_standard) return null;
   const h = ctx.history;
   if (!h) {
-    box.append(el("button", { type: "button", class: "btn btn-quiet", text: "Show earlier lists", "data-refresh-key": "gt-history",
-      onclick: () => gtHistoryLoad(ctx) }));
-  } else if (h.loading) {
+    if (!ctx.historyDisclosure?.open) return null;
+    return el("div", { class: "gt-history" },
+      el("button", { type: "button", class: "btn btn-quiet", text: "Reload earlier lists", "data-refresh-key": "gt-history",
+        onclick: () => gtHistoryLoad(ctx) }));
+  }
+  const box = el("div", { class: "gt-history" });
+  if (h.loading) {
     const pending = loadingBox("Loading this deck's earlier lists…", { small: true });
     pending.setAttribute("tabindex", "-1"); pending.setAttribute("data-refresh-key", "gt-history");
     box.append(pending);
@@ -477,14 +524,19 @@ function gtHistory(ctx, a) {
   return box;
 }
 
+function gtSyncHistorySlot(ctx, a) {
+  if (!ctx.historySlot) return;
+  const next = gtHistory(ctx, a);
+  replaceMatchupContent(ctx.historySlot, () => add(clear(ctx.historySlot), [next]));
+}
+
 async function gtHistoryLoad(ctx) {
-  if (!gtHere(ctx) || !ctx.answer?.is_standard || ctx.history?.loading) return;
+  if (!gtHere(ctx) || !ctx.answer?.catalogue || !ctx.answer?.is_standard || ctx.history?.loading) return;
   const q = new URLSearchParams({ id: ctx.id, version: ctx.version });
   if (ctx.profile) q.set("profile", ctx.profile);
   const pending = { loading: true };
   ctx.history = pending;
-  const redraw = () => gtReplace(ctx, () => ctx.content.querySelector(".gt-history")?.replaceWith(gtHistory(ctx, ctx.answer)));
-  redraw();
+  gtSyncHistorySlot(ctx, ctx.answer);
   try {
     const answer = await api(`/api/gauntlet/history?${q}`);
     if (!gtHere(ctx) || ctx.history !== pending) return;
@@ -493,7 +545,7 @@ async function gtHistoryLoad(ctx) {
     if (!gtHere(ctx) || ctx.history !== pending) return;
     ctx.history = { error: e };
   }
-  redraw();
+  gtSyncHistorySlot(ctx, ctx.answer);
 }
 
 function gtHistoryBody(h) {

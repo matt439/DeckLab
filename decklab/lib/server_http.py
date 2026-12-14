@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from decklab.lib import (access, api, build, config, dbstatus, home_scope, inventory, keepawake, permissions, state,
-                         visibility, visits)
+                         visibility, visits, web_bundle)
 
 WEB_DIR = config.DECKLAB / "web"
 IMAGE_MAX_AGE = 7 * 24 * 60 * 60    # a printing's image never changes
@@ -1024,41 +1024,54 @@ class Handler(BaseHTTPRequestHandler):
         return body
 
     def _static(self, parts, query):
-        """A file from the allow-list of what is in web/; everything else is 404."""
-        files = static_files(self.server.web_dir)
+        """A file from the allow-list of what is in web/ (or an in-memory /app.css, /app.js bundle); else 404."""
+        web_dir = self.server.web_dir or WEB_DIR
+        files = static_files(web_dir)
         # An encoded "/" (%2F) inside a part never matches: parts are file names.
-        path = None if any("/" in part for part in parts) else files.get("/" + "/".join(parts))
-        if path is None:
+        url_path = None if any("/" in part for part in parts) else "/" + "/".join(parts)
+        bundle = web_bundle.bundle_body(web_dir, web_bundle.BUNDLE_ROUTES[url_path], StaticBody) \
+            if url_path in web_bundle.BUNDLE_ROUTES else None
+        path = None if url_path is None else files.get(url_path)
+        if bundle is None and path is None:
             raise api.ApiError(404, "Not found")
         self._allow(*GET)
         params = {}
         if query:
             # ?v=2 to bust a cache is fine anywhere; the page itself also takes
             # ?profile=<id>&theme=light|dark, which app.js reads (for screenshots).
-            params = self._query(query, PAGE_PARAMS if path == files.get("/") else ("v",))
+            params = self._query(query, PAGE_PARAMS if bundle is None and path == files.get("/") else ("v",))
             if not all(re.fullmatch(r"[\w.-]{1,40}", value) for value in params.values()):
                 raise api.ApiError(400, "Bad query parameter value")
-        try:
-            stat_key, found = static_body(path)
-        except OSError:         # removed since the folder was listed
-            raise api.ApiError(404, "Not found") from None
-        body, suffix = found.body, path.suffix.lower()
-        if path == files.get("/") and b"__DECKLAB_WEB_REVISION__" in body:
-            # Freeze the page's version in the HTML, not in its later status request.
-            revision = build.web_revision() or "unknown"
-            body = body.replace(b"__DECKLAB_WEB_REVISION__", revision.encode("ascii"))
-            # Changed source gets a new URL, so a phone cannot reuse an old CSS/JS response.
-            # Keep the token within the static route's 40-character query limit.
-            asset_version = revision[:16].encode("ascii")
-            body = re.sub(rb'((?:src|href)="/[^"?]+\.(?:js|css))"',
-                          lambda match: match[1] + b"?v=" + asset_version + b'"', body)
-            found = StaticBody(body)
-        # Kept for good only at the address index.html gave it for exactly these bytes;
-        # the page, fonts, an unstamped request and a stale ?v= are asked about each time.
         cache = "no-cache"
-        if suffix in STAMPED_SUFFIXES and "v" in params and build.asset_is_current(
-                self.server.web_dir or WEB_DIR, "/".join(parts), stat_key, params["v"], STAMP_LENGTH):
-            cache = IMMUTABLE
+        if bundle is not None:
+            bundle_stats, found = bundle
+            body, suffix = found.body, Path(url_path).suffix.lower()
+            if "v" in params and build.assets_are_current(web_dir, bundle_stats, params["v"], STAMP_LENGTH):
+                cache = IMMUTABLE
+        else:
+            try:
+                stat_key, found = static_body(path)
+            except OSError:         # removed since the folder was listed
+                raise api.ApiError(404, "Not found") from None
+            body, suffix = found.body, path.suffix.lower()
+            if path == files.get("/"):
+                body = web_bundle.rewrite_index(body, web_dir)
+                if b"__DECKLAB_WEB_REVISION__" in body:
+                    # Freeze the page's version in the HTML, not in its later status request.
+                    revision = build.web_revision() or "unknown"
+                    body = body.replace(b"__DECKLAB_WEB_REVISION__", revision.encode("ascii"))
+                    # Changed source gets a new URL, so a phone cannot reuse an old CSS/JS response.
+                    # Keep the token within the static route's 40-character query limit.
+                    asset_version = revision[:16].encode("ascii")
+                    body = re.sub(rb'((?:src|href)="/[^"?]+\.(?:js|css))"',
+                                  lambda match: match[1] + b"?v=" + asset_version + b'"', body)
+                if body is not found.body:
+                    found = StaticBody(body)
+            # Kept for good only at the address index.html gave it for exactly these bytes;
+            # the page, fonts, an unstamped request and a stale ?v= are asked about each time.
+            if suffix in STAMPED_SUFFIXES and "v" in params and build.asset_is_current(
+                    web_dir, "/".join(parts), stat_key, params["v"], STAMP_LENGTH):
+                cache = IMMUTABLE
         etag, encoding = found.etag, []
         if suffix in GZIP_SUFFIXES:
             encoding = [("Vary", "Accept-Encoding")]

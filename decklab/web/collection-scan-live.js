@@ -304,8 +304,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   const outline = svgEl("svg", {class: "col-scan-detected-outline", viewBox: "0 0 1000 1000",
     preserveAspectRatio: "none", "aria-hidden": "true", hidden: true}, polygon);
   const snap = el("span", {class: "col-scan-live-snap", hidden: true, "aria-hidden": "true", text: "✓ Captured"});
-  const glare = colScanGlareOverlay();
-  const preview = el("div", {class: "col-scan-live-frame", hidden: true}, video, guide, outline, glare.element, snap);
+  const preview = el("div", {class: "col-scan-live-frame", hidden: true}, video, guide, outline, snap);
   const cues = colScanCues({frame: preview, guide, snap});
   const placement = el("p", {class: "sub", hidden: true});
   const status = el("p", {class: "col-scan-live-status", role: "status", "aria-atomic": "true"});
@@ -419,7 +418,6 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     : !devices?.getUserMedia ? "Live camera is unavailable in this browser. You can still take a photo." : "";
 
   function clearOutline(session) {
-    glare.clear();
     cues.clearPrinting();
     session.outline?.interrupt();
     outline.setAttribute("hidden", "");
@@ -537,7 +535,9 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     } else say(reason);
     onChange?.();
     if (here() && !remaining.length && finished?.()) return;
-    if (restoreFocus && here()) start.focus();
+    const sheetBody = root.closest(".sheet-body");
+    if (sheetBody) sheetBody.scrollTop = 0;
+    if (restoreFocus && here()) start.focus({preventScroll: true});
   }
 
   function geometry(session, now, closeup = footer) {
@@ -723,7 +723,6 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   }
 
   function capture(session, method) {
-    glare.clear();
     cues.clearPrinting();
     hud?.resetLightStreak?.();
     // toBlob snapshots this call's pixels before the still canvas is reused for the next card.
@@ -786,7 +785,6 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     camera.disabled = session.reading;
     if (!back.hidden) return;
     if (feedback.latestToggle?.getAttribute("aria-expanded") === "true") {
-      glare.clear();
       cues.clearPrinting();
       cues.clearSnap();
       guide.dataset.state = "paused";
@@ -827,7 +825,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       }
       const wait = captureWait(session);
       shutter.disabled = Boolean(wait) || now - session.lastCapture < 350;
-      let frame, outlineRead = false, observation, precomputedOutline = null, glareRegions, frameQuality, frameQuad, frameIssue;
+      let frame, outlineRead = false, observation, precomputedOutline = null, frameQuality, frameQuad, frameIssue;
       function observeGuide() {
         if (!outlineRead) { observation = trackOutline(session, crop, now, wait, precomputedOutline); outlineRead = true; }
         return observation?.guideCorners;
@@ -858,7 +856,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
             return [(crop.x + (crop.sideways ? v : u) * crop.width) / video.videoWidth,
               (crop.y + (crop.sideways ? 1-u : v) * crop.height) / video.videoHeight];
           });
-          ({quality: frameQuality, glareRegions, frameIssue} = colLiveObserveSteadyFrame(session, video, crop, frame, quad));
+          ({quality: frameQuality, frameIssue} = colLiveObserveSteadyFrame(session, video, crop, frame, quad));
           frameQuad = quad;
           return session.textIssue;
         });
@@ -905,7 +903,6 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         if (session.detector) {
           if (session.detectionState === "steady") hud?.observeLight?.(frame, frameQuality);
           else hud?.resetLightStreak?.();
-          glare.observe(session.detectionState === "steady" ? glareRegions : []);
           if (session.detectionState === "steady" && frameQuad) cues.observePrinting(frameQuad, frameQuality, session.nameOnly);
           else if (session.detectionState === "align" && observation?.quad) cues.observePrinting(observation.quad, null, session.nameOnly);
           else cues.clearPrinting();
@@ -913,10 +910,10 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         sampleGuide(session, crop, session.detectionState || "manual", observation?.input);
       }
       if (footer || retry === "tilt") {
-        if (fresh && !footer) colScanObserveRetryHint(session, video, crop, observation, now, glare, cues);
+        if (fresh && !footer) colScanObserveRetryHint(session, video, crop, observation, now, cues);
         if (!shutter.disabled) {
           guide.dataset.state = "waiting";
-          say(glare.words || session.cameraHint?.shown || "When the text is sharp, tap " + captureText + ".");
+          say(session.cameraHint?.shown || "When the text is sharp, tap " + captureText + ".");
         }
         return;
       }
@@ -928,10 +925,10 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       }
       const ready = state === "waiting" && !shutter.disabled;
       const prompt = colScanMovementPrompt(session, state, ready, retry, now, frame, observation?.guideCorners);
-      const viewState = glare.words && !ready ? "glare" : prompt.state;
+      const viewState = prompt.state;
       colScanSetData(guide, "state", cues.guideState ? cues.guideState(viewState) : viewState);
       if (ready) cues.clearSnap();
-      say(glare.words || prompt.words, viewState);
+      say(prompt.words, viewState);
       if (session.signalReady && prompt.state === "ready") {
         session.signalReady = false;
         if (!feedback.attachCues) cues.pulse("ready");
@@ -1114,7 +1111,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
           resolve({get stream() { return run === session && session.track?.readyState === "live" ? session.stream : null; },
             resume,
             retake: borrowCamera && session.stream ? options => colScanInlineRetry(options, pause, {
-              video, tray, guide, glare, cues, sample: session.sample, still: session.still, geometry, clearOutline, trackOutline,
+              video, tray, guide, cues, sample: session.sample, still: session.still, geometry, clearOutline, trackOutline,
               ready: () => run === session && !session.draining && frameReady(session),
               stamp: () => frameStamp(session), lastFrame: session.lastFrame, lastFrameAt: session.lastFrameAt,
               detector: session.detector,

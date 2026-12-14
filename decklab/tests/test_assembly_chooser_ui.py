@@ -234,15 +234,15 @@ class AssemblyChooserTests(unittest.TestCase):
 
     def test_recipe_redraw_focus_and_validation_keep_exact_selected_object_guards(self):
         self.run_js("""
-          width(true);drawAssembly(chooserData(),routeToken);await settle();const v=current();packRevealChooser(v);
-          const scope=control(v,'casual/a','scope');scope.focus();scope.value='custom';scope.fire('change');
-          assert(document.activeElement===control(v,'casual/a','scope'));same(v.selected[0].sideboard,{Beta:3});
-          const qty=control(v,'casual/a','quantity:Beta');qty.focus();qty.value='1';qty.fire('change');
-          const fresh=control(v,'casual/a','quantity:Beta');assert(fresh!==qty);assert(document.activeElement===fresh);same(v.selected[0].sideboard,{Beta:1});
-          fresh.value='4';fresh.fire('change');assert.equal(fresh.value,'1');assert(v.chooser.textContent.includes('whole number from 0 to 3'));
-          assert(!control(v,'casual/a','version:owned'));
-          const reset=control(v,'casual/a','scope');reset.value='all';reset.fire('change');
-          qty.value='0';qty.fire('change');assert(!('sideboard'in v.selected[0]));
+          width(true);const data=chooserData();data.selections=[{id:'casual/a',version:'target',sideboard:{Beta:1}}];
+          drawAssembly(data,routeToken);await settle();const v=current();packRevealChooser(v);
+          const scope=control(v,'casual/a','scope');assert.equal(scope.value,'custom');
+          assert(!control(v,'casual/a','quantity:Beta'));assert(!control(v,'casual/a','version:owned'));
+          scope.focus();scope.value='main';scope.fire('change');
+          const afterMain=control(v,'casual/a','scope');assert(afterMain!==scope);assert(document.activeElement===afterMain);
+          same(v.selected[0].sideboard,{});
+          scope.value='all';scope.fire('change');same(v.selected[0].sideboard,{});
+          afterMain.value='all';afterMain.fire('change');assert(!('sideboard'in v.selected[0]));
           assert.equal(control(v,'casual/a','scope').value,'all');
         """)
 
@@ -300,13 +300,12 @@ class AssemblyChooserTests(unittest.TestCase):
         self.run_js("""
           for(const narrow of [false,true]){
             width(narrow);clear(main);drawAssembly(chooserData(12),routeToken);await settle();const v=current();if(narrow)packRevealChooser(v);
-            const scope=control(v,'casual/a','scope');scope.value='custom';scope.fire('change');
-            const original=JSON.stringify(v.selected),select=control(v,'casual/a','scope'),number=control(v,'casual/a','quantity:Beta');
+            const original=JSON.stringify(v.selected),select=control(v,'casual/a','scope');
             const checked=control(v,'casual/a','choose'),capped=control(v,'casual/d12','choose');assert(capped.disabled);
-            packSaving(v,true);for(const n of [select,number,checked,capped,control(v,'','clear')])assert(n.disabled);
-            select.value='main';select.fire('change');number.value='0';number.fire('change');checked.checked=false;checked.fire('change');
+            packSaving(v,true);for(const n of [select,checked,capped,control(v,'','clear')])assert(n.disabled);
+            select.value='main';select.fire('change');checked.checked=false;checked.fire('change');
             assert.equal(JSON.stringify(v.selected),original);assert.equal(checked.checked,true);
-            packSaving(v,false);assert(!select.disabled);assert(!number.disabled);assert(!checked.disabled);assert(capped.disabled);
+            packSaving(v,false);assert(!select.disabled);assert(!checked.disabled);assert(capped.disabled);
             if(narrow){assert(!v.chooserDismiss.disabled);packChooserClose(v);packRevealChooser(v);assert(!select.disabled);}
           }
         """)

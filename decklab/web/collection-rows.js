@@ -50,6 +50,15 @@ function drawCollectionRows(data, space, token = null) {
     onchange: () => { cv.storageOnly = cv.storageBox.checked; cv.page = 1; cv.casualLimit = COL_CASUAL_ROWS; drawColRowList(cv); } });
   cv.storageLabel = el("span");
   cv.storageChoice = el("label", { class: "filter-chip col-storage", for: cv.storageBox.id }, cv.storageBox, cv.storageLabel);
+  cv.storageOrderBox = el("input", { type: "checkbox", id: "col-storage-order",
+    onchange: () => {
+      if (!colHasStorageOrder(cv)) { cv.storageOrderBox.checked = false; return; }
+      cv.sort = cv.storageOrderBox.checked ? { key: "storage", dir: 1 } : { key: "name", dir: 1 };
+      local.set("collection.rowsSort", `${cv.sort.key}:${cv.sort.dir}`);
+      cv.page = 1; cv.casualLimit = COL_CASUAL_ROWS; drawColRowList(cv);
+    } });
+  cv.storageOrderChoice = el("label", { class: "filter-chip col-storage-order", for: cv.storageOrderBox.id, hidden: true },
+    cv.storageOrderBox, el("span", { text: "Storage order" }));
   cv.storageGuide = storageFilingGuide();
   cv.count = el("p", { class: "result-count col-count", role: "status" });
   cv.boxNote = el("p", { class: "sub col-storage-box", hidden: true });
@@ -63,9 +72,12 @@ function drawCollectionRows(data, space, token = null) {
     el("label", { class: "field col-row-search", for: search.id }, el("span", { class: "sr-only", text: "Search the list" }), search),
     el("button", { type: "button", class: "btn col-row-filter-toggle", text: "Filter and sort",
       onclick: () => colRowFilters(cv) }),
-    el("div", { class: "filter-chips filter-chips-scroll col-row-filter-options" }, cv.storageChoice, colLocationFilter(cv)));
+    el("div", { class: "filter-chips filter-chips-scroll col-row-filter-options" },
+      cv.storageChoice, cv.storageOrderChoice, colLocationFilter(cv)));
   cv.rowOptionsLabel = el("summary", { text: cv.editable ? "Edit rows" : "Missing details" });
-  cv.rowActions = el("details", { class: "col-row-actions" },
+  cv.rowActions = el("details", { class: "col-row-actions", ontoggle: () => {
+    if (cv.editable && colActive(cv)) drawColRowList(cv);
+  } },
     cv.rowOptionsLabel, cv.unrecordedChoice,
     el("div", { class: "actions" }, colBulkButton(cv), colBulkSelectionTools(cv)), colLocationBatchTools(cv));
   const root = el("div", { class: "collection-page col-rows-page" }, colHead(cv),
@@ -145,6 +157,10 @@ function drawColRowList(cv) {
   if (cv.unrecordedOnly) cv.count.append(" · Missing condition or language");
   if (cv.locationFilter !== "all") cv.count.append(cv.locationFilter === "none" ? " · No location recorded" : ` · ${cv.locationFilter.slice(6)}`);
   const storageOrder = colEffectiveSort(cv).key === "storage";
+  if (cv.storageOrderChoice) {
+    cv.storageOrderChoice.hidden = !rows.length || !colHasStorageOrder(cv);
+    cv.storageOrderBox.checked = storageOrder;
+  }
   if (storageOrder) cv.count.append(" · Storage order");
   cv.storageGuide.hidden = !storageOrder || !cv.storageSetup.containers.some(container => container.order === "colour-type");
   const pages = Math.max(1, Math.ceil(shown.length / COL_ROWS_PAGE));
@@ -249,9 +265,8 @@ function colRowTable(cv, rows) {
     onkeydown: (event) => colTableKeys(cv, event) },
     el("p", { class: "col-key-hint" }, el("span", {class: "keyboard-character-hint", hidden: true},
       el("kbd", { text: "J" }), " / ", el("kbd", { text: "K" }), " move \u00b7 "), el("kbd", { text: "Enter" }), " opens"),
-    el("table", { class: `data col-table${cv.editable && seesInventory(cv.space) && canEditSpace(cv.space) ? " has-bulk-selection" : ""}` },
+    el("table", { class: `data col-table${colBulkSelecting(cv) ? " has-bulk-selection" : ""}` },
     el("thead", {}, el("tr", {},
-      el("th", { scope: "col", class: "col-th-pic" }, el("span", { class: "sr-only", text: "Picture" })),
       sortable("name"),
       el("th", { scope: "col", class: "col-column-colour col-th-colour", text: "Colour identity" }),
       el("th", { scope: "col", class: "col-column-type col-th-type", text: "Type" }),
@@ -268,21 +283,8 @@ function colRowLine(cv, row) {
   const facts = colRowFacts(row);
   const caption = [`×${row.quantity}`, colPrinting(row), facts].filter(Boolean).join(" · ")
     + (card && card.exact === false && row.set ? " (picture of another printing)" : "");
-  const thumb = card && card.img_small
-    ? viewerItem(el("button", { type: "button", class: "col-thumb", "aria-haspopup": "dialog",
-      "aria-label": `Show ${row.name} (${colPrinting(row)})`, onclick: (e) => openCard(card, e.currentTarget) },
-      el("img", { src: card.img_small, alt: "", loading: "lazy", decoding: "async", width: 40, height: 56 })), card, "collection-rows", caption)
-    : el("span", { class: "col-thumb col-thumb-none thumb-missing", "aria-hidden": "true" });
   const open = () => colSelectRow(cv, key);
-  const language = COL_LANGUAGES.find(([v]) => v === row.language);
-  const condition = COL_CONDITIONS.find(([v]) => v === row.condition);
-  // On a phone the columns fold into one line under the name: the printing, then the condition and language
-  // only when they're unusual (not Near Mint, not English) or not recorded. Below 1000px the notes go under it.
-  const meta = [colPrinting(row), row.condition === "NM" ? null : row.condition ? condition?.[2] || row.condition : "Condition not recorded",
-    !row.language ? "Language not recorded" : row.language === "en" ? null : language ? language[1] : row.language].filter(Boolean).join(" · ");
-  const name = [el("span", { class: "col-cell-name inspect-label", text: row.name }),
-    el("small", { class: "col-cell-meta", text: meta }),
-    row.notes ? el("small", { class: "col-cell-note", text: row.notes }) : null];
+  const name = el("span", { class: "col-cell-name inspect-label", text: row.name });
   const hints = colPackingHints(cv, row);
   const choiceCaption = hints ? el("span", { class: "col-viewer-words" },
     el("span", { class: "col-viewer-counts", text: caption }), hints) : caption;
@@ -292,7 +294,6 @@ function colRowLine(cv, row) {
   const bulkChoice = colBulkRowChoice(cv, row);
   return el("tr", { "data-key": key, "data-selected": key === cv.selectedKey ? true : null,
     class: colUnrecorded(row) ? "is-unrecorded" : null },
-    el("td", { class: "col-td-pic" }, thumb),
     el("td", { class: "col-td-name" }, bulkChoice
       ? el("div", { class: "col-row-name-choice" }, bulkChoice, choice) : choice),
     colIdentityCell(card), colTypeCell(card),

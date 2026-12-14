@@ -116,7 +116,7 @@ function packChooserSync(view) {
   const ctx = view.chooserState;
   if (!ctx || ctx.disposed) return;
   const count = view.selected.length, blocked = Boolean(view.saving || view.reviewing);
-  view.chooserCount.textContent = count ? ` · ${count} chosen` : "";
+  view.chooserCount.textContent = count ? `· ${count} chosen` : "";
   view.chooserLaunch.textContent = count ? "Change decks" : "Choose decks";
   view.chooserLaunch.classList.toggle("btn-primary", !count);
   view.chooserLaunch.classList.toggle("btn-quiet", Boolean(count));

@@ -181,6 +181,23 @@ class ProductStorageUiTests(unittest.TestCase):
           assert(panel('cards').textContent.includes('Kept intact'));
         """)
 
+    def test_human_product_title_replaces_raw_stem_in_review_sheet(self):
+        self.run_js("""
+          const p=page();
+          p.summary={...p.summary,id:'product/fixture-pair/blue',title:'Blue (Fixture Pair)'};
+          p.box_label={title:'Fixture Pair',decks:[{id:'product/fixture-pair/blue',title:'Blue'},{id:'product/fixture-pair/red',title:'Red'}]};
+          api=async()=>({...info(),name:'fixture-pair'});
+          apiWrite=async path=>path.endsWith('preview')?preview():{saved:true,name:'fixture-pair',intact:'no',warnings:[]};
+          const part=productStorageSection(p);main.append(part);await settle();
+          assert(part.querySelector('.product-box-decks'));
+          button(part,'Break up into storage').click();await settle();
+          assert(sheet().body.textContent.includes('Fixture Pair'));
+          assert(!sheet().body.textContent.includes('fixture-pair'));
+          action('Break up').click();await settle();
+          assert(sheet().body.textContent.includes('Fixture Pair is now broken up into storage'));
+          assert(!sheet().body.textContent.includes('fixture-pair'));
+        """)
+
 
 if __name__ == "__main__":
     unittest.main()

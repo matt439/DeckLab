@@ -121,7 +121,6 @@ function showKeyboardHelp(anchor) {
   if (keyboardHelpVisible(anchor)) anchor.focus({preventScroll: true});
   let context;
   const sheet = openSheet("Keyboard shortcuts", {onClose: () => {
-    context?.observer?.disconnect();
     window.removeEventListener("resize", resized);
     if (keyboardHelpNow === context) keyboardHelpNow = null;
     if (profile === state.profile?.id && token === routeToken && hash === location.hash && !keyboardDialog()
@@ -148,12 +147,6 @@ function showKeyboardHelp(anchor) {
     el("p", {class: "sub", text: "Use Tab to reach controls, Enter or Space to activate a focused button, and Escape to close a menu or dialog. Up/Down moves between menu actions; overflow menus also support Home/End."}));
   const resized = () => { refreshKeyboardHints(); drawKeyboardHelp(context); };
   window.addEventListener("resize", resized);
-  const page = document.getElementById("main");
-  if (page && typeof MutationObserver === "function") {
-    context.observer = new MutationObserver(() => drawKeyboardHelp(context));
-    context.observer.observe(page, {childList: true, subtree: true, attributes: true,
-      attributeFilter: ["disabled", "hidden", "aria-disabled", "aria-busy", "data-busy"]});
-  }
   drawKeyboardHelp(context);
   sheet.heading.setAttribute("tabindex", "-1"); sheet.heading.focus({preventScroll: true});
   return sheet;

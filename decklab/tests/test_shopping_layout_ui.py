@@ -19,87 +19,38 @@ class ShoppingLayoutUiTests(unittest.TestCase):
           const data={...empty,queue_revision:'q1',to_buy:queued,orders:[pending,past],
             checks:[{order_id:'past',component_id:'cards',status:'received',text:'Check token'}]};
           const view=drawShopping(data),buy=main.querySelector('.shop-detail-pane');
-          for(const id of ['shop-combined','shop-to-buy','shop-long-term','shop-by-shop'])
-            assert(buy.contains(main.querySelector('#'+id)),id);
+          assert(buy.contains(main.querySelector('#shop-combined')));
           assert.equal(main.querySelector('.shop-list-pane'),null);
-          assert.equal(buy.querySelector('.shop-research').getAttribute('open'),null);
-          same(buy.querySelectorAll('.shop-queue-edit').map(node=>Number(node.dataset.queueRow)),[1,2]);
-          assert(main.querySelector('.shop-jumps'));assert.equal(view.data.to_buy,queued);
+          assert.equal(main.querySelector('.shop-queue-pane'),null);
+          assert.equal(main.querySelector('.shop-jumps'),null);assert.equal(view.data.to_buy,queued);
+          location.hash='#/shopping?view=queue';clear(main);drawShopping(data);
+          const qpane=main.querySelector('.shop-queue-pane');
+          for(const id of ['shop-to-buy','shop-later','shop-by-shop'])
+            assert(qpane.contains(main.querySelector('#'+id)),id);
+          assert.equal(qpane.querySelector('.shop-research'),null);
+          same(qpane.querySelectorAll('.shop-queue-edit').map(node=>Number(node.dataset.queueRow)),[1,2]);
           location.hash='#/shopping?view=orders';clear(main);drawShopping(data);
           const deliveries=main.querySelector('.shop-list-pane');
           for(const id of ['shop-on-the-way','shop-follow-ups'])assert(deliveries.contains(main.querySelector('#'+id)),id);
           assert(deliveries.querySelector('.shop-history'));assert.equal(main.querySelector('.shop-detail-pane'),null);
         """)
 
-    def test_stacked_jump_moves_keyboard_focus_without_changing_the_route(self):
-        self.run_js(r"""
-          drawShopping({...empty,to_buy:[row('Alpha',{queue_row:1})],orders:[order()]});
-          const target=main.querySelector('#shop-to-buy'),nav=main.querySelector('.shop-jumps');
-          const link=nav.querySelectorAll('a').find(node=>node.getAttribute('href')==='#shop-to-buy');
-          link.focus();const event=link.fire('click');
-          assert(event.defaultPrevented);assert.equal(location.hash,'#/shopping');
-          assert.equal(document.activeElement,target);assert.equal(target.getAttribute('tabindex'),'-1');
-          assert(target.scrolled);clear(main);link.fire('click');
-          assert.equal(location.hash,'#/shopping','a stale jump does not route away');
-        """)
-
-    def test_shortcuts_group_primary_counts_and_keep_secondary_destinations_in_one_disclosure(self):
-        self.run_js(r"""
-          const parts=[
-            {id:'shop-on-the-way',label:'On the way',count:2,number:2},
-            {id:'shop-to-buy',label:'To buy',count:4,number:4},
-            {id:'shop-waiting',label:'Waiting / later',count:7,number:7},
-            {id:'shop-combined',label:'Cards to buy',count:true,number:36},
-            {id:'shop-by-shop',label:'By shop',count:4,number:0},
-            {id:'shop-follow-ups',label:'Follow-ups',count:2,number:2},
-            {id:'shop-long-term',label:'Long-term plan',count:0,number:0}];
-          const nav=shopJumps(parts);main.append(nav);
-          same(nav.querySelector('.shop-jump-primary').querySelectorAll('a').map(a=>a.getAttribute('href')),
-            parts.slice(0,4).map(p=>'#'+p.id));
-          const more=nav.querySelector('.shop-jump-more');
-          assert.equal(more.tag,'details');assert.equal(more.getAttribute('open'),null);
-          assert.equal(more.querySelector('summary').textContent,'More sections');
-          same(more.querySelectorAll('a').map(a=>a.getAttribute('href')),['#shop-by-shop','#shop-follow-ups']);
-          const first=nav.querySelector('a');assert.equal(first.textContent,'On the way\u00a02');
-          assert.equal(first.querySelector('.shop-jump-count').closest('a'),first);
-          assert.equal(nav.querySelector('.shop-count'),null,'counts have no separate badge');
-          const heading=el('h2',{id:'shop-follow-ups',text:'Follow-ups'});main.append(heading);
-          more.setAttribute('open','');more.querySelectorAll('a')[1].click();
-          assert.equal(document.activeElement,heading);assert.equal(location.hash,'#/shopping');
-          assert.equal(more.getAttribute('open'),'','jumping does not reset the local disclosure');
-        """)
-
-    def test_shortcuts_handle_unavailable_counts_and_secondary_only_content(self):
-        self.run_js(r"""
-          const nav=shopJumps([
-            {id:'shop-combined',label:'Cards to buy',count:true,number:0},
-            {id:'shop-to-buy',label:'To buy',count:1,number:1}]);
-          assert.equal(nav.querySelector('.shop-jump-more'),null);
-          same(nav.querySelectorAll('a').map(a=>a.textContent),['Cards to buy','To buy']);
-          const secondary=shopJumps([
-            {id:'shop-by-shop',label:'By shop',count:1,number:0},
-            {id:'shop-long-term',label:'Long-term plan',count:1,number:0}]);
-          assert.equal(secondary.querySelector('details'),null,'secondary-only pages expose their destinations');
-          assert.equal(secondary.querySelectorAll('a').length,2);
-          assert.equal(shopJumps([{id:'shop-to-buy',label:'To buy',count:1,number:1}]),null);
-        """)
-
-    def test_empty_and_populated_queue_keep_the_deck_chooser_available(self):
+    def test_empty_and_populated_queue_keep_the_queue_pane_and_add_button_available(self):
         self.run_queue_js(r"""
           for(const category of ['ready','long_term']){
             clear(main);const writes=[];
             apiWrite=async(path,body)=>{writes.push(body);return saved(body,
               body.action==='add'?row('Alpha',{...body.values,name:'Alpha',quantity:1}):null,'q'+writes.length);};
             drawShopping({...queueData([]),shopping_decks:[{id:'casual/otters',title:'Otters'}]});
-            const layout=main.querySelector('.shop-layout'),pane=main.querySelector('.shop-detail-pane');
-            assert(layout.contains(pane));assert(pane.querySelector('.shop-combined-choose'));
+            const layout=main.querySelector('.shop-layout'),pane=main.querySelector('.shop-queue-pane');
+            assert(layout.contains(pane));assert(main.querySelector('.shop-queue-add'));
             const sheet=openAdd();type(sheet,'name','Alpha');field(sheet,'state').value=category;
             action(sheet,'Add card').click();await settle();
-            assert(pane.querySelector(category==='ready'?'#shop-to-buy':'#shop-long-term'));
+            assert(pane.querySelector(category==='ready'?'#shop-to-buy':'#shop-later'));
             const parent=openDetails(1);action(parent,'Remove\u2026').click();const confirm=latestSheet();
             type(confirm,'reason','No longer needed');action(confirm,'Remove card').click();await settle();
-            assert.equal(main.querySelector('.shop-layout'),layout);assert.equal(main.querySelector('.shop-detail-pane'),pane);
-            assert(pane.querySelector('.shop-combined-choose'));assert.equal(pane.querySelectorAll('[data-shop-queue]').length,0);
+            assert.equal(main.querySelector('.shop-layout'),layout);assert.equal(main.querySelector('.shop-queue-pane'),pane);
+            assert.equal(pane.querySelectorAll('[data-shop-queue]').length,0);
             assert(main.querySelector('.shop-queue-add'));assert.equal(writes.length,2);
           }
         """)
@@ -126,12 +77,14 @@ class ShoppingLayoutUiTests(unittest.TestCase):
             assert.equal(!!orderButton,newOrder);assert(!main.querySelector('.shop-queue-add'));
             if(orderButton)assert(orderButton.matches('.btn-primary'));
             const links=main.querySelector('.shop-tasks').querySelectorAll('a');
-            assert.equal(links[1].getAttribute('aria-current'),'page');
-            location.hash=links[0].getAttribute('href');clear(main);drawShopping({...empty,queue_revision:'q1'});
+            same(links.map(a=>a.dataset.shopTask),['buy','want','queue','orders']);
+            assert.equal(links[3].getAttribute('aria-current'),'page');
+            location.hash=links[2].getAttribute('href');clear(main);drawShopping({...empty,queue_revision:'q1'});
             const addButton=main.querySelector('.shop-queue-add');
             assert.equal(!!addButton,addCard);assert(!main.querySelector('.shop-order-add'));
-            if(addButton)assert(!addButton.matches('.btn-primary'));
-            assert(main.querySelector('#shop-combined'));
+            if(addButton)assert(addButton.matches('.btn-primary'));
+            location.hash=links[0].getAttribute('href');clear(main);drawShopping({...empty,queue_revision:'q1'});
+            assert(main.querySelector('#shop-combined'));assert(!main.querySelector('.shop-queue-add'));
           }
           clear(main);state.may={admin:true,orders:true};drawShopping(empty);
           assert.equal(main.querySelector('.shop-order-add'),null);assert.equal(main.querySelector('.shop-queue-add'),null);
@@ -143,7 +96,8 @@ class ShoppingLayoutStyleTests(unittest.TestCase):
         css=(WEB/'shopping.css').read_text(encoding='utf-8')
         initial=re.search(r'\.shop-layout \{([^}]+)\}',css).group(1)
         self.assertNotIn('grid-template-columns',initial)
-        self.assertIn('.shop-main[hidden], .shop-side[hidden], .shop-research[hidden] { display: none; }',css)
-        self.assertIn('.shop-jumps { display: none; }',css.split('@media (min-width: 1281px)',1)[1])
+        self.assertIn('.shop-main[hidden], .shop-side[hidden] { display: none; }',css)
+        self.assertNotIn('.shop-jumps',css)
+        self.assertNotIn('.shop-research',css)
         self.assertNotRegex(css,r'@media \(min-width: (?:1000|1281|1600)px\) \{\n\s*\.shop-layout')
         self.assertIn('min-width: 0',re.search(r'\.shop-main, \.shop-side \{([^}]+)\}',css).group(1))

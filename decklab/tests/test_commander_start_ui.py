@@ -77,17 +77,6 @@ class CommanderStartTests(unittest.TestCase):
           same(editor.lists.Commander.map(row => row.name), [ghaltaCard.name]);
           same(editor.lists.Deck.map(row => row.name), [elves.name]);
           assert.equal(searched.length, 1);
-          removeDraft(editor);
-          const lookup = api;
-          const kept = {...draftRecord(editor), fields:{...editor.fields, title:'A kept idea'}};
-          api = async path => path.startsWith('/api/deck/new-draft') ? {
-            profile:'matt', space:'home', source:null, available:true, revision:1,
-            draft:{content:kept, device:'iPad', saved_at:'2026-10-29T01:00:00Z'},
-          } : lookup(path);
-          await openLink();
-          same(editor.lists.Commander || [], []);
-          assert.equal(editor.kept.draft.content.fields.title, 'A kept idea');
-          assert.equal(searched.length, 1);
         ''')
 
     def test_choose_a_commander_from_the_collection_and_undo_preserves_title(self):

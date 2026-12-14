@@ -48,35 +48,30 @@ function showTerminology() {
       el("a", { href: "#/shopping?view=orders", text: "Orders & deliveries" }), "."]]] : []),
     ["Availability", "Open Cards to see what the current collection can supply. An older deck may have an Archived availability table on Cards or in History. Its collection can read the quantities, handwritten notes and prices saved at the time."],
     ["Analysis", ["Open a deck in ", el("a", { href: "#/library", text: "Decks" }), " and choose Analysis to check the list and see how often it draws enough lands. You can analyse a deck before you own its cards."]],
-    ["Forge gauntlet", "Choose Test in the deck header or Open Forge gauntlet in the Library preview. Review the games per opponent and the estimate, then choose Start Forge gauntlet to test the saved list in 1v1 games against Forge’s standard outside opponents. Deck tests also offers Commander pods and the XMage cross-check."],
+    ["Forge gauntlet", "Choose Test in the deck header or Open Forge gauntlet in the Library preview. Review the games per opponent and the estimate, then choose Start Forge gauntlet to test the saved list in 1v1 games against Forge’s standard outside opponents. Deck tests also offers four-player Commander pods."],
     ["Test this change", "Compare an eligible same-size edit with the saved list on the same opponents and games. Review the estimated time before starting. Open Active and unfinished runs in Deck tests to see progress or return to interrupted work."]
   ];
   const main = clear($("#main"));
-  add(main, [pageHead({ title: routeH1("help") }),
-    state.profile ? recoverDeckDrafts() : null,
-    el("section", { class: "panel", "aria-labelledby": "help-game-history" },
-      el("h2", { id: "help-game-history", text: "Game history" }),
-      el("p", { text: "Save a copy of the recorded duels, Commander pods and sideboard plans you can see." }),
-      gameHistoryDownload()),
-    state.profile && ownSpace() === HOME_SPACE ? originalKitNotesDownload() : null,
-    el("details", { class: "panel more" }, el("summary", { text: "Deck Lab terms" }),
-      el("dl", {}, words.map(([term, meaning]) => [el("dt", {}, el("strong", { text: term })), el("dd", {}, meaning)])))]);
+  const terms = el("section", { class: "panel", "aria-labelledby": "help-terms" },
+    el("h2", { id: "help-terms", text: "Deck Lab terms" }),
+    el("dl", { class: "kv-list" }, words.map(([term, meaning]) =>
+      el("div", {}, el("dt", { text: term }), el("dd", {}, meaning)))));
+  const recovery = state.profile ? el("details", { class: "panel more", id: "help-recovery" },
+    el("summary", { text: "Data recovery" }),
+    el("div", { class: "panels" }, recoverDeckDrafts())) : null;
+  add(main, [pageHead({ title: routeH1("help") }), terms, recovery]);
   afterRender();
 }
 
-function originalKitNotesDownload() {
-  const profile = state.profile.id;
-  return el("details", { class: "panel more" }, el("summary", { text: "Your original accessory notes" }),
-    el("p", { text: "Download notes on accessories that belonged to you before the household kit was combined." }),
-    viewerDownload("Download accessory notes (JSON)", "Accessory notes",
-      `/api/accessories/original-notes?profile=${encodeURIComponent(profile)}`, data => {
-        if (data.version !== 1 || data.profile !== profile || !Array.isArray(data.notes)) {
-          throw new Error("Reopen Help under the account that owned the accessories.");
-        }
-        if (!data.notes.length) return "No original accessory notes were found for this account.";
-        downloadJsonFile(data, "decklab-accessory-notes.json");
-        return "Download requested.";
-      }));
+/** Where a deck draft lives on the server for recovery reads. */
+function recoveryDraftAt(ed) {
+  if (ed.mode === "new") {
+    const body = { space: ed.space, ...(ed.from ? { source: ed.from } : {}) };
+    return { path: "/api/deck/new-draft", body,
+      read: `/api/deck/new-draft?space=${encodeURIComponent(ed.space)}${ed.from ? `&source=${encodeURIComponent(ed.from)}` : ""}` };
+  }
+  return { path: "/api/deck/draft", body: { id: ed.id, version: ed.version },
+    read: `/api/deck/draft?id=${encodeURIComponent(ed.id)}&version=${encodeURIComponent(ed.version)}` };
 }
 
 /** Renames preserve the deck's collection and format. */
@@ -162,7 +157,7 @@ function recoverDeckDrafts() {
       const ed = mode === "copy" || mode === "scratch"
         ? { profile: profile.id, mode: "new", space, from: mode === "copy" ? id : null }
         : { profile: profile.id, mode: "edit", id, version: mode };
-      const at = keptDraftAt(ed);
+      const at = recoveryDraftAt(ed);
       const focused = document.activeElement === download;
       kind.disabled = deck.disabled = download.disabled = true;
       message.textContent = "Reading your draft…";
@@ -193,9 +188,15 @@ function recoverDeckDrafts() {
   return panel;
 }
 
+const SETTINGS_PART_ALIASES = {
+  "deck-settings": "household", buying: "prices", postage: "prices",
+  people: "members", service: "system",
+};
+
 function settingsGroup(part, title, panels) {
-  return el("section", { id: `settings-${part}`, class: "settings-group", hidden: true, "aria-labelledby": `settings-${part}-title` },
-    el("h2", { id: `settings-${part}-title`, text: title }),
+  return el("section", { id: `settings-${part}`, class: "settings-group", role: "tabpanel",
+    "aria-labelledby": `settings-tab-${part}`, "data-tab": part, hidden: true },
+    el("h2", { id: `settings-${part}-title`, class: "sr-only", text: title }),
     el("div", { class: "settings-parts" }, panels));
 }
 
@@ -219,7 +220,7 @@ function showSettings(params, token) {
   const check = el("button", { type: "button", class: "btn btn-secondary", id: "build-check", text: "Check for updates",
     onclick: () => showFooter() });
   const groups = [
-    ["deck-settings", "Decks & simulations", [
+    ["household", "Household", [
       el("section", { class: "panel settings-part", id: "settings-simulations", "aria-labelledby": "settings-sim-title" },
         el("h3", { id: "settings-sim-title", text: "Simulations" }),
         el("p", { class: "sub", text: "Forge plays matchups and tests changes on the PC. Saved results always show." }),
@@ -228,16 +229,16 @@ function showSettings(params, token) {
           el("label", { class: "field", for: "sim-workers" }, el("span", { text: "Forge workers at once" }), workers),
           el("p", { class: "sub", id: "sim-since" })),
         el("div", { id: "sim-loading" }, loadingBox("Loading the simulations setting…", { small: true }))),
-      commanderNightSettings()]],
-    ["buying", "Buying", [
+      commanderNightSettings(),
       typeof settingsPricingPanel === "function" ? settingsPricingPanel() : null]],
-    ["people", "Members & visits", [
+    ["system", "System", [
+      settingsMaintenancePanel(token),
+      typeof settingsDataSources === "function" ? settingsDataSources() : null,
       settingsMembersPanel(),
       el("section", { class: "panel settings-part", id: "settings-visits", "aria-labelledby": "settings-visits-title" },
         el("h3", { id: "settings-visits-title", text: "Visits" }),
         el("p", { class: "sub", text: `Who has opened Deck Lab, and which pages. The last ${VISIT_DAYS} days unless it says otherwise.` }),
-        el("div", { class: "visits-list", id: "visits-list" }, loadingBox("Loading visits…", { small: true })))]],
-    ["service", "Service & data", [
+        el("div", { class: "visits-list", id: "visits-list" }, loadingBox("Loading visits…", { small: true }))),
       el("section", { class: "panel settings-part", id: "settings-about", "aria-labelledby": "settings-about-title" },
         el("h3", { id: "settings-about-title", text: "About Deck Lab" }),
         // Not a live region: the version line is rewritten on every check. The spinner goes with the first answer.
@@ -245,38 +246,68 @@ function showSettings(params, token) {
           el("span", { class: "spinner spinner-small", "aria-hidden": "true" }), " Checking the version…")),
         el("p", { class: "sub", id: "build-checked" }),
         el("p", { class: "sub", id: "settings-cards", role: "status" }),
-        el("p", { class: "sub", id: "settings-pricing" }),
         // Filled only when a hand-maintained fact group is due a review (loadReferenceFacts).
         el("p", { id: "settings-reference", role: "status", hidden: true }),
         el("div", { class: "actions" }, check),
-        settingsRestartPart()),
-      settingsMaintenancePanel(token),
-      typeof settingsDataSources === "function" ? settingsDataSources() : null,
-      settingsErrorReferences(),
-      settingsScanDiagnostics()]],
+        settingsRestartPart())]],
   ].filter(([, , panels]) => panels.some(Boolean));
-  const nav = el("nav", { id: "settings-sections", class: "actions settings-jumps", "aria-label": "Administration sections" });
+  const nav = el("div", { id: "settings-sections", class: "tabs settings-jumps", role: "tablist", "aria-label": "Administration sections" });
+  const loaded = { household: false, system: false };
+  const loadTab = (tab) => {
+    if (loaded[tab]) return;
+    loaded[tab] = true;
+    if (tab === "household") {
+      if (state.simulations) renderSimulations(state.simulations);
+      settingsSimulations(token);
+      loadCommanderNightSettings(token);
+      if (typeof loadPricingSettings === "function") loadPricingSettings(token);
+    } else if (tab === "system") {
+      if (state.status) renderVersionStatus(state.status);
+      loadSettingsMaintenance(token);
+      loadSettingsMembers(token);
+      loadVisits(token);
+      loadReferenceFacts(token);
+      loadServerRestart(token);
+      showFooter();
+    }
+  };
   const sections = groups.map(([part, title, panels]) => {
     const group = settingsGroup(part, title, panels);
-    const button = el("button", { type: "button", class: "btn btn-secondary", "aria-controls": group.id,
-      text: title, onclick: () => {
+    const button = el("button", { type: "button", id: `settings-tab-${part}`, role: "tab",
+      "aria-controls": group.id, "aria-selected": "false", tabindex: "-1", text: title,
+      onclick: () => {
         if (nav.openPart(part)) history.replaceState(history.state, "", `#/settings?part=${part}`);
       } });
     nav.append(button);
-    return { group, button };
+    return { part, group, button };
+  });
+  nav.addEventListener("keydown", (event) => {
+    const tabs = sections.map(s => s.button), at = tabs.indexOf(event.target);
+    if (at < 0) return;
+    const next = event.key === "ArrowRight" ? (at + 1) % tabs.length
+      : event.key === "ArrowLeft" ? (at + tabs.length - 1) % tabs.length
+      : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    const chosen = sections[next];
+    if (nav.openPart(chosen.part, { focusPanel: false })) history.replaceState(history.state, "", `#/settings?part=${chosen.part}`);
+    chosen.button.focus();
   });
   const profile = state.profile, profileId = profile?.id;
-  // Group choices and same-page deep links keep every form and any in-flight save in its original panel.
-  nav.openPart = part => {
+  // Tab choices and same-page deep links keep every form and any in-flight save in its original panel.
+  nav.openPart = (part, { focusPanel = true } = {}) => {
     if (!nav.isConnected || token !== routeToken || state.profile !== profile || profile?.id !== profileId || !isAdminProfile()) return false;
-    const target = part ? byId(`settings-${part}`) : null;
+    const resolved = SETTINGS_PART_ALIASES[part] || part;
+    const target = resolved ? byId(`settings-${resolved}`) : null;
     const active = target?.closest(".settings-group") || sections[0].group;
     for (const { group, button } of sections) {
-      group.hidden = group !== active;
-      button.setAttribute("aria-expanded", String(!group.hidden));
-      button.setAttribute("class", group.hidden ? "btn btn-secondary" : "btn btn-primary");
+      const open = group === active;
+      group.hidden = !open;
+      button.setAttribute("aria-selected", String(open));
+      button.setAttribute("tabindex", open ? "0" : "-1");
     }
-    if (target && active.contains(target)) {
+    loadTab(active.dataset.tab);
+    if (focusPanel && target && active.contains(target)) {
       target.setAttribute("tabindex", "-1");
       target.focus({ preventScroll: true });
       target.scrollIntoView?.({ block: "start" });
@@ -286,19 +317,7 @@ function showSettings(params, token) {
   add(main, [pageHead({ title: routeH1("settings") }), nav, ...sections.map(section => section.group)]);
   byId("sim-settings").hidden = true;
   afterRender();
-  const part = params?.get("part");
-  nav.openPart(part === "postage" ? "buying" : part);
-  if (state.simulations) renderSimulations(state.simulations);
-  if (state.status) renderVersionStatus(state.status);
-  settingsSimulations(token);
-  loadCommanderNightSettings(token);
-  if (typeof loadPricingSettings === "function") loadPricingSettings(token);
-  loadSettingsMembers(token);
-  loadSettingsMaintenance(token);
-  loadVisits(token);
-  loadReferenceFacts(token);
-  loadServerRestart(token);
-  showFooter();
+  nav.openPart(params?.get("part"));
 }
 
 // ------------------------------------------------------- maintenance history
@@ -321,7 +340,7 @@ function settingsMaintenancePanel(token) {
     } });
   return el("section", { class: "panel settings-part", id: "settings-maintenance", "aria-labelledby": "settings-maintenance-title" },
     el("h3", { id: "settings-maintenance-title", text: "Database maintenance" }),
-    el("div", { class: "settings-fields", id: "settings-maintenance-content" }, loadingBox("Loading maintenance history.", { small: true })),
+    el("div", { class: "settings-fields", id: "settings-maintenance-content" }, loadingBox("Loading maintenance history…", { small: true })),
     el("p", { class: "sub", text: "Refreshing only reads the nightly jobs' recorded results." }),
     el("div", { class: "actions" }, button));
 }
@@ -338,7 +357,7 @@ async function loadSettingsMaintenance(token) {
     && sequence === host.maintenanceRequest && state.profile === profile && profile.id === profileId && settingsMaintenanceAdmin() && parseHash().path === "settings";
   host.maintenanceBusy = true;
   if (button) button.disabled = true;
-  clear(host).append(loadingBox("Loading maintenance history.", { small: true }));
+  clear(host).append(loadingBox("Loading maintenance history…", { small: true }));
   try {
     const data = await api("/api/settings/maintenance");
     if (!here()) return;
@@ -490,7 +509,9 @@ async function loadVisits(token) {
 /** A page a visitor opened, in words: its route's name, and its deck's title on a deck's pages (a deck the
  * viewer can't see comes with no id and a title such as "one of Jordan's decks"). */
 function visitPageName(page) {
-  const label = page.route === "play" ? "At the table (retired)" : routeFor(page.route).label;
+  const label = page.route === "play" ? "At the table (retired)"
+    : page.route === "wishlist" ? "Want later"
+    : routeFor(page.route).label;
   if (page.deck) return `${label}: ${page.title || page.deck}`;
   return page.title ? `${label}: ${page.title}` : label;
 }

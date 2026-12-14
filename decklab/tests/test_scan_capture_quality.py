@@ -59,7 +59,7 @@ class CaptureQualityTests(unittest.TestCase):
             assert.equal(focused.issue,'');
             assert.equal(measure('white border').issue,'');
             assert.equal(measure('dark print').issue,'');
-            assert.equal(measure('washed footer').issue,'glare');
+            assert.equal(measure('washed footer').issue,'blur');
             assert.equal(measure('washed footer',true).issue,'','Only the name bar matters for a deck count');
             assert.equal(measure('blurred title',true).issue,'blur','A crisp footer cannot make the title legible');
             const softFooter = measure('blurred footer', false);
@@ -71,82 +71,12 @@ class CaptureQualityTests(unittest.TestCase):
             mode = 'legible';
             assert.equal(colLiveTextQuality(canvas, video, crop, mat, clippedQuad, false).issue, 'clipped',
               'Card edge within 1.5% of sensor boundary holds capture before cropping out title/set text');
-            for (const issue of ['glare','dark','blur']) {
-              const bad=measure(issue);
-              assert.equal(bad.issue, issue);
+            for (const [kind, expected] of [['glare', 'blur'], ['dark', 'dark'], ['blur', 'blur']]) {
+              const bad=measure(kind);
+              assert.equal(bad.issue, expected);
               assert(focused.score>bad.score, 'sharp mat detail outside the printed card must not win');
             }
           }
-        """)
-
-    def test_marks_point_back_to_the_clipped_text_in_both_video_orientations(self):
-        self.run_js("""
-          const marked = {
-            title: [.11, .29, .03, .132], collector: [.07, .24, .905, .98],
-            symbol: [.84, .94, .54, .635], art: [.12, .65, .22, .50]
-          };
-          const corners = [[.08,.05],[.94,.08],[.90,.97],[.04,.94]];
-          const point = (u,v) => [.08 + .86*u - .04*v, .05 + .03*u + .89*v];
-          let lights = [], white = false;
-          const canvas = {getContext: () => ({setTransform(){},resetTransform(){},drawImage(){},
-            getImageData(x,y,w,h) {
-              const data = new Uint8ClampedArray(w*h*4), det = .86*.89+.04*.03;
-              for (let i=0; i<w*h; i++) {
-                const dx=(x+i%w)/canvas.width-.08, dy=(y+Math.floor(i/w))/canvas.height-.05;
-                const u=(.89*dx+.04*dy)/det, v=(-.03*dx+.86*dy)/det;
-                const glow=lights.some(field => {
-                  const [l,r,t,b] = marked[field]; return u>=l && u<=r && v>=t && v<=b;
-                });
-                const stroke = Math.floor(100*u)%3===0 && Math.floor(140*v)%4!==0;
-                const gray = glow ? 253 : stroke ? 65 : white ? 249 : 140;
-                data.fill(gray, 4*i, 4*i+3);
-              }
-              return {data};
-            }})};
-          for (const sideways of [false,true]) {
-            const video = {videoWidth:sideways?710:500,videoHeight:sideways?500:710};
-            const crop = {sideways,x:23,y:17,width:sideways?640:455,height:sideways?455:640};
-            const source = ([u,v])=>[(crop.x+(sideways?v:u)*crop.width)/video.videoWidth,
-              (crop.y+(sideways?1-u:v)*crop.height)/video.videoHeight];
-            const quad = corners.map(source);
-            const measure = () => colLiveTextQuality(canvas,video,crop,[],quad);
-            for (const target of [['collector'],['title'],['symbol'],['title','collector'],['art'],[]]) {
-              lights = target;
-              const fields = target.filter(f => f !== 'art');
-              const result=measure();
-              same(result.glareRegions.map(r=>r.field).sort(), [...fields].sort());
-              assert.equal(result.issue, '', 'A small localized reflection is separate from whole-field glare');
-              for (const {field,corners:box} of result.glareRegions) {
-                const [l,r,t,b] = marked[field], expected=source(point((l+r)/2,(t+b)/2));
-                const center = box.reduce(([x,y],[u,v]) => [x+u/4,y+v/4], [0,0]);
-                assert(Math.hypot(center[0]-expected[0],center[1]-expected[1])<.035, field);
-              }
-            }
-            white = true;
-            same(measure().glareRegions, [], 'Readable dark type on bright stock');
-            white = false; lights = ['title'];
-            same(colLiveTextQuality(canvas,video,crop,[],null).glareRegions, [],
-              'A reflection on the table has no known card field');
-          }
-        """)
-
-    def test_cleared_field_beats_higher_edge_energy_and_duplicate_reports_current_quality(self):
-        self.run_js("""
-          const session = {still:document.createElement('canvas'),detector:{samples:1}};
-          const video = {videoWidth:640,videoHeight:900}, guide=colScanLiveCrop(640,900);
-          colLiveKeepStill = () => {};
-          let measured;
-          colLiveTextQuality = () => measured;
-          function tryFrame(hash,score,glareRegions) {
-            measured={hash,score,title:10,footer:10,glareRegions}; session.detector.samples++;
-            return colLiveConsiderFrame(session,video,guide,mat,null);
-          }
-          const glare = [{field:'symbol',corners:[]}];
-          const first = tryFrame(7,25,glare);
-          const clear = tryFrame(7,12,[]);
-          assert.equal(session.best,clear,'A cleared symbol takes priority even when lettering hashes match');
-          const repeat = tryFrame(7,23,glare);
-          assert.equal(session.best,clear); assert.equal(repeat,measured); assert.notEqual(repeat,first);
         """)
 
     def test_alternate_keeps_a_clear_footer_when_the_best_frames_share_title_detail(self):
@@ -177,14 +107,14 @@ class CaptureQualityTests(unittest.TestCase):
           let measured;
           colLiveTextQuality = () => measured;
           colLiveKeepStill = canvas => { canvas.exposure=measured.hash; };
-          function retain(hash,title,footer,fields) {
-            measured={hash,title,footer,score:title+footer+Math.min(title,footer),glareRegions:fields.map(field=>({field}))};
+          function retain(hash,title,footer,issue='') {
+            measured={hash,title,footer,score:title+footer+Math.min(title,footer),issue};
             session.detector.samples++;
             colLiveConsiderFrame(session,video,guide,mat,null);
           }
-          retain('clear footer',9,26,[]);
-          retain('sharp name',18,2,['collector']);
-          retain('glare on name',29,34,['title']);
+          retain('clear footer',9,26);
+          retain('sharp name',18,2);
+          retain('blurred name',29,34,'blur');
           same([session.still.exposure,session.alternateStill.exposure],['sharp name','clear footer']);
         """)
 
@@ -200,55 +130,34 @@ class CaptureQualityTests(unittest.TestCase):
               requests.push(body);
               return {...GHALTA,read:{name,name_exact:true,sets:[],numbers:[]}};
             };
-            let blocked = ['collector','symbol'], hash = 0;
-            colLiveTextQuality = () => ({hash:++hash,title:14,footer:5,score:24,issue:'',
-              glareRegions:blocked.map(field=>({field,corners:[[0,0],[1,0],[1,1],[0,1]]}))});
+            let titleBad = false, footerBad = true, hash = 0;
+            colLiveTextQuality = (_c, _v, _crop, _m, _o, nameOnly) => ({
+              hash: ++hash,
+              title: titleBad ? 4 : 14,
+              footer: footerBad ? 4 : 14,
+              score: (titleBad ? 4 : 14) + (footerBad ? 4 : 14) + Math.min(titleBad ? 4 : 14, footerBad ? 4 : 14),
+              issue: titleBad ? 'blur' : (!nameOnly && footerBad ? 'blur' : ''),
+            });
             await start(ctx); await frames(card,4);
             const status = ctx.live.element.querySelector('.col-scan-live-status');
             if (mode === 'deck') {
               assert.equal(requests.length,1,'A clear name is enough to release the shutter');
               assert.equal(ctx.pending[0].name,name); assert.equal(ctx.pending[0].quantity,1);
-              assert(!status.textContent.includes('Tilt'));
               await frames(card,15);
               assert.equal(requests.length,1,'The same held card is still one copy');
-              await frames(mat,6); blocked=['title']; await frames(card,4);
-              assert.equal(requests.length,1); assert.match(status.textContent,/Glare over the card name/);
-              blocked=['symbol']; await frames(card,2);
+              await frames(mat,6); titleBad = true; await frames(card,4);
+              assert.equal(requests.length,1); assert.match(status.textContent,/Steady the phone/);
+              titleBad = false; await frames(card,2);
               assert.equal(ctx.pending[0].quantity,2,'The next identical name follows a real removal');
             } else {
               assert.equal(requests.length,0,'A clear name alone cannot release the edition shutter');
-              assert.match(status.textContent,/collector text/);
-              blocked=[]; await frames(card,2);
+              assert.match(status.textContent,/Steady the phone/);
+              footerBad = false; await frames(card,2);
               assert.equal(requests.length,1); assert.equal(ctx.pending.length,0);
               assert.equal(ctx.unsure.length,1,'The reader still requires the missing printing');
             }
             ctx.live.stop(); ctx.sheet.close();
           }
-        """)
-
-    def test_symbol_revealed_between_frames_is_kept_while_the_title_still_has_glare(self):
-        self.run_js("""
-          const session = {still:document.createElement('canvas'),detector:{samples:0}};
-          const video = {videoWidth:640,videoHeight:900}, guide=colScanLiveCrop(640,900);
-          let measured;
-          colLiveTextQuality = () => measured;
-          colLiveKeepStill = canvas => { canvas.exposure = measured; };
-          function retain(hash,score,...fields) {
-            measured = {hash,score,title:10,footer:10,glareRegions:fields.map(field => ({field}))};
-            session.detector.samples++;
-            colLiveConsiderFrame(session,video,guide,mat,null);
-            return measured;
-          }
-          retain(7,30,'title','symbol');
-          // The title and footer hashes stayed the same while the symbol cleared.
-          const symbolClear = retain(7,20,'title');
-          assert.equal(session.still.exposure,symbolClear);
-          // A third exposure shows the title, and a fourth adds no new readable field.
-          const titleClear = retain(8,24,'symbol');
-          retain(9,26,'symbol');
-          assert.equal(session.alternateStill.exposure,symbolClear,
-            'The second upload must keep the one readable symbol');
-          assert.notEqual(session.still.exposure,titleClear);
         """)
 
     def test_manual_shutter_uses_the_edge_seen_at_the_instant_of_capture(self):
@@ -372,25 +281,25 @@ class CaptureQualityTests(unittest.TestCase):
           colLiveKeepStill = () => {};
           let next;
           colLiveTextQuality = () => next;
-          next = {hash: 1, title: 9, footer: 9, score: 27, issue: '', glareRegions: []};
+          next = {hash: 1, title: 9, footer: 9, score: 27, issue: ''};
           colLiveObserveSteadyFrame(session, video, crop, card, quad);
           assert.equal(session.textIssue, '');
           session.detector.samples = 2;
-          next = {hash: 2, title: 4, footer: 5, score: 13, issue: 'blur', glareRegions: []};
+          next = {hash: 2, title: 4, footer: 5, score: 13, issue: 'blur'};
           colLiveObserveSteadyFrame(session, video, crop, card, quad);
           assert.equal(session.textIssue, 'blur', 'Borderline best frame must not mask ongoing blur');
           // AF jump >= 1.22x holds for a plateau without triggering a movement hint.
           session.detector.samples = 1;
-          next = {hash: 3, title: 11, footer: 11, score: 33, issue: '', glareRegions: []};
+          next = {hash: 3, title: 11, footer: 11, score: 33, issue: ''};
           colLiveObserveSteadyFrame(session, video, crop, card, quad);
           assert.equal(session.textIssue, '');
           session.detector.samples = 2;
-          next = {hash: 4, title: 16, footer: 16, score: 48, issue: '', glareRegions: []};
+          next = {hash: 4, title: 16, footer: 16, score: 48, issue: ''};
           colLiveObserveSteadyFrame(session, video, crop, card, quad);
           assert.equal(session.textIssue, 'focus', 'Active AF sharpening (+45%) holds one frame');
           assert.equal(colScanFrameHint(session, 'steady', card, null), null);
           session.detector.samples = 3;
-          next = {hash: 5, title: 17, footer: 17, score: 51, issue: '', glareRegions: []};
+          next = {hash: 5, title: 17, footer: 17, score: 51, issue: ''};
           colLiveObserveSteadyFrame(session, video, crop, card, quad);
           assert.equal(session.textIssue, '', 'Focus plateau releases capture');
         """)
@@ -433,11 +342,11 @@ class CaptureQualityTests(unittest.TestCase):
           colLiveKeepStill = canvas => { canvas.exposure = measured.hash; };
           const s = {still: document.createElement('canvas'), detector: {samples: 0}};
           const feed = q => { measured = q; s.detector.samples++; colLiveConsiderFrame(s, video, crop, card, null); };
-          feed({hash: 1, title: 4, footer: 4, score: 12, issue: 'blur', glareRegions: []});
-          feed({hash: 2, title: 18, footer: 18, score: 54, issue: '', glareRegions: []});
+          feed({hash: 1, title: 4, footer: 4, score: 12, issue: 'blur'});
+          feed({hash: 2, title: 18, footer: 18, score: 54, issue: ''});
           assert.equal(s.best.hash, 2);
           assert.equal(s.second.hash, 1);
-          feed({hash: 3, title: 18.2, footer: 18.2, score: 54.6, issue: '', glareRegions: []});
+          feed({hash: 3, title: 18.2, footer: 18.2, score: 54.6, issue: ''});
           assert.equal(s.best.hash, 2);
           assert.equal(s.second.hash, 3, 'Crisp 1.01x frame must replace blurry alternate');
           assert.equal(s.alternateStill.exposure, 3);
@@ -465,15 +374,15 @@ class CaptureQualityTests(unittest.TestCase):
           colLiveTextQuality = () => measured;
           const s = {still: document.createElement('canvas'), detector: {samples: 0}};
           const feed = q => { measured = q; s.detector.samples++; colLiveConsiderFrame(s, video, crop, card, null); };
-          feed({hash: 1, title: 4, footer: 4, score: 12, issue: 'blur', glareRegions: []});
+          feed({hash: 1, title: 4, footer: 4, score: 12, issue: 'blur'});
           assert.equal(copies, 1);
-          feed({hash: 2, title: 4.1, footer: 4.1, score: 12.3, issue: 'blur', glareRegions: []});
+          feed({hash: 2, title: 4.1, footer: 4.1, score: 12.3, issue: 'blur'});
           assert.equal(copies, 1, 'Repeated blur with <5% change skips redundant copy');
-          feed({hash: 3, title: 18, footer: 18, score: 54, issue: '', glareRegions: []});
-          feed({hash: 4, title: 17, footer: 17, score: 51, issue: '', glareRegions: []});
+          feed({hash: 3, title: 18, footer: 18, score: 54, issue: ''});
+          feed({hash: 4, title: 17, footer: 17, score: 51, issue: ''});
           assert.equal(copies, 3);
-          feed({hash: 5, title: 18.1, footer: 18.1, score: 54.5, issue: '', glareRegions: []});
+          feed({hash: 5, title: 18.1, footer: 18.1, score: 54.5, issue: ''});
           assert.equal(copies, 3, 'Sub-3% score jitter with both slots filled skips redundant copy');
-          feed({hash: 6, title: 4, footer: 4, score: 12, issue: 'blur', glareRegions: []});
+          feed({hash: 6, title: 4, footer: 4, score: 12, issue: 'blur'});
           assert.equal(copies, 3, 'Blur frame cannot overwrite clear primary or alternate');
         """)

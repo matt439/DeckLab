@@ -68,7 +68,6 @@ python scripts/ui_review.py --suite collection-undo --strict-console
 python scripts/ui_review.py --suite shopping-navigation
 python scripts/ui_review.py --suite shopping-queue-cards
 python scripts/ui_review.py --suite zoom
-python scripts/ui_review.py --suite crosscheck --strict-console
 python scripts/ui_review.py --suite queue-workload --strict-console
 python scripts/ui_review.py --suite forge-pods --strict-console
 python scripts/ui_review.py --suite assembly-counters --strict-console
@@ -234,17 +233,6 @@ stops it and checks the partial result. Every
 pod response is intercepted in the browser: no Forge game or inventory/state
 write reaches the fixture. Screenshots still need visual inspection, and this
 does not qualify real Forge or physical devices.
-
-The opt-in `crosscheck` suite exercises the XMage cross-check on the deck's Analysis
-tab, in light and dark at phone, tablet and desktop widths. Ready saved
-results, an unavailable engine, running and partial games, failed reads and
-loading states use explicitly intercepted synthetic responses. It checks that
-the collapsed section makes no request, the opponent picker remains usable and
-the two scores stay separate. Opening an earlier receipt shows its frozen opponent,
-list ID, completed games and unfinished games. One Commander case opens the tools
-by keyboard, reloads the same panel, recovers an unconfirmed Start with a read,
-and holds Stop open through a progress update before confirming. No engine or database write is made; these
-captures qualify rendering only, not native XMage behavior or device acceptance.
 
 The opt-in 58-case `shell-layout` suite measures header siblings, search form/input,
 focus decoration, activity control and viewport bounds in both themes. Cases cover

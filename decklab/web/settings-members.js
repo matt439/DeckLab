@@ -164,7 +164,7 @@ function drawSettingsMembers(host, data, members, token, profile, owner) {
     if (person.value !== request.member.id || old.value !== request.oldEmail || settingsMemberEmail(next.value) !== request.newEmail) {
       reset(); error.textContent = "The form changed. Review the replacement again."; return;
     }
-    pending = true; error.textContent = ""; status.textContent = "Saving email change.";
+    pending = true; error.textContent = ""; status.textContent = "Saving email change…";
     for (const control of [person, old, next, reviewButton, save, reload, addMember]) control.disabled = true;
     try {
       const reply = await apiWrite("/api/settings/member-email", { profile: profile.id, member_id: request.member.id,
@@ -262,7 +262,7 @@ function drawSettingsMemberAdd(host, data, members, token, profile, owner) {
     if (JSON.stringify(entered()) !== JSON.stringify(request)) {
       reset(); error.textContent = "The form changed. Review the member again."; return;
     }
-    pending = true; error.textContent = ""; status.textContent = "Adding member.";
+    pending = true; error.textContent = ""; status.textContent = "Adding member…";
     for (const control of [name, id, email, reviewButton, save, reload, back]) control.disabled = true;
     try {
       const reply = await apiWrite("/api/settings/member", { profile: profile.id, ...request,

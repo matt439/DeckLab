@@ -66,11 +66,10 @@ function benchmark(deck, phase) {
 async function headerActions(page, {built, singleRow, touch = false}) {
   const header = page.locator('.deck-head-actions');
   const packingName = built ? 'Review box' : 'Build deck';
-  const audit = built ? ['Audit box'] : [];
-  const expected = ['Edit', built ? 'Review' : packingName, ...audit, 'Test'];
+  const expected = ['Edit', packingName, 'Test'];
   const links = header.getByRole('link');
   assert.deepEqual(await links.allTextContents(), expected);
-  for (const [i, name] of ['Edit cards', packingName, ...audit, 'Test deck with Forge gauntlet'].entries()) {
+  for (const [i, name] of ['Edit cards', packingName, 'Test deck with Forge gauntlet'].entries()) {
     assert.equal(await header.getByRole('link', {name, exact: true}).innerText(), expected[i]);
   }
   assert(await header.getByRole('button', {name: 'More for this deck', exact: true}).isVisible());
@@ -152,6 +151,8 @@ async function deckBenchmark(review, context, id, profile) {
     await page.route('**/api/gauntlet/history?*', route => {
       const params = new URL(route.request().url()).searchParams;
       assert.equal(params.get('id'), id);
+      if (!params.get('archive')) return route.fulfill({json: {deck: {id, version: 'target'}, format: 'commander',
+        state: 'none', sample: {id: SAMPLE, size: 2}, lists: [], steps: [], complete: true, notes: []}});
       archive.push(params.get('archive'));
       if (params.get('archive') === 'samples') return route.fulfill({json: {samples: [{
         sample: SAMPLE, list_sha: deck.card_sha, versions: ['target'], standard: true, current: true,
@@ -252,11 +253,11 @@ async function deckBenchmark(review, context, id, profile) {
     await page.locator('.edit-page').waitFor();
     await page.goBack();
     await duel.getByRole('heading', {name: 'Forge gauntlet', exact: true}).waitFor();
-    for (const name of ['Saved change tests', 'Four-player and XMage tests', 'Saved one-on-one matchups']) {
+    for (const name of ['Saved change tests', 'Four-player pod tests', 'Saved one-on-one matchups']) {
       await tests.getByText(name, {exact: true}).waitFor();
     }
     const order = await tests.locator(':scope > details > summary').allTextContents();
-    assert.deepEqual(order, ['Saved change tests', 'Saved one-on-one matchups', 'Four-player and XMage tests']);
+    assert.deepEqual(order, ['Saved change tests', 'Saved one-on-one matchups', 'Four-player pod tests']);
     assert.equal(await tests.getByRole('heading', {name: 'Four-player Commander pod', exact: true}).count(), 0,
       'The benchmark should not open the optional pod setup');
     assert.equal(await tests.locator('#sec-matchups').count(), 0, 'Read saved duels only when opened');
@@ -264,7 +265,7 @@ async function deckBenchmark(review, context, id, profile) {
     assert.equal(await page.getByRole('link', {name: 'Simulate', exact: true}).count(), 0);
     await duel.getByText(/Opponents awaiting games/).click();
     for (const title of OPPONENTS) await duel.getByText(title, {exact: true}).waitFor();
-    assert.match(await duel.innerText(), /Forge 1v1/);
+    assert.match(await duel.innerText(), /Popular .* decks \(1v1\)/);
     assert.match(await duel.innerText(), /200 new games/);
     assert.deepEqual(writes, []);
     await duel.getByRole('button', {name: 'Start Forge gauntlet', exact: true}).click();
@@ -287,7 +288,7 @@ async function deckBenchmark(review, context, id, profile) {
     await duel.getByText('Results by group and opponent', {exact: true}).click();
     for (const title of OPPONENTS) await duel.getByText(title, {exact: true}).waitFor();
     assert.deepEqual(archive, []);
-    await duel.locator('summary').filter({hasText: /^Earlier outside tests$/}).click();
+    await duel.locator('summary').filter({hasText: /^History & earlier lists$/}).click();
     await duel.locator('summary').filter({hasText: /Current saved list/}).click();
     await duel.locator('summary').filter({hasText: /^View tested list$/}).click();
     const recipe = duel.locator('details[open]').filter({has: page.locator('summary', {hasText: /View tested list/})}).last();

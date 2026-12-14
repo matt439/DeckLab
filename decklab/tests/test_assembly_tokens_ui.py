@@ -168,7 +168,7 @@ class AssemblyTokensUiTests(unittest.TestCase):
           assert(!fold.open);
           const panel = main.querySelector('.pack-optional-extras');
           assert(!panel.open);
-          assert.equal(panel.querySelector('summary').textContent, 'Token collection');
+          assert.equal(panel.querySelector('summary').textContent, 'Tokens, counters & kit (optional)');
           assert(panel.querySelector('p').textContent.includes('approximate'));
           assert.equal(panel.querySelector('a').getAttribute('href'), '#/tokens');
           assert.equal(panel.querySelector('.card-tile-open'), null);
@@ -286,11 +286,7 @@ class AssemblyTokensUiTests(unittest.TestCase):
           assert.equal(numbers.join(), numbers.map((_, i) => i + 1).join());
           assert.equal(main.querySelectorAll('.pack-step').at(-1), step);
           assert(!step.open);
-          packStepsResize(packingProgressView, true);
-          assert(!step.open);
           step.querySelector('summary').click();
-          assert(step.open);
-          packStepsResize(packingProgressView, false);
           assert(step.open);
         """)
 

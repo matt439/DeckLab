@@ -24,7 +24,6 @@ SETUP = """
   function target(kind) {
     const data = liveData(true), page = {token: routeToken, data, test: 'test:opaque'};
     const stop = el('button', {text: 'Stop'}); main.append(stop);
-    if (kind === 'matchup') return {rights: data.job, call: () => stopRun(page, stop)};
     if (kind === 'gauntlet') return {rights: data.job, call: () => gtStop({token: routeToken, profile: state.profile.id,
       id: sides[0].id, version: 'target', answer: data})};
     if (kind === 'variant') return {rights: data.job, call: () => vtStop(page)};
@@ -50,9 +49,7 @@ class ForgeStopUiTests(unittest.TestCase):
           for (const profile of [member, admin]) {
             state.profile = profile;
             for (const allowed of [true, false]) {
-              const data = liveData(allowed), box = liveBox({token: routeToken, data});
-              box.update(data);
-              assert.equal(box.node.querySelector('.actions').hidden, !allowed);
+              const data = liveData(allowed);
               assert.equal(!!button(el('div', {}, gtLive({}, data))), allowed);
               assert.equal(!!button(vtLivePanel({}, data)), allowed);
             }
@@ -240,30 +237,10 @@ class ForgeStopUiTests(unittest.TestCase):
           });
         """)
 
-    def test_crosscheck_uses_its_own_stop_endpoint_and_never_names_a_hidden_deck(self):
-        self.run_js("""
-          state.profile=admin;
-          const key='stop:'+'a'.repeat(32), run={...hiddenRun(key),kind:'crosscheck'};
-          let writes=[]; ask=async()=> 'stop';syncRunsPill=()=>{};
-          apiWrite=async(path,body)=>{writes.push([path,body]);return {stopped:true};};
-          noteRuns([run]);const icon=host.querySelector('.run-activity');
-          assert.equal(icon.getAttribute('aria-label'),'Simulations are running: show progress');icon.click();
-          const details=document.querySelector('#run-details'),stop=button(details);
-          assert.equal(details.querySelectorAll('a').length,0);
-          assert.equal(stop.getAttribute('aria-label'),'Stop the simulator check');stop.click();await flush();
-          same(writes,[['/api/matchup/stop',{key}]]);
-          const test='b'.repeat(64);
-          const handle='stop:'+'c'.repeat(32);
-          noteRuns([{...run,hidden:false,key:'crosscheck:'+test,link:'#/deck?id=fixture&tab=analysis&part=crosscheck',
-            stop_handle:handle}]);
-          button(details).click();await flush();
-          same(writes[1],['/api/crosscheck/stop',{test,stop_handle:handle}]);
-        """)
-
     def test_stop_rechecks_rights_person_and_route_after_confirmation(self):
         self.run_js("""
           const calls = []; apiWrite = async (...args) => { calls.push(args); return {}; };
-          for (const kind of ['matchup', 'gauntlet', 'variant', 'listed']) {
+          for (const kind of ['gauntlet', 'variant', 'listed']) {
             for (const change of ['person', 'route', 'rights']) {
               clear(main); state.profile = member;
               const current = target(kind); let confirm;
@@ -283,29 +260,28 @@ class ForgeStopUiTests(unittest.TestCase):
           const calls = []; let drawn = 0;
           ask = async () => 'stop';
           apiWrite = async (...args) => { calls.push(args); return {status: 'done'}; };
-          apply = () => { drawn++; }; gtDraw = () => { drawn++; }; vtDraw = () => { drawn++; };
+          gtDraw = () => { drawn++; }; vtDraw = () => { drawn++; };
           gtSchedule = () => {}; syncRunsPill = () => {};
-          for (const kind of ['matchup', 'gauntlet', 'variant']) await target(kind).call();
+          for (const kind of ['gauntlet', 'variant']) await target(kind).call();
           same(calls, [
-            ['/api/matchup/stop', {key: 'opaque'}],
             ['/api/gauntlet/stop', {id: sides[0].id, version: 'target'}],
             ['/api/variant/stop', {test: 'test:opaque'}]]);
-          assert.equal(drawn, 3);
+          assert.equal(drawn, 2);
           let asked = 0; ask = async () => { asked++; return 'stop'; };
-          for (const kind of ['matchup', 'gauntlet', 'variant', 'listed']) {
+          for (const kind of ['gauntlet', 'variant', 'listed']) {
             const denied = target(kind); denied.rights.may_stop = false;
             await denied.call();
           }
-          assert.equal(asked, 0); assert.equal(calls.length, 3);
+          assert.equal(asked, 0); assert.equal(calls.length, 2);
         """)
 
     def test_stale_stop_responses_do_not_draw_or_toast_in_another_persons_page(self):
         self.run_js("""
           let drawn = 0, notices = 0, refreshed = 0;
-          apply = () => { drawn++; }; gtDraw = () => { drawn++; }; vtDraw = () => { drawn++; };
+          gtDraw = () => { drawn++; }; vtDraw = () => { drawn++; };
           toast = () => { notices++; }; syncRunsPill = () => { refreshed++; };
           ask = async () => 'stop';
-          for (const kind of ['matchup', 'gauntlet', 'variant', 'listed']) {
+          for (const kind of ['gauntlet', 'variant', 'listed']) {
             for (const failed of [false, true]) {
               clear(main); state.profile = member; const current = target(kind); let finish;
               apiWrite = () => new Promise((resolve, reject) => { finish = failed ? reject : resolve; });

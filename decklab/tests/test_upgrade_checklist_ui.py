@@ -82,7 +82,10 @@ class UpgradeChecklistTests(unittest.TestCase):
             return {revision: 3, title:"", rows:[{name:"Existing", choice:"set_aside"}]};
           };
           const sheet = await openUpgradeChecklist(() => true, chosenList, ["Sample", "Sample"]);
-          same(sheet.body.querySelectorAll("select").map(node => node.value), ["set_aside", "check", "check"]);
+          same(sheet.body.querySelectorAll(".upgrade-checklist-card").map(node => [node.dataset.cardName, node.dataset.cardTotal]),
+            [["Existing", "1"], ["Sample", "2"]]);
+          same(sheet.body.querySelectorAll("select").map(node => node.value), ["set_aside"]);
+          assert(sheet.body.querySelector('[data-card-name="Sample"]').textContent.includes("2 to check"));
           assert.equal(writes.length, 0, "Opening Shopping must leave the private checklist intact until Save");
           colCloseSheets();
           chosenList.summary.space = "home"; chosenList.summary.id = "casual/home";
@@ -99,10 +102,16 @@ class UpgradeChecklistTests(unittest.TestCase):
           assert.equal(sheet.querySelectorAll("select").length, 0);
           enter(sheet.querySelector("input"), "Friday upgrades");
           paste(sheet, "  Alpha  \nBeta\nAlpha\n \nalpha\nGamma");
-          same(sheet.querySelectorAll("select").map(field => field.value), Array(5).fill("check"));
-          choose(sheet, 0, "buy");
-          choose(sheet, 1, "set_aside");
-          choose(sheet, 3, "buy");
+          const cards = () => sheet.querySelectorAll(".upgrade-checklist-card");
+          same(cards().map(node => [node.dataset.cardName, node.dataset.cardTotal]),
+            [["Alpha", "3"], ["Beta", "1"], ["Gamma", "1"]]);
+          same(sheet.querySelectorAll("select").map(field => field.value), ["check", "check"]);
+          const alphaRow = () => sheet.querySelector('[data-card-name="Alpha"]');
+          alphaRow().querySelector('[data-step="buy:+"]').click();
+          alphaRow().querySelector('[data-step="buy:+"]').click();
+          assert.equal(alphaRow().querySelectorAll("output")[1].textContent, "2");
+          assert(alphaRow().textContent.includes("1 to check"));
+          choose(sheet, 0, "set_aside");
           const copied = [];
           navigator.clipboard = {writeText: async text => copied.push(text)};
           button(sheet, "Copy buy list").click(); await flush();
@@ -113,13 +122,16 @@ class UpgradeChecklistTests(unittest.TestCase):
           assert.equal(writes[0].expect, 0);
           assert.equal(saved.title, "Friday upgrades");
           same(saved.rows, [
-            {name:"Alpha", choice:"buy"}, {name:"Beta", choice:"set_aside"},
-            {name:"Alpha", choice:"check"}, {name:"alpha", choice:"buy"}, {name:"Gamma", choice:"check"},
+            {name:"Alpha", choice:"check"}, {name:"Alpha", choice:"buy"}, {name:"Alpha", choice:"buy"},
+            {name:"Beta", choice:"set_aside"}, {name:"Gamma", choice:"check"},
           ]);
           colCloseSheets();
           sheet = await openFrom(trigger);
           assert.equal(sheet.querySelector("input").value, "Friday upgrades");
-          same(sheet.querySelectorAll("select").map(field => field.value), ["buy", "set_aside", "check", "buy", "check"]);
+          same(cards().map(node => [node.dataset.cardName, node.dataset.cardTotal]),
+            [["Alpha", "3"], ["Beta", "1"], ["Gamma", "1"]]);
+          assert.equal(alphaRow().querySelectorAll("output")[1].textContent, "2");
+          same(sheet.querySelectorAll("select").map(field => field.value), ["set_aside", "check"]);
           same(reads, [path, path]);
           // The browser can refuse clipboard access on a LAN. Expose a selectable Buy-only list.
           navigator.clipboard.writeText = async () => { throw new Error("No clipboard"); };
@@ -375,6 +387,41 @@ class UpgradeChecklistTests(unittest.TestCase):
           assert(!document.body.textContent.includes("First private card"));
           save.click(); await flush();
           assert.equal(writes.length, 1);
+        """)
+
+    def test_seeded_checklist_closes_without_discard_prompt_until_user_edits(self):
+        self.run_js(r"""
+          location.hash = "#/shopping?deck=user2%2Fcasual%2Ftest";
+          const chosenList = {summary: {id:"user2/casual/test", title:"Test", kind:"casual", space:"user2"}};
+          const selectedPath = path + "?deck=user2%2Fcasual%2Ftest";
+          let selectedSaved = {revision: 2, title: "", rows: []};
+          api = async request => { assert.equal(request, selectedPath); return structuredClone(selectedSaved); };
+          apiWrite = async (request, body) => {
+            assert.equal(request, selectedPath);
+            writes.push(structuredClone(body));
+            selectedSaved = {revision: selectedSaved.revision + 1, title: body.title, rows: structuredClone(body.rows)};
+            return structuredClone(selectedSaved);
+          };
+
+          // Opening with seeded copies enables Save immediately, yet closing untouched does NOT prompt to discard.
+          let sheet = await openUpgradeChecklist(() => true, chosenList, ["Opt", "Shock"]);
+          assert.equal(sheet.body.querySelectorAll("select").length, 2);
+          assert(!button(sheet.dialog, "Save checklist").disabled);
+          button(sheet.dialog, "Close").click();
+          assert(!sheet.dialog.isConnected, "Closing an untouched seeded checklist must not prompt to discard");
+          assert.equal(writes.length, 0);
+
+          // Making a real user edit enables the discard confirmation, and saving clears it.
+          sheet = await openUpgradeChecklist(() => true, chosenList, ["Opt", "Shock"]);
+          choose(sheet.dialog, 0, "buy");
+          button(sheet.dialog, "Close").click();
+          assert(sheet.dialog.isConnected, "Edited checklist should prompt before discarding");
+          assert(button(sheet.dialog, "Keep editing") && button(sheet.dialog, "Discard changes"));
+          button(sheet.dialog, "Keep editing").click();
+          button(sheet.dialog, "Save checklist").click(); await flush();
+          assert.equal(writes.length, 1);
+          button(sheet.dialog, "Close").click();
+          assert(!sheet.dialog.isConnected, "Closing after save must not prompt");
         """)
 
 

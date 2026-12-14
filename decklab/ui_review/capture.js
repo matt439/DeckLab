@@ -62,7 +62,7 @@ async function metrics(page) {
       recordTarget: box([...document.querySelectorAll('button')].find(node => node.textContent.trim() === 'Review arrival')),
       actionBar: box(document.querySelector('.rcpt-bar')),
       editorSaveButtons: [...document.querySelectorAll('button')]
-        .filter(node => /^(Save|Check|Save draft for later)$/.test(node.textContent.trim()))
+        .filter(node => /^(Save|Check)$/.test(node.textContent.trim()))
         .map(node => ({ text: node.textContent.trim(), box: box(node) })),
       headingText: [...document.querySelectorAll('#main h1,#main h2,#main h3')].map(node => node.textContent.trim()),
       typeSamples: ['.page-head h1', '#main h2', '#main h3', '.nav-item', '.tabbar a',
@@ -228,7 +228,7 @@ run('capture', async review => {
     variant: 'Synthetic failed/running and member control; adapter does not qualify backend masking.',
     receipt: '429/430 and 999/1000 CSS-pixel boundaries with fine/coarse emulation; one local check only.',
     editor: '320 CSS pixels with root-font 200% stress; dry-check POST is permitted, Save is never invoked.',
-    wishlist: 'Known/unknown counts and local Notes/Source/printing through Zoom, Close/Escape/Back; no final Save.',
+    wishlist: 'Known/unknown counts and local Notes/printing through Zoom, Close/Escape/Back; no final Save.',
     guide: 'Library How to play and copied phone destination; focus, sticky clearance and desktop Back/Forward.',
   };
   for (let index = 0; index < specs.length; index++) await capture(review, specs[index], index);

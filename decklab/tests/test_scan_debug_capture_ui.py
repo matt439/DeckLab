@@ -409,3 +409,31 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           assert.equal(saved.length, 1, 'Switching profile invalidates the old recording');
           ctx.sheet.close();
         """)
+
+    def test_diagnostics_controls_show_for_admins_and_require_opt_in_for_members(self):
+        self.run_js(r"""
+          const admin = open();
+          assert.equal(admin.live.element.querySelector('.col-scan-debug').hidden, false);
+          admin.sheet.close();
+          as('user1', MAY.user1);
+          const plain = open();
+          assert.equal(plain.live.element.querySelector('.col-scan-debug').hidden, true);
+          plain.sheet.close();
+          location.hash = '#/audit?debug=1';
+          const byQuery = open();
+          assert.equal(byQuery.live.element.querySelector('.col-scan-debug').hidden, false);
+          byQuery.sheet.close();
+          location.hash = '#/audit';
+          const mem = new Map();
+          window.localStorage = {getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v))};
+          window.localStorage.setItem('decklab_scan_debug', '1');
+          const byFlag = open();
+          assert.equal(byFlag.live.element.querySelector('.col-scan-debug').hidden, false);
+          byFlag.sheet.close();
+          mem.clear();
+          as('user2', MAY.user2);
+          const personal = openAuditScan({title:'Personal audit', mode:'section',
+            space:'user2', current:()=>true, finish(){}});
+          assert.equal(personal.live.element.querySelector('.col-scan-debug').hidden, true);
+          personal.sheet.close();
+        """)
