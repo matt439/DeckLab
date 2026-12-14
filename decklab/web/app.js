@@ -349,14 +349,13 @@ function route() {
     const query = params.toString();
     history.replaceState(history.state, "", `#/${path}${query ? `?${query}` : ""}`);
   }
-  boxCollectionRoute(path, token);
+  retireDepartedBoxChecks();
   storageAuditCorrectionRoute(token);
   if (path === "card") {
     if (!state.profile) { closeCardAddress(); return drawWho(); }
     return showCardAddress(params, token);
   }
   closeCardAddress();
-  boxEditorRoute(path, token);
   closeEditor(path);                // editor.js: the editor on screen is left (its draft stays)
   if (!state.profile) return drawWho();
   noteVisit(path, params);

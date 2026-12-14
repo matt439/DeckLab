@@ -56,21 +56,21 @@ class DeckPageUiTests(unittest.TestCase):
           data.scan_audit = {rows: [{name: 'Forest', quantity: 12}], scan: {available: true}};
           location.hash = '#/deck?id=casual%2Ftest&v=owned';
           drawDeck(data);
-          const scanLink = root => root.querySelectorAll('a').find(a => a.textContent === 'Scan for differences');
-          assert.equal(scanLink(panel('cards')).getAttribute('href'), '#/box-review?id=casual%2Ftest&scan=1');
-          const headerReview = header => header.querySelectorAll('a').find(a => a.textContent === 'Review box');
-          assert.equal(headerReview(main.querySelector('.deck-head-actions')).getAttribute('href'), '#/box-review?id=casual%2Ftest');
+          const reviewLink = root => root.querySelectorAll('a').find(a => a.textContent === 'Review box');
+          assert.equal(reviewLink(panel('cards')).getAttribute('href'), '#/box-review?id=casual%2Ftest');
+          assert(!panel('cards').querySelectorAll('a').some(a => a.textContent === 'Scan for differences'));
+          assert.equal(reviewLink(main.querySelector('.deck-head-actions')).getAttribute('href'), '#/box-review?id=casual%2Ftest');
           assert(!main.querySelector('.deck-head-actions').querySelectorAll('a').some(a => a.textContent === 'Audit box'));
           assert(!canPackCollection());assert(!canEditDeck(data.summary));
           state.profile = {id: 'user2', space: 'user2'};
           state.may = {see_inventory: ['home', 'user2'], spaces: ['user2']};
-          assert(!scanLink(deckAssemblySection(data)), 'Readers of another collection cannot scan its box');
-          assert(!headerReview(deckHeader(data)));
+          assert(!reviewLink(deckAssemblySection(data)), 'Readers of another collection cannot review its box');
+          assert(!reviewLink(deckHeader(data)));
           delete data.scan_audit;
           state.profile = state.profiles[0];
           state.may = {see_inventory: ['home'], spaces: ['home']};
-          assert(!scanLink(deckAssemblySection(data)));
-          assert.equal(headerReview(deckHeader(data)).getAttribute('href'), '#/box-review?id=casual%2Ftest');
+          assert.equal(reviewLink(deckAssemblySection(data)).getAttribute('href'), '#/box-review?id=casual%2Ftest');
+          assert.equal(reviewLink(deckHeader(data)).getAttribute('href'), '#/box-review?id=casual%2Ftest');
         """)
 
     def test_buying_link_selects_only_a_saved_deck_from_this_collection(self):

@@ -108,11 +108,11 @@ class BoxCheckPrintingsUiTests(unittest.TestCase):
     def test_sheet_is_wide_and_only_offered_cards_get_a_picker(self):
         self.run_js(r'''
           const {sheet}=await openPrintings();
-          assert(sheet.dialog.getAttribute('class').includes('sheet-wide'));assert(sheet.dialog.classList.contains('box-check-sheet'));
+          assert(sheet.dialog.getAttribute('class').includes('box-check-page'));
           assert.equal(sheet.body.querySelectorAll('.box-check-printing').length,2);
           assert(commander(sheet));assert.equal(commander(sheet).value,'');
           assert.equal(elfCount(sheet,'FDN 227').value,'1');assert.equal(elfCount(sheet,'M19 314').value,'0');
-          assert(sheet.body.textContent.includes('Which printing?'));assert(sheet.body.textContent.includes('choose which you found in the box to record them with the date'));
+          assert(sheet.body.textContent.includes('Which printing?'));assert(sheet.body.textContent.includes('Record printing'));
           assert(sheet.body.textContent.includes('SLD 2 (all in other boxes)'));
         ''')
 
@@ -141,7 +141,7 @@ class BoxCheckPrintingsUiTests(unittest.TestCase):
           let body;apiWrite=async(path,payload)=>{body=payload;return boxAnswer({printings_changed:true});};button(sheet.dialog,'Save printings and check date').click();await settle();
           same(body.printings,{'Recorded commander':[{set:'sld',collector_number:'1',finish:'nonfoil',quantity:1}],
             'Recorded Elf':[{set:'fdn',collector_number:'227',finish:'nonfoil',quantity:1},{set:'m19',collector_number:'314',finish:'nonfoil',quantity:1}]});
-          assert(button(sheet.dialog,'Done'));assert(sheet.body.textContent.includes('the printings chosen were saved'));
+          assert(button(sheet.dialog,'Done'));assert(sheet.body.textContent.includes('with the printings you chose'));
         ''')
 
     def test_clearing_a_recorded_choice_sends_an_empty_list(self):

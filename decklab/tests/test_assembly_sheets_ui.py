@@ -60,7 +60,7 @@ class AssemblySheetsUiTests(unittest.TestCase):
           same(posts[0],['/api/assembly/built',{decks:[{id:'casual/a',version:'target'}],
             fingerprint:'first-plan',confirmed:true,kit:{'casual/a':{sleeves:'Shared',deck_box:'Box'}}}]);
           finish({built:data.completion.decks,plan:completed(data),warnings:[],tables:{}}); await settle();
-          same(checked(),['true']); assert.equal(assemblySheets.size,0);
+          same(checked(),[]); assert.equal(assemblySheets.size,0);
         """)
 
     def test_transfer_review_names_both_boxes_and_cancel_keeps_them_as_they_were(self):
@@ -229,6 +229,28 @@ class AssemblySheetsUiTests(unittest.TestCase):
           view.selected=[]; packChanged(view); await settle();
           assert.equal(assemblySheets.size,0); assert.equal(view.reviewing,false);
           assert(builtBlocked());
+        """)
+
+    def test_sideboardless_review_omits_zero_sideboard_clause_and_split_standins_are_labeled(self):
+        self.run_js("""
+          const data=kitReview(plan());
+          data.decks[0].build_scope={mode:'all',label:'All listed sections',main_count:100,sideboard_count:0,sideboard_intended:0,return_count:0};
+          drawAssembly(data,routeToken); await settle(); checkCards(); await settle();
+          builtButton().click(); await settle();
+          const reviewText=sheet().body.textContent;
+          assert(reviewText.includes('100 main-deck cards'),reviewText);
+          assert(!reviewText.includes('0 of 0 intended sideboard'),reviewText);
+          sheet().close(); await settle();
+          const split=withStandins(plan(),[],[]);
+          split.decks[0].standins.needs=[{for:'Beta',qty:1,suggestion:'Alpha'},{for:'Beta',qty:3,suggestion:null}];
+          split.decks[0].logical_shortages=[{name:'Beta',waiting:1,missing:3}];
+          clear(main); drawAssembly(split,routeToken); await settle();
+          openPackStandins(view,split.decks[0]);
+          const standText=sheet().body.textContent;
+          assert(standText.includes('suggested spare'),standText);
+          assert(standText.includes('remaining copies'),standText);
+          assert(standText.includes('1 on the way, 3 missing'),standText);
+          sheet().close();
         """)
 
 

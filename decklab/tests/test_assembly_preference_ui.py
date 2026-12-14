@@ -30,7 +30,7 @@ class AssemblyPreferenceUiTests(unittest.TestCase):
           const data=preferredPlan(),before=JSON.stringify(data),view=await openPreferences(data),select=preferenceSelect(view);
           assert(select);assert.equal(select.tag,'select');assert.equal(select.value,'');
           same(select.querySelectorAll('option').map(n=>[n.value,n.textContent]),
-            [['','Default selection order'],['casual/a','Elves (Planned list)'],['casual/b','Burn (Alternative list)']]);
+            [['','Default selection order'],['casual/a','Elves'],['casual/b','Burn (Alternative list)']]);
           assert.equal(select.getAttribute('aria-label'),'Give free copies of Alpha first to');
           assert(select.parentNode.textContent.includes('Give free copies of Alpha first to'));
           assert(view.results.querySelector('.pack-overlap').textContent.includes('Checking tasks does not change'));
@@ -96,13 +96,10 @@ class AssemblyPreferenceUiTests(unittest.TestCase):
           const make=()=>{const data=preferredPlan('casual/a');data.selections[1].prefer=['Beta'];
             data.choices[0].sideboards={target:[{name:'Gamma',quantity:2}],owned:[{name:'Gamma',quantity:1}]};return data;};
           let view;
-          for(const mode of ['main','custom','all']){view=await openPreferences(make());
+          for(const mode of ['main','all']){view=await openPreferences(make());
             if(mode==='all'){view.selected[0].sideboard={};drawPackPicks(view);}
             const scope=view.picks.querySelector('.pack-sideboard-choice').querySelector('select');scope.value=mode;scope.fire('change');
             assert(!('prefer' in view.selected[0]),mode);same(view.selected[1].prefer,['Beta']);}
-          const data=make();data.selections[0].sideboard={Gamma:2};view=await openPreferences(data);
-          const input=view.picks.querySelector('.pack-sideboard-quantities').querySelector('input');input.value='1';input.fire('change');
-          same(view.selected[0].sideboard,{Gamma:1});assert(!('prefer' in view.selected[0]));same(view.selected[1].prefer,['Beta']);
         """)
 
     def test_removing_recipient_drops_its_recipe_without_changing_other_preferences(self):

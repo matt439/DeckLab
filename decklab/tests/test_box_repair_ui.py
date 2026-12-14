@@ -122,7 +122,7 @@ class BoxRepairUiTests(unittest.TestCase):
           assert.equal(repairSave(sheet),null);assert(sheet.body.textContent.includes("couldn't be worked out"));
           apiWrite=async(path,body)=>{if(body.confirm)throw new ApiError(409,'Changed since.');return repairPreview();};
           previewButton(sheet).click();await settle();repairSave(sheet).click();await settle();
-          assert(button(sheet.dialog,'Reload plan'));assert(sheet.body.textContent.includes('Reload before'));
+          assert(button(sheet.dialog,'Reload box'));assert(sheet.body.textContent.includes('Reload before'));
         ''')
 
     def test_unsupported_printing_notice_does_not_offer_a_save(self):
@@ -137,7 +137,7 @@ class BoxRepairUiTests(unittest.TestCase):
         self.run_js(r'''
           const {sheet}=await missingOne();apiWrite=async()=>{throw new ApiError(409,'The box changed.')};
           previewButton(sheet).click();await settle();
-          assert(button(sheet.dialog,'Reload plan'));assert.equal(previewButton(sheet),null);
+          assert(button(sheet.dialog,'Reload box'));assert.equal(previewButton(sheet),null);
           assert(sheet.body.textContent.includes('The box changed.'));
         ''')
 
@@ -147,7 +147,7 @@ class BoxRepairUiTests(unittest.TestCase):
             const {sheet}=await missingOne();
             apiWrite=async(path,body)=>{if(!body.confirm)return repairPreview();if(failure)throw failure;return {};};
             previewButton(sheet).click();await settle();repairSave(sheet).click();await settle();
-            assert(button(sheet.dialog,'Reload plan'));assert.equal(repairSave(sheet),null);assert(!dateButton(sheet));
+            assert(button(sheet.dialog,'Reload box'));assert.equal(repairSave(sheet),null);assert(!dateButton(sheet));
             assert(sheet.body.textContent.includes('The save could not be confirmed.'));
             sheet.close();
           }
@@ -174,7 +174,7 @@ class BoxRepairUiTests(unittest.TestCase):
             const expect = applied ? sha : 'b'.repeat(64);
             finishRead(boxPlan(contents({sha256:expect}), boxMeta({expect,checked_on:checked})));
             await settle(); assert.equal(writes, 1);
-            assert(button(sheet.dialog, applied ? 'Done' : 'Reload plan'));
+            assert(button(sheet.dialog, applied ? 'Done' : 'Reload box'));
             sheet.close();
           }
         ''')
@@ -222,7 +222,7 @@ class BoxRepairUiTests(unittest.TestCase):
             };
             button(sheet.dialog,'Save printings and check date').click(); await settle();
             assert.equal(writes,1); assert.equal(reads,1);
-            assert(button(sheet.dialog,mode==='saved'?'Done':'Reload plan'),mode);
+            assert(button(sheet.dialog,mode==='saved'?'Done':'Reload box'),mode);
             sheet.close();
           }
         ''')

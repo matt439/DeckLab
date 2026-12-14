@@ -88,28 +88,56 @@ function packReviewTakeApart(view, deck) {
   const currentSheet = () => owner() && assemblySheetHere(ctx);
   const here = () => currentSheet() && [...document.querySelectorAll("dialog[open]")].at(-1) === ctx.sheet.dialog;
   const error = el("p", { class: "form-error", role: "alert", tabindex: "-1" });
-  const fields = el("div");
-  const addCheck = (parent, text) => {
-    let accepted = false;
-    const input = el("input", { type: "checkbox", onchange: () => {
-      if (!here() || pending || saved) { input.checked = accepted; return; }
-      accepted = Boolean(input.checked);
+  const fields = el("div"), bulkButtons = [];
+  const entries = [];
+  const addCheck = (parent, text, group = null) => {
+    const item = { accepted: false, input: null };
+    const input = item.input = el("input", { type: "checkbox", onchange: () => {
+      if (!here() || pending || saved) { input.checked = item.accepted; return; }
+      item.accepted = Boolean(input.checked);
+      syncBulk();
       actions();
     } });
-    checks.push(input); parent.append(el("label", { class: "choice" }, input, el("span", { text })));
+    checks.push(input); entries.push(item); if (group) group.push(item);
+    parent.append(el("label", { class: "choice" }, input, el("span", { text })));
   };
+  const setGroup = (group, checked) => {
+    if (!here() || pending || saved) return;
+    for (const item of group) { item.accepted = checked; item.input.checked = checked; }
+    syncBulk();
+    actions();
+  };
+  const makeBulkButton = (group, checkLabel, uncheckLabel) => {
+    const button = el("button", { type: "button", class: "btn btn-sm", text: checkLabel, onclick: () => {
+      setGroup(group, group.some(item => !item.input.checked));
+    } });
+    bulkButtons.push({ button, group, checkLabel, uncheckLabel });
+    return button;
+  };
+  function syncBulk() {
+    for (const row of bulkButtons) {
+      const all = row.group.length > 0 && row.group.every(item => item.input.checked);
+      row.button.textContent = all ? row.uncheckLabel : row.checkLabel;
+      row.button.disabled = pending || saved || !info?.can_take_apart;
+    }
+  }
   ctx.sheet.body.append(el("p", { text: "Unsleeve the packed cards and return them to storage. Mark deck taken apart frees the cards, tokens and kit for other decks and sets this deck to Building." }));
   if (!info) {
     ctx.sheet.body.append(el("p", { class: "box box-warn", text: deck.take_apart.reason || "The recorded physical contents cannot be checked. Refresh the plan or repair the deck record first." }));
   } else {
-    ctx.sheet.body.append(el("p", { class: "sub", text: `${plural(info.card_count, "physical card")}. These are recorded card names, not confirmed printing assignments.` }), fields);
+    ctx.sheet.body.append(el("p", { class: "sub", text: `${plural(info.card_count, "physical card")}. These are recorded card names, not confirmed printing assignments.` }),
+      el("div", { class: "actions pack-takeapart-bulk" }, makeBulkButton(entries, "Check all returned", "Uncheck all")),
+      fields);
     for (const section of ["Commander", "Companion", "Deck", "Sideboard"]) {
       const rows = info.sections[section];
       if (!rows?.length) continue;
-      const part = el("section", {}, el("h3", { text: section })); fields.append(part);
+      const sectionEntries = [];
+      const head = el("div", { class: "pack-takeapart-section-head" }, el("h3", { text: section }));
+      const part = el("section", {}, head); fields.append(part);
       for (const row of rows) addCheck(part, row.kind === "marker"
         ? `${row.quantity} x ${row.name || "spare card"} (marked for ${row.for})`
-        : `${row.quantity} x ${row.name}`);
+        : `${row.quantity} x ${row.name}`, sectionEntries);
+      if (sectionEntries.length > 1) head.append(makeBulkButton(sectionEntries, "Check section", "Uncheck section"));
     }
     const tokens = el("section", {}, el("h3", { text: "Token cards" })); fields.append(tokens);
     for (const row of info.tokens) addCheck(tokens, `Return ${row.quantity} x ${row.front}${row.back ? ` // ${row.back}` : ""}`
@@ -125,6 +153,7 @@ function packReviewTakeApart(view, deck) {
         : info.kit ? " (not recorded)" : " (details not visible)"}`);
     }
     if (!info.can_take_apart) ctx.sheet.body.append(el("p", { class: "sub", text: info.why_not || "You cannot change this deck." }));
+    syncBulk();
   }
   ctx.sheet.body.append(error);
   function actions() {
@@ -141,7 +170,6 @@ function packReviewTakeApart(view, deck) {
     ctx.sheet.close(); view.reviewing = false;
     view.selected = view.selected.filter(item => item.id !== deck.id);
     view.choices = view.choices.map(choice => choice.id === deck.id ? { ...choice, status: "building" } : choice);
-    view.sideboardChoosing?.delete(deck.id);
     if (view.buildKit) delete view.buildKit[deck.id];
     packChanged(view); clearTimeout(view.timer); view.run();
     showToast(`${deck.title} is now marked as taken apart.`);
@@ -150,7 +178,7 @@ function packReviewTakeApart(view, deck) {
     if (!here() || !info || !info.can_take_apart || pending || saved || needsRefresh || checks.some(input => !input.checked)) return;
     const trigger = document.activeElement;
     const focusOwned = () => [document.body, trigger].includes(document.activeElement) || !document.activeElement?.isConnected;
-    pending = true; checks.forEach(input => { input.disabled = true; }); error.textContent = "";
+    pending = true; checks.forEach(input => { input.disabled = true; }); syncBulk(); error.textContent = "";
     packSaving(view, true); actions();
     try {
       const answer = await apiWrite("/api/deck/save", { id: deck.id, sha256: info.sha256, fields: { status: "building" } });
@@ -265,8 +293,10 @@ function packReviewBuilt(view) {
         if (packed?.completion?.status === "built" && packed.completion.built_version) part.append(
           el("p", { class: "sub", text: `Previously packed: ${listName(packed.completion.built_version)}.` }));
         if (scope) {
+          const sideboardText = scope.sideboard_intended || scope.sideboard_count
+            ? ` + ${scope.sideboard_count} of ${scope.sideboard_intended} intended sideboard cards` : "";
           part.append(el("p", { class: "pack-review-scope", text: `${scope.label}: `
-            + `${plural(scope.main_count, "main-deck card")} + ${scope.sideboard_count} of ${scope.sideboard_intended} intended sideboard cards.` }));
+            + `${plural(scope.main_count, "main-deck card")}${sideboardText}.` }));
           if (scope.return_count) part.append(el("div", { class: "box box-warn" },
             el("p", { text: `Return ${plural(scope.return_count, "card")} from the previous build to storage before marking built.` }),
             el("ul", {}, (packed.returns || []).map(row => el("li", { text: `${row.quantity} x ${row.name}` })))));
@@ -352,6 +382,10 @@ function openPackStandins(view, deck) {
   const error = el("p", { class: "form-error", role: "alert" }), inputs = [];
   let sending = false, stale = false;
   ctx.sheet.body.append(el("p", { text: "Choose spare cards to represent missing cards when you pack this box. Saving records your choices for this list. Finishing the build reserves any named spare copies." }));
+  const needCounts = new Map();
+  for (const need of info.needs || []) needCounts.set(need.for, (needCounts.get(need.for) || 0) + 1);
+  const shortages = new Map((deck.logical_shortages || []).map(row => [row.name, row]));
+  const savedKeys = new Set((info.rows || []).map(row => JSON.stringify([row.for, row.using, row.qty])));
   for (const [index, need] of (info.needs || []).entries()) {
     const select = el("select", { "aria-label": `Placeholder for ${need.for}, group ${index + 1}` },
       el("option", { value: "", text: "Any spare card" }),
@@ -359,7 +393,14 @@ function openPackStandins(view, deck) {
         el("option", { value: item.name, text: `${item.name} (${item.free} free)` })));
     select.value = need.suggestion || "";
     inputs.push({ need, select });
-    ctx.sheet.body.append(el("label", { class: "field" }, el("span", { text: `${need.qty} × ${need.for}` }), select));
+    const split = (needCounts.get(need.for) || 0) > 1;
+    const reason = split ? (savedKeys.has(JSON.stringify([need.for, need.suggestion, need.qty])) ? "saved choice"
+      : need.suggestion ? "suggested spare" : "remaining copies") : null;
+    const short = shortages.get(need.for);
+    const shortHint = short?.waiting ? [short.waiting ? `${short.waiting} on the way` : null,
+      short.missing ? `${short.missing} missing` : null].filter(Boolean).join(", ") : null;
+    const label = `${need.qty} × ${need.for}` + (reason ? ` · ${reason}` : "") + (shortHint ? ` (${shortHint})` : "");
+    ctx.sheet.body.append(el("label", { class: "field" }, el("span", { text: label }), select));
   }
   ctx.sheet.body.append(error);
   function actions() {

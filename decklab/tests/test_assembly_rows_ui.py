@@ -125,8 +125,8 @@ class AssemblyRowsSourceTests(unittest.TestCase):
         css=(WEB/'assembly.css').read_text(encoding='utf-8')
         done=css.split('/* Cards are big picture tiles',1)[1]
         self.assertIn('.card-tile-img { opacity: .5; filter: none; }',done)
-        self.assertIn('width: 72px; height: 72px',done)
-        self.assertIn(':has(> .card-tile-img)::before',done)
+        self.assertNotIn('width: 72px; height: 72px',done)
+        self.assertNotIn(':has(> .card-tile-img)::before',done)
         self.assertIn('color: var(--ink-3); font-weight: var(--fw-medium)',css)
         self.assertNotIn('text-decoration: line-through',css)
         self.assertNotIn('.card-tile.is-ticked { opacity',css)

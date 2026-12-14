@@ -110,8 +110,9 @@ function packClearTicks(view) {
 
 /** One named deck/list's card actions. Kit and token checkboxes keep their own checks. */
 function packBulkControl(view, deck) {
+  const ver = packVersionLabel(deck.version);
   const button = el("button", { type: "button", class: "btn pack-bulk-tick", text: "Tick all card checks",
-    disabled: true, "aria-label": `${deck.title} (${listName(deck.version)}): tick all card checks` });
+    disabled: true, "aria-label": `${deck.title}${ver ? ` (${ver})` : ""}: tick all card checks` });
   const note = el("p", { class: "sub pack-bulk-scope" });
   const node = el("div", { class: "pack-bulk" }, note, button);
   const group = { deck, data: view.data, scope: null, node, button, note };
@@ -137,9 +138,11 @@ function packBulkProgress(view) {
     const ticks = packBulkTasks(view, group), p = view.progress;
     if (group.scope === null && p) group.scope = p.scope;
     group.node.hidden = !ticks.length;
-    group.note.textContent = `${listName(group.deck.version)}: ${plural(ticks.length, "card check")} `
-      + `(${plural(ticks.reduce((sum, t) => sum + t.count, 0), "card")}). `
-      + `${packScopeWords(group.deck)}. Confirm after completing these card actions.`;
+    const ver = packVersionLabel(group.deck.version);
+    const scopeText = group.deck.build_scope && group.deck.build_scope.mode !== "all"
+      ? ` ${packScopeWords(group.deck)}.` : "";
+    group.note.textContent = `${ver ? `${ver}: ` : ""}${plural(ticks.length, "card check")} `
+      + `(${plural(ticks.reduce((sum, t) => sum + t.count, 0), "card")}).${scopeText}`;
     const remaining = ticks.some(t => !t.done);
     group.button.textContent = remaining ? "Tick all card checks" : "All card checks ticked";
     group.button.disabled = !remaining || !packBulkCurrent(view, group) || p.busy || Boolean(p.pending.size);

@@ -223,7 +223,7 @@ async function reviewBuiltBox(review, result, deckId, packingSelections) {
       if ([packingPath, '/api/assembly/preview'].includes(pathname)) packingRequests.push(pathname);
     });
     await page.goto(review.pageUrl('/#/deck?id=' + encodeURIComponent(deckId)), {waitUntil: 'domcontentloaded'});
-    const entry = page.getByRole('link', {name: 'Review box', exact: true});
+    const entry = page.locator('.deck-head-actions').getByRole('link', {name: 'Review box', exact: true});
     await entry.waitFor();
     const edit = page.getByRole('link', {name: 'Edit cards', exact: true});
     for (const link of [edit, entry]) {
@@ -351,11 +351,11 @@ async function reviewCorrectedBox(review, context, page, result, deckId) {
   await page.goto(review.pageUrl('/#/deck?id=' + encodeURIComponent(deckId)), {waitUntil: 'domcontentloaded'});
   const before = await readDeck();
   assert.equal(await held(), 1);
-  await page.getByRole('link', {name: 'Review box', exact: true}).click();
+  await page.locator('.deck-head-actions').getByRole('link', {name: 'Review box', exact: true}).click();
   const box = page.locator('.box-check-page');
   await box.getByRole('spinbutton', {name: 'Deck: found physical quantity for ' + CARD}).fill('0');
   await box.getByRole('button', {name: 'Add extra card', exact: true}).click();
-  await box.getByRole('textbox', {name: 'Extra card exact canonical name'}).fill('Forest');
+  await box.getByRole('combobox', {name: 'Extra card exact canonical name'}).fill('Forest');
   await box.getByRole('spinbutton', {name: 'Extra physical quantity'}).fill('1');
   await box.getByRole('button', {name: 'Review count', exact: true}).click();
   await box.getByRole('group', {name: CARD, exact: true}).getByRole('radio', {name: 'Accept counted 0', exact: true}).check();

@@ -36,19 +36,17 @@ class AssemblySectionsUiTests(unittest.TestCase):
 
     def test_custom_quantities_are_bounded_and_stale_fields_do_not_change_the_recipe(self):
         self.run_js("""
-          drawAssembly(withSections(),routeToken); await settle(); scopeMode('custom');
-          same(recipe().sideboard,{Beta:3,Gamma:2});
-          const first=main.querySelector('.pack-sideboard-quantities').querySelector('input');
-          first.value='1'; first.fire('change'); same(recipe().sideboard,{Beta:1,Gamma:2});
-          first.value='3'; first.fire('change'); same(recipe().sideboard,{Beta:1,Gamma:2});
-          let current=main.querySelector('.pack-sideboard-quantities').querySelector('input');
-          for (const value of ['-1','4','1.5','','not a number']) {
-            current.value=value; current.fire('change'); assert.equal(current.value,'1');
-            same(recipe().sideboard,{Beta:1,Gamma:2});
-          }
-          assert(main.querySelector('.form-error').textContent.includes('whole number from 0 to 3'));
-          current.value='0'; current.fire('change'); same(recipe().sideboard,{Gamma:2});
+          drawAssembly(withSections(),routeToken); await settle();
+          same(scopeSelect().querySelectorAll('option').map(o => [o.value, o.textContent]),
+            [['all','Main deck + sideboard'],['main','Main deck only']]);
+          assert.equal(main.querySelector('.pack-sideboard-quantities'), null);
+          const data=withSections(); data.selections=[{id:'casual/a',version:'target',sideboard:{Beta:1}}];
+          clear(main); drawAssembly(data,routeToken); await settle();
           assert.equal(scopeSelect().value,'custom');
+          assert(scopeSelect().textContent.includes('Custom sideboard (1 of 5)'));
+          const stale=scopeSelect();
+          scopeMode('main'); same(recipe().sideboard,{});
+          stale.value='all'; stale.fire('change'); same(recipe().sideboard,{});
         """)
 
     def test_initial_normalized_selection_and_preview_preserve_exact_recipe(self):
@@ -64,7 +62,8 @@ class AssemblySectionsUiTests(unittest.TestCase):
 
     def test_presets_drop_custom_mode_and_use_the_whole_current_sideboard(self):
         self.run_js("""
-          drawAssembly(withSections(),routeToken); await settle(); scopeMode('custom');
+          const data=withSections(); data.selections=[{id:'casual/a',version:'target',sideboard:{Beta:1}}];
+          drawAssembly(data,routeToken); await settle(); assert.equal(scopeSelect().value,'custom');
           main.querySelector('.pack-presets').querySelectorAll('button').find(n => n.textContent==='Built and being built').click();
           assert(!('sideboard' in recipe())); assert.equal(scopeSelect().value,'all');
           assert(main.querySelector('.pack-sideboard-choice').textContent.includes('5 of 5 intended sideboard cards'));
@@ -144,7 +143,7 @@ class AssemblySectionsUiTests(unittest.TestCase):
             next.decks[0].remaining_intent=[{...intention,missing:1,on_the_way:2}];
             return {saved:true,built:data.completion.decks,plan:next,warnings:[],tables:{}}; });
           drawAssembly(data,routeToken); await settle(); checkCards(); await settle(); builtButton().click(); await settle();
-          same(checked(),['true']); assert.equal(packingProgressView.data.decks[0].assembly_key,'before');
+          same(checked(),[]); assert.equal(packingProgressView.data.decks[0].assembly_key,'after');
           assert(main.querySelector('.pack-remaining-intent').textContent.includes('1 to get; 2 on the way'));
         """)
 
@@ -161,12 +160,13 @@ class AssemblySectionsUiTests(unittest.TestCase):
           });
           const view = drawAssembly(data,routeToken); await settle(); checkCards(); await settle();
           builtButton().click(); await settle();
-          same(checked(),['true']);
+          same(checked(),[]);
           assert.equal(view.data.box_check_cards.Alpha,'fresh');
           const box = main.querySelector('.pack-current-box');
           assert(box.textContent.includes('Packed in this box'));
           assert(box.querySelector('.pack-box-check'));
           assert(box.querySelector('.pack-take-apart'));
+          assert(!main.textContent.includes('Pull from storage'));
         """)
 
     def test_assembled_overview_is_inventory_gated_and_distinguishes_unknown_availability(self):
