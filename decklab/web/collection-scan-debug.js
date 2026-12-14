@@ -41,6 +41,18 @@ function colScanDebugIdentity(card, printing = card) {
     collector_number: printing?.collector_number, finish: printing?.finish};
 }
 
+function colScanDebugEnabled() {
+  try {
+    const hash = location.hash || "";
+    const hashQuery = hash.includes("?") ? hash.slice(hash.indexOf("?") + 1) : "";
+    if (new URLSearchParams(location.search || "").get("debug") === "1"
+        || new URLSearchParams(hashQuery).get("debug") === "1") return true;
+    const store = globalThis.localStorage || window?.localStorage;
+    if (store?.getItem?.("decklab_scan_debug") === "1") return true;
+  } catch (_) { /* storage or URL unavailable */ }
+  return false;
+}
+
 function colScanDebug({space, current = () => true, ownerCurrent = current, onStart, onChange} = {}) {
   const canSend = () => space === HOME_SPACE && typeof globalThis.crypto?.getRandomValues === "function" &&
     (canScanNewCopies(space) || canAuditCollection(space));
@@ -64,7 +76,7 @@ function colScanDebug({space, current = () => true, ownerCurrent = current, onSt
   const forget = control("Discard recording", discard);
   const details = el("details", {class: "col-scan-diag-details"}, el("summary", {text: "Diagnostics"}),
     info, el("div", {class: "actions"}, end, send, save, forget), status);
-  const element = el("section", {class: "col-scan-debug", "aria-label": "Scan diagnostics"}, details, record);
+  const element = el("section", {class: "col-scan-debug", "aria-label": "Scan diagnostics", hidden: !colScanDebugEnabled()}, details, record);
 
   let report = null, started = 0, timer, imageChars = 0, lastSample = -Infinity, sampledSearch = false, sampledCorners = false;
   let session, sending, reviewRevision = 0, sentRevision;

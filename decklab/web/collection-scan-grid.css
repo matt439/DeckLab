@@ -126,7 +126,13 @@ dialog.sheet.card-scan-sheet:not(.sheet-confirm) {
 .col-scan-outcome-row .col-scan-finish {
   min-width: 0; max-width: 100%; min-height: var(--tap); padding-inline: var(--s-2); overflow-wrap: anywhere;
 }
-.col-scan-sound .check { min-height: var(--tap); display: inline-flex; align-items: center; gap: var(--s-2); }
+.col-scan-camera-preferences label.check, .col-scan-sound .check {
+  min-height: var(--tap); display: inline-flex; align-items: center; gap: var(--s-2); cursor: pointer;
+}
+.col-scan-camera-preferences label.check input[type="checkbox"],
+.col-scan-sound .check input[type="checkbox"] {
+  width: 1.125rem; height: 1.125rem; flex: none; margin: 0;
+}
 .col-scan-captured, .col-scan-outcome {
   padding: var(--s-2) var(--s-3); border: 1px solid currentColor; border-inline-start-width: 6px; border-radius: var(--r-sm);
   color: var(--info-ink); background: var(--info-soft);

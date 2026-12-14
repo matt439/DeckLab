@@ -526,8 +526,10 @@ function storageMapRowPrinting(row) {
 }
 
 function storageMapRowIdentity(row) {
+  const printing = storageMapRowPrinting(row);
+  const detail = [printing && printing !== row.name ? printing : null, row.location].filter(Boolean).join(" · ");
   return el("span", {}, el("strong", { text: row.name }),
-    el("span", { class: "sub", text: [storageMapRowPrinting(row), row.location].filter(Boolean).join(" · ") }));
+    detail ? el("span", { class: "sub", text: detail }) : null);
 }
 
 function storageMapPrintingSwaps(rows = []) {
@@ -578,7 +580,7 @@ function storageMapDifferenceList(rows, ctx, choose) {
     const chipText = kind === "unidentified" ? `${num(delta)} unidentified` : short ? `Short ${num(delta)}` : `+${num(delta)} extra`;
     return el("li", {},
       control || [el("span", {}, el("strong", { text: row.name }),
-        printing ? el("span", { class: "sub", text: printing }) : null),
+        printing && printing !== row.name ? el("span", { class: "sub", text: printing }) : null),
       el("span", { class: "audit-diff-row-counts" },
         auditDiffChip(kind, chipText),
         el("span", { class: "sub audit-diff-compare",

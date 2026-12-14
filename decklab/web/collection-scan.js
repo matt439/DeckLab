@@ -41,7 +41,7 @@ function openCollectionAddSheet(cv) {
     }}), el("span", {class: "lib-start-line", text: help}));
   sheet.body.append(
     el("p", {text: "Use this for newly acquired cards. Saving a batch adds copies to the collection."}),
-    el("p", {}, el("a", {href: "#/audit?mode=audit", text: "Audit cards you already own"})),
+    el("p", {}, el("a", {href: "#/audit?mode=audit", class: "col-scan-audit-link", text: "Audit cards you already own"})),
     el("ul", {class: "lib-start-ways"},
       choose("Scan new copies", scanAvailable(cv.data)
         ? "Use a camera, image files or typed names. Check the printings and review the batch together."

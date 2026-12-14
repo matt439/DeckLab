@@ -17,9 +17,17 @@ async function post(page, endpoint, action) {
   return response.json();
 }
 
+async function openScanTabCamera(page) {
+  await page.getByRole('link', {name: 'Scan', exact: true}).click();
+  await page.waitForFunction(() => Boolean(document.querySelector('dialog[open]') || document.querySelector('[data-open-scanner]')));
+  if (!(await page.locator('dialog[open]').count())) {
+    await page.getByRole('button', {name: 'Open camera', exact: true}).click();
+  }
+}
+
 async function openIntake(page, method) {
-  await page.getByRole('button', {name: 'Add by scan or import…', exact: true}).click();
-  await page.getByRole('dialog').getByRole('button', {name: method, exact: true}).click();
+  await page.getByRole('button', {name: 'Import', exact: true}).click();
+  await page.getByRole('menuitem', {name: new RegExp('^' + method.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '…?$')}).click();
   return page.locator('dialog[open]').last();
 }
 
@@ -73,16 +81,15 @@ async function checkUnmarkedSetReview(page, review) {
 
 async function collectionEntryPoints(page) {
   const single = page.getByRole('button', {name: 'Add a card', exact: true});
-  const intake = page.getByRole('button', {name: 'Add by scan or import…', exact: true});
-  const audit = page.getByRole('link', {name: 'Audit cards', exact: true});
+  const intake = page.getByRole('button', {name: 'Import', exact: true});
+  const mapTab = page.getByRole('link', {name: 'Storage map', exact: true});
   const {width, height} = page.viewportSize();
-  for (const action of [single, intake, audit]) {
+  for (const action of [single, intake, mapTab]) {
     await action.waitFor();
     const box = await action.boundingBox();
     assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height,
-      'The audit and intake actions should fit in the first viewport');
+      'The intake and view actions should fit in the first viewport');
   }
-  assert.equal(await audit.getAttribute('href'), '#/audit?mode=audit');
   assert.equal(await page.getByRole('button', {name: 'Collection tools', exact: true}).getAttribute('aria-expanded'), 'false');
   assert.equal(await page.locator('dialog[open]').count(), 0);
   return {single, intake};
@@ -98,7 +105,7 @@ async function verifyLiveIntake(review, context, page) {
   const rowsPath = '/api/collection/rows?space=home';
   const before = await review.readFixture(context, rowsPath);
   await installSyntheticCamera(page, true);
-  await page.getByRole('link', {name: 'Scan', exact: true}).click();
+  await openScanTabCamera(page);
   const batch = page.locator('dialog[open]').last();
   const camera = batch.getByRole('region', {name:'Live camera', exact:true});
   const add = batch.getByRole('button', {name:'Add', exact:true, pressed:true});
@@ -137,7 +144,7 @@ async function verifyLiveDecisions(review, context, page) {
   const before = await inventory();
   await installSyntheticCamera(page, true);
   review.select('matt', 'scan-name-only');
-  await page.getByRole('link', {name:'Scan', exact:true}).click();
+  await openScanTabCamera(page);
   const batch = page.locator('dialog[open]').last();
   const camera = batch.getByRole('region', {name:'Live camera', exact:true});
   const editor = camera.getByRole('region', {name:'Check captured card', exact:true});
@@ -215,7 +222,7 @@ async function verifyTiltedIntake(review, context, page) {
   });
   await installSyntheticCamera(page, true);
   review.select('matt', 'scan-name-only');
-  await page.getByRole('link', {name:'Scan', exact:true}).click();
+  await openScanTabCamera(page);
   const batch = page.locator('dialog[open]').last();
   const camera = batch.getByRole('region', {name:'Live camera', exact:true});
   const editor = camera.getByRole('region', {name:'Check captured card', exact:true});

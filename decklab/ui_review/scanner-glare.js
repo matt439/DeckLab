@@ -36,6 +36,10 @@ async function verifyScannerGlare(review, context, page, portrait) {
   if (!portrait) await page.setViewportSize({width:840, height:450});
   await page.evaluate(() => { window.auditFixtureGlare = 'clear'; });
   await page.getByRole('link', {name:'Scan', exact:true}).click();
+  await page.waitForFunction(() => Boolean(document.querySelector('dialog[open]') || document.querySelector('[data-open-scanner]')));
+  if (!(await page.locator('dialog[open]').count())) {
+    await page.getByRole('button', {name:'Open camera', exact:true}).click();
+  }
   const camera = page.getByRole('region', {name:'Live camera', exact:true});
   const ready = camera.locator('.col-scan-live-guide[data-state="ready"]');
   await ready.waitFor();

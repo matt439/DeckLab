@@ -139,7 +139,17 @@ class CollectionAddFilingUiTests(unittest.TestCase):
         self.run_js(r'''
           const {cv}=await openAdd();colCloseSheets();
           api=async path=>path.startsWith('/api/printings?') ? {name:'Forest',printings:[
-            {set:'fdn',collector_number:'281',finishes:['nonfoil','foil']}]}
+            {set:'fdn',collector_number:'281',finishes:['nonfoil','foil']},
+            {set:'dmu',collector_number:'274',finishes:['nonfoil']}]}
+            : {basic:true,printings:[{set:'fdn',number:'281',finish:'foil'}]};
+          const small=openCollectionSheet(cv,null,{name:'Forest'});await flush();
+          assert.equal(button(small.strip,'Bigger pictures…'),null,'Hide Bigger pictures when <=2 printings');
+          assert(button(small.sheet.foot,'Add').disabled && small.printingNote.textContent.includes('Choose a printing above to enable Add.'));
+          colCloseSheets();
+          api=async path=>path.startsWith('/api/printings?') ? {name:'Forest',printings:[
+            {set:'fdn',collector_number:'281',finishes:['nonfoil','foil']},
+            {set:'dmu',collector_number:'274',finishes:['nonfoil']},
+            {set:'blb',collector_number:'278',finishes:['nonfoil']}]}
             : {basic:true,printings:[{set:'fdn',number:'281',finish:'foil'}]};
           const ctx=openCollectionSheet(cv,null,{name:'Forest'});await flush();
           button(ctx.strip,'Bigger pictures…').click();await flush();

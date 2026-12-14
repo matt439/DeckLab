@@ -59,7 +59,8 @@ class CollectionLayoutUiTests(unittest.TestCase):
           assert.equal(preview().querySelector('.col-preview-rules').querySelectorAll('.sym').length, 2);
           assert(!preview().textContent.includes('{T}')); assert(!preview().textContent.includes('{G}'));
           assert.equal(colSheets.size, 0); assert.equal(inspections.length, 0);
-          tableRow(key).querySelector('.col-thumb').click();
+          assert.equal(tableRow(key).querySelector('.col-thumb'), null);
+          preview().querySelector('.col-preview-picture').click();
           assert.equal(inspections.length, 1); assert.equal(inspections[0].card.name, 'Alpha');
         """)
 

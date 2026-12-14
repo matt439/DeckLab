@@ -42,8 +42,8 @@ class CollectionColumnsUiTests(unittest.TestCase):
         self.run_js("""
           draw(); assert.equal(table().tag, 'table');
           const headers = table().querySelectorAll('th');
-          assert(['Name', 'Card'].includes(headers[1].textContent.trim()));
-          same(headers.slice(2).map(node => node.textContent.trim()), ['Colour identity', 'Type', 'Printing', 'Finish',
+          assert(['Name', 'Card'].includes(headers[0].textContent.trim()));
+          same(headers.slice(1).map(node => node.textContent.trim()), ['Colour identity', 'Type', 'Printing', 'Finish',
             'Copies', 'Condition', 'Language', 'Availability', '~A$ each', 'Notes']);
           assert(headers.every(node => node.getAttribute('scope') === 'col'));
           for (const key of rows.map(colKey)) {

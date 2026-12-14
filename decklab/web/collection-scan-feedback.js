@@ -125,7 +125,11 @@ function colScanFeedback(audit, onResult, onLeaveCopy) {
   const sound = el("input", {type: "checkbox", checked: soundEnabled});
   sound.checked = soundEnabled;
   const hasAudio = colScanAudioSupported();
-  const vibration = typeof navigator.vibrate === "function" ? el("input", {type: "checkbox", checked: colScanVibrateEnabled()}) : null;
+  const fineDesktop = typeof window.matchMedia === "function"
+    && window.matchMedia("(hover: hover) and (pointer: fine)").matches
+    && !window.matchMedia("(any-pointer: coarse)").matches;
+  const vibration = typeof navigator.vibrate === "function" && !fineDesktop
+    ? el("input", {type: "checkbox", checked: colScanVibrateEnabled()}) : null;
   if (vibration) {
     vibration.checked = colScanVibrateEnabled();
     vibration.addEventListener("change", () => colScanSetVibrateEnabled(vibration.checked));

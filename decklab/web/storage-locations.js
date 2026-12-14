@@ -105,7 +105,7 @@ function colLocationField(ctx, row, id) {
   const list = el("datalist", { id: id("places") }, colLocationChoices(cv).map((text) => el("option", { value: text })));
   const input = el("input", { id: id("location"), type: "text", maxlength: STORAGE_LOCATION_MAX, autocomplete: "off",
     list: list.id, value: row ? colLocationOf(cv, row) : "", placeholder: colLocationExample(cv) });
-  const hint = el("small", { class: "field-hint", text: "Where its unsleeved copies are kept. Build decks shows it." });
+  const hint = el("small", { class: "field-hint", text: "Where its unsleeved copies are kept. Pack decks shows it." });
   ctx.location = { input, list, hint, start: input.value, dirty: false };
   input.addEventListener("input", () => { ctx.location.dirty = true; });
   const off = () => {
@@ -359,7 +359,8 @@ function colLocationFilter(cv, sheet = null) {
   cv.locationFilters.set(select, hint);
   colLocationFilterOptions(cv, select);
   hint.hidden = colLocationsChecked(cv); hint.textContent = hint.hidden ? "" : colLocationsWhy(cv);
-  return el("label", { class: "field col-location-filter-field" }, el("span", { text: "Storage location" }), select, hint);
+  return el("label", { class: `field col-location-filter-field${sheet ? "" : " is-inline"}` },
+    el("span", { class: sheet ? null : "sr-only", text: "Storage location" }), select, hint);
 }
 
 function colLocationFiltersSync(cv) {

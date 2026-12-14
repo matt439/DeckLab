@@ -409,3 +409,21 @@ class ScanDebugCaptureUiTests(unittest.TestCase):
           assert.equal(saved.length, 1, 'Switching profile invalidates the old recording');
           ctx.sheet.close();
         """)
+
+    def test_diagnostics_controls_are_hidden_without_explicit_debug_opt_in(self):
+        self.run_js(r"""
+          const plain = open();
+          assert.equal(plain.live.element.querySelector('.col-scan-debug').hidden, true);
+          plain.sheet.close();
+          location.hash = '#/audit?debug=1';
+          const byQuery = open();
+          assert.equal(byQuery.live.element.querySelector('.col-scan-debug').hidden, false);
+          byQuery.sheet.close();
+          location.hash = '#/audit';
+          const mem = new Map();
+          window.localStorage = {getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v))};
+          window.localStorage.setItem('decklab_scan_debug', '1');
+          const byFlag = open();
+          assert.equal(byFlag.live.element.querySelector('.col-scan-debug').hidden, false);
+          byFlag.sheet.close();
+        """)

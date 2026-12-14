@@ -358,32 +358,39 @@ function colHead(cv, query) {
     spaces.map((s) => el("a", { href: colHash(s.id, cv.kind === "map" && s.id !== cv.space ? "rows" : cv.kind, query),
       text: s.id === HOME_SPACE ? "Home" : s.name,
       "aria-current": s.id === cv.space ? "page" : null }))) : null;
+  const canAdd = cv.editable && !cv.unsupported;
+  const canAudit = cv.data.space === cv.space && canAuditCollection(cv.space);
   cv.views = el("nav", { class: "segmented col-views", "aria-label": "Collection view" },
     el("a", { href: colHash(cv.space, "find", query), text: "Find cards", "aria-current": cv.kind === "find" ? "page" : null }),
     el("a", { href: colHash(cv.space, "rows"), text: "Card list", "aria-current": cv.kind === "rows" ? "page" : null }),
-    cv.kind === "map" ? el("a", { href: colHash(cv.space, "map"), text: "Storage map", "aria-current": "page" }) : null);
+    canAudit || cv.kind === "map"
+      ? el("a", { href: colHash(cv.space, "map"), text: "Storage map", "aria-current": cv.kind === "map" ? "page" : null }) : null);
   const owner = cv.space === HOME_SPACE ? "the people of the home collection" : spaceName(cv.space);
-  const canAdd = cv.editable && !cv.unsupported;
-  const canAudit = cv.data.space === cv.space && canAuditCollection(cv.space);
   const pack = canAdd && canPackCollection(cv.space)
     ? el("a", { class: "btn", href: "#/assembly", text: routeH1("assembly") }) : null;
   const canExplore = !cv.editable && cv.data.space === cv.space && seesInventory(cv.space);
   const edit = open => event => {
     if (event.currentTarget.isConnected && colActive(cv) && !cv.busy) open(cv);
   };
-  const cardEntry = canAdd && cv.kind !== "map" ? [
+  const addMore = canAdd ? menuButton("Import", [
+    { label: "Scan new copies", onclick: () => {
+      if (colActive(cv) && !cv.busy && canScanNewCopies(cv.space)) {
+        openScanCamera({ cv, space: cv.space, current: () => colActive(cv) && canScanNewCopies(cv.space), initialMode: "add" });
+      }
+    } },
+    { label: "Import a list…", onclick: () => { if (colActive(cv) && !cv.busy) openImportSheet(cv); } },
+    { label: "Add a precon…", onclick: () => { if (colActive(cv) && !cv.busy) openPreconSheet(cv); } },
+  ], { buttonClass: "btn btn-secondary col-mutate" }) : null;
+  const cardEntry = canAdd ? [
     el("button", { type: "button", class: "btn btn-primary col-mutate", text: "Add a card",
       "data-focus": "add", "aria-haspopup": "dialog", onclick: edit(openCollectionSheet) }),
-    el("button", { type: "button", class: "btn btn-secondary col-mutate", text: "Add by scan or import…",
-      "aria-haspopup": "dialog", onclick: edit(openCollectionAddSheet) }),
+    addMore,
   ] : [];
-  if (canAudit) cardEntry.push(el("a", { class: "btn", href: "#/audit?mode=audit", text: "Audit cards" }));
   const explore = open => event => {
     if (event.currentTarget.isConnected && colActive(cv) && seesInventory(cv.space)) open(cv);
   };
   const physicalTools = [
-    cv.kind === "map" && canAdd ? { label: "Storage setup", onclick: edit(openStorageSetup) }
-      : cv.kind !== "map" && canAudit ? { label: "Storage map", href: colHash(cv.space, "map") } : null,
+    canAdd ? { label: "Storage setup", onclick: edit(openStorageSetup) } : null,
     cv.space === ownSpace() && mayDo("see_accessories")
       ? { label: routeH1("accessories"), href: "#/accessories" } : null,
     seesInventory(cv.space) ? { label: routeH1("tokens"), href: tokHash(cv.space) } : null,
@@ -616,7 +623,7 @@ function colFilters(cv) {
     toggle,
     el("div", { class: "col-filter-row" }, availability),
     el("div", { id: "col-filter-extra", class: "col-filter-extra" },
-      field("color", "Colour identity", select("color", colIdentityChoices())),
+      colColorFilter(cv),
       field("type", "Type", type),
       field("role", "Role", role),
       field("mv", "Mana value", mv)),
@@ -639,17 +646,42 @@ function colFindFacets(cv, data, previous = null) {
   }
 }
 
-/** The colour identity choices: any, "within" each of the 31 colour sets (singles first, WUBRG order) and
- * colourless only. A card fits when its identity is within the choice, as for a Commander deck's colours. */
-function colIdentityChoices() {
-  const choices = [["", "Any"]];
-  for (let size = 1; size <= 5; size++) {
-    for (let mask = 1; mask < 32; mask++) {
-      const colors = [..."WUBRG"].filter((_, index) => mask & (1 << index));
-      if (colors.length === size) choices.push([colors.join(""), `Within ${colors.map((c) => capitalise(COLOUR_WORDS[c])).join(" + ")}`]);
+/** Five WUBRG toggle chips plus Colourless only: a card fits when its identity is within the chosen colours. */
+function colColorFilter(cv) {
+  const choices = [
+    ["W", "White"], ["U", "Blue"], ["B", "Black"], ["R", "Red"], ["G", "Green"], ["C", "Colourless only"],
+  ];
+  const group = el("div", { id: "collection-color", class: "col-color-chips", role: "group",
+    "aria-labelledby": "collection-color-label" });
+  const sync = () => {
+    const active = colIdentityValue(cv.query.get("color"));
+    for (const button of group.children) {
+      const code = button.dataset.color;
+      button.setAttribute("aria-pressed", String(code === "C" ? active === "C" : active !== "C" && active.includes(code)));
     }
+  };
+  const toggle = (code) => {
+    const active = colIdentityValue(cv.query.get("color"));
+    let next;
+    if (code === "C") {
+      next = active === "C" ? "" : "C";
+    } else {
+      const picked = new Set(active === "C" ? [] : [...active]);
+      if (picked.has(code)) picked.delete(code); else picked.add(code);
+      next = [..."WUBRG"].filter((c) => picked.has(c)).join("");
+    }
+    colFilter(cv, "color", next);
+    sync();
+  };
+  for (const [code, label] of choices) {
+    group.append(el("button", { type: "button", class: "col-color-chip", "data-color": code,
+      "aria-pressed": "false", "aria-label": label, title: label, onclick: () => toggle(code) },
+      el("span", { class: `id-pip id-pip-${code.toLowerCase()}`, "aria-hidden": "true", text: code })));
   }
-  return [...choices, ["C", "Colourless only"]];
+  sync();
+  cv.colorChips = { group, sync };
+  return el("div", { class: "field col-filter-color" },
+    el("span", { id: "collection-color-label", text: "Colour identity" }), group);
 }
 
 /** A colour query in the choices' WUBRG order, "C", or "" for anything else (never a refused request). */
@@ -778,7 +810,7 @@ function colFindEmpty(cv, filtered, total = 0) {
       el("a", { class: "btn", href: colHash(cv.space, "find"), text: "Clear the filters" }));
   }
   return el("div", { class: "empty col-empty" }, el("p", { text: cv.editable
-    ? "No cards recorded yet. Use Add a card for one printing or Add by scan or import… for a batch." : "No cards recorded yet." }));
+    ? "No cards recorded yet. Use Add a card for one printing or Import for a scan, list or precon." : "No cards recorded yet." }));
 }
 
 /** Use the selected availability as the answer; keep ownership and the other counts as evidence. */

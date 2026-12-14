@@ -521,3 +521,18 @@ class AuditPageTests(unittest.TestCase):
           assert(emptyFold.contains(targetLink('#/collection?view=map&scan-section=green')));
           assert(!emptyFold.contains(targetLink('#/collection?view=map&scan-section=white')));
         """)
+
+    def test_fine_pointer_desktop_opens_scan_tools_instead_of_auto_launching_camera(self):
+        self.run_js("""
+          as('matt', MAY.admin);
+          location.hash = '#/audit';
+          window.matchMedia('(hover: hover) and (pointer: fine)').matches = true;
+          window.matchMedia('(any-pointer: coarse)').matches = false;
+          api = async path => path === '/api/decks' ? {decks:[]} : {space:'home', can_audit:true, sections:[]};
+          const before = launches.length;
+          await showCardAudits(routeToken);
+          assert.equal(launches.length, before, 'Desktop without touch lands on Scan tools');
+          assert(button(main, 'Open camera'));
+          button(main, 'Open camera').click();
+          assert.equal(launches.length, before + 1);
+        """)

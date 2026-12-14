@@ -736,6 +736,18 @@ class ScanFeedbackCuesTests(unittest.TestCase):
           ctx.live.stop(); ctx.sheet.close();
         """)
 
+    def test_vibrate_toggle_is_hidden_on_fine_pointer_non_touch_desktop(self):
+        self.run_js("""
+          navigator.vibrate = () => true;
+          window.matchMedia('(hover: hover) and (pointer: fine)').matches = true;
+          window.matchMedia('(any-pointer: coarse)').matches = false;
+          const desktop = colScanFeedback(false);
+          assert(!desktop.element.textContent.includes('Vibrate on detection'));
+          window.matchMedia('(any-pointer: coarse)').matches = true;
+          const touch = colScanFeedback(false);
+          assert(touch.element.textContent.includes('Vibrate on detection'));
+        """)
+
 
 if __name__ == "__main__":
     unittest.main()

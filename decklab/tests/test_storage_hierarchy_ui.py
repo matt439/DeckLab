@@ -46,7 +46,7 @@ class StorageHierarchyUiTests(unittest.TestCase):
           const filing = row.querySelectorAll('select').find(s => s.id.includes('-order-'));
           assert.equal(filing.closest('details'), null);
           assert(filing.closest('label').textContent.includes('Filing order'));
-          assert(filing.closest('label').textContent.includes('Card list and Build decks'));
+          assert(filing.closest('label').textContent.includes('Card list and Pack decks'));
           assert(!row.querySelector('.storage-options').open);
           assert.equal(row.querySelector('[data-move="up"]').getAttribute('aria-label'), 'Move Card shelf up');
           assert.equal(row.querySelectorAll('input')[1].value, '2400');

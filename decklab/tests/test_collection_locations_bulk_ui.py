@@ -17,6 +17,7 @@ SETUP = FIXTURE + """
     selected ? cv.locationSelectedButton : cv.locationShownButton);
   const assign = (ctx, text) => { ctx.input.value = text; ctx.input.fire('input'); };
   const pick = (cv, key, index = 0) => {
+    if (cv.rowActions && !cv.rowActions.open) { cv.rowActions.open = true; cv.rowActions.fire('toggle'); }
     const input = cv.list.querySelectorAll('.col-bulk-check').filter(node => node.getAttribute('data-bulk-key') === key)[index];
     input.checked = true; input.fire('change'); return input;
   };
@@ -205,7 +206,8 @@ class CollectionLocationBulkUiTests(unittest.TestCase):
 
     def test_pending_closed_sheet_blocks_changes_and_late_success_preserves_newer_focus(self):
         self.run_js("""
-          const cv = drawLoc(), ctx = batch(cv); assign(ctx, 'Row 4'); let resolve;
+          const cv = drawLoc(); cv.rowActions.open = true; cv.rowActions.fire('toggle');
+          const ctx = batch(cv); assign(ctx, 'Row 4'); let resolve;
           apiWrite = (path, body) => new Promise(done => { resolve = () => done(success(cv, body)); });
           saveButton(ctx).click(); assert(cv.busy); assert(ctx.mode.disabled); assert(places(cv).disabled);
           ctx.sheet.close(); const input = cv.list.querySelector('.col-bulk-check');

@@ -260,8 +260,8 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           toggle.click(); assert.equal(toggle.getAttribute('aria-expanded'), 'true');
           toggle.click(); assert.equal(toggle.getAttribute('aria-expanded'), 'false');
           const colour = main.querySelector('#collection-color');
-          assert(colour.closest('label').textContent.includes('Colour identity'));
-          colour.value = ''; colour.fire('change');
+          assert(colour.closest('.col-filter-color').textContent.includes('Colour identity'));
+          colour.querySelector('[data-color="G"]').click();
           assert.equal(cv.filterCount.textContent, '3'); assert(toggle.getAttribute('aria-label').includes('3 active'));
           const query = new URLSearchParams(paths.at(-1).split('?')[1]);
           same([query.get('q'), query.get('color'), query.get('type'), query.get('role'), query.get('mv'),
@@ -295,22 +295,21 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           const cv = drawFind({cards: [greenIdentity]}, 'color=G'), paths = [];
           api = async path => { paths.push(path); return answer([greenIdentity]); };
           const colour = main.querySelector('#collection-color');
-          assert(colour.closest('label').textContent.includes('Colour identity'));
-          assert(!colour.closest('label').textContent.includes('Card colour'));
-          const options = colour.querySelectorAll('option').map(node => [node.value, node.textContent]);
-          assert.equal(options.length, 33);
-          same(options.slice(0, 7), [['', 'Any'], ['W', 'Within White'], ['U', 'Within Blue'], ['B', 'Within Black'],
-            ['R', 'Within Red'], ['G', 'Within Green'], ['WU', 'Within White + Blue']]);
-          same(options.at(-2), ['WUBRG', 'Within White + Blue + Black + Red + Green']);
-          same(options.at(-1), ['C', 'Colourless only']);
-          assert.equal(colour.value, 'G');
+          assert(colour.closest('.col-filter-color').textContent.includes('Colour identity'));
+          assert(!colour.closest('.col-filter-color').textContent.includes('Card colour'));
+          const chips = colour.querySelectorAll('button');
+          same(chips.map(node => node.dataset.color), ['W', 'U', 'B', 'R', 'G', 'C']);
+          assert.equal(colour.querySelector('[data-color="G"]').getAttribute('aria-pressed'), 'true');
           same(casualRows()[0].querySelector('.id-pips').querySelectorAll('.id-pip').map(node => node.textContent), ['G']);
           assert(main.querySelector('.col-find-colour-note').textContent.includes('Colour identity'));
-          colour.value = 'UG'; colour.fire('change'); await Promise.resolve();
+          colour.querySelector('[data-color="U"]').click(); await Promise.resolve();
           const query = new URLSearchParams(paths.at(-1).split('?')[1]);
           assert.equal(query.get('color'), 'UG'); assert.equal(query.get('colors'), null);
           assert.equal(query.get('color_identity'), null); assert.equal(cv.query.get('color'), 'UG');
           assert.equal(cv.filterCount.textContent, '1');
+          colour.querySelector('[data-color="C"]').click(); await Promise.resolve();
+          assert.equal(cv.query.get('color'), 'C');
+          assert.equal(colour.querySelector('[data-color="G"]').getAttribute('aria-pressed'), 'false');
         """)
 
     def test_older_and_hand_typed_filter_addresses_still_load(self):
@@ -327,7 +326,7 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           token = ++routeToken; await showCollection(new URLSearchParams('color=purple'), token);
           query = new URLSearchParams(paths.at(-1).split('?')[1]);
           assert.equal(query.get('color'), null);
-          assert.equal(main.querySelector('#collection-color').value, '');
+          assert.equal(main.querySelector('#collection-color').querySelectorAll('[aria-pressed="true"]').length, 0);
         """)
 
     def test_paging_uses_existing_sizes_and_normalizes_server_page_without_new_history(self):

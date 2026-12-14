@@ -537,7 +537,9 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     } else say(reason);
     onChange?.();
     if (here() && !remaining.length && finished?.()) return;
-    if (restoreFocus && here()) start.focus();
+    const sheetBody = root.closest(".sheet-body");
+    if (sheetBody) sheetBody.scrollTop = 0;
+    if (restoreFocus && here()) start.focus({preventScroll: true});
   }
 
   function geometry(session, now, closeup = footer) {

@@ -8,8 +8,9 @@ from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 
 SETUP = FIXTURE + """
+  const editRows = (open = true) => { const d = main.querySelector('.col-row-actions'); if (d && d.open !== open) { d.open = open; d.fire('toggle'); } return d; };
   const checks = key => main.querySelectorAll('.col-bulk-check').filter(input => input.getAttribute('data-bulk-key') === key);
-  const pick = (key, on = true, index = 0) => { const input = checks(key)[index]; input.checked = on; input.fire('change'); return input; };
+  const pick = (key, on = true, index = 0) => { if (!checks(key).length) editRows(true); const input = checks(key)[index]; input.checked = on; input.fire('change'); return input; };
   const selectedButton = () => main.querySelector('.col-bulk-selected');
   const selectedCount = () => main.querySelector('.col-bulk-selection-count').textContent;
   const openSelected = () => { selectedButton().click(); const handle = [...colSheets].pop(), sheet = handle.dialog;
@@ -30,6 +31,8 @@ class CollectionSelectionUiTests(unittest.TestCase):
     def test_native_checks_share_one_set_without_selecting_the_inspector(self):
         self.run_js("""
           const cv = draw(), key = colKey(rows[0]);
+          assert.equal(checks(key).length, 0, 'Row checkboxes stay hidden until Edit rows is opened');
+          editRows(true);
           assert.equal(selectedCount(), '0 of 4 shown rows selected.');
           assert(selectedButton().hidden); assert.equal(checks(key).length, 2);
           const native = checks(key)[0]; native.focus(); pick(key);
@@ -154,7 +157,7 @@ class CollectionSelectionUiTests(unittest.TestCase):
 
     def test_stale_revision_or_row_snapshot_controls_cannot_add_a_selection(self):
         self.run_js("""
-          const cv = draw(), key = colKey(rows[0]), input = checks(key)[0];
+          const cv = draw(), key = colKey(rows[0]); editRows(true); const input = checks(key)[0];
           cv.sha256 = 's9'; input.checked = true; input.fire('change'); assert(!input.checked);
           drawColRowList(cv); const fresh = checks(key)[0];
           cv.rows = cv.rows.map(row => ({...row})); fresh.checked = true; fresh.fire('change');
@@ -163,7 +166,7 @@ class CollectionSelectionUiTests(unittest.TestCase):
 
     def test_checkbox_keyboard_events_never_move_or_open_the_inspector(self):
         self.run_js("""
-          const cv = draw(), input = checks(colKey(rows[0]))[0]; input.focus();
+          const cv = draw(); editRows(true); const input = checks(colKey(rows[0]))[0]; input.focus();
           const table = main.querySelector('.table-wrap');
           table.fire('keydown', {target:input, key:'j'}); table.fire('keydown', {target:input, key:'Enter'});
           assert.equal(cv.selectedKey, null); assert.equal(colSheets.size, 0);

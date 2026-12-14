@@ -33,9 +33,12 @@ function showCardAudits(token, params = parseHash().params) {
     clear(targets); clear(savedDifferences);
     return drawAuditTargets(targets, savedDifferences, space, () => here() && seq === generation && canAuditCollection(space));
   }
-  // The camera may change both the card counts and the saved differences.
-  // Read the landing page when it becomes visible, including after a later session.
-  if (!start()) return refresh();
+  // Fine-pointer desktop PCs open cleanly on Scan tools (Open camera stays one click away)
+  // rather than auto-launching a webcam modal; phones and tablets still open straight into the camera.
+  const fineDesktop = typeof window.matchMedia === "function"
+    && window.matchMedia("(hover: hover) and (pointer: fine)").matches
+    && !window.matchMedia("(any-pointer: coarse)").matches;
+  if (fineDesktop || !start()) return refresh();
 }
 
 function drawAuditTargets(targets, savedDifferences, space, current) {

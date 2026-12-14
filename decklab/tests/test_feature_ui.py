@@ -34,9 +34,9 @@ class FeatureUiTests(unittest.TestCase):
 
     def test_card_list_rows_fold_only_the_unusual_facts_on_a_phone(self):
         self.run_js("""
-          const cv = {pictures: {}, editable: false};
-          const meta = (row) => colRowLine(cv, {name: 'Alpha', set: 'fdn', collector_number: '1', finish: 'nonfoil',
-            quantity: 1, notes: '', ...row}).querySelector('.col-cell-meta').textContent;
+          const cv = {pictures: {}, editable: false, sort: {key: 'name', dir: 1}};
+          const meta = (row) => colCasualRow(cv, {name: 'Alpha', set: 'fdn', collector_number: '1', finish: 'nonfoil',
+            quantity: 1, notes: '', ...row}).querySelector('.col-casual-meta').textContent;
           assert(!meta({condition: 'NM', language: 'en'}).includes('NM'));
           assert(!meta({condition: 'NM', language: 'en'}).includes('en'));
           assert(meta({condition: 'LP', language: 'en'}).includes('Lightly Played'));
