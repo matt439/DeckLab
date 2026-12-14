@@ -279,7 +279,10 @@ class LibraryShelfTests(_Shelf):
           key("j");
           assert.equal(selected(), "user4/casual/red");
           assert.equal(document.activeElement.dataset.id, "user4/casual/red");
-          assert.equal(button(document.activeElement.parentNode, "Preview Red").getAttribute("aria-pressed"), "true");
+          const previewBtn = document.activeElement.parentNode.querySelector(".lib-preview");
+          assert.equal(previewBtn.textContent, "Preview");
+          assert.equal(previewBtn.getAttribute("aria-label"), "Preview Red");
+          assert.equal(previewBtn.getAttribute("aria-pressed"), "true");
           key("k");
           assert.equal(selected(), "casual/gruul");
           assert.equal(document.activeElement.dataset.id, "casual/gruul");
@@ -401,11 +404,11 @@ class LibraryShelfTests(_Shelf):
             const entries = detail.querySelectorAll("a").filter(a => a.getAttribute("href") === href);
             assert.equal(entries.length, 1);
             const entry = entries[0];
-            assert(entry.matches(".btn-feature"));
-            assert.equal(detail.querySelector(".lib-detail-actions").nextElementSibling, entry);
-            assert.equal(entry.getAttribute("aria-label"), "Open Forge gauntlet");
-            assert.equal(document.getElementById(entry.getAttribute("aria-describedby")).textContent,
-                         "Test this deck in 1v1 games against outside opponents.");
+            assert(entry.matches(".deck-test"));
+            assert(!entry.matches(".btn-feature"));
+            assert.equal(entry.parentNode, detail.querySelector(".lib-detail-actions"));
+            assert.equal(entry.textContent, "Test");
+            assert.equal(entry.getAttribute("aria-label"), "Test deck with Forge gauntlet");
           };
           assert.equal(cell("commander/yuma").querySelector(".wr-value").textContent, "60%");
           assert.equal(cell("commander/xira").textContent, "—");
@@ -445,7 +448,7 @@ class LibraryShelfTests(_Shelf):
           assert.equal(libGauntletRowCell(extra[2]).textContent, "");
           assert.equal(libDetailGauntlet(extra[2]), null);
           preview("commander/xira");
-          assert.equal(main.querySelector(".lib-detail").querySelector(".btn-feature"), null);
+          assert.equal(main.querySelector(".lib-detail").querySelector(".deck-test"), null);
         """)
 
     def test_ready_and_strength_sort_prioritize_their_own_evidence(self):

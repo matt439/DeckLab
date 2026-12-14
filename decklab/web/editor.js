@@ -662,7 +662,7 @@ function showNewDeck(params, token) {
 }
 
 function startEditor(opts) {
-  disposeEditorSearchDock(editor, { takeover: true });
+  closeEditorAddSheet(editor);
   const profile = state.profile;
   const ed = { mode: opts.mode, version: "target", profile: profile.id, checkSeq: 0, check: null, checkError: null,
     notice: null, lastAdded: null, flash: null, addSection: "Deck", leaving: false, asking: false,
@@ -755,7 +755,7 @@ function closeEditor() {
   if (!editor) return;
   const ed = editor;
   saveDraft(ed);
-  disposeEditorSearchDock(ed);
+  closeEditorAddSheet(ed);
   clearTimeout(ed.checkTimer);
   clearTimeout(ed.draftTimer);
   cancelEditorSearch(ed.ac);
@@ -833,7 +833,7 @@ async function leaveEditor(ask = true) {
       return false;
     }
     editor.leaving = true;
-    disposeEditorSearchDock(editor);
+    closeEditorAddSheet(editor);
     document.querySelectorAll("dialog.sheet").forEach((d) => d.close());   // a question left open, too
     return true;
   }

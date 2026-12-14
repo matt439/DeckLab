@@ -31,7 +31,7 @@ const CURVE_TOP = 7;            // the curve's last column: 7 or more
 function drawEditor() {
   const ed = editor;
   const main = $("#main");
-  disposeEditorSearchDock(ed);
+  closeEditorAddSheet(ed);
   const focus = document.activeElement && main.contains(document.activeElement)
     ? document.activeElement.dataset.focus : null;
   clear(main);
@@ -65,7 +65,6 @@ function drawEditor() {
   drawBanners();
   drawCheck();
   drawBar();
-  mountEditorSearchDock(ed);
   registerEditorKeyboardHelp(ed);
   if (focus) {
     const again = main.querySelector(`[data-focus="${CSS.escape(focus)}"]`);
@@ -372,19 +371,18 @@ function drawMain() {
     host.setAttribute("aria-labelledby", `edit-tab-${ed.tab}`);
   }
   if (ed.tab === "notes") {
-    closeEditorSearchDock(ed.dom.searchDock, { focus: false });
-    projectEditorSearchDock();
     host.append(notesPart());
     if (ed.dom.look) ed.dom.look.hidden = true;
     updateEditorManaSort();
+    syncEditorSearchVisibility(ed);
     return;
   }
   host.append(ed.dom.lines);
   drawLookSwitch();
   drawLines();
   showRowAvailability(currentAvailability());
-  projectEditorSearchDock();
   drawEditorConsidering();
+  syncEditorSearchVisibility(ed);
 }
 
 // The write-up ----------------------------------------------------------------------
@@ -437,6 +435,7 @@ function changed({ list = true, history = true } = {}) {
   drawStats();
   drawDetailsSummary();
   drawEditorHeaderIdentity(ed);
+  if (typeof updateEditorCategorySuggest === "function") updateEditorCategorySuggest();
   drawBar();
   queueDraft();
   scheduleCheck();
@@ -564,7 +563,26 @@ function projectEditorPanes(context) {
   }
   const heading = ed.dom.check.querySelector("#h-check");
   if (heading) heading.setAttribute("class", wide ? "edit-pane-heading" : "sr-only");
-  projectEditorSearchDock();
+  syncEditorSearchVisibility(ed);
+}
+
+/** Suspend in-flight card search while the Add pane is hidden on narrow widths or Notes, and resume on reopen. */
+function syncEditorSearchVisibility(ed = editor) {
+  const panes = ed?.dom?.panes, ac = ed?.ac;
+  if (!panes || !ac || ed.quick || ac.cancelled) return;
+  const visible = !ed.leaving && ed.tab === "cards" && (panes.wide || (!ed.sideFolded && ed.side === "add"));
+  if (!visible && !ac.dockSuspended) {
+    ++ac.seq;
+    clearTimeout(ac.timer); clearTimeout(ac.addedTimer);
+    ac.pickFirst = false; ac.pickCount = null;
+    if (ac.morePending) { ac.page = Math.max(1, ac.page - 1); resetSearchMore(ac); }
+    clearAdded(ac);
+    ac.dockSuspended = true;
+    document.body.classList.remove("is-searching", "keyboard-up");
+  } else if (visible && ac.dockSuspended) {
+    ac.dockSuspended = false;
+    if (ac.query || browsing(ac) || ac.input.value.trim().length >= SEARCH_MIN) schedule(ac, 0);
+  }
 }
 
 /** Folds the side panel to its tabs (below 1,000 px; a wide screen always shows it), or opens it. */
@@ -572,13 +590,11 @@ function foldSide(folded) {
   const ed = editor, context = ed?.dom?.panes;
   if (!editorPanesCurrent(context)) return;
   const active = document.activeElement;
-  if (folded) closeEditorSearchDock(ed.dom.searchDock, { focus: false });
   if (folded && !context.wide && ed.dom.sideBody.contains(active) && !document.querySelector("dialog[open]")) {
     ed.dom.sideFold.focus({ preventScroll: true });
   }
   ed.sideFolded = folded;
   projectEditorPanes(context);
-  if (!folded && ed.side === "add" && editorSearchDockWanted(ed)) openEditorSearchDock();
 }
 
 function drawSideTabs(context = editor?.dom?.panes, building = false) {
@@ -602,7 +618,6 @@ function drawSideTabs(context = editor?.dom?.panes, building = false) {
 function setSide(key, context = editor?.dom?.panes) {
   if (!editorPanesCurrent(context) || !context.panels[key]) return;
   const ed = context.ed, active = document.activeElement;
-  if (key !== "add") closeEditorSearchDock(ed.dom.searchDock, { focus: false });
   if (ed.tab !== "cards") { ed.tab = "cards"; drawMain(); }
   ed.side = key;
   ed.sideFolded = false;
@@ -613,7 +628,6 @@ function setSide(key, context = editor?.dom?.panes) {
       && !ed.saving && !ed.asking && !document.querySelector("dialog[open]")) {
     context.buttons[key].button.focus({ preventScroll: true });
   }
-  if (key === "add" && editorSearchDockWanted(ed)) openEditorSearchDock();
 }
 
 function showSide() {
@@ -665,10 +679,6 @@ function resizeEditorPanes() {
 
 /** Scroll only the same owned focus, using the pane's actual scroller and the visible header/bar. */
 function revealEditorPaneFocus(context, target) {
-  if (context.ed.dom.searchDock?.fixed && context.search.contains(target)) {
-    if (editorSearchDocked(context.ac)) revealEditorSearchDockFocus(context.ed.dom.searchDock, target);
-    return;
-  }
   const ed = context.ed, key = editorPaneOf(context, target);
   // A queued scroll belongs to the deck, list and collection where focus started.
   const scope = JSON.stringify([ed.id, ed.version, ed.space]), hash = location.hash;
@@ -724,15 +734,16 @@ document.addEventListener("focusin", clearEditorPaneHeaderFocus);
 document.addEventListener("pointerdown", clearEditorPaneHeaderFocus);
 
 /** "/" and the bar's Add: the search box (the Add tab, or the Quick edit's search sheet). */
-function focusSearch() {
+function focusSearch(scope = "all") {
   const ed = editor;
   if (!ed) return;
-  if (editorSearchDockWanted(ed) || !ed.dom.sideBody) { openEditorSearchDock(); return; }
+  if (ed.quick || !ed.dom.sideBody) { openAddSheet(scope); return; }
   if (!editorPanesCurrent(ed.dom.panes)) return;
   if (ed.tab !== "cards") { ed.tab = "cards"; drawMain(); }
   if (ed.side !== "add") setSide("add");
   else foldSide(false);
   if (editorSearchCurrent(ed.ac)) {
+    if (scope === "collection" && ed.ac.sees && ed.ac.mode !== "collection") editorFinderCollection(ed.ac, true);
     ed.ac.input.focus();
     if (ed.ac.input.select) ed.ac.input.select();
   }
@@ -947,6 +958,8 @@ function updateEditorBarChanges(ed, p) {
   p.added.textContent = summary?.added ? `+${summary.added}` : "";
   p.removed.textContent = summary?.removed ? `−${summary.removed}` : "";
   p.copySeparator.hidden = !(summary?.added && summary?.removed);
+  const singleCopy = (summary?.added || 0) + (summary?.removed || 0) === 1;
+  p.copyLabel.textContent = singleCopy ? " copy" : " copies";
   p.changeSpoken.textContent = copies
     ? `${plural(summary.added, "copy", "copies")} added, ${plural(summary.removed, "copy", "copies")} removed.` : "";
   p.historyActions.hidden = !dirty && !ed.history?.length;
@@ -960,8 +973,8 @@ function updateEditorBarChanges(ed, p) {
  * once and then changed in place: a check that comes back (or a quantity typed) while a finger is on Save
  * doesn't swap the button from under it. */
 function drawBar() {
-  queueEditorSearchDockFit();
   const ed = editor;
+  syncAddSheetHeading(ed);
   const bar = ed.dom.bar;
   if (!bar) return;
   let p = ed.dom.barParts;
@@ -976,8 +989,9 @@ function drawBar() {
     p.added = el("span", { class: "bar-change-added" });
     p.removed = el("span", { class: "bar-change-removed" });
     p.copySeparator = el("span", { text: " / " });
+    p.copyLabel = el("span", { text: " copies" });
     p.changeCopies = el("span", { class: "bar-change-copies", "aria-hidden": "true" },
-      p.added, p.copySeparator, p.removed, " copies");
+      p.added, p.copySeparator, p.removed, p.copyLabel);
     p.changeSpoken = el("span", { class: "sr-only" });
     p.compare = el("button", { type: "button", class: "btn bar-compare", text: "Compare lists", hidden: true,
       "aria-haspopup": "dialog", "data-focus": "bar:compare",

@@ -311,7 +311,7 @@ function startFromPart() {
     onclick: event => { if (editorKeyboardCurrent(ed) && event.currentTarget.isConnected) action(); } });
   return el("div", { class: "empty edit-start" },
     el("div", { class: "actions" },
-      act("Start empty", openEditorSearchDock),
+      act("Start empty", () => focusSearch()),
       act("Import a list", () => openPaste({text: "", title: "Import a list"})),
       inventory && createTargets().some(target => target.space === ed.space)
         ? act("Build from my cards", () => openEditorCollectionStarter(ed)) : null),
@@ -336,7 +336,7 @@ function openEditorCollectionStarter(ed) {
   }});
   sheet.body.append(el("p", {class: "sub", text: `Find a starting list using copies recorded in ${colWhose(ed.space)}.`}),
     el("div", {class: "actions"},
-      choose("Find cards to add", () => openEditorSearchDock("collection")),
+      choose("Find cards to add", () => focusSearch("collection")),
       ed.fields.kind === "commander" ? choose("Find commanders", () => openEditorCommanderCandidates(ed)) : null,
       choose("Find precons I can build", () => openCoverageSheet({space: ed.space, profile: ed.profile,
         token: owner.token, root: owner.page}))));

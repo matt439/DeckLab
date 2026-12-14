@@ -61,12 +61,15 @@ function bracketFixesPart(data, level = 3) {
             testReplacementSwap(data, { name }, { ...candidate, expected_sha256: fixes.receipt }, button,
               () => current(button) && editable() && own === sequence && cutKey === JSON.stringify(chosen()));
           } });
-          return el("li", {}, cardRow(candidate.card, { name: candidate.name, meta: swapCandidateMeta(candidate), viewerGroup: "bracket-replacements" }),
-            el("p", { class: "sub", text: candidate.fit_note }),
-            !safe ? status(candidate.fit === "unsafe" ? "warn" : "info", candidate.fit === "unsafe" ? "Would raise the counted minimum again" : "Counted minimum unknown") : null,
-            !legal ? el("p", { class: "sub", text: "Check the commander and deck rules before testing this slot." }) : null, button);
+          return swapCandidateRow(candidate, { viewerGroup: "bracket-replacements", rowClass: null, showIncoming: false,
+            note: candidate.fit_note,
+            extra: [!safe ? status(candidate.fit === "unsafe" ? "warn" : "info",
+              candidate.fit === "unsafe" ? "Would raise the counted minimum again" : "Counted minimum unknown") : null,
+            !legal ? el("p", { class: "sub", text: "Check the commander and deck rules before testing this slot." }) : null],
+            action: button });
         })) : el("p", { class: "sub", text: "No free replacement fits this slot. Choose one in the editor and check the full list." }));
-      if (answer.more) output.append(el("p", { class: "sub", text: `${plural(answer.more, "more card fits", "more cards fit")}; the closest replacements are shown.` }));
+      const more = swapMoreLine(answer.more, "more card fits", "more cards fit", "the closest replacements are shown.");
+      if (more) output.append(more);
       focusResult(heading);
     } catch (error) {
       if (current() && own === sequence && cutKey === JSON.stringify(chosen())) {

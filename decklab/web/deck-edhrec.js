@@ -18,7 +18,7 @@
  * Consider button (no deck to add to). */
 "use strict";
 
-const EDHREC_FILTERS = [["new", "Outside planned list"], ["free", "Free now"], ["to_buy", "Short in collection"], ["all", "All"], ["cuts", "Cuts"]];
+const EDHREC_FILTERS = [["new", "Not in deck"], ["free", "Free now"], ["to_buy", "Short in collection"], ["all", "All"], ["cuts", "Cuts"]];
 const EDHREC_PAGE_GROUPS = [["budget", "Budget"], ["bracket", "Commander Brackets"], ["theme", "Themes"]];
 const edhrecSheets = new Set();
 
@@ -38,18 +38,9 @@ function deckEdhrecSection(data) {
       el("button", { type: "button", class: "btn btn-quiet", text: "Review cuts…", onclick: () => openDeckCuts(data) })));
 }
 
-function edhrecFreeNow(card) { return Math.max(0, (card.free || 0) - (card.on_the_way || 0)); }
-
-/** The planned list, physical/incoming availability, and Considering are distinct scopes. */
+/** The deck list, physical/incoming availability, and Considering are distinct scopes. */
 function edhrecMarkWords(c, marks, answer = null) {
-  const words = [];
-  if (c.in_deck) words.push("In planned list");
-  else if (marks && c.status === "free" && edhrecFreeNow(c) > 0) words.push(`${num(edhrecFreeNow(c))} free now`);
-  else if (marks && c.status === "in_use") words.push("Owned, currently held");
-  else if (marks && c.status === "to_buy") words.push(c.aud_each != null ? `Short · ~${ansMoney(c.aud_each, answer)}` : "Short · no price estimate");
-  if (marks && c.on_the_way) words.push(`${num(c.on_the_way)} on the way`);
-  if (c.considering) words.push("Considering");
-  return words;
+  return edhrecCardStatus(c, marks, answer, { deckLabel: "In deck" }).map((part) => part.text);
 }
 
 function edhrecPasses(c, filter) {
@@ -86,9 +77,10 @@ async function loadEdhrec(ctx) {
   clear(ctx.area);
   clear(ctx.message).append(loadingBox("Asking EDHREC…"));
   try {
-    const address = ctx.lead ? `commander=${encodeURIComponent(ctx.lead.commander)}${ctx.lead.commander2 ? `&commander2=${encodeURIComponent(ctx.lead.commander2)}` : ""}&space=${encodeURIComponent(ctx.lead.space)}`
-      : `id=${encodeURIComponent(ctx.id)}`;
-    const answer = await api(`/api/deck/edhrec?${address}` + (ctx.page ? `&page=${encodeURIComponent(ctx.page)}` : ""));
+    const url = edhrecQueryPath(ctx.lead
+      ? { commanders: [ctx.lead.commander, ctx.lead.commander2].filter(Boolean), space: ctx.lead.space, page: ctx.page }
+      : { id: ctx.id, page: ctx.page });
+    const answer = await api(url);
     if (seq !== ctx.seq || !edhrecCutsHere(ctx)) return;
     ctx.answer = answer;
     ctx.pages = Array.isArray(answer.pages) ? answer.pages : null;
@@ -150,14 +142,12 @@ function drawEdhrec(ctx) {
   const marks = Boolean(a.marks);
   const filters = EDHREC_FILTERS.filter(([key]) => (marks || ["new", "all", "cuts"].includes(key)) && !(ctx.lead && ["new", "cuts"].includes(key)));
   if (!filters.some(([key]) => key === ctx.filter)) ctx.filter = filters[0][0];
-  // A card EDHREC lists in two categories (its Top Cards and its type) is counted once.
-  const all = [...new Map(a.groups.flatMap((g) => g.cards).map((c) => [c.name, c])).values()];
+  const all = edhrecUniqueCards(a);
   const bar = el("div", { class: "segmented edhrec-filters", role: "group", "aria-label": "Show" },
     filters.map(([key, words]) => el("button", { type: "button", "aria-pressed": String(ctx.filter === key),
       text: key === "cuts" ? words : `${words} (${num(all.filter((c) => edhrecPasses(c, key)).length)})`,
       onclick: () => { if (ctx.filter !== key) { ctx.filter = key; if (key === "cuts") loadEdhrecCuts(ctx); else drawEdhrec(ctx); } } })));
-  const rate = marks && a.price_error ? `No prices: ${a.price_error}`
-    : marks && a.rate != null ? estimateRateWords(a) : null;
+  const rate = edhrecRateText(a, marks);
   const groups = a.groups.map((g) => {
     const shown = g.cards.filter((c) => edhrecPasses(c, ctx.filter));
     if (!shown.length) return null;

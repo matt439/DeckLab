@@ -21,6 +21,42 @@ from and when they were fetched. */
 
 const EDHREC_PAGE = 24;         // ideas shown at once (More shows the next)
 
+/** Shared EDHREC helpers used by both editor-edhrec.js and deck-edhrec.js. */
+function edhrecFreeNow(card) { return Math.max(0, (card.free || 0) - (card.on_the_way || 0)); }
+
+/** A card EDHREC lists in two categories (Top Cards and its type) is kept once, where it comes first. */
+function edhrecUniqueCards(answer) {
+  return [...new Map((answer?.groups || []).flatMap((g) => g.cards).map((c) => [c.name, c])).values()];
+}
+
+function edhrecRateText(answer, marks) {
+  return marks && answer.price_error ? `No prices: ${answer.price_error}`
+    : marks && answer.rate != null ? estimateRateWords(answer) : null;
+}
+
+/** Shared status descriptor for an EDHREC card (used as text in deck-edhrec.js and chips in editor-edhrec.js). */
+function edhrecCardStatus(row, marks, answer = null, { deckLabel = "In deck" } = {}) {
+  const parts = [];
+  if (row.in_deck || row.status === "in_deck") parts.push({ kind: "plain", text: deckLabel });
+  else if (marks && row.status === "free" && edhrecFreeNow(row) > 0) parts.push({ kind: "good", text: `${num(edhrecFreeNow(row))} free now` });
+  else if (marks && row.status === "in_use") parts.push({ kind: "plain", text: "Owned, currently held" });
+  else if (marks && row.status === "to_buy") parts.push({ kind: "warn",
+    text: row.aud_each != null ? `Short · ~${ansMoney(row.aud_each, answer)}` : "Short · no price estimate" });
+  if (marks && row.on_the_way) parts.push({ kind: "info", text: `${num(row.on_the_way)} on the way` });
+  if (row.considering) parts.push({ kind: "outline", text: "Considering" });
+  return parts;
+}
+
+function edhrecQueryPath({ id = null, commanders = [], space = null, page = "" } = {}) {
+  const parts = [];
+  if (id) parts.push(`id=${encodeURIComponent(id)}`);
+  if (commanders[0]) parts.push(`commander=${encodeURIComponent(commanders[0])}`);
+  if (commanders[1]) parts.push(`commander2=${encodeURIComponent(commanders[1])}`);
+  if (!id && space) parts.push(`space=${encodeURIComponent(space)}`);
+  if (page) parts.push(`page=${encodeURIComponent(page)}`);
+  return `/api/deck/edhrec?${parts.join("&")}`;
+}
+
 /** A saved Commander deck (never a product or pairing), or a new deck being made as one. */
 function editorEdhrecOffered(ed) {
   if (ed && ed.mode === "new") return Boolean(ed.fields && ed.fields.kind === "commander");
@@ -47,10 +83,8 @@ function editorEdhrecKey(ac) {
 
 /** The ideas' address: a saved deck by its id, a new one by the space it's being made in. */
 function editorEdhrecPath(ed) {
-  const [first, second] = editorEdhrecCommanders(ed);
-  const named = `commander=${encodeURIComponent(first)}` + (second ? `&commander2=${encodeURIComponent(second)}` : "");
-  if (ed.mode === "new") return `/api/deck/edhrec?${named}` + (ed.space ? `&space=${encodeURIComponent(ed.space)}` : "");
-  return `/api/deck/edhrec?id=${encodeURIComponent(ed.id)}&${named}`;
+  const commanders = editorEdhrecCommanders(ed);
+  return edhrecQueryPath({ id: ed.mode === "new" ? null : ed.id, commanders, space: ed.mode === "new" ? ed.space : null });
 }
 
 /** The Add panel's "EDHREC ideas" tick (null when the deck has none to offer). */
@@ -119,16 +153,8 @@ function editorEdhrecSide(c) {
   const { row, marks, answer } = c.edhrec;
   const out = [row.inclusion != null ? el("span", { class: "ac-price", text: `${row.inclusion}% of decks`,
     title: "The share of EDHREC's decks with this commander that play it" }) : null];
-  if (marks) {
-    const freeNow = edhrecFreeNow(row);
-    if (row.status === "free" && freeNow > 0) out.push(el("span", { class: "chip chip-good", text: `${num(freeNow)} free now` }));
-    else if (row.status === "in_use") out.push(el("span", { class: "chip chip-plain", text: "Owned, currently held" }));
-    else if (row.status === "in_deck") out.push(el("span", { class: "chip chip-plain", text: "In the saved planned list" }));
-    else if (row.status === "to_buy") out.push(el("span", { class: "chip chip-warn",
-      text: row.aud_each != null ? `Short · ~${ansMoney(row.aud_each, answer)}` : "Short · no price estimate" }));
-    if (row.on_the_way) out.push(el("span", { class: "chip chip-info", text: `${num(row.on_the_way)} on the way` }));
-  }
-  if (row.considering) out.push(el("span", { class: "chip chip-outline", text: "Considering" }));
+  const statuses = edhrecCardStatus({ ...row, in_deck: false }, marks, answer, { deckLabel: "In the saved deck" });
+  for (const s of statuses) out.push(el("span", { class: `chip chip-${s.kind}`, text: s.text }));
   return out;
 }
 
@@ -138,8 +164,7 @@ function drawEditorEdhrecNote(ac, answer = null, inDeck = 0) {
   if (!note) return;
   if (ac.mode !== "edhrec" || !answer) { clear(note); note.hidden = true; return; }
   const marks = Boolean(answer.marks);
-  const rate = marks && answer.price_error ? `No prices: ${answer.price_error}`
-    : marks && answer.rate != null ? estimateRateWords(answer) : null;
+  const rate = edhrecRateText(answer, marks);
   add(clear(note), [
     edhrecSourceLine(answer),
     edhrecSourceWarning(ac, answer),
@@ -210,8 +235,7 @@ async function editorEdhrecLookUp(ac, q, more = false) {
   ac.edhrecDraft = editorEdhrecDraftKey(ed);
   const marks = Boolean(answer.marks);
   const inDraft = editorEdhrecInDraft(ed);
-  // A card EDHREC lists in two categories (its Top Cards and its type) is listed once, where it comes first.
-  const all = [...new Map((answer.groups || []).flatMap((g) => g.cards).map((row) => [row.name, row])).values()];
+  const all = edhrecUniqueCards(answer);
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const fits = all.filter((row) => !inDraft.has(row.name) && words.every((w) => row.name.toLowerCase().includes(w))
     && editorEdhrecFits(ac, row.card));

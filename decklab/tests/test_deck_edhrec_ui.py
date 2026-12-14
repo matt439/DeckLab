@@ -72,7 +72,7 @@ class DeckEdhrecUiTests(unittest.TestCase):
           assert(text.includes(`Ghalta, Primal Hunger on EDHREC, from ${num(1000)} decks, fetched 2026-10-28`), text);
           assert(text.includes('High Synergy Cards') && text.includes('Lands'), text);
           // Not in the deck by default: the deck's own Elf is left out until All.
-          assert(!text.includes('In planned list'), text);
+          assert(!text.includes('In deck'), text);
           assert(text.includes('64% of decks · 1 free now · 1 on the way'), text);
           assert(text.includes('26% of decks · Short · ~A$0.39'), text);
           assert(text.includes('Owned, currently held'), text);
@@ -82,7 +82,7 @@ class DeckEdhrecUiTests(unittest.TestCase):
           assert(!sheet.textContent.includes('Elvish Mystic'));
           assert(!sheet.textContent.includes('Lands'));
           buttonText(sheet, 'All (4)').click();
-          assert(sheet.textContent.includes('80% of decks · In planned list'));
+          assert(sheet.textContent.includes('80% of decks · In deck'));
           const link = sheet.querySelectorAll('a').find((a) => a.textContent === 'Open on EDHREC');
           assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
         """)
@@ -95,7 +95,7 @@ class DeckEdhrecUiTests(unittest.TestCase):
           assert(!/free|Short in collection|Owned/.test(text.replace("isn't yours to see", '')), text);
           assert(text.includes("nothing here says what's owned"), text);
           assert(!sheet.querySelectorAll('a').some(a => a.getAttribute('href')?.includes('focus=considering')));
-          same(sheet.querySelector('.segmented').querySelectorAll('button').map((b) => b.textContent), ['Outside planned list (3)', 'All (4)', 'Cuts']);
+          same(sheet.querySelector('.segmented').querySelectorAll('button').map((b) => b.textContent), ['Not in deck (3)', 'All (4)', 'Cuts']);
         """)
 
     def test_a_failure_is_said_plainly(self):

@@ -12,7 +12,21 @@ class LibraryMetadataFiltersTests(_Shelf):
           const addresses=[],pushes=[];history.state={pos:9,existing:'kept'};
           history.replaceState=(value,unused,url)=>{assert.equal(value,history.state);addresses.push(url);if(url!==undefined)location.hash=url;};
           history.pushState=(...args)=>{pushes.push(args);}; // Opening the existing sheet owns its history entry.
-          const change=(id,value)=>{const control=main.querySelector(id);control.value=value;control.fire('change');return control;};
+          const setColour=(root,id,value)=>{
+            const group=root.querySelector(id);
+            const wanted=value==='C'||value==='unknown'?[value]:[...value];
+            for(const btn of group.querySelectorAll('.lib-colour')){
+              const on=btn.getAttribute('aria-pressed')==='true';
+              if(on!==wanted.includes(btn.getAttribute('data-color')))btn.click();
+            }
+            return group;
+          };
+          const colourOf=(root,id)=>[...root.querySelector(id).querySelectorAll('.lib-colour')]
+            .filter(b=>b.getAttribute('aria-pressed')==='true').map(b=>b.getAttribute('data-color')).join('');
+          const change=(id,value)=>{
+            if(id.endsWith('-color'))return setColour(main,id,value);
+            const control=main.querySelector(id);control.value=value;control.fire('change');return control;
+          };
           const filtered=(data,extra={})=>libVisibleDecks(data,{...libraryFilters(new URLSearchParams('all=1')),...extra}).map(d=>d.title);
         ''' + scenario)
 
@@ -37,9 +51,19 @@ class LibraryMetadataFiltersTests(_Shelf):
 
     def test_all_colour_choices_and_literal_archetype_round_trip_in_bookmarks(self):
         self.run_js(r'''
-          const choices=libColourChoices();assert.equal(choices.length,34);
-          assert.equal(choices.find(([value])=>value==='UB')[1],'Includes blue + black');
-          for(const [color] of choices){
+          assert.equal(libToggleColour('','U'),'U');
+          assert.equal(libToggleColour('U','B'),'UB');
+          assert.equal(libToggleColour('UB','W'),'WUB');
+          assert.equal(libToggleColour('UB','U'),'B');
+          assert.equal(libToggleColour('UB','C'),'C');
+          assert.equal(libToggleColour('C','C'),'');
+          assert.equal(libToggleColour('C','R'),'R');
+          assert.equal(libToggleColour('R','unknown'),'unknown');
+          assert.equal(libToggleColour('unknown','unknown'),'');
+          const combos=['','C','unknown'];
+          for(let m=1;m<32;m++)combos.push([...'WUBRG'].filter((_,i)=>m&(1<<i)).join(''));
+          assert.equal(combos.length,34);
+          for(const color of combos){
             const hash=filtersHash({all:true,color,archetype:'  Aggro + [Blue] & 40%  ',q:'Elves',sort:'name',deck:'casual/a'});
             const round=libraryFilters(new URLSearchParams(hash.split('?')[1]));
             assert.equal(round.color,color);assert.equal(round.archetype,'aggro + [blue] & 40%');
@@ -72,15 +96,15 @@ class LibraryMetadataFiltersTests(_Shelf):
             deck('casual/b','Other Elves',{colors:['U'],archetype:'Control',status:'built',...counts(0)})]};
           const filters=libraryFilters(new URLSearchParams('q=Elves&status=built&readiness=ready&sort=name&deck=casual/a'));
           drawLibrary(data,filters);const title=main.querySelector('#library-title-search'),color=main.querySelector('#filter-color');
-          color.focus();change('#filter-color','UB');same(titles(),['Elves']);
-          assert.equal(main.querySelector('#filter-color'),color);assert.equal(document.activeElement,color);
+          const blueChip=color.querySelector('[data-color="U"]');blueChip.focus();change('#filter-color','UB');same(titles(),['Elves']);
+          assert.equal(main.querySelector('#filter-color'),color);assert.equal(document.activeElement,blueChip);
           assert.equal(main.querySelector('#library-title-search'),title);assert.equal(title.value,'Elves');
           change('#filter-archetype','tempo');same(titles(),['Elves']);
           assert.equal(filters.q,'Elves');assert.equal(filters.status,'built');assert.equal(filters.readiness,'ready');
           assert.equal(filters.sort,'name');assert.equal(filters.deck,'casual/a');assert.equal(filters.all,false);
           assert.equal(main.querySelector('.lib-filter-button').textContent,'Filter (4)');
-          assert.equal(color.tag,'select');assert.equal(color.parentNode.getAttribute('for'),'filter-color');
-          assert.equal(color.parentNode.querySelector('span').textContent,'Colour identity');
+          assert.equal(color.getAttribute('role'),'group');assert.equal(color.getAttribute('aria-labelledby'),'filter-color-label');
+          assert.equal(color.parentNode.querySelector('#filter-color-label').textContent,'Colour identity');
           assert.equal(history.state.existing,'kept');assert.equal(state.libraryHash,location.hash);
           assert.equal(pushes.length,0);
         ''')
@@ -108,9 +132,10 @@ class LibraryMetadataFiltersTests(_Shelf):
           as('matt',MAY.admin);const data={...DATA,decks:DATA.decks.map(d=>({...d,archetype:'Tempo'}))};
           const filters=libraryFilters(new URLSearchParams('q=Gruul&color=RG&archetype=tempo&sort=name&deck=casual/gruul'));
           drawLibrary(data,filters);main.querySelector('.lib-filter-button').click();const sheet=openDialog();
-          assert(button(sheet,'Show 1 deck'));assert.equal(sheet.querySelector('#sheet-filter-color').value,'RG');
+          assert(button(sheet,'Show 1 deck'));assert.equal(colourOf(sheet,'#sheet-filter-color'),'RG');
           assert.equal(sheet.querySelector('#sheet-filter-archetype').value,'tempo');
           button(sheet,'Clear filters').click();assert.equal(filters.color,'');assert.equal(filters.archetype,'');
+          assert.equal(colourOf(sheet,'#sheet-filter-color'),'');
           assert.equal(filters.q,'Gruul');assert.equal(filters.sort,'name');assert.equal(filters.all,false);assert.equal(filters.deck,'casual/gruul');
           assert.equal(main.querySelector('#library-title-search').value,'Gruul');assert(button(sheet,'Show 1 deck'));
           assert.equal(main.querySelector('.lib-filter-button').textContent,'Filter');assert(!button(sheet,'Clear filters'));
@@ -120,7 +145,7 @@ class LibraryMetadataFiltersTests(_Shelf):
     def test_unmatched_bookmark_stays_represented_and_empty_recovery_clears_metadata(self):
         self.run_js(r'''
           as('matt',MAY.admin);const filters=libraryFilters(new URLSearchParams('all=1&color=WUBRG&archetype=literal%20%5B.*%5D&sort=name'));
-          drawLibrary(DATA,filters);assert.equal(main.querySelector('#filter-color').value,'WUBRG');
+          drawLibrary(DATA,filters);assert.equal(colourOf(main,'#filter-color'),'WUBRG');
           const archetype=main.querySelector('#filter-archetype');assert.equal(archetype.value,'literal [.*]');
           assert(archetype.children.some(option=>option.getAttribute('value')==='literal [.*]'));
           assert(main.querySelector('.empty').textContent.includes('No decks match these filters.'));
@@ -169,10 +194,10 @@ class LibraryMetadataFiltersTests(_Shelf):
         self.run_js(r'''
           as('matt',MAY.admin);const filters=libraryFilters(new URLSearchParams('all=1'));drawLibrary(DATA,filters);
           const color=main.querySelector('#filter-color'),archetype=main.querySelector('#filter-archetype'),token=routeToken,profile=state.profile;
-          routeToken++;color.value='U';color.fire('change');assert.equal(filters.color,'');assert.equal(addresses.length,0);routeToken=token;
+          routeToken++;color.querySelector('[data-color="U"]').click();assert.equal(filters.color,'');assert.equal(addresses.length,0);routeToken=token;
           state.profile=PROFILES[1];archetype.value='control';archetype.fire('change');assert.equal(filters.archetype,'');assert.equal(addresses.length,0);state.profile=profile;
           const oldResults=main.querySelector('#library-results'),oldSearch=main.querySelector('.lib-title-search');clear(main);
           drawLibrary(DATA,libraryFilters(new URLSearchParams('all=1')));main.append(oldResults,oldSearch,color,archetype);
-          color.value='R';color.fire('change');archetype.value='tempo';archetype.fire('change');
+          color.querySelector('[data-color="R"]').click();archetype.value='tempo';archetype.fire('change');
           assert.equal(filters.color,'');assert.equal(filters.archetype,'');assert.equal(addresses.length,0);
         ''')

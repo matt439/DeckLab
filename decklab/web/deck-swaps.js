@@ -82,16 +82,14 @@ function openDeckSwapSheet(data, entry, section, printings, missing) {
   sheet.dialog.classList.add("swap-sheet");
   add(sheet.body, [
     el("p", { class: "sub swap-head", text: `${plural(missing, "copy", "copies")} missing in ${section === "Deck" ? "the main deck" : "the sideboard"} · ${swapLooksFor(entry)}` }),
-    el("ul", { class: "swap-list" }, entry.candidates.map((c) => el("li", { class: "swap-row" },
-      cardRow(c.card, { name: c.name, meta: swapCandidateMeta(c), viewerGroup: "deck-swaps",
-        chips: !c.basic && !c.here ? [status("info", "On the way")] : [], caption: `${c.name} for ${entry.name}` }),
-      el("p", { class: "sub swap-note", text: c.note.text }),
-      canCheck ? el("button", { type: "button", class: "btn btn-secondary", text: "Add one to checklist",
+    el("ul", { class: "swap-list" }, entry.candidates.map((c) => swapCandidateRow(c, {
+      viewerGroup: "deck-swaps", caption: `${c.name} for ${entry.name}`,
+      action: canCheck ? el("button", { type: "button", class: "btn btn-secondary", text: "Add one to checklist",
         "aria-label": `Add one copy of ${c.name} to the checklist`, onclick: event => {
           if (!event.currentTarget.isConnected || sheet.closed || !here()) return;
           sheet.close(c.name);
-        } }) : null))),
-    entry.more ? el("p", { class: "sub", text: `${plural(entry.more, "more card fits", "more cards fit")}; these are the closest.` }) : null]);
+        } }) : null }))),
+    swapMoreLine(entry.more)]);
   if (editable) {
     const choices = new Map(printings.map(p => [swapLineKey(p), p]));
     const links = [...choices].map(([key, p]) => {
@@ -154,13 +152,11 @@ function drawReplacements(box, data, answer) {
   add(clear(box), [
     el("p", { class: "sub mu-replace-head" }, el("b", { text: "Free replacements: " }),
       `cards no other built deck holds that could play its slot (${swapLooksFor(card)}).`),
-    el("ul", { class: "swap-list" }, answer.candidates.map((c) => el("li", { class: "swap-row" },
-      cardRow(c.card, { name: c.name, meta: swapCandidateMeta(c), viewerGroup: "deck-replacements",
-        chips: !c.here ? [status("info", "On the way")] : [], caption: `${c.name} for ${card.name}` }),
-      el("p", { class: "sub swap-note", text: c.note && c.note.text }),
-      el("button", { type: "button", class: "btn swap-use", text: "Test this swap",
-        "aria-label": `Test ${c.name} for ${card.name}`, onclick: (e) => testReplacementSwap(data, card, c, e.currentTarget) })))),
-    answer.more ? el("p", { class: "sub", text: `${plural(answer.more, "more card fits", "more cards fit")}; these are the closest.` }) : null]);
+    el("ul", { class: "swap-list" }, answer.candidates.map((c) => swapCandidateRow(c, {
+      viewerGroup: "deck-replacements", caption: `${c.name} for ${card.name}`, showIncoming: !c.here,
+      action: el("button", { type: "button", class: "btn swap-use", text: "Test this swap",
+        "aria-label": `Test ${c.name} for ${card.name}`, onclick: (e) => testReplacementSwap(data, card, c, e.currentTarget) }) }))),
+    swapMoreLine(answer.more)]);
 }
 
 /** Open a proposed swap in the editor, with the test sheet open for the explicit testing action. */
@@ -300,17 +296,15 @@ function dualLandsBody(data, answer) {
   return [
     el("p", { class: "sub" }, el("b", { text: "Free dual lands: " }),
       `lands no other built deck holds that make ${short} and another of the deck's colours, each for the basic it would replace.`),
-    el("ul", { class: "swap-list" }, answer.lands.map((c) => el("li", { class: "swap-row" },
-      cardRow(c.card, { name: c.name, meta: `${swapCandidateMeta(c)} · for ${plural(c.max_qty, c.replaces.name, /s$/.test(c.replaces.name) ? c.replaces.name : undefined)}`,
-        viewerGroup: "deck-dual-lands", chips: !c.here ? [status("info", "On the way")] : [],
-        caption: `${c.name} for ${c.replaces.name}` }),
-      el("p", { class: "sub swap-note", text: c.note && c.note.text }),
-      canEditDeck(data.summary) && /^[a-f0-9]{64}$/.test(c.expected_sha256 || "")
+    el("ul", { class: "swap-list" }, answer.lands.map((c) => swapCandidateRow(c, {
+      viewerGroup: "deck-dual-lands", caption: `${c.name} for ${c.replaces.name}`, showIncoming: !c.here,
+      meta: `${swapCandidateMeta(c)} · for ${plural(c.max_qty, c.replaces.name, /s$/.test(c.replaces.name) ? c.replaces.name : undefined)}`,
+      action: canEditDeck(data.summary) && /^[a-f0-9]{64}$/.test(c.expected_sha256 || "")
         ? el("button", { type: "button", class: "btn swap-use", text: "Propose in editor",
           "aria-label": `Propose ${c.name} for ${c.replaces.name} in the editor`,
           onclick: event => {
             const button = event.currentTarget;
             openReplacementSwap(data, { name: c.replaces.name }, c, button, { ownership: () => button.isConnected });
-          } }) : null))),
-    answer.more ? el("p", { class: "sub", text: `${plural(answer.more, "more land fits", "more lands fit")}; these fix the most.` }) : null];
+          } }) : null }))),
+    swapMoreLine(answer.more, "more land fits", "more lands fit", "these fix the most.")];
 }

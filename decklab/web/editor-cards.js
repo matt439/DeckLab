@@ -44,7 +44,7 @@ const FIND_TYPES = [["", "Any type"], ["creature", "Creature"], ["instant", "Ins
 // Adding cards -----------------------------------------------------------------
 
 /** The Add tab: Add to (the section), the search with its filters and results, and Paste a list. */
-function addPart(onPaste = editorSearchPaste) {
+function addPart(onPaste = openPaste, onDeckImport = null) {
   const ed = editor;
   ed.dom.addTo = el("div", { class: "segmented", role: "group", "aria-label": "Add cards to" });
   // A plain group: the lab's pane (or the phone's sheet) around it already names it "Add cards" (E11-S55).
@@ -56,9 +56,8 @@ function addPart(onPaste = editorSearchPaste) {
       ed.mode === "edit" && !ed.readOnly ? el("button", {type: "button", class: "btn btn-quiet", text: "Add cards from another deck…",
         onclick: event => {
           if (!event.currentTarget.isConnected || !editorKeyboardCurrent(ed) || ed !== editor) return;
-          const dock = ed.dom.searchDock;
-          if (dock?.open) closeEditorSearchDock(dock, {focus: false});
-          if (ed === editor) openDeckImport();
+          if (onDeckImport) onDeckImport();
+          else openDeckImport();
         }}) : null));
   drawAddTo();
   return part;
@@ -99,8 +98,7 @@ function editorSearchOwned(ac) {
 }
 
 function editorSearchCurrent(ac, painting = false) {
-  const dock = ac?.owner?.dom?.searchDock;
-  return editorSearchOwned(ac) && !ac.dockSuspended && (!dock || dock.ac !== ac || editorSearchDockCurrent(dock))
+  return editorSearchOwned(ac) && !ac.dockSuspended
     && Boolean(ac.wrap?.isConnected || (painting && ac.initializing));
 }
 
@@ -790,10 +788,6 @@ function addPickedResult(ac, c, i, count) {
  * nothing for a sticky panel, and an iPad's keyboard would otherwise cover the results. */
 function keepSearchInView(ac) {
   if (ac?.dockSuspended) return;
-  if (editorSearchDocked(ac)) {
-    queueEditorSearchDockFit(ac.owner.dom.searchDock);
-    revealEditorSearchDockFocus(ac.owner.dom.searchDock, ac.input); return;
-  }
   const side = stickySide(ac);
   const small = window.matchMedia("(pointer: coarse)").matches || (window.visualViewport && window.visualViewport.height < 560);
   if (side) {
@@ -833,7 +827,6 @@ function raiseSidePanel(ac) {
 
 /** The results' height on a touch screen with its keyboard up: what's left under the box. */
 function fitList(ac) {
-  if (editorSearchDocked(ac)) { ac.list.style.maxHeight = ""; return; }
   if (!ac || !ac.list || !document.body.classList.contains("keyboard-up")) {
     if (ac && ac.list && ac.list.style) ac.list.style.maxHeight = "";
     return;
@@ -987,8 +980,52 @@ function addBesideList() {
     || window.matchMedia("(min-width: 1000px)").matches;
 }
 
-/** Quick Add uses the same retained nonmodal search dock. */
-function openAddSheet() { openEditorSearchDock(); }
+function addSheetHeading(ed = editor) {
+  if (!ed) return "Add cards";
+  const kind = currentKind();
+  return `Add cards · ${mainCount(ed.lists, kind)}/${DECK_SIZE[kind]}`;
+}
+
+function syncAddSheetHeading(ed = editor) {
+  const sheet = ed?.dom?.addSheet;
+  if (sheet && !sheet.closed) sheet.heading.textContent = addSheetHeading(ed);
+}
+
+function closeEditorAddSheet(ed = editor) {
+  const sheet = ed?.dom?.addSheet;
+  if (sheet && !sheet.closed) sheet.close();
+}
+
+/** Standard full-height modal search sheet for Quick Edit, with live deck count in its header. */
+function openAddSheet(scope = "all") {
+  const ed = editor;
+  if (!editorKeyboardCurrent(ed) || ed.leaving || ed.asking || ed.saving
+    || keyboardMenuOpen() || document.querySelector("dialog[open]")) return null;
+  if (!ed.quick && ed.dom.sideBody) { focusSearch(scope); return null; }
+  if (ed.dom.addSheet && !ed.dom.addSheet.closed) return ed.dom.addSheet;
+  let sheetAc = null, handoff = null;
+  const sheet = openSheet({ title: addSheetHeading(ed), onClose: () => {
+    if (ed.dom.addSheet === sheet) ed.dom.addSheet = null;
+    cancelEditorSearch(sheetAc);
+    if (ed.ac === sheetAc) {
+      ed.ac = null;
+      document.body.classList.remove("is-searching", "keyboard-up");
+    }
+    if (handoff && editor === ed && !ed.leaving) handoff();
+  } });
+  sheet.dialog.classList.add("sheet-search");
+  ed.dom.addSheet = sheet;
+  sheet.body.append(addPart(
+    () => { handoff = openPaste; sheet.close(); },
+    () => { handoff = openDeckImport; sheet.close(); }
+  ));
+  sheetAc = ed.ac;
+  sheetActions(sheet, [{ text: "Done", kind: "primary", onclick: () => sheet.close() }]);
+  if (scope === "collection" && ed.ac?.sees && ed.ac.mode !== "collection") editorFinderCollection(ed.ac, true);
+  ed.ac?.input.focus({ preventScroll: true });
+  if (ed.ac?.input.select) ed.ac.input.select();
+  return sheet;
+}
 
 
 // ------------------------------------------------------------ printing picker

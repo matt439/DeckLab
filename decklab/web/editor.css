@@ -139,8 +139,9 @@ details.edit-details-fold:not([open]) > summary { min-height: calc(60px - 2px); 
   .edit-pane-heading { display: block; flex: none; }
   .edit-side .edit-add { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
   .edit-side .ac-wrap { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
-  .edit-side .ac-list { flex: 0 1 auto; max-height: none; }
-  .edit-side .ac-list:has(.ac-option) { flex: 1 1 auto; min-height: 320px; }
+  .edit-side .ac-list { flex: 0 1 auto; min-height: 0; max-height: none; }
+  .edit-side .ac-list:has(.ac-option) { flex: 1 1 auto; min-height: 0; }
+  .edit-side .add-paste { flex: none; }
   .edit-facts-pane .edit-check { margin-top: var(--s-4); padding-top: var(--s-4); border-top: 1px solid var(--border); }
   .edit-facts-pane #h-check {
     margin: 0 0 var(--s-3); font-size: var(--fs-lg);
@@ -243,7 +244,8 @@ button.edit-card:hover { background: var(--hover); }
   cursor: pointer; white-space: nowrap;
 }
 .chip-btn:hover { background: var(--hover); border-color: var(--border); color: var(--ink); }
-.chip-btn .caret { width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translate(-1px, -1px); margin-left: 2px; }
+.chip-btn .caret, .ac-filter-toggle .caret { width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translate(-1px, -1px); margin-left: 2px; }
+.ac-filter-toggle[aria-expanded="true"] .caret { transform: rotate(-135deg) translate(-1px, -1px); }
 .edit-more { min-width: var(--tap); min-height: var(--tap); padding: 0; font-size: var(--fs-lg); line-height: 1; }
 .edit-problem, .edit-block, .edit-warn { grid-column: 2 / -1; margin: 0 0 var(--s-1); padding-left: var(--s-1); font-size: var(--fs-sm); color: var(--crit-ink); font-weight: var(--fw-semibold); }
 .edit-warn { color: var(--warn-text); }
@@ -344,7 +346,8 @@ button.edit-card:hover { background: var(--hover); }
 .ac-filters { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); }
 .ac-filter-more { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); flex-basis: 100%; }
 .ac-filter-more[hidden] { display: none; }
-.ac-filter-toggle[aria-expanded="true"] { background: var(--surface-2); }
+.ac-filter-toggle { border-color: var(--border); }
+.ac-filter-toggle[aria-expanded="true"] { background: var(--surface-2); border-color: var(--border-strong); }
 .ac-sources[open] { flex-basis: 100%; }
 .ac-sources > summary { display: flex; align-items: center; min-height: var(--tap); color: var(--ink-2); }
 .ac-source-options { display: flex; flex-wrap: wrap; gap: var(--s-2); }
@@ -481,7 +484,7 @@ button.edit-card:hover { background: var(--hover); }
   margin: var(--s-5) calc(-1 * var(--gutter)) calc(-1 * var(--s-6));
   /* The count and Save keep clear of a phone's notch on its side (viewport-fit=cover). */
   padding: var(--s-2) max(var(--gutter), env(safe-area-inset-right)) max(var(--s-2), env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
-  background: var(--page);
+  background: var(--bar-bg);
   border-top: 1px solid var(--border-strong);
   box-shadow: var(--shadow-up);
 }
@@ -529,20 +532,20 @@ table.data.proposal-differences thead th { position: static; }
   .bar-add-detail { display: none; }
   .edit-bar.has-history-actions {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto var(--tap);
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
     grid-template-areas: "count changes check add" "undo discard save save";
   }
   .edit-bar.has-history-actions:has(.bar-compare:not([hidden])) {
-    grid-template-areas: "count changes check add" "compare compare compare compare" "undo discard save save";
+    grid-template-areas: "count changes check compare" "add undo discard save";
   }
   .edit-bar.has-history-actions .bar-count { grid-area: count; margin: 0; }
   .edit-bar.has-history-actions .bar-changes { grid-area: changes; }
   .edit-bar.has-history-actions :is(.bar-checking, .bar-warn) { grid-area: check; max-width: 5.5em; min-width: 0; }
   .edit-bar.has-history-actions .bar-warn .status { white-space: normal; }
-  .edit-bar.has-history-actions .bar-add { grid-area: add; padding-left: 0; padding-right: 0; }
-  .edit-bar.has-history-actions .bar-compare { grid-area: compare; }
-  .edit-bar.has-history-actions .bar-undo { grid-area: undo; }
-  .edit-bar.has-history-actions .bar-discard { grid-area: discard; }
+  .edit-bar.has-history-actions .bar-add { grid-area: add; padding-inline: var(--s-2); }
+  .edit-bar.has-history-actions .bar-compare { grid-area: compare; padding-inline: var(--s-2); font-size: var(--fs-sm); }
+  .edit-bar.has-history-actions .bar-undo { grid-area: undo; padding-inline: var(--s-2); }
+  .edit-bar.has-history-actions .bar-discard { grid-area: discard; padding-inline: var(--s-2); }
   .edit-bar.has-history-actions .bar-save-group { grid-area: save; justify-self: end; }
 }
 /* Enlarged type needs whole words, whole counts and room to scroll the checks above the controls. */
@@ -684,44 +687,6 @@ dialog.sheet-search .ac-option { grid-template-columns: 44px minmax(0, 1fr) auto
 /* No card pointed at yet (a new deck): no empty frame in the peek. */
 .edit-page .card-peek:has(.peek-img:not([src])) { visibility: hidden; }
 .paste-summary { margin: 0; }
-
-/* Casual search is a labelled, nonmodal region above the measured action bar.
-   Its original tree stays mounted; only this bounded body scrolls. */
-.edit-dock-head { display: contents; }
-.edit-dock-clearance { flex: none; pointer-events: none; overflow-anchor: none; }
-.edit-dock-clearance[hidden] { display: none; }
-.edit-search-dock {
-  --btn-h: var(--tap);
-  position: fixed; z-index: 14; box-sizing: border-box;
-  display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 0;
-  overflow: hidden; background: var(--surface); border: 1px solid var(--border-strong);
-  border-radius: var(--r-panel) var(--r-panel) 0 0; box-shadow: var(--shadow-2);
-}
-.edit-search-dock[hidden] { display: none; }
-.edit-search-dock .edit-dock-head {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--s-2);
-  flex: none; padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--border);
-}
-.edit-search-dock .edit-dock-head h2 { display: block; margin: 0; font-size: var(--fs-lg); }
-.edit-search-dock .edit-add {
-  display: block; flex: 1 1 auto; min-height: 0 !important; padding: var(--s-3);
-  overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
-}
-.edit-search-dock .ac-wrap { display: block; min-height: 0; }
-.edit-search-dock .ac { position: sticky; top: 0; z-index: 2; padding: var(--s-1) 0; background: var(--surface); }
-.edit-search-dock .search-input { min-height: 48px; font-size: max(16px, 1rem); }
-.edit-search-dock .ac-list, .edit-search-dock .ac-list:has(.ac-option) {
-  min-height: 0 !important; max-height: none !important; overflow: visible;
-}
-.edit-search-dock .ac-option { min-height: 76px; }
-.edit-search-dock .ac-add { min-height: 68px; }
-.edit-search-dock :is(.ac-filters button, .ac-select, .ac-mine, .ac-owned, .ac-edhrec, .ac-wishlist, .add-paste .btn, .add-to button) { min-height: var(--tap); }
-.edit-search-dock .ac-colour { width: var(--tap); height: var(--tap); }
-.edit-search-dock .ac-stepper .step { min-width: var(--tap); min-height: var(--tap); }
-.edit-search-dock .ac-stepper .qty-input { min-height: var(--tap); }
-body.has-editor-search-dock .edit-side { overflow: visible; }
-/* Searching must leave the one real count/Save bar available above the keyboard. */
-body.has-editor-search-dock.is-searching.keyboard-up .edit-bar { display: flex; }
 
 /* Alternatives are a distinct editor draft; their copies never join the playable list's count. */
 .edit-considering { margin-top: var(--s-5); padding-top: var(--s-4); border-top: 1px solid var(--border); }

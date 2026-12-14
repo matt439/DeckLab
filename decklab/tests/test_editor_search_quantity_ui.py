@@ -44,7 +44,8 @@ class EditorSearchQuantityUiTests(unittest.TestCase):
             Sideboard:[{qty:8,name:elves.name,set:'new',number:'7',finish:'nonfoil',card:elves}]});
           drawLines();openAddSheet();
           const card={...elves,default:{set:'new',number:'7',finish:'nonfoil'}},ac=found([card]);
-          assert.equal(main.contains(ac.wrap),true);
+          assert.equal(editor.dom.addSheet.dialog.contains(ac.wrap),true);
+          assert(editor.dom.addSheet.dialog.classList.contains('sheet-search'));
           const record=quantity(ac),qtyField=record.qty,inspect=ac.list.querySelector('.ac-thumb-btn');
           assert.equal(ac.list.fire('mousedown',{target:qtyField}).defaultPrevented,false);
           assert.equal(ac.list.fire('mousedown',{target:record.plus}).defaultPrevented,false);
