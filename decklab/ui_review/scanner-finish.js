@@ -18,6 +18,7 @@ async function checkFinish(review, mode, width, height) {
   });
   try {
     await page.goto(review.pageUrl('/#/collection'));
+    await page.getByRole('link', {name:'Scan', exact:true}).first().waitFor();
     assert.equal(await page.evaluate(() => colScanDebugEnabled()), true, 'Scan diagnostics are enabled automatically for admins');
     const inventory = () => review.readFixture(context, '/api/collection/rows?space=home');
     const before = await inventory();
