@@ -13,7 +13,7 @@ const SHOP_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Se
 const SHOP_SMALL_WORDS = new Set(["a", "an", "and", "at", "for", "in", "of", "on", "the", "to"]);
 const SHOP_STRIP = 8;                   // pictures on a delivery card (6 on a phone)
 const SHOP_LONG_TERM_SHOWN = 12;        // a long-term deck group's cards before "Show all"
-const SHOP_QUEUE_STATES = ["ready", "waiting_for_stock", "waiting_for_reprint", "deferred", "long_term"];
+const SHOP_QUEUE_STATES = ["ready", "waiting_for_stock", "deferred", "long_term"];
 const shopQueueSheets = new Set();
 
 function shopTrackQueueSheet(sheet, view) {
@@ -227,34 +227,6 @@ function shopChecks(checks) {
     el("ul", {}, checks.map((check) => el("li", { text: check.text }))));
 }
 
-/** In-page links for the selected task. A count is part of its link, never a separate hit target. */
-function shopJumps(parts) {
-  const shown = parts.filter((p) => p.count);
-  if (shown.length < 2) return null;
-  const mainIds = new Set(["shop-on-the-way", "shop-to-buy", "shop-waiting", "shop-combined"]);
-  const primary = shown.filter((p) => mainIds.has(p.id));
-  const secondary = shown.filter((p) => !mainIds.has(p.id));
-  const list = (items, className) => el("ul", { class: className }, items.map((p) => el("li", {},
-    el("a", { href: `#${p.id}`, onclick: (e) => {
-      e.preventDefault();
-      if (!e.currentTarget.isConnected) return;
-      const target = document.getElementById(p.id);
-      if (target) {
-        const details = target.closest("details");
-        if (details) details.open = true;
-        target.setAttribute("tabindex", "-1");
-        target.focus({ preventScroll: true });
-        target.scrollIntoView({ block: "start" });
-      }
-    } }, el("span", { class: "link-label", text: p.label }),
-    p.number > 1 ? ["\u00a0", el("span", { class: "shop-jump-count", text: String(p.number) })] : null))));
-  return el("nav", { class: "shop-jumps", "aria-label": "Parts of this page" },
-    primary.length ? list(primary, "shop-jump-primary") : null,
-    secondary.length ? (primary.length
-      ? el("details", { class: "shop-jump-more" }, el("summary", { text: "More sections" }), list(secondary, "shop-jump-secondary"))
-      : list(secondary, "shop-jump-secondary")) : null);
-}
-
 /** A follow-up left open on a delivery that has arrived: what to check, where it came from, and Done. */
 function shopFollowUp(check, order) {
   const title = order ? shopOrderTitle(order) : check.seller || "Delivery";
@@ -363,11 +335,12 @@ function shopPrice(card) {
  * isn't "ready", the reference price at the end. A deck link sits outside the card-viewer button. */
 function shopQueueRow(card, group, showFor = true, view = null, showLongTerm = false, grouped = false) {
   const price = shopPrice(card);
+  const known = new Set([...SHOP_QUEUE_STATES, "waiting_for_reprint"]);
   const chips = [!grouped && card.state && card.state !== "ready" && (showLongTerm || card.state !== "long_term") ? status("warn", SHOPPING_STATES[card.state]) : null,
     !view && card.in_stock === "no" && price ? status("plain", "Out of stock when checked") : null].filter(Boolean);
   const deck = showFor ? card.deck : null;
   const reason = grouped && ["waiting_for_stock", "waiting_for_reprint"].includes(card.state) ? SHOPPING_STATES[card.state]
-    : grouped && !SHOP_QUEUE_STATES.includes(card.state) ? `State: ${card.state || "not recorded"}` : null;
+    : grouped && !known.has(card.state) ? `State: ${card.state || "not recorded"}` : null;
   const meta = [showFor && !deck && card.for ? card.for : null, shopPrinting(card), reason].filter(Boolean).join(" · ");
   const row = cardRow(card.card || null, { qty: card.quantity, name: card.name, meta, unknownMeta: meta, chips,
     aside: null, viewerGroup: group, caption: shopQueueCaption(card) });
@@ -378,10 +351,11 @@ function shopQueueRow(card, group, showFor = true, view = null, showLongTerm = f
   const move = view && mayDo("orders") && view.data.queue_revision && card.queue_row
     ? shopQueueMove(card, view) : null;
   const snapshot = shopSnapshotLine(card, view);
+  const notes = view && card.notes ? el("p", { class: "sub shop-queue-notes", text: card.notes }) : null;
   return view || deck || move || price || snapshot ? el("div", { class: `shop-queue-row${shopSnapshotBack(card) ? " shop-queue-back" : ""}`,
     "data-shop-queue": view ? String(card.queue_row || "") : null, "data-shop-name": view ? shopQueueShop(card) : null,
     "data-shop-match": view && shopMatches(view, card) ? "true" : null }, row,
-    view ? shopQueueResearch(card) : price ? shopReference(card) : null, snapshot,
+    view ? shopQueueResearch(card) : price ? shopReference(card) : null, snapshot, notes,
     view ? el("span", { class: "sr-only shop-match-words", text: shopMatches(view, card) ? "Matches selected shop." : "" }) : null,
     deck ? el("a", { class: "shop-queue-deck", href: deckHref(deck.id) }, shopDeckSwatch(deck), deck.title) : null, move) : row;
 }
@@ -394,7 +368,6 @@ function shopQueueMove(card, view) {
   })), { aria: `Move ${card.name} to another category`, buttonClass: "btn btn-quiet shop-category-move" });
   const button = menu.querySelector(".menu-button");
   button.setAttribute("data-queue-row", card.queue_row);
-  button.addEventListener("click", () => shopQueueMenuPosition(button, menu.querySelector(".menu")));
   const details = el("button", { type: "button", class: "btn btn-quiet shop-queue-edit shop-queue-write",
     "data-queue-row": card.queue_row, text: "Details…", "aria-label": `Change ${card.name}`,
     onclick: () => shopQueueSheet(view, card) });
@@ -791,10 +764,11 @@ function drawShopping(data, home = ownSpace() === HOME_SPACE && seesHomeInventor
   if (!data.to_buy) data.to_buy = [];
   const params = parseHash().params;
   const task = home && params.get("view") === "orders" ? "orders" : "buy";
-  const view = {data, home, expanded: new Set(), queuePresentations: [], queueOrder: "state", busy: false,
+  const view = {data, home, expanded: new Set(), waitingCount: 0, busy: false,
     stale: false, root: null, token: routeToken, profile: state.profile?.id};
   const queue = home ? data.to_buy : [], orders = home ? data.orders || [] : [], checks = home ? data.checks || [] : [];
   const waiting = orders.filter(order => order.components?.some(c => c.status === "pending"));
+  view.waitingCount = waiting.length;
   const history = orders.filter(order => !waiting.includes(order));
   const followUps = checks.filter(check => check.status === "received");
   const onArrival = order => checks.filter(check => check.order_id === order.id && check.status === "pending");
@@ -803,45 +777,32 @@ function drawShopping(data, home = ownSpace() === HOME_SPACE && seesHomeInventor
     class: "btn shop-queue-add shop-queue-write", "aria-label": "Add card to the purchase queue",
     onclick: () => shopQueueSheet(view)}, el("span", {class: "shop-queue-add-label", text: "Add card"})) : null;
   view.addHome = view.addButton ? el("span", {class: "shop-add-home"}, view.addButton) : null;
-  const jumps = el("div");
   const buying = el("div", {class: "shop-side shop-detail-pane"});
   view.matchSlot = el("div", {class: "shop-match-slot", role: "status", "aria-live": "polite"});
   view.redraw = () => {
     if (task !== "buy") return;
     const restoreQuantity = view.root ? shopCombinedQuantityFocus(view) : null;
-    shopReturnQueueAdd(view);
-    view.queueControls = view.queueAddSlot = null;
-    view.queuePresentations = [];
+    const addFocused = Boolean(view.addButton && document.activeElement === view.addButton);
     const queueOpen = buying.querySelector(".shop-queue-panel")?.open;
-    const referencesOpen = buying.querySelector(".shop-research")?.open;
     const ready = queue.filter(card => card.state === "ready");
     const later = queue.filter(card => card.state === "long_term");
     const waitingIntent = queue.filter(card => !["ready", "long_term"].includes(card.state));
     const combined = shopCombinedSection(view);
     const references = home ? shopByShop(view) : null;
-    const queueJumps = shopJumps([
-      {id: "shop-to-buy", label: "Ready to buy", count: ready.length, number: ready.length},
-      {id: "shop-waiting", label: "Waiting / later", count: waitingIntent.length + later.length},
-      {id: "shop-by-shop", label: "By shop", count: references ? 1 : 0}
-    ]);
     const panel = home && (queue.length || view.addButton) ? el("details", {class: "more shop-queue-panel", open: queueOpen || null},
       el("summary", {text: ready.length ? `Purchase queue · ${ready.length} ready` : "Purchase queue"}),
-      el("div", {class: "shop-queue-panel-body"}, view.addHome, queueJumps, view.matchSlot,
+      el("div", {class: "shop-queue-panel-body"},
+        view.addHome, references, view.matchSlot,
         ready.length ? shopSection("shop-to-buy", "Ready to buy", ready.length, null,
-          shopQueueControls(view), shopQueueGroups(ready, view)) : null,
+          shopQueueGroups(ready, view, {headings: false})) : null,
         waitingIntent.length || later.length ? shopSection("shop-waiting", "Waiting / later", waitingIntent.length + later.length, null,
-          !ready.length && waitingIntent.length ? shopQueueControls(view) : null,
           waitingIntent.length ? shopQueueGroups(waitingIntent, view) : null,
           later.length ? el("div", {class: "shop-later"}, el("h3", {id: "shop-long-term", text: "Long-term plan"}),
-            shopLongTerm(later, view)) : null) : null,
-        references ? el("details", {class: "shop-research", open: referencesOpen || null},
-          el("summary", {text: "Shop references"}), references) : null)) : null;
+            shopLongTerm(later, view)) : null) : null)) : null;
     clear(buying);
     add(buying, [combined, panel]);
-    if (home && view.root) {
-      shopApplyMatches(view);
-      shopSyncQueueControls(view);
-    }
+    if (home && view.root) shopApplyMatches(view);
+    if (addFocused && view.addButton?.isConnected) view.addButton.focus({preventScroll: true});
     restoreQuantity?.();
   };
 
@@ -855,10 +816,6 @@ function drawShopping(data, home = ownSpace() === HOME_SPACE && seesHomeInventor
         "Checks left open on deliveries that have arrived.",
         el("ul", {class: "shop-followups"}, followUps.map(check => shopFollowUp(check, orders.find(o => o.id === check.order_id))))) : null,
       history.length ? shopOrderHistory(history, view) : null);
-    add(jumps, [shopJumps([
-      {id: "shop-on-the-way", label: "On the way", count: waiting.length, number: waiting.length},
-      {id: "shop-follow-ups", label: "Follow-ups", count: followUps.length, number: followUps.length}
-    ])]);
   } else {
     pane = buying;
     view.redraw();
@@ -882,14 +839,10 @@ function drawShopping(data, home = ownSpace() === HOME_SPACE && seesHomeInventor
     pageHead({title: routeH1("shopping"), primary: task === "orders" ? record : null,
       more: [openQueue, checkCopies, {label: routeFor("wishlist").label, href: "#/wishlist"}, {label: "Refresh", onclick: () => route()}]}),
     view.tasks, warningsBox(data.warnings, "Some shopping records need attention"),
-    jumps, el("div", {class: "shop-layout"}, pane));
+    el("div", {class: "shop-layout"}, pane));
   $("#main").append(view.root);
   if (task === "orders") registerShoppingKeyboardHelp(view);
   if (task === "buy") {
-    if (home) {
-      shopSyncQueueControls(view);
-      shopWatchQueueDensity(view);
-    }
     const requested = params.get("deck") || params.get("decks");
     if (requested) shopCombinedLoad(view, [...new Set(requested.split(","))], false);
   }

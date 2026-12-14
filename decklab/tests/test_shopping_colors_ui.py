@@ -16,7 +16,6 @@ class ShoppingColorsInteractionTests(unittest.TestCase):
           const deck=(colors, extra={})=>({id:'casual/otters',title:'Otters',colors,...extra});
           const qrow=(n,extra={})=>row('Alpha '+n,{queue_row:n,card:{...picture,name:'Alpha '+n},...extra});
           const data=(rows,extra={})=>({...empty,to_buy:rows,queue_revision:'q1',queue_decks:[],...extra});
-          const density=lab=>{const query=window.matchMedia(SHOP_QUEUE_LAB);query.matches=lab;query.fire('change')};
           const entry=n=>main.querySelectorAll('[data-shop-queue]').find(node=>Number(node.getAttribute('data-shop-queue'))===n);
           const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve()};
           api=()=>{throw new Error('No extra reads')}; apiWrite=()=>{throw new Error('No writes')}; toast=()=>{};
@@ -33,16 +32,14 @@ class ShoppingColorsInteractionTests(unittest.TestCase):
             assert.equal(shopDeckSwatch(deck(colors)),null);
         """)
 
-    def test_casual_and_lab_share_the_same_deck_link_swatch_controls_and_names(self):
+    def test_single_responsive_queue_keeps_deck_link_swatch_controls_and_names(self):
         self.run_colors_js("""
           const item=qrow(1,{deck:deck(['U','G'])}), before=JSON.stringify(item);
           drawShopping(data([item])); const link=entry(1).querySelector('.shop-queue-deck'),
             swatch=link.querySelector('.deck-swatch'), trigger=entry(1).querySelector('.card-row'), button=main.querySelector('.shop-queue-edit');
           assert.equal(link.textContent,'Otters'); assert.equal(link.getAttribute('href'),'#/deck?id=casual%2Fotters&v=target');
-          assert(swatch); link.focus(); density(true);
-          assert(entry(1).querySelector('.shop-queue-deck')===link && link.querySelector('.deck-swatch')===swatch);
-          assert(document.activeElement===link); assert(main.querySelector('.shop-queue-edit')===button);
-          density(false); assert(entry(1).querySelector('.card-row')===trigger); assert.equal(viewerGroup(trigger).items.length,1);
+          assert(swatch); assert(entry(1).querySelector('.card-row')===trigger); assert(main.querySelector('.shop-queue-edit')===button);
+          assert.equal(viewerGroup(trigger).items.length,1);
           assert.equal(main.querySelectorAll('.deck-swatch').length,1); assert.equal(JSON.stringify(item),before);
         """)
 
@@ -65,7 +62,7 @@ class ShoppingColorsInteractionTests(unittest.TestCase):
           assert(swatch); assert.equal(main.querySelectorAll('[data-shop-queue]').length,12);
           const radio=main.querySelectorAll('.shop-store-radio').find(node=>node.value==='shop:Chosen');radio.checked=true;radio.fire('change');
           assert.equal(main.querySelectorAll('[data-shop-queue]').length,14); assert(group.querySelector('.deck-swatch')===swatch);
-          density(true); density(false); assert.equal(main.querySelectorAll('.deck-swatch').length,1);
+          assert.equal(main.querySelectorAll('.deck-swatch').length,1);
           assert.equal(main.querySelectorAll('[data-shop-match=true]').length,1); assert.equal(view.data.queue_revision,'q1');
         """)
 

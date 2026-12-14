@@ -38,12 +38,13 @@ function shopQueuedList(queued) {
 }
 
 /** Group copies of the current queue without changing saved state, order or row identifiers. */
-function shopQueueGroups(rows, view) {
+function shopQueueGroups(rows, view, {headings = true} = {}) {
+  const known = new Set([...SHOP_QUEUE_STATES, "waiting_for_reprint"]);
   const groups = [["ready", "Ready", rows.filter(row => row.state === "ready")],
     ["waiting", "Waiting", rows.filter(row => ["waiting_for_stock", "waiting_for_reprint"].includes(row.state))],
     ["deferred", "Deferred", rows.filter(row => row.state === "deferred")],
-    ["other", "State not recorded", rows.filter(row => !SHOP_QUEUE_STATES.includes(row.state))]];
-  return shopQueuePresentation(groups.filter(([, , list]) => list.length), view);
+    ["other", "State not recorded", rows.filter(row => !known.has(row.state))]];
+  return shopQueuePresentation(groups.filter(([, , list]) => list.length), view, {headings});
 }
 
 /** Every recorded stock/date fact stays on its canonical queue row, even without an image or price. */
@@ -191,7 +192,7 @@ function shopCloseCopySheets(view) {
   }
 }
 
-/** One read-only shop choice marks canonical rows across every saved category, including long-term. */
+/** One read-only top By shop filter/copy control marks canonical rows across every saved category, including long-term. */
 function shopByShop(view) {
   shopCloseCopySheets(view);
   if (!seesHomeInventory(state.may) || !(view.data.to_buy || []).length) return null;
@@ -199,8 +200,9 @@ function shopByShop(view) {
   const choices = shopChoices(view);
   // E11-S53: a household whose config.json turns every price-check shop off gets no daily snapshot.
   const off = typeof view.data.shops_off === "string" ? " No price-check shop is set up, so there's no daily shop snapshot." : "";
-  return shopSection("shop-by-shop", "By shop", 0,
-    `Mark queue rows last seen at a shop, including long-term plans. Prices and stock are dated references; check the shop before ordering.${off}`,
+  return el("section", {class: "shop-by-shop-bar", "aria-labelledby": "shop-by-shop"},
+    el("div", {class: "shop-by-shop-head"}, el("h3", {id: "shop-by-shop", text: "By shop"}),
+      el("p", {class: "sub", text: `Mark queue rows last seen at a shop (including long-term). Check the shop before ordering.${off}`})),
     el("fieldset", {class: "shop-store-choices"}, el("legend", {class: "sr-only", text: "Mark queue rows by shop"}),
       choices.map((choice, index) => {
         const radio = el("input", {type: "radio", class: "shop-store-radio", name: "shopping-shop", value: choice.value,

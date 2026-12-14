@@ -263,11 +263,9 @@ class ShoppingInteractionTests(unittest.TestCase):
           groups[0].querySelector(".btn-quiet").click();
           assert.equal(groups[0].querySelectorAll(".card-row").length, 14);
           assert(groups[1].textContent.includes("Later"));
-          // Queue shortcuts stay with the folded queue so they don't compete with the buying list.
-          const jumps = main.querySelector(".shop-jumps");
-          assert(jumps.closest(".shop-queue-panel"));
-          same(jumps.querySelectorAll("a").map((a) => [a.getAttribute("href"), a.textContent]),
-            [["#shop-waiting", "Waiting / later"], ["#shop-by-shop", "By shop"]]);
+          // No redundant jump-links box; By shop sits directly inside the folded queue.
+          assert.equal(main.querySelector(".shop-jumps"), null);
+          assert(main.querySelector("#shop-by-shop").closest(".shop-queue-panel"));
         """)
 
     def test_done_marks_a_follow_up_after_its_undo_time(self):

@@ -96,31 +96,27 @@ class TwoShopMissingTests(unittest.TestCase):
           const nonfoil=snap=>({...snap,scope:'nonfoil'});
           const item={name:'Sol Ring',missing:2,shop_snapshot:nonfoil(mtg()),
             shop_snapshots:[nonfoil(mtg()),nonfoil(gp())]};
-          const node=shopMissingSnapshotLine(item,{short:true});
+          const node=shopMissingSnapshotLine(item);
           const lines=node.querySelectorAll('.shop-missing-snapshot');
           assert.equal(lines.length,2);
-          assert(lines[0].textContent.includes('MTGMate A$4.50 each, 2 in stock'));
-          assert(lines[1].textContent.includes('Games Portal A$3.00 each, in stock'));
+          assert(lines[0].textContent.includes('MTGMate: A$4.50 each; 2 copies of this printing in stock when fetched.'));
+          assert(lines[1].textContent.includes('Games Portal: A$3.00 each; this printing in stock when fetched.'));
           assert.equal(lines[1].querySelector('a').getAttribute('href'),'https://gamesportal.com.au/products/sol-ring-cmm?variant=9021');
-          const long=shopMissingSnapshotLine(item).querySelectorAll('.shop-missing-snapshot');
-          assert(long[1].textContent.includes('Games Portal: A$3.00 each; this printing in stock when fetched.'));
           // one shop's malformed entry is unknown on its own line; a shop not checked says so
           const odd=shopMissingSnapshotLine({...item,shop_snapshots:[nonfoil(mtg()),
-            {shop:'Games Portal',scope:'nonfoil',status:'not_checked',fetched_at:null}]},{short:true});
+            {shop:'Games Portal',scope:'nonfoil',status:'not_checked',fetched_at:null}]});
           const two=odd.querySelectorAll('.shop-missing-snapshot');
-          assert(two[0].textContent.includes('MTGMate A$4.50'));
-          assert(two[1].textContent.includes('Games Portal: not checked'));
-          const bad=shopMissingSnapshotLine({...item,shop_snapshots:[nonfoil(mtg()),nonfoil(gp({stock:-1}))]},{short:true});
-          assert(bad.querySelectorAll('.shop-missing-snapshot')[1].textContent.includes('Games Portal: price unknown'));
+          assert(two[0].textContent.includes('MTGMate: A$4.50'));
+          assert(two[1].textContent.includes('Games Portal: no saved nonfoil check for this card.'));
+          const bad=shopMissingSnapshotLine({...item,shop_snapshots:[nonfoil(mtg()),nonfoil(gp({stock:-1}))]});
+          assert(bad.querySelectorAll('.shop-missing-snapshot')[1].textContent.includes('Games Portal: nonfoil price unknown in the saved snapshot.'));
           // listed only sold out without a price: out of stock, no price or link, never "not listed"
           const soldOut=nonfoil({shop:'Games Portal',status:'out_of_stock',fetched_at:'2026-10-30T01:00:00Z',price_aud:null,
             stock:0,set:null,collector_number:null,finish:null,url:null});
           const out={...item,shop_snapshots:[nonfoil(mtg()),soldOut]};
-          const shortOut=shopMissingSnapshotLine(out,{short:true}).querySelectorAll('.shop-missing-snapshot')[1];
-          assert(shortOut.textContent.includes('Games Portal: out of stock'));
-          assert(!shortOut.querySelector('a'));
           const longOut=shopMissingSnapshotLine(out).querySelectorAll('.shop-missing-snapshot')[1];
           assert(longOut.textContent.includes('Games Portal: nonfoil out of stock in the saved check, with no price shown.'));
+          assert(!longOut.querySelector('a'));
           assert(!/not listed|no nonfoil/.test(longOut.textContent));
         """)
 

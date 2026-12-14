@@ -78,8 +78,8 @@ class ShoppingCombinedTests(unittest.TestCase):
           assert(!main.querySelector(".shop-combined-check"));
           const more = main.querySelector(".shop-buying-actions");
           assert(!more.open && more.contains(button("Check selected copies…")) && !more.contains(button("Copy list")));
-          const actions = more.querySelectorAll("button").map(node => node.textContent);
-          assert(actions.indexOf("Record ordered cards…") < actions.indexOf("Check selected copies…"));
+          assert(!more.contains(button("Record ordered cards…")), "Record ordered cards is surfaced in the primary action bar");
+          assert(button("Record ordered cards…"));
           setQty("Opt","1"); setQty("Shock","0");
           button("Review queue…").click(); button("Copy list").click(); button("Record ordered cards…").click();
           button("Check selected copies…").click(); await flush();
@@ -284,4 +284,40 @@ class ShoppingCombinedTests(unittest.TestCase):
           state.profile={id:"user2",space:"user2"}; clear(main).append(el("p",{text:"Other profile"}));
           finish(result); await other;
           assert.equal(main.textContent,"Other profile");
+        """)
+
+    def test_landing_deliveries_banner_deck_metadata_already_on_way_and_queued_wording(self):
+        self.scenario("""
+          const richDecks = [
+            {id:"casual/a", title:"Izzet Otters", kind:"casual", status:"building"},
+            {id:"commander/b", title:"Alela Fairies", kind:"commander", status:"idea"},
+          ];
+          const pending = order({id:"2026-10-01-shop", status:"pending"});
+          const view = drawShopping({...data, shopping_decks: richDecks, orders: [pending],
+            to_buy: [row("Opt", {quantity: 1, state: "ready"})]});
+          const banner = main.querySelector(".shop-pending-banner");
+          assert(banner, "Pending deliveries banner appears on landing when no decks are chosen");
+          assert(banner.textContent.includes("1 delivery on the way"));
+          assert.equal(banner.querySelector("a").getAttribute("href"), "#/shopping?view=orders");
+
+          // Choose decks shows status & kind metadata for each deck.
+          button("Choose decks…").click();
+          const sheet = document.body.querySelector(".sheet");
+          const metas = sheet.querySelectorAll(".shop-combined-choice-meta").map(n => n.textContent);
+          same(metas, ["Building · 60-card", "Idea · Commander"]);
+          sheet.querySelector(".sheet-close").click();
+
+          // Once decks are loaded: banner disappears, queued wording clarifies still-to-buy,
+          // and already-covered incoming rows sit under their own subheading.
+          api = async () => ({...result, decks: richDecks, totals: {copies: 2, cards: 1, on_the_way: 1}, rows: [
+            rowFor("Opt", 2, {queue: [{name:"Opt", quantity: 1, state: "ready"}]}),
+            rowFor("Brainstorm", 0, {need: 1, on_the_way: [{source: "Waiting order", copies: 1}]}),
+          ]});
+          await shopCombinedLoad(view, richDecks.map(d => d.id));
+          assert.equal(main.querySelector(".shop-pending-banner"), null);
+          assert(main.textContent.includes("1 on purchase queue (still to buy)"));
+          const subheads = main.querySelectorAll("#shop-combined ~ * h3, .shop-combined h3");
+          assert(main.querySelectorAll("h3").some(h => h.textContent === "Already on the way"));
+          assert(main.textContent.indexOf("Opt") < main.textContent.indexOf("Already on the way"));
+          assert(main.textContent.indexOf("Already on the way") < main.textContent.indexOf("Brainstorm"));
         """)

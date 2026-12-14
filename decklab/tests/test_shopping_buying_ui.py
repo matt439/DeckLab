@@ -41,7 +41,8 @@ class ShoppingBuyingInteractionTests(unittest.TestCase):
 
     def test_shop_choices_count_canonical_rows_across_states_without_duplicate_research(self):
         self.run_buying_js(r"""
-          const queue=SHOP_QUEUE_STATES.map((state,i)=>row('Intent '+i,{queue_row:i+1,state,quantity:i+1,
+          const states = [...SHOP_QUEUE_STATES, 'waiting_for_reprint'];
+          const queue=states.map((state,i)=>row('Intent '+i,{queue_row:i+1,state,quantity:i+1,
             listed_at:'  Store A  ',in_stock:i===0?'yes':i===1?'no':''}));
           queue.push(row('Token intent',{queue_row:6,is_token:true,quantity:8,listed_at:'   '}));
           const original=queue.map(item=>({...item}));let reads=0,writes=0;
@@ -63,7 +64,7 @@ class ShoppingBuyingInteractionTests(unittest.TestCase):
           assert(canonicalRow('Intent 2').textContent.includes('Stock not recorded'));
           chooseShop('shop:Store A');assert.equal(matchedQueue().length,5);
           assert.equal(canonicalQueue().length,6);assert.equal(reads,0);assert.equal(writes,0);
-          same(queue,original);assert(section.textContent.includes('check the shop before ordering'));
+          same(queue,original);assert(section.textContent.includes('Check the shop before ordering'));
         """)
 
     def test_shop_radio_marks_without_replacing_or_filtering_canonical_rows_and_clear_keeps_focus(self):

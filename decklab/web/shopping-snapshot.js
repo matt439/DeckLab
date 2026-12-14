@@ -252,33 +252,17 @@ function shopMissingSnapshotOtherUrl(value, shop) {
 }
 
 /** Saved unit evidence only: no queue intent, stock-printing count, freshness inference or raw errors. */
-function shopMissingSnapshotLine(item, {short = false, snapshots = shopMissingSnapshotList(item)} = {}) {
-  const lines = snapshots.map(snap => shopMissingSnapshotOne(snap, short));
+function shopMissingSnapshotLine(item, {snapshots = shopMissingSnapshotList(item)} = {}) {
+  const lines = snapshots.map(snap => shopMissingSnapshotOne(snap));
   return lines.length === 1 ? lines[0]
     : el("div", {class: "shop-missing-snapshots", "data-shop-missing-snapshots": String(lines.length)}, lines);
 }
 
-/** A dated in-stock unit quote; all checked printings and unavailable shops stay in the disclosure. */
-function shopMissingOffer(snapshots) {
-  const offer = snapshots.filter(snap => snap.status === "in_stock").sort((a, b) => a.price - b.price)[0];
-  if (!offer) return null;
-  const day = new Date(offer.fetched_at).toLocaleDateString(LOCALE, {day: "numeric", month: "short", year: "numeric"});
-  return el("div", {class: "shop-missing-offer"}, `${offer.shop} · ${listedAud(offer.price)} each · `,
-    el("time", {datetime: offer.fetched_at, text: `checked ${day}`}));
-}
-
 /** One shop's saved unit evidence line. */
-function shopMissingSnapshotOne(snap, short) {
+function shopMissingSnapshotOne(snap) {
   const shop = snap.shop || "MTGMate", counts = shopSnapshotCounts(shop);
   const stocked = snap.status === "in_stock", listed = stocked || (snap.status === "out_of_stock" && snap.set != null);
-  // short: Shopping's missing-card rows, where the line repeats down the page; the link and date keep the detail.
-  const words = short ? (stocked ? `${shop} ${listedAud(snap.price)} each, ${counts ? `${snap.stock} in stock` : "in stock"}`
-    : snap.status === "out_of_stock" ? (snap.price == null ? `${shop}: out of stock` : `${shop} ${listedAud(snap.price)} each, out of stock`)
-    : snap.status === "not_listed" ? `${shop}: no nonfoil listed`
-    : snap.status === "not_eligible" ? `${shop}: no listing meets the household preference`
-    : snap.status === "unknown" ? `${shop}: price unknown`
-    : `${shop}: not checked`)
-    : stocked ? `${shop}: ${listedAud(snap.price)} each; ${counts ? plural(snap.stock, "copy", "copies") : "this printing"}${counts ? " of this printing" : ""} in stock when fetched.`
+  const words = stocked ? `${shop}: ${listedAud(snap.price)} each; ${counts ? plural(snap.stock, "copy", "copies") : "this printing"}${counts ? " of this printing" : ""} in stock when fetched.`
     : snap.status === "out_of_stock" ? (snap.price == null ? `${shop}: nonfoil out of stock in the saved check, with no price shown.`
       : `${shop}: nonfoil out of stock in the saved check (listed at ${listedAud(snap.price)} each).`)
     : snap.status === "not_listed" ? `${shop}: no nonfoil printing listed in the saved check.`
@@ -286,15 +270,12 @@ function shopMissingSnapshotOne(snap, short) {
     : snap.status === "unknown" ? `${shop}: nonfoil price unknown in the saved snapshot.`
     : `${shop}: no saved nonfoil check for this card.`;
   const when = snap.fetched_at ? shopSnapshotWhen(snap.fetched_at) : null;
-  // Short lines keep the year whenever it isn't this one, so an old check never reads as current.
   const fetched = snap.fetched_at ? new Date(snap.fetched_at) : null;
-  if (when) when.textContent = `fetched ${fetched.toLocaleString(LOCALE, !short
-    ? {day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit"}
-    : fetched.getFullYear() === new Date().getFullYear() ? {day: "numeric", month: "short"}
-      : {day: "numeric", month: "short", year: "numeric"})}`;
+  if (when) when.textContent = `fetched ${fetched.toLocaleString(LOCALE,
+    {day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit"})}`;
   return el("div", {class: "shop-snapshot shop-missing-snapshot", "data-shop-missing-snapshot": snap.status,
     "data-shop-snapshot-shop": shop},
-    stocked && !short ? el("strong", {text: snap.preference_applied ? "Cheapest nonfoil meeting the household preference" : "Cheapest nonfoil in saved snapshot"}) : null,
+    stocked ? el("strong", {text: snap.preference_applied ? "Cheapest nonfoil meeting the household preference" : "Cheapest nonfoil in saved snapshot"}) : null,
     el("span", {text: words}), listed ? el("small", {}, shopSnapshotLink(snap, `${snap.set.toUpperCase()} ${snap.collector_number} nonfoil`)) : null,
     listed ? el("small", {class: "shop-snapshot-quality", text: shopSnapshotQuality(snap)}) : null,
     snap.skipped_cheaper ? el("small", {text: "Cheaper copy skipped by household preference"}) : null,

@@ -377,6 +377,41 @@ class UpgradeChecklistTests(unittest.TestCase):
           assert.equal(writes.length, 1);
         """)
 
+    def test_seeded_checklist_closes_without_discard_prompt_until_user_edits(self):
+        self.run_js(r"""
+          location.hash = "#/shopping?deck=user2%2Fcasual%2Ftest";
+          const chosenList = {summary: {id:"user2/casual/test", title:"Test", kind:"casual", space:"user2"}};
+          const selectedPath = path + "?deck=user2%2Fcasual%2Ftest";
+          let selectedSaved = {revision: 2, title: "", rows: []};
+          api = async request => { assert.equal(request, selectedPath); return structuredClone(selectedSaved); };
+          apiWrite = async (request, body) => {
+            assert.equal(request, selectedPath);
+            writes.push(structuredClone(body));
+            selectedSaved = {revision: selectedSaved.revision + 1, title: body.title, rows: structuredClone(body.rows)};
+            return structuredClone(selectedSaved);
+          };
+
+          // Opening with seeded copies enables Save immediately, yet closing untouched does NOT prompt to discard.
+          let sheet = await openUpgradeChecklist(() => true, chosenList, ["Opt", "Shock"]);
+          assert.equal(sheet.body.querySelectorAll("select").length, 2);
+          assert(!button(sheet.dialog, "Save checklist").disabled);
+          button(sheet.dialog, "Close").click();
+          assert(!sheet.dialog.isConnected, "Closing an untouched seeded checklist must not prompt to discard");
+          assert.equal(writes.length, 0);
+
+          // Making a real user edit enables the discard confirmation, and saving clears it.
+          sheet = await openUpgradeChecklist(() => true, chosenList, ["Opt", "Shock"]);
+          choose(sheet.dialog, 0, "buy");
+          button(sheet.dialog, "Close").click();
+          assert(sheet.dialog.isConnected, "Edited checklist should prompt before discarding");
+          assert(button(sheet.dialog, "Keep editing") && button(sheet.dialog, "Discard changes"));
+          button(sheet.dialog, "Keep editing").click();
+          button(sheet.dialog, "Save checklist").click(); await flush();
+          assert.equal(writes.length, 1);
+          button(sheet.dialog, "Close").click();
+          assert(!sheet.dialog.isConnected, "Closing after save must not prompt");
+        """)
+
 
 if __name__ == "__main__":
     unittest.main()

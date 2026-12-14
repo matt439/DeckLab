@@ -22,66 +22,14 @@ class ShoppingLayoutUiTests(unittest.TestCase):
           for(const id of ['shop-combined','shop-to-buy','shop-long-term','shop-by-shop'])
             assert(buy.contains(main.querySelector('#'+id)),id);
           assert.equal(main.querySelector('.shop-list-pane'),null);
-          assert.equal(buy.querySelector('.shop-research').getAttribute('open'),null);
+          assert.equal(buy.querySelector('.shop-research'),null);
+          assert(buy.querySelector('.shop-queue-panel').contains(main.querySelector('#shop-by-shop')));
           same(buy.querySelectorAll('.shop-queue-edit').map(node=>Number(node.dataset.queueRow)),[1,2]);
-          assert(main.querySelector('.shop-jumps'));assert.equal(view.data.to_buy,queued);
+          assert.equal(main.querySelector('.shop-jumps'),null);assert.equal(view.data.to_buy,queued);
           location.hash='#/shopping?view=orders';clear(main);drawShopping(data);
           const deliveries=main.querySelector('.shop-list-pane');
           for(const id of ['shop-on-the-way','shop-follow-ups'])assert(deliveries.contains(main.querySelector('#'+id)),id);
           assert(deliveries.querySelector('.shop-history'));assert.equal(main.querySelector('.shop-detail-pane'),null);
-        """)
-
-    def test_stacked_jump_moves_keyboard_focus_without_changing_the_route(self):
-        self.run_js(r"""
-          drawShopping({...empty,to_buy:[row('Alpha',{queue_row:1})],orders:[order()]});
-          const target=main.querySelector('#shop-to-buy'),nav=main.querySelector('.shop-jumps');
-          const link=nav.querySelectorAll('a').find(node=>node.getAttribute('href')==='#shop-to-buy');
-          link.focus();const event=link.fire('click');
-          assert(event.defaultPrevented);assert.equal(location.hash,'#/shopping');
-          assert.equal(document.activeElement,target);assert.equal(target.getAttribute('tabindex'),'-1');
-          assert(target.scrolled);clear(main);link.fire('click');
-          assert.equal(location.hash,'#/shopping','a stale jump does not route away');
-        """)
-
-    def test_shortcuts_group_primary_counts_and_keep_secondary_destinations_in_one_disclosure(self):
-        self.run_js(r"""
-          const parts=[
-            {id:'shop-on-the-way',label:'On the way',count:2,number:2},
-            {id:'shop-to-buy',label:'To buy',count:4,number:4},
-            {id:'shop-waiting',label:'Waiting / later',count:7,number:7},
-            {id:'shop-combined',label:'Cards to buy',count:true,number:36},
-            {id:'shop-by-shop',label:'By shop',count:4,number:0},
-            {id:'shop-follow-ups',label:'Follow-ups',count:2,number:2},
-            {id:'shop-long-term',label:'Long-term plan',count:0,number:0}];
-          const nav=shopJumps(parts);main.append(nav);
-          same(nav.querySelector('.shop-jump-primary').querySelectorAll('a').map(a=>a.getAttribute('href')),
-            parts.slice(0,4).map(p=>'#'+p.id));
-          const more=nav.querySelector('.shop-jump-more');
-          assert.equal(more.tag,'details');assert.equal(more.getAttribute('open'),null);
-          assert.equal(more.querySelector('summary').textContent,'More sections');
-          same(more.querySelectorAll('a').map(a=>a.getAttribute('href')),['#shop-by-shop','#shop-follow-ups']);
-          const first=nav.querySelector('a');assert.equal(first.textContent,'On the way\u00a02');
-          assert.equal(first.querySelector('.shop-jump-count').closest('a'),first);
-          assert.equal(nav.querySelector('.shop-count'),null,'counts have no separate badge');
-          const heading=el('h2',{id:'shop-follow-ups',text:'Follow-ups'});main.append(heading);
-          more.setAttribute('open','');more.querySelectorAll('a')[1].click();
-          assert.equal(document.activeElement,heading);assert.equal(location.hash,'#/shopping');
-          assert.equal(more.getAttribute('open'),'','jumping does not reset the local disclosure');
-        """)
-
-    def test_shortcuts_handle_unavailable_counts_and_secondary_only_content(self):
-        self.run_js(r"""
-          const nav=shopJumps([
-            {id:'shop-combined',label:'Cards to buy',count:true,number:0},
-            {id:'shop-to-buy',label:'To buy',count:1,number:1}]);
-          assert.equal(nav.querySelector('.shop-jump-more'),null);
-          same(nav.querySelectorAll('a').map(a=>a.textContent),['Cards to buy','To buy']);
-          const secondary=shopJumps([
-            {id:'shop-by-shop',label:'By shop',count:1,number:0},
-            {id:'shop-long-term',label:'Long-term plan',count:1,number:0}]);
-          assert.equal(secondary.querySelector('details'),null,'secondary-only pages expose their destinations');
-          assert.equal(secondary.querySelectorAll('a').length,2);
-          assert.equal(shopJumps([{id:'shop-to-buy',label:'To buy',count:1,number:1}]),null);
         """)
 
     def test_empty_and_populated_queue_keep_the_deck_chooser_available(self):
@@ -143,7 +91,8 @@ class ShoppingLayoutStyleTests(unittest.TestCase):
         css=(WEB/'shopping.css').read_text(encoding='utf-8')
         initial=re.search(r'\.shop-layout \{([^}]+)\}',css).group(1)
         self.assertNotIn('grid-template-columns',initial)
-        self.assertIn('.shop-main[hidden], .shop-side[hidden], .shop-research[hidden] { display: none; }',css)
-        self.assertIn('.shop-jumps { display: none; }',css.split('@media (min-width: 1281px)',1)[1])
+        self.assertIn('.shop-main[hidden], .shop-side[hidden] { display: none; }',css)
+        self.assertNotIn('.shop-jumps',css)
+        self.assertNotIn('.shop-research',css)
         self.assertNotRegex(css,r'@media \(min-width: (?:1000|1281|1600)px\) \{\n\s*\.shop-layout')
         self.assertIn('min-width: 0',re.search(r'\.shop-main, \.shop-side \{([^}]+)\}',css).group(1))

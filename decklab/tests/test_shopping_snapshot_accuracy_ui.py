@@ -79,10 +79,10 @@ class MissingCardFirstPageTests(unittest.TestCase):
             fetched_at: "2026-11-02T03:05:00+11:00", price_aud: "0.25", stock: 1, set: "fdn", collector_number: "100",
             finish: "nonfoil", url: null, in_stock_printings: 1, error: null, back_in_stock: false, newly_in_stock: false,
             carried: false, ...extra});
-          const said = extra => shopMissingSnapshotLine({shop_snapshots: [snap(extra)]}, {short: true}).textContent;
+          const said = extra => shopMissingSnapshotLine({shop_snapshots: [snap(extra)]}).textContent;
           assert(said({partial: true}).includes("first page only, more results not read"), said({partial: true}));
           assert(said({status: "not_listed", price_aud: null, stock: null, set: null, collector_number: null, finish: null,
-            partial: true}).includes("Games Portal: no nonfoil listed"));
+            partial: true}).includes("Games Portal: no nonfoil printing listed in the saved check."));
           assert(said({status: "not_listed", price_aud: null, stock: null, set: null, collector_number: null, finish: null,
             partial: true}).includes("first page only, more results not read"));
           for (const extra of [{}, {partial: false}, {partial: "true"}, {status: "unknown", partial: true}])

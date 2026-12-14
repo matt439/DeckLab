@@ -52,7 +52,7 @@ class ShoppingQueueInteractionTests(unittest.TestCase):
           const menu = moveChoice(3, "Long-term plan");
           assert.equal(inspections.length, 1);
           same(menu.parentNode.querySelectorAll("[role=menuitem]").map(item => item.textContent),
-            ["Waiting for stock", "Waiting for reprint", "Deferred", "Long-term plan"]);
+            ["Waiting for stock", "Deferred", "Long-term plan"]);
           menu.click(); await null; await null;
           assert.equal(main.querySelector("#shop-to-buy"), null);
           const later = main.querySelector("#shop-long-term").closest("section");
@@ -80,21 +80,19 @@ class ShoppingQueueInteractionTests(unittest.TestCase):
             writes.push(body);
             return {saved: true, row: body.row, state: body.state, revision: `queue-v${writes.length + 1}`};
           };
-          drawShopping(queueData([queueRow(1), queueRow(2)]));
+          drawShopping(queueData([queueRow(1), queueRow(2, {state: "waiting_for_reprint"})]));
+          assert(moveButton(2).closest(".shop-queue-row").textContent.includes("Waiting for reprint"));
+          assert.equal(moveButton(2).closest(".shop-queue-group").getAttribute("data-queue-group"), "waiting");
           await moveTo(1, "Waiting for stock");
           assert(moveButton(1).closest(".shop-queue-row").textContent.includes("Waiting for stock"));
           assert.equal(moveButton(1).closest(".shop-queue-group").getAttribute("data-queue-group"), "waiting");
-          await moveTo(2, "Waiting for reprint");
-          assert(moveButton(2).closest(".shop-queue-row").textContent.includes("Waiting for reprint"));
-          assert.equal(moveButton(2).closest(".shop-queue-group").getAttribute("data-queue-group"), "waiting");
           await moveTo(1, "Deferred");
           const moved = moveButton(1).closest(".shop-queue-row");
           assert.equal(moved.closest(".shop-queue-group").getAttribute("data-queue-group"), "deferred");
           assert(!moved.querySelector(".card-row").textContent.includes("Waiting for stock"));
           assert.equal(moved.querySelector(".card-row-chips"), null, 'saved category is the group, not a pill');
           same(writes, [{row: 1, state: "waiting_for_stock", expect: "queue-v1"},
-            {row: 2, state: "waiting_for_reprint", expect: "queue-v2"},
-            {row: 1, state: "deferred", expect: "queue-v3"}]);
+            {row: 1, state: "deferred", expect: "queue-v2"}]);
         """)
 
     def test_only_authorized_viewers_with_revision_can_move(self):

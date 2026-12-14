@@ -114,7 +114,7 @@ function drawUpgradeChecklist(view, saved, seed = []) {
   const root = el("div", { class: "upgrade-checklist" });
   const here = () => current() && sheet.body.contains(root);
   const active = node => here() && !view.busy && !confirming && sheet.dialog.contains(node);
-  let baseline = saved, rows = saved.rows.map(row => ({ ...row })), conflict = false, confirming = false, unconfirmed = null;
+  let baseline = saved, rows = saved.rows.map(row => ({ ...row })), conflict = false, confirming = false, unconfirmed = null, userEdited = false;
   let returnFocus;
   const title = el("input", { type: "text", value: saved.title, maxlength: 300, autocomplete: "off" });
   const names = el("textarea", { rows: 3, placeholder: "Arcane Signet", spellcheck: "false" });
@@ -167,7 +167,7 @@ function drawUpgradeChecklist(view, saved, seed = []) {
     check.disabled = reload.disabled = copy.disabled = close.disabled = view.busy;
     progress.textContent = view.busy ? "Working…" : conflict ? "The saved checklist changed on another device. Reloading replaces your edits."
       : unconfirmed ? "Check the saved checklist before trying to save again."
-      : dirty() ? "Unsaved changes" : baseline.revision ? "Checklist saved" : "";
+      : dirty() ? (userEdited ? "Unsaved changes" : "Not saved yet") : baseline.revision ? "Checklist saved" : "";
   }
   function drawRows() {
     clear(list);
@@ -176,6 +176,7 @@ function drawUpgradeChecklist(view, saved, seed = []) {
         onchange: event => {
           if (!active(event.currentTarget)) return;
           row.choice = select.value;
+          userEdited = true;
           clear(message); sync();
         } }, Object.entries(UPGRADE_CHOICES).map(([value, text]) => el("option", { value, text })));
       select.value = row.choice;
@@ -183,6 +184,7 @@ function drawUpgradeChecklist(view, saved, seed = []) {
         "aria-label": `Remove ${row.name}, line ${index + 1}`, onclick: event => {
           if (!active(event.currentTarget)) return;
           rows.splice(index, 1);
+          userEdited = true;
           clear(message); drawRows(); sync();
           const next = list.children[Math.min(index, rows.length - 1)]?.querySelector("button");
           if (!next) moreCopies.open = true;
@@ -201,7 +203,7 @@ function drawUpgradeChecklist(view, saved, seed = []) {
     sync();
     return true;
   }
-  function addCopies(batch) {
+  function addCopies(batch, byUser = true) {
     if (!batch.length || rows.length + batch.length > UPGRADE_MAX_COPIES) {
       message.textContent = "Choose cards to add, up to 200 copies across the checklist.";
       return false;
@@ -211,6 +213,7 @@ function drawUpgradeChecklist(view, saved, seed = []) {
       return false;
     }
     rows.push(...batch.map(name => ({ name, choice: "check" })));
+    if (byUser) userEdited = true;
     clear(message); drawRows(); sync();
     return true;
   }
@@ -240,6 +243,7 @@ function drawUpgradeChecklist(view, saved, seed = []) {
         throw new ApiError(502, "Deck Lab couldn't verify this checklist save.");
       }
       baseline = result;
+      userEdited = false;
       if (!deck) context.textContent = result.title;
     } catch (error) {
       if (!here()) return;
@@ -326,7 +330,7 @@ function drawUpgradeChecklist(view, saved, seed = []) {
       message.textContent = "Buy list selected. Use your device’s Copy action.";
     }
   }
-  function edit() { if (here()) { clear(message); sync(); } }
+  function edit() { if (here()) { userEdited = true; clear(message); sync(); } }
   title.addEventListener("input", edit);
   names.addEventListener("input", edit);
   const context = el("p", {class: "upgrade-checklist-title", text: deck?.summary.title || saved.title});
@@ -352,13 +356,13 @@ function drawUpgradeChecklist(view, saved, seed = []) {
     if (!here()) return true;
     if (view.busy) return false;
     if (confirming) { keepEditing(); return false; }
-    if (!dirty()) return true;
+    if (!userEdited || !dirty()) return true;
     returnFocus = document.activeElement;
     confirming = true; root.hidden = sheet.foot.hidden = true; discardPanel.hidden = false;
     keep.focus(); return false;
   };
   drawRows(); sync();
-  if (seed.length) addCopies(seed);
+  if (seed.length) addCopies(seed, false);
 }
 
 /** Names and copy counts come from the displayed deck list, independent of collection records. */

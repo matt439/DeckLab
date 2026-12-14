@@ -18,10 +18,9 @@ function shopOrderEditButton(order, view) {
 function shopOrderEditSheet(order, view) {
   if (!shopMayEditOrder(view) || !shopQueueActive(view) || view.busy || view.stale) return null;
   const inputs = {}, form = el("form", {class: "shop-order-form"});
-  const original = {seller: order.seller || "", ordered_on: order.ordered_on || "", notes: order.notes || "",
-    sources: (order.sources || []).join("\n")};
+  const original = {seller: order.seller || "", ordered_on: order.ordered_on || "", notes: order.notes || ""};
   const changed = () => Object.fromEntries(Object.keys(original).filter(key => inputs[key].value !== original[key]).map(key =>
-    [key, key === "sources" ? inputs.sources.value.split(/\r?\n/).filter(line => line.trim()) : inputs[key].value]));
+    [key, inputs[key].value]));
   const edit = shopOrderChangeSheet(order, view, "Edit order", form, () => {
     const values = changed();
     if (!Object.keys(values).length) throw new Error("No order details have changed.");
@@ -34,15 +33,13 @@ function shopOrderEditSheet(order, view) {
     }
     shopOrderCheckSheet(order, component, view, number);
   };
-  const changeComponent = (component, extra = false, split = false) => {
+  const changeComponent = (component, extra = false) => {
     if (Object.keys(changed()).length) {
       edit.problem("Save or undo the order details before changing a component.");
       return;
     }
-    if (split) shopOrderSplitSheet(order, component, view);
-    else if (extra) shopOrderExtraSheet(order, component, view);
+    if (extra) shopOrderExtraSheet(order, component, view);
     else if (component.kind === "product") shopOrderProductSheet(order, component, view);
-    else shopOrderRowsSheet(order, component, view);
   };
   const destructiveChange = (component = null) => {
     if (Object.keys(changed()).length) {
@@ -64,35 +61,27 @@ function shopOrderEditSheet(order, view) {
   form.append(el("p", {class: "sub", text: shopOrderTitle(order)}), grid);
   const notes = field(form, "notes", "Delivery notes", "input", {type: "text", maxlength: 2000});
   notes.value = order.notes || "";
-  const sources = field(form, "sources", "Sources (one per line)", "textarea", {rows: 3, maxlength: 10000});
-  sources.value = (order.sources || []).join("\n");
-  form.append(el("p", {class: "field-hint", text: "Use repository-relative buylist or deck paths. Leave unknown details blank."}));
   for (const component of order.components || []) {
     if (component.status !== "pending") continue;
     const checks = component.checks || [];
     form.append(el("section", {class: "shop-order-section", "data-order-check-component": component.id},
-      el("h3", {text: `${shopComponentWords(component)}: checks on arrival`}),
+      el("h3", {text: shopComponentWords(component)}),
+      el("p", {class: "sub", text: checks.length ? "Checks on arrival" : "No arrival checks recorded."}),
       checks.length ? el("ol", {}, checks.map((text, index) => el("li", {},
         el("span", {text}), " ", el("button", {type: "button", class: "btn btn-quiet",
           text: "Withdraw…", "aria-label": `Withdraw check ${index + 1}: ${text}`,
-          onclick: () => changeCheck(component, index + 1)}))))
-        : el("p", {class: "sub", text: "No arrival checks recorded."}),
-      el("button", {type: "button", class: "btn btn-quiet", text: "Add check…",
-        onclick: () => changeCheck(component)}),
-      ["cards", "tokens"].includes(component.kind) && Array.isArray(component.edit_rows) && component.edit_rows.length
-        ? el("button", {type: "button", class: "btn btn-quiet", text: component.kind === "cards" ? "Correct card details…" : "Correct token details…",
-          onclick: () => changeComponent(component)}) : null,
-      ["cards", "tokens"].includes(component.kind) && Array.isArray(component.edit_rows) && component.edit_rows.length
-        ? el("button", {type: "button", class: "btn btn-quiet", text: "Split shipment…",
-          "aria-label": `Split shipment ${component.id}`, onclick: () => changeComponent(component, false, true)}) : null,
-      component.kind === "product" && component.edit_product
-        ? el("button", {type: "button", class: "btn btn-quiet", text: "Correct product…",
-          onclick: () => changeComponent(component)}) : null,
-      ["cards", "product"].includes(component.kind) && typeof component.extra_copies === "boolean"
-        ? el("button", {type: "button", class: "btn btn-quiet", text: component.extra_copies ? "Unmark additional copies…" : "Confirm additional copies…",
-          onclick: () => changeComponent(component, true)}) : null,
-      ["cards", "tokens", "product"].includes(component.kind) ? el("button", {type: "button", class: "btn btn-quiet",
-        text: "Cancel part…", "aria-label": `Cancel part ${component.id}`, onclick: () => destructiveChange(component)}) : null));
+          onclick: () => changeCheck(component, index + 1)})))) : null,
+      el("div", {class: "actions"},
+        el("button", {type: "button", class: "btn btn-quiet", text: "Add check…",
+          onclick: () => changeCheck(component)}),
+        component.kind === "product" && component.edit_product
+          ? el("button", {type: "button", class: "btn btn-quiet", text: "Correct product…",
+            onclick: () => changeComponent(component)}) : null,
+        ["cards", "product"].includes(component.kind) && typeof component.extra_copies === "boolean"
+          ? el("button", {type: "button", class: "btn btn-quiet", text: component.extra_copies ? "Unmark additional copies…" : "Confirm additional copies…",
+            onclick: () => changeComponent(component, true)}) : null,
+        ["cards", "tokens", "product"].includes(component.kind) ? el("button", {type: "button", class: "btn btn-quiet",
+          text: "Cancel part…", "aria-label": `Cancel part ${component.id}`, onclick: () => destructiveChange(component)}) : null)));
   }
   const received = (order.components || []).some(component => component.status === "received");
   form.append(el("section", {class: "shop-order-section"}, el("h3", {text: "Recorded by mistake?"}),
@@ -145,36 +134,16 @@ function shopOrderCheckSheet(order, component, view, number = null) {
   if (!shopMayEditOrder(view) || !shopQueueActive(view) || view.busy || view.stale || component.status !== "pending") return null;
   const form = el("form", {class: "shop-order-form"});
   const input = number === null ? el("input", {type: "text", maxlength: 2000, "data-order-change-field": "check"}) : null;
-  const rows = orderCheckTargeting(component, component.edit_rows) ? component.edit_rows.map(row => ({...row})) : null;
-  const source = rows ? component.check_targeting.payload_sha256 : null, originalRows = rows ? JSON.stringify(rows) : null;
-  const rowShas = rows ? [...component.check_targeting.row_sha256s] : null;
-  const target = input && rows ? el("select", {"data-order-change-field": "check_target"},
-    el("option", {value: "", text: "General check for this whole part"}), rows.map((row, index) =>
-      el("option", {value: String(index + 1), text: orderCheckRowLabel(component.kind, row, index + 1)}))) : null;
   const edit = shopOrderChangeSheet(order, view, number === null ? "Add arrival check" : "Withdraw arrival check", form, () => {
     if (number !== null) return {action: "checks", component: component.id, withdraw: [number]};
     const text = input.value.trim();
     if (!text) throw new Error("Enter the check to add.");
-    const body = {action: "checks", component: component.id, add: [text]};
-    if (target?.value) {
-      if (!/^[1-9]\d*$/.test(target.value) || !rows[Number(target.value) - 1]
-          || !orderCheckTargeting(component, component.edit_rows) || component.check_targeting.payload_sha256 !== source
-          || JSON.stringify(component.check_targeting.row_sha256s) !== JSON.stringify(rowShas)
-          || JSON.stringify(component.edit_rows) !== originalRows) throw new Error("The original order rows changed. Refresh Shopping before choosing a row.");
-      body.target = {row: Number(target.value), payload_sha256: source};
-    }
-    return body;
-  }, {validatePreview: number === null ? shopCheckTargetReceipt : null,
-    targetContext: rows ? {component: component.id, kind: component.kind, rows, rowShas, nextCheck: component.checks.length + 1} : null});
+    return {action: "checks", component: component.id, add: [text]};
+  });
   form.append(el("p", {text: `${shopOrderTitle(order)} · ${shopComponentWords(component)}`}));
   if (input) {
     input.id = `arrival-check-${edit.sheet.heading.id}`;
     form.append(el("label", {class: "field", for: input.id}, el("span", {text: "Check on arrival"}), input));
-    if (target) {
-      target.id = `arrival-check-target-${edit.sheet.heading.id}`;
-      form.append(el("label", {class: "field", for: target.id}, el("span", {text: "About an original order row (optional)"}), target),
-        el("p", {class: "field-hint", text: "Leave this general unless you choose one exact recorded row. The check still needs verifying for the whole delivery part."}));
-    }
   } else {
     form.append(el("p", {text: `Check ${number}: ${component.checks[number - 1]}`}),
       el("p", {class: "field-hint", text: "Withdraw a check added by mistake. The receipt verifies checks when the delivery arrives."}));
@@ -264,9 +233,8 @@ function shopOrderChangeSheet(order, view, title, form, values, options = {}) {
       const answer = await apiWrite("/api/shopping/order/change/preview", body);
       if (!alive() || seq !== sequence || original !== JSON.stringify(payload())) return;
       if (!answer.preview || answer.revision !== expect) throw new Error("The preview was incomplete. Preview the change again.");
-      if (options.validatePreview) options.validatePreview(answer, body, options.targetContext);
       preview = answer.preview; previewBody = original;
-      clear(previewBox).append(shopOrderChangePreview(answer, body, false, options.targetContext));
+      clear(previewBox).append(shopOrderChangePreview(answer, body, false));
       previewBox.hidden = false; form.hidden = true; previewBox.querySelector("h3").focus();
     } catch (failure) {
       if (alive()) {
@@ -280,14 +248,13 @@ function shopOrderChangeSheet(order, view, title, form, values, options = {}) {
     try {
       if (previewBody !== JSON.stringify(payload())) {invalidate(); problem("The change was edited. Preview it again before saving."); return;}
     } catch (failure) {invalidate(); problem(failure.message); return;}
-    const token = preview, signedBody = JSON.parse(previewBody), targeted = Boolean(options.validatePreview && signedBody.target);
+    const token = preview, signedBody = JSON.parse(previewBody);
     let unconfirmed = false;
     error.hidden = true; applying = true; setBusy(true);
     try {
       const answer = await apiWrite("/api/shopping/order/change/apply", {preview: token});
       unconfirmed = true;
       if (answer?.saved !== true) throw new Error("No saved receipt");
-      if (targeted) options.validatePreview(answer, signedBody, options.targetContext);
       unconfirmed = false;
       invalidateLibrary();
       if (!alive()) {
@@ -296,7 +263,7 @@ function shopOrderChangeSheet(order, view, title, form, values, options = {}) {
       }
       preview = null;
       if (options.retainResult) {
-        const result = shopOrderChangePreview(answer, signedBody, true, options.targetContext);
+        const result = shopOrderChangePreview(answer, signedBody, true);
         saved = true; error.hidden = true; form.hidden = true; previewBox.hidden = false;
         clear(previewBox).append(result);
         actions(); result.querySelector("h3").focus(); return;
@@ -309,8 +276,8 @@ function shopOrderChangeSheet(order, view, title, form, values, options = {}) {
       if (unconfirmed) invalidateLibrary();
       if (alive()) {
         invalidate(); if (failure.status === 409 || unconfirmed) view.stale = true;
-        problem(unconfirmed ? (targeted ? "The saved row association couldn't be confirmed. Check the current order before making another change."
-          : "The save couldn't be confirmed. Check the current order before making another change.")
+        problem(unconfirmed
+          ? "The save couldn't be confirmed. Check the current order before making another change."
           : `The change couldn't be saved: ${failure.message}. ${view.stale ? "Refresh Shopping before making another change." : "Preview it again before saving."}`);
         conflictRefresh(unconfirmed);
       } else if (unconfirmed || failure.status === 409) refreshOrders();
@@ -347,23 +314,100 @@ function shopOrderChangeSheet(order, view, title, form, values, options = {}) {
   }};
 }
 
-function shopOrderChangePreview(answer, body = null, saved = false, targetContext = null) {
+function shopOrderExtraSheet(order, component, view) {
+  if (!shopMayEditOrder(view) || !shopQueueActive(view) || view.busy || view.stale || component.status !== "pending"
+      || !["cards", "product"].includes(component.kind) || typeof component.extra_copies !== "boolean") return null;
+  const undo = component.extra_copies, form = el("form", {class: "shop-order-form"});
+  const edit = shopOrderChangeSheet(order, view, undo ? "Unmark additional copies" : "Confirm additional copies", form,
+    () => ({action: "extra_copies", component: component.id, undo}));
+  form.append(el("p", {text: `${shopOrderTitle(order)} · ${shopComponentWords(component)}`}),
+    el("p", {text: undo ? "Remove the confirmation that this delivery contains additional physical copies. Deck Lab will again check whether these cards may already have been added to the collection."
+      : "Confirm that this delivery contains additional physical copies, beyond copies already in the collection. Only confirm this when these are more cards, rather than the same cards already added to the collection."}),
+    el("p", {class: "field-hint", text: "This changes how pending cards count as on the way. It does not receive the delivery or add cards to the collection."}));
+  edit.bind();
+  return edit.sheet;
+}
+
+/** Quote stored product fields without trimming unknown details or list columns. */
+function shopProductCSV(product) {
+  const quote = value => {
+    const text = String(value ?? "");
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  return [product.columns, ...product.rows.map(row => product.columns.map(key => row[key]))]
+    .map(row => row.map(quote).join(",")).join("\n");
+}
+
+function shopOrderProductSheet(order, component, view) {
+  if (!shopMayEditOrder(view) || !shopQueueActive(view) || view.busy || view.stale || component.status !== "pending"
+      || component.kind !== "product" || !component.edit_product) return null;
+  const product = component.edit_product, inputs = {}, displayed = {};
+  const form = el("form", {class: "shop-order-form"});
+  const edit = shopOrderChangeSheet(order, view, "Correct product", form, () => {
+    const values = Object.fromEntries(["name", "format", "status", "notes"]
+      .filter(key => inputs[key].value !== displayed[key]).map(key => [key, inputs[key].value]));
+    const body = {action: "product", component: component.id, values};
+    if (inputs.csv.value !== displayed.csv) {
+      if (!inputs.csv.value.trim()) throw new Error("Keep a complete product card list, including its basic lands.");
+      body.csv = inputs.csv.value;
+    }
+    if (!Object.keys(values).length && !("csv" in body)) throw new Error("No product details have changed.");
+    return body;
+  });
+  const field = (where, key, label, tag, value, props = {}, children = []) => {
+    const input = el(tag, {id: `product-${key}-${edit.sheet.heading.id}`, "data-order-product-field": key, ...props}, children);
+    input.value = value;
+    inputs[key] = input; displayed[key] = input.value;
+    where.append(el("label", {class: "field", for: input.id}, el("span", {text: label}), input));
+  };
+  form.append(el("p", {text: `${shopOrderTitle(order)} · ${shopComponentWords(component)}`}));
+  const grid = el("div", {class: "shop-order-grid"});
+  field(grid, "name", "Product name", "input", product.name || "", {type: "text", maxlength: 200});
+  field(grid, "format", "Format (optional)", "input", product.format || "", {type: "text", maxlength: 200});
+  field(grid, "status", "Status", "select", product.status, {},
+    [el("option", {value: "ordered", text: "Ordered"}), el("option", {value: "preordered", text: "Preordered"})]);
+  form.append(grid);
+  field(form, "notes", "Product notes", "textarea", product.notes || "", {rows: 2, maxlength: 2000});
+  field(form, "csv", "Product's complete card list (CSV)", "textarea", shopProductCSV(product), {rows: 8, maxlength: 1000000});
+  form.append(el("p", {class: "field-hint", text: "Correct the whole published list, including basic lands. Keep section and deck columns for a product played as decks. Token cards are recorded after inspection on arrival."}),
+    el("p", {class: "field-hint", text: "This changes the pending product. Review its resulting list before saving."}));
+  edit.bind();
+  return edit.sheet;
+}
+
+/** Confirmation shows every resulting recorded field, including blank unknowns. */
+function shopOrderComponentPreview(component) {
+  const box = el("section", {}, el("h4", {text: `Component: ${component.id}`}));
+  if (typeof component.extra_copies === "boolean") box.append(el("p", {text: component.extra_copies
+    ? "Confirmed as additional physical copies beyond cards already in the collection."
+    : "Not confirmed as additional copies; cards already in the collection will be checked."}));
+  if (component.product) {
+    const details = el("dl", {});
+    for (const [key, label] of [["name", "Product name"], ["format", "Format"], ["status", "Status"], ["notes", "Product notes"]])
+      details.append(el("dt", {text: label}), el("dd", {text: component.product[key] || "Not recorded"}));
+    box.append(details);
+  }
+  const rows = component.product ? component.product.rows : component.rows;
+  if (Array.isArray(rows)) for (const [index, row] of rows.entries()) {
+    const details = el("dl", {});
+    for (const [key, value] of Object.entries(row)) details.append(el("dt", {text: key.replace(/_/g, " ")}),
+      el("dd", {text: value === "" || value === null || value === undefined ? "Not recorded" : String(value)}));
+    box.append(el("h4", {text: `Row ${index + 1}`}), details);
+  }
+  return box;
+}
+
+function shopOrderChangePreview(answer, body = null, saved = false) {
   const record = answer.record || {}, box = el("div", {}, el("h3", {tabindex: "-1", text: saved
     ? answer.removed ? "Order removed" : "Order change saved" : "Confirm this change"}),
     el("p", {text: answer.summary}), el("p", {text: answer.order}));
   if (body?.reason) box.append(el("p", {text: `Reason: ${body.reason}`}));
-  const checkTarget = shopCheckTargetPreview(answer, targetContext);
-  if (checkTarget) box.append(checkTarget);
   box.append(el("dl", {}, el("dt", {text: "Seller"}), el("dd", {text: record.seller || "Not recorded"}),
     el("dt", {text: "Order date"}), el("dd", {text: record.ordered_on ? shopDay(record.ordered_on) : "Not recorded"}),
     el("dt", {text: "Delivery notes"}), el("dd", {text: record.notes || "None recorded"})));
-  const sources = record.sources || [];
-  box.append(el("h4", {text: "Sources"}), sources.length ? el("ul", {}, sources.map(text => el("li", {text})))
-    : el("p", {text: "None recorded."}));
   if ((answer.changes || []).length) box.append(el("ul", {}, answer.changes.map(text => el("li", {text}))));
   if (answer.component) box.append(answer.action === "cancel" || body?.action === "cancel"
     ? el("p", {text: `Part ${answer.component.id}: cancelled`}) : shopOrderComponentPreview(answer.component));
-  if (Array.isArray(answer.components)) box.append(shopOrderSplitPreview(answer));
   const queue = answer.queue_restoration;
   if (queue) {
     const restored = queue.restored || [], offered = queue.offered || [];

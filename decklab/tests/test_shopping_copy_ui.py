@@ -229,14 +229,12 @@ class ShoppingCopyInteractionTests(unittest.TestCase):
           assert.equal(messages.length, 6); assert(messages.every(text => text.includes('check its rows')));
         """)
 
-    def test_grouping_density_and_shop_matching_do_not_duplicate_copy_controls_or_change_scope(self):
+    def test_shop_matching_does_not_duplicate_copy_controls_or_change_scope(self):
         self.run_copy_js(r"""
           const view = drawShopping(shopping([queued('Alpha', 1), queued('Later', 2, {state: 'long_term'})]));
           const button = copyButton('Shop');
           const choose = main.querySelectorAll('.shop-store-radio').find(radio => radio.value === 'shop:Shop');
           choose.checked = true; choose.fire('change');
-          view.queueOrder = 'shop'; shopSyncQueueControls(view);
-          window.matchMedia(SHOP_QUEUE_LAB).matches = true; window.matchMedia(SHOP_QUEUE_LAB).fire('change');
           assert(copyButton('Shop') === button); assert.equal(main.querySelectorAll('.shop-store-copy').length, 1);
           button.click(); await settle(); same(copies, ['1 Alpha\n1 Later\n']);
         """)

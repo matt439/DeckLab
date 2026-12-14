@@ -211,7 +211,6 @@ async function pack(review, page, profile, owned) {
 
 async function placeOrder(review, page, id, qty, fulfils) {
   if (fulfils) {
-    await moreBuying(page);
     await page.getByRole('button', {name: 'Record ordered cards…'}).click();
   } else {
     await open(review, page, '#/shopping?view=orders');

@@ -17,7 +17,6 @@ class ShoppingMetadataInteractionTests(unittest.TestCase):
           const row=(name,extra={})=>({name,quantity:1,state:'ready',for:'',printing:'any',set:'',collector_number:'',finish:'',
             listed_aud:'',listed_at:'',checked:'',in_stock:'',notes:'',card:card(name),deck:null,queue_row:1,...extra});
           const entry=()=>main.querySelector('[data-shop-queue]');
-          const density=lab=>{const query=window.matchMedia(SHOP_QUEUE_LAB);query.matches=lab;query.fire('change')};
           const now=new Date('2026-10-25T12:00:00').getTime();
           api=()=>{throw new Error('Must not read')}; apiWrite=()=>{throw new Error('Must not write')}; toast=()=>{};
         """
@@ -97,15 +96,15 @@ class ShoppingMetadataInteractionTests(unittest.TestCase):
           assert(research.textContent.includes('Stock not recorded')); assert(!research.textContent.includes('A$'));
         """)
 
-    def test_density_changes_keep_viewer_controls_intent_and_raw_lab_date(self):
+    def test_single_queue_row_keeps_viewer_controls_intent_notes_and_saved_date(self):
         self.run_js("""
           const item=row('Alpha',{finish:'etched',checked:'2026-10-24',notes:'Keep this note'}), before=JSON.stringify(item);
           const view=drawShopping({...empty,to_buy:[item]}), trigger=entry().querySelector('.card-row'),
             button=main.querySelector('.shop-queue-edit'), chip=trigger.querySelector('.chip-foil');
-          density(true); assert(entry().querySelector('.card-row')===trigger); assert(main.querySelector('.shop-queue-edit')===button);
-          assert.equal(entry().querySelector('.shop-q-checked').textContent,'2026-10-24');
-          assert.equal(entry().querySelector('.shop-q-checked').querySelector('time').getAttribute('datetime'),'2026-10-24');
-          density(false); assert(trigger.querySelector('.chip-foil')===chip);
+          assert(entry().querySelector('.card-row')===trigger); assert(main.querySelector('.shop-queue-edit')===button);
+          assert.equal(entry().querySelector('time').getAttribute('datetime'),'2026-10-24');
+          assert(entry().querySelector('.shop-queue-notes').textContent.includes('Keep this note'));
+          assert(trigger.querySelector('.chip-foil')===chip);
           assert.equal(trigger.getAttribute('aria-label'),'Alpha, 1 copy'); assert.equal(viewerGroup(trigger).items.length,1);
           assert.equal(JSON.stringify(item),before); assert.equal(view.data.queue_revision,'q1');
         """)
@@ -121,35 +120,16 @@ class ShoppingMetadataInteractionTests(unittest.TestCase):
           assert.equal(main.querySelector('.shop-queue-deck').getAttribute('href'),'#/deck?id=casual%2Fvisible&v=target');
         """)
 
-    def test_dense_printing_keeps_full_intent_and_neutral_pills_without_mutating_saved_values(self):
-        self.run_js("""
-          for(const printing of ['exact','any'])for(const finish of ['foil','etched','nonfoil','','older finish']){
-            const item=row('Alpha',{printing,set:'fdn',collector_number:'1234',finish}),before=JSON.stringify(item);
-            const line=shopQueuePrinting(item),visual=line.querySelector('.shop-q-printing-visual');
-            assert.equal(line.getAttribute('title'),shopPrintingIntent(item));
-            assert.equal(line.querySelector('.sr-only').textContent,shopPrintingIntent(item));
-            assert.equal(visual.getAttribute('aria-hidden'),'true');
-            const pill=visual.querySelector('.chip-foil');assert.equal(Boolean(pill),['foil','etched'].includes(finish));
-            if(pill)assert(pill.getAttribute('class').includes('chip-plain'));
-            if(printing==='exact'){
-              assert.equal(visual.querySelector('.shop-exact-tag').textContent,'EXACT FDN');
-              assert.equal(visual.querySelector('.shop-q-printing-number').textContent,'1234');
-            }else assert(visual.textContent.includes('Any printing'));
-            if(finish==='older finish')assert(visual.textContent.includes('older finish'));
-            assert.equal(JSON.stringify(item),before);
-          }
-        """)
-
-    def test_dense_finish_keeps_waiting_reason_and_original_viewer_controls_through_resize(self):
+    def test_legacy_waiting_for_reprint_keeps_waiting_reason_and_finish_without_mutating_saved_values(self):
         self.run_js("""
           const item=row('Alpha',{printing:'exact',set:'fdn',collector_number:'1234',finish:'etched',state:'waiting_for_reprint'});
           const before=JSON.stringify(item),view=drawShopping({...empty,to_buy:[item]});
-          const trigger=entry().querySelector('.card-row'),pill=trigger.querySelector('.chip-foil'),edit=main.querySelector('.shop-queue-edit');
-          density(true);assert.equal(entry().querySelector('.shop-q-printing-number').textContent,'1234');
-          assert.equal(entry().querySelector('.shop-q-printing').querySelector('.chip-foil').textContent,'Etched');
-          assert.equal(entry().querySelector('.shop-q-reason').textContent,'for a reprint');
-          assert(entry().querySelector('.card-row')===trigger);assert(main.querySelector('.shop-queue-edit')===edit);
-          assert.equal(viewerGroup(trigger).items.length,1);density(false);
-          assert(trigger.querySelector('.chip-foil')===pill);assert.equal(JSON.stringify(item),before);
+          const trigger=entry().querySelector('.card-row'),pill=trigger.querySelector('.chip-foil');
+          assert(entry().textContent.includes('Waiting for reprint'));
+          assert.equal(pill.textContent,'Etched');
+          assert(entry().textContent.includes('EXACT FDN'));
+          assert(entry().textContent.includes('1234'));
+          assert.equal(viewerGroup(trigger).items.length,1);
+          assert.equal(JSON.stringify(item),before);
           assert.equal(view.data.queue_revision,'q1');assert.equal(main.querySelectorAll('.shop-queue-edit').length,1);
         """)

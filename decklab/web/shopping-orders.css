@@ -2,7 +2,9 @@
 .shop-order-form { display: grid; gap: var(--s-4); min-width: 0; }
 .shop-order-form[hidden], .shop-order-preview[hidden] { display: none; }
 .shop-order-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--s-3); }
-.shop-order-section { display: grid; gap: var(--s-3); min-width: 0; padding-top: var(--s-4); border-top: 1px solid var(--border); }
+.shop-order-section { display: grid; gap: var(--s-3); justify-items: start; min-width: 0; padding-top: var(--s-4); border-top: 1px solid var(--border); }
+.shop-order-section > :is(.field, .shop-order-grid, .actions, ol, ul, p, textarea) { width: 100%; }
+.shop-order-section > ol { margin: 0; padding-inline-start: var(--s-5); display: grid; gap: var(--s-2); }
 .shop-order-section > h3 { margin: 0; font-size: var(--fs-md); }
 .shop-order-section > summary, .shop-order-paste > summary, .shop-order-options > summary {
   min-height: var(--tap); align-content: center; cursor: pointer; font-weight: var(--fw-semibold); }

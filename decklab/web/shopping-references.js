@@ -17,7 +17,7 @@ function shopReferenceButton(card, snap, view) {
   if (!shopPriceWriter(view) || !Number.isSafeInteger(card?.queue_row) || card.queue_row < 1 || !snap?.shop_key
       || !/^[0-9a-f]{64}$/.test(snap.reference_receipt || "") || snap.carried
       || !["in_stock", "out_of_stock"].includes(snap.status)) return null;
-  return el("button", {type: "button", class: "btn btn-quiet shop-queue-write shop-reference-open", text: "Use this as the reference",
+  return el("button", {type: "button", class: "btn shop-queue-write shop-reference-open", text: "Use this as the reference",
     onclick: event => { if (event.currentTarget.isConnected && shopPriceWriter(view)) shopPriceReview(view, card, snap); }});
 }
 
