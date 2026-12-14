@@ -6,15 +6,15 @@ An index of open work, one row per item; each row points to the doc that owns th
 
 **The only ordering in this file.** Keep every `DECISION` row here. Keep this block to the current aim and the next few actions; results go in their owners (HISTORY.md for what shipped).
 
-**Current direction (2026-12-01).** The four numbered workflows and the [candidate review](decklab/design/product-simplification.md#further-candidates) are complete. Intake scanners and visit analytics stay. The next household task is to check the physical contents of older deck boxes whose reservations came from an Alternative list. Confirm or correct each box so other decks can rely on its card counts. [Deck and box records](decklab/design/product-simplification.md#3-put-deck-evaluation-on-the-deck)
+**Current direction (2026-12-14).** The Dec 11–14 scanner/audit overhaul (PRs `#175`–`#184`) and Wave 1–4 UI/UX simplification + in-memory bundling (PR `#185`) merged. The next household task is to check the physical contents of older deck boxes whose reservations came from an Alternative list. Confirm or correct each box so other decks can rely on its card counts. [Deck and box records](decklab/design/product-simplification.md#3-put-deck-evaluation-on-the-deck)
 
 **Sessions and decisions.** Use the [ranked workflows](decklab/design/feature-inventory.md#walk-through-the-18-workflows) to find the current entry points when checking the shipped app.
 
-- **Household phones and iPad.** Use the [feature review walkthrough](decklab/design/feature-focus-review-2026-11-22.md#household-acceptance) to test physical readiness, storage and box audits (`E8-S28`, `E7-S32`), partial collections, buying and receiving, and first card entry. Resume drafts across devices (`E2-S16`), check touch and layout (`E2-S22`, `E11-S30`), global search (`E11-S31`), simulated pod controls and results (`E9-S11`), VoiceOver (`E11-S55`), real card and token photos from each phone and the [bulk scan timing trial](decklab/design/scanning-spike.md#compare-cards-per-hour) (`E7-S32`), and cold/repeat load timings (`E11-S64`). The [Safari Simulator evidence](decklab/safari/EVIDENCE.md) covers repeat functional checks on earlier builds.
+- **Household phones and iPad.** Use the [feature review walkthrough](decklab/design/feature-focus-review-2026-11-22.md#household-acceptance) to test physical readiness, storage and box audits (`E8-S28`, `E7-S32`), partial collections, buying and receiving, and first card entry. Check touch and layout (`E2-S22`, `E11-S30`), global search (`E11-S31`), simplified auto-checking 4-player pod controls and results (`E9-S11`), VoiceOver (`E11-S55`), real card photos from each phone (browser token scanning retired) and the [bulk scan timing trial](decklab/design/scanning-spike.md#compare-cards-per-hour) (`E7-S32`), and cold/repeat load timings with the new in-memory bundles (`E11-S64`). The [Safari Simulator evidence](decklab/safari/EVIDENCE.md) covers repeat functional checks on earlier builds.
 - **Deck building.** Try the deck-linked checklist during an actual deck change (`E5-S44`).
 - **Signed-in browser and wake.** Check the off page, deck save and photo upload (`E11-S02`), browser policy and camera (`E11-S63`), and real phone access, scanning and timed wake on the Linux installation (`E11-S58`). The wake-on-request check (`E11-S59`) follows the owner-authenticated NAS update (`E11-S75`, deferred). Time a real request through the hardened gate.
-- **Forge and XMage.** Qualify Syr Elenora's engine behavior (`FG#4`), the corrected XMage bridge on the installed server (`E3-S40`), the separate Forge side-build speed/winner comparison (`FG#2`), and the published-precon pod (`E3-S55`). Real Forge runs need Matt's OK and run one workflow at a time on an idle PC. The completed replay and pod games are recorded in [PLAN.md](decklab/PLAN.md#details).
-- **People.** Matt reviews and publishes the draft release (`E11-S49`). Arrange User2's device and [testing session](decklab/design/user-testing-user2.md) (`E11-S28`).
+- **Forge and XMage.** Qualify Syr Elenora's engine behavior (`FG#4`), the corrected XMage bridge on the installed server via CLI (`E3-S40`, browser UI retired), the separate Forge side-build speed/winner comparison (`FG#2`), and the published-precon pod (`E3-S55`). Real Forge runs need Matt's OK and run one workflow at a time on an idle PC. The completed replay and pod games are recorded in [PLAN.md](decklab/PLAN.md#details).
+- **People and decisions.** Matt reviews and publishes the draft release (or cuts a fresh tag, `E11-S49`), confirms closing `E2-S16` as `not_wanted` (server kept-drafts UI retired), and arranges User2's device and [testing session](decklab/design/user-testing-user2.md) (`E11-S28`).
 - **Waiting for data.** The earlier-lists browser check (`E3-S50`) needs a deck with several genuinely tested lists. The last server review found none.
 
 ## Deck Lab: access and privacy
@@ -32,7 +32,7 @@ An index of open work, one row per item; each row points to the doc that owns th
 
 | id | status | pri | size | item |
 |---|---|---|---|---|
-| `E2-S16` | DECISION | could | L | Implementation built, including Quick edit and new-deck drafts. Left: same-profile resume, competing drafts and save/discard across the household's real devices; fixtures cannot qualify touch/Safari or device durability. |
+| `E2-S16` | DECISION | could | L | Server kept-drafts UI retired (2026-12-14); per-device autosave and Help draft recovery stay. Confirm closing as `not_wanted` (use Status: idea or Copy as new deck). |
 | `E2-S22` | DECISION | must | M | Physical hardware/touch-usability follow-up on the household's iPhones and M2 11-inch iPad; the six-configuration Safari Simulator suite passes, on the P1 redesign since 2026-11-05 ([evidence](decklab/safari/EVIDENCE.md)). |
 
 ## Deck Lab: collection, orders and buying
@@ -43,7 +43,7 @@ An index of open work, one row per item; each row points to the doc that owns th
 |---|---|---|---|---|
 | `E5-S15` | DEFERRED | should | M | User1 asks from the page for a card or a Forge run, Matt approves (`E3-S13`); not urgent. |
 | `E5-S44` | DECISION | should | M | Try the [deck-linked checklist](decklab/design/stories.md#e5-s44) during a physical deck change. Later slices cover sleeved cards and reviewed transfers between decks. |
-| `E7-S32` | OPEN | could | L | Improve [stamp localization when a reprint is missing](decklab/design/scanner-robustness-investigation.md#first-implementation), repeat on fresh marked/unmarked siblings and mixed-copy handoffs, then time the [known-stack trial](decklab/design/scanning-spike.md#compare-cards-per-hour). Aim for fewer than ten manual printing checks per hundred storage cards and record finish-only choices separately. |
+| `E7-S32` | OPEN | could | L | Dec 11–14 scanner overhaul shipped (CUDA/VLM optional tier, constrained CTC, silent-first HUD, audit diffs; grid/glare/set-lookup/token-scan UI retired). Run the household phone and [known-stack trial](decklab/design/scanning-spike.md#compare-cards-per-hour) (<10 printing checks/100); revisit missing-reprint stamp checks if still needed. |
 
 ## Deck Lab: Commander nights
 
@@ -51,7 +51,7 @@ An index of open work, one row per item; each row points to the doc that owns th
 
 | id | status | pri | size | item |
 |---|---|---|---|---|
-| `E9-S11` | DECISION | could | L | Real 16-game rotated pod, statistics and Stop/resume passed 2026-11-18 after the replay gate. Left: chooser, progress pill and result acceptance on the actual phone/iPad. |
+| `E9-S11` | DECISION | could | L | Real 16-game rotated pod and Stop/resume passed 2026-11-18; chooser simplified to auto-checking (2026-12-14). Left: chooser, progress pill and results on real phone/iPad. |
 
 ## Deck Lab: testing and Forge
 
@@ -64,7 +64,7 @@ An index of open work, one row per item; each row points to the doc that owns th
 | `E11-S28` | DECISION | should | M | Run the user-testing session with User2 from the prepared [checklist](decklab/design/user-testing-user2.md) (confirm his device first), then the follow-up review and stories. |
 | `FG#2` | DECISION | should | L+pc | Agree an idle window for the [side-build speed and winner comparison](decklab/PLAN.md#details). The 2.0.16 replay was complete at the 2026-11-18 review. |
 | `FG#3` | DEFERRED | could | M+pc | More experiment games (AI profiles, team-pump fix, override sets), decided with `FG#2`'s replay; the clean `fiery` test ran 2026-10-21 (C4 does what `fiery` does). |
-| `E3-S40` | DECISION | should | L+pc | Corrected isolated bridge passed 8 positive games and independent identity/outcome checks. Left: deploy and qualify it live; earlier negative receipts remain, with genuine unsupported identities explicit. |
+| `E3-S40` | DECISION | should | L+pc | Corrected isolated bridge passed 8 positive games; browser UI retired to CLI-only (2026-12-14). Left: deploy and qualify live via CLI on the installed server. |
 | `E3-S55` | DECISION | should | L+pc | Run the [published-precon pod](decklab/design/stories.md#e3-s55) with real Forge in an approved idle window and check the rotated seat results. |
 
 ## Deck Lab: running it
@@ -73,7 +73,7 @@ An index of open work, one row per item; each row points to the doc that owns th
 
 | id | status | pri | size | item |
 |---|---|---|---|---|
-| `E11-S30` | DECISION | should | L | Try the [revised phone workflows](decklab/design/phone-visual-review-2026-11-30.md#build-order-and-phone-walkthrough) on a household iPhone. Check tap accuracy, Safari scrolling, the software keyboard, VoiceOver order and recognition with real card art. |
+| `E11-S30` | DECISION | should | L | Try the revised, simplified phone workflows (2026-12-14 Wave 1–4 UI polish and scanner/audit overhaul) on a household iPhone: tap accuracy, Safari scrolling, software keyboard, VoiceOver and real card recognition. |
 | `E11-S31` | DECISION | could | M | Global search in the top bar ([stories.md](decklab/design/stories.md#e11-s31)) is built and its `/` decided (2026-10-31): Matt checks the iPad field and phone sheet on devices. |
 | `E11-S58` | DECISION | should | L | Full live smoke passed 16/16 with no warnings/failures/skips and a clean idle build (2026-11-18). Left: actual phones/card photographs and timed hardened-gate wake. |
 | `E11-S49` | DECISION | could | M | Release zips, installs without git, the newer-release line and release notes are built; `v0.1.0` tagged 2026-11-14 and its draft release made; left: Matt publishes the draft. |
@@ -85,7 +85,7 @@ An index of open work, one row per item; each row points to the doc that owns th
 | `E11-S55` | DECISION | could | M | Accessibility audits and fixes of every page, both densities, done (2026-11-04); left: a check with a real screen reader (VoiceOver on the household's devices). |
 | `E11-S57` | DEFERRED | could | L | A Linux install route (a script or container); after `E11-S50` (Windows first, Matt, 2026-10-31) and `E11-S49`. |
 | `E11-S63` | DECISION | could | S | Live HTTP policy headers verified directly/through gate 2026-11-18. Left: real Safari/device scanning, browser-console and home-page wake checks; desktop automation unavailable. |
-| `E11-S64` | DECISION | could | S | Live gzip/immutable versioned assets verified directly/through gate 2026-11-18. Left: phone/iPad cold/repeat timings; pre-change device baseline unavailable, no measured gain. |
+| `E11-S64` | DECISION | could | S | Live gzip/immutable caching verified 2026-11-18 and in-memory `/app.css` + `/app.js` bundling added 2026-12-14. Left: phone/iPad cold and repeat load timings. |
 | `E11-S75` | DEFERRED | could | M | Earlier NAS gate source/stack remains deployed. Authenticated HomeOps deployment is prepared and deferred until the owner is home to authenticate; hardening/bounds and real WOL checks follow. |
 
 ## Areas with no open rows
