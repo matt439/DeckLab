@@ -20,7 +20,7 @@ SETUP = SHELL + r'''
         source:kind==='restore_check'?'restore_check_days':'stale_backup_hours',basis:['dump','export'].includes(kind)?'finished_at':'started_at'}}))});
   let answer=history();
   api=async(path,options)=>{reads.push({path,options});if(path!=='/api/settings/maintenance')throw Error('Unexpected read');return structuredClone(answer);};
-  const openHistory=async()=>{as('matt',false);location.hash='#/settings';routeToken++;showSettings(new URLSearchParams(),routeToken);
+  const openHistory=async()=>{as('matt',false);location.hash='#/settings';routeToken++;showSettings(new URLSearchParams('part=maintenance'),routeToken);
     await flush();return byId('settings-maintenance-content');};
   const job=kind=>main.querySelector(`[data-maintenance-job="${kind}"]`);
   const refresh=()=>byId('settings-maintenance-refresh');
@@ -118,7 +118,7 @@ class SettingsMaintenanceUiTests(unittest.TestCase):
     def test_initial_loading_is_announced_without_success_until_answer_arrives(self):
         self.run_js(r'''
           let resolve;api=path=>{reads.push({path});return new Promise(done=>{resolve=done;});};
-          const host=await openHistory();assert(host.textContent.includes('Loading maintenance history.'));
+          const host=await openHistory();assert(host.textContent.includes('Loading maintenance history…'));
           assert(host.querySelector('[role="status"]'));assert(refresh().disabled);assert(!host.textContent.includes('Succeeded'));
           resolve(answer);await flush();assert(host.textContent.includes('Succeeded, '));assert(!refresh().disabled);
         ''')
@@ -127,7 +127,7 @@ class SettingsMaintenanceUiTests(unittest.TestCase):
         self.run_js(r'''
           const host=await openHistory(),button=refresh();button.focus();let resolve;
           api=path=>{reads.push({path});return new Promise(done=>{resolve=done;});};button.click();button.click();loadSettingsMaintenance(routeToken);
-          assert.equal(reads.length,2);assert(host.textContent.includes('Loading maintenance history.'));assert(!host.textContent.includes('Succeeded'));
+          assert.equal(reads.length,2);assert(host.textContent.includes('Loading maintenance history…'));assert(!host.textContent.includes('Succeeded'));
           assert.equal(refresh(),button);assert(button.disabled);resolve(answer);await flush();assert.equal(refresh(),button);
           assert(!button.disabled);assert.equal(document.activeElement,button);assert(host.textContent.includes('Succeeded, '));
         ''')
@@ -187,7 +187,7 @@ class SettingsMaintenanceUiTests(unittest.TestCase):
         self.run_js(r'''
           for(const change of [()=>{state.profile={...state.profile};},()=>{state.profile.role='member';}]){
             let resolve;api=()=>new Promise(done=>{resolve=done;});const host=await openHistory();change();resolve(answer);await flush();
-            assert(!host.textContent.includes('Succeeded'));assert(host.textContent.includes('Loading maintenance history.'));PROFILES[0].role='admin';}
+            assert(!host.textContent.includes('Succeeded'));assert(host.textContent.includes('Loading maintenance history…'));PROFILES[0].role='admin';}
         ''')
 
     def test_same_token_detached_host_and_stale_request_sequence_ignore_reply(self):

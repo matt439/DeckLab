@@ -106,6 +106,12 @@ function drawCommanderNightSettings(host, data, token, profile) {
   ctx.save = el("button", { type: "submit", class: "btn btn-primary", text: "Save Commander night" });
   const field = (label, input, hint) => el("label", { class: "field", for: input.id }, el("span", { text: label }), input,
     hint ? el("span", { class: "field-hint", text: hint }) : null);
+  const actions = el("div", { class: "actions" }, ctx.save);
+  if (data.night) {
+    ctx.remove = el("button", { type: "button", class: "btn btn-danger btn-quiet", text: "Remove recorded night",
+      onclick: () => confirmRemoveCommanderNight(ctx) });
+    actions.append(ctx.remove);
+  }
   add(ctx.form, [
     !data.night ? el("p", { class: "sub", text: "No Commander night is recorded. Blank targets and dates stay unknown." }) : null,
     field("Night name (required)", ctx.name, "Up to 120 characters."), field("Venue (optional)", ctx.venue, "Up to 120 characters."),
@@ -114,24 +120,22 @@ function drawCommanderNightSettings(host, data, token, profile) {
     el("p", { class: "field-hint", text: "Leave both range fields blank if the venue hasn't published one. For one bracket, choose it in both fields." }),
     field("House rules and table notes", ctx.rules, "Up to 1,500 characters. They are shown as written and aren't enforced by Deck Lab."),
     field("Date last checked", ctx.checked, "Leave blank if unknown. Saving doesn't mark these notes as checked today."),
-    ctx.error, ctx.status, ctx.reload, el("div", { class: "actions" }, ctx.save)]);
+    ctx.error, ctx.status, ctx.reload, actions]);
   const values = [[ctx.name, night.name], [ctx.venue, night.venue], [ctx.target, night.target_bracket],
     [ctx.low, night.published_min], [ctx.high, night.published_max], [ctx.rules, night.house_rules], [ctx.checked, night.checked_on]];
   values.forEach(([input, value]) => { input.value = value == null ? "" : String(value); });
   ctx.controls = values.map(([input]) => input);
   for (const input of ctx.controls) input.addEventListener("input", () => { ctx.status.textContent = ""; });
   clear(host).append(ctx.form);
-  if (data.night) {
-    ctx.reason = el("input", { id: "night-remove-reason", type: "text", maxlength: 1000 });
-    ctx.confirm = el("input", { type: "checkbox" });
-    ctx.remove = el("button", { type: "button", class: "btn btn-danger", text: "Remove recorded night",
-      onclick: () => saveCommanderNight(ctx, true) });
-    ctx.form.append(el("details", { class: "more" }, el("summary", { text: "Remove this recorded night" }),
-      field("Reason for removal (required)", ctx.reason, "Up to 500 characters."),
-      el("label", { class: "choice" }, ctx.confirm, el("span", { text: "I confirm removing the recorded night and its notes." })), ctx.remove));
-    ctx.controls.push(ctx.reason, ctx.confirm);
-  }
   return ctx;
+}
+
+async function confirmRemoveCommanderNight(ctx) {
+  if (!ctx.here() || ctx.busy || ctx.stale) return;
+  const choice = await ask("Remove recorded Commander night?",
+    ["This clears the household's saved Commander night and its venue notes. Deck pages will stop showing it until you save a new one."],
+    [{ text: "Keep", value: "cancel" }, { text: "Remove recorded night", value: "remove", kind: "danger" }]);
+  if (choice === "remove" && ctx.here()) saveCommanderNight(ctx, true);
 }
 
 function commanderNightInput(ctx) {
@@ -153,8 +157,7 @@ async function saveCommanderNight(ctx, remove = false) {
   let night, reason;
   try {
     if (remove) {
-      reason = ctx.reason.value.trim();
-      if (!ctx.confirm.checked || !reason || [...reason].length > 500) throw new Error("Enter a reason of at most 500 characters and confirm removing this recorded night first.");
+      reason = "Removed from Administration";
       night = null;
     } else night = commanderNightInput(ctx);
   } catch (error) { ctx.error.textContent = error.message; return; }

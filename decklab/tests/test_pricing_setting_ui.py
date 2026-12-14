@@ -51,7 +51,7 @@ class PricingSettingUiTests(unittest.TestCase):
           same(reads, ['/api/pricing-setting']);
           const select = byId('pricing-currency');
           same(select.querySelectorAll('option').map(o => o.textContent),
-               ["Use config.json's (AUD, the default)", 'AUD (A$)', 'EUR (€)', 'SEK']);
+               ['Default (AUD)', 'AUD (A$)', 'EUR (€)', 'SEK']);
           assert(byId('pricing-shops-config').checked);
           assert(byId('pricing-shop-mtgmate').checked && byId('pricing-shop-mtgmate').disabled);
           assert(!byId('pricing-shop-gamesportal'));
@@ -93,7 +93,7 @@ class PricingSettingUiTests(unittest.TestCase):
         self.run_js(r'''
           view = answer({currency: {saved: 'EUR', config: 'GBP', effective: 'EUR', symbol: '€', source: 'saved'}});
           await openSettings();
-          assert.equal(byId('pricing-currency').querySelectorAll('option')[0].textContent, "Use config.json's (GBP)");
+          assert.equal(byId('pricing-currency').querySelectorAll('option')[0].textContent, 'Server default (GBP)');
           byId('pricing-currency').value = '';
           byId('pricing-shops-config').checked = false; byId('pricing-shops-config').fire('change');
           byId('pricing-shop-mtgmate').checked = false; byId('pricing-shop-mtgmate').fire('change');

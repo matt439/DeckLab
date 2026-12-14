@@ -110,6 +110,8 @@ class VisibilityUiTests(unittest.TestCase):
           assert(text.includes('mention orders or purchases: Shop Deck'));
           assert(text.includes('visitors on the home network, even without a chosen profile'));
           assert(text.includes('Choose Private to remove this read access later'));
+          assert.equal(row('home','decks').querySelector('[role=status]').textContent,'',
+            'status clears as soon as the confirmation sheet opens');
           assert.equal(document.activeElement, sheet().querySelector('[data-action=cancel]'));
           assert.equal(sent.length,0);
           await answer('cancel');
@@ -118,7 +120,7 @@ class VisibilityUiTests(unittest.TestCase):
           assert(row('home','decks').querySelectorAll('button').every(button=>!button.disabled));
           previewAnswer={available:true,counts:{kit_rows:2,kit_pictures:1},mentions:[],more_mentions:0};
           row('home','accessories').querySelector('[data-public=true]').fire('click'); await flush();
-          assert(sheet().textContent.includes('2 sleeve, deck box and playmat rows, 1 with pictures'));
+          assert(sheet().textContent.includes('2 accessories (sleeves, deck boxes and playmats), 1 with pictures'));
           assert(sheet().textContent.includes('Make sleeves'));
           await answer('confirm');
           same(sent.map(s=>[s.body.owner,s.body.thing,s.body.public]),[['home','accessories',true]]);

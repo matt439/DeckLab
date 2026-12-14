@@ -19,7 +19,7 @@ SETUP = SHELL + r'''
     last_ok:'2026-11-11T03:00:00+00:00',last_failure:null,state:'ok'}))});
   let answer=sources();
   api=async(path)=>{reads.push(path);if(path!=='/api/settings/data-sources')throw Error('Unexpected read');return structuredClone(answer);};
-  const open=async(who='matt')=>{as(who,false);location.hash='#/settings';routeToken++;showSettings(new URLSearchParams(),routeToken);await flush();};
+  const open=async(who='matt')=>{as(who,false);location.hash='#/settings';routeToken++;showSettings(new URLSearchParams('part=data-sources'),routeToken);await flush();};
   const show=async()=>{byId('settings-data-sources-show').click();await flush();return byId('settings-data-sources');};
 '''
 

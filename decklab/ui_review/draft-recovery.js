@@ -8,10 +8,16 @@ run('draft-recovery', async review => {
   const errors = [], httpErrors = [];
   review.observe(page, errors, httpErrors);
   try {
+    async function openRecovery() {
+      const recovery = page.locator('#help-recovery');
+      assert.equal(await recovery.evaluate(node => node.open), false);
+      await recovery.locator(':scope > summary').click();
+    }
     async function open(profile) {
       review.select(profile);
       await page.goto('about:blank');
       await page.goto(review.pageUrl('/#/help'), {waitUntil: 'domcontentloaded'});
+      await openRecovery();
       await page.getByRole('button', {name: 'Recover a deck draft'}).click();
     }
     async function downloadFile(action, filename) {
@@ -93,6 +99,7 @@ run('draft-recovery', async review => {
     review.select('user2');
     await page.goto('about:blank');
     await page.goto(review.pageUrl('/#/help'), {waitUntil:'domcontentloaded'});
+    await openRecovery();
     await button.waitFor();
     assert.equal(reads, 2, 'Opening Help must not read game history');
     const participant = await downloadFile(title, gameFile);

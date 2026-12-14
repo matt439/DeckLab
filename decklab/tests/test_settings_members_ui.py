@@ -25,7 +25,7 @@ SETUP = SHELL + r'''
     change_set_id:body.old_email===body.new_email?null:42,access_policy_required:true});
   apiWrite=async(path,body,method)=>{writes.push({path,body,method});return confirmed(body);};
   showFooter=()=>{};loadServerRestart=()=>{};loadSimulations=()=>{};loadCommanderNightSettings=()=>{};loadPricingSettings=()=>{};loadVisits=()=>{};loadReferenceFacts=()=>{};loadSettingsMaintenance=()=>{};
-  const openMembers=async()=>{as('matt',false);location.hash='#/settings';showSettings(new URLSearchParams(),routeToken);await flush();return byId('settings-members-content');};
+  const openMembers=async()=>{as('matt',false);location.hash='#/settings';showSettings(new URLSearchParams('part=members'),routeToken);await flush();return byId('settings-members-content');};
   const memberButton=text=>main.querySelectorAll('button').find(node=>node.textContent===text);
   const enterEmail=value=>{const input=byId('settings-member-new-email');input.value=value;input.fire('input');return input;};
   const reviewEmail=(value='new@example.com')=>{enterEmail(value);memberButton('Review email change').click();};
@@ -191,7 +191,7 @@ class SettingsMembersUiTests(unittest.TestCase):
     def test_late_reads_after_route_profile_or_host_replacement_do_not_leak_addresses(self):
         self.run_js(r'''
           for(const mode of ['route','hash','profile','host']){
-            let resolve;api=async()=>new Promise(done=>{resolve=done;});as('matt',false);location.hash='#/settings';showSettings(new URLSearchParams(),routeToken);
+            let resolve;api=async()=>new Promise(done=>{resolve=done;});as('matt',false);location.hash='#/settings';showSettings(new URLSearchParams('part=members'),routeToken);
             const host=byId('settings-members-content');if(mode==='route')routeToken++;if(mode==='hash')location.hash='#/library';
             if(mode==='profile')state.profile=PROFILES[1];if(mode==='host')host.replaceWith(el('div',{id:'settings-members-content'}));
             resolve(memberList());await flush();assert.equal(byId('settings-member-new-email'),null);assert(!main.textContent.includes('old@example.com'));
@@ -200,7 +200,7 @@ class SettingsMembersUiTests(unittest.TestCase):
 
     def test_newer_reload_wins_over_an_older_pending_read(self):
         self.run_js(r'''
-          let resolves=[];api=async()=>new Promise(done=>resolves.push(done));as('matt',false);location.hash='#/settings';showSettings(new URLSearchParams(),routeToken);
+          let resolves=[];api=async()=>new Promise(done=>resolves.push(done));as('matt',false);location.hash='#/settings';showSettings(new URLSearchParams('part=members'),routeToken);
           loadSettingsMembers(routeToken);resolves[1]({...memberList(),members:[{id:'user3',name:'User3',emails:['other@example.com']}]});await flush();
           resolves[0](memberList());await flush();assert.equal(byId('settings-member-id').value,'user3');assert(!main.textContent.includes('old@example.com'));
         ''')
