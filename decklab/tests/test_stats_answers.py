@@ -226,10 +226,14 @@ class AnswerTests(unittest.TestCase):
         found = answers.answers(entries(*EVERYTHING), Path(self.folder) / "missing.jsonl", None)
         self.assertFalse(found["checked"])
         self.assertIn("couldn't be read", found["reason"])
+        self.assertNotIn(str(self.folder), found["reason"])
+        self.assertNotIn("missing.jsonl", found["reason"])
         self.assertIsNone(found["tags_date"])
         bad = Path(self.folder) / "bad.jsonl"
         bad.write_text("not json\n", encoding="utf-8")
-        self.assertFalse(answers.answers(entries(*EVERYTHING), bad, None)["checked"])
+        bad_found = answers.answers(entries(*EVERYTHING), bad, None)
+        self.assertFalse(bad_found["checked"])
+        self.assertNotIn(str(self.folder), bad_found["reason"])
 
     def test_the_result_is_json(self):
         json.dumps(self.answer())

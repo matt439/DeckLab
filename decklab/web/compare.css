@@ -13,9 +13,14 @@
 .compare-part > h2 { margin: 0 0 var(--s-2); font-size: var(--fs-lg); }
 .compare-table .c-what { width: 36%; }
 .compare-table thead th { overflow-wrap: anywhere; }
+.compare-col-label {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  overflow: hidden;
+}
 .compare-table th[scope="row"] { color: var(--ink-2); font-weight: var(--fw-semibold); }
 .compare-table td .status { white-space: normal; }
 .compare-hint { color: var(--ink-2); font-size: var(--fs-sm); }
+.compare-lands .compare-hint { white-space: nowrap; }
 .compare-delta-table { width: 100%; table-layout: fixed; }
 .compare-delta-table th:first-child { width: 58%; }
 .compare-delta-table td.num { white-space: normal; overflow-wrap: anywhere; }

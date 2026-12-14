@@ -711,21 +711,6 @@ class TokensUiTests(unittest.TestCase):
             assert.equal(part.querySelectorAll('li').length, 0);
           }
           assert.equal(tokensSection({tokens: null}), null);
-          // The Overview's chip: only when a kind has none or a different card, and a jump to the part on the
-          // Cards tab. Nothing when every token is covered (WP7: chips only for problems).
-          const chip = deckTokensChip({tokens: deckTokensResult});
-          assert.equal(chip.textContent, 'No Raccoon token · Insect token differs');
-          // A token and a reminder missing: the token names keep "tokens", the reminder is named by itself.
-          assert.equal(deckTokensChip({tokens: {needs: [{name: 'Dragon', kind: 'token', state: 'none'},
-            {name: 'Treasure', kind: 'token', state: 'none'}, {name: 'The Monarch', kind: 'reminder', state: 'none'}],
-            counts: {kinds: 3, none: 3}}}).textContent, 'No Dragon or Treasure tokens, The Monarch');
-          assert.equal(deckTokensChip({tokens: {counts: {kinds: 2, none: 2}}}).textContent, "2 tokens you don't have");
-          assert(chip.querySelector('.status-warn'));
-          let opened = null; openDeckTab = (tab, opts) => { opened = [tab, opts.to]; };
-          chip.querySelector('button').click(); same(opened, ['cards', 'sec-tokens']);
-          assert.equal(deckTokensChip({tokens: {...deckTokensResult, counts: {kinds: 0}}}), null);
-          assert.equal(deckTokensChip({tokens: {...deckTokensResult, counts: {kinds: 2, ready: 2}}}), null);
-          assert.equal(deckTokensChip({tokens: {...deckTokensResult, counts: {kinds: 2, ready: 1, incoming: 1}}}), null);
           assert.equal(tokenStateChip('none').textContent, 'None owned');
         """)
 
@@ -789,11 +774,6 @@ class TokensUiTests(unittest.TestCase):
           assert.equal(side.length, 1);
           assert.equal(side[0].textContent, maybeWords);
           assert(side[0].getAttribute('class').includes('token-need-side-either'));
-          // The Overview's chip leaves the opponent's token out: only Elf and Treasure are the deck's problems.
-          const spirit = need('Spirit', 'none', 'None owned', {side: 'opponent'});
-          assert.equal(deckTokensChip({tokens: {needs: [spirit, need('Elf', 'none', 'None owned', {side: 'own'})],
-            counts: {kinds: 2, none: 2}}}).textContent, 'No Elf token');
-          assert.equal(deckTokensChip({tokens: {needs: [spirit], counts: {kinds: 1, none: 1}}}), null);
         """)
 
     def test_packing_ticks_count_the_opponents_tokens_apart(self):

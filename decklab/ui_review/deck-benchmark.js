@@ -66,11 +66,10 @@ function benchmark(deck, phase) {
 async function headerActions(page, {built, singleRow, touch = false}) {
   const header = page.locator('.deck-head-actions');
   const packingName = built ? 'Review box' : 'Build deck';
-  const audit = built ? ['Audit box'] : [];
-  const expected = ['Edit', built ? 'Review' : packingName, ...audit, 'Test'];
+  const expected = ['Edit', packingName, 'Test'];
   const links = header.getByRole('link');
   assert.deepEqual(await links.allTextContents(), expected);
-  for (const [i, name] of ['Edit cards', packingName, ...audit, 'Test deck with Forge gauntlet'].entries()) {
+  for (const [i, name] of ['Edit cards', packingName, 'Test deck with Forge gauntlet'].entries()) {
     assert.equal(await header.getByRole('link', {name, exact: true}).innerText(), expected[i]);
   }
   assert(await header.getByRole('button', {name: 'More for this deck', exact: true}).isVisible());

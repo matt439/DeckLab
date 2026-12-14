@@ -725,7 +725,7 @@ function drawReview(sheet, a) {
           `${l.qty} ${l.name}` + (l.set ? ` (${printingText(l)})` : "") + (section !== "Deck" ? ` (${sectionWords(section)})` : "")))))
       : el("p", { text: "No cards yet: you can add them after it's created." }));
   } else if (cardChanges.length) {
-    const heading = isNew ? `Changes from ${ed.view.title}:` : "Changes to the planned list:";
+    const heading = isNew ? `Changes from ${ed.view.title}:` : "Changes to the list:";
     body.append(el("h3", { text: heading }));
     const bySection = new Map();
     for (const c of cardChanges) {

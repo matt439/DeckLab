@@ -414,6 +414,8 @@ class FeatureUiTests(unittest.TestCase):
             ['receive 2026-10-05-shop-c', 'Notes']);
           assert.equal(historySubject({subject:'Tables refreshed'}), 'Tables refreshed');
           assert.equal(historySubject({subject:'order.add example'}), 'order.add example');
+          assert.equal(historySubject({subject:'save A'}, data), null);
+          assert.equal(historySubject({subject:'save casual/a'}, data), null);
           // The pictures open the viewer over this revision's cards.
           const pics = main.querySelectorAll('.history-pic');
           assert.equal(pics.length, 2);
@@ -430,7 +432,7 @@ class FeatureUiTests(unittest.TestCase):
           compare.open = true; compare.fire('toggle'); await settle();
           assert(asked.endsWith('&revision=1'));
           assert(sheet.textContent.includes('The cards match the deck now.'));
-          const draft = sheet.querySelectorAll('button').find(b => b.textContent === 'Open planned list as a draft');
+          const draft = sheet.querySelectorAll('button').find(b => b.textContent === 'Open list as a draft');
           assert(draft.getAttribute('class').includes('btn-primary'));
           draft.click();
           assert(location.hash.endsWith('&revision=1'));
@@ -493,7 +495,7 @@ class FeatureUiTests(unittest.TestCase):
           data.may_save = true; canBuildDecks=()=>true;
           revs[0].querySelector('.history-open').click();
           sheet = document.body.querySelectorAll('dialog').at(-1);
-          assert.equal(sheet.querySelectorAll('button').filter(b => b.textContent === 'Open planned list as a draft').length, 1);
+          assert.equal(sheet.querySelectorAll('button').filter(b => b.textContent === 'Open list as a draft').length, 1);
         """)
 
     def test_history_opens_draft_against_current_hash_and_respects_existing_draft(self):
@@ -538,10 +540,10 @@ class FeatureUiTests(unittest.TestCase):
           assert(!main.querySelector('textarea'));
           old.has_list = false;
           await historyCompare(main, {revision:7}, 'casual/a', 'target', routeToken);
-          assert(main.textContent.includes('This revision has no saved planned list.'));
+          assert(main.textContent.includes('This revision has no saved decklist.'));
           assert(!main.textContent.includes('The cards match'));
           clear(main);
           showRevisionEditor(new URLSearchParams('id=casual/a&revision=7'),routeToken);
-          assert(main.textContent.includes('This revision has no saved planned list.'));
+          assert(main.textContent.includes('This revision has no saved decklist.'));
           assert(!main.querySelector('textarea'));
         """)

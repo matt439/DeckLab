@@ -249,7 +249,7 @@ async function checkDeckRecords(review, context, page, currentList) {
   };
   page.on('request', countDeckWrite);
   try {
-    await revision.getByRole('button', {name: 'Open planned list as a draft', exact: true}).click();
+    await revision.getByRole('button', {name: 'Open list as a draft', exact: true}).click();
     await page.waitForFunction(() => document.querySelector('input[aria-label="Copies of Forest"]')?.value === '92');
     assert.equal(await page.locator('input[aria-label="Copies of Harmonize"]').inputValue(), '1');
     await page.getByRole('button', {name: 'Undo last change', exact: true}).click();
@@ -418,7 +418,9 @@ async function consideringMove(review, page, context) {
   const save = () => post(page, '/api/deck/save', () =>
     page.getByRole('button', {name:/^Save(?: \(unsaved changes\))?$/}).click());
   await open(review, page, '#/deck?id=' + id);
-  await page.getByRole('link', {name:'Add a card to consider…'}).click();
+  assert.equal(await page.locator('.deck-considering').count(), 0);
+  await page.getByRole('link', {name:'Edit cards', exact:true}).click();
+  await page.locator('.editor-considering-add').click();
   const sheet = page.getByRole('dialog', {name:'Add a card to consider'});
   await sheet.getByLabel('Card name').fill('Opt');
   await sheet.getByRole('button', {name:'Add', exact:true}).click();
@@ -481,16 +483,15 @@ async function analysis(review, page, profile) {
   readings.opening_lands = await stats.locator('.opening-lands').innerText();
   assert.match(readings.opening_lands, /%/);
   await lands.click();
-  const more = stats.locator('summary').filter({hasText: /^More analysis$/});
-  await more.click();
-  await stats.locator('summary').filter({hasText: /^Chance to draw$/}).click();
+  const oddsFold = stats.locator('summary').filter({hasText: /^Chance to draw$/});
+  await oddsFold.click();
   const odds = stats.locator('[aria-labelledby="h-odds"]');
   await odds.getByRole('checkbox', {name: /Harmonize/}).check();
   await odds.getByRole('button', {name: 'On the play', exact: true}).click();
   await odds.getByRole('spinbutton').fill('1');
   readings.opening_draw = await odds.locator('.odds-result').innerText();
   assert.match(readings.opening_draw, /7\.1%/);
-  await more.click();
+  await oddsFold.click();
   const roles = stats.locator('summary').filter({hasText: /^Card types and roles$/});
   await roles.click();
   const pool = stats.locator('.role-pool-part');

@@ -104,8 +104,7 @@ function statsSection(data, { opening = null, tests = null } = {}) {
     analysisGroup("deck-composition", "Card roles and interaction", analysisDetail(composition),
       answers ? analysisDetail(answers) : null),
     flaggedRules, tests, table,
-    other.length ? el("details", { class: "more analysis-card" },
-      el("summary", { text: "More analysis" }), other.map(analysisDetail)) : null]);
+    other.length ? analysisGroup("more-analysis", "More analysis", other.map(analysisDetail)) : null]);
   return section;
 }
 
@@ -347,12 +346,14 @@ function drawCurve(host, curve, width, onPick, top = 0) {
   svg.append(svgEl("text", { class: "axis-text", x: m.left - 8, y: base + 4, "text-anchor": "end", text: "0" }));
 
   if (curve.average_mv != null) {
-    // Behind the bars, so it never hides one; its label sits under the axis.
+    // Behind the bars and ending at the baseline so it never cuts across the x-axis mana labels;
+    // a short tick below the axis anchors the average label cleanly.
     const avg = Math.min(curve.average_mv, buckets.length - 1);
     const ax = m.left + band * (avg + 0.5);
     const lx = Math.min(Math.max(ax, m.left + 44), width - m.right - 44);
     svg.append(
-      svgEl("line", { class: "avg", x1: ax, x2: ax, y1: m.top - 8, y2: base + 22 }),
+      svgEl("line", { class: "avg", x1: ax, x2: ax, y1: m.top - 2, y2: base }),
+      svgEl("line", { class: "avg", x1: ax, x2: ax, y1: base + 22, y2: base + 26 }),
       svgEl("text", { class: "label-text", x: lx, y: base + 38, "text-anchor": "middle",
         text: `average ${num(curve.average_mv)}` }));
   }

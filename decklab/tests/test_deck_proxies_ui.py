@@ -51,7 +51,7 @@ class DeckProxiesUiTests(unittest.TestCase):
           const cards = sheet().querySelectorAll('.proxy-card');
           assert.equal(cards.length, 3);
           same(cards.map((c) => c.querySelector('img').getAttribute('src')), Array(3).fill('/img/fdn/1/large'));
-          assert(sheet().textContent.includes('3 missing copies of the Planned list'));
+          assert(sheet().textContent.includes('3 missing copies of the deck'));
           assert(sheet().textContent.includes('each card is 63 × 88 mm'));
           assert(sheet().textContent.includes('2 copies are on the way and not printed.'));
           assert.equal(sheet().querySelectorAll('.card-page').length, 1);
@@ -114,7 +114,7 @@ class DeckProxiesUiTests(unittest.TestCase):
           page.owned.rows[1] = row('Bolt', 3, 0); page.owned.totals.missing = 0;
           assert(!offersPrint(page));
           printProxies(page); await settle();
-          assert.equal(printed, 0); assert(toasts.at(-1).includes('Nothing in the Planned list is missing'));
+          assert.equal(printed, 0); assert(toasts.at(-1).includes('Nothing in this deck is missing'));
           const hidden = makePage(); delete hidden.owned;
           assert(!offersPrint(hidden));
           printProxies(hidden); await settle();

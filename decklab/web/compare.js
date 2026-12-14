@@ -38,7 +38,7 @@ function showCompare(params, token) {
   }, { title: "These decks couldn't be compared", back: ["#/library", "Back to the library"] });
 }
 
-/** Short column labels for the whole comparison. The heads retain full titles, dates and list choices. */
+/** Column labels for the whole comparison: keep real deck titles (clamped in CSS) unless identical. */
 function compareLabels(sides) {
   const labels = sides.map(data => {
     if (data.comparison?.kind === "revision") return `Revision ${data.comparison.revision}`;
@@ -46,7 +46,7 @@ function compareLabels(sides) {
     if (sides.some(compareBaseline)) return "Current list";
     return data.summary.title;
   });
-  return labels[0].toLowerCase() === labels[1].toLowerCase() || labels.some(label => label.length > 20)
+  return labels[0].toLowerCase() === labels[1].toLowerCase()
     ? ["List A", "List B"] : labels;
 }
 
@@ -138,7 +138,8 @@ function compareTable(caption, labels, rows) {
     el("colgroup", {}, el("col", { class: "c-what" }), el("col"), el("col")),
     // The row headers' column is named for a screen reader only (an empty header is read as nothing, E11-S55).
     el("thead", {}, el("tr", {}, el("th", { scope: "col" }, el("span", { class: "sr-only", text: "Figure" })),
-      labels.map((label) => el("th", { scope: "col", class: "num", text: label })))),
+      labels.map((label) => el("th", { scope: "col", class: "num", title: label },
+        el("span", { class: "compare-col-label", text: label }))))),
     el("tbody", {}, rows.filter(Boolean).map(([what, ...cells]) => el("tr", {},
       el("th", { scope: "row", text: what }),
       cells.map((value) => el("td", { class: "num" }, cell(value)))))));
@@ -158,8 +159,8 @@ function compareBrief(sides, labels) {
     if (!l) return null;
     // Off the formula: the Analysis tab's verdict (Low, Slightly high…) beside the count.
     const off = l.verdict && l.verdict !== "ok";
-    return el("span", {}, num(l.effective), l.recommended != null
-      ? el("small", { class: "compare-hint", text: ` formula ${num(l.recommended, 1)}` }) : null,
+    return el("span", { class: "compare-lands" }, num(l.effective), l.recommended != null
+      ? el("small", { class: "compare-hint", text: ` (formula ${num(l.recommended, 1)})` }) : null,
     off ? [" ", status(VERDICT_KIND[l.verdict] || "warn", capitalise(l.verdict))] : null);
   };
   const sources = (st) => {

@@ -311,9 +311,7 @@ function commanderReadiness(data, rulesPanel = null) {
   }
   if (facts.tutors) effects.append(tutorLine(facts.tutors, (name) => cardLink({ name }, "commander-readiness", { inline: true })));
   effects.append(comboFindings(br, "commander-readiness"));
-  const triples = threeComboFindings(k, "commander-readiness", { level: 3 });
-  triples.querySelector("h3").classList.add("sr-only");
-  effects.append(el("details", { class: "more" }, el("summary", { text: "Three-card combos" }), triples));
+  effects.append(threeComboFindings(k, "commander-readiness", { level: 4 }));
   const about = commanderDataDisclosure(br, el("p", { class: "sub", text: COMMANDER_CHECK_LIMITS }));
   about.id = "commander-check-sources";
   about.append(el("p", { class: "sub", text: "Mass land denial means removing or locking down many lands. " +

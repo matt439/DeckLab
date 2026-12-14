@@ -237,7 +237,7 @@ function revealTab(strip, button) {
 function deckTabParts(name, data, screen) {
   if (name === "cards") return cardsParts(data, screen);
   const checks = statsSection(data, { opening: practiceSection(data), tests: deckTestsDisclosure(data, screen) });
-  return [checks, deckOpponentsSection(data)];
+  return [checks];
 }
 
 function deckPartId(part) {
@@ -293,8 +293,6 @@ function deckHeader(data) {
       cover,
       el("h1", {}, s.title)),
     el("div", { class: "actions deck-head-actions" }, edit, build,
-      data.scan_audit && ownBoxDeck(s.id) && s.status === "built"
-        ? el("a", { class: "btn deck-audit", text: "Audit box", href: boxCheckAddress(s.id, true, true) }) : null,
       deckGauntletLink(s.id, data.version), more),
     el("div", { class: "deck-meta" },
       colours ? colours.pips(22, { cls: "deck-head-pips" }) : null,
@@ -316,7 +314,7 @@ function deckBuildLink(data, primary) {
   const built = s.status === "built";
   if (!deckPackingOffered(data) && !(built && data.scan_audit && ownBoxDeck(s.id))) return null;
   if (built) return el("a", { class: "btn deck-build deck-review", href: deckBuildHref(data),
-    text: "Review", "aria-label": "Review box", title: "Review box" });
+    text: "Review box", "aria-label": "Review box", title: "Review box" });
   return el("a", { class: `btn${primary && !s.read_only ? " btn-primary" : ""} deck-build`,
     href: deckBuildHref(data), text: "Build deck" });
 }
@@ -397,6 +395,16 @@ function deckMoreItems(data) {
       if (token === routeToken && profile === state.profile?.id) openCompareChooser(data);
     } } : null,
     !s.read_only ? { label: "History", href: `#/history?id=${id}&v=${data.version}` } : null,
+    !s.read_only && !s.trial && (canEditDeck(s) || (data.usual_opponents || []).length)
+      ? { label: (data.usual_opponents || []).length ? `Usual opponents (${data.usual_opponents.length})…` : "Usual opponents…",
+        onclick: () => {
+          if (token !== routeToken || profile !== state.profile?.id || deckScreen?.data !== data) return;
+          openDeckOpponents(s.id, (answer) => {
+            if (token !== routeToken || profile !== state.profile?.id || deckScreen?.data !== data) return;
+            data.usual_opponents = answer.usual_opponents;
+            data.summary.usual_opponents = answer.usual_opponents.map((item) => item.id);
+          });
+        } } : null,
     deckUpgradeChecklistOffered(data) ? { label: "Check copies at home", onclick: () => {
       if (token === routeToken && profile === state.profile?.id) openDeckUpgradeChecklist(data);
     } } : null,
@@ -446,14 +454,12 @@ function deckWarnings(data) {
  * most-copied spells (dearest first). In a Commander deck, where every card is a single copy, it's the cards
  * its play guide names most (first named first), then the dearest. A swipe goes from one to the next (the
  * "key" viewer group). */
-function keyCardsPart(data, total) {
+function keyCardsPart(data) {
   const { commanders, lines } = keyCardLines(data);
   if (!lines.length) return null;
   return el("section", { class: "deck-section deck-key", "aria-labelledby": "h-key" },
     el("div", { class: "deck-section-head" },
-      el("h2", { id: "h-key", text: commanders.length ? "Commander and key cards" : "Key cards" }),
-      el("button", { type: "button", class: "btn btn-quiet deck-more-link inspect-label", text: `All ${plural(total, "card")}`,
-        onclick: () => openDeckTab("cards", { filter: "all", to: "sec-cards" }) })),
+      el("h2", { id: "h-key", text: commanders.length ? "Commander and key cards" : "Key cards" })),
     el("div", { class: "deck-key-cards" }, lines.map((line) => bigTile(line.card, {
       qty: line.qty, name: line.name, viewerGroup: "key",
       caption: commanders.includes(line) ? "Commander" : `${plural(line.qty, "copy", "copies")} in the deck` }))));
@@ -692,13 +698,12 @@ function cardsParts(data, screen) {
   const improvements = [deckConsideringSection(data), deckEdhrecSection(data)].filter(Boolean);
   const improve = improvements.length ? el("section", { class: "deck-section", "aria-labelledby": "h-improve" },
     el("h2", { id: "h-improve", text: "Improve deck" }), improvements) : null;
-  const total = copies(Object.entries(data.sections).filter(([name]) => name !== "Sideboard").flatMap(([, lines]) => lines));
   const built = data.summary.status === "built";
   const availability = availabilityBanner(data, screen);
   const box = deckAssemblySection(data);
   return [built ? null : availability, heading, screen.cardsBar, built ? availability : null, list, box,
-    guideSection(data), keyCardsPart(data, total), data.summary.trial ? ptrDeckNotice(data) : null,
-    deckKit(data), productStorageSection(data), deckTokensChip(data), tokensSection(data), improve, ownedSection(data),
+    guideSection(data), keyCardsPart(data), data.summary.trial ? ptrDeckNotice(data) : null,
+    deckKit(data), productStorageSection(data), tokensSection(data), improve, ownedSection(data),
     legacyAlternativeSection(data.legacy_alternative, { id: "sec-legacy", open: screen.view.part === "legacy", drafts: true }),
     archivedTableSection(data.archived_table)];
 }
@@ -1134,29 +1139,4 @@ function pairingLinks(halfId, label = "Shuffle it with another half:", marks = n
   if (state.library) fill(state.library.halves);
   else fetchHalves();
   return box;
-}
-
-
-// ------------------------------------------------------------------ tokens
-
-/** A jump to the token details when the deck's tokens need a look, in the library chip's words ("No Raccoon token ·
- * Insect token differs"), a button to the Tokens part on the Cards tab. null when every token is covered (or on
- * the way), or when the deck makes no tokens Scryfall links. A token only for the opponent (E7-S23) isn't one. */
-function deckTokensChip(data) {
-  const t = data.tokens, counts = t && t.counts;
-  if (!counts || !(counts.kinds > 0) || !(counts.none || counts.differs)) return null;
-  const all = t.needs || [], needs = all.filter((n) => n.side !== "opponent");
-  const named = (state) => needs.filter((n) => n.state === state);
-  const words = (list, joiner) => tokenNamesWords(list.filter((n) => n.kind === "token").map((n) => n.name),
-    list.filter((n) => n.kind !== "token").map((n) => n.name), joiner);
-  const none = named("none"), differs = named("differs");
-  const nNone = all.length ? none.length : counts.none, nDiffers = all.length ? differs.length : counts.differs;
-  if (!nNone && !nDiffers) return null;
-  const parts = [];
-  if (nNone) parts.push(none.length ? `No ${words(none, "or").text}` : `${plural(nNone, "token")} you don't have`);
-  const differ = words(differs, "and");
-  if (nDiffers) parts.push(differs.length ? `${differ.text} ${differ.count > 1 ? "differ" : "differs"}`
-    : `${plural(nDiffers, "token")} different`);
-  return el("p", { class: "deck-tokens-chip" }, el("button", { type: "button", class: "btn btn-quiet",
-    onclick: () => openDeckTab("cards", { to: "sec-tokens" }) }, status("warn", parts.join(" · "))));
 }

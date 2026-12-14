@@ -261,6 +261,9 @@ details.explain > p, details.explain > .formula { max-width: 72ch; }
 .fine-print details.more { margin-top: 2px; }
 .fine-print .sources-list .card-link { font-size: var(--fs-sm); min-height: 28px; }
 
+/* Keep bar-top counts legible when the dashed average line lands on an integer mana value. */
+.chart .cap-text { paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+
 @media (forced-colors: active) {
   .bar-list .bar { background: CanvasText; }
 }

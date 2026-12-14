@@ -82,7 +82,7 @@ class CompareUiTests(unittest.TestCase):
           assert(main.querySelector('.compare-facts').textContent.includes('29 cards'));
           assert(!main.querySelector('.compare-head').querySelector('.segmented'));
           same(rows('The two lists in brief'), [['Cards', '29', '29'], ['Average mana value', '1.8', '2.1'],
-            ['Lands', '20 formula 23.5', '22 formula 23.5'], ['Creatures', '10', '5'], ['Other spells', '2', '13'],
+            ['Lands', '20 (formula 23.5)', '22 (formula 23.5)'], ['Creatures', '10', '5'], ['Other spells', '2', '13'],
             ['Colour sources', 'Enough', 'Short: red']]);
           // Both curves on one scale: the larger deck's tallest bar (11 at mana value 1).
           same(tops, [11, 11]);
@@ -110,7 +110,7 @@ class CompareUiTests(unittest.TestCase):
           answers = {'/api/deck?id=casual%2Ftest&': deckA(), '/api/deck?id=casual%2Fburn&': b};
           await show('#/compare?a=casual%2Ftest&b=casual%2Fburn');
           // The Stats tab's verdict beside a count off the formula; nothing beside one on it.
-          same(rows('The two lists in brief')[2], ['Lands', '20 formula 23.5', '22 formula 23.5 Slightly low']);
+          same(rows('The two lists in brief')[2], ['Lands', '20 (formula 23.5)', '22 (formula 23.5) Slightly low']);
         """)
 
     def test_a_deck_the_viewer_cant_see_is_missing(self):
@@ -170,7 +170,9 @@ class CompareUiTests(unittest.TestCase):
           answers['/api/deck?id=casual%2Fburn&'] = titled;
           await show(compareHref('casual/test', 'casual/burn'));
           same(main.querySelectorAll('.compare-title').map(head => head.textContent), ['Test Deck', longTitle]);
-          same(main.querySelectorAll('.compare-head').map(head => head.querySelector('strong').textContent), ['List A', 'List B']);
+          same(main.querySelector('thead').querySelectorAll('th').slice(1, 3).map(th => [th.textContent, th.getAttribute('title')]),
+            [['Test Deck', 'Test Deck'], [longTitle, longTitle]]);
+          assert.equal(main.querySelectorAll('.compare-head strong').length, 0);
           const pairing = (id) => { const p = deckA(); Object.assign(p.summary, {id, title: 'Cats + Vampires'}); return p; };
           answers = {'/api/deck?id=pairing%2Fcats%2Bvampires&': pairing('pairing/cats+vampires'),
             '/api/deck?id=pairing%2Fvampires%2Bcats&': pairing('pairing/vampires+cats')};

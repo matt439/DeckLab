@@ -16,22 +16,17 @@ function consideringFreeWords(line) {
   return choices.join(" · ");
 }
 
-/** The Cards tab's saved Considering list, with the usual draft editor for changes. */
+/** The Cards tab's saved Considering list, shown only when populated; changes open the editor. */
 function deckConsideringSection(data) {
   const info = data.considering, s = data.summary;
-  if (!info || !Array.isArray(info.lines)) return null;
+  if (!info || !Array.isArray(info.lines) || !info.lines.length) return null;
   const editable = !s.read_only && canEditDeck(s);
-  if (!info.lines.length && !editable) return null;
   const section = el("section", { class: "deck-section deck-considering", id: "sec-considering",
     "aria-labelledby": "h-considering" }, el("h2", { id: "h-considering", text: "Considering" }));
-  const edit = editable ? el("a", { class: "btn btn-quiet", href: consideringEditHref(data, info.lines.length ? null : ""),
-    text: info.lines.length ? "Edit Considering" : "Add a card to consider…" }) : null;
-  if (!info.lines.length) {
-    section.append(emptyBox("No cards being considered.", edit));
-    return section;
-  }
+  const edit = editable ? el("a", { class: "btn btn-quiet", href: consideringEditHref(data, null),
+    text: "Edit Considering" }) : null;
   if (edit) section.append(edit);
-  section.append(el("p", { class: "sub", text: "Saved ideas for later. The editor can move them into the planned list or sideboard for review." }),
+  section.append(el("p", { class: "sub", text: "Saved ideas for later. The editor can move them into the deck or sideboard for review." }),
     el("div", {}, info.lines.map(line => {
       const availability = consideringFreeWords(line);
       return cardRow(line.card, { qty: line.qty, name: line.name, meta: availability || undefined,

@@ -69,12 +69,8 @@
     gap: clamp(2px, calc((100% - 10em) / 2), var(--s-1));
   }
   .deck-head-actions:has(.deck-edit):has(.deck-review) .btn {
-    width: 100%; height: 100%; min-width: var(--tap); min-height: var(--tap); padding-inline: 2px; white-space: nowrap;
+    width: 100%; height: 100%; min-width: var(--tap); min-height: var(--tap); padding-inline: var(--s-1); white-space: nowrap;
   }
-  .deck-head-actions:has(.deck-edit):has(.deck-audit) {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 5em), 1fr));
-  }
-  .deck-head-actions:has(.deck-audit) > .menu-wrap { grid-column: -2 / -1; }
 }
 @media (max-width: 767px) {
   /* Beside Build deck the title would be a narrow column: the buttons go under it on a row of their own, wrapping
@@ -148,7 +144,6 @@ details.more.deck-avail-fold { margin: 0 0 var(--s-2); scroll-margin-top: calc(v
 .deck-section-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--s-2); margin-bottom: var(--s-3); }
 .deck-section-head h2 { margin: 0; }
 .deck-section-head h2 { font-weight: var(--fw-semibold); }
-.deck-more-link { padding-inline: 0; }
 
 /* --------------------------------------------------------------- key cards */
 
@@ -258,9 +253,6 @@ details.more.deck-avail-fold { margin: 0 0 var(--s-2); scroll-margin-top: calc(v
 
 /* ------------------------------------------------------------------ tokens */
 
-.deck-tokens-chip { margin: var(--s-4) 0 0; }
-.deck-tokens-chip .btn { padding-left: 0; }
-.deck-tokens-chip .status { white-space: normal; }
 .deck-tokens-summary { color: var(--ink-2); margin: 0 0 var(--s-2); }
 /* Disclosures in the part (E7-S33): the sideboard's and the opponent's tokens, counters and dice. */
 .deck-tokens-group { margin: var(--s-3) 0 0; }

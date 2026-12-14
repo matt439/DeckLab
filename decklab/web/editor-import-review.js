@@ -144,7 +144,7 @@ function openDeckImport() {
     for (const deck of shown) list.append(el("button", {type: "button", class: "btn choice-item", text: deck.title, onclick: async event => {
       const control = event.currentTarget;
       if (!editorImportHere(owner, control) || busyNow) return;
-      busyNow = true; busy(control, "Loading…"); note.textContent = "Reading this deck's Planned list…";
+      busyNow = true; busy(control, "Loading…"); note.textContent = "Reading this deck's list…";
       try {
         const source = await api(`/api/deck/edit?id=${encodeURIComponent(deck.id)}`);
         if (!editorImportHere(owner)) return;

@@ -68,10 +68,6 @@ class DeviceLayoutFileTests(unittest.TestCase):
     def test_quick_edit_steppers_are_full_size(self):
         self.assertIn(".is-quick .edit-row .edit-stepper .step { width: var(--tap); }", _text("editor.css"))
 
-    def test_more_links_look_like_links(self):
-        self.assertIn('class: "btn btn-quiet deck-more-link inspect-label"', _text("deck.js"))
-        self.assertNotIn(".deck-more-link::after", _text("deck.css"))
-
     def test_card_peek_from_1400_px(self):
         # A MacBook Air still has the shared peek beside a deck. The full editor already has three panes.
         css = _styles()

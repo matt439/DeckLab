@@ -5,7 +5,7 @@
    otherwise uses all visible ordinary decks. The page itself and every linked deck remain server-guarded. */
 
 /** Open the saved list's benchmark from the deck header or the Library preview. */
-function deckGauntletLink(id, version, { featured = false } = {}) {
+function deckGauntletLink(id, version) {
   if (id.startsWith(BOX_PREFIX)) return null;
   const href = deckHref(id, version) + "&tab=analysis&part=gauntlet";
   const onclick = event => {
@@ -15,12 +15,6 @@ function deckGauntletLink(id, version, { featured = false } = {}) {
     event.preventDefault();
     openDeckTab("analysis", { to: "sec-gauntlet" });
   };
-  if (featured) {
-    const label = "Open Forge gauntlet";
-    const purpose = el("span", { id: "forge-entry-purpose", text: "Test this deck in 1v1 games against outside opponents." });
-    return el("a", { href, onclick, class: "btn btn-feature", "aria-label": label, "aria-describedby": purpose.id },
-      el("strong", {}, label), purpose);
-  }
   const label = "Test deck with Forge gauntlet";
   return el("a", { href, onclick, class: "btn deck-test", text: "Test", "aria-label": label, title: label });
 }

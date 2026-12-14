@@ -304,7 +304,7 @@ class ContractAdditionTests(EditorTestCase):
 class SleevesTests(EditorTestCase):
     """The Sleeves header field: a building or built deck's sleeve colour, edited like Built version."""
 
-    NO_SLEEVES = "This deck is built: set Sleeves to the colour of its sleeves"
+    NO_SLEEVES = "This deck is built: choose its Sleeves in Deck details"
 
     def sleeve_warnings(self, answer):
         return [w for w in answer["warnings"] if "Sleeves" in w or "sleeves too" in w]
