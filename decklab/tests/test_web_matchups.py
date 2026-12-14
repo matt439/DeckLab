@@ -77,21 +77,18 @@ class AdaptivePlayTests(unittest.TestCase):
 
     def test_the_live_box_follows_the_plan(self):
         script = _scripts(MATCHUP_SCRIPTS)
-        live = _function(script, "liveBox")
-        for words in ("Next check at", "Planned: ", "to within 3 points either way", "of up to ",
-                      "Live range: wider while games are still being played", "open it to stop or follow it",
-                      "job.via", "actions.hidden = true", 'left${job.plan ? " in this stage" : ""}'):
-            self.assertIn(words, live)
         self.assertIn("adaptiveWords(r.adaptive_last, r.lead, sideTitles(data.sides))", _function(script, "howPart"))
-        # Coordinator jobs (no sides) are rows of their own, linking to their page.
-        self.assertIn("if (!run.sides) return jobRow(run);", _function(script, "runningRow"))
-        self.assertIn("run.link", _function(script, "jobRow"))
-        # The live range is a range bar whose band is a dashed outline (sim-ui.js rangeBar, sim-ui.css).
+        # Coordinator jobs (no sides) are handled inline by runningRow, linking to their page when visible.
+        row = _function(script, "runningRow")
+        self.assertIn("if (!run.sides)", row)
+        self.assertIn("run.link", row)
+        self.assertIn("progressBar(", row)
+        # Live range bar dashed outline style stays in sim-ui.css for live range displays.
         self.assertIn(".range-bar.is-live .range-band {", _text("sim-ui.css"))
-        self.assertIn("live: true", live)
-        # The live bar is marked at the planned checks (MU-11), from the whole result's games.
-        self.assertIn("bar.set(progress.done, progress.total, progress.checks)", live)
-        self.assertIn("AHEAD_LOOKS.filter((n) => n <= max)", _function(script, "runProgress"))
+        # runProgress computes whole-result progress for the run-activity pill.
+        prog = _function(script, "runProgress")
+        self.assertIn("before + done", prog)
+        self.assertIn("plan.max || 3200", prog)
 
 
 @unittest.skipUnless(NODE, "Node.js isn't installed")
@@ -174,7 +171,12 @@ class RunsPillTests(unittest.TestCase):
 
     NAMES = ("core.js", *MATCHUP_SCRIPTS, "runs-pill.js")
     SETUP = ("Object.defineProperty(Node.prototype, 'style', { get() { return this._s || (this._s = {}); }, "
-             "configurable: true }); globalThis.host = el('div'); document.getElementById = (id) => id === 'shell-status' ? host : null; "
+             "configurable: true }); "
+             "Node.prototype.querySelector = function(sel) { const cls = sel.startsWith('.') ? sel.slice(1) : null; "
+             "const walk = (n) => { for (const c of (n.children || [])) { if (!c || typeof c !== 'object') continue; "
+             "if (cls && (c.getAttribute?.('class') || '').split(' ').includes(cls)) return c; const hit = walk(c); if (hit) return hit; } return null; }; "
+             "return walk(this); }; "
+             "globalThis.host = el('div'); document.getElementById = (id) => id === 'shell-status' ? host : null; "
              "state.profile = {id: 'matt', name: 'Matt'}; ''")
 
     RUN = {"key": "k", "status": "running", "link": "#/matchup?key=k", "done": 240, "total": 700, "mode": "assess",
@@ -186,10 +188,9 @@ class RunsPillTests(unittest.TestCase):
              "link": "#/deck", "sides": None, "ahead": 0, "may_stop": False}
 
     def test_the_activity_icon(self):
-        # One 44 px button, never a pill of words over the bar (visual-design.md section 6 decision 3): its name
-        # says what's going on and that it shows the progress; nothing at all while nothing plays or waits.
+        # One compact pill button in the top bar while anything plays or waits, nothing while idle.
         label = ("(() => { const b = host.children[0]; return b ? [b.tag, b.getAttribute('class'), b.getAttribute('aria-label'), "
-                 "b.getAttribute('aria-expanded'), b.textContent === ''].join(' | ') : 'none'; })()")
+                 "b.getAttribute('aria-expanded'), b.textContent].join(' | ') : 'none'; })()")
         one, two, waiting, idle, hidden = _run_page([
             self.SETUP,
             f"(noteRuns({json.dumps([self.RUN])}), {label})",
@@ -199,9 +200,9 @@ class RunsPillTests(unittest.TestCase):
             "(() => { const asked = []; globalThis.api = (url) => { asked.push(url); return new Promise(() => {}); }; "
             "document.visibilityState = 'hidden'; askRunsPill(); document.visibilityState = 'visible'; askRunsPill(); "
             "return asked.join(','); })()"], self.NAMES)[1:]
-        self.assertEqual(one, "button | run-activity | Forge is playing: show progress | false | true")
-        self.assertEqual(two, one)
-        self.assertEqual(waiting, "button | run-activity is-waiting | A Forge run is waiting: show progress | false | true")
+        self.assertEqual(one, "button | run-activity | Forge is playing: show progress | false | 1 run")
+        self.assertEqual(two, "button | run-activity | Forge is playing: show progress | false | 2 runs")
+        self.assertEqual(waiting, "button | run-activity is-waiting | A Forge run is waiting: show progress | false | 1 run")
         self.assertEqual(idle, "none true")
         self.assertEqual(hidden, "/api/matchups?running=1")
 
@@ -299,8 +300,14 @@ class PageScriptTests(unittest.TestCase):
             "Drawn in every one of the 100 games, which the deck won 60.0% of. No verdict for a land.",
             "Won 60.0% of the 30 games it was drawn in, 50.0% of the 10 games without a copy. No verdict for a land.",
             "Won 60.0% of the 100 games it was drawn in, 0.0% of the 1 game without a copy. No verdict for a land."])
-        # The key says once why; a spell's row is as before.
-        key = _run_page(["cardStatsKey(false)"])[0]
+        # The key says once why, folded inside a collapsed disclosure; a spell's row is as before.
+        key, tag, summary = _run_page([
+            "cardStatsKey(false)",
+            "cardStatsKey(false).tag",
+            "cardStatsKey(false).children[0].textContent",
+        ])
+        self.assertEqual(tag, "details")
+        self.assertEqual(summary, "What these columns mean")
         self.assertEqual(key.count("No win-rate verdict"), 1)
         self.assertIn("games short of lands, or of its colour", key)
         spell = self.split_call(0.6, 0.5, None, verdict=None, judged=False, games=40, drawn=30)

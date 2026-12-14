@@ -699,33 +699,6 @@ class DeckPageUiTests(unittest.TestCase):
           assert.equal(needs[2].querySelector('.tok-thumb-fallback').textContent, '');
         """)
 
-    def test_every_live_matchup_shows_its_range_without_a_finished_verdict(self):
-        self.run_js("""
-          fitWidth = (host, draw) => draw(300);
-          const live = liveBox({});
-          const sides = [{title: 'Elves'}, {title: 'Angels'}];
-          const job = {status: 'running', done: 50, total: 200, wins: [30, 18], other: 2,
-            range: {value: .6, low: .3, high: .8}, mode: 'fixed'};
-          for (const via of [null, {title: 'Field run of Elves', link: '#/deck?id=casual/elves&part=field'},
-                                   {title: 'Test of a change to Elves', link: '#/variant?test=abc'}]) {
-            live.update({sides, job: {...job, via}});
-            const range = live.node.querySelector('.mu-live-range');
-            assert.equal(range.hidden, false);
-            assert(range.textContent.includes('Live range: wider while games are still being played'));
-            const bar = range.querySelector('.range-bar');
-            assert.equal(bar.getAttribute('role'), 'img');
-            assert(bar.getAttribute('aria-label').includes("Elves's live range"));
-            assert(bar.getAttribute('class').includes('is-live'));
-            assert(!live.node.textContent.includes('About even'));
-            assert(!live.node.textContent.includes('Slightly ahead'));
-            assert.equal(live.node.querySelector('.actions').hidden, !!via);
-          }
-          live.update({sides, job: {...job, status: 'queued'}});
-          assert.equal(live.node.querySelector('.mu-live-range').hidden, true);
-          live.update({sides, job: {...job, done: 0, wins: [0, 0], other: 0, range: null}});
-          assert.equal(live.node.querySelector('.mu-live-range').hidden, true);
-        """)
-
     def test_stats_verdict_strip(self):
         self.run_js("""
           const st = {curve: {average_mv: 2.5}, lands: {effective: 22, recommended: 24.7, verdict: 'low'},

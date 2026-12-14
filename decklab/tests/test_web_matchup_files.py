@@ -15,10 +15,10 @@ class MatchupFileTests(unittest.TestCase):
         # Milestone 5: the page reads exactly the JSON the shared contract gives (GET /api/matchups and
         # /api/matchup, POST run and stop, the deck view's "matchups", the "matchup_games" setting). The deck
         # page's Matchups tab is deck-tools.js's.
-        script = _scripts([*MATCHUP_SCRIPTS, "deck-tools.js"])
+        script = _scripts([*MATCHUP_SCRIPTS, "runs-pill.js", "deck-tools.js"])
         for text in ('"/api/matchups"', "/api/matchup?", '"/api/matchup/stop"',
                      "not_meaningful", "commander_unplayable",
-                     "team_pump", "cannot_play", "never_cast", "games_per_min", "eta_s", "job.ahead", "current",
+                     "team_pump", "cannot_play", "never_cast", "games_per_min", "eta_s", "current",
                      "data.notice", "data.error", "data.matchups", "winrate", "on_play", "on_draw",
                      "r.starter", "ai_timeouts"):
             with self.subTest(text=text):
@@ -38,10 +38,10 @@ class MatchupFileTests(unittest.TestCase):
     def test_stopping_a_matchup_asks_first(self):
         script = _scripts([*MATCHUP_SCRIPTS, "runs-pill.js"])
         calls = [m.start() for m in re.finditer(r'apiWrite\("/api/matchup/stop"', script)]
-        self.assertEqual(len(calls), 2)     # the pair page, and an anonymous admin row/pill
+        self.assertEqual(len(calls), 1)     # anonymous admin row / top-bar run activity pill
         for at in calls:
             body = _enclosing_function(script, at)
-            self.assertTrue(body.startswith(("async function stopRun(", "async function stopListedRun(")), body[:40])
+            self.assertTrue(body.startswith("async function stopListedRun("), body[:40])
             self.assertLess(body.index("await ask("), body.index('apiWrite("/api/matchup/stop"'))
             self.assertIn('value: "stop"', body)
 
@@ -86,7 +86,6 @@ class MatchupFileTests(unittest.TestCase):
         self.assertIn('winRateFigure(wr, { size: "hero", what, games: r.games, barred: true })', verdict)
         self.assertIn("rangeBar(wr, { axis: true, muted, decorative: true })", verdict)
         self.assertIn("rangeKey()", verdict)
-        self.assertIn("rangeBar(job.range, { live: true", _function(script, "liveBox"))
         # Not a role="img" bar repeating the figure's words in a row link's name.
         self.assertNotRegex(row, r"rangeBar\([^)]*\bwhat\b")
         matchups = re.sub(r"/\*.*?\*/", "", _text("matchups.css"), flags=re.S)
@@ -104,8 +103,6 @@ class MatchupFileTests(unittest.TestCase):
         # games it finished), so no page text says "whole batches" any more.
         script = _scripts(MATCHUP_SCRIPTS)
         self.assertNotRegex(script, r"whole batches|batch(es)? (that )?finished|batches it")
-        stop = _function(script, "stopRun")
-        self.assertIn("Every game finished so far is kept and saved with the result", stop)
         # "Never cast" is only flagged from forge's MIN_GAMES_NEVER_CAST counted games, and a stopped run
         # can have fewer, so the casts table says when.
         forge = _lib_text("forge")
@@ -159,21 +156,20 @@ class MatchupFileTests(unittest.TestCase):
         for name in re.findall(r'"([\w-]+)"', ids):
             with self.subTest(id=name):
                 self.assertRegex(script, rf'id: "{name}"')
-        self.assertIn("focusNews()", _function(script, "stopRun"))   # the run ended while Stop asked
 
     def test_matchup_boxes_carry_their_status_icon(self):
         # PAGE-6: status carries an icon and a word, so every crit, warn or info box on the matchup pages
-        # is a markedBox (its heading gets the icon), except the running box, which has its spinner.
+        # is a markedBox (its heading gets the icon).
         script = _scripts(MATCHUP_SCRIPTS)
         boxes = re.findall(r'class: [`"]box box-[^`"]*[`"]', script)
-        self.assertEqual(sorted(boxes), sorted(['class: `box box-${kind}`', 'class: "box box-info mu-running"']))
+        self.assertEqual(sorted(boxes), ['class: `box box-${kind}`'])
         self.assertIn('class: "box-head"', _function(script, "markedBox"))
         css = _styles()
         for kind in ("warn", "crit"):
             with self.subTest(kind=kind):
                 self.assertRegex(css, rf"\.status-{kind}::before, \.box-{kind} > \.box-head::before[^{{]*\{{")
-        # An info box's icon is the notices' stroke info circle (design/visual-design.md 4.5), a mask in --warn-icon.
-        self.assertRegex(css, r'\.box-info > \.box-head::before[^{]*\{[^}]*background: var\(--warn-icon\);[^}]*mask: url')
+        # An info box's icon is the stroke info circle in --info-ink.
+        self.assertRegex(css, r'\.box-info > \.box-head::before[^{]*\{[^}]*background: var\(--info-ink\);[^}]*mask: url')
 
     def test_team_pump_box_names_its_example_as_one(self):
         # PAGE-7: the box read as if it were about the deck it's on ("...too low: Selesnya Rabbits by 12 to
@@ -224,11 +220,9 @@ class MatchupFileTests(unittest.TestCase):
         self.assertIn("`pairing/${", _function(both, "sameDeckId"))
         self.assertEqual(both.count("new Promise((resolve) => setTimeout(resolve"), 1)
         self.assertIn("setTimeout(resolve", _function(both, "sleep"))
-        # A run's bar is marked at its planned checks (checkBar, MU-11), which is a progressBar too.
+        # Progress bars go through progressBar().
         self.assertIn("progressBar(", _function(both, "practiceProgress"))
-        self.assertIn("progressBar(label, tag)", _function(both, "checkBar"))
-        for name in ("liveBox", "runningRow"):
-            self.assertIn("checkBar(", _function(both, name))
+        self.assertIn("progressBar(", _function(both, "runningRow"))
 
 
     def test_matchup_page_reads_what_the_server_sends(self):

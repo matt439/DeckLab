@@ -221,8 +221,10 @@ function cardStatsKey(commander = false) {
       "the games without a copy of a land were mostly games short of lands, or of its colour, so they say how " +
       "those games went, not what the land did."],
   ].filter(Boolean);
-  return el("dl", { class: "card-key" }, items.map(([term, words]) => el("div", {},
-    el("dt", { text: term }), el("dd", { text: words }))));
+  return el("details", { class: "more card-key-details" },
+    el("summary", { text: "What these columns mean" }),
+    el("dl", { class: "card-key" }, items.map(([term, words]) => el("div", {},
+      el("dt", { text: term }), el("dd", { text: words })))));
 }
 
 /** One list's tables: its commander, then its spells, then its lands, each under a small heading.

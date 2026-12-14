@@ -3,7 +3,7 @@
 
 const RUN_RECOVERY_POLL_MS = 45000;
 const RUN_RECOVERY_TIMEOUT_MS = 10000;
-const RUN_RECOVERY_KINDS = new Set(["field", "group", "gauntlet", "variant", "variant_more", "pods"]);
+const RUN_RECOVERY_KINDS = new Set(["gauntlet", "variant", "variant_more", "pods"]);
 
 function resetRunRecovery(reset = true) {
   if (runsPill.recoveryRequest) runsPill.recoveryRequest.abort();
@@ -100,7 +100,7 @@ function runRecoveryParts() {
   }
   if (runsPill.recoveryMessage) content.push(el("p", {class: "note note-info", text: runsPill.recoveryMessage}));
   if (rows.length) content.push(el("p", {class: "sub", text: "Saved games are kept. Nothing starts until you choose Play the rest."}));
-  content.push(el("ul", {class: "run-waiting-list"}, rows.map(offer => {
+  content.push(el("ul", {class: "run-waiting-list run-recovery-list"}, rows.map(offer => {
     const resume = el("button", {type: "button", class: "btn btn-secondary", text: "Play the rest",
       disabled: !offer.may_resume || runsPill.recoveryAction?.details === runsPill.details,
       "data-run-recovery": "1", "data-focus": `recover-${offer.id}`});
@@ -109,8 +109,9 @@ function runRecoveryParts() {
       "data-run-recovery": "1", "data-focus": `dismiss-${offer.id}`});
     resume.addEventListener("click", () => runRecoveryAction(offer, "resume", resume));
     dismiss.addEventListener("click", () => runRecoveryAction(offer, "dismiss", dismiss));
-    return el("li", {}, el("div", {class: "run-waiting-name"},
-      offer.link ? el("a", {href: offer.link, text: offer.title, "data-focus": `open-${offer.id}`}) : el("span", {text: offer.title}),
+    return el("li", {}, el("div", {class: "run-recovery-meta"},
+      offer.link ? el("a", {href: offer.link, class: "run-recovery-title", text: offer.title, "data-focus": `open-${offer.id}`})
+        : el("span", {class: "run-recovery-title", text: offer.title}),
       el("p", {class: "sub", text: new Date(offer.created).toLocaleString(LOCALE)}),
       offer.why_not ? el("p", {class: "sub", text: offer.why_not}) : null), el("div", {class: "actions"}, resume, dismiss));
   })));

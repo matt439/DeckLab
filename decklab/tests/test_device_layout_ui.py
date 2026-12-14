@@ -617,7 +617,7 @@ class SimComponentTests(unittest.TestCase):
     # with Forge's strong and weak colours only on flags and verdicts, and the run activity in place of the pill.
     def test_numbers_are_mono_and_never_coloured(self):
         css = _css("sim-ui.css")
-        for selector in (".sim-num", ".wr-value", ".wr-range", ".range-axis", ".flag-rate", ".swap-qty", ".swap-points"):
+        for selector in (".sim-num", ".wr-value", ".wr-range", ".range-axis", ".swap-qty", ".swap-points"):
             with self.subTest(selector=selector):
                 self.assertIn("font-family: var(--font-mono)", _rule(css, selector))
         self.assertIn("color: var(--ink)", _rule(css, ".wr"))
@@ -634,10 +634,6 @@ class SimComponentTests(unittest.TestCase):
 
     def test_flags_and_verdicts_wear_forges_colours(self):
         css = _css("sim-ui.css")
-        self.assertIn("background: var(--strong-soft); color: var(--strong-ink)", _rule(css, ".flag-strong"))
-        self.assertIn("background: var(--weak-soft); color: var(--weak-ink)", _rule(css, ".flag-weak"))
-        self.assertIn("min-height: var(--flag-h)", _rule(css, ".flag"))
-        self.assertIn(".flag-weak .flag-chevron { transform: rotate(180deg); }", css)
         self.assertIn("background: var(--strong-soft); color: var(--strong-ink)", _rule(css, ".swap-verdict-better"))
         self.assertIn("background: var(--weak-soft); color: var(--weak-ink)", _rule(css, ".swap-verdict-worse"))
         self.assertIn("box-shadow: inset 0 0 0 1px var(--ink-4)", _rule(css, ".swap-verdict-likely-better, .swap-verdict-likely-worse"))
@@ -829,19 +825,6 @@ class SimComponentUiTests(unittest.TestCase):
           assert.equal(freshnessBadge("2026-10-22T13:05:12", {now}).textContent, "tested 3 days ago");
           same([0, 1, 13, 30, 31, 89, 90, 400, 800].map(ageWords),
             ["today", "yesterday", "13 days ago", "30 days ago", "4 weeks ago", "12 weeks ago", "3 months ago", "a year ago", "2 years ago"]);
-        """)
-
-    def test_flags(self):
-        self.run_js("""
-          const strong = forgeFlag("strong", {name: "Izzet Otters", rate: {value: 0.64}});
-          assert.equal(strong.getAttribute("class"), "flag flag-strong");
-          assert.equal(strong.textContent, "Strong against Izzet Otters64%");
-          assert.equal(strong.querySelector(".sr-only").textContent, "Strong against ");
-          assert.equal(strong.children[0].getAttribute("aria-hidden"), "true");
-          const weak = forgeFlag("weak");
-          assert.equal(weak.getAttribute("class"), "flag flag-weak");
-          assert.equal(weak.textContent, "weak against");
-          assert.equal(forgeFlag("weak", {short: true}).textContent, "weak");
         """)
 
     def test_a_swap_test_result(self):

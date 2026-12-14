@@ -204,7 +204,7 @@ function resultPart(data, ctx = {}) {
     el("h2", { id: "h-result", text: verdict.text }),
     caveatLine(r, data, [ta, tb], ctx.newer || null),
     el("div", { class: "mu-figure" }, winRateFigure(wr, { size: "hero", what, games: r.games, barred: true }),
-      freshnessBadge(r.updated, { changed: data.sides.some((s) => s.current === false) })),
+      freshnessBadge(r.updated)),
     rangeBar(wr, { axis: true, muted, decorative: true }),
     actionsPart(data)));
   // The folded reading, in one column (beside the verdict from 1,600 px, from its top: MU-14).

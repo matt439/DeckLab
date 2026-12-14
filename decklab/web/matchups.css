@@ -1,17 +1,7 @@
 /* Saved Forge results, deck Analysis and run progress. */
 
-/* ---------------------------------------------------------------- bars */
-
-/* Progress marked at a run's planned checks (checkBar, MU-11): a tick at each check. */
-.progress.mu-checkbar { position: relative; overflow: visible; }
-.mu-checks { position: absolute; inset: 0; pointer-events: none; }
-.mu-check { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink-2); }
-.mu-check.is-passed { background: var(--surface); }
-
 /* ---------------------------------------------------------------- rows */
 
-.mu-group { margin-top: var(--s-5); }
-.mu-group > h2 { display: flex; align-items: baseline; gap: var(--s-2); }
 .mu-list {
   list-style: none;
   display: grid;
@@ -40,15 +30,9 @@
 .mu-pct { min-width: 5.5em; text-align: right; }   /* room for "76% 71–80", so the bars of a list line up */
 .mu-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); font-size: var(--fs-sm); color: var(--ink-2); }
 .mu-row .progress { margin: var(--s-1) 0; }
-.mu-deck-actions { margin-top: var(--s-3); }
 .deck-section .ai-cards, .mu-ai .ai-cards { margin: var(--s-2) 0 var(--s-3); }
 .ai-cards p { margin: 0 0 var(--s-2); font-size: var(--fs-sm); }
 .ai-cards .status { white-space: normal; }
-/* The links stay inline (a wrapped line starts where the text does); a taller line and padding that doesn't
-   move the lines give each one a finger-sized target. */
-.mu-not-played { margin: var(--s-2) 0; font-size: var(--fs-sm); color: var(--ink-2); line-height: 2; }
-.mu-not-played-label { font-weight: var(--fw-semibold); color: var(--ink); }
-.mu-not-played a { padding: 8px 0; }
 .mu-all-earlier { align-items: center; max-width: 70ch; }
 .mu-all-earlier > p { flex: 1; min-width: 0; }
 .mu-all-earlier > .btn { flex: none; }
@@ -61,26 +45,17 @@
 .mu-earlier-results > .mu-list { margin-top: var(--s-2); }
 .mu-refresh-error { margin: var(--s-3) 0; color: var(--warn-text); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .mu-refresh-error:empty { display: none; }
-.mu-run-control { max-width: 32ch; }
-/* A pair page with no result yet: Play (or the run going) in the result's place (matchups-detail.js). */
+/* A pair page with no result yet: notice in the result's place (matchups-detail.js). */
 .mu-pair-run { min-width: 0; }
 
 .mu-key-swatch {
   width: 18px; height: 14px; border-radius: var(--r-sm); display: inline-block;
   background: var(--surface-2); outline: 1.5px dashed var(--ink-2); outline-offset: -1.5px;
 }
-.mu-modes { margin: var(--s-4) 0 var(--s-1); min-width: 0; }
 .games-label { display: block; margin-bottom: var(--s-2); font-size: var(--fs-sm); color: var(--ink-2); font-weight: var(--fw-semibold); }
 .mu-run-buttons { display: flex; width: 100%; max-width: 30rem; }
 .mu-run-buttons > * { flex: 1 1 0; }
-.games-pick .segmented { display: flex; width: 100%; max-width: 30rem; }
-.games-pick .segmented > * { flex: 1 1 0; padding-left: var(--s-1); padding-right: var(--s-1); font-variant-numeric: tabular-nums; }
 .rough-time { margin: var(--s-2) 0 0; font-size: var(--fs-sm); color: var(--ink-2); max-width: 40rem; }
-.mu-more-options { margin-top: var(--s-2); }
-.mu-more-options .games-pick { margin: var(--s-1) 0 var(--s-2); }
-.mu-already:not(:empty) { margin-top: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--r-md); background: var(--surface-2); font-size: var(--fs-sm); }
-.mu-already p { margin: 0; }
-.mu-play .actions, .mu-more .actions { margin-top: var(--s-3); }
 
 /* ------------------------------------------------------------ the pair page */
 
@@ -109,7 +84,6 @@
 .mu-result { display: grid; gap: var(--s-3); margin-top: var(--s-3); }
 .mu-result > * { margin: 0; }
 .mu-verdict > h2 { font-size: var(--fs-xl); line-height: var(--lh-tight); margin: 0 0 var(--s-2); }
-.mu-verdict-win > h2, .mu-verdict-loss > h2, .mu-verdict-even > h2 { color: var(--ink); }
 /* The first deck's win rate (a hero figure) with how long ago it was played, then its range bar. */
 .mu-figure { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); margin: var(--s-2) 0; }
 .mu-verdict > .range-bar { margin: 0 0 var(--s-3); max-width: 40rem; }
@@ -143,8 +117,6 @@
 .mu-casts > .panels { margin-top: var(--s-2); }
 .mu-links { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); margin: var(--s-3) 0 0; }
 .mu-links a { display: inline-flex; align-items: center; min-height: 44px; font-weight: var(--fw-semibold); }
-.mu-more { margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--border); }
-.mu-more > .sub { margin: var(--s-2) 0 0; }
 .runs-table { margin-top: var(--s-2); }
 .runs-table td:first-child { min-width: 8.5em; }   /* "1 Oct, 9:01 am" on one line on phones */
 .runs-table .run-error { display: block; color: var(--crit-ink); }
@@ -152,23 +124,6 @@
 .mu-casts > .sub, .mu-how > .sub, .mu-cards > .sub { color: var(--ink-2); font-size: var(--fs-sm); }
 .runs-table .run-cardlog { color: var(--ink-2); font-size: var(--fs-sm); }
 .mu-how .mu-z { color: var(--ink-2); }
-
-/* A run waiting or playing. */
-.mu-running .mu-running-head { display: flex; align-items: center; gap: var(--s-3); margin-bottom: var(--s-3); }
-.mu-running h2 { margin: 0; font-size: var(--fs-lg); }
-.mu-running p { margin: 0 0 var(--s-2); }
-.mu-running .sub { color: var(--ink-2); font-size: var(--fs-sm); }
-.mu-running .actions + .sub { margin-top: var(--s-3); }
-.mu-running .mu-plan { font-weight: var(--fw-semibold); }
-.mu-running .mu-via { margin-top: var(--s-2); }
-.mu-lost:empty { display: none; }
-.mu-lost { color: var(--warn-text); font-weight: var(--fw-semibold); }
-.mu-score { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--s-2); margin: var(--s-2) 0; }
-.mu-score:empty { display: none; }
-.mu-score div { padding: var(--s-2) var(--s-3); border-radius: var(--r-sm); background: var(--surface); min-width: 0; }
-.mu-score dt { font-size: var(--fs-sm); color: var(--ink-2); font-weight: var(--fw-semibold); }
-.mu-score dd { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
-.mu-live-range { margin: var(--s-1) 0 var(--s-2); }
 
 /* Per-card numbers from the card log (matchups-cards.js cardStatsPart, deckCardStats). The spells' and lands'
    tables have three number columns of 3.2em and one of 2.8em (12.4em: about 179 px at the tables' 0.9rem
@@ -180,7 +135,8 @@
 .mu-cards > .panels { margin-top: var(--s-3); }
 .card-early { font-size: var(--fs-sm); }
 .card-early .status { white-space: normal; }
-.card-key { display: grid; gap: var(--s-1); max-width: 80ch; margin: var(--s-2) 0 var(--s-3); font-size: var(--fs-sm); color: var(--ink-2); }
+.card-key-details { margin: var(--s-2) 0 var(--s-3); }
+.card-key { display: grid; gap: var(--s-1); max-width: 80ch; margin: var(--s-2) 0 0; font-size: var(--fs-sm); color: var(--ink-2); }
 .card-key div { margin: 0; }
 .card-key dt { display: inline; font-weight: var(--fw-semibold); color: var(--ink); }
 .card-key dt::after { content: ": "; }
@@ -276,8 +232,9 @@
 .cc-table table.data { table-layout: auto; }
 .cc-table table.data th { position: static; }
 .cc-table table.data caption { text-align: left; margin-bottom: var(--s-2); }
+.cc-table table.data .num { text-align: right; white-space: nowrap; }
 .cc-metric { display: none; }
-.cc-value { font-variant-numeric: tabular-nums; }
+.cc-value { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 @container crosscheck (max-width: 36em) {
   .cc-table table, .cc-table caption, .cc-table tbody { display: block; }
   .cc-table thead {
@@ -289,6 +246,7 @@
     height: auto; border-top: 1px solid var(--border); padding-block: var(--s-2);
   }
   .cc-table table.data tr > :is(th, td) { border: 0; padding: 0; overflow-wrap: anywhere; }
+  .cc-table table.data .num { text-align: left; white-space: normal; }
   .cc-table table.data tbody th { grid-column: 1 / -1; }
   .cc-metric { display: block; color: var(--ink-2); }
   .cc-value { font-weight: var(--fw-semibold); }
