@@ -123,7 +123,7 @@ const VIEWER_COMBO_URL = /^https:\/\/commanderspellbook\.com\/combo\/[A-Za-z0-9-
 const VIEWER_COMBO_SOURCE = /^https:\/\/commanderspellbook\.com\/$/;
 
 function viewerGameChangerChip() {
-  return el("span", { class: "chip chip-outline chip-gc viewer-gc", text: "Game Changer",
+  return el("span", { class: "chip chip-plain chip-gc viewer-gc", text: "Game Changer",
     title: "Scryfall flags this card as a Commander Game Changer" });
 }
 /** A card's Game Changer chip and its known two-card combos (E9-S37: a commander across the table), public card

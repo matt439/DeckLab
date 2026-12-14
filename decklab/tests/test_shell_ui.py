@@ -49,6 +49,7 @@ SETUP = r"""
   const labels = (root) => root.querySelectorAll("[data-route]").map((a) => a.querySelector("span").textContent);
   const current = () => document.querySelectorAll("[aria-current]").map((a) => a.getAttribute("data-route"));
   api = async (path) => {
+    if (path === "/api/status") return { pending_deliveries: 2 };
     if (path === "/api/shopping") return { orders: [{ components: [{ status: "pending" }] },
       { components: [{ status: "received" }, { status: "pending" }] }, { components: [{ status: "received" }] }] };
     if (path.endsWith("/settings")) return { theme: "system" };
@@ -220,14 +221,16 @@ class ShellUiTests(unittest.TestCase):
           same(labels(nav), ["Decks", "Collection", "Scan", "Shopping", ...destinations]);
           same(labels(bar), ["Decks", "Collection", "Scan", "Shopping"]);
           assert(bar.textContent.includes("More"));
-          same(labels(document.getElementById("more-list")), [...destinations, "Administration"]);
-          const sheetGroups = () => byId("more-list").querySelectorAll("section").map(s => [s.querySelector("h3").textContent, labels(s)]);
-          same(sheetGroups(), [["Manage cards and kit", ["Wishlist"]],
-            ["Help and settings", ["Changes & undo", "Help", "Administration"]]]);
-          same(nav.querySelectorAll("[role=group]").map(g => [g.getAttribute("aria-label"), labels(g)]),
-            [["Manage cards and kit", ["Wishlist"]],
-             ["Help and settings", ["Changes & undo", "Help"]]]);
+          // Account items (Who sees what, Administration) stay in the Avatar menu rather than duplicating in phone More.
+          same(labels(document.getElementById("more-list")), destinations);
+          assert.equal(byId("more-list").querySelectorAll("section").length, 0);
+          assert.equal(nav.querySelectorAll("[role=group]").length, 0);
           assert(document.body.classList.contains("has-shell"));
+          // Child task routes mark body[data-task-route="1"] so phone CSS hides the bottom tabbar.
+          syncShell("assembly"); assert.equal(document.body.getAttribute("data-task-route"), "1");
+          syncShell("edit"); assert.equal(document.body.getAttribute("data-task-route"), "1");
+          syncShell("receipt"); assert.equal(document.body.getAttribute("data-task-route"), "1");
+          syncShell("library"); assert.equal(document.body.getAttribute("data-task-route"), null);
           // The deliveries waiting: orders with a part still pending.
           const badge = nav.querySelector("[data-deliveries]");
           assert.equal(badge.hidden, false);
@@ -274,11 +277,11 @@ class ShellUiTests(unittest.TestCase):
           api = (path) => { reads.push(path); return read(path); };
           drawShell(); await flush();
           same(labels(nav), ["Decks", "Collection", "Scan", "Shopping", ...destinations]);
-          same(sheetGroups(), [["Manage cards and kit", ["Wishlist"]],
-            ["Help and settings", ["Changes & undo", "Help"]]]);
+          same(labels(document.getElementById("more-list")), destinations);
           same(labels(bar), ["Decks", "Collection", "Scan", "Shopping"]);
           assert.equal(nav.querySelector("[data-deliveries]"), null);
           assert(!reads.includes("/api/shopping"), "Public collection access does not open home deliveries");
+          assert(!reads.includes("/api/status"), "Non-home space does not poll home delivery badge");
           assert.equal(document.getElementById("my-device").hidden, true);       // over the tunnel: the login is him
           hideShell();
           assert.equal(document.getElementById("main-nav").hidden, true);
@@ -326,6 +329,7 @@ class ShellUiTests(unittest.TestCase):
             if (path === "/api/me") return { profile: null, name: null, remote: false, may: MAY.matt };
             if (path.endsWith("/settings")) return { theme: "system" };
             if (path === "/api/decks") return { warnings: [], halves: [], decks: [] };
+            if (path === "/api/status") return { pending_deliveries: 0 };
             if (path === "/api/shopping") return { orders: [] };
             throw new Error("unexpected " + path);
           };
@@ -442,19 +446,39 @@ class ShellUiTests(unittest.TestCase):
           assert(main.textContent.includes("Administration is for admins"));
           assert.equal(main.querySelector("#sim-mode"), null);
           as("matt", false);
+          location.hash = "#/settings";
+          let maintReads = 0, restartReads = 0, visitReads = 0;
+          const baseApi = api;
+          api = async (path, opts) => {
+            if (path === "/api/settings/maintenance") maintReads++;
+            if (path === "/api/server/restart") restartReads++;
+            if (path.startsWith("/api/visits")) visitReads++;
+            return baseApi(path, opts);
+          };
           showSettings(new URLSearchParams(), routeToken); await flush();
           assert.equal(document.title, "Administration – Deck Lab");
-          const sections = main.querySelector(".settings-jumps").querySelectorAll("button");
-          same(sections.map(button => button.textContent), ["Decks & simulations", "Buying", "Members & visits", "Service & data"]);
+          const sections = main.querySelector(".settings-jumps").querySelectorAll('[role="tab"]');
+          same(sections.map(button => button.textContent), ["Household", "System"]);
           const shown = () => sections.filter(button => !byId(button.getAttribute("aria-controls")).hidden);
-          same(shown().map(button => button.textContent), ["Decks & simulations"]);
-          sections[1].click();
-          assert.equal(document.activeElement.id, "settings-buying");
-          same(shown().map(button => button.textContent), ["Buying"]);
-          same(sections.map(button => button.getAttribute("aria-expanded")), ["false", "true", "false", "false"]);
+          same(shown().map(button => button.textContent), ["Household"]);
+          same(sections.map(button => button.getAttribute("aria-selected")), ["true", "false"]);
+          assert.equal(maintReads, 0, "System panels stay lazy until System tab opens");
+          assert.equal(visitReads, 0, "Visits stays lazy until System tab opens");
+          sections[1].click(); await flush();
+          assert.equal(document.activeElement.id, "settings-system");
+          same(shown().map(button => button.textContent), ["System"]);
+          same(sections.map(button => button.getAttribute("aria-selected")), ["false", "true"]);
+          assert.equal(maintReads, 1);
+          assert.equal(visitReads, 1);
           showSettings(new URLSearchParams("part=postage"), routeToken);
-          assert.equal(document.activeElement.id, "settings-buying");
-          assert(!byId("settings-buying").hidden);
+          assert.equal(document.activeElement.id, "settings-prices");
+          assert(!byId("settings-household").hidden);
+          showSettings(new URLSearchParams("part=service"), routeToken);
+          assert.equal(document.activeElement.id, "settings-system");
+          assert(!byId("settings-system").hidden);
+          assert.equal(byId("settings-pricing"), null);
+          assert.equal(byId("settings-errors"), null);
+          assert.equal(byId("settings-scan-diagnostics"), null);
           for (const id of ["sim-mode", "sim-workers", "build-version", "build-check", "build-checked"]) {
             assert(main.querySelector("#" + id), id);
           }

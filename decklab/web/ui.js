@@ -1,14 +1,28 @@
-/* Deck Lab's page: small helpers for components.css's shared pieces (decklab/UI-KIT.md): an overflow
-menu (openMenu), a toast with Undo (showToast), the sticky bottom action bar (actionBar) and a deck's colour
-pieces (deckColourPieces: its pips, stripe, tint and swatch). Sheets are editor.js's openSheet, sheetActions
-and ask(); the plain toast is core.js's toast().
+/* Deck Lab's page: shared UI helpers for components.css (decklab/UI-KIT.md): overflow menus (openMenu),
+toasts with Undo (showToast), sheets/dialogs (openSheet, sheetActions, ask, busy, unbusy) with one central
+active-sheet tracker (closeOpenSheets, registerSheetCloser), sticky bottom action bar (actionBar) and a
+deck's colour pieces (deckColourPieces).
 
-Loaded after core.js; nothing runs at load.
+Loaded right after core.js; nothing runs at load.
 */
 "use strict";
 
 const UNDO_MS = 8000;           // how long a toast with Undo stays
 let openMenuNow = null;         // the menu open now ({close}), so opening another closes it
+let sheetIds = 0;
+const activeSheets = new Set();
+const sheetTeardowns = new Set();
+
+/** Register a non-sheet teardown callback to run during closeAllSheets() on route or profile change. */
+function registerSheetCloser(fn) {
+  if (typeof fn === "function") sheetTeardowns.add(fn);
+}
+
+/** Close every open sheet created through openSheet(), plus any registered teardown callbacks. */
+function closeOpenSheets() {
+  for (const sheet of [...activeSheets]) sheet.close();
+  for (const teardown of [...sheetTeardowns]) teardown();
+}
 
 /** An overflow menu ("More ▾", a row's ⋯) under anchor, a button (above it when it fits there but not below). items: [{text, onclick?, href?, current?,
  * danger?, disabled?}] or "-" for a separator. A click on an item, Escape, Tab or a click elsewhere closes
@@ -52,20 +66,12 @@ function openMenu(anchor, items) {
   const outside = (e) => { if (!list.contains(e.target) && !anchor.contains(e.target)) close(false); };
   const keys = (e) => {
     if (!anchor.isConnected) { close(false); return; }
-    if (!keyboardMenuOwns(list) || !list.contains(e.target) || keyboardEditing(e.target)
-        || e.defaultPrevented || e.isComposing || e.keyCode === 229
-        || e.altKey || e.ctrlKey || e.metaKey || (e.shiftKey && e.key !== "Tab")) return;
-    if (e.repeat && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); return; }
-    const enabled = buttons.filter((node) => !node.disabled && node.getAttribute("aria-disabled") !== "true");
-    const at = enabled.indexOf(document.activeElement);
-    const go = (i) => { if (!enabled.length) return; e.preventDefault();
-      enabled[(i + enabled.length) % enabled.length].focus({ preventScroll: true }); };
-    if (e.key === "Escape") { e.preventDefault(); close(true); }
-    else if (e.key === "Tab") close(false);
-    else if (e.key === "ArrowDown") go(at + 1);
-    else if (e.key === "ArrowUp") go(at < 0 ? -1 : at - 1);
-    else if (e.key === "Home") go(0);
-    else if (e.key === "End") go(-1);
+    menuKeyNavigate(list, e, {
+      items: () => buttons.filter((node) => !node.disabled && node.getAttribute("aria-disabled") !== "true"),
+      onClose: (refocus) => close(refocus),
+      tabCloses: true,
+      preventScroll: true,
+    });
   };
   function close(refocus) {
     if (!list.isConnected) return;
@@ -96,6 +102,10 @@ function openMenu(anchor, items) {
  * same as core.js's toast(). */
 function showToast(message, opts = {}) {
   if (!opts.undo) { toast(message); return { close() { toast(""); } }; }
+  // One visible toast at a time: clear any plain toast before showing an undo toast.
+  clearTimeout(toastTimer);
+  const plain = $("#toast");
+  if (plain) plain.textContent = "";
   let box = document.getElementById("toast-undo");
   if (!box) {
     box = el("div", { id: "toast-undo", class: "toast toast-undo", role: "status", "aria-live": "polite" });
@@ -108,6 +118,112 @@ function showToast(message, opts = {}) {
       onclick: () => { close(); opts.undo(); } })]);
   box.timer = setTimeout(close, opts.ms || UNDO_MS);
   return { close };
+}
+
+// ------------------------------------------------------------------ sheets
+
+/** A dialog (components.css dialog.sheet): a bottom sheet on phones, a box in the middle on wider screens,
+ * and with side a panel on the right from 1,280 px (for editing a row beside its list). Closing it (the ×,
+ * Escape, a tap outside it) calls onClose. Called as openSheet(title, opts) or openSheet({title, ...opts}),
+ * where opts may also give body (nodes for the sheet's body) and actions (sheetActions' list). Returns
+ * {dialog, heading, body, foot, closed, dismiss(), close(result)}. A beforeDismiss callback can return
+ * false to keep a user's sheet open. Explicit completion and route/profile cleanup use close(). */
+function openSheet(title, opts = {}) {
+  if (title && typeof title === "object") { opts = title; title = opts.title || ""; }
+  const { onClose, wide, side } = opts;
+  const id = `sheet-${++sheetIds}`;
+  const heading = el("h2", { id, text: title });
+  const body = el("div", { class: "sheet-body" });
+  const foot = el("div", { class: "sheet-foot" });
+  const close = el("button", { type: "button", class: "btn btn-quiet sheet-close", "aria-label": "Close", text: "×" });
+  const dialog = el("dialog", { class: "sheet" + (wide ? " sheet-wide" : "") + (side ? " sheet-side" : ""), "aria-labelledby": id },
+    el("div", { class: "sheet-inner" }, el("div", { class: "sheet-head" }, heading, close), body, foot));
+  const sheet = { dialog, heading, body, foot, closed: false, result: null, entry: null,
+    dismiss() {
+      if (sheet.beforeDismiss?.() === false) {
+        // Back already landed on the page underneath. Give the retained sheet its own entry again.
+        if (sheet.entry?.fromHistory) {
+          releaseSheetEntry(sheet.entry);
+          sheet.entry = pushSheetEntry(() => sheet.dismiss());
+        }
+        return;
+      }
+      sheet.close();
+    },
+    close(result) { if (result !== undefined) sheet.result = result; if (dialog.open) dialog.close(); else finish(); } };
+  function finish() {
+    if (sheet.closed) return;
+    sheet.closed = true;
+    activeSheets.delete(sheet);
+    dialog.remove();
+    releaseSheetEntry(sheet.entry);     // core.js: Back steps off its entry, unless Back closed it
+    if (onClose) onClose(sheet.result);
+  }
+  close.addEventListener("click", () => sheet.dismiss());
+  dialog.addEventListener("cancel", event => {
+    if (sheet.beforeDismiss) { event.preventDefault(); sheet.dismiss(); }
+  });
+  dialog.addEventListener("click", (e) => {
+    if (e.target === dialog) sheet.dismiss();                                // outside the sheet
+    else sheetLinkClick(e, sheet.entry, () => sheet.close());               // a link: its page takes the entry
+  });
+  dialog.addEventListener("close", finish);
+  document.body.append(dialog);
+  if (opts.body) add(body, [opts.body]);
+  if (opts.actions) sheetActions(sheet, opts.actions);
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
+  activeSheets.add(sheet);
+  // A history entry, so a phone's Back closes the sheet (not the page). history: false for a sheet opened while
+  // the browser is moving through history (the editor's "Leave without saving?").
+  if (opts.history !== false) sheet.entry = pushSheetEntry(() => sheet.dismiss());
+  if (typeof trackEditorSearchDockSheet === "function") trackEditorSearchDockSheet(sheet);
+  return sheet;
+}
+
+/** Buttons for a sheet's foot: [{text, kind: "primary" | "danger" | "discard" | "", onclick}] ("discard" is
+ * "Discard my changes": neither accent nor red; "danger" a destructive answer, "danger btn-quiet" Remove…). */
+function sheetActions(sheet, actions) {
+  clear(sheet.foot).append(...actions.filter(Boolean).map((a) => el("button", {
+    type: "button", class: `btn${a.kind ? ` btn-${a.kind}` : ""}`, disabled: a.disabled || null, onclick: a.onclick,
+    "data-action": a.value || null }, a.text)));
+}
+
+/** Ask a question in a sheet; resolves with the chosen value, or null if it was closed. opts: openSheet's
+ * history. */
+function ask(title, paragraphs, choices, opts = {}) {
+  return new Promise((resolve) => {
+    const sheet = openSheet(title, { onClose: (result) => resolve(result == null ? null : result), history: opts.history });
+    sheet.body.append(...paragraphs.map((p) => el("p", { text: p })));
+    sheetActions(sheet, choices.map((c) => ({ ...c, onclick: () => sheet.close(c.value) })));
+    const first = sheet.foot.querySelector(".btn-primary");
+    if (first) first.focus();
+  });
+}
+
+// What a busy button held before its spinner (its words and any other nodes, such as Save's unsaved dot).
+const busyNodes = new WeakMap();
+
+function busy(button, text) {
+  button.disabled = true;
+  // Busy again (a second step of the same save): what it held before the first stays the thing to put back.
+  if (!busyNodes.has(button)) {
+    busyNodes.set(button, [...(button.childNodes || [])]);
+    button.dataset.text = button.textContent;
+  }
+  button.dataset.busy = "1";
+  button.setAttribute("aria-busy", "true");
+  clear(button).append(el("span", { class: "spinner spinner-small", "aria-hidden": "true" }), text);
+}
+
+function unbusy(button) {
+  button.disabled = false;
+  delete button.dataset.busy;
+  button.removeAttribute("aria-busy");
+  const nodes = busyNodes.get(button);
+  busyNodes.delete(button);
+  if (nodes && nodes.length) clear(button).append(...nodes);
+  else button.textContent = button.dataset.text || button.textContent;
 }
 
 /** The sticky bar at the bottom of a page or form (components.css .action-bar): a status on the left (words

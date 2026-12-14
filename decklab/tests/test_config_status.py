@@ -109,3 +109,22 @@ class ConfigStatusTests(unittest.TestCase):
             result = preflight.report(Codes(), config_warnings=lambda: invalid)
             self.assertNotIn("warnings", result["checks"][1])
             self.assertNotIn("SECRET_VALUE", json.dumps(result))
+
+    def test_status_reports_pending_deliveries_only_when_viewer_sees_home_records(self):
+        from decklab.lib.api import guard
+        from decklab.lib.inventory.model import Order
+        orders = (
+            Order.build("2026-10-01-a", components=[{"id": "c1", "kind": "cards", "status": "pending", "rows": []}]),
+            Order.build("2026-10-02-b", components=[{"id": "c1", "kind": "cards", "status": "received", "rows": []}]),
+            Order(file="bad.json", data=None, error="unreadable"),
+        )
+        inv = mock.Mock(orders=orders)
+        with mock.patch.object(carddata, "_index_info", return_value=(None, None)), \
+                mock.patch.object(carddata.pricing_setting, "settings", return_value={}), \
+                mock.patch.object(carddata, "_cached_rate", return_value=None), \
+                mock.patch.object(carddata, "pricing", return_value={}), \
+                mock.patch.object(carddata.inventory, "current", return_value=inv):
+            with mock.patch.object(guard, "sees_home_records", return_value=True):
+                self.assertEqual(carddata.status().get("pending_deliveries"), 1)
+            with mock.patch.object(guard, "sees_home_records", return_value=False):
+                self.assertNotIn("pending_deliveries", carddata.status())

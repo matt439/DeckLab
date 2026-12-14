@@ -86,3 +86,22 @@ class ViewerLinkContrastTests(unittest.TestCase):
                     a, b = luminance(value, props), luminance(background, props)
                     # These tiny swatches are decorative identity cues; link text has its own 4.5:1 check.
                     self.assertGreaterEqual((max(a, b) + .05) / (min(a, b) + .05), 3.0)
+
+    def test_viewer_reminder_game_changer_deck_links_and_focus_pass_contrast_in_both_themes(self):
+        css = re.sub(r"/\*.*?\*/", "", (WEB / "cards-ui.css").read_text(encoding="utf-8"), flags=re.S)
+        panel = re.search(r"\.viewer-text\s*\{([^}]+)\}", css).group(1)
+        background = re.search(r"background:\s*([^;]+);", panel).group(1).strip()
+        checks = [
+            (r"\.viewer-text \.reminder\s*\{([^}]+)\}", r"color:\s*([^;]+);", 4.5),
+            (r"\.viewer-text \.viewer-gc\s*\{([^}]+)\}", r"color:\s*([^;]+);", 4.5),
+            (r"\.viewer-use a\s*\{([^}]+)\}", r"color:\s*([^;]+);", 4.5),
+            (r"\.viewer :focus-visible\s*\{([^}]+)\}", r"outline:\s*[^;]*(var\(--[\w-]+\))", 3.0),
+        ]
+        for theme, props in theme_properties().items():
+            bg = luminance(background, props)
+            for selector, prop, minimum in checks:
+                with self.subTest(theme=theme, selector=selector):
+                    body = re.search(selector, css).group(1)
+                    token = re.search(prop, body).group(1).strip()
+                    fg = luminance(token, props)
+                    self.assertGreaterEqual((max(fg, bg) + .05) / (min(fg, bg) + .05), minimum)

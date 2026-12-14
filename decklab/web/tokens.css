@@ -189,12 +189,13 @@
   --art-control-hover: #ece6f8;
   --btn-bg: #e4ebe7;            /* a secondary action on a panel or the page */
   --btn-border: #74827a;
-  --bar-bg: rgb(255 255 255 / .97);   /* a sticky bottom bar: --surface at 97% */
+  --bar-bg: var(--surface);             /* a sticky bottom bar: opaque so underlying rows never bleed through */
   /* A tick drawn on --accent (a tile's tick, the printing picker's current printing): white in light, the
      near-black --accent-ink in dark, where white on light violet is about 2.5:1. */
   --icon-tick-on-accent: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2 4-4.4' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --info-ink: #1c5cab;          /* info boxes only: links aren't blue */
   --info-soft: #e8f1fc;
+  --info-line: #bfd4f2;
   --selected: var(--accent-soft);
   --focus: var(--accent);
   --series-1: #2a78d6;
@@ -363,6 +364,7 @@
   --camera-shadow-warn: 0 0 14px rgb(251 191 36 / .68);
   --camera-shadow-err: 0 0 14px rgb(248 113 113 / .72);
   --viewer-link: #a68cf0;        /* readable violet on the always-dark viewer panel, in either page theme */
+  --viewer-focus: #c6b5f7;       /* high-contrast focus ring on the always-dark viewer, in either page theme */
   --foil-sheen: linear-gradient(125deg, rgb(255 0 128 / .55), rgb(255 210 0 / .45) 28%, rgb(0 255 170 / .45) 52%,
     rgb(0 140 255 / .5) 76%, rgb(200 0 255 / .45));
 
@@ -419,10 +421,11 @@
   --kbd-on-accent: rgb(27 13 61 / .4);
   --btn-bg: #293730;
   --btn-border: #7d9185;
-  --bar-bg: rgb(26 31 29 / .97);
+  --bar-bg: var(--surface);
   --icon-tick-on-accent: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2 4-4.4' fill='none' stroke='%231b0d3d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --info-ink: #86b6ef;
   --info-soft: #16263b;
+  --info-line: rgb(134 182 239 / .30);
   --series-1: #3987e5;
   --series-2: #d95926;
   --series-muted: #6f6d68;
@@ -476,36 +479,6 @@
   --art-g: #1f2e25;
   --art-c: #252b29;
   --art-multi: #26272c;
-  --camera-base: #090a0e;
-  --camera-surface: #13151b;
-  --camera-surface-2: #1c1f27;
-  --camera-glass: rgb(12 14 20 / .82);
-  --camera-tray: rgb(12 14 20 / .92);
-  --camera-border: rgb(255 255 255 / .13);
-  --camera-rule: rgb(255 255 255 / .15);
-  --camera-control: rgb(255 255 255 / .10);
-  --camera-control-hover: rgb(255 255 255 / .18);
-  --camera-ink: #f4f6f8;
-  --camera-ink-soft: #b2b8c6;
-  --camera-cta-bg: #7850df;
-  --camera-cta-hover: #8863e8;
-  --camera-cta-ink: #ffffff;
-  --camera-accent-soft: rgb(166 140 240 / .22);
-  --camera-accent-border: rgb(166 140 240 / .55);
-  --camera-ready: rgb(255 255 255 / .92);
-  --camera-lock: #b7a1f5;
-  --camera-lock-glow: rgb(183 161 245 / .46);
-  --camera-ok: #34d399;
-  --camera-ok-glow: rgb(52 211 153 / .48);
-  --camera-ok-soft: rgb(52 211 153 / .18);
-  --camera-warn: #fbbf24;
-  --camera-warn-glow: rgb(251 191 36 / .48);
-  --camera-warn-soft: rgb(251 191 36 / .18);
-  --camera-err: #f87171;
-  --camera-err-glow: rgb(248 113 113 / .52);
-  --camera-err-soft: rgb(248 113 113 / .20);
-  --camera-flash: rgb(255 255 255 / .44);
-  --camera-scrim: rgb(5 6 10 / .46);
 }
 
 /* The gutter widens with the screen. */
@@ -542,6 +515,7 @@
     --fs-body: .875rem;
     --fs-row: .875rem;
     --fs-meta: .8125rem;
+    --fs-sm: var(--fs-meta);
     --fs-btn: .9375rem;
     --fs-input: 1rem;
     --fs-cell-num: .875rem;

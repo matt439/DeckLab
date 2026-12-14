@@ -99,8 +99,9 @@ function homeProfiles() {
   return state.profiles.filter((p) => p.space === HOME_SPACE);
 }
 
-/** Every global sheet family closes before leaving its page or profile, in the existing order. */
+/** Every open sheet and domain teardown closes before leaving its page or profile. */
 function closeAllSheets() {
+  closeOpenSheets();
   closeGlobalSearch();
   shopCloseQueueSheets();
   closeDeckExportSheets();
@@ -150,7 +151,7 @@ async function chooseProfile(profile) {
   const signedIn = $("#signed-in");
   if (signedIn) {
     signedIn.hidden = !state.remote;
-    signedIn.textContent = state.remote ? `Signed in as ${profile.name}` : "";
+    signedIn.textContent = state.remote ? "Signed in remotely" : "";
   }
   const actions = $("#topbar-actions");
   if (actions) actions.hidden = false;

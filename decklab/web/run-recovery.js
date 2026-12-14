@@ -94,7 +94,7 @@ function runRecoveryParts() {
   if (!rows.length && runsPill.recoveryAvailable !== false && !runsPill.recoveryMessage) return [];
   const content = [];
   if (runsPill.recoveryAvailable === false) {
-    const retry = el("button", {type: "button", class: "btn btn-quiet btn-inline", text: "Check again"});
+    const retry = el("button", {type: "button", class: "btn btn-secondary", text: "Check again"});
     retry.addEventListener("click", () => { if (runRecoveryOwner(retry).current()) pollRunRecovery(true); });
     content.push(el("p", {class: "note note-warn"}, "Unfinished-run recovery can't be checked on the PC right now. No work was resumed. ", retry));
   }

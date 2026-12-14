@@ -115,6 +115,8 @@ body:is(.has-edit-bar, :has(#main .action-bar)) { --focus-clear-bottom: calc(var
 }
 
 main { padding-bottom: var(--s-6); outline: none; }
+main:focus, main:focus-visible,
+:is(section, article, h1, h2, h3, p)[tabindex="-1"]:focus-visible { outline: none; }
 [hidden] { display: none !important; }
 
 /* ------------------------------------------------------------------- fields */
@@ -143,7 +145,7 @@ main { padding-bottom: var(--s-6); outline: none; }
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--focus-halo);
 }
-:where(input[type="search"]) { -webkit-appearance: none; appearance: none; border-radius: var(--r-pill); }
+:where(input[type="search"]) { -webkit-appearance: none; appearance: none; border-radius: var(--r-control); }
 :where(textarea) { display: block; width: 100%; min-height: 90px; padding: var(--s-2) var(--s-3); line-height: var(--lh-body); resize: vertical; }
 :where(input, textarea, select)::placeholder { color: var(--ink-3); opacity: 1; }
 :where(input, textarea, select):disabled { background-color: var(--surface-2); color: var(--ink-3); cursor: not-allowed; }

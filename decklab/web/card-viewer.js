@@ -509,7 +509,14 @@ function viewerUseContent(data) {
   if (data.incoming) parts.push(`${num(data.incoming)} on the way`);
   const content = [el("p", {class: "viewer-availability", text: parts.join(" · ")})];
   const row = (deck, verb) => el("li", {},
-    el("span", {text: deck.title}), el("span", {class: "viewer-use-quantity", text: ` ${verb} ${num(deck.copies)}`}));
+    deck.id ? el("a", { class: "viewer-use-deck", href: deckHref(deck.id), text: deck.title,
+      onclick: (e) => {
+        if (e.defaultPrevented || e.button > 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        if (viewerState) viewerState.fromHistory = true;
+        forgetViewerEntry();
+        closeViewer();
+      } }) : el("span", { text: deck.title }),
+    el("span", {class: "viewer-use-quantity", text: ` ${verb} ${num(deck.copies)}`}));
   const rows = [...data.holds.map(deck => row(deck, "holds")), ...data.wants.map(deck => row(deck, "wants"))];
   if (rows.length) {
     content.push(el("p", {class: "viewer-use-title", id: "viewer-use-title"}, shellIcon("decks"), "In decks"),

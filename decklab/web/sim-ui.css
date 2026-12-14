@@ -114,19 +114,22 @@
    still ring with a dot under reduced motion). Its details, a popover under it from 1,000 px or a sheet below,
    hold each run on --accent-soft with its progress ring and Stop. */
 .run-activity {
-  display: inline-grid; place-items: center; flex: none;
-  width: var(--tap); height: var(--tap); padding: 0;
-  border: 0; border-radius: 50%;
-  background: none; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); flex: none;
+  min-width: var(--tap); min-height: var(--btn-h); padding: 0 var(--s-3);
+  border: 0; border-radius: var(--r-pill);
+  background: var(--accent-soft); color: var(--accent-strong);
+  box-shadow: inset 0 0 0 1px var(--run-line);
+  font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; white-space: nowrap;
+  cursor: pointer;
 }
 .run-activity[aria-expanded="true"] { box-shadow: 0 0 0 1px var(--accent); }
 @media (hover: hover) and (pointer: fine) {
-  .run-activity:hover { background: var(--hover); }
+  .run-activity:hover { background: var(--accent-track); }
 }
-.run-activity:active { background: var(--accent-soft); }
+.run-activity:active { background: var(--accent-track); }
 .activity-ring {
-  display: grid; place-items: center; box-sizing: border-box;
-  width: var(--activity-size); height: var(--activity-size);
+  display: grid; place-items: center; box-sizing: border-box; flex: none;
+  width: var(--ring-size); height: var(--ring-size);
   border: 2.5px solid var(--ring-track); border-top-color: var(--accent); border-radius: 50%;
   animation: spin 2.4s linear infinite;
 }
@@ -162,6 +165,7 @@
 .run-ring-track { stroke: var(--ring-track); }
 .run-ring-arc { stroke: var(--accent); stroke-linecap: round; }
 .run-stop-glyph { width: 10px; height: 10px; flex: none; border-radius: 1px; background: currentColor; }
+.run-recovery { margin-top: var(--s-1); }
 .run-waiting-head { margin: 0 0 var(--s-1); font-size: var(--fs-group); font-weight: var(--fw-heavy); letter-spacing: var(--ls-caps); text-transform: uppercase; color: var(--ink-2); }
 .run-waiting-list { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
 .run-waiting-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--s-2); min-height: var(--btn-h); }

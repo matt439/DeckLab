@@ -87,7 +87,7 @@ class AccountsUiTests(unittest.TestCase):
           same(state.may.spaces, ["user2"]);
           assert(!main.textContent.includes("Who are you?"));
           assert(main.textContent.includes("Decks"));
-          assert.equal(document.getElementById("signed-in").textContent, "Signed in as User2");
+          assert.equal(document.getElementById("signed-in").textContent, "Signed in remotely");
           assert.equal(document.getElementById("signed-in").hidden, false);
           assert.equal(document.getElementById("switch-profile").hidden, true);
           await switchProfile(); backFromAway();

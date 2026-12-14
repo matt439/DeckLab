@@ -242,8 +242,8 @@ async function navigationChecks(page, result) {
     await page.locator('#avatar-button').click();
     await page.getByRole('link',{name:'Administration',exact:true}).click();
     await page.getByRole('heading',{name:'Administration',level:1,exact:true}).waitFor();
-    await page.getByRole('button',{name:'Service & data',exact:true}).click();
-    assert.equal(await page.evaluate(() => document.activeElement?.id),'settings-service');
+    await page.getByRole('tab',{name:'System',exact:true}).click();
+    assert.equal(await page.evaluate(() => document.activeElement?.id),'settings-system');
   }
   result.navigation_checked = true;
 }

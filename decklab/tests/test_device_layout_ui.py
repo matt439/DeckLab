@@ -325,13 +325,13 @@ class ComponentTests(unittest.TestCase):
                     self.assertNotRegex(rest, r"(^|[,}\s])" + selector)
 
     def test_every_notice_is_amber_with_an_icon_for_its_kind(self):
-        # 4.5: info, out of date and check notices are all --warn-soft with an inset --warn-line; only the icon
-        # says which. --info-* is left to the info pills.
+        # Warning/stale notices stay amber (--warn-soft / --warn-line); calm .box-info uses --info-*.
         css = _css("components.css")
-        self.assertRegex(css, r"\.box-warn, \.box-stale, \.box-info \{[^}]*background: var\(--warn-soft\); [^}]*inset 0 0 0 1px var\(--warn-line\)")
+        self.assertRegex(css, r"\.box-warn, \.box-stale \{[^}]*background: var\(--warn-soft\); [^}]*inset 0 0 0 1px var\(--warn-line\)")
+        self.assertRegex(css, r"\.box-info \{[^}]*background: var\(--info-soft\); [^}]*inset 0 0 0 1px var\(--info-line\)")
         self.assertRegex(re.search(r"^\.note \{([^}]*)\}", css, re.M).group(1), r"background: var\(--warn-soft\)")
         self.assertEqual([sel.strip() for sel in re.findall(r"([^\n{}]*)\{[^}]*var\(--info-soft\)", css)],
-                         [".chip-info, .status-info"])
+                         [".chip-info, .status-info", ".box-info"])
     def test_sizes_on_touch(self):
         css = _css("components.css")
         # A segmented track stays 44 on touch: its segments fill it (no inset), rather than growing it to 50.
@@ -400,10 +400,10 @@ class ShellTests(unittest.TestCase):
         shell = _css("shell.css")
         self.assertNotRegex(shell, r"has-edit-bar[^{]*\{[^}]*--shell-bottom: 0px")
         self.assertNotIn("rcpt-bar", shell)
-        # Only an on-screen keyboard over the editor's search puts it away.
+        # Only an on-screen keyboard over the editor's search or a dedicated task route puts the tab bar away.
         casual = _block(shell, SHELL_CASUAL)
-        self.assertIn("body.has-shell.keyboard-up { --shell-bottom: 0px; }", casual)
-        self.assertIn("body.has-shell.keyboard-up .tabbar:not([hidden]) { display: none; }", casual)
+        self.assertIn('body.has-shell.keyboard-up, body.has-shell[data-task-route="1"] { --shell-bottom: 0px; }', casual)
+        self.assertIn('body.has-shell.keyboard-up .tabbar:not([hidden]),\n  body.has-shell[data-task-route="1"] .tabbar:not([hidden]) { display: none; }', casual)
 
     def test_a_pages_bar_sits_on_the_tab_bar(self):
         tokens = _css("tokens.css")
@@ -413,7 +413,7 @@ class ShellTests(unittest.TestCase):
         edit = _rule(_css("editor.css"), ".edit-bar")
         self.assertIn("bottom: max(var(--shell-bottom, 0px), var(--editor-keyboard-bottom, 0px))", edit)
         casual = _block(_css("shell.css"), SHELL_CASUAL)
-        self.assertIn("body.has-shell:not(.keyboard-up) :is(.action-bar, .edit-bar) { min-height: var(--bar-h); padding-bottom: var(--s-2); }", casual)
+        self.assertIn('body.has-shell:not(.keyboard-up, [data-task-route="1"]) :is(.action-bar, .edit-bar) { min-height: var(--bar-h); padding-bottom: var(--s-2); }', casual)
         # A toast goes above both bars, at either density.
         self.assertIn("bottom: calc(var(--shell-bottom) + var(--bar-h) + var(--s-2))", casual)
         self.assertIn("body:is(.has-edit-bar, :has(#main .action-bar)) .toast {", _css("components.css"))
@@ -681,7 +681,8 @@ class SimComponentTests(unittest.TestCase):
     def test_the_run_activity(self):
         css = _css("sim-ui.css")
         button = _rule(css, ".run-activity")
-        self.assertIn("width: var(--tap); height: var(--tap)", button)
+        self.assertIn("min-width: var(--tap); min-height: var(--btn-h)", button)
+        self.assertIn("border-radius: var(--r-pill)", button)
         ring = _rule(css, ".activity-ring")
         self.assertIn("border-top-color: var(--accent)", ring)
         self.assertIn("animation: spin", ring)
@@ -690,7 +691,7 @@ class SimComponentTests(unittest.TestCase):
         self.assertIn(".activity-ring { animation: none; border-color: var(--accent); }", still)
         self.assertIn(".activity-ring::after {", still)
         # Touch gets :active; a mouse its hover.
-        self.assertIn(".run-activity:active { background: var(--accent-soft); }", css)
+        self.assertIn(".run-activity:active { background: var(--accent-track); }", css)
         # Forced colours: the ring's arc stays apart from its track (else it looks still), one even ring when still,
         # and the badge's amber icon and a muted point are forced too, as specific as their own colours.
         forced = _block(css, "(forced-colors: active)")

@@ -139,7 +139,7 @@ svg.icon-more { stroke-width: 4; }
 .gs-copy { display: grid; gap: 2px; }
 .gs-item:focus-visible, .gs-all:focus-visible { outline-offset: -2px; }
 .gs-name { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
-.gs-meta { color: var(--ink-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.gs-meta { color: var(--ink-2); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .gs-all {
   display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--s-2);
   border: 0; background: none; color: var(--link); font: inherit; font-weight: var(--fw-semibold);
@@ -172,7 +172,9 @@ svg.icon-more { stroke-width: 4; }
   padding: 0; border: 0; border-radius: 50%;
   background: none; cursor: pointer;
 }
-.avatar-button:hover .avatar { box-shadow: 0 0 0 3px var(--surface-3); }
+@media (hover: hover) and (pointer: fine) {
+  .avatar-button:hover .avatar { box-shadow: 0 0 0 3px var(--surface-3); }
+}
 .avatar-button[aria-expanded="true"] .avatar { box-shadow: 0 0 0 3px var(--surface), 0 0 0 4px var(--accent); }
 .avatar {
   display: grid; place-items: center;
@@ -262,7 +264,7 @@ svg.icon-more { stroke-width: 4; }
      editor's and Receive delivery's included (section 6 decision 1: the same chrome everywhere); it gives way
      only to an on-screen keyboard while the editor's search has it (editor-cards.js noteKeyboard). */
   body.has-shell { --shell-bottom: calc(56px + env(safe-area-inset-bottom)); padding-bottom: var(--shell-bottom); }
-  body.has-shell.keyboard-up { --shell-bottom: 0px; }
+  body.has-shell.keyboard-up, body.has-shell[data-task-route="1"] { --shell-bottom: 0px; }
   body.has-shell .tabbar:not([hidden]) {
     display: flex;
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
@@ -273,9 +275,10 @@ svg.icon-more { stroke-width: 4; }
     border-top: 1px solid var(--border);
     box-shadow: var(--shadow-up);
   }
-  body.has-shell.keyboard-up .tabbar:not([hidden]) { display: none; }
+  body.has-shell.keyboard-up .tabbar:not([hidden]),
+  body.has-shell[data-task-route="1"] .tabbar:not([hidden]) { display: none; }
   /* A page's own bar sits on the tab bar, which keeps clear of the safe area itself. */
-  body.has-shell:not(.keyboard-up) :is(.action-bar, .edit-bar) { min-height: var(--bar-h); padding-bottom: var(--s-2); }
+  body.has-shell:not(.keyboard-up, [data-task-route="1"]) :is(.action-bar, .edit-bar) { min-height: var(--bar-h); padding-bottom: var(--s-2); }
   .tab {
     position: relative;
     flex: 1 1 0; min-width: 0;
@@ -328,7 +331,9 @@ svg.icon-more { stroke-width: 4; }
   border-radius: var(--r-md);
   color: var(--ink); text-decoration: none; font-weight: var(--fw-semibold);
 }
-.more-list a:hover { background: var(--hover); }
+@media (hover: hover) and (pointer: fine) {
+  .more-list a:hover { background: var(--hover); }
+}
 .more-list a[aria-current="page"] { background: var(--accent-soft); }
 .more-list a[aria-current="page"] .icon { color: var(--accent); }
 
@@ -363,10 +368,18 @@ svg.icon-more { stroke-width: 4; }
   #main:has(> .settings-group) { overflow-x: clip; }
 }
 .settings-jumps { margin-bottom: var(--s-5); }
+#help-recovery > .panels { margin-top: var(--s-3); }
 .settings-group, .settings-part { scroll-margin-top: calc(var(--shell-top) + var(--s-3)); }
 .settings-parts { display: grid; gap: var(--s-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; }
 .settings-part { overflow-wrap: anywhere; }
 .settings-part > :is(h2, h3) { margin-top: 0; font-size: var(--fs-lg); }
+.settings-part fieldset {
+  margin: var(--s-3) 0; padding: var(--s-3);
+  border: 1px solid var(--border); border-radius: var(--r-row);
+}
+.settings-part fieldset > legend {
+  padding: 0 var(--s-2); color: var(--ink-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold);
+}
 /* Native fields and fieldsets must fit the panel, including Safari's intrinsic select widths. Both
    grid levels need a shrinkable track: max-width alone can still size against an overflowing auto track. */
 .settings-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
@@ -411,7 +424,9 @@ svg.icon-more { stroke-width: 4; }
   cursor: pointer;
   box-shadow: var(--shadow-1);
 }
-.who-button:hover { background: var(--hover); }
+@media (hover: hover) and (pointer: fine) {
+  .who-button:hover { background: var(--hover); }
+}
 .who-button .avatar { flex: none; width: 52px; height: 52px; font-size: var(--fs-xl); }
 .who-button .who-name { font-size: var(--fs-xl); font-weight: var(--fw-bold); display: block; }
 .who-button .who-sub { color: var(--ink-2); font-size: var(--fs-sm); }

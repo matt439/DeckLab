@@ -39,12 +39,11 @@ run('order-queue-undo',async review=>{
       if(product)Object.assign(part,{product:'synthetic-product',name:'Synthetic product',format:'Commander precon',product_status:'cancelled'});
       const order={id:orderId,seller:'Synthetic shop',ordered_on:'2026-11-11',sources:['Synthetic offline source'],notes:'Synthetic delivery note',audit_notes:'',components:[part]};
       const next=product?JSON.parse(JSON.stringify(order)):null;if(next){next.components[0].status='pending';next.components[0].product_status='preordered';}
-      const tables={written:[],needs_attention:false};
       const preview={available:true,id:42,expect:'a'.repeat(64),kind:'order_queue',space:'home',action:'order_queue_restore',label:'recorded order and its purchase-queue intent',
-        order_id:orderId,source_action:product?'state':'added',row_count:product?5:4,queue_count:1,current:order,restored:next,queue,reason_required:true,tables};
+        order_id:orderId,source_action:product?'state':'added',row_count:product?5:4,queue_count:1,current:order,restored:next,queue,reason_required:true};
       const saved={saved:true,source_id:42,expect:preview.expect,kind:'order_queue',space:'home',action:preview.action,order_id:orderId,order:next,
         queue:{saved:true,source_id:42,expect:queue.expect,kind:'watchlist',space:'home',action:queue.action,row_count:1,restored_rows:[{watch_row_id:7,row:restored}],
-          sha256:'b'.repeat(64),revision:'3',summary:'Synthetic queue restored'},revision:'3',summary:'Synthetic order and queue restored',tables};
+          sha256:'b'.repeat(64),revision:'3',summary:'Synthetic queue restored'},revision:'3',summary:'Synthetic order and queue restored'};
       const reply=(route,body)=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
       await page.route('**/api/activity**',async route=>{try{
         const request=route.request(),url=new URL(request.url());

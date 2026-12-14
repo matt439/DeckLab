@@ -155,10 +155,13 @@ function drawRunsPill() {
   if (!button || button.parentNode !== host) {
     button = el("button", { type: "button", class: "run-activity", "aria-expanded": "false", "aria-controls": "run-details",
       onclick: () => (runsPill.details ? closeRunDetails(true) : openRunDetails()) },
-    el("span", { class: "activity-ring", "aria-hidden": "true" }));
+    el("span", { class: "activity-ring", "aria-hidden": "true" }),
+    el("span", { class: "run-activity-label", "aria-hidden": "true" }));
     runsPill.button = button;
     host.replaceChildren(button);
   }
+  const label = button.querySelector(".run-activity-label");
+  if (label) label.textContent = runs.length ? plural(runs.length, "run") : "Runs";
   const name = runs.some(run => run.kind === "crosscheck")
     ? (playing ? "Simulations are running: show progress" : "A simulation is waiting: show progress")
     : playing ? "Forge is playing: show progress" : runs.length ? "A Forge run is waiting: show progress"

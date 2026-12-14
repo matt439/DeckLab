@@ -152,6 +152,9 @@ function showsBuildLine() {
  * it's on screen), and the footer's one line. Kept in state.status for the Settings page drawn later. */
 function renderVersionStatus(s) {
   state.status = s;
+  if (Number.isInteger(s?.pending_deliveries) && typeof noteDeliveryCount === "function" && seesHomeInventory(state.may)) {
+    noteDeliveryCount(s.pending_deliveries);
+  }
   rememberWakeGate(s.wake_gate);
   const view = versionInfo(s.build, PAGE_WEB_REVISION);
   const buildLine = showsBuildLine();
