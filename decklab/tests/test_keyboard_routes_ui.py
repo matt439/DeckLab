@@ -178,16 +178,18 @@ class KeyboardRoutesUiTests(unittest.TestCase):
           assert(ed.dom.page===page&&ed.ac===ac&&ed.ac.input===searchInput);same(calls,[]);
         ''', DESKTOP)
 
-    def test_quick_editor_f_opens_one_nonmodal_dock_and_retains_search_on_close(self):
+    def test_quick_editor_f_opens_one_modal_search_sheet_and_cleans_up_on_close(self):
         self.run_js(quick_ui.SETUP, r'''
           location.hash='#/edit?id=casual%2Fsample&v=target';const ed=begin({}, {restoreDraft:false}),anchor=routeAnchor(ed.dom.page);
           const before=JSON.stringify(draftBody()),history=ed.history.length,calls=noRouteIo();
-          assert(routeFrom(anchor,'f').defaultPrevented);const first=ed.ac,dock=ed.dom.searchDock,entry=dock.entry;
-          assert(first&&dock.fixed&&dock.open);assert.equal(keyboardDialog(),null);assert.equal(document.activeElement,first.input);
-          assert(routeFrom(anchor,'f').defaultPrevented);assert.equal(ed.ac,first);assert.equal(dock.entry,entry);
-          dock.close.click();assert(first.dockSuspended&&!first.cancelled);assert.equal(ed.ac,first);assert(dock.root.hidden);
-          assert(routeFrom(anchor,'f').defaultPrevented);assert.equal(ed.ac,first);assert.equal(document.activeElement,first.input);
-          dock.close.click();assert.equal(JSON.stringify(draftBody()),before);assert.equal(ed.history.length,history);same(calls,[]);
+          assert(routeFrom(anchor,'f').defaultPrevented);const first=ed.ac,sheet=ed.dom.addSheet;
+          assert(first&&sheet&&!sheet.closed&&sheet.dialog.classList.contains('sheet-search'));
+          assert.equal(keyboardDialog(),sheet.dialog);assert.equal(document.activeElement,first.input);
+          assert(!routeFrom(anchor,'f').defaultPrevented);assert.equal(ed.dom.addSheet,sheet);
+          sheet.close();assert(first.cancelled&&ed.dom.addSheet===null&&ed.ac===null);
+          assert(routeFrom(anchor,'f').defaultPrevented);assert(ed.dom.addSheet&&ed.dom.addSheet!==sheet);
+          assert.equal(document.activeElement,ed.ac.input);
+          ed.dom.addSheet.close();assert.equal(JSON.stringify(draftBody()),before);assert.equal(ed.history.length,history);same(calls,[]);
         ''', PHONE)
 
     def test_editor_f_allows_local_readonly_trial_but_refuses_missing_play_now_or_stale_model_frame(self):

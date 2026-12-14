@@ -187,20 +187,22 @@ class DropUiTests(unittest.TestCase):
           assert(reloads[0][1].includes('No deck was created'));
         ''')
 
-    def test_drop_opted_in_tokens_use_the_same_explicit_receipts_and_confirmation(self):
+    def test_drop_links_to_tokens_page_without_token_import_fields(self):
         self.run_js(r'''
-          const ctx=await open(drop());choose(ctx);let body;
-          apiWrite=async(path,payload)=>{body=payload;return dropAnswer({tokens:{cards:3,rows:2}});};await addPrecon(ctx);
-          assert.equal(body.add_tokens,true);assert.equal(body.tokens_sha256,'a'.repeat(64));
-          assert.equal(body.tokens_source_sha256,'c'.repeat(64));assert.equal(body.bonus_source_sha256,'d'.repeat(64));
-          assert(ctx.area.textContent.includes('3 token cards also added as unconfirmed rows'));assert.equal(state.saved,null);
+          const ctx=await open(drop());let body;
+          assert(ctx.area.textContent.includes('2 Dog'));
+          assert(ctx.area.querySelector('a[href="#/tokens"]'));
+          apiWrite=async(path,payload)=>{body=payload;return dropAnswer();};await addPrecon(ctx);
+          assert(!Object.hasOwn(body,'add_tokens'));assert(!Object.hasOwn(body,'tokens_sha256'));
+          assert.equal(body.bonus_source_sha256,'d'.repeat(64));
+          assert.equal(state.saved,null);
         ''')
 
     def test_unconfirmed_cards_only_answer_and_lost_reply_do_not_allow_repeated_add(self):
         self.run_js(r'''
           for(const mode of ['unconfirmed','lost']){
             const ctx=await open(drop());let writes=0;apiWrite=async()=>{writes++;if(mode==='lost')throw Error('Lost reply');return added();};
-            await addPrecon(ctx);assert(ctx.tokenPreviewStale);assert(!addButton(ctx));await addPrecon(ctx);assert.equal(writes,1);
+            await addPrecon(ctx);assert(ctx.previewStale);assert(!addButton(ctx));await addPrecon(ctx);assert.equal(writes,1);
             assert(ctx.message.textContent.includes("isn't known"));assert(!ctx.message.textContent.includes('Decks page'));
             assert.equal(state.saved,null);
           }

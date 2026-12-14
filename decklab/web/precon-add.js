@@ -49,6 +49,7 @@ function openPreconSheet(cv, file = null) {
 function backToPrecons(ctx) {
   clearTimeout(ctx.timer);
   ctx.preview = null;
+  ctx.previewStale = false;
   ctx.searchField.hidden = false;
   ctx.sheet.heading.textContent = `Add a precon to ${ctx.whose}`;
   sheetActions(ctx.sheet, [{ text: "Cancel", value: "cancel", onclick: () => ctx.sheet.close() }]);
@@ -93,6 +94,7 @@ async function previewPrecon(ctx, deck, keptTitle = null) {
   clearTimeout(ctx.timer);            // a search typed just before the pick would cover the preview
   const seq = ++ctx.seq;
   ctx.preview = null;
+  ctx.previewStale = false;
   clear(ctx.area);
   ctx.searchField.hidden = true;
   ctx.sheet.heading.textContent = deck.name;

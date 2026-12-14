@@ -960,7 +960,7 @@ class TokensUiTests(unittest.TestCase):
                                'Token data is being rebuilt', 'Shared tokens', 'Both decks can use these cards.',
                                'Zombie / Zombie Knight · 8 copies recorded', 'Otters · front: Zombie',
                                'Gandalf · back: Zombie Knight',
-                               'Token collection', "Some token rows can't be read (1)", 'magic/tokens.csv line 4: bad']) {
+                               'Manage token cards', "Some token rows can't be read (1)", 'magic/tokens.csv line 4: bad']) {
             assert(text.includes(words), words);
           }
           // The long words are the viewer's, never the tile's.

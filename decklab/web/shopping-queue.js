@@ -54,7 +54,8 @@ function shopQueueCaption(card) {
 
 /** One compact responsive list for phone and desktop, preserving row identity and write guards. */
 function shopQueuePresentation(groups, view, {showFor = true, group = "to-buy", headings = true} = {}) {
-  const holder = el("div", {class: "shop-queue-presentation", tabindex: "-1", role: "group", "aria-label": "Purchase queue"});
+  const holder = el("div", {class: "shop-queue-presentation", tabindex: "-1", role: "group",
+    "aria-label": group === "long-term" ? "Long-term plan" : "Purchase queue"});
   const container = el("div", {class: headings ? "shop-queue-groups" : "shop-rows"});
   const destinations = [];
   for (const [key, title, rows] of groups) {

@@ -675,7 +675,7 @@ class VisitsUiTests(unittest.TestCase):
             return plain(path);
           };
           as("matt", false);
-          showSettings(new URLSearchParams(), routeToken); await flush();
+          showSettings(new URLSearchParams("part=people"), routeToken); await flush();
           const people = main.querySelectorAll(".visits-person");
           same(people.map((p) => p.dataset.profile), ["user2", "user1"]);
           const user2 = people[0].textContent;
@@ -686,7 +686,7 @@ class VisitsUiTests(unittest.TestCase):
           assert(people[1].textContent.includes("Not seen yet"));
           // A refusal (or the database down) is said in the part, not across the page.
           api = async (path) => { if (path.startsWith("/api/visits")) throw new ApiError(403, "Visits are for admins"); return plain(path); };
-          showSettings(new URLSearchParams(), routeToken); await flush();
+          showSettings(new URLSearchParams("part=people"), routeToken); await flush();
           assert(main.querySelector("#visits-list").textContent.includes("Visits are for admins"));
         """)
 
