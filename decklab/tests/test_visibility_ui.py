@@ -67,6 +67,20 @@ class VisibilityUiTests(unittest.TestCase):
           assert.equal(sent.length,0);
         """)
 
+    def test_retired_game_history_switch_is_hidden_leaving_three_active_cards(self):
+        self.run_js(r"""
+          await openVisibility([
+            {owner:'home',thing:'collection',public:false},
+            {owner:'home',thing:'decks',public:false},
+            {owner:'home',thing:'games',public:true},
+            {owner:'home',thing:'accessories',public:false},
+          ]);
+          same(main.querySelectorAll('[data-visibility-thing]').map(node => node.dataset.visibilityThing),
+            ['collection', 'decks', 'accessories']);
+          assert(!main.textContent.includes('Game history'));
+          assert(main.textContent.includes('All categories private'));
+        """)
+
     def test_flip_is_one_put_then_me_and_roster_refresh_and_current_value_changes(self):
         self.run_js(r"""
           await openVisibility(); state.library={old:true};

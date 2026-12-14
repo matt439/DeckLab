@@ -48,7 +48,7 @@ function showTerminology() {
       el("a", { href: "#/shopping?view=orders", text: "Orders & deliveries" }), "."]]] : []),
     ["Availability", "Open Cards to see what the current collection can supply. An older deck may have an Archived availability table on Cards or in History. Its collection can read the quantities, handwritten notes and prices saved at the time."],
     ["Analysis", ["Open a deck in ", el("a", { href: "#/library", text: "Decks" }), " and choose Analysis to check the list and see how often it draws enough lands. You can analyse a deck before you own its cards."]],
-    ["Forge gauntlet", "Choose Test in the deck header or Open Forge gauntlet in the Library preview. Review the games per opponent and the estimate, then choose Start Forge gauntlet to test the saved list in 1v1 games against Forge’s standard outside opponents. Deck tests also offers Commander pods and the XMage cross-check."],
+    ["Forge gauntlet", "Choose Test in the deck header or Open Forge gauntlet in the Library preview. Review the games per opponent and the estimate, then choose Start Forge gauntlet to test the saved list in 1v1 games against Forge’s standard outside opponents. Deck tests also offers four-player Commander pods."],
     ["Test this change", "Compare an eligible same-size edit with the saved list on the same opponents and games. Review the estimated time before starting. Open Active and unfinished runs in Deck tests to see progress or return to interrupted work."]
   ];
   const main = clear($("#main"));
@@ -56,32 +56,22 @@ function showTerminology() {
     el("h2", { id: "help-terms", text: "Deck Lab terms" }),
     el("dl", { class: "kv-list" }, words.map(([term, meaning]) =>
       el("div", {}, el("dt", { text: term }), el("dd", {}, meaning)))));
-  const exports = el("details", { class: "panel more", id: "help-recovery" },
-    el("summary", { text: "Data recovery & exports" }),
-    el("div", { class: "panels" },
-      state.profile ? recoverDeckDrafts() : null,
-      el("section", { class: "panel", "aria-labelledby": "help-game-history" },
-        el("h2", { id: "help-game-history", text: "Game history" }),
-        el("p", { text: "Save a copy of the recorded duels, Commander pods and sideboard plans you can see." }),
-        gameHistoryDownload()),
-      state.profile && ownSpace() === HOME_SPACE ? originalKitNotesDownload() : null));
-  add(main, [pageHead({ title: routeH1("help") }), terms, exports]);
+  const recovery = state.profile ? el("details", { class: "panel more", id: "help-recovery" },
+    el("summary", { text: "Data recovery" }),
+    el("div", { class: "panels" }, recoverDeckDrafts())) : null;
+  add(main, [pageHead({ title: routeH1("help") }), terms, recovery]);
   afterRender();
 }
 
-function originalKitNotesDownload() {
-  const profile = state.profile.id;
-  return el("details", { class: "panel more" }, el("summary", { text: "Your original accessory notes" }),
-    el("p", { text: "Download notes on accessories that belonged to you before the household kit was combined." }),
-    viewerDownload("Download accessory notes (JSON)", "Accessory notes",
-      `/api/accessories/original-notes?profile=${encodeURIComponent(profile)}`, data => {
-        if (data.version !== 1 || data.profile !== profile || !Array.isArray(data.notes)) {
-          throw new Error("Reopen Help under the account that owned the accessories.");
-        }
-        if (!data.notes.length) return "No original accessory notes were found for this account.";
-        downloadJsonFile(data, "decklab-accessory-notes.json");
-        return "Download requested.";
-      }));
+/** Where a deck draft lives on the server for recovery reads. */
+function recoveryDraftAt(ed) {
+  if (ed.mode === "new") {
+    const body = { space: ed.space, ...(ed.from ? { source: ed.from } : {}) };
+    return { path: "/api/deck/new-draft", body,
+      read: `/api/deck/new-draft?space=${encodeURIComponent(ed.space)}${ed.from ? `&source=${encodeURIComponent(ed.from)}` : ""}` };
+  }
+  return { path: "/api/deck/draft", body: { id: ed.id, version: ed.version },
+    read: `/api/deck/draft?id=${encodeURIComponent(ed.id)}&version=${encodeURIComponent(ed.version)}` };
 }
 
 /** Renames preserve the deck's collection and format. */
@@ -167,7 +157,7 @@ function recoverDeckDrafts() {
       const ed = mode === "copy" || mode === "scratch"
         ? { profile: profile.id, mode: "new", space, from: mode === "copy" ? id : null }
         : { profile: profile.id, mode: "edit", id, version: mode };
-      const at = keptDraftAt(ed);
+      const at = recoveryDraftAt(ed);
       const focused = document.activeElement === download;
       kind.disabled = deck.disabled = download.disabled = true;
       message.textContent = "Reading your draft…";
@@ -519,7 +509,9 @@ async function loadVisits(token) {
 /** A page a visitor opened, in words: its route's name, and its deck's title on a deck's pages (a deck the
  * viewer can't see comes with no id and a title such as "one of Jordan's decks"). */
 function visitPageName(page) {
-  const label = page.route === "play" ? "At the table (retired)" : routeFor(page.route).label;
+  const label = page.route === "play" ? "At the table (retired)"
+    : page.route === "wishlist" ? "Want later"
+    : routeFor(page.route).label;
   if (page.deck) return `${label}: ${page.title || page.deck}`;
   return page.title ? `${label}: ${page.title}` : label;
 }

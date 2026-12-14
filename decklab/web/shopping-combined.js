@@ -274,10 +274,6 @@ function shopCombinedReview(view, result, pack) {
     fn(selected, button);
   }});
   const copy = action("Copy list", "btn-primary shop-combined-copy", (rows, button) => shopCopyPurchaseList(view, result, rows, button));
-  const checklist = action("Check selected copies…", "shop-combined-check-selected", rows => {
-    shopCombinedChecklist(view, rows.flatMap(row => Array(row.quantity).fill(row.name)));
-  });
-  const checklistLimit = el("small", {class: "sub", text: `The private checklist holds up to ${UPGRADE_MAX_COPIES} copies.`});
   const writer = view.home && mayDo("orders") && Boolean(view.data.queue_revision);
   const queue = writer ? action("Review queue…", "shop-combined-queue shop-queue-write", rows => {
     if (!view.busy && !view.stale) openQueueCombinedSheet(result.decks, () => {
@@ -303,8 +299,6 @@ function shopCombinedReview(view, result, pack) {
       : copies ? " · Price estimates unavailable" : "";
     status.textContent = rows ? `${selection}${price}.` : "Enter a whole number from zero to the missing quantity for each card.";
     copy.disabled = !copies || shopPurchaseCopyPending !== null;
-    checklist.disabled = !copies || copies > UPGRADE_MAX_COPIES;
-    checklistLimit.hidden = copies <= UPGRADE_MAX_COPIES;
     for (const button of [queue, order]) if (button) button.disabled = !copies || view.busy || view.stale;
   }
   view.syncPurchaseReview = update;
@@ -312,7 +306,8 @@ function shopCombinedReview(view, result, pack) {
   shopPurchaseCopyPending?.then(() => {
     if (copy.isConnected && shopQueueActive(view)) update();
   });
-  const more = shopMoreBuyingActions([pack, queue, checklist], checklistLimit);
+  const extra = [pack, queue].filter(Boolean);
+  const more = extra.length ? shopMoreBuyingActions(extra) : null;
   return {update, actions: el("div", {class: "shop-combined-review"}, status,
     el("div", {class: "actions"}, copy, order), more)};
 }

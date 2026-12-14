@@ -228,7 +228,7 @@ run('capture', async review => {
     variant: 'Synthetic failed/running and member control; adapter does not qualify backend masking.',
     receipt: '429/430 and 999/1000 CSS-pixel boundaries with fine/coarse emulation; one local check only.',
     editor: '320 CSS pixels with root-font 200% stress; dry-check POST is permitted, Save is never invoked.',
-    wishlist: 'Known/unknown counts and local Notes/Source/printing through Zoom, Close/Escape/Back; no final Save.',
+    wishlist: 'Known/unknown counts and local Notes/printing through Zoom, Close/Escape/Back; no final Save.',
     guide: 'Library How to play and copied phone destination; focus, sticky clearance and desktop Back/Forward.',
   };
   for (let index = 0; index < specs.length; index++) await capture(review, specs[index], index);

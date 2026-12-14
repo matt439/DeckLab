@@ -5,7 +5,6 @@ complete public readers are ready, and enforces ownership and readiness again on
 const VISIBILITY_WORDS = {
   collection: ["Collection and tokens", "Shows your collection and physical token cards. Purchases, deliveries and raw imports stay private."],
   decks: ["Decks", "Shows each deck’s list and write-up, including its archived Alternative cards and any substitution notes previously shared with the current list. Your write-up can mention cards you own or ordered. Only your collection can read the original archive text and saved availability tables."],
-  games: ["Game history", "Public lets others download historical games involving your space. Hidden opponent decks stay anonymous, and sideboard plans stay private. Choosing Private changes future downloads."],
   accessories: ["Sleeves, deck boxes and playmats", "Shows these accessories and their pictures. A private holder deck stays anonymous."],
 };
 
@@ -13,7 +12,7 @@ const PUBLIC_AUDIENCE = "Public gives read-only access to everyone signed in to 
 const PREVIEW_UNKNOWN = "Deck Lab couldn't work out what this would show just now. You can still make it Public.";
 const PREVIEW_COUNTS = {
   collection: ["collection_rows", "collection_cards", "token_rows", "token_cards"],
-  decks: ["decks"], games: ["games"], accessories: ["kit_rows", "kit_pictures"],
+  decks: ["decks"], accessories: ["kit_rows", "kit_pictures"],
 };
 const VISIBILITY_READ = { wakeHop: false, cache: "no-store" };
 
@@ -34,7 +33,6 @@ function visibilityPreviewLines(thing, data) {
     return [`${plural(n("collection_cards"), "collection card")} (${plural(n("collection_rows"), "printing")}) and ` +
       `${plural(n("token_cards"), "token card")}.`];
   }
-  if (thing === "games") return [`${plural(n("games"), "game")} involving your decks.`];
   if (thing === "accessories") {
     return [`${plural(n("kit_rows"), "accessory", "accessories")} (sleeves, deck boxes and playmats), ` +
       `${num(n("kit_pictures"))} with pictures.`];

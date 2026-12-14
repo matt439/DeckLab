@@ -169,10 +169,13 @@ class ShellUiTests(unittest.TestCase):
           const names = Object.fromEntries(ROUTES.map((r) => [r.path, r.label]));
           same(names, { library: "Decks", collection: "Collection", audit: "Scan", shopping: "Shopping",
             assembly: "Pack decks", tokens: "Tokens", accessories: "Sleeves & boxes",
-            wishlist: "Wishlist", activity: "Changes & undo", help: "Help", visibility: "Who sees what",
+            activity: "Changes & undo", help: "Help", visibility: "Who sees what",
             settings: "Administration", deck: "Deck", "box-review": "Review box", edit: "Edit deck",
             new: "New deck", history: "History", compare: "Compare decks", variant: "Test of a change", receipt: "Receive delivery",
             matchup: "Matchup", "forge-pods": "Simulate a four-player pod" });
+          location.hash = "#/wishlist";
+          assert.equal(parseHash().path, "shopping"); assert.equal(parseHash().alias, true);
+          assert.equal(parseHash().params.get("tab"), "want");
           for (const r of ROUTES) assert(r.nav || r.parent, r.path);
           // A child page sits under its parent's place in the nav.
           assert.equal(routeSection("deck").path, "library");
@@ -217,7 +220,7 @@ class ShellUiTests(unittest.TestCase):
           location.hash = "#/library";
           drawShell(); await flush();
           const nav = document.getElementById("main-nav"), bar = document.getElementById("tabbar");
-          const destinations = ["Wishlist", "Changes & undo", "Help"];
+          const destinations = ["Changes & undo", "Help"];
           same(labels(nav), ["Decks", "Collection", "Scan", "Shopping", ...destinations]);
           same(labels(bar), ["Decks", "Collection", "Scan", "Shopping"]);
           assert(bar.textContent.includes("More"));
@@ -254,7 +257,7 @@ class ShellUiTests(unittest.TestCase):
             assert(current().every((route) => route === "collection") && current().length >= 2);
             assert(!bar.querySelector(".tab-more").classList.contains("is-current"));
           }
-          for (const path of ["help", "wishlist"]) {
+          for (const path of ["help", "activity"]) {
             syncShell(path);
             assert(current().every((route) => route === path) && current().length === 2);
             assert(nav.querySelector(".nav-more").classList.contains("is-current"));
@@ -270,7 +273,7 @@ class ShellUiTests(unittest.TestCase):
           same(labels(document.getElementById("more-list")), destinations);
           assert(labels(nav).includes("Shopping"));
           assert(labels(nav).includes("Scan") && labels(bar).includes("Scan"));
-          // User2 (his own space) keeps Wishlist and Help in More.
+          // User2 (his own space) keeps Changes & undo and Help in More.
           as("user2");
           state.may = { ...state.may, see_inventory: ["home", "user2"], see_home_records: false };
           const reads = [], read = api;
@@ -410,15 +413,16 @@ class ShellUiTests(unittest.TestCase):
           for (const item of items) item.getClientRects = () => item.dataset.route === "activity" ? [] : [{}];
           const label = () => document.activeElement.textContent;
           const key = (k) => menu.fire("keydown", { key: k, target: document.activeElement });
-          same(items.map((a) => a.textContent).slice(0, 3), ["Wishlist", "Changes & undo", "Help"]);
+          same(items.map((a) => a.textContent).slice(0, 2), ["Changes & undo", "Help"]);
           button.click();
           assert.equal(menu.hidden, false);
-          assert.equal(label(), "Wishlist");
+          assert.equal(label(), "Help", "opening skips a hidden first item");
           assert(key("ArrowDown").defaultPrevented);
-          assert.equal(label(), "Help", "ArrowDown steps over a hidden item");
-          key("ArrowUp"); assert.equal(label(), "Wishlist", "and so does ArrowUp");
+          assert.equal(label(), "Help", "ArrowDown skips the hidden item");
+          key("ArrowUp"); assert.equal(label(), "Help", "and so does ArrowUp");
           for (const item of items) item.getClientRects = () => [{}];
           key("ArrowDown"); assert.equal(label(), "Changes & undo");
+          key("ArrowDown"); assert.equal(label(), "Help");
           closeMenus();
 
           // A hidden first item: opening focuses the first one shown, and wrapping skips the hidden one both ways.

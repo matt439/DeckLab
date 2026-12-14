@@ -133,25 +133,12 @@ class DraftRecoveryUiTests(unittest.TestCase):
           same(files[0].kept, kept);
         ''')
 
-    def test_original_accessory_notes_download_is_private_to_the_current_home_profile(self):
+    def test_original_accessory_notes_download_is_retired_from_help(self):
         self.run_js(r'''
-          const files = [], replies = [];
-          downloadJsonFile = (data, name) => files.push({data, name});
-          api = path => {
-            assert.equal(path, "/api/accessories/original-notes?profile=user1");
-            return new Promise(resolve => replies.push(resolve));
-          };
-          const title = "Download accessory notes (JSON)";
-          as("user2", MAY.user2); location.hash = "#/help"; showTerminology();
-          assert(!button(main, title));
-          as("user1", MAY.user1); showTerminology();
-          const answer = {version:1, profile:"user1", notes:[{id:"box", name:"Box", notes:"My note"}]};
-          button(main, title).click(); replies.shift()({...answer, notes:[]}); await flush();
-          assert(main.textContent.includes("No original accessory notes")); assert.equal(files.length, 0);
-          button(main, title).click(); replies.shift()({...answer, profile:"matt"}); await flush();
-          assert(main.textContent.includes("Reopen Help")); assert.equal(files.length, 0);
-          button(main, title).click(); replies.shift()(answer); await flush();
-          same(files, [{data:answer, name:"decklab-accessory-notes.json"}]);
-          button(main, title).click(); state.profile=PROFILES[0]; replies.shift()(answer); await flush();
-          assert.equal(files.length, 1);
+          for (const [id, may] of [["user2", MAY.user2], ["user1", MAY.user1], ["matt", MAY.admin]]) {
+            as(id, may); location.hash = "#/help"; showTerminology();
+            assert(!button(main, "Download accessory notes (JSON)"));
+            assert(!main.textContent.includes("Your original accessory notes"));
+            assert(button(main, "Recover a deck draft"));
+          }
         ''')

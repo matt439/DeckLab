@@ -33,7 +33,7 @@ class TwoShopQueueTests(unittest.TestCase):
           const queueRow = name => main.querySelectorAll("[data-shop-queue]").find(node =>
             node.querySelector(".card-row")?.querySelector(".name")?.textContent.startsWith(name));
           toast = () => {};
-        """ + scenario)
+        """ + scenario, task="queue")
 
     def test_each_shop_has_its_own_line_price_link_and_fetch_time(self):
         self.run_queue_js("""
@@ -52,15 +52,15 @@ class TwoShopQueueTests(unittest.TestCase):
           assert.equal(lines[1].querySelector("a").getAttribute("href"), "https://gamesportal.com.au/products/sol-ring-cmm?variant=9021");
         """)
 
-    def test_one_shop_unknown_beside_the_others_price(self):
+    def test_unknown_shop_is_hidden_beside_the_others_live_price(self):
         self.run_queue_js("""
           draw([row("Sol Ring", {queue_row: 1, shop_snapshot: mtg(),
             shop_snapshots: [mtg(), gp({status: "unknown", price_aud: null, stock: null, set: null, url: null,
               error: "Games Portal couldn't be reached"})]})]);
           const lines = queueRow("Sol Ring").querySelectorAll(".shop-snapshot");
+          assert.equal(lines.length, 1);
           assert(lines[0].textContent.includes("A$4.50"));
-          assert(lines[1].textContent.includes("Games Portal: price unknown"));
-          assert(!lines[1].textContent.includes("A$"));
+          assert(!queueRow("Sol Ring").textContent.includes("Games Portal"));
         """)
 
     def test_back_in_stock_at_either_shop_marks_the_row_and_its_link_stays_with_its_shop(self):
@@ -71,6 +71,7 @@ class TwoShopQueueTests(unittest.TestCase):
             row("Other", {queue_row: 2, shop_snapshots: [gp({url: "https://www.mtgmate.com.au/cards/x"})]})]);
           assert(queueRow("Sol Ring").getAttribute("class").includes("shop-queue-back"));
           assert(queueRow("Sol Ring").textContent.includes("Back in stock"));
+          assert(!queueRow("Sol Ring").textContent.includes("Out of stock when checked"));
           assert.equal(queueRow("Other").querySelector(".shop-snapshot a"), null, "another shop's link is never Games Portal's");
         """)
 

@@ -11,7 +11,7 @@ class ShoppingMetadataInteractionTests(unittest.TestCase):
     def run_js(self, scenario):
         setup = """
           clear(main); state.profile={id:'user1'}; state.profiles=[state.profile];
-          state.may={admin:false,orders:true,see_inventory:['home']}; location.hash='#/shopping';
+          state.may={admin:false,orders:true,see_inventory:['home']}; location.hash='#/shopping?view=queue';
           const empty={orders:[],checks:[],warnings:[],queue_revision:'q1',to_buy:[]};
           const card=name=>({name,type_line:'Creature',mana_cost:'',img:'/img/test/1/normal',img_small:'/img/test/1/small'});
           const row=(name,extra={})=>({name,quantity:1,state:'ready',for:'',printing:'any',set:'',collector_number:'',finish:'',
@@ -79,7 +79,7 @@ class ShoppingMetadataInteractionTests(unittest.TestCase):
           drawShopping({...empty,to_buy:[item]}); const trigger=entry().querySelector('.card-row');
           assert.equal(trigger.getAttribute('aria-label'),'Alpha, 2 copies');
           const group=viewerGroup(trigger), caption=group.items[0].caption;
-          for(const text of ['For Otters','Deferred','Requested printing: Exact: FDN 7 foil','Reference price not recorded',
+          for(const text of ['For Otters','Later','Requested printing: Exact: FDN 7 foil','Reference price not recorded',
             'Recorded check date: 2026-10-24','Out of stock when checked',item.notes]) assert(caption.includes(text));
           assert(entry().querySelector('.shop-queue-research').querySelector('.fresh'));
           assert(!trigger.getAttribute('aria-label').includes('Shop'));
@@ -120,12 +120,12 @@ class ShoppingMetadataInteractionTests(unittest.TestCase):
           assert.equal(main.querySelector('.shop-queue-deck').getAttribute('href'),'#/deck?id=casual%2Fvisible&v=target');
         """)
 
-    def test_legacy_waiting_for_reprint_keeps_waiting_reason_and_finish_without_mutating_saved_values(self):
+    def test_legacy_waiting_for_reprint_maps_to_later_and_keeps_finish_without_mutating_saved_values(self):
         self.run_js("""
           const item=row('Alpha',{printing:'exact',set:'fdn',collector_number:'1234',finish:'etched',state:'waiting_for_reprint'});
           const before=JSON.stringify(item),view=drawShopping({...empty,to_buy:[item]});
           const trigger=entry().querySelector('.card-row'),pill=trigger.querySelector('.chip-foil');
-          assert(entry().textContent.includes('Waiting for reprint'));
+          assert(main.querySelector('#shop-later').closest('section').contains(entry()));
           assert.equal(pill.textContent,'Etched');
           assert(entry().textContent.includes('EXACT FDN'));
           assert(entry().textContent.includes('1234'));

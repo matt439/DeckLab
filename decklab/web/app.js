@@ -10,8 +10,8 @@ call into them.
 
 Routes (hash routing, so the server only ever serves index.html):
     #/library[?all=1&format=casual|commander|product&status=idea|building|built]
-    #/wishlist                            the active person's saved card wishlist
-    #/shopping[?deck=<deck id>]           the collection’s purchase list and home’s orders and deliveries
+    #/shopping[?tab=want|view=queue|view=orders&deck=<deck id>]  buying list, private want-later list, home queue and orders
+    #/wishlist                                                    opens Shopping’s Want later tab
     #/accessories                         sleeves, deck boxes and playmats (accessories.js)
     #/tokens                              physical token and reminder cards (tokens.js)
     #/collection, #/assembly              the collection and its packing plan
@@ -231,41 +231,6 @@ function backFromAway() {
   session.remove("hiddenAt");
 }
 
-/** Download the current viewer’s permitted records from Help or the home profile chooser. */
-function gameHistoryDownload() {
-  return viewerDownload(state.profile ? "Download game history (JSON)" : "Download public game history (JSON)",
-    "Game history", "/api/play/download", data => {
-      if (data.version !== 1 || ![data.games, data.pods, data.sideboards, data.warnings].every(Array.isArray)) {
-        throw new Error("The server returned an unrecognized game history file.");
-      }
-      downloadJsonFile(data, "decklab-game-history.json");
-      return data.warnings.length ? "Download requested. Some records could not be included. See the warnings in the file."
-        : "Download requested.";
-    });
-}
-
-function viewerDownload(label, title, path, receive) {
-  const profile = state.profile, token = routeToken, hash = location.hash;
-  const message = el("span", { class: "sub", role: "status" });
-  const button = el("button", { class: "btn btn-secondary", type: "button", onclick: download },
-    shellIcon("download"), el("span", {text: label}));
-  const current = () => state.profile === profile && routeToken === token && location.hash === hash && button.isConnected;
-  async function download() {
-    if (button.getAttribute("aria-disabled") === "true" || !current()) return;
-    button.setAttribute("aria-disabled", "true");
-    message.textContent = `Reading ${title.toLowerCase()}…`;
-    try {
-      const data = await api(path, { wakeHop: current });
-      if (current()) message.textContent = receive(data);
-    } catch (error) {
-      if (current()) message.textContent = `${title} couldn't be downloaded. ${error.message}`;
-    } finally {
-      if (current()) button.removeAttribute("aria-disabled");
-    }
-  }
-  return el("div", {}, button, message);
-}
-
 function downloadJsonFile(data, filename) {
   const file = new Blob([JSON.stringify(data, null, 2) + "\n"], { type: "application/json;charset=utf-8" });
   const url = URL.createObjectURL(file);
@@ -304,8 +269,7 @@ function drawWho() {
         el("span", { class: "who-sub", text: p.collector ? "Household collector" :
           p.shared_audits ? "Card audits and personal records" : "Personal records" }))))),
     ordered.length ? null : emptyBox("No one has been added to Deck Lab yet. Profiles come from "
-      + "decklab/config.json on the server PC; copy decklab/config.example.json and follow SELF-HOSTING.md step 4."),
-    gameHistoryDownload()));
+      + "decklab/config.json on the server PC; copy decklab/config.example.json and follow SELF-HOSTING.md step 4.")));
   afterRender();
 }
 
@@ -317,8 +281,9 @@ function parseHash() {
   const q = raw.indexOf("?");
   const path = (q < 0 ? raw : raw.slice(0, q)) || "library";
   const params = new URLSearchParams(q < 0 ? "" : raw.slice(q + 1));
-  // Old game links lead to Help and its historical download. Drop deck and action parameters.
+  // Old game links lead to Help; old wishlist links open Shopping's Want later tab.
   if (path === "play") return { path: "help", alias: true, params: new URLSearchParams() };
+  if (path === "wishlist") return { path: "shopping", alias: true, params: new URLSearchParams({ tab: "want" }) };
   if (path === "forge-pods" && !params.get("key")) {
     const id = params.get("deck");
     if (id) return { path: "deck", alias: true, params: new URLSearchParams({ id, tab: "analysis", part: "pod" }) };
@@ -366,7 +331,6 @@ function route() {
   if (sheet && sheet.open) sheet.close();
   setTitle(routeFor(path).title);
   syncShell(path);
-  if (path === "wishlist") return showWishlist(token);
   if (path === "help") return showTerminology();
   if (path === "shopping") return showShopping(token);
   if (path === "accessories") return mayDo("see_accessories") ? showAccessories(token) : showNoAccessories();

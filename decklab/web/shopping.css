@@ -1,17 +1,13 @@
-/* Shopping's two tasks share a route and each has its own content and actions. */
+/* Shopping's tabs share a route and each has its own content and actions. */
 .shop-layout { display: grid; gap: var(--s-6); align-items: start; margin-top: var(--s-4); }
 .shop-main, .shop-side { display: grid; gap: var(--s-6); min-width: 0; align-content: start; }
 .shop-main[hidden], .shop-side[hidden] { display: none; }
 .shop-tasks { width: fit-content; max-width: 100%; margin: var(--s-3) 0; }
 .shop-tasks > a { display: inline-flex; align-items: center; gap: var(--s-2); min-height: var(--tap); }
-.shop-queue-panel-body { display: grid; gap: var(--s-4); margin-top: var(--s-3); }
-.shop-queue-panel-body > .shop-add-home > .shop-queue-add { justify-self: start; }
 .shop-later { margin-top: var(--s-5); }
 .shop-later > h3 { margin: 0 0 var(--s-2); }
 .shop-section { min-width: 0; }
 .shop-page > .shop-section { margin-top: var(--s-6); }
-.shop-add-home { display: contents; }
-.shop-add-home:empty { display: none; }
 .shop-section-head { display: flex; align-items: center; gap: var(--s-3); margin-bottom: var(--s-2); }
 .shop-section-head h2 { margin: 0; font-size: var(--fs-lg); }
 .shop-count, .shop-task-count {
@@ -21,8 +17,7 @@
 }
 .shop-task-count { color: var(--ink); font-weight: var(--fw-bold); }
 @media (max-width: 599px) {
-  .shop-detail-pane { gap: var(--s-4); }
-  .shop-detail-pane > .shop-queue-panel { margin-top: 0; }
+  .shop-detail-pane, .shop-queue-pane { gap: var(--s-4); }
 }
 .shop-section-head h2, .shop-later > h3 { scroll-margin-top: calc(var(--shell-top) + var(--s-3)); }
 .shop-description { margin: 0 0 var(--s-3); color: var(--ink-2); font-size: var(--fs-sm); }
@@ -216,8 +211,7 @@
 .shop-queue-group + .shop-queue-group { margin-top: var(--s-4); }
 .shop-queue-group > h3 { margin: 0 0 var(--s-2); font-size: var(--fs-meta); font-weight: var(--fw-bold); }
 .shop-queue-group[data-queue-group="ready"] > h3 { color: var(--accent-strong); }
-.shop-queue-group[data-queue-group="waiting"] > h3 { color: var(--building-ink); }
-.shop-queue-group[data-queue-group="deferred"] > h3, .shop-queue-group[data-queue-group="other"] > h3 { color: var(--ink-2); }
+.shop-queue-group[data-queue-group="later"] > h3 { color: var(--ink-2); }
 
 .shop-rows { display: grid; gap: var(--s-3); grid-template-columns: minmax(0, 1fr); }
 .shop-queue-row {
@@ -266,7 +260,6 @@
   display: inline-flex; align-items: center; min-height: var(--tap); padding: 2px var(--s-2);
   border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface-2);
 }
-.shop-reference-open { min-height: var(--tap); font-size: var(--fs-xs); }
 .shop-queue-notes { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
 .shop-queue-back { box-shadow: inset 3px 0 0 var(--good); background: var(--good-soft); }
 .shop-queue-row[data-shop-match="true"] { border-color: var(--accent); background: var(--accent-soft); }
@@ -298,7 +291,7 @@
   }
 }
 @media (min-width: 1000px) and (pointer: fine) {
-  .shop-queue-deck, .shop-snapshot-printing a, .shop-reference-open { min-height: var(--ctl-h); }
+  .shop-queue-deck, .shop-snapshot-printing a { min-height: var(--ctl-h); }
   .shop-queue-actions .btn { min-height: var(--btn-h); }
 }
 
@@ -324,7 +317,22 @@
 .shop-contents-head { margin: var(--s-4) 0 var(--s-2); font-size: var(--fs-md); }
 .shop-contents-head:first-child { margin-top: 0; }
 .shop-other-parts > summary { min-height: var(--tap); align-content: center; cursor: pointer; }
-.shop-price-result table.data thead th { position: static; } /* A short modal review has no page-header offset. */
+
+/* Grouped rows in Check copies at home (upgrade-checklist.js). */
+.upgrade-checklist-rows .upgrade-checklist-card {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--s-2) var(--s-3);
+}
+.upgrade-checklist-card-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-2);
+  flex: 1 1 10rem; min-width: 0;
+}
+.upgrade-checklist-qty { font-size: var(--fs-sm); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.upgrade-checklist-remaining { font-size: var(--fs-xs); }
+.upgrade-checklist-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
+.upgrade-checklist-split { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
+.upgrade-checklist-stepper { display: inline-flex; align-items: center; gap: var(--s-2); }
+.upgrade-checklist-step-label { font-size: var(--fs-xs); color: var(--ink-2); }
 
 @media (min-width: 1000px) {
   .shop-pasts { grid-template-columns: repeat(2, minmax(0, 1fr)); }

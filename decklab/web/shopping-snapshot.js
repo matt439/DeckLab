@@ -97,6 +97,16 @@ function shopSnapshotList(card) {
   return snap && typeof snap === "object" ? [snap] : [];
 }
 
+/** Visible snapshots for a queue row: hides noisy unknown / not_checked entries. */
+function shopSnapshotVisible(card) {
+  return shopSnapshotList(card).filter(snap => snap.status !== "unknown" && snap.status !== "not_checked");
+}
+
+/** True when at least one shop snapshot reports live stock (in stock or out of stock). */
+function shopSnapshotHasLiveStock(card) {
+  return shopSnapshotList(card).some(snap => snap.status === "in_stock" || snap.status === "out_of_stock");
+}
+
 /** Preserve the canonical evidence words while giving each shop and its saved price a clear hierarchy. */
 function shopSnapshotSummary(snap, words) {
   const prefix = `${snap.shop || "MTGMate"}: `;
@@ -110,8 +120,8 @@ function shopSnapshotSummary(snap, words) {
       el("strong", {class: "shop-snapshot-price", text: price}), value.slice(at + price.length)]));
 }
 
-/** One shop's snapshot line. Original nodes travel together through the dense-table projection. */
-function shopSnapshotOne(snap, card = null, view = null) {
+/** One shop's compact live snapshot line. */
+function shopSnapshotOne(snap) {
   const [words, printing] = shopSnapshotWords(snap);
   const chip = snap.back_in_stock ? status("good", "Back in stock")
     : snap.newly_in_stock ? status("info", "Newly in stock") : null;
@@ -124,24 +134,23 @@ function shopSnapshotOne(snap, card = null, view = null) {
     snap.status === "not_eligible" && shopSnapshotPreference(snap) ? el("small", {text: shopSnapshotPreference(snap)}) : null,
     snap.partial === true ? el("small", {class: "shop-snapshot-partial", "data-shop-snapshot-partial": "",
       text: SHOP_SNAPSHOT_PARTIAL}) : null,
-    shopSnapshotWhen(snap.fetched_at), shopReferenceButton(card, snap, view));
+    shopSnapshotWhen(snap.fetched_at));
 }
 
-/** The snapshot line under a queued card (one a shop, together when there are several), or null without one. */
-function shopSnapshotLine(card, view = null) {
-  const list = shopSnapshotList(card);
+/** The live snapshot line under a queued card (one compact line per shop, hiding noisy unknown rows), or null. */
+function shopSnapshotLine(card) {
+  const list = shopSnapshotVisible(card);
   if (!list.length) return null;
-  if (list.length === 1) return shopSnapshotOne(list[0], card, view);
-  return el("span", {class: "shop-snapshot-list", "data-shop-snapshots": String(list.length)}, list.map(snap => shopSnapshotOne(snap, card, view)));
+  if (list.length === 1) return shopSnapshotOne(list[0]);
+  return el("span", {class: "shop-snapshot-list", "data-shop-snapshots": String(list.length)}, list.map(snap => shopSnapshotOne(snap)));
 }
 
 const SHOP_SNAPSHOT_RANK = ["in_stock", "out_of_stock", "not_matched", "not_eligible", "not_listed", "unknown", "not_checked", "token"];
 
-/** The lab table's one-line marker beside the reference price: a dot (or "Back" when a waiting row
- * is back in stock at a shop) whose spoken and hover words give every shop's gist (E5-S26). Its
- * colour is the best shop's: in stock anywhere reads as in stock. */
+/** The one-line marker beside the reference price: a dot (or "Back" when a waiting row
+ * is back in stock at a shop) whose spoken and hover words give every visible shop's gist (E5-S26). */
 function shopSnapshotMarker(card) {
-  const list = shopSnapshotList(card);
+  const list = shopSnapshotVisible(card);
   if (!list.length) return null;
   const back = list.some(snap => snap.back_in_stock);
   const best = list.map(snap => snap.status).sort((a, b) =>

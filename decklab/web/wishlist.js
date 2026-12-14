@@ -1,19 +1,16 @@
-/* Each person's saved card wishlist. Available on phones as well as desktops.
- * A wishlist is private: the page shows only the chosen profile's own list, and the server
+/* Each person's private Want later card list (rendered as Shopping's Want later tab).
+ * A list is private: it shows only the chosen profile's own list, and the server
  * answers 403 to anyone else (lib/api/guard.py's require_sees_wishlist), an admin included.
  * All reads and writes stay tied to the person and page that started them.
  *
- * The list is a grid of card tiles (cards-ui.js cardTile). A tap opens the card's sheet: its picture (Zoom
- * opens the card viewer over the whole list, to swipe through), its notes, printing and source to change
- * ("set"), and Remove at the bottom, which happens at once with an Undo toast that puts the card back with
- * its notes, printing and source at its old place. A source naming a deck shows as the deck's title, linked.
- * A card your own decks' Planned lists are short of says so (E5-S30's "short_in", worked out on the server for
- * your own space's decks only, and only when you may see its collection): a chip on its tile, and the decks,
- * linked, in its sheet. */
+ * The list is a grid of card tiles (cards-ui.js cardTile). New additions default to any printing
+ * unless explicitly toggled. A tap opens the card's sheet: its picture (Zoom opens the card viewer
+ * over the whole list, to swipe through), its notes and optional printing to change ("set"), and
+ * Remove at the bottom with an Undo toast that restores the card at its old place.
+ * A card your own decks' Planned lists are short of says so (E5-S30's "short_in"). */
 "use strict";
 
 const WISH_NOTES_MAX = 2000;        // the store's limits (lib/state/rules.py)
-const WISH_SOURCE_MAX = 300;
 const wishlistSheets = new Set();
 let wishlistSession = 0;
 
@@ -31,10 +28,13 @@ function closeWishlistSheets() {
 }
 
 async function showWishlist(token) {
+  if (typeof showShoppingWant === "function") {
+    return showShoppingWant(token, ownSpace() === HOME_SPACE && seesHomeInventory(state.may));
+  }
   const profile = state.profile, hash = location.hash;
-  setTitle(`${profile.name}'s wishlist`);
+  setTitle(`${profile.name}'s want later`);
   const main = clear($("#main"));
-  main.append(loadingBox("Loading your wishlist…"));
+  main.append(loadingBox("Loading your want-later list…"));
   const current = () => token === routeToken && state.profile === profile && location.hash === hash;
   try {
     const data = await readWishlist(profile, current);
@@ -44,7 +44,7 @@ async function showWishlist(token) {
     afterRender();
   } catch (error) {
     if (!current()) return;
-    clear(main).append(errorBox("Your wishlist couldn't be loaded", error));
+    clear(main).append(errorBox("Your want-later list couldn't be loaded", error));
     afterRender();
   }
 }
@@ -78,13 +78,15 @@ function confirmedWishlist(profile, answer, body) {
     Boolean(wishlistEntry(answer, body.name)) === (body.action !== "remove");
 }
 
-function drawWishlist(data, profile, token) {
+function drawWishlist(data, profile, token, { host = null, embedded = false } = {}) {
   const root = el("div", { class: "wishlist-page" });
   const view = { root, profile, token, data, busy: false, searchSeq: 0, timer: 0, matches: [] };
   const input = el("input", { id: "wishlist-search", class: "search-input", type: "search",
     placeholder: "Find a card to add", autocomplete: "off", autocorrect: "off", autocapitalize: "none",
     spellcheck: "false", enterkeyhint: "search", maxlength: 100 });
+  const exactToggle = el("input", { id: "wishlist-exact-toggle", type: "checkbox" });
   view.input = input;
+  view.exactToggle = exactToggle;
   view.searchStatus = el("p", { class: "result-count", role: "status", "aria-live": "polite" });
   view.searchResults = el("ul", { class: "wishlist-search-results", "aria-label": "Matching cards" });
   view.warnings = el("div");
@@ -94,6 +96,8 @@ function drawWishlist(data, profile, token) {
   const search = el("form", { class: "panel wishlist-search", role: "search", "aria-label": "Find a card to add",
     onsubmit: (event) => { event.preventDefault(); clearTimeout(view.timer); searchWishlist(view); } },
     el("label", { class: "field", for: input.id }, el("span", { class: "sr-only", text: "Card name" }), input),
+    el("label", { class: "choice wishlist-exact-toggle", for: exactToggle.id },
+      exactToggle, el("span", { text: "Choose a specific printing when adding" })),
     view.searchStatus, view.searchResults);
   input.addEventListener("input", () => {
     clearTimeout(view.timer);
@@ -104,11 +108,12 @@ function drawWishlist(data, profile, token) {
     if (input.value.trim().length >= 2) view.timer = setTimeout(() => searchWishlist(view), 180);
   });
   add(root, [
-    ...pageHead({ title: `${profile.name}'s wishlist`, description: "Only you can see this wishlist." }),
+    ...(embedded ? [el("p", { class: "shop-description", text: `Private to ${profile.name}. Only you can see this list.` })]
+      : pageHead({ title: `${profile.name}'s want later`, description: "Only you can see this list." })),
     view.warnings, search, view.message,
     el("section", { "aria-labelledby": "wishlist-cards-title" }, view.count, view.cards),
   ]);
-  $("#main").append(root);
+  (host || $("#main")).append(root);
   updateWishlist(view);
   return view;
 }
@@ -251,13 +256,18 @@ function openWishlistSheet(view, entry) {
   const id = (key) => `wish-${key}-${sheet.heading.id}`;
   const notes = el("textarea", { id: id("notes"), rows: 3, maxlength: WISH_NOTES_MAX, text: entry.notes || "" });
   notes.value = entry.notes || "";
-  const source = el("input", { id: id("source"), type: "text", maxlength: WISH_SOURCE_MAX, value: entry.source || "",
-    autocomplete: "off", spellcheck: "false", placeholder: "A deck or buylist path, or leave blank" });
   const printingWords = el("span", { class: "wishlist-printing-words" });
+  const anyPrinting = el("button", { type: "button", class: "btn btn-quiet", text: "Any printing", onclick: () => {
+    if (!current() || ctx.waiting || ctx.checking) return;
+    ctx.printing = null;
+    sayPrinting();
+  } });
   const sayPrinting = () => {
-    printingWords.textContent = ctx.printing && ctx.printing.set
+    const exact = Boolean(ctx.printing && ctx.printing.set);
+    printingWords.textContent = exact
       ? `${ctx.printing.set.toUpperCase()} ${ctx.printing.number}${ctx.printing.set_name ? ` · ${ctx.printing.set_name}` : ""}`
-      : "Any printing (the picture is a usual one)";
+      : "Any printing (cheapest available)";
+    anyPrinting.hidden = !exact;
   };
   sayPrinting();
   const message = el("div", { class: "wishlist-sheet-message", role: "status", "aria-live": "polite" });
@@ -282,17 +292,16 @@ function openWishlistSheet(view, entry) {
     el("label", { class: "field", for: notes.id }, el("span", { text: "Notes" }), notes),
     el("div", { class: "field wishlist-printing" }, el("span", { text: "Printing" }),
       el("div", { class: "wishlist-printing-row" }, printingWords,
-        el("button", { type: "button", class: "btn", text: "Choose…", onclick: async () => {
-          if (!current() || ctx.waiting || ctx.checking) return;
-          const picked = await pickPrinting(entry.name, { current: ctx.printing ? { ...ctx.printing, finish: "nonfoil" } : null,
-            title: `${entry.name}: the printing you'd like`, onOpen: (picker) => { ctx.picker = picker; } });
-          ctx.picker = null;
-          if (!picked || !current()) return;
-          ctx.printing = picked.set ? { set: picked.set, number: picked.number, set_name: picked.set_name } : null;
-          sayPrinting();
-        } }))),
-    el("details", { class: "more wishlist-source-edit" }, el("summary", { text: "Edit source link" }),
-      el("label", { class: "field", for: source.id }, el("span", { text: "Source" }), source)))]);
+        el("div", { class: "actions" },
+          el("button", { type: "button", class: "btn", text: "Choose…", onclick: async () => {
+            if (!current() || ctx.waiting || ctx.checking) return;
+            const picked = await pickPrinting(entry.name, { current: ctx.printing ? { ...ctx.printing, finish: "nonfoil" } : null,
+              title: `${entry.name}: the printing you'd like`, onOpen: (picker) => { ctx.picker = picker; } });
+            ctx.picker = null;
+            if (!picked || !current()) return;
+            ctx.printing = picked.set ? { set: picked.set, number: picked.number, set_name: picked.set_name } : null;
+            sayPrinting();
+          } }), anyPrinting))))]);
   const waiting = () => {
     const controls = ["button", "input", "textarea"].flatMap(tag => [...sheet.dialog.querySelectorAll(tag)])
       .map(node => ({node, disabled: node.disabled}));
@@ -341,7 +350,6 @@ function openWishlistSheet(view, entry) {
     if (!current() || ctx.waiting || ctx.checking) return;
     const body = { action: "set", name: entry.name };
     if (notes.value !== (entry.notes || "")) body.notes = notes.value;
-    if (source.value.trim() !== (entry.source || "")) body.source = source.value.trim();
     const set = ctx.printing ? ctx.printing.set : "", number = ctx.printing ? ctx.printing.number : "";
     if (set !== (entry.set || "") || number !== (entry.number || "")) { body.set = set; body.number = number; }
     if (Object.keys(body).length === 2) { sheet.close(); return; }
@@ -527,9 +535,23 @@ function drawWishlistSearch(view) {
         text: present ? "Added" : "Add",
         disabled: present || view.busy || view.needsRefresh, "data-present": String(present),
         "aria-label": present ? `${card.name} is already on your wishlist` : `Add ${card.name} to your wishlist`,
-        onclick: () => {
+        onclick: async () => {
+          if (!wishlistActive(view) || view.busy || view.needsRefresh) return;
           const body = { action: "add", name: card.name };
-          if (card.default) { body.set = card.default.set; body.number = card.default.number; }
+          if (view.exactToggle?.checked) {
+            const ctx = { sheet: null };
+            const picked = await pickPrinting(card.name, {
+              title: `${card.name}: the printing you'd like`,
+              onOpen: (picker) => {
+                ctx.sheet = picker;
+                wishlistSheets.add(ctx);
+                picker.dialog.addEventListener("close", () => wishlistSheets.delete(ctx));
+              },
+            });
+            wishlistSheets.delete(ctx);
+            if (!picked || !wishlistActive(view)) return;
+            if (picked.set) { body.set = picked.set; body.number = picked.number; }
+          }
           changeWishlist(view, body, `${card.name} is on your wishlist.`);
         } })));
   }

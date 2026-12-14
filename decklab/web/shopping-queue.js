@@ -43,19 +43,20 @@ function shopPrintingMeta(card) {
 
 /** The full saved intent/evidence belongs in the viewer, rather than in a long button name. */
 function shopQueueCaption(card) {
+  const liveStock = shopSnapshotHasLiveStock(card);
   return [card.deck?.title || card.for ? `For ${card.deck?.title || card.for}` : null,
-    SHOPPING_STATES[card.state] || (card.state ? `State: ${card.state}` : "State not recorded"),
+    shopQueueStateLabel(card.state),
     `Requested printing: ${shopPrintingIntent(card)}`,
     shopPrice(card) ? `Reference price ${shopPrice(card)}` : "Reference price not recorded",
     card.checked ? `Recorded check date: ${card.checked}` : "Check date not recorded",
-    card.in_stock === "yes" ? "In stock when checked" : card.in_stock === "no" ? "Out of stock when checked" : "Stock not recorded",
+    liveStock ? null : card.in_stock === "yes" ? "In stock when checked" : card.in_stock === "no" ? "Out of stock when checked" : "Stock not recorded",
     card.notes || null].filter(Boolean).join(". ");
 }
 
 /** One compact responsive list for phone and desktop, preserving row identity and write guards. */
 function shopQueuePresentation(groups, view, {showFor = true, group = "to-buy", headings = true} = {}) {
   const holder = el("div", {class: "shop-queue-presentation", tabindex: "-1", role: "group",
-    "aria-label": group === "long-term" ? "Long-term plan" : "Purchase queue"});
+    "aria-label": group === "long-term" ? "Later" : "Purchase queue"});
   const container = el("div", {class: headings ? "shop-queue-groups" : "shop-rows"});
   const destinations = [];
   for (const [key, title, rows] of groups) {

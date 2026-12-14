@@ -19,35 +19,38 @@ class ShoppingLayoutUiTests(unittest.TestCase):
           const data={...empty,queue_revision:'q1',to_buy:queued,orders:[pending,past],
             checks:[{order_id:'past',component_id:'cards',status:'received',text:'Check token'}]};
           const view=drawShopping(data),buy=main.querySelector('.shop-detail-pane');
-          for(const id of ['shop-combined','shop-to-buy','shop-long-term','shop-by-shop'])
-            assert(buy.contains(main.querySelector('#'+id)),id);
+          assert(buy.contains(main.querySelector('#shop-combined')));
           assert.equal(main.querySelector('.shop-list-pane'),null);
-          assert.equal(buy.querySelector('.shop-research'),null);
-          assert(buy.querySelector('.shop-queue-panel').contains(main.querySelector('#shop-by-shop')));
-          same(buy.querySelectorAll('.shop-queue-edit').map(node=>Number(node.dataset.queueRow)),[1,2]);
+          assert.equal(main.querySelector('.shop-queue-pane'),null);
           assert.equal(main.querySelector('.shop-jumps'),null);assert.equal(view.data.to_buy,queued);
+          location.hash='#/shopping?view=queue';clear(main);drawShopping(data);
+          const qpane=main.querySelector('.shop-queue-pane');
+          for(const id of ['shop-to-buy','shop-later','shop-by-shop'])
+            assert(qpane.contains(main.querySelector('#'+id)),id);
+          assert.equal(qpane.querySelector('.shop-research'),null);
+          same(qpane.querySelectorAll('.shop-queue-edit').map(node=>Number(node.dataset.queueRow)),[1,2]);
           location.hash='#/shopping?view=orders';clear(main);drawShopping(data);
           const deliveries=main.querySelector('.shop-list-pane');
           for(const id of ['shop-on-the-way','shop-follow-ups'])assert(deliveries.contains(main.querySelector('#'+id)),id);
           assert(deliveries.querySelector('.shop-history'));assert.equal(main.querySelector('.shop-detail-pane'),null);
         """)
 
-    def test_empty_and_populated_queue_keep_the_deck_chooser_available(self):
+    def test_empty_and_populated_queue_keep_the_queue_pane_and_add_button_available(self):
         self.run_queue_js(r"""
           for(const category of ['ready','long_term']){
             clear(main);const writes=[];
             apiWrite=async(path,body)=>{writes.push(body);return saved(body,
               body.action==='add'?row('Alpha',{...body.values,name:'Alpha',quantity:1}):null,'q'+writes.length);};
             drawShopping({...queueData([]),shopping_decks:[{id:'casual/otters',title:'Otters'}]});
-            const layout=main.querySelector('.shop-layout'),pane=main.querySelector('.shop-detail-pane');
-            assert(layout.contains(pane));assert(pane.querySelector('.shop-combined-choose'));
+            const layout=main.querySelector('.shop-layout'),pane=main.querySelector('.shop-queue-pane');
+            assert(layout.contains(pane));assert(main.querySelector('.shop-queue-add'));
             const sheet=openAdd();type(sheet,'name','Alpha');field(sheet,'state').value=category;
             action(sheet,'Add card').click();await settle();
-            assert(pane.querySelector(category==='ready'?'#shop-to-buy':'#shop-long-term'));
+            assert(pane.querySelector(category==='ready'?'#shop-to-buy':'#shop-later'));
             const parent=openDetails(1);action(parent,'Remove\u2026').click();const confirm=latestSheet();
             type(confirm,'reason','No longer needed');action(confirm,'Remove card').click();await settle();
-            assert.equal(main.querySelector('.shop-layout'),layout);assert.equal(main.querySelector('.shop-detail-pane'),pane);
-            assert(pane.querySelector('.shop-combined-choose'));assert.equal(pane.querySelectorAll('[data-shop-queue]').length,0);
+            assert.equal(main.querySelector('.shop-layout'),layout);assert.equal(main.querySelector('.shop-queue-pane'),pane);
+            assert.equal(pane.querySelectorAll('[data-shop-queue]').length,0);
             assert(main.querySelector('.shop-queue-add'));assert.equal(writes.length,2);
           }
         """)
@@ -74,12 +77,14 @@ class ShoppingLayoutUiTests(unittest.TestCase):
             assert.equal(!!orderButton,newOrder);assert(!main.querySelector('.shop-queue-add'));
             if(orderButton)assert(orderButton.matches('.btn-primary'));
             const links=main.querySelector('.shop-tasks').querySelectorAll('a');
-            assert.equal(links[1].getAttribute('aria-current'),'page');
-            location.hash=links[0].getAttribute('href');clear(main);drawShopping({...empty,queue_revision:'q1'});
+            same(links.map(a=>a.dataset.shopTask),['buy','want','queue','orders']);
+            assert.equal(links[3].getAttribute('aria-current'),'page');
+            location.hash=links[2].getAttribute('href');clear(main);drawShopping({...empty,queue_revision:'q1'});
             const addButton=main.querySelector('.shop-queue-add');
             assert.equal(!!addButton,addCard);assert(!main.querySelector('.shop-order-add'));
-            if(addButton)assert(!addButton.matches('.btn-primary'));
-            assert(main.querySelector('#shop-combined'));
+            if(addButton)assert(addButton.matches('.btn-primary'));
+            location.hash=links[0].getAttribute('href');clear(main);drawShopping({...empty,queue_revision:'q1'});
+            assert(main.querySelector('#shop-combined'));assert(!main.querySelector('.shop-queue-add'));
           }
           clear(main);state.may={admin:true,orders:true};drawShopping(empty);
           assert.equal(main.querySelector('.shop-order-add'),null);assert.equal(main.querySelector('.shop-queue-add'),null);

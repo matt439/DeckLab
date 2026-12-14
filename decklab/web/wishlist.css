@@ -2,6 +2,7 @@
    Phone first; it lays shared components out and never restyles them. */
 .wishlist-search { margin-bottom: var(--s-4); padding: var(--s-4); max-width: 760px; }   /* the search, not page-wide on QHD */
 .wishlist-search .search-input { width: 100%; min-width: 0; }
+.wishlist-exact-toggle { margin-top: var(--s-2); font-size: var(--fs-sm); color: var(--ink-2); }
 .wishlist-search-results { list-style: none; padding: 0; margin: var(--s-2) 0 0; display: grid; gap: var(--s-2); }
 .wishlist-search-results:empty { display: none; }
 .wishlist-search-card { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
@@ -27,7 +28,6 @@
 .wishlist-short a { display: inline; }
 .wishlist-sheet { display: grid; gap: var(--s-4); }
 .wishlist-sheet textarea { width: 100%; }
-.wishlist-sheet > .wishlist-source-edit { margin-top: 0; }
 .wishlist-printing-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); }
 .wishlist-printing-words { font-variant-numeric: tabular-nums; font-size: var(--fs-sm); }
 @media (min-width: 600px) { .wishlist-sheet-pic img { width: 146px; } }

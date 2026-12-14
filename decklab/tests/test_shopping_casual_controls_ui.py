@@ -29,16 +29,16 @@ class ShoppingCasualControlsInteractionTests(unittest.TestCase):
           const field=(sheet,key)=>{const input=sheet.body.querySelector('[data-queue-field='+key+']');assert(input);return input};
           const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve()};
           const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no});return {promise,resolve,reject}};
-          const goMove=(n,label)=>{move(n).click();entry(n).querySelectorAll('[role=menuitem]').find(node=>node.textContent===label).click()};
-        """ + scenario)
+          const goMove=(n,label)=>{const btn=move(n);assert.equal(btn.textContent,'Move to '+label);btn.click()};
+        """ + scenario, task="queue")
 
     def test_top_by_shop_marks_matching_rows_and_reveals_long_term_groups(self):
         self.run_queue_js("""
           const later=Array.from({length:14},(_,i)=>qrow('Later '+i,i+3,{state:'long_term',for:'Later deck',listed_at:i===13?'Match':'Other'}));
           const view=drawShopping(queueData([qrow('Now',1,{listed_at:'Match'}),qrow('Other',2,{listed_at:'Other'}),...later]));
           assert.equal(main.querySelector('.shop-research'), null, 'no duplicate bottom By shop disclosure');
-          assert(main.querySelector('.shop-queue-panel').contains(main.querySelector('#shop-by-shop')));
-          const long=main.querySelector('#shop-long-term').closest('section'), first=entry(3), firstViewer=trigger(3), firstMove=move(3);
+          assert(main.querySelector('.shop-queue-pane').contains(main.querySelector('#shop-by-shop')));
+          const long=main.querySelector('#shop-later').closest('section'), first=entry(3), firstViewer=trigger(3), firstMove=move(3);
           assert.equal(long.querySelectorAll('[data-shop-queue]').length,12);
           choose('shop:Match');
           assert.equal(long.querySelectorAll('[data-shop-queue]').length,14);
@@ -58,8 +58,8 @@ class ShoppingCasualControlsInteractionTests(unittest.TestCase):
             clear(main);state.may={admin,orders:true,see_inventory:['home']};
             const view=drawShopping(queueData([qrow('Alpha',1)])), add=view.addButton;
             assert.equal(main.querySelectorAll('.shop-queue-add').length,1);
-            assert(add.closest('.shop-add-home'));
-            assert(!add.matches('.btn-primary'));
+            assert(add.closest('.page-head-buttons'));
+            assert(add.matches('.btn-primary'));
             assert.equal(main.querySelector('.shop-order-add'),null);
             add.focus();add.click();const sheet=[...shopQueueSheets][0];assert(sheet);
             assert(!sheet.closed);sheet.close();
@@ -74,10 +74,10 @@ class ShoppingCasualControlsInteractionTests(unittest.TestCase):
         self.run_queue_js("""
           const writes=[];apiWrite=async(path,body)=>{writes.push([path,body]);return {revision:'q2',item:qrow('Alpha',1,{...body.values,name:'Alpha'})}};
           const view=drawShopping(queueData([])), add=view.addButton;
-          assert(add.closest('.shop-add-home'));
+          assert(add.closest('.page-head-buttons'));
           add.focus();add.click();const sheet=[...shopQueueSheets][0];field(sheet,'name').value='Alpha';field(sheet,'quantity').value='2';
           action(sheet,'Add card').click();await settle();
-          assert(sheet.closed);assert(view.addButton===add);assert(add.closest('.shop-add-home'));assert(!add.disabled);
+          assert(sheet.closed);assert(view.addButton===add);assert(add.closest('.page-head-buttons'));assert(!add.disabled);
           assert(document.activeElement===add);assert.equal(main.querySelectorAll('.shop-queue-add').length,1);
           assert.equal(view.data.queue_revision,'q2');assert.equal(entry(1).getAttribute('data-shop-queue'),'1');
           assert.equal(writes.length,1);assert.equal(writes[0][0],'/api/shopping/queue');assert.equal(writes[0][1].expect,'q1');
@@ -88,12 +88,12 @@ class ShoppingCasualControlsInteractionTests(unittest.TestCase):
         self.run_queue_js("""
           const writes=[];apiWrite=async(path,body)=>{writes.push(body);return {revision:'q'+(writes.length+1)}};
           const queued=qrow('Alpha',1), view=drawShopping(queueData([queued])), add=view.addButton;
-          goMove(1,'Long-term plan');await settle();
-          assert(add.isConnected && add.closest('.shop-add-home'));
+          goMove(1,'Later');await settle();
+          assert(add.isConnected && add.closest('.page-head-buttons'));
           assert(document.activeElement===move(1));
           assert.equal(queued.state,'long_term');assert.equal(main.querySelectorAll('.shop-queue-add').length,1);
           goMove(1,'Ready to buy');await settle();
-          assert(add.closest('.shop-add-home'));assert(document.activeElement===move(1));
+          assert(add.closest('.page-head-buttons'));assert(document.activeElement===move(1));
           same(writes.map(body=>[body.row,body.expect]),[[1,'q1'],[1,'q2']]);
         """)
 
@@ -105,8 +105,8 @@ class ShoppingCasualControlsInteractionTests(unittest.TestCase):
           const confirm=[...shopQueueSheets].at(-1);field(confirm,'reason').value='Changed purchase plan';
           action(confirm,'Remove card').click();await settle();
           assert(parent.closed && confirm.closed);assert.equal(view.data.to_buy.length,0);assert.equal(view.data.queue_revision,'q2');
-          assert(add.isConnected && add.closest('.shop-add-home'));assert(document.activeElement===add);assert(!add.disabled);
-          assert(main.querySelector('#shop-combined'));assert.equal(main.querySelectorAll('.shop-queue-add').length,1);
+          assert(add.isConnected && add.closest('.page-head-buttons'));assert(document.activeElement===add);assert(!add.disabled);
+          assert(main.textContent.includes('Your purchase queue is empty.'));assert.equal(main.querySelectorAll('.shop-queue-add').length,1);
           same(writes,[{action:'remove',row:1,reason:'Changed purchase plan',expect:'q1'}]);
         """)
 
@@ -115,14 +115,14 @@ class ShoppingCasualControlsInteractionTests(unittest.TestCase):
           for(const conflict of [false,true]){
             clear(main);const pending=deferred(), writes=[];apiWrite=(path,body)=>{writes.push(body);return pending.promise};
             const view=drawShopping(queueData([qrow('Alpha',1,{listed_at:'A'}),qrow('Beta',2,{listed_at:'B'})])), add=view.addButton;
-            goMove(1,'Deferred');const error=entry(1).querySelector('.form-error');
+            goMove(1,'Later');const error=entry(1).querySelector('.form-error');
             assert(view.addButton===add && add.disabled);assert(main.querySelectorAll('.shop-queue-write').every(node=>node.disabled));
             assert.equal(writes.length,1);assert.equal(shopQueueSheet(view),null);
             if(conflict)pending.reject(new ApiError(409,'Saved queue changed'));else pending.resolve({revision:'q2'});await settle();
             assert(view.addButton===add);assert.equal(writes.length,1);
             if(conflict){assert(view.stale && add.disabled);assert(error.isConnected && !error.hidden);assert(error.textContent.includes('Saved queue changed'));
               assert(main.querySelectorAll('.shop-queue-write').every(node=>node.disabled));assert.equal(shopQueueSheet(view),null);assert.equal(view.data.queue_revision,'q1')}
-            else{assert(!add.disabled);assert.equal(view.data.queue_revision,'q2');assert.equal(view.data.to_buy[0].state,'deferred')}
+            else{assert(!add.disabled);assert.equal(view.data.queue_revision,'q2');assert.equal(view.data.to_buy[0].state,'long_term')}
           }
         """)
 

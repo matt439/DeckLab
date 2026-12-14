@@ -19,7 +19,7 @@ class ShoppingColorsInteractionTests(unittest.TestCase):
           const entry=n=>main.querySelectorAll('[data-shop-queue]').find(node=>Number(node.getAttribute('data-shop-queue'))===n);
           const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve()};
           api=()=>{throw new Error('No extra reads')}; apiWrite=()=>{throw new Error('No writes')}; toast=()=>{};
-        """ + scenario)
+        """ + scenario, task="queue")
 
     def test_optional_colors_distinguish_known_colorless_from_invalid_or_absent(self):
         self.run_colors_js("""

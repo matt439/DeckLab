@@ -61,14 +61,17 @@ async function metrics(page) {
       tableRegions: document.querySelectorAll('.shop-queue-table-wrap').length,
       duplicates: {viewers: document.querySelectorAll('[data-shop-queue] .card-row[data-viewer]').length,
         moves: document.querySelectorAll('.shop-category-move').length,
-        details: document.querySelectorAll('.shop-queue-edit').length, snapshots: document.querySelectorAll('.shop-snapshot-list').length}};
+        details: document.querySelectorAll('.shop-queue-edit').length,
+        snapshots: [...document.querySelectorAll('[data-shop-queue]')].filter(row =>
+          row.querySelector('.shop-snapshot-list, [data-shop-snapshot]')).length,
+        checks: document.querySelectorAll('[data-shop-queue] [data-shop-snapshot]').length}};
   });
 }
 
 function geometry(result) {
   assert.equal(result.scrollWidth > result.clientWidth, false, 'Queue page caused document overflow');
   assert.equal(result.tableRegions, 0, 'Unified queue list should not render a legacy dual-DOM table');
-  assert.deepEqual(result.duplicates, {viewers: 4, moves: 4, details: 4, snapshots: 4}, 'Queue controls or source nodes duplicated');
+  assert.deepEqual(result.duplicates, {viewers: 4, moves: 4, details: 4, snapshots: 4, checks: 6}, 'Queue controls or source nodes duplicated');
   for (const row of result.rows) {
     assert(row.x >= -1 && row.right <= result.clientWidth + 1, 'Queue card left the viewport');
     if (row.research) assert(row.research.x >= row.x - 1 && row.research.right <= row.right + 1, 'Reference left its card');
@@ -109,7 +112,7 @@ async function sameNodes(page, originals) {
 
 run('shopping-queue-cards', async review => {
   review.report.results = [];
-  review.report.scope = 'Invented purchase queue cards, recorded reference facts and dated shop checks. Original controls/source nodes survive grouping and density projections. Native menus, cancelled details and viewer; no writes or retailer fetch.';
+  review.report.scope = 'Invented purchase queue cards, recorded reference facts and compact live shop checks (Ready to buy / Later). Original controls/source nodes survive grouping and density projections. Cancelled details and viewer; no writes or retailer fetch.';
   const specs = [];
   for (const theme of ['light', 'dark']) {
     for (const width of (review.options.smoke ? [393, 1440] : [320, 393, 430, 600, 820, 999, 1000, 1440]))
@@ -138,27 +141,28 @@ run('shopping-queue-cards', async review => {
       await page.route('**/api/cards/combos?*', route => route.fulfill({json: {checked: true, combos: [], total: 0}}));
       await page.route('**/img/synthetic/**', route => route.fulfill({status: 200, contentType: 'image/svg+xml',
         body: '<svg xmlns="http://www.w3.org/2000/svg" width="244" height="340"><rect width="244" height="340" fill="#496658"/><text x="20" y="60" fill="white" font-size="20">Synthetic card</text></svg>'}));
-      await page.goto(review.pageUrl('/#/shopping', spec.theme), {waitUntil: 'domcontentloaded'});
-      await page.locator('.shop-queue-panel > summary').click();
+      await page.goto(review.pageUrl('/#/shopping?view=queue', spec.theme), {waitUntil: 'domcontentloaded'});
       await page.locator('[data-shop-queue="1"]').waitFor(); await page.evaluate(() => document.fonts.ready);
       if (spec.root200) await page.evaluate(() => {document.documentElement.style.fontSize = '200%';});
       await page.waitForTimeout(100); result.initial = await metrics(page); geometry(result.initial);
       if (spec.width >= 1000) {await page.setViewportSize({width: 393, height: 1000}); await page.waitForTimeout(100);}
       originals = await page.evaluateHandle(() => [...document.querySelectorAll('[data-shop-queue]')].map(row => ({id: row.dataset.shopQueue, row,
-        viewer: row.querySelector('.card-row'), research: row.querySelector('.shop-queue-research'), snapshot: row.querySelector('.shop-snapshot-list'),
+        viewer: row.querySelector('.card-row'), research: row.querySelector('.shop-queue-research'),
+        snapshot: row.querySelector('.shop-snapshot-list, [data-shop-snapshot]'),
         checks: [...row.querySelectorAll('[data-shop-snapshot]')],
         move: row.querySelector('.shop-category-move'), details: row.querySelector('.shop-queue-edit'), actions: row.querySelector('.shop-queue-actions')})));
       result.casual = await metrics(page); geometry(result.casual);
       const first = page.locator('[data-shop-queue="1"]'), second = page.locator('[data-shop-queue="2"]');
-      assert((await first.locator('.shop-queue-research').innerText()).includes('Not checked at a shop yet'));
+      assert.equal(await first.locator('.shop-queue-research').count(), 0);
       assert((await second.locator('.shop-queue-research').innerText()).includes('A$0.50'));
       assert((await first.textContent()).includes('MTGMate: out of stock'));
-      assert((await first.textContent()).includes("Games Portal: price unknown, the shop couldn't be read"));
+      assert(!(await first.textContent()).includes('Games Portal'));
       assert((await page.locator('[data-shop-queue="4"]').textContent()).includes('Back in stock'));
+      assert(!(await page.locator('[data-shop-queue="4"]').textContent()).includes('Out of stock when checked'));
       assert((await page.locator('[data-shop-queue="4"]').textContent()).includes('first page only, more results not read'));
       assert((await page.locator('[data-shop-queue="4"]').textContent()).includes('listed, but not matched to your printing'));
-      assert.deepEqual(await page.locator('.shop-snapshot-list time').evaluateAll(nodes => nodes.map(node => node.getAttribute('datetime'))),
-        Array(8).fill('2026-11-10T03:05:00Z'), 'A saved shop timestamp changed');
+      assert.deepEqual(await page.locator('[data-shop-snapshot] time').evaluateAll(nodes => nodes.map(node => node.getAttribute('datetime'))),
+        Array(6).fill('2026-11-10T03:05:00Z'), 'A saved shop timestamp changed');
       if ((spec.width === 393 || spec.root200) && spec.width < 1000) {
         await first.evaluate(node => window.scrollTo(0, scrollY + node.getBoundingClientRect().top - 80));
         result.png = `queue-cards-${spec.width}-${spec.theme}${spec.root200 ? '-root200' : ''}.png`;
@@ -169,14 +173,10 @@ run('shopping-queue-cards', async review => {
           await page.screenshot({path: path.join(review.out, result.second_png), animations: 'disabled'});
         }
       }
-      const move = first.locator('.shop-category-move'); await activate(page, move, spec.root200);
-      await first.locator('.menu').waitFor({state: 'visible'});
-      result.move_menu = await first.locator('.menu').evaluate(node => {
-        const box = node.getBoundingClientRect(); return {x: box.x, right: box.right, viewport: document.documentElement.clientWidth};
-      });
-      assert(result.move_menu.x >= -1 && result.move_menu.right <= result.move_menu.viewport + 1, 'Move menu left the viewport');
-      await page.keyboard.press('Escape');
-      assert.equal(await first.locator('.menu').isVisible(), false); assert.equal(await move.evaluate(node => document.activeElement === node), true);
+      const move = first.locator('.shop-category-move');
+      assert.equal((await move.textContent()).trim(), 'Move to Later');
+      assert.equal((await second.locator('.shop-category-move').textContent()).trim(), 'Move to Ready to buy');
+      assert.equal(await first.locator('.menu').count(), 0);
       const details = first.locator('.shop-queue-edit'); await activate(page, details, spec.root200);
       const detailSheet = page.locator('dialog[open]').last(); await detailSheet.locator('.shop-queue-form').waitFor();
       assert.equal(await detailSheet.locator('[data-queue-field="quantity"]').inputValue(), '1');
@@ -187,7 +187,7 @@ run('shopping-queue-cards', async review => {
       const viewer = page.locator('dialog.viewer[open]'); await viewer.waitFor();
       await activate(page, viewer.getByRole('button', {name: 'Close', exact: true}), spec.root200);
       await page.waitForFunction(() => !document.querySelector('dialog.viewer[open]'));
-      await page.waitForFunction(() => location.hash === '#/shopping');
+      await page.waitForFunction(() => location.hash === '#/shopping?view=queue');
       assert.equal(await first.locator('.card-row').evaluate(node => document.activeElement === node), true);
       for (const [choice, expected] of [['shop:Synthetic saved shop', 2], ['all', 0], ['shop:Synthetic saved shop', 2]]) {
         const control = page.locator(`[data-shop-choice="${choice}"]`);
@@ -226,14 +226,9 @@ run('shopping-queue-cards', async review => {
           assert.equal(moveFocused, true, `Density change to ${width}px lost the original focused Move control`);
         }
       }
-      await page.keyboard.press('Enter');
-      const chooser = first.getByRole('menu');
-      await chooser.waitFor({state: 'visible'});
-      result.move_after_resize = await chooser.getByRole('menuitem').allTextContents();
-      assert.deepEqual(result.move_after_resize, ['Waiting for stock', 'Deferred', 'Long-term plan']);
-      await page.keyboard.press('Escape');
-      assert.equal(await chooser.isVisible(), false);
-      assert.equal(await originalMoveFocused(), true, 'Closing the category chooser must return to the original Move');
+      result.move_after_resize = (await move.textContent()).trim();
+      assert.equal(result.move_after_resize, 'Move to Later');
+      assert.equal(await originalMoveFocused(), true, 'Density changes must preserve focus on the original Move button');
       assert.equal(await page.locator('[data-shop-choice="shop:Synthetic saved shop"]').isChecked(), true);
       result.saved_reply_unchanged = await page.evaluate(async expected =>
         JSON.stringify(await (await fetch('/api/shopping')).json()) === expected, source);

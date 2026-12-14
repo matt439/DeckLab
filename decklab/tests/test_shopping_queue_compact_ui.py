@@ -19,7 +19,7 @@ class ShoppingQueueCompactTests(unittest.TestCase):
           const draw = queue => drawShopping({...empty, queue_revision: 'q1', to_buy: queue, queue_decks: []});
           const entry = n => main.querySelectorAll('[data-shop-queue]').find(node=>Number(node.getAttribute('data-shop-queue'))===n);
           toast=()=>{};
-        """ + scenario)
+        """ + scenario, task="queue")
 
     def test_snapshot_sits_inline_on_its_queue_row_without_duplication(self):
         self.run_compact_js("""
@@ -50,19 +50,18 @@ class ShoppingQueueCompactTests(unittest.TestCase):
           assert.equal(entry(1).querySelector('.shop-queue-notes'), null);
         """)
 
-    def test_unknown_snapshot_never_shows_a_price_or_the_raw_error(self):
+    def test_unknown_snapshot_is_hidden_on_the_queue_and_never_exposes_raw_errors(self):
         self.run_compact_js("""
-          const card = row('Alpha', {queue_row: 1, shop_snapshot: snap({status: 'unknown', price_aud: null, stock: null,
-            set: null, url: null, error: 'SECRET raw error'})});
+          const badSnap = snap({status: 'unknown', price_aud: null, stock: null,
+            set: null, url: null, error: 'SECRET raw error'});
+          const card = row('Alpha', {queue_row: 1, shop_snapshot: badSnap});
           draw([card]);
-          const line = entry(1).querySelector('.shop-snapshot');
-          assert(line.textContent.includes("the shop couldn't be read"));
-          assert(!line.textContent.includes('A$'));
-          assert(!line.textContent.includes('SECRET'));
-          const mark = shopSnapshotMarker(card);
-          assert.equal(mark.getAttribute('aria-label'), "MTGMate: price unknown, the shop couldn't be read");
-          assert(!mark.getAttribute('aria-label').includes('A$'));
-          assert(!mark.getAttribute('title').includes('SECRET'));
+          assert.equal(entry(1).querySelector('.shop-snapshot'), null, 'noisy unknown snapshot hidden on row');
+          assert.equal(shopSnapshotMarker(card), null, 'noisy unknown marker hidden');
+          const one = shopSnapshotOne(badSnap);
+          assert(one.textContent.includes("the shop couldn't be read"));
+          assert(!one.textContent.includes('A$'));
+          assert(!one.textContent.includes('SECRET'));
         """)
 
     def test_back_in_stock_stays_visible_at_a_glance(self):

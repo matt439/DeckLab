@@ -21,13 +21,13 @@ class ShoppingQueueTableInteractionTests(unittest.TestCase):
           const viewTrigger = n => entry(n).querySelector('.card-row');
           const choose = value => { const radio=main.querySelectorAll('.shop-store-radio').find(node=>node.value===value);
             radio.checked=true; radio.fire('change'); return radio; };
-          const goMove = (n, label) => {move(n).click(); entry(n).querySelectorAll('[role=menuitem]').find(node=>node.textContent===label).click();};
+          const goMove = (n, label) => { const btn = move(n); assert.equal(btn.textContent, 'Move to ' + label); btn.click(); };
           const settle = async () => {for(let i=0;i<8;i++) await Promise.resolve();};
           const deferred = () => {let resolve,reject; const promise=new Promise((a,b)=>{resolve=a;reject=b}); return {promise,resolve,reject};};
           toast=()=>{};
-        """ + scenario)
+        """ + scenario, task="queue")
 
-    def test_unified_queue_renders_groups_exact_intent_and_visible_research_facts(self):
+    def test_unified_queue_renders_two_states_exact_intent_and_visible_research_facts(self):
         self.run_queue_js("""
           const queue=[qrow('Deferred',1,{state:'deferred',quantity:4}),
             qrow('Reprint',2,{state:'waiting_for_reprint', printing:'exact',set:'fdn',collector_number:'7',finish:'foil'}),
@@ -35,18 +35,15 @@ class ShoppingQueueTableInteractionTests(unittest.TestCase):
             qrow('Stock',4,{state:'waiting_for_stock',in_stock:'no'}), qrow('Unknown',5,{state:'legacy',card:null})];
           const before=JSON.stringify(queue); drawShopping(data(queue));
           assert.equal(main.querySelector('.shop-queue-table'), null, 'no dual table DOM');
-          // Ready to buy has no redundant "Ready · 1 row" sub-header; Waiting / Deferred / Unknown groups keep clear headings.
-          const waitingGroups = main.querySelectorAll('.shop-queue-group');
-          same(waitingGroups.map(node => node.querySelector('h3').textContent),
-            ['Waiting \u00b7 2 rows', 'Deferred \u00b7 1 row', 'State not recorded \u00b7 1 row']);
-          same(main.querySelectorAll('[data-shop-queue]').map(node=>Number(node.getAttribute('data-shop-queue'))), [3,2,4,1,5]);
+          assert(main.querySelector('#shop-to-buy').closest('section').contains(entry(3)));
+          const laterSection = main.querySelector('#shop-later').closest('section');
+          for (const n of [1, 2, 4, 5]) assert(laterSection.contains(entry(n)));
           assert(entry(3).textContent.includes('A$0.00'));
           assert(entry(3).textContent.includes('Store'));
           assert(entry(3).textContent.includes('In stock when checked'));
           assert.equal(entry(3).querySelector('.shop-queue-deck').getAttribute('href'),'#/deck?id=casual%2Fotters&v=target');
           assert.equal(entry(2).querySelector('.shop-printing-meta').querySelector('.sr-only').textContent,'Exact: FDN 7 foil');
           assert.equal(entry(2).querySelector('.chip-foil').textContent,'Foil');
-          assert(entry(2).textContent.includes('Waiting for reprint'));
           assert(entry(4).textContent.includes('Out of stock when checked'));
           assert(entry(5).textContent.includes('Not checked at a shop yet'));
           assert.equal(main.querySelectorAll('[data-viewer]').length,4);
@@ -73,7 +70,7 @@ class ShoppingQueueTableInteractionTests(unittest.TestCase):
           apiWrite=(path,body)=>{writes.push(body);return pending.promise};
           const queue=[qrow('Now',1),...Array.from({length:14},(_,i)=>qrow('Later '+i,i+2,
             {state:'long_term',for:'Later',listed_at:i===13?'Shop':'Other'}))];
-          const view=drawShopping(data(queue)); goMove(1,'Long-term plan');
+          const view=drawShopping(data(queue)); goMove(1,'Later');
           choose('shop:Shop');
           assert.equal(main.querySelectorAll('[data-shop-queue]').length,15);
           assert(main.querySelectorAll('.shop-queue-write').every(node=>node.disabled));
@@ -87,7 +84,7 @@ class ShoppingQueueTableInteractionTests(unittest.TestCase):
     def test_conflict_alert_and_retry_keep_writes_disabled(self):
         self.run_queue_js("""
           const pending=deferred(); apiWrite=()=>pending.promise;
-          drawShopping(data([qrow('Alpha',1)])); goMove(1,'Deferred');
+          drawShopping(data([qrow('Alpha',1)])); goMove(1,'Later');
           const error=entry(1).querySelector('.form-error');
           pending.reject(Object.assign(new Error('Changed elsewhere'),{status:409})); await settle();
           assert(error.isConnected); assert(!error.hidden); assert(error.textContent.includes('Changed elsewhere'));
@@ -133,9 +130,9 @@ class ShoppingQueueTableInteractionTests(unittest.TestCase):
           await shopSaveQueue(view,sheet,sheet.queueError,{action:'remove',row:1,reason:'Duplicate'},queue[0]);
           assert.equal(queue.length,1); assert.equal(queue[0].name,'Beta'); assert.equal(queue[0].queue_row,1);
           assert.equal(view.data.queue_revision,'q2'); assert(!old.isConnected);
-          goMove(1,'Deferred'); await settle();
+          goMove(1,'Later'); await settle();
           assert.equal(writes[1].row,1); assert.equal(writes[1].expect,'q2');
-          assert.equal(queue[0].state,'deferred'); assert.equal(view.data.queue_revision,'q3');
+          assert.equal(queue[0].state,'long_term'); assert.equal(view.data.queue_revision,'q3');
           assert(document.activeElement===move(1)); assert(move(1).scrolled>0);
         """)
 
@@ -147,7 +144,7 @@ class ShoppingQueueTableInteractionTests(unittest.TestCase):
           drawShopping(data([qrow('Alpha',1,{for:purpose,listed_at:shop,state:'waiting_for_reprint',
             printing:'exact',set:'fdn',collector_number:'123',finish:'foil',checked:'2026-10-24',in_stock:'no'}),
             qrow('Beta',2,{deck:{id:'casual/long-title',title}})]));
-          assert(entry(1).textContent.includes(purpose));
+          assert(main.querySelector('#shop-later').closest('section').textContent.includes(purpose));
           assert(entry(1).textContent.includes(shop));
           const deck=entry(2).querySelector('.shop-queue-deck');
           assert.equal(deck.textContent,title);
@@ -156,5 +153,6 @@ class ShoppingQueueTableInteractionTests(unittest.TestCase):
           assert.equal(entry(1).querySelector('.chip-foil').textContent,'Foil');
           assert(entry(1).textContent.includes('Out of stock when checked'));
           choose('shop:'+shop); assert.equal(entry(1).getAttribute('data-shop-match'),'true');
-          assert.equal(viewerGroup(viewTrigger(1)).items.length,2);
+          assert.equal(viewerGroup(viewTrigger(1)).items.length,1);
+          assert.equal(viewerGroup(viewTrigger(2)).items.length,1);
         """)

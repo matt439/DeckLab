@@ -22,7 +22,7 @@ class ShoppingSnapshotTests(unittest.TestCase):
           const queueRow = name => main.querySelectorAll("[data-shop-queue]").find(node =>
             node.querySelector(".card-row")?.querySelector(".name")?.textContent.startsWith(name));
           toast = () => {};
-        """ + scenario)
+        """ + scenario, task="queue")
 
     def test_snapshot_sits_beside_the_reference_with_its_fetch_time(self):
         self.run_snapshot_js("""
@@ -38,15 +38,16 @@ class ShoppingSnapshotTests(unittest.TestCase):
           assert(!node.getAttribute("class").includes("shop-queue-back"));
         """)
 
-    def test_unknown_and_unlisted_never_show_a_price(self):
+    def test_unknown_is_hidden_and_unlisted_never_shows_a_price(self):
         self.run_snapshot_js("""
           draw([row("Alpha", {queue_row: 1, shop_snapshot: snap({status: "unknown", price_aud: null, stock: null,
               set: null, url: null, error: "MTGMate couldn't be reached"})}),
             row("Beta", {queue_row: 2, shop_snapshot: snap({status: "not_listed", price_aud: null, set: null, url: null})}),
             row("Gamma", {queue_row: 3, shop_snapshot: null})]);
-          assert(queueRow("Alpha").querySelector(".shop-snapshot").textContent.includes("price unknown"));
-          assert(!queueRow("Alpha").querySelector(".shop-snapshot").textContent.includes("A$"));
+          assert.equal(queueRow("Alpha").querySelector(".shop-snapshot"), null);
+          assert(!queueRow("Alpha").textContent.includes("A$"));
           assert(queueRow("Beta").querySelector(".shop-snapshot").textContent.includes("not listed"));
+          assert(!queueRow("Beta").querySelector(".shop-snapshot").textContent.includes("A$"));
           assert.equal(queueRow("Gamma").querySelector(".shop-snapshot"), null);
         """)
 
@@ -57,6 +58,7 @@ class ShoppingSnapshotTests(unittest.TestCase):
           const node = queueRow("Sol Ring");
           assert(node.getAttribute("class").includes("shop-queue-back"));
           assert(node.querySelector(".shop-snapshot").textContent.includes("Back in stock"));
+          assert(!node.textContent.includes("Out of stock when checked"));
         """)
 
     def test_an_unexpected_link_is_not_followed(self):

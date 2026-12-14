@@ -147,13 +147,15 @@ run('shopping-navigation', async review => {
       await tasks.waitFor();
       assert.equal(await page.locator('.shop-jumps').count(), 0, 'Removed .shop-jumps box should stay absent');
       const buy = tasks.getByRole('link', {name: 'What to buy'});
+      const want = tasks.getByRole('link', {name: 'Want later'});
+      const queueTab = tasks.getByRole('link', {name: 'Purchase queue'});
       const orders = tasks.getByRole('link', {name: /^Orders & deliveries/});
       assert.equal(await buy.getAttribute('aria-current'), 'page');
+      assert.equal(await want.isVisible(), true);
+      assert.equal(await queueTab.isVisible(), true);
       assert.equal(await page.locator('.shop-list-pane').isVisible(), false);
       await page.evaluate(() => document.fonts.ready);
       if (spec.root200) await page.evaluate(() => {document.documentElement.style.fontSize = '200%';});
-      const panel = page.locator('.shop-queue-panel'), queueSummary = panel.locator(':scope > summary');
-      assert.equal(await panel.evaluate(node => node.open), false, 'Queue starts folded on the buying page');
       assert.equal(await page.getByRole('button', {name: 'Add card to the purchase queue'}).isVisible(), false);
       await page.getByRole('button', {name: 'Choose decks…'}).click();
       const picker = page.getByRole('dialog', {name: 'Choose decks'});
@@ -168,11 +170,11 @@ run('shopping-navigation', async review => {
       assert(await picker.getByRole('checkbox', {name: /Synthetic deck 1\b/}).isChecked());
       assert(await picker.getByRole('checkbox', {name: /Synthetic deck 7\b/}).isChecked());
       await picker.getByRole('button', {name: 'Cancel', exact: true}).click();
-      // The page menu is a second entrance when a selected purchase list is long.
-      await page.locator('.page-head').getByRole('button', {name: 'More', exact: true}).click();
-      await page.getByRole('menuitem', {name: 'Purchase queue', exact: true}).click();
-      assert.equal(await panel.evaluate(node => node.open), true);
-      assert(await queueSummary.evaluate(node => node === document.activeElement));
+      await queueTab.click();
+      await page.getByRole('heading', {name: 'Ready to buy', exact: true}).waitFor();
+      assert.equal(await queueTab.getAttribute('aria-current'), 'page');
+      assert.equal(new URL(page.url()).hash, '#/shopping?view=queue');
+      assert.equal(await page.getByRole('button', {name: 'Add card to the purchase queue'}).isVisible(), true);
       await page.waitForTimeout(100);
       result.initial = await measure(page);
       assert.equal(result.initial.jumps, 0);

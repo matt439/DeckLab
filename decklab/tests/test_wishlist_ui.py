@@ -45,7 +45,8 @@ class WishlistInteractionTests(unittest.TestCase):
             entries: [entry(pictured, {have: {owned: 2, on_the_way: 3}})]}); };
           await route();
           same(reads, ["/api/profiles/user1/wishlist"]);
-          assert(main.textContent.includes("User1's wishlist"));
+          assert(main.textContent.includes("Private to User1"));
+          assert.equal(main.querySelector('[data-shop-task="want"]').getAttribute("aria-current"), "page");
           assert(main.textContent.includes("2 owned · 3 on the way"));
           // A tap opens the card's sheet: its notes and source, and Zoom opens the viewer over the whole list.
           const tile = main.querySelector(".card-tile-open");
@@ -75,9 +76,8 @@ class WishlistInteractionTests(unittest.TestCase):
           const sheet = openDialog();
           const link = sheet.querySelectorAll("a").find((a) => a.textContent === "Gruul Ramp");
           assert(link); assert.equal(link.getAttribute("href"), deckHref("casual/gruul-ramp"));
-          const source = sheet.querySelector(".wishlist-source-edit");
-          assert.equal(source.getAttribute("open"), null);
-          assert.equal(source.querySelector("input").value, "magic/decks/casual/gruul-ramp.md");
+          assert.equal(sheet.querySelector(".wishlist-source-edit"), null);
+          assert(!sheet.textContent.includes("Edit source link"));
         """)
 
     def test_unknown_zero_and_positive_availability_in_tiles_and_sheets_and_recovery(self):
@@ -118,7 +118,6 @@ class WishlistInteractionTests(unittest.TestCase):
           view.cards.querySelectorAll(".card-tile-open")[1].click();
           const sheet = openDialog();
           sheet.querySelector("textarea").value = "Local notes";
-          sheet.querySelectorAll("input").find(i => i.id.startsWith("wish-source")).value = "magic/decks/casual/elves.md";
           pickPrinting = async () => ({set: "m19", number: "314", set_name: "Core Set 2019"});
           button(sheet, "Choose…").click(); await flush();
           const zoom = sheet.querySelector(".wishlist-sheet-pic");
@@ -132,13 +131,11 @@ class WishlistInteractionTests(unittest.TestCase):
           assert.equal(openDialog(), sheet);
           assert(sheet.isConnected);
           assert.equal(sheet.querySelector("textarea").value, "Local notes");
-          assert.equal(sheet.querySelectorAll("input").find(i => i.id.startsWith("wish-source")).value,
-            "magic/decks/casual/elves.md");
           assert(sheet.textContent.includes("M19 314"));
           assert.equal(writes.length, 0);
           sheet.querySelector('[data-action="save"]').click(); await flush();
           same(writes, [{profile: "user1", action: "set", name: "Alpha", notes: "Local notes",
-            source: "magic/decks/casual/elves.md", set: "m19", number: "314"}]);
+            set: "m19", number: "314"}]);
         """)
 
     def test_zoom_and_late_printing_do_not_act_on_a_replaced_page_or_person(self):
@@ -207,8 +204,9 @@ class WishlistInteractionTests(unittest.TestCase):
             return saved(body.action === "add" ? [card] : []);
           };
           button(view.searchResults, "Add").click(); await flush();
+          // Defaults to any printing unless explicitly toggled.
           same(writes[0], ["/api/profiles/user1/wishlist",
-            {profile: "user1", action: "add", name: "Alpha", set: "fdn", number: "1"}]);
+            {profile: "user1", action: "add", name: "Alpha"}]);
           assert.equal(view.cards.querySelectorAll(".card-tile").length, 1);
           const added = view.searchResults.querySelector(".wishlist-mutate");
           assert(added.disabled); assert.equal(added.textContent, "Added");
@@ -217,6 +215,12 @@ class WishlistInteractionTests(unittest.TestCase):
           assert(view.cards.textContent.includes("Your wishlist is empty"));
           assert.equal(view.searchResults.querySelector(".wishlist-mutate").disabled, false);
           assert(view.message.textContent.includes("removed"));
+          // Toggling specific printing opens the picker on Add.
+          view.exactToggle.checked = true;
+          pickPrinting = async () => ({set: "m19", number: "314"});
+          button(view.searchResults, "Add").click(); await flush();
+          same(writes[2], ["/api/profiles/user1/wishlist",
+            {profile: "user1", action: "add", name: "Alpha", set: "m19", number: "314"}]);
         """)
 
     def test_remove_has_an_undo_that_puts_the_card_back_as_it_was(self):
@@ -275,13 +279,14 @@ class WishlistInteractionTests(unittest.TestCase):
           assert(sheet.querySelector(".box-crit").textContent.includes("Another change is still being saved"));
         """)
 
-    def test_the_sheet_changes_notes_printing_and_source(self):
+    def test_the_sheet_changes_notes_and_printing(self):
         self.run_js("""
           const view = show([alpha]);
           const writes = [];
           apiWrite = async (path, body) => { writes.push(body); return saved([alpha]); };
           view.cards.querySelector(".card-tile-open").click();
           let sheet = openDialog();
+          assert.equal(sheet.querySelector(".wishlist-source-edit"), null);
           sheet.querySelector("textarea").value = "For the Elves deck";
           sheet.querySelector('[data-action="save"]').click(); await flush();
           same(writes[0], {profile: "user1", action: "set", name: "Alpha", notes: "For the Elves deck"});
@@ -290,15 +295,20 @@ class WishlistInteractionTests(unittest.TestCase):
           sheet = openDialog();
           sheet.querySelector('[data-action="save"]').click(); await flush();
           assert.equal(writes.length, 1);
-          // A printing chosen with the picker, and a source cleared.
+          // A printing chosen with the picker, then reset back to any printing.
           view.cards.querySelector(".card-tile-open").click();
           sheet = openDialog();
           pickPrinting = async () => ({set: "m19", number: "314", finish: "nonfoil", set_name: "Core Set 2019"});
           button(sheet, "Choose…").click(); await flush();
           assert(sheet.textContent.includes("M19 314"));
-          sheet.querySelectorAll("input").find((i) => i.id.startsWith("wish-source")).value = "";
           sheet.querySelector('[data-action="save"]').click(); await flush();
-          same(writes[1], {profile: "user1", action: "set", name: "Alpha", source: "", set: "m19", number: "314"});
+          same(writes[1], {profile: "user1", action: "set", name: "Alpha", set: "m19", number: "314"});
+          view.cards.querySelector(".card-tile-open").click();
+          sheet = openDialog();
+          button(sheet, "Any printing").click();
+          assert(sheet.textContent.includes("Any printing"));
+          sheet.querySelector('[data-action="save"]').click(); await flush();
+          same(writes[2], {profile: "user1", action: "set", name: "Alpha", set: "", number: ""});
         """)
 
     def test_wrong_profile_read_never_displays_its_entries(self):
@@ -306,7 +316,7 @@ class WishlistInteractionTests(unittest.TestCase):
           api = async () => saved([alpha], {profile: 'matt'});
           await showWishlist(routeToken);
           assert(!main.textContent.includes('Alpha'));
-          assert(main.textContent.includes("Your wishlist couldn't be loaded"));
+          assert(main.textContent.includes("Your want-later list couldn't be loaded"));
         """)
 
     def test_unconfirmed_edit_freezes_the_form_and_checks_the_saved_entry(self):
@@ -406,7 +416,7 @@ class WishlistInteractionTests(unittest.TestCase):
           api = async () => saved([alpha]);
           await showWishlist(routeToken);
           assert(main.textContent.includes("Alpha"));
-          assert(main.textContent.includes("Only you can see this wishlist."));
+          assert(main.textContent.includes("Only you can see this list."));
           assert(!main.textContent.includes("history"));
           assert.equal(main.querySelector(".box-warn"), null);
           assert.equal(main.querySelector(".wishlist-mutate").disabled, false);
@@ -452,7 +462,7 @@ class WishlistInteractionTests(unittest.TestCase):
           state.profile = state.profiles[1];
           clear(main); const matt = show();
           resolveRead(saved([alpha])); await loading;
-          assert(main.textContent.includes("Matt's wishlist"));
+          assert(main.textContent.includes("Matt's want later"));
           assert(!main.textContent.includes("Alpha"));
 
           state.profile = state.profiles[0]; clear(main); const user1 = show([alpha]);
@@ -543,7 +553,7 @@ class WishlistInteractionTests(unittest.TestCase):
           assert(view.searchStatus.textContent.includes("No cards found"));
           api = async () => {throw new ApiError(500, "List unreadable");};
           await showWishlist(routeToken);
-          assert(main.textContent.includes("Your wishlist couldn't be loaded"));
+          assert(main.textContent.includes("Your want-later list couldn't be loaded"));
           assert(main.textContent.includes("Try again"));
         """)
 

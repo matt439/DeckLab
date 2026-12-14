@@ -27,7 +27,7 @@ function open(review, page, route) {
 }
 
 function ids(profile) {
-  return ['a', 'b'].map(slug => (profile === 'matt' ? '' : profile + '/') + 'casual/packing-' + slug);
+  return ['a', 'b'].map(slug => (['matt', 'user1'].includes(profile) ? '' : profile + '/') + 'casual/packing-' + slug);
 }
 
 async function choose(page, selected) {
@@ -87,23 +87,26 @@ async function inspectList(review, page, profile, incoming, afterArrival = false
 
 async function checklist(review, page, profile, save) {
   const manualCheck = async () => {
-    await page.locator('.shop-page .page-head-buttons').getByRole('button', {name: 'More', exact: true}).click();
-    await page.getByRole('menuitem', {name: 'Check copies at home…'}).click();
+    await page.route(url => url.origin === review.origin && url.pathname === '/api/shopping/combined'
+      && url.searchParams.has('decks'), async route => {
+      const response = await route.fetch({maxRedirects: 0, maxRetries: 0});
+      const plan = await response.json();
+      await route.fulfill({response, json: {...plan, counts_confirmed: false}});
+    }, {times: 1});
+    await open(review, page, '#/shopping?decks=' + encodeURIComponent(ids(profile).join(',')));
+    await page.locator('[aria-labelledby="shop-combined"]').getByRole('button', {name: 'Check copies at home…', exact: true}).click();
   };
-  if (save) {
-    await moreBuying(page);
-    await page.getByRole('button', {name: 'Check selected copies…'}).click();
-  } else await manualCheck();
+  await manualCheck();
   const sheet = page.locator('dialog[open]');
   const lines = sheet.getByRole('list', {name: 'Cards to check'}).getByRole('listitem');
   const add = sheet.locator('details.upgrade-checklist-add');
   await add.waitFor();
   if (save) {
+    await sheet.getByLabel('Deck name (optional)').fill('Check my loose copy');
+    await sheet.getByLabel('Card names, one copy per line').fill(CARD);
+    await sheet.getByRole('button', {name: 'Add cards', exact: true}).click();
     assert.equal(await lines.count(), 1);
     assert((await lines.innerText()).includes(CARD));
-    assert.equal(await add.evaluate(node => node.open), false);
-    await add.locator('summary').click();
-    await sheet.getByLabel('Deck name (optional)').fill('Check my loose copy');
     await lines.getByRole('combobox').selectOption('set_aside');
     const address = review.origin + '/api/profiles/' + profile + '/deck-checklist';
     let writes = 0;
@@ -130,7 +133,7 @@ async function checklist(review, page, profile, save) {
   if (save) {
     await manualCheck();
     await sheet.getByText('Check my loose copy', {exact: true}).waitFor();
-    assert.equal(await lines.count(), 1, 'Resuming must leave the selected seed at its saved quantity');
+    assert.equal(await lines.count(), 1, 'Resuming must leave the saved quantity intact');
     assert.equal(await lines.getByRole('combobox').inputValue(), 'set_aside');
     assert.equal(await add.evaluate(node => node.open), false);
     await lines.getByRole('combobox').selectOption('buy');
@@ -334,8 +337,6 @@ run('buying-list', async review => {
   const home = await start('matt');
   try {
     result.home = (await inspectList(review, home.page, 'matt', 0)).totals;
-    await checklist(review, home.page, 'matt', true);
-    result.recoveredChecklistSave = true;
     await moreBuying(home.page);
     await home.page.getByRole('button', {name: 'Review queue…'}).click();
     const queueRefresh = home.page.waitForResponse(response =>
@@ -345,9 +346,9 @@ run('buying-list', async review => {
     const queued = await (await queueRefresh).json();
     assert(queued.to_buy.some(row => row.name === CARD && Number(row.quantity) === 1));
     await home.page.locator('dialog[open]').waitFor({state: 'hidden'});
-    await home.page.locator('.shop-page .page-head-buttons').getByRole('button', {name: 'More', exact: true}).click();
-    await home.page.getByRole('menuitem', {name: 'Purchase queue', exact: true}).click();
-    const queue = home.page.locator('.shop-queue-panel[open]');
+    await home.page.getByRole('navigation', {name: 'Shopping tasks'}).getByRole('link', {name: 'Purchase queue', exact: true}).click();
+    const queue = home.page.locator('.shop-queue-pane');
+    await queue.waitFor();
     try {
       assert.match(await queue.innerText(), new RegExp(CARD));
     } catch (error) {
@@ -355,6 +356,8 @@ run('buying-list', async review => {
       throw error;
     }
     result.queueVisibleAfterAdding = true;
+    await checklist(review, home.page, 'matt', true);
+    result.recoveredChecklistSave = true;
     const afterQueue = await inspectList(review, home.page, 'matt', 0);
     assert.equal(afterQueue.rows[0].missing, 1);
     await placeOrder(review, home.page, FIRST, 1, true);

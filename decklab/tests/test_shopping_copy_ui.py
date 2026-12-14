@@ -25,7 +25,7 @@ class ShoppingCopyInteractionTests(unittest.TestCase):
           toast = text => messages.push(text);
           navigator.clipboard = {writeText: async text => copies.push(text)};
           const cardData = name => ({name, type_line: 'Creature', mana_cost: '', img: '/img/fdn/1/normal', img_small: '/img/fdn/1/small'});
-        """ + scenario)
+        """ + scenario, task="queue")
 
     def test_one_copy_per_named_shop_is_a_sibling_of_the_original_radio_label(self):
         self.run_copy_js(r"""
@@ -56,7 +56,7 @@ class ShoppingCopyInteractionTests(unittest.TestCase):
           const before = JSON.stringify(queue);
           drawShopping(shopping(queue, {orders: [order({components: [component({items: [{name: 'Already ordered', quantity: 8}]})]}),
             { ...order({id: 'received', status: 'received'}), components: [component({status: 'received'})]}]}));
-          const long = main.querySelector('#shop-long-term').closest('.shop-later');
+          const long = main.querySelector('#shop-later').closest('section');
           assert.equal(long.querySelectorAll('[data-shop-queue]').length, 12);
           copyButton('Shop').click(); await settle();
           same(copies, ['2 Ready\n3 Waiting\n4 Reprint\n5 Deferred\n14 Later\n']);
@@ -109,7 +109,7 @@ class ShoppingCopyInteractionTests(unittest.TestCase):
           assert.equal(area.value, '3 Alpha\n'); assert.equal(area.getAttribute('readonly'), '');
           assert.equal(area.getAttribute('aria-label'), 'List for Shop');
           assert(area.selected && document.activeElement === area); assert(!button.disabled);
-          assert(sheet.body.textContent.includes('3 cards from all queue categories, including long-term plans'));
+          assert(sheet.body.textContent.includes('3 cards across Ready to buy and Later'));
           sheet.foot.querySelector('button').click();
           assert(sheet.closed && document.activeElement === button); assert.equal(copySheet(), undefined);
           same(messages, []); same(copies, []);

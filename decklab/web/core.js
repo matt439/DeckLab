@@ -487,7 +487,6 @@ const ROUTES = [
       || canScanNewCopies(profile?.space || HOME_SPACE, profile, may) },
   { path: "shopping", label: "Shopping", h1: "Shopping", title: "Shopping", icon: "shopping", nav: "main",
     visible: profile => Boolean(profile) },
-  { path: "wishlist", label: "Wishlist", h1: "Wishlist", title: "Wishlist", icon: "wishlist", nav: "more" },
   { path: "activity", label: "Changes & undo", h1: "Changes & undo", title: "Changes & undo", icon: "activity", nav: "more" },
   { path: "help", label: "Help", h1: "Help", title: "Help", icon: "help", nav: "more" },
   { path: "visibility", label: "Who sees what", h1: "Who sees what", title: "Who sees what", icon: "visibility", nav: "account",
