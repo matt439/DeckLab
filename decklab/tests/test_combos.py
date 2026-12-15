@@ -130,8 +130,8 @@ class ReduceTests(ComboTestCase):
 
     def test_floors(self):
         found = {c["id"]: combos.bracket_floor(c) for c in self.reduced()["combos"]}
-        self.assertEqual(found, {"1-2": 3, "3-4": 1, "7-8": 3, "9-8": 3, "10-11": 4, "12-13": 4,
-                                 "20-21": 3, "22-23": 1, "24-25": 1})
+        self.assertEqual(found, {"1-2": 4, "3-4": 1, "7-8": 4, "9-8": 4, "10-11": 5, "12-13": 5,
+                                 "20-21": 4, "22-23": 4, "24-25": 4})
 
     def test_result_classes(self):
         for name, expected in (("Infinite colored mana", "infinite"), ("Infinitely large creature", "infinite"),
@@ -251,8 +251,9 @@ class NearTests(ComboTestCase):
         self.assertEqual(self.near([], ["oracle-7", "oracle-8"]), [("9-8", 0)])
 
     def test_most_serious_first_and_the_list_is_left_as_it_was(self):
+        # 10-11 (MLD, floor 5), 1-2 (standalone infinite, floor 4), 22-23 (lock, floor 4), 3-4 (helper infinite, floor 1)
         self.assertEqual(self.near([], ["oracle-1", "oracle-3", "oracle-10", "oracle-22"]),
-                         [("10-11", 1), ("1-2", 1), ("3-4", 1), ("22-23", 1)])
+                         [("10-11", 1), ("1-2", 1), ("22-23", 1), ("3-4", 1)])
         self.assertFalse(any("missing" in c for c in combos.load()["combos"]))
         self.assertEqual([c["id"] for c in combos.find([], ["oracle-1", "oracle-2"])["matches"]], ["1-2"])
 

@@ -54,7 +54,7 @@ class WithCardTests(ComboTestCase):
                           combo("c", ("y", "Y"), ("x", "X"), cls="mass_land_denial", standalone=False)])
         found = combos.with_card("x", path)["matches"]
         self.assertEqual([(m["id"], m["piece"], combos.bracket_floor(m)) for m in found],
-                         [("c", 1, 4), ("b", 0, 3), ("a", 0, 1)])
+                         [("c", 1, 5), ("b", 0, 4), ("a", 0, 1)])
 
     def test_a_card_in_no_combo_and_a_bad_id_have_none(self):
         for oracle_id in ("oracle-404", None, 7, ""):
@@ -109,8 +109,14 @@ class EndpointTests(ComboListFiles, FixtureIndex):
         self.assertEqual(answer["combos"][0], {
             "id": "r-c", "url": "https://commanderspellbook.com/combo/r-c/", "class": "win", "standalone": True,
             "results": ["Win the game", "Infinite card draw", "Infinite mana"], "more_results": 1,
-            "bracket_floor": 3, "must_be_commander": False,
+            "bracket_floor": 4, "must_be_commander": False,
             "others": [{"name": "Leader", "must_be_commander": True}]})
+        self.assertNotIn("game_changer_category", answer)
+        with mock.patch.object(card_combos.cards, "card",
+                               return_value={**card_combos.cards.card("Rhystic Study"),
+                                             "game_changer_category": "advantage"}):
+            categorised = combos_view("Rhystic Study")
+        self.assertEqual(categorised["game_changer_category"], "advantage")
         second = answer["combos"][1]
         self.assertEqual((second["id"], second["bracket_floor"], second["must_be_commander"], second["others"]),
                          ("p-r", 1, True, [{"name": "Payoff", "must_be_commander": False}]))

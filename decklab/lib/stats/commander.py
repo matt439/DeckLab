@@ -12,9 +12,10 @@ from decklab.lib.card_freshness import parse_date as _source_date    # an index 
 
 from .constants import (
     BANNED_AS_COMPANION, BRACKETS, BRACKET_LABELS, BRACKET_NOT_AUTOMATIC, BRACKET_RULES_DATE,
-    COMMANDER_SIZE, LAND_TYPES,
-    DECK_COPIES_RE, EXTRA_TURN_TAG, MASS_LAND_DENIAL_TAG, NUMBER_WORDS, OFF_BATTLEFIELD_CREATURE_RE,
-    PARTNER_TEXT_RE, PARTNER_WITH_RE, REMINDER_RE, UPGRADED_MAX_GAME_CHANGERS)
+    CLASH_MAX_FAST_MANA, CLASH_MAX_GAME_CHANGERS, COMMANDER_SIZE, DECK_COPIES_RE, EXTRA_TURN_TAG,
+    FAST_MANA_CATEGORY, FAST_MANA_GAME_CHANGERS, HIGH_POWER_MAX_FAST_MANA,
+    HIGH_POWER_MAX_GAME_CHANGERS, LAND_TYPES, LOW_BRACKET_MAX_EXTRA_TURNS, MASS_LAND_DENIAL_TAG,
+    NUMBER_WORDS, OFF_BATTLEFIELD_CREATURE_RE, PARTNER_TEXT_RE, PARTNER_WITH_RE, REMINDER_RE)
 from .cardtext import card_list, colour_label, colour_words, front_text, subtypes, type_words
 from .companions import companion_rules
 from .rulebreaker import commander_permissions
@@ -78,19 +79,35 @@ def _data_dates(combos_date=None):
 
 # ------------------------------------------------------ Commander checks
 
-def min_bracket(game_changers, mass_land_denial, extra_turns, two_card_combos=0):
-    """The lowest Commander Bracket a deck with these counts fits (1-4;
-    Bracket 5 differs from 4 only by intent, so it's never the answer).
-    two_card_combos counts the standalone infinite or game-ending two-card
-    combos (none in Brackets 1-2); one that destroys lands is counted in
-    mass_land_denial instead."""
+def _is_fast_mana_gc(card):
+    """True when card is a Permanent Fast Mana Game Changer (by Scryfall's category when present,
+    else by the official 2026-12-14 list)."""
+    if not card.get("game_changer"):
+        return False
+    category = card.get("game_changer_category")
+    if isinstance(category, str):
+        return category == FAST_MANA_CATEGORY
+    return card.get("name") in FAST_MANA_GAME_CHANGERS
+
+
+def min_bracket(game_changers, mass_land_denial, extra_turns, two_card_combos=0,
+                fast_mana_game_changers=0):
+    """The lowest Commander Bracket a deck with these counts fits (1-5).
+    two_card_combos counts standalone infinite or game-ending two-card combos
+    and locks (none in Brackets 1-3); one that destroys lands is counted in
+    mass_land_denial instead (not allowed in Brackets 1-4)."""
     bracket = 1
-    if extra_turns:
-        bracket = max(bracket, 2)
-    if game_changers or two_card_combos:
+    if game_changers:
         bracket = max(bracket, 3)
-    if game_changers > UPGRADED_MAX_GAME_CHANGERS or mass_land_denial:
-        bracket = 4
+    if (game_changers > CLASH_MAX_GAME_CHANGERS
+            or fast_mana_game_changers > CLASH_MAX_FAST_MANA
+            or extra_turns > LOW_BRACKET_MAX_EXTRA_TURNS
+            or two_card_combos):
+        bracket = max(bracket, 4)
+    if (game_changers > HIGH_POWER_MAX_GAME_CHANGERS
+            or fast_mana_game_changers > HIGH_POWER_MAX_FAST_MANA
+            or mass_land_denial):
+        bracket = max(bracket, 5)
     return bracket
 
 
@@ -298,7 +315,7 @@ def _near_combo_check(by_section, identity, counts, minimum, tags):
                             COMBO_FILE, near=True)
     except combos.ComboListError:
         return None
-    game_changers, n_mld, n_extra, n_infinite = counts
+    game_changers, fast_mana_gcs, n_mld, n_extra, n_two_card = counts
     matches = []
     for combo in found["matches"]:
         piece = combo["cards"][combo["missing"]]
@@ -309,10 +326,13 @@ def _near_combo_check(by_section, identity, counts, minimum, tags):
             continue
         floor = combos.bracket_floor(combo)
         oracle_id = card["oracle_id"]
-        with_it = min_bracket(len(game_changers | ({name} if card.get("game_changer") else set())),
-                              n_mld + (floor == 4) + (oracle_id in tags.get(MASS_LAND_DENIAL_TAG, ())),
-                              n_extra + (oracle_id in tags.get(EXTRA_TURN_TAG, ())),
-                              n_infinite + (floor == 3))
+        with_it = min_bracket(
+            len(game_changers | ({name} if card.get("game_changer") else set())),
+            n_mld + (floor == 5) + (oracle_id in tags.get(MASS_LAND_DENIAL_TAG, ())),
+            n_extra + (oracle_id in tags.get(EXTRA_TURN_TAG, ())),
+            n_two_card + (floor == 4),
+            len(fast_mana_gcs | ({name} if _is_fast_mana_gc(card) else set())),
+        )
         matches.append({"names": [name if p is piece else names.get(p["oracle_id"], p["name"])
                                   for p in combo["cards"]],
                         "missing": name, "results": list(combo["results"]), "class": combo["class"],
@@ -465,6 +485,7 @@ def _commander_checks(by_section, sections, unresolved, warnings):
 
     # Brackets.
     game_changers = [e for e in in_deck if e.card.get("game_changer")]
+    fast_mana_gcs = [e for e in game_changers if _is_fast_mana_gc(e.card)]
     try:
         tags = cards.tag_members([MASS_LAND_DENIAL_TAG, EXTRA_TURN_TAG], TAG_FILE, missing_ok=True)
     except (OSError, KeyError, ValueError) as error:
@@ -478,33 +499,45 @@ def _commander_checks(by_section, sections, unresolved, warnings):
     data = _data_dates(two_card.get("list_date"))
     tutors = tutor_check(in_deck + companions, TAG_FILE, data["tags_date"])
     found = two_card["matches"] if two_card["checked"] else []
-    infinite_combos, land_combos = ([" + ".join(m["names"]) for m in found if m["floor"] == floor]
-                                    for floor in (3, 4))
+    two_card_combos, land_combos = ([" + ".join(m["names"]) for m in found if m["floor"] == floor]
+                                    for floor in (4, 5))
     n_gc = len({e.name for e in game_changers})
-    cards_bracket = min_bracket(n_gc, len(mld or []), len(extra_turns or []))
-    bracket = min_bracket(n_gc, len(mld or []) + len(land_combos), len(extra_turns or []),
-                          len(infinite_combos))
+    n_fm = len({e.name for e in fast_mana_gcs})
+    n_mld = len(mld or [])
+    n_extra = len(extra_turns or [])
+    cards_bracket = min_bracket(n_gc, n_mld, n_extra, 0, n_fm)
+    bracket = min_bracket(n_gc, n_mld + len(land_combos), n_extra, len(two_card_combos), n_fm)
     reasons = []
     if n_gc:
         reasons.append(f"{n_gc} Game Changer{'s' if n_gc != 1 else ''} (Brackets 1-2 allow none, "
-                       f"Bracket 3 up to {UPGRADED_MAX_GAME_CHANGERS}): "
+                       f"Bracket 3 up to {CLASH_MAX_GAME_CHANGERS}, Bracket 4 up to "
+                       f"{HIGH_POWER_MAX_GAME_CHANGERS}): "
                        + ", ".join(sorted({e.name for e in game_changers})))
+    if n_fm:
+        reasons.append(f"{n_fm} Permanent Fast Mana Game Changer{'s' if n_fm != 1 else ''} "
+                       f"(none in Brackets 1-3, Bracket 4 up to {HIGH_POWER_MAX_FAST_MANA}): "
+                       + ", ".join(sorted({e.name for e in fast_mana_gcs})))
     if mld:
-        reasons.append("Mass land denial (not allowed in Brackets 1-3): "
+        reasons.append("Mass land denial (not allowed in Brackets 1-4): "
                        + ", ".join(sorted({e.name for e in mld})))
     if extra_turns:
-        reasons.append("Extra turns (none in Bracket 1; a few, never chained, in 2-3): "
-                       + ", ".join(sorted({e.name for e in extra_turns})))
-    if infinite_combos:
-        what = ("a two-card combo that goes infinite or ends" if len(infinite_combos) == 1
-                else f"{len(infinite_combos)} two-card combos that go infinite or end")
-        reasons.append(f"Holds both pieces of {what} the game (none in Brackets 1-2): "
-                       + ", ".join(infinite_combos))
+        if n_extra > LOW_BRACKET_MAX_EXTRA_TURNS:
+            reasons.append(f"{n_extra} extra-turn cards (Brackets 1-3 allow at most "
+                           f"{LOW_BRACKET_MAX_EXTRA_TURNS}): "
+                           + ", ".join(sorted({e.name for e in extra_turns})))
+        else:
+            reasons.append("Extra turn (at most one in Brackets 1-3, with no intent to take multiple): "
+                           + ", ".join(sorted({e.name for e in extra_turns})))
+    if two_card_combos:
+        what = ("a two-card infinite, lock or game-ending combo" if len(two_card_combos) == 1
+                else f"{len(two_card_combos)} two-card infinite, lock or game-ending combos")
+        reasons.append(f"Holds both pieces of {what} (none in Brackets 1-3): "
+                       + ", ".join(two_card_combos))
     if land_combos:
         what = ("a two-card combo that destroys" if len(land_combos) == 1
                 else f"{len(land_combos)} two-card combos that destroy")
         reasons.append(f"Holds both pieces of {what} lands (mass land denial, not allowed in "
-                       f"Brackets 1-3): " + ", ".join(land_combos))
+                       f"Brackets 1-4): " + ", ".join(land_combos))
     if not reasons and mld is not None and extra_turns is not None:
         reasons.append("No Game Changers, mass land denial or extra turns.")
     elif not reasons:
@@ -527,8 +560,9 @@ def _commander_checks(by_section, sections, unresolved, warnings):
     near = None
     if two_card["checked"] and commanders:
         near = _near_combo_check(by_section, identity,
-                                 ({e.name for e in game_changers}, len(mld or []) + len(land_combos),
-                                  len(extra_turns or []), len(infinite_combos)), bracket, tags)
+                                 ({e.name for e in game_changers}, {e.name for e in fast_mana_gcs},
+                                  n_mld + len(land_combos), n_extra, len(two_card_combos)),
+                                 bracket, tags)
 
     answer = {
         "ok": not problems,
@@ -557,13 +591,16 @@ def _commander_checks(by_section, sections, unresolved, warnings):
         "bracket": {
             "minimum": bracket, "cards_minimum": cards_bracket, "label": BRACKET_LABELS[bracket],
             # The minimum with one more Game Changer than the deck holds (E9-S30's chip in the pickers).
-            "minimum_with_game_changer": min_bracket(n_gc + 1, len(mld or []) + len(land_combos),
-                                                     len(extra_turns or []), len(infinite_combos)),
+            "minimum_with_game_changer": min_bracket(n_gc + 1, n_mld + len(land_combos),
+                                                     n_extra, len(two_card_combos), n_fm),
+            "minimum_with_fast_mana_game_changer": min_bracket(n_gc + 1, n_mld + len(land_combos),
+                                                               n_extra, len(two_card_combos), n_fm + 1),
             "reasons": reasons,
             "data": data,
             "unknown_cards": sorted({name for section, name in unresolved
                                      if section in ("Commander", "Deck", "Companion")}),
             "game_changers": card_list(game_changers),
+            "fast_mana_game_changers": card_list(fast_mana_gcs),
             "mass_land_denial": None if mld is None else card_list(mld),
             "extra_turns": None if extra_turns is None else card_list(extra_turns),
             "tutors": tutors,
@@ -572,7 +609,7 @@ def _commander_checks(by_section, sections, unresolved, warnings):
             "not_automatic": list(BRACKET_NOT_AUTOMATIC),
             "brackets": [dict(b) for b in BRACKETS],
             "sources": ["wizards-commander", "brackets-2025-02", "brackets-2025-10",
-                        "brackets-2026-02", "tagger", "commander-spellbook"]},
+                        "brackets-2026-02", "brackets-2026-12", "tagger", "commander-spellbook"]},
     }
     answer["three_card_combos"] = three_card_combos(by_section,
         unknown=any(section in ("Commander", "Deck", "Companion") for section, _ in unresolved))

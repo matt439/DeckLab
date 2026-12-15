@@ -113,6 +113,8 @@ def _card_entry(entry, printings):
     cmc = entry.get("cmc")
     if type(cmc) not in (int, float) or not math.isfinite(cmc):
         return False
+    if "game_changer_category" in entry and not _text(entry["game_changer_category"], 64):
+        return False
     if "faces" in entry and (not isinstance(entry["faces"], list) or any(
             not isinstance(face, dict) or not _text(face.get("name"), 512) for face in entry["faces"])):
         return False

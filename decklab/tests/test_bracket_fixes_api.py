@@ -158,3 +158,16 @@ class BracketFixApiTests(CollectionEditTestCase):
             source = {**deck.target, "Companion": [decks.DeckLine(1, cut)]}
             fixes_api._identity_replacements(summary, deck, source, "Companion", cut, {cut}, 2, "target")
         self.assertEqual([row[0] for row in rank.call_args.args[1]], [])
+
+    def test_valid_choice_validates_multi_group_choices_and_legacy_choose(self):
+        multi = {"plans": [{"fixed": ["M1"], "choices": [
+            {"kind": "fast_mana", "label": "Permanent Fast Mana Game Changers", "count": 1, "names": ["FM1", "FM2"]},
+            {"kind": "game_changer", "label": "other Game Changers", "count": 1, "names": ["G1", "G2"]},
+        ], "choose": None}]}
+        self.assertTrue(fixes_api._valid_choice(multi, {"M1", "FM1", "G2"}))
+        self.assertFalse(fixes_api._valid_choice(multi, {"M1", "FM1", "FM2"}))
+        self.assertFalse(fixes_api._valid_choice(multi, {"M1", "FM1"}))
+        self.assertFalse(fixes_api._valid_choice(multi, {"FM1", "G1"}))
+        legacy = {"plans": [{"fixed": [], "choose": {"count": 1, "names": ["A", "B"]}}]}
+        self.assertTrue(fixes_api._valid_choice(legacy, {"A"}))
+        self.assertFalse(fixes_api._valid_choice(legacy, {"C"}))

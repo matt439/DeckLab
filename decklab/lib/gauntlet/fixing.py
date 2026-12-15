@@ -30,7 +30,7 @@ MAX_UNPLAYABLE_SHARE = 0.05     # 3 of a 60-card list, 5 of a 100-card one
 BASICS = {"W": "Plains", "U": "Island", "B": "Swamp", "R": "Mountain", "G": "Forest", "C": "Wastes"}
 WUBRG = "WUBRG"
 SYMBOL_RE = re.compile(r"\{([^}]+)\}")
-TIER_FOR_BRACKET = {3: "upgraded", 4: "upgraded"}     # the highest Commander tier is upgraded
+TIER_FOR_BRACKET = {3: "upgraded", 4: "upgraded", 5: "upgraded"}     # the highest Commander tier is upgraded
 
 
 # ------------------------------------------------------------ names

@@ -195,6 +195,8 @@ def _card_entry(obj):
         "commander_legality": obj.get("legalities", {}).get("commander", "not_legal"),
         "game_changer": bool(obj.get("game_changer")),
     }
+    if entry["game_changer"] and isinstance(obj.get("game_changer_category"), str) and obj["game_changer_category"].strip():
+        entry["game_changer_category"] = obj["game_changer_category"].strip().lower()
     if faces:
         entry["faces"] = [{k: face[k] for k in FACE_FIELDS if k in face} for face in faces]
     return entry

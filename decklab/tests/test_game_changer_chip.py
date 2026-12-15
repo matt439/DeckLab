@@ -21,6 +21,11 @@ class CardJsonTests(EditorTestCase):
         # A card dict without the field (an older index, a hand-made one) is simply not one.
         bare = {key: value for key, value in elves.items() if key != "game_changer"}
         self.assertIs(card_lookup._card_json(bare, None)["game_changer"], False)
+        self.assertNotIn("game_changer_category", card_lookup._card_json(study, None))
+        self.assertEqual(card_lookup._card_json({**study, "game_changer_category": "advantage"}, None)["game_changer_category"],
+                         "advantage")
+        self.assertEqual(card_lookup._card_json({**study, "name": "Ancient Tomb"}, None)["game_changer_category"],
+                         "fastmana")
 
     def test_the_name_search_and_the_finder_mark_it(self):
         found = {c["name"]: c["game_changer"] for c in api.search("rhystic", "8", "1")["cards"]}
@@ -53,8 +58,10 @@ class BracketWithOneMoreTests(EditorTestCase):
 
     def test_the_first_game_changer_would_leave_brackets_one_and_two(self):
         bracket = self.check("Sol Ring")
-        self.assertEqual((bracket["minimum"], bracket["game_changers"]), (1, []))
+        self.assertEqual((bracket["minimum"], bracket["game_changers"], bracket["fast_mana_game_changers"]),
+                         (1, [], []))
         self.assertEqual(bracket["with_game_changer"], 3)
+        self.assertEqual(bracket["with_fast_mana_game_changer"], 4)
         self.assertEqual(bracket["target"], 2)
 
     def test_a_deck_already_holding_some_stays_in_bracket_three(self):

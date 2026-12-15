@@ -101,11 +101,24 @@ class TestIndex(FixtureIndex):
         self.assertEqual((elves["power"], elves["toughness"]), ("1", "1"))
         self.assertEqual(elves["commander_legality"], "legal")
         self.assertFalse(elves["game_changer"])
+        self.assertNotIn("game_changer_category", elves)
         self.assertTrue(elves["paper"])
         self.assertNotIn("faces", elves)
         dates = [cards.printing(s, n)["released_at"] for s, n in elves["printings"]]
         self.assertEqual(dates, sorted(dates, reverse=True))
         self.assertEqual(len(dates), 5)
+
+    def test_game_changer_category_indexing(self):
+        from decklab.lib import card_index
+        base = {"name": "Ancient Tomb", "oracle_id": "oid-1", "layout": "normal",
+                "type_line": "Land", "oracle_text": "", "legalities": {"commander": "legal"}}
+        kept = card_index._card_entry({**base, "game_changer": True, "game_changer_category": " FastMana "})
+        self.assertEqual(kept["game_changer_category"], "fastmana")
+        for extra in ({"game_changer": False, "game_changer_category": "fastmana"},
+                      {"game_changer": True, "game_changer_category": "   "},
+                      {"game_changer": True, "game_changer_category": None},
+                      {"game_changer": True}):
+            self.assertNotIn("game_changer_category", card_index._card_entry({**base, **extra}))
 
     def test_split_card(self):
         fire_ice = cards.card("Fire // Ice")

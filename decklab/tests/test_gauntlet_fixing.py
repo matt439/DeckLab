@@ -210,6 +210,11 @@ class Entries(GauntletCase):
         self.assertFalse(made["playable"])
         self.assertIn("Forge's AI can't play its commander.", made["problems"])
 
+    def test_retier_handles_bracket_five(self):
+        tier, fix = fixing.retier("core", {"minimum": 5, "label": "Bracket 5 (Unlimited)"})
+        self.assertEqual(tier, "upgraded")
+        self.assertIn("minimum bracket is 5", fix)
+
 
 if __name__ == "__main__":
     unittest.main()
