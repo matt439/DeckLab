@@ -162,19 +162,20 @@ function colViewerEdit(cv, go) {
 /** First · Previous · "Page 3 of 30" · Next · Last, or null for a single page. go(page) shows a page. */
 function colPager(page, pages, go, label) {
   if (!(pages > 1)) return null;
-  const button = (icon, to, aria) => el("button", { type: "button", class: "btn btn-quiet", "aria-label": aria,
+  const button = (icon, to, aria, edge = false) => el("button", { type: "button",
+    class: edge ? "btn btn-quiet col-pager-edge" : "btn btn-quiet", "aria-label": aria,
     disabled: to < 1 || to > pages || to === page || null, onclick: (event) => go(to, event.currentTarget) },
     uiIcon(icon, 16));
   return el("nav", { class: "col-pager", "aria-label": label },
-    button("chevronsLeft", 1, "First page"), button("chevronLeft", page - 1, "Previous page"),
+    button("chevronsLeft", 1, "First page", true), button("chevronLeft", page - 1, "Previous page"),
     el("span", { class: "col-pager-at", text: `Page ${page} of ${pages}` }),
-    button("chevronRight", page + 1, "Next page"), button("chevronsRight", pages, "Last page"));
+    button("chevronRight", page + 1, "Next page"), button("chevronsRight", pages, "Last page", true));
 }
 
 /** A segmented choice of buttons (aria-pressed): options [[value, words, title?]]. Returns the group; its
  * value is group.value, and onchange(value) runs on a press. */
-function colSegmented(options, value, onchange, aria) {
-  const group = el("div", { class: "segmented", role: "group", "aria-label": aria });
+function colSegmented(options, value, onchange, aria, className = "segmented") {
+  const group = el("div", { class: className, role: "group", "aria-label": aria });
   group.value = value;
   const mark = () => { for (const b of group.children) b.setAttribute("aria-pressed", String(b.dataset.value === group.value)); };
   for (const [v, words, title] of options) {
@@ -360,19 +361,25 @@ function colHead(cv, query) {
       "aria-current": s.id === cv.space ? "page" : null }))) : null;
   const canAdd = cv.editable && !cv.unsupported;
   const canAudit = cv.data.space === cv.space && canAuditCollection(cv.space);
-  cv.views = el("nav", { class: "segmented col-views", "aria-label": "Collection view" },
+  cv.views = el("nav", { class: "tabs col-views", "aria-label": "Collection view" },
     el("a", { href: colHash(cv.space, "find", query), text: "Find cards", "aria-current": cv.kind === "find" ? "page" : null }),
     el("a", { href: colHash(cv.space, "rows"), text: "Card list", "aria-current": cv.kind === "rows" ? "page" : null }),
     canAudit || cv.kind === "map"
       ? el("a", { href: colHash(cv.space, "map"), text: "Storage map", "aria-current": cv.kind === "map" ? "page" : null }) : null);
   const owner = cv.space === HOME_SPACE ? "the people of the home collection" : spaceName(cv.space);
-  const pack = canAdd && canPackCollection(cv.space)
-    ? el("a", { class: "btn", href: "#/assembly", text: routeH1("assembly") }) : null;
+  const packItem = canAdd && canPackCollection(cv.space) ? { label: routeH1("assembly"), href: "#/assembly" } : null;
+  const pack = packItem ? el("a", { class: "btn col-pack-link", href: packItem.href, text: packItem.label }) : null;
   const canExplore = !cv.editable && cv.data.space === cv.space && seesInventory(cv.space);
   const edit = open => event => {
     if (event.currentTarget.isConnected && colActive(cv) && !cv.busy) open(cv);
   };
-  const addMore = canAdd ? menuButton("Import", [
+  const tag = (node, cls) => {
+    if (!node) return null;
+    node.setAttribute("class", `${node.getAttribute("class") || ""} ${cls}`.trim());
+    node.classList.add(cls);
+    return node;
+  };
+  const importItems = canAdd ? [
     { label: "Scan new copies", onclick: () => {
       if (colActive(cv) && !cv.busy && canScanNewCopies(cv.space)) {
         openScanCamera({ cv, space: cv.space, current: () => colActive(cv) && canScanNewCopies(cv.space), initialMode: "add" });
@@ -380,7 +387,8 @@ function colHead(cv, query) {
     } },
     { label: "Import a list…", onclick: () => { if (colActive(cv) && !cv.busy) openImportSheet(cv); } },
     { label: "Add a precon…", onclick: () => { if (colActive(cv) && !cv.busy) openPreconSheet(cv); } },
-  ], { buttonClass: "btn btn-secondary col-mutate" }) : null;
+  ] : [];
+  const addMore = canAdd ? tag(menuButton("Import", importItems, { buttonClass: "btn btn-secondary col-mutate" }), "col-desktop-action") : null;
   const cardEntry = canAdd ? [
     el("button", { type: "button", class: "btn btn-primary col-mutate", text: "Add a card",
       "data-focus": "add", "aria-haspopup": "dialog", onclick: edit(openCollectionSheet) }),
@@ -403,13 +411,19 @@ function colHead(cv, query) {
     { label: "Download collection (CSV)", onclick: () => downloadCollection(cv) },
     typeof memberOwnSpace === "function" && memberOwnSpace() && cv.space === ownSpace()
       ? { label: "Download my space (zip)", onclick: () => openCollectionDownload(cv) } : null,
-  ];
-  const tools = [...physicalTools, physicalTools.length && exploreItems.length ? "sep" : null, ...exploreItems,
-    (physicalTools.length || exploreItems.length) && downloads.length ? "sep" : null, ...downloads];
-  const manage = cv.unsupported || !tools.some(Boolean) ? null
-    : menuButton(canExplore && cv.kind !== "map" ? "Explore collection" : "Collection tools", tools, { buttonClass: "btn btn-quiet" });
+  ].filter(Boolean);
+  const joinGroups = (groups) => groups.filter((group) => group.length).flatMap((group, i) => (i ? ["sep", ...group] : group));
+  const toolGroups = [physicalTools, exploreItems, downloads];
+  const tools = joinGroups(toolGroups);
+  const manage = cv.unsupported || !tools.length ? null
+    : tag(menuButton(canExplore && cv.kind !== "map" ? "Explore collection" : "Collection tools", tools, { buttonClass: "btn btn-quiet" }), "col-desktop-action");
+  const mobileMoreItems = cv.unsupported ? [] : joinGroups([importItems, packItem ? [packItem] : [], ...toolGroups]);
+  const mobileMore = mobileMoreItems.length
+    ? tag(menuButton(uiIcon("more", 18), mobileMoreItems, { aria: "More collection actions", buttonClass: "btn btn-secondary col-mobile-more" }), "col-mobile-more-wrap")
+    : null;
+  const headActions = [...cardEntry, manage, mobileMore].filter(Boolean);
   return [
-    ...pageHead({ title: colTitle(cv.space), primary: cardEntry.length || manage ? [...cardEntry, manage] : null }),
+    ...pageHead({ title: colTitle(cv.space), primary: headActions.length ? headActions : null }),
     cv.switches = el("div", { class: "col-switches" }, picker, cv.views, pack),
     cv.unsupported ? el("p", { class: "box box-info",
       text: `${spaceName(cv.space)}'s collection can't be shown until Deck Lab's server is updated.` })
@@ -598,7 +612,7 @@ function colFilters(cv) {
   mv.addEventListener("input", () => colFilter(cv, "mv", mv.value.trim(), COL_TYPE_MS));
   const field = (key, label, input) => el("label", { class: `field col-filter-${key}`, for: input.id }, el("span", { text: label }), input);
   const availability = colSegmented(COL_AVAILABILITY, q.get("availability") || "all",
-    (v) => colFilter(cv, "availability", v === "all" ? "" : v), "Show");
+    (v) => colFilter(cv, "availability", v === "all" ? "" : v), "Show", "col-availability");
   availability.classList.add("col-availability");
   cv.filterControls = { q: search, mv };
   const type = select("type", []), role = select("role", []);
