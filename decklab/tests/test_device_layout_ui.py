@@ -169,12 +169,12 @@ CASUAL = {
     "--fs-fig-range": ".875rem", "--fs-qty": "1rem", "--fs-qty-input": "1rem", "--fw-qty": "700", "--font-num": "var(--font)",
     "--ls-h1": "-.03em", "--ls-hero": "-.03em", "--ls-fig": "0em", "--ls-caps": ".08em", "--ls-th": ".07em",
     "--lh-copy": "1.5",
-    "--r-panel": "14px", "--r-row": "8px", "--r-field": "var(--r-control)",
+    "--r-panel": "10px", "--r-row": "6px", "--r-control": "6px", "--r-field": "var(--r-control)",
     "--btn-h": "44px", "--seg-h": "44px", "--input-h": "44px", "--stepper-h": "46px", "--check-size": "24px",
     "--row-h": "44px", "--th-h": "30px", "--seg-track": "var(--track)", "--list-row-h": "54px", "--tile-min": "104px", "--tile-min-forge": "112px",
     "--flag-h": "30px", "--gutter-list": "var(--gutter)",
     "--ctl-h": "44px", "--field-h": "44px", "--tap": "44px",
-    "--fs-md": "1rem", "--r-sm": "4px", "--r-md": "10px", "--r-lg": "14px",
+    "--fs-md": "1rem", "--r-sm": "4px", "--r-md": "8px", "--r-lg": "10px",
     # Slice 6: Forge's result pieces (sim-ui.js).
     "--fs-flag": ".875rem", "--range-h": "12px", "--range-h-compact": "6px", "--fs-axis": ".875rem",
     "--fresh-h": "24px", "--fresh-h-row": "24px", "--fs-fresh": ".8125rem", "--fs-fresh-row": ".8125rem",
@@ -189,7 +189,7 @@ TOUCH_LAB = {**CASUAL,
     "--fs-fig-unit": "1.375rem", "--fs-fig-sm": ".875rem", "--fs-fig-range": ".6875rem",
     "--fs-qty": ".875rem", "--fw-qty": "600", "--font-num": "var(--font-mono)",
     "--ls-h1": "-.025em", "--ls-fig": "-.04em", "--lh-copy": "1.4",
-    "--r-panel": "8px", "--r-field": "8px", "--flag-h": "26px", "--gutter-list": "20px",
+    "--r-panel": "8px", "--r-lg": "8px", "--r-field": "var(--r-control)", "--flag-h": "26px", "--gutter-list": "20px",
     "--fs-flag": ".8125rem", "--range-h": "10px", "--fs-axis": ".6875rem", "--fresh-h": "20px", "--fresh-h-row": "17px",
     "--fs-fresh": ".75rem", "--fs-fresh-row": ".6875rem", "--fs-swap": ".9375rem", "--activity-size": "20px",
     "--ring-size": "16px"}
@@ -418,7 +418,7 @@ class ShellTests(unittest.TestCase):
     def test_the_lab_nav_marks_the_current_section_without_an_action_fill(self):
         shell = _css("shell.css")
         self.assertIn("border-radius: var(--r-sm)", _rule(shell, ".nav-item"))
-        self.assertRegex(shell, r'\.nav-item\[aria-current="page"\], \.nav-more.is-current \{\s*color: var\(--ink\); box-shadow: inset 0 -2px var\(--accent\)')
+        self.assertRegex(shell, r'\.nav-item\[aria-current="page"\], \.nav-more.is-current \{\s*color: var\(--ink\); box-shadow: inset 0 -2px var\(--accent-signal\)')
         self.assertIn(".nav-item:hover { background: var(--hover); }", _block(shell, "(hover: hover) and (pointer: fine)"))
 
     def test_the_ipad_in_portrait_caps_the_tabs_at_640_px(self):
@@ -669,7 +669,7 @@ class SimComponentTests(unittest.TestCase):
         self.assertIn("background: var(--chip-on-tint)", _rule(css, ".fresh.on-tint"))
         tokens = _css("tokens.css")
         self.assertIn("--chip-on-tint: rgb(255 255 255 / .8);", tokens)
-        self.assertIn("--chip-on-tint-line: rgb(20 40 38 / .14);", tokens)
+        self.assertIn("--chip-on-tint-line: rgb(17 15 31 / .12);", tokens)
 
     def test_the_run_activity(self):
         css = _css("sim-ui.css")

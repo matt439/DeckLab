@@ -543,7 +543,7 @@ class TokensUiTests(unittest.TestCase):
             throw new ApiError(409, 'Changed.', {conflict: {reason: 'changed'}, latest: two}); };
           sheet.querySelector('[data-action="save"]').click(); await settle();
           assert(sheet.textContent.includes("can't be told for sure"));
-          same(sheet.querySelectorAll('button').map(b => b.textContent).filter(t => t !== '×'), ['Discard my changes']);
+          same(sheet.querySelectorAll('button').filter(b => !(b.getAttribute('class') || '').split(' ').includes('sheet-close')).map(b => b.textContent), ['Discard my changes']);
           // An older server may suggest one candidate without proving which physical row changed.
           assert.equal(tokLocate([zombie7, {...zombie, quantity: 5}], tokBase(zombie),
             {base_state: 'changed', current: {index: 0, row: tokBase(zombie7)}}, [zombie]).state, 'unsure');

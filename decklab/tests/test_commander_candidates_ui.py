@@ -237,7 +237,7 @@ class CommanderCandidatesUiTests(unittest.TestCase):
           assert(commanders.textContent.includes('Ghalta, Primal Hunger'));
           commanders.querySelectorAll('.pcov-pick')[1].click(); await flush();
           assert.equal(commanders.querySelector('.ccand-actions a'), null);
-          button(commanders, '×').click();
+          commanders.querySelector('.sheet-close').click();
           button(main, 'Explore collection').click();
           button(main, 'Find precons…').click(); await flush();
           assert(openDialog().textContent.includes('No precon lists have been read yet.'));

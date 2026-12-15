@@ -1013,9 +1013,9 @@ function drawBar() {
         "data-focus": "save" }, ed.mode === "new" ? "Create" : "Save", p.dot);
       p.saveMore = ed.quick ? null : el("button", { type: "button",
         class: "btn btn-primary bar-save-more", "aria-label": "More ways to save", "aria-haspopup": "menu",
-        "data-focus": "bar:save-more", text: "▾",
+        "data-focus": "bar:save-more",
         onclick: () => openMenu(p.saveMore, [{ text: ed.mode === "new" ? "Create & view deck"
-          : "Save & view deck", onclick: () => saveNow({ viewAfter: true }) }]) });
+          : "Save & view deck", onclick: () => saveNow({ viewAfter: true }) }]) }, uiIcon("chevronDown", 16));
       p.saveGroup = el("div", { class: "bar-save-group" }, p.save, p.saveMore);
     }
     // The full editor's stable Forge panel owns the one original secondary Test row.

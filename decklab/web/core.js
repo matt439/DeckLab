@@ -286,11 +286,11 @@ function note(...paragraphs) {
 
 function dismissibleWarning(box, label = "Dismiss warning", onDismiss = null) {
   box.classList.add("warning-dismissible");
-  box.append(el("button", { type: "button", class: "btn btn-quiet warning-dismiss", text: "×",
+  box.append(el("button", { type: "button", class: "btn btn-quiet warning-dismiss",
     "aria-label": label, title: label, onclick: () => {
       box.hidden = true;
       onDismiss?.();
-    } }));
+    } }, typeof uiIcon === "function" ? uiIcon("close", 16) : "×"));
   return box;
 }
 

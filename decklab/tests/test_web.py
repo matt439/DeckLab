@@ -571,12 +571,14 @@ class WebFileTests(unittest.TestCase):
         dark = re.search(r':root\[data-theme="dark"\] \{(.*?)\n\}', css, re.S).group(1)
         names = lambda block: set(re.findall(r"(--[\w-]+):", block))
         self.assertLessEqual(names(dark), names(light))         # dark only sets what light defines
-        for token in ("--accent", "--link", "--page", "--surface", "--ink", "--shadow-1", "--shadow-2"):
+        for token in ("--accent", "--accent-signal", "--link", "--page", "--surface", "--ink", "--shadow-1", "--shadow-2"):
             with self.subTest(token=token):
                 self.assertIn(token, names(dark))
-        self.assertIn("--accent: #6236c4;", light)              # violet: no mana colour is purple
-        self.assertIn("--accent: #a68cf0;", dark)
-        self.assertIn("--link: #43248f;", light)               # links dark violet, info boxes blue
+        self.assertIn("--accent: #5b34d6;", light)              # violet: no mana colour is purple
+        self.assertIn("--accent: #6d45ea;", dark)
+        self.assertIn("--accent-signal: #9d82ff;", dark)
+        self.assertIn("--accent-ink: #ffffff;", dark)
+        self.assertIn("--link: #4a28bc;", light)               # links dark violet, info boxes blue
         self.assertIn("background: var(--page)", _styles())
         head = _text("index.html").split("</head>")[0]
         self.assertRegex(head, r'<script src="/theme-boot\.js"></script>')     # not deferred: before the first paint

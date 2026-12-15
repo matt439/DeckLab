@@ -1,6 +1,7 @@
 /* The Accessories page (accessories.js), its add/edit sheet and the kit picker other pages open:
    phone first, with tokens only and 44 px touch targets. */
-.acc-filter { margin: var(--s-4) 0 var(--s-2); max-width: 100%; overflow-x: auto; }
+.acc-filter { margin: var(--s-4) 0 var(--s-2); max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.acc-filter::-webkit-scrollbar { display: none; }
 .acc-message:empty { display: none; }
 .acc-message { margin: var(--s-3) 0; }
 .acc-section { margin-top: var(--s-5); }
@@ -22,10 +23,16 @@
   border: 0; background: none; color: var(--ink); font: inherit; text-align: left;
 }
 button.acc-tile { cursor: pointer; }
-.acc-tile .acc-thumb-fill { border-radius: var(--r-lg); border: 1px solid var(--border); background: var(--surface-chip); }
+.acc-tile .acc-thumb-fill {
+  border-radius: var(--r-panel); border: 1px solid var(--border);
+  background: var(--surface-chip); box-shadow: var(--shadow-1);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
 @media (hover: hover) and (pointer: fine) {
-  button.acc-tile:hover .acc-thumb-fill { border-color: var(--accent); }
-  .acc-pick-tile:hover { background: var(--hover); }
+  button.acc-tile:hover .acc-thumb-fill { border-color: var(--accent-line); box-shadow: var(--shadow-2); transform: translateY(-2px); }
+  .acc-pick-tile:hover { border-color: var(--border-strong); background: var(--hover); }
+  .acc-holder-words a:hover { text-decoration: underline; text-underline-offset: .18em; }
+  .acc-photo-settings input[type="file"]::file-selector-button:hover { background: var(--hover); }
 }
 .acc-tile-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .acc-tile-name {
@@ -35,7 +42,7 @@ button.acc-tile { cursor: pointer; }
 .acc-tile-meta { color: var(--ink-2); font-size: var(--fs-sm); }
 .acc-card:only-child {
   grid-column: 1 / -1; width: 100%; max-width: 32rem; gap: 0;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-panel); box-shadow: var(--shadow-1);
 }
 .acc-card:only-child .acc-tile {
   display: grid; grid-template-columns: min(30%, 4rem) minmax(0, 1fr); align-items: center;
@@ -65,9 +72,9 @@ button.acc-tile { cursor: pointer; }
 .acc-product-pick { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s-3); align-items: center; }
 .acc-holder-words { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .acc-holder-words small { color: var(--ink-2); font-size: var(--fs-sm); }
-.acc-holder-words a { font-weight: var(--fw-semibold); }
+.acc-holder-words a { font-weight: var(--fw-semibold); text-decoration: none; }
 .acc-none-words { color: var(--ink-2); font-style: italic; }
-.acc-product { border-top: 1px solid var(--border); padding-top: var(--s-3); min-width: 0; }
+.acc-product { border-top: 1px solid var(--divider); padding-top: var(--s-3); min-width: 0; }
 .acc-product:first-child { border-top: 0; padding-top: 0; }
 .acc-product-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3); margin: 0; }
 .acc-product-head small { color: var(--ink-2); font-size: var(--fs-sm); }
@@ -107,9 +114,11 @@ button.acc-tile { cursor: pointer; }
 .acc-photo-settings > :not(summary) { margin-top: var(--s-3); }
 .acc-photo-settings input[type="file"] { max-width: 100%; }
 .acc-photo-settings input[type="file"]::file-selector-button {
-  min-height: var(--tap); padding: var(--s-2) var(--s-3); margin-inline-end: var(--s-2);
-  border: 1px solid var(--border); border-radius: var(--r-pill);
-  background: var(--surface-2); color: var(--ink); font: inherit; font-weight: var(--fw-semibold); cursor: pointer;
+  min-height: var(--btn-h); padding: var(--s-1) var(--s-3); margin-inline-end: var(--s-2);
+  border: 1px solid var(--btn-border); border-radius: var(--r-control);
+  background: var(--btn-bg); color: var(--ink); box-shadow: var(--shadow-btn);
+  font: inherit; font-size: var(--fs-btn); font-weight: var(--fw-medium); cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
 .acc-preview { margin: 0; max-width: 240px; }
 .acc-preview figcaption { margin-top: var(--s-1); font-size: var(--fs-sm); }
@@ -129,10 +138,11 @@ button.acc-tile { cursor: pointer; }
 }
 .acc-pick-tile {
   display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: 64px; padding: var(--s-2);
-  border: 1px solid var(--border-strong); border-radius: var(--r-md);
-  background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+  border: 1px solid var(--border); border-radius: var(--r-panel);
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow-1); font: inherit; text-align: left; cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
-.acc-pick-tile[aria-pressed="true"] { background: var(--selected); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.acc-pick-tile[aria-pressed="true"] { background: var(--selected); border-color: var(--accent-signal); box-shadow: inset 0 0 0 1px var(--accent-signal), var(--shadow-1); }
 .acc-pick-tile[data-taken="true"] .acc-thumb { opacity: 0.6; }
 .acc-pick-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .acc-pick-text strong { hyphens: auto; }
@@ -177,6 +187,10 @@ button.acc-tile { cursor: pointer; }
 .dice-head h2 { margin: 0; font-size: var(--fs-lg); }
 .dice-rows { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s-2); }
 .dice-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-height: var(--tap);
-  border-top: 1px solid var(--border); padding-top: var(--s-2); }
+  border-top: 1px solid var(--divider); padding-top: var(--s-2); }
 .dice-row-name { min-width: 0; overflow-wrap: anywhere; }
 .dice-form { display: grid; gap: var(--s-3); }
+@media (prefers-reduced-motion: reduce) {
+  .acc-tile .acc-thumb-fill, .acc-pick-tile, .acc-photo-settings input[type="file"]::file-selector-button { transition: none; }
+  button.acc-tile:hover .acc-thumb-fill { transform: none; }
+}

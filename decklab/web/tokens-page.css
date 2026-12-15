@@ -10,7 +10,8 @@
 .tok-panels > details > summary { min-height: var(--tap); padding-block: 10px; cursor: pointer; font-weight: var(--fw-semibold); }
 .tok-search { flex: 1 1 260px; }
 .tok-search input { width: 100%; }
-.tok-filter { max-width: 100%; overflow-x: auto; }
+.tok-filter { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.tok-filter::-webkit-scrollbar { display: none; }
 .tok-filter > button { white-space: nowrap; }   /* 44 px on touch: components.css's floor */
 .tok-count { margin: 0; }
 
@@ -20,6 +21,7 @@
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: var(--tok-thumb); aspect-ratio: 488 / 680;
   border-radius: var(--r-sm); overflow: hidden; background: var(--surface-2); color: var(--ink-2);
+  box-shadow: var(--shadow-img-sm);
 }
 .tok-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
 /* No art (4.10): a disc with an --ink-3 ring and the P/T inside, or a target glyph when the P/T isn't known. */
@@ -37,6 +39,7 @@
 
 /* The token tiles: two a row on a phone, wider steps elsewhere. */
 .tok-grid { margin-top: var(--s-3); }
+.tok-grid .card-tile-pic { transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .token-tile .card-tile-text { justify-content: center; align-items: center; }
 .token-tile .card-tile-text .tok-thumb-fallback { width: 44%; }
 .tok-deck-chip { min-height: 28px; max-width: 100%; min-width: 0; white-space: nowrap; }
@@ -58,7 +61,7 @@
 }
 .tok-incoming[open] > summary { margin-bottom: var(--s-3); }
 .tok-incoming-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s-3); }
-.tok-incoming-list > li { border-top: 1px solid var(--border); padding-top: var(--s-3); }
+.tok-incoming-list > li { border-top: 1px solid var(--divider); padding-top: var(--s-3); }
 .tok-incoming-list > li:first-child { border-top: 0; padding-top: 0; }
 .tok-incoming-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); }
 .tok-incoming-list ul { margin: var(--s-2) 0 0; padding-left: var(--s-4); font-size: var(--fs-sm); }
@@ -77,11 +80,13 @@
   min-width: var(--tap); min-height: var(--tap); padding: 0 var(--s-1);
   border: 1px solid var(--border); border-radius: var(--r-pill);
   background: var(--surface); color: var(--ink); font: inherit; cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
-.tok-color-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.tok-color-chip[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-signal); }
 .tok-color-chip:disabled { opacity: .55; cursor: default; }
 @media (hover: hover) and (pointer: fine) {
-  .tok-color-chip:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
+  .tok-color-chip:hover:not(:disabled, [aria-pressed="true"]) { border-color: var(--border-strong); background: var(--hover); }
+  .tok-grid button.card-tile-open:hover .card-tile-pic { transform: translateY(-2px); }
 }
 .tok-form input[type="text"], .tok-form input[type="number"], .tok-form select, .tok-form textarea { width: 100%; }
 .tok-field-front > label, .tok-field-back > label { font-size: var(--fs-sm); color: var(--ink-2); font-weight: var(--fw-semibold); }
@@ -100,7 +105,7 @@
 .tok-sheet-uses h3 { font-size: var(--fs-md); margin: 0 0 var(--s-1); }
 .tok-sheet-uses ul { margin: 0; padding-left: var(--s-4); font-size: var(--fs-sm); }
 .tok-sheet-uses li { padding: var(--s-1) 0; }
-.tok-printing-fields { border-top: 1px solid var(--border); padding-top: var(--s-1); }
+.tok-printing-fields { border-top: 1px solid var(--divider); padding-top: var(--s-1); }
 .tok-printing-fields > .tok-fields { margin-top: var(--s-2); }
 .tok-reason input { width: 100%; }
 .tok-clash { border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--s-2) var(--s-3); margin: var(--s-3) 0; }
@@ -124,4 +129,8 @@
 }
 @media (forced-colors: active) {
   .tok-thumb { border: 1px solid CanvasText; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tok-grid .card-tile-pic, .tok-color-chip { transition: none; }
+  .tok-grid button.card-tile-open:hover .card-tile-pic { transform: none; }
 }

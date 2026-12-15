@@ -10,6 +10,7 @@
   border: 1px solid var(--border);
   border-radius: var(--r-panel);
   background: var(--surface);
+  box-shadow: var(--shadow-1);
 }
 .analysis-card.deck-section, .analysis-card > .deck-section { padding-top: 0; }
 .analysis-card > :is(h2, h3) {
@@ -26,6 +27,7 @@
   border-radius: var(--r-row);
   color: var(--ink);
   overflow-wrap: anywhere;
+  transition: background-color var(--dur-fast) var(--ease);
 }
 :is(details.more.analysis-card, .analysis-card > details.more) > summary::before {
   order: 1;
@@ -68,8 +70,11 @@
 .verdict-strip {
   list-style: none; margin: 0 0 var(--s-3); padding: 0 var(--s-3);
   display: grid; column-gap: var(--s-3); width: 100%;
-  border-block-start: 3px solid var(--accent-line);
+  border: 1px solid var(--border);
+  border-block-start: 2px solid var(--accent-signal);
+  border-radius: var(--r-panel);
   background: var(--surface);
+  box-shadow: var(--shadow-1);
   /* The readings share one ruled surface. Only the separate detail controls are interactive. */
   grid-template-columns: repeat(auto-fit, minmax(clamp(45%, 8rem, 100%), 1fr));
 }
@@ -80,8 +85,11 @@
 .verdict-label { color: var(--ink-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .finding-jump {
   display: inline-flex; align-items: center; max-width: 100%; min-height: var(--btn-h);
-  padding: 0; border: 0; background: transparent;
+  padding: 0; border: 0; background: transparent; color: var(--link);
   font: inherit; font-weight: var(--fw-semibold); text-align: start; cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .finding-jump:hover { text-decoration: underline; text-underline-offset: .16em; }
 }
 .verdict > .finding-jump { font-size: var(--fs-sm); }
 .analysis-detail, .commander-rules, #commander-pregame, #commander-check-sources {
@@ -98,6 +106,7 @@ details.explain > p, details.explain > .formula { max-width: 72ch; }
      doesn't stretch a value and a few words across a third of the page, and three tiles at 820 px fill the row
      rather than wrapping two and one. The strip is as wide as its tiles at 280 px each. */
   .verdict-strip { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); max-width: calc(6 * 280px + 5 * var(--s-2)); }
+  .verdict-strip > .verdict { border-block-end: 0; }
   .verdict-strip:has(> :last-child:nth-child(1)) { max-width: 280px; }
   .verdict-strip:has(> :last-child:nth-child(2)) { max-width: calc(2 * 280px + var(--s-2)); }
   .verdict-strip:has(> :last-child:nth-child(3)) { max-width: calc(3 * 280px + 2 * var(--s-2)); }
@@ -106,7 +115,7 @@ details.explain > p, details.explain > .formula { max-width: 72ch; }
 }
 /* A laptop or wider: the mana curve and bar details keep a chart's width rather than the whole page's. */
 @media (min-width: 1000px) {
-  .panel[aria-labelledby="h-curve"] > :is(.chart, .chart-detail) { max-width: 900px; }
+  .panel[aria-labelledby="h-curve"] > :is(.chart, .chart-detail) { max-width: 780px; }
 }
 /* Chance to draw (drawOddsPanel): the turn and play/draw, the answer, then the ticked cards' list. */
 .odds-settings { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-4); margin: var(--s-3) 0; }
@@ -176,9 +185,9 @@ details.explain > p, details.explain > .formula { max-width: 72ch; }
 /* The +/- marks are decoration: the "/ ''" alternative keeps screen readers from reading them out. */
 .bar-list details > summary .bar-label::after { content: " +"; content: " +" / ""; color: var(--link); font-weight: var(--fw-bold); }
 .bar-list details[open] > summary .bar-label::after { content: " \2212"; content: " \2212" / ""; }
-.bar-list .bar { display: block; height: 12px; border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--series-1); min-width: 2px; }
+.bar-list .bar { display: block; height: 10px; border-radius: var(--r-sm); background: var(--series-1); min-width: 2px; }
 .bar-list .bar.zero { background: transparent; }
-.bar-list .bar-count { text-align: right; font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
+.bar-list .bar-count { text-align: right; font-family: var(--font-mono); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .bar-list details > .card-names { padding: 2px 0 var(--s-3); }
 /* Commander role targets (E9-S26): "target 10" and Below/At/Above under a role's name, and the template's table. */
 .bar-list .role-target { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); font-weight: var(--fw-regular); }
@@ -235,7 +244,7 @@ details.explain > p, details.explain > .formula { max-width: 72ch; }
 /* A figure with its unit on the left, what it means on the right. */
 .stat-rows { list-style: none; display: grid; gap: var(--s-3); margin: var(--s-2) 0 var(--s-3); }
 .stat-rows > li { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: var(--s-3); align-items: start; }
-.stat-figure .stat-value { display: block; font-size: var(--fs-xl); font-weight: var(--fw-bold); line-height: 1.1; }
+.stat-figure .stat-value { display: block; font-size: var(--fs-xl); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; line-height: 1.1; }
 .stat-figure .stat-unit { display: block; font-size: var(--fs-xs); color: var(--ink-2); line-height: var(--lh-tight); margin-top: 2px; }
 .stat-words b { display: block; }
 .stat-words p { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--ink-2); }
@@ -261,9 +270,23 @@ details.explain > p, details.explain > .formula { max-width: 72ch; }
 .fine-print details.more { margin-top: 2px; }
 .fine-print .sources-list .card-link { font-size: var(--fs-sm); min-height: 28px; }
 
+/* Mana curve and Analysis chart polish: crisp tabular numerals, subtle average line, and framed detail well. */
+.panel[aria-labelledby="h-curve"] > .chart { margin-top: var(--s-2); }
+.panel[aria-labelledby="h-curve"] > .chart-detail {
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+}
+.chart .axis-text, .chart .cap-text { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.chart .label-text { font-variant-numeric: tabular-nums; }
+.chart .avg { stroke: var(--ink-3); stroke-dasharray: 3 3; }
+.chart .hover-band { transition: opacity var(--dur-fast) var(--ease); }
 /* Keep bar-top counts legible when the dashed average line lands on an integer mana value. */
 .chart .cap-text { paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
 
 @media (forced-colors: active) {
   .bar-list .bar { background: CanvasText; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(details.more.analysis-card, .analysis-card > details.more) > summary,
+  .chart .hover-band { transition: none; }
 }

@@ -15,9 +15,9 @@
 .rcpt-order-details .rcpt-notes { margin-top: var(--s-2); }
 .rcpt-check-guide { max-width: 72ch; margin: 0 0 var(--s-3); }
 .rcpt-order-meta { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); margin: 0;
-  color: var(--ink-2); font: var(--fs-meta)/var(--lh-copy) var(--font-mono); overflow-wrap: anywhere; }
+  color: var(--ink-2); font: var(--fs-meta)/var(--lh-copy) var(--font); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .rcpt-head-progress { display: flex; flex-direction: column; justify-content: center; gap: var(--s-2); }
-.rcpt-head-count { font-family: var(--font-mono); font-size: var(--fs-meta); color: var(--ink); }
+.rcpt-head-count { font-family: var(--font-mono); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; color: var(--ink); }
 .rcpt-head-progress .owned-bar { width: 100%; }
 .rcpt-head-progress .sub { margin: 0; }
 
@@ -36,7 +36,7 @@
 .rcpt-guidance .sub { font-size: var(--fs-meta); }
 .rcpt-guidance-building { color: var(--building-ink); }
 .rcpt-guidance-note { margin: var(--s-4) 0 0; }
-.rcpt-selected-summary { padding-bottom: var(--s-4); margin-bottom: var(--s-5); border-bottom: 1px solid var(--border); }
+.rcpt-selected-summary { padding-bottom: var(--s-4); margin-bottom: var(--s-5); border-bottom: 1px solid var(--divider); }
 .rcpt-selected-facts { display: grid; gap: var(--s-2); min-width: 0; }
 .rcpt-selected-facts p, .rcpt-selected-details { margin: 0; }
 .rcpt-selected-name { overflow-wrap: anywhere; }
@@ -46,9 +46,10 @@
 .rcpt-selected-code { font-family: var(--font-mono); }
 .rcpt-selected-words { display: none; }
 .rcpt-selected-summary .btn { max-width: 100%; margin-top: var(--s-3); white-space: normal; }
-.rcpt-row .card-row[aria-current="true"] { box-shadow: inset 2px 0 var(--accent); }
+.rcpt-row .card-row { transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.rcpt-row .card-row[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 2px 0 var(--accent-signal); }
 /* The pill under a picture can't take a left edge (it curves into a crescent): a whole ring instead. */
-.rcpt-picture-inspect[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
+.rcpt-picture-inspect[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent-signal); }
 @media (min-width: 1000px) {
   .rcpt-head-grid, .rcpt-layout-frame { grid-template-columns: minmax(0, 1fr) 452px; }
   .rcpt-guidance { position: sticky; top: calc(var(--shell-top) + var(--s-4));
@@ -150,9 +151,11 @@
 /* Checking a Pictures tile is native label activation; Inspect is its separate sheet/viewer action. */
 .rcpt-check-tile { display: grid; grid-template-rows: 1fr auto; gap: var(--s-1); min-width: 0; }
 .rcpt-picture-label { cursor: pointer; }
+.rcpt-grid .card-tile-pic { transition: box-shadow var(--dur-fast) var(--ease); }
+.rcpt-grid .card-tile-img, .rcpt-grid .card-tile-back { transition: filter var(--dur-fast) var(--ease); }
 .rcpt-grid .rcpt-picture-label > .card-tile-state { display: grid; place-items: center; min-width: 52px; min-height: 52px; }
 .rcpt-picture-tick { appearance: auto; width: 28px; height: 28px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.rcpt-picture-inspect { min-height: 44px; justify-self: stretch; }
+.rcpt-picture-inspect { min-height: 44px; justify-self: stretch; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .rcpt-picture-pending { display: inline-flex; align-items: center; gap: var(--s-1); }
 .rcpt-picture-pending::before { display: none; }
 .rcpt-picture-pending .rcpt-pending-swatch { display: inline-block; flex: none; width: 12px; height: 8px;
@@ -179,9 +182,11 @@
 }
 
 /* List: the native tick is beside the inspection button, never inside it. Compact sizing is lab-only. */
-.rcpt-list { container: receipt-list / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); }
+.rcpt-list { container: receipt-list / inline-size; display: grid; grid-template-columns: minmax(0, 1fr);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-panel); box-shadow: var(--shadow-1); overflow: hidden; }
 .rcpt-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center;
-  border-bottom: 1px solid var(--border); }
+  border-bottom: 1px solid var(--divider); }
+.rcpt-row:last-child { border-bottom: 0; }
 .rcpt-row[hidden] { display: none; }
 .rcpt-row > .card-row { border-bottom: 0; }
 .rcpt-tick-cell { display: flex; align-items: center; justify-content: center; align-self: stretch; min-height: 44px; cursor: pointer; }
@@ -226,16 +231,19 @@
 .rcpt-choice-card {
   display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1);
   min-height: var(--tap); padding: var(--s-4);
-  border: 2px solid var(--border-strong); border-radius: var(--r-lg);
-  background: var(--surface); color: var(--ink);
+  border: 1px solid var(--border); border-radius: var(--r-panel);
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow-1);
   font: inherit; text-align: left; cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 .rcpt-choice-card strong { font-size: var(--fs-md); }
 .rcpt-choice-card span { color: var(--ink-2); font-size: var(--fs-sm); }
 @media (hover: hover) and (pointer: fine) {
-  .rcpt-choice-card:hover:not(:disabled) { border-color: var(--accent); }
+  .rcpt-choice-card:hover:not(:disabled) { border-color: var(--accent-line); background: var(--hover); }
+  .rcpt-blanks:hover { text-decoration: underline; text-underline-offset: .18em; }
+  .rcpt-blocker:hover { background: var(--hover); }
 }
-.rcpt-choice-card[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.rcpt-choice-card[aria-pressed="true"] { border-color: var(--accent-signal); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-signal), var(--shadow-1); }
 .rcpt-choice-card:disabled { cursor: default; opacity: .6; }
 .rcpt-choice-card:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .rcpt-product-group + .rcpt-product-group { margin-top: var(--s-5); }
@@ -296,8 +304,9 @@
 .rcpt-stale { color: var(--warn-text); font-weight: var(--fw-semibold); }
 .rcpt-blanks {
   display: inline-flex; align-items: center; min-height: var(--tap); padding: 0;
-  border: 0; background: none; color: var(--link); font: inherit; text-align: left;
-  text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+  border: 0; background: none; color: var(--link); font: inherit; font-weight: var(--fw-semibold); text-align: left;
+  text-decoration: none; cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
 }
 .rcpt-blanks[hidden] { display: none; }
 .rcpt-blanks:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
@@ -340,11 +349,12 @@
 .rcpt-blockers { list-style: none; padding: 0; margin: 0; }
 .rcpt-blocker {
   display: flex; align-items: center;
-  width: 100%; min-height: var(--tap); padding: var(--s-2) 0;
-  border: 0; background: none; font: inherit; text-align: left; cursor: pointer;
+  width: 100%; min-height: var(--tap); padding: var(--s-2) var(--s-2);
+  border: 0; border-radius: var(--r-sm); background: none; font: inherit; text-align: left; cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
 }
 .rcpt-blocker:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-.rcpt-blockers li + li { border-top: 1px solid var(--border); }
+.rcpt-blockers li + li { border-top: 1px solid var(--divider); }
 
 /* After it's recorded: where each card goes. */
 .rcpt-recorded { margin: var(--s-4) 0; }
@@ -373,4 +383,8 @@
 @media (max-width: 999px) {
   .rcpt-selected-code { display: none; }
   .rcpt-selected-words { display: inline; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rcpt-row .card-row, .rcpt-grid .card-tile-pic, .rcpt-grid .card-tile-img, .rcpt-grid .card-tile-back,
+  .rcpt-picture-inspect, .rcpt-choice-card, .rcpt-blanks, .rcpt-blocker { transition: none; }
 }
