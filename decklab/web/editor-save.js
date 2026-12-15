@@ -505,6 +505,7 @@ function markRows() {
  * "No Game Changers." is left to the server's reason when that already says it. */
 function bracketBox(b) {
   const gcs = b.game_changers || [];
+  const fastMana = b.fast_mana_game_changers || [];
   const reasons = b.reasons || [];
   const label = String(b.label || "").replace(/\.$/, "");
   const saysNone = reasons.some((r) => /^no game changers\b/i.test(String(r)));
@@ -514,6 +515,7 @@ function bracketBox(b) {
       b.target ? ` Target bracket: ${b.target}.` : ""),
     gcs.length ? el("p", { class: "sub" }, `Game Changers (${gcs.length}): `, gcs.map((g) => g.name).join(", "), ".")
       : saysNone ? null : el("p", { class: "sub", text: "No Game Changers." }),
+    fastMana.length ? el("p", { class: "sub" }, `Permanent fast mana (${fastMana.length}): `, fastMana.map((g) => g.name).join(", "), ".") : null,
     reasons.map((r) => el("p", { class: "sub", text: r })));
 }
 

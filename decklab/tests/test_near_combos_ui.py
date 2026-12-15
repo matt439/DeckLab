@@ -14,7 +14,7 @@ from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 SETUP = PAGE + """
   const near = (missing, extra = {}) => Object.assign({names: ['Elf', missing], missing, results: ['Infinite mana'],
-    class: 'infinite', standalone: true, floor: 3, url: 'https://commanderspellbook.com/combo/1-2/', minimum_with: 3,
+    class: 'infinite', standalone: true, floor: 4, url: 'https://commanderspellbook.com/combo/1-2/', minimum_with: 4,
     raises_minimum: true, aud: 1.5, considering: false}, extra);
   const withNear = (matches, extra = {}) => { const page = makePage();
     page.summary.kind = 'commander'; page.summary.target_bracket = 2;
@@ -47,7 +47,7 @@ class NearCombosUiTests(unittest.TestCase):
           assert(items[1].textContent.includes('On the way'));
           assert(items[2].textContent.includes('Short in collection'));
           assert(items[2].textContent.includes('About A$1.50.'));
-          assert(items[2].textContent.includes('Adding it puts the deck at Bracket 3 or higher, above the Bracket 2 it aims for.'),
+          assert(items[2].textContent.includes('Adding it puts the deck at Bracket 4 or higher, above the Bracket 2 it aims for.'),
             items[2].textContent);
           assert(part.textContent.includes('1 USD = 1.5 AUD'));
         """)

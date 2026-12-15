@@ -13,7 +13,7 @@ SETUP = r'''
   const plain={name:'Llanowar Elves',type_line:'Creature',img:'/img/fdn/227/normal'};
   const flush=async()=>{for(let i=0;i<20;i++)await null;};
   const combo=(id,extra={})=>({id,url:`https://commanderspellbook.com/combo/${id}/`,class:'win',standalone:true,
-    results:['Win the game'],more_results:0,bracket_floor:3,must_be_commander:false,
+    results:['Win the game'],more_results:0,bracket_floor:4,must_be_commander:false,
     others:[{name:'Leader',must_be_commander:true}],...extra});
   let answer={name:'Rhystic Study',game_changer:true,checked:true,date:'2026-11-01',version:'7.3.0',total:30,
     combos:[combo('a-b'),combo('c-d',{standalone:false,bracket_floor:1,class:'infinite',must_be_commander:true,
@@ -44,13 +44,33 @@ class CardViewerCombosUiTests(unittest.TestCase):
           answer={...answer,game_changer:true};show({...plain});await flush();assert(part().querySelector('.viewer-gc'));
         ''')
 
+    def test_fast_mana_game_changer_chip_from_card_and_from_answer_upgrade(self):
+        self.run_js(r'''
+          const mox={name:'Chrome Mox',type_line:'Artifact',img:'/img/mrd/152/normal',game_changer:true,
+            game_changer_category:'fastmana',scryfall_url:'https://scryfall.com/card/mrd/152'};
+          answer={...answer,name:'Chrome Mox',game_changer:true,game_changer_category:'fastmana'};
+          show(mox);
+          assert.equal(part().querySelector('.viewer-gc').textContent,'Game Changer · Fast mana');
+          await flush();
+          assert.equal(part().querySelectorAll('.viewer-gc').length,1);
+          assert.equal(part().querySelector('.viewer-gc').textContent,'Game Changer · Fast mana');
+          // Initial card without category starts plain, then upgrades when /api/cards/combos supplies game_changer_category.
+          const moxPlain={name:'Chrome Mox',type_line:'Artifact',img:'/img/mrd/152/normal',game_changer:true};
+          show(moxPlain);
+          assert.equal(part().querySelector('.viewer-gc').textContent,'Game Changer');
+          await flush();
+          assert.equal(part().querySelectorAll('.viewer-gc').length,1);
+          assert.equal(part().querySelector('.viewer-gc').textContent,'Game Changer · Fast mana');
+          assert(part().querySelector('.viewer-gc').getAttribute('title').includes('fast-mana'));
+        ''')
+
     def test_collapsed_fold_lists_pieces_commander_floor_link_date_credit_and_cap(self):
         self.run_js(r'''
           show();await flush();const fold=part().querySelector('details');assert(fold);assert(!fold.open);
           assert.equal(fold.querySelector('summary').textContent,'Known two-card combos with this card (30)');
           const items=fold.querySelectorAll('li');assert.equal(items.length,3);
           assert(items[0].textContent.includes('With Leader (must be the commander)'));
-          assert(items[0].textContent.includes('Win the game · Bracket 3 or higher'));
+          assert(items[0].textContent.includes('Win the game · Bracket 4 or higher'));
           const link=items[0].querySelector('a');assert.equal(link.getAttribute('href'),'https://commanderspellbook.com/combo/a-b/');
           assert.equal(link.getAttribute('target'),'_blank');assert.equal(link.getAttribute('rel'),'noopener noreferrer');
           assert(items[1].textContent.includes('With Payoff; this card must be the commander'));

@@ -521,15 +521,21 @@ function gameChangerChip(card, ed = editor) {
   const b = (ed.check && ed.check.bracket) || null;
   const planned = (ed.mode === "new" ? "target" : ed.version) === "target";
   const counted = Boolean(b && (b.game_changers || []).some((g) => g.name === card.name));
-  const would = b && planned && !counted ? b.with_game_changer : null;
+  const fastMana = card.game_changer_category === "fastmana";
+  const would = b && planned && !counted
+    ? (fastMana && b.with_fast_mana_game_changer != null ? b.with_fast_mana_game_changer : b.with_game_changer) : null;
   if (Number.isInteger(would) && Number.isInteger(b.target) && would > b.minimum && would > b.target) {
     return el("span", { class: "chip chip-warn chip-wrap chip-gc",
-      text: `Game Changer: would put the deck at Bracket ${would}, above its target`,
-      title: `From the last check: with one more Game Changer the list needs at least Bracket ${would}, and the target is Bracket ${b.target}. The Checks panel decides once it's added.` });
+      text: fastMana ? `Fast-mana Game Changer: would put the deck at Bracket ${would}, above its target`
+        : `Game Changer: would put the deck at Bracket ${would}, above its target`,
+      title: `From the last check: with one more ${fastMana ? "permanent fast-mana Game Changer" : "Game Changer"} the list needs at least Bracket ${would}, and the target is Bracket ${b.target}. The Checks panel decides once it's added.` });
   }
-  return el("span", { class: "chip chip-outline chip-wrap chip-gc", text: "Game Changer",
-    title: counted ? "A Commander Game Changer the last check already counts in this deck"
-      : "Scryfall flags this card as a Commander Game Changer" });
+  return el("span", { class: "chip chip-outline chip-wrap chip-gc",
+    text: fastMana ? "Game Changer · Fast mana" : "Game Changer",
+    title: counted ? (fastMana ? "A permanent fast-mana Commander Game Changer the last check already counts in this deck"
+      : "A Commander Game Changer the last check already counts in this deck")
+      : (fastMana ? "Scryfall flags this card as a permanent fast-mana Commander Game Changer"
+        : "Scryfall flags this card as a Commander Game Changer") });
 }
 
 /** A check came back (or the draft's kind changed): the shown results' Game Changer chips, drawn again from

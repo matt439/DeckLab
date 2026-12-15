@@ -43,6 +43,13 @@ class BracketWordingUiTests(unittest.TestCase):
           const some = lines(box({game_changers: [{name: 'Rhystic Study', qty: 1}], reasons: ['Holds 1 Game Changer.']}));
           assert(some.includes('Game Changers (1): Rhystic Study.'));
           assert.equal(count(some, 'No Game Changers'), 0);
+          assert.equal(some.some((t) => t.includes('Permanent fast mana')), false);
+          // Permanent fast-mana Game Changers get their own line without disturbing the plain-GC wording.
+          const fast = lines(box({game_changers: [{name: 'Chrome Mox', qty: 1}],
+            fast_mana_game_changers: [{name: 'Chrome Mox', qty: 1}], reasons: ['Holds 1 permanent fast-mana Game Changer.']}));
+          assert(fast.includes('Game Changers (1): Chrome Mox.'));
+          assert(fast.includes('Permanent fast mana (1): Chrome Mox.'));
+          assert.equal(count(fast, 'No Game Changers'), 0);
         """)
 
     def test_the_target_is_its_own_sentence_without_nested_brackets(self):

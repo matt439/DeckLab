@@ -70,12 +70,12 @@ function comboItem(m, group) {
 }
 
 /** What a two-card combo does in short and whether it needs a payoff or counts for the bracket, after its
- * pieces (": Infinite damage, Infinite lifegain, …. None in Brackets 1-2."). */
+ * pieces (": Infinite damage, Infinite lifegain, …. None in Brackets 1-3."). */
 function comboWords(m) {
   const results = m.results || [];
   const what = results.slice(0, 2).join(", ") + (results.length > 2 ? ", …" : "");
   // Spellbook calls a lock's "Lock" a helper result, but a lock needs nothing more.
-  const note = m.floor === 4 ? " Counts as mass land denial." : m.raises_floor ? " None in Brackets 1-2."
+  const note = m.floor === 5 ? " Counts as mass land denial." : m.raises_floor ? " None in Brackets 1-3."
     : m.standalone === false && m.class !== "lock" && m.class !== "mass_land_denial" ? " Needs a payoff." : "";
   return `${what ? `: ${what}.` : "."}${note}`;
 }
@@ -225,7 +225,7 @@ function commanderTableSentence(facts) {
 }
 
 const COMMANDER_CHECK_LIMITS = "Named two- and three-card combos from Commander Spellbook's list are checked, and the list can miss some. " +
-  "Three-card findings never raise the minimum bracket. Combos of four or more cards, combos needing a card that isn't named, chained or repeated extra turns, " +
+  "Three-card findings never raise the minimum bracket. Combos of four or more cards, combos needing a card that isn't named, intent to take multiple extra turns (e.g. recursion or copy loops), " +
   "how quickly the deck wins and your intent aren't checked. " +
   "Agree on the game with the table; these card checks alone don't establish a bracket.";
 
@@ -309,6 +309,10 @@ function commanderReadiness(data, rulesPanel = null) {
       list == null ? "not checked (effect data unavailable)." : list.length ? null : "none found in the checked cards."),
       cardNames(list, "commander-readiness", { distinct: true })));
   }
+  if (br.fast_mana_game_changers?.length) {
+    effects.append(el("div", {}, el("p", {}, el("b", { text: "Permanent fast mana (Game Changers): " })),
+      cardNames(br.fast_mana_game_changers, "commander-readiness", { distinct: true })));
+  }
   if (facts.tutors) effects.append(tutorLine(facts.tutors, (name) => cardLink({ name }, "commander-readiness", { inline: true })));
   effects.append(comboFindings(br, "commander-readiness"));
   effects.append(threeComboFindings(k, "commander-readiness", { level: 4 }));
@@ -318,8 +322,8 @@ function commanderReadiness(data, rulesPanel = null) {
     (facts.tutors ? `${TUTOR_NOTE} ` : "") + "Community tags can miss cards or flag effects you don't intend to use." }));
   const tutorRules = tutorRulesText(br, target);
   if (tutorRules) about.append(el("p", { class: "sub tutor-rules", text: tutorRules }));
-  if (target === 2) about.append(el("p", { class: "sub", text: "Bracket 2 aims for a straightforward, social game with time to develop; " +
-    "expect at least eight turns before a win or loss. A few extra-turn cards can fit, but chaining them cannot." }));
+  if (target === 2) about.append(el("p", { class: "sub", text: "Bracket 2 (Battlecruiser) aims for a straightforward, social game with time to develop; " +
+    "expect around eight turns before a win or loss. At most one extra-turn card can fit, with no intent to take multiple extra turns." }));
   const source = data.stats.sources && data.stats.sources["wizards-commander"];
   if (source) about.append(el("p", {}, el("a", { href: source.url, target: "_blank", rel: "noopener", text: "Commander brackets and Game Changers" })));
   const fixes = facts.aboveAim ? bracketFixesPart(data) : null;
@@ -349,6 +353,10 @@ function commanderPrintPart(data) {
   for (const [label, list] of groups) parts.push(el("p", {}, el("b", { text: `${label}: ` }),
     list == null ? "not checked (effect data unavailable)."
       : list.length ? `${[...new Set(list.map((entry) => entry.name))].join(", ")}.` : "none found in the checked cards."));
+  if (facts.br.fast_mana_game_changers?.length) {
+    parts.push(el("p", {}, el("b", { text: "Permanent fast mana (Game Changers): " }),
+      `${[...new Set(facts.br.fast_mana_game_changers.map((entry) => entry.name))].join(", ")}.`));
+  }
   if (facts.tutors) parts.push(tutorLine(facts.tutors, (name) => name), el("p", { text: TUTOR_NOTE }));
   const rules = tutorRulesText(facts.br, facts.target);
   if (rules) parts.push(el("p", { class: "tutor-rules", text: rules }));

@@ -175,6 +175,32 @@ class EditorGameChangerUiTests(unittest.TestCase):
         self.assertIn(".editor-considering-category, .editor-considering-gc, .editor-considering-row .edit-block "
                       "{ grid-column: 1 / -1; margin: 0; }", css)
 
+    def test_fast_mana_game_changer_chips_use_their_own_bracket_threshold(self):
+        self.run_js(r"""
+          const mox = {name: 'Chrome Mox', mana_cost: '{0}', type_line: 'Artifact', cmc: 0, have: {}, default: null,
+            game_changer: true, game_changer_category: 'fastmana'};
+          const FAST_WOULD = (n) => `Fast-mana Game Changer: would put the deck at Bracket ${n}, above its target`;
+          // Without a check: plain fast-mana label.
+          const mine = commanderEditor();
+          same(chips(show(mine, [mox, study])[0]), ['Game Changer · Fast mana']);
+          same(chips(mine.list.querySelectorAll('.ac-option')[1]), ['Game Changer']);
+          // Target Bracket 3: a non-fast-mana GC fits, while a fast-mana GC warns for Bracket 4.
+          editor.check = {bracket: bracket({minimum: 1, target: 3, with_game_changer: 3, with_fast_mana_game_changer: 4})};
+          syncGameChangerChips();
+          same(chips(mine.list), [FAST_WOULD(4), 'Game Changer']);
+          assert(mine.list.querySelector('.chip-gc').getAttribute('class').includes('chip-warn'));
+          assert(mine.list.querySelector('.chip-gc').getAttribute('title').includes('The Checks panel decides'));
+          // Target Bracket 4: up to three fast-mana GCs fit, so the chip stays plain.
+          editor.check = {bracket: bracket({minimum: 3, target: 4, with_game_changer: 3, with_fast_mana_game_changer: 4})};
+          syncGameChangerChips();
+          same(chips(mine.list), ['Game Changer · Fast mana', 'Game Changer']);
+          // A fourth fast-mana GC pushes Bracket 4 to Bracket 5.
+          editor.check = {bracket: bracket({minimum: 4, target: 4, with_game_changer: 4, with_fast_mana_game_changer: 5,
+            game_changers: ['A', 'B', 'C'].map((name) => ({name, qty: 1}))})};
+          syncGameChangerChips();
+          same(chips(mine.list), [FAST_WOULD(5), 'Game Changer']);
+        """)
+
     def test_a_check_answer_redraws_the_chips(self):
         source = (WEB / "editor-save.js").read_text(encoding="utf-8")
         check = source[source.index('await apiWrite("/api/deck/check", body)'):]

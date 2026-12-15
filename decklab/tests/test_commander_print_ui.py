@@ -43,8 +43,9 @@ class CommanderPrintUiTests(unittest.TestCase):
 
     def test_the_sentence_effects_combos_and_data_dates_print_as_text(self):
         self.run_js("""
-          const data = listed(4, [combo(['Elf','Bolt']), combo(['Bolt','Wurm'], {floor:4, class:'mass_land_denial'})],
-            {cards_minimum:3, game_changers:[{name:'Elf',qty:1},{name:'Elf',qty:1}], extra_turns:[{name:'Wurm',qty:1}]});
+          const data = listed(5, [combo(['Elf','Bolt']), combo(['Bolt','Wurm'], {floor:5, class:'mass_land_denial'})],
+            {cards_minimum:4, game_changers:[{name:'Elf',qty:1},{name:'Elf',qty:1}],
+              fast_mana_game_changers:[{name:'Elf',qty:1}], extra_turns:[{name:'Wurm',qty:1}]});
           const before = JSON.stringify(data);
           let sheet = printSheet(data);
           const part = tablePart(sheet);
@@ -52,19 +53,20 @@ class CommanderPrintUiTests(unittest.TestCase):
           assert(headings.includes('At the table'));
           // The spoken sentence stays available on paper, from the same list as the labelled screen summary.
           const page = showReadiness(data);
-          assert(summaryText(page).includes('Detected minimumBracket 4 or higher'));
+          assert(summaryText(page).includes('Detected minimumBracket 5 or higher'));
           fetched = 0;                     // drawing the deck page fetches; printing again mustn't
           printSheet(data);
           sheet = document.querySelector('.print-sheet');
           assert(sheet.querySelector('.commander-table-summary').textContent.startsWith(
-            'Aims for Bracket 2; the cards found require at least Bracket 3, and the two-card combos'));
+            'Aims for Bracket 2; the cards found require at least Bracket 4, and the two-card combos'));
           assert(part.includes('Game Changers: Elf.'));
+          assert(part.includes('Permanent fast mana (Game Changers): Elf.'));
           assert(part.includes('Mass land denial: none found in the checked cards.'));
           assert(part.includes('Extra turns: Wurm.'));
           assert(part.includes("Two-card combos: the list holds both pieces of these 2 combos " +
             "(Commander Spellbook's two-card combos, list of 2026-10-14)."));
           const items = sheet.querySelector('.commander-combos').children.map((li) => li.textContent);
-          same(items, ['Elf + Bolt: Infinite damage, Infinite lifegain, …. None in Brackets 1-2.',
+          same(items, ['Elf + Bolt: Infinite damage, Infinite lifegain, …. None in Brackets 1-3.',
             'Bolt + Wurm: Infinite damage, Infinite lifegain, …. Counts as mass land denial.']);
           assert(part.includes("Scryfall card data (Game Changers and ban list): 2026-10-14."));
           assert(part.includes("Commander Spellbook's two-card combos: 2026-10-14."));
