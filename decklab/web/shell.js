@@ -25,10 +25,10 @@ chosen, syncShell() on every route and hideShell() on the "Who are you?" screen.
 // 24 px line icons (stroked, no fill) for navigation and shared actions.
 const ICONS = {
   decks: "M8 3h10a2 2 0 0 1 2 2v13M6 6h9a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z",
-  collection: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
+  collection: "M5.25 4h3.5A1.25 1.25 0 0 1 10 5.25v3.5A1.25 1.25 0 0 1 8.75 10h-3.5A1.25 1.25 0 0 1 4 8.75v-3.5A1.25 1.25 0 0 1 5.25 4zm10 0h3.5A1.25 1.25 0 0 1 20 5.25v3.5A1.25 1.25 0 0 1 18.75 10h-3.5A1.25 1.25 0 0 1 14 8.75v-3.5A1.25 1.25 0 0 1 15.25 4zm-10 10h3.5A1.25 1.25 0 0 1 10 15.25v3.5A1.25 1.25 0 0 1 8.75 20h-3.5A1.25 1.25 0 0 1 4 18.75v-3.5A1.25 1.25 0 0 1 5.25 14zm10 0h3.5A1.25 1.25 0 0 1 20 15.25v3.5A1.25 1.25 0 0 1 18.75 20h-3.5A1.25 1.25 0 0 1 14 18.75v-3.5A1.25 1.25 0 0 1 15.25 14z",
   scan: "M3 8V4h4m10 0h4v4m0 8v4h-4M7 20H3v-4m0-4h18M8 8h8m-8 8h8",
   shopping: "M5 8h14l-1.2 11.1a2 2 0 0 1-2 1.9H8.2a2 2 0 0 1-2-1.9zM9 8V7a3 3 0 0 1 6 0v1",
-  pod: "M7 7h10v10H7zM10 3h4m-4 18h4M3 10v4m18-4v4",
+  pod: "M9 7h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zm1-4h4m-4 18h4M3 10v4m18-4v4",
   tokens: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
   sleeves: "M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM6 7h12",
   plan: "M9 6h11M9 12h11M9 18h11M4 5.5l1 1 1.8-2M4 11.5l1 1 1.8-2M4 17.5l1 1 1.8-2",
@@ -48,8 +48,13 @@ let titleFrame = 0;
 
 /** A route's icon (ICONS), drawn in currentColor. */
 function shellIcon(name) {
-  return svgEl("svg", { class: `icon icon-${name}`, viewBox: "0 0 24 24", width: 24, height: 24, "aria-hidden": "true",
-    focusable: "false" }, svgEl("path", { d: ICONS[name] || ICONS.more }));
+  const attrs = { class: `icon icon-${name}`, viewBox: "0 0 24 24", width: 24, height: 24, "aria-hidden": "true",
+    focusable: "false" };
+  if (name === "more" || !ICONS[name]) {
+    return svgEl("svg", attrs,
+      ...[5, 12, 19].map((cx) => svgEl("circle", { cx, cy: 12, r: 1.75, fill: "currentColor", stroke: "none" })));
+  }
+  return svgEl("svg", attrs, svgEl("path", { d: ICONS[name] }));
 }
 
 function byId(id) { return document.getElementById(id); }

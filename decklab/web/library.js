@@ -272,7 +272,7 @@ function drawLibrary(data, filters) {
     onclick: () => { if (view.current?.()) libOpenFilterSheet(view, data, filters, set, setMany, syncAddress); } });
   let composing = false;
   const titleInput = el("input", { type: "search", id: "library-title-search", value: filters.q || "",
-    autocomplete: "off", spellcheck: "false", "aria-controls": "library-results",
+    placeholder: "Filter by title…", autocomplete: "off", spellcheck: "false", "aria-controls": "library-results",
     "aria-describedby": "library-title-hint", oninput: event => {
       if (!composing && !event.isComposing) searchTitles();
     }, onsearch: () => { if (!composing) searchTitles(); },
@@ -284,7 +284,7 @@ function drawLibrary(data, filters) {
     } });
   const titleSearch = el("div", { class: "lib-title-search", role: "search", "aria-label": "Search deck titles" },
     el("label", { class: "field lib-title-field", for: "library-title-search" },
-      el("span", { text: "Find a deck by title" }), titleInput), clearTitle, filterButton,
+      el("span", { class: "sr-only", text: "Find a deck by title" }), titleInput), clearTitle, filterButton,
     el("span", { class: "sr-only", id: "library-title-hint", text: "Search titles in this library. Other filters still apply." }));
   const searchOwner = libTitleSearchOwner = { input: titleInput, root: titleSearch, results };
   const searchCurrent = () => libTitleSearchOwner === searchOwner && results.isConnected && titleInput.isConnected && main.contains(titleSearch)
@@ -336,7 +336,7 @@ function drawLibrary(data, filters) {
   const primary = createTargets().length
     ? el("a", { class: "btn btn-primary", href: newDeckHref(), text: "New deck" }) : null;
   const rowMore = !primary && more.length
-    ? el("div", { class: "lib-more" }, menuButton("⋯", more, { aria: "More" })) : null;
+    ? el("div", { class: "lib-more" }, menuButton(uiIcon("more", 18), more, { aria: "More" })) : null;
 
   // The warnings go first: they say when the missing-card counts can't be trusted.
   add(main, [

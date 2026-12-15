@@ -8,7 +8,7 @@
 <meta name="description" content="Magic decks, their stats and what's owned: Deck Lab on the home PC.">
 <meta name="decklab-web-revision" content="__DECKLAB_WEB_REVISION__">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#1a1f1d" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#0e0e13" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Deck Lab">
@@ -211,9 +211,25 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="topbar" id="topbar">
   <div class="wrap topbar-inner">
-    <a class="topbar-back" id="topbar-back" href="#/library" hidden><span aria-hidden="true">‹</span> <span id="topbar-back-label"></span></a>
+    <a class="topbar-back" id="topbar-back" href="#/library" hidden><svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg> <span id="topbar-back-label"></span></a>
     <a class="brand" href="#/library">
-      <img src="/icons/icon-32.png" alt="" width="24" height="24">
+      <svg class="brand-mark" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="brand-grad" x1="4" y1="2" x2="28" y2="30" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#744bf2"/>
+            <stop offset="100%" stop-color="#532bc9"/>
+          </linearGradient>
+          <linearGradient id="brand-rim" x1="16" y1="0" x2="16" y2="32" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity=".28"/>
+            <stop offset="45%" stop-color="#ffffff" stop-opacity=".06"/>
+            <stop offset="100%" stop-color="#000000" stop-opacity=".14"/>
+          </linearGradient>
+        </defs>
+        <rect width="32" height="32" rx="7.5" fill="url(#brand-grad)"/>
+        <path d="M9.4 6.2h5.8a9.8 9.8 0 0 1 0 19.6H9.4a2.2 2.2 0 0 1-2.2-2.2V8.4a2.2 2.2 0 0 1 2.2-2.2Z" fill="#ffffff"/>
+        <rect x="12.7" y="11.6" width="6.2" height="8.8" rx="1.15" transform="rotate(-12 15.8 16)" fill="url(#brand-grad)"/>
+        <rect x=".5" y=".5" width="31" height="31" rx="7" fill="none" stroke="url(#brand-rim)" stroke-width="1"/>
+      </svg>
       <span class="brand-name">Deck Lab</span>
     </a>
     <span class="topbar-title" id="topbar-title" aria-hidden="true"></span>
@@ -270,7 +286,7 @@
   <div class="sheet-inner">
     <div class="sheet-head">
       <h2 id="more-sheet-title">More destinations</h2>
-      <button type="button" class="btn btn-quiet sheet-close" aria-label="Close">×</button>
+      <button type="button" class="btn btn-quiet sheet-close" aria-label="Close"><svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     <div class="sheet-body"><div class="more-list" id="more-list"></div></div>
   </div>

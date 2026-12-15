@@ -49,9 +49,9 @@ function deckNeighbours(data) {
       clear(nav);
       if (at < 0) { nav.hidden = true; return; }
       screen.neighbourLinks = [];
-      const neighbour = (offset, words, arrow) => {
+      const neighbour = (offset, words, iconName) => {
         const deck = ordered[at + offset];
-        const icon = el("span", { "aria-hidden": "true", text: arrow });
+        const icon = uiIcon(iconName, 16);
         if (!deck) return el("button", { type: "button", class: "btn btn-art", disabled: true,
           "aria-label": `No ${words.toLowerCase()} deck` }, icon);
         const link = el("a", { class: "btn btn-art", href: deckNeighbourHref(deck, screen),
@@ -65,7 +65,7 @@ function deckNeighbours(data) {
         screen.neighbourLinks.push([deck, link]);
         return link;
       };
-      add(nav, [neighbour(-1, "Previous", "‹"), neighbour(1, "Next", "›"),
+      add(nav, [neighbour(-1, "Previous", "chevronLeft"), neighbour(1, "Next", "chevronRight"),
         el("span", { class: "deck-neighbour-count", role: "status", "aria-label": `Deck ${at + 1} of ${ordered.length}`,
           text: `${at + 1} of ${ordered.length}` })]);
       nav.hidden = false;

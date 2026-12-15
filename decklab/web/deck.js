@@ -283,7 +283,7 @@ function deckHeader(data) {
   if (edit) for (const words of edit.querySelectorAll(".sub")) { said.push(words.textContent); words.remove(); }
   const build = deckBuildLink(data, !edit?.querySelector(".btn-primary"));
   const more = menuButton([el("span", { class: "deck-more-words", text: "More" }),
-    el("span", { class: "deck-more-dots", "aria-hidden": "true", text: "⋯" })], deckMoreItems(data),
+    el("span", { class: "deck-more-dots", "aria-hidden": "true" }, uiIcon("more", 18))], deckMoreItems(data),
   { aria: "More for this deck" });
   const cover = deckHeadCover(s);
   return el("header", { class: "deck-head deck-page-head", style: colours ? colours.vars(90) : null },

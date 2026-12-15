@@ -162,12 +162,13 @@ function colViewerEdit(cv, go) {
 /** First · Previous · "Page 3 of 30" · Next · Last, or null for a single page. go(page) shows a page. */
 function colPager(page, pages, go, label) {
   if (!(pages > 1)) return null;
-  const button = (text, to, aria) => el("button", { type: "button", class: "btn btn-quiet", text, "aria-label": aria,
-    disabled: to < 1 || to > pages || to === page || null, onclick: (event) => go(to, event.currentTarget) });
+  const button = (icon, to, aria) => el("button", { type: "button", class: "btn btn-quiet", "aria-label": aria,
+    disabled: to < 1 || to > pages || to === page || null, onclick: (event) => go(to, event.currentTarget) },
+    uiIcon(icon, 16));
   return el("nav", { class: "col-pager", "aria-label": label },
-    button("«", 1, "First page"), button("‹", page - 1, "Previous page"),
+    button("chevronsLeft", 1, "First page"), button("chevronLeft", page - 1, "Previous page"),
     el("span", { class: "col-pager-at", text: `Page ${page} of ${pages}` }),
-    button("›", page + 1, "Next page"), button("»", pages, "Last page"));
+    button("chevronRight", page + 1, "Next page"), button("chevronsRight", pages, "Last page"));
 }
 
 /** A segmented choice of buttons (aria-pressed): options [[value, words, title?]]. Returns the group; its
@@ -613,7 +614,7 @@ function colFilters(cv) {
     } },
     svgEl("svg", { viewBox: "0 0 20 20", width: 20, height: 20, "aria-hidden": "true", focusable: "false" },
       svgEl("path", { d: "M3 4h14l-5.5 6.5V16l-3-1.5v-4L3 4Z", fill: "none", stroke: "currentColor",
-        "stroke-width": 1.6, "stroke-linejoin": "round" })),
+        "stroke-width": 1.75, "stroke-linecap": "round", "stroke-linejoin": "round" })),
     el("span", { text: "Filter cards" }), cv.filterCount);
   cv.filterToggle = toggle;
   colFindFilterCount(cv);

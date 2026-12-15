@@ -5,7 +5,7 @@
 
 /* ------------------------------------------------------------------ filters */
 
-.lib-title-search { display: flex; flex-basis: 100%; align-items: flex-end; gap: var(--s-2); min-width: 0; }
+.lib-title-search { display: flex; flex-basis: 100%; align-items: center; gap: var(--s-2); min-width: 0; }
 .lib-title-field { flex: 1; min-width: 0; }
 .lib-title-clear { flex: none; }
 .lib-title-clear[hidden] { display: none; }
@@ -21,11 +21,12 @@
 .lib-filter-button { display: none; }
 details.more.lib-advanced-filters { margin: 0; }
 .lib-advanced-filters[open] { flex-basis: 100%; }
-.lib-advanced-filters > summary { min-height: var(--tap); align-content: center; }
+.lib-advanced-filters[open] > .lib-selects { margin-top: var(--s-2); }
+.lib-advanced-filters > summary { min-height: var(--btn-h); align-content: center; }
 /* More, when there's no New deck beside the title: the filter row's last item, at its right end. */
 .lib-row-end { display: flex; align-items: center; gap: var(--s-2); margin-left: auto; }
-.lib-more .menu-button { width: var(--tap); min-width: var(--tap); padding-inline: 0; justify-content: center;
-  font-size: var(--fs-lg); line-height: 1; }
+.lib-more .menu-button { width: var(--btn-h); min-width: var(--btn-h); padding-inline: 0; justify-content: center;
+  line-height: 1; }
 .lib-more .menu-caret { display: none; }
 /* Its menu opens under the button, right-aligned, as a page head's More does. */
 .lib-more .menu { top: calc(100% + var(--s-1)); right: 0; }
@@ -34,12 +35,13 @@ details.more.lib-advanced-filters { margin: 0; }
 @media (max-width: 599px) {
   .lib-title-search { flex: 1 1 min(100%, 16rem); flex-wrap: wrap; }
   .lib-title-field { flex-basis: min(100%, 8rem); }
-  .lib-filters { align-items: flex-end; }
+  .lib-filters { align-items: center; }
   .lib-quick-filters, .lib-advanced-filters { display: none; }
   .lib-filter-button { display: inline-flex; }
 }
 @media (min-width: 600px) {
   .lib-filters { justify-content: flex-start; }
+  .lib-title-search { flex: 0 1 260px; }
 }
 
 /* Colour identity chips (library.js libColourPicker): WUBRG + Colourless + Unknown. */
@@ -48,18 +50,25 @@ details.more.lib-advanced-filters { margin: 0; }
   display: inline-grid; place-items: center; min-width: var(--ctl-h); height: var(--ctl-h);
   padding: 0; border: 1px solid var(--border); border-radius: var(--r-pill);
   background: var(--surface); color: var(--ink-2); font: inherit; font-size: var(--fs-sm);
-  cursor: pointer; opacity: .7;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
+.lib-colour .sym { opacity: .78; transition: opacity var(--dur-fast) var(--ease); }
 .lib-colour-word { padding: 0 var(--s-2); font-weight: var(--fw-medium); }
 .lib-colour[aria-pressed="true"] {
-  opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent);
-  background: var(--accent-soft); color: var(--accent-strong);
+  border-color: var(--accent-line); box-shadow: inset 0 0 0 1px var(--accent-signal);
+  background: var(--accent-soft); color: var(--ink); font-weight: var(--fw-semibold);
 }
+.lib-colour[aria-pressed="true"] .sym { opacity: 1; }
 @media (hover: hover) and (pointer: fine) {
-  .lib-colour:hover { opacity: 1; border-color: var(--border-strong); }
+  .lib-colour:hover:not([aria-pressed="true"]) { border-color: var(--border-strong); background: var(--hover); color: var(--ink); }
+  .lib-colour:hover .sym { opacity: 1; }
 }
 @media (pointer: coarse) {
   .lib-colour { min-width: var(--tap); height: var(--tap); }
+}
+@media (forced-colors: active) {
+  .lib-colour[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 
 /* While choosing deck pictures: the decks that can change get an accent outline and a "Change picture"
@@ -112,6 +121,7 @@ button.deck-card.lib-pick { box-shadow: 0 0 0 2px var(--accent), var(--shadow-1)
   color: var(--ink);
   font: inherit; text-align: left; text-decoration: none;
   box-shadow: 0 0 0 1px var(--border), var(--shadow-1);
+  transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
 @media (hover: hover) and (pointer: fine) {
   a.deck-card:hover, button.deck-card:hover { box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-1); }
@@ -122,6 +132,7 @@ button.deck-card { cursor: pointer; }
 
 /* The deck's identity stripe (ui.js deckColourPieces) across the tile's top, over the cover. */
 .deck-card > .deck-stripe { position: absolute; inset: 0 0 auto; z-index: 1; }
+.deck-card > .deck-stripe, .lib-detail-card > .deck-stripe, .deck-row-art > .deck-stripe { height: 2px; }
 /* The cover: the cover card's art, cropped to fill, on the deck's art placeholder colour while it loads (the
    helper's --deck-art); without art, the deck's tint (.deck-tint). The pips sit over its bottom-left corner. */
 .deck-cover {
@@ -245,9 +256,11 @@ button.deck-card { cursor: pointer; }
 .lib-deck-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s-1); }
 .lib-preview {
   flex: none; white-space: nowrap; padding-inline: var(--s-2);
-  font-size: var(--fs-sm); color: var(--ink-2);
+  border-radius: var(--r-row);
+  font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--ink-3);
+  transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
-.lib-preview[aria-pressed="true"] { color: var(--accent-strong); font-weight: var(--fw-semibold); }
+.lib-preview[aria-pressed="true"] { background: transparent; color: var(--accent-strong); font-weight: var(--fw-semibold); }
 .deck-row {
   display: grid; grid-template-columns: 56px minmax(0, 1fr) minmax(0, 120px) minmax(0, 112px); align-items: center; gap: var(--s-3);
   width: 100%; min-height: var(--list-row-h);
@@ -255,20 +268,27 @@ button.deck-card { cursor: pointer; }
   border: 0; border-radius: var(--r-row);
   background: none; color: var(--ink);
   font: inherit; text-align: left; text-decoration: none;
+  transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 button.deck-row { cursor: pointer; }
 .deck-row.is-unpickable { opacity: .45; }
 .deck-row.lib-pick { box-shadow: inset 0 0 0 1px var(--accent); }
 @media (hover: hover) and (pointer: fine) {
   .deck-row:hover { background: var(--hover); }
+  .lib-preview:hover { color: var(--ink); background: var(--hover); text-decoration: none; }
+  .lib-preview[aria-pressed="true"]:hover { color: var(--accent-strong); background: var(--hover); }
 }
 .deck-row:active { background: var(--accent-soft); }
-.deck-row[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.deck-row[aria-current="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent-signal), inset 0 0 0 1px var(--accent-line);
+}
 .deck-row[aria-current="true"] .owned-bar { background: var(--accent-track); }
 .deck-row-art {
   position: relative; display: block; overflow: hidden;
   width: 56px; height: 38px;
   border-radius: var(--r-sm);
+  box-shadow: var(--shadow-img-sm);
 }
 .deck-row-art:not(.deck-tint) { background: var(--deck-art, var(--surface-3)); }
 .deck-row-art > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 30%; }
@@ -320,9 +340,13 @@ button.deck-row { cursor: pointer; }
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--border), var(--shadow-1);
 }
-.lib-detail-card > .deck-stripe { position: absolute; inset: 0 0 auto; z-index: 1; }
+.lib-detail-card > .deck-stripe { position: absolute; inset: 0 0 auto; z-index: 2; }
 /* Keep art as identity without pushing the title and entry actions out of a short window. */
-.lib-detail-card > .deck-cover { width: 100%; aspect-ratio: 5 / 2; max-height: min(180px, 24dvh); overflow: hidden; }
+.lib-detail-card > .deck-cover { width: 100%; aspect-ratio: 5 / 2; max-height: min(200px, 26dvh); overflow: hidden; }
+.lib-detail-card > .deck-cover::after {
+  content: ""; position: absolute; inset: auto 0 0; height: 48%; pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--surface));
+}
 /* Wider than the art (about 626 px), the art keeps its own width in the middle, so it's never scaled up past it,
    over a blurred, dimmed copy of itself that fills the banner (library.js deckCover, wide). */
 .deck-cover-wide > .deck-cover-img { left: 50%; width: min(100%, 626px); translate: -50% 0; }
@@ -337,9 +361,10 @@ button.deck-row { cursor: pointer; }
     mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
   }
 }
-.lib-detail-card > .deck-cover > .deck-pips { left: var(--s-4); bottom: var(--s-3); }
-.lib-detail-body { display: grid; gap: var(--s-4); padding: var(--s-4) var(--s-5) var(--s-5); }
+.lib-detail-card > .deck-cover > .deck-pips { left: var(--s-4); bottom: var(--s-3); z-index: 1; }
+.lib-detail-body { display: grid; gap: var(--s-4); padding: var(--s-3) var(--s-5) var(--s-5); }
 .lib-detail-main { display: grid; gap: var(--s-3); align-content: start; min-width: 0; }
+.lib-detail-main > .btn-inline { justify-self: start; }
 .lib-detail-title { margin: 0; font-size: var(--fs-xl); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 .lib-detail-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
 .lib-detail-actions { margin: 0 0 var(--s-1); }
@@ -364,25 +389,35 @@ button.deck-row { cursor: pointer; }
   margin: 0; color: var(--ink-2); line-height: var(--lh-copy, 1.4);
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden;
 }
-.lib-curve-wrap { display: grid; gap: var(--s-2); }
-.lib-curve {
-  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--s-1);
-  height: 112px; max-width: 520px;
+.lib-curve-wrap {
+  display: grid; gap: var(--s-2);
+  padding: var(--s-3);
+  border: 1px solid var(--border); border-radius: var(--r-control);
+  background: var(--surface-2);
 }
-.lib-curve-col { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; height: 100%; }
-.lib-curve-n { min-height: 1.2em; color: var(--ink-2); font-family: var(--font-mono); font-size: var(--fs-meta); text-align: center; }
+.lib-curve {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--s-2);
+  height: 120px; max-width: 440px;
+}
+.lib-curve-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 0; height: 100%; }
+.lib-curve-n {
+  min-height: 1.2em; margin-bottom: 2px;
+  color: var(--ink-2); font-family: var(--font-mono); font-size: var(--fs-meta); font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums; line-height: var(--lh-tight); text-align: center;
+}
 .lib-curve-bar {
-  display: flex; flex-direction: column; height: calc(var(--h) * .7); min-height: 0;
+  display: flex; flex-direction: column; width: 100%; max-width: 28px; height: calc(var(--h) * .72); min-height: 0;
   border-radius: var(--r-sm) var(--r-sm) 0 0; overflow: hidden;
 }
 .lib-curve-other { background: var(--series-2); }
 .lib-curve-creatures { background: var(--series-1); }
 .lib-curve-mv {
-  padding-top: 2px; border-top: 1px solid var(--border-strong);
-  color: var(--ink-3); font-family: var(--font-mono); font-size: var(--fs-meta); text-align: center;
+  width: 100%; padding-top: var(--s-1); border-top: 1px solid var(--baseline);
+  color: var(--ink-3); font-family: var(--font-mono); font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums; text-align: center;
 }
-.lib-curve-key { display: flex; align-items: center; gap: var(--s-1) var(--s-2); margin: 0; color: var(--ink-3); font-size: var(--fs-meta); }
-.lib-curve-key > .swatch { width: 10px; height: 10px; border-radius: var(--r-swatch); }
+.lib-curve-key { display: flex; align-items: center; gap: var(--s-1) var(--s-2); margin: 0; color: var(--ink-2); font-size: var(--fs-meta); }
+.lib-curve-key > .swatch { width: 10px; height: 10px; border-radius: var(--r-sm); }
 .lib-curve-key > .swatch ~ .swatch { margin-left: var(--s-2); }
 .lib-key-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--s-3); }
 @container (min-width: 1000px) {
@@ -477,4 +512,7 @@ button.deck-row { cursor: pointer; }
 @media (max-width: 480px) {
   .upgrade-checklist-rows li { grid-template-columns: minmax(0, 1fr) auto; }
   .upgrade-checklist-rows strong { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lib-colour, .lib-colour .sym, .deck-card, .deck-row, .lib-preview { transition: none; }
 }

@@ -313,7 +313,7 @@ function syncEditorRowChanges(ed = editor) {
 function rowMenuButton(line) {
   const uid = line.uid;
   const button = el("button", { type: "button", class: "btn btn-quiet edit-more", "data-focus": `more:${uid}`,
-    "aria-label": `More for ${line.name}`, "aria-haspopup": "menu", text: "⋯",
+    "aria-label": `More for ${line.name}`, "aria-haspopup": "menu",
     onclick: () => {
       const found = findLine(uid);
       if (!found) return;
@@ -326,7 +326,7 @@ function rowMenuButton(line) {
         ...moveTargets(found.section).map((s) => ({ text: `Move to ${moveWords(s)}`, onclick: () => moveLine(uid, s) })),
         "-",
         { text: "Remove", danger: true, onclick: () => removeLine(uid) }]);
-    } });
+    } }, uiIcon("more", 18));
   return button;
 }
 

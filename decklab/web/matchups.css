@@ -15,14 +15,18 @@
   height: 100%;
   padding: var(--s-3) var(--s-4);
   border: 1px solid var(--border);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-panel);
   background: var(--surface);
   color: var(--ink);
   text-decoration: none;
   box-shadow: var(--shadow-1);
+  transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 @media (hover: hover) and (pointer: fine) {
-  a.mu-row:hover { border-color: var(--border-strong); }
+  a.mu-row:hover { border-color: var(--border-strong); background: var(--hover); }
+  .mu-side:has(.mu-side-title:hover) { border-color: var(--border-strong); }
+  .mu-side-title:hover { color: var(--link); text-decoration: underline; }
+  .mu-links a:hover { text-decoration: underline; }
 }
 .mu-names { font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 .mu-vs-word { color: var(--ink-2); font-weight: var(--fw-regular); }
@@ -59,22 +63,27 @@
 
 /* ------------------------------------------------------------ the pair page */
 
-.mu-head { padding: var(--s-1) 0; }
+.mu-head { padding: var(--s-1) 0; max-width: 1040px; }
 .mu-head h1 { margin-bottom: var(--s-1); }
 .mu-meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); margin: 0 0 var(--s-3); color: var(--ink-2); }
-.mu-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); margin: var(--s-3) 0 var(--s-2); }
+.mu-pair-body { max-width: 1040px; }
+.mu-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); margin: var(--s-3) 0 var(--s-2); }
 .mu-side {
   display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1);
   min-width: 0;
-  padding: var(--s-3);
-  border: 1px solid var(--border); border-radius: var(--r-md);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--border); border-radius: var(--r-panel);
   background: var(--surface);
+  box-shadow: var(--shadow-1);
+  transition: border-color var(--dur-fast) var(--ease);
 }
 .mu-side-label { font-size: var(--fs-sm); color: var(--ink-2); font-weight: var(--fw-semibold); }
 .mu-side-title {            /* the whole width of its box, and 44 px tall, to tap */
   display: flex; align-items: center; align-self: stretch;
   min-height: 44px; margin: calc(-1 * var(--s-2)) 0;
-  font-weight: var(--fw-bold); line-height: var(--lh-tight);
+  color: var(--ink); font-weight: var(--fw-semibold); line-height: var(--lh-tight);
+  text-decoration: none; text-underline-offset: .18em;
+  transition: color var(--dur-fast) var(--ease);
 }
 .mu-side .sub { font-size: var(--fs-sm); color: var(--ink-2); }
 .mu-side .chips { gap: var(--s-1); }
@@ -112,7 +121,12 @@
 .score-table col.c-n { width: 4.2em; }
 .score-table col.c-share { width: 4.6em; }
 .mu-links { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); margin: var(--s-3) 0 0; }
-.mu-links a { display: inline-flex; align-items: center; min-height: 44px; font-weight: var(--fw-semibold); }
+.mu-links a {
+  display: inline-flex; align-items: center; min-height: 44px;
+  color: var(--link); font-weight: var(--fw-semibold);
+  text-decoration: none; text-underline-offset: .18em;
+  transition: color var(--dur-fast) var(--ease);
+}
 .runs-table { margin-top: var(--s-2); }
 .runs-table td:first-child { min-width: 8.5em; }   /* "1 Oct, 9:01 am" on one line on phones */
 .runs-table .run-error { display: block; color: var(--crit-ink); }
@@ -167,4 +181,7 @@
   .mu-pair-body > .mu-earlier-results { grid-area: earlier; }
   .mu-pair-body .mu-sides { grid-template-columns: 1fr; margin-top: var(--s-3); }
   .mu-pair-run + .mu-decks .mu-sides { margin-top: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mu-row, .mu-side, .mu-side-title, .mu-links a { transition: none; }
 }

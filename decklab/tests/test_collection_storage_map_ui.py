@@ -482,7 +482,7 @@ class StorageMapUiTests(unittest.TestCase):
           assert(openDialog().textContent.includes('Expected cards'));
           assert(openDialog().textContent.includes('FDN 1 · Non-foil'));
           assert.equal(action('Count by hand'), null);
-          assert(openDialog().querySelectorAll('button').every(button => button.textContent.trim()));
+          assert(openDialog().querySelectorAll('button').every(button => button.textContent.trim() || button.getAttribute('aria-label')));
           action('Close').click();
           chooseSection('white').click(); await flush();
           action('Count by hand').click(); action('Unentered counts match').click();

@@ -46,13 +46,13 @@ body {
   margin: 0;
   background: var(--page);
   color: var(--ink);
-  font: var(--fw-regular) var(--fs-body) / var(--lh-body) var(--font);
+  font: var(--fw-regular) var(--fs-body) / var(--lh-copy) var(--font);
   overflow-wrap: break-word;
 }
 
 h1, h2, h3, h4 { line-height: var(--lh-tight); margin: 0 0 var(--s-2); }
-h1 { font-size: var(--fs-h1); font-weight: var(--fw-semibold); }
-h2 { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+h1 { font-size: var(--fs-h1); font-weight: var(--fw-semibold); letter-spacing: var(--ls-h1); }
+h2 { font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--ls-h2); }
 h3 { font-size: var(--fs-md); font-weight: var(--fw-semibold); }
 h4 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .heading-count { font: inherit; font-variant-numeric: tabular-nums; color: var(--ink-2); }
@@ -138,11 +138,12 @@ main:focus, main:focus-visible,
   font: inherit;
   font-size: var(--fs-input);
   line-height: var(--lh-tight);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
 :where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"],
   [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"]), textarea, select):focus-visible {
   outline: 2px solid transparent; outline-offset: 0;
-  border-color: var(--accent);
+  border-color: var(--accent-signal);
   box-shadow: 0 0 0 3px var(--focus-halo);
 }
 :where(input[type="search"]) { -webkit-appearance: none; appearance: none; border-radius: var(--r-control); }
@@ -156,11 +157,16 @@ main:focus, main:focus-visible,
   padding-right: var(--s-6);
   appearance: none;
   -webkit-appearance: none;
-  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
-                    linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
-  background-size: 5px 5px, 5px 5px;
+  background-image: var(--icon-chevron);
+  background-position: right var(--s-2) center;
+  background-size: 16px 16px;
   background-repeat: no-repeat;
+}
+@media (forced-colors: active) {
+  :where(select) { appearance: auto; -webkit-appearance: auto; background-image: none; padding-right: var(--s-3); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(input, textarea, select) { transition: none; }
 }
 
 /* Ticks and choices: native, in the accent (a tick is "done, or now yours"), --check-size (24 px casual, 22 with a

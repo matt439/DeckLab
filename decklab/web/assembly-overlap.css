@@ -4,7 +4,8 @@
 .pack-overlap > p { margin: var(--s-2) 0; }
 .pack-overlap-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .pack-overlap-table th, .pack-overlap-table td { vertical-align: top; padding: var(--s-2); text-align: left;
-  white-space: normal; overflow-wrap: anywhere; border-bottom: 1px solid var(--border); }
+  white-space: normal; overflow-wrap: anywhere; border-bottom: 1px solid var(--divider); }
+.pack-overlap-table tr:last-child :is(th, td) { border-bottom: 0; }
 .pack-overlap-table th:first-child { width: 30%; }
 .pack-overlap-decks { display: grid; gap: var(--s-2); list-style: none; margin: 0; padding: 0; }
 .pack-overlap-decks strong, .pack-overlap-facts { display: block; }
@@ -34,9 +35,10 @@ p.pack-printing { color: var(--ink); }
 /* The big view's tick and printing (assembly-switcher.js), side by side where there's room, so the card stays large. */
 .pack-viewer-controls { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--s-2);
   width: min(560px, calc(100vw - 2 * 84px)); }
-.viewer-btn.pack-viewer-tick { flex: 1 1 200px; gap: var(--s-2); min-height: 56px; font-size: var(--fs-lg); }
+.viewer-btn.pack-viewer-tick { flex: 1 1 200px; gap: var(--s-2); min-height: 56px; font-size: var(--fs-lg);
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .pack-viewer-tick::before { content: ""; flex: none; width: 28px; height: 28px; border-radius: 50%;
-  box-shadow: inset 0 0 0 2px currentColor; }
+  box-shadow: inset 0 0 0 2px currentColor; transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .pack-viewer-tick[aria-pressed="true"]::before { box-shadow: none; background: var(--icon-tick-on-accent) center / 28px no-repeat; }
 .pack-viewer-tick:disabled { opacity: .55; cursor: default; }
 .pack-viewer-printing { flex: 1 1 240px; min-width: 0; }
@@ -62,4 +64,7 @@ p.pack-printing { color: var(--ink); }
   .viewer:has(.pack-viewer-controls) .viewer-use, .pack-viewer-task { display: none; }
   .pack-viewer-controls { width: 100%; }
   .viewer-btn.pack-viewer-tick, .pack-viewer-printing .pack-printing-select { min-height: var(--tap); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .viewer-btn.pack-viewer-tick, .pack-viewer-tick::before { transition: none; }
 }

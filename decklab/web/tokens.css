@@ -32,6 +32,7 @@
   --fs-xs: .75rem;     /* chips and badges only */
   --fs-sm: .875rem;    /* meta, captions: the smallest size anyone reads */
   --fs-md: 1rem;       /* body, inputs (16 px stops iOS zooming on focus) */
+  --fs-brand: 1.0625rem;  /* topbar wordmark lockup */
   --fs-avatar: min(var(--fs-md), 18px);
   --fs-tab: min(var(--fs-xs), 15px);     /* the tab bar's labels: grow with large text until "Collection" would break in a phone's tab, then wrap */  /* an avatar's initial: stops growing at 18 px, so large text keeps it in its circle */
   --fs-lg: 1.25rem;    /* panel and section titles */
@@ -56,12 +57,17 @@
 
   /* Radii */
   --r-sm: 4px;                  /* art thumbnails, small swatches, a kbd hint */
-  --r-md: 10px;                 /* older containers; ordinary controls use --r-control */
-  --r-lg: 14px;                 /* cards, panels, sheets */
+  --r-md: 8px;                  /* older containers; ordinary controls use --r-control */
+  --r-lg: 10px;                 /* cards, panels, sheets (8 px in the lab) */
   --r-pill: 999px;
-  --r-control: 8px;             /* ordinary controls; pills are reserved for tags and counts */
+  --r-control: 6px;             /* ordinary controls; pills are reserved for tags and counts */
   --r-seg: var(--r-control);    /* short contained choices, including wrapped groups */
   --r-card: 4.75% / 3.4%;       /* a Magic card's corners, on its picture */
+
+  /* Motion */
+  --ease: cubic-bezier(.2, 0, 0, 1);
+  --dur-fast: 140ms;
+  --dur-med: 200ms;
 
   /* Control sizes: 44 px to touch; a mouse gets the denser step below. --tap is a touch target that
      isn't a control (a link in a list, a row), and stays 44 px. */
@@ -102,13 +108,14 @@
   --fs-fig-sm: 1rem;            /* an inline win rate, mono 600 */
   --fs-fig-range: .875rem;      /* the range after an inline win rate, mono 500 */
   --ls-h1: -.03em;
+  --ls-h2: -.02em;
   --ls-hero: -.03em;
   --ls-fig: 0em;
   --ls-caps: .08em;             /* eyebrows and group headings */
   --ls-th: .07em;
   --lh-copy: 1.5;               /* body text's line height */
-  --r-panel: 14px;              /* panels, cards, notices, a phone sheet's top corners */
-  --r-row: 8px;                 /* a selected row, a menu */
+  --r-panel: 10px;              /* panels, cards, notices, a phone sheet's top corners (8 px in the lab) */
+  --r-row: 6px;                 /* a selected row, a menu */
   --r-field: var(--r-control);  /* selects and plain text inputs */
   --btn-h: 44px;                /* buttons (a casual primary may go to 48) */
   --seg-h: 44px;                /* a segmented control */
@@ -143,67 +150,76 @@
   --ring-size: 24px;
   --icon-xs: 12px;
 
-  /* Elevation. In dark mode surfaces and borders do the lifting: pictures get a faint light ring with their
-     shadow, and only overlays get a real one. Lab panels use a 1 px --border, not a shadow.
-     --shadow-1 leaves out P1's 1 px ring (light rgb(20 40 38 / .09), dark rgb(255 255 255 / .06)) while the
-     panels and tiles that use it still have a border of their own, or they'd draw a double edge; the ring
-     comes with the borderless tiles (slices 4 and 8). */
-  --shadow-1: 0 1px 2px rgb(20 40 38 / .08);                                 /* tiles, cards */
-  --shadow-2: 0 6px 18px rgb(20 40 38 / .18);                                /* sheets, menus, popovers */
-  --shadow-up: 0 -4px 14px rgb(20 40 38 / .07);                              /* a bar stuck to the bottom */
-  --shadow-img: 0 2px 8px rgb(20 40 38 / .22);                               /* a card's picture */
-  --shadow-img-sm: 0 1px 3px rgb(20 40 38 / .25);                            /* a thumbnail in a row */
-  --shadow-primary: 0 1px 2px rgb(98 54 196 / .35);                         /* a primary button */
-  --focus-halo: rgb(98 54 196 / .18);   /* the 3 px halo round a focused field (a focused control gets --focus's outline) */
+  /* Elevation. Light uses multi-layer neutral contact+ambient shadows; dark pairs a faint 1 px top-edge
+     specular rim with soft grounding depth. */
+  --shadow-1: 0 1px 2px rgb(17 15 31 / .05), 0 0 0 1px rgb(17 15 31 / .06);    /* tiles, cards */
+  --shadow-2: 0 10px 30px rgb(17 15 31 / .14), 0 2px 6px rgb(17 15 31 / .06);  /* sheets, menus, popovers */
+  --shadow-up: 0 -4px 16px rgb(17 15 31 / .06);                                /* a bar stuck to the bottom */
+  --shadow-img: 0 2px 8px rgb(17 15 31 / .18);                                 /* a card's picture */
+  --shadow-img-sm: 0 1px 3px rgb(17 15 31 / .20);                              /* a thumbnail in a row */
+  --shadow-btn: 0 1px 2px rgb(17 15 31 / .05);                                 /* secondary buttons, active segments */
+  --shadow-primary: inset 0 1px 0 rgb(255 255 255 / .18), 0 1px 2px rgb(91 52 214 / .28); /* primary buttons */
+  --shadow-kbd: inset 0 -1px 0 rgb(17 15 31 / .12);                            /* machined keyboard hint cap */
+  --shadow-brand: 0 1px 2px rgb(17 15 31 / .18);                               /* topbar brand emblem */
+  --focus-halo: rgb(91 52 214 / .20);   /* the 3 px halo round a focused field (a focused control gets --focus's outline) */
 
-  /* Colours */
-  --page: #f1f0ec;              /* the body, a lab detail pane, the phone page */
+  /* Colours: Precision Violet (single-temperature cool-alabaster light, velvet-obsidian dark) */
+  --page: #f6f6f9;              /* the body, a lab detail pane, the phone page */
   --surface: #ffffff;           /* the top bar, list panes, panels, the tab bar, sheets */
-  --surface-2: #f6f5f1;         /* sunken: table headers, search fields, empty-state wells, chart tracks */
-  --surface-3: #e4e2dc;         /* the owned bar's track, the land chart's "within 2" band */
-  --surface-chip: #efeee9;      /* a lab segmented track, neutral badges, kbd, the finish pill, no-image frames */
-  --track: #e6e4de;             /* a phone segmented track, a primary that can't act yet, the colourless pip */
-  --hover: #f6f5f1;             /* a row under the pointer (raised in dark, so it doesn't read as pressed) */
-  --band-ok: #cfccc4;           /* the land chart's "within 1" band; both bands have --ink-3 edges */
-  --ink: #1c211f;               /* text, win-rate figures, a range bar's point */
-  --ink-2: #3d4542;             /* secondary text, nav links, meta on tints */
-  --ink-3: #565e5a;             /* tertiary text, counts, axis labels: 5.9:1 on --page, the lightest text */
-  --ink-4: #8a918d;             /* never text: the 50% tick, neutral outlines, empty-picture glyphs */
-  --grid: #e1e0d9;
-  --baseline: #c3c2b7;
-  --border: #e2e0d9;            /* panels and bars */
-  --border-strong: #d8d6ce;     /* buttons, inputs, kbd, steppers, chart baselines */
-  --divider: #ebe9e3;           /* lines between table rows and groups */
-  --rule: #dcdad2;              /* a phone section heading's hairline */
-  --accent: #6236c4;            /* violet, 7.4:1 on white: no mana colour is purple */
-  --accent-strong: #4a2799;     /* accent text: on --accent-soft, a secondary button, the avatar fallback */
+  --surface-2: #efeff4;         /* sunken: table headers, search fields, empty-state wells, chart tracks */
+  --surface-3: #e4e4ec;         /* the owned bar's track, the land chart's "within 2" band */
+  --surface-chip: #f0f0f5;      /* neutral badges, kbd, the finish pill, no-image frames */
+  --track: #e5e5ee;             /* a phone segmented track, a primary that can't act yet, the colourless pip */
+  --hover: #f2f1f8;             /* a row under the pointer (raised in dark, so it doesn't read as pressed) */
+  --topbar-bg: rgb(255 255 255 / .84);  /* frosted sticky top bar, tab bar and action bar */
+  --band-ok: #d0d0de;           /* the land chart's "within 1" band; both bands have --ink-3 edges */
+  --ink: #16161f;               /* text, win-rate figures, a range bar's point */
+  --ink-2: #4b4b5e;             /* secondary text, nav links, meta on tints */
+  --ink-3: #646478;             /* tertiary text, counts, axis labels: 5.4:1 on --page, the lightest text */
+  --ink-4: #9b9bae;             /* never text: the 50% tick, neutral outlines, empty-picture glyphs */
+  --grid: #e3e3ec;
+  --baseline: #c2c2d4;
+  --border: #e3e3ec;            /* panels and bars */
+  --border-strong: #cfcfe0;     /* inputs, kbd, steppers, chart baselines */
+  --divider: #ececf3;           /* lines between table rows and groups */
+  --accent: #5b34d6;            /* royal violet fill, 7.22:1 with white ink: no mana colour is purple */
+  --accent-hover: #4d28c2;      /* primary button hover fill */
+  --accent-active: #4220ad;     /* primary button active fill */
+  --accent-signal: #5b34d6;     /* focus rings, active underlines, progress bars and thin accent strokes */
+  --accent-strong: #4725b5;     /* accent text: on --accent-soft, a secondary button, the avatar fallback */
   --accent-ink: #ffffff;        /* text on --accent */
-  --accent-soft: #ece6f8;       /* the current nav pill, a selected row or tile, a run's details */
-  --accent-line: rgb(98 54 196 / .5);   /* the 1 px border of a selected row or chip */
-  --accent-track: #e0d7f4;      /* the owned bar's track inside a selected row */
-  --ring-track: #d3c7ee;        /* a run's progress ring, behind its arc */
-  --link: #43248f;
-  --kbd-on-accent: rgb(255 255 255 / .45);   /* a kbd hint's box on a primary button */
+  --accent-soft: #f1ecfe;       /* a selected row or tile, a run's details */
+  --accent-line: rgb(91 52 214 / .38);   /* the 1 px border of a selected row or chip */
+  --accent-track: #e4dcfa;      /* the owned bar's track inside a selected row */
+  --ring-track: #dad0f6;        /* a run's progress ring, behind its arc */
+  --link: #4a28bc;
+  --kbd-on-accent: rgb(255 255 255 / .38);   /* a kbd hint's box on a primary button */
   --art-control-bg: #ffffff;
-  --art-control-ink: #4a2799;
-  --art-control-hover: #ece6f8;
-  --btn-bg: #e4ebe7;            /* a secondary action on a panel or the page */
-  --btn-border: #74827a;
-  --bar-bg: var(--surface);             /* a sticky bottom bar: opaque so underlying rows never bleed through */
-  /* A tick drawn on --accent (a tile's tick, the printing picker's current printing): white in light, the
-     near-black --accent-ink in dark, where white on light violet is about 2.5:1. */
+  --art-control-ink: #4725b5;
+  --art-control-hover: #f1ecfe;
+  --btn-bg: #fafafd;            /* a secondary action on a panel or the page (distinct luminance from --surface) */
+  --btn-border: #8c8c9f;        /* neutral violet-grey edge, >= 3:1 against --page, --surface and --btn-bg */
+  --bar-bg: var(--surface);             /* opaque fallback for sticky bottom bars */
+  /* Ticks and select chevron drawn as crisp theme-aware SVG data URIs. */
   --icon-tick-on-accent: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2 4-4.4' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-tick-on-good: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2 4-4.4' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.25 6.25 8 10l3.75-3.75' stroke='%234b4b5e' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-chevron-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M6.25 4.25 10 8l-3.75 3.75' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-check-sm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 8.5 6.5 11.5 12.5 5' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M7.25 2.75a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Zm3.35 7.85 2.65 2.65' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-sort-asc: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.5 10 8 6.5 11.5 10' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-sort-desc: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.5 6.5 8 10 11.5 6.5' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --info-ink: #1c5cab;          /* info boxes only: links aren't blue */
   --info-soft: #e8f1fc;
   --info-line: #bfd4f2;
   --selected: var(--accent-soft);
-  --focus: var(--accent);
+  --focus: var(--accent-signal);
   --series-1: #2a78d6;
   --series-2: #eb6834;
-  --series-muted: #9b9991;      /* de-emphasised columns ("later"); 2.8:1 on --surface, always labelled */
-  --good: #0ca30c;
-  --good-ink: #006300;
-  --good-soft: #e7f4e7;
+  --series-muted: #9898aa;      /* de-emphasised columns ("later"); always labelled */
+  --good: #16a34a;
+  --good-ink: #15803d;
+  --good-soft: #eaf7ee;
   --warn: #fab219;
   --warn-ink: #4d3500;          /* text on --warn-soft */
   --warn-ink-sm: #6b4500;       /* small text on --warn-soft */
@@ -220,18 +236,17 @@
   --win: #3b8f52;               /* the matchup matrix's cells only, diverging around 50%: a calmer green
                                    than --good's tick, beside the violet accent; 3.9:1 on white */
   --loss: var(--crit);
-  --even: var(--surface-2);
   /* Forge results only: "strong against", +1 in a swap and a "better" verdict; "weak against", -1 and "worse"
      (and a destructive text button). A win-rate figure itself is never coloured. */
   --strong-soft: #e3f1e6;
   --strong-ink: #1d6b3a;
   --weak-soft: #fbe9e6;
   --weak-ink: #9b2f22;
-  --range-band: rgb(28 33 31 / .22);   /* a range bar's 95% band */
-  --range-track: #ebe9e3;
-  --run-line: rgb(98 54 196 / .28);   /* the 1 px edge of a run's details */
+  --range-band: rgb(22 22 31 / .22);   /* a range bar's 95% band */
+  --range-track: #e8e8f0;
+  --run-line: rgb(91 52 214 / .28);   /* the 1 px edge of a run's details */
   --chip-on-tint: rgb(255 255 255 / .8);         /* a badge on a deck's tint ... */
-  --chip-on-tint-line: rgb(20 40 38 / .14);      /* ... and its inset 1 px ring */
+  --chip-on-tint-line: rgb(17 15 31 / .12);      /* ... and its inset 1 px ring */
   /* Mana symbol fills (the printed symbols' colours); text on them is always dark. */
   --mana-w: #fffbd5;
   --mana-u: #aae0fa;
@@ -247,7 +262,7 @@
   --storage-map-artifact: #9caeb6;
   --mana-ink: #0b0b0b;
   --mana-edge: rgb(0 0 0 / .35);
-  --mana-ring: rgb(28 33 31 / .22);   /* inset 1 px around a colour-identity pip */
+  --mana-ring: rgb(22 22 31 / .22);   /* inset 1 px around a colour-identity pip */
   --shadow-pip-art: 0 0 0 2px #ffffff, 0 2px 4px rgb(0 0 0 / .3);   /* a pip over a picture, in both themes */
   /* A colour-identity pip (ui.js deckColourPieces): 16 px in a lab row, 20 on a casual tile or a lab band,
      22 in a casual deck head, 24 in a filter toggle; its letter 9, 10, 11 and 12 px. */
@@ -330,7 +345,6 @@
   --camera-glass: rgb(14 16 22 / .78);
   --camera-tray: rgb(14 16 22 / .90);
   --camera-border: rgb(255 255 255 / .14);
-  --camera-rule: rgb(255 255 255 / .16);
   --camera-control: rgb(255 255 255 / .11);
   --camera-control-hover: rgb(255 255 255 / .19);
   --camera-ink: #f7f8fa;
@@ -354,8 +368,6 @@
   --camera-err-soft: rgb(248 113 113 / .20);
   --camera-flash: rgb(255 255 255 / .46);
   --camera-scrim: rgb(7 8 12 / .42);
-  --camera-mark: var(--camera-ok);
-  --camera-attention: var(--camera-warn);
   --camera-shadow-hud: 0 4px 16px rgb(0 0 0 / .45);
   --camera-shadow-sheet: 0 -8px 28px rgb(0 0 0 / .55);
   --camera-shadow-bracket: 0 1px 4px rgb(0 0 0 / .75);
@@ -367,12 +379,6 @@
   --viewer-focus: #c6b5f7;       /* high-contrast focus ring on the always-dark viewer, in either page theme */
   --foil-sheen: linear-gradient(125deg, rgb(255 0 128 / .55), rgb(255 210 0 / .45) 28%, rgb(0 255 170 / .45) 52%,
     rgb(0 140 255 / .5) 76%, rgb(200 0 255 / .45));
-
-  /* Older names, kept so the page files that still use them work while they move over. */
-  --btn: var(--accent);
-  --btn-ink: var(--accent-ink);
-  --radius: var(--r-lg);
-  --shadow: var(--shadow-1);
 }
 
 @media (max-width: 599px) {
@@ -385,52 +391,62 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --shadow-1: 0 0 transparent;  /* the ring waits for the borderless tiles, as in light */
-  --shadow-2: 0 8px 24px rgb(0 0 0 / .6);
-  --shadow-up: 0 0 transparent;  /* not "none": it's also used inside a list of shadows; the border does it */
+  -webkit-font-smoothing: antialiased;
+  --shadow-1: inset 0 1px 0 rgb(255 255 255 / .06), 0 1px 2px rgb(0 0 0 / .4);
+  --shadow-2: 0 16px 40px rgb(0 0 0 / .65), 0 0 0 1px rgb(255 255 255 / .10);
+  --shadow-up: 0 -4px 16px rgb(0 0 0 / .35);
   --shadow-img: 0 0 0 1px rgb(255 255 255 / .08), 0 4px 14px rgb(0 0 0 / .55);
   --shadow-img-sm: 0 0 0 1px rgb(255 255 255 / .08), 0 2px 6px rgb(0 0 0 / .5);
-  --shadow-primary: 0 0 transparent;
-  --focus-halo: rgb(166 140 240 / .25);
-  --page: #121614;
-  --surface: #1a1f1d;
-  --surface-2: #161a19;
-  --surface-3: #2c3331;
-  --surface-chip: #252b29;
-  --track: #2c3331;
-  --hover: #222826;
-  --band-ok: #4e4d47;
-  --ink: #e9ecea;
-  --ink-2: #c3c9c6;
-  --ink-3: #9aa29e;
-  --ink-4: #6b7470;
-  --grid: #2c2c2f;
-  --baseline: #4a4a46;
-  --border: #2c3331;
-  --border-strong: #3a4240;
-  --divider: #252b29;
-  --rule: #2c3331;
-  --accent: #a68cf0;
-  --accent-strong: #c6b5f7;
-  --accent-ink: #1b0d3d;        /* near-black on violet (6.5:1): white fails in dark */
-  --accent-soft: rgb(166 140 240 / .14);
-  --accent-line: rgb(166 140 240 / .55);
-  --accent-track: rgb(166 140 240 / .24);
-  --ring-track: #4b4567;
-  --link: #c6b5f7;
-  --kbd-on-accent: rgb(27 13 61 / .4);
-  --btn-bg: #293730;
-  --btn-border: #7d9185;
+  --shadow-btn: inset 0 1px 0 rgb(255 255 255 / .07), 0 1px 2px rgb(0 0 0 / .35);
+  --shadow-primary: inset 0 1px 0 rgb(255 255 255 / .18), 0 1px 3px rgb(0 0 0 / .45);
+  --shadow-kbd: inset 0 -1px 0 rgb(0 0 0 / .45);
+  --shadow-brand: 0 1px 3px rgb(0 0 0 / .45);
+  --focus-halo: rgb(157 130 255 / .26);
+  --page: #0e0e13;
+  --surface: #16161e;
+  --surface-2: #1e1e28;
+  --surface-3: #282836;
+  --surface-chip: #232330;
+  --track: #272736;
+  --hover: #22222f;
+  --topbar-bg: rgb(14 14 19 / .84);
+  --band-ok: #424256;
+  --ink: #f2f2f7;
+  --ink-2: #b6b6c8;
+  --ink-3: #8b8ba3;
+  --ink-4: #5f5f75;
+  --grid: #272736;
+  --baseline: #444458;
+  --border: #272736;
+  --border-strong: #37374a;
+  --divider: #20202c;
+  --accent: #6d45ea;            /* jewel violet fill with crisp white ink (5.69:1 AA; 3.16:1 on --surface) */
+  --accent-hover: #7c56f2;
+  --accent-active: #5f38db;
+  --accent-signal: #9d82ff;     /* luminous violet for rings, tabs, progress bars and thin strokes (6.06:1 on --surface) */
+  --accent-strong: #c2b0ff;
+  --accent-ink: #ffffff;
+  --accent-soft: rgb(124 92 255 / .16);
+  --accent-line: rgb(157 130 255 / .44);
+  --accent-track: rgb(124 92 255 / .26);
+  --ring-track: #3a3456;
+  --link: #b8a2ff;
+  --kbd-on-accent: rgb(255 255 255 / .38);
+  --btn-bg: #1f1f2b;
+  --btn-border: #6a6a80;        /* neutral obsidian-violet edge, >= 3:1 against --btn-bg, --surface and --page */
   --bar-bg: var(--surface);
-  --icon-tick-on-accent: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2 4-4.4' fill='none' stroke='%231b0d3d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-tick-on-accent: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2 4-4.4' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-tick-on-good: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2 4-4.4' fill='none' stroke='%2306281c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.25 6.25 8 10l3.75-3.75' stroke='%23b6b6c8' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --info-ink: #86b6ef;
   --info-soft: #16263b;
   --info-line: rgb(134 182 239 / .30);
   --series-1: #3987e5;
   --series-2: #d95926;
-  --series-muted: #6f6d68;
-  --good-ink: #3fbf3f;
-  --good-soft: #142a14;
+  --series-muted: #6c6c82;
+  --good: #34d399;
+  --good-ink: #4ade80;
+  --good-soft: #12261c;
   --warn-ink: #f3d9a6;
   --warn-ink-sm: #f3d9a6;
   --warn-soft: rgb(240 180 76 / .10);
@@ -448,9 +464,9 @@
   --strong-ink: #7fd39a;
   --weak-soft: rgb(255 154 138 / .14);
   --weak-ink: #ff9a8a;
-  --range-band: rgb(233 236 234 / .30);
-  --range-track: #2c3331;
-  --run-line: rgb(166 140 240 / .3);
+  --range-band: rgb(242 242 247 / .30);
+  --range-track: #272736;
+  --run-line: rgb(157 130 255 / .34);
   --chip-on-tint: var(--surface-chip);
   --chip-on-tint-line: rgb(255 255 255 / .10);
   --mana-ring: rgb(0 0 0 / .28);
@@ -477,8 +493,8 @@
   --art-b: #232833;
   --art-r: #33291f;
   --art-g: #1f2e25;
-  --art-c: #252b29;
-  --art-multi: #26272c;
+  --art-c: #232330;
+  --art-multi: #22222e;
 }
 
 /* The gutter widens with the screen. */
@@ -489,10 +505,10 @@
   :root { --peek-w: 280px; }       /* the card peek beside a deck and the editor, with a mouse (deck.css) */
 }
 @media (min-width: 1600px) {
-  :root { --gutter: var(--s-6); --peek-w: 400px; --tile-w: 172px; }
+  :root { --gutter: var(--s-6); --peek-w: 400px; }
 }
 @media (min-width: 2200px) {
-  :root { --peek-w: 488px; --tile-w: 196px; }
+  :root { --peek-w: 488px; }
 }
 
 /* A mouse: denser controls. A touch screen keeps 44 px. */
@@ -531,7 +547,8 @@
     --ls-fig: -.04em;
     --lh-copy: 1.4;
     --r-panel: 8px;
-    --r-field: 8px;
+    --r-lg: 8px;
+    --r-field: var(--r-control);
     --flag-h: 26px;
     --gutter-list: 20px;
     --fs-flag: .8125rem;
@@ -567,4 +584,7 @@
    becomes 15.75 px. Controls and rows (px) keep their minimum sizes. */
 @media (min-width: 2200px) and (pointer: fine) {
   :root { font-size: 112.5%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 0ms; --dur-med: 0ms; }
 }
