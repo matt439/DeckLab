@@ -513,8 +513,11 @@ def _rule_warnings(draft, deck):
             draft.warnings.extend(commander.get("notes", []))
             b = commander["bracket"]
             bracket = {"minimum": b["minimum"], "label": b["label"], "target": bracket_target,
-                       "game_changers": b["game_changers"], "reasons": b["reasons"],
-                       "with_game_changer": b.get("minimum_with_game_changer")}
+                       "game_changers": b["game_changers"],
+                       "fast_mana_game_changers": b.get("fast_mana_game_changers", []),
+                       "reasons": b["reasons"],
+                       "with_game_changer": b.get("minimum_with_game_changer"),
+                       "with_fast_mana_game_changer": b.get("minimum_with_fast_mana_game_changer")}
             if bracket_target and b["minimum"] > bracket_target:
                 # About every card its reasons name: Game Changers, mass land denial, extra turns.
                 named = [c["name"] for key in ("game_changers", "mass_land_denial", "extra_turns")

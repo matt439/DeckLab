@@ -17,6 +17,7 @@ from datetime import date
 from decklab.lib import cards, currency, decks, edhrec, inventory, pool, spaces
 from decklab.lib.stats.category_suggest import suggest as _category_suggest
 from decklab.lib.stats.commander import _copies_allowed as _commander_copies
+from decklab.lib.stats.constants import FAST_MANA_CATEGORY, FAST_MANA_GAME_CHANGERS
 
 from . import common
 from .carddata import _require_cards
@@ -104,16 +105,21 @@ def _card_json(card, p):
     Changer flag (E9-S30: a Commander deck's pickers mark the card before it's added)."""
     def url(size):
         return image_url(p["set"], p["collector_number"], size) if p and p.get("image_" + size) else None
+    gc = bool(card.get("game_changer"))
     out = {
         "name": card["name"], "mana_cost": card["mana_cost"], "cmc": card["cmc"],
         "type_line": card["type_line"], "colors": list(card["colors"]),
         "color_identity": list(card["color_identity"]), "roles": list(card["roles"]),
         "img": url("normal"), "img_small": url("small"),
-        "oracle_text": card.get("oracle_text", ""), "game_changer": bool(card.get("game_changer")),
+        "oracle_text": card.get("oracle_text", ""), "game_changer": gc,
         "scryfall_url": reference_url(card["name"], p),
         "edhrec_url": "https://edhrec.com/cards/" + edhrec.name_slug(card["name"]),
         **{key: card.get(key) for key in ("power", "toughness", "loyalty", "defense")},
     }
+    category = (card.get("game_changer_category")
+                or (FAST_MANA_CATEGORY if card["name"] in FAST_MANA_GAME_CHANGERS else None)) if gc else None
+    if category:
+        out["game_changer_category"] = category
     if card.get("faces"):
         out["faces"] = []
         for i, face in enumerate(card["faces"]):

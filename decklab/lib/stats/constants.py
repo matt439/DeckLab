@@ -16,7 +16,7 @@ KINDS = ("constructed", "commander")
 # (decklab.lib.stats.reviewed lists them and says when a review is due,
 # E11-S71): set one when its figures are looked up again, changed or not.
 KARSTEN_CHECKED = "2026-09-29"          # the land formulas and colour-source tables (Karsten's articles)
-BRACKET_RULES_CHECKED = "2026-12-03"    # BRACKETS and its limits; BRACKET_RULES_DATE is the announcement they match
+BRACKET_RULES_CHECKED = "2026-12-15"    # BRACKETS and its limits; BRACKET_RULES_DATE is the announcement they match
 SOURCES = {
     "karsten-lands": {
         "title": "How Many Lands Do You Need in Your Deck? An Updated Analysis (Frank Karsten)",
@@ -53,7 +53,7 @@ SOURCES = {
         "url": "https://edhrec.com/articles/how-to-build-a-commander-deck"},
     "wizards-commander": {
         "title": "Commander format page: Brackets and Game Changers (Wizards of the Coast)",
-        "date": "fetched 2026-09-29 (Game Changers last changed 2026-02-09)",
+        "date": "fetched 2026-12-15 (Game Changers and brackets last changed 2026-12-14)",
         "url": "https://magic.wizards.com/en/formats/commander"},
     "brackets-2025-02": {
         "title": "Introducing Commander Brackets Beta (Wizards of the Coast)",
@@ -69,9 +69,14 @@ SOURCES = {
         "date": "2026-02-09",
         "url": "https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-"
                "february-9-2026"},
+    "brackets-2026-12": {
+        "title": "Commander Brackets Beta Update, December 14, 2026 (Wizards of the Coast)",
+        "date": "2026-12-14",
+        "url": "https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-"
+               "december-14-2026"},
     "banned-list": {
         "title": "Banned and Restricted List, Commander entry (Wizards of the Coast)",
-        "date": "Commander entry checked 2026-12-03",
+        "date": "Commander entry checked 2026-12-15 (Griselbrand and Sylvan Primordial unbanned 2026-12-14)",
         "url": "https://magic.wizards.com/en/banned-restricted-list"},
     "comp-rules": {
         "title": "Magic: The Gathering Comprehensive Rules, 903 (Commander)",
@@ -271,75 +276,106 @@ NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, 
 # banned-list: "Lutri, the Spellchaser - only banned as a companion" (Scryfall says legal).
 BANNED_AS_COMPANION = {"Lutri, the Spellchaser"}
 # wizards-commander, brackets-2025-02, brackets-2025-10 (tutor limits removed;
-# BRACKET_TUTORS below),
-# brackets-2026-02 (latest change; still "beta" on 2026-09-29).
+# BRACKET_TUTORS below), brackets-2026-02, brackets-2026-12 (latest change;
+# still "beta" on 2026-12-15).
 BRACKETS = (
     {"number": 1, "name": "Exhibition", "min_turns": 9, "game_changers": 0,
-     "mass_land_denial": "no", "extra_turns": "no", "two_card_combos": "no",
+     "fast_mana_game_changers": 0, "mass_land_denial": "no",
+     "extra_turns": "no intent to take multiple extra turns (at most one)",
+     "two_card_combos": "no",
      "note": "Exceptions can be made for highly thematic cards."},
-    {"number": 2, "name": "Core", "min_turns": 8, "game_changers": 0,
-     "mass_land_denial": "no", "extra_turns": "only a few, never chained or looped",
+    {"number": 2, "name": "Battlecruiser", "min_turns": 8, "game_changers": 0,
+     "fast_mana_game_changers": 0, "mass_land_denial": "no",
+     "extra_turns": "no intent to take multiple extra turns (at most one)",
      "two_card_combos": "no", "note": None},
-    {"number": 3, "name": "Upgraded", "min_turns": 6, "game_changers": 3,
-     "mass_land_denial": "no", "extra_turns": "only a few, never chained or looped",
-     "two_card_combos": "none before turn 6", "note": None},
-    {"number": 4, "name": "Optimized", "min_turns": 4, "game_changers": None,
-     "mass_land_denial": "allowed", "extra_turns": "allowed", "two_card_combos": "allowed",
-     "note": "No deck restrictions beyond the ban list."},
-    {"number": 5, "name": "cEDH", "min_turns": None, "game_changers": None,
-     "mass_land_denial": "allowed", "extra_turns": "allowed", "two_card_combos": "allowed",
-     "note": "Differs from Bracket 4 only in intent (a cEDH metagame mindset)."},
+    {"number": 3, "name": "Clash", "min_turns": 7, "game_changers": 3,
+     "fast_mana_game_changers": 0, "mass_land_denial": "no",
+     "extra_turns": "no intent to take multiple extra turns (at most one)",
+     "two_card_combos": "no",
+     "note": "No Permanent Fast Mana Game Changers."},
+    {"number": 4, "name": "High-Power", "min_turns": 5, "game_changers": 6,
+     "fast_mana_game_changers": 3, "mass_land_denial": "no",
+     "extra_turns": "allowed", "two_card_combos": "allowed",
+     "note": "Up to 6 Game Changers, with at most 3 Permanent Fast Mana."},
+    {"number": 5, "name": "Unlimited", "min_turns": None, "game_changers": None,
+     "fast_mana_game_changers": None, "mass_land_denial": "allowed",
+     "extra_turns": "allowed", "two_card_combos": "allowed",
+     "note": "No deck restrictions beyond the ban list (includes cEDH)."},
 )
 # The date the bracket rules above (BRACKETS, BRACKET_NOT_AUTOMATIC,
-# UPGRADED_MAX_GAME_CHANGERS) were last checked against Wizards' announcements:
-# brackets-2026-02's. The Commander checks warn while Wizards' latest Commander
-# announcement (decklab.lib.official_lists) is newer than this (E9-S24). After
-# a new announcement, review the rules, update them and their sources if it
-# changed anything, then set this to the announcement's date, even when it
-# changed nothing.
-BRACKET_RULES_DATE = "2026-02-09"
-UPGRADED_MAX_GAME_CHANGERS = 3
+# CLASH_MAX_GAME_CHANGERS, HIGH_POWER_MAX_GAME_CHANGERS, HIGH_POWER_MAX_FAST_MANA,
+# LOW_BRACKET_MAX_EXTRA_TURNS, FAST_MANA_GAME_CHANGERS) were last checked against
+# Wizards' announcements: brackets-2026-12's. The Commander checks warn while
+# Wizards' latest Commander announcement (decklab.lib.official_lists) is newer
+# than this (E9-S24). After a new announcement, review the rules, update them
+# and their sources if it changed anything, then set this to the announcement's
+# date, even when it changed nothing.
+BRACKET_RULES_DATE = "2026-12-14"
+CLASH_MAX_GAME_CHANGERS = 3
+UPGRADED_MAX_GAME_CHANGERS = CLASH_MAX_GAME_CHANGERS
+CLASH_MAX_FAST_MANA = 0
+HIGH_POWER_MAX_GAME_CHANGERS = 6
+HIGH_POWER_MAX_FAST_MANA = 3
+LOW_BRACKET_MAX_EXTRA_TURNS = 1
+FAST_MANA_CATEGORY = "fastmana"
+GAME_CHANGER_CATEGORIES = ("disruption", "tutor", "advantage", "fastmana", "combo")
+GAME_CHANGER_CATEGORY_LABELS = {
+    "disruption": "Disruption",
+    "tutor": "Tutors",
+    "advantage": "Resource Advantage",
+    "fastmana": "Permanent Fast Mana",
+    "combo": "Combo Pieces",
+}
+FAST_MANA_GAME_CHANGERS = frozenset({
+    "Ancient Tomb", "Chrome Mox", "Gaea's Cradle", "Gemstone Caverns",
+    "Grim Monolith", "Lion's Eye Diamond", "Mana Vault", "Mishra's Workshop",
+    "Mox Amber", "Mox Diamond", "Mox Opal", "Serra's Sanctum",
+})
 # What Wizards' official bracket text says about tutors (E9-S29), quoted word for
-# word from the announcement that set it and read by Claude on read_on (Deck Lab
-# itself never fetches Wizards' pages). brackets-2025-10 removed the tutor limits
-# (the original "few" tutors in Brackets 1-3) and sets no number for any bracket,
-# so no check warns about a tutor count; only Bracket 4's "Players expect" list
-# names tutors. brackets-2026-02, the latest announcement read (reviewed_through),
-# doesn't mention tutors. The Commander checks say the text isn't known while
-# Wizards' latest Commander announcement is newer than reviewed_through or its
-# date is unknown. After a new announcement, read it and update this with
-# BRACKET_RULES_DATE.
+# word from the announcement that set it and read on read_on (Deck Lab itself
+# never fetches Wizards' pages). brackets-2025-10 removed the tutor limits (the
+# original "few" tutors in Brackets 1-3) and sets no number for any bracket, so
+# no check warns about a tutor count. brackets-2026-12, the latest announcement
+# read (reviewed_through), sets no tutor limit for any bracket. The Commander
+# checks say the text isn't known while Wizards' latest Commander announcement
+# is newer than reviewed_through or its date is unknown. After a new
+# announcement, read it and update this with BRACKET_RULES_DATE.
 BRACKET_TUTORS = {
     "source": "brackets-2025-10",
-    "read_on": "2026-11-05",
-    "reviewed_through": "2026-02-09",
+    "read_on": "2026-12-15",
+    "reviewed_through": "2026-12-14",
     "says": ("So, after much discussion, the avenue we'd like to take is to remove the tutor "
              "restrictions from Commander Brackets entirely and rely on Game Changers to catch "
              "the most efficient tutors."),
     # Per bracket: (its own words naming tutors, or None when it names none;
     # the number of tutors it allows, or None when it sets no number).
     "brackets": {1: (None, None), 2: (None, None), 3: (None, None),
-                 4: ("Game Changers that are likely to be fast mana, snowballing resource engines, "
-                     "free disruption, and tutors", None),
-                 5: (None, None)},
+                 4: (None, None), 5: (None, None)},
 }
-BRACKET_LABELS = {1: "Bracket 1 or 2 (theme and intent decide)", 2: "Bracket 2 or higher",
-                  3: "Bracket 3 or higher", 4: "Bracket 4 or higher (4 or 5 by intent)"}
+BRACKET_LABELS = {
+    1: "Bracket 1 or 2 (theme and intent decide)",
+    2: "Bracket 2 or higher",
+    3: "Bracket 3 or higher",
+    4: "Bracket 4 or higher",
+    5: "Bracket 5 (Unlimited)",
+}
 MASS_LAND_DENIAL_TAG = "mass-land-denial"   # its description is Wizards' definition, word for word
 EXTRA_TURN_TAG = "extra-turn"
 BRACKET_NOT_AUTOMATIC = (
-    "Two-card combos (game-enders, lockouts or infinites): none in Brackets 1-2, none before "
-    "turn 6 in Bracket 3. Deck Lab lists Commander Spellbook's named two- and three-card combos; "
-    "three-card findings never raise this minimum. Combos of four or more cards, combos needing a card that isn't named (\"a creature with power 4 or "
-    "more\") and your intent aren't checked, how early a combo can win isn't judged, and the "
-    "list can miss combos.",
-    "Extra turns in Brackets 2-3 must be few and never chained or looped; no number is published.",
-    "How fast games are meant to end (at least 9, 8, 6 or 4 turns) and the deck's intent; you can "
-    "always play a deck in a higher bracket.",
-    "Bracket 1 vs 2, and 4 vs 5, differ only in theme and intent. Bracket 1 may allow a thematic "
-    "Game Changer, extra turn or combo if the other players agree.",
-    "Scryfall's community tags can miss or over-include cards: mass-land-denial misses Burning of "
-    "Xinye and Destructive Force and includes some planeswalkers whose ultimates hit lands.",
+    "Two-card combos (infinite loops, lockouts or game-enders): none in Brackets 1-3. Deck Lab "
+    "lists Commander Spellbook's named two- and three-card combos; three-card findings never "
+    "raise this minimum. Combos of four or more cards, combos needing a card that isn't named "
+    "(\"a creature with power 4 or more\") and your intent aren't checked, and the list can miss "
+    "combos.",
+    "Extra turns in Brackets 1-3: at most one extra-turn card, with no intent to take multiple "
+    "extra turns (chaining or looping a single extra-turn card isn't detected).",
+    "Mass land denial is not allowed in Brackets 1-4. Scryfall's community tags can miss or "
+    "over-include cards: mass-land-denial misses Burning of Xinye and Destructive Force and "
+    "includes some planeswalkers whose ultimates hit lands.",
+    "How fast games are meant to end (at least 9, 8, 7 or 5 turns in Brackets 1-4) and the "
+    "deck's intent; you can always play a deck in a higher bracket.",
+    "Bracket 1 vs 2 differs in theme and intent. Bracket 1 may allow a thematic Game Changer, "
+    "extra turn or combo if the other players agree.",
 )
 
 # -------------------------------------------------------------- card text

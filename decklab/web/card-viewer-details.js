@@ -122,9 +122,12 @@ const viewerCombos = new Map(); // card name -> the promise of its combos' answe
 const VIEWER_COMBO_URL = /^https:\/\/commanderspellbook\.com\/combo\/[A-Za-z0-9-]+\/$/;
 const VIEWER_COMBO_SOURCE = /^https:\/\/commanderspellbook\.com\/$/;
 
-function viewerGameChangerChip() {
-  return el("span", { class: "chip chip-plain chip-gc viewer-gc", text: "Game Changer",
-    title: "Scryfall flags this card as a Commander Game Changer" });
+function viewerGameChangerChip(category = null) {
+  const fastMana = category === "fastmana";
+  return el("span", { class: "chip chip-plain chip-gc viewer-gc",
+    text: fastMana ? "Game Changer · Fast mana" : "Game Changer",
+    title: fastMana ? "Scryfall flags this card as a permanent fast-mana Commander Game Changer"
+      : "Scryfall flags this card as a Commander Game Changer" });
 }
 /** A card's Game Changer chip and its known two-card combos (E9-S37: a commander across the table), public card
  * data from the PC (GET /api/cards/combos): no deck, space or network fetch. The chip shows at once from the card's
@@ -132,7 +135,8 @@ function viewerGameChangerChip() {
  * once an opening of the page (a failure is asked again next time). */
 function viewerCombosPart(card) {
   const name = card && card.name;
-  const slot = el("div", { class: "viewer-gc-slot" }, card && card.game_changer === true ? viewerGameChangerChip() : null);
+  let shownCategory = card && card.game_changer === true ? (card.game_changer_category || null) : null;
+  const slot = el("div", { class: "viewer-gc-slot" }, card && card.game_changer === true ? viewerGameChangerChip(shownCategory) : null);
   const body = el("div", { class: "viewer-combos-body" });
   const box = el("div", { class: "viewer-combos" }, slot, body);
   if (!name) return box;
@@ -146,7 +150,13 @@ function viewerCombosPart(card) {
   }
   answer.then((data) => {
     if (!box.isConnected || !data || typeof data !== "object") return;
-    if (data.game_changer === true && !slot.children.length) slot.append(viewerGameChangerChip());
+    if (data.game_changer === true) {
+      const category = data.game_changer_category || null;
+      if (!slot.children.length || (category && category !== shownCategory)) {
+        shownCategory = category;
+        clear(slot).append(viewerGameChangerChip(category));
+      }
+    }
     add(clear(body), [viewerCombosParts(data)]);
   });
   return box;

@@ -636,11 +636,15 @@ class TestCommander(unittest.TestCase):
     def test_bracket(self):
         bracket = self.checks["bracket"]
         self.assertEqual(bracket["game_changers"], [{"name": "Smothering Tithe", "qty": 1}])
+        self.assertEqual(bracket["fast_mana_game_changers"], [])
         self.assertEqual(bracket["mass_land_denial"], [{"name": "Armageddon", "qty": 1}])
         self.assertEqual(bracket["extra_turns"], [{"name": "Time Warp", "qty": 1}])
-        self.assertEqual((bracket["minimum"], bracket["label"]), (4, "Bracket 4 or higher (4 or 5 by intent)"))
+        self.assertEqual((bracket["minimum"], bracket["label"]), (5, "Bracket 5 (Unlimited)"))
+        self.assertIn("brackets-2026-12", bracket["sources"])
         self.assertTrue(any("combo" in note for note in bracket["not_automatic"]))
         self.assertEqual([b["number"] for b in bracket["brackets"]], [1, 2, 3, 4, 5])
+        self.assertEqual([b["name"] for b in bracket["brackets"]],
+                         ["Exhibition", "Battlecruiser", "Clash", "High-Power", "Unlimited"])
 
     def test_clean_deck(self):
         result = run("Commander\n1 Finneas, Ace Archer\n\nDeck\n10 Hare Apparent\n1 Kitchen Finks\n88 Forest\n",
@@ -654,16 +658,36 @@ class TestCommander(unittest.TestCase):
 
     def test_min_bracket_thresholds(self):
         self.assertEqual(stats.min_bracket(0, 0, 0), 1)
-        self.assertEqual(stats.min_bracket(0, 0, 1), 2)
+        # 0 or 1 extra turn is allowed in Brackets 1-3; 2+ requires Bracket 4.
+        self.assertEqual(stats.min_bracket(0, 0, 1), 1)
+        self.assertEqual(stats.min_bracket(0, 0, 2), 4)
+        # Game Changers: 0 in 1-2, up to 3 in 3 (Clash), up to 6 in 4 (High-Power), 7+ in 5.
         self.assertEqual(stats.min_bracket(1, 0, 0), 3)
-        self.assertEqual(stats.min_bracket(3, 0, 2), 3)
+        self.assertEqual(stats.min_bracket(3, 0, 1), 3)
+        self.assertEqual(stats.min_bracket(3, 0, 2), 4)
         self.assertEqual(stats.min_bracket(4, 0, 0), 4)
-        self.assertEqual(stats.min_bracket(0, 1, 0), 4)
-        # Standalone infinite or game-ending two-card combos: at least Bracket 3.
-        self.assertEqual(stats.min_bracket(0, 0, 0, 1), 3)
-        self.assertEqual(stats.min_bracket(0, 0, 1, 2), 3)
+        self.assertEqual(stats.min_bracket(6, 0, 0), 4)
+        self.assertEqual(stats.min_bracket(7, 0, 0), 5)
+        # Permanent Fast Mana Game Changers: 0 in 1-3, up to 3 in 4, 4+ in 5.
+        self.assertEqual(stats.min_bracket(1, 0, 0, fast_mana_game_changers=1), 4)
+        self.assertEqual(stats.min_bracket(3, 0, 0, fast_mana_game_changers=3), 4)
+        self.assertEqual(stats.min_bracket(4, 0, 0, fast_mana_game_changers=4), 5)
+        # Mass land denial: not allowed in Brackets 1-4 -> Bracket 5.
+        self.assertEqual(stats.min_bracket(0, 1, 0), 5)
+        # Two-card infinite/win/lock combos: none in Brackets 1-3 -> Bracket 4.
+        self.assertEqual(stats.min_bracket(0, 0, 0, 1), 4)
+        self.assertEqual(stats.min_bracket(0, 0, 1, 2), 4)
         self.assertEqual(stats.min_bracket(4, 0, 0, 1), 4)
         self.assertEqual(stats.min_bracket(0, 0, 0, two_card_combos=0), 1)
+
+    def test_fast_mana_game_changer_helper_prefers_category_and_falls_back_to_list(self):
+        self.assertFalse(stats_commander._is_fast_mana_gc({"name": "Ancient Tomb", "game_changer": False}))
+        self.assertTrue(stats_commander._is_fast_mana_gc({"name": "Ancient Tomb", "game_changer": True}))
+        self.assertFalse(stats_commander._is_fast_mana_gc({"name": "Rhystic Study", "game_changer": True}))
+        self.assertTrue(stats_commander._is_fast_mana_gc(
+            {"name": "Custom Rock", "game_changer": True, "game_changer_category": "fastmana"}))
+        self.assertFalse(stats_commander._is_fast_mana_gc(
+            {"name": "Ancient Tomb", "game_changer": True, "game_changer_category": "advantage"}))
 
     def test_eligibility_and_size(self):
         result = run("Commander\n1 Grizzly Bears\n1 Finneas, Ace Archer\n\nDeck\n97 Forest\n", "commander")
@@ -952,7 +976,7 @@ class TestDeckRules(unittest.TestCase):
         self.assertEqual(result["commander"], full)
         self.assertEqual(result["problems"], full["problems"])
         self.assertTrue(any("2 copies of Sol Ring" in p for p in result["problems"]))
-        self.assertEqual(result["commander"]["bracket"]["minimum"], 4)          # mass land denial
+        self.assertEqual(result["commander"]["bracket"]["minimum"], 5)          # mass land denial
         with self.assertRaises(ValueError):
             stats.deck_rules({}, "casual")
 

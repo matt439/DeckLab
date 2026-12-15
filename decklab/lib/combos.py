@@ -31,7 +31,7 @@ From code:
     combos.find(commander_ids, deck_ids)   # {"timestamp", "version", "matches": [combo]}
     combos.find(commander_ids, deck_ids, near=True)  # one card away: each match + "missing" (E9-S25)
     combos.with_card(oracle_id)            # one card's two-card combos, no deck (E9-S37): each + "piece"
-    combos.bracket_floor(combo)            # 1, 3 or 4: what the combo means for the bracket
+    combos.bracket_floor(combo)            # 1, 4 or 5: what the combo means for the bracket
 
 A combo is {"id", "url", "cards": [{"oracle_id", "name", "must_be_commander"}],
 "results": [Spellbook's result names, standalone ones first], "class",
@@ -437,18 +437,19 @@ def load(path=None, *, pieces=2):
 
 def bracket_floor(combo):
     """The lowest Commander Bracket a deck holding both pieces fits, by this
-    combo alone: 4 for one that destroys lands (mass land denial, standalone
-    or not, since Spellbook marks it a helper result everywhere), 3 for a
-    standalone infinite or game-ending one (none in Brackets 1-2), else 1.
-    Locks, draws, near-infinites and other combos needing a payoff raise
-    nothing."""
+    combo alone: 5 for one that destroys lands (mass land denial, standalone
+    or not, since Spellbook marks it a helper result everywhere), 4 for a lock
+    or a standalone infinite or game-ending one (none in Brackets 1-3), else 1.
+    Draws, near-infinites and other combos needing a payoff raise nothing."""
     if len(combo.get("cards", (None, None))) != 2:
         return 1       # Three-card findings never participate in the counted minimum.
     if combo["class"] == "mass_land_denial":
+        return 5
+    if combo["class"] == "lock":
         return 4
     if not combo["standalone"]:
         return 1
-    return 3 if combo["class"] in ("infinite", "win") else 1
+    return 4 if combo["class"] in ("infinite", "win") else 1
 
 
 def _sort_key(combo):

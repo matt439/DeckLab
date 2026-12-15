@@ -849,7 +849,7 @@
     },
     "sources": {
      "banned-list": {
-      "date": "Commander entry checked 2026-12-03",
+      "date": "Commander entry checked 2026-12-15 (Griselbrand and Sylvan Primordial unbanned 2026-12-14)",
       "title": "Banned and Restricted List, Commander entry (Wizards of the Coast)",
       "url": "https://magic.wizards.com/en/banned-restricted-list"
      },
@@ -867,6 +867,11 @@
       "date": "2026-02-09",
       "title": "Commander Brackets Beta Update, February 9, 2026 (Wizards of the Coast)",
       "url": "https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-february-9-2026"
+     },
+     "brackets-2026-12": {
+      "date": "2026-12-14",
+      "title": "Commander Brackets Beta Update, December 14, 2026 (Wizards of the Coast)",
+      "url": "https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-december-14-2026"
      },
      "commander-spellbook": {
       "date": "the list downloaded with the card data; its date is shown with the checks",
@@ -909,7 +914,7 @@
       "url": "https://tagger.scryfall.com/tags/card/mass-land-denial"
      },
      "wizards-commander": {
-      "date": "fetched 2026-09-29 (Game Changers last changed 2026-02-09)",
+      "date": "fetched 2026-12-15 (Game Changers and brackets last changed 2026-12-14)",
       "title": "Commander format page: Brackets and Game Changers (Wizards of the Coast)",
       "url": "https://magic.wizards.com/en/formats/commander"
      },
@@ -1388,7 +1393,7 @@
     },
     "sources": {
      "banned-list": {
-      "date": "Commander entry checked 2026-12-03",
+      "date": "Commander entry checked 2026-12-15 (Griselbrand and Sylvan Primordial unbanned 2026-12-14)",
       "title": "Banned and Restricted List, Commander entry (Wizards of the Coast)",
       "url": "https://magic.wizards.com/en/banned-restricted-list"
      },
@@ -1406,6 +1411,11 @@
       "date": "2026-02-09",
       "title": "Commander Brackets Beta Update, February 9, 2026 (Wizards of the Coast)",
       "url": "https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-february-9-2026"
+     },
+     "brackets-2026-12": {
+      "date": "2026-12-14",
+      "title": "Commander Brackets Beta Update, December 14, 2026 (Wizards of the Coast)",
+      "url": "https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-december-14-2026"
      },
      "commander-spellbook": {
       "date": "the list downloaded with the card data; its date is shown with the checks",
@@ -1448,7 +1458,7 @@
       "url": "https://tagger.scryfall.com/tags/card/mass-land-denial"
      },
      "wizards-commander": {
-      "date": "fetched 2026-09-29 (Game Changers last changed 2026-02-09)",
+      "date": "fetched 2026-12-15 (Game Changers and brackets last changed 2026-12-14)",
       "title": "Commander format page: Brackets and Game Changers (Wizards of the Coast)",
       "url": "https://magic.wizards.com/en/formats/commander"
      },

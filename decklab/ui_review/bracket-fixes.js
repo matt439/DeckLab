@@ -9,9 +9,9 @@ const NAMES=['Llanowar Elves','Elvish Mystic','Beast Whisperer','Overrun'];
 function projected(base,mode,receipt){
   const value=structuredClone(base),br=value.stats.commander.bracket,overlap=mode==='overlap';
   value.summary.target_bracket=overlap?2:3;value.stats.warnings=[];
-  Object.assign(br,{minimum:overlap?3:4,cards_minimum:overlap?1:4,label:overlap?'3 – Upgraded':'4 – Optimized',
+  Object.assign(br,{minimum:4,cards_minimum:overlap?1:4,label:'4 – High-Power',
     game_changers:overlap?[]:NAMES.map(name=>({name,qty:1})),mass_land_denial:[],extra_turns:[],unknown_cards:[],
-    combos:{checked:true,list_date:'2000-01-01',matches:overlap?[{names:[NAMES[0],NAMES[2]],floor:3,class:'infinite',standalone:true,raises_floor:true,results:['Synthetic infinite result'],url:'https://commanderspellbook.com/'}]:[]}});
+    combos:{checked:true,list_date:'2000-01-01',matches:overlap?[{names:[NAMES[0],NAMES[2]],floor:4,class:'infinite',standalone:true,raises_floor:true,results:['Synthetic infinite result'],url:'https://commanderspellbook.com/'}]:[]}});
   br.fixes={checked:true,target:value.summary.target_bracket,current_minimum:br.minimum,cuts:1,
     receipt:mode==='outsider'?null:receipt,examples_only:true,
     note:"These cuts change the counted minimum, not the deck's actual bracket. Replace the cut cards and check the complete list.",

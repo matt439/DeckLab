@@ -26,7 +26,7 @@ FIXTURE = """
     commander: {ok: true, size: {ok: true, cards: 100, expected: 100}, commanders: ['Commander'],
       eligibility: {ok: true}, singleton: {ok: true, duplicates: [], allowed: []},
       identity: {ok: true, outside: []}, legality: {ok: true, banned: [], banned_as_companion: [], not_legal: []},
-      bracket: {sources: ['bracket'], brackets: [{number: 2, name: 'Core', game_changers: 0}]}}
+      bracket: {sources: ['bracket'], brackets: [{number: 2, name: 'Battlecruiser', game_changers: 0, fast_mana_game_changers: 0}]}}
   };
   const disclosure = (panel, name) => panel.querySelectorAll('details').find((d) =>
     d.querySelector('summary').textContent === name);
@@ -90,4 +90,20 @@ class StatsSourceUiTests(unittest.TestCase):
           assert.equal(accLink({link: 'https://example.test/shop'}).textContent, 'Shop page');
           assert.equal(accLink({link: 'https://example.test/picture.png'}).textContent, 'Picture');
           assert.equal(sourcesPanel({sources}), null);
+        """)
+
+    def test_five_brackets_format_game_changer_and_fast_mana_limits(self):
+        self.run_js("""
+          st.commander.bracket.brackets = [
+            {number: 1, name: 'Exhibition', game_changers: 0, fast_mana_game_changers: 0, mass_land_denial: 'none', extra_turns: 'none', two_card_combos: 'none'},
+            {number: 2, name: 'Battlecruiser', game_changers: 0, fast_mana_game_changers: 0, mass_land_denial: 'none', extra_turns: 'up to 1', two_card_combos: 'none'},
+            {number: 3, name: 'Clash', game_changers: 3, fast_mana_game_changers: 0, mass_land_denial: 'none', extra_turns: 'up to 1', two_card_combos: 'none'},
+            {number: 4, name: 'High-Power', game_changers: 6, fast_mana_game_changers: 3, mass_land_denial: 'none', extra_turns: 'any', two_card_combos: 'any'},
+            {number: 5, name: 'Unlimited', game_changers: null, fast_mana_game_changers: null, mass_land_denial: 'any', extra_turns: 'any', two_card_combos: 'any'}
+          ];
+          const panel = commanderPanel(st, {});
+          assert(panel.textContent.includes('Bracket 3 up to three (no permanent fast mana), Bracket 4 up to six (at most three permanent fast mana).'));
+          const items = disclosure(panel, 'The five brackets').querySelectorAll('li');
+          const dds = items.map((li) => li.querySelectorAll('dd')[0].textContent);
+          same(dds, ['0', '0', 'up to 3 (no permanent fast mana)', 'up to 6 (at most 3 permanent fast mana)', 'any']);
         """)

@@ -35,8 +35,13 @@ function bracketFixesPart(data, level = 3) {
   add(root, [el("p", { text: `Fewest cards to cut from these counts: ${num(fixes.cuts)}. Remove all copies of each chosen card.` }),
     el("p", { class: "sub", text: fixes.note }), fixes.plans.length > 1 ? el("label", { class: "field" }, "Minimum options (examples)", select) : null, content, output]);
   const chosen = () => [...selected].sort();
-  const choiceValid = () => { const plan = fixes.plans[index]; return selected.size === fixes.cuts
-    && plan.fixed.every(name => selected.has(name)) && (!plan.choose || chosen().filter(name => !plan.fixed.includes(name)).length === plan.choose.count); };
+  const planChoices = (plan) => Array.isArray(plan.choices)
+    ? plan.choices : plan.choose ? [{ kind: "game_changer", label: "Game Changers", ...plan.choose }] : [];
+  const choiceValid = () => {
+    const plan = fixes.plans[index];
+    return selected.size === fixes.cuts && plan.fixed.every(name => selected.has(name))
+      && planChoices(plan).every(g => g.names.filter(name => selected.has(name)).length === g.count);
+  };
   const askReplacements = async (name, button) => {
     if (!current(button) || !editable() || !choiceValid() || !selected.has(name) || button.disabled) return;
     const own = ++sequence, cutKey = JSON.stringify(chosen());
@@ -90,11 +95,18 @@ function bracketFixesPart(data, level = 3) {
     }
   };
   function draw() {
-    const plan = fixes.plans[index]; selected = new Set(plan.fixed);
+    const plan = fixes.plans[index], groups = planChoices(plan); selected = new Set(plan.fixed);
     const buttons = [], statusLine = el("p", { class: "sub", "aria-live": "polite" });
-    const sync = () => { for (const { button, name } of buttons) button.disabled = !choiceValid() || !selected.has(name);
-      statusLine.textContent = plan.choose && !choiceValid() ? `Choose exactly ${plan.choose.count} of these ${plan.choose.names.length} Game Changers for this cut option.`
-        : `With these cuts, the counted minimum would be Bracket ${plan.after_minimum}, within the target. This does not name the deck's bracket.`; };
+    const sync = () => {
+      for (const { button, name } of buttons) button.disabled = !choiceValid() || !selected.has(name);
+      if (groups.length && !choiceValid()) {
+        const todo = groups.filter(g => g.names.filter(name => selected.has(name)).length !== g.count);
+        const list = (todo.length ? todo : groups).map(g => `${g.count} of these ${g.names.length} ${g.label}`);
+        statusLine.textContent = `Choose exactly ${list.join(" and ")} for this cut option.`;
+      } else {
+        statusLine.textContent = `With these cuts, the counted minimum would be Bracket ${plan.after_minimum}, within the target. This does not name the deck's bracket.`;
+      }
+    };
     const row = (name, choice) => {
       const check = choice ? el("input", { type: "checkbox", "aria-label": `Cut ${name}`, onchange: () => {
         if (!current(check)) { check.checked = selected.has(name); return; }
@@ -108,8 +120,8 @@ function bracketFixesPart(data, level = 3) {
     };
     add(clear(content), [plan.fixed.length ? el("p", { text: "Cut these cards in this option:" }) : null,
       plan.fixed.length ? el("ul", { class: "bracket-cut-list" }, plan.fixed.map(name => row(name, false))) : null,
-      plan.choose ? el("p", { text: `Any ${plan.choose.count} of these ${plan.choose.names.length} Game Changers:` }) : null,
-      plan.choose ? el("ul", { class: "bracket-cut-list" }, plan.choose.names.map(name => row(name, true))) : null, statusLine]);
+      ...groups.flatMap(g => [el("p", { text: `Any ${g.count} of these ${g.names.length} ${g.label}:` }),
+        el("ul", { class: "bracket-cut-list" }, g.names.map(name => row(name, true)))]), statusLine]);
     sync();
   }
   draw(); return root;

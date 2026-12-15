@@ -36,7 +36,7 @@ def _checked_minimum(result):
     bracket = commander.get("bracket") if isinstance(commander, dict) else None
     if not isinstance(bracket, dict):
         return None
-    check = bracket_fixes(bracket, 4)   # target 4 needs no search, but validates every counted input
+    check = bracket_fixes(bracket, 5)   # target 5 needs no search, but validates every counted input
     if not check["checked"]:
         return None
     value = bracket.get("minimum")
@@ -78,8 +78,16 @@ def _valid_choice(plan, cuts):
         fixed = set(option["fixed"])
         if not fixed <= cuts:
             continue
-        choice = option.get("choose")
-        if not choice and cuts == fixed or choice and len(cuts - fixed) == choice["count"] and cuts - fixed <= set(choice["names"]):
+        extra = cuts - fixed
+        choices = option.get("choices") or ([option["choose"]] if option.get("choose") else [])
+        if not choices:
+            if not extra:
+                return True
+            continue
+        pools = [set(c["names"]) for c in choices]
+        if (len(extra) == sum(c["count"] for c in choices)
+                and extra <= set().union(*pools)
+                and all(len(extra & pool) == c["count"] for c, pool in zip(choices, pools))):
             return True
     return False
 

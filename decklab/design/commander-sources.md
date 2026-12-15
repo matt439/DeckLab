@@ -86,6 +86,20 @@
 
 **Checked again on 2026-12-03.** Wizards still presents the five beta brackets and the same Game Changer limits. Its February update added Farewell and Biorhythm. The November 30 announcement covers other formats. The October 2025 guidance still treats timing as an expectation about likely games, which Deck Lab leaves for the pregame conversation. [Commander format](https://magic.wizards.com/en/formats/commander) · [February Commander update](https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-february-9-2026) · [November 30 announcement](https://magic.wizards.com/en/news/announcements/banned-and-restricted-november-30-2026) · [October bracket guidance](https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-october-21-2025)
 
+**Updated for the 2026-12-14 Commander Brackets Beta Update (checked 2026-12-15).** Wizards renamed and restructured the five brackets, unbanned two cards directly onto the Game Changers list, and categorized Game Changers into five groups:
+- **Five brackets (`brackets-2026-12`):**
+  1. **Exhibition:** ~9+ turns, 0 Game Changers (0 Permanent Fast Mana), no mass land denial, no two-card loops/locks/wins, 0–1 extra-turn card with no intent to take multiple (exceptions for highly thematic cards).
+  2. **Battlecruiser:** ~8 turns, 0 Game Changers (0 Permanent Fast Mana), no mass land denial, no two-card loops/locks/wins, 0–1 extra-turn card with no intent to take multiple.
+  3. **Clash:** ~7 turns, up to 3 Game Changers, 0 Permanent Fast Mana Game Changers, no mass land denial, no two-card loops/locks/wins, 0–1 extra-turn card with no intent to take multiple.
+  4. **High-Power:** ~5 turns, up to 6 Game Changers with at most 3 Permanent Fast Mana, two-card combos and extra turns allowed, no mass land denial.
+  5. **Unlimited:** merges old Brackets 4 and 5; any turn count, no deck restrictions beyond the ban list (includes mass land denial and cEDH).
+- **Unbans and Game Changers:** Griselbrand and Sylvan Primordial were unbanned directly onto the Game Changers list, which now holds 59 cards across five categories (Disruption, Tutors, Resource Advantage, Permanent Fast Mana, Combo Pieces). Scryfall exposes `game_changer_category` on card records; Deck Lab stores it in the local card index and falls back to the 12 Permanent Fast Mana card names when absent.
+- **Extra turns:** Brackets 1–3 use a 0–1 extra-turn card heuristic (no intent to take multiple); 2 or more extra-turn cards raise the minimum floor to Bracket 4.
+- **Two-card combos:** two-card loops, wins, and locks raise the minimum floor to Bracket 4 (none in Brackets 1–3); mass land denial combos raise the floor to Bracket 5 (none in Brackets 1–4).
+- **EDHREC endpoints:** as of 2026-12-15, EDHREC's JSON endpoints still serve the old bracket slugs (`core`, `upgraded`, `optimized`, `cedh`; requests using the new bracket names return 403), so Deck Lab keeps the existing EDHREC slugs until EDHREC migrates.
+
+[Commander format](https://magic.wizards.com/en/formats/commander) · [December 14 Commander Brackets update](https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-december-14-2026)
+
 ### Sources and how far each can be trusted
 
 - **Wizards' sitemap**, `https://magic.wizards.com/en/sitemap.xml`:
@@ -136,8 +150,9 @@ Read by Claude on 2026-11-05 from Wizards' announcements (never by Deck Lab, whi
 
 - **[Commander Brackets Beta Update, October 21, 2025](https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-october-21-2025)**, under "Removing Tutor Restrictions": "When we were building the original bracket system, we put in guiderails around tutors at the first three brackets—citing "few" tutors." and "So, after much discussion, the avenue we'd like to take is to remove the tutor restrictions from Commander Brackets entirely and rely on Game Changers to catch the most efficient tutors."
 - Its bracket descriptions name tutors only in Bracket 4's "Players expect" list: "Game Changers that are likely to be fast mana, snowballing resource engines, free disruption, and tutors". Brackets 1, 2, 3 and 5 say nothing about tutors.
-- **[Commander Brackets Beta Update, February 9, 2026](https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-february-9-2026)**, the latest, doesn't mention tutors.
-- **So:** no bracket sets a number of tutors, and the Checks warn about no tutor count.
+- **[Commander Brackets Beta Update, February 9, 2026](https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-february-9-2026)** doesn't mention tutors.
+- **[Commander Brackets Beta Update, December 14, 2026](https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-december-14-2026)** (checked 2026-12-15) keeps no separate numeric tutor cap in any bracket. Instead, it formalizes Tutors as one of the five Game Changers categories (15 cards, adding Entomb, Demonic Consultation, and Tainted Pact) and retires old Bracket 4's October 2025 "Players expect" sentence.
+- **So:** no bracket sets a separate number of tutors, and the Checks warn about no tutor count (tutor Game Changers are counted under each bracket's Game Changers limit). `BRACKET_TUTORS` keeps `source: "brackets-2025-10"` with `read_on: "2026-12-15"`, `reviewed_through: "2026-12-14"`, and `(None, None)` for every bracket.
 
 Deck Lab keeps this wording in `constants.BRACKET_TUTORS` (the quote, each bracket's own words and limit, `read_on` and `reviewed_through`, the latest announcement read). `stats.tutors.tutor_rules` gives it as `bracket["tutor_rules"]` while Wizards' latest Commander announcement (E9-S24) is no newer than `reviewed_through`; otherwise, or when that date is unknown, it says the official text on tutors isn't known. The Stats tab's Minimum bracket, the Overview's What opponents will face and the printed At the table quote it at the deck's target bracket. After a new announcement, read it and update `BRACKET_TUTORS` with `BRACKET_RULES_DATE`; a bracket's `limit` is only ever a number the text itself sets.
 

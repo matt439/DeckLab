@@ -4,6 +4,7 @@ index and Commander Spellbook's two-card list, lib/combos.py), so every viewer g
 /api/cards/rulings's: no deck, space or profile is read, and nothing is fetched from the network.
 """
 from decklab.lib import cards, combos
+from decklab.lib.stats.constants import FAST_MANA_CATEGORY, FAST_MANA_GAME_CHANGERS
 
 from .card_lookup import _resolve
 from .carddata import _require_cards
@@ -41,7 +42,12 @@ def card_combos(name=None):
     card = cards.card(exact) if exact else None
     if card is None:
         raise ApiError(404, f"No card named {name.strip()!r}")
-    answer = {"name": exact, "game_changer": bool(card.get("game_changer"))}
+    gc = bool(card.get("game_changer"))
+    answer = {"name": exact, "game_changer": gc}
+    category = (card.get("game_changer_category")
+                or (FAST_MANA_CATEGORY if exact in FAST_MANA_GAME_CHANGERS else None)) if gc else None
+    if category:
+        answer["game_changer_category"] = category
     try:
         found = combos.with_card(card.get("oracle_id"))
     except combos.ComboListError:

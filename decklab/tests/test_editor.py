@@ -152,7 +152,7 @@ class EditViewTests(EditorTestCase):
         self.assertNotIn("owned", view["lists"])
         # The bracket picker's names come from stats.BRACKETS.
         self.assertEqual([(b["number"], b["name"]) for b in view["brackets"]][:3],
-                         [(1, "Exhibition"), (2, "Core"), (3, "Upgraded")])
+                         [(1, "Exhibition"), (2, "Battlecruiser"), (3, "Clash")])
         self.assertEqual(len(view["brackets"]), 5)
 
     def test_products_and_pairings_are_read_only_with_new_deck_defaults(self):
@@ -567,7 +567,7 @@ class SaveTests(EditorTestCase):
         self.assertIn("- **Format:** Casual 60-card, 1v1\n- **Archetype:** Elves\n"
                       "- **Played by:** either. Whoever likes elves.\n- **Status:** idea\n", text)
         self.save("commander/elf-commander", fields={"target_bracket": 3})
-        self.assertIn("- **Target bracket:** 3 (Upgraded)\n", self.text("commander/elf-commander"))
+        self.assertIn("- **Target bracket:** 3 (Clash)\n", self.text("commander/elf-commander"))
 
     def test_an_unchanged_save_writes_nothing(self):
         view = api.edit_view("casual/gruul-test")
@@ -730,7 +730,7 @@ class CreateTests(EditorTestCase):
                     lists={"target": {"Commander": [{"qty": 1, "name": "Ghalta, Primal Hunger"}]}})
         text = self.text("commander/ghalta-stompy")
         self.assertIn("- **Format:** Commander (100 cards)\n- **Status:** idea\n"
-                      "- **Target bracket:** 2 (Core)\n", text)
+                      "- **Target bracket:** 2 (Battlecruiser)\n", text)
         self.assertIn("Commander\n1 Ghalta, Primal Hunger (RIX) 130\n", text)
 
     def test_save_as_a_new_deck_from_a_pairing_and_a_precon(self):

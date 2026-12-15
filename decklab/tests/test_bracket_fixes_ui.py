@@ -38,6 +38,33 @@ class BracketFixUiTests(unittest.TestCase):
           assert.equal(requests[0].body.sha256,'a'.repeat(64));assert(root.textContent.includes("does not name the deck's bracket"));
         ''')
 
+    def test_multiple_choice_groups_validate_every_group_separately(self):
+        self.run_js(r'''
+          data.stats.commander.bracket.fixes.cuts=2;
+          data.stats.commander.bracket.fixes.plans=[{fixed:[],choose:null,
+            choices:[{kind:'fast_mana',label:'permanent fast-mana Game Changers',count:1,names:['Mox A','Mox B']},
+              {kind:'extra_turn',label:'extra-turn cards',count:1,names:['Turn A','Turn B']}],
+            example:['Mox A','Turn A'],after_minimum:3}];
+          const root=show();
+          assert(root.textContent.includes('Any 1 of these 2 permanent fast-mana Game Changers:'));
+          assert(root.textContent.includes('Any 1 of these 2 extra-turn cards:'));
+          assert(root.textContent.includes('Choose exactly 1 of these 2 permanent fast-mana Game Changers and 1 of these 2 extra-turn cards for this cut option.'));
+          // Two picks from the same group reach cuts=2 but still fail per-group validation.
+          choose(root,0);choose(root,1);
+          assert(free(root,0).disabled);assert(free(root,1).disabled);
+          assert(root.textContent.includes('Choose exactly 1 of these 2 permanent fast-mana Game Changers and 1 of these 2 extra-turn cards'));
+          // One pick from the first group leaves only the second group named in the status line.
+          choose(root,1,false);
+          assert(free(root,0).disabled);
+          assert(root.textContent.includes('Choose exactly 1 of these 2 extra-turn cards for this cut option.'));
+          // One pick from each group enables replacements and sends both cuts.
+          choose(root,2);
+          assert(!free(root,0).disabled);assert(free(root,1).disabled);assert(!free(root,2).disabled);assert(free(root,3).disabled);
+          assert(root.textContent.includes('With these cuts, the counted minimum would be Bracket 3'));
+          free(root,0).click();await flush();
+          assert.equal(requests.length,1);same(requests[0].body.cuts,['Mox A','Turn A']);
+        ''')
+
     def test_unsafe_and_unknown_replacements_are_marked_and_cannot_be_tested(self):
         self.run_js(r'''
           const candidate=(name,fit,minimum)=>({name,fit,after_minimum:minimum,one_swap_legal:true,

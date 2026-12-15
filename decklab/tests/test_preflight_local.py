@@ -518,6 +518,16 @@ class LocalTests(unittest.TestCase):
         self.write_cards()
         self.assertEqual(self.adapter().probe("cards"), "cards_invalid")
 
+    def test_optional_game_changer_category_is_validated(self):
+        self.card_data["cards"]["Fixture Card"]["game_changer"] = True
+        self.card_data["cards"]["Fixture Card"]["game_changer_category"] = "fastmana"
+        self.write_cards()
+        self.assertEqual(self.adapter().probe("cards"), "cards_ready")
+        for bad in ("", "   ", 123, None, "fastmana\n"):
+            self.card_data["cards"]["Fixture Card"]["game_changer_category"] = bad
+            self.write_cards()
+            self.assertEqual(self.adapter().probe("cards"), "cards_invalid")
+
     def test_compressed_and_expanded_cache_work_is_capped(self):
         with mock.patch.object(local, "MAX_COMPRESSED", 1):
             self.assertEqual(self.adapter().probe("cards"), "cards_oversized")

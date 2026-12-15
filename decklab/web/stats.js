@@ -1083,7 +1083,7 @@ function commanderPanel(st, summary) {
     else cardRule(checked ? true : null, words, ...detail);
   };
   effect("Game Changers", br.game_changers,
-    "Cards Wizards lists as swinging games hardest. Brackets 1–2 allow none, Bracket 3 up to three.", names(br.game_changers));
+    "Cards Wizards lists as swinging games hardest. Brackets 1–2 allow none, Bracket 3 up to three (no permanent fast mana), Bracket 4 up to six (at most three permanent fast mana).", names(br.game_changers));
   effect("Mass land denial", br.mass_land_denial, names(br.mass_land_denial));
   effect("Extra turns", br.extra_turns, names(br.extra_turns));
   effect("Two-card combos", comboCheck(br)?.matches, comboFindings(br, "names", false));
@@ -1115,13 +1115,17 @@ function commanderPanel(st, summary) {
       el("ul", { class: "sources-list" }, br.not_automatic.map((t) => el("li", { text: t })))));
   }
   if (br.brackets && br.brackets.length) {
+    const gcLimit = (b) => b.game_changers == null ? "any"
+      : b.game_changers > 0 && b.fast_mana_game_changers === 0 ? `up to ${b.game_changers} (no permanent fast mana)`
+      : b.game_changers > 0 && b.fast_mana_game_changers != null ? `up to ${b.game_changers} (at most ${b.fast_mana_game_changers} permanent fast mana)`
+      : String(b.game_changers);
     // A list rather than a four-column table, which is too narrow to read on a phone.
     panel.append(el("details", { class: "more" }, el("summary", { text: "The five brackets" }),
       el("ul", { class: "bracket-list" }, br.brackets.map((b) => el("li", {},
         el("p", {}, el("b", { text: `${b.number} ${b.name}` }),
           b.min_turns ? el("span", { class: "sub", text: ` (games last ${b.min_turns}+ turns)` }) : null),
         el("dl", {},
-          el("div", {}, el("dt", { text: "Game Changers" }), el("dd", { text: b.game_changers == null ? "any" : String(b.game_changers) })),
+          el("div", {}, el("dt", { text: "Game Changers" }), el("dd", { text: gcLimit(b) })),
           el("div", {}, el("dt", { text: "Mass land denial" }), el("dd", { text: b.mass_land_denial })),
           el("div", {}, el("dt", { text: "Extra turns" }), el("dd", { text: b.extra_turns })),
           el("div", {}, el("dt", { text: "Two-card combos" }), el("dd", { text: b.two_card_combos }))),

@@ -721,11 +721,14 @@ def token_peak_defaults(dump):
 
 
 def game_changer_flags(value):
-    """Drop only E9-S30's boolean "game_changer" from card JSON (card_lookup._card_json: a dict with a
-    name, a type line and its pictures); a flag of any other type, or on anything else, stays."""
+    """Drop only E9-S30's boolean "game_changer" (and optional string "game_changer_category") from
+    card JSON (card_lookup._card_json: a dict with a name, a type line and its pictures); a flag of
+    any other type, or on anything else, stays."""
     if isinstance(value, dict):
         if type(value.get("game_changer")) is bool and {"name", "type_line", "img", "img_small"} <= set(value):
             value.pop("game_changer")
+            if isinstance(value.get("game_changer_category"), str):
+                value.pop("game_changer_category")
         for item in value.values():
             game_changer_flags(item)
     elif isinstance(value, list):

@@ -19,7 +19,7 @@ function side(baseline=false,version='target'){
       curve:{average_mv:baseline?181/61:123/63,creatures:60+one,noncreatures:0,buckets:bucket,outside:[],x_spells:null},
       lands:{effective:forest,recommended:37,verdict:'ok'},colours:{land_sources_by_colour:{G:forest,U:baseline?1:4},colours:[{colours:'G',name:'green',land_sources:forest,
         ok:true,hardest:{have:forest,needed:20}}]},types:[{type:'creature',count:61+one,cards:[]},{type:'land',count:forest,cards:[]}],
-      roles:[{role:'ramp',count:one,cards:[]}],commander:{bracket:{label:baseline?'3 – Upgraded':'2 – Core'}},unresolved:[],warnings:[]}};
+      roles:[{role:'ramp',count:one,cards:[]}],commander:{bracket:{label:baseline?'3 – Clash':'2 – Battlecruiser'}},unresolved:[],warnings:[]}};
 }
 function baseline(mode,version='target'){
   const value=side(true,version);
