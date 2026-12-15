@@ -354,6 +354,10 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           const nav = cv.results.querySelectorAll('.col-pager'); assert.equal(nav.length, 2);
           assert.equal(nav[0].getAttribute('aria-label'), 'Pages, top');
           assert.equal(nav[1].getAttribute('aria-label'), 'Pages, bottom');
+          for (const pager of nav) {
+            same(pager.querySelectorAll('button').map(b => [b.getAttribute('aria-label'), b.matches('.col-pager-edge')]),
+              [['First page', true], ['Previous page', false], ['Next page', false], ['Last page', true]]);
+          }
           assert(cv.results.querySelector('.result-count').textContent.includes('match'));
           window.matchMedia('(min-width: 1000px)').matches = false; assert.equal(colPageSize(), 24);
         """)
@@ -569,3 +573,24 @@ class CollectionFindDensityTests(unittest.TestCase):
                 choice = self.style(".col-availability > button", width)
                 self.assertEqual(choice["white-space"], "nowrap")
                 self.assertTrue(choice.get("flex") == "none" or choice.get("flex-shrink") == "0")
+                self.assertEqual(choice["border-radius"], "var(--r-pill)")
+                self.assertEqual(choice["background"], "transparent")
+                active = self.style('.col-availability > button[aria-pressed="true"]', width)
+                self.assertEqual(active["background"], "var(--accent-soft)")
+                self.assertEqual(active["border-color"], "var(--accent-line)")
+                self.assertEqual(active["color"], "var(--accent-strong)")
+
+    def test_phone_collection_head_switches_and_compact_top_pager(self):
+        self.assertEqual(self.style(".col-desktop-action", 393)["display"], "none")
+        self.assertEqual(self.style(".col-pack-link", 393)["display"], "none")
+        self.assertNotEqual(self.style(".col-mobile-more-wrap", 393).get("display"), "none")
+        for width in (600, 1180):
+            with self.subTest(width=width):
+                self.assertNotEqual(self.style(".col-desktop-action", width).get("display"), "none")
+                self.assertNotEqual(self.style(".col-pack-link", width).get("display"), "none")
+                self.assertEqual(self.style(".col-mobile-more-wrap", width)["display"], "none")
+        head = self.style(".col-result-head", 393)
+        self.assertEqual(head["flex-wrap"], "nowrap")
+        self.assertEqual(head["justify-content"], "space-between")
+        self.assertEqual(self.style(".col-result-head .col-pager .col-pager-edge", 393)["display"], "none")
+        self.assertNotEqual(self.style(".col-result-head .col-pager .col-pager-edge", 1180).get("display"), "none")

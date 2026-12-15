@@ -642,6 +642,52 @@ class AccountsUiTests(unittest.TestCase):
           assert(state.colNotice.words.includes("Imported 5 cards (2 rows). 1 row with problems skipped."));
         """)
 
+    def test_collection_mobile_overflow_menu_mirrors_permissions_and_uses_underline_tabs(self):
+        self.run_js("""
+          const emptyFind = (space, extra = {}) => ({ space, editable: true, types: [], roles: [], total: 1, page: 1,
+            pages: 1, note: "", warnings: [], cards: [], ...extra });
+          const mobileItems = () => {
+            const wrap = main.querySelector(".col-mobile-more-wrap");
+            if (!wrap) return null;
+            const trigger = wrap.querySelector(".col-mobile-more");
+            assert.equal(trigger.getAttribute("aria-label"), "More collection actions");
+            return wrap.querySelector(".menu").children.map((node) =>
+              node.getAttribute("role") === "separator" ? "sep" : node.textContent);
+          };
+          as("matt", MAY.admin);
+          drawCollection(emptyFind("home"), new URLSearchParams(), "home");
+          const views = main.querySelector(".col-views");
+          assert((views.getAttribute("class") || "").split(/\\s+/).includes("tabs"));
+          assert(!(views.getAttribute("class") || "").split(/\\s+/).includes("segmented"));
+          assert(button(main, "Import").parentNode.matches(".col-desktop-action"));
+          assert(button(main, "Collection tools").parentNode.matches(".col-desktop-action"));
+          assert(main.querySelector(".col-switches").querySelector(".col-pack-link"));
+          same(mobileItems(), [
+            "Scan new copies", "Import a list…", "Add a precon…", "sep",
+            "Pack decks", "sep",
+            "Storage setup", "Sleeves & boxes", "Tokens", "sep",
+            "Download collection (CSV)",
+          ]);
+          as("user2", MAY.user2);
+          drawCollection(emptyFind("user2"), new URLSearchParams(), "user2");
+          same(mobileItems(), [
+            "Scan new copies", "Import a list…", "Add a precon…", "sep",
+            "Pack decks", "sep",
+            "Storage setup", "Sleeves & boxes", "Tokens", "sep",
+            "Download collection (CSV)", "Download my space (zip)",
+          ]);
+          as("user1", MAY.user1);
+          drawCollection(emptyFind("user2", { editable: false }), new URLSearchParams(), "user2");
+          same(mobileItems(), [
+            "Tokens", "sep",
+            "Find commanders…", "Find precons…", "sep",
+            "Download collection (CSV)",
+          ]);
+          as("user2", MAY.user2);
+          drawCollection({ ...emptyFind("user2"), space: undefined }, new URLSearchParams(), "user2");
+          assert.equal(mobileItems(), null);
+        """)
+
 
     # ------------------------------------------------------------------ stopping runs
 

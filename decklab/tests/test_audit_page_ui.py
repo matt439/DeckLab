@@ -536,3 +536,13 @@ class AuditPageTests(unittest.TestCase):
           button(main, 'Open camera').click();
           assert.equal(launches.length, before + 1);
         """)
+
+    def test_scan_tools_stylesheet_parity_and_spacing(self):
+        css = (WEB / "collection-storage-map.css").read_text(encoding="utf-8")
+        self.assertIn(".audit-secondary { margin-top: var(--s-2); }", css)
+        self.assertIn("box-shadow: var(--shadow-1);", css)
+        self.assertIn("mask-image: var(--icon-chevron-right);", css)
+        self.assertNotIn("rotate(-45deg)", css)
+        self.assertIn(".audit-target-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }", css)
+        self.assertIn(".audit-target-link:hover .audit-target-name { text-decoration: underline; }", css)
+        self.assertIn("@media (prefers-reduced-motion: reduce)", css)
