@@ -43,7 +43,7 @@ details.edit-details[open] > summary { margin-bottom: var(--s-3); }
 .edit-head-saved .edit-kicker { margin: 0; font-size: var(--fs-eyebrow); font-weight: var(--fw-semibold); color: var(--ink-2); }
 .edit-head-saved .edit-title-row h1 { min-width: 0; font-size: var(--fs-xl); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .edit-head-colour { min-width: 0; }
-.edit-head-colour > .deck-stripe { height: var(--stripe-h); }
+.edit-head-colour > .deck-stripe { height: 2px; border-radius: var(--r-pill); }
 details.edit-details-fold:not([open]) { min-height: 60px; box-sizing: border-box; padding: 0 var(--s-4); }
 details.edit-details-fold:not([open]) > summary { min-height: calc(60px - 2px); box-sizing: border-box; }
 @media (min-width: 1000px) {
@@ -96,19 +96,20 @@ details.edit-details-fold:not([open]) > summary { min-height: calc(60px - 2px); 
 .edit-work > .edit-details { grid-area: details; margin: 0; }
 .edit-main { grid-area: main; min-width: 0; }
 .edit-side { grid-area: side; min-width: 0; padding: 0; overflow: hidden; }
-.edit-side-head { display: flex; align-items: center; gap: var(--s-2); flex: none; }
-.edit-side-tabs { --strip-bg: var(--surface); padding: 0 var(--s-2); flex: 1 1 auto; min-width: 0; }
+.edit-side-head { display: flex; align-items: center; gap: var(--s-2); flex: none; border-bottom: 1px solid var(--border); }
+.edit-side-tabs { --strip-bg: var(--surface); padding: 0 var(--s-2); flex: 1 1 auto; min-width: 0; border-bottom: 0; }
 .edit-side-fold { flex: none; margin-right: var(--s-2); }
+.edit-side.is-folded .edit-side-head,
 .edit-side.is-folded .edit-side-tabs { border-bottom: 0; }
 .edit-side.is-folded .edit-side-tabs [aria-selected="true"] { border-bottom-color: transparent; color: var(--ink-2); }
 .edit-pane-grid { padding: var(--s-3); min-width: 0; }
 .edit-search-pane, .edit-facts-pane, .edit-stats-pane { min-width: 0; }
 .edit-pane-heading { display: none; margin: 0 0 var(--s-3); font-size: var(--fs-lg); }
 .tab-count { margin-left: var(--s-1); }
-.edit-main-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
+.edit-main-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
 .edit-tabs { flex: 1 1 auto; min-width: 0; }
-.edit-look { flex: none; margin-bottom: var(--s-1); }
-.edit-mv-sort { flex: none; margin-left: auto; margin-bottom: var(--s-1); font-family: var(--font-mono); }
+.edit-look { flex: none; margin-bottom: 0; }
+.edit-mv-sort { flex: none; margin-left: auto; margin-bottom: 0; font-family: var(--font-mono); }
 .edit-mv-sort[hidden] { display: none; }
 
 @media (min-width: 1000px) {
@@ -141,7 +142,13 @@ details.edit-details-fold:not([open]) > summary { min-height: calc(60px - 2px); 
   .edit-side .ac-list { flex: 0 1 auto; min-height: 0; max-height: none; }
   .edit-side .ac-list:has(.ac-option) { flex: 1 1 auto; min-height: 0; }
   .edit-side .add-paste { flex: none; }
+  .edit-facts-pane { padding-bottom: var(--s-5); }
   .edit-facts-pane .edit-check { margin-top: var(--s-4); padding-top: var(--s-4); border-top: 1px solid var(--border); }
+  .edit-facts-pane .edit-check .box:not(.box-crit, .box-warn, .box-info, .box-good) {
+    margin: var(--s-3) 0 0; padding: var(--s-3) 0 0;
+    border: 0; border-top: 1px solid var(--divider); border-radius: 0;
+    background: transparent; box-shadow: none;
+  }
   .edit-facts-pane #h-check {
     margin: 0 0 var(--s-3); font-size: var(--fs-lg);
   }
@@ -151,6 +158,9 @@ details.edit-details-fold:not([open]) > summary { min-height: calc(60px - 2px); 
     white-space: normal; overflow-wrap: break-word;
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
   }
+}
+@media (min-width: 1000px) and (pointer: fine) {
+  body.has-edit-bar .edit-side { max-height: calc(var(--vvh, 100dvh) - var(--shell-top) - var(--bar-h) - var(--s-8)); }
 }
 /* A tablet beside its keyboard: the results get what the keyboard leaves, so the tip, Free copies only and the
    opened filters fold away while it's up (they're back when it goes). */
@@ -200,7 +210,7 @@ details.edit-details-fold:not([open]) > summary { min-height: calc(60px - 2px); 
 @media (min-width: 1000px) and (pointer: fine) { .edit-row { --tap: 28px; } }
 .edit-list > .edit-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto auto var(--tap);
+  grid-template-columns: auto minmax(0, 1fr) auto 3ch minmax(7.5rem, auto) var(--tap);
   align-items: center;
   gap: 0 var(--s-2);
   min-height: var(--tap);
@@ -208,6 +218,12 @@ details.edit-details-fold:not([open]) > summary { min-height: calc(60px - 2px); 
   border-bottom: 1px solid var(--border);
   transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
+:where(.edit-list > .edit-row:not(.edit-removed)) > .edit-stepper { grid-column: 1; grid-row: 1; }
+:where(.edit-list > .edit-row:not(.edit-removed)) > .edit-card { grid-column: 2; grid-row: 1; }
+:where(.edit-list > .edit-row:not(.edit-removed)) > .edit-badge-slot { grid-column: 3; grid-row: 1; justify-self: end; }
+:where(.edit-list > .edit-row:not(.edit-removed)) > .edit-mv { grid-column: 4; grid-row: 1; }
+:where(.edit-list > .edit-row:not(.edit-removed)) > .edit-print { grid-column: 5; grid-row: 1; justify-self: end; }
+:where(.edit-list > .edit-row:not(.edit-removed)) > .edit-more { grid-column: 6; grid-row: 1; }
 @media (hover: hover) and (pointer: fine) {
   .edit-list > .edit-row:not(.is-blocked, .is-warned, .is-unsaved, .edit-removed):hover { background: var(--hover); }
 }
@@ -367,7 +383,8 @@ details.edit-details-fold:not([open]) > summary { min-height: calc(60px - 2px); 
   scroll-margin-top: calc(var(--shell-top) + var(--s-3));
 }
 .ac > .search-input, .field:has(> .sr-only + .search-input) > .search-input { padding-left: var(--s-7); }
-.ac-filters { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); }
+.ac-filters { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-4); }
+.ac-filters .choice { gap: var(--s-2); }
 .ac-filter-more { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); flex-basis: 100%; }
 .ac-filter-more[hidden] { display: none; }
 .ac-filter-toggle { border-color: var(--border); }
@@ -375,9 +392,17 @@ details.edit-details-fold:not([open]) > summary { min-height: calc(60px - 2px); 
 .ac-sources[open] { flex-basis: 100%; }
 .ac-sources > summary { display: flex; align-items: center; min-height: var(--tap); color: var(--ink-2); }
 .ac-source-options { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.ac-tip { display: flex; align-items: center; gap: var(--s-2); margin: 0; }
+.ac-tip {
+  display: flex; align-items: center; gap: var(--s-2); margin: 0;
+  background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); color: var(--ink-2);
+}
+.ac-tip::before { background: var(--ink-3); }
 .ac-tip p { flex: 1 1 auto; margin: 0; text-align: start; }
-.ac-tip .btn { flex: none; white-space: nowrap; }
+.ac-tip .btn {
+  flex: none; white-space: nowrap;
+  border-color: var(--btn-border); background: var(--btn-bg); color: var(--ink);
+  box-shadow: var(--shadow-btn); padding: var(--s-1) var(--s-3); font-size: var(--fs-sm);
+}
 .ac-owned, .ac-edhrec, .ac-wishlist { min-height: var(--ctl-h); }
 .ac-colours { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); }
 .ac-colour {
@@ -478,7 +503,7 @@ details.edit-details-fold:not([open]) > summary { min-height: calc(60px - 2px); 
   .curve-before { border-color: CanvasText; filter: none; }
   .curve-before.is-grown { border-color: Canvas; }
   .ac-colour[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
-  .chip-btn .caret, .ac-filter-toggle .caret,
+  .chip-btn .caret, .ac-filter-toggle .caret, .ac-tip::before,
   .ac:has(> .search-input)::before, .field:has(> .sr-only + .search-input)::before {
     forced-color-adjust: none; background-color: CanvasText;
   }
@@ -587,8 +612,8 @@ table.data.proposal-differences thead th { position: static; }
   }
   .edit-bar.has-history-actions .bar-count { grid-area: count; margin: 0; }
   .edit-bar.has-history-actions .bar-changes { grid-area: changes; }
-  .edit-bar.has-history-actions :is(.bar-checking, .bar-warn) { grid-area: check; max-width: 5.5em; min-width: 0; }
-  .edit-bar.has-history-actions .bar-warn .status { white-space: normal; }
+  .edit-bar.has-history-actions :is(.bar-checking, .bar-warn) { grid-area: check; min-width: 0; }
+  .edit-bar.has-history-actions .bar-warn .status { white-space: nowrap; }
   .edit-bar.has-history-actions .bar-add { grid-area: add; padding-inline: var(--s-2); }
   .edit-bar.has-history-actions .bar-compare { grid-area: compare; padding-inline: var(--s-2); font-size: var(--fs-sm); }
   .edit-bar.has-history-actions .bar-undo { grid-area: undo; padding-inline: var(--s-2); }
@@ -603,6 +628,7 @@ table.data.proposal-differences thead th { position: static; }
   .edit-bar .bar-sub { white-space: normal; }
   .edit-bar .bar-change-count { overflow-wrap: normal; }
   .edit-bar.has-history-actions :is(.bar-checking, .bar-warn) { max-width: 100%; }
+  .edit-bar.has-history-actions .bar-warn .status { white-space: normal; }
   .edit-bar.has-history-actions .bar-add { padding-inline: var(--s-3); }
 }
 /* Forge actions retain their own controls outside the replaceable curve and counts. No result is inferred. */
@@ -616,8 +642,8 @@ table.data.proposal-differences thead th { position: static; }
 /* The split Save: Save, then ▾ (Save & view deck) joined to it. */
 .bar-save { min-width: 88px; position: relative; }
 .bar-save:has(+ .bar-save-more:not([hidden])) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.bar-save + .bar-save-more { min-width: 0; margin-left: calc(-1 * var(--s-2)); padding: 0 var(--s-3); border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px solid var(--accent-ink); }
-.bar-save .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--accent); position: absolute; top: 6px; right: 6px; }
+.bar-save + .bar-save-more { min-width: 0; margin-left: calc(-1 * var(--s-2)); padding: 0 var(--s-3); border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px solid var(--kbd-on-accent); }
+.bar-save .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--accent); position: absolute; top: 4px; right: 4px; }
 
 /* ------------------------------------------------------------ sheets */
 
@@ -691,6 +717,10 @@ table.data.proposal-differences thead th { position: static; }
 @container quick-list (max-width: 20em) {
   .is-quick .edit-list > .edit-row { grid-template-areas: "card card card" "step . more" "print print print" "badge badge badge"; }
 }
+.is-quick .edit-list > .edit-row.edit-removed {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-3);
+  min-height: var(--tap); padding: var(--s-2);
+}
 /* The search sheet: Add to and the search box stay at the top; only the results scroll. */
 dialog.sheet-search .sheet-inner { height: 90vh; height: 90dvh; }
 dialog.sheet-search .sheet-body { display: flex; flex-direction: column; overflow: hidden; min-height: 0; }
@@ -749,9 +779,8 @@ dialog.sheet-search .ac-option { grid-template-columns: 44px minmax(0, 1fr) auto
 .editor-considering-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2);
   align-items: center; border-bottom: 1px solid var(--border); padding: var(--s-2) 0; }
 .editor-considering-row .card-row { min-width: 0; }
-.editor-considering-actions { display: flex; align-items: center; gap: var(--s-1); }
-.editor-considering-actions .btn { min-height: var(--tap); }
-.editor-considering-qty { width: 3.5em; min-height: var(--tap); text-align: center; }
+.editor-considering-actions { display: flex; align-items: center; gap: var(--s-2); }
+.editor-considering-qty { width: 3.2em; text-align: center; }
 .editor-considering-category, .editor-considering-gc, .editor-considering-row .edit-block { grid-column: 1 / -1; margin: 0; }
 .editor-considering-row.is-blocked { border-left: 2px solid var(--crit); padding-left: var(--s-2); }
 .editor-considering-add { margin-top: var(--s-2); }

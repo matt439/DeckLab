@@ -259,7 +259,7 @@ class EditorHeaderSourceTests(unittest.TestCase):
         css=(WEB/'editor.css').read_text(encoding='utf-8').split('/* Saved editor only:',1)[1].split('/*',1)[0]
         self.assertIn('font-size: var(--fs-eyebrow); font-weight: var(--fw-semibold)',css)
         self.assertIn('font-size: var(--fs-xl); font-weight: var(--fw-semibold)',css)
-        self.assertIn('height: var(--stripe-h)',css)
+        self.assertIn('height: 2px',css)
         self.assertIn('min-height: 60px; box-sizing: border-box; padding: 0',css)
         self.assertIn('min-height: calc(60px - 2px)',css)
         self.assertIn('@media (min-width: 1000px)',css)

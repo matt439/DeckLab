@@ -152,6 +152,9 @@ function availabilitySummary(data, buying, built = false) {
   const fromBox = data.summary.status === "built" || data.summary.read_only;
   const counts = [];
   const stale = Boolean(data.inventory_stale && a);
+  const hasAnyCard = data.sections != null && Object.values(data.sections).some((lines) => lines && lines.length);
+  if (!built && !stale && !assembled?.provisional && !data.owned?.provisional_box
+      && !hasAnyCard && !a?.missing && !a?.coming && !a?.here && !a?.held) return null;
   let kind, verdict, action = null;
   if (stale) {
     kind = "warn";

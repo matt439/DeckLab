@@ -693,7 +693,7 @@ async function assertFindingShortcutStyle(action) {
     getComputedStyle(button).textDecorationLine,
     getComputedStyle(button).textDecorationStyle,
     getComputedStyle(button, '::after').content,
-  ]), ['underline', 'dotted', 'none'], await action.innerText());
+  ]), ['none', 'solid', 'none'], await action.innerText());
 }
 
 async function openAnalysisFinding(action, summary) {

@@ -118,11 +118,12 @@ function editorConsideringRow(ed, line) {
   input.addEventListener("input", typed);
   input.addEventListener("change", () => set(Number(input.value)));
   editorComposition(input, typed);
-  const step = (delta) => el("button", { type: "button", class: "btn btn-quiet step",
+  const step = (delta) => el("button", { type: "button", class: "step",
     "aria-label": `${line.name}: ${delta < 0 ? "one fewer" : "one more"} to consider`, text: delta < 0 ? "−" : "+",
     onclick: () => set(Math.max(1, Math.min(MAX_COPIES, line.qty + delta))) });
-  row.append(el("div", { class: "editor-considering-actions" }, step(-1), input, step(1),
-    el("button", { type: "button", class: "btn btn-quiet editor-considering-remove", text: "Remove",
+  row.append(el("div", { class: "editor-considering-actions" },
+    el("span", { class: "stepper" }, step(-1), input, step(1)),
+    el("button", { type: "button", class: "btn btn-danger editor-considering-remove", text: "Remove",
       "aria-label": `Remove ${line.name} from Considering`, "data-focus": `considering:${line.uid}:remove`, onclick: () => {
         if (!current()) return;
         ed.considering = ed.considering.filter(l => l.uid !== line.uid);
@@ -176,7 +177,10 @@ function openEditorConsideringAdd(ed = editor, proposal = "") {
     min: 1, max: MAX_COPIES, step: 1, value: "1" });
   const message = el("p", { class: "form-error", role: "alert" });
   sheet.body.append(el("p", { class: "sub", text: "Added to this draft. Save the deck to keep it." }),
-    el("label", { for: nameId, text: "Card name" }), name, el("label", { for: qtyId, text: "Copies" }), qty, message);
+    el("div", { class: "field-grid" },
+      el("div", { class: "field" }, el("label", { for: nameId, text: "Card name" }), name),
+      el("div", { class: "field" }, el("label", { for: qtyId, text: "Copies" }), qty)),
+    message);
   const addLine = () => {
     if (sheet.closed || sheet.dialog.getAttribute("open") == null || keyboardDialog() !== sheet.dialog
         || !editorConsideringMutable(ed, true) || ed.dom.considering !== section || !section.isConnected) return;

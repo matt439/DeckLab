@@ -547,7 +547,7 @@ function statusRows(decks, ctx) {
     [null, null, decks.filter((d) => !known.has(d.status))]];
   return parts.filter(([, , group]) => group.length).map(([status, words, group]) => el("div", { class: "deck-rows-group" },
     words ? el("p", { class: `lib-status-head lib-status-${status}` }, words,
-      el("span", { class: "lib-status-count", text: String(group.length) })) : null,
+      el("span", { class: "lib-status-count", text: `(${group.length})` })) : null,
     el("ul", { class: "deck-rows", "aria-label": words || "Other decks" },
       sortDecks(group, ctx.sort).map((d) => el("li", { class: ctx.picking ? null : "lib-deck-row" }, deckRow(d, ctx),
         ctx.picking ? null : el("button", { type: "button", class: "btn btn-quiet btn-inline lib-preview",
@@ -761,15 +761,16 @@ function libOwnedCounts(d) {
 
 /** The owned bar and breakdown in the desktop library row and its detail pane. In the row they're mono, the
  * on-the-way count in --accent-strong and to get in --missing. null as libOwnedCounts. */
-function deckOwned(d, lab = false) {
+function deckOwned(d, lab = false, action = null) {
   const c = libOwnedCounts(d);
   if (!c) return null;
   const words = factLine("deck-owned-words" + (lab ? " sim-num" : ""), [`${num(c.owned)} covered now`,
-    c.waiting ? (lab ? el("span", { class: "deck-owned-way", text: `${num(c.waiting)} on the way` }) : `${num(c.waiting)} on the way`) : null,
-    c.missing ? (lab ? el("span", { class: "deck-owned-get", text: `${num(c.missing)} missing` }) : `${num(c.missing)} missing`) : null]);
+    c.waiting ? el("span", { class: "deck-owned-way", text: `${num(c.waiting)} on the way` }) : null,
+    c.missing ? el("span", { class: "deck-owned-get", text: `${num(c.missing)} missing` }) : null]);
   words.setAttribute("aria-label", `${listName("target")} · ${words.textContent}`);
   words.setAttribute("title", `${listName("target")} availability. Basic lands are treated as covered.`);
-  return el("span", { class: "deck-owned" }, ownedBar(c.owned, c.waiting, c.total), words);
+  const detail = action ? el("span", { class: "deck-owned-line" }, words, action) : words;
+  return el("span", { class: "deck-owned" }, ownedBar(c.owned, c.waiting, c.total), detail);
 }
 
 /** The deck size and Commander bracket for library tiles and rows. */
@@ -884,11 +885,11 @@ function deckRow(d, ctx) {
 function libDetail(d, ctx) {
   const colours = libColours(d);
   const ready = deckReadiness(d);
-  const owned = d.error ? null : deckOwned(d);
-  const chip = owned ? null : ready.chip;
   const open = deckHref(d.id);
   const availability = ready.filter ? el("a", { class: "btn btn-quiet btn-inline",
     href: `${open}&tab=cards&filter=${ready.filter}`, text: ready.filter === "missing" ? "Missing cards" : "Incoming cards" }) : null;
+  const owned = d.error ? null : deckOwned(d, false, availability);
+  const chip = owned ? null : ready.chip;
   const edit = canEditDeck(d) && !d.error ? el("a", { class: "btn", href: editHref(d.id), text: "Edit cards" }) : null;
   const gauntlet = libDetailGauntlet(d, ctx.sort === "popular");
   const glance = libGlance(d);                                  // library-glance.js
@@ -907,7 +908,7 @@ function libDetail(d, ctx) {
         owned,
         d.error ? el("p", { class: "deck-error", text: `Can't be read: ${d.error}` })
           : chip ? el("div", { class: "deck-missing" }, chip) : null,
-        availability,
+        owned ? null : availability,
         libBoxMismatch(d),
         d.assembled && "missing" in d
           ? el("p", { class: "deck-assembled", text: assembledStateWords(d.assembled) }) : null,

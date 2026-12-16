@@ -1007,7 +1007,7 @@ function drawBar() {
     // The Quick edit's search sheet; below 1,100 px (editor.css) a jump to the Add panel above the list.
     p.addCards = el("button", { type: "button", class: "btn bar-add" + (ed.quick ? "" : " bar-add-jump"),
       "aria-label": "Add cards", "data-focus": "bar:add", onclick: ed.quick ? openAddSheet : focusSearch },
-      "Add", el("span", { class: "bar-add-detail", text: " cards" }));
+      el("span", {}, "Add", el("span", { class: "bar-add-detail", text: " cards" })));
     if (!ed.readOnly) {
       p.save = el("button", { type: "button", class: "btn btn-primary bar-save", onclick: () => saveNow(),
         "data-focus": "save" }, ed.mode === "new" ? "Create" : "Save", p.dot);

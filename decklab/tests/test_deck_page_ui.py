@@ -462,7 +462,7 @@ class DeckPageUiTests(unittest.TestCase):
           assert.equal(actions[0].getAttribute('href'), editHref(page.summary.id, 'target'));
           assert.equal(head.querySelector('.deck-build'), null);
           assert(!main.textContent.includes('Ready to build'));
-          assert(panel('cards').textContent.includes('No main-deck cards yet'));
+          assert.equal(panel('cards').querySelector('.deck-avail'), null);
           assert(panel('cards').textContent.includes('This list has no cards yet.'));
           assert.equal(main.querySelector('#sec-owned'), null);
         """)

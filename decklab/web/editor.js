@@ -581,8 +581,7 @@ function showEditor(params, token) {
       return;
     }
     if (!view.editable) {
-      $("#main").append(el("nav", { class: "crumbs", "aria-label": "Breadcrumb" },
-        el("a", { href: deckHref(view.id, version), text: `← ${view.title}` })),
+      $("#main").append(crumb(deckHref(view.id, version), view.title),
       el("div", { class: "box box-warn" }, el("h1", { text: `${view.title} can't be edited here` }),
         el("p", { text: view.why_not })));
       return;

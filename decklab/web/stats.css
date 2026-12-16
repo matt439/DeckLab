@@ -29,6 +29,12 @@
   overflow-wrap: anywhere;
   transition: background-color var(--dur-fast) var(--ease);
 }
+details.more.analysis-card > summary {
+  padding: var(--s-3) var(--s-1);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-tight);
+}
 :is(details.more.analysis-card, .analysis-card > details.more) > summary::before {
   order: 1;
   margin: 0 var(--s-1) 0 auto;
@@ -57,8 +63,9 @@
 .commander-brackets > div {
   min-width: 0;
   padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border);
   border-radius: var(--r-row);
-  background: var(--accent-soft);
+  background: var(--surface-2);
   overflow-wrap: anywhere;
 }
 .commander-brackets dt { color: var(--ink-2); font-size: var(--fs-sm); }
