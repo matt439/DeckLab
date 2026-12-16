@@ -12,9 +12,9 @@ import time
 import zipfile
 from contextlib import nullcontext
 from io import BytesIO
+from pathlib import Path
 
 from decklab.lib import config
-from decklab.lib.inventory.files import atomic_write
 
 KEEP = 12
 MAX_BATCH_CAPTURES = 20
@@ -27,8 +27,28 @@ _DRAFTS = 4
 _lock = threading.Lock()
 
 
+def atomic_write(path, data):
+    """Replace path with data (bytes) through a synced temp file in the same folder, or unlink if None."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if data is None:
+        path.unlink(missing_ok=True)
+        return
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name + ".",
+                                         suffix=".tmp", delete=False) as output:
+            temporary = Path(output.name)
+            output.write(data)
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def _folder():
-    return config.DATA / "scan-diagnostics"
+    return config.data_dir() / "scan-diagnostics"
 
 
 def _recordings():

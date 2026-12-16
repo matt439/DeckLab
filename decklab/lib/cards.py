@@ -6,58 +6,39 @@ Usage (from the repo root):
     python -m decklab.lib.cards search TEXT         try the name autocomplete
 
 `update` downloads Scryfall's `default_cards` and `oracle_tags` bulk files into
-decklab/data/scryfall/ when they're missing or more than a week old (--force
-downloads them anyway), then rebuilds the small index everything else reads
-(decklab/data/scryfall/index.json.gz). Later start-ups only load the index.
-It also refreshes Scryfall's rulings (decklab.lib.rulings) and Commander
-Spellbook's combo list (decklab.lib.combos) on the same schedule, and once a
-day checks Wizards' sitemap for the newest Commander announcement
-(decklab.lib.official_lists), each a separate step whose failure never fails
-the update. Rebuilding the index keeps any change in Game Changer flags or
-Commander bans since the old index (official_lists.record_changes, E9-S36).
-When Scryfall can't be reached or a download is cut off, the local files are
-kept and used; it only fails when there's no local copy at all. The index
-itself is built from the bulk files by decklab.lib.card_index.
+<data>/scryfall/ when missing or over a week old (--force downloads anyway), then
+rebuilds <data>/scryfall/index.json.gz (built by decklab.lib.card_index). It also
+refreshes Scryfall rulings, Commander Spellbook combos, and Wizards' Commander
+announcement check (each isolated so failure never fails the update), recording
+Game Changer/ban changes (official_lists.record_changes, E9-S36). Offline runs keep
+local files; only missing local copies fail.
 
 From code:
-
     from decklab.lib import cards
-    cards.card("Llanowar Elves")       # card fields, or None (exact Scryfall name only)
-    cards.resolve("fire")              # "Fire // Ice": any case, or a front face alone
+    cards.card("Llanowar Elves")       # exact Scryfall name -> card dict, or None
+    cards.resolve("fire")              # "Fire // Ice": any case, or front face alone
     cards.printing("fdn", "227")       # one printing, or None
+    cards.by_scryfall_id(uuid)         # (set_code, collector_number, printing) or None
     cards.printing_card("ust", "49a")  # the card a printing is (Un-set variants included)
     cards.search_names("llan", 10)     # autocomplete: prefix matches first
-    cards.close_names("Llanowar Elfs")  # "did you mean": ["Llanowar Elves", ...]
+    cards.close_names("Llanowar Elfs") # "did you mean" suggestions
     cards.roles("Fire // Ice")         # {"removal", "burn", "draw"}
     cards.game_changers()              # names with Scryfall's game_changer flag
-    cards.tag_members(["extra-turn"])  # {"extra-turn": frozenset of oracle ids}, any oracle tag
+    cards.tag_members(["extra-turn"])  # {"extra-turn": frozenset of oracle ids}
     cards.cheapest_usd("Thragtusk")    # (0.24, "ncc", "316", "nonfoil")
-    cards.price_aud("Thragtusk")       # Price: an AUD estimate plus its rate and dates
-    cards.image_path("fdn", "227")     # local .jpg, downloaded the first time
-    cards.tokens_for("Hare Apparent")  # ([token entries], [unresolved part names]): what a card makes
-    cards.token(oracle_id)             # one token, emblem or reminder entry (plus "id"), or None
-    cards.token_face("the monarch")    # "The Monarch": exact token/reminder face name, or None
-    cards.token_face_names()           # every token, emblem and reminder face name, sorted
-    cards.token_faces_at("tltr", "H13")  # (oracle id, face names) of a token printing, or None
+    cards.price_aud("Thragtusk")       # Price: AUD estimate with rate and dates
+    cards.image_path("fdn", "227")     # local .jpg, downloaded on first use
+    cards.tokens_for("Hare Apparent")  # ([token entries], [unresolved part names])
+    cards.token(oracle_id)             # token, emblem or reminder entry, or None
+    cards.token_face("the monarch")    # exact token/reminder face name, or None
+    cards.token_face_names()           # every token/emblem/reminder face name, sorted
+    cards.token_faces_at("tltr", "H13")# (oracle id, face names) of a token printing
 
-Functions that take a card name accept anything resolve() accepts and raise
-KeyError for unknown cards; card() itself only takes exact names.
-
-A multi-face card's type_line and mana_cost are its front face's (the creature
-half of an adventure, the front of a transform, modal or flip card), since
-that's what it is in the library and in hand; a split card keeps both halves'.
-Every face is in card["faces"].
-
-Tokens, emblems and reminder cards (The Monarch, The Ring // The Ring Tempts
-You, dungeons) are kept apart from the cards, keyed by oracle id: different
-tokens share names (8 Zombies, 23 Spirits). What a card makes comes from
-Scryfall's all_parts links, unioned across its printings; it's approximate
-(tokens made only through rules text, and most copies, aren't linked).
-
-Prices are estimates: the USD price of the cheapest non-foil paper printing
-times the ECB USD->AUD rate from Frankfurter (a foil or etched price only when
-no printing has a non-foil one). AGENTS.md requires showing the rate, its date
-and the price date with every AUD figure; Price.label() does.
+Functions taking a card name accept anything resolve() accepts and raise KeyError
+for unknown cards; card() takes exact names only. Multi-face cards keep their front
+face's type_line/mana_cost (split cards keep both halves); all faces live in "faces".
+Tokens/emblems/reminders are keyed by oracle id. Prices estimate cheapest non-foil
+paper USD times Frankfurter's ECB rate; Price.label() shows rate and dates.
 """
 import argparse
 import gzip
@@ -75,17 +56,23 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from decklab.lib import card_index, source_health
+from decklab.lib import card_index, config, currency, source_health
 # Owned by card_index and re-exported (cards.fold, cards.ROLES, cards.build_index...).
-from decklab.lib.card_index import FACE_FIELDS, INDEX_VERSION, ROLE_TAGS, ROLES, build_index, fold
-from decklab.lib import currency
-from decklab.lib.config import DATA, USER_AGENT
+from decklab.lib.card_index import (FACE_FIELDS, INDEX_VERSION, MIN_INDEX_VERSION,
+                                    ROLE_TAGS, ROLES, build_index, fold)
+from decklab.lib.config import USER_AGENT
 
+DATA = config.data_dir()
 SCRYFALL_DIR = DATA / "scryfall"
 INDEX_FILE = SCRYFALL_DIR / "index.json.gz"
 BULK_META_FILE = SCRYFALL_DIR / "bulk.json"   # what was downloaded when, and what the index was built from
 FX_FILE = DATA / "fx.json"
 IMAGES_DIR = DATA / "images"
+_INIT_PATHS = (SCRYFALL_DIR, INDEX_FILE, BULK_META_FILE, FX_FILE, IMAGES_DIR)
+
+
+def _data_path(current, initial, *parts):
+    return current if current != initial else config.data_dir().joinpath(*parts)
 
 BULK_LIST_URL = "https://api.scryfall.com/bulk-data"
 FX_URL = "https://api.frankfurter.dev/v1/latest?from=USD&to=AUD"
@@ -94,37 +81,19 @@ BULK_TYPES = ("default_cards", "oracle_tags")
 MAX_BULK_AGE = timedelta(days=7)
 IMAGE_SIZES = ("small", "normal", "small-back", "normal-back",
                "large", "art_crop", "large-back", "art_crop-back")
-# Sizes the card index doesn't store: their Scryfall URL is the stored normal one's with the size's
-# folder in place of /normal/ (cards.scryfall.io/normal/front/... -> /large/front/...), so the index
-# needn't be rebuilt for them. large is 672 x 936; art_crop is the art alone, about 626 x 457.
+# Sizes derived from the stored normal URL by swapping /normal/ -> /<size>/.
 DERIVED_IMAGE_SIZES = {"large": "normal", "art_crop": "normal", "large-back": "normal-back",
                        "art_crop-back": "normal-back"}
-MIN_REQUEST_GAP = 0.1   # seconds between requests, so at most ~10 per second overall
-FX_RETRY_GAP = 300      # seconds between rate fetches while no rate is cached at all
-
-# What a failed or cut-off request raises. A response that ends early raises
-# http.client.IncompleteRead, which isn't an OSError; bad JSON is a ValueError.
+MIN_REQUEST_GAP = 0.1   # seconds between requests (~10/s max)
+FX_RETRY_GAP = 300      # seconds between rate fetches while no rate is cached
 NETWORK_ERRORS = (OSError, ValueError, http.client.HTTPException)
-
-# What reading a missing, cut-off, damaged or out-of-date index can raise: a
-# damaged gzip stream raises zlib.error, which isn't an OSError.
 INDEX_ERRORS = (OSError, EOFError, ValueError, RuntimeError, KeyError, zlib.error)
-
-# The image cache is capped, so requests for every printing (118,000 of them,
-# about 12 GB) can't fill the disk. Decks need a few hundred images; the cap
-# holds about 10,000 cards in both sizes. Past it, the images used least
-# recently are deleted until the cache is back under IMAGE_CACHE_KEEP of it.
+# LRU-capped image cache (~10,000 cards in both sizes); evicts oldest down to IMAGE_CACHE_KEEP.
 IMAGE_CACHE_MAX = 1_000_000_000         # bytes
 IMAGE_CACHE_KEEP = 0.9
-IMAGE_TOUCH_AGE = 24 * 60 * 60          # seconds: a cached image used again is marked as used
-
-# Left out when finding the cheapest printing: memorabilia is gold-bordered
-# World Championship decks, Collectors' Edition and 30th Anniversary cards
-# (non-standard backs), Heroes of the Realm and the like. Oversized cards are
-# left out too. Without this about 230 cards would be "cheapest" in one of them.
+IMAGE_TOUCH_AGE = 24 * 60 * 60          # seconds: refresh mtime on reuse
+# Skip non-standard-back memorabilia and oversized printings when finding cheapest price.
 UNPLAYABLE_PRICE_SET_TYPES = {"memorabilia"}
-
-# Price fields of a printing, in the order they're preferred (AGENTS.md: non-foil).
 PRICE_FINISHES = (("nonfoil", "usd"), ("foil", "usd_foil"), ("etched", "usd_etched"))
 
 
@@ -208,7 +177,7 @@ def _write_json(path, data):
 # --- Bulk download ----------------------------------------------------------
 
 def bulk_path(kind):
-    return SCRYFALL_DIR / f"{kind}.jsonl.gz"
+    return _data_path(SCRYFALL_DIR, _INIT_PATHS[0], "scryfall") / f"{kind}.jsonl.gz"
 
 
 def _is_stale(kind, meta):
@@ -231,7 +200,8 @@ def download_bulk(force=False, log=print):
     When Scryfall can't be reached or a download is cut off, the local file is
     kept (a failed download never replaces it) and the next update tries
     again. Raises RuntimeError only when a file has no local copy to fall back on."""
-    meta = _read_json(BULK_META_FILE, {})
+    meta_file = _data_path(BULK_META_FILE, _INIT_PATHS[2], "scryfall", "bulk.json")
+    meta = _read_json(meta_file, {})
     wanted = [kind for kind in BULK_TYPES if force or _is_stale(kind, meta)]
     for kind in BULK_TYPES:
         if kind not in wanted:
@@ -275,10 +245,10 @@ def download_bulk(force=False, log=print):
             continue
         meta[kind] = {"updated_at": entry["updated_at"], "uri": uri,
                       "downloaded_at": card_index._now().isoformat(timespec="seconds")}
-        _write_json(BULK_META_FILE, meta)     # saved per file, in case the next one fails
+        _write_json(meta_file, meta)     # saved per file, in case the next one fails
         log(f"  {size / 1e6:.1f} MB in {time.monotonic() - started:.0f} s")
         downloaded.append(kind)
-    _write_json(BULK_META_FILE, meta)
+    _write_json(meta_file, meta)
     source_health.record("scryfall", good)
     return downloaded
 
@@ -318,11 +288,12 @@ def _update_official_lists(force, log):
 def _official_before(log):
     """The Game Changer flags and Commander bans of the index about to be replaced (official_lists.snapshot),
     or None when there's none or it can't be read: then no change is claimed (E9-S36)."""
-    if not INDEX_FILE.exists():
+    index_file = _data_path(INDEX_FILE, _INIT_PATHS[1], "scryfall", "index.json.gz")
+    if not index_file.exists():
         return None
     try:
         from decklab.lib import official_lists
-        return official_lists.read_snapshot(INDEX_FILE)
+        return official_lists.read_snapshot(index_file)
     except Exception as e:      # noqa: BLE001 (the new index matters more)
         log(f"Game Changers and Commander bans: the old index can't be read ({type(e).__name__}), "
             f"so no change is claimed.")
@@ -342,7 +313,8 @@ def _record_official_changes(old_flags, index, log):
             f"the card data update still succeeded.")
 
 
-def write_index(index, path=INDEX_FILE):
+def write_index(index, path=None):
+    path = _data_path(INDEX_FILE, _INIT_PATHS[1], "scryfall", "index.json.gz") if path is None else Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=6) as f:
@@ -368,34 +340,36 @@ def _update_index(force, downloaded, log):
     """update()'s index step: rebuild the index if it's missing or older than
     the bulk files. Returns True when it was rebuilt."""
     global _index
-    meta = _read_json(BULK_META_FILE, {})
+    index_file = _data_path(INDEX_FILE, _INIT_PATHS[1], "scryfall", "index.json.gz")
+    meta_file = _data_path(BULK_META_FILE, _INIT_PATHS[2], "scryfall", "bulk.json")
+    meta = _read_json(meta_file, {})
     bulk_dates = {kind: meta.get(kind, {}).get("updated_at", "unknown") for kind in BULK_TYPES}
     # Older indexes remain readable. Refresh cached printing details once so the
     # scanner has face illustrations, printing languages and verified promo treatments.
     stamp = {"version": INDEX_VERSION, "illustration_ids": True, "printing_languages": True,
              "datestamped_prereleases": True, **bulk_dates}
-    if not force and not downloaded and INDEX_FILE.exists() and meta.get("index") == stamp:
+    if not force and not downloaded and index_file.exists() and meta.get("index") == stamp:
         try:
             _get()          # an index that's damaged on disk is rebuilt, not kept
         except INDEX_ERRORS as e:
             log(f"The index can't be read ({e}); rebuilding it.")
         else:
-            log(f"Index is up to date ({INDEX_FILE}).")
+            log(f"Index is up to date ({index_file}).")
             return False
 
     log("Building the index...")
     started = time.monotonic()
     old_flags = _official_before(log)       # read before the index is overwritten (E9-S36)
     index = build_index(bulk_path("default_cards"), bulk_path("oracle_tags"), bulk_dates, log)
-    write_index(index, INDEX_FILE)
+    write_index(index, index_file)
     meta["index"] = stamp
-    _write_json(BULK_META_FILE, meta)
+    _write_json(meta_file, meta)
     _index = None     # the next lookup loads the new index
     _record_official_changes(old_flags, index, log)
 
     n_printings = sum(len(numbers) for numbers in index["printings"].values())
     log(f"Index: {len(index['cards']):,} cards, {n_printings:,} printings, "
-        f"{INDEX_FILE.stat().st_size / 1e6:.1f} MB, built in {time.monotonic() - started:.0f} s")
+        f"{index_file.stat().st_size / 1e6:.1f} MB, built in {time.monotonic() - started:.0f} s")
     for role, info in index["roles"].items():
         in_index = sum(1 for c in index["cards"].values() if role in c["roles"])
         log(f"  {role:<13} tag {info['tag']:<13} {info['oracle_cards']:>6,} oracle cards "
@@ -420,6 +394,7 @@ class _Loaded:
     paper_set_headers: dict = field(default_factory=dict, repr=False, compare=False)  # lazily populated per index
     close_cache: dict = field(default_factory=dict, repr=False, compare=False)  # bounded close_names cache per index
     close_keys: dict = field(default_factory=dict, repr=False, compare=False)   # cached by_key views for difflib
+    by_id: dict | None = field(default=None, repr=False, compare=False)         # lazily built Scryfall id -> (set, number)
 
 
 _CLOSE_CACHE_MAX = 512
@@ -480,14 +455,16 @@ def _read_index(path):
         raise FileNotFoundError(f"No card index at {path}. Run: python -m decklab.lib.cards update")
     with gzip.open(path, "rt", encoding="utf-8") as f:
         data = json.load(f)
-    if data.get("version") != INDEX_VERSION:
+    version = data.get("version")
+    if type(version) is not int or not (MIN_INDEX_VERSION <= version <= INDEX_VERSION):
         raise RuntimeError(f"{path} is an older index format. Run: python -m decklab.lib.cards update")
     return _prepare(data)
 
 
-def load(path=INDEX_FILE):
+def load(path=None):
     """(Re)load the index from path; lookups use it from then on. Returns the index data."""
     global _index
+    path = _data_path(INDEX_FILE, _INIT_PATHS[1], "scryfall", "index.json.gz") if path is None else Path(path)
     loaded = _read_index(path)
     with _index_lock:
         _index = loaded
@@ -500,7 +477,7 @@ def _get():
     if _index is None:
         with _index_lock:
             if _index is None:
-                _index = _read_index(INDEX_FILE)
+                _index = _read_index(_data_path(INDEX_FILE, _INIT_PATHS[1], "scryfall", "index.json.gz"))
     return _index
 
 
@@ -554,6 +531,31 @@ def printing(set_code, collector_number):
     set_code, number = set_code.lower(), str(collector_number)
     entry = _get().data["printings"].get(set_code, {}).get(number)
     return None if entry is None else dict(entry, set=set_code, collector_number=number)
+
+
+def by_scryfall_id(scryfall_id):
+    """(set_code, collector_number, printing_dict) for this Scryfall printing id, or None."""
+    if not isinstance(scryfall_id, str):
+        return None
+    key = scryfall_id.strip().lower()
+    if not key:
+        return None
+    loaded = _get()
+    index = loaded.by_id
+    if index is None:
+        with _index_lock:
+            index = loaded.by_id
+            if index is None:
+                index = {entry["id"].strip().lower(): (s, n)
+                         for s, nums in loaded.data["printings"].items()
+                         for n, entry in nums.items()
+                         if isinstance(entry.get("id"), str) and entry["id"].strip()}
+                loaded.by_id = index
+    hit = index.get(key)
+    if hit is None:
+        return None
+    set_code, number = hit
+    return set_code, number, dict(loaded.data["printings"][set_code][number], set=set_code, collector_number=number)
 
 
 def has_set(code):
@@ -853,20 +855,14 @@ def fx_file(code=None):
     """Where the rate for code (default: the configured currency) is cached: fx.json for AUD, as
     always, else fx-<code>.json beside it, so changing the setting never reads another's rate."""
     code = code or currency.code()
-    return FX_FILE if code == "AUD" else FX_FILE.with_name(f"fx-{code.lower()}.json")
+    base = _data_path(FX_FILE, _INIT_PATHS[3], "fx.json")
+    return base if code == "AUD" else base.with_name(f"fx-{code.lower()}.json")
 
 
 def usd_to_aud(code=None):
-    """(rate, rate_date): code's currency (default: the configured one, lib/currency: AUD unless
-    Settings or config.json say otherwise; the name is older than the setting) per USD, the ECB
-    reference rate from Frankfurter. USD itself is a rate of 1, dated today, and never fetched.
-    A caller that also labels the figures passes the code it read, so one setting change can't
-    give the rate one currency and the label another.
-
-    Fetched at most once a day and cached in decklab/data/fx.json (fx_file). When the
-    fetch fails the cached rate is used, and it's tried again the next day.
-    With nothing cached it raises RuntimeError, and tries again after
-    FX_RETRY_GAP seconds (the server may start before the network is up)."""
+    """(rate, rate_date): code's currency (default: configured currency) per USD from Frankfurter.
+    USD returns (1.0, today). Cached daily in fx_file(code); falls back to cache offline, or raises
+    RuntimeError with nothing cached (retrying after FX_RETRY_GAP seconds)."""
     global _fx, _fx_tried_on, _fx_tried_at, _fx_code
     today = date.today().isoformat()
     code = code or currency.code()
@@ -928,10 +924,7 @@ class Price:
 
 
 def price_aud(name, rate=None, code=None):
-    """The estimate (in the configured currency) for the card's cheapest paper printing (see
-    cheapest_usd), or None when no printing has a USD price. rate: (currency per USD, its date) and
-    code: its currency, when the caller already read them (both, so a whole table is one snapshot of
-    the setting); otherwise the currency is read once here and its rate fetched for that code."""
+    """Estimate (Price) for the card's cheapest paper printing in code (default configured), or None."""
     cheapest = cheapest_usd(name)
     if cheapest is None:
         return None
@@ -943,9 +936,7 @@ def price_aud(name, rate=None, code=None):
 
 
 def printing_usd(set_code, collector_number, finish="nonfoil"):
-    """Scryfall's USD price of this exact printing in this finish (blank: non-foil), or None for a
-    missing set or number, an unknown printing or finish, or no price in that finish. Not the
-    cheapest printing's (cheapest_usd): what that copy itself is listed at."""
+    """Scryfall's USD price of this exact printing and finish (blank: non-foil), or None."""
     key = dict(PRICE_FINISHES).get(finish or "nonfoil")
     if not (key and set_code and collector_number):
         return None
@@ -954,10 +945,7 @@ def printing_usd(set_code, collector_number, finish="nonfoil"):
 
 
 def price_aud_printing(set_code, collector_number, finish="nonfoil", rate=None, code=None):
-    """The estimate (a Price) for this exact printing and finish (see printing_usd), or None without
-    a USD price. rate: (currency per USD, its date), when the caller already has it (usd_to_aud
-    otherwise, which raises RuntimeError with no rate); code: the currency that rate is in (read
-    once here when not given, and the rate fetched for it)."""
+    """Estimate (Price) for this exact printing and finish, or None without a USD price."""
     usd = printing_usd(set_code, collector_number, finish)
     if usd is None:
         return None
@@ -995,7 +983,8 @@ _image_bytes_lock = threading.Lock()
 def _image_files():
     """[(modified time, size, path)] of every image in the cache."""
     out = []
-    for path in IMAGES_DIR.glob("*/*/*.jpg"):
+    images_dir = _data_path(IMAGES_DIR, _INIT_PATHS[4], "images")
+    for path in images_dir.glob("*/*/*.jpg"):
         try:
             stat = path.stat()
         except OSError:
@@ -1007,8 +996,9 @@ def _image_files():
 def _count_image(path):
     """Add a new image to the cache's size; past IMAGE_CACHE_MAX, delete the
     images used least recently (never path) until it's under IMAGE_CACHE_KEEP of it."""
+    images_dir = _data_path(IMAGES_DIR, _INIT_PATHS[4], "images")
     with _image_bytes_lock:
-        total = _image_bytes.get(IMAGES_DIR)
+        total = _image_bytes.get(images_dir)
         if total is None:
             total = sum(size for _, size, _ in _image_files())      # path included
         else:
@@ -1029,7 +1019,7 @@ def _count_image(path):
                 except OSError:         # being sent right now (Windows): leave it
                     continue
                 total -= size
-        _image_bytes[IMAGES_DIR] = total
+        _image_bytes[images_dir] = total
 
 
 def image_source(p, size):
@@ -1049,7 +1039,8 @@ def image_cache_path(set_code, collector_number, size):
     """Expected cache location, without looking up or downloading an image."""
     if size not in IMAGE_SIZES:
         raise ValueError(f"size must be one of {IMAGE_SIZES}, not {size!r}")
-    return IMAGES_DIR / size / _safe_part(set_code) / (_safe_part(collector_number) + ".jpg")
+    images_dir = _data_path(IMAGES_DIR, _INIT_PATHS[4], "images")
+    return images_dir / size / _safe_part(set_code) / (_safe_part(collector_number) + ".jpg")
 
 
 def image_path(set_code, collector_number, size="normal", *, timeout=None, max_bytes=None):

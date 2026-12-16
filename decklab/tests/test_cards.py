@@ -898,7 +898,7 @@ class TestUpdateOffline(unittest.TestCase):
 
     def test_an_index_in_an_older_format_is_refused(self):
         index = cards.build_index(CARDS_FILE, TAGS_FILE, BULK_DATES, log=lambda *a: None)
-        index["version"] = cards.INDEX_VERSION - 1
+        index["version"] = cards.MIN_INDEX_VERSION - 1
         cards.write_index(index, self.tmp / "old.json.gz")
         with self.assertRaisesRegex(RuntimeError, "older index format"):
             cards.load(self.tmp / "old.json.gz")

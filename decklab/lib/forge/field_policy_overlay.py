@@ -27,12 +27,9 @@ results only, and each receipt must match the pinned snapshot's deck revision
 and text. Nothing here writes, starts games or checks request permissions.
 """
 import hashlib
+import os
 import threading
 import weakref
-
-from decklab.lib import inventory, state
-from decklab.lib.inventory import deck_epoch
-from decklab.lib.state import field_policy
 
 from . import deck_identity, field_exclusions
 
@@ -116,6 +113,10 @@ def prepare(fmt, space, chosen, notes, *, exclusions=None):
         return CLOSED
     if policy is None or not policy["rules"]:
         return LEGACY
+    try:
+        from decklab.lib.inventory import deck_epoch
+    except ImportError:
+        return LEGACY
     by_epoch = {_key(rule["epoch"]): rule for rule in policy["rules"]}
     house = [summary["id"] for summary, _ in chosen
              if deck_epoch.home_id(summary["id"]) and summary["id"].partition("/")[0] == _KINDS[fmt]]
@@ -144,11 +145,25 @@ def _unknown(note, notes, exclusions):
 def _policy(fmt):
     """The checked policy, None for "no policy here", or _Unknown for a failed read. Only the
     proved missing 0017 table is "no policy", and only until this store has read fmt's policy:
-    after that a missing table is a failed read too, never a lapsed saved exclusion."""
+    after that a missing table is a failed read too, never a lapsed saved exclusion.
+    Returns None when state/DB modules or PostgreSQL aren't configured (zero-DB mode)."""
+    try:
+        from decklab.lib import state
+        from decklab.lib.state import field_policy
+    except ImportError:
+        return None
     try:
         store = state.store()
-    except RuntimeError:
+    except (RuntimeError, ImportError):
         return None
+    if not getattr(state, "_active", None) and type(store).__name__ == "PgStore":
+        try:
+            import psycopg  # noqa: F401
+        except ImportError:
+            return None
+        from decklab.lib import config
+        if not config.CONFIG_FILE.exists() and not os.environ.get("DECKLAB_DB_NAME"):
+            return None
     read = getattr(store, "field_policy", None)
     if not callable(read):
         return None
@@ -190,6 +205,7 @@ def _epochs(deck_ids):
     if not deck_ids:
         return {}
     try:
+        from decklab.lib import inventory
         inv = inventory.current()
         if inv.backend != "db" or inv.stale is not None or not inv.persisted:
             return {}
@@ -210,7 +226,10 @@ def _epochs(deck_ids):
         known = dict(_cache.get(key, {}))
     missing = [deck_id for deck_id in expected if deck_id not in known]
     if missing:
-        from decklab.lib.inventory import pg_deck_epoch
+        try:
+            from decklab.lib.inventory import pg_deck_epoch
+        except ImportError:
+            return {}
         found = pg_deck_epoch.read_many(backend, missing)
         fresh = {deck_id: found[deck_id] for deck_id in missing
                  if deck_id in found and found[deck_id].status == "ready"}

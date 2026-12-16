@@ -13,8 +13,8 @@ from . import (
     scan_trace,
     scan_vlm,
 )
-from .inventory import rules
 
+_FINISHES = frozenset(("nonfoil", "foil", "etched"))
 _VALID_LANGUAGES = frozenset(scan.LANGUAGES.values())
 _LEADING_ZEROS = re.compile(r"^0+(?=\d)")
 _CLOSE_TITLE_CUTOFF = 0.88
@@ -48,7 +48,7 @@ def _normalize_lang(value):
 
 
 def _paper_finishes(printing):
-    return [f for f in (printing or {}).get("finishes") or () if f in rules.FINISHES]
+    return [f for f in (printing or {}).get("finishes") or () if f in _FINISHES]
 
 
 def _edition_matches_read(edition_key, read, registry, answer=None):

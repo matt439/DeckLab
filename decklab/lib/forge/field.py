@@ -48,6 +48,7 @@ whole). HOME's saved field choices (E3-S23, field_policy_overlay.py) are laid ov
 edits for current house decks; without any (or before migration 0017) the field is as above.
 """
 import json
+import re
 import threading
 import time
 import traceback
@@ -70,7 +71,14 @@ NOTES_DIR = "field"             # <card_sha>-<format>-<space>.json; legacy files
 NOTE_WAIT = 30                  # seconds a note waits for another process writing the same file
 LOOP_S = 0.2                    # how often the coordinator looks at its pair runs (and reports)
 FIELD_STATUSES = ("owned", "preordered", "ordered")     # products/status.csv statuses whose intact decks count
+_SPACE_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 _notes_lock = threading.Lock()
+
+
+def _validate_space(space):
+    if space != "home" and not (isinstance(space, str) and _SPACE_RE.match(space)):
+        raise ValueError(f"not a space id: {space!r}")
+    return space
 
 
 # ============================================================ the field
@@ -157,8 +165,11 @@ def _field(fmt, *, space="home", public=None, visible=None, product_notes=True, 
     snapshot (the request's or command's, else one pinned for this call: decklab/lib/inventory).
     An optional refused list gets the sentence
     saying why no field run may start on this pass (home's saved choices can't be read, E3-S23)."""
-    from decklab.lib import inventory
-    if not inventory.is_pinned():
+    try:
+        from decklab.lib import inventory
+    except ImportError:
+        inventory = None
+    if inventory is not None and not inventory.is_pinned():
         with inventory.pinned():
             return _field(fmt, space=space, public=public, visible=visible, product_notes=product_notes,
                           exclusions=exclusions, refused=refused)
@@ -431,8 +442,7 @@ def _inflight_setting():
 
 
 def _notes_path(entry, results_dir, *, space="home", legacy=False):
-    from decklab.lib.inventory.paths import _space
-    _space(space)
+    _validate_space(space)
     suffix = "" if legacy else f"-{space}"
     return common._results_dir(results_dir) / NOTES_DIR / f"{entry['card_sha']}-{lists.fmt_for(entry['kind'])}{suffix}.json"
 

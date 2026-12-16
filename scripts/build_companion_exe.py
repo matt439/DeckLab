@@ -1,0 +1,618 @@
+"""Build and smoke-test the zero-DB Deck Lab Windows companion (DeckLab.exe).
+
+    python scripts/build_companion_exe.py [--clean] [--console] [--skip-simjar]
+                                          [--forge-dir DIR] [--smoke-test] [--zip]
+
+Uses an isolated uv virtual environment (.build-venv/) so the repository's .venv is
+never modified. Standard library only in this driver script; runtime dependencies and
+PyInstaller are installed inside .build-venv/.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+SPEC_FILE = REPO / "scripts" / "decklab_companion.spec"
+LAUNCHER_FILE = REPO / "scripts" / "companion_launcher.py"
+REQUIREMENTS_FILE = REPO / "decklab" / "companion" / "requirements-companion.txt"
+BUILD_SIMJAR_SCRIPT = REPO / "scripts" / "build_simjar.py"
+PREBUILT_SIMJAR_DIR = REPO / "decklab" / "lib" / "forge" / "prebuilt"
+DEFAULT_BUILD_VENV = REPO / ".build-venv"
+DEFAULT_BUILD_DIR = REPO / "build"
+DEFAULT_DIST_DIR = REPO / "dist"
+
+APP_NAME = "DeckLab"
+ZIP_NAME = "DeckLab-windows-x64.zip"
+DEFAULT_PYINSTALLER_REQ = "pyinstaller==6.22.3"
+FORGE_JAR_GLOB = "forge-gui-desktop-*-jar-with-dependencies.jar"
+FORBIDDEN_PACKAGES = (
+    "psycopg",
+    "psycopg_binary",
+    "psycopg_c",
+    "psycopg_pool",
+    "torch",
+    "torchvision",
+    "torchaudio",
+)
+ICON_SIZES = ((16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256))
+_REQ_NAME = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)")
+_BUILD_REQ = re.compile(r"^#\s*build-requires:\s*(\S+)\s*$", re.IGNORECASE)
+
+SHARED_REQUIRED_FILES = (
+    "scripts/companion_launcher.py",
+    "scripts/decklab_companion.spec",
+    "decklab/companion/requirements-companion.txt",
+    "decklab/web/base.css",
+    "decklab/web/components.css",
+    "decklab/web/symbols.js",
+    "decklab/simulation.json",
+)
+SHARED_REQUIRED_DIRS = (
+    "decklab/web/fonts",
+    "decklab/web/icons",
+    "decklab/lib/forge/ai-profiles",
+    "decklab/lib/forge/overrides",
+    "decklab/lib/forge/java",
+)
+COMPANION_REQUIRED_FILES = ("decklab/companion/__main__.py",)
+COMPANION_REQUIRED_DIRS = ("decklab/companion/web",)
+OPTIONAL_DIRS = ("decklab/lib/forge/prebuilt", "decklab/fonts-licences")
+
+
+class BuildError(RuntimeError):
+    """Expected build or verification failure with a user-facing message."""
+
+
+def parse_requirements(path=REQUIREMENTS_FILE):
+    """Return [(normalized_name, raw_line)] for active dependency lines."""
+    items = []
+    for raw in Path(path).read_text(encoding="utf-8-sig").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line or line.startswith("-"):
+            continue
+        match = _REQ_NAME.match(line)
+        if not match:
+            raise BuildError(f"Unrecognized requirement line in {path}: {raw!r}")
+        items.append((match.group(1).lower().replace("_", "-"), line))
+    return items
+
+
+def build_pyinstaller_requirement(path=REQUIREMENTS_FILE):
+    """Read the pinned '# build-requires: pyinstaller==...' line, or return the default."""
+    for raw in Path(path).read_text(encoding="utf-8-sig").splitlines():
+        match = _BUILD_REQ.match(raw.strip())
+        if match and match.group(1).lower().startswith("pyinstaller"):
+            return match.group(1)
+    return DEFAULT_PYINSTALLER_REQ
+
+
+def check_requirements_hygiene(path=REQUIREMENTS_FILE):
+    """Verify requirements-companion.txt pins versions and excludes psycopg/torch."""
+    items = parse_requirements(path)
+    if not items:
+        raise BuildError(f"No runtime dependencies found in {path}.")
+    forbidden = {name.replace("_", "-") for name in FORBIDDEN_PACKAGES}
+    for name, line in items:
+        if name in forbidden or name.startswith("psycopg") or name.startswith("torch"):
+            raise BuildError(f"Forbidden dependency in {path}: {line}")
+        if "==" not in line:
+            raise BuildError(f"Unpinned dependency in {path}: {line}")
+    return items
+
+
+def asset_manifest(repo=REPO, *, require_companion=True):
+    """Inspect expected build assets under repo without modifying anything."""
+    repo = Path(repo)
+    req_files = list(SHARED_REQUIRED_FILES)
+    req_dirs = list(SHARED_REQUIRED_DIRS)
+    if require_companion:
+        req_files.extend(COMPANION_REQUIRED_FILES)
+        req_dirs.extend(COMPANION_REQUIRED_DIRS)
+    missing = []
+    for rel in req_files:
+        if not (repo / rel).is_file():
+            missing.append(rel)
+    for rel in req_dirs:
+        folder = repo / rel
+        if not folder.is_dir() or not any(p.is_file() for p in folder.rglob("*")):
+            missing.append(rel)
+    optional_present = [
+        rel for rel in OPTIONAL_DIRS
+        if (repo / rel).is_dir() and any(p.is_file() for p in (repo / rel).rglob("*"))
+    ]
+    return {
+        "ok": not missing,
+        "missing": missing,
+        "optional_present": optional_present,
+        "required_files": req_files,
+        "required_dirs": req_dirs,
+    }
+
+
+def venv_python_path(venv_dir):
+    """Return the Python executable path inside a virtual environment."""
+    venv_dir = Path(venv_dir)
+    if os.name == "nt":
+        return venv_dir / "Scripts" / "python.exe"
+    return venv_dir / "bin" / "python"
+
+
+def _assert_not_household_venv(venv_dir, repo=REPO):
+    if Path(venv_dir).resolve() == (Path(repo) / ".venv").resolve():
+        raise BuildError("Refusing to use the repository's .venv; use an isolated build venv such as .build-venv.")
+
+
+def _run(cmd, *, cwd=REPO, env=None, label=None):
+    shown = label or " ".join(str(part) for part in cmd)
+    print(f"==> {shown}", flush=True)
+    result = subprocess.run([str(part) for part in cmd], cwd=str(cwd), env=env)
+    if result.returncode != 0:
+        raise BuildError(f"Command failed (exit {result.returncode}): {shown}")
+
+
+def ensure_build_venv(
+    venv_dir,
+    requirements_path=REQUIREMENTS_FILE,
+    *,
+    python_spec=None,
+    clean=False,
+    skip_install=False,
+    repo=REPO,
+):
+    """Create/refresh an isolated uv build venv without ever touching .venv."""
+    venv_dir = Path(venv_dir)
+    _assert_not_household_venv(venv_dir, repo=repo)
+    check_requirements_hygiene(requirements_path)
+    if clean and venv_dir.exists():
+        shutil.rmtree(venv_dir)
+    py = venv_python_path(venv_dir)
+    if skip_install:
+        if not py.is_file():
+            raise BuildError(f"--skip-venv requested, but {py} does not exist.")
+        return py
+    uv = shutil.which("uv")
+    if not uv:
+        raise BuildError("uv was not found on PATH. Install uv (https://docs.astral.sh/uv/) and retry.")
+    if not py.is_file():
+        _run(
+            [uv, "venv", "--python", python_spec or sys.executable, str(venv_dir)],
+            cwd=repo,
+            label=f"Creating isolated build venv at {venv_dir}",
+        )
+    pyinstaller_req = build_pyinstaller_requirement(requirements_path)
+    _run(
+        [uv, "pip", "install", "--python", str(py), "-r", str(requirements_path), pyinstaller_req],
+        cwd=repo,
+        label=f"Installing companion dependencies + {pyinstaller_req} into {venv_dir}",
+    )
+    if not py.is_file():
+        raise BuildError(f"Expected venv Python was not created: {py}")
+    return py
+
+
+def ensure_icon(venv_python, build_dir, *, repo=REPO):
+    """Return an existing Windows .ico icon, or generate build/decklab.ico via Pillow."""
+    repo = Path(repo)
+    for candidate in (
+        repo / "decklab" / "web" / "icons" / "decklab.ico",
+        repo / "decklab" / "companion" / "assets" / "decklab.ico",
+    ):
+        if candidate.is_file():
+            return candidate
+    source_png = repo / "decklab" / "web" / "icons" / "icon-512.png"
+    if not source_png.is_file():
+        return None
+    out_ico = Path(build_dir) / "decklab.ico"
+    out_ico.parent.mkdir(parents=True, exist_ok=True)
+    script = (
+        "import sys; from PIL import Image; "
+        f"sizes = {list(ICON_SIZES)!r}; "
+        "img = Image.open(sys.argv[1]).convert('RGBA'); "
+        "img.save(sys.argv[2], format='ICO', sizes=sizes)"
+    )
+    _run(
+        [str(venv_python), "-c", script, str(source_png), str(out_ico)],
+        cwd=repo,
+        label=f"Generating multi-resolution icon {out_ico}",
+    )
+    return out_ico if out_ico.is_file() else None
+
+
+def _has_forge_jar(folder):
+    path = Path(folder)
+    return path.is_dir() and any(path.glob(FORGE_JAR_GLOB))
+
+
+def _has_jdk_tools(java_path):
+    java = Path(java_path)
+    if not java.is_file():
+        return False
+    if os.name != "nt":
+        try:
+            java = java.resolve()
+        except OSError:
+            pass
+    ext = ".exe" if os.name == "nt" else ""
+    return (java.parent / f"javac{ext}").is_file() and (java.parent / f"jar{ext}").is_file()
+
+
+def detect_forge_dir(explicit=None, *, repo=REPO):
+    """Locate a local Forge installation directory, or None when not found."""
+    if explicit:
+        path = Path(explicit).expanduser()
+        if not _has_forge_jar(path):
+            raise BuildError(f"No Forge jar ({FORGE_JAR_GLOB}) found in --forge-dir: {path}")
+        return path
+    repo = Path(repo)
+    candidates = [
+        Path(r"C:\Tools\forge-decklab") if os.name == "nt" else Path.home() / "tools" / "forge-decklab",
+        repo / "decklab" / "data" / "forge" / "install",
+    ]
+    cfg = repo / "decklab" / "config.json"
+    if cfg.is_file():
+        try:
+            configured = json.loads(cfg.read_text(encoding="utf-8-sig")).get("forge_dir")
+            if isinstance(configured, str) and configured.strip():
+                candidates.insert(0, Path(configured).expanduser())
+        except (OSError, ValueError):
+            pass
+    for candidate in candidates:
+        if _has_forge_jar(candidate):
+            return candidate
+    return None
+
+
+def detect_jdk_java(explicit=None):
+    """Locate a Java executable that has javac and jar beside it (a full JDK), or None."""
+    if explicit:
+        path = Path(explicit).expanduser()
+        if not _has_jdk_tools(path):
+            raise BuildError(f"--java does not point to a full JDK (javac/jar missing): {path}")
+        return path
+    candidates = []
+    try:
+        if str(REPO) not in sys.path:
+            sys.path.insert(0, str(REPO))
+        from decklab.lib.forge import install as forge_install
+
+        found = forge_install.find_java()
+        if found:
+            candidates.append(Path(found))
+    except Exception:
+        pass
+    ext = ".exe" if os.name == "nt" else ""
+    java_home = os.environ.get("JAVA_HOME")
+    if java_home:
+        candidates.append(Path(java_home) / "bin" / f"java{ext}")
+    javac_on_path = shutil.which("javac")
+    if javac_on_path:
+        candidates.append(Path(javac_on_path).resolve().parent / f"java{ext}")
+    for candidate in candidates:
+        if _has_jdk_tools(candidate):
+            return candidate
+    return None
+
+
+def precompile_simjar(
+    venv_python,
+    *,
+    repo=REPO,
+    forge_dir=None,
+    java_path=None,
+    out_dir=None,
+    skip=False,
+):
+    """Precompile decklab-sim.jar into decklab/lib/forge/prebuilt/ when possible."""
+    if skip:
+        print("==> Skipping precompiled decklab-sim.jar (--skip-simjar).", flush=True)
+        return {"status": "skipped", "reason": "--skip-simjar"}
+    repo = Path(repo)
+    script = repo / "scripts" / "build_simjar.py"
+    if not script.is_file():
+        if forge_dir:
+            raise BuildError(f"--forge-dir was given, but {script} does not exist.")
+        print("==> Skipping precompiled decklab-sim.jar (scripts/build_simjar.py not present).", flush=True)
+        return {"status": "skipped", "reason": "scripts/build_simjar.py not present"}
+    found_forge = detect_forge_dir(forge_dir, repo=repo)
+    if found_forge is None:
+        print("==> Skipping precompiled decklab-sim.jar (no local Forge install detected).", flush=True)
+        return {"status": "skipped", "reason": "no local Forge install detected"}
+    found_java = detect_jdk_java(java_path)
+    if found_java is None:
+        if forge_dir or java_path:
+            raise BuildError("Local Forge found, but no Java JDK (with javac and jar) was detected.")
+        print("==> Skipping precompiled decklab-sim.jar (no Java JDK with javac/jar detected).", flush=True)
+        return {"status": "skipped", "reason": "no Java JDK detected"}
+    target_dir = Path(out_dir or (repo / "decklab" / "lib" / "forge" / "prebuilt"))
+    target_dir.mkdir(parents=True, exist_ok=True)
+    _run(
+        [
+            str(venv_python),
+            str(script),
+            "--forge-dir",
+            str(found_forge),
+            "--out",
+            str(target_dir),
+            "--java",
+            str(found_java),
+        ],
+        cwd=repo,
+        label=f"Precompiling decklab-sim.jar into {target_dir}",
+    )
+    jar_path = target_dir / "decklab-sim.jar"
+    if not jar_path.is_file():
+        raise BuildError(f"build_simjar.py succeeded, but {jar_path} was not produced.")
+    return {"status": "built", "jar": str(jar_path), "forge_dir": str(found_forge)}
+
+
+def verify_bundle_hygiene(bundle_dir):
+    """Ensure neither PostgreSQL drivers (psycopg) nor PyTorch sneaked into the bundle."""
+    bundle_dir = Path(bundle_dir)
+    if not bundle_dir.is_dir():
+        raise BuildError(f"Built bundle folder not found: {bundle_dir}")
+    roots = [bundle_dir]
+    internal = bundle_dir / "_internal"
+    if internal.is_dir():
+        roots.append(internal)
+    offending = []
+    for root in roots:
+        for entry in sorted(root.iterdir()):
+            name = entry.name.lower()
+            stem = entry.stem.lower()
+            for prefix in FORBIDDEN_PACKAGES:
+                if (
+                    name == prefix
+                    or stem == prefix
+                    or name.startswith(prefix + ".")
+                    or name.startswith(prefix + "-")
+                    or name.startswith(prefix + "_")
+                ):
+                    offending.append(str(entry.relative_to(bundle_dir)))
+                    break
+    if offending:
+        raise BuildError(f"Forbidden packages found inside {bundle_dir}: {', '.join(offending)}")
+
+
+def run_pyinstaller(
+    venv_python,
+    *,
+    repo=REPO,
+    dist_dir=DEFAULT_DIST_DIR,
+    build_dir=DEFAULT_BUILD_DIR,
+    console=False,
+    clean=False,
+    icon_path=None,
+):
+    """Run PyInstaller using scripts/decklab_companion.spec and return the built exe path."""
+    repo = Path(repo)
+    dist_dir = Path(dist_dir)
+    build_dir = Path(build_dir)
+    env = os.environ.copy()
+    env["DECKLAB_BUILD_CONSOLE"] = "1" if console else "0"
+    env["DECKLAB_BUILD_ROOT"] = str(repo)
+    env["PYINSTALLER_CONFIG_DIR"] = str(build_dir / "pyinstaller-cache")
+    if icon_path is not None:
+        env["DECKLAB_BUILD_ICON"] = str(icon_path)
+    cmd = [
+        str(venv_python),
+        "-m",
+        "PyInstaller",
+        "--noconfirm",
+        "--distpath",
+        str(dist_dir),
+        "--workpath",
+        str(build_dir / "pyinstaller"),
+    ]
+    if clean:
+        cmd.append("--clean")
+    cmd.append(str(repo / "scripts" / "decklab_companion.spec"))
+    _run(cmd, cwd=repo, env=env, label=f"Building {APP_NAME} ({'console' if console else 'windowed'}) with PyInstaller")
+    bundle_dir = dist_dir / APP_NAME
+    exe_name = f"{APP_NAME}.exe" if os.name == "nt" else APP_NAME
+    exe_path = bundle_dir / exe_name
+    if not exe_path.is_file():
+        raise BuildError(f"PyInstaller finished, but executable was not found: {exe_path}")
+    verify_bundle_hygiene(bundle_dir)
+    return exe_path
+
+
+def pick_free_port():
+    """Return an available TCP port bound on 127.0.0.1."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def _http_get(url, timeout=2.0):
+    req = urllib.request.Request(url, headers={"User-Agent": "DeckLabBuildSmoke/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.status, resp.read()
+
+
+def _terminate_process(proc):
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+
+
+def run_smoke_test(exe_path, *, timeout_s=45.0, poll_interval_s=0.25, launch_cmd=None):
+    """Launch DeckLab.exe in an isolated temp DECKLAB_DATA_DIR and verify /api/status."""
+    exe_path = Path(exe_path)
+    if launch_cmd is None and not exe_path.is_file():
+        raise BuildError(f"Smoke test target does not exist: {exe_path}")
+    port = pick_free_port()
+    base_url = f"http://127.0.0.1:{port}"
+    status_url = f"{base_url}/api/status"
+    temp_dir = Path(tempfile.mkdtemp(prefix="decklab-exe-smoke-"))
+    log_path = temp_dir / "smoke.log"
+    env = os.environ.copy()
+    env["DECKLAB_DATA_DIR"] = str(temp_dir)
+    env["PYTHONUTF8"] = "1"
+    cmd = list(launch_cmd) if launch_cmd is not None else [str(exe_path)]
+    cmd.extend(["--no-browser", "--no-tray", "--port", str(port)])
+    print(f"==> Smoke-testing {exe_path.name} on {base_url} (DECKLAB_DATA_DIR={temp_dir})", flush=True)
+    started = time.monotonic()
+    log_handle = open(log_path, "w+", encoding="utf-8", errors="replace")
+    proc = subprocess.Popen(
+        cmd,
+        env=env,
+        stdout=log_handle,
+        stderr=subprocess.STDOUT,
+    )
+    last_error = "no response yet"
+    try:
+        deadline = started + timeout_s
+        payload = None
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                log_handle.flush()
+                log_handle.seek(0)
+                output = log_handle.read().strip()
+                raise BuildError(f"{exe_path.name} exited early (code {proc.returncode}).\noutput: {output}")
+            try:
+                code, raw = _http_get(status_url, timeout=2.0)
+                if code == 200:
+                    payload = json.loads(raw.decode("utf-8"))
+                    break
+                last_error = f"HTTP {code}"
+            except (OSError, urllib.error.URLError, ValueError) as exc:
+                last_error = str(exc)
+            time.sleep(poll_interval_s)
+        if payload is None:
+            log_handle.flush()
+            log_handle.seek(0)
+            tail = log_handle.read().strip()[-1000:]
+            extra = f"\noutput:\n{tail}" if tail else ""
+            raise BuildError(f"Timed out waiting for {status_url} after {timeout_s:.1f}s ({last_error}).{extra}")
+        if not isinstance(payload, dict) or payload.get("ok") is not True or payload.get("app") != "Deck Lab":
+            raise BuildError(f"Unexpected /api/status response: {payload!r}")
+        root_code, _ = _http_get(f"{base_url}/", timeout=5.0)
+        if root_code != 200:
+            raise BuildError(f"GET / returned HTTP {root_code} instead of 200.")
+        elapsed = round(time.monotonic() - started, 2)
+        print(f"==> Smoke test passed in {elapsed:.2f}s (app={payload['app']!r}, ok=True).", flush=True)
+        return {"port": port, "status": payload, "elapsed_s": elapsed}
+    finally:
+        _terminate_process(proc)
+        log_handle.close()
+        for _ in range(5):
+            try:
+                shutil.rmtree(temp_dir)
+                break
+            except OSError:
+                time.sleep(0.2)
+        else:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def create_release_zip(bundle_dir, *, out_dir=None, zip_name=ZIP_NAME):
+    """Package dist/DeckLab/ into a distributable zip + sha256sum checksum file."""
+    bundle_dir = Path(bundle_dir)
+    if not bundle_dir.is_dir():
+        raise BuildError(f"Cannot zip missing bundle directory: {bundle_dir}")
+    out_dir = Path(out_dir or bundle_dir.parent)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = out_dir / zip_name
+    files = sorted(
+        (p for p in bundle_dir.rglob("*") if p.is_file()),
+        key=lambda p: p.relative_to(bundle_dir).as_posix(),
+    )
+    if not files:
+        raise BuildError(f"Bundle directory contains no files: {bundle_dir}")
+    prefix = bundle_dir.name
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for path in files:
+            arcname = f"{prefix}/{path.relative_to(bundle_dir).as_posix()}"
+            archive.write(path, arcname)
+    digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+    sha_path = out_dir / f"{zip_name}.sha256"
+    sha_path.write_text(f"{digest}  {zip_name}\n", encoding="utf-8", newline="\n")
+    size_mb = zip_path.stat().st_size / (1024 * 1024)
+    print(f"==> Wrote {zip_path} ({size_mb:.1f} MiB) and {sha_path.name} ({digest[:12]}...).", flush=True)
+    return zip_path, sha_path, digest
+
+
+def build_parser():
+    """Return the CLI argument parser."""
+    parser = argparse.ArgumentParser(description="Build and smoke-test the zero-DB Deck Lab companion (.exe).")
+    parser.add_argument("--clean", action="store_true", help="wipe .build-venv/, build/, and dist/DeckLab before building")
+    parser.add_argument("--console", action="store_true", help="build with an attached console window for debugging")
+    parser.add_argument("--skip-simjar", action="store_true", help="skip precompiling decklab-sim.jar")
+    parser.add_argument("--forge-dir", help="path to a local Forge install for precompiling decklab-sim.jar")
+    parser.add_argument("--java", help="path to a JDK java executable for precompiling decklab-sim.jar")
+    parser.add_argument("--smoke-test", action="store_true", help="launch the built exe and verify /api/status")
+    parser.add_argument("--smoke-timeout", type=float, default=45.0, help="seconds to wait for /api/status (default: 45)")
+    parser.add_argument("--zip", action="store_true", help=f"create dist/{ZIP_NAME} and its .sha256 checksum")
+    parser.add_argument("--venv", default=str(DEFAULT_BUILD_VENV), help="isolated build venv path (default: .build-venv)")
+    parser.add_argument("--out-dir", default=str(DEFAULT_DIST_DIR), help="output dist directory (default: dist)")
+    parser.add_argument("--python", dest="python_spec", help="Python version/path passed to uv venv")
+    parser.add_argument("--skip-venv", action="store_true", help="reuse existing build venv without running uv install")
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    dist_dir = Path(args.out_dir)
+    build_dir = DEFAULT_BUILD_DIR
+    try:
+        manifest = asset_manifest(REPO, require_companion=True)
+        if not manifest["ok"]:
+            raise BuildError("Missing required build assets: " + ", ".join(manifest["missing"]))
+        if args.clean:
+            for target in (build_dir, dist_dir / APP_NAME):
+                if target.exists():
+                    shutil.rmtree(target)
+        venv_python = ensure_build_venv(
+            args.venv,
+            REQUIREMENTS_FILE,
+            python_spec=args.python_spec,
+            clean=args.clean,
+            skip_install=args.skip_venv,
+            repo=REPO,
+        )
+        icon_path = ensure_icon(venv_python, build_dir, repo=REPO)
+        precompile_simjar(
+            venv_python,
+            repo=REPO,
+            forge_dir=args.forge_dir,
+            java_path=args.java,
+            skip=args.skip_simjar,
+        )
+        exe_path = run_pyinstaller(
+            venv_python,
+            repo=REPO,
+            dist_dir=dist_dir,
+            build_dir=build_dir,
+            console=args.console,
+            clean=args.clean,
+            icon_path=icon_path,
+        )
+        if args.smoke_test:
+            run_smoke_test(exe_path, timeout_s=args.smoke_timeout)
+        if args.zip:
+            create_release_zip(exe_path.parent, out_dir=dist_dir)
+        print(f"==> Build complete: {exe_path}", flush=True)
+        return 0
+    except BuildError as exc:
+        print(f"Build failed: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

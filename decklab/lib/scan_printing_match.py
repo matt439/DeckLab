@@ -3,14 +3,62 @@ from functools import lru_cache
 from io import BytesIO
 from itertools import islice
 from pathlib import Path
+import struct
 
 from decklab.lib import scan_focus
-from decklab.lib.accessory_fetch import MAX_IMAGE
 
+MAX_IMAGE = 4 * 1024 * 1024  # matches accessory_fetch.MAX_IMAGE
+_SOF_MARKERS = frozenset((0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF))
 SIZE = (420, 584)
 MAX_REFERENCES = 160
 # Fractional card coordinates. The lower-left patch includes the reprint mark on The List.
 REGIONS = ((.78, .52, .95, .67), (.008, .87, .38, .984), (.08, .15, .91, .49), (.10, .64, .90, .85))
+
+
+def sniff_image(data):
+    """The extension for data's first bytes: 'jpg', 'png', 'webp' or None."""
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
+def _jpeg_size(data):
+    i = 2
+    while i < len(data):
+        if data[i] != 0xFF:
+            return None
+        while i < len(data) and data[i] == 0xFF:
+            i += 1
+        marker = data[i]
+        i += 1
+        if marker == 0x01 or 0xD0 <= marker <= 0xD8:
+            continue
+        if marker in (0xD9, 0xDA):
+            return None
+        length = struct.unpack(">H", data[i:i + 2])[0]
+        if marker in _SOF_MARKERS:
+            height, width = struct.unpack(">HH", data[i + 3:i + 7])
+            return width, height
+        if length < 2:
+            return None
+        i += length
+    return None
+
+
+def image_dimensions(data, ext):
+    """(width, height) from a JPEG or PNG header, or None."""
+    try:
+        if ext == "png":
+            return struct.unpack(">II", data[16:24]) if data[12:16] == b"IHDR" else None
+        if ext == "jpg":
+            return _jpeg_size(data)
+    except (struct.error, IndexError):
+        return None
+    return None
 
 
 @lru_cache(maxsize=1)

@@ -28,10 +28,103 @@ _unsupported = "Paste the address of a public Moxfield or Archidekt deck."
 _private = "That deck isn't public or couldn't be found."
 _unavailable = "The deck provider couldn't supply this list. Try again or paste its text export."
 
+_MOXFIELD_FORMATS = {
+    "commander": "commander",
+    "commanderprecons": "commander",
+    "edh": "commander",
+    "standard": "standard",
+    "pioneer": "pioneer",
+    "modern": "modern",
+    "legacy": "legacy",
+    "vintage": "vintage",
+    "pauper": "pauper",
+    "pauperedh": "pauper",
+    "brawl": "brawl",
+    "standardbrawl": "brawl",
+    "historicbrawl": "brawl",
+    "limited": "limited",
+    "draft": "limited",
+    "sealed": "limited",
+    "cube": "cube",
+    "kitchentable": "casual",
+    "casual": "casual",
+    "none": "casual",
+}
+_ARCHIDEKT_FORMATS = {
+    1: "standard",
+    2: "modern",
+    3: "commander",
+    4: "legacy",
+    5: "vintage",
+    6: "pauper",
+    7: "casual",
+    11: "commander",
+    12: "commander",
+    13: "brawl",
+    15: "pioneer",
+    17: "pauper",
+    20: "brawl",
+}
+
+
+class FetchResult(tuple):
+    """2-tuple (text, notes) for existing callers, plus dict-style metadata access."""
+
+    def __new__(cls, text, notes, meta):
+        obj = super().__new__(cls, (text, notes))
+        obj._meta = dict(meta)
+        return obj
+
+    def __getitem__(self, key):
+        if isinstance(key, str):
+            return self._meta[key]
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        return self._meta.get(key, default)
+
+    def __contains__(self, key):
+        if isinstance(key, str):
+            return key in self._meta
+        return super().__contains__(key)
+
+    def keys(self):
+        return self._meta.keys()
+
+    def to_dict(self):
+        return dict(self._meta)
+
 
 class _NoRedirects(HTTPRedirectHandler):
     def redirect_request(self, *_args, **_kwargs):
         return None
+
+
+def _provider_label(endpoint, provider=None):
+    if provider:
+        return provider
+    try:
+        host = urlsplit(endpoint).netloc.lower()
+    except ValueError:
+        return "The deck provider"
+    if host.endswith("moxfield.com"):
+        return "Moxfield"
+    if host.endswith("archidekt.com"):
+        return "Archidekt"
+    return "The deck provider"
+
+
+def _is_private_403(headers, body_head):
+    """True only when a 403 is clearly an app-level private-deck JSON refusal, not WAF/Cloudflare."""
+    lowered = {str(k).lower(): str(v).lower() for k, v in (headers or {}).items()}
+    if "cf-ray" in lowered or "cf-mitigated" in lowered or "cloudflare" in lowered.get("server", ""):
+        return False
+    ctype = lowered.get("content-type", "")
+    if "json" in ctype and body_head:
+        text = body_head.decode("utf-8", errors="replace").lower()
+        if "private" in text or "not public" in text:
+            return True
+    return False
 
 
 def _source(link):
@@ -50,7 +143,7 @@ def _source(link):
     raise ApiError(400, _unsupported)
 
 
-def _download(endpoint):
+def _download(endpoint, provider=None):
     """Fetch only the reconstructed endpoint, using checked sockets with a total deadline."""
     if not _slots.acquire(blocking=False):
         raise ApiError(503, "Deck Lab is already reading other deck links. Try again in a moment.")
@@ -67,9 +160,26 @@ def _download(endpoint):
                 raise ApiError(502, _unavailable)
         data = json.loads(raw)
     except HTTPError as error:
-        error.close()
-        if error.code in (401, 403, 404):
+        code = error.code
+        headers = getattr(error, "headers", None) or {}
+        body_head = b""
+        try:
+            body_head = error.read(2048) or b""
+        except (OSError, http.client.HTTPException, ValueError):
+            body_head = b""
+        finally:
+            error.close()
+        if code in (401, 404):
             raise ApiError(404, _private) from None
+        if code == 403:
+            if _is_private_403(headers, body_head):
+                raise ApiError(404, _private) from None
+            label = _provider_label(endpoint, provider)
+            raise ApiError(
+                502,
+                f"{label} blocked the automated request (HTTP 403). "
+                f"Export the deck as text from {label} and paste it instead.",
+            ) from None
         raise ApiError(502, _unavailable) from None
     except (ApiError, URLError, OSError, http.client.HTTPException, ValueError, RecursionError):
         raise ApiError(502, _unavailable) from None
@@ -121,10 +231,41 @@ def _entries(value, container):
     return value
 
 
+def _clean_title(value):
+    if not isinstance(value, str):
+        return None
+    cleaned = " ".join(_control.sub(" ", value).split())
+    return cleaned[:160] if cleaned else None
+
+
+def _normalize_format(value):
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    compact = re.sub(r"[\s_-]+", "", raw.lower())
+    return _MOXFIELD_FORMATS.get(compact, raw.lower())
+
+
+def _moxfield_meta(data):
+    return _clean_title(data.get("name")), _normalize_format(data.get("format"))
+
+
+def _archidekt_meta(data):
+    title = _clean_title(data.get("name"))
+    raw_fmt = data.get("deckFormat")
+    if type(raw_fmt) is int:
+        fmt = _ARCHIDEKT_FORMATS.get(raw_fmt)
+    else:
+        fmt = _normalize_format(data.get("format"))
+    return title, fmt
+
+
 def _moxfield(data, notes):
     if "visibility" not in data:
         raise ApiError(502, _unavailable)
-    if data["visibility"] != "public":
+    if data["visibility"] not in ("public", "unlisted"):
         raise ApiError(404, _private)
     boards = _entries(data.get("boards"), dict)
     author_tags = data.get("authorTags")
@@ -138,7 +279,9 @@ def _moxfield(data, notes):
         section = _boards.get(board)
         if not section:
             notes.add("Extra boards such as tokens and maybeboard are left out.")
-            continue
+            if board != "maybeboard":
+                continue
+            section = "Considering"
         for key, row in _entries(raw, dict).items():
             if not isinstance(row, dict) or not isinstance(row.get("card"), dict):
                 yield section, None
@@ -186,7 +329,8 @@ def _archidekt(data, notes):
         primary = categories.get(tags[0], {}) if tags else {}
         # Command-zone and sideboard memberships identify a section even when
         # an ordinary category appears first. For other non-deck categories,
-        # keep only rows whose main category is included in the deck.
+        # keep only rows whose main category is included in the deck, capturing
+        # maybeboard/considering lines separately.
         if row.get("companion") is True:
             section = "Companion"
         elif any(categories.get(tag, {}).get("isPremier") is True for tag in tags):
@@ -195,10 +339,13 @@ def _archidekt(data, notes):
             section = "Sideboard"
         elif primary.get("includedInDeck") is False:
             notes.add("Extra boards such as tokens and maybeboard are left out.")
-            continue
+            if any(tag.lower() in {"maybeboard", "considering"} for tag in tags):
+                section = "Considering"
+            else:
+                continue
         else:
             section = "Deck"
-        labels = [tag for tag in tags if tag.lower() not in {"commander", "companion", "sideboard", "maybeboard"}
+        labels = [tag for tag in tags if tag.lower() not in {"commander", "companion", "sideboard", "maybeboard", "considering"}
                   and not categories.get(tag, {}).get("isPremier")
                   and categories.get(tag, {}).get("includedInDeck") is not False]
         card = row["card"]
@@ -209,19 +356,26 @@ def _archidekt(data, notes):
                              row.get("modifier"), _category(labels, notes), notes)
 
 
-def fetch(link):
-    """Return plain decklist text and notes, discarding other provider data."""
+def _build_result(link):
     provider, endpoint = _source(link)
     data = _download(endpoint)
     notes = set()
-    rows = _moxfield(data, notes) if provider == "Moxfield" else _archidekt(data, notes)
+    if provider == "Moxfield":
+        title, fmt = _moxfield_meta(data)
+        rows = _moxfield(data, notes)
+    else:
+        title, fmt = _archidekt_meta(data)
+        rows = _archidekt(data, notes)
     sections = {}
+    considering = []
     skipped = 0
     for count, (section, line) in enumerate(rows, 1):
         if count > MAX_ROWS:
             raise ApiError(413, "That deck has too many rows to import from a link.")
         if line is None:
             skipped += 1
+        elif section == "Considering":
+            considering.append(line)
         else:
             sections.setdefault(section, []).append(line)
     if not sections:
@@ -229,4 +383,24 @@ def fetch(link):
     if skipped:
         notes.add(f"Deck Lab couldn't read {skipped} source card row(s).")
     groups = ["\n".join([section, *sections[section]]) for section in decks.SECTIONS if section in sections]
-    return "\n\n".join(groups) + "\n", sorted(notes)
+    text = "\n\n".join(groups) + "\n"
+    sorted_notes = sorted(notes)
+    return {
+        "text": text,
+        "notes": sorted_notes,
+        "provider": provider,
+        "title": title,
+        "format": fmt,
+        "considering": considering,
+    }
+
+
+def fetch_details(link):
+    """Return decklist text, notes and provider metadata (title, format, considering)."""
+    return _build_result(link)
+
+
+def fetch(link):
+    """Return (text, notes) as a FetchResult that also exposes title/format/considering by key."""
+    details = _build_result(link)
+    return FetchResult(details["text"], details["notes"], details)

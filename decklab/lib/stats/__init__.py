@@ -300,9 +300,8 @@ Result (every key is always there; None where it doesn't apply)
 import argparse
 import json
 import sys
-from collections import Counter
 
-from decklab.lib import decks, inventory, spaces
+from decklab.lib import decks, spaces
 
 # Every function, class and constant the module had before Milestone 7
 # split it up, except commander.TAG_FILE (tests patch it there; a copy here
@@ -345,6 +344,9 @@ from .answers import answers as _answers
 from .commander import (
     min_bracket, _copies_allowed, is_basic, _can_be_commander, _is_background, _is_doctor,
     _partner_abilities, _pairing, _partners, _abilities_in_words, _commander_checks)
+from .formats import (
+    CONSTRUCTED_MAX_COPIES, CONSTRUCTED_MIN_SIZE, SUPPORTED_FORMATS,
+    _constructed_limit, _constructed_problems, format_rules)
 
 
 # ================================================================= public
@@ -415,22 +417,6 @@ def deck_stats(sections, kind):
     }
 
 
-CONSTRUCTED_MIN_SIZE = 60           # AGENTS.md: casual decks have at least 60 cards
-CONSTRUCTED_MAX_COPIES = 4          # ... and at most 4 of a card other than basic lands
-
-
-def _constructed_limit(card):
-    """How many copies a 60-card deck may have (None: any number). Text that
-    allows only one ("A deck can have only one card named ...") means one."""
-    m = DECK_COPIES_RE.search(card["oracle_text"].lower())
-    if m is None:
-        return CONSTRUCTED_MAX_COPIES
-    allowed = _copies_allowed(card)
-    if allowed is None or m.group(1) == "only one" or m.group(3):
-        return allowed
-    return max(allowed, CONSTRUCTED_MAX_COPIES)
-
-
 def deck_rules(sections, kind):
     """The deck-building rules a decklist breaks, for the editor, which shows
     them as warnings before saving (decks in progress are saved too).
@@ -464,30 +450,6 @@ def deck_rules(sections, kind):
         warnings.append("Card-specific copy limits require recognised names.")
     return {"kind": kind, "problems": problems, "problem_cards": problem_cards, "commander": None,
             "warnings": warnings}
-
-
-def _constructed_problems(sections, entries):
-    """Check the size of the full list and the copy limits of recognised cards."""
-    problems, problem_cards = [], []
-    size = decks.card_count(sections)
-    if size < CONSTRUCTED_MIN_SIZE:
-        problems.append(f"{size} card{'' if size == 1 else 's'}; a casual deck has at least {CONSTRUCTED_MIN_SIZE}.")
-        problem_cards.append([])
-    copies, by_name = Counter(), {}
-    for e in entries:
-        copies[e.name] += e.qty
-        by_name[e.name] = e.card
-    in_sideboard = {e.name for e in entries if e.section == "Sideboard"}
-    for name, n in sorted(copies.items()):
-        card = by_name[name]
-        if n < 2 or is_basic(card):
-            continue
-        limit = _constructed_limit(card)
-        if limit is not None and n > limit:
-            where = " (deck and sideboard together)" if name in in_sideboard else ""
-            problems.append(f"{n} copies of {name}{where}; a deck can have at most {limit}.")
-            problem_cards.append([name])
-    return problems, problem_cards
 
 
 def headline(result):
@@ -564,6 +526,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not args.all and not args.deck_id:
         parser.error("give a deck id or --all")
+    from decklab.lib import inventory
     try:
         return _run(args)
     except inventory.Unavailable as e:      # the database can't be used: python -m decklab.db's exit 2

@@ -1,6 +1,7 @@
 """Read collector text on a straightened card for on-demand printing suggestions."""
 import math
 import re
+import struct
 from bisect import bisect_left
 from collections import deque
 from io import BytesIO
@@ -9,11 +10,51 @@ from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 
-from decklab.lib import accessory_fetch, scan, scan_frame, scan_set_model
-from decklab.lib.accessory_fetch import MAX_IMAGE
+from decklab.lib import scan, scan_frame, scan_set_model
 
+MAX_IMAGE = 4 * 1024 * 1024  # matches accessory_fetch.MAX_IMAGE
+_SOF_MARKERS = frozenset((0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF))
 OCR_SECONDS = 3
 CARD_WIDTH = 1700
+
+
+def _sniff_image(data):
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
+def _image_dimensions(data, ext):
+    try:
+        if ext == "png":
+            return struct.unpack(">II", data[16:24]) if data[12:16] == b"IHDR" else None
+        if ext == "jpg":
+            i = 2
+            while i < len(data):
+                if data[i] != 0xFF:
+                    return None
+                while i < len(data) and data[i] == 0xFF:
+                    i += 1
+                marker = data[i]
+                i += 1
+                if marker == 0x01 or 0xD0 <= marker <= 0xD8:
+                    continue
+                if marker in (0xD9, 0xDA):
+                    return None
+                length = struct.unpack(">H", data[i:i + 2])[0]
+                if marker in _SOF_MARKERS:
+                    height, width = struct.unpack(">HH", data[i + 3:i + 7])
+                    return width, height
+                if length < 2:
+                    return None
+                i += length
+    except (struct.error, IndexError):
+        return None
+    return None
 
 
 def _pil_to_cv_matrix(np, matrix):
@@ -27,10 +68,10 @@ def _pil_to_cv_matrix(np, matrix):
 
 def _write_panel_cv(photo, corners, path):
     """Fast OpenCV perspective warp for the collector panel; returns None to fall back to Pillow."""
-    ext = accessory_fetch.sniff(photo)
+    ext = _sniff_image(photo)
     if ext not in ("jpg", "png"):
         return False
-    dims = accessory_fetch.dimensions(photo, ext)
+    dims = _image_dimensions(photo, ext)
     if dims is not None and (min(dims) < 64 or max(dims) > 4000):
         return False
     try:
@@ -453,8 +494,8 @@ def _project_quad_to_panel(photo, corners, panel_path, quad):
 
     if not quad or len(quad) != 4:
         return None
-    ext = accessory_fetch.sniff(photo)
-    src_size = accessory_fetch.dimensions(photo, ext) if ext in ("jpg", "png") else None
+    ext = _sniff_image(photo)
+    src_size = _image_dimensions(photo, ext) if ext in ("jpg", "png") else None
     try:
         if src_size is None:
             with Image.open(BytesIO(photo), formats=("JPEG", "PNG")) as src:

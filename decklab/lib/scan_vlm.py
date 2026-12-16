@@ -15,8 +15,8 @@ from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from decklab.lib import accessory_fetch, config, scan, scan_printing_match, scan_trace
-from decklab.lib.accessory_fetch import MAX_IMAGE
+from decklab.lib import config, scan, scan_printing_match, scan_trace
+from decklab.lib.scan_printing_match import MAX_IMAGE
 
 _LOG = logging.getLogger(__name__)
 
@@ -655,10 +655,10 @@ def _decode_bgr(photo):
     """Decode JPEG/PNG bytes into a BGR array if size is within supported bounds."""
     if not isinstance(photo, bytes) or not 0 < len(photo) <= MAX_IMAGE:
         return None
-    ext = accessory_fetch.sniff(photo)
+    ext = scan_printing_match.sniff_image(photo)
     if ext not in ("jpg", "png"):
         return None
-    header_size = accessory_fetch.dimensions(photo, ext)
+    header_size = scan_printing_match.image_dimensions(photo, ext)
     if header_size is not None:
         hdr_w, hdr_h = header_size
         if min(hdr_w, hdr_h) < MIN_SIDE or max(hdr_w, hdr_h) > MAX_SIDE:
