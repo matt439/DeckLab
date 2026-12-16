@@ -364,7 +364,7 @@ function vtVerdictPanel(page, data) {
   const moreButton = canMore ? el("button", { type: "button", class: provenBetter ? "btn" : "btn btn-primary",
     text: "Simulate more games", "data-run": true, "data-vt-focus": "more", disabled: page.moreBusy,
     onclick: event => vtMore(page, event.currentTarget) }) : null;
-  const currentEditorButton = vtMayEdit(data) ? el("button", { type: "button", class: "btn btn-quiet",
+  const currentEditorButton = vtMayEdit(data) ? el("button", { type: "button", class: "btn btn-quiet btn-inline",
     text: "Open current editor", "data-vt-focus": "edit",
     onclick: (event) => vtEditorHandoff(page, data, event.currentTarget) }) : null;
   return el("section", { class: `vt-panel vt-verdict vt-${kind}` },
@@ -407,29 +407,33 @@ function vtRows(data, span = vtSpan(data)) {
   if (!rows.length) return null;
   // A popular deck's games are in the gauntlet's own results, which the matchup page doesn't show: no link.
   const popular = vtPopular(data.test);
+  const renderRow = (o) => {
+    const p = o.paired || {};
+    const ambiguous = popular && o.title && rows.some((other) => other !== o && other.title === o.title);
+    const name = ambiguous && o.id ? `${o.title} (${o.id.replace(/^gauntlet:/, "")})` : o.title || o.id || "Opponent";
+    const head = o.base_key && !popular ? el("a", { href: `#/matchup?key=${o.base_key}`, text: name,
+      "data-vt-focus": `opponent:${o.base_key}` }) : el("span", { text: name });
+    if (o.dropped) {
+      return el("li", { class: "vt-row vt-row-dropped" }, el("div", { class: "vt-row-name" }, head),
+        el("p", { class: "sub", text: o.dropped }));
+    }
+    const games = p.n != null ? plural(p.n, "paired game") : plural(o.games || 0, "saved game");
+    return el("li", { class: "vt-row" },
+      el("div", { class: "vt-row-name" }, head,
+        el("span", { class: "vt-row-n", text: o.shared_evidence ? `${games} · shared matchup` : games })),
+      vtDiffBar(p.delta, p.low, p.high, { label: `${name}: difference in win rate`, span }),
+      el("p", { class: "sub", text: [
+        p.delta != null ? `${vtPoints(p.delta)} points (${vtPoints(p.low)} to ${vtPoints(p.high)})` : "No difference estimate yet",
+        p.same != null ? `same outcome and length in ${pctShort(p.same)} of pairs` : null].filter(Boolean).join(" · ") }));
+  };
+  const played = rows.filter((o) => !o.dropped);
+  const dropped = rows.filter((o) => o.dropped);
   return el("section", { class: "vt-rows" },
     el("h2", { text: rows.length === 1 ? "The games" : popular ? "Against each popular deck" : "Against each deck" }),
     el("p", { class: "sub", text: "How much the change moves the win rate against each deck, in points: the band is " +
       "where it probably lies, and every bar uses the same scale." }),
-    el("ul", { class: "vt-list" }, rows.map((o) => {
-      const p = o.paired || {};
-      const ambiguous = popular && o.title && rows.some((other) => other !== o && other.title === o.title);
-      const name = ambiguous && o.id ? `${o.title} (${o.id.replace(/^gauntlet:/, "")})` : o.title || o.id || "Opponent";
-      const head = o.base_key && !popular ? el("a", { href: `#/matchup?key=${o.base_key}`, text: name,
-        "data-vt-focus": `opponent:${o.base_key}` }) : el("span", { text: name });
-      if (o.dropped) {
-        return el("li", { class: "vt-row vt-row-dropped" }, el("div", { class: "vt-row-name" }, head),
-          el("p", { class: "sub", text: o.dropped }));
-      }
-      const games = p.n != null ? plural(p.n, "paired game") : plural(o.games || 0, "saved game");
-      return el("li", { class: "vt-row" },
-        el("div", { class: "vt-row-name" }, head,
-          el("span", { class: "vt-row-n", text: o.shared_evidence ? `${games} · shared matchup` : games })),
-        vtDiffBar(p.delta, p.low, p.high, { label: `${name}: difference in win rate`, span }),
-        el("p", { class: "sub", text: [
-          p.delta != null ? `${vtPoints(p.delta)} points (${vtPoints(p.low)} to ${vtPoints(p.high)})` : "No difference estimate yet",
-          p.same != null ? `same outcome and length in ${pctShort(p.same)} of pairs` : null].filter(Boolean).join(" · ") }));
-    })), vtAxis(span));
+    played.length ? [el("ul", { class: "vt-list" }, played.map(renderRow)), vtAxis(span)] : null,
+    dropped.length ? el("ul", { class: "vt-list vt-list-dropped" }, dropped.map(renderRow)) : null);
 }
 
 const VT_GROUPS = [["colour", "By colour"], ["identity_size", "By number of colours"], ["style", "By style"],

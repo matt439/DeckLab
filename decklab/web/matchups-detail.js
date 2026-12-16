@@ -92,11 +92,13 @@ function drawMatchup(page, data) {
       el("p", { class: "mu-meta-line" }, el("span", { text: metaWords("Forge simulation", commander ? "Commander · 1v1 · 40 life" : "60-card · 1v1 · 20 life",
         r ? gamesWords(r.games) : null, r?.forge_version ? `Forge ${r.forge_version}` : null) }), tags),
       sideNotes.length ? el("p", { class: "sub", text: sideNotes.join(" · ") }) : null),
-    page.refreshStatus.node,
+    page.refreshStatus.node]);
+  const notices = [
     forgeBox(data.forge),
     data.error ? markedBox("crit", "h2", "The last run didn't work", el("p", { text: data.error }),
       { id: "mu-error", role: "alert" }) : null,
-    noticeBox(data)]);
+    noticeBox(data),
+  ];
   // An active run notes its progress via the top-bar run activity control.
   let run = null;
   if (isLive(data)) {
@@ -104,17 +106,19 @@ function drawMatchup(page, data) {
       el("p", { text: "Check the run activity control in the top bar for live progress or to stop it. Saved results update here once finished." }),
       { id: "h-live", role: "status" });
     if (r) {
-      add(main, [liveNote,
-        note("The result below is what was saved before this run. It's updated when the run ends.")]);
+      notices.push(liveNote,
+        note("The result below is what was saved before this run. It's updated when the run ends."));
     } else {
       run = liveNote;
     }
   } else if (!r) {
     run = el("h2", { id: "h-not-played", text: "No saved Forge duel for these lists." });
   }
+  const visibleNotices = notices.filter(Boolean);
   // One layout for the result: the verdict, its folded reading and the earlier results in one column; the two
   // decks beside them from 1,600 px (under the verdict before that), the page capped at a readable width.
   main.append(el("div", { class: "mu-pair-body" },
+    visibleNotices.length ? el("div", { class: "mu-pair-notices" }, visibleNotices) : null,
     run ? el("div", { class: "mu-pair-run" }, run) : null,
     r ? resultPart(data, { newer }) : null,
     el("section", { class: "mu-decks", "aria-label": "The two decks" },
