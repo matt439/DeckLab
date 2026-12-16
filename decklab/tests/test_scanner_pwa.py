@@ -1,0 +1,616 @@
+"""Unit tests for the Deck Lab Scanner iPhone Safari PWA spike and asset builder."""
+import gzip
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+from decklab.lib.interop import manabox
+from scripts import build_scanner_pwa_assets as builder
+
+
+ROOT = Path(__file__).resolve().parents[2]
+PWA_DIR = ROOT / "decklab" / "scanner_pwa"
+NODE = shutil.which("node")
+
+
+def _encode_varint(value):
+    out = bytearray()
+    while True:
+        byte = value & 0x7F
+        value >>= 7
+        if value:
+            out.append(byte | 0x80)
+        else:
+            out.append(byte)
+            return bytes(out)
+
+
+def _encode_bytes_field(field_num, payload):
+    tag = (field_num << 3) | 2
+    return _encode_varint(tag) + _encode_varint(len(payload)) + payload
+
+
+def _make_mock_onnx(metadata_props=None, body=b"mock-graph"):
+    """Build a minimal valid ONNX ModelProto protobuf with optional metadata_props."""
+    out = bytearray()
+    # Field 1: ir_version (varint = 8)
+    out.extend(_encode_varint((1 << 3) | 0))
+    out.extend(_encode_varint(8))
+    # Field 7: graph (length-delimited dummy bytes)
+    out.extend(_encode_bytes_field(7, body))
+    # Field 14: repeated StringStringEntryProto metadata_props
+    for key, value in (metadata_props or {}).items():
+        entry = (
+            _encode_bytes_field(1, key.encode("utf-8"))
+            + _encode_bytes_field(2, value.encode("utf-8"))
+        )
+        out.extend(_encode_bytes_field(14, entry))
+    return bytes(out)
+
+
+def _write_synthetic_data_dir(data_dir):
+    """Populate a self-contained synthetic data directory for build_bundle tests."""
+    # 1. Scryfall index.json.gz
+    scry_dir = data_dir / "scryfall"
+    scry_dir.mkdir(parents=True)
+    index = {
+        "version": 5,
+        "built_at": "2026-12-16T00:00:00+00:00",
+        "printings": {
+            "fdn": {
+                "681": {
+                    "id": "11111111-1111-1111-1111-111111111681",
+                    "name": "Steel Hellkite",
+                    "finishes": ["nonfoil", "foil"],
+                    "lang": "en",
+                    "games": ["paper", "arena"],
+                    "digital": False,
+                    "illustration_id": "aaaa1111-0000-0000-0000-000000000001",
+                    "set_name": "Foundations",
+                    "rarity": "rare",
+                },
+            },
+            "som": {
+                "205": {
+                    "id": "22222222-2222-2222-2222-222222222205",
+                    "name": "Steel Hellkite",
+                    "finishes": ["nonfoil", "foil"],
+                    "lang": "en",
+                    "games": ["paper"],
+                    "digital": False,
+                    "illustration_id": "aaaa1111-0000-0000-0000-000000000001",
+                    "set_name": "Scars of Mirrodin",
+                    "rarity": "rare",
+                },
+            },
+            "cmm": {
+                "97": {
+                    "id": "33333333-3333-3333-3333-333333330097",
+                    "name": "Sol Ring",
+                    "finishes": ["nonfoil", "foil", "etched"],
+                    "lang": "en",
+                    "games": ["paper"],
+                    "digital": False,
+                    "illustration_id": "bbbb2222-0000-0000-0000-000000000002",
+                    "set_name": "Commander Masters",
+                    "rarity": "uncommon",
+                },
+            },
+            "dmr": {
+                "215": {
+                    "id": "44444444-4444-4444-4444-444444440215",
+                    "name": "Fire // Ice",
+                    "finishes": ["nonfoil"],
+                    "lang": "en",
+                    "games": ["paper"],
+                    "digital": False,
+                    "illustration_id": "cccc3333-0000-0000-0000-000000000003",
+                    "illustration_id_front_alt": "cccc3333-0000-0000-0000-000000000004",
+                    "set_name": "Dominaria Remastered",
+                    "rarity": "uncommon",
+                },
+            },
+            "y24": {
+                "1": {
+                    "id": "99999999-9999-9999-9999-999999990001",
+                    "name": "Alchemy Digital Only",
+                    "finishes": ["nonfoil"],
+                    "lang": "en",
+                    "games": ["arena"],
+                    "digital": True,
+                    "illustration_id": "dddd4444-0000-0000-0000-000000000005",
+                    "set_name": "Alchemy 2024",
+                    "rarity": "mythic",
+                },
+            },
+        },
+    }
+    with gzip.open(scry_dir / "index.json.gz", "wt", encoding="utf-8") as gz:
+        json.dump(index, gz)
+
+    # 2. MTGJSON SetList.json
+    mtgjson_dir = data_dir / "mtgjson"
+    mtgjson_dir.mkdir(parents=True)
+    (mtgjson_dir / "SetList.json").write_text(json.dumps({
+        "data": [
+            {"code": "FDN", "baseSetSize": 272, "totalSetSize": 730, "isOnlineOnly": False},
+            {"code": "Y24", "baseSetSize": 30, "totalSetSize": 30, "isOnlineOnly": True},
+        ],
+    }), encoding="utf-8")
+
+    # 3. Artwork models + arts.json
+    scan_dir = data_dir / "scan-model" / "retrain-20261202T164227090042Z"
+    scan_dir.mkdir(parents=True)
+    arts = [
+        {
+            "name": "Steel Hellkite",
+            "illustration_id": "aaaa1111-0000-0000-0000-000000000001",
+            "set": "fdn",
+            "collector_number": "681",
+            "face": 0,
+            "layout": "normal",
+            "oracle_id": "unused-extra-field",
+            "released_at": "2024-11-15",
+        },
+        {
+            "name": "Sol Ring",
+            "illustration_id": "bbbb2222-0000-0000-0000-000000000002",
+            "set": "cmm",
+            "collector_number": "97",
+            "face": 0,
+            "layout": "normal",
+            "unused_blob": "should-be-stripped",
+        },
+    ]
+    (scan_dir / "arts.json").write_text(json.dumps(arts), encoding="utf-8")
+    for fname in ("detector.onnx", "embed.onnx", "search.onnx"):
+        (scan_dir / fname).write_bytes(_make_mock_onnx(body=f"mock-{fname}".encode()))
+
+    # 4. PP-OCRv5 collector model with real protobuf character metadata
+    coll_dir = data_dir / "scan-model" / "collector"
+    coll_dir.mkdir(parents=True)
+    chars = "\n".join(list("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/·-*."))
+    (coll_dir / "en_PP-OCRv5_rec_mobile.onnx").write_bytes(
+        _make_mock_onnx(metadata_props={"character": chars}, body=b"mock-ppocr"),
+    )
+
+    # 5. Set-model bundle (code + symbol + paper-set-catalogue)
+    set_root = data_dir / "set-model"
+    rev = "a" * 64
+    rev_dir = set_root / rev
+    rev_dir.mkdir(parents=True)
+    (set_root / "current").write_text(rev + "\n", encoding="ascii", newline="\n")
+    catalogue = {
+        "schema": 1,
+        "sets": {
+            "fdn": {"name": "Foundations", "symbol": {"status": "own", "families": ["fdn"]},
+                    "footer": {"status": "own", "families": ["fdn"]}},
+            "som": {"name": "Scars of Mirrodin", "symbol": {"status": "own", "families": ["som"]},
+                    "footer": {"status": "own", "families": ["som"]}},
+        },
+        "symbol_assets": {"fdn": {"label": "sym_fdn"}, "som": {"label": "sym_som"}},
+        "catalogue_icons": {},
+    }
+    cat_bytes = json.dumps(catalogue).encode("utf-8")
+    (rev_dir / "paper-set-catalogue.json").write_bytes(cat_bytes)
+    cat_sha = hashlib.sha256(cat_bytes).hexdigest()
+
+    for task, size, labels, aliases in (
+        ("code", [128, 48], ["_unreadable", "fdn", "som"], {"fdn": ["fdn"], "som": ["som"]}),
+        ("symbol", [160, 96], ["_unreadable", "sym_fdn", "sym_som"], {"sym_fdn": ["fdn"], "sym_som": ["som"]}),
+    ):
+        onnx_bytes = _make_mock_onnx(body=f"mock-{task}".encode())
+        (rev_dir / f"{task}.onnx").write_bytes(onnx_bytes)
+        meta = {
+            "version": 1,
+            "task": task,
+            "sha256": hashlib.sha256(onnx_bytes).hexdigest(),
+            "catalogue_sha256": cat_sha,
+            "size": size,
+            "labels": labels,
+            "temperature": 1.0,
+            "min_confidence": 0.7,
+            "aliases": aliases,
+        }
+        (rev_dir / f"{task}.json").write_text(json.dumps(meta), encoding="utf-8")
+
+
+class TestScannerPwaAssetBuilder(unittest.TestCase):
+    def test_static_headers_and_manifest_contract(self):
+        headers = (PWA_DIR / "_headers").read_text(encoding="utf-8")
+        self.assertIn("Cross-Origin-Opener-Policy: same-origin", headers)
+        self.assertIn("Cross-Origin-Embedder-Policy: require-corp", headers)
+        self.assertIn("/assets/models/*", headers)
+        self.assertIn("/assets/*.gz", headers)
+        self.assertIn("Cache-Control: public, max-age=31536000, immutable", headers)
+
+        manifest = json.loads((PWA_DIR / "manifest.webmanifest").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["name"], "Deck Lab Scanner")
+        self.assertEqual(manifest["display"], "standalone")
+        self.assertEqual(manifest["theme_color"], "#5b34d6")
+
+    def test_full_build_exports_compact_lookups_models_dict_and_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            out_dir = root / "dist"
+            _write_synthetic_data_dir(data_dir)
+
+            rc = builder.main(["--out", str(out_dir), "--data-dir", str(data_dir), "--no-verify-pins"])
+            self.assertEqual(rc, 0)
+
+            for static_name in builder.STATIC_FILES:
+                self.assertTrue((out_dir / static_name).is_file(), f"missing static file {static_name}")
+
+            manifest = json.loads((out_dir / "assets" / "manifest.json").read_text(encoding="utf-8"))
+            self.assertFalse(manifest["models_skipped"])
+            self.assertEqual(manifest["app"], "Deck Lab Scanner")
+            self.assertEqual(
+                set(manifest["models"].keys()),
+                {"detector", "embed", "search", "ppocr", "code", "symbol"},
+            )
+
+            # Verify every SHA-256 and byte length in manifest.json matches disk bytes.
+            for entry in (*manifest["data"].values(), *manifest["models"].values()):
+                target = out_dir / entry["path"]
+                self.assertTrue(target.is_file(), entry["path"])
+                self.assertEqual(target.stat().st_size, entry["bytes"])
+                self.assertEqual(builder.sha256_file(target), entry["sha256"])
+                if "meta_path" in entry:
+                    meta_file = out_dir / entry["meta_path"]
+                    self.assertEqual(meta_file.stat().st_size, entry["meta_bytes"])
+                    self.assertEqual(builder.sha256_file(meta_file), entry["meta_sha256"])
+
+            # Verify printings-min.json.gz filters digital=True and keeps exact columns + lookups.
+            with gzip.open(out_dir / "assets" / "printings-min.json.gz", "rt", encoding="utf-8") as gz:
+                printings = json.load(gz)
+            self.assertEqual(printings["columns"], builder.PRINTING_COLUMNS)
+            self.assertEqual(len(printings["rows"]), 4)
+            self.assertNotIn("alchemy digital only", printings["by_name"])
+            self.assertIn("steel hellkite", printings["by_name"])
+            self.assertEqual(len(printings["by_name"]["steel hellkite"]), 2)
+            self.assertIn("fire", printings["by_name"])  # split front face indexed
+            self.assertIn("cccc3333-0000-0000-0000-000000000004", printings["illustrations"])
+            self.assertEqual(printings["set_sizes"], {"fdn": [272, 730]})
+            sol_idx = printings["by_name"]["sol ring"][0]
+            sol_row = printings["rows"][sol_idx]
+            self.assertEqual(sol_row[3], 7)  # nonfoil(1) | foil(2) | etched(4)
+            self.assertEqual(sol_row[7], "uncommon")
+
+            # Verify arts-min.json.gz strips extra fields and preserves exact order.
+            with gzip.open(out_dir / "assets" / "arts-min.json.gz", "rt", encoding="utf-8") as gz:
+                arts = json.load(gz)
+            self.assertEqual(arts["columns"], builder.ART_COLUMNS)
+            self.assertEqual(arts["count"], 2)
+            self.assertEqual(arts["rows"][0][0], "Steel Hellkite")
+            self.assertEqual(arts["rows"][1][0], "Sol Ring")
+            self.assertEqual(len(arts["rows"][0]), 6)
+
+            # Verify PP-OCRv5 alphabet extracted cleanly from protobuf metadata.
+            ppocr_dict = json.loads((out_dir / "assets" / "models" / "ppocr-dict.json").read_text(encoding="utf-8"))
+            self.assertEqual(ppocr_dict["alphabet"][0], "")
+            self.assertEqual(ppocr_dict["alphabet"][-1], " ")
+            self.assertIn("A", ppocr_dict["alphabet"])
+            self.assertIn("·", ppocr_dict["alphabet"])
+            self.assertEqual(ppocr_dict["count"], len(ppocr_dict["alphabet"]))
+
+    def test_skip_models_exports_static_files_and_manifest_stub(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "dist"
+            empty_data = root / "empty-data"
+            empty_data.mkdir()
+
+            rc = builder.main(["--out", str(out_dir), "--data-dir", str(empty_data), "--skip-models"])
+            self.assertEqual(rc, 0)
+            for static_name in builder.STATIC_FILES:
+                self.assertTrue((out_dir / static_name).is_file())
+            manifest = json.loads((out_dir / "assets" / "manifest.json").read_text(encoding="utf-8"))
+            self.assertTrue(manifest["models_skipped"])
+            self.assertEqual(manifest["models"], {})
+
+    def test_corrupted_set_model_sha_fails_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / "data"
+            out_dir = root / "dist"
+            _write_synthetic_data_dir(data_dir)
+            (data_dir / "set-model" / ("a" * 64) / "code.onnx").write_bytes(b"corrupted-bytes")
+
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                builder.build_bundle(out_dir, data_dir, verify_pins=False, log=lambda *_: None)
+            rc = builder.main(["--out", str(out_dir), "--data-dir", str(data_dir), "--no-verify-pins"])
+            self.assertEqual(rc, 1)
+
+
+@unittest.skipUnless(NODE, "Node.js is required for scanner PWA JS checks")
+class TestScannerPwaJavaScript(unittest.TestCase):
+    def _run_node(self, script):
+        proc = subprocess.run(
+            [NODE, "--input-type=module", "-e", script],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            self.fail(f"Node test failed (rc={proc.returncode}):\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
+        return proc.stdout
+
+    def test_node_syntax_check_app_and_worker(self):
+        for filename in ("app.js", "worker.js"):
+            proc = subprocess.run(
+                [NODE, "--check", str(PWA_DIR / filename)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, f"node --check failed on {filename}: {proc.stderr}")
+
+    def test_manabox_csv_export_matches_python_interop(self):
+        app_url = (PWA_DIR / "app.js").resolve().as_uri()
+        script = f"""
+        import assert from "node:assert/strict";
+        import {{ MANABOX_COLUMNS, exportManaboxCsv, mergeScanIntoSession, computeFrameSharpness }} from {json.dumps(app_url)};
+        const items = [
+          {{
+            name: 'Teysa, Orzhov Scion',
+            set: 'gpt',
+            set_name: 'Guildpact, "Classic"',
+            collector_number: '134',
+            finish: 'nonfoil',
+            rarity: 'rare',
+            quantity: 2,
+            scryfall_id: '9eb856e6-8f63-4048-9818-cc3e65748855',
+            lang: 'en',
+          }},
+          {{
+            name: 'Sol Ring',
+            set: 'cmm',
+            set_name: 'Commander Masters',
+            collector_number: '97',
+            finish: 'foil',
+            rarity: 'uncommon',
+            quantity: 1,
+            scryfall_id: '33333333-3333-3333-3333-333333330097',
+            lang: 'en',
+          }},
+          {{
+            name: 'Arcane Signet',
+            set: 'cmr',
+            set_name: 'Commander Legends',
+            collector_number: '697',
+            finish: 'etched',
+            rarity: 'common',
+            quantity: 3,
+            scryfall_id: '55555555-5555-5555-5555-555555550697',
+            lang: 'de',
+          }},
+        ];
+        const csv = exportManaboxCsv(items);
+        let sess = [];
+        let merged = mergeScanIntoSession(sess, items[1]);
+        merged = mergeScanIntoSession(merged.session, items[1]);
+        assert.equal(merged.session.length, 1);
+        assert.equal(merged.session[0].quantity, 2);
+        // Verify sharpness helper distinguishes flat frame vs crisp edges.
+        const flat = new Uint8Array(32 * 32 * 4).fill(128);
+        const sharp = new Uint8Array(32 * 32 * 4);
+        for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {{
+          const v = ((x + y) & 1) ? 240 : 15;
+          const p = (y * 32 + x) * 4;
+          sharp[p] = sharp[p + 1] = sharp[p + 2] = v; sharp[p + 3] = 255;
+        }}
+        assert.ok(computeFrameSharpness(sharp, 32, 32).detail > computeFrameSharpness(flat, 32, 32).detail + 20);
+        console.log(JSON.stringify({{ columns: MANABOX_COLUMNS, csv }}));
+        """
+        out = json.loads(self._run_node(script))
+        self.assertEqual(tuple(out["columns"]), manabox.MANABOX_COLUMNS)
+        parsed = manabox.parse_manabox_csv(out["csv"], lookup={})
+        self.assertEqual(parsed["warnings"], [])
+        self.assertEqual(parsed["total_copies"], 6)
+        self.assertEqual(len(parsed["items"]), 3)
+        self.assertEqual(parsed["items"][0]["name"], "Teysa, Orzhov Scion")
+        self.assertEqual(parsed["items"][0]["set_name"], 'Guildpact, "Classic"')
+        self.assertEqual(parsed["items"][0]["finish"], "nonfoil")
+        self.assertEqual(parsed["items"][1]["finish"], "foil")
+        self.assertEqual(parsed["items"][2]["finish"], "etched")
+        self.assertEqual(parsed["items"][2]["language"], "de")
+
+    def test_worker_ctc_foil_dot_homography_and_ranker(self):
+        worker_url = (PWA_DIR / "worker.js").resolve().as_uri()
+        script = f"""
+        import assert from "node:assert/strict";
+        import {{
+          scoreLogprobs,
+          greedyDecode,
+          dotMetrics,
+          isCompactDot,
+          analyzeSeparatorRow,
+          computeHomography,
+          warpPerspectiveRgba,
+          softmaxTemperature,
+          bindCatalogue,
+          classifySetScores,
+          rankCandidatePrintings,
+        }} from {json.dumps(worker_url)};
+
+        const alphabet = ["", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/·-*. ", " "];
+        function makeEmission(text, peak = 0.96, pad = 4) {{
+          const c2i = new Map(alphabet.map((ch, i) => [ch, i]));
+          const seq = [];
+          for (const ch of text) {{ seq.push(0); seq.push(c2i.get(ch)); }}
+          for (let i = 0; i < pad; i++) seq.push(0);
+          const vocab = alphabet.length;
+          const other = (1 - peak) / Math.max(1, vocab - 1);
+          const data = new Float64Array(seq.length * vocab);
+          for (let t = 0; t < seq.length; t++) {{
+            for (let c = 0; c < vocab; c++) {{
+              data[t * vocab + c] = Math.log(c === seq[t] ? peak : other);
+            }}
+          }}
+          return {{ data, steps: seq.length, vocab }};
+        }}
+
+        // 1. Constrained CTC decoding matches FDN 681 over SOM 205 cleanly.
+        const paper = [
+          {{ set: "fdn", collector_number: "681", name: "Steel Hellkite" }},
+          {{ set: "som", collector_number: "205", name: "Steel Hellkite" }},
+        ];
+        const codeLp = makeEmission("FDN·EN");
+        const numLp = makeEmission("R 0681");
+        assert.equal(greedyDecode(codeLp.data, codeLp.steps, codeLp.vocab, alphabet), "FDN·EN");
+        const ctc = scoreLogprobs([codeLp], [numLp], alphabet, paper, null, {{ setSizes: {{ fdn: [730] }} }});
+        assert.equal(ctc.accepted, true);
+        assert.deepEqual(ctc.top1, ["fdn", "681"]);
+        assert.equal(ctc.language, "en");
+        assert.ok(ctc.margin > 5.0);
+
+        // Pre-2023 fraction "002/274 C" works with MTGJSON setSizes.
+        const fracCtc = scoreLogprobs(
+          [makeEmission("M21·EN")],
+          [makeEmission("002/274 C")],
+          alphabet,
+          [
+            {{ set: "m21", collector_number: "2", name: "Opt" }},
+            {{ set: "xln", collector_number: "65", name: "Opt" }},
+          ],
+          null,
+          {{ setSizes: {{ m21: [274] }} }},
+        );
+        assert.equal(fracCtc.accepted, true);
+        assert.deepEqual(fracCtc.top1, ["m21", "2"]);
+
+        // 2. Foil star ★ vs nonfoil dot • geometry analyzer.
+        function renderFooterRow(kind) {{
+          const w = 220, h = 44;
+          const gray = new Uint8Array(w * h).fill(245);
+          const fillRect = (x0, y0, x1, y1, val = 20) => {{
+            for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) gray[y * w + x] = val;
+          }};
+          // Left set-code bars ("FDN"): 3 tall letters, height 28 (y=8..36)
+          fillRect(10, 8, 28, 36);
+          fillRect(34, 8, 52, 36);
+          fillRect(58, 8, 76, 36);
+          // Right language bars ("EN"): 2 tall letters, height 28 (y=8..36)
+          fillRect(126, 8, 144, 36);
+          fillRect(150, 8, 168, 36);
+          // Centered separator around (cx=101, cy=22)
+          const cx = 101, cy = 22;
+          if (kind === "dot") {{
+            const r = 6.2;
+            for (let y = 14; y <= 30; y++) {{
+              for (let x = 93; x <= 109; x++) {{
+                if (Math.hypot(x - cx, y - cy) <= r) gray[y * w + x] = 18;
+              }}
+            }}
+          }} else {{
+            // 5-pointed star ★ with crisp points (outer R=8.8, inner r=3.3)
+            const outerR = 8.8, innerR = 3.3;
+            const poly = [];
+            for (let k = 0; k < 10; k++) {{
+              const ang = -Math.PI / 2 + (k * Math.PI) / 5;
+              const rad = (k % 2 === 0) ? outerR : innerR;
+              poly.push([cx + rad * Math.cos(ang), cy + rad * Math.sin(ang)]);
+            }}
+            const inside = (px, py) => {{
+              let c = false;
+              for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {{
+                const [xi, yi] = poly[i], [xj, yj] = poly[j];
+                if (((yi > py) !== (yj > py)) && (px < ((xj - xi) * (py - yi)) / (yj - yi) + xi)) c = !c;
+              }}
+              return c;
+            }};
+            for (let y = 10; y <= 34; y++) {{
+              for (let x = 89; x <= 113; x++) {{
+                if (inside(x + 0.5, y + 0.5)) gray[y * w + x] = 18;
+              }}
+            }}
+          }}
+          return {{ gray, w, h }};
+        }}
+
+        const dotRow = renderFooterRow("dot");
+        const dotRes = analyzeSeparatorRow(dotRow.gray, dotRow.w, dotRow.h);
+        assert.equal(dotRes.finish, "nonfoil", `expected nonfoil dot, got ${{JSON.stringify(dotRes)}}`);
+        assert.equal(dotRes.mark, "dot");
+        assert.equal(isCompactDot(dotRes.metrics), true);
+
+        const starRow = renderFooterRow("star");
+        const starRes = analyzeSeparatorRow(starRow.gray, starRow.w, starRow.h);
+        assert.equal(starRes.finish, "foil", `expected foil star, got ${{JSON.stringify(starRes)}}`);
+        assert.equal(starRes.mark, "star");
+        assert.equal(isCompactDot(starRes.metrics), false);
+        assert.ok(starRes.metrics.star5 > 0.055, `star5 too low: ${{starRes.metrics.star5}}`);
+
+        // 3. Perspective homography warp recovers rotated corner pixels cleanly.
+        const src = new Uint8Array(20 * 20 * 4);
+        for (let y = 0; y < 20; y++) for (let x = 0; x < 20; x++) {{
+          const p = (y * 20 + x) * 4;
+          src[p] = x * 10; src[p + 1] = y * 10; src[p + 2] = 50; src[p + 3] = 255;
+        }}
+        const hMat = computeHomography([[0, 0], [10, 0], [10, 10], [0, 10]], [[4, 4], [14, 4], [14, 14], [4, 14]]);
+        const warped = warpPerspectiveRgba(src, 20, 20, hMat, 10, 10, true);
+        assert.equal(warped[0], 40);
+        assert.equal(warped[1], 40);
+
+        // 4. Set model softmax + catalogue binding + printing ranker.
+        const reg = {{
+          schema: 1,
+          sets: {{
+            fdn: {{ footer: {{ status: "own", families: ["fdn"] }}, symbol: {{ status: "own", families: ["fdn"] }} }},
+            som: {{ footer: {{ status: "own", families: ["som"] }}, symbol: {{ status: "own", families: ["som"] }} }},
+          }},
+          symbol_assets: {{ fdn: {{ label: "sym_fdn" }}, som: {{ label: "sym_som" }} }},
+        }};
+        const codeMeta = bindCatalogue({{
+          labels: ["_unreadable", "fdn", "som"],
+          temperature: 1.0,
+          min_confidence: 0.7,
+          aliases: {{ fdn: ["fdn"], som: ["som"] }},
+        }}, reg, "code");
+        const probs = softmaxTemperature(new Float32Array([-3, 4.2, -1]), codeMeta.labels, codeMeta.temperature);
+        const setClass = classifySetScores({{ code: probs }}, {{ code: codeMeta }});
+        assert.deepEqual(setClass.votes.code, ["fdn"]);
+
+        const db = {{
+          names: ["Steel Hellkite"],
+          illustrations: ["art-1"],
+          sets: {{ fdn: "Foundations", som: "Scars of Mirrodin" }},
+          rows: [
+            [0, "fdn", "681", 3, "id-fdn", 0, "", "rare", "en"],
+            [0, "som", "205", 3, "id-som", 0, "", "rare", "en"],
+          ],
+          by_name: {{ "steel hellkite": [0, 1] }},
+          by_illustration: [[0, 1]],
+        }};
+        const illusIdx = new Map([["art-1", 0]]);
+        const ranked = rankCandidatePrintings({{
+          artCandidates: [{{ name: "Steel Hellkite", illustration_id: "art-1", score: 0.92 }}],
+          titleMatchName: "",
+          ctcResult: ctc,
+          greedyCode: "fdn",
+          greedyNumber: "681",
+          setVotes: setClass.votes,
+          foilResult: starRes,
+          printingsDb: db,
+          illusIndex: illusIdx,
+          registry: reg.sets,
+        }});
+        assert.equal(ranked.set, "fdn");
+        assert.equal(ranked.collector_number, "681");
+        assert.equal(ranked.finish, "foil");
+        assert.equal(ranked.scryfall_id, "id-fdn");
+        assert.equal(ranked.confidence, "exact");
+        console.log("ALL_JS_OK");
+        """
+        out = self._run_node(script)
+        self.assertIn("ALL_JS_OK", out)
+
+
+if __name__ == "__main__":
+    unittest.main()
