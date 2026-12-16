@@ -12,6 +12,7 @@ A formal, user-centred design model of Deck Lab, first written on 2026-10-13: wh
 | File | What's in it |
 |---|---|
 | README.md | This page: the method, the index, how to keep it up to date |
+| [Public adoption investigation](public-adoption-investigation-2026-12-16.md) | December 16 investigation into making Deck Lab broadly useful and adoptable: positioning, verified blockers, architectural trade-offs, phased roadmap and open decisions. |
 | [Feature inventory](feature-inventory.md) | What people can do in Deck Lab, where to find each feature, who sees it, and which tools run only on the server PC. |
 | [Scan system flow](scan-system-flow.md) | Live capture and queued recognition, partial detections and confirmation prompts, and where Add and audits save their results. |
 | [Scanner robustness investigation](scanner-robustness-investigation.md) | Independent physical-photo results, a collector-line reader comparison and the next experiments for first-pass accuracy and verified copies per hour. |
