@@ -45,6 +45,8 @@
 .deck-page-head > .deck-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
 .deck-header-id { display: none; }
 .deck-pill { vertical-align: middle; }
+.deck-pill.deck-status-built { background: var(--surface-2); color: var(--ink-2); }
+.deck-pill.deck-status-building { background: var(--surface-2); color: var(--building-ink); box-shadow: inset 0 0 0 1px var(--border); }
 .deck-pill.deck-status-idea {
   background: var(--surface-2); color: var(--ink-2); box-shadow: none;
   outline: 1px dashed var(--border-strong); outline-offset: -1px;
