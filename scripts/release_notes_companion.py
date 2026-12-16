@@ -63,7 +63,7 @@ Portable Windows x64 build of **Deck Lab** (`DeckLab.exe`) — a strictly local 
 
 1. Download `{zip_name}` from the assets below and unzip the `DeckLab` folder into a writable location (for example, `C:\\Apps\\DeckLab`).
 2. Run `DeckLab.exe`. It starts on `http://127.0.0.1:8644` and opens in your default browser.
-3. **Optional — Forge simulations:** open **Add-ons** in Deck Lab for the 1-click installer that downloads Deck Lab's Forge build and an Eclipse Temurin (Adoptium) Java 21 JRE automatically.
+3. **Optional — Forge simulations:** open **Setup & Add-ons** in Deck Lab for the 1-click installer that downloads Deck Lab's Forge build and an Eclipse Temurin (Adoptium) Java 21 JRE automatically.
 
 ## Windows SmartScreen & verifying your download
 

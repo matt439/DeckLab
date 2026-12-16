@@ -35,6 +35,7 @@ class ReleaseNotesCompanionTests(unittest.TestCase):
         self.assertIn("decklab-sim.jar", text)
         self.assertIn("decklab-sim.json", text)
         self.assertIn("DeckLab.exe", text)
+        self.assertIn("Setup & Add-ons", text)
         self.assertIn("Add-ons", text)
         self.assertIn("Adoptium", text)
         self.assertIn("SmartScreen", text)
@@ -124,8 +125,9 @@ class CompanionReleaseWorkflowTests(unittest.TestCase):
     def test_fetches_forge_via_presets_and_locates_jdk21(self):
         self.assertIn("JAVA_HOME_21_X64", self.text)
         self.assertIn("FORGE_TAG: ${{ inputs.forge_tag }}", self.text)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", self.text)
         self.assertIn("from decklab.lib.forge import presets", self.text)
-        self.assertIn("presets.install_forge_release", self.text)
+        self.assertIn("presets.install_forge_release(dest, tag=tag)", self.text)
         self.assertIn("forge-decklab", self.text)
 
     def test_builds_smoke_tests_stages_assets_and_creates_draft_release(self):
@@ -141,8 +143,10 @@ class CompanionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn('python scripts/release_notes_companion.py "$VERSION" --repo "$GITHUB_REPOSITORY" '
                       '--out "$RUNNER_TEMP/companion-release-notes.md"', self.text)
         self.assertNotIn("--out release-assets/", self.text)
-        self.assertIn('gh release create "desktop-v$VERSION" release-assets/* --draft --target "$(git rev-parse HEAD)"',
-                      self.text)
+        self.assertIn(
+            'gh release create "desktop-v$VERSION" release-assets/* --draft --target "$(git rev-parse HEAD | tr -d \'\\r\')"',
+            self.text,
+        )
         self.assertIn('--title "Deck Lab $VERSION (Windows)"', self.text)
         self.assertIn('--notes-file "$RUNNER_TEMP/companion-release-notes.md"', self.text)
 

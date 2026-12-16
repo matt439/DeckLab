@@ -389,6 +389,56 @@ class PresetsAndInstallerTests(unittest.TestCase):
             with self.assertRaises(forge.ForgeError):
                 presets._verify_optional_sha("https://example.com/forge.zip.sha256", "1" * 64)
 
+    def test_fetch_json_github_auth_scope_and_tag_verifies_sha256(self):
+        seen_headers = []
+
+        def fake_json_open(req, timeout=None):
+            seen_headers.append((req.full_url, dict(req.header_items())))
+            return _FakeHttpResponse(b'{"ok": true}')
+
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "ghs_testtoken123", "GITHUB_TOKEN": ""}, clear=False), \
+                mock.patch("urllib.request.urlopen", side_effect=fake_json_open):
+            presets._fetch_json("https://api.github.com/repos/matt439/forge/releases/tags/v1")
+            presets._fetch_json("https://example.com/not-github.json")
+            presets._fetch_json("http://api.github.com/insecure")
+
+        self.assertEqual(seen_headers[0][1].get("Authorization"), "Bearer ghs_testtoken123")
+        self.assertNotIn("Authorization", seen_headers[1][1])
+        self.assertNotIn("Authorization", seen_headers[2][1])
+
+        # Explicit tag= looks up /tags/<tag> and still enforces .zip.sha256 verification.
+        jar_buf = io.BytesIO()
+        with zipfile.ZipFile(jar_buf, "w") as zf:
+            zf.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\nImplementation-Version: 2.0.17\r\n\r\n")
+            zf.writestr(simjar.FORGE_PATCH_LIST, simjar_fixtures.PATCH_LIST)
+        archive_bytes = _make_zip_bytes({
+            "forge-gui-desktop-2.0.17-jar-with-dependencies.jar": jar_buf.getvalue(),
+            "res/cardsfolder/cardsfolder.zip": b"PK\x05\x06" + b"\x00" * 18,
+        })
+        bad_sha_payload = json.dumps({
+            "tag_name": "custom-tag",
+            "assets": [
+                {"name": "forge-custom.zip", "browser_download_url": "https://example.com/forge-custom.zip"},
+                {"name": "forge-custom.zip.sha256", "browser_download_url": "https://example.com/forge-custom.zip.sha256"},
+            ],
+        }).encode("utf-8")
+        queried = []
+
+        def fake_tag_open(req, timeout=None):
+            url = req.full_url
+            queried.append(url)
+            if "api.github.com" in url:
+                return _FakeHttpResponse(bad_sha_payload)
+            if url.endswith(".sha256"):
+                return _FakeHttpResponse(b"f" * 64 + b"  forge-custom.zip\n")
+            return _FakeHttpResponse(archive_bytes)
+
+        with mock.patch("urllib.request.urlopen", side_effect=fake_tag_open):
+            with self.assertRaises(forge.ForgeError):
+                presets.install_forge_release(self.tmp / "tag-bad-sha", tag="custom-tag")
+        self.assertTrue(any(u.endswith("/tags/custom-tag") for u in queried))
+        self.assertTrue(any(u.endswith(".sha256") for u in queried))
+
 
 class StarterGauntletTests(GauntletCase):
     """Zero-EDHREC starter gauntlet builds valid commander & constructed catalogues."""

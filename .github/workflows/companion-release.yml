@@ -63,7 +63,7 @@ jobs:
             echo "::error::Run the release from main, not $GITHUB_REF"; exit 1
           fi
           # A commit main itself was at (a pull request's merge), not one inside a merged branch.
-          if ! git rev-list --first-parent origin/main | grep -qx "$(git rev-parse HEAD)"; then
+          if ! git rev-list --first-parent origin/main | tr -d '\r' | grep -qx "$(git rev-parse HEAD | tr -d '\r')"; then
             echo "::error::desktop-v$version isn't a commit main was at"; exit 1
           fi
           # GitHub Actions' (app 15368) latest run of each required check on exactly this commit
@@ -82,6 +82,7 @@ jobs:
         shell: pwsh
         env:
           FORGE_TAG: ${{ inputs.forge_tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           $javaExe = $null
           if ($env:JAVA_HOME_21_X64) {
@@ -107,7 +108,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Add-Content -Path $env:GITHUB_OUTPUT -Value "java_exe=$javaExe"
 
-          python -c "from decklab.lib.forge import presets; import os, urllib.parse; from pathlib import Path; dest = Path(os.environ['RUNNER_TEMP']) / 'forge-decklab'; tag = os.environ.get('FORGE_TAG', '').strip(); url = presets._select_forge_asset(presets._fetch_json(presets.FORGE_RELEASES_API + '/tags/' + urllib.parse.quote(tag, '')))[0] if tag else None; info = presets.install_forge_release(dest, release_url=url); print('Installed Forge', info['version'], '->', info['forge_dir'])"
+          python -c "from decklab.lib.forge import presets; import os; from pathlib import Path; dest = Path(os.environ['RUNNER_TEMP']) / 'forge-decklab'; tag = os.environ.get('FORGE_TAG', '').strip() or None; info = presets.install_forge_release(dest, tag=tag); print('Installed Forge', info['version'], '->', info['forge_dir'])"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build, smoke-test, and stage Windows release assets
@@ -167,6 +168,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          gh release create "desktop-v$VERSION" release-assets/* --draft --target "$(git rev-parse HEAD)" \
+          gh release create "desktop-v$VERSION" release-assets/* --draft --target "$(git rev-parse HEAD | tr -d '\r')" \
             --title "Deck Lab $VERSION (Windows)" \
             --notes-file "$RUNNER_TEMP/companion-release-notes.md"

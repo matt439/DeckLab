@@ -266,10 +266,10 @@ export function printedIdentity(setCode, number) {
 
 export function footerIdentity(setCode, number, registry) {
   let [code, num] = printedIdentity(setCode, number);
-  const row = registry && registry[code];
+  const row = registry && Object.hasOwn(registry, code) ? registry[code] : null;
   if (!row || !row.footer) return [[code], num];
   const f = row.footer;
-  const fams = (f.printing_families && f.printing_families[num]) || f.general_families || f.families || [code];
+  const fams = (f.printing_families && Object.hasOwn(f.printing_families, num) && f.printing_families[num]) || f.general_families || f.families || [code];
   const words = fams.map((w) => String(w).toLowerCase());
   if (row.set_type === "promo" && words.includes(row.parent) && /[ps]$/i.test(num) && /^\d+$/.test(num.slice(0, -1))) {
     num = num.slice(0, -1);
@@ -287,7 +287,8 @@ function numberStrings(codePrt, numPrt, setSizes) {
   }
   if (!suffix) {
     const numVal = parseInt(digits, 10);
-    for (const total of (setSizes && setSizes[codePrt]) || []) {
+    const totals = setSizes && Object.hasOwn(setSizes, codePrt) && Array.isArray(setSizes[codePrt]) ? setSizes[codePrt] : [];
+    for (const total of totals) {
       if (numVal > total) continue;
       const totStr = total >= 100 ? String(total).padStart(3, "0") : String(total);
       for (const nf of [digits.padStart(3, "0"), digits.replace(/^0+/, "") || "0"]) {
@@ -678,11 +679,15 @@ function unpackPrinting(db, rowIdx) {
   return {
     name: db.names[row[0]], set: setCode, collector_number: row[2], finishes: decodeFinishes(row[3]),
     finish_mask: row[3], scryfall_id: row[4], illustration_id: row[5] >= 0 ? db.illustrations[row[5]] : "",
-    set_name: row[6] || db.sets?.[setCode] || setCode.toUpperCase(), rarity: row[7] || "", lang: row[8] || "en",
+    set_name: row[6] || (db.sets && Object.hasOwn(db.sets, setCode) ? db.sets[setCode] : "") || setCode.toUpperCase(), rarity: row[7] || "", lang: row[8] || "en",
   };
 }
 
-const getPrintingsForName = (db, name) => (db.by_name[foldName(name)] || []).map((i) => unpackPrinting(db, i));
+const getPrintingsForName = (db, name) => {
+  const k = foldName(name);
+  const hits = db?.by_name && Object.hasOwn(db.by_name, k) ? db.by_name[k] : null;
+  return Array.isArray(hits) ? hits.map((i) => unpackPrinting(db, i)) : [];
+};
 const getPrintingsForIllus = (db, idxMap, id) => {
   const idx = id && idxMap ? idxMap.get(id) : undefined;
   return idx === undefined ? [] : (db.by_illustration[idx] || []).map((i) => unpackPrinting(db, i));
@@ -740,8 +745,16 @@ async function fetchCachedBytes(url, sha256 = "") {
   }
   const resp = await fetch(versioned, { cache: "no-cache" });
   if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${url}`);
-  if (cache) try { await cache.put(versioned, resp.clone()); } catch (_) { /* private mode */ }
-  return { bytes: new Uint8Array(await resp.arrayBuffer()), fromCache: false };
+  const buf = await resp.arrayBuffer();
+  if (cache) {
+    try {
+      await cache.put(versioned, new Response(buf, {
+        status: 200,
+        headers: { "Content-Type": resp.headers.get("Content-Type") || "application/octet-stream" },
+      }));
+    } catch (_) { /* private mode */ }
+  }
+  return { bytes: new Uint8Array(buf), fromCache: false };
 }
 
 async function decodeMaybeGzipJson(bytes) {
@@ -1064,8 +1077,9 @@ async function scanFrame(rgba, width, height) {
       if (ts) {
         const tLps = await runPpocrLine(ts.rgba, 320, 48);
         titleText = greedyDecode(tLps[0].data, tLps[0].steps, tLps[0].vocab, state.alphabet).trim();
-        const hits = state.printings?.by_name[foldName(titleText)];
-        if (hits?.length) titleMatchName = state.printings.names[state.printings.rows[hits[0]][0]];
+        const titleKey = foldName(titleText);
+        const hits = state.printings?.by_name && Object.hasOwn(state.printings.by_name, titleKey) ? state.printings.by_name[titleKey] : null;
+        if (Array.isArray(hits) && hits.length) titleMatchName = state.printings.names[state.printings.rows[hits[0]][0]];
       }
     }
     const candidatePaper = [], seen = new Set();

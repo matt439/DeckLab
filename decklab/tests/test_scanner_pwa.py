@@ -436,6 +436,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
           softmaxTemperature,
           bindCatalogue,
           classifySetScores,
+          footerIdentity,
           rankCandidatePrintings,
         }} from {json.dumps(worker_url)};
 
@@ -606,10 +607,31 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         assert.equal(ranked.finish, "foil");
         assert.equal(ranked.scryfall_id, "id-fdn");
         assert.equal(ranked.confidence, "exact");
+
+        // 5. Prototype property names (e.g. OCR reading "constructor" or "toString") must never crash.
+        for (const protoKey of ["constructor", "toString", "__proto__", "valueOf"]) {{
+          assert.deepEqual(footerIdentity(protoKey, "001", reg.sets), [[protoKey.toLowerCase()], "001"]);
+          const protoRanked = rankCandidatePrintings({{
+            artCandidates: [{{ name: protoKey, illustration_id: "", score: 0.7 }}],
+            titleMatchName: protoKey,
+            ctcResult: null,
+            greedyCode: protoKey,
+            greedyNumber: "1",
+            setVotes: {{ code: [], symbol: [] }},
+            foilResult: {{ finish: "unknown", mark: "none" }},
+            printingsDb: db,
+            illusIndex: illusIdx,
+            registry: reg.sets,
+          }});
+          assert.equal(protoRanked, null);
+        }}
         console.log("ALL_JS_OK");
         """
         out = self._run_node(script)
         self.assertIn("ALL_JS_OK", out)
+        # Ensure fetchCachedBytes reads ArrayBuffer once rather than resp.clone() (avoids iOS Safari tee spike).
+        worker_src = (PWA_DIR / "worker.js").read_text(encoding="utf-8")
+        self.assertNotIn("resp.clone()", worker_src)
 
 
 if __name__ == "__main__":
