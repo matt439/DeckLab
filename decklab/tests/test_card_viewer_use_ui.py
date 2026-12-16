@@ -38,6 +38,13 @@ class ViewerUseLayoutTests(unittest.TestCase):
     def test_the_line_keeps_its_room_while_it_loads(self):
         css = (WEB / "cards-ui.css").read_text(encoding="utf-8")
         self.assertRegex(css, r"\.viewer-use\.is-loading\s*\{\s*visibility:\s*hidden;\s*\}")
+        self.assertRegex(css, r"\.viewer-use\[hidden\]\s*\{\s*display:\s*none;\s*\}")
+        stripped = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+        rules = re.findall(r"(?<![.\w-])\.viewer-use\s*\{([^}]+)\}", stripped)
+        self.assertEqual(len(rules), 2, "expected base and landscape-phone .viewer-use rules")
+        self.assertRegex(rules[0], r"(?<!max-)block-size:\s*min\(")
+        self.assertRegex(rules[0], r"overflow:\s*auto;")
+        self.assertRegex(rules[1], r"(?<!max-)block-size:\s*min\(")
 
 
 @unittest.skipUnless(NODE, "Node.js isn't installed")

@@ -268,12 +268,15 @@ dialog.viewer::backdrop { background: var(--scrim-strong); }
 .viewer-marks { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-1); }
 .viewer-marks[hidden] { display: none; }
 .viewer-marks .status { white-space: normal; text-align: center; }
-/* Keep availability and the deck list in a scrollable caption with room left for the card picture. */
+/* Keep availability and the deck list in a fixed-height scrollable caption, so loading or swiping between cards
+   with different deck lists never resizes the card picture. */
 .viewer-use {
   grid-area: use; justify-self: center; min-width: 0; width: 100%;
   margin: 0; max-width: 40rem; padding: var(--s-2) var(--s-4) max(var(--s-3), env(safe-area-inset-bottom));
   border-top: 1px solid var(--viewer-line);
-  max-block-size: min(25dvh, 13rem); overflow: auto; overscroll-behavior: contain;
+  block-size: min(22vh, calc(7rem + max(var(--s-3), env(safe-area-inset-bottom))));
+  block-size: min(22dvh, calc(7rem + max(var(--s-3), env(safe-area-inset-bottom))));
+  overflow: auto; overscroll-behavior: contain;
   touch-action: pan-y pinch-zoom;
   color: var(--on-scrim); font-size: var(--fs-md); text-align: start; overflow-wrap: anywhere;
 }
@@ -472,7 +475,11 @@ dialog.viewer.show-text[open] {
   }
   .viewer-slide { padding: var(--s-2) var(--s-3) var(--s-1); }
   /* The use line beside the counter, under the words, where the column is wide enough for it. */
-  .viewer-use { justify-self: start; align-self: center; margin: 0 0 var(--s-1); padding: 0 var(--s-2); }
+  .viewer-use {
+    justify-self: start; align-self: center; margin: 0 0 var(--s-1); padding: 0 var(--s-2);
+    block-size: min(22vh, 5.25rem);
+    block-size: min(22dvh, 5.25rem);
+  }
   .viewer-prev, .viewer-next { grid-row: 1 / -1; align-self: center; justify-self: center; margin: 0; }
 }
 /* QHD: the words a size up beside a card drawn this big. */

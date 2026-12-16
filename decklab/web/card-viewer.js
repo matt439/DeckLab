@@ -460,7 +460,7 @@ function viewerUsePart(box, card) {
   const token = box.useToken = {};
   const space = viewerUseSpace(), name = card && card.name;
   if (!space || !name) return;
-  // Keep the line's room while the answer loads (unseen), so the card isn't drawn smaller once it comes.
+  // Keep the panel's room while the answer loads (unseen), so the card isn't resized once it comes.
   box.textContent = "\u00a0";
   box.classList.add("is-loading");
   box.hidden = false;
