@@ -1,37 +1,34 @@
-"""Tests for Deck Lab's zero-DB desktop companion (storage, QR/TLS, API, HTTP server, and zero-psycopg isolation).
+"""Tests for Deck Lab's lean zero-DB desktop app (storage, Win32 tray, loopback API, and zero-bloat isolation).
 
 Run with:
     python scripts/test_fixtures.py decklab.tests.test_companion_api
 """
 from __future__ import annotations
 
-import base64
-import csv
-import io
+import ast
 import json
 import os
 import shutil
+import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import urllib.error
 import urllib.request
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
-from decklab.companion import APP_NAME, tls
+from decklab.companion import APP_NAME, __main__ as companion_main, tray
 from decklab.companion.addons import AddonsManager
-from decklab.companion.scan_service import (
-    MANABOX_COLUMNS,
-    MAX_PHOTO_BYTES,
-    validate_photo_bytes,
-)
-from decklab.companion.server import CompanionServer
+from decklab.companion.api import parse_multipart_upload
+from decklab.companion.server import LOOPBACK_HOST, CompanionServer
 from decklab.companion.storage import DEFAULT_SETTINGS, CompanionStorage
 from decklab.lib import cards
 
+REPO = Path(__file__).resolve().parents[2]
 FIXTURES = Path(__file__).parent / "fixtures"
 CARDS_FILE = FIXTURES / "default_cards.jsonl"
 TAGS_FILE = FIXTURES / "oracle_tags.jsonl"
@@ -39,67 +36,6 @@ BULK_DATES = {
     "default_cards": "2026-09-28T21:05:39.249+00:00",
     "oracle_tags": "2026-09-28T21:00:42.364+00:00",
 }
-
-
-def _decode_qr_verify_rs(matrix: list[list[bool]]) -> tuple[int, str]:
-    """Verify format info parity, unmask, check RS syndromes == 0, and decode Byte payload."""
-    size = len(matrix)
-    ver = (size - 17) // 4
-    spec = tls._QR_SPECS[ver - 1]
-    coords_a = [
-        (8, 0), (8, 1), (8, 2), (8, 3), (8, 4), (8, 5), (8, 7), (8, 8),
-        (7, 8), (5, 8), (4, 8), (3, 8), (2, 8), (1, 8), (0, 8),
-    ]
-    coords_b = [
-        (size - 1, 8), (size - 2, 8), (size - 3, 8), (size - 4, 8),
-        (size - 5, 8), (size - 6, 8), (size - 7, 8),
-        (8, size - 8), (8, size - 7), (8, size - 6), (8, size - 5),
-        (8, size - 4), (8, size - 3), (8, size - 2), (8, size - 1),
-    ]
-    fa = sum((1 << (14 - i)) for i, (r, c) in enumerate(coords_a) if matrix[r][c])
-    fb = sum((1 << (14 - i)) for i, (r, c) in enumerate(coords_b) if matrix[r][c])
-    assert fa == fb, f"QR format strip mismatch: {fa:015b} vs {fb:015b}"
-    unmasked_fmt = fa ^ 0x5412
-    ec_level = (unmasked_fmt >> 13) & 0b11
-    mask = (unmasked_fmt >> 10) & 0b111
-    assert ec_level == 0b00, f"Expected EC Level M (00), got {ec_level:02b}"
-
-    _, reserved = tls._build_base_matrix(spec)
-    bits: list[int] = []
-    col = size - 1
-    upward = True
-    while col > 0:
-        if col == 6:
-            col -= 1
-        rows = range(size - 1, -1, -1) if upward else range(size)
-        for row in rows:
-            for dc in (0, -1):
-                c = col + dc
-                if not reserved[row][c]:
-                    bits.append(1 if (matrix[row][c] ^ tls._mask_bit(mask, row, c)) else 0)
-        upward = not upward
-        col -= 2
-
-    cw = [sum(bits[i * 8 + k] << (7 - k) for k in range(8)) for i in range(len(bits) // 8)]
-    _, _, total_data, ec_n, nb, dpb, _ = spec
-    data_all: list[int] = []
-    for b in range(nb):
-        blk_d = [cw[i * nb + b] for i in range(dpb)]
-        blk_e = [cw[total_data + i * nb + b] for i in range(ec_n)]
-        full = blk_d + blk_e
-        for root_i in range(ec_n):
-            root = tls._GF_EXP[root_i]
-            syndrome = 0
-            for coeff in full:
-                syndrome = tls._gf_mul(syndrome, root) ^ coeff
-            assert syndrome == 0, f"RS syndrome non-zero for V{ver} block {b} root {root_i}"
-        data_all.extend(blk_d)
-
-    dbits = "".join(f"{byte:08b}" for byte in data_all)
-    assert dbits[:4] == "0100"
-    length = int(dbits[4:12], 2)
-    raw = bytes(int(dbits[12 + i * 8:20 + i * 8], 2) for i in range(length))
-    return ver, raw.decode("utf-8")
 
 
 class TestCompanionStorage(unittest.TestCase):
@@ -115,26 +51,34 @@ class TestCompanionStorage(unittest.TestCase):
             os.environ["DECKLAB_DATA_DIR"] = self.old_env
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_defaults_and_settings_validation(self):
+    def test_defaults_settings_validation_and_lean_schema(self):
         self.assertTrue((self.tmp / "companion.sqlite3").is_file())
         self.assertEqual(os.environ.get("DECKLAB_DATA_DIR"), str(self.tmp))
         settings = self.store.get_settings()
         self.assertEqual(settings, DEFAULT_SETTINGS)
+        self.assertEqual(set(settings.keys()), {"currency", "forge_dir", "forge_java", "theme"})
         self.assertEqual(settings["currency"], "USD")
-        self.assertFalse(settings["lan_enabled"])
-        self.assertFalse(settings["tls_enabled"])
 
-        updated = self.store.update_settings({"currency": "EUR", "theme": "dark", "lan_enabled": True})
+        # Verify scan tables were stripped from schema
+        with sqlite3.connect(str(self.store.db_path)) as conn:
+            tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertEqual(tables, {"decks", "collection_overlay", "forge_runs", "settings"})
+
+        # Legacy LAN/TLS keys in DB are ignored on read and rejected on write
+        with sqlite3.connect(str(self.store.db_path)) as conn:
+            conn.execute("INSERT OR REPLACE INTO settings (key, value_json) VALUES ('lan_enabled', 'true')")
+            conn.commit()
+        self.assertNotIn("lan_enabled", self.store.get_settings())
+
+        updated = self.store.update_settings({"currency": "EUR", "theme": "dark"})
         self.assertEqual(updated["currency"], "EUR")
         self.assertEqual(updated["theme"], "dark")
-        self.assertTrue(updated["lan_enabled"])
 
-        with self.assertRaises(ValueError):
-            self.store.update_settings({"currency": "XYZ"})
-        with self.assertRaises(ValueError):
-            self.store.update_settings({"unknown_key": 1})
+        for bad in ({"currency": "XYZ"}, {"lan_enabled": True}, {"tls_enabled": True}, {"unknown_key": 1}):
+            with self.assertRaises(ValueError):
+                self.store.update_settings(bad)
 
-    def test_decks_overlay_scans_and_runs_crud(self):
+    def test_decks_overlay_and_runs_crud(self):
         sample = self.store.create_sample_deck()
         self.assertEqual(sample["format"], "commander")
         self.assertIn("Ghalta, Primal Hunger", sample["deck_text"])
@@ -147,29 +91,6 @@ class TestCompanionStorage(unittest.TestCase):
         ov = self.store.set_overlay("manabox.csv", [{"name": "Sol Ring", "quantity": 2}], {"sol ring": 2}, 2, 1)
         self.assertEqual(ov["total_copies"], 2)
         self.assertEqual(self.store.get_overlay()["by_name"]["sol ring"], 2)
-        self.assertTrue(self.store.clear_overlay())
-        self.assertIsNone(self.store.get_overlay())
-
-        batch = self.store.create_scan_batch("Friday Pulls")
-        item = self.store.add_scan_item(
-            batch["id"],
-            {
-                "name": "Llanowar Elves",
-                "set_code": "fdn",
-                "set_name": "Foundations",
-                "collector_number": "227",
-                "finish": "foil",
-                "quantity": 2,
-                "status": "confirmed",
-                "scryfall_id": "11111111-2222-3333-4444-555555555555",
-            },
-        )
-        self.assertEqual(item["finish"], "foil")
-        patched = self.store.update_scan_item(item["id"], {"finish": "etched", "quantity": 3})
-        self.assertEqual(patched["finish"], "etched")
-        self.assertEqual(patched["quantity"], 3)
-        self.assertTrue(self.store.delete_scan_batch(batch["id"]))
-        self.assertIsNone(self.store.get_scan_item(item["id"]))
 
         run = self.store.create_forge_run(sample["id"], "gauntlet", preset="quick")
         self.assertEqual(run["status"], "running")
@@ -178,52 +99,106 @@ class TestCompanionStorage(unittest.TestCase):
         self.assertEqual(done["summary"]["win_rate"], 0.55)
         self.assertTrue(done["finished_at"])
 
+        self.assertEqual(self.store.counts(), {"decks": 1, "forge_runs": 1, "overlay_copies": 2})
+
+        self.assertTrue(self.store.clear_overlay())
+        self.assertIsNone(self.store.get_overlay())
         self.assertTrue(self.store.delete_deck(sample["id"]))
         self.assertEqual(self.store.list_decks(), [])
 
 
-class TestCompanionTlsAndQr(unittest.TestCase):
-    def test_lan_ip_discovery(self):
-        ip = tls.discover_lan_ip()
-        parts = ip.split(".")
-        self.assertEqual(len(parts), 4)
-        self.assertTrue(all(p.isdigit() and 0 <= int(p) <= 255 for p in parts))
+class TestWin32Tray(unittest.TestCase):
+    def test_tray_imports_zero_third_party_packages(self):
+        tray_path = REPO / "decklab" / "companion" / "tray.py"
+        tree = ast.parse(tray_path.read_text(encoding="utf-8"), filename=str(tray_path))
+        allowed = set(sys.stdlib_module_names) | {"__future__"}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".")[0]
+                    self.assertIn(top, allowed, f"Non-stdlib import in tray.py: {alias.name}")
+            elif isinstance(node, ast.ImportFrom):
+                if node.level > 0:
+                    continue
+                top = (node.module or "").split(".")[0]
+                self.assertIn(top, allowed, f"Non-stdlib from-import in tray.py: {node.module}")
 
-    def test_qr_svg_valid_and_rs_verified_across_versions(self):
-        samples = [
-            "http://a.io",
-            "http://192.168.1.42:8644/#scanner",
-            "https://192.168.100.200:8644/#scanner-qr?tls=1",
-            "https://10.0.0.55:8644/#scanner?batch=friday-night-commander-session-2026",
-        ]
-        for text in samples:
-            matrix = tls.qr_matrix(text)
-            ver, decoded = _decode_qr_verify_rs(matrix)
-            self.assertEqual(decoded, text)
-            self.assertGreaterEqual(ver, 1)
-            self.assertLessEqual(ver, 6)
+    def test_run_tray_returns_false_on_non_windows(self):
+        with mock.patch.object(tray.sys, "platform", "linux"):
+            self.assertFalse(tray.run_tray(lambda: "http://127.0.0.1:8644", lambda: None))
 
-            # Finder pattern sanity check on top-left 7x7 corner
-            for i in range(7):
-                self.assertTrue(matrix[0][i])
-                self.assertTrue(matrix[6][i])
-                self.assertTrue(matrix[i][0])
-                self.assertTrue(matrix[i][6])
-            self.assertTrue(matrix[3][3])
+    def test_controller_handles_double_click_open_and_quit(self):
+        opened: list[str] = []
+        quits: list[int] = []
+        ctrl = tray._TrayController(lambda: "http://127.0.0.1:8644", lambda: quits.append(1))
 
-            svg = tls.qr_svg(text)
-            root = ET.fromstring(svg)
-            self.assertTrue(root.tag.endswith("svg"))
-            paths = [child for child in root if child.tag.endswith("path")]
-            self.assertEqual(len(paths), 1)
-            self.assertTrue(paths[0].attrib.get("d", "").startswith("M"))
+        with mock.patch.object(tray.webbrowser, "open", side_effect=opened.append):
+            # Double-click opens browser
+            self.assertFalse(ctrl.handle_tray_callback(tray.WM_LBUTTONDBLCLK, lambda: 0))
+            self.assertEqual(opened, ["http://127.0.0.1:8644"])
 
-    def test_tls_status_fresh_dir(self):
-        with tempfile.TemporaryDirectory(prefix="dl-tls-") as td:
-            st = tls.tls_status(td)
-            self.assertFalse(st["ready"])
-            self.assertIsNone(st["cert_path"])
-            self.assertIsNone(tls.build_ssl_context(td))
+            # Right-click menu -> Open Deck Lab
+            self.assertFalse(ctrl.handle_tray_callback(tray.WM_RBUTTONUP, lambda: tray.ID_OPEN))
+            self.assertEqual(opened, ["http://127.0.0.1:8644", "http://127.0.0.1:8644"])
+
+            # Right-click menu -> Cancel (0) does nothing
+            self.assertFalse(ctrl.handle_tray_callback(tray.WM_CONTEXTMENU, lambda: 0))
+            self.assertEqual(quits, [])
+
+            # Right-click menu -> Quit invokes on_quit once and requests exit
+            self.assertTrue(ctrl.handle_tray_callback(tray.WM_RBUTTONUP, lambda: tray.ID_QUIT))
+            self.assertEqual(quits, [1])
+
+            # Repeated quit is idempotent
+            ctrl.quit_app()
+            self.assertEqual(quits, [1])
+
+    def test_find_icon_path_prefers_bundled_companion_assets_ico(self):
+        with tempfile.TemporaryDirectory(prefix="dl-tray-ico-") as td:
+            root = Path(td)
+            assets = root / "assets"
+            assets.mkdir()
+            ico = assets / "decklab.ico"
+            ico.write_bytes(b"\x00\x00\x01\x00")
+            with (
+                mock.patch.object(tray, "companion_assets_dir", return_value=assets),
+                mock.patch.object(tray, "resource_root", return_value=root),
+            ):
+                self.assertEqual(tray.find_icon_path(), ico)
+            ico.unlink()
+            with (
+                mock.patch.object(tray, "companion_assets_dir", return_value=assets),
+                mock.patch.object(tray, "resource_root", return_value=root),
+            ):
+                self.assertIsNone(tray.find_icon_path())
+
+    def test_run_tray_win32_dispatches_and_degrades_cleanly_on_error(self):
+        with (
+            mock.patch.object(tray.sys, "platform", "win32"),
+            mock.patch.object(tray, "_run_win32_tray", return_value=True) as mock_run,
+        ):
+            self.assertTrue(tray.run_tray(lambda: "http://127.0.0.1:8644", lambda: None))
+            mock_run.assert_called_once()
+        with (
+            mock.patch.object(tray.sys, "platform", "win32"),
+            mock.patch.object(tray, "_run_win32_tray", side_effect=OSError("headless")),
+        ):
+            self.assertFalse(tray.run_tray(lambda: "http://127.0.0.1:8644", lambda: None))
+
+
+class TestCompanionCliArgs(unittest.TestCase):
+    def test_parse_args_keeps_local_flags_and_rejects_removed_lan_tls_flags(self):
+        parsed = companion_main.parse_args(["--port", "9001", "--data-dir", "/tmp/dl", "--no-browser", "--no-tray"])
+        self.assertEqual(parsed.port, 9001)
+        self.assertEqual(parsed.data_dir, "/tmp/dl")
+        self.assertTrue(parsed.no_browser)
+        self.assertTrue(parsed.no_tray)
+
+        for removed in (["--lan"], ["--host", "0.0.0.0"], ["--tls-cert", "a.pem"], ["--tls-key", "a.key"]):
+            with self.subTest(removed=removed):
+                with mock.patch("sys.stderr"):
+                    with self.assertRaises(SystemExit):
+                        companion_main.parse_args(removed)
 
 
 class TestCompanionHttpApi(unittest.TestCase):
@@ -239,7 +214,7 @@ class TestCompanionHttpApi(unittest.TestCase):
         cards.write_index(built, idx_path)
         cards.load(idx_path)
 
-        cls.server = CompanionServer(data_dir=cls.tmp, host="127.0.0.1", port=0)
+        cls.server = CompanionServer(data_dir=cls.tmp, port=0)
         cls.server.start()
         cls.base = cls.server.local_url
 
@@ -272,13 +247,19 @@ class TestCompanionHttpApi(unittest.TestCase):
         status, _, raw = self._req(method, path, payload)
         return status, json.loads(raw.decode("utf-8"))
 
-    def test_static_assets_and_path_traversal_guard(self):
+    def test_server_binds_strictly_loopback_http(self):
+        self.assertEqual(self.server.host, LOOPBACK_HOST)
+        self.assertEqual(self.server.scheme, "http")
+        self.assertEqual(self.server.local_url, f"http://127.0.0.1:{self.server.port}")
+        self.assertEqual(self.server.server_info(), {"host": "127.0.0.1", "port": self.server.port, "scheme": "http"})
+        self.assertFalse(hasattr(self.server, "lan_url"))
+
+    def test_static_assets_lean_ui_and_path_traversal_guard(self):
         for route, expected_bytes in (
             ("/", b"Deck Lab"),
             ("/companion.css", b"--accent"),
             ("/companion.js", b"window.DeckLab"),
             ("/decks-tab.js", b"List & Analysis"),
-            ("/scanner-tab.js", b"Export ManaBox CSV"),
             ("/addons-drawer.js", b"Forge Simulation Pack"),
             ("/shared/base.css", b"Figtree"),
             ("/shared/components.css", b".btn-primary"),
@@ -289,37 +270,66 @@ class TestCompanionHttpApi(unittest.TestCase):
             self.assertEqual(status, 200, f"Expected 200 for {route}")
             self.assertIn(expected_bytes, raw)
 
+        # Stripped scanner UI and files must not exist
+        _, _, index_html = self._req("GET", "/")
+        for removed_marker in (b"Precision Scanner", b"dot-scanner", b"printing-modal", b"scanner-tab.js"):
+            self.assertNotIn(removed_marker, index_html)
+        status, _, _ = self._req("GET", "/scanner-tab.js")
+        self.assertEqual(status, 404)
+
         status, _, _ = self._req("GET", "/../storage.py")
         self.assertEqual(status, 404)
 
-    def test_status_settings_addons_and_lan_qr(self):
+    def test_status_settings_addons_and_removed_routes_404(self):
         status, data = self._json("GET", "/api/status")
         self.assertEqual(status, 200)
         self.assertTrue(data["ok"])
         self.assertEqual(data["app"], APP_NAME)
         self.assertEqual(data["settings"]["currency"], "USD")
         self.assertTrue(data["addons"]["scryfall"]["ready"])
-
-        status, lan = self._json("GET", "/api/lan")
-        self.assertEqual(status, 200)
-        self.assertIn("<svg", lan["qr_svg"])
-        self.assertIn(f":{self.server.port}/#scanner", lan["active_url"])
+        self.assertNotIn("lan", data)
+        self.assertEqual(set(data["addons"].keys()), {"scryfall", "forge"})
+        self.assertEqual(set(data["counts"].keys()), {"decks", "forge_runs", "overlay_copies"})
 
         status, patched = self._json("PATCH", "/api/settings", {"currency": "GBP", "theme": "dark"})
         self.assertEqual(status, 200)
         self.assertEqual(patched["settings"]["currency"], "GBP")
         self._json("PATCH", "/api/settings", {"currency": "USD", "theme": "system"})
 
+        # Removed LAN/TLS settings rejected cleanly
+        status, bad = self._json("PATCH", "/api/settings", {"lan_enabled": True})
+        self.assertEqual(status, 400)
+        self.assertFalse(bad["ok"])
+
         status, addons = self._json("GET", "/api/addons")
         self.assertEqual(status, 200)
-        self.assertIn("forge", addons["addons"])
-        self.assertIn("scanner", addons["addons"])
+        self.assertEqual(set(addons["addons"].keys()), {"scryfall", "forge"})
 
         status, forge_info = self._json("GET", "/api/forge/info")
         self.assertEqual(status, 200)
         self.assertIn("quick", forge_info["presets"])
 
-    def test_decks_analysis_export_overlay_and_buy_carts(self):
+        # Removed LAN, TLS, scanner, and set-model endpoints return 404
+        for method, path in (
+            ("GET", "/api/lan"),
+            ("POST", "/api/tls/generate"),
+            ("GET", "/api/scan/batches"),
+            ("POST", "/api/scan/batches"),
+            ("POST", "/api/addons/scanner"),
+            ("POST", "/api/addons/set-model"),
+        ):
+            st, err = self._json(method, path, {} if method == "POST" else None)
+            self.assertEqual(st, 404, f"Expected 404 for removed route {method} {path}, got {st}")
+            self.assertFalse(err["ok"])
+
+        # Untrusted HTTP Forge release_url stays rejected
+        with mock.patch.object(AddonsManager, "start_forge_install") as start_mock:
+            status, err = self._json("POST", "/api/addons/forge", {"release_url": "http://127.0.0.1:9/evil.zip"})
+            self.assertEqual(status, 400)
+            self.assertFalse(err["ok"])
+            start_mock.assert_not_called()
+
+    def test_decks_analysis_export_overlay_multipart_and_buy_carts(self):
         # 1. Sample Commander deck
         status, created = self._json("POST", "/api/decks", {"sample": True})
         self.assertEqual(status, 201)
@@ -336,14 +346,31 @@ class TestCompanionHttpApi(unittest.TestCase):
         self.assertEqual(status, 201)
         deck_id = custom["deck"]["id"]
 
-        # 3. Upload read-only ManaBox collection overlay
+        # 3. Upload read-only ManaBox collection overlay via multipart/form-data
         csv_text = (
             "Name,Set code,Set name,Collector number,Foil,Rarity,Quantity,ManaBox ID,Scryfall ID,"
             "Purchase price,Misprint,Altered,Condition,Language,Purchase price currency\n"
             "Llanowar Elves,FDN,Foundations,227,normal,common,3,,,0,false,false,near_mint,en,USD\n"
         )
-        status, ov = self._json("POST", "/api/overlay", {"filename": "my-cards.csv", "csv": csv_text})
+        boundary = "----DeckLabTestBoundary"
+        mp_body = (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="filename"\r\n\r\n'
+            f"my-cards.csv\r\n"
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="file"; filename="my-cards.csv"\r\n'
+            f"Content-Type: text/csv\r\n\r\n"
+            f"{csv_text}\r\n"
+            f"--{boundary}--\r\n"
+        ).encode("utf-8")
+        mp_ct = f"multipart/form-data; boundary={boundary}"
+        parsed_parts = parse_multipart_upload(mp_body, mp_ct)
+        self.assertIn("file", parsed_parts)
+
+        status, _, raw_ov = self._req("POST", "/api/overlay", payload=mp_body, headers={"Content-Type": mp_ct})
         self.assertEqual(status, 200)
+        ov = json.loads(raw_ov.decode("utf-8"))
+        self.assertEqual(ov["overlay"]["filename"], "my-cards.csv")
         self.assertEqual(ov["overlay"]["total_copies"], 3)
 
         # 4. Analysis with market value, curve, rules, and owned overlay badges
@@ -462,7 +489,6 @@ class TestCompanionHttpApi(unittest.TestCase):
             mock.patch("decklab.lib.forge.gauntlet._to_entry", side_effect=[fake_opp, fake_opp2, fake_opp3]),
             mock.patch.object(forge_pods, "run", return_value=fake_pod_result),
         ):
-            import threading
             summary, _ = self.server.forge._exec_pod(
                 "run_test_pod", deck_rec, sections, {"games": 16}, {"forge_dir": None}, threading.Event()
             )
@@ -471,65 +497,6 @@ class TestCompanionHttpApi(unittest.TestCase):
         self.assertEqual(summary["ci_low"], 0.1848)
         self.assertEqual(summary["ci_high"], 0.6136)
         self._json("DELETE", f"/api/decks/{sample_res['id']}")
-
-    def test_scan_batch_lifecycle_and_lossless_manabox_csv(self):
-        status, created = self._json("POST", "/api/scan/batches", {"title": "Binder Pulls"})
-        self.assertEqual(status, 201)
-        batch_id = created["batch"]["id"]
-
-        # Scan via OCR text lines against the fixture card index (Llanowar Elves FDN 227)
-        status, scanned = self._json(
-            "POST",
-            f"/api/scan/batches/{batch_id}/scan",
-            {"lines": ["Llanowar Elves", "C 0227", "FDN ★ EN"]},
-        )
-        self.assertEqual(status, 201)
-        item = scanned["item"]
-        self.assertEqual(item["name"], "Llanowar Elves")
-        self.assertEqual(item["set_code"], "fdn")
-        self.assertEqual(item["collector_number"], "227")
-        self.assertEqual(item["finish"], "foil")
-        self.assertEqual(item["status"], "confirmed")
-
-        # Update finish to etched and quantity to 2
-        status, patched = self._json(
-            "PATCH",
-            f"/api/scan/items/{item['id']}",
-            {"finish": "etched", "quantity": 2, "condition": "lightly_played"},
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(patched["item"]["finish"], "etched")
-
-        # Invalid image payload rejected cleanly
-        bad_b64 = base64.b64encode(b"not-a-jpeg-or-png").decode("ascii")
-        status, err = self._json("POST", f"/api/scan/batches/{batch_id}/scan", {"photo": bad_b64})
-        self.assertEqual(status, 400)
-        self.assertFalse(err["ok"])
-
-        # Oversize photo validation
-        with self.assertRaises(ValueError):
-            validate_photo_bytes(b"\xff\xd8\xff" + b"0" * MAX_PHOTO_BYTES)
-
-        # Download lossless ManaBox CSV
-        status, headers, raw_csv = self._req("GET", f"/api/scan/batches/{batch_id}/export.csv")
-        self.assertEqual(status, 200)
-        self.assertIn("text/csv", headers.get("Content-Type", ""))
-        rows = list(csv.reader(io.StringIO(raw_csv.decode("utf-8"))))
-        self.assertEqual(tuple(rows[0]), MANABOX_COLUMNS)
-        self.assertEqual(len(rows), 2)
-        rec = dict(zip(rows[0], rows[1]))
-        self.assertEqual(rec["Name"], "Llanowar Elves")
-        self.assertEqual(rec["Set code"], "FDN")
-        self.assertEqual(rec["Collector number"], "227")
-        self.assertEqual(rec["Foil"], "etched")
-        self.assertEqual(rec["Quantity"], "2")
-        self.assertEqual(rec["Condition"], "lightly_played")
-
-        # Delete item & batch
-        status, _ = self._json("DELETE", f"/api/scan/items/{item['id']}")
-        self.assertEqual(status, 200)
-        status, _ = self._json("DELETE", f"/api/scan/batches/{batch_id}")
-        self.assertEqual(status, 200)
 
     def test_analysis_without_scryfall_index_does_not_503(self):
         with mock.patch.object(AddonsManager, "ensure_cards_loaded", return_value=False):
@@ -542,81 +509,7 @@ class TestCompanionHttpApi(unittest.TestCase):
             self.assertIn("ownership", data)
             self._json("DELETE", f"/api/decks/{did}")
 
-    def test_set_model_rejects_local_path_and_bad_uploads_without_dropping(self):
-        # Local filesystem path probe over HTTP must be rejected with 400 JSON
-        status, data = self._json("POST", "/api/addons/set-model", {"path": str(self.tmp / "nonexistent.zip")})
-        self.assertEqual(status, 400)
-        self.assertFalse(data["ok"])
-        self.assertIn("path", data["error"].lower())
-
-        # Corrupt / non-ZIP raw upload must return 400 JSON (never drop connection)
-        status, _, raw = self._req(
-            "POST",
-            "/api/addons/set-model",
-            payload=b"definitely-not-a-zip-archive",
-            headers={"Content-Type": "application/zip"},
-        )
-        self.assertEqual(status, 400)
-        parsed = json.loads(raw.decode("utf-8"))
-        self.assertFalse(parsed["ok"])
-
-        # Invalid base64 must return 400 JSON
-        status, bad = self._json("POST", "/api/addons/set-model", {"zip_base64": "!!!not-valid-base64!!!"})
-        self.assertEqual(status, 400)
-        self.assertFalse(bad["ok"])
-
-    def test_forge_release_url_rejected_and_lan_host_controls_blocked(self):
-        # Untrusted HTTP release_url must be rejected (no SSRF / untrusted JAR install)
-        with mock.patch.object(AddonsManager, "start_forge_install") as start_mock:
-            status, data = self._json("POST", "/api/addons/forge", {"release_url": "http://127.0.0.1:9/evil.zip"})
-            self.assertEqual(status, 400)
-            self.assertFalse(data["ok"])
-            start_mock.assert_not_called()
-
-        # Remote LAN clients are blocked (403) from host-modifying endpoints
-        lan_ip = "192.168.1.50"
-        for method, path, body in (
-            ("POST", "/api/addons/scryfall", b"{}"),
-            ("POST", "/api/addons/forge", b"{}"),
-            ("POST", "/api/addons/scanner", b"{}"),
-            ("POST", "/api/addons/set-model", b"PK\x05\x06"),
-            ("POST", "/api/tls/generate", b"{}"),
-            ("PATCH", "/api/settings", b'{"forge_dir": "/tmp/evil"}'),
-            ("PATCH", "/api/settings", b'{"forge_java": "/tmp/java"}'),
-            ("PATCH", "/api/settings", b'{"lan_enabled": false}'),
-            ("PATCH", "/api/settings", b'{"tls_enabled": true}'),
-        ):
-            st, _, raw = self.server.api.handle(
-                method, path, {}, body=body, content_type="application/json", client_ip=lan_ip
-            )
-            self.assertEqual(st, 403, f"Expected 403 for LAN {method} {path} {body!r}, got {st}")
-            self.assertFalse(json.loads(raw.decode("utf-8"))["ok"])
-
-        # Non-host routes and user preferences remain accessible over LAN
-        st, _, _ = self.server.api.handle(
-            "PATCH", "/api/settings", {}, body=b'{"currency": "EUR", "theme": "dark"}',
-            content_type="application/json", client_ip=lan_ip,
-        )
-        self.assertEqual(st, 200)
-        self.server.api.handle(
-            "PATCH", "/api/settings", {}, body=b'{"currency": "USD", "theme": "system"}',
-            content_type="application/json", client_ip="::1",
-        )
-        for path in ("/api/status", "/api/lan", "/api/decks", "/api/scan/batches"):
-            st, _, _ = self.server.api.handle("GET", path, {}, client_ip=lan_ip)
-            self.assertEqual(st, 200, f"Expected 200 for LAN GET {path}")
-
-        # IPv6 and IPv4-mapped loopback are accepted as local
-        for local_ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
-            st, _, _ = self.server.api.handle(
-                "PATCH", "/api/settings", {}, body=b'{"lan_enabled": false}',
-                content_type="application/json", client_ip=local_ip,
-            )
-            self.assertEqual(st, 200, f"Expected 200 for loopback {local_ip}")
-
     def test_content_length_bounds_and_isolated_symbol_cache(self):
-        import socket
-
         def raw_http(req_bytes: bytes) -> tuple[int, bytes]:
             with socket.create_connection(("127.0.0.1", self.server.port), timeout=5) as sock:
                 sock.sendall(req_bytes)
@@ -638,12 +531,13 @@ class TestCompanionHttpApi(unittest.TestCase):
         self.assertEqual(code, 400)
         self.assertFalse(json.loads(body.decode("utf-8"))["ok"])
 
-        # Oversized Content-Length returns 413 JSON before reading body
-        code, body = raw_http(
-            b"POST /api/decks HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 999999999\r\nConnection: close\r\n\r\n"
-        )
-        self.assertEqual(code, 413)
-        self.assertFalse(json.loads(body.decode("utf-8"))["ok"])
+        # Oversized Content-Length (>16 MiB) returns 413 JSON before reading body
+        for route in ("/api/decks", "/api/addons/set-model"):
+            code, body = raw_http(
+                f"POST {route} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 20000000\r\nConnection: close\r\n\r\n".encode()
+            )
+            self.assertEqual(code, 413, f"Expected 413 for oversized body on {route}")
+            self.assertFalse(json.loads(body.decode("utf-8"))["ok"])
 
         # /sym/ serves cached SVGs from companion data_dir and stays offline-safe
         sym_dir = self.tmp / "symbols"
@@ -684,20 +578,24 @@ class TestCompanionHttpApi(unittest.TestCase):
         self.assertFalse(any("C:\\Tools" in c for c in cands), cands)
 
 
-class TestZeroPsycopgIsolation(unittest.TestCase):
-    def test_companion_imports_and_serves_without_psycopg(self):
+class TestZeroBloatIsolation(unittest.TestCase):
+    def test_companion_imports_and_serves_without_db_ml_or_gui_deps(self):
         script = (
             "import json, sys, tempfile, urllib.error, urllib.request\n"
-            "sys.modules['psycopg'] = None\n"
-            "sys.modules['psycopg_binary'] = None\n"
-            "sys.modules['decklab.lib.api'] = None\n"
+            "blocked = (\n"
+            "    'psycopg', 'psycopg_binary', 'torch', 'cv2', 'onnxruntime',\n"
+            "    'numpy', 'PIL', 'pystray', 'decklab.db', 'decklab.lib.scan',\n"
+            ")\n"
+            "for m in blocked:\n"
+            "    sys.modules[m] = None\n"
             "import decklab.companion\n"
             "from decklab.lib import cards\n"
             "cards._get_json = lambda *a, **k: (_ for _ in ()).throw(OSError('offline'))\n"
-            "from decklab.companion import storage, tls, addons, forge_runner, scan_service, api, server, tray, __main__\n"
+            "from decklab.companion import storage, addons, forge_runner, api, server, tray, __main__\n"
             "with tempfile.TemporaryDirectory() as td:\n"
-            "    srv = server.CompanionServer(data_dir=td, host='127.0.0.1', port=0).start()\n"
+            "    srv = server.CompanionServer(data_dir=td, port=0).start()\n"
             "    try:\n"
+            "        assert srv.host == '127.0.0.1' and srv.scheme == 'http'\n"
             "        with urllib.request.urlopen(srv.local_url + '/api/status', timeout=5) as r:\n"
             "            data = json.loads(r.read().decode('utf-8'))\n"
             "        assert data['ok'] is True and data['app'] == 'Deck Lab'\n"
@@ -707,9 +605,9 @@ class TestZeroPsycopgIsolation(unittest.TestCase):
             "            assert e.code == 404\n"
             "    finally:\n"
             "        srv.stop()\n"
-            "assert 'psycopg' not in sys.modules or sys.modules['psycopg'] is None\n"
-            "assert 'decklab.lib.api' not in sys.modules or sys.modules['decklab.lib.api'] is None\n"
-            "print('ZERO_PSYCOPG_OK')\n"
+            "for m in blocked:\n"
+            "    assert sys.modules.get(m) is None, f'{m} was unexpectedly loaded'\n"
+            "print('ZERO_BLOAT_OK')\n"
         )
         done = subprocess.run(
             [sys.executable, "-c", script],
@@ -717,10 +615,10 @@ class TestZeroPsycopgIsolation(unittest.TestCase):
             text=True,
             timeout=20,
             check=False,
-            cwd=str(Path(__file__).resolve().parents[2]),
+            cwd=str(REPO),
         )
         self.assertEqual(done.returncode, 0, f"stdout={done.stdout}\nstderr={done.stderr}")
-        self.assertIn("ZERO_PSYCOPG_OK", done.stdout)
+        self.assertIn("ZERO_BLOAT_OK", done.stdout)
 
 
 if __name__ == "__main__":

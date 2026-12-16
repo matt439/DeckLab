@@ -1,11 +1,14 @@
-"""Build and smoke-test the zero-DB Deck Lab Windows companion (DeckLab.exe).
+"""Build and smoke-test the zero-DB Deck Lab Windows desktop app (DeckLab.exe).
 
     python scripts/build_companion_exe.py [--clean] [--console] [--skip-simjar]
-                                          [--forge-dir DIR] [--smoke-test] [--zip]
+                                          [--forge-dir DIR] [--java PATH]
+                                          [--smoke-test] [--zip] [--version VER]
 
-Uses an isolated uv virtual environment (.build-venv/) so the repository's .venv is
-never modified. Standard library only in this driver script; runtime dependencies and
-PyInstaller are installed inside .build-venv/.
+Uses an isolated virtual environment (.build-venv/) via ``uv`` when available or
+Python's standard-library ``venv`` + ``pip`` fallback so the repository's .venv is
+never modified. Standard library only in this driver script; runtime dependencies
+and build-only tools (PyInstaller, Pillow for icon generation) are installed inside
+.build-venv/, while Pillow and all CV/ML/DB packages are excluded from the bundle.
 """
 import argparse
 import hashlib
@@ -36,6 +39,7 @@ DEFAULT_DIST_DIR = REPO / "dist"
 APP_NAME = "DeckLab"
 ZIP_NAME = "DeckLab-windows-x64.zip"
 DEFAULT_PYINSTALLER_REQ = "pyinstaller==6.22.3"
+DEFAULT_BUILD_REQS = (DEFAULT_PYINSTALLER_REQ, "pillow==13.0.0")
 FORGE_JAR_GLOB = "forge-gui-desktop-*-jar-with-dependencies.jar"
 FORBIDDEN_PACKAGES = (
     "psycopg",
@@ -45,10 +49,20 @@ FORBIDDEN_PACKAGES = (
     "torch",
     "torchvision",
     "torchaudio",
+    "cv2",
+    "opencv",
+    "opencv_python",
+    "opencv_python_headless",
+    "onnxruntime",
+    "numpy",
+    "pil",
+    "pillow",
+    "pystray",
 )
 ICON_SIZES = ((16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256))
 _REQ_NAME = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)")
-_BUILD_REQ = re.compile(r"^#\s*build-requires:\s*(\S+)\s*$", re.IGNORECASE)
+_BUILD_REQ = re.compile(r"^#\s*build-requires:\s*(.+?)\s*$", re.IGNORECASE)
+_VERSION_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$")
 
 SHARED_REQUIRED_FILES = (
     "scripts/companion_launcher.py",
@@ -89,27 +103,51 @@ def parse_requirements(path=REQUIREMENTS_FILE):
     return items
 
 
-def build_pyinstaller_requirement(path=REQUIREMENTS_FILE):
-    """Read the pinned '# build-requires: pyinstaller==...' line, or return the default."""
+def build_requirements(path=REQUIREMENTS_FILE):
+    """Read pinned '# build-requires: ...' entries (comma-separated), or return defaults."""
+    reqs = []
     for raw in Path(path).read_text(encoding="utf-8-sig").splitlines():
         match = _BUILD_REQ.match(raw.strip())
-        if match and match.group(1).lower().startswith("pyinstaller"):
-            return match.group(1)
+        if not match:
+            continue
+        for item in match.group(1).split(","):
+            entry = item.strip()
+            if entry:
+                reqs.append(entry)
+    return reqs or list(DEFAULT_BUILD_REQS)
+
+
+def build_pyinstaller_requirement(path=REQUIREMENTS_FILE):
+    """Read the pinned pyinstaller requirement from '# build-requires:', or return the default."""
+    for entry in build_requirements(path):
+        if entry.lower().startswith("pyinstaller"):
+            return entry
     return DEFAULT_PYINSTALLER_REQ
 
 
 def check_requirements_hygiene(path=REQUIREMENTS_FILE):
-    """Verify requirements-companion.txt pins versions and excludes psycopg/torch."""
+    """Verify requirements-companion.txt pins versions and excludes DB/ML/CV/GUI bloat."""
     items = parse_requirements(path)
     if not items:
         raise BuildError(f"No runtime dependencies found in {path}.")
     forbidden = {name.replace("_", "-") for name in FORBIDDEN_PACKAGES}
+    prefixes = ("psycopg", "torch", "cv2", "opencv", "onnxruntime", "numpy", "pil", "pillow", "pystray")
     for name, line in items:
-        if name in forbidden or name.startswith("psycopg") or name.startswith("torch"):
-            raise BuildError(f"Forbidden dependency in {path}: {line}")
+        if name in forbidden or any(name == p or name.startswith(p + "-") for p in prefixes):
+            raise BuildError(f"Forbidden runtime dependency in {path}: {line}")
         if "==" not in line:
             raise BuildError(f"Unpinned dependency in {path}: {line}")
     return items
+
+
+def release_zip_name(version=None):
+    """Return DeckLab-windows-x64.zip, or DeckLab-<version>-windows-x64.zip when version is set."""
+    if version is None or not str(version).strip():
+        return ZIP_NAME
+    clean = str(version).strip()
+    if not _VERSION_RE.fullmatch(clean):
+        raise BuildError(f"Invalid --version value: {version!r}")
+    return f"{APP_NAME}-{clean}-windows-x64.zip"
 
 
 def asset_manifest(repo=REPO, *, require_companion=True):
@@ -171,7 +209,7 @@ def ensure_build_venv(
     skip_install=False,
     repo=REPO,
 ):
-    """Create/refresh an isolated uv build venv without ever touching .venv."""
+    """Create/refresh an isolated build venv (uv or stdlib venv fallback) without touching .venv."""
     venv_dir = Path(venv_dir)
     _assert_not_household_venv(venv_dir, repo=repo)
     check_requirements_hygiene(requirements_path)
@@ -182,21 +220,33 @@ def ensure_build_venv(
         if not py.is_file():
             raise BuildError(f"--skip-venv requested, but {py} does not exist.")
         return py
+    build_reqs = build_requirements(requirements_path)
     uv = shutil.which("uv")
-    if not uv:
-        raise BuildError("uv was not found on PATH. Install uv (https://docs.astral.sh/uv/) and retry.")
-    if not py.is_file():
+    if uv:
+        if not py.is_file():
+            _run(
+                [uv, "venv", "--python", python_spec or sys.executable, str(venv_dir)],
+                cwd=repo,
+                label=f"Creating isolated build venv at {venv_dir} (uv)",
+            )
         _run(
-            [uv, "venv", "--python", python_spec or sys.executable, str(venv_dir)],
+            [uv, "pip", "install", "--python", str(py), "-r", str(requirements_path), *build_reqs],
             cwd=repo,
-            label=f"Creating isolated build venv at {venv_dir}",
+            label=f"Installing Deck Lab runtime + build deps ({', '.join(build_reqs)}) into {venv_dir}",
         )
-    pyinstaller_req = build_pyinstaller_requirement(requirements_path)
-    _run(
-        [uv, "pip", "install", "--python", str(py), "-r", str(requirements_path), pyinstaller_req],
-        cwd=repo,
-        label=f"Installing companion dependencies + {pyinstaller_req} into {venv_dir}",
-    )
+    else:
+        base_py = python_spec or sys.executable
+        if not py.is_file():
+            _run(
+                [base_py, "-m", "venv", str(venv_dir)],
+                cwd=repo,
+                label=f"Creating isolated build venv at {venv_dir} (stdlib venv)",
+            )
+        _run(
+            [str(py), "-m", "pip", "install", "-r", str(requirements_path), *build_reqs],
+            cwd=repo,
+            label=f"Installing Deck Lab runtime + build deps ({', '.join(build_reqs)}) into {venv_dir}",
+        )
     if not py.is_file():
         raise BuildError(f"Expected venv Python was not created: {py}")
     return py
@@ -358,7 +408,7 @@ def precompile_simjar(
 
 
 def verify_bundle_hygiene(bundle_dir):
-    """Ensure neither PostgreSQL drivers (psycopg) nor PyTorch sneaked into the bundle."""
+    """Ensure DB, ML/CV, Pillow, and pystray packages did not enter the built bundle."""
     bundle_dir = Path(bundle_dir)
     if not bundle_dir.is_dir():
         raise BuildError(f"Built bundle folder not found: {bundle_dir}")
@@ -558,11 +608,12 @@ def build_parser():
     parser.add_argument("--java", help="path to a JDK java executable for precompiling decklab-sim.jar")
     parser.add_argument("--smoke-test", action="store_true", help="launch the built exe and verify /api/status")
     parser.add_argument("--smoke-timeout", type=float, default=45.0, help="seconds to wait for /api/status (default: 45)")
-    parser.add_argument("--zip", action="store_true", help=f"create dist/{ZIP_NAME} and its .sha256 checksum")
+    parser.add_argument("--zip", action="store_true", help=f"create dist/{ZIP_NAME} (or versioned zip) and its .sha256 checksum")
+    parser.add_argument("--version", default=None, help="optional version label for the release zip (e.g. 0.1.0 -> DeckLab-0.1.0-windows-x64.zip)")
     parser.add_argument("--venv", default=str(DEFAULT_BUILD_VENV), help="isolated build venv path (default: .build-venv)")
     parser.add_argument("--out-dir", default=str(DEFAULT_DIST_DIR), help="output dist directory (default: dist)")
-    parser.add_argument("--python", dest="python_spec", help="Python version/path passed to uv venv")
-    parser.add_argument("--skip-venv", action="store_true", help="reuse existing build venv without running uv install")
+    parser.add_argument("--python", dest="python_spec", help="Python version/path passed to uv venv or stdlib venv")
+    parser.add_argument("--skip-venv", action="store_true", help="reuse existing build venv without installing deps")
     return parser
 
 
@@ -571,6 +622,7 @@ def main(argv=None):
     dist_dir = Path(args.out_dir)
     build_dir = DEFAULT_BUILD_DIR
     try:
+        zip_name = release_zip_name(args.version)
         manifest = asset_manifest(REPO, require_companion=True)
         if not manifest["ok"]:
             raise BuildError("Missing required build assets: " + ", ".join(manifest["missing"]))
@@ -606,7 +658,7 @@ def main(argv=None):
         if args.smoke_test:
             run_smoke_test(exe_path, timeout_s=args.smoke_timeout)
         if args.zip:
-            create_release_zip(exe_path.parent, out_dir=dist_dir)
+            create_release_zip(exe_path.parent, out_dir=dist_dir, zip_name=zip_name)
         print(f"==> Build complete: {exe_path}", flush=True)
         return 0
     except BuildError as exc:

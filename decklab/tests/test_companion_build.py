@@ -1,4 +1,4 @@
-"""Packaging and build-contract tests for DeckLab.exe (zero-DB companion).
+"""Packaging and build-contract tests for DeckLab.exe (lean zero-DB desktop app).
 
 Runs cleanly in CI on Windows and Linux without PyInstaller, uv, Java, or Forge installed.
 """
@@ -50,7 +50,10 @@ def _make_stub_repo(root, *, include_companion=True, include_prebuilt=False, inc
     files = {
         "scripts/companion_launcher.py": "from decklab.companion.__main__ import main\n",
         "scripts/decklab_companion.spec": "# spec\n",
-        "decklab/companion/requirements-companion.txt": "pillow==13.0.0\n",
+        "decklab/companion/requirements-companion.txt": (
+            "tzdata==2026.5\n"
+            "# build-requires: pyinstaller==6.22.3, pillow==13.0.0\n"
+        ),
         "decklab/web/base.css": "body {}\n",
         "decklab/web/components.css": ".btn {}\n",
         "decklab/web/symbols.js": "window.SYMBOLS = {};\n",
@@ -80,7 +83,7 @@ def _make_stub_repo(root, *, include_companion=True, include_prebuilt=False, inc
 
 def _eval_spec(repo_root, *, env_overrides=None):
     """Execute scripts/decklab_companion.spec with mocked PyInstaller symbols."""
-    recorded = {"collect_data_files": [], "collect_dynamic_libs": []}
+    recorded = {"collect_data_files": []}
 
     class _Analysis:
         def __init__(self, scripts, **kwargs):
@@ -112,15 +115,10 @@ def _eval_spec(repo_root, *, env_overrides=None):
         recorded["collect_data_files"].append(pkg)
         return [(f"/fake/{pkg}/zoneinfo", f"{pkg}/zoneinfo")]
 
-    def _collect_dynamic_libs(pkg, *args, **kwargs):
-        recorded["collect_dynamic_libs"].append(pkg)
-        return [(f"/fake/{pkg}/{pkg}.dll", ".")]
-
     pyi_pkg = types.ModuleType("PyInstaller")
     pyi_utils = types.ModuleType("PyInstaller.utils")
     pyi_hooks = types.ModuleType("PyInstaller.utils.hooks")
     pyi_hooks.collect_data_files = _collect_data_files
-    pyi_hooks.collect_dynamic_libs = _collect_dynamic_libs
     pyi_utils.hooks = pyi_hooks
     pyi_pkg.utils = pyi_utils
 
@@ -153,29 +151,32 @@ def _eval_spec(repo_root, *, env_overrides=None):
 
 
 class RequirementsTests(unittest.TestCase):
-    def test_runtime_dependencies_are_pinned_and_exclude_psycopg_and_torch(self):
+    def test_runtime_dependencies_contain_only_pinned_tzdata(self):
         self.assertTrue(REQUIREMENTS_PATH.is_file())
         parsed = build_exe.check_requirements_hygiene(REQUIREMENTS_PATH)
         names = {name for name, _ in parsed}
-        expected = {
-            "pillow",
-            "tzdata",
-            "numpy",
-            "onnxruntime",
-            "opencv-python-headless",
-            "pystray",
-        }
-        self.assertTrue(expected.issubset(names), f"Missing required runtime packages: {expected - names}")
-        for forbidden in ("psycopg", "psycopg-binary", "psycopg-c", "torch", "torchvision", "pytest"):
-            self.assertNotIn(forbidden, names)
+        self.assertEqual(names, {"tzdata"})
 
-    def test_build_only_pyinstaller_pin_is_declared_and_parsed(self):
+    def test_build_only_pins_include_pyinstaller_and_pillow(self):
+        reqs = build_exe.build_requirements(REQUIREMENTS_PATH)
+        self.assertTrue(any(r.startswith("pyinstaller==") for r in reqs), reqs)
+        self.assertTrue(any(r.startswith("pillow==") for r in reqs), reqs)
         pin = build_exe.build_pyinstaller_requirement(REQUIREMENTS_PATH)
         self.assertTrue(pin.startswith("pyinstaller=="), f"Expected pinned pyinstaller, got {pin!r}")
 
-    def test_requirements_hygiene_rejects_psycopg_or_unpinned_entries(self):
+    def test_requirements_hygiene_rejects_db_ml_cv_gui_or_unpinned_entries(self):
         with tempfile.TemporaryDirectory(prefix="decklab-req-test-") as folder:
-            for bad in ("psycopg[binary]==3.3.6\n", "torch==2.5.0\n", "pillow>=13.0.0\n", "# empty only\n"):
+            for bad in (
+                "psycopg[binary]==3.3.6\n",
+                "torch==2.5.0\n",
+                "opencv-python-headless==5.1.0.95\n",
+                "onnxruntime==1.30.0\n",
+                "numpy==2.5.5\n",
+                "pillow==13.0.0\n",
+                "pystray==0.19.5\n",
+                "tzdata>=2026.5\n",
+                "# empty only\n",
+            ):
                 with self.subTest(bad=bad):
                     path = Path(folder) / "req.txt"
                     path.write_text(bad, encoding="utf-8")
@@ -235,19 +236,45 @@ class SpecAndLauncherTests(unittest.TestCase):
             self.assertIn(str(root.resolve()), analysis.kwargs["pathex"])
 
             excludes = set(analysis.kwargs["excludes"])
-            for pkg in ("psycopg", "psycopg_binary", "torch", "pytest", "PIL._tkinter_finder", "decklab.db"):
+            for pkg in (
+                "cv2",
+                "onnxruntime",
+                "numpy",
+                "PIL",
+                "pystray",
+                "psycopg",
+                "psycopg_binary",
+                "torch",
+                "pytest",
+                "tkinter",
+                "decklab.db",
+                "decklab.tests",
+                "decklab.ui_review",
+                "decklab.lib.scan",
+            ):
                 self.assertIn(pkg, excludes)
 
             hidden = set(analysis.kwargs["hiddenimports"])
-            for mod in ("pystray._win32", "onnxruntime", "cv2", "tzdata", "decklab.companion.__main__"):
+            for mod in ("tzdata", "ctypes", "decklab.companion.__main__", "decklab.companion.tray"):
                 self.assertIn(mod, hidden)
+            for removed in (
+                "cv2",
+                "onnxruntime",
+                "numpy",
+                "PIL.Image",
+                "pystray._win32",
+                "decklab.companion.tls",
+                "decklab.companion.scan_service",
+            ):
+                self.assertNotIn(removed, hidden)
 
             self.assertIn("tzdata", recorded["collect_data_files"])
-            self.assertEqual(set(recorded["collect_dynamic_libs"]), {"onnxruntime", "cv2"})
+            self.assertEqual(analysis.binaries, [])
 
             targets = {dst for _, dst in analysis.datas}
             for expected_dst in (
                 "decklab/companion/web",
+                "decklab/companion/assets",
                 "decklab/web/fonts",
                 "decklab/web/icons",
                 "decklab/web",
@@ -273,12 +300,13 @@ class SpecAndLauncherTests(unittest.TestCase):
             recorded, _ = _eval_spec(root, env_overrides={"DECKLAB_BUILD_CONSOLE": "1"})
             targets = {dst for _, dst in recorded["analysis"].datas}
             self.assertIn("decklab/lib/forge/prebuilt", targets)
+            self.assertNotIn("decklab/companion/assets", targets)
             self.assertIs(recorded["exe"].kwargs["console"], True)
             self.assertTrue(recorded["exe"].kwargs["icon"].endswith("icon-512.png"))
 
 
 class BuildScriptTests(unittest.TestCase):
-    def test_cli_parser_accepts_all_expected_flags(self):
+    def test_cli_parser_accepts_all_expected_flags_including_version(self):
         parser = build_exe.build_parser()
         defaults = parser.parse_args([])
         self.assertFalse(defaults.clean)
@@ -287,6 +315,7 @@ class BuildScriptTests(unittest.TestCase):
         self.assertFalse(defaults.smoke_test)
         self.assertFalse(defaults.zip)
         self.assertIsNone(defaults.forge_dir)
+        self.assertIsNone(defaults.version)
 
         parsed = parser.parse_args([
             "--clean",
@@ -296,6 +325,8 @@ class BuildScriptTests(unittest.TestCase):
             "/opt/forge",
             "--smoke-test",
             "--zip",
+            "--version",
+            "0.2.0",
             "--smoke-timeout",
             "15",
         ])
@@ -305,11 +336,50 @@ class BuildScriptTests(unittest.TestCase):
         self.assertEqual(parsed.forge_dir, "/opt/forge")
         self.assertTrue(parsed.smoke_test)
         self.assertTrue(parsed.zip)
+        self.assertEqual(parsed.version, "0.2.0")
         self.assertEqual(parsed.smoke_timeout, 15.0)
+
+    def test_release_zip_name_validation(self):
+        self.assertEqual(build_exe.release_zip_name(None), "DeckLab-windows-x64.zip")
+        self.assertEqual(build_exe.release_zip_name(""), "DeckLab-windows-x64.zip")
+        self.assertEqual(build_exe.release_zip_name("0.1.0"), "DeckLab-0.1.0-windows-x64.zip")
+        for bad in ("../evil", "1.0/2.0", "1.0 beta", "-leading"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(build_exe.BuildError):
+                    build_exe.release_zip_name(bad)
 
     def test_refuses_to_touch_household_dot_venv(self):
         with self.assertRaises(build_exe.BuildError):
             build_exe.ensure_build_venv(REPO / ".venv", REQUIREMENTS_PATH, repo=REPO)
+
+    def test_ensure_build_venv_falls_back_to_stdlib_venv_without_uv(self):
+        with tempfile.TemporaryDirectory(prefix="decklab-venv-fallback-") as folder:
+            root = Path(folder)
+            req = root / "requirements-companion.txt"
+            req.write_text("tzdata==2026.5\n# build-requires: pyinstaller==6.22.3, pillow==13.0.0\n", encoding="utf-8")
+            venv_dir = root / ".build-venv"
+            expected_py = build_exe.venv_python_path(venv_dir)
+            calls = []
+
+            def fake_run(cmd, *, cwd=None, env=None, label=None):
+                calls.append(list(cmd))
+                if "-m" in cmd and "venv" in cmd:
+                    expected_py.parent.mkdir(parents=True, exist_ok=True)
+                    expected_py.write_bytes(b"py")
+
+            with (
+                mock.patch.object(build_exe.shutil, "which", return_value=None),
+                mock.patch.object(build_exe, "_run", side_effect=fake_run),
+            ):
+                py = build_exe.ensure_build_venv(venv_dir, req, repo=root)
+
+            self.assertEqual(py, expected_py)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[0][1:], ["-m", "venv", str(venv_dir)])
+            self.assertEqual(
+                calls[1],
+                [str(expected_py), "-m", "pip", "install", "-r", str(req), "pyinstaller==6.22.3", "pillow==13.0.0"],
+            )
 
     def test_asset_manifest_passes_for_shared_repo_assets_and_detects_missing(self):
         shared = build_exe.asset_manifest(REPO, require_companion=False)
@@ -325,27 +395,43 @@ class BuildScriptTests(unittest.TestCase):
             self.assertFalse(broken["ok"])
             self.assertIn("decklab/web/symbols.js", broken["missing"])
 
-    def test_bundle_hygiene_rejects_psycopg_and_torch(self):
+    def test_bundle_hygiene_rejects_db_ml_cv_pillow_and_pystray(self):
         with tempfile.TemporaryDirectory(prefix="decklab-hygiene-") as folder:
             bundle = Path(folder) / "DeckLab"
             internal = bundle / "_internal"
             internal.mkdir(parents=True)
             (bundle / "DeckLab.exe").write_bytes(b"exe")
-            (internal / "onnxruntime").mkdir()
+            (internal / "tzdata").mkdir()
+            (internal / "decklab").mkdir()
             build_exe.verify_bundle_hygiene(bundle)
 
-            (internal / "psycopg_binary").mkdir()
-            with self.assertRaises(build_exe.BuildError) as ctx:
-                build_exe.verify_bundle_hygiene(bundle)
-            self.assertIn("psycopg_binary", str(ctx.exception))
+            for offending, is_dir in (
+                ("psycopg_binary", True),
+                ("torch.dll", False),
+                ("cv2", True),
+                ("opencv_videoio_ffmpeg510_64.dll", False),
+                ("onnxruntime", True),
+                ("numpy.libs", True),
+                ("PIL", True),
+                ("pystray", True),
+            ):
+                with self.subTest(offending=offending):
+                    target = internal / offending
+                    if is_dir:
+                        target.mkdir()
+                    else:
+                        target.write_bytes(b"dll")
+                    try:
+                        with self.assertRaises(build_exe.BuildError) as ctx:
+                            build_exe.verify_bundle_hygiene(bundle)
+                        self.assertIn(offending, str(ctx.exception))
+                    finally:
+                        if is_dir:
+                            shutil.rmtree(target)
+                        else:
+                            target.unlink()
 
-            shutil.rmtree(internal / "psycopg_binary")
-            (internal / "torch.dll").write_bytes(b"dll")
-            with self.assertRaises(build_exe.BuildError) as ctx:
-                build_exe.verify_bundle_hygiene(bundle)
-            self.assertIn("torch.dll", str(ctx.exception))
-
-    def test_create_release_zip_writes_archive_and_sha256sum(self):
+    def test_create_release_zip_writes_default_and_versioned_archives(self):
         with tempfile.TemporaryDirectory(prefix="decklab-zip-") as folder:
             root = Path(folder)
             bundle = root / "DeckLab"
@@ -360,6 +446,13 @@ class BuildScriptTests(unittest.TestCase):
             self.assertEqual(sha_path.read_text(encoding="utf-8"), f"{digest}  DeckLab-windows-x64.zip\n")
             with zipfile.ZipFile(zip_path) as zf:
                 self.assertEqual(zf.namelist(), ["DeckLab/DeckLab.exe", "DeckLab/_internal/data.txt"])
+
+            vzip, vsha, vdigest = build_exe.create_release_zip(
+                bundle, out_dir=root, zip_name=build_exe.release_zip_name("0.1.0")
+            )
+            self.assertEqual(vzip.name, "DeckLab-0.1.0-windows-x64.zip")
+            self.assertEqual(vsha.name, "DeckLab-0.1.0-windows-x64.zip.sha256")
+            self.assertEqual(vsha.read_text(encoding="utf-8"), f"{vdigest}  DeckLab-0.1.0-windows-x64.zip\n")
 
     def test_precompile_simjar_handles_skip_missing_and_mocked_build(self):
         with tempfile.TemporaryDirectory(prefix="decklab-simjar-") as folder:
@@ -471,19 +564,24 @@ class BuildScriptTests(unittest.TestCase):
 
 
 class ReadmeTests(unittest.TestCase):
-    def test_companion_readme_covers_usage_and_build(self):
+    def test_companion_readme_covers_option1_naming_usage_and_build(self):
         self.assertTrue(README_PATH.is_file())
         text = README_PATH.read_text(encoding="utf-8")
         for expected in (
             "DeckLab.exe",
+            "Deck Lab Home",
+            "Deck Lab Scanner",
+            "127.0.0.1",
             "ManaBox",
             "Moxfield",
             "python -m decklab.companion",
             "scripts/build_companion_exe.py",
             "Forge Pack",
-            "Scanner Model Pack",
+            "--version",
         ):
             self.assertIn(expected, text)
+        for removed in ("Scanner Model Pack", "LAN Phone QR", "LAN Phone Mode"):
+            self.assertNotIn(removed, text)
 
 
 if __name__ == "__main__":

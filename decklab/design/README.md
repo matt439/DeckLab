@@ -12,7 +12,7 @@ A formal, user-centred design model of Deck Lab, first written on 2026-10-13: wh
 | File | What's in it |
 |---|---|
 | README.md | This page: the method, the index, how to keep it up to date |
-| [Public adoption investigation](public-adoption-investigation-2026-12-16.md) | December 16 investigation into making Deck Lab broadly useful and adoptable: verified blockers, the "two apps, one shared engine" zero-DB Windows `.exe` ManaBox companion recommendation, roadmap and open decisions. |
+| [Public adoption investigation](public-adoption-investigation-2026-12-16.md) | December 16 investigation into making Deck Lab broadly useful and adoptable, plus the December 17 three-product split (**Deck Lab Home**, lean `127.0.0.1` **Deck Lab**, and zero-PC PWA **Deck Lab Scanner** spike), measured binary breakdown, and roadmap. |
 | [Feature inventory](feature-inventory.md) | What people can do in Deck Lab, where to find each feature, who sees it, and which tools run only on the server PC. |
 | [Scan system flow](scan-system-flow.md) | Live capture and queued recognition, partial detections and confirmation prompts, and where Add and audits save their results. |
 | [Scanner robustness investigation](scanner-robustness-investigation.md) | Independent physical-photo results, a collector-line reader comparison and the next experiments for first-pass accuracy and verified copies per hour. |

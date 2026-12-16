@@ -1,8 +1,6 @@
-"""Local HTTP(S) server for the Deck Lab companion app.
+"""Local loopback-only HTTP server for the Deck Lab desktop app.
 
-Binds ``127.0.0.1`` by default (port 8644 or an auto-selected free port if busy).
-When opt-in ``lan_enabled`` is active, binds ``0.0.0.0`` (with optional TLS via
-``tls.build_ssl_context`` when ``tls_enabled`` is active and a cert exists).
+Binds strictly to ``127.0.0.1`` (port 8644 or an auto-selected free port if busy).
 """
 from __future__ import annotations
 
@@ -18,13 +16,12 @@ from pathlib import Path
 from typing import Any
 
 from . import DEFAULT_PORT, companion_web_dir, shared_web_dir
-from .addons import MAX_SET_ZIP_BYTES, AddonsManager
+from .addons import AddonsManager
 from .api import CompanionApi
 from .forge_runner import ForgeRunner
-from .scan_service import ScanService
 from .storage import CompanionStorage
-from .tls import build_ssl_context, discover_lan_ip
 
+LOOPBACK_HOST = "127.0.0.1"
 _SYM_RE = re.compile(r"^/sym/([A-Z0-9]{1,12}\.svg)$")
 _SYM_CODE_RE = re.compile(r"^[A-Z0-9]{1,12}$")
 _SYMBOLOGY_URL = "https://api.scryfall.com/symbology"
@@ -34,7 +31,6 @@ _SYM_FETCH_TIMEOUT = 15
 _SYM_NETWORK_PAUSE = 300
 _SYM_RELIST_AFTER = 7 * 24 * 60 * 60
 _DEFAULT_MAX_BODY = 16 * 1024 * 1024
-_SET_MODEL_MAX_BODY = MAX_SET_ZIP_BYTES + 2 * 1024 * 1024
 
 
 class _BodyError(Exception):
@@ -190,38 +186,30 @@ class _ReuseThreadingServer(ThreadingHTTPServer):
 
 
 class CompanionServer:
-    """Manages the Deck Lab companion ThreadingHTTPServer and asset/API routing."""
+    """Manages the Deck Lab strictly-loopback ThreadingHTTPServer and asset/API routing."""
 
     def __init__(
         self,
         *,
         data_dir: str | Path | None = None,
-        host: str | None = None,
         port: int = DEFAULT_PORT,
         strict_port: bool = False,
-        lan_override: bool | None = None,
     ):
         self.storage = CompanionStorage(data_dir)
         self.addons = AddonsManager(self.storage)
         self.forge = ForgeRunner(self.storage, self.addons)
-        self.scanner = ScanService(self.storage, self.addons)
-        self._explicit_host = host
         self._preferred_port = int(port)
         self._strict_port = strict_port
-        self._lan_override = lan_override
         self._httpd: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self._bind_lock = threading.Lock()
-        self.host = "127.0.0.1"
+        self.host = LOOPBACK_HOST
         self.port = int(port)
         self.scheme = "http"
         self.api = CompanionApi(
             self.storage,
             self.addons,
             self.forge,
-            self.scanner,
-            server_info=self.server_info,
-            on_network_change=self._schedule_rebind,
         )
 
     def server_info(self) -> dict[str, Any]:
@@ -229,18 +217,7 @@ class CompanionServer:
 
     @property
     def local_url(self) -> str:
-        return f"{self.scheme}://127.0.0.1:{self.port}"
-
-    @property
-    def lan_url(self) -> str:
-        return f"{self.scheme}://{discover_lan_ip()}:{self.port}"
-
-    def _desired_bind(self) -> tuple[str, bool]:
-        settings = self.storage.get_settings()
-        lan = self._lan_override if self._lan_override is not None else bool(settings.get("lan_enabled"))
-        host = self._explicit_host if self._explicit_host is not None else ("0.0.0.0" if lan else "127.0.0.1")
-        tls_on = bool(settings.get("tls_enabled"))
-        return host, tls_on
+        return f"http://{LOOPBACK_HOST}:{self.port}"
 
     def _make_handler(self):
         comp_root = companion_web_dir()
@@ -281,7 +258,7 @@ class CompanionServer:
                 else:
                     self._send(404, {"Content-Type": "text/plain; charset=utf-8"}, b"Symbol unavailable offline")
 
-            def _read_body(self, route: str) -> bytes:
+            def _read_body(self) -> bytes:
                 raw_len = self.headers.get("Content-Length")
                 if raw_len is None or not raw_len.strip():
                     return b""
@@ -291,8 +268,7 @@ class CompanionServer:
                     raise _BodyError(400, "Invalid Content-Length header.") from None
                 if length < 0:
                     raise _BodyError(400, "Invalid Content-Length header.")
-                limit = _SET_MODEL_MAX_BODY if route == "/api/addons/set-model" else _DEFAULT_MAX_BODY
-                if length > limit:
+                if length > _DEFAULT_MAX_BODY:
                     self.close_connection = True
                     raise _BodyError(413, "Request payload exceeds the maximum allowed size.")
                 if length == 0:
@@ -306,7 +282,7 @@ class CompanionServer:
 
                 if route.startswith("/api/"):
                     try:
-                        raw = self._read_body(route) if method in ("POST", "PATCH", "PUT") else b""
+                        raw = self._read_body() if method in ("POST", "PATCH", "PUT") else b""
                     except _BodyError as exc:
                         self._send(
                             exc.status,
@@ -314,14 +290,12 @@ class CompanionServer:
                             json.dumps({"ok": False, "error": exc.message}).encode("utf-8"),
                         )
                         return
-                    client_ip = str(self.client_address[0]) if self.client_address else ""
                     status, headers, payload = api.handle(
                         method,
                         route,
                         query,
                         body=raw,
                         content_type=self.headers.get("Content-Type") or "",
-                        client_ip=client_ip,
                     )
                     self._send(status, headers, payload)
                     return
@@ -377,19 +351,13 @@ class CompanionServer:
 
         return Handler
 
-    def _start_listener(self, host: str, port: int, tls_on: bool, *, strict: bool) -> None:
-        chosen_port = _pick_port(host, port, strict=strict)
-        httpd = _ReuseThreadingServer((host, chosen_port), self._make_handler())
-        scheme = "http"
-        if tls_on:
-            ctx = build_ssl_context(self.storage.data_dir)
-            if ctx is not None:
-                httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
-                scheme = "https"
+    def _start_listener(self, port: int, *, strict: bool) -> None:
+        chosen_port = _pick_port(LOOPBACK_HOST, port, strict=strict)
+        httpd = _ReuseThreadingServer((LOOPBACK_HOST, chosen_port), self._make_handler())
         self._httpd = httpd
-        self.host = host
+        self.host = LOOPBACK_HOST
         self.port = int(httpd.server_address[1])
-        self.scheme = scheme
+        self.scheme = "http"
         self._thread = threading.Thread(target=httpd.serve_forever, name="decklab-companion-http", daemon=True)
         self._thread.start()
 
@@ -397,8 +365,7 @@ class CompanionServer:
         with self._bind_lock:
             if self._httpd is not None:
                 return self
-            host, tls_on = self._desired_bind()
-            self._start_listener(host, self._preferred_port, tls_on, strict=self._strict_port)
+            self._start_listener(self._preferred_port, strict=self._strict_port)
             return self
 
     def stop(self) -> None:
@@ -418,22 +385,3 @@ class CompanionServer:
                 pass
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=3.0)
-
-    def _schedule_rebind(self, _settings: dict[str, Any]) -> None:
-        def do_rebind() -> None:
-            with self._bind_lock:
-                old = self._httpd
-                if old is None:
-                    return
-                host, tls_on = self._desired_bind()
-                target_port = self.port
-                self._httpd = None
-            try:
-                old.shutdown()
-                old.server_close()
-            except Exception:  # noqa: BLE001
-                pass
-            with self._bind_lock:
-                self._start_listener(host, target_port, tls_on, strict=False)
-
-        threading.Timer(0.15, do_rebind).start()

@@ -1,14 +1,11 @@
-"""Non-blocking Setup & Add-ons manager for the Deck Lab companion app.
+"""Non-blocking Setup & Add-ons manager for the Deck Lab desktop app.
 
 Tracks readiness and runs background installers for:
 - Scryfall bulk card data + index (never blocks UI startup)
 - Forge Simulation Pack (Java 21 JRE + Forge release + starter gauntlet + prebuilt simjar)
-- Precision Scanner Model Pack (artwork + collector ONNX models + optional set-models ZIP)
 """
 from __future__ import annotations
 
-import importlib.util
-import tempfile
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -21,7 +18,6 @@ from decklab.lib.gauntlet import starter as _gauntlet_starter
 
 from .storage import CompanionStorage
 
-MAX_SET_ZIP_BYTES = 300 * 1024 * 1024
 FALLBACK_PRESETS: dict[str, dict[str, Any]] = _forge_presets.GAUNTLET_PRESETS
 
 
@@ -36,15 +32,8 @@ def _try_import(name: str):
         return None
 
 
-def _has_module(name: str) -> bool:
-    try:
-        return importlib.util.find_spec(name) is not None
-    except Exception:  # noqa: BLE001
-        return False
-
-
 class AddonsManager:
-    """Inspects local tool/model readiness and manages async add-on installers."""
+    """Inspects local tool readiness and manages async add-on installers."""
 
     def __init__(self, storage: CompanionStorage):
         self.storage = storage
@@ -53,7 +42,6 @@ class AddonsManager:
         self._tasks: dict[str, dict[str, Any]] = {
             "scryfall": self._idle_task(),
             "forge": self._idle_task(),
-            "scanner": self._idle_task(),
         }
 
     @staticmethod
@@ -282,121 +270,10 @@ class AddonsManager:
         threading.Thread(target=worker, name="decklab-companion-forge-install", daemon=True).start()
         return self.task_status("forge")
 
-    # --- Precision scanner models & set bundle --------------------------------
-
-    def _scan_model_paths(self) -> tuple[Path, Path, Path]:
-        sm = _try_import("decklab.lib.scan_model")
-        version = getattr(sm, "VERSION", "retrain-20261202T164227090042Z")
-        return (
-            self.data_dir / "scan-model" / version,
-            self.data_dir / "scan-model" / "collector" / "en_PP-OCRv5_rec_mobile.onnx",
-            self.data_dir / "set-model",
-        )
-
-    def scanner_status(self) -> dict[str, Any]:
-        task = self.task_status("scanner")
-        scan_mod = _try_import("decklab.lib.scan")
-        sm = _try_import("decklab.lib.scan_model")
-        smb = _try_import("decklab.lib.set_model_bundle")
-
-        ocr_info = {"available": False, "engine": None, "reason": "missing"}
-        if scan_mod is not None:
-            try:
-                raw = scan_mod.engine_status()
-                ocr_info = {
-                    "available": bool(raw.get("available")),
-                    "engine": raw.get("engine"),
-                    "reason": raw.get("reason"),
-                }
-            except Exception:  # noqa: BLE001
-                pass
-
-        art_dir, collector_path, set_root = self._scan_model_paths()
-
-        artwork_installed = False
-        collector_installed = False
-        if sm is not None:
-            artwork_installed = bool(sm.installed(art_dir))
-            collector_installed = collector_path.is_file()
-
-        set_bundle_dir = None
-        if smb is not None:
-            found = smb.installed_directory(set_root)
-            if found is not None:
-                set_bundle_dir = str(found)
-
-        has_runtime = _has_module("onnxruntime") and _has_module("cv2")
-        ready = bool(ocr_info["available"] or (artwork_installed and has_runtime))
-        return {
-            "ready": ready,
-            "ocr": ocr_info,
-            "runtime_available": has_runtime,
-            "artwork_model": artwork_installed,
-            "collector_model": collector_installed,
-            "set_model_installed": set_bundle_dir is not None,
-            "set_model_dir": set_bundle_dir,
-            "task": task,
-        }
-
-    def start_scanner_install(self) -> dict[str, Any]:
-        with self._lock:
-            if self._tasks["scanner"]["state"] == "running":
-                return dict(self._tasks["scanner"])
-        self._set_task("scanner", state="running", pct=5, message="Preparing scanner model install...", error=None)
-
-        def worker() -> None:
-            try:
-                from decklab.lib import scan_model
-
-                art_dir, collector_path, _ = self._scan_model_paths()
-                self._set_task("scanner", pct=20, message="Downloading visual artwork recognition model...")
-                scan_model.install(directory=art_dir)
-                self._set_task("scanner", pct=70, message="Downloading collector-line OCR model...")
-                scan_model.install_collector(path=collector_path)
-                self._set_task("scanner", state="done", pct=100, message="Precision Scanner models are ready.")
-            except Exception as exc:  # noqa: BLE001
-                self._set_task("scanner", state="error", message="Scanner model install failed.", error=str(exc))
-
-        threading.Thread(target=worker, name="decklab-companion-scanner-install", daemon=True).start()
-        return self.task_status("scanner")
-
-    def install_set_model_zip(
-        self,
-        *,
-        zip_path: str | Path | None = None,
-        zip_bytes: bytes | None = None,
-        expected_sha256: str | None = None,
-    ) -> dict[str, Any]:
-        """Install a user-supplied set-models-expanded.zip into ``<data_dir>/set-model``."""
-        from decklab.lib import set_model_bundle
-
-        _, _, set_root = self._scan_model_paths()
-        if zip_bytes is not None:
-            if not zip_bytes:
-                raise ValueError("Uploaded ZIP file is empty.")
-            if len(zip_bytes) > MAX_SET_ZIP_BYTES:
-                raise ValueError("Set model ZIP exceeds the 300 MiB size limit.")
-            with tempfile.TemporaryDirectory(prefix="decklab-setzip-") as tmp:
-                staged = Path(tmp) / "set-models.zip"
-                staged.write_bytes(zip_bytes)
-                installed = set_model_bundle.install(staged, expected=expected_sha256, root=set_root)
-                return {"ok": True, "directory": str(installed)}
-
-        if not zip_path:
-            raise ValueError("Provide a local ZIP path or upload a set-models ZIP file.")
-        source = Path(str(zip_path)).expanduser()
-        if not source.is_file():
-            raise FileNotFoundError(f"Set model ZIP not found: {source}")
-        if source.stat().st_size > MAX_SET_ZIP_BYTES:
-            raise ValueError("Set model ZIP exceeds the 300 MiB size limit.")
-        installed = set_model_bundle.install(source, expected=expected_sha256, root=set_root)
-        return {"ok": True, "directory": str(installed)}
-
     # --- Unified summary ------------------------------------------------------
 
     def summary(self, settings: dict[str, Any] | None = None) -> dict[str, Any]:
         return {
             "scryfall": self.scryfall_status(),
             "forge": self.forge_status(settings),
-            "scanner": self.scanner_status(),
         }

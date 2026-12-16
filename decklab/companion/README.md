@@ -1,16 +1,29 @@
-# Deck Lab Desktop (`DeckLab.exe`)
+# Deck Lab (`DeckLab.exe`)
 
-A zero-database, local Windows desktop app for **Magic: The Gathering** players who manage their decks and binders in **ManaBox**, **Moxfield**, or **Archidekt** and want Deck Lab's two heavyweight local engines without setting up PostgreSQL, Docker, or a home server:
+A lean (~17 MiB zip), zero-database, strictly local (`127.0.0.1`) Windows desktop app for **Magic: The Gathering** players who manage their decks and binders in **Moxfield**, **Archidekt**, or **ManaBox** and want Deck Lab's local **Deck Analysis** and **Forge AI Simulation** engines without setting up PostgreSQL, Docker, or a home server.
 
-1. **Test & Tune Decks (Forge Engine):** Import any deck by text, Moxfield/Archidekt URL, or ManaBox CSV. Check mana curves, Frank Karsten land counts, full legality across all 11 MTG formats (`Commander`, `Standard`, `Pioneer`, `Modern`, `Pauper`, `Legacy`, `Vintage`, `Brawl`, `Limited`, `Cube`, `Casual`), Commander brackets and near-combos, and market value in your chosen currency (`USD`, `EUR`, `GBP`, `AUD`, `CAD`). Run local **Forge** gauntlets (`Quick check` for laptops or `Standard gauntlet`), **paired A/B card-swap tests**, and **4-player Commander pods**, then drop in a read-only **ManaBox collection CSV** to build deduplicated multi-deck buy lists for **TCGplayer**, **Cardmarket**, and **Card Kingdom** or export back to ManaBox, Moxfield, Archidekt, MTG Arena, or Forge `.dck`.
-2. **Precision Scanner → ManaBox CSV:** Capture physical cards with a desktop webcam, drag-and-drop photos, or your phone on local Wi-Fi. Identify exact set, collector number, and foil/etched/nonfoil finish, review uncertain printings side-by-side, and export a lossless **ManaBox CSV** ready to import straight into your binder.
+### Three-Product Lineup
+
+| Product | What it is |
+|---|---|
+| **Deck Lab** *(this app — `DeckLab.exe`)* | Lean, strictly `127.0.0.1` Windows desktop workbench for Deck Analysis, 11-format legality, Forge AI testing, and Moxfield / Archidekt / ManaBox interop. |
+| **Deck Lab Home** | The full self-hosted PostgreSQL household server (shared collection ERP, orders/deliveries, sleeves & boxes, storage map, Cloudflare Access, multi-member spaces). |
+| **Deck Lab Scanner** | Separate zero-PC phone PWA for physical card scanning (kept independent of `DeckLab.exe` so the desktop app stays small and strictly local, connected via lossless ManaBox CSV). |
 
 ---
 
-## Zero-Database Local Setup
+## What Deck Lab Does
 
-- **No PostgreSQL and no `psycopg`:** Decks, scan batches, collection overlays, Forge run records, and preferences are stored in a single local SQLite file (`companion.sqlite3`).
-- **Private by default:** The local server binds strictly to `127.0.0.1` (default port `8644`, picking another free port if busy). Phone access over your LAN is opt-in from the **Setup & Add-ons** drawer.
+- **Deck Analysis & 11-Format Legality:** Import any deck by text, Moxfield/Archidekt URL, or ManaBox CSV. Inspect mana curves, Frank Karsten land counts, full legality across all 11 MTG formats (`Commander`, `Standard`, `Pioneer`, `Modern`, `Pauper`, `Legacy`, `Vintage`, `Brawl`, `Limited`, `Cube`, `Casual`), Commander brackets and combos, and market value in `USD`, `EUR`, `GBP`, `AUD`, or `CAD`.
+- **Local Forge AI Testing:** Run local **Forge** gauntlets (`Quick check` for laptops or `Standard gauntlet`), **paired A/B card-swap tests**, and **4-player Commander pods** on your own CPU with zero cloud caps.
+- **Moxfield / Archidekt / ManaBox Interop & Buy Lists:** Export decks back to ManaBox, Moxfield, Archidekt, MTG Arena, or Forge `.dck`. Drop in a read-only **ManaBox collection CSV** overlay to highlight owned copies and generate deduplicated multi-deck buy lists for **TCGplayer**, **Cardmarket**, and **Card Kingdom**.
+
+---
+
+## Strictly Local, Zero-Database Setup
+
+- **No PostgreSQL and no CV/ML bloat:** Decks, the read-only collection overlay, Forge run records, and preferences live in one local SQLite file (`companion.sqlite3`). Runtime depends only on Python's standard library + `tzdata` (zero `psycopg`, `torch`, `cv2`, `onnxruntime`, `numpy`, `Pillow`, or `pystray`).
+- **Loopback-only (`127.0.0.1`):** The local HTTP server binds strictly to `127.0.0.1` (default port `8644`, picking another free port if busy). No `0.0.0.0` listener, no Windows Firewall prompts, and no self-signed certificates.
 - **Data location:** `%LOCALAPPDATA%\DeckLab` on Windows (`~/.local/share/DeckLab` on Linux/macOS), or any folder you point `DECKLAB_DATA_DIR` at.
 - **Non-blocking Scryfall sync:** On first launch, Deck Lab opens immediately and streams the Scryfall bulk card index in the background with live progress in the Setup drawer.
 
@@ -18,27 +31,26 @@ A zero-database, local Windows desktop app for **Magic: The Gathering** players 
 
 ## Quick Start (`DeckLab.exe`)
 
-1. Download and extract `DeckLab-windows-x64.zip` (optional: verify its checksum against `DeckLab-windows-x64.zip.sha256`).
+1. Download and extract `DeckLab-windows-x64.zip` (or the versioned release zip `DeckLab-<ver>-windows-x64.zip`, verifying its `.sha256` checksum if desired).
 2. Double-click `DeckLab\DeckLab.exe`.
-   - Deck Lab starts silently in the Windows system tray and opens in your default browser.
-   - Right-click the tray icon for **Open Deck Lab**, **LAN Phone QR**, or **Quit**.
+   - Deck Lab starts silently in the Windows system tray (native Win32 tray icon) and opens in your default browser.
+   - Double-click the tray icon or right-click for **Open Deck Lab** or **Quit**.
    - *(Unsigned local builds may show a Windows SmartScreen prompt on first run; choose **More info → Run anyway**.)*
 
 Optional command-line flags (work for both `DeckLab.exe` and `python -m decklab.companion`):
 
 ```powershell
-DeckLab.exe --port 8644 --no-browser --no-tray
+DeckLab.exe --port 8644 --data-dir "D:\DeckLabData" --no-browser --no-tray
 ```
 
 ---
 
-## 1-Click Add-on Packs (Setup Drawer)
+## Setup & Add-ons Drawer
 
-Open **Setup & Add-ons** in the top bar whenever you want to enable simulations or camera scanning:
+Open **Setup** in the top bar whenever you want to download or refresh local data:
 
+- **Scryfall Card Data:** Streams Scryfall's bulk card data once into `%LOCALAPPDATA%\DeckLab\scryfall` for offline mana curves, 11-format legality, Commander brackets, and prices.
 - **Forge Pack:** Auto-detects an existing local Forge (`C:\Tools\forge-decklab`) and Java 21+ install, or downloads Deck Lab's Forge build plus an Eclipse Temurin Java 21 JRE in one click and builds a zero-EDHREC starter gauntlet from Forge's bundled decks and MTGJSON precons. When `decklab-sim.jar` is prebuilt into the bundle, per-card Forge stats work with a **JRE alone** (no JDK required).
-- **Scanner Model Pack:** Downloads the local ONNX card-detection and collector-number models in one click. You can also drop in a local `set-models-expanded.zip` bundle for exact set-symbol recognition.
-- **Phone on Wi-Fi:** Toggle **LAN Phone Mode** to display a scannable QR code for your phone. Plain HTTP tap-to-capture works immediately on mobile browsers; generating the optional local self-signed HTTPS certificate enables a live camera viewfinder directly on your phone.
 
 ---
 
@@ -72,14 +84,14 @@ $env:DECKLAB_DATA_DIR = "D:\DeckLabData"
 
 ## Building `DeckLab.exe` Yourself
 
-The build script uses an isolated `uv` environment at `.build-venv/` (never touching `.venv/`), optionally precompiles `decklab-sim.jar` if a local Forge install + Java JDK are present, builds the `--onedir` bundle with PyInstaller, checks that neither `psycopg` nor `torch` entered the bundle, and can run an automated HTTP smoke test and create a release ZIP:
+The build script creates an isolated environment at `.build-venv/` (using `uv` when available, or falling back to standard `python -m venv` + `pip` when `uv` is absent — never touching `.venv/`). It installs `tzdata` plus build-only `pyinstaller` and `pillow` (used solely at build time to generate `build/decklab.ico`), optionally precompiles `decklab-sim.jar` when a local Forge install + Java JDK are present, builds the `--onedir` bundle with PyInstaller, enforces bundle hygiene (failing if any of `psycopg*`, `torch*`, `cv2*`, `onnxruntime*`, `numpy*`, `PIL*`, or `pystray*` appear inside `dist/DeckLab/`), and can run an automated HTTP smoke test and create a release ZIP:
 
 ```powershell
 # Standard build + automated smoke test
 python scripts/build_companion_exe.py --smoke-test
 
-# Clean rebuild + smoke test + distributable ZIP and SHA-256
-python scripts/build_companion_exe.py --clean --smoke-test --zip
+# Clean rebuild + smoke test + versioned release ZIP and SHA-256
+python scripts/build_companion_exe.py --clean --smoke-test --zip --version 0.1.0
 ```
 
 Useful build flags:
@@ -90,7 +102,9 @@ Useful build flags:
 | `--console` | Builds `DeckLab.exe` with an attached console window for diagnosing startup issues. |
 | `--skip-simjar` | Skips precompiling `decklab-sim.jar` into `decklab/lib/forge/prebuilt/`. |
 | `--forge-dir <dir>` | Points `scripts/build_simjar.py` at a specific Forge install folder. |
+| `--java <path>` | Points `scripts/build_simjar.py` at a specific Java JDK executable (`javac`/`jar`). |
 | `--smoke-test` | Launches `dist/DeckLab/DeckLab.exe --no-browser --no-tray` in a temporary `DECKLAB_DATA_DIR`, verifies `GET /api/status` returns `{"ok": true, "app": "Deck Lab"}`, and stops it cleanly. |
-| `--zip` | Packages `dist/DeckLab/` into `dist/DeckLab-windows-x64.zip` and writes `dist/DeckLab-windows-x64.zip.sha256`. |
+| `--zip` | Packages `dist/DeckLab/` into `dist/DeckLab-windows-x64.zip` (or `dist/DeckLab-<ver>-windows-x64.zip` with `--version`) and writes its `.sha256` file. |
+| `--version <ver>` | Optional version label used for the release zip filename (e.g. `0.1.0`). |
 
 Build artifacts live in gitignored folders (`.build-venv/`, `build/`, `dist/`, `decklab/lib/forge/prebuilt/`).

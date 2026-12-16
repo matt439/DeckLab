@@ -1,7 +1,7 @@
-"""Deck Lab zero-DB desktop companion package.
+"""Deck Lab zero-DB desktop app package.
 
-Shares Deck Lab's core analysis, Forge simulation, and precision card scanning
-engines without requiring PostgreSQL, psycopg, or household configuration.
+Shares Deck Lab's core analysis, Forge simulation, and Moxfield/Archidekt/ManaBox
+interop engines without requiring PostgreSQL, psycopg, or household configuration.
 """
 from __future__ import annotations
 
@@ -31,8 +31,8 @@ def default_data_dir() -> Path:
 def configure_data_dir(path: str | Path | None = None) -> Path:
     """Ensure the companion data directory exists and export DECKLAB_DATA_DIR.
 
-    Call before importing ``decklab.lib.cards`` / ``forge`` / ``scan`` modules
-    so shared libraries resolve caches inside the user-writable companion dir.
+    Call before importing ``decklab.lib.cards`` / ``forge`` modules so shared
+    libraries resolve caches inside the user-writable Deck Lab data dir.
     """
     target = Path(path) if path is not None else default_data_dir()
     target.mkdir(parents=True, exist_ok=True)
@@ -63,6 +63,14 @@ def companion_web_dir() -> Path:
     if bundled.is_dir():
         return bundled
     return Path(__file__).resolve().parent / "web"
+
+
+def companion_assets_dir() -> Path:
+    """Locate bundled desktop assets (such as decklab.ico)."""
+    bundled = resource_root() / "decklab" / "companion" / "assets"
+    if bundled.is_dir():
+        return bundled
+    return Path(__file__).resolve().parent / "assets"
 
 
 def shared_web_dir() -> Path:

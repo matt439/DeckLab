@@ -18,23 +18,11 @@ from . import configure_data_dir
 
 SUPPORTED_CURRENCIES = ("USD", "EUR", "GBP", "AUD", "CAD")
 SUPPORTED_THEMES = ("system", "light", "dark")
-SCAN_STATUSES = ("pending", "confirmed", "review")
-SCAN_FINISHES = ("nonfoil", "foil", "etched")
-SCAN_CONDITIONS = (
-    "mint",
-    "near_mint",
-    "lightly_played",
-    "moderately_played",
-    "heavily_played",
-    "damaged",
-)
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "currency": "USD",
     "forge_dir": "",
     "forge_java": "",
-    "lan_enabled": False,
-    "tls_enabled": False,
     "theme": "system",
 }
 
@@ -158,34 +146,6 @@ CREATE TABLE IF NOT EXISTS collection_overlay (
     by_name_json TEXT NOT NULL DEFAULT '{}'
 );
 
-CREATE TABLE IF NOT EXISTS scan_batches (
-    id TEXT PRIMARY KEY,
-    title TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS scan_items (
-    id TEXT PRIMARY KEY,
-    batch_id TEXT NOT NULL REFERENCES scan_batches(id) ON DELETE CASCADE,
-    status TEXT NOT NULL DEFAULT 'pending',
-    name TEXT NOT NULL DEFAULT '',
-    set_code TEXT NOT NULL DEFAULT '',
-    set_name TEXT NOT NULL DEFAULT '',
-    collector_number TEXT NOT NULL DEFAULT '',
-    finish TEXT NOT NULL DEFAULT 'nonfoil',
-    quantity INTEGER NOT NULL DEFAULT 1,
-    condition TEXT NOT NULL DEFAULT 'near_mint',
-    language TEXT NOT NULL DEFAULT 'en',
-    scryfall_id TEXT NOT NULL DEFAULT '',
-    confidence TEXT NOT NULL DEFAULT 'low',
-    candidates_json TEXT NOT NULL DEFAULT '[]',
-    note TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_scan_items_batch ON scan_items(batch_id, created_at);
-
 CREATE TABLE IF NOT EXISTS forge_runs (
     id TEXT PRIMARY KEY,
     deck_id TEXT NOT NULL,
@@ -208,7 +168,7 @@ CREATE TABLE IF NOT EXISTS settings (
 
 
 class CompanionStorage:
-    """Thread-safe local SQLite store for companion decks, scans, runs, and settings."""
+    """Thread-safe local SQLite store for Deck Lab decks, collection overlay, Forge runs, and settings."""
 
     def __init__(self, data_dir: str | Path | None = None):
         self.data_dir = configure_data_dir(data_dir)
@@ -249,6 +209,8 @@ class CompanionStorage:
         with self._connect() as conn:
             rows = conn.execute("SELECT key, value_json FROM settings").fetchall()
         for row in rows:
+            if row["key"] not in DEFAULT_SETTINGS:
+                continue
             try:
                 out[row["key"]] = json.loads(row["value_json"])
             except ValueError:
@@ -274,8 +236,6 @@ class CompanionStorage:
                 if theme not in SUPPORTED_THEMES:
                     raise ValueError(f"Theme must be one of {', '.join(SUPPORTED_THEMES)}")
                 cleaned[key] = theme
-            elif key in ("lan_enabled", "tls_enabled"):
-                cleaned[key] = bool(value)
             elif key in ("forge_dir", "forge_java"):
                 cleaned[key] = str(value or "").strip()
         if cleaned:
@@ -417,181 +377,6 @@ class CompanionStorage:
             cur = conn.execute("DELETE FROM collection_overlay WHERE id = 1")
         return cur.rowcount > 0
 
-    # --- Scan batches & items -------------------------------------------------
-
-    def list_scan_batches(self) -> list[dict[str, Any]]:
-        with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT b.id, b.title, b.created_at, b.updated_at, "
-                "COUNT(i.id) AS item_count, "
-                "COALESCE(SUM(i.quantity), 0) AS total_cards, "
-                "SUM(CASE WHEN i.status = 'confirmed' THEN 1 ELSE 0 END) AS confirmed_count, "
-                "SUM(CASE WHEN i.status = 'review' THEN 1 ELSE 0 END) AS review_count "
-                "FROM scan_batches b LEFT JOIN scan_items i ON i.batch_id = b.id "
-                "GROUP BY b.id ORDER BY b.updated_at DESC, b.created_at DESC"
-            ).fetchall()
-        out = []
-        for row in rows:
-            d = dict(row)
-            d["confirmed_count"] = d["confirmed_count"] or 0
-            d["review_count"] = d["review_count"] or 0
-            out.append(d)
-        return out
-
-    def get_scan_batch(self, batch_id: str) -> dict[str, Any] | None:
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT id, title, created_at, updated_at FROM scan_batches WHERE id = ?",
-                (batch_id,),
-            ).fetchone()
-            if not row:
-                return None
-            items = conn.execute(
-                "SELECT * FROM scan_items WHERE batch_id = ? ORDER BY created_at DESC",
-                (batch_id,),
-            ).fetchall()
-        batch = dict(row)
-        batch["items"] = [self._inflate_scan_item(item) for item in items]
-        return batch
-
-    def ensure_default_batch(self) -> dict[str, Any]:
-        batches = self.list_scan_batches()
-        if batches:
-            return self.get_scan_batch(batches[0]["id"])  # type: ignore[return-value]
-        today = datetime.now().strftime("%Y-%m-%d")
-        return self.create_scan_batch(f"Scan Session {today}")
-
-    def create_scan_batch(self, title: str = "") -> dict[str, Any]:
-        clean = " ".join(str(title or "").split())[:100]
-        if not clean:
-            clean = f"Scan Session {datetime.now().strftime('%Y-%m-%d %H:%M')}"
-        bid = _new_id("batch")
-        now = _utc_now()
-        with self._connect() as conn:
-            conn.execute(
-                "INSERT INTO scan_batches (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
-                (bid, clean, now, now),
-            )
-        return self.get_scan_batch(bid)  # type: ignore[return-value]
-
-    def delete_scan_batch(self, batch_id: str) -> bool:
-        with self._connect() as conn:
-            cur = conn.execute("DELETE FROM scan_batches WHERE id = ?", (batch_id,))
-        return cur.rowcount > 0
-
-    def _inflate_scan_item(self, row: sqlite3.Row) -> dict[str, Any]:
-        item = dict(row)
-        try:
-            item["candidates"] = json.loads(item.pop("candidates_json", "[]") or "[]")
-        except ValueError:
-            item["candidates"] = []
-        return item
-
-    def add_scan_item(self, batch_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-        iid = _new_id("scan")
-        now = _utc_now()
-        status = str(payload.get("status") or "review").lower()
-        if status not in SCAN_STATUSES:
-            status = "review"
-        finish = str(payload.get("finish") or "nonfoil").lower()
-        if finish not in SCAN_FINISHES:
-            finish = "nonfoil"
-        condition = str(payload.get("condition") or "near_mint").lower()
-        if condition not in SCAN_CONDITIONS:
-            condition = "near_mint"
-        qty = max(1, int(payload.get("quantity") or 1))
-        candidates = payload.get("candidates") or []
-        with self._connect() as conn:
-            exists = conn.execute("SELECT 1 FROM scan_batches WHERE id = ?", (batch_id,)).fetchone()
-            if not exists:
-                raise KeyError(f"Unknown scan batch: {batch_id}")
-            conn.execute(
-                "INSERT INTO scan_items "
-                "(id, batch_id, status, name, set_code, set_name, collector_number, finish, quantity, "
-                "condition, language, scryfall_id, confidence, candidates_json, note, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    iid,
-                    batch_id,
-                    status,
-                    str(payload.get("name") or "").strip(),
-                    str(payload.get("set_code") or "").strip().lower(),
-                    str(payload.get("set_name") or "").strip(),
-                    str(payload.get("collector_number") or "").strip(),
-                    finish,
-                    qty,
-                    condition,
-                    str(payload.get("language") or "en").strip().lower() or "en",
-                    str(payload.get("scryfall_id") or "").strip(),
-                    str(payload.get("confidence") or "low").strip().lower(),
-                    json.dumps(candidates, ensure_ascii=False),
-                    str(payload.get("note") or "").strip()[:300],
-                    now,
-                ),
-            )
-            conn.execute("UPDATE scan_batches SET updated_at = ? WHERE id = ?", (now, batch_id))
-        return self.get_scan_item(iid)  # type: ignore[return-value]
-
-    def get_scan_item(self, item_id: str) -> dict[str, Any] | None:
-        with self._connect() as conn:
-            row = conn.execute("SELECT * FROM scan_items WHERE id = ?", (item_id,)).fetchone()
-        return self._inflate_scan_item(row) if row else None
-
-    def update_scan_item(self, item_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
-        current = self.get_scan_item(item_id)
-        if current is None:
-            return None
-        allowed = (
-            "status", "name", "set_code", "set_name", "collector_number",
-            "finish", "quantity", "condition", "language", "scryfall_id",
-            "confidence", "note",
-        )
-        updates: dict[str, Any] = {}
-        for key in allowed:
-            if key not in patch:
-                continue
-            val = patch[key]
-            if key == "status":
-                val = str(val).lower()
-                if val not in SCAN_STATUSES:
-                    raise ValueError(f"Invalid status: {val}")
-            elif key == "finish":
-                val = str(val).lower()
-                if val not in SCAN_FINISHES:
-                    raise ValueError(f"Invalid finish: {val}")
-            elif key == "condition":
-                val = str(val).lower()
-                if val not in SCAN_CONDITIONS:
-                    raise ValueError(f"Invalid condition: {val}")
-            elif key == "quantity":
-                val = max(1, min(999, int(val)))
-            elif key == "set_code":
-                val = str(val or "").strip().lower()
-            elif key == "language":
-                val = str(val or "en").strip().lower() or "en"
-            else:
-                val = str(val or "").strip()
-            updates[key] = val
-        if "candidates" in patch and isinstance(patch["candidates"], list):
-            updates["candidates_json"] = json.dumps(patch["candidates"], ensure_ascii=False)
-        if updates:
-            cols = ", ".join(f"{k} = ?" for k in updates)
-            now = _utc_now()
-            with self._connect() as conn:
-                conn.execute(f"UPDATE scan_items SET {cols} WHERE id = ?", (*updates.values(), item_id))
-                conn.execute("UPDATE scan_batches SET updated_at = ? WHERE id = ?", (now, current["batch_id"]))
-        return self.get_scan_item(item_id)
-
-    def delete_scan_item(self, item_id: str) -> bool:
-        current = self.get_scan_item(item_id)
-        if current is None:
-            return False
-        now = _utc_now()
-        with self._connect() as conn:
-            cur = conn.execute("DELETE FROM scan_items WHERE id = ?", (item_id,))
-            conn.execute("UPDATE scan_batches SET updated_at = ? WHERE id = ?", (now, current["batch_id"]))
-        return cur.rowcount > 0
-
     # --- Forge runs -----------------------------------------------------------
 
     def create_forge_run(
@@ -676,14 +461,10 @@ class CompanionStorage:
     def counts(self) -> dict[str, int]:
         with self._connect() as conn:
             decks_n = conn.execute("SELECT COUNT(*) FROM decks").fetchone()[0]
-            batches_n = conn.execute("SELECT COUNT(*) FROM scan_batches").fetchone()[0]
-            scans_n = conn.execute("SELECT COUNT(*) FROM scan_items").fetchone()[0]
             runs_n = conn.execute("SELECT COUNT(*) FROM forge_runs").fetchone()[0]
             overlay = conn.execute("SELECT total_copies FROM collection_overlay WHERE id = 1").fetchone()
         return {
             "decks": int(decks_n),
-            "scan_batches": int(batches_n),
-            "scan_items": int(scans_n),
             "forge_runs": int(runs_n),
             "overlay_copies": int(overlay[0]) if overlay else 0,
         }

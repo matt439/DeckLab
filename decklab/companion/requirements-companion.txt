@@ -1,5 +1,6 @@
-# Runtime dependencies for the zero-DB Deck Lab desktop companion (and DeckLab.exe).
-# No PostgreSQL driver (psycopg) and no PyTorch are required.
+# Runtime dependencies for Deck Lab desktop (DeckLab.exe, strictly 127.0.0.1).
+# Zero PostgreSQL (psycopg), zero PyTorch, zero OpenCV/ONNX/NumPy, and zero
+# Pillow/pystray runtime packages — Deck Lab uses Python's stdlib + ctypes tray.
 #
 # Run from source (leaves the household .venv untouched):
 #   uv venv .companion-venv
@@ -7,14 +8,10 @@
 #   .companion-venv\Scripts\python -m decklab.companion
 #
 # Build Windows .exe (creates an isolated .build-venv):
-#   python scripts/build_companion_exe.py --smoke-test
+#   python scripts/build_companion_exe.py --smoke-test --zip
 
-pillow==13.0.0
 tzdata==2026.5
-numpy==2.5.5
-onnxruntime==1.30.0
-opencv-python-headless==5.1.0.95
-pystray==0.19.5
 
-# Build-only dependency (installed into .build-venv by scripts/build_companion_exe.py):
-# build-requires: pyinstaller==6.22.3
+# Build-only dependencies (installed into .build-venv by scripts/build_companion_exe.py;
+# Pillow is used only at build time to generate build/decklab.ico and is excluded from the bundle):
+# build-requires: pyinstaller==6.22.3, pillow==13.0.0
