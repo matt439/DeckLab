@@ -20,6 +20,7 @@
 @media (max-width: 599px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
   html { background-color: var(--surface); }
   body { min-height: 100dvh; background: linear-gradient(var(--page), var(--page)); }
+  .topbar { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 .topbar-inner {
   display: flex; align-items: center; gap: var(--s-2);
@@ -38,11 +39,11 @@
 .brand-mark { display: block; flex: none; width: 26px; height: 26px; border-radius: var(--r-control); box-shadow: var(--shadow-brand); }
 .topbar-back, .topbar-title { display: none; }
 
-/* The lab's navigation: quiet labels with an underline for the current section. */
-.main-nav { display: flex; min-width: 0; }
+/* The lab's navigation: quiet labels with a flat hairline indicator anchored to the header border. */
+.main-nav { display: flex; align-self: stretch; min-width: 0; }
 .main-nav[hidden] { display: none; }
-.nav-items { display: flex; align-items: center; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
-.nav-items > li { display: flex; position: relative; }
+.nav-items { display: flex; align-items: stretch; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.nav-items > li { display: flex; align-items: center; position: relative; }
 .nav-item {
   display: inline-flex; align-items: center; gap: var(--s-2);
   min-height: var(--ctl-h); padding: 0 var(--s-3);
@@ -51,8 +52,9 @@
   font: inherit; font-weight: var(--fw-medium);
   text-decoration: none; white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
+.nav-more { gap: var(--s-1); }
 .nav-badge {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 20px; height: 20px; padding: 0 6px;
@@ -70,11 +72,15 @@
   overflow-y: auto;
 }
 .nav-more-menu .icon, .more-list .icon { color: var(--ink-2); }
+.nav-more-menu svg.icon { width: 18px; height: 18px; stroke-width: 1.9; }
+@media (min-width: 1000px) and (pointer: fine) {
+  .nav-more-menu svg.icon { width: 16px; height: 16px; stroke-width: 2; }
+}
 .menu-caret {
-  display: inline-block; flex: none; width: 14px; height: 14px; margin-left: var(--s-1);
+  display: inline-block; flex: none; width: 14px; height: 14px;
   background-color: currentColor;
-  -webkit-mask-image: var(--icon-chevron); -webkit-mask-position: center; -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat;
-  mask-image: var(--icon-chevron); mask-position: center; mask-size: contain; mask-repeat: no-repeat;
+  -webkit-mask-image: var(--icon-chevron-down); -webkit-mask-position: center; -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat;
+  mask-image: var(--icon-chevron-down); mask-position: center; mask-size: contain; mask-repeat: no-repeat;
   transition: transform var(--dur-fast) var(--ease);
 }
 [aria-expanded="true"] > .menu-caret { transform: rotate(180deg); }
@@ -105,13 +111,24 @@ svg.icon {
   transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 .gs-form:focus-within { background: var(--surface); border-color: var(--accent-signal); box-shadow: 0 0 0 3px var(--focus-halo); }
+.gs-form .icon-search { width: 16px; height: 16px; stroke-width: 2; }
+@media (pointer: coarse) { .gs-form .icon-search { width: 18px; height: 18px; stroke-width: 1.9; } }
+.gs-open .icon-search { width: 20px; height: 20px; stroke-width: 1.85; }
 .gs-input {
   flex: 1 1 auto; min-width: 0; height: 100%;
   padding: 0; border: 0; background: none; box-shadow: none; outline: none;
   color: var(--ink); font: inherit; font-size: var(--fs-input);
 }
 .gs-input:focus, .gs-input:focus-visible { outline: none; box-shadow: none; }
-.gs-kbd[hidden] { display: none; }
+.gs-input::-webkit-search-cancel-button {
+  -webkit-appearance: none; appearance: none;
+  width: 16px; height: 16px;
+  background-color: var(--ink-3);
+  -webkit-mask: var(--icon-x) center / 14px no-repeat;
+  mask: var(--icon-x) center / 14px no-repeat;
+  cursor: pointer;
+}
+.gs-kbd[hidden], .gs-form:focus-within .gs-kbd, .gs-form:has(.gs-input:not(:placeholder-shown)) .gs-kbd { display: none; }
 .global-search .gs-box { display: none; width: 300px; }
 .gs-open {
   display: grid; place-items: center;
@@ -157,12 +174,14 @@ svg.icon {
 @media (hover: hover) and (pointer: fine) {
   .gs-form:hover:not(:focus-within) { border-color: var(--border-strong); }
   .gs-item:hover, .gs-open:hover { background: var(--hover); }
+  .gs-input::-webkit-search-cancel-button:hover { background-color: var(--ink); }
 }
 @media (min-width: 1000px) {
-  .global-search .gs-box { width: 280px; }
+  .global-search { flex-shrink: 1; min-width: 0; }
+  .global-search .gs-box { width: 280px; max-width: 100%; }
 }
 @media (min-width: 1000px) and (max-width: 1199px) {
-  .global-search .gs-box { width: 200px; }
+  .global-search .gs-box { width: clamp(244px, 24.5vw, 280px); }
 }
 /* The field: the lab from 1000 px and the casual header from 600 px (GS_FIELD_QUERY in global-search.js); a phone
    on its side keeps the icon, as its lab top bar has no room beside the nav pills. */
@@ -219,13 +238,19 @@ svg.icon {
   .nav-item:hover { color: var(--ink); }
 }
 .nav-item[aria-current="page"], .nav-more.is-current {
-  color: var(--ink); box-shadow: inset 0 -2px var(--accent-signal); font-weight: var(--fw-semibold);
+  color: var(--ink); font-weight: var(--fw-semibold);
+}
+.nav-items > li:has(> .nav-item[aria-current="page"], > .nav-more.is-current)::after {
+  content: ""; position: absolute; left: var(--s-3); right: var(--s-3); bottom: 0;
+  height: 2px; border-radius: 1px 1px 0 0; background: var(--accent-signal);
+  pointer-events: none;
 }
 .nav-item:focus-visible { outline-offset: 2px; }
 @media (min-width: 600px) and (max-width: 799px) {
   .nav-item { padding: 0 var(--s-2); }
+  .nav-items > li:has(> .nav-item[aria-current="page"], > .nav-more.is-current)::after { left: var(--s-2); right: var(--s-2); }
 }
-@media (min-width: 600px) and (max-width: 699px) {
+@media (min-width: 600px) and (max-width: 699px) and (orientation: landscape) and (max-height: 500px) {
   .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 
@@ -322,11 +347,15 @@ svg.icon {
   }
   /* A label wraps when the phone's text is large (E11-S55). */
   .tab .tab-label { max-width: 100%; text-align: center; line-height: 1.15; overflow-wrap: anywhere; hyphens: auto; }
-  .tab .nav-badge { position: absolute; top: 4px; left: calc(50% + 6px); box-shadow: inset 0 0 0 1px var(--border-strong), 0 0 0 2px var(--surface); }
+  .tab .nav-badge {
+    position: absolute; top: 6px; left: calc(50% + 7px);
+    min-width: 17px; height: 17px; padding: 0 4px;
+    box-shadow: inset 0 0 0 1px var(--border-strong), 0 0 0 2px var(--surface);
+  }
   /* The More tab's dot while simulations play or wait (runs-pill.js). */
   .tab.has-run::after {
-    content: ""; position: absolute; top: 8px; left: calc(50% + 9px);
-    width: 8px; height: 8px; border-radius: 50%;
+    content: ""; position: absolute; top: 7px; left: calc(50% + 12px);
+    width: 7px; height: 7px; border-radius: 50%;
     background: var(--accent-signal); box-shadow: 0 0 0 2px var(--surface);
   }
   /* A toast goes above the tab bar, and above a page's own bar too (the editor's, an action bar). */
@@ -334,9 +363,17 @@ svg.icon {
   body.has-shell:is(.has-edit-bar, :has(#main .action-bar)) .toast { bottom: calc(var(--shell-bottom) + var(--bar-h) + var(--s-2)); }
   body.has-shell.has-edit-bar.keyboard-up .toast { bottom: max(var(--s-4), env(safe-area-inset-bottom)); }
 }
+@media (max-width: 479px) {
+  .topbar.show-title #topbar-back-label {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .topbar.show-title .topbar-back { padding-right: 0; min-width: var(--tap); justify-content: center; }
+}
 /* The iPad in portrait (600-999 px): the tab bar's tabs in the middle 640 px, their 12 px labels as on the phone (3.2). */
 @media (min-width: 600px) and (max-width: 999px) and (min-height: 501px), (min-width: 600px) and (max-width: 999px) and (orientation: portrait) {
-  .topbar .shell-status > .run-activity::before { inset: calc((var(--btn-h) - 30px) / 2) 0; }
+  @container (min-width: 111px) {
+    .topbar .shell-status > .run-activity::before { inset: calc((var(--btn-h) - 30px) / 2) 0; }
+  }
   /* Prefer the search field's 300px, then give the contextual title the remainder.
      A long Back label may shrink the field; the avatar still keeps its full target. */
   .global-search { flex-shrink: 1; min-width: 0; }
@@ -410,8 +447,14 @@ svg.icon {
 }
 /* Native fields and fieldsets must fit the panel, including Safari's intrinsic select widths. Both
    grid levels need a shrinkable track: max-width alone can still size against an overflowing auto track. */
-.settings-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
+.settings-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
 .settings-fields[hidden] { display: none; }
+[data-maintenance-job] + [data-maintenance-job] { padding-top: var(--s-3); border-top: 1px solid var(--divider); }
+[data-maintenance-job] > h4 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-bottom: var(--s-1); }
+[data-maintenance-job] > p { margin-bottom: var(--s-1); }
+[data-maintenance-job] > p:last-child { margin-bottom: 0; }
+[data-maintenance-job] > details { margin-top: var(--s-2); }
+#sim-since:empty, #sim-loading:empty, #build-checked:empty, #settings-cards:empty { display: none; }
 .settings-fields fieldset { min-inline-size: 0; }
 .settings-fields .field { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--s-1); justify-items: start; }
 .settings-fields .field > :where(input, select, textarea) { min-width: 0; max-width: 100%; }
@@ -464,7 +507,9 @@ svg.icon {
   .topbar .shell-status > .run-activity:hover::before { background: var(--accent-track); }
 }
 @media (forced-colors: active) {
-  .menu-caret, .menu-check[aria-pressed="true"]::after { forced-color-adjust: none; background-color: CanvasText; }
+  .menu-caret, .menu-check[aria-pressed="true"]::after, .gs-input::-webkit-search-cancel-button { forced-color-adjust: none; background-color: CanvasText; }
+  .nav-items > li:has(> .nav-item[aria-current="page"], > .nav-more.is-current)::after,
+  .tab[aria-current="page"]::before, .tab-more.is-current::before { forced-color-adjust: none; background: Highlight; }
   .topbar .shell-status > .run-activity::before { border: 1px solid ButtonText; }
 }
 @media (prefers-reduced-motion: reduce) {

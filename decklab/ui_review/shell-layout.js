@@ -223,19 +223,23 @@ async function navigationChecks(page, result) {
   await page.getByRole('heading',{name:'Help',level:1,exact:true}).waitFor();
   assert.equal(await more.isVisible(),false);
   await nav.getByRole('link',{name:'Collection',exact:true}).click();
-  await page.getByRole('link',{name:'Pack decks',exact:true}).waitFor();
+  const phoneCollection = result.spec.width < 600;
+  if(!phoneCollection) await page.getByRole('link',{name:'Pack decks',exact:true}).waitFor();
   if(result.spec.name==='account-admin-light') await collectionFindChecks(page,result);
-  const tools = page.getByRole('button',{name:'Collection tools',exact:true});
+  const tools = page.getByRole('button',{name:phoneCollection ? 'More collection actions' : 'Collection tools',exact:true});
   assert.equal(await tools.getAttribute('aria-expanded'),'false');
   assert.equal(await page.getByRole('menuitem',{name:'Tokens',exact:true}).count(),0);
   await page.getByRole('link',{name:'Storage map',exact:true}).waitFor();
   await tools.click();
   const collectionMenu = page.getByRole('menu');
   const order = ['Storage setup','Sleeves & boxes','Tokens'];
+  if(phoneCollection) await collectionMenu.getByRole('menuitem',{name:'Pack decks',exact:true}).waitFor();
   for(const label of order) {
     await collectionMenu.getByRole('menuitem',{name:label,exact:true}).waitFor();
   }
-  assert.deepEqual((await collectionMenu.getByRole('menuitem').allTextContents()).slice(0,order.length),order);
+  const labels = await collectionMenu.getByRole('menuitem').allTextContents();
+  const start = phoneCollection ? labels.indexOf(order[0]) : 0;
+  assert.deepEqual(labels.slice(start, start + order.length), order);
   await collectionMenu.getByRole('menuitem',{name:'Tokens',exact:true}).click();
   await page.locator('h1').filter({hasText:/tokens/i}).waitFor();
   assert.equal(await nav.getByRole('link',{name:'Collection',exact:true}).getAttribute('aria-current'),'page');

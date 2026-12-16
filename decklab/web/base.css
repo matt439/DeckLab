@@ -40,7 +40,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
    scrollbar's gutter is kept so the page doesn't jump sideways as the bar goes. */
 :root:has(dialog[open]) { overflow: hidden; }
 dialog[open] { overscroll-behavior: contain; }
-@media (hover: hover) and (pointer: fine) { :root:has(dialog[open]) { scrollbar-gutter: stable; } }
+@media (hover: hover) and (pointer: fine) { :root:has(dialog[open]:not(.viewer)) { scrollbar-gutter: stable; } }
 
 body {
   margin: 0;
@@ -54,7 +54,7 @@ h1, h2, h3, h4 { line-height: var(--lh-tight); margin: 0 0 var(--s-2); }
 h1 { font-size: var(--fs-h1); font-weight: var(--fw-semibold); letter-spacing: var(--ls-h1); }
 h2 { font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--ls-h2); }
 h3 { font-size: var(--fs-md); font-weight: var(--fw-semibold); }
-h4 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+h4 { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .heading-count { font: inherit; font-variant-numeric: tabular-nums; color: var(--ink-2); }
 p { margin: 0 0 var(--s-3); }
 ul, ol { margin: 0; padding: 0; }
@@ -154,7 +154,8 @@ main:focus, main:focus-visible,
 :where(input[type="date"], input[type="time"]) { min-width: 10em; }
 
 :where(select) {
-  padding-right: var(--s-6);
+  padding-right: calc(var(--s-6) + var(--s-1));
+  text-overflow: ellipsis;
   appearance: none;
   -webkit-appearance: none;
   background-image: var(--icon-chevron);

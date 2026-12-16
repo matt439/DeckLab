@@ -587,7 +587,7 @@ function crumb(href, label) {
   state.crumb = { href, label };
   if (typeof syncShellBack === "function") syncShellBack();
   return el("nav", { class: "crumbs shell-crumb", "aria-label": "Breadcrumb" },
-    el("a", { href, text: `← ${label}` }));
+    el("a", { href }, typeof uiIcon === "function" ? uiIcon("arrowLeft", 16) : null, el("span", { text: label })));
 }
 
 /** A page's head: an optional crumb ([href, label]), the h1 and a one-line description, then one primary

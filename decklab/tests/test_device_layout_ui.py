@@ -293,7 +293,7 @@ class ComponentTests(unittest.TestCase):
 
     def test_selection_is_distinct_from_primary_actions_and_changed_values(self):
         css = _css("components.css")
-        self.assertRegex(css, r'\.segmented > \[aria-pressed="true"\], \.segmented > \[aria-current="page"\] \{[^}]*background: var\(--surface\)')
+        self.assertRegex(css, r'\.segmented > \[aria-pressed="true"\], \.segmented > \[aria-current="page"\] \{[^}]*background: var\(--seg-active\)')
         self.assertIn('box-shadow: inset 0 0 0 1px var(--border-strong)', css)
         self.assertRegex(css, r'\.stepper:is\(\.is-changed, \[data-changed="true"\]\) \{ border-color: var\(--accent\); \}')
         # "Part received" is a neutral outline (Matt, 2026-10-24: section 6 question 2), never the accent.
@@ -418,7 +418,8 @@ class ShellTests(unittest.TestCase):
     def test_the_lab_nav_marks_the_current_section_without_an_action_fill(self):
         shell = _css("shell.css")
         self.assertIn("border-radius: var(--r-sm)", _rule(shell, ".nav-item"))
-        self.assertRegex(shell, r'\.nav-item\[aria-current="page"\], \.nav-more.is-current \{\s*color: var\(--ink\); box-shadow: inset 0 -2px var\(--accent-signal\)')
+        self.assertRegex(shell, r'\.nav-item\[aria-current="page"\], \.nav-more\.is-current \{\s*color: var\(--ink\); font-weight: var\(--fw-semibold\);')
+        self.assertRegex(shell, r'\.nav-items > li:has\(> \.nav-item\[aria-current="page"\], > \.nav-more\.is-current\)::after \{[^}]*bottom: 0;[^}]*background: var\(--accent-signal\)')
         self.assertIn(".nav-item:hover { background: var(--hover); }", _block(shell, "(hover: hover) and (pointer: fine)"))
 
     def test_the_ipad_in_portrait_caps_the_tabs_at_640_px(self):
