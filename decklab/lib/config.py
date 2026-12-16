@@ -12,12 +12,34 @@ from pathlib import Path
 
 from decklab.lib.config_errors import ConfigSyntaxError, InvalidConfig
 
+DATA_DIR_ENV = "DECKLAB_DATA_DIR"
+
+
+def _env_data_dir():
+    raw = os.environ.get(DATA_DIR_ENV, "").strip()
+    return Path(raw).expanduser() if raw else None
+
+
 REPO = Path(__file__).resolve().parents[2]
 CHECKOUT = REPO                  # this checkout, even while a test points REPO at a temporary one
 DECKLAB = REPO / "decklab"
-DATA = DECKLAB / "data"          # gitignored cache
+_env_data = _env_data_dir()
+DATA = _env_data if _env_data is not None else DECKLAB / "data"   # gitignored cache
 MAGIC = REPO / "magic"
 CONFIG_FILE = DECKLAB / "config.json"
+
+
+def data_dir():
+    """Writable data directory: DECKLAB_DATA_DIR when set and non-empty, else DATA."""
+    env = _env_data_dir()
+    return env if env is not None else DATA
+
+
+def resource_root():
+    """Root directory for bundled read-only assets: sys._MEIPASS when frozen, else REPO."""
+    if getattr(sys, "frozen", False) and getattr(sys, "_MEIPASS", None):
+        return Path(sys._MEIPASS)
+    return REPO
 
 # Sent with every Scryfall / Frankfurter request (Scryfall requires one).
 USER_AGENT = "DeckLab/0.1 (personal deck tool)"

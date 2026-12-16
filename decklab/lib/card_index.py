@@ -6,8 +6,8 @@ returns the index dict that cards writes to disk and loads. This module is a
 pure transformation: it keeps no state and knows no file locations, network
 addresses or the loaded index, and it imports nothing from decklab.lib.cards.
 
-Its public names (build_index, fold, INDEX_VERSION, ROLE_TAGS, ROLES,
-FACE_FIELDS) are re-exported by cards, so callers keep using
+Its public names (build_index, fold, INDEX_VERSION, MIN_INDEX_VERSION,
+ROLE_TAGS, ROLES, FACE_FIELDS) are re-exported by cards, so callers keep using
 cards.build_index, cards.fold and so on. They're owned here: a test that
 patches one of them must patch it on card_index, since build_index never sees
 a patch on cards. _read_tag_tree and _tag_closure are read through this module
@@ -21,7 +21,9 @@ import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
-INDEX_VERSION = 4       # 3: back-face images, loyalty and defense; 4: tokens and what each card makes
+INDEX_VERSION = 5       # 3: back-face images, loyalty and defense; 4: tokens and what each card makes;
+                        # 5: Scryfall printing id, Cardmarket eur/eur_foil, full format legalities
+MIN_INDEX_VERSION = 4   # v4 indexes remain readable gracefully until the next rebuild
 
 # Objects in default_cards that aren't cards you put in a deck. They keep their
 # printing entries, so a (set, number) lookup still finds them, but they never
@@ -176,6 +178,7 @@ def _card_entry(obj):
         text = obj["oracle_text"]
     else:
         text = "\n//\n".join(face.get("oracle_text", "") for face in faces)
+    legalities = dict(obj.get("legalities") or {})
     entry = {
         "name": obj["name"],
         "oracle_id": _oracle_id(obj),
@@ -192,7 +195,8 @@ def _card_entry(obj):
         "loyalty": pick("loyalty"),
         "defense": pick("defense"),
         "produced_mana": obj.get("produced_mana", []),
-        "commander_legality": obj.get("legalities", {}).get("commander", "not_legal"),
+        "commander_legality": legalities.get("commander", "not_legal"),
+        "legalities": legalities,
         "game_changer": bool(obj.get("game_changer")),
     }
     if entry["game_changer"] and isinstance(obj.get("game_changer_category"), str) and obj["game_changer_category"].strip():
@@ -213,6 +217,7 @@ def _printing_entry(obj):
     faces = obj.get("card_faces") or []
     back = faces[1].get("image_uris", {}) if len(faces) > 1 else {}
     return {
+        "id": obj.get("id"),
         "name": obj["name"],
         "oracle_id": _oracle_id(obj),
         "finishes": obj.get("finishes", []),
@@ -224,6 +229,8 @@ def _printing_entry(obj):
         "usd": _price(prices.get("usd")),
         "usd_foil": _price(prices.get("usd_foil")),
         "usd_etched": _price(prices.get("usd_etched")),
+        "eur": _price(prices.get("eur")),
+        "eur_foil": _price(prices.get("eur_foil")),
         "image_small": images.get("small"),
         "image_normal": images.get("normal"),
         "image_small-back": back.get("small"),
