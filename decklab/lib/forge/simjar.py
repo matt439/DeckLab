@@ -139,6 +139,9 @@ PILOT_SWITCH_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")    # runner.PILOT_SWITC
 # Every class a built jar must hold: DeckLabSim's and Deck Lab's own.
 CLASSES = SIM_CLASSES + OWN_CLASSES
 FOLDER = "cardlog"                      # in DATA_DIR: the jars, their stamps, checked.json, the lock
+PREBUILT_JAR = "decklab-sim.jar"
+PREBUILT_MANIFEST = "decklab-sim.json"
+PREBUILT_DIR = Path(__file__).resolve().parent / "prebuilt"
 # The latest check of each version: {"versions": {"<version>": {"when", "games", "build",
 # "source_sha256", "failed"}}}. build: the Forge build checked (null: not known);
 # source_sha256: the card log's source checked (source_sha256()); failed: true when the
@@ -169,6 +172,7 @@ UNEXPECTED = "The card log couldn't be set up ({what})."
 NOT_NOTED = "Deck Lab couldn't note that the card log {what} (its data folder can't be written)."
 
 _built = {}             # {jar path: {"stamp", "add_opens"}}: jars this process built or found good
+_prebuilt = {}          # {jar path: (size, mtime_ns, jar_sha256, has_classes)}: verified prebuilt jar stats
 _builds = {}            # {Forge jar path: (size, mtime_ns, build)}: builds read (about 60 ms each)
 _failed = {}            # {jar path: (problem, time.time())}: the last card_log() for that jar (so its stamp) failed
 _forge_patches = {}     # {Forge jar path: (size, mtime_ns, {class file: game-patch id or None})}: forge_patches()
@@ -384,24 +388,136 @@ def _checked_problem(version, forge_jar=None, source=None):
     return None
 
 
-def readiness(java, version, forge_jar=None):
-    """{"ready": bool, "problem": str | None}, without building anything: the JDK's javac
-    and jar are beside java, and the card log's source as it is now was checked with this
-    Forge version; given the Forge jar's path, also with this build of it, and the last
-    card_log() in this process for this source, Forge jar and javac didn't fail, or that
-    jar has been built since (when one did fail: a stat of the Forge jar, and of the jar
-    and its stamp file, which is read when it's newer than the failure). Never raises."""
+def _file_sha256(path):
+    """SHA-256 hex digest of a file's raw bytes."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(65536):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def prebuilt_candidates(forge_dir=None):
+    """Candidate paths for a prebuilt decklab-sim.jar, in priority order:
+    1. Beside the Forge install (<forge_dir>/decklab-sim.jar)
+    2. In Deck Lab's data folder (<DATA>/forge/prebuilt/decklab-sim.jar)
+    3. Bundled app path (lib/forge/prebuilt/ and sys._MEIPASS when frozen)."""
+    candidates = []
+    if forge_dir is not None:
+        candidates.append(Path(forge_dir) / PREBUILT_JAR)
+    env_data = os.environ.get("DECKLAB_DATA_DIR")
+    if env_data and Path(common.DATA_DIR) == common.config.DATA / "forge":
+        candidates.append(Path(env_data) / "forge" / "prebuilt" / PREBUILT_JAR)
+    candidates.append(Path(common.DATA_DIR) / "prebuilt" / PREBUILT_JAR)
+    candidates.append(PREBUILT_DIR / PREBUILT_JAR)
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / "decklab" / "lib" / "forge" / "prebuilt" / PREBUILT_JAR)
+    seen, out = set(), []
+    for path in candidates:
+        key = str(path)
+        if key not in seen:
+            seen.add(key)
+            out.append(path)
+    return out
+
+
+def _prebuilt_jar_info(jar_path):
+    """(jar_sha256, has_classes) for jar_path, cached by (size, mtime_ns); None if unreadable."""
     try:
-        problem = _tools_problem(java)
-        if problem is None:
-            try:
-                source = source_sha256()
-            except OSError as e:
-                common._log(f"The card log's source can't be read: {e}")
-                return {"ready": False, "problem": NO_SOURCE}
-            problem = ((NOT_FORK if forge_jar is not None and not forge_patches(forge_jar) else None)
-                       or _checked_problem(version, forge_jar, source)
-                       or _last_failure(java, version, forge_jar, source))
+        stat = jar_path.stat()
+    except OSError:
+        return None
+    key = str(jar_path)
+    stamp = (stat.st_size, stat.st_mtime_ns)
+    known = _prebuilt.get(key)
+    if known is not None and known[:2] == stamp:
+        return known[2], known[3]
+    try:
+        sha = _file_sha256(jar_path)
+    except OSError:
+        return None
+    ok = _good_jar(jar_path, _classes())
+    _prebuilt[key] = (stat.st_size, stat.st_mtime_ns, sha, ok)
+    return sha, ok
+
+
+def _verify_prebuilt(jar_path, source, version=None, forge_jar=None, patches=None):
+    """True when jar_path and its adjacent decklab-sim.json manifest match source, the jar's
+    own SHA-256 and required classes, and the current Forge version / patches."""
+    manifest_path = jar_path.with_name(PREBUILT_MANIFEST)
+    if not jar_path.is_file() or not manifest_path.is_file():
+        return False
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(manifest, dict):
+        return False
+    if manifest.get("source_sha256") != source:
+        return False
+    expected_sha = manifest.get("jar_sha256")
+    if not isinstance(expected_sha, str) or not SHA_RE.fullmatch(expected_sha):
+        return False
+    listed_classes = manifest.get("classes")
+    if not isinstance(listed_classes, list) or not set(_classes()) <= set(listed_classes):
+        return False
+    switches = manifest.get("pilot_switches")
+    if switches is not None and switches != pilot_switch_ids():
+        return False
+    manifest_version = manifest.get("forge_version")
+    if manifest_version is not None and version is not None and manifest_version != version:
+        return False
+    manifest_patches = manifest.get("forge_patches")
+    if not isinstance(manifest_patches, dict) or not manifest_patches:
+        return False
+    if forge_jar is not None:
+        current_patches = forge_patches(forge_jar) if patches is None else patches
+        if not current_patches or manifest_patches != current_patches:
+            return False
+    elif manifest_version is None or version is None:
+        return False
+    info = _prebuilt_jar_info(jar_path)
+    return info is not None and info[0] == expected_sha and info[1]
+
+
+def find_prebuilt(source, version=None, forge_jar=None, forge_dir=None, patches=None):
+    """Return the first verified prebuilt decklab-sim.jar Path, or None."""
+    if forge_dir is None and forge_jar is not None:
+        forge_dir = Path(forge_jar).parent
+    for candidate in prebuilt_candidates(forge_dir):
+        if _verify_prebuilt(candidate, source, version=version, forge_jar=forge_jar, patches=patches):
+            return candidate
+    return None
+
+
+def readiness(java, version, forge_jar=None):
+    """{"ready": bool, "problem": str | None}, without building anything: either a verified
+    prebuilt decklab-sim.jar matches this source and Forge build (JRE-only java is enough), or
+    the JDK's javac and jar are beside java; and the card log's source as it is now was checked
+    with this Forge version; given the Forge jar's path, also with this build of it, and the last
+    card_log() in this process for this source, Forge jar and javac didn't fail, or that
+    jar has been built since. Never raises."""
+    try:
+        if not java:
+            return {"ready": False, "problem": NO_JAVA}
+        Path(java)
+        has_jdk = _tool(java, "javac") is not None and _tool(java, "jar") is not None
+        try:
+            source = source_sha256()
+        except OSError as e:
+            if not has_jdk:
+                return {"ready": False, "problem": NO_JDK}
+            common._log(f"The card log's source can't be read: {e}")
+            return {"ready": False, "problem": NO_SOURCE}
+        patches = forge_patches(forge_jar) if forge_jar is not None else None
+        prebuilt = find_prebuilt(source, version=version, forge_jar=forge_jar, patches=patches)
+        if prebuilt is None and not has_jdk:
+            return {"ready": False, "problem": NO_JDK}
+        problem = ((NOT_FORK if forge_jar is not None and not patches else None)
+                   or _checked_problem(version, forge_jar, source))
+        if problem is None and prebuilt is None:
+            problem = _last_failure(java, version, forge_jar, source)
         return {"ready": problem is None, "problem": problem}
     except Exception as e:      # never raises: status() calls it
         common._log(f"The card log's readiness couldn't be checked: {e!r}")
@@ -486,22 +602,37 @@ def card_log(java, forge_dir, jar_name, version, *, checking=False):
     jar = None
     try:
         forge_jar = Path(forge_dir) / jar_name
-        problem = _tools_problem(java)
-        if problem:
-            return {"ready": False, "problem": problem}
+        if not java:
+            return {"ready": False, "problem": NO_JAVA}
         javac, jar_tool = _tool(java, "javac"), _tool(java, "jar")
+        has_jdk = javac is not None and jar_tool is not None
         try:
             stat = forge_jar.stat()
             source = source_sha256()
         except OSError as e:
+            if not has_jdk:
+                return {"ready": False, "problem": NO_JDK}
             common._log(f"The card log's source or Forge's jar can't be read: {e}")
             return {"ready": False, "problem": CANT_BUILD.format(version=version)}
         patches = forge_patches(forge_jar)
+        prebuilt = (find_prebuilt(source, version=version, forge_jar=forge_jar,
+                                  forge_dir=forge_dir, patches=patches) if patches else None)
+        if prebuilt is None and not has_jdk:
+            return {"ready": False, "problem": NO_JDK}
         if not patches:
             return {"ready": False, "problem": NOT_FORK}
         problem = None if checking else _checked_problem(version, forge_jar, source)
         if problem:
             return {"ready": False, "problem": problem}
+        if prebuilt is not None:
+            try:
+                add_opens = _add_opens(forge_jar)
+            except (OSError, zipfile.BadZipFile, KeyError, UnicodeDecodeError) as e:
+                common._log(f"Forge's jar manifest can't be read ({forge_jar}): {e!r}")
+                return {"ready": False, "problem": NO_MANIFEST}
+            return {"ready": True, "jar": str(prebuilt.resolve()), "main": MAIN, "add_opens": list(add_opens),
+                    "game_patches": sorted(set(game_patch_ids(patches).values())),
+                    "pilot_switches": sorted(set(pilot_switch_ids()) | set(fork_switches(forge_jar)))}
         stamp = _stamp(javac, forge_jar, stat, source, patches)
         jar = _jar_path(version, stamp)
         known = _built.get(str(jar))
@@ -880,3 +1011,59 @@ def _record(version, check, source, what):
     except OSError as e:
         common._log(f"The card log's checked versions can't be saved as {path}: {e}")
         raise common.ForgeError(NOT_NOTED.format(what=what)) from None
+
+
+def build_prebuilt(forge_dir, out_dir, java=None):
+    """Compile decklab/lib/forge/java/decklab/*.java against the Forge jar in forge_dir and
+    write decklab-sim.jar + decklab-sim.json manifest into out_dir.
+
+    Raises ForgeError when Forge, a JDK (javac + jar), or Deck Lab's sources are unavailable
+    or compilation fails. Returns a dict with the manifest fields plus 'jar' and 'manifest' paths."""
+    from . import install
+
+    forge_dir = Path(forge_dir)
+    out_dir = Path(out_dir)
+    jar_name, version = install._find_jar(forge_dir)
+    if jar_name is None:
+        raise common.ForgeError(f"No Forge jar found in {forge_dir}.")
+    forge_jar = forge_dir / jar_name
+    patches = forge_patches(forge_jar)
+    if not patches:
+        raise common.ForgeError(NOT_FORK)
+    if java is None:
+        try:
+            configured = common._settings().get("forge_java")
+        except Exception:
+            configured = None
+        java = install.find_java(configured)
+    if not java:
+        raise common.ForgeError(NO_JAVA)
+    javac, jar_tool = _tool(java, "javac"), _tool(java, "jar")
+    if javac is None or jar_tool is None:
+        raise common.ForgeError(NO_JDK)
+    try:
+        source = source_sha256()
+    except OSError:
+        raise common.ForgeError(NO_SOURCE) from None
+    out_dir.mkdir(parents=True, exist_ok=True)
+    jar_path = out_dir / PREBUILT_JAR
+    manifest_path = out_dir / PREBUILT_MANIFEST
+    problem = _build(out_dir, jar_path, javac, jar_tool, forge_jar, version)
+    if problem:
+        raise common.ForgeError(problem)
+    jar_sha = _file_sha256(jar_path)
+    manifest = {
+        "format": 1,
+        "source_sha256": source,
+        "jar_sha256": jar_sha,
+        "forge_version": version,
+        "forge_build": forge_build(forge_jar),
+        "forge_patches": patches,
+        "game_patches": game_patch_ids(patches),
+        "pilot_switches": pilot_switch_ids(),
+        "fork_switches": fork_switches(forge_jar),
+        "classes": list(_classes()),
+    }
+    common._write_atomic(manifest_path, json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    _prebuilt.pop(str(jar_path), None)
+    return {**manifest, "jar": str(jar_path.resolve()), "manifest": str(manifest_path.resolve())}
