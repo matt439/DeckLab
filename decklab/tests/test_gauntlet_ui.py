@@ -608,3 +608,68 @@ class GauntletUiTests(unittest.TestCase):
           clear(main);answers=[base({catalogue:null})];node=await draw();
           assert(!node.querySelector('.gt-built'));
         """)
+
+    def test_gauntlet_jump_scrolls_deck_tests_disclosure_and_realigns_after_async_load(self):
+        self.run_js(r"""
+          let resolveGauntlet;
+          api = path => {
+            calls.push(path);
+            if (path.startsWith('/api/gauntlet?')) return new Promise(resolve => { resolveGauntlet = resolve; });
+            if (path.startsWith('/api/variants?')) return Promise.resolve({tests: []});
+            if (path.startsWith('/api/deck?')) return Promise.resolve({...makePage(), matchups: {results: [], running: []}});
+            return Promise.resolve({decks: []});
+          };
+          open('#/deck?id=casual%2Ftest&v=target&part=gauntlet');
+          const details = panel('analysis').querySelector('.deck-tests');
+          const section = panel('analysis').querySelector('#sec-gauntlet');
+          assert(details.open && section);
+          flushTimers();
+          assert.equal(document.activeElement, section);
+          assert.equal(section.getAttribute('tabindex'), '-1');
+          assert.equal(details.scrolled, 1);
+          same(details.scrollOptions, {block: 'start'});
+          assert.equal(section.scrolled, undefined);
+          // Async gauntlet results arriving while the jump is still active re-align Deck tests.
+          resolveGauntlet(base());
+          await settle();
+          assert.equal(details.scrolled, 2);
+          // Once the user interacts, later redraws do not yank the page back to Deck tests.
+          window.fire('pointerdown');
+          keepPlace(() => {});
+          assert.equal(details.scrolled, 2);
+          // Nested test sections scroll their own disclosure while focusing the section; #sec-advanced scrolls itself.
+          const page = makePage(); page.summary.id = 'commander/test'; page.summary.kind = 'commander';
+          deckPodLink = () => el('section', {id: 'sec-pod'});
+          clear(main); location.hash = '#/deck?id=commander%2Ftest&v=target&tab=analysis&part=tests';
+          drawDeck(page, deckViewOf(parseHash().params));
+          const testsCard = panel('analysis').querySelector('.deck-tests');
+          const secTests = panel('analysis').querySelector('#sec-tests');
+          const testsFold = secTests.parentNode;
+          flushTimers();
+          assert.equal(document.activeElement, secTests);
+          assert.equal(testsFold.scrolled, 1);
+          assert.equal(secTests.scrolled, undefined);
+          assert.equal(testsCard.scrolled, undefined);
+          const matchupsFold = testsCard.querySelectorAll('summary').find(s => s.textContent === 'Saved one-on-one matchups').parentNode;
+          matchupsFold.open = true; matchupsFold.fire('toggle');
+          const secMatchups = panel('analysis').querySelector('#sec-matchups');
+          jumpTo('sec-matchups');
+          assert.equal(document.activeElement, secMatchups);
+          assert.equal(matchupsFold.scrolled, 1);
+          assert.equal(secMatchups.scrolled, undefined);
+          const advanced = panel('analysis').querySelector('#sec-advanced');
+          advanced.open = true; advanced.fire('toggle');
+          jumpTo('sec-advanced');
+          assert.equal(document.activeElement, advanced);
+          assert.equal(advanced.scrolled, 1);
+          assert.equal(testsCard.scrolled, undefined);
+        """)
+
+    def test_deck_tests_css_keeps_scroll_margin_and_internal_spacing(self):
+        css = (WEB / "deck-tools.css").read_text(encoding="utf-8")
+        self.assertIn("details.more.deck-tests {", css)
+        self.assertIn("scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-3));", css)
+        self.assertIn("details.more.deck-tests > .actions { margin-top: var(--s-3); }", css)
+        self.assertIn("details.more.deck-tests > .deck-section {", css)
+        self.assertIn("padding-block: var(--s-4) var(--s-3);", css)
+

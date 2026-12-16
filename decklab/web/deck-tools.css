@@ -5,6 +5,18 @@ textarea.export-copy { width: 100%; font-family: var(--font-mono); }
   scroll-margin-top: calc(var(--focus-clear-top) + var(--s-2));
   scroll-margin-bottom: calc(var(--focus-clear-bottom) + var(--s-2));
 }
+details.more.deck-tests {
+  scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-3));
+}
+details.more.deck-tests > details.more {
+  scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2));
+}
+details.more.deck-tests > .actions { margin-top: var(--s-3); }
+details.more.deck-tests > .actions:not(:has(> :not([hidden]))) { display: none; }
+details.more.deck-tests > .deck-section {
+  padding-block: var(--s-4) var(--s-3);
+  scroll-margin-top: calc(var(--shell-top) + var(--tap) + 1px);
+}
 .print-sheet { display: none; }
 @media print {
   body:has(.print-sheet) > :not(.print-sheet) { display: none !important; }

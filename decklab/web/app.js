@@ -454,11 +454,16 @@ function restoreAnchor(anchor) {
  * reader is looking. */
 function keepPlace(change) {
   const target = jump ? document.getElementById(jump.id) : null;
+  if (target) {
+    change();
+    const current = jump ? document.getElementById(jump.id) : null;
+    if (current) jumpScrollTarget(current).scrollIntoView({ block: "start" });
+    return;
+  }
   const middle = NAV_SPACE + (window.innerHeight - NAV_SPACE) / 2;
-  const anchor = target ? { id: target.id, line: target.getBoundingClientRect().top, offset: 0 }
-    : readingAnchor(middle);
+  const anchor = readingAnchor(middle);
   change();
-  if (anchor && (target || anchor.id !== "sec-practice")) restoreAnchor(anchor);
+  if (anchor && anchor.id !== "sec-practice") restoreAnchor(anchor);
 }
 
 // The deck page part the section nav last jumped to ({id}), for keepPlace(). Scrolling by hand
@@ -468,13 +473,26 @@ function keepPlace(change) {
 // passes) would leave it short.
 let jump = null;
 
+/** A test section inside Deck tests sits under its disclosure's summary (and, for the gauntlet, the
+ * card's action row). Scroll the enclosing disclosure cleanly under the sticky tabs so neither its
+ * header nor the buttons above the section are sliced in half, while keeping focus on the section. */
+function jumpScrollTarget(section) {
+  if (!section?.matches?.("section")) return section;
+  const parent = section.parentNode;
+  if (!parent?.matches) return section;
+  if (parent.matches(".deck-tests") || (parent.matches("details") && parent.parentNode?.matches?.(".deck-tests"))) {
+    return parent;
+  }
+  return section;
+}
+
 function jumpTo(id) {
   const section = document.getElementById(id);
   if (!section) return;
   jump = { id };
   section.setAttribute("tabindex", "-1");
   section.focus({ preventScroll: true });
-  section.scrollIntoView();
+  jumpScrollTarget(section).scrollIntoView({ block: "start" });
   updateSectionNavigation(id);
 }
 
