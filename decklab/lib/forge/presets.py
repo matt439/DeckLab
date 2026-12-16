@@ -122,6 +122,10 @@ def _find_jre_in(root):
     return None
 
 
+def _is_windows():
+    return os.name == "nt"
+
+
 def _candidate_forge_dirs(settings, extra_dirs=None):
     raw = []
     if extra_dirs is not None:
@@ -132,14 +136,15 @@ def _candidate_forge_dirs(settings, extra_dirs=None):
     if settings.get("forge_dir"):
         raw.append(settings["forge_dir"])
     raw.append(_forge_data_dir() / "install")
-    raw.append(Path(r"C:\Tools\forge-decklab"))
+    if _is_windows():
+        raw.append(Path(r"C:\Tools\forge-decklab"))
     raw.append(Path.home() / "tools" / "forge-decklab")
     seen, out = set(), []
     for item in raw:
         if not item:
             continue
         path = Path(item).expanduser()
-        key = str(path).lower() if os.name == "nt" else str(path)
+        key = str(path).lower() if _is_windows() else str(path)
         if key not in seen:
             seen.add(key)
             out.append(path)

@@ -114,19 +114,26 @@ class ForgeRunner:
             if _engine_kind(d.get("format", "")) == "commander"
         ]
         gauntlet_commanders: list[dict[str, str]] = []
-        try:
-            from decklab.lib.forge import gauntlet as forge_gauntlet
+        cat_path = self.storage.data_dir / "gauntlet" / "catalogue-commander.json"
+        if cat_path.is_file():
+            try:
+                from decklab.lib.gauntlet import CATALOGUE_FORMAT
 
-            cat = forge_gauntlet.catalogue("commander")
-            for entry in (cat.get("decks") or [])[:40]:
-                if entry.get("playable"):
-                    gauntlet_commanders.append({
-                        "id": entry["id"],
-                        "title": entry["title"],
-                        "source": "gauntlet",
-                    })
-        except Exception:  # noqa: BLE001
-            pass
+                cat = json.loads(cat_path.read_text(encoding="utf-8"))
+                if (
+                    isinstance(cat, dict)
+                    and cat.get("format") == CATALOGUE_FORMAT
+                    and cat.get("kind") == "commander"
+                ):
+                    for entry in (cat.get("decks") or [])[:40]:
+                        if isinstance(entry, dict) and entry.get("playable"):
+                            gauntlet_commanders.append({
+                                "id": entry["id"],
+                                "title": entry["title"],
+                                "source": "gauntlet",
+                            })
+            except Exception:  # noqa: BLE001
+                pass
         return {
             "ready": bool(status.get("ready")),
             "problem": status.get("problem"),

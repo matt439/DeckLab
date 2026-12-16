@@ -542,14 +542,158 @@ class TestCompanionHttpApi(unittest.TestCase):
             self.assertIn("ownership", data)
             self._json("DELETE", f"/api/decks/{did}")
 
+    def test_set_model_rejects_local_path_and_bad_uploads_without_dropping(self):
+        # Local filesystem path probe over HTTP must be rejected with 400 JSON
+        status, data = self._json("POST", "/api/addons/set-model", {"path": str(self.tmp / "nonexistent.zip")})
+        self.assertEqual(status, 400)
+        self.assertFalse(data["ok"])
+        self.assertIn("path", data["error"].lower())
+
+        # Corrupt / non-ZIP raw upload must return 400 JSON (never drop connection)
+        status, _, raw = self._req(
+            "POST",
+            "/api/addons/set-model",
+            payload=b"definitely-not-a-zip-archive",
+            headers={"Content-Type": "application/zip"},
+        )
+        self.assertEqual(status, 400)
+        parsed = json.loads(raw.decode("utf-8"))
+        self.assertFalse(parsed["ok"])
+
+        # Invalid base64 must return 400 JSON
+        status, bad = self._json("POST", "/api/addons/set-model", {"zip_base64": "!!!not-valid-base64!!!"})
+        self.assertEqual(status, 400)
+        self.assertFalse(bad["ok"])
+
+    def test_forge_release_url_rejected_and_lan_host_controls_blocked(self):
+        # Untrusted HTTP release_url must be rejected (no SSRF / untrusted JAR install)
+        with mock.patch.object(AddonsManager, "start_forge_install") as start_mock:
+            status, data = self._json("POST", "/api/addons/forge", {"release_url": "http://127.0.0.1:9/evil.zip"})
+            self.assertEqual(status, 400)
+            self.assertFalse(data["ok"])
+            start_mock.assert_not_called()
+
+        # Remote LAN clients are blocked (403) from host-modifying endpoints
+        lan_ip = "192.168.1.50"
+        for method, path, body in (
+            ("POST", "/api/addons/scryfall", b"{}"),
+            ("POST", "/api/addons/forge", b"{}"),
+            ("POST", "/api/addons/scanner", b"{}"),
+            ("POST", "/api/addons/set-model", b"PK\x05\x06"),
+            ("POST", "/api/tls/generate", b"{}"),
+            ("PATCH", "/api/settings", b'{"forge_dir": "/tmp/evil"}'),
+            ("PATCH", "/api/settings", b'{"forge_java": "/tmp/java"}'),
+            ("PATCH", "/api/settings", b'{"lan_enabled": false}'),
+            ("PATCH", "/api/settings", b'{"tls_enabled": true}'),
+        ):
+            st, _, raw = self.server.api.handle(
+                method, path, {}, body=body, content_type="application/json", client_ip=lan_ip
+            )
+            self.assertEqual(st, 403, f"Expected 403 for LAN {method} {path} {body!r}, got {st}")
+            self.assertFalse(json.loads(raw.decode("utf-8"))["ok"])
+
+        # Non-host routes and user preferences remain accessible over LAN
+        st, _, _ = self.server.api.handle(
+            "PATCH", "/api/settings", {}, body=b'{"currency": "EUR", "theme": "dark"}',
+            content_type="application/json", client_ip=lan_ip,
+        )
+        self.assertEqual(st, 200)
+        self.server.api.handle(
+            "PATCH", "/api/settings", {}, body=b'{"currency": "USD", "theme": "system"}',
+            content_type="application/json", client_ip="::1",
+        )
+        for path in ("/api/status", "/api/lan", "/api/decks", "/api/scan/batches"):
+            st, _, _ = self.server.api.handle("GET", path, {}, client_ip=lan_ip)
+            self.assertEqual(st, 200, f"Expected 200 for LAN GET {path}")
+
+        # IPv6 and IPv4-mapped loopback are accepted as local
+        for local_ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            st, _, _ = self.server.api.handle(
+                "PATCH", "/api/settings", {}, body=b'{"lan_enabled": false}',
+                content_type="application/json", client_ip=local_ip,
+            )
+            self.assertEqual(st, 200, f"Expected 200 for loopback {local_ip}")
+
+    def test_content_length_bounds_and_isolated_symbol_cache(self):
+        import socket
+
+        def raw_http(req_bytes: bytes) -> tuple[int, bytes]:
+            with socket.create_connection(("127.0.0.1", self.server.port), timeout=5) as sock:
+                sock.sendall(req_bytes)
+                chunks = []
+                while True:
+                    part = sock.recv(4096)
+                    if not part:
+                        break
+                    chunks.append(part)
+            resp = b"".join(chunks)
+            head, _, body = resp.partition(b"\r\n\r\n")
+            code = int(head.splitlines()[0].split()[1])
+            return code, body
+
+        # Malformed Content-Length returns 400 JSON cleanly
+        code, body = raw_http(
+            b"POST /api/decks HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: nope\r\nConnection: close\r\n\r\n"
+        )
+        self.assertEqual(code, 400)
+        self.assertFalse(json.loads(body.decode("utf-8"))["ok"])
+
+        # Oversized Content-Length returns 413 JSON before reading body
+        code, body = raw_http(
+            b"POST /api/decks HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 999999999\r\nConnection: close\r\n\r\n"
+        )
+        self.assertEqual(code, 413)
+        self.assertFalse(json.loads(body.decode("utf-8"))["ok"])
+
+        # /sym/ serves cached SVGs from companion data_dir and stays offline-safe
+        sym_dir = self.tmp / "symbols"
+        sym_dir.mkdir(parents=True, exist_ok=True)
+        (sym_dir / "W.svg").write_bytes(b'<svg xmlns="http://www.w3.org/2000/svg"></svg>')
+        status, hdrs, raw = self._req("GET", "/sym/W.svg")
+        self.assertEqual(status, 200)
+        self.assertIn("image/svg+xml", hdrs.get("Content-Type", ""))
+        self.assertIn(b"<svg", raw)
+
+    def test_forge_info_data_dir_isolation_and_posix_candidates(self):
+        from decklab.lib import gauntlet as gauntlet_pkg
+        from decklab.lib.forge import presets as forge_presets
+
+        # Foreign gauntlet.DATA must not leak into companion ForgeRunner.info()
+        with tempfile.TemporaryDirectory(prefix="dl-foreign-g-") as foreign_td:
+            foreign_path = Path(foreign_td) / "catalogue-commander.json"
+            foreign_path.write_text(
+                json.dumps({
+                    "format": gauntlet_pkg.CATALOGUE_FORMAT,
+                    "kind": "commander",
+                    "decks": [{"id": "gauntlet:foreign/leak", "title": "Leaked Deck", "playable": True}],
+                }),
+                encoding="utf-8",
+            )
+            old_data = gauntlet_pkg.DATA
+            gauntlet_pkg.DATA = Path(foreign_td)
+            try:
+                info = self.server.forge.info()
+            finally:
+                gauntlet_pkg.DATA = old_data
+            opp_ids = [o["id"] for o in info["pod_opponents"]]
+            self.assertNotIn("gauntlet:foreign/leak", opp_ids)
+
+        # Posix candidate dirs must not include Windows C:\Tools\forge-decklab
+        with mock.patch.object(forge_presets, "_is_windows", return_value=False):
+            cands = [str(p) for p in forge_presets._candidate_forge_dirs({})]
+        self.assertFalse(any("C:\\Tools" in c for c in cands), cands)
+
 
 class TestZeroPsycopgIsolation(unittest.TestCase):
     def test_companion_imports_and_serves_without_psycopg(self):
         script = (
-            "import json, sys, tempfile, urllib.request\n"
+            "import json, sys, tempfile, urllib.error, urllib.request\n"
             "sys.modules['psycopg'] = None\n"
             "sys.modules['psycopg_binary'] = None\n"
+            "sys.modules['decklab.lib.api'] = None\n"
             "import decklab.companion\n"
+            "from decklab.lib import cards\n"
+            "cards._get_json = lambda *a, **k: (_ for _ in ()).throw(OSError('offline'))\n"
             "from decklab.companion import storage, tls, addons, forge_runner, scan_service, api, server, tray, __main__\n"
             "with tempfile.TemporaryDirectory() as td:\n"
             "    srv = server.CompanionServer(data_dir=td, host='127.0.0.1', port=0).start()\n"
@@ -557,9 +701,14 @@ class TestZeroPsycopgIsolation(unittest.TestCase):
             "        with urllib.request.urlopen(srv.local_url + '/api/status', timeout=5) as r:\n"
             "            data = json.loads(r.read().decode('utf-8'))\n"
             "        assert data['ok'] is True and data['app'] == 'Deck Lab'\n"
+            "        try:\n"
+            "            urllib.request.urlopen(srv.local_url + '/sym/ZZZ999.svg', timeout=5)\n"
+            "        except urllib.error.HTTPError as e:\n"
+            "            assert e.code == 404\n"
             "    finally:\n"
             "        srv.stop()\n"
             "assert 'psycopg' not in sys.modules or sys.modules['psycopg'] is None\n"
+            "assert 'decklab.lib.api' not in sys.modules or sys.modules['decklab.lib.api'] is None\n"
             "print('ZERO_PSYCOPG_OK')\n"
         )
         done = subprocess.run(

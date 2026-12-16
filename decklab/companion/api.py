@@ -6,8 +6,12 @@ All routes operate solely against local SQLite storage and Deck Lab's shared
 from __future__ import annotations
 
 import base64
+import binascii
+import ipaddress
 import json
 import re
+import zipfile
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -33,6 +37,17 @@ from .tls import discover_lan_ip, generate_self_signed_cert, qr_svg, tls_status
 
 CURRENCY_SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£", "AUD": "A$", "CAD": "C$"}
 MAX_JSON_BODY = 10 * 1024 * 1024
+_HOST_SETTINGS = frozenset({"forge_dir", "forge_java", "lan_enabled", "tls_enabled"})
+
+
+def _is_loopback(client_ip: str | None) -> bool:
+    raw = str(client_ip or "").strip()
+    if raw.startswith("::ffff:"):
+        raw = raw[7:]
+    try:
+        return ipaddress.ip_address(raw).is_loopback
+    except ValueError:
+        return False
 
 
 class ApiError(Exception):
@@ -152,26 +167,53 @@ class CompanionApi:
         self._server_info = server_info or (lambda: {"host": "127.0.0.1", "port": 8644, "scheme": "http"})
         self._on_network_change = on_network_change
 
-    def handle(self, method: str, path: str, query: dict[str, list[str]], body: bytes = b"", content_type: str = "") -> tuple[int, dict[str, str], bytes]:
+    def handle(
+        self,
+        method: str,
+        path: str,
+        query: dict[str, list[str]],
+        body: bytes = b"",
+        content_type: str = "",
+        client_ip: str = "127.0.0.1",
+    ) -> tuple[int, dict[str, str], bytes]:
         try:
-            return self._dispatch(method.upper(), path, query, body, content_type)
+            return self._dispatch(method.upper(), path, query, body, content_type, client_ip)
         except ApiError as exc:
             return _json_response({"ok": False, "error": exc.message}, status=exc.status)
         except KeyError as exc:
             return _json_response({"ok": False, "error": str(exc).strip("'")}, status=404)
-        except ValueError as exc:
+        except FileNotFoundError:
+            return _json_response({"ok": False, "error": "Requested file was not found."}, status=404)
+        except (ValueError, binascii.Error, zipfile.BadZipFile, zlib.error) as exc:
             return _json_response({"ok": False, "error": str(exc)}, status=400)
         except BlockingIOError as exc:
             return _json_response({"ok": False, "error": str(exc)}, status=429)
         except RuntimeError as exc:
             return _json_response({"ok": False, "error": str(exc)}, status=503)
+        except OSError:
+            return _json_response({"ok": False, "error": "Local file I/O error while handling request."}, status=500)
+        except Exception:  # noqa: BLE001 - never drop HTTP connections on unexpected errors
+            return _json_response({"ok": False, "error": "Internal server error."}, status=500)
 
     @staticmethod
     def _q(query: dict[str, list[str]], key: str, default: str = "") -> str:
         vals = query.get(key)
         return vals[0] if vals else default
 
-    def _dispatch(self, method: str, path: str, query: dict[str, list[str]], body: bytes, content_type: str) -> tuple[int, dict[str, str], bytes]:
+    @staticmethod
+    def _require_loopback(client_ip: str, action: str) -> None:
+        if not _is_loopback(client_ip):
+            raise ApiError(403, f"{action} is only allowed from this computer (localhost).")
+
+    def _dispatch(
+        self,
+        method: str,
+        path: str,
+        query: dict[str, list[str]],
+        body: bytes,
+        content_type: str,
+        client_ip: str,
+    ) -> tuple[int, dict[str, str], bytes]:
         if method == "GET" and path == "/api/status":
             settings = self.storage.get_settings()
             return _json_response({
@@ -183,8 +225,11 @@ class CompanionApi:
         if method == "GET" and path == "/api/settings":
             return _json_response({"ok": True, "settings": self.storage.get_settings()})
         if method == "PATCH" and path == "/api/settings":
+            patch = _parse_json(body)
+            if _HOST_SETTINGS.intersection(patch.keys()):
+                self._require_loopback(client_ip, "Changing host network or Forge settings")
             before = self.storage.get_settings()
-            updated = self.storage.update_settings(_parse_json(body))
+            updated = self.storage.update_settings(patch)
             rebound = before["lan_enabled"] != updated["lan_enabled"] or before["tls_enabled"] != updated["tls_enabled"]
             if rebound and self._on_network_change is not None:
                 self._on_network_change(updated)
@@ -192,6 +237,7 @@ class CompanionApi:
         if method == "GET" and path == "/api/lan":
             return _json_response({"ok": True, **self._lan_payload(self.storage.get_settings(), include_qr=True)})
         if method == "POST" and path == "/api/tls/generate":
+            self._require_loopback(client_ip, "Generating a local TLS certificate")
             res = generate_self_signed_cert(self.storage.data_dir, discover_lan_ip())
             return _json_response({**res, "tls": tls_status(self.storage.data_dir)}, status=200 if res["ok"] else 500)
 
@@ -211,7 +257,7 @@ class CompanionApi:
         if path.startswith("/api/scan"):
             return self._dispatch_scan(method, path, query, body, content_type)
         if path.startswith("/api/addons"):
-            return self._dispatch_addons(method, path, body, content_type)
+            return self._dispatch_addons(method, path, body, content_type, client_ip)
         raise ApiError(404, f"Unknown API route: {method} {path}")
 
     def _dispatch_decks(self, method: str, path: str, query: dict[str, list[str]], body: bytes):
@@ -339,13 +385,18 @@ class CompanionApi:
                 return _json_response({"ok": True, "deleted": iid})
         raise ApiError(404, f"Unknown API route: {method} {path}")
 
-    def _dispatch_addons(self, method: str, path: str, body: bytes, content_type: str):
+    def _dispatch_addons(self, method: str, path: str, body: bytes, content_type: str, client_ip: str):
         if method == "GET" and path == "/api/addons":
             return _json_response({"ok": True, "addons": self.addons.summary()})
+        if method == "POST":
+            self._require_loopback(client_ip, "Installing or updating add-ons")
         if method == "POST" and path == "/api/addons/scryfall":
             return _json_response({"ok": True, "task": self.addons.start_scryfall_update(force=bool(_parse_json(body).get("force")))}, status=202)
         if method == "POST" and path == "/api/addons/forge":
-            return _json_response({"ok": True, "task": self.addons.start_forge_install(release_url=_parse_json(body).get("release_url") or None)}, status=202)
+            data = _parse_json(body)
+            if data.get("release_url"):
+                raise ApiError(400, "Custom Forge release URLs are not accepted over HTTP.")
+            return _json_response({"ok": True, "task": self.addons.start_forge_install()}, status=202)
         if method == "POST" and path == "/api/addons/scanner":
             return _json_response({"ok": True, "task": self.addons.start_scanner_install()}, status=202)
         if method == "POST" and path == "/api/addons/set-model":
@@ -664,10 +715,12 @@ class CompanionApi:
     def _install_set_model(self, body: bytes, content_type: str):
         if "application/json" in content_type.lower():
             data = _parse_json(body)
-            if data.get("zip_base64"):
-                raw = base64.b64decode(str(data["zip_base64"]), validate=True)
-                return _json_response(self.addons.install_set_model_zip(zip_bytes=raw, expected_sha256=data.get("sha256") or None))
-            return _json_response(self.addons.install_set_model_zip(zip_path=data.get("path"), expected_sha256=data.get("sha256") or None))
+            if "path" in data:
+                raise ApiError(400, "Local filesystem paths are not accepted over HTTP; upload the ZIP file instead.")
+            if not data.get("zip_base64"):
+                raise ApiError(400, "Upload a set-models ZIP file (multipart, raw ZIP body, or zip_base64).")
+            raw = base64.b64decode(str(data["zip_base64"]), validate=True)
+            return _json_response(self.addons.install_set_model_zip(zip_bytes=raw, expected_sha256=data.get("sha256") or None))
         if "multipart/form-data" in content_type.lower():
             parts = parse_multipart_upload(body, content_type)
             return _json_response(self.addons.install_set_model_zip(zip_bytes=parts.get("file") or parts.get("zip") or b""))
