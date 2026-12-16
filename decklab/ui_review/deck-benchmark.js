@@ -232,6 +232,35 @@ async function deckBenchmark(review, context, id, profile) {
     await duel.getByText(/200 new games/).waitFor();
     assert.deepEqual(writes, []);
     await page.waitForFunction(() => document.activeElement.id === 'sec-gauntlet');
+    await page.screenshot({path: path.join(review.out, profile + '-after-test-click.png')});
+    const aligned = await tests.evaluate(card => {
+      const tabsBottom = document.querySelector('.deck-tabs').getBoundingClientRect().bottom;
+      const tabbar = document.getElementById('tabbar');
+      const viewportBottom = tabbar?.getClientRects().length ? tabbar.getBoundingClientRect().top : innerHeight;
+      const testsBox = card.getBoundingClientRect();
+      const summaryBox = card.querySelector(':scope > summary').getBoundingClientRect();
+      const editBox = card.querySelector(':scope > .actions a').getBoundingClientRect();
+      const headingBox = card.querySelector('#sec-gauntlet h2').getBoundingClientRect();
+      const clamped = window.scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+      return {
+        tabsBottom, viewportBottom, clamped,
+        testsTop: testsBox.top, summaryBottom: summaryBox.bottom,
+        editTop: editBox.top, editBottom: editBox.bottom,
+        headingTop: headingBox.top, headingBottom: headingBox.bottom,
+      };
+    });
+    assert(aligned.testsTop >= aligned.tabsBottom + 6,
+      'Deck tests card must land cleanly below sticky tabs: ' + JSON.stringify(aligned));
+    if (!aligned.clamped) {
+      assert(aligned.testsTop - aligned.tabsBottom <= 20,
+        'Deck tests card must align right below sticky tabs: ' + JSON.stringify(aligned));
+    }
+    assert(aligned.editTop >= aligned.summaryBottom + 8 && aligned.editTop >= aligned.tabsBottom,
+      'Deck tests actions must sit clear of the summary and sticky tabs: ' + JSON.stringify(aligned));
+    assert(aligned.headingTop >= aligned.editBottom + 8,
+      'Forge gauntlet heading must sit clear of the actions above it: ' + JSON.stringify(aligned));
+    assert(aligned.headingBottom <= aligned.viewportBottom,
+      'Forge gauntlet heading must stay visible in the initial viewport: ' + JSON.stringify(aligned));
     await page.goBack();
     await page.waitForURL(overviewURL);
     await tests.waitFor({state: 'hidden'});
