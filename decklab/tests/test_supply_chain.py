@@ -28,7 +28,7 @@ def uses_lines(path):
 @unittest.skipUnless(WORKFLOWS.is_dir(), "no .github/workflows here (a release zip leaves it out)")
 class WorkflowPinTests(unittest.TestCase):
     def test_all_workflows_are_checked(self):
-        self.assertEqual({"lint.yml", "release.yml", "tests.yml", "ui-review-smoke.yml"},
+        self.assertEqual({"companion-release.yml", "lint.yml", "release.yml", "tests.yml", "ui-review-smoke.yml"},
                          {p.name for p in WORKFLOWS.glob("*.y*ml")})
 
     def test_browser_smoke_stays_separate_from_the_required_test_aggregate(self):
@@ -79,6 +79,23 @@ class WorkflowPinTests(unittest.TestCase):
         self.assertLess(text.index('scripts/make_release.py "'), attest)
         self.assertLess(attest, text.index("gh release create"))
         self.assertIn("subject-path: dist/decklab-${{ steps.version.outputs.version }}.zip", text)
+
+    def test_companion_release_attests_the_zip_before_attaching_it(self):
+        text = (WORKFLOWS / "companion-release.yml").read_text(encoding="utf-8")
+        self.assertRegex(text, r"(?m)^  contents: write")
+        self.assertRegex(text, r"(?m)^  checks: read")
+        self.assertRegex(text, r"(?m)^  id-token: write")
+        self.assertRegex(text, r"(?m)^  attestations: write")
+        self.assertIn("--smoke-test", text)
+        self.assertIn("--draft", text)
+        self.assertNotIn("secrets.", text)
+        self.assertNotIn("pull_request_target", text)
+        build = text.index("scripts/build_companion_exe.py")
+        attest = text.index("uses: actions/attest-build-provenance@")
+        create = text.index("gh release create")
+        self.assertLess(build, attest)
+        self.assertLess(attest, create)
+        self.assertIn("subject-path: release-assets/DeckLab-${{ steps.version.outputs.version }}-windows-x64.zip", text)
 
     def test_self_hosting_gives_the_attestation_check_beside_the_checksum(self):
         text = (REPO / "SELF-HOSTING.md").read_text(encoding="utf-8")
