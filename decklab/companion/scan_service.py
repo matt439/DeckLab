@@ -7,13 +7,17 @@ from __future__ import annotations
 
 import base64
 import binascii
-import csv
-import io
 import re
 import tempfile
 import threading
 from pathlib import Path
 from typing import Any
+
+from decklab.lib.interop.manabox import (
+    MANABOX_COLUMNS as MANABOX_COLUMNS,
+    export_manabox_csv as _export_manabox_csv,
+    parse_manabox_csv as _parse_manabox_csv,
+)
 
 from .addons import AddonsManager
 from .storage import CompanionStorage
@@ -21,51 +25,6 @@ from .storage import CompanionStorage
 MAX_PHOTO_BYTES = 6 * 1024 * 1024
 MAX_BASE64_LEN = (MAX_PHOTO_BYTES * 4) // 3 + 64
 _BOUNDARY_RE = re.compile(r"^[0-9A-Za-z'()+_,\-./:=?]{1,70}$")
-
-MANABOX_COLUMNS = (
-    "Name",
-    "Set code",
-    "Set name",
-    "Collector number",
-    "Foil",
-    "Rarity",
-    "Quantity",
-    "ManaBox ID",
-    "Scryfall ID",
-    "Purchase price",
-    "Misprint",
-    "Altered",
-    "Condition",
-    "Language",
-    "Purchase price currency",
-)
-
-_FINISH_TO_MANABOX = {
-    "nonfoil": "normal",
-    "normal": "normal",
-    "": "normal",
-    "foil": "foil",
-    "etched": "etched",
-}
-
-_CONDITION_TO_MANABOX = {
-    "m": "mint",
-    "mint": "mint",
-    "nm": "near_mint",
-    "near_mint": "near_mint",
-    "near mint": "near_mint",
-    "lp": "lightly_played",
-    "lightly_played": "lightly_played",
-    "lightly played": "lightly_played",
-    "mp": "moderately_played",
-    "moderately_played": "moderately_played",
-    "moderately played": "moderately_played",
-    "hp": "heavily_played",
-    "heavily_played": "heavily_played",
-    "heavily played": "heavily_played",
-    "dmg": "damaged",
-    "damaged": "damaged",
-}
 
 
 def _try_import(name: str):
@@ -111,65 +70,9 @@ def decode_base64_photo(encoded: str) -> tuple[bytes, str]:
     return validate_photo_bytes(raw)
 
 
-def _fallback_export_manabox_csv(items: list[dict[str, Any]]) -> str:
-    cards_mod = _try_import("decklab.lib.cards")
-    buf = io.StringIO()
-    writer = csv.writer(buf, lineterminator="\n")
-    writer.writerow(MANABOX_COLUMNS)
-    for item in items:
-        set_code = str(item.get("set_code") or item.get("set") or "").strip().upper()
-        number = str(item.get("collector_number") or item.get("number") or "").strip()
-        name = str(item.get("name") or "").strip()
-        set_name = str(item.get("set_name") or "").strip()
-        scryfall_id = str(item.get("scryfall_id") or "").strip()
-        rarity = str(item.get("rarity") or "").strip().lower()
-        if cards_mod is not None and set_code and number:
-            try:
-                p = cards_mod.printing(set_code.lower(), number)
-                if p:
-                    name = name or str(p.get("name") or "")
-                    set_name = set_name or str(p.get("set_name") or "")
-                    scryfall_id = scryfall_id or str(p.get("id") or "")
-                    rarity = rarity or str(p.get("rarity") or "")
-            except Exception:  # noqa: BLE001
-                pass
-        finish_raw = str(item.get("finish") or "nonfoil").strip().lower()
-        foil_col = _FINISH_TO_MANABOX.get(finish_raw, "normal")
-        cond_raw = str(item.get("condition") or "near_mint").strip().lower()
-        cond_col = _CONDITION_TO_MANABOX.get(cond_raw, "near_mint")
-        qty = max(1, int(item.get("quantity") or 1))
-        lang = str(item.get("language") or "en").strip().lower() or "en"
-        misprint = "true" if item.get("misprint") else "false"
-        altered = "true" if item.get("altered") else "false"
-        writer.writerow([
-            name,
-            set_code,
-            set_name,
-            number,
-            foil_col,
-            rarity,
-            str(qty),
-            "",
-            scryfall_id,
-            "",
-            misprint,
-            altered,
-            cond_col,
-            lang,
-            "",
-        ])
-    return buf.getvalue()
-
-
 def export_batch_manabox_csv(items: list[dict[str, Any]]) -> str:
     """Serialize scan batch items into lossless 15-column ManaBox CSV."""
-    manabox_mod = _try_import("decklab.lib.interop.manabox")
-    if manabox_mod is not None and hasattr(manabox_mod, "export_manabox_csv"):
-        try:
-            return manabox_mod.export_manabox_csv(items)
-        except Exception:  # noqa: BLE001
-            pass
-    return _fallback_export_manabox_csv(items)
+    return _export_manabox_csv(items)
 
 
 class ScanService:
@@ -411,72 +314,7 @@ class ScanService:
 
 def parse_manabox_csv(raw: bytes | str) -> dict[str, Any]:
     """Parse a ManaBox (or generic MTG) CSV into items and folded name totals."""
-    mb_mod = _try_import("decklab.lib.interop.manabox")
-    if mb_mod is not None and hasattr(mb_mod, "parse_manabox_csv"):
-        return mb_mod.parse_manabox_csv(raw)
-
-    from decklab.lib.card_index import fold
-
-    if isinstance(raw, bytes):
-        text = None
-        for enc in ("utf-8-sig", "cp1252", "latin-1"):
-            try:
-                text = raw.decode(enc)
-                break
-            except UnicodeDecodeError:
-                continue
-        text = text if text is not None else raw.decode("utf-8", errors="replace")
-    else:
-        text = raw.lstrip("\ufeff")
-
-    lines = text.splitlines()
-    delim = ","
-    if lines and lines[0].lower().startswith("sep="):
-        delim = lines[0][4:5] or ","
-        lines = lines[1:]
-    sample = "\n".join(lines[:5])
-    if delim == "," and "\t" in sample and "," not in sample:
-        delim = "\t"
-    elif delim == "," and ";" in sample and "," not in sample:
-        delim = ";"
-
-    items: list[dict[str, Any]] = []
-    by_name: dict[str, int] = {}
-    warnings: list[str] = []
-    total_copies = 0
-    for idx, row in enumerate(csv.DictReader(io.StringIO("\n".join(lines)), delimiter=delim), 2):
-        norm = {str(k or "").strip().lower(): str(v or "").strip() for k, v in row.items()}
-        name = norm.get("name") or norm.get("card name") or norm.get("card") or ""
-        if not name:
-            continue
-        qty_str = norm.get("quantity") or norm.get("count") or norm.get("qty") or "1"
-        try:
-            qty = max(1, int(float(qty_str)))
-        except ValueError:
-            warnings.append(f"Row {idx}: invalid quantity {qty_str!r}, defaulted to 1.")
-            qty = 1
-        foil_raw = (norm.get("foil") or norm.get("finish") or norm.get("printing") or "normal").lower()
-        finish = "etched" if "etch" in foil_raw else "foil" if foil_raw in ("foil", "true", "yes", "1") else "nonfoil"
-        items.append({
-            "name": name,
-            "set_code": (norm.get("set code") or norm.get("edition code") or norm.get("set") or "").lower(),
-            "collector_number": norm.get("collector number") or norm.get("card number") or norm.get("number") or "",
-            "finish": finish,
-            "quantity": qty,
-            "scryfall_id": norm.get("scryfall id") or norm.get("scryfall_id") or "",
-            "condition": norm.get("condition") or "near_mint",
-            "language": (norm.get("language") or "en").lower(),
-        })
-        key = fold(name)
-        by_name[key] = by_name.get(key, 0) + qty
-        total_copies += qty
-    return {
-        "items": items,
-        "by_name": by_name,
-        "warnings": warnings,
-        "total_copies": total_copies,
-        "unique_cards": len(by_name),
-    }
+    return _parse_manabox_csv(raw)
 
 
 def parse_multipart_upload(body: bytes, content_type: str) -> dict[str, bytes]:

@@ -6,7 +6,6 @@ codes directly in Python and renders crisp SVG markup for phone pairing.
 from __future__ import annotations
 
 import ipaddress
-import os
 import shutil
 import socket
 import ssl

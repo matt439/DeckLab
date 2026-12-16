@@ -471,9 +471,10 @@ class Local:
         except Exception:
             return "cards_unavailable"
         try:
-            from decklab.lib.card_index import INDEX_VERSION, ROLES
+            from decklab.lib.card_index import INDEX_VERSION, MIN_INDEX_VERSION, ROLES
             data = _json(raw)
-            if not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != INDEX_VERSION:
+            if (not isinstance(data, dict) or type(data.get("version")) is not int
+                    or not (MIN_INDEX_VERSION <= data["version"] <= INDEX_VERSION)):
                 return "cards_invalid"
             for key in ("cards", "printings", "variants", "tokens", "roles"):
                 if not isinstance(data.get(key), dict) or len(data[key]) > MAX_ENTRIES:

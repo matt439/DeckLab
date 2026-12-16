@@ -8,34 +8,21 @@ Tracks readiness and runs background installers for:
 from __future__ import annotations
 
 import importlib.util
-import os
 import tempfile
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import resource_root
+from decklab.lib.forge import install as _forge_install
+from decklab.lib.forge import presets as _forge_presets
+from decklab.lib.forge import simjar as _forge_simjar
+from decklab.lib.gauntlet import starter as _gauntlet_starter
+
 from .storage import CompanionStorage
 
 MAX_SET_ZIP_BYTES = 300 * 1024 * 1024
-
-FALLBACK_PRESETS: dict[str, dict[str, Any]] = {
-    "quick": {
-        "id": "quick",
-        "label": "Quick check",
-        "opponents": 6,
-        "games_per_opponent": 30,
-        "description": "Fast check for laptops (1-2 workers, ~3-8 min)",
-    },
-    "standard": {
-        "id": "standard",
-        "label": "Standard gauntlet",
-        "opponents": 20,
-        "games_per_opponent": 100,
-        "description": "Full statistical benchmark (2,000 games)",
-    },
-}
+FALLBACK_PRESETS: dict[str, dict[str, Any]] = _forge_presets.GAUNTLET_PRESETS
 
 
 def _utc_now() -> str:
@@ -54,10 +41,6 @@ def _has_module(name: str) -> bool:
         return importlib.util.find_spec(name) is not None
     except Exception:  # noqa: BLE001
         return False
-
-
-def _repo_data_dir() -> Path:
-    return resource_root() / "decklab" / "data"
 
 
 class AddonsManager:
@@ -116,12 +99,10 @@ class AddonsManager:
         cands = [self.data_dir / "scryfall" / "index.json.gz"]
         cards_mod = _try_import("decklab.lib.cards")
         if cards_mod is not None:
-            p = Path(cards_mod.INDEX_FILE)
-            if p not in cands:
-                cands.append(p)
-        repo_idx = _repo_data_dir() / "scryfall" / "index.json.gz"
-        if repo_idx not in cands:
-            cands.append(repo_idx)
+            patched = Path(cards_mod.INDEX_FILE)
+            initial = Path(cards_mod._INIT_PATHS[1])
+            if patched != initial and patched not in cands:
+                cands.append(patched)
         return cands
 
     def find_card_index(self) -> Path | None:
@@ -221,99 +202,26 @@ class AddonsManager:
 
     # --- Forge pack detection & installation ---------------------------------
 
-    def _detect_forge_fallback(self, extra_dirs: list[str], java_setting: str) -> dict[str, Any]:
-        install_mod = _try_import("decklab.lib.forge.install")
-        simjar_mod = _try_import("decklab.lib.forge.simjar")
-        config_mod = _try_import("decklab.lib.config")
-        candidates: list[Path] = []
-        for raw in extra_dirs:
-            if raw:
-                candidates.append(Path(raw))
-        candidates.extend([
-            self.data_dir / "forge" / "install",
-            Path(r"C:\Tools\forge-decklab") if os.name == "nt" else Path.home() / "tools" / "forge-decklab",
-        ])
-        forge_dir: str | None = None
-        if install_mod is not None:
-            for cand in candidates:
-                if cand.is_dir():
-                    jar, _ = install_mod._find_jar(cand)
-                    if jar:
-                        forge_dir = str(cand)
-                        break
-
-        java_path: Path | None = None
-        if java_setting and Path(java_setting).is_file():
-            java_path = Path(java_setting)
-        if java_path is None:
-            exe = "java.exe" if os.name == "nt" else "java"
-            local_jre = self.data_dir / "forge" / "jre"
-            if local_jre.is_dir():
-                for found in sorted(local_jre.rglob(exe)):
-                    if found.parent.name == "bin":
-                        java_path = found
-                        break
-        if java_path is None and install_mod is not None:
-            java_path = install_mod.find_java(None)
-
-        javac_name = "javac.exe" if os.name == "nt" else "javac"
-        has_jdk = bool(java_path and (java_path.parent / javac_name).is_file())
-        has_prebuilt = False
-        if forge_dir:
-            for cand_jar in (
-                Path(forge_dir) / "decklab-sim.jar",
-                self.data_dir / "forge" / "prebuilt" / "decklab-sim.jar",
-                resource_root() / "decklab" / "lib" / "forge" / "prebuilt" / "decklab-sim.jar",
-            ):
-                if cand_jar.is_file():
-                    has_prebuilt = True
-                    break
-
-        workers = int(getattr(config_mod, "DEFAULTS", {}).get("forge_workers", 2) or 2)
-        recommended = "quick" if workers <= 2 else "standard"
-        ready = bool(forge_dir and java_path)
-        problem = None
-        if not forge_dir:
-            problem = "Forge is not installed yet. Click Install Forge Pack or set a local Forge folder."
-        elif not java_path:
-            problem = "Java 21+ was not found. Click Install Forge Pack to install a local JRE."
-        elif simjar_mod is not None and not (has_jdk or has_prebuilt):
-            problem = "Java JRE found without prebuilt decklab-sim.jar or javac."
-        return {
-            "forge_dir": forge_dir,
-            "java": str(java_path) if java_path else None,
-            "has_jdk": has_jdk,
-            "has_prebuilt_simjar": has_prebuilt,
-            "ready": ready,
-            "problem": problem,
-            "workers": workers,
-            "recommended_preset": recommended,
-        }
-
     def forge_status(self, settings: dict[str, Any] | None = None) -> dict[str, Any]:
         cfg = settings if settings is not None else self.storage.get_settings()
         extra_dirs = [d for d in (cfg.get("forge_dir"), str(self.data_dir / "forge" / "install")) if d]
-        presets_mod = _try_import("decklab.lib.forge.presets")
-        if presets_mod is not None and hasattr(presets_mod, "detect_local_forge"):
-            try:
-                detected = dict(presets_mod.detect_local_forge(extra_dirs=extra_dirs))
-            except Exception:  # noqa: BLE001
-                detected = self._detect_forge_fallback(extra_dirs, cfg.get("forge_java") or "")
-        else:
-            detected = self._detect_forge_fallback(extra_dirs, cfg.get("forge_java") or "")
+        detected = dict(_forge_presets.detect_local_forge(extra_dirs=extra_dirs))
 
-        if cfg.get("forge_java") and Path(cfg["forge_java"]).is_file() and not detected.get("java"):
-            detected["java"] = cfg["forge_java"]
-        cat_cmd = (self.data_dir / "gauntlet" / "catalogue-commander.json").is_file() or (
-            _repo_data_dir() / "gauntlet" / "catalogue-commander.json"
-        ).is_file()
-        cat_con = (self.data_dir / "gauntlet" / "catalogue-constructed.json").is_file() or (
-            _repo_data_dir() / "gauntlet" / "catalogue-constructed.json"
-        ).is_file()
-        presets_map = getattr(presets_mod, "GAUNTLET_PRESETS", FALLBACK_PRESETS) if presets_mod else FALLBACK_PRESETS
+        custom_java = cfg.get("forge_java")
+        if custom_java and Path(custom_java).is_file() and not detected.get("java"):
+            java_p = Path(custom_java)
+            detected["java"] = str(java_p)
+            detected["has_jdk"] = _forge_simjar._tool(java_p, "javac") is not None
+            fdir = Path(detected["forge_dir"]) if detected.get("forge_dir") else None
+            if fdir is not None and (fdir / _forge_install.SCRIPTS_ZIP).is_file():
+                detected["ready"] = True
+                detected["problem"] = None
+
+        cat_cmd = (self.data_dir / "gauntlet" / "catalogue-commander.json").is_file()
+        cat_con = (self.data_dir / "gauntlet" / "catalogue-constructed.json").is_file()
         detected["gauntlet_commander"] = cat_cmd
         detected["gauntlet_constructed"] = cat_con
-        detected["presets"] = presets_map
+        detected["presets"] = _forge_presets.GAUNTLET_PRESETS
         detected["task"] = self.task_status("forge")
         return detected
 
@@ -325,12 +233,6 @@ class AddonsManager:
 
         def worker() -> None:
             try:
-                presets_mod = _try_import("decklab.lib.forge.presets")
-                starter_mod = _try_import("decklab.lib.gauntlet.starter")
-                simjar_mod = _try_import("decklab.lib.forge.simjar")
-                if presets_mod is None:
-                    raise RuntimeError("Forge pack installer module is not available in this build.")
-
                 status = self.forge_status()
                 java_path = status.get("java")
                 forge_dir = status.get("forge_dir")
@@ -338,7 +240,7 @@ class AddonsManager:
                 if not java_path:
                     self._set_task("forge", pct=15, message="Downloading Eclipse Temurin Java 21 JRE...")
                     jre_dir = self.data_dir / "forge" / "jre"
-                    installed_java = presets_mod.install_adoptium_jre(
+                    installed_java = _forge_presets.install_adoptium_jre(
                         jre_dir,
                         progress=lambda pct, msg: self._set_task("forge", pct=15 + int(pct * 0.30), message=msg),
                     )
@@ -348,7 +250,7 @@ class AddonsManager:
                 if not forge_dir:
                     self._set_task("forge", pct=48, message="Downloading Deck Lab Forge release...")
                     dest = self.data_dir / "forge" / "install"
-                    presets_mod.install_forge_release(
+                    _forge_presets.install_forge_release(
                         dest,
                         release_url=release_url,
                         progress=lambda pct, msg: self._set_task("forge", pct=48 + int(pct * 0.32), message=msg),
@@ -356,24 +258,22 @@ class AddonsManager:
                     forge_dir = str(dest)
                     self.storage.update_settings({"forge_dir": forge_dir})
 
-                if simjar_mod is not None and hasattr(simjar_mod, "build_prebuilt"):
-                    javac_name = "javac.exe" if os.name == "nt" else "javac"
-                    has_jdk = bool(java_path and (Path(java_path).parent / javac_name).is_file())
-                    prebuilt_dir = self.data_dir / "forge" / "prebuilt"
-                    if has_jdk and not (prebuilt_dir / "decklab-sim.jar").is_file():
-                        self._set_task("forge", pct=82, message="Building decklab-sim.jar...")
-                        try:
-                            simjar_mod.build_prebuilt(Path(forge_dir), prebuilt_dir, java=java_path)
-                        except Exception:  # noqa: BLE001 - optional if bundled prebuilt exists
-                            pass
+                has_jdk = bool(java_path and _forge_simjar._tool(Path(java_path), "javac") is not None)
+                prebuilt_dir = self.data_dir / "forge" / "prebuilt"
+                if has_jdk and not (prebuilt_dir / "decklab-sim.jar").is_file():
+                    self._set_task("forge", pct=82, message="Building decklab-sim.jar...")
+                    try:
+                        _forge_simjar.build_prebuilt(Path(forge_dir), prebuilt_dir, java=java_path)
+                    except Exception:  # noqa: BLE001 - optional if bundled prebuilt exists
+                        pass
 
-                if starter_mod is not None and hasattr(starter_mod, "build_starter_gauntlet"):
-                    for idx, kind in enumerate(("commander", "constructed")):
-                        self._set_task("forge", pct=88 + idx * 5, message=f"Building {kind} starter gauntlet...")
-                        try:
-                            starter_mod.build_starter_gauntlet(kind, forge_dir=Path(forge_dir))
-                        except Exception:  # noqa: BLE001 - keep going for the other format
-                            pass
+                for idx, kind in enumerate(("commander", "constructed")):
+                    self._set_task("forge", pct=88 + idx * 5, message=f"Building {kind} starter gauntlet...")
+                    try:
+                        out_path = self.data_dir / "gauntlet" / f"catalogue-{kind}.json"
+                        _gauntlet_starter.build_starter_gauntlet(kind, forge_dir=Path(forge_dir), out_path=out_path)
+                    except Exception:  # noqa: BLE001 - keep going for the other format
+                        pass
 
                 self._set_task("forge", state="done", pct=100, message="Forge Simulation Pack is ready.")
             except Exception as exc:  # noqa: BLE001
@@ -412,20 +312,16 @@ class AddonsManager:
                 pass
 
         art_dir, collector_path, set_root = self._scan_model_paths()
-        repo_data = _repo_data_dir()
-        repo_art_dir = repo_data / "scan-model" / art_dir.name
-        repo_collector = repo_data / "scan-model" / "collector" / collector_path.name
-        repo_set_root = repo_data / "set-model"
 
         artwork_installed = False
         collector_installed = False
         if sm is not None:
-            artwork_installed = bool(sm.installed(art_dir) or sm.installed(repo_art_dir))
-            collector_installed = collector_path.is_file() or repo_collector.is_file()
+            artwork_installed = bool(sm.installed(art_dir))
+            collector_installed = collector_path.is_file()
 
         set_bundle_dir = None
         if smb is not None:
-            found = smb.installed_directory(set_root) or smb.installed_directory(repo_set_root)
+            found = smb.installed_directory(set_root)
             if found is not None:
                 set_bundle_dir = str(found)
 

@@ -8,11 +8,13 @@ from __future__ import annotations
 import base64
 import json
 import re
-import urllib.parse
-from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from decklab.lib.interop import buy_carts as _buy_carts
+from decklab.lib.interop import deck_export as _deck_export
+from decklab.lib.stats.formats import SUPPORTED_FORMATS, format_rules as _format_rules
 
 from . import APP_NAME, VERSION
 from .addons import AddonsManager
@@ -29,10 +31,6 @@ from .scan_service import (
 from .storage import SUPPORTED_CURRENCIES, CompanionStorage
 from .tls import discover_lan_ip, generate_self_signed_cert, qr_svg, tls_status
 
-SUPPORTED_FORMATS = (
-    "commander", "standard", "pioneer", "modern", "pauper",
-    "legacy", "vintage", "brawl", "limited", "cube", "casual",
-)
 CURRENCY_SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£", "AUD": "A$", "CAD": "C$"}
 MAX_JSON_BODY = 10 * 1024 * 1024
 
@@ -42,13 +40,6 @@ class ApiError(Exception):
         super().__init__(message)
         self.status = status
         self.message = message
-
-
-def _try_import(name: str):
-    try:
-        return __import__(name, fromlist=["*"])
-    except Exception:  # noqa: BLE001
-        return None
 
 
 def _json_response(payload: Any, status: int = 200) -> tuple[int, dict[str, str], bytes]:
@@ -116,85 +107,11 @@ def _parse_deck_sections(deck_text: str):
 
 
 def _format_rules_compat(sections: dict[str, Any], fmt: str, check_legality: bool = True) -> dict[str, Any]:
-    formats_mod = _try_import("decklab.lib.stats.formats")
-    if formats_mod is not None and hasattr(formats_mod, "format_rules"):
-        return formats_mod.format_rules(sections, fmt, check_legality=check_legality)
-
-    from decklab.lib import decks, stats
-
-    fmt_l = fmt if fmt in SUPPORTED_FORMATS else "commander"
-    kind = "commander" if fmt_l in ("commander", "brawl") else "constructed"
-    base = stats.deck_rules(sections, kind)
-    problems, pcards, warnings = list(base.get("problems") or []), list(base.get("problem_cards") or []), list(base.get("warnings") or [])
-    if fmt_l in ("limited", "cube"):
-        size = decks.card_count(sections)
-        problems, pcards = ([f"{size} cards; a {fmt_l} deck needs at least 40 cards."], [[]]) if size < 40 else ([], [])
-    elif fmt_l in ("standard", "pioneer", "modern", "pauper", "legacy", "vintage"):
-        sb = sum(line.quantity for line in sections.get("Sideboard", []))
-        if sb > 15:
-            problems.append(f"Sideboard has {sb} cards (maximum 15).")
-            pcards.append([])
-        if check_legality:
-            warnings.append("Format banlist check requires Scryfall v5 card index.")
-    return {
-        "format": fmt_l, "kind": kind, "legal": not problems,
-        "problems": problems, "problem_cards": pcards,
-        "commander": base.get("commander"), "warnings": warnings,
-    }
+    return _format_rules(sections, fmt, check_legality=check_legality)
 
 
 def _export_deck_compat(sections: dict[str, Any], fmt: str, title: str = "Deck") -> dict[str, Any]:
-    exp_mod = _try_import("decklab.lib.interop.deck_export")
-    if exp_mod is not None and hasattr(exp_mod, "export_deck"):
-        return exp_mod.export_deck(sections, fmt, title=title)
-
-    fmt_l = str(fmt or "moxfield").strip().lower()
-    if fmt_l not in ("manabox", "moxfield", "archidekt", "arena", "forge"):
-        raise ApiError(400, f"Unsupported export format: {fmt}")
-    slug = _slug(title)
-
-    def fmt_card(line, *, arena: bool = False, archidekt: bool = False, sec: str = "Deck") -> str:
-        text = f"{line.quantity}{'x ' if archidekt else ' '}{line.name}"
-        if line.set:
-            text += f" ({line.set.lower() if archidekt else line.set.upper()})" + (f" {line.number}" if line.number else "")
-        if not arena:
-            cat = (sec if sec != "Deck" else (line.category or "")) if archidekt else (line.category or "")
-            if archidekt and cat:
-                text += f" [{cat}]"
-            if line.finish == "foil":
-                text += " *F*"
-            elif line.finish == "etched":
-                text += " *E*"
-            if not archidekt and cat:
-                text += f" #{cat}"
-        return text
-
-    if fmt_l == "forge":
-        out = ["[metadata]", f"Name={title}"]
-        for src, dst in (("Commander", "[Commander]"), ("Deck", "[Main]"), ("Sideboard", "[Sideboard]")):
-            if sections.get(src) or dst == "[Main]":
-                out.append(dst)
-                out.extend(f"{l.quantity} {l.name}" for l in sections.get(src, []))
-        return {"filename": f"{slug}.dck", "mime": "text/plain; charset=utf-8", "content": "\n".join(out) + "\n"}
-
-    if fmt_l == "archidekt":
-        rows = [fmt_card(l, archidekt=True, sec=s) for s in ("Commander", "Deck", "Sideboard") for l in sections.get(s, [])]
-        return {"filename": f"{slug}-archidekt.txt", "mime": "text/plain; charset=utf-8", "content": "\n".join(rows) + "\n"}
-
-    blocks: list[str] = []
-    if fmt_l == "arena":
-        blocks = ["\n".join([s, *(fmt_card(l, arena=True) for l in sections[s])]) for s in ("Commander", "Deck", "Sideboard") if sections.get(s)]
-    elif fmt_l == "manabox":
-        for s, hdr in (("Commander", "// COMMANDER"), ("Deck", ""), ("Sideboard", "// SIDEBOARD")):
-            if sections.get(s):
-                blocks.append("\n".join(([hdr] if hdr else []) + [fmt_card(l) for l in sections[s]]))
-    else:
-        for s in ("Commander", "Companion", "Deck"):
-            if sections.get(s):
-                blocks.append("\n".join(fmt_card(l) for l in sections[s]))
-        if sections.get("Sideboard"):
-            blocks.append("\n".join(["SIDEBOARD:", *(fmt_card(l) for l in sections["Sideboard"])]))
-    return {"filename": f"{slug}-{fmt_l}.txt", "mime": "text/plain; charset=utf-8", "content": "\n\n".join(blocks) + "\n"}
+    return _deck_export.export_deck(sections, fmt, title=title)
 
 
 def _compute_missing_compat(
@@ -202,104 +119,18 @@ def _compute_missing_compat(
     collection_by_name: dict[str, int] | None = None,
     ignore_basics: bool = False,
 ) -> dict[str, Any]:
-    bc_mod = _try_import("decklab.lib.interop.buy_carts")
-    if bc_mod is not None and hasattr(bc_mod, "compute_missing"):
-        try:
-            return bc_mod.compute_missing(decks_sections, collection_by_name=collection_by_name, ignore_basics=ignore_basics)
-        except TypeError:
-            return bc_mod.compute_missing(decks_sections, collection_by_name=collection_by_name)
-
-    from decklab.lib import cards
-    from decklab.lib.card_index import fold
-    from decklab.lib.decks import decklist
-
-    needed: Counter[str] = Counter()
-    display: dict[str, str] = {}
-    deck_map: dict[str, list[str]] = {}
-    hints: dict[str, tuple[str | None, str | None]] = {}
-    for deck_id, sections in decks_sections:
-        for lines in sections.values():
-            for line in lines:
-                if ignore_basics and decklist.is_basic_land(line.name):
-                    continue
-                key = fold(line.name)
-                needed[key] += line.quantity
-                display.setdefault(key, line.name)
-                if deck_id not in deck_map.setdefault(key, []):
-                    deck_map[key].append(deck_id)
-                if key not in hints and line.set:
-                    hints[key] = (line.set, line.number)
-
-    owned = collection_by_name or {}
-    missing, est_usd_tot, est_eur_tot, total_short = [], 0.0, 0.0, 0
-    for key, need_qty in sorted(needed.items(), key=lambda kv: display[kv[0]].lower()):
-        have_qty = int(owned.get(key, 0))
-        short = max(0, need_qty - have_qty)
-        if short == 0:
-            continue
-        name = display[key]
-        h_set, h_num = hints.get(key, (None, None))
-        est_usd, est_eur = None, None
-        try:
-            ch = cards.cheapest_usd(name)
-            if ch:
-                est_usd, h_set, h_num = float(ch[0]), h_set or ch[1], h_num or ch[2]
-                p = cards.printing(ch[1], ch[2])
-                if p and p.get("eur") is not None:
-                    est_eur = float(p["eur"])
-        except Exception:  # noqa: BLE001
-            pass
-        est_usd_tot += (est_usd or 0.0) * short
-        est_eur_tot += (est_eur or 0.0) * short
-        total_short += short
-        missing.append({
-            "name": name, "needed": need_qty, "owned": have_qty, "short": short,
-            "set": h_set, "collector_number": h_num, "decks": deck_map[key],
-            "est_usd": est_usd, "est_eur": est_eur,
-        })
-    return {
-        "missing": missing,
-        "total_missing_copies": total_short,
-        "est_total_usd": round(est_usd_tot, 2),
-        "est_total_eur": round(est_eur_tot, 2),
-    }
+    return _buy_carts.compute_missing(
+        decks_sections,
+        collection_by_name=collection_by_name,
+        ignore_basics=ignore_basics,
+    )
 
 
 def _export_buy_cart_compat(missing_items: list[dict[str, Any]], vendor: str) -> dict[str, Any]:
-    bc_mod = _try_import("decklab.lib.interop.buy_carts")
-    if bc_mod is not None and hasattr(bc_mod, "export_buy_cart"):
-        return bc_mod.export_buy_cart(missing_items, vendor)
-
-    v = str(vendor or "text").strip().lower()
-    if v not in ("tcgplayer", "cardmarket", "cardkingdom", "text"):
-        raise ApiError(400, f"Unsupported vendor: {vendor}")
-    lines = []
-    for item in missing_items:
-        qty, name = int(item.get("short") or item.get("quantity") or 1), str(item.get("name") or "").strip()
-        sc, cn = str(item.get("set") or "").strip().upper(), str(item.get("collector_number") or "").strip()
-        if not name or qty < 1:
-            continue
-        if v == "tcgplayer":
-            lines.append(f"{qty} {name}" + (f" [{sc}] {cn}" if sc and cn else f" [{sc}]" if sc else ""))
-        elif v == "cardmarket":
-            lines.append(f"{qty} {name}" + (f" ({sc})" if sc else ""))
-        else:
-            lines.append(f"{qty} {name}")
-    url = None
-    if v == "tcgplayer":
-        chunks, used = [], 0
-        for row in lines:
-            enc = urllib.parse.quote(row, safe="")
-            if used + len(enc) > 1800:
-                break
-            chunks.append(enc)
-            used += len(enc) + 2
-        url = "https://www.tcgplayer.com/massentry?c=" + "||".join(chunks)
-    elif v == "cardmarket":
-        url = "https://www.cardmarket.com/en/Magic/Wants"
-    elif v == "cardkingdom":
-        url = "https://www.cardkingdom.com/builder"
-    return {"vendor": v, "text": "\n".join(lines) + ("\n" if lines else ""), "url": url, "filename": f"decklab-buylist-{v}.txt", "count": len(lines)}
+    res = dict(_buy_carts.export_buy_cart(missing_items, vendor))
+    res.setdefault("text", res.get("content", ""))
+    res.setdefault("count", res.get("item_count", 0))
+    return res
 
 
 class CompanionApi:
@@ -601,6 +432,8 @@ class CompanionApi:
                 raise ApiError(400, "No readable card rows were found in that CSV.")
             deck_text, notes, title = "Deck\n" + "\n".join(rows) + "\n", list(parsed.get("warnings") or []), title or "ManaBox Import"
         else:
+            from decklab.lib.decks import decklist
+
             deck_text = str(data.get("deck_text") or "")
             if not deck_text.strip():
                 raise ApiError(400, "Provide a decklist, deck URL, ManaBox CSV, or sample=true.")
@@ -608,7 +441,7 @@ class CompanionApi:
             if not sections:
                 raise ApiError(400, "Decklist contains no cards.")
             title = title or (sections["Commander"][0].name if sections.get("Commander") else "Untitled Deck")
-            deck_text = _normalize_deck_text(deck_text)
+            deck_text = decklist.format_decklist(sections)
 
         sections = _parse_deck_sections(deck_text)
         if fmt not in SUPPORTED_FORMATS:

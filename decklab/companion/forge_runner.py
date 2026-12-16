@@ -39,7 +39,11 @@ class ForgeRunner:
         self._active: dict[str, dict[str, Any]] = {}
 
     def _sync_forge_config(self) -> Path:
-        """Write companion forge_dir / forge_java overrides for decklab.lib.config."""
+        """Write companion forge_dir / forge_java overrides and isolate Forge data paths."""
+        from decklab.lib import gauntlet as gauntlet_pkg
+        from decklab.lib.forge import common as forge_common
+        from decklab.lib.forge import gauntlet as forge_gauntlet
+
         settings = self.storage.get_settings()
         status = self.addons.forge_status(settings)
         extra: dict[str, Any] = {}
@@ -50,8 +54,11 @@ class ForgeRunner:
         cfg_path = self.storage.data_dir / "forge" / "companion-config.json"
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
         cfg_path.write_text(json.dumps(extra, indent=2), encoding="utf-8")
-        if extra and not os.environ.get("DECKLAB_CONFIG_EXTRA"):
+        if extra:
             os.environ["DECKLAB_CONFIG_EXTRA"] = str(cfg_path)
+        forge_common.DATA_DIR = self.storage.data_dir / "forge"
+        forge_gauntlet.RESULTS_DIR = forge_common.DATA_DIR / "gauntlet" / "results"
+        gauntlet_pkg.DATA = self.storage.data_dir / "gauntlet"
         return cfg_path
 
     def _parse_deck(self, deck: dict[str, Any]):
@@ -66,7 +73,13 @@ class ForgeRunner:
         from decklab.lib.forge import lists
 
         kind = _engine_kind(deck.get("format", "commander"))
-        return lists.entry(deck["id"], "target", deck["title"], kind, sections)
+        return lists.entry_from_cards(
+            deck["id"],
+            deck["title"],
+            kind,
+            lists._section_cards(sections),
+            source={"companion_deck": deck["id"]},
+        )
 
     def _write_run_dck(self, run_id: str, entry: dict[str, Any], label: str = "deck") -> Path:
         folder = self.runs_dir / run_id
@@ -76,16 +89,21 @@ class ForgeRunner:
         return path
 
     def _ensure_catalogue(self, kind: str, forge_dir: str | None) -> dict[str, Any]:
+        from decklab.lib import gauntlet as gauntlet_pkg
         from decklab.lib.forge import gauntlet as forge_gauntlet
+        from decklab.lib.gauntlet import starter as gauntlet_starter
 
+        gauntlet_pkg.DATA = self.storage.data_dir / "gauntlet"
         try:
             return forge_gauntlet.catalogue(kind)
         except Exception:
-            starter_mod = _try_import("decklab.lib.gauntlet.starter")
-            if starter_mod is not None and hasattr(starter_mod, "build_starter_gauntlet"):
-                starter_mod.build_starter_gauntlet(kind, forge_dir=Path(forge_dir) if forge_dir else None)
-                return forge_gauntlet.catalogue(kind)
-            raise
+            out_path = self.storage.data_dir / "gauntlet" / f"catalogue-{kind}.json"
+            gauntlet_starter.build_starter_gauntlet(
+                kind,
+                forge_dir=Path(forge_dir) if forge_dir else None,
+                out_path=out_path,
+            )
+            return forge_gauntlet.catalogue(kind)
 
     def info(self) -> dict[str, Any]:
         status = self.addons.forge_status()
@@ -225,7 +243,7 @@ class ForgeRunner:
             try:
                 if kind == "gauntlet":
                     summary, detail = self._exec_gauntlet(
-                        run_id, deck, sections, presets[preset_id], forge_state, stop_event
+                        run_id, deck, sections, presets[preset_id], payload, forge_state, stop_event
                     )
                 elif kind == "variant":
                     summary, detail = self._exec_variant(
@@ -269,6 +287,7 @@ class ForgeRunner:
         deck: dict[str, Any],
         sections: dict[str, Any],
         preset: dict[str, Any],
+        payload: dict[str, Any],
         forge_state: dict[str, Any],
         stop_event: threading.Event,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -280,9 +299,11 @@ class ForgeRunner:
         self._update_progress(run_id, 0, 1, f"Loading {fmt} gauntlet catalogue...")
         cat = self._ensure_catalogue(fmt, forge_state.get("forge_dir"))
 
-        size = int(preset.get("opponents", 6))
-        games_each = int(preset.get("games_per_opponent", 30))
-        tiers = sorted({d.get("tier") for d in (cat.get("decks") or []) if d.get("playable") and d.get("tier")})
+        playable = [d for d in (cat.get("decks") or []) if d.get("playable")]
+        requested_size = int(payload.get("opponents") or preset.get("opponents", 6))
+        size = max(1, min(requested_size, len(playable) or 1))
+        games_each = max(1, int(payload.get("games") or preset.get("games_per_opponent", 30)))
+        tiers = sorted({d.get("tier") for d in playable if d.get("tier")})
         chosen = forge_gauntlet.draw(fmt, size=size, tiers=tiers or None, seed="companion", save=True, cat=cat)
         total_games = max(1, len(chosen.get("decks") or []) * games_each)
 
@@ -474,14 +495,20 @@ class ForgeRunner:
             self._update_progress(run_id, done, total or games, f"Playing 4-player pod ({done}/{total or games})")
 
         pod_result = pods.run(entries, games=games, by="Deck Lab", progress=on_progress)
-        seat0 = next((s for s in (pod_result.get("sides") or []) if s.get("id") == subject["id"]), {})
+        by_deck = (pod_result.get("summary") or {}).get("by_deck") or {}
+        seat0 = by_deck.get(subject["id"]) or {}
+        ci = seat0.get("range") or [None, None]
+        sides = [
+            {**side, **(by_deck.get(side.get("id")) or {})}
+            for side in (pod_result.get("sides") or [])
+        ]
         summary = {
             "deck_title": deck["title"],
             "games": pod_result.get("completed", 0),
-            "win_share": seat0.get("win_share"),
-            "ci_low": seat0.get("low"),
-            "ci_high": seat0.get("high"),
-            "sides": pod_result.get("sides") or [],
+            "win_share": seat0.get("rate"),
+            "ci_low": ci[0] if len(ci) >= 2 else None,
+            "ci_high": ci[1] if len(ci) >= 2 else None,
+            "sides": sides,
             "phase": "Completed",
         }
         return summary, pod_result

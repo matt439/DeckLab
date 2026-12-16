@@ -767,8 +767,10 @@
             method: "POST",
             json: { deck_ids: [...ui.buyDeckIds], vendor, ignore_basics: ui.ignoreBasics },
           });
-          if (res.text) await navigator.clipboard.writeText(res.text);
-          toast(`Copied ${res.count} lines for ${label}.`);
+          const text = res.content ?? res.text ?? "";
+          const count = res.item_count ?? res.count ?? 0;
+          if (text) await navigator.clipboard.writeText(text);
+          toast(`Copied ${count} lines for ${label}.`);
           if (res.url) window.open(res.url, "_blank", "noopener");
         } catch (err) { toast(err.message, { error: true }); }
       },

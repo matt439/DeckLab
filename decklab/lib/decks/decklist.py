@@ -248,8 +248,17 @@ def format_line(line, category=True):
     return text
 
 
-def _section_name(text, *, include_considering=False):
-    """The canonical section name if this line is a section header, else None."""
+def _section_name(text):
+    """Canonical strict section name for household product/deck records (SECTIONS only), else None."""
+    word = text.strip().rstrip(":").strip().lower()
+    for name in SECTIONS:
+        if word == name.lower():
+            return name
+    return None
+
+
+def _decklist_section_name(text, *, include_considering=False):
+    """The canonical section name if a decklist line is a section header, else None."""
     stripped = _COMMENT_PREFIX_RE.sub("", text.strip())
     word = _HEADER_COUNT_RE.sub("", stripped.rstrip(":")).strip().lower()
     word = " ".join(word.split())
@@ -264,7 +273,7 @@ def _section_name(text, *, include_considering=False):
 def section_header(text, *, include_considering=False):
     """The canonical section name if a decklist line is a section header
     ("Sideboard", "sideboard:", "Mainboard", "// COMMANDER"), else None."""
-    return _section_name(text, include_considering=include_considering)
+    return _decklist_section_name(text, include_considering=include_considering)
 
 
 def _archidekt_zone(arch_tags, include_considering):
@@ -295,7 +304,7 @@ def _try_trailing_sideboard(raw_lines, start_idx, sections, current, explicit_si
             continue
         if ended:
             return None
-        if _section_name(stripped, include_considering=include_considering) is not None:
+        if _decklist_section_name(stripped, include_considering=include_considering) is not None:
             return None
         if stripped.startswith("//") or _SB_PREFIX_RE.match(stripped):
             return None
@@ -328,14 +337,14 @@ def parse_decklist(text, *, include_considering=False):
     after_blank = False
     started = False
     explicit_sideboard = False
-    raw_lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    raw_lines = re.sub(r"\r+\n", "\n", text).replace("\r", "\n").split("\n")
     for idx, raw in enumerate(raw_lines):
         number = idx + 1
         stripped = raw.strip()
         if not stripped:
             after_blank = True
             continue
-        name = _section_name(stripped, include_considering=include_considering)
+        name = _decklist_section_name(stripped, include_considering=include_considering)
         if name:
             current = name
             started = True

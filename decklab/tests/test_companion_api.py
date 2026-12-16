@@ -378,15 +378,99 @@ class TestCompanionHttpApi(unittest.TestCase):
         for vendor in ("tcgplayer", "cardmarket", "cardkingdom", "text"):
             status, cart = self._json("POST", "/api/buylist/export", {"deck_ids": [deck_id], "vendor": vendor})
             self.assertEqual(status, 200)
+            self.assertEqual(cart["text"], cart["content"])
+            self.assertEqual(cart["count"], cart["item_count"])
             self.assertIn("1 Llanowar Elves", cart["text"])
             self.assertIn("4 Pick Your Poison", cart["text"])
             if vendor == "tcgplayer":
                 self.assertTrue(cart["url"].startswith("https://www.tcgplayer.com/massentry?c="))
+                self.assertIn("url_truncated", cart)
 
         # Cleanup
         self._json("DELETE", "/api/overlay")
         self._json("DELETE", f"/api/decks/{deck_id}")
         self._json("DELETE", f"/api/decks/{sample_id}")
+
+    def test_cross_module_seams_paste_url_and_forge_mapping(self):
+        from decklab.lib import deck_link_import
+        from decklab.lib.forge import pods as forge_pods
+
+        # 1. Archidekt [Commander{top}] paste preserves Commander section via interop decklist parser
+        arch_text = (
+            "1x Ghalta, Primal Hunger (FDN) 222 [Commander{top}]\n"
+            "1x Llanowar Elves (FDN) 227 [Ramp]\n"
+            "1x Forest (FDN) 280 [Land]\n"
+        )
+        status, arch = self._json("POST", "/api/decks", {"format": "commander", "deck_text": arch_text})
+        self.assertEqual(status, 201)
+        self.assertEqual(arch["deck"]["commanders"], ["Ghalta, Primal Hunger"])
+        self.assertEqual(arch["deck"]["title"], "Ghalta, Primal Hunger")
+        self._json("DELETE", f"/api/decks/{arch['deck']['id']}")
+
+        # 2. MTGO/Moxfield blank-line sideboard paste preserves Sideboard section
+        mtgo_text = "40 Forest\n\n2 Llanowar Elves\n"
+        status, mtgo = self._json("POST", "/api/decks", {"title": "MTGO Paste", "format": "modern", "deck_text": mtgo_text})
+        self.assertEqual(status, 201)
+        self.assertEqual(len(mtgo["deck"]["sections"].get("Sideboard", [])), 1)
+        self.assertEqual(mtgo["deck"]["sections"]["Sideboard"][0]["name"], "Llanowar Elves")
+        self._json("DELETE", f"/api/decks/{mtgo['deck']['id']}")
+
+        # 3. deck_link_import.FetchResult metadata integration
+        fake_fetch = deck_link_import.FetchResult(
+            "Deck\n4 Llanowar Elves (FDN) 227\n",
+            ["Imported from Moxfield"],
+            {"text": "Deck\n4 Llanowar Elves (FDN) 227\n", "notes": ["Imported from Moxfield"],
+             "title": "Mono Green Link", "format": "pioneer", "considering": []},
+        )
+        with mock.patch.object(deck_link_import, "fetch", return_value=fake_fetch):
+            status, linked = self._json("POST", "/api/decks", {
+                "source_url": "https://moxfield.com/decks/abc123",
+            })
+        self.assertEqual(status, 201)
+        self.assertEqual(linked["deck"]["title"], "Mono Green Link")
+        self.assertEqual(linked["deck"]["format"], "pioneer")
+        self._json("DELETE", f"/api/decks/{linked['deck']['id']}")
+
+        # 4. ForgeRunner._deck_entry avoids inventory and _exec_pod reads summary.by_deck
+        sample_res = self._json("POST", "/api/decks", {"sample": True})[1]["deck"]
+        deck_rec = self.server.storage.get_deck(sample_res["id"])
+        sections = self.server.forge._parse_deck(deck_rec)
+        with mock.patch("decklab.lib.inventory.current", side_effect=AssertionError("must not touch inventory")):
+            entry = self.server.forge._deck_entry(deck_rec, sections)
+        self.assertEqual(entry["kind"], "commander")
+        self.assertEqual(entry["card_count"], 100)
+
+        fake_pod_result = {
+            "completed": 16,
+            "sides": [{"id": entry["id"], "title": entry["title"]}],
+            "summary": {
+                "pods": 16,
+                "by_deck": {entry["id"]: {"wins": 6, "pods": 16, "rate": 0.375, "range": [0.1848, 0.6136]}},
+            },
+        }
+        fake_opp = dict(entry, id="opp_1", title="Opp 1")
+        fake_opp2 = dict(entry, id="opp_2", title="Opp 2")
+        fake_opp3 = dict(entry, id="opp_3", title="Opp 3")
+        with (
+            mock.patch.object(self.server.forge, "_ensure_catalogue", return_value={
+                "decks": [
+                    {"id": "opp_1", "title": "Opp 1", "playable": True},
+                    {"id": "opp_2", "title": "Opp 2", "playable": True},
+                    {"id": "opp_3", "title": "Opp 3", "playable": True},
+                ]
+            }),
+            mock.patch("decklab.lib.forge.gauntlet._to_entry", side_effect=[fake_opp, fake_opp2, fake_opp3]),
+            mock.patch.object(forge_pods, "run", return_value=fake_pod_result),
+        ):
+            import threading
+            summary, _ = self.server.forge._exec_pod(
+                "run_test_pod", deck_rec, sections, {"games": 16}, {"forge_dir": None}, threading.Event()
+            )
+        self.assertEqual(summary["games"], 16)
+        self.assertEqual(summary["win_share"], 0.375)
+        self.assertEqual(summary["ci_low"], 0.1848)
+        self.assertEqual(summary["ci_high"], 0.6136)
+        self._json("DELETE", f"/api/decks/{sample_res['id']}")
 
     def test_scan_batch_lifecycle_and_lossless_manabox_csv(self):
         status, created = self._json("POST", "/api/scan/batches", {"title": "Binder Pulls"})
