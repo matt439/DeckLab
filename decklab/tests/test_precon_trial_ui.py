@@ -26,7 +26,7 @@ class PreconIdeaWithoutTrialShimUiTests(unittest.TestCase):
             {id: 'commander/c', title: 'C Built', kind: 'commander', status: 'built', space: 'home', trial: null},
           ];
           const rows = el('div', {}, statusRows(decks, {sort: 'name', select() {}, lab: true}));
-          const heads = rows.querySelectorAll('.lib-status-head').map(h => h.textContent.replace(/\\d+$/, ''));
+          const heads = rows.querySelectorAll('.lib-status-head').map(h => h.textContent.replace(/\\(\\d+\\)$/, ''));
           same(heads, ['Built', 'Ideas']);
           const groups = rows.querySelectorAll('.deck-rows').map(u => u.textContent);
           assert(groups[1].includes('A Idea') && groups[1].includes('B Precon Idea'), groups[1]);
