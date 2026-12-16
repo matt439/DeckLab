@@ -45,3 +45,10 @@ pokemon/
 
 # The NAS wake gate's settings (decklab/wakegate/): its tunnel token stays on the NAS
 decklab/wakegate/.env
+
+# Companion Windows .exe build environment, PyInstaller outputs, and prebuilt sim JARs
+.build-venv/
+dist/
+build/
+decklab/data/forge/prebuilt/
+decklab/lib/forge/prebuilt/
