@@ -17,9 +17,13 @@ Deck Lab already has **four genuine unfair advantages** that cloud incumbents ca
 3. **Exact-printing & finish physical card scanning** (set code, collector number, expansion symbol, List stamp, and `★`/`•` foil star) plus **in-place deck-box and storage audits**—addressing the printing/foil bottleneck that art-only mobile scanners punt on.
 4. **Zero-paywall, local-first data ownership (GPL-3.0)** with no collection or binder caps.
 
-**Recommended positioning:** **Companion first, hub second** — *"The Local MTG Deck Testing Lab & Multi-Deck Inventory."* Let a newcomer paste a Moxfield/Archidekt URL and run mana + Forge benchmarks in 60 seconds with an empty collection, or drop in a ManaBox CSV to solve multi-deck copy overlap and buying—without demanding an immediate divorce from cloud tools.
+**Recommended direction — Two Apps, One Shared Engine:**
+Rather than forcing one product to serve two contradictory audiences, split the *product* cleanly while sharing the core Python engines:
 
-**Recommended rollout:** Fix pre-release safety bugs first (**Phase 0**, ~1 week), ship an official **Docker Compose + 1-click Forge + bundled Scanner + Solo Mode** wedge for `r/selfhosted` and technical `r/EDH` brewers (**Phase 1**, ~2–3 weeks), close core paper-MTG table-stakes and two-way ecosystem interop (**Phase 2**, ~3–4 weeks), and then package a **portable desktop bundle with embedded relocatable PostgreSQL** plus a read-only SQLite card cache for non-technical players (**Phase 3**, ~4–6 weeks).
+- **App 1 — Personal Household Deck Lab (stays tailored to Matt's household):** Keeps PostgreSQL, orders/deliveries, sleeves/boxes, storage map, AU shops, Cloudflare Access, Wakegate, and casual 60-card rules untouched—no multi-tenant bloat and no need to refactor 156 `space == "home"` touchpoints across 76 files.
+- **App 2 — Public Companion App for ManaBox / Moxfield / Archidekt Users (zero-DB Windows `.exe`):** A focused local workbench delivering Deck Lab's two hardest-to-replicate capabilities—**(1) Forge Deck Testing & Analysis** and **(2) Exact-Printing & Foil Scanning**—with lossless import/export back to **ManaBox CSV** and **Moxfield/Archidekt** (plus an optional read-only ManaBox collection CSV drop-in to highlight owned swap candidates and multi-deck overlap without becoming an inventory ERP).
+
+Because ManaBox remains the user's system of record, the public companion needs **no PostgreSQL, no auth, no spaces, and no household ERP**—just a double-click Windows `.exe` (with local files / stdlib `sqlite3` under `%LOCALAPPDATA%`) and optional 1-click in-app Forge and Scanner packs.
 
 ---
 
@@ -113,74 +117,97 @@ Today's design ([personas.md](personas.md)) centers on one Australian household 
 
 ---
 
-## 3. Architectural Trade-Offs & Traps to Avoid
+## 3. Recommended Architecture: Two Apps, One Shared Engine (Zero-DB Windows `.exe`)
 
-### PostgreSQL vs. SQLite vs. Docker vs. Embedded Postgres
+### Why the Core Engines Already Decouple Cleanly
 
-Deck Lab is deeply coupled to PostgreSQL: **98 non-test Python files (~27,881 LOC)** touch SQL/Postgres, alongside **33 migrations (1,125 LOC)** creating **48 tables across 3 schemas** (`public`, `audit`, `ops`), **65 PL/pgSQL audit triggers**, 3 roles with column-level grants, `text[]` arrays + GIN indexes, `jsonb` operators, `DEFERRABLE INITIALLY DEFERRED` constraints, `DISTINCT ON`, `pg_advisory_lock`, and `pg_export_snapshot()` / `pg_dump -Fc`.
+A direct dependency audit across all ~80 core engine modules (`decklab/lib/cards.py`, `card_index.py`, `forge/`, `gauntlet/`, `stats/`, `goldfish/`, `scan*.py`, `set_model_bundle.py`) confirms that the natural product boundary already exists in code:
+
+- **Zero PostgreSQL imports in the core engines:** None of `cards.py`, `card_index.py`, `forge/`, `gauntlet/`, `stats/`, `goldfish/`, `scan*.py`, or `set_model_bundle.py` import `decklab.db`, `psycopg`, `spaces`, or `profiles`.
+- **Tiny peripheral coupling only:** The scanner has zero DB/household imports (only 3 utility constants/helpers: `atomic_write`, `MAX_IMAGE`, and `inventory.rules` in `scan_vlm_resolve.py:16`). `stats/`, `goldfish/`, `gauntlet/`, and `forge/` touch household state only in `forge/field_policy_overlay.py` (household played-field overlays), `forge/field.py:434`, and CLI `__main__.py` wrappers.
+- **Zero external OCR install on Windows:** [../lib/scan.py](../lib/scan.py) already uses Windows 10/11's built-in `Windows.Media.Ocr` via PowerShell.
+- **No database server needed for the companion:** Active scan sessions, scratch decks imported from ManaBox/Moxfield, settings, and Forge run history fit cleanly in local files or a single Python stdlib `sqlite3` file under `%LOCALAPPDATA%`.
+
+Keeping **one shared engine** (either two entrypoints/frontends in this repo or an extracted core package) guarantees every Forge, Scryfall, or scanner improvement made for Matt's household automatically benefits the public companion without maintaining forked code.
+
+### Zero-DB Windows `.exe` Packaging Blueprint
+
+Ship a standard **Windows installer (`Setup.exe` via Inno Setup)** or **portable ZIP** wrapping a **`--onedir` launcher `.exe`** (avoid PyInstaller `--onefile`, which extracts hundreds of MB to `%TEMP%` on every launch and triggers antivirus heuristics):
+
+1. **Base app (~70–100 MB download):**
+   - Embedded Python runtime + `Pillow` + CPU-only `onnxruntime` / `opencv-python-headless` / `numpy` (no PyTorch).
+   - Thin local server bound to `127.0.0.1` + focused 2-tab UI (**Test & Tune Decks** + **Precision Scanner**) with a system-tray icon (auto-opens browser on `http://127.0.0.1:<port>`, or renders in an Edge WebView2 window via `pywebview`).
+   - Direct Scryfall `/bulk-data` streaming on first launch into a local cache (ideally SQLite FTS5 so idle RAM stays <80 MB instead of ~694 MB).
+2. **Optional 1-click in-app packs (downloaded to `%LOCALAPPDATA%`, or bundled in a "Full" installer):**
+   - **Scanner Model Pack (~60–90 MB):** Oracle artwork ONNX + PP-OCRv5 collector reader (mirrored off `modelscope.cn`) + pre-trained `set-models-expanded.zip`.
+   - **Forge Simulation Pack (~200–250 MB compressed / ~480 MB unpacked):** Prebuilt `matt439/forge` + CI-precompiled `decklab-sim.jar` + minimal **`jlink` Java 21 JRE (~50 MB)** + zero-EDHREC starter gauntlet (MIT MTGJSON precons + GPL-3.0 Forge bundled decks). **Zero Java/JDK install required.**
+
+### Four Realistic `.exe` Gotchas to Plan For
+
+1. **Refactor `simjar.py:350-509` once:** Currently refuses to run without local `javac.exe` and `jar.exe`. Updating it to verify and load a CI-precompiled `decklab-sim.jar` by `source_sha256` + Forge build is the single unlock that replaces a full JDK with a ~50 MB `jlink` JRE. *(Note: `forge/experiment.py:826` is the lone `sys.executable` subprocess in the core and is not needed for user deck testing.)*
+2. **Windows Defender SmartScreen:** Unsigned `.exe` installers trigger the *"Windows protected your PC"* prompt (*More info → Run anyway*). Acceptable for early GitHub/`r/EDH` testers; later, **Azure Trusted Signing** (~USD $10/month) or **Winget / Scoop** distribution removes the friction.
+3. **Phone live camera over Wi-Fi (HTTPS requirement):** USB/desktop webcams and phone-as-webcam tools (Phone Link, Camo) work immediately on `http://127.0.0.1` (`localhost` is a secure context). Live `getUserMedia` from a phone browser on Wi-Fi still requires HTTPS; the `.exe` should default to tap-to-capture photos on plain HTTP and offer optional local TLS / Tailscale / QR-code tunnel setup for live Wi-Fi viewfinder scanning.
+4. **Lossless ManaBox CSV round-trip:** Index Scryfall printing `id` in [../lib/card_index.py](../lib/card_index.py) so exported ManaBox CSVs carry exact `Scryfall ID`, `Set code`, `Collector number`, `Foil` (`normal`/`foil`/`etched`), `Quantity`, and `Condition` with zero guesswork on re-import.
+
+---
+
+## 4. Architectural Trade-Offs & Legal Traps (If Generalizing the Full App Instead)
+
+### PostgreSQL vs. SQLite vs. Docker (Only Relevant to Full-ERP Self-Hosting)
+
+The full household app is deeply coupled to PostgreSQL: **98 non-test Python files (~27,881 LOC)** touch SQL/Postgres, alongside **33 migrations (1,125 LOC)** creating **48 tables across 3 schemas** (`public`, `audit`, `ops`), **65 PL/pgSQL audit triggers**, 3 roles with column-level grants, `text[]` arrays + GIN indexes, `jsonb` operators, `DEFERRABLE INITIALLY DEFERRED` constraints, `DISTINCT ON`, `pg_advisory_lock`, and `pg_export_snapshot()` / `pg_dump -Fc`.
 
 | Option | Effort | Verdict |
 |---|---|---|
-| **(a) Rewrite user DB to SQLite / Dual-Backend** | XL (4–8+ weeks + ongoing maintenance tax) | **Do NOT do.** Maintaining parity across 33 migrations, 65 audit triggers, and 1,897 DB tests is a huge drag for little benefit once Docker/embedded Postgres hides the DB. |
-| **(b) Official Docker Compose (App + `postgres:18` + auto-init)** | S (3–5 days) | **Build first (Phase 1).** Zero SQL rewrite; eliminates Python/PG/pgpass/Tesseract/macOS friction immediately for self-hosters. Needs 4 small fixes: `DECKLAB_ALLOWED_HOSTS` (`server_http.py:249`), `DECKLAB_DB_*` env vars, container-safe `same_device_problem` (`backup.py:344`), and graceful `homenet`/restart detection. |
-| **(c) Embedded/Relocatable Postgres + `uv` Desktop Bundle** | M (2–3 weeks) | **Build second (Phase 3) after validating demand.** Private `initdb`/`pg_ctl` on a dedicated port + `uv`-managed Python + tray launcher (avoid PyInstaller, which breaks `sys.executable` subprocesses). Watch code-signing costs (Windows SmartScreen + macOS Gatekeeper/notarization, ~$99/yr Apple Dev + Windows signing cert); lead with GHCR Docker + `winget`/`Homebrew`/`uv` first. |
-| **(d) Read-Only Local SQLite FTS5 for Card Index Only** | M (1–2 weeks) | **Recommended (Phase 3).** Keep PostgreSQL for user data, but replace `cards.py`'s 694 MB in-memory JSON dict with a local SQLite FTS5 card cache to drop idle server RAM to <80 MB and remove startup 503 walls. |
+| **(a) Rewrite household ERP DB to SQLite / Dual-Backend** | XL (4–8+ weeks + ongoing maintenance tax) | **Do NOT do.** Maintaining parity across 33 migrations, 65 audit triggers, and 1,897 DB tests is not justified—especially when the companion `.exe` needs no ERP DB at all. |
+| **(b) Official Docker Compose for Full ERP (App + `postgres:18`)** | S (3–5 days) | **Best fallback if ever releasing the full household app.** Zero SQL rewrite; needs `DECKLAB_ALLOWED_HOSTS` (`server_http.py:249`), `DECKLAB_DB_*` env vars, container-safe `same_device_problem` (`backup.py:344`), and graceful `homenet`/restart detection. |
+| **(c) Read-Only Local SQLite FTS5 for Card Index Only** | M (1–2 weeks) | **Recommended for both apps.** Replaces `cards.py`'s 694 MB in-memory JSON dict with a local SQLite FTS5 card cache, cutting idle RAM to <80 MB and eliminating startup 503 waits. |
 
-### Third-Party Data Redistribution & Legal Traps
+### Third-Party Data Redistribution & Legal Traps (Applies to Both Paths)
 
 - **Do NOT bundle scraped EDHREC JSONs in GitHub Releases:** EDHREC (Space Cow Media) has no public API and forbids automated harvesting/redistribution; hundreds of external installs running `gauntlet build` (~300 requests each to `json.edhrec.com`) also risk User-Agent blocking. **Safe alternative:** Ship a zero-fetch starter gauntlet built purely from **MIT-licensed MTGJSON** precons and **GPL-3.0 Forge** bundled decks (`quest/commanderprecons`, `quest/duels`, `quest/precons`), keeping EDHREC optional.
 - **Do NOT mirror static Scryfall bulk dumps in GitHub Releases:** Scryfall expects apps to fetch `/bulk-data` directly under WotC's Fan Content Policy (and prices go stale after 24 hours). Stream and index `/bulk-data` directly on first launch with non-blocking UI progress. *(Commander Spellbook is MIT.)*
 
 ---
 
-## 4. Concrete Phased Roadmap
+## 5. Concrete Phased Roadmap
 
-### Phase 0 — Pre-Release Safety & Quick Wins (~1 week)
+### Recommended Primary Path: Public ManaBox Companion `.exe` (Shared Engine)
 
-| Pri | Item | Key Files / Scope | Effort |
-|---|---|---|---|
-| **P0** | Disable AU shop scraping by default (`shops=[]`); default currency to `USD`/locale; remove hardcoded `en-AU`/`A$` | `lib/shops/__init__.py`, `lib/currency.py`, `web/core.js`, `web/index.html`, `web/settings-pricing.js` | XS |
-| **P0** | Relax Python 3.14 lock to `>=3.11` (`>=3.12` with scanner) and add `tzdata` for Windows | `lib/preflight_local.py`, `lib/db_failures.py`, `lib/preflight.py`, `decklab/requirements.txt` | XS |
-| **P0** | Default Solo Mode (auto-provision/auto-enter 1 profile, disable 30-min idle logout) + bind `127.0.0.1` by default (opt-in LAN toggle) | `lib/config.py`, `lib/api/guard.py`, `lib/server_http.py`, `web/app.js` | S |
-| **P0** | Rewrite `README.md` with visual screenshots/GIFs leading with Analysis, Forge Gauntlet, Multi-Deck Allocation & Exact-Printing Scanning; split NAS/Cloudflare/Wakegate out of `SELF-HOSTING.md` into `ADVANCED-OPS.md` | `README.md`, `SELF-HOSTING.md`, `ADVANCED-OPS.md` | S |
-
-### Phase 1 — Homelab & Brewer Wedge: 1-Command Docker + 1-Click Forge + Bundled Scanner (~2–3 weeks)
+#### Phase 1 — Shared-Engine Readiness & Interop (~1.5–2 weeks)
 
 | Pri | Item | Key Files / Scope | Effort |
 |---|---|---|---|
-| **P0** | Official `docker-compose.yml` + GHCR image (App + `postgres:18` + auto `db setup`/`migrate` + optional `forge` & `scanner` profiles) | `Dockerfile`, `docker-compose.yml`, `lib/server_http.py:249`, `db/backup.py:344`, `db/conn.py` | S (3–5d) |
-| **P0** | Zero-JDK Forge: precompile `decklab-sim.jar` in CI (bundle into `matt439/forge` release ZIPs + optional `jlink` JRE), refactor `simjar.py` to load prebuilt JAR by `source_sha256`, add `forge install` CLI/Settings button, ship zero-EDHREC starter gauntlet (MTGJSON + Forge bundled decks), add **Quick check** preset for 1–2 worker laptops | `lib/forge/simjar.py`, `lib/forge/config.py`, `update.py`, `lib/gauntlet/`, `matt439/forge` CI | M (1–1.5w) |
-| **P0** | 60-second Day-0 onboarding & progressive disclosure: paste decklist/URL + sample deck on empty `#/library`; paste box + name-only support + buttons on empty `#/collection`; suppress missing-card alarms on empty collections; replace Forge CLI error wall with add-on card; show clean Scan readiness prompt instead of auto-launching camera; move Orders/Deliveries/Purchase Queue, Sleeves/Boxes, Storage Map, Members, Visits behind opt-in toggles | `web/library.js`, `web/collection.js`, `web/collection-import-sheet.js`, `web/editor-import.js`, `web/deck-availability.js`, `web/gauntlet.js`, `web/audit-page.js`, `web/settings.js` | S–M (1w) |
-| **P1** | Optional LAN TLS (`--tls-cert`/`--tls-key` on `server_http.py`) + Caddy / Tailscale Serve recipe in Docker docs to unlock live phone scanning without Cloudflare | `lib/server_http.py`, `SELF-HOSTING.md` | S (2–3d) |
-| **P1** | Single-step Scanner Model Pack: fold `--collector` (PP-OCRv5 mirrored off `modelscope.cn`) + pre-trained `set-models-expanded.zip` (subject to Keyrune/WotC comfort) into one `scan_model install` / Docker profile | `lib/scan_model.py`, `lib/set_model_bundle.py`, release assets | S |
-| **P1** | In-app Backup Download in Settings + remove `home` 403 block on `space_download.py` + release-ZIP self-updater (`E11-S51`) | `lib/api/maintenance.py`, `lib/api/space_download.py`, `decklab/update.py` | S–M |
+| **P0** | Decouple the 5 tiny household/utility touches in core engines (`field_policy_overlay.py`, `scan_vlm_resolve.py:16`, `atomic_write`, `MAX_IMAGE`) behind clean interfaces so `cards`, `stats`, `forge`, `gauntlet`, and `scan*` import cleanly with zero `db`/`psycopg` dependency | `lib/forge/field_policy_overlay.py`, `lib/scan_vlm_resolve.py`, `lib/scan_diagnostics.py`, `lib/scan_printing_*.py` | S (2–3d) |
+| **P0** | Zero-JDK Forge: precompile `decklab-sim.jar` in CI (bundle into `matt439/forge` releases + ~50 MB `jlink` Java 21 JRE), refactor `simjar.py:350-509` to load prebuilt JAR by `source_sha256`, ship zero-EDHREC starter gauntlet (MTGJSON + Forge bundled decks), add **Quick check** preset for 1–2 worker laptops | `lib/forge/simjar.py`, `lib/forge/config.py`, `lib/gauntlet/`, `matt439/forge` CI | M (1w) |
+| **P0** | Lossless ManaBox & Moxfield/Archidekt round-trip: index Scryfall printing `id` + native `eur`/`eur_foil` in `card_index.py`; add exact **ManaBox CSV exporter** (`Scryfall ID`, `Set code`, `Collector number`, `Foil`, `Quantity`, `Condition`); fix Moxfield 403/unlisted/title/format/maybeboard import; broaden `decklist.py` for blank-line sideboards, `SB:`, Archidekt `[Category]`; add clean Moxfield/Archidekt/Arena/Forge deck exports | `lib/card_index.py`, `lib/deck_link_import.py`, `lib/decks/decklist.py`, new ManaBox CSV exporter | S–M (4–5d) |
+| **P1** | Single-step Scanner Model Pack: fold `--collector` (PP-OCRv5 mirrored off `modelscope.cn`) + pre-trained `set-models-expanded.zip` (subject to Keyrune/WotC comfort) into one downloadable pack | `lib/scan_model.py`, `lib/set_model_bundle.py`, release assets | S (2–3d) |
 
-### Phase 2 — Broad Paper-MTG Table-Stakes & Ecosystem Interop (~3–4 weeks)
+#### Phase 2 — Focused Companion App & Windows `.exe` Release (~2–3 weeks)
 
 | Pri | Item | Key Files / Scope | Effort |
 |---|---|---|---|
-| **P0** | Two-way Ecosystem Buying & Deck Interop: **TCGplayer Mass Entry**, **Cardmarket Wants**, and **Card Kingdom** export/cart links; fix Moxfield 403/unlisted/title/format/maybeboard import; broaden `decklist.py` for blank-line sideboards, `SB:`, Archidekt `[Category]`; add clean Moxfield/Archidekt/Arena/Forge export presets | `lib/deck_link_import.py`, `lib/decks/decklist.py`, `web/shopping-combined.js`, `web/shopping-buying.js`, `web/deck-tools.js` | S–M |
-| **P1** | Lossless Collection Sync: index Scryfall printing `id` + native `eur`/`eur_foil` in `card_index.py`; add **Sync/Replace (diff preview)** CSV import mode alongside additive merge; Cardmarket CSV importer; make non-foil basic land tracking opt-in | `lib/card_index.py`, `lib/api/collection_import.py`, `lib/inventory/rules.py` | M |
-| **P1** | All Standard MTG Formats & Legality: persist full Scryfall `legalities` dict; replace binary `('casual', 'commander')` lock with editable `format` (`commander`, `standard`, `pioneer`, `modern`, `pauper`, `legacy`, `vintage`, `brawl`, `limited`, `cube`, `casual`) + optional legality toggle | `0006_decks_accessories.sql` (new migration), `lib/card_index.py`, `lib/decks/deckfile.py`, `lib/stats/` | M |
-| **P1** | Full Deck & Collection Market Value Totals (separate from spend/cost-basis) + lightweight Binders / For-Trade grouping | `lib/pool.py`, `lib/api/collection.py`, `web/deck-prices.js`, `web/collection.js` | S–M |
-| **P1** | Generic Self-Hosted Auth (reverse-proxy/OIDC headers for Authelia/Authentik/Tailscale + optional local passwords), static shareable deck snapshots, and read-only offline PWA cache for LGS phone lookups | `lib/access.py`, `lib/server_http.py`, `web/manifest.webmanifest` + service worker | M |
+| **P0** | Build thin zero-DB Companion server & 2-tab UI (**Test & Tune Decks** + **Precision Scanner**), storing scratch decks, scan batches, and Forge results in `%LOCALAPPDATA%` files / stdlib `sqlite3`, with optional read-only ManaBox collection CSV drop-in (owned swap highlights + multi-deck overlap) and TCGplayer/Cardmarket/Card Kingdom buy-cart export for missing cards | New companion entrypoint + thin web UI reusing shared engine APIs | M (1–1.5w) |
+| **P0** | Package Windows `--onedir` `.exe` + Inno Setup installer (embedded Python + CPU ONNX/OpenCV/Pillow + Windows OCR + tray icon opening `http://127.0.0.1:<port>` + 1-click in-app downloads for Forge Pack and Scanner Pack, or "Full" installer); relax Python version gate to `>=3.11` (`>=3.12` with scanner) and include `tzdata` | Packaging scripts, Inno Setup script, `lib/preflight_local.py`, `lib/db_failures.py` | M (1w) |
+| **P0** | Launch-ready public front door: visual `README.md` with screenshots/GIFs of Forge Gauntlet, Paired Swap Testing, and Exact-Printing/Foil Scanning (including `E7-S32` verified copies/hour benchmark vs. ManaBox) | `README.md` (or companion repo `README.md`) | S (2d) |
 
-### Phase 3 — Mainstream Non-Technical Adoption (~4–6 weeks, once Phase 1–2 validate demand)
+#### Phase 3 — Polish, Performance & Broader Reach (~3–4 weeks, post-feedback)
 
 | Pri | Item | Key Files / Scope | Effort |
 |---|---|---|---|
-| **P1** | Portable Desktop Bundle with Embedded Relocatable PostgreSQL (`initdb`/`pg_ctl` on private port + `uv` Python + tray launcher for Windows/macOS/Linux; `E11-S50`/`S57` evolved) | Installer/launcher packaging | M (2–3w) |
-| **P2** | Read-only local SQLite FTS5 card index (drops idle server RAM from ~694 MB to <80 MB and eliminates startup 503 waits) | `lib/card_index.py`, `lib/cards.py` | M (1–2w) |
-| **P2** | Lazy-load heavy frontend sub-apps (scanner, receipts, assembly, `activity-undo.js`) via native ES modules / dynamic `import()` to cut mobile JS parse and untangle global-scope coupling | `decklab/web/`, `lib/web_bundle.py` | M |
-| **P2** | Upstream neutral Forge patches (`AbstractMulligan` sleep, virtual-thread AI eval, `AITimeoutTracker`, generic `LibraryOrder`/listener hooks) to Card-Forge to reduce fork maintenance drift | `matt439/forge` | M |
+| **P1** | Read-only local SQLite FTS5 card index (cuts idle RAM from ~694 MB to <80 MB and removes startup 503 waits for both apps) | `lib/card_index.py`, `lib/cards.py` | M (1–2w) |
+| **P1** | All Standard MTG Formats & Legality (persist full Scryfall `legalities` dict; add Standard, Pioneer, Modern, Pauper, Legacy, Vintage, Brawl, Limited, Cube alongside Commander and Casual) | `lib/card_index.py`, `lib/stats/` | M (1w) |
+| **P1** | Seamless Wi-Fi Phone Scanning UX (optional local TLS cert / Tailscale / QR-code launcher on top of tap-to-capture and `localhost` webcam modes) | Companion server + UI | S (2–3d) |
+| **P2** | Windows code signing (Azure Trusted Signing / Winget), Docker & Linux/macOS companion builds, and upstreaming neutral Forge patches (`AbstractMulligan`, virtual-thread AI, `AITimeoutTracker`, `LibraryOrder`) to Card-Forge | CI/release pipeline, `matt439/forge` | M |
+
+### Note: If Also Keeping the Full Household App Publicly Self-Hostable
+If Matt ever wants the full PostgreSQL household app itself to stay safely runnable by outside self-hosters, only four small P0 hygiene items are needed on the main app: (1) default `shops=[]` in `lib/shops/__init__.py` so outside installs never scrape `mtgmate.com.au`; (2) default currency to `USD`/locale; (3) relax the Python 3.14 lock to `>=3.11` + add `tzdata`; and (4) split NAS/Cloudflare/Wakegate out of `SELF-HOSTING.md` into `ADVANCED-OPS.md` alongside a minimal Docker Compose file.
 
 ---
 
-## 5. Open Product Decisions
+## 6. Open Product Decisions
 
-Before converting this roadmap into stories in [stories.md](stories.md) and [TODO.md](../../TODO.md), four deliberate choices in [AGENTS.md](../../AGENTS.md) and [personas.md](personas.md) need explicit confirmation:
-
-1. **Distribution wedge:** Start with the **Docker Compose + 1-click Forge + bundled Scanner** wedge to get the first external users quickly, or invest directly in a **standalone desktop app** first?
-2. **Reversing the 3 anti-persona exclusions:** Approve adding (a) **full deck & collection market value totals** (while keeping *spend/cost-basis tracking* off or opt-in), (b) **all standard MTG formats & banlists** alongside Casual 60, and (c) **shareable static deck exports/snapshots**?
-3. **Opt-in household modules:** Move Orders/Deliveries/Purchase Queue, Sleeves/Boxes/Storage Map, and multi-user Spaces/Visits behind **opt-in feature flags** (kept on for existing household configs, off by default on fresh installs)?
-4. **Scanner release & benchmark:** Confirm comfort with publishing pre-trained `set-models-expanded.zip` (Keyrune/WotC trademark notice) in a bundled scanner pack, and use the `E7-S32` known-stack trial to publish a concrete **"verified exact printing + finish copies/hour vs. ManaBox"** benchmark in [README.md](../../README.md).
+1. **Repo & packaging structure:** Should the public companion live as a **second entrypoint/package inside this repo** (easiest shared-engine iteration, separate GitHub release asset for the `.exe`) or in a **separate companion repo** importing the shared engine?
+2. **Installer tiers:** Ship a **lean base `.exe` (~80 MB)** with 1-click in-app downloads for the Forge Pack (~220 MB) and Scanner Pack (~80 MB), a single **"All-in-One" installer (~350 MB)**, or both?
+3. **Read-only ManaBox collection overlay:** Include an optional **"Drop ManaBox collection CSV"** overlay in the companion so users get owned-card swap suggestions and multi-deck missing-card deduplication without turning the companion into a persistent inventory app?
+4. **Scanner release & benchmark:** Confirm comfort with publishing pre-trained `set-models-expanded.zip` (Keyrune/WotC trademark notice) in the Scanner Pack, and run the `E7-S32` known-stack trial to capture a concrete **"verified exact printing + finish copies/hour vs. ManaBox"** benchmark for the launch README.
