@@ -14,6 +14,10 @@
 .pack-token-problems > summary { display: flex; align-items: center; min-height: var(--tap); cursor: pointer; }
 .pack-counters { display: grid; gap: var(--s-2); }
 .pack-counters > h3, .pack-counters > p { margin: 0; }
+.pack-counters .token-counters { display: grid; gap: var(--s-2); }
+.pack-counters .token-counter { display: grid; justify-items: start; gap: 2px; }
+.pack-counters .token-counter + .token-counter { padding-top: var(--s-2); border-top: 1px solid var(--divider); }
+.pack-counters .token-need-cover { color: var(--ink-2); }
 .pack-takealong-detail { margin: var(--s-1) 0 0 var(--s-6); overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) {
   .pack-token-tiles .card-tile-pic { transition: none; }

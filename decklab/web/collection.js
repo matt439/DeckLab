@@ -368,7 +368,7 @@ function colHead(cv, query) {
       ? el("a", { href: colHash(cv.space, "map"), text: "Storage map", "aria-current": cv.kind === "map" ? "page" : null }) : null);
   const owner = cv.space === HOME_SPACE ? "the people of the home collection" : spaceName(cv.space);
   const packItem = canAdd && canPackCollection(cv.space) ? { label: routeH1("assembly"), href: "#/assembly" } : null;
-  const pack = packItem ? el("a", { class: "btn col-pack-link", href: packItem.href, text: packItem.label }) : null;
+  const pack = packItem ? el("a", { class: "btn btn-quiet col-pack-link", href: packItem.href, text: packItem.label }) : null;
   const canExplore = !cv.editable && cv.data.space === cv.space && seesInventory(cv.space);
   const edit = open => event => {
     if (event.currentTarget.isConnected && colActive(cv) && !cv.busy) open(cv);
@@ -862,22 +862,32 @@ function colFindIdentity(card, size = 16) {
 
 function colTile(cv, row) {
   const { lead, facts, label } = colFindCounts(cv, row);
+  const zero = !row.owned && (cv.query.get("availability") || "all") === "all";
   const tile = cardTile(row.card || null, { name: row.name, chips: row.card ? [] : [status("warn", "Name not matched")],
     viewerGroup: "collection", caption: colFindCaption(cv, row), label,
     viewerStatus: () => colFindViewerActions(cv, row),
     opensDialog: true, onclick: row.card ? null : (cv.editable ? () => openCopiesSheet(cv, row.name) : null) });
-  add(tile.querySelector(".card-tile-open"), [
-    el("span", {class: "col-find-count", text: lead}),
-    facts.length ? el("span", {class: "col-find-meta", text: facts.join(" · ")}) : null]);
-  add(tile, [colFindIdentity(row.card)]);
+  const open = tile.querySelector(".card-tile-open");
+  const title = open?.querySelector(".card-tile-name");
+  const identity = colFindIdentity(row.card);
+  if (title && identity) {
+    const head = el("span", { class: "col-find-tile-head" });
+    title.replaceWith(head);
+    head.append(title, identity);
+  }
+  add(open, [
+    el("span", { class: zero ? "col-find-count is-zero" : "col-find-count", text: lead }),
+    facts.length ? el("span", { class: "col-find-meta", text: facts.join(" · ") }) : null]);
   return tile;
 }
 
 /** Casual Find cards is a name-level list, not a printing-level price or an allocation calculation. */
 function colFindRows(cv, cards) {
+  const filter = cv.query.get("availability") || "all";
   return el("ul", { class: "col-find-rows" }, cards.map((row) => {
     const caption = colFindCaption(cv, row);
     const { lead, facts, label } = colFindCounts(cv, row);
+    const zero = !row.owned && filter === "all";
     const open = row.card ? (event) => { if (colActive(cv)) openCard(row.card, event.currentTarget); }
       : cv.editable ? () => openCopiesSheet(cv, row.name) : null;
     const node = el(open ? "button" : "div", { class: "col-find-open", type: open ? "button" : null,
@@ -886,7 +896,7 @@ function colFindRows(cv, cards) {
         ? el("img", { src: row.card.img_small, alt: "", loading: "lazy", decoding: "async", width: 56, height: 78 }) : null),
       el("span", { class: "col-find-heading" },
         el("span", { class: open ? "col-find-name inspect-label" : "col-find-name", text: row.name }), colFindIdentity(row.card, 20)),
-      el("span", { class: "col-find-count", text: lead }),
+      el("span", { class: zero ? "col-find-count is-zero" : "col-find-count", text: lead }),
       facts.length ? el("span", { class: "col-find-meta", text: facts.join(" · ") }) : null,
       row.card?.type_line ? el("span", { class: "col-find-type", text: row.card.type_line })
         : el("span", { class: "col-find-type" }, row.card ? "Type not recorded" : status("warn", "Name not matched")));

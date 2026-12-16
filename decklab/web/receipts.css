@@ -37,9 +37,13 @@
 .rcpt-guidance-building { color: var(--building-ink); }
 .rcpt-guidance-note { margin: var(--s-4) 0 0; }
 .rcpt-selected-summary { padding-bottom: var(--s-4); margin-bottom: var(--s-5); border-bottom: 1px solid var(--divider); }
+.rcpt-selected-summary > h3 {
+  margin: 0 0 var(--s-2); color: var(--ink-2); font-size: var(--fs-eyebrow); font-weight: var(--fw-heavy);
+  letter-spacing: var(--ls-caps); text-transform: uppercase;
+}
 .rcpt-selected-facts { display: grid; gap: var(--s-2); min-width: 0; }
 .rcpt-selected-facts p, .rcpt-selected-details { margin: 0; }
-.rcpt-selected-name { overflow-wrap: anywhere; }
+.rcpt-selected-name { font-size: var(--fs-lg); font-weight: var(--fw-bold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .rcpt-selected-details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-1) var(--s-3); }
 .rcpt-selected-details dt { color: var(--ink-2); }
 .rcpt-selected-details dd { margin: 0; overflow-wrap: anywhere; }
@@ -48,8 +52,10 @@
 .rcpt-selected-summary .btn { max-width: 100%; margin-top: var(--s-3); white-space: normal; }
 .rcpt-row .card-row { transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .rcpt-row .card-row[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 2px 0 var(--accent-signal); }
-/* The pill under a picture can't take a left edge (it curves into a crescent): a whole ring instead. */
-.rcpt-picture-inspect[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent-signal); }
+.rcpt-picture-inspect[aria-current="true"] {
+  border-color: var(--accent-signal); background: var(--accent-soft); color: var(--accent-strong);
+  box-shadow: inset 0 0 0 1px var(--accent-signal);
+}
 @media (min-width: 1000px) {
   .rcpt-head-grid, .rcpt-layout-frame { grid-template-columns: minmax(0, 1fr) 452px; }
   .rcpt-guidance { position: sticky; top: calc(var(--shell-top) + var(--s-4));
@@ -72,6 +78,14 @@
 /* E6-S27's shortcuts: the delivery's "Everything arrived as ordered", a part's checks and blank backs. */
 .rcpt-everything-bar { margin: var(--s-2) 0; min-width: 0; }
 .rcpt-everything { max-width: 100%; }
+@media (min-width: 600px) {
+  .rcpt-page-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-4); align-items: end; }
+  .rcpt-page-head > :is(.crumbs, .rcpt-resume, .rcpt-order-details) { grid-column: 1 / -1; }
+  .rcpt-page-head > .page-head { grid-column: 1; grid-row: 2; }
+  .rcpt-page-head > .rcpt-everything-bar { grid-column: 2; grid-row: 2; justify-self: end; margin: 0 0 var(--s-2); }
+  .rcpt-page-head > .rcpt-resume { grid-row: 3; }
+  .rcpt-page-head > .rcpt-order-details { grid-row: 4; }
+}
 .rcpt-part-actions { margin: var(--s-2) 0; }
 .rcpt-everything-bar[hidden], .rcpt-part-actions[hidden] { display: none; }
 .rcpt-backs-list { list-style: none; padding: 0; margin: var(--s-2) 0; }
@@ -101,6 +115,7 @@
 .rcpt-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
 .rcpt-toolbar-controls { display: flex; align-items: center; gap: var(--s-2); }
 .rcpt-fill { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.rcpt-tools > .rcpt-fill:not([hidden]) { padding-inline-end: var(--s-3); border-inline-end: 1px solid var(--divider); }
 .rcpt-fill-label { color: var(--ink-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .rcpt-fill select { width: auto; }
 .rcpt-clean { font-size: var(--fs-sm); }
@@ -119,18 +134,19 @@
 }
 @container receipt-tools (max-width: 21rem) {
   .rcpt-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .rcpt-filters .filter-chip { justify-content: center; min-width: 0; white-space: normal; text-align: center; }
 }
 @container receipt-tools (max-width: 14rem) {
   .rcpt-filters { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* The grid: 2 tiles on an iPhone (the cards are being checked by hand, so their names matter more than
-   how many fit), 3 on a bigger phone, about 6 at 1,440 px and 9-10 on a QHD screen. */
+/* The grid: 2 tiles on a phone up to 479 px (cards are checked by hand, so art and names stay legible),
+   3 from 480 to 599 px, about 6 at 1,440 px and 9-10 on a QHD screen. */
 .rcpt-grid { display: grid; gap: var(--s-3); grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); }
 @media (max-width: 599px) {
   .rcpt-grid { gap: var(--s-2); grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-@media (max-width: 429px) {
+@media (max-width: 479px) {
   .rcpt-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .rcpt-none, .rcpt-all-blank, .rcpt-grid > .empty, .rcpt-grid > .load-failed { grid-column: 1 / -1; }
@@ -150,19 +166,18 @@
 
 /* Checking a Pictures tile is native label activation; Inspect is its separate sheet/viewer action. */
 .rcpt-check-tile { display: grid; grid-template-rows: 1fr auto; gap: var(--s-1); min-width: 0; }
-.rcpt-picture-label { cursor: pointer; }
+.rcpt-picture-label { cursor: pointer; border-radius: var(--r-panel); }
 .rcpt-grid .card-tile-pic { transition: box-shadow var(--dur-fast) var(--ease); }
 .rcpt-grid .card-tile-img, .rcpt-grid .card-tile-back { transition: filter var(--dur-fast) var(--ease); }
 .rcpt-grid .rcpt-picture-label > .card-tile-state { display: grid; place-items: center; min-width: 52px; min-height: 52px; }
 .rcpt-picture-tick { appearance: auto; width: 28px; height: 28px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.rcpt-picture-inspect { min-height: 44px; justify-self: stretch; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.rcpt-picture-inspect { min-height: 44px; justify-self: stretch; transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .rcpt-picture-pending { display: inline-flex; align-items: center; gap: var(--s-1); }
 .rcpt-picture-pending::before { display: none; }
 .rcpt-picture-pending .rcpt-pending-swatch { display: inline-block; flex: none; width: 12px; height: 8px;
   background: repeating-linear-gradient(45deg, var(--accent) 0 2px, transparent 2px 4px); }
 .rcpt-check-tile.is-pending-split > .rcpt-picture-label { outline: 1px dashed var(--accent-line); outline-offset: 2px; }
-.rcpt-check-tile > .rcpt-picture-label:focus-within { outline: 3px solid var(--focus); outline-offset: 3px; }
-.rcpt-picture-label .rcpt-picture-done { display: none; }
+.rcpt-check-tile > .rcpt-picture-label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 3px; }
 @media (min-width: 1000px) {
   .rcpt-grid .rcpt-picture-label > .card-tile-state { min-width: 44px; min-height: 44px; }
   .rcpt-picture-tick { width: 18px; height: 18px; }
@@ -170,15 +185,14 @@
 
 .rcpt-flag { cursor: help; }
 
-/* A card checked as received: darker than other pages' ticked tiles (cards-ui.css), so what's
-   still to find in a mixed parcel stands out without card text bleeding through. */
+/* A card checked as received: darker art plus a crisp accent border around the picture, with the single
+   native checkbox below carrying the checked mark without covering the card art. */
 .rcpt-grid .card-tile.is-ticked .card-tile-img,
 .rcpt-grid .card-tile.is-ticked .card-tile-back { filter: brightness(.7); }
+.rcpt-grid .card-tile.is-ticked .card-tile-pic { box-shadow: 0 0 0 2px var(--accent-signal), var(--shadow-img); }
 @media (max-width: 999px) {
   .rcpt-grid .rcpt-picture-label.is-ticked .card-tile-img,
   .rcpt-grid .rcpt-picture-label.is-ticked .card-tile-back { filter: brightness(.7); }
-  .rcpt-picture-label .card-tile-pic:has(> :is(.card-tile-img, .card-tile-back)) > .rcpt-picture-done { display: block; position: absolute; top: 50%; left: 50%;
-    transform: translate(-50%, -50%); width: 40px; height: 40px; background-size: 24px; pointer-events: none; }
 }
 
 /* List: the native tick is beside the inspection button, never inside it. Compact sizing is lab-only. */
@@ -329,10 +343,14 @@
   .rcpt-bar .btn-primary { width: 100%; }
 }
 @media (max-width: 599px) {
-  .rcpt-bar { flex-direction: column; align-items: stretch; gap: var(--s-1); padding-top: var(--s-2); padding-bottom: max(var(--s-2), env(safe-area-inset-bottom)); }
-  .rcpt-bar .action-bar-status { flex: none; margin: 0; }
+  .rcpt-bar {
+    flex-direction: column; align-items: stretch; min-height: 0; gap: var(--s-1);
+    padding-top: var(--s-2); padding-bottom: max(var(--s-2), env(safe-area-inset-bottom));
+  }
+  .rcpt-bar .action-bar-status { flex: none; margin: 0; gap: 0; }
+  .rcpt-progress-row { gap: 0 var(--s-2); font-size: var(--fs-xs); }
   .rcpt-record-reason { font-size: var(--fs-sm); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-  .rcpt-bar .actions { justify-content: space-between; }
+  .rcpt-bar .actions { justify-content: space-between; gap: var(--s-2); }
   .rcpt-date { flex: 1 1 0; min-width: 0; }
   .rcpt-date-word { display: none; }
   .rcpt-date select { min-width: 0; }

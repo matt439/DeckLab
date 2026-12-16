@@ -711,7 +711,10 @@ function colScanCameraChrome(retry, status, previewSlot, shutter, settings, end,
   // Only the unused margins of mismatched sensor/screen ratios need a soft fill.
   // Sample the same playing video at low resolution; no additional camera/decoder.
   const ambient = el("canvas", {class: "col-scan-camera-ambient", "aria-hidden": "true"});
-  const tray = el("div", {class: "col-scan-camera-tray"}, modeSlot, shutter);
+  const railEmpty = el("div", {class: "col-scan-rail-empty", "aria-hidden": "true"},
+    el("strong", {text: "Scan session"}),
+    el("p", {text: "Place a card inside the corners. Scanned cards appear here."}));
+  const tray = el("div", {class: "col-scan-camera-tray"}, railEmpty, modeSlot, shutter);
   const rightTools = hudActions || settings;
   controls.append(end, topCenter, rightTools);
   if (printingCue) cameraView.append(ambient, previewSlot, controls, printingCue, status, tray);

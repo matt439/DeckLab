@@ -793,7 +793,7 @@ function shopTaskLinks(task, waiting, params, home = false) {
     "aria-current": task === key ? "page" : null, "aria-label": aria,
     onclick: task === key ? keepCurrentTask : null,
   }, label, badge);
-  return el("nav", { class: "segmented shop-tasks", "aria-label": "Shopping tasks" },
+  return el("nav", { class: "tabs shop-tasks", "aria-label": "Shopping tasks" },
     link("buy", "What to buy"),
     link("want", "Want later"),
     home ? link("queue", "Purchase queue") : null,

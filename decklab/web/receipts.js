@@ -294,14 +294,14 @@ function rcptToolbar(view, comp) {
   const words = (wide, narrow) => [el("span", { class: "rcpt-wide", text: wide }), el("span", { class: "rcpt-narrow", text: narrow })];
   comp.filterButtons = [["all", "All", "All"], ["todo", "Not checked", "To do"],
     ["attention", "Needs attention", "Attention"], ["ticked", "Ticked", "Ticked"]]
-    .map(([key, wide, narrow]) => el("button", { type: "button", "aria-pressed": String(view.filter === key), "data-filter": key,
+    .map(([key, wide, narrow]) => el("button", { type: "button", class: "filter-chip", "aria-pressed": String(view.filter === key), "data-filter": key,
       onclick: () => rcptSetFilter(view, key) }, words(wide, narrow)));
   comp.layoutButtons = rcptLayoutButtons(view);
   const tools = rcptTools(view, comp, false);
   comp.fill = tools.fill; comp.fillButton = tools.fillButton;
   return el("div", { class: "rcpt-toolbar" },
     el("div", { class: "rcpt-toolbar-row" },
-      el("div", { class: "segmented segmented-quiet rcpt-filters", role: "group", "aria-label": "Show" }, comp.filterButtons),
+      el("div", { class: "filter-chips rcpt-filters", role: "group", "aria-label": "Show" }, comp.filterButtons),
       el("div", { class: "rcpt-toolbar-controls" },
         el("div", { class: "segmented rcpt-layout", role: "group", "aria-label": "Layout" }, comp.layoutButtons),
         el("button", { type: "button", class: "btn rcpt-tools-button", "aria-haspopup": "dialog", text: "Tools",
@@ -330,7 +330,7 @@ function rcptTools(view, comp, inSheet, done = () => {}) {
       RCPT_LANGUAGES.filter(Boolean).map((v) => el("option", { value: v, text: v.toUpperCase() })));
     fillButton = el("button", { type: "button", class: "btn", onclick: () => { done(); rcptFillBlanks(view, comp, cond.value, lang.value); } });
     fill = el("div", { class: "rcpt-fill", role: "group", "aria-label": "Fill in what isn't set yet" },
-      el("span", { class: "rcpt-fill-label", text: "Not set yet →" }), cond, lang, fillButton);
+      el("span", { class: "rcpt-fill-label", text: "Fill unset:" }), cond, lang, fillButton);
     nodes.push(fill);
   }
   nodes.push(el("button", { type: "button", class: "btn", text: "Tick all", onclick: () => { done(); rcptTickAll(view, comp); } }),

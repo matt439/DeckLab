@@ -46,11 +46,10 @@ class ReceiptPicturesTests(unittest.TestCase):
           label.click();label.querySelector('.card-tile-open').click();assert.equal(calls,0,'the DOM double has no native label activation');
           input.checked=true;input.fire('change');assert.equal(calls,1);assert(row.ticked);assert(!view.sheet);
           assert.notEqual(row.tile.querySelector('.rcpt-tick').getAttribute('checked'),null);
-          const done=row.tile.querySelector('.rcpt-picture-done');assert(done);assert.equal(done.tag,'span');
-          assert.equal(done.getAttribute('aria-hidden'),'true');assert.equal((done.events.get('click')||[]).length,0);
-          assert.equal(row.tile.querySelectorAll('.rcpt-tick').length,1);assert.equal(row.tile.querySelectorAll('.rcpt-picture-done').length,1);
+          assert(row.tile.querySelector('.card-tile').matches('.is-ticked'));
+          assert.equal(row.tile.querySelectorAll('.rcpt-tick').length,1);assert.equal(row.tile.querySelector('.rcpt-picture-done'),null);
           const checked=row.tile.querySelector('.rcpt-tick');checked.checked=false;checked.fire('change');
-          assert.equal(calls,2);assert(!row.tile.querySelector('.rcpt-picture-done'));
+          assert.equal(calls,2);assert(!row.tile.querySelector('.card-tile').matches('.is-ticked'));
           const plain=cardTile(alphaCard,{state:el('button',{type:'button',class:'fixture-state',text:'State'})});
           assert.equal(plain.tag,'div');assert.equal(plain.querySelector('.card-tile-open').tag,'button');
           assert.equal(plain.querySelector('.fixture-state').tag,'button');assert(!plain.querySelector('input'));
@@ -178,19 +177,20 @@ class ReceiptPicturesCssTests(unittest.TestCase):
         self.assertRegex(receipt, r"\.rcpt-picture-inspect\s*\{[^}]*min-height:\s*44px")
         self.assertRegex(receipt, r"@media[^\{]*\(min-width:\s*1000px\)[^\{]*\{\s*\.rcpt-grid\s+\.rcpt-picture-label\s*>\s*\.card-tile-state\s*\{[^}]*min-width:\s*44px;\s*min-height:\s*44px")
         self.assertRegex(receipt, r"@media[^\{]*\(min-width:\s*1000px\)[^\{]*\{[^}]*\}\s*\.rcpt-picture-tick\s*\{\s*width:\s*18px;\s*height:\s*18px")
+        self.assertRegex(receipt, r"\.rcpt-picture-label\s*\{[^}]*border-radius:\s*var\(--r-panel\)")
         pending = re.search(r"\.rcpt-check-tile\.is-pending-split\s*>\s*\.rcpt-picture-label\s*\{[^}]*dashed var\(--accent-line\)", receipt)
-        focus = re.search(r"\.rcpt-check-tile\s*>\s*\.rcpt-picture-label:focus-within\s*\{[^}]*3px solid var\(--focus\)", receipt)
+        focus = re.search(r"\.rcpt-check-tile\s*>\s*\.rcpt-picture-label:has\(:focus-visible\)\s*\{[^}]*3px solid var\(--focus\)", receipt)
         self.assertIsNotNone(pending)
         self.assertIsNotNone(focus)
         self.assertGreater(focus.start(), pending.start())
         self.assertRegex(receipt, r"\.rcpt-picture-pending\s+\.rcpt-pending-swatch\s*\{[^}]*repeating-linear-gradient")
         self.assertRegex(receipt, r"\.rcpt-tick-cell\s*\{[^}]*min-height:\s*44px")
-        self.assertRegex(receipt, r"\.rcpt-picture-label\s+\.rcpt-picture-done\s*\{\s*display:\s*none")
+        self.assertNotIn(".rcpt-picture-done", receipt)
+        self.assertRegex(receipt, r"\.rcpt-grid\s+\.card-tile\.is-ticked\s+\.card-tile-pic\s*\{[^}]*var\(--accent-signal\)")
         casual = receipt.index("@media (max-width: 999px)")
         self.assertGreater(casual, receipt.index("filter: brightness(.7)"))
         self.assertNotIn("opacity: .42", receipt)
         self.assertRegex(receipt[casual:], r"\.rcpt-grid\s+\.rcpt-picture-label\.is-ticked\s+\.card-tile-back\s*\{\s*filter:\s*brightness\(\.7\)")
-        self.assertRegex(receipt[casual:], r"\.card-tile-pic:has\(> :is\(\.card-tile-img, \.card-tile-back\)\)\s*>\s*\.rcpt-picture-done\s*\{[^}]*width:\s*40px;\s*height:\s*40px;[^}]*pointer-events:\s*none")
 
 
 if __name__ == "__main__":
