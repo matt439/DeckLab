@@ -70,14 +70,15 @@ function drawDeck(data, view = { tab: "cards", filter: "all" }) {
   const screen = deckScreen = { data, view: { ...view }, built: new Set(), strip: null, panels: new Map(),
     marks: cardMarks(data) };
   const tabs = deckTabStrip(screen);
-  add($("#main"), [peekLayout(`deck:${s.id}:${data.version}`, firstCard(data.sections), [
+  add($("#main"), [
     // Back to the library as it was left (its filters; the scroll position comes back too).
     crumb(state.libraryHash || "#/library", routeFor("library").label),
-    savedBox(s.id),                 // editor-deckpage.js: what the save just made did (null otherwise)
-    el("div", { class: "deck-top" },
-      deckHeader(data),
-      warningsBox(deckWarnings(data), "Warnings")),
-    tabs])]);
+    peekLayout(`deck:${s.id}:${data.version}`, firstCard(data.sections), [
+      savedBox(s.id),                 // editor-deckpage.js: what the save just made did (null otherwise)
+      el("div", { class: "deck-top" },
+        deckHeader(data),
+        warningsBox(deckWarnings(data), "Warnings")),
+      tabs])]);
   selectDeckTab(screen.view.tab, { initial: true });
   if (["guide", "legacy"].includes(screen.view.part) || !state.scroll.has(location.hash)) {
     const section = screen.view.part ? deckPartId(screen.view.part)
@@ -287,7 +288,7 @@ function deckHeader(data) {
   { aria: "More for this deck" });
   const cover = deckHeadCover(s);
   return el("header", { class: "deck-head deck-page-head", style: colours ? colours.vars(90) : null },
-    colours ? colours.stripe() : null,
+    colours ? el("div", { class: "deck-head-stripe-clip", "aria-hidden": "true" }, colours.stripe()) : null,
     el("div", { class: "deck-title-row" },
       cover,
       el("h1", {}, s.title)),
@@ -327,7 +328,8 @@ function deckPackingOffered(data) {
 function deckPill(s) {
   const words = s.read_only ? (s.id.startsWith("pairing/") ? "Pairing" : "Product")
     : STATUS_WORDS[s.status] || "No status";
-  return el("span", { class: "chip chip-plain deck-pill", text: words });
+  const statusClass = !s.read_only && s.status ? ` deck-status-${s.status}` : "";
+  return el("span", { class: `chip chip-plain deck-pill${statusClass}`, text: words });
 }
 
 /** The head's format, unusual list size, sideboard and bracket, the halves of a pairing as

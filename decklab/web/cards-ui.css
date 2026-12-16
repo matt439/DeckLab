@@ -51,7 +51,7 @@ button.card-row { cursor: pointer; }
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 22'%3E%3Crect x='1' y='1' width='14' height='20' rx='2' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 22'%3E%3Crect x='1' y='1' width='14' height='20' rx='2' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-.card-row .qty { font-weight: var(--fw-bold); text-align: right; font-variant-numeric: tabular-nums; }
+.card-row .qty { font-weight: var(--fw-bold); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .card-row .name { min-width: 0; line-height: var(--lh-tight); }
 .card-row .name small { display: block; color: var(--ink-2); font-size: var(--fs-sm); }
 .card-row .unknown { color: var(--crit-ink); }
@@ -272,10 +272,10 @@ dialog.viewer::backdrop { background: var(--scrim-strong); }
    with different deck lists never resizes the card picture. */
 .viewer-use {
   grid-area: use; justify-self: center; min-width: 0; width: 100%;
-  margin: 0; max-width: 40rem; padding: var(--s-2) var(--s-4) max(var(--s-3), env(safe-area-inset-bottom));
+  margin: 0; max-width: 40rem; padding: var(--s-2) var(--s-4) max(var(--s-5), env(safe-area-inset-bottom));
   border-top: 1px solid var(--viewer-line);
-  block-size: min(22vh, calc(7rem + max(var(--s-3), env(safe-area-inset-bottom))));
-  block-size: min(22dvh, calc(7rem + max(var(--s-3), env(safe-area-inset-bottom))));
+  block-size: min(22vh, calc(7rem + max(var(--s-5), env(safe-area-inset-bottom))));
+  block-size: min(22dvh, calc(7rem + max(var(--s-5), env(safe-area-inset-bottom))));
   overflow: auto; overscroll-behavior: contain;
   touch-action: pan-y pinch-zoom;
   color: var(--on-scrim); font-size: var(--fs-md); text-align: start; overflow-wrap: anywhere;
@@ -359,7 +359,7 @@ dialog.viewer.show-text[open] {
   max-height: 45vh; max-height: 45dvh;
   margin: var(--s-1) var(--s-2) 0;
   touch-action: pan-y;
-  padding: var(--s-4);
+  padding: var(--s-4) var(--s-4) var(--s-5);
   overflow-y: auto; overscroll-behavior: contain;
   border: 1px solid var(--viewer-line); border-radius: var(--r-lg);
   background: var(--viewer-panel); color: var(--on-scrim);
@@ -389,6 +389,7 @@ dialog.viewer.show-text[open] {
 .viewer-text:focus { outline: none; }
 .viewer-reference { display: flex; flex-wrap: wrap; gap: 0 var(--s-4); padding-inline-start: var(--s-4); }
 .viewer-reference a { min-height: 44px; display: inline-flex; align-items: center; }
+@media (pointer: fine) { .viewer-reference a { min-height: 32px; } }
 .viewer-link-fold, .viewer-copies { border-top: 1px solid var(--viewer-line); margin-top: var(--s-2); }
 .viewer-link-fold > summary, .viewer-copies > summary, .viewer-rulings-fold > summary {
   cursor: pointer; font-weight: var(--fw-semibold); line-height: var(--lh-body); padding-block: 11px; min-height: 44px;
@@ -444,6 +445,11 @@ dialog.viewer.show-text[open] {
     grid-template-columns: minmax(0, 1fr) 84px var(--viewer-card-w) 84px var(--viewer-panel-w) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto auto;
     grid-template-areas: "head head head head head head" ". prev stage next text ." ". . count . text ." ". . use . text .";
+  }
+  dialog.viewer.is-single[open], dialog.viewer.is-single.show-text[open] {
+    --viewer-card-w: min(1000px, calc((100dvh - 150px) * 488 / 680 + 24px),
+      calc(100vw - 4 * var(--s-5) - var(--viewer-panel-w)));
+    grid-template-columns: minmax(0, 1fr) var(--s-5) var(--viewer-card-w) var(--s-5) var(--viewer-panel-w) minmax(0, 1fr);
   }
   .viewer-head { padding: var(--s-3) var(--s-3) var(--s-2) var(--s-5); }
   .viewer-text-btn { display: none; }

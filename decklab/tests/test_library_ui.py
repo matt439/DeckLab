@@ -195,7 +195,7 @@ class LibraryShelfTests(_Shelf):
           const rows = () => main.querySelectorAll(".deck-row");
           same(rows().map((r) => r.getAttribute("data-id")),
                ["commander/giada", "casual/gruul", "casual/angels", "casual/vampires", "casual/otters"]);
-          same(main.querySelectorAll(".lib-status-head").map((h) => h.textContent), ["Building1", "Built1", "Building3"]);
+          same(main.querySelectorAll(".lib-status-head").map((h) => h.textContent), ["Building(1)", "Built(1)", "Building(3)"]);
           // The rows have no pill (the heading says it), 16 px pips and the owned bar's mono words.
           const gruul = rows()[1];
           assert.equal(gruul.querySelector(".deck-status"), null);

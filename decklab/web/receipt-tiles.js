@@ -48,10 +48,7 @@ function rcptPictureTile(view, comp, row, card, chips) {
       back_img: card.faces ? card.faces[1].img_small : null }, { ...common, name: card.name })
     : cardTile(card, { ...common, finish: row.values.finish, name: frontName(row.values.name) });
   label.classList.add("rcpt-picture-label");
-  const pictured = label.querySelector(".card-tile-img") || label.querySelector(".card-tile-back");
-  if (row.ticked && pictured) label.querySelector(".card-tile-pic").append(
-    el("span", { class: "card-tile-tick rcpt-picture-done", "aria-hidden": "true" }));
-  const open = el("button", { type: "button", class: "btn btn-quiet rcpt-picture-inspect", text: "Inspect",
+  const open = el("button", { type: "button", class: "btn btn-sm rcpt-picture-inspect", text: "Inspect",
     "aria-label": `Inspect ${name}`, "aria-describedby": described, "aria-haspopup": "dialog",
     onclick: () => { if (comp.selected) rcptOpenSheet(view, comp, row); } });
   return { tile: el("div", { class: "rcpt-check-tile" + (pending ? " is-pending-split" : "") }, label, open, details, extra), open };

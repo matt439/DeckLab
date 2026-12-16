@@ -657,7 +657,7 @@ function fpLivePart(ctx, answer) {
     el("h2", { id: "fp-live-heading", text: waiting ? "Waiting to play" : "Playing this pod" }),
     el("p", { text: waiting && job.ahead > 0 ? `${plural(job.ahead, "run")} ahead of this pod.`
       : `${thousands(done)} of ${thousands(total)} pod games completed.` }), bar.node);
-  if (job.may_stop && answer.key) node.append(el("button", { type: "button", class: "btn btn-danger", text: "Stop",
+  if (job.may_stop && answer.key) node.append(el("button", { type: "button", class: "btn btn-danger btn-secondary", text: "Stop",
     "data-refresh-key": "fp-stop", disabled: fpBusy(ctx), onclick: (event) => fpStop(ctx, answer.key, event.currentTarget) }));
   return node;
 }

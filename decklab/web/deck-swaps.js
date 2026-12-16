@@ -84,7 +84,7 @@ function openDeckSwapSheet(data, entry, section, printings, missing) {
     el("p", { class: "sub swap-head", text: `${plural(missing, "copy", "copies")} missing in ${section === "Deck" ? "the main deck" : "the sideboard"} · ${swapLooksFor(entry)}` }),
     el("ul", { class: "swap-list" }, entry.candidates.map((c) => swapCandidateRow(c, {
       viewerGroup: "deck-swaps", caption: `${c.name} for ${entry.name}`,
-      action: canCheck ? el("button", { type: "button", class: "btn btn-secondary", text: "Add one to checklist",
+      action: canCheck ? el("button", { type: "button", class: "btn btn-sm swap-use", text: "Add one to checklist",
         "aria-label": `Add one copy of ${c.name} to the checklist`, onclick: event => {
           if (!event.currentTarget.isConnected || sheet.closed || !here()) return;
           sheet.close(c.name);
@@ -94,7 +94,7 @@ function openDeckSwapSheet(data, entry, section, printings, missing) {
     const choices = new Map(printings.map(p => [swapLineKey(p), p]));
     const links = [...choices].map(([key, p]) => {
       const params = new URLSearchParams({swap: entry.name, swapSection: section, swapLine: key});
-      return el("a", { class: "btn", href: `${editHref(s.id, "target")}&${params}`,
+      return el("a", { class: choices.size === 1 ? "btn btn-primary" : "btn", href: `${editHref(s.id, "target")}&${params}`,
         text: choices.size === 1 ? "Propose in editor" : [printingText(p), p.category].filter(Boolean).join(" · ") });
     });
     if (choices.size === 1) sheet.foot.append(...links);

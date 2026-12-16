@@ -10,6 +10,7 @@
   margin: var(--s-2) 0 var(--s-3);
   padding: 0;
 }
+.box .mu-list { padding-left: 0; }
 .mu-row {
   display: grid; gap: var(--s-1);
   height: 100%;
@@ -47,6 +48,7 @@
 .mu-older-key .mu-key-swatch { vertical-align: -2px; margin-right: var(--s-2); }
 .mu-earlier-engine { margin: 0 0 var(--s-2); color: var(--ink-2); font-size: var(--fs-sm); }
 .mu-earlier-results > .mu-list { margin-top: var(--s-2); }
+.mu-refresh { max-width: 1040px; }
 .mu-refresh-error { margin: var(--s-3) 0; color: var(--warn-text); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .mu-refresh-error:empty { display: none; }
 /* A pair page with no result yet: notice in the result's place (matchups-detail.js). */
@@ -64,9 +66,13 @@
 /* ------------------------------------------------------------ the pair page */
 
 .mu-head { padding: var(--s-1) 0; max-width: 1040px; }
+@media (max-width: 999px) { .mu-head { padding-top: var(--s-3); } }
 .mu-head h1 { margin-bottom: var(--s-1); }
 .mu-meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); margin: 0 0 var(--s-3); color: var(--ink-2); }
 .mu-pair-body { max-width: 1040px; }
+.mu-pair-notices { display: grid; gap: var(--s-3); margin-bottom: var(--s-3); min-width: 0; }
+.mu-pair-notices:empty { display: none; }
+.mu-pair-notices > * { margin: 0; }
 .mu-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); margin: var(--s-3) 0 var(--s-2); }
 .mu-side {
   display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1);
@@ -173,9 +179,10 @@
      yet, Play or the run going), the two decks stacked beside them; the whole capped at a readable width. */
   .mu-pair-body {
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
-    grid-template-areas: "result decks" "earlier decks"; align-items: start; column-gap: var(--s-5);
+    grid-template-areas: "notices notices" "result decks" "earlier decks"; align-items: start; column-gap: var(--s-5);
     max-width: 1400px;
   }
+  .mu-pair-body > .mu-pair-notices { grid-area: notices; }
   .mu-pair-body > .mu-result, .mu-pair-body > .mu-pair-run { grid-area: result; }
   .mu-pair-body > .mu-decks { grid-area: decks; }
   .mu-pair-body > .mu-earlier-results { grid-area: earlier; }

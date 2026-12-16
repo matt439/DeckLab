@@ -41,6 +41,7 @@
 .tok-grid { margin-top: var(--s-3); }
 .tok-grid .card-tile-pic { transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .token-tile .card-tile-text { justify-content: center; align-items: center; }
+.token-tile .card-tile-pic:has(> .card-tile-qty) > .card-tile-text { padding-top: var(--s-2); }
 .token-tile .card-tile-text .tok-thumb-fallback { width: 44%; }
 .tok-deck-chip { min-height: 28px; max-width: 100%; min-width: 0; white-space: nowrap; }
 .tok-chip-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

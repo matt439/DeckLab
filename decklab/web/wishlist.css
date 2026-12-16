@@ -1,9 +1,11 @@
 /* The Wishlist page (wishlist.js): the search to add a card, the grid of card tiles and a card's sheet.
    Phone first; it lays shared components out and never restyles them. */
 .wishlist-page { max-width: 1120px; }
-.wishlist-search { margin-bottom: var(--s-4); padding: var(--s-4); max-width: 760px; box-shadow: var(--shadow-1); }   /* the search, not page-wide on QHD */
+.wishlist-search { margin-bottom: var(--s-4); padding: var(--s-4) var(--s-4) var(--s-3); max-width: 760px; box-shadow: var(--shadow-1); }   /* the search, not page-wide on QHD */
 .wishlist-search .search-input { width: 100%; min-width: 0; }
 .wishlist-exact-toggle { margin-top: var(--s-2); font-size: var(--fs-sm); color: var(--ink-2); }
+.wishlist-search .result-count { margin: var(--s-2) 0 0; }
+.wishlist-search .result-count:empty { display: none; }
 .wishlist-search-results { list-style: none; padding: 0; margin: var(--s-2) 0 0; display: grid; gap: var(--s-2); }
 .wishlist-search-results:empty { display: none; }
 .wishlist-search-card { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }

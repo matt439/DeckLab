@@ -1012,7 +1012,7 @@ function drawOddsPanel(data) {
  * couldn't be checked. */
 function checkItem(ok, what, ...detail) {
   const mark = ok == null ? status("plain", "Not checked") : ok
-    ? el("span", { class: "check-ok", role: "img", "aria-label": "Kept", text: "✓" }) : status("crit", "Problem");
+    ? el("span", { class: "check-ok", role: "img", "aria-label": "Kept" }, uiIcon("check", 14)) : status("crit", "Problem");
   return checkRow(mark, what, detail);
 }
 

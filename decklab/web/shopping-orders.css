@@ -38,7 +38,8 @@ details.shop-order-section:not([open]) > :not(summary) { display: none; }
 .shop-order-row-details > dd { min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .shop-order-preview h3 { margin-top: 0; }
 .shop-order-confirm > ul:not(.note) { padding-inline-start: var(--s-5); }
-.shop-order-content-preview > h4 { margin-bottom: var(--s-1); }
+.shop-order-content-preview > h4 { margin: var(--s-4) 0 var(--s-1); }
+.shop-order-content-preview:first-child > h4 { margin-top: 0; }
 .shop-order-contents-list { list-style: none; padding: 0; margin: 0; }
 .shop-order-contents-list > li { display: grid; gap: var(--s-1); padding: var(--s-2) 0; border-bottom: 1px solid var(--divider); }
 .shop-order-content-preview summary { min-height: var(--tap); align-content: center; cursor: pointer; }
@@ -46,4 +47,10 @@ details.shop-order-section:not([open]) > :not(summary) { display: none; }
 @media (max-width: 599px) {
   .shop-order-card { grid-template-columns: minmax(0, 1fr) 76px; }
   .shop-order-card > button { justify-self: start; }
+  dialog.sheet:has(.shop-order-preview:not([hidden])) .sheet-foot {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  dialog.sheet:has(.shop-order-preview:not([hidden])) .sheet-foot > .btn-primary {
+    grid-column: 1 / -1;
+  }
 }

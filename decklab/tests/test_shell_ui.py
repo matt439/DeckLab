@@ -362,7 +362,8 @@ class ShellUiTests(unittest.TestCase):
             more: [{ label: "Print", onclick: () => { chosen += 1; } }, "sep", { label: "Shopping", href: "#/shopping" }, null] });
           main.append(...head.filter(Boolean));
           same(state.crumb, { href: "#/shopping", label: "Shopping" });
-          assert.equal(main.querySelector(".crumbs").textContent, "← Shopping");
+          assert.equal(main.querySelector(".crumbs").textContent, "Shopping");
+          assert(main.querySelector(".crumbs").querySelector(".ui-icon"));
           assert.equal(main.querySelector("h1").textContent, "Receive delivery");
           // The phone's top bar shows the same way back.
           const back = document.getElementById("topbar-back");

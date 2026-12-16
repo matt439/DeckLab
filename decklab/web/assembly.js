@@ -62,7 +62,6 @@ function packHeadFor(view, data) {
       title: status !== "built" ? "Build deck" : routeH1("assembly") });
   }
   return pageHead({ crumb: ["#/collection", "Collection"], title: routeH1("assembly"),
-    badge: accessoryThumb({ kind: "deck_box", name: "Deck box" }, 40),
     description: "Each physical copy goes into one deck." });
 }
 

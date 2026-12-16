@@ -37,8 +37,8 @@ function savedBox(id) {
   const a = saved.answer;
   const created = !!a.created;
   const box = el("section", { class: "box box-good saved-box", "aria-labelledby": "saved-title", tabindex: "-1" });
-  const dismiss = el("button", { type: "button", class: "btn btn-quiet sheet-close", "aria-label": "Close this box", text: "×",
-    onclick: () => { state.saved = null; box.remove(); } });
+  const dismiss = el("button", { type: "button", class: "btn btn-quiet sheet-close", "aria-label": "Close this box",
+    onclick: () => { state.saved = null; box.remove(); } }, uiIcon("close", 18));
   const others = a.warnings || [];
   add(box, [
     el("div", { class: "saved-head" },

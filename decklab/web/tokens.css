@@ -125,9 +125,8 @@
   --row-h: 44px;                /* a table row */
   --th-h: 30px;                 /* a table's header row, and a table's group row */
   --bar-h: 72px;                /* a page's bar at the bottom (an action bar, the editor's), at least: 60 in the lab */
-  --seg-track: var(--track);    /* a segmented control's track: --track for now, --surface-chip in the lab once
-                                   slice 8 puts lab content on --surface (on --page, #efeee9 on #f1f0ec, it has
-                                   no visible edge) */
+  --seg-track: var(--track);    /* a segmented control's track: --track in light, recessed obsidian in dark */
+  --seg-active: var(--surface); /* the active option inside .segmented: elevated --surface in light, lifted slate in dark */
   --list-row-h: 54px;           /* a lab list row (the library's deck rows), 2 px apart */
   --tile-min: 104px;            /* a casual deck tile's least height */
   --tile-min-forge: 112px;      /* ... with a Forge line */
@@ -152,7 +151,7 @@
 
   /* Elevation. Light uses multi-layer neutral contact+ambient shadows; dark pairs a faint 1 px top-edge
      specular rim with soft grounding depth. */
-  --shadow-1: 0 1px 2px rgb(17 15 31 / .05), 0 0 0 1px rgb(17 15 31 / .06);    /* tiles, cards */
+  --shadow-1: 0 1px 2px rgb(17 15 31 / .05), 0 2px 6px -1px rgb(17 15 31 / .04);    /* tiles, cards */
   --shadow-2: 0 10px 30px rgb(17 15 31 / .14), 0 2px 6px rgb(17 15 31 / .06);  /* sheets, menus, popovers */
   --shadow-up: 0 -4px 16px rgb(17 15 31 / .06);                                /* a bar stuck to the bottom */
   --shadow-img: 0 2px 8px rgb(17 15 31 / .18);                                 /* a card's picture */
@@ -203,12 +202,18 @@
   /* Ticks and select chevron drawn as crisp theme-aware SVG data URIs. */
   --icon-tick-on-accent: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2 4-4.4' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --icon-tick-on-good: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2 4-4.4' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --icon-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.25 6.25 8 10l3.75-3.75' stroke='%234b4b5e' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --icon-chevron-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M6.25 4.25 10 8l-3.75 3.75' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --icon-check-sm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 8.5 6.5 11.5 12.5 5' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --icon-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M7.25 2.75a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Zm3.35 7.85 2.65 2.65' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --icon-sort-asc: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.5 10 8 6.5 11.5 10' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --icon-sort-desc: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.5 6.5 8 10 11.5 6.5' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-x-on-crit: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3 3l4 4M7 3l-4 4' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  --icon-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.25 6.25 8 10l3.75-3.75' stroke='%234b4b5e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-chevron-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.25 6.25 8 10l3.75-3.75' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-chevron-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M6.25 4.25 10 8l-3.75 3.75' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-arrow-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M12.5 8h-9m4-4-4 4 4 4' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-check-sm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 8.5 6.5 11.5 12.5 5' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-check: var(--icon-check-sm);
+  --icon-more: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='3.5' cy='8' r='1.2' fill='%23000'/%3E%3Ccircle cx='8' cy='8' r='1.2' fill='%23000'/%3E%3Ccircle cx='12.5' cy='8' r='1.2' fill='%23000'/%3E%3C/svg%3E");
+  --icon-x: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.5 4.5 11.5 11.5M11.5 4.5l-7 7' stroke='%23000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  --icon-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M7.25 2.75a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Zm3.35 7.85 2.65 2.65' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-sort-asc: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.5 10 8 6.5 11.5 10' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-sort-desc: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.5 6.5 8 10 11.5 6.5' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --info-ink: #1c5cab;          /* info boxes only: links aren't blue */
   --info-soft: #e8f1fc;
   --info-line: #bfd4f2;
@@ -242,6 +247,9 @@
   --strong-ink: #1d6b3a;
   --weak-soft: #fbe9e6;
   --weak-ink: #9b2f22;
+  --vt-band-good: rgb(29 107 58 / .34);
+  --vt-band-crit: rgb(155 47 34 / .34);
+  --vt-band-neutral: rgb(75 75 94 / .30);
   --range-band: rgb(22 22 31 / .22);   /* a range bar's 95% band */
   --range-track: #e8e8f0;
   --run-line: rgb(91 52 214 / .28);   /* the 1 px edge of a run's details */
@@ -335,8 +343,8 @@
   /* The card viewer (cards-ui.css), dark in both themes, and a foil card's sheen on its picture. */
   --viewer-bg: rgb(10 10 12);
   --viewer-btn: rgb(255 255 255 / .12);
-  --viewer-line: rgb(255 255 255 / .24);
-  --viewer-panel: rgb(32 32 36);  /* the viewer's text panel: a dark surface, as the viewer is dark in both themes */
+  --viewer-line: rgb(255 255 255 / .14);
+  --viewer-panel: rgb(24 24 33);  /* the viewer's text panel: a dark obsidian surface, as the viewer is dark in both themes */
   /* Fixed camera materials: deep obsidian surfaces and high-signal peripheral cues
      that stay legible over white card borders, sleeves, glare and dark playmats. */
   --camera-base: #0b0c10;
@@ -408,8 +416,10 @@
   --surface-3: #282836;
   --surface-chip: #232330;
   --track: #272736;
+  --seg-track: #101018;
+  --seg-active: #262635;
   --hover: #22222f;
-  --topbar-bg: rgb(14 14 19 / .84);
+  --topbar-bg: rgb(22 22 30 / .88);
   --band-ok: #424256;
   --ink: #f2f2f7;
   --ink-2: #b6b6c8;
@@ -418,7 +428,7 @@
   --grid: #272736;
   --baseline: #444458;
   --border: #272736;
-  --border-strong: #37374a;
+  --border-strong: #46465c;
   --divider: #20202c;
   --accent: #6d45ea;            /* jewel violet fill with crisp white ink (5.69:1 AA; 3.16:1 on --surface) */
   --accent-hover: #7c56f2;
@@ -437,7 +447,8 @@
   --bar-bg: var(--surface);
   --icon-tick-on-accent: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2 4-4.4' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --icon-tick-on-good: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2 4-4.4' fill='none' stroke='%2306281c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --icon-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.25 6.25 8 10l3.75-3.75' stroke='%23b6b6c8' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --icon-x-on-crit: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3 3l4 4M7 3l-4 4' fill='none' stroke='%232a0b0b' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  --icon-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.25 6.25 8 10l3.75-3.75' stroke='%23b6b6c8' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --info-ink: #86b6ef;
   --info-soft: #16263b;
   --info-line: rgb(134 182 239 / .30);
@@ -464,12 +475,16 @@
   --strong-ink: #7fd39a;
   --weak-soft: rgb(255 154 138 / .14);
   --weak-ink: #ff9a8a;
+  --vt-band-good: rgb(127 211 154 / .34);
+  --vt-band-crit: rgb(255 154 138 / .34);
+  --vt-band-neutral: rgb(182 182 200 / .30);
   --range-band: rgb(242 242 247 / .30);
   --range-track: #272736;
   --run-line: rgb(157 130 255 / .34);
   --chip-on-tint: var(--surface-chip);
   --chip-on-tint-line: rgb(255 255 255 / .10);
   --mana-ring: rgb(0 0 0 / .28);
+  --shadow-pip-art: 0 0 0 2px var(--surface), 0 2px 4px rgb(0 0 0 / .45);
   --stripe-u: var(--stripe-u-dark);
   --stripe-b: var(--stripe-b-dark);
   --stripe-r: var(--stripe-r-dark);

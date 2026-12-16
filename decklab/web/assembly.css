@@ -93,8 +93,8 @@
 /* A deck's plan. */
 .pack-deck-switcher { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); margin-top: var(--s-4); }
 .pack-deck-switcher[hidden], .pack-deck[hidden] { display: none; }
-.pack-deck-choice { position: relative; min-width: 0; min-height: 104px; display: flex; flex-direction: column;
-  align-items: flex-start; gap: var(--s-2); overflow: hidden; padding: var(--s-4); border: 1px solid var(--border);
+.pack-deck-choice { position: relative; min-width: 0; min-height: 56px; display: flex; flex-direction: column;
+  align-items: flex-start; gap: var(--s-1); overflow: hidden; padding: var(--s-3) var(--s-4); border: 1px solid var(--border);
   border-radius: var(--r-panel); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-1); font: inherit;
   text-align: left; cursor: pointer;
   transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
@@ -105,15 +105,17 @@
 .pack-deck-choice:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 @media (hover: hover) and (pointer: fine) {
   .pack-deck-choice:hover:not([aria-pressed="true"]) { border-color: var(--border-strong); background: var(--hover); }
+  .pack-deck-head h2 a:hover { text-decoration: underline; }
   .pack-row:hover { background: var(--hover); }
 }
 @media (forced-colors: active) {
   .pack-deck-choice[aria-pressed="true"] { outline: 2px solid Highlight; }
-  .pack-step-chevron { forced-color-adjust: none; background-color: CanvasText; }
+  .pack-step-chevron, .pack-extra > summary::after { forced-color-adjust: none; background-color: CanvasText; }
 }
 .pack-decks { display: grid; gap: var(--s-4); align-items: start; }
 .pack-deck { display: grid; gap: var(--s-4); }
 .pack-deck-head h2 { margin: 0; font-size: var(--fs-xl); overflow-wrap: break-word; }
+.pack-deck-head h2 a { text-decoration: none; }
 .pack-deck-head h2, .pack-deck-choice { scroll-margin-top: calc(var(--shell-top) + var(--s-3));
   scroll-margin-bottom: calc(max(var(--bar-h), var(--page-bar-h, 0px)) + var(--shell-bottom, 0px) + var(--s-3)); }
 .pack-deck-head .sub { margin: var(--s-1) 0 0; }
@@ -171,7 +173,20 @@
 .pack-kit-row p { flex: 1 1 12em; margin: 0; overflow-wrap: break-word; }
 .assembly-kit .box { margin: 0; }
 .assembly-kit .box ul { margin: 0; }
-.pack-extra > summary { display: flex; align-items: center; min-height: var(--tap); cursor: pointer; font-weight: var(--fw-semibold); }
+.pack-extra > summary {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-3);
+  min-height: var(--tap); cursor: pointer; font-weight: var(--fw-semibold); list-style: none;
+}
+.pack-extra > summary::-webkit-details-marker { display: none; }
+.pack-extra > summary::before { display: none; }
+.pack-extra > summary::after {
+  content: ""; flex: none; width: 16px; height: 16px; margin-right: var(--s-1);
+  background-color: var(--ink-3);
+  -webkit-mask: var(--icon-chevron-right) center / contain no-repeat;
+  mask: var(--icon-chevron-right) center / contain no-repeat;
+  transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+.pack-extra[open] > summary::after { transform: rotate(90deg); background-color: var(--ink-2); }
 .pack-extra[open] > summary { margin-bottom: var(--s-2); }
 .pack-extra h2 { margin-top: 0; font-size: var(--fs-lg); }
 
@@ -184,6 +199,10 @@
   .pack-layout:has(> .pack-chooser-slot[hidden]) { grid-template-columns: minmax(0, 1fr); }
   .pack-chooser-slot { position: sticky; top: calc(var(--shell-top) + var(--s-3)); }
   .pack-choose { max-height: calc(100dvh - var(--shell-top) - var(--s-6)); overflow: auto; }
+  .pack-bar {
+    margin: var(--s-3) 0 0; padding-inline: var(--s-4);
+    border: 1px solid var(--border); border-radius: var(--r-panel); box-shadow: var(--shadow-2);
+  }
 }
 /* A QHD window: up to four decks side by side, and the plan's status line across all of them. */
 @media (min-width: 1600px) {
@@ -259,6 +278,9 @@
 .pack-order-help { flex-basis: 100%; margin: 0; }
 .pack-container-remaining { font-weight: var(--fw-semibold); margin: var(--s-1) 0 var(--s-3); }
 .pack-container-group > h4 { overflow-wrap: anywhere; }
+@media (min-width: 600px) {
+  dialog.sheet:has(.audit-difference, .box-repair) .sheet-foot .btn-primary { order: 1; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .pack-deck-choice, .pack-step-chevron, .pack-row { transition: none; }
+  .pack-deck-choice, .pack-step-chevron, .pack-extra > summary::after, .pack-row { transition: none; }
 }

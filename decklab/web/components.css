@@ -54,6 +54,7 @@
 .btn-discard { border-color: transparent; background: transparent; color: var(--ink-2); box-shadow: none; }
 .btn-discard:active:not(:disabled, [aria-disabled="true"]) { background: var(--hover); }
 .btn-sm { padding: var(--s-1) var(--s-3); font-size: var(--fs-sm); }
+.menu-button { gap: var(--s-1); }
 .btn:disabled, .btn[disabled], .btn:not(.btn-primary)[aria-disabled="true"] { opacity: .55; cursor: not-allowed; filter: none; }
 .btn-primary:disabled, .btn-primary[disabled], .btn-primary[aria-disabled="true"] {
   opacity: 1; background: var(--track); color: var(--ink-2); border-color: var(--border-strong);
@@ -148,7 +149,7 @@ a[href] .link-label, a.link-label[href], .inspect-label {
    phone the crumb is in the top bar (shell.css), so the head keeps its full padding there. */
 @media (min-width: 600px) { .crumbs + .page-head { padding-top: var(--s-1); } }
 .crumbs a {
-  display: inline-flex; align-items: center; min-height: var(--tap);
+  display: inline-flex; align-items: center; gap: var(--s-1); min-height: var(--tap);
   font-weight: var(--fw-semibold); text-decoration: none;
 }
 .result-count { color: var(--ink-2); font-size: var(--fs-sm); margin: var(--s-2) 0 0; }
@@ -174,7 +175,7 @@ a[href] .link-label, a.link-label[href], .inspect-label {
 .field { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
 .field > span:where(:not(.field-hint)), .field > label { font-size: var(--fs-sm); color: var(--ink-2); font-weight: var(--fw-semibold); }
 .field :where(input:not([type="checkbox"], [type="radio"]), select, textarea) { width: 100%; }
-.field-hint { color: var(--ink-2); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.field-hint { color: var(--ink-3); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .field-problem { color: var(--crit-ink); font-weight: var(--fw-semibold); }
 /* Why a Forge Play or Start can't be used now (version.js syncRunControls): beside it, never page-wide. */
 .run-blocked { margin: var(--s-2) 0 0; color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
@@ -195,7 +196,7 @@ a[href] .link-label, a.link-label[href], .inspect-label {
 .form-error::before {
   content: ""; flex: none;
   width: 16px; height: 16px; border-radius: 50%;
-  background: var(--crit) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3 3l4 4M7 3l-4 4' stroke='%23fff' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") center / 10px no-repeat;
+  background: var(--crit) var(--icon-x-on-crit) center / 10px no-repeat;
 }
 .form-error:empty { display: none; }
 
@@ -210,6 +211,7 @@ a[href] .link-label, a.link-label[href], .inspect-label {
   padding: var(--seg-pad); gap: 2px;
   border-radius: var(--r-seg);
   background: var(--seg-track);
+  box-shadow: inset 0 0 0 1px var(--border);
   max-width: 100%;
 }
 .segmented > * {
@@ -226,10 +228,10 @@ a[href] .link-label, a.link-label[href], .inspect-label {
 }
 /* Filters over a work area can omit the enclosing track. Keep the same native buttons, selected outline,
    focus/forced-colour states and target floor, without painting a panel around wrapped choices. */
-.segmented-quiet { --seg-pad: 0px; padding: 0; gap: var(--s-1); background: transparent; }
+.segmented-quiet { --seg-pad: 0px; padding: 0; gap: var(--s-1); background: transparent; box-shadow: none; }
 .segmented-quiet > *, .segmented-quiet > * > span { min-width: 0; overflow-wrap: anywhere; }
 .segmented > [aria-pressed="true"], .segmented > [aria-current="page"] {
-  background: var(--surface);
+  background: var(--seg-active);
   color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--border-strong), var(--shadow-btn);
   font-weight: var(--fw-semibold);
@@ -310,7 +312,7 @@ a[href] .link-label, a.link-label[href], .inspect-label {
 .chip-crit, .status-crit { background: var(--crit-soft); color: var(--crit-ink); box-shadow: none; }
 .chip-crit::before, .status-crit::before, .box-crit > .box-head::before {
   background-color: var(--crit);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3 3l4 4M7 3l-4 4' stroke='%23fff' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-image: var(--icon-x-on-crit);
 }
 .chip-info, .status-info { background: var(--info-soft); color: var(--info-ink); box-shadow: none; }
 .chip-info::before, .status-info::before {
@@ -465,7 +467,8 @@ a[href] .link-label, a.link-label[href], .inspect-label {
 }
 .warning-dismissible > :nth-last-child(2) { margin-bottom: 0; }
 .warning-dismiss {
-  position: absolute; inset-block-start: 0; inset-inline-end: 0;
+  position: absolute; inset-block-start: 50%; inset-inline-end: 0;
+  transform: translateY(-50%);
   min-width: var(--tap); min-height: var(--tap); padding: 0;
   font-size: var(--fs-xl); line-height: 1;
 }
@@ -528,7 +531,7 @@ a[href] .link-label, a.link-label[href], .inspect-label {
 }
 .note-crit::before {
   background-color: var(--crit);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3 3l4 4M7 3l-4 4' stroke='%23fff' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-image: var(--icon-x-on-crit);
 }
 .note-good::before {
   background-color: var(--good);
@@ -577,14 +580,13 @@ a[href] .link-label, a.link-label[href], .inspect-label {
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .progress {
-  height: 10px;
+  height: 6px;
   margin: 0 0 var(--s-2);
   border-radius: var(--r-pill);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--border-strong);
+  background: var(--surface-3);
   overflow: hidden;
 }
-.progress-fill { display: block; width: 0; height: 100%; border-radius: var(--r-pill); background: var(--series-1); transition: width .3s; }
+.progress-fill { display: block; width: 0; height: 100%; border-radius: var(--r-pill); background: var(--accent-signal); transition: width .3s; }
 
 /* ------------------------------------------------------------- disclosures */
 
@@ -636,8 +638,8 @@ details.more > summary {
 .tabs::-webkit-scrollbar { display: none; }
 .tabs, .section-nav {
   background:
-    linear-gradient(to right, var(--strip-bg) 40%, transparent) left center / 32px 100% no-repeat local,
-    linear-gradient(to left, var(--strip-bg) 40%, transparent) right center / 32px 100% no-repeat local,
+    linear-gradient(to right, var(--strip-bg) 55%, transparent) left center / 40px 100% no-repeat local,
+    linear-gradient(to left, var(--strip-bg) 55%, transparent) right center / 40px 100% no-repeat local,
     radial-gradient(farthest-side at 0 50%, var(--border-strong), transparent) left center / 16px 100% no-repeat scroll,
     radial-gradient(farthest-side at 100% 50%, var(--border-strong), transparent) right center / 16px 100% no-repeat scroll,
     var(--strip-bg);
@@ -702,7 +704,9 @@ dialog.sheet::backdrop { background: var(--scrim); }
 .sheet-foot:empty { display: none; }
 .sheet-foot .btn { flex: 0 1 auto; }
 /* From 600px a quiet Remove… sits at the foot's left, apart from Save, and only as wide as its words. */
-@media (min-width: 600px) { .sheet-foot .btn-danger.btn-quiet { flex: 0 0 auto; order: -1; margin-right: auto; } }
+@media (min-width: 600px) {
+  .sheet-foot .btn-danger.btn-quiet { flex: 0 0 auto; order: -1; margin-right: auto; margin-inline-start: calc(-1 * var(--s-3)); padding-inline: var(--s-3); }
+}
 @media (max-width: 599px) {
   dialog.sheet, dialog.sheet-wide {
     width: 100%; max-width: 100%;
@@ -797,6 +801,7 @@ dialog.sheet.card-scan-sheet.sheet-confirm > .sheet-inner > .sheet-body {
 .menu [aria-current="page"], .menu [aria-checked="true"] { color: var(--accent-strong); font-weight: var(--fw-semibold); }
 .menu :is([role="menuitem"], a, button):is(:disabled, [aria-disabled="true"]) { color: var(--ink-3); background: none; cursor: not-allowed; }
 .menu-sep { height: 1px; margin: var(--s-1) 0; background: var(--border); }
+.menu .kbd { margin-left: auto; }
 /* A page head's More (pageHead): its button is the last thing in the head's row, so the menu opens under it,
    right-aligned. wireMenu also keeps any menuButton's menu inside the window. */
 .page-head-buttons .menu { top: calc(100% + var(--s-1)); right: 0; }
@@ -1089,6 +1094,7 @@ a.card-link[href] { color: var(--link); }
   .note:not(.note-crit, .note-good)::before { background: CanvasText; }
   .box-warn, .box-stale, .box-info { border-color: CanvasText; }
   .note { border: 1px solid CanvasText; }
+  .progress { border: 1px solid CanvasText; }
   .meter > span, .progress-fill { background: CanvasText; }
   .chip, .status, .shopping-badge, .filter-chip { border: 1px solid CanvasText; }
   .filter-chip[aria-current="page"], .filter-chip[aria-pressed="true"], .filter-chip:has(> input:checked) { border-width: 3px; }
@@ -1140,10 +1146,15 @@ a.card-link[href] { color: var(--link); }
 
 /* Keyboard help keeps its keys readable at every width; decorative .kbd hints keep their mouse-only rule. */
 .keyboard-character-choice { display: flex; align-items: center; gap: var(--s-3); min-height: 44px; font-weight: var(--fw-semibold); }
-.keyboard-character-choice input { flex: none; width: 24px; height: 24px; accent-color: var(--accent); }
+.keyboard-character-choice input { flex: none; width: var(--check-size); height: var(--check-size); accent-color: var(--accent); }
 .keyboard-help-list { display: grid; gap: var(--s-3); margin: var(--s-4) 0; padding: 0; list-style: none; }
 .keyboard-help-row { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); gap: var(--s-3); padding-bottom: var(--s-3); border-bottom: 1px solid var(--border); }
-.keyboard-help-keys { color: var(--ink); font: var(--fw-semibold) var(--fs-sm) var(--font-mono); overflow-wrap: anywhere; }
+.keyboard-help-keys {
+  display: inline-flex; align-items: center; justify-self: start; align-self: start;
+  padding: 2px var(--s-2); border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+  background: var(--surface-chip); box-shadow: var(--shadow-kbd);
+  color: var(--ink); font: var(--fw-semibold) var(--fs-sm) var(--font-mono); overflow-wrap: anywhere;
+}
 .keyboard-help-action { display: grid; gap: var(--s-1); min-width: 0; }
 .keyboard-help-scope, .keyboard-help-unavailable, .keyboard-help-empty { color: var(--ink-2); font-size: var(--fs-sm); }
 .keyboard-save-notice { color: var(--warn-text); font-size: var(--fs-sm); }

@@ -55,7 +55,7 @@ function shopQueueResearch(row) {
   const staticStock = !hasLive && ["yes", "no"].includes(row.in_stock) ? row.in_stock : null;
   if (!price && !shop && !checked && !staticStock) {
     return hasLive ? null
-      : el("span", {class: "shop-reference shop-queue-research"}, el("span", {text: "Not checked at a shop yet"}));
+      : el("span", {class: "shop-reference shop-queue-research shop-queue-research-empty"}, el("span", {text: "Not checked at a shop yet"}));
   }
   return el("span", {class: "shop-reference shop-queue-research"}, price,
     !price && shop ? el("span", {text: `Recorded at ${shop}`}) : null,

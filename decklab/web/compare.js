@@ -69,7 +69,7 @@ function compareDraw(sides) {
   const baseline = sides.some(compareBaseline), anchor = sides.find(side => !compareBaseline(side))
     || sides.find(side => side.comparison?.kind === "revision");
   const swap = compareAddress(compareSideOf(b), compareSideOf(a));
-  add($("#main"), [
+  add($("#main"), [el("div", { class: "compare-page" },
     pageHead({ crumb: anchor ? [compareDeckLink(anchor), anchor.summary.title] : null, title: routeH1("compare"),
       description: baseline ? "Stats use current card data for both lists." : null,
       primary: el("button", { type: "button", class: "btn", text: "List differences",
@@ -85,7 +85,7 @@ function compareDraw(sides) {
     compareColours(sides, labels),
     compareTypes(sides, labels),
     baseline ? null : compareShared(sides, labels),
-    baseline ? null : compareHeadToHead(sides)]);
+    baseline ? null : compareHeadToHead(sides))]);
   drawCharts();
 }
 
@@ -98,10 +98,11 @@ function compareHead(data, label, sides, index) {
   const facts = [data.comparison?.kind === "revision" ? s.title : null,
     s.format, data.comparison?.kind === "revision" ? listName(data.version) : null,
     plural(main, "card"), side ? `${num(side)} in the sideboard` : null].filter(Boolean);
+  const titleNode = data.comparison?.kind === "precon" ? el("span", { class: "compare-title", text: title })
+    : el("a", { class: "compare-title link-label", href: compareDeckLink(data), text: title });
   return el("div", { class: "compare-head" },
-    label !== title ? el("strong", { text: label }) : null, colours ? colours.pips(20) : null,
-    data.comparison?.kind === "precon" ? el("span", { class: "compare-title", text: title })
-      : el("a", { class: "compare-title", href: compareDeckLink(data), text: title }),
+    label !== title ? el("strong", { text: label }) : null,
+    el("div", { class: "compare-head-title" }, colours ? colours.pips(20) : null, titleNode),
     el("p", { class: "compare-facts", text: facts.join(" · ") }), compareVersionLinks(sides, index));
 }
 
@@ -165,10 +166,10 @@ function compareBrief(sides, labels) {
   };
   const sources = (st) => {
     const c = st.colours;
-    if (!c || !c.colours || !c.colours.length) return "No coloured mana";
+    if (!c || !c.colours || !c.colours.length) return el("span", { class: "compare-text", text: "No coloured mana" });
     const short = c.colours.filter((x) => x.ok === false);
     if (short.length) return status("warn", `Short: ${short.map((x) => x.name).join(", ")}`);
-    return c.colours.every((x) => x.ok != null) ? "Enough" : "Not checked";
+    return el("span", { class: "compare-text", text: c.colours.every((x) => x.ok != null) ? "Enough" : "Not checked" });
   };
   const commander = sides.some((d) => d.stats?.commander || d.stats_kind === "commander");
   return comparePart("h-compare-brief", "In brief", compareTable("The two lists in brief", labels, [
@@ -181,7 +182,7 @@ function compareBrief(sides, labels) {
     // A revision or precon is judged on today's Game Changer and bracket lists: the row's heading says so
     // once, never appended to a label that may end in its own brackets (E9-S38).
     commander ? [sides.some(compareBaseline) ? "Bracket (today's lists)" : "Bracket",
-      ...of((st) => st.commander?.bracket?.label || null)] : null]));
+      ...of((st) => (st.commander?.bracket?.label ? el("span", { class: "compare-text", text: st.commander.bracket.label }) : null))] : null]));
 }
 
 /** Both mana curves on one scale (a phone stacks them), each with its bars' cards, and the two as one table. */

@@ -51,15 +51,15 @@ function shopCombinedSection(view) {
   const pendingBanner = view.home && view.waitingCount && !combined.chosen.length && !combined.busy && !combined.error && !result
     ? el("div", {class: "box box-info shop-pending-banner"},
         el("p", {text: `${plural(view.waitingCount, "delivery", "deliveries")} on the way.`}),
-        el("a", {class: "btn btn-quiet", href: shopTaskHref("orders", parseHash().params), text: "Open Orders & deliveries"}))
+        el("a", {class: "btn btn-quiet btn-inline", href: shopTaskHref("orders", parseHash().params), text: "Open Orders & deliveries"}))
     : null;
   const content = el("div", {class: "shop-combined-content"},
     pendingBanner,
-    el("div", {class: "actions"}, choose));
+    result?.ready ? null : el("div", {class: "actions"}, choose));
   if (combined.busy) content.append(loadingBox("Working out what to buy…", {small: true}));
   else if (combined.error) content.append(loadFailed("What to buy for these decks", combined.error,
     () => shopCombinedLoad(view, combined.chosen)));
-  else if (result) add(content, [shopCombinedResult(result, view, check)]);
+  else if (result) add(content, [shopCombinedResult(result, view, check, choose)]);
   else if (!choices.length) content.append(emptyBox("Add a deck to calculate what it needs.",
     el("a", {class: "btn", href: "#/library", text: "Open Decks"})));
   if (check && !result) content.append(check);
@@ -167,7 +167,7 @@ function shopCombinedDeckHref(deck) {
   return deckHref(deck.id) + "&tab=cards";
 }
 
-function shopCombinedResult(result, view, check) {
+function shopCombinedResult(result, view, check, choose = null) {
   const decks = result.decks || [], rows = result.rows || [], totals = result.totals || {};
   const forDecks = el("p", {class: "shop-combined-decks"}, "For ",
     ...decks.flatMap((deck, i) => [i ? (i === decks.length - 1 ? " and " : ", ") : null,
@@ -197,8 +197,11 @@ function shopCombinedResult(result, view, check) {
         `1 USD = ${num(estimate.rate, 4)} ${ansCurrency(estimate)} (ECB rate of ${estimate.rate_date}).`})) : null;
   const toBuy = rows.filter(row => row.missing > 0);
   const covered = rows.filter(row => row.missing <= 0);
-  return [summary, warningsBox(result.warnings, "Check the physical copies"), forDecks, check, review?.actions,
-    !needed && pack && !totals.on_the_way ? pack : null,
+  const header = el("div", {class: "panel shop-combined-header"},
+    el("div", {class: "shop-combined-scope"}, forDecks, choose),
+    summary, warningsBox(result.warnings, "Check the physical copies"), check, review?.actions,
+    !needed && pack && !totals.on_the_way ? el("div", {class: "actions"}, pack) : null);
+  return [header,
     toBuy.length ? el("div", {class: "shop-missing-rows shop-combined-rows"},
       toBuy.map(row => shopCombinedRow(row, view, review?.update, confirmed))) : null,
     covered.length ? el("div", {class: "shop-combined-incoming"},
