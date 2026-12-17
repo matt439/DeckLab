@@ -1,6 +1,6 @@
 """Run the scanner's set classifiers on invented full-card scenes with known corners.
 
-    python scripts/eval_set_model_scenes.py --models decklab/data/set-models --cases 48
+    python -m scripts.set_models.eval_set_model_scenes --models decklab/data/set-models --cases 48
 
 Draws complete fronts from geometric shapes, modern or serif type and Keyrune glyphs.
 Verified catalogue icon masks can also supply the printed geometry. The
@@ -22,8 +22,9 @@ import random
 import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 from decklab.lib import venv
 
 venv.activate()
@@ -32,9 +33,9 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from decklab.lib import scan_set_crops, scan_set_model
 from decklab.lib import scan_set_resolve as scan_sets
-from scripts.set_eval_geometry import corner_error, estimated_corners
-from scripts import set_eval_geometry
-from scripts.set_symbol_icon_assets import load_icon_mask
+from scripts.set_models.set_eval_geometry import corner_error, estimated_corners
+from scripts.set_models import set_eval_geometry
+from scripts.set_models.set_symbol_icon_assets import load_icon_mask
 
 
 CARD = (1000, 1395)

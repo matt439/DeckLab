@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 
 COMMIT = "e117dcf159157c45ad0d8f23dc5f5106f4ced865"
 SOURCE = f"https://raw.githubusercontent.com/andrewgioia/keyrune/{COMMIT}"
-DEST = Path(__file__).resolve().parents[1] / "decklab/data/set-dataset-assets/keyrune-v3.19.0"
+DEST = Path(__file__).resolve().parents[2] / "decklab/data/set-dataset-assets/keyrune-v3.19.0"
 FILES = (
     ("css/keyrune.css", 37710, "9ec792c1357a4724e246e2c1648d0fbc9838476fe45638ac25df8720f46d696d"),
     ("fonts/keyrune.ttf", 275952, "028fc985da90ecd42e05c2238a7a5f5446f81b4b240bd779a049ccad96f78b65"),

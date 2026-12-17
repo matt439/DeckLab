@@ -3,7 +3,7 @@ import random
 import unittest
 from itertools import groupby
 
-from scripts.set_dataset_codes import render_camera_code, render_code
+from scripts.set_models.set_dataset_codes import render_camera_code, render_code
 
 
 class TestSetCameraCodes(unittest.TestCase):

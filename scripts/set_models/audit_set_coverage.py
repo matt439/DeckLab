@@ -1,6 +1,6 @@
 """Audit the installed scanner's set routes against the two public catalogue inputs.
 
-    python scripts/audit_set_coverage.py --json decklab/data/set-coverage.json
+    python -m scripts.set_models.audit_set_coverage --json decklab/data/set-coverage.json
 
 Coverage counts describe catalogue routing and available visual classes. A route
 check uses named cue labels and does not measure image recognition accuracy.
@@ -13,7 +13,7 @@ from pathlib import Path
 import sys
 from datetime import date
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 

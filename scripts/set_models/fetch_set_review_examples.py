@@ -8,8 +8,9 @@ from tempfile import TemporaryDirectory
 import time
 from urllib.request import Request, urlopen
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 from decklab.lib import cards
 
 MANIFEST = ROOT / "decklab/tests/fixtures/set-review-originals.jsonl"

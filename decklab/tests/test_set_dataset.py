@@ -15,7 +15,7 @@ from zipfile import ZipFile
 
 from PIL import Image
 
-from scripts import generate_set_dataset as dataset
+from scripts.set_models import generate_set_dataset as dataset
 
 
 def system_fonts():

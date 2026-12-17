@@ -1,8 +1,8 @@
 """The paper set catalogue accounts for both sources and records visible evidence."""
 import unittest
 
-from scripts.set_catalogue import build_registry
-from scripts.set_catalogue_codes import footer_info
+from scripts.set_models.set_catalogue import build_registry
+from scripts.set_models.set_catalogue_codes import footer_info
 
 
 AS_OF = "2026-12-08"

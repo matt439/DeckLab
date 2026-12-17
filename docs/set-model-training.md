@@ -14,7 +14,7 @@ Each model can recognize a visible mark, report a visibly unmarked position (`_a
 Run all commands from the repository root.
 
 - **Catalogue, dataset preparation, and CPU evaluation:** install the runtime/asset dependencies from `decklab/requirements-scan.txt` (Pillow, NumPy, ONNX Runtime, OpenCV). Preparing supplementary vector set symbols additionally requires `resvg-py==0.5.0`.
-- **Model training:** use a Python environment with PyTorch, NumPy, Pillow, ONNX, and ONNX Runtime. `scripts/train_set_models.py` selects CUDA automatically when available or accepts `--device cpu`.
+- **Model training:** use a Python environment with PyTorch, NumPy, Pillow, ONNX, and ONNX Runtime. `scripts/set_models/train_set_models.py` selects CUDA automatically when available or accepts `--device cpu`.
 
 ---
 
@@ -24,16 +24,16 @@ The dataset generator renders synthetic crops from Scryfall's paper card catalog
 
 ```console
 python -m decklab.lib.cards update
-python scripts/fetch_set_symbol_assets.py
-python -m scripts.set_catalogue --refresh --fetch-icons --output decklab/data/set-dataset-assets/paper-set-catalogue.json
-python scripts/generate_set_dataset.py --registry decklab/data/set-dataset-assets/paper-set-catalogue.json --output decklab/data/set-dataset --workers 8
+python -m scripts.set_models.fetch_set_symbol_assets
+python -m scripts.set_models.set_catalogue --refresh --fetch-icons --output decklab/data/set-dataset-assets/paper-set-catalogue.json
+python -m scripts.set_models.generate_set_dataset --registry decklab/data/set-dataset-assets/paper-set-catalogue.json --output decklab/data/set-dataset --workers 8
 ```
 
 ### What each step produces
 
-- **`scripts/fetch_set_symbol_assets.py`** downloads and SHA-256-verifies Keyrune v3.19.0 (by Andrew Gioia, pinned commit `e117dcf`) — its CSS, font, and [upstream license](https://github.com/andrewgioia/keyrune/blob/e117dcf159157c45ad0d8f23dc5f5106f4ced865/LICENSE.md) (which covers the prepared font/CSS/glyphs and notes that the underlying Magic set symbols are Wizards of the Coast trademarks).
-- **`python -m scripts.set_catalogue`** records Scryfall's paper sets, release status, candidate printed mark families, asset digests, and promo evidence from [`scripts/data/printed-promo-codes.jsonl`](../scripts/data/printed-promo-codes.jsonl) (190 manually transcribed promo printings across 99 sets, including literal `PRM`, `J21`, and `D15` codes; pass `--no-footer-evidence` to omit it). Individual printing identities are recorded when evidence supports only specific collector numbers.
-- **`scripts/generate_set_dataset.py`** requires a new output directory and writes a ZIP of PNG crops plus a JSONL manifest per task and split (`train` / `validation`), along with `dataset.json` (seed, classes, source hashes) and `symbol-aliases.json` (visible glyph to catalogue aliases).
+- **`scripts/set_models/fetch_set_symbol_assets.py`** downloads and SHA-256-verifies Keyrune v3.19.0 (by Andrew Gioia, pinned commit `e117dcf`) — its CSS, font, and [upstream license](https://github.com/andrewgioia/keyrune/blob/e117dcf159157c45ad0d8f23dc5f5106f4ced865/LICENSE.md) (which covers the prepared font/CSS/glyphs and notes that the underlying Magic set symbols are Wizards of the Coast trademarks).
+- **`python -m scripts.set_models.set_catalogue`** records Scryfall's paper sets, release status, candidate printed mark families, asset digests, and promo evidence from [`scripts/set_models/data/printed-promo-codes.jsonl`](../scripts/set_models/data/printed-promo-codes.jsonl) (190 manually transcribed promo printings across 99 sets, including literal `PRM`, `J21`, and `D15` codes; pass `--no-footer-evidence` to omit it). Individual printing identities are recorded when evidence supports only specific collector numbers.
+- **`scripts/set_models/generate_set_dataset.py`** requires a new output directory and writes a ZIP of PNG crops plus a JSONL manifest per task and split (`train` / `validation`), along with `dataset.json` (seed, classes, source hashes) and `symbol-aliases.json` (visible glyph to catalogue aliases).
 
 ### Dataset design notes
 
@@ -48,7 +48,7 @@ python scripts/generate_set_dataset.py --registry decklab/data/set-dataset-asset
 Train both classifiers, pack them into a verified portable ZIP bundle, install into `decklab/data/set-model/`, and rebuild the static Scanner PWA bundle:
 
 ```console
-python scripts/train_set_models.py --data decklab/data/set-dataset --out decklab/data/set-models-expanded
+python -m scripts.set_models.train_set_models --data decklab/data/set-dataset --out decklab/data/set-models-expanded
 python -m decklab.lib.set_model_bundle pack decklab/data/set-models-expanded decklab/data/set-models-expanded.zip
 python -m decklab.lib.set_model_bundle install decklab/data/set-models-expanded.zip
 python -m decklab.lib.set_model_bundle status
@@ -68,7 +68,7 @@ python scripts/build_scanner_pwa_assets.py --out dist/scanner-pwa --data-dir dec
 Check every paper set against registered sources, exported model classes, and set lookup:
 
 ```console
-python scripts/audit_set_coverage.py --models decklab/data/set-models-expanded
+python -m scripts.set_models.audit_set_coverage --models decklab/data/set-models-expanded
 ```
 
 The report distinguishes sets with a verified own mark, shared/reproduced marks, confirmed unmarked symbol positions, and catalogue/manual lookup fallback.
@@ -78,8 +78,8 @@ The report distinguishes sets with a verified own mark, shared/reproduced marks,
 Generate an independent reporting corpus (new seed and held-out code fonts) in a fresh directory and score the exported models against it:
 
 ```powershell
-python scripts/generate_set_dataset.py --registry decklab/data/set-dataset-assets/paper-set-catalogue.json --output decklab/data/set-dataset-frozen --workers 8 --seed 804262 --train-per-class 1 --train-no-mark 1 --train-unknown 1 --validation-per-class 56 --validation-no-mark 1000 --validation-unknown 4000 --validation-font "$env:WINDIR/Fonts/verdanab.ttf" --validation-font "$env:WINDIR/Fonts/segoeuib.ttf"
-python scripts/evaluate_set_models.py --models decklab/data/set-models-expanded --data decklab/data/set-dataset-frozen --training-data decklab/data/set-dataset --output decklab/data/set-model-evaluation/fresh-rerun.json
+python -m scripts.set_models.generate_set_dataset --registry decklab/data/set-dataset-assets/paper-set-catalogue.json --output decklab/data/set-dataset-frozen --workers 8 --seed 804262 --train-per-class 1 --train-no-mark 1 --train-unknown 1 --validation-per-class 56 --validation-no-mark 1000 --validation-unknown 4000 --validation-font "$env:WINDIR/Fonts/verdanab.ttf" --validation-font "$env:WINDIR/Fonts/segoeuib.ttf"
+python -m scripts.set_models.evaluate_set_models --models decklab/data/set-models-expanded --data decklab/data/set-dataset-frozen --training-data decklab/data/set-dataset --output decklab/data/set-model-evaluation/fresh-rerun.json
 ```
 
 ### Original-front, OOV, reference, and whole-card scene evaluations
@@ -87,14 +87,14 @@ python scripts/evaluate_set_models.py --models decklab/data/set-models-expanded 
 Restore the pinned, unaltered public front images recorded in [`decklab/tests/fixtures/set-review-originals.jsonl`](../decklab/tests/fixtures/set-review-originals.jsonl) (51 printings across 37 sets and 50 distinct images, including early unmarked editions, art cards, tokens, and promo overlaps), then run the offline evaluators:
 
 ```console
-python scripts/fetch_set_review_examples.py
-python scripts/eval_set_model_coverage.py --models decklab/data/set-models-expanded --truth decklab/tests/fixtures/set-review-originals.jsonl --images decklab/data/set-eval-v4-originals --require-frozen --out decklab/data/set-model-evaluation/reviewed-rerun.json
-python scripts/set_model_oov.py --models decklab/data/set-models-expanded --cohort holdout
-python scripts/eval_set_model_references.py --models decklab/data/set-models-expanded --cohort holdout --limit 260
-python scripts/eval_set_model_scenes.py --models decklab/data/set-models-expanded --cases 260 --seed 41873106
+python -m scripts.set_models.fetch_set_review_examples
+python -m scripts.set_models.eval_set_model_coverage --models decklab/data/set-models-expanded --truth decklab/tests/fixtures/set-review-originals.jsonl --images decklab/data/set-eval-v4-originals --require-frozen --out decklab/data/set-model-evaluation/reviewed-rerun.json
+python -m scripts.set_models.set_model_oov --models decklab/data/set-models-expanded --cohort holdout
+python -m scripts.set_models.eval_set_model_references --models decklab/data/set-models-expanded --cohort holdout --limit 260
+python -m scripts.set_models.eval_set_model_scenes --models decklab/data/set-models-expanded --cases 260 --seed 41873106
 ```
 
-`eval_set_model_coverage.py` reads [`scripts/data/printed-promo-codes.jsonl`](../scripts/data/printed-promo-codes.jsonl) and the catalogue registry to exclude development Oracle families and exact exemplars from its broad unlabelled cohort (preventing train/eval leakage), and withholds byte-identical sibling fronts when scoring named-card printing reviews.
+`eval_set_model_coverage.py` reads [`scripts/set_models/data/printed-promo-codes.jsonl`](../scripts/set_models/data/printed-promo-codes.jsonl) and the catalogue registry to exclude development Oracle families and exact exemplars from its broad unlabelled cohort (preventing train/eval leakage), and withholds byte-identical sibling fronts when scoring named-card printing reviews.
 
 ---
 

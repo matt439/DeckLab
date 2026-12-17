@@ -4,9 +4,9 @@ import unittest
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-from scripts.set_dataset_classic import classic_context_example
-from scripts.set_dataset_geometry import rectification
-from scripts.set_dataset_negatives import negative_example
+from scripts.set_models.set_dataset_classic import classic_context_example
+from scripts.set_models.set_dataset_geometry import rectification
+from scripts.set_models.set_dataset_negatives import negative_example
 
 
 class ClassicTypeContexts(unittest.TestCase):

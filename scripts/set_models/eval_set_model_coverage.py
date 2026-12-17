@@ -16,16 +16,17 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-from scripts import eval_set_model_references as refs, set_eval_geometry
-from scripts.set_eval_geometry import corner_error, estimated_corners
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from scripts.set_models import eval_set_model_references as refs, set_eval_geometry
+from scripts.set_models.set_eval_geometry import corner_error, estimated_corners
 from decklab.lib import cards, scan, scan_printing_review as review, scan_set_crops, scan_set_model, scan_visual, set_model_bundle
 from decklab.lib.card_index import _iter_jsonl
 
 DATA = ROOT / "decklab/data"
 REVIEWED = ROOT / "decklab/tests/fixtures/set-review-originals.jsonl"
-PROMO_EVIDENCE = ROOT / "scripts/data/printed-promo-codes.jsonl"
+PROMO_EVIDENCE = ROOT / "scripts/set_models/data/printed-promo-codes.jsonl"
 OUTLINE = [(0., 0.), (1., 0.), (1., 1.), (0., 1.)]
 DEVELOPMENT_FAMILIES = {
     "5748ebf1-24e3-499d-ab7c-c2cebd462a24", "7744bae4-a8b7-44a5-9b4c-0048ad4cc448",

@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 
 from PIL import Image
 
-from scripts import set_symbol_icon_assets as icons
+from scripts.set_models import set_symbol_icon_assets as icons
 
 
 class SetSymbolIconAssetsTests(unittest.TestCase):

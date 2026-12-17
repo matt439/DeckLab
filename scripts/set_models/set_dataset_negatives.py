@@ -7,11 +7,11 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from decklab.lib.card_index import _iter_jsonl
-from scripts.set_dataset_classic import classic_context_example
-from scripts.set_dataset_codes import _camera_font, render_camera_code
-from scripts.set_dataset_paper import _colored, _PALETTES, _ribbon, _texture
-from scripts.set_dataset_symbols import render_symbol
-from scripts.set_model_oov import stress_bucket, unseen_symbols
+from scripts.set_models.set_dataset_classic import classic_context_example
+from scripts.set_models.set_dataset_codes import _camera_font, render_camera_code
+from scripts.set_models.set_dataset_paper import _colored, _PALETTES, _ribbon, _texture
+from scripts.set_models.set_dataset_symbols import render_symbol
+from scripts.set_models.set_model_oov import stress_bucket, unseen_symbols
 
 
 SPLITS = {"train": 1, "validation": 2}

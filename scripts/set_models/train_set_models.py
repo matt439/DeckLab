@@ -22,10 +22,10 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from scripts.set_model_metrics import assess_rows, calibrate, calibrate_absence, partition_validation
+from scripts.set_models.set_model_metrics import assess_rows, calibrate, calibrate_absence, partition_validation
 
 
 SIZES = {"code": (128, 48), "symbol": (160, 96)}
@@ -280,7 +280,7 @@ def validation_policy(task, args, labels, rows, logits, *, aliases, bound_regist
 
 
 def exported_policy(task, args, labels, aliases, bound_registry, session, validation_digests):
-    from scripts.evaluate_set_models import Split as Archive, predict as cpu_predict
+    from scripts.set_models.evaluate_set_models import Split as Archive, predict as cpu_predict
 
     validation = Archive(args.data, task, "validation")
     if validation.digests != validation_digests:
@@ -291,7 +291,7 @@ def exported_policy(task, args, labels, aliases, bound_registry, session, valida
 
 def recalibrate(task, args):
     """Reapply the training policy to intact exported weights and the exact original tuning archive."""
-    from scripts.evaluate_set_models import load_graph
+    from scripts.set_models.evaluate_set_models import load_graph
 
     session, meta = load_graph(args.out, task)
     path = args.out / "evaluation" / f"{task}.json"

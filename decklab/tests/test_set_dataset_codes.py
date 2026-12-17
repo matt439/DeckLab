@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.set_dataset_codes import code_vocabulary
+from scripts.set_models.set_dataset_codes import code_vocabulary
 
 
 class TestSetCodeVocabulary(unittest.TestCase):

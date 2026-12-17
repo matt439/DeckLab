@@ -99,7 +99,7 @@ def load_symbols(css_path, font_path, codes, *, admitted=False):
 
 def attach_symbol_assets(registry, css_path, font_path, icon_dir=None, *, fetch=False):
     """Resolve visible families and catalogue-only silhouettes without granting the latter votes."""
-    from scripts.set_symbol_icon_assets import ICON_DIR, icon_key, prepare_icons
+    from scripts.set_models.set_symbol_icon_assets import ICON_DIR, icon_key, prepare_icons
     directory = Path(icon_dir or ICON_DIR)
     entries = registry["sets"]
     families = {family for row in entries.values() for family in row["symbol"]["families"]}
@@ -185,7 +185,7 @@ def load_registry_symbols(registry, css_path, font_path, icon_dir=None):
 
 def symbol_mask(label, font_path, icon_dir=None):
     if label.startswith("svg-"):
-        from scripts.set_symbol_icon_assets import ICON_DIR, load_icon_mask
+        from scripts.set_models.set_symbol_icon_assets import ICON_DIR, load_icon_mask
         return load_icon_mask(label, Path(icon_dir or ICON_DIR))
     return _mark(Path(font_path), int(label, 16))
 

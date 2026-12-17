@@ -4,7 +4,7 @@ import unittest
 
 from PIL import Image, ImageDraw
 
-from scripts.set_dataset_geometry import rectification
+from scripts.set_models.set_dataset_geometry import rectification
 
 
 class SetDatasetGeometryTests(unittest.TestCase):

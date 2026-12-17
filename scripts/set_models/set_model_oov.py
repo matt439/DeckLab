@@ -13,7 +13,7 @@ import string
 import sys
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -29,8 +29,8 @@ def is_stress_identity(task, label):
 
 def unseen_symbols(css_path, font_path, known_labels, *, symbol_icons=None):
     from PIL import Image, ImageOps
-    from scripts.set_dataset_symbols import _base_glyphs, load_symbols, symbol_mask
-    from scripts.set_symbol_icon_assets import ICON_DIR
+    from scripts.set_models.set_dataset_symbols import _base_glyphs, load_symbols, symbol_mask
+    from scripts.set_models.set_symbol_icon_assets import ICON_DIR
 
     aliases = _base_glyphs(Path(css_path).read_text(encoding="utf-8-sig"))
     all_points = load_symbols(css_path, font_path, aliases)
@@ -112,11 +112,11 @@ def catalogue_codes(path, known, cohort):
 def stress(task, args):
     import numpy as np
     import onnxruntime as ort
-    from scripts.generate_set_dataset import CONDITIONS, KEYRUNE, camera
-    from scripts.set_dataset_codes import code_fonts, render_code
-    from scripts.set_dataset_geometry import rectification
-    from scripts.set_dataset_negatives import _stain
-    from scripts.set_dataset_symbols import render_symbol
+    from scripts.set_models.generate_set_dataset import CONDITIONS, KEYRUNE, camera
+    from scripts.set_models.set_dataset_codes import code_fonts, render_code
+    from scripts.set_models.set_dataset_geometry import rectification
+    from scripts.set_models.set_dataset_negatives import _stain
+    from scripts.set_models.set_dataset_symbols import render_symbol
 
     meta = json.loads((args.models / f"{task}.json").read_text(encoding="utf8"))
     known = set(meta["labels"])

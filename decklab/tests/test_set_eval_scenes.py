@@ -5,7 +5,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from scripts.set_eval_geometry import corner_error, estimated_corners
+from scripts.set_models.set_eval_geometry import corner_error, estimated_corners
 
 
 class SetCornerPerturbations(unittest.TestCase):
@@ -27,7 +27,7 @@ class SetCornerPerturbations(unittest.TestCase):
 class SetSceneEvaluation(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from scripts import eval_set_model_scenes as scenes
+        from scripts.set_models import eval_set_model_scenes as scenes
         cls.scenes = scenes
 
     def test_detector_error_changes_only_reported_corners_and_clipped_roi_truth(self):

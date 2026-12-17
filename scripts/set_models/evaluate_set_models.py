@@ -12,10 +12,10 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from scripts.set_model_metrics import assess_rows
+from scripts.set_models.set_model_metrics import assess_rows
 
 
 SIZES = {"code": (128, 48), "symbol": (160, 96)}

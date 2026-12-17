@@ -1,7 +1,7 @@
 """Check synthetic set models on public digital reference fronts as originally cached.
 
-    python scripts/eval_set_model_references.py --cohort development
-    python scripts/eval_set_model_references.py --cohort holdout
+    python -m scripts.set_models.eval_set_model_references --cohort development
+    python -m scripts.set_models.eval_set_model_references --cohort holdout
 
 Reads only the public Scryfall bulk, local public image cache and model files.
 The confirmatory cohort excludes crop-development sets and families used for
@@ -17,8 +17,9 @@ from functools import lru_cache
 from itertools import islice
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO))
+REPO = Path(__file__).resolve().parents[2]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
 from decklab.lib import venv  # noqa: E402
 
 venv.activate()

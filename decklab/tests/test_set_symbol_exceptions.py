@@ -1,7 +1,7 @@
 """Document where visible marks and catalogue identities diverge."""
 import unittest
 
-from scripts.set_symbol_exceptions import footer_exception, symbol_exception
+from scripts.set_models.set_symbol_exceptions import footer_exception, symbol_exception
 
 
 class SetSymbolExceptionsTests(unittest.TestCase):

@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from decklab.lib import scan_set_model
-from scripts import eval_set_model_references as evaluate
+from scripts.set_models import eval_set_model_references as evaluate
 
 
 def public_row(code, number, family):

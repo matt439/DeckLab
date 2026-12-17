@@ -4,7 +4,7 @@ import unittest
 
 from PIL import Image, ImageChops, ImageDraw
 
-from scripts.set_dataset_paper import procedural_type_line
+from scripts.set_models.set_dataset_paper import procedural_type_line
 
 
 class ProceduralTypeLineTests(unittest.TestCase):

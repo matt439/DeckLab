@@ -7,7 +7,7 @@ try:
 except ImportError:
     np = None
 else:
-    from scripts import set_model_metrics as metrics
+    from scripts.set_models import set_model_metrics as metrics
 
 
 @unittest.skipUnless(np is not None, "optional NumPy training dependency unavailable")

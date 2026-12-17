@@ -1,6 +1,6 @@
 """Build a dated catalogue of paper sets and the expansion marks their cards may show.
 
-python -m scripts.set_catalogue --refresh --fetch-icons
+python -m scripts.set_models.set_catalogue --refresh --fetch-icons
 
 The API supplies the set namespace, parentage and icon locations. Card-level bulk
 records establish paper printings and frame evidence. Neither a catalog icon nor
@@ -12,16 +12,21 @@ from datetime import date
 import hashlib
 import json
 from pathlib import Path
+import sys
 import tempfile
 from urllib.request import Request, urlopen
 
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from decklab.lib.card_index import _iter_jsonl
-from scripts.set_catalogue_codes import footer_info
-from scripts.set_catalogue_observations import DEFAULT_EVIDENCE, add_observations, load_observations, verified_word
-from scripts.set_symbol_exceptions import footer_exception, symbol_exception
+from scripts.set_models.set_catalogue_codes import footer_info
+from scripts.set_models.set_catalogue_observations import DEFAULT_EVIDENCE, add_observations, load_observations, verified_word
+from scripts.set_models.set_symbol_exceptions import footer_exception, symbol_exception
 
 
-DATA = Path(__file__).resolve().parents[1] / "decklab/data"
+DATA = ROOT / "decklab/data"
 ASSETS = DATA / "set-dataset-assets"
 DEFAULT_REGISTRY = ASSETS / "paper-set-catalogue.json"
 API = "https://api.scryfall.com/sets"
@@ -186,8 +191,8 @@ def _sets(data):
 def main():
     from decklab.lib import venv
     venv.activate()
-    from scripts.set_symbol_icon_assets import ICON_DIR
-    from scripts.set_dataset_symbols import attach_symbol_assets
+    from scripts.set_models.set_symbol_icon_assets import ICON_DIR
+    from scripts.set_models.set_dataset_symbols import attach_symbol_assets
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--sets", type=Path, default=ASSETS / "scryfall-sets.json")
     p.add_argument("--bulk", type=Path, default=DATA / "scryfall/default_cards.jsonl.gz")

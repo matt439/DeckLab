@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from PIL import Image, ImageChops
 
-from scripts import set_dataset_symbols as symbols
+from scripts.set_models import set_dataset_symbols as symbols
 
 
 class SetDatasetSymbolsTests(unittest.TestCase):

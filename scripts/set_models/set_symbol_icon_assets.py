@@ -1,6 +1,6 @@
 """Cache Scryfall catalogue SVGs for admitted set symbols absent from Keyrune.
 
-Run with python -m scripts.set_symbol_icon_assets URL [URL ...]. Initial mask
+Run with python -m scripts.set_models.set_symbol_icon_assets URL [URL ...]. Initial mask
 preparation requires Pillow and resvg-py==0.5.0. Reading prepared masks only
 requires Pillow. Supply icon_svg_uri values from the Scryfall /sets response.
 The caller decides which catalogue marks appear on paper cards.
@@ -14,6 +14,7 @@ import math
 import os
 from pathlib import Path
 import re
+import sys
 import tempfile
 import time
 from urllib.error import HTTPError
@@ -21,13 +22,17 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from xml.etree import ElementTree
 
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from decklab.lib import venv
 
 venv.activate()
 from PIL import Image, ImageChops, ImageOps
 
 
-ICON_DIR = Path(__file__).resolve().parents[1] / "decklab/data/set-dataset-assets/scryfall-icons"
+ICON_DIR = ROOT / "decklab/data/set-dataset-assets/scryfall-icons"
 _LIMIT = 256 * 1024
 _LABEL = re.compile(r"svg-[0-9a-f]{64}")
 _SIZE = 192
