@@ -236,7 +236,22 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
         css = (PWA_DIR / "spike.css").read_text(encoding="utf-8")
         self.assertIn("[hidden] { display: none !important; }", css)
         html = (PWA_DIR / "index.html").read_text(encoding="utf-8")
-        self.assertIn("webkit-playsinline", html)
+        self.assertLess(
+            html.index("./spike.css"),
+            html.index("./vendor/collection-scan-camera.css"),
+            "spike.css must load before vendor/collection-scan-camera.css",
+        )
+        script_order = [
+            "./live-shim.js",
+            "./vendor/camera-stream.js",
+            "./vendor/collection-scan-outline.js",
+            "./vendor/collection-scan-quality.js",
+            "./vendor/collection-scan-cues.js",
+            "./vendor/collection-scan-live.js",
+            "./app.js",
+        ]
+        positions = [html.index(src) for src in script_order]
+        self.assertEqual(positions, sorted(positions), "live camera scripts must load in exact dependency order")
 
     def test_full_build_exports_compact_lookups_models_dict_and_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -250,6 +265,11 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
 
             for static_name in builder.STATIC_FILES:
                 self.assertTrue((out_dir / static_name).is_file(), f"missing static file {static_name}")
+            for vendor_name in builder.VENDOR_WEB_FILES:
+                dst = out_dir / "vendor" / vendor_name
+                src = builder.WEB_SRC_DIR / vendor_name
+                self.assertTrue(dst.is_file(), f"missing vendor file {vendor_name}")
+                self.assertEqual(dst.read_bytes(), src.read_bytes(), f"vendor/{vendor_name} must match decklab/web verbatim")
 
             manifest = json.loads((out_dir / "assets" / "manifest.json").read_text(encoding="utf-8"))
             self.assertFalse(manifest["models_skipped"])
@@ -314,6 +334,8 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
             self.assertEqual(rc, 0)
             for static_name in builder.STATIC_FILES:
                 self.assertTrue((out_dir / static_name).is_file())
+            for vendor_name in builder.VENDOR_WEB_FILES:
+                self.assertTrue((out_dir / "vendor" / vendor_name).is_file())
             manifest = json.loads((out_dir / "assets" / "manifest.json").read_text(encoding="utf-8"))
             self.assertTrue(manifest["models_skipped"])
             self.assertEqual(manifest["models"], {})
@@ -347,20 +369,26 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         return proc.stdout
 
     def test_node_syntax_check_app_and_worker(self):
-        for filename in ("app.js", "worker.js"):
+        js_paths = [
+            PWA_DIR / "live-shim.js",
+            PWA_DIR / "app.js",
+            PWA_DIR / "worker.js",
+            *(builder.WEB_SRC_DIR / name for name in builder.VENDOR_WEB_FILES if name.endswith(".js")),
+        ]
+        for path in js_paths:
             proc = subprocess.run(
-                [NODE, "--check", str(PWA_DIR / filename)],
+                [NODE, "--check", str(path)],
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            self.assertEqual(proc.returncode, 0, f"node --check failed on {filename}: {proc.stderr}")
+            self.assertEqual(proc.returncode, 0, f"node --check failed on {path.name}: {proc.stderr}")
 
     def test_manabox_csv_export_matches_python_interop(self):
         app_url = (PWA_DIR / "app.js").resolve().as_uri()
         script = f"""
         import assert from "node:assert/strict";
-        import {{ MANABOX_COLUMNS, exportManaboxCsv, mergeScanIntoSession, computeFrameSharpness }} from {json.dumps(app_url)};
+        import {{ MANABOX_COLUMNS, exportManaboxCsv, mergeScanIntoSession }} from {json.dumps(app_url)};
         const items = [
           {{
             name: 'Teysa, Orzhov Scion',
@@ -402,15 +430,6 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         merged = mergeScanIntoSession(merged.session, items[1]);
         assert.equal(merged.session.length, 1);
         assert.equal(merged.session[0].quantity, 2);
-        // Verify sharpness helper distinguishes flat frame vs crisp edges.
-        const flat = new Uint8Array(32 * 32 * 4).fill(128);
-        const sharp = new Uint8Array(32 * 32 * 4);
-        for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {{
-          const v = ((x + y) & 1) ? 240 : 15;
-          const p = (y * 32 + x) * 4;
-          sharp[p] = sharp[p + 1] = sharp[p + 2] = v; sharp[p + 3] = 255;
-        }}
-        assert.ok(computeFrameSharpness(sharp, 32, 32).detail > computeFrameSharpness(flat, 32, 32).detail + 20);
         console.log(JSON.stringify({{ columns: MANABOX_COLUMNS, csv }}));
         """
         out = json.loads(self._run_node(script))
@@ -638,123 +657,205 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         worker_src = (PWA_DIR / "worker.js").read_text(encoding="utf-8")
         self.assertNotIn("resp.clone()", worker_src)
 
-    def test_auto_capture_state_machine_and_roi_glare(self):
-        app_url = (PWA_DIR / "app.js").as_uri()
+    def test_proven_household_live_scanner_pipeline_and_pick_better(self):
+        app_url = (PWA_DIR / "app.js").resolve().as_uri()
+        scripts_to_load = [
+            str((PWA_DIR / "live-shim.js").resolve()),
+            *(str((builder.WEB_SRC_DIR / name).resolve()) for name in builder.VENDOR_WEB_FILES if name.endswith(".js")),
+        ]
         script = f"""
         import assert from "node:assert/strict";
-        import {{
-          computeFrameSharpness,
-          extractGuideThumb,
-          thumbDiff,
-          createAutoState,
-          stepAutoCapture,
-        }} from {json.dumps(app_url)};
+        import fs from "node:fs";
+        import vm from "node:vm";
+        import {{ pickBetterScan }} from {json.dumps(app_url)};
 
-        // 1. White desk border outside the card guide ROI must NOT trigger glare.
-        const w = 100, h = 140;
-        const rgba = new Uint8Array(w * h * 4);
-        for (let y = 0; y < h; y++) {{
-          for (let x = 0; x < w; x++) {{
-            const p = (y * w + x) * 4;
-            const inCard = x >= 16 && x < 84 && y >= 14 && y < 126;
-            const val = inCard ? (((x + y) % 2) ? 40 : 120) : 255;
-            rgba[p] = val; rgba[p + 1] = val; rgba[p + 2] = val; rgba[p + 3] = 255;
+        // 1. Load live-shim.js + all 5 verbatim household live scanner scripts in exact browser order.
+        class MockNode {{
+          constructor(tag) {{
+            this.tagName = String(tag).toUpperCase();
+            this.children = [];
+            this.attrs = new Map();
+            this.dataset = {{}};
+            this.style = {{ setProperty() {{}} }};
+            this.classList = {{
+              add() {{}}, remove() {{}}, toggle() {{}}, contains() {{ return false; }},
+            }};
+            this.hidden = false;
+            this.disabled = false;
+            this.textContent = "";
+            this.isConnected = true;
+            this.parentNode = null;
           }}
+          setAttribute(k, v) {{ this.attrs.set(k, String(v)); if (k === "hidden") this.hidden = true; }}
+          getAttribute(k) {{ return this.attrs.has(k) ? this.attrs.get(k) : null; }}
+          removeAttribute(k) {{ this.attrs.delete(k); if (k === "hidden") this.hidden = false; }}
+          addEventListener() {{}}
+          removeEventListener() {{}}
+          append(...nodes) {{
+            for (const n of nodes) {{
+              if (n && typeof n === "object") n.parentNode = this;
+              this.children.push(n);
+            }}
+          }}
+          insertBefore(node, ref) {{
+            if (node && typeof node === "object") node.parentNode = this;
+            const i = this.children.indexOf(ref);
+            if (i >= 0) this.children.splice(i, 0, node);
+            else this.children.push(node);
+          }}
+          replaceChildren(...nodes) {{ this.children = []; this.append(...nodes); }}
+          querySelector() {{ return null; }}
+          contains() {{ return false; }}
+          focus() {{}}
         }}
-        const metrics = computeFrameSharpness(rgba, w, h);
-        assert.equal(metrics.glare, 0, "white outer desk must not trigger card ROI glare");
-        assert.ok(metrics.detail >= 15, `expected sharp card ROI, got ${{metrics.detail}}`);
 
-        // 2. Auto-capture fires after 2 steady sharp ticks and tolerates normal handheld jitter.
-        const thumbA = extractGuideThumb(rgba, w, h);
-        const thumbA2 = new Uint8Array(thumbA.length);
-        for (let i = 0; i < thumbA.length; i++) thumbA2[i] = Math.min(255, thumbA[i] + 4);
-        let st = createAutoState();
-        // First tick initializes prevThumb (motion=255 -> hold steady)
-        let r = stepAutoCapture(st, metrics, thumbA, 1000);
-        assert.equal(r.action, "none");
-        st = r.state;
-        // Second tick: steady #1
-        r = stepAutoCapture(st, metrics, thumbA2, 1140);
-        assert.equal(r.action, "none");
-        assert.equal(r.state.steadyTicks, 1);
-        st = r.state;
-        // Third tick: steady #2 -> snap!
-        r = stepAutoCapture(st, metrics, thumbA, 1280);
-        assert.equal(r.action, "snap");
-        st = r.state;
+        const storageMap = new Map();
+        const mockWindow = {{
+          isSecureContext: true,
+          localStorage: {{
+            getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+            setItem: (k, v) => storageMap.set(k, String(v)),
+            removeItem: (k) => storageMap.delete(k),
+          }},
+          addEventListener() {{}},
+          removeEventListener() {{}},
+        }};
+        const mockDocument = {{
+          hidden: false,
+          activeElement: null,
+          createElement: (tag) => new MockNode(tag),
+          createElementNS: (_, tag) => new MockNode(tag),
+          addEventListener() {{}},
+          removeEventListener() {{}},
+        }};
+        const sandbox = {{
+          window: mockWindow,
+          document: mockDocument,
+          navigator: {{ mediaDevices: {{ getUserMedia: async () => ({{ getTracks: () => [], getVideoTracks: () => [] }}) }} }},
+          Node: MockNode,
+          performance,
+          setTimeout,
+          clearTimeout,
+          Math, Number, Array, Set, Map, WeakSet, Promise, Error, Object, String, Boolean,
+          Uint8Array, Uint16Array, Uint32Array, Int8Array, Int16Array, Float64Array,
+        }};
+        sandbox.globalThis = sandbox;
+        const ctx = vm.createContext(sandbox);
+        for (const filePath of {json.dumps(scripts_to_load)}) {{
+          vm.runInContext(fs.readFileSync(filePath, "utf8"), ctx, {{ filename: filePath }});
+        }}
 
-        // 3. Miss cooldown prevents spam without permanently latching.
-        st.cooldownUntil = 2200;
-        r = stepAutoCapture(st, metrics, thumbA, 1500);
-        assert.equal(r.action, "none");
-        assert.equal(r.state.latched, false);
-        // After cooldown passes, 2 steady ticks fire again!
-        st = r.state;
-        r = stepAutoCapture(st, metrics, thumbA, 2300);
-        assert.equal(r.action, "none");
-        r = stepAutoCapture(r.state, metrics, thumbA, 2440);
-        assert.equal(r.action, "snap");
+        // 2. Verify all proven household scanner globals loaded cleanly.
+        const globals = vm.runInContext(`({{
+          hasDetector: typeof ColScanLiveDetector === "function",
+          hasOutline: typeof ColScanOutline === "function",
+          hasLive: typeof colScanLive === "function",
+          hasQuality: typeof colLiveTextQuality === "function",
+          hasCues: typeof colScanCues === "function",
+          hasLease: typeof createScannerCameraLease === "function",
+          width: COL_LIVE_WIDTH,
+          height: COL_LIVE_HEIGHT,
+        }})`, ctx);
+        assert.equal(globals.hasDetector, true);
+        assert.equal(globals.hasOutline, true);
+        assert.equal(globals.hasLive, true);
+        assert.equal(globals.hasQuality, true);
+        assert.equal(globals.hasCues, true);
+        assert.equal(globals.hasLease, true);
+        assert.equal(globals.width, 40);
+        assert.equal(globals.height, 56);
 
-        // 4. Successful scan latches on card A and unlatches when swapped to card B (>13 diff).
-        st = {{ ...r.state, latched: true, capturedThumb: thumbA, lastCardName: "Sol Ring" }};
-        r = stepAutoCapture(st, metrics, thumbA2, 2600);
-        assert.equal(r.action, "none");
-        assert.equal(r.state.latched, true);
-        assert.ok(r.hint.includes("Sol Ring"));
+        // 3. Drive ColScanLiveDetector through learn-surface -> card settle -> capture -> latch -> unlatch.
+        const states = vm.runInContext(`(() => {{
+          const det = new ColScanLiveDetector();
+          det.reset();
+          const W = COL_LIVE_WIDTH, H = COL_LIVE_HEIGHT;
+          const empty = new Uint8Array(W * H).fill(210);
+          // Learn plain desk background over 3 frames (>= 160ms).
+          det.advance(empty, 100);
+          det.advance(empty, 200);
+          det.advance(empty, 300);
+          const learned = Boolean(det.empty);
 
-        const thumbB = new Uint8Array(thumbA.length).fill(180);
-        assert.ok(thumbDiff(thumbB, thumbA) > 13);
-        r = stepAutoCapture(r.state, metrics, thumbB, 2740);
-        assert.equal(r.action, "none");
-        assert.equal(r.state.latched, false);
-        console.log("AUTO_CAPTURE_OK");
+          // Present a crisp dark-bordered Magic card with printed interior contrast inside the 40x56 guide.
+          const card = new Uint8Array(W * H).fill(210);
+          for (let y = 4; y < 52; y++) {{
+            for (let x = 4; x < 36; x++) {{
+              const onBorder = x < 6 || x >= 34 || y < 6 || y >= 50;
+              card[y * W + x] = onBorder ? 18 : (((x * 3 + y * 5) % 2 === 0) ? 185 : 55);
+            }}
+          }}
+          const s1 = det.advance(card, 400);
+          const s2 = det.advance(card, 500);
+          const s3 = det.advance(card, 600);
+          // While card stays in guide, detector remains latched ("clear") and never double-fires.
+          const held = det.advance(card, 700);
+          // Removing card back to empty background unlatches (>= 80ms).
+          det.advance(empty, 800);
+          const cleared = det.advance(empty, 920);
+          return {{ learned, s1, s2, s3, held, cleared, latchedAfterClear: det.latched }};
+        }})()`, ctx);
+        assert.equal(states.learned, true);
+        assert.equal(states.s1, "steady");
+        assert.equal(states.s2, "steady");
+        assert.equal(states.s3, "capture");
+        assert.equal(states.held, "clear");
+        assert.equal(states.cleared, "waiting");
+        assert.equal(states.latchedAfterClear, false);
+
+        // 4. Verify colScanLive(...) constructs cleanly with colScanDebug() returning null.
+        const liveApi = vm.runInContext(`(() => {{
+          const live = colScanLive({{
+            isCurrent: () => true,
+            canScan: () => true,
+            canCapture: () => true,
+            captureError: () => {{}},
+            interrupted: () => {{}},
+            submit: async () => "ok",
+            feedback: {{ unlock() {{}}, attachCues() {{}}, capture() {{}}, ready() {{}}, closeLatest() {{}} }},
+            audit: false,
+            scanMode: "intake",
+            space: "pwa",
+          }});
+          return {{
+            hasElement: Boolean(live.element),
+            hasTray: Boolean(live.tray),
+            hasStart: typeof live.start === "function",
+            hasStop: typeof live.stop === "function",
+            hasFinish: typeof live.finish === "function",
+            hasWithdraw: typeof live.withdraw === "function",
+            hasResumeReads: typeof live.resumeReads === "function",
+            debugIsNull: live.debug === null,
+          }};
+        }})()`, ctx);
+        assert.deepEqual({{ ...liveApi }}, {{
+          hasElement: true,
+          hasTray: true,
+          hasStart: true,
+          hasStop: true,
+          hasFinish: true,
+          hasWithdraw: true,
+          hasResumeReads: true,
+          debugIsNull: true,
+        }});
+
+        // 5. Verify pickBetterScan arbitration for 2-frame best + complementary-alternate scans.
+        const miss = {{ found: false, reason: "No card" }};
+        const low = {{ found: true, confidence: "low", evidence: {{ ctcAccepted: false, artScore: 0.72 }} }};
+        const high = {{ found: true, confidence: "high", evidence: {{ ctcAccepted: false, artScore: 0.88 }} }};
+        const exact = {{ found: true, confidence: "exact", evidence: {{ ctcAccepted: true, artScore: 0.81 }} }};
+        const exactBetterArt = {{ found: true, confidence: "exact", evidence: {{ ctcAccepted: true, artScore: 0.94 }} }};
+        assert.equal(pickBetterScan(miss, low), low);
+        assert.equal(pickBetterScan(low, miss), low);
+        assert.equal(pickBetterScan(low, high), high);
+        assert.equal(pickBetterScan(high, exact), exact);
+        assert.equal(pickBetterScan(exact, exactBetterArt), exactBetterArt);
+        console.log("PROVEN_LIVE_PIPELINE_OK");
         """
         out = self._run_node(script)
-        self.assertIn("AUTO_CAPTURE_OK", out)
-
-    def test_detector_driven_auto_scan_and_webgpu_fallback(self):
-        app_url = (PWA_DIR / "app.js").as_uri()
-        script = f"""
-        import assert from "node:assert/strict";
-        import {{ createAutoState, stepDetectorAuto }} from {json.dumps(app_url)};
-
-        const quadA = [[0.2, 0.15], [0.8, 0.15], [0.8, 0.85], [0.2, 0.85]];
-        const quadA2 = [[0.21, 0.16], [0.81, 0.16], [0.81, 0.86], [0.21, 0.86]];
-        const thumbA = new Uint8Array(200).fill(60);
-        const thumbB = new Uint8Array(200).fill(190);
-
-        let st = createAutoState();
-        // 1. No card -> stays idle
-        let r = stepDetectorAuto(st, {{ found: false, corners: null }}, thumbA, 1000);
-        assert.equal(r.action, "none");
-        st = r.state;
-        // 2. Two consecutive detector hits with slight handheld jitter -> snaps (~200 ms)
-        r = stepDetectorAuto(st, {{ found: true, corners: quadA }}, thumbA, 1120);
-        assert.equal(r.action, "none");
-        assert.equal(r.state.steadyDetects, 1);
-        r = stepDetectorAuto(r.state, {{ found: true, corners: quadA2 }}, thumbA, 1240);
-        assert.equal(r.action, "snap");
-
-        // 3. Latch on successful scan, unlatch instantly when card lifted (!det.found)
-        st = {{ ...r.state, latched: true, capturedThumb: thumbA, lastCardName: "Sol Ring" }};
-        r = stepDetectorAuto(st, {{ found: true, corners: quadA2 }}, thumbA, 1400);
-        assert.equal(r.state.latched, true);
-        r = stepDetectorAuto(r.state, {{ found: false, corners: null }}, thumbA, 1520);
-        assert.equal(r.state.latched, false);
-
-        // 4. Also unlatches immediately when swapped directly to a different card on a stack
-        st = {{ ...createAutoState(), latched: true, capturedThumb: thumbA, lastCardName: "Sol Ring" }};
-        r = stepDetectorAuto(st, {{ found: true, corners: quadA }}, thumbB, 1700);
-        assert.equal(r.state.latched, false);
-        console.log("DETECTOR_AUTO_OK");
-        """
-        out = self._run_node(script)
-        self.assertIn("DETECTOR_AUTO_OK", out)
+        self.assertIn("PROVEN_LIVE_PIPELINE_OK", out)
         worker_src = (PWA_DIR / "worker.js").read_text(encoding="utf-8")
         self.assertIn("async function runSessionSafe(", worker_src)
-        self.assertIn("async function detectCardOnly(", worker_src)
-        self.assertIn('msg.type === "detect"', worker_src)
 
 
 if __name__ == "__main__":

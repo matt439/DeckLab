@@ -29,13 +29,23 @@ from decklab.lib import scan_field_reader, scan_model, set_model_bundle  # noqa:
 
 
 PWA_SRC_DIR = ROOT / "decklab" / "scanner_pwa"
+WEB_SRC_DIR = ROOT / "decklab" / "web"
 STATIC_FILES = (
     "_headers",
     "manifest.webmanifest",
     "index.html",
     "spike.css",
+    "live-shim.js",
     "worker.js",
     "app.js",
+)
+VENDOR_WEB_FILES = (
+    "camera-stream.js",
+    "collection-scan-outline.js",
+    "collection-scan-quality.js",
+    "collection-scan-cues.js",
+    "collection-scan-live.js",
+    "collection-scan-camera.css",
 )
 DEFAULT_ORT_VERSION = "1.21.0"
 DEFAULT_ORT_CDN_BASE = f"https://cdn.jsdelivr.net/npm/onnxruntime-web@{DEFAULT_ORT_VERSION}/dist/"
@@ -426,6 +436,21 @@ def copy_static_files(out_dir, src_dir=PWA_SRC_DIR):
     return copied
 
 
+def copy_vendor_web_files(out_dir, web_src_dir=WEB_SRC_DIR):
+    """Copy Deck Lab's proven household live-camera modules verbatim into vendor/."""
+    vendor_dir = Path(out_dir) / "vendor"
+    vendor_dir.mkdir(parents=True, exist_ok=True)
+    copied = []
+    for name in VENDOR_WEB_FILES:
+        src = Path(web_src_dir) / name
+        if not src.is_file():
+            raise FileNotFoundError(f"Missing household scanner source file: {src}")
+        dst = vendor_dir / name
+        shutil.copyfile(src, dst)
+        copied.append(f"vendor/{name}")
+    return copied
+
+
 def build_bundle(
     out_dir,
     data_dir,
@@ -435,6 +460,7 @@ def build_bundle(
     ort_version=DEFAULT_ORT_VERSION,
     ort_cdn_base=None,
     pwa_src_dir=PWA_SRC_DIR,
+    web_src_dir=WEB_SRC_DIR,
     log=print,
 ):
     """Build the complete static PWA bundle ready for Cloudflare Pages."""
@@ -445,7 +471,8 @@ def build_bundle(
     assets_dir.mkdir(parents=True, exist_ok=True)
 
     static_files = copy_static_files(out_dir, pwa_src_dir)
-    log(f"Copied {len(static_files)} static PWA files to {out_dir}")
+    vendor_files = copy_vendor_web_files(out_dir, web_src_dir)
+    log(f"Copied {len(static_files)} static PWA files and {len(vendor_files)} household scanner modules to {out_dir}")
 
     cdn_base = (ort_cdn_base or f"https://cdn.jsdelivr.net/npm/onnxruntime-web@{ort_version}/dist/").rstrip("/") + "/"
     manifest = {

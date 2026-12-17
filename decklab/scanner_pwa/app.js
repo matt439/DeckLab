@@ -1,5 +1,6 @@
-/* Deck Lab Scanner — Mobile-first iPhone Safari PWA UI, camera/photo capture,
- * spike benchmark telemetry, 10x Jetsam stress test, and lossless ManaBox CSV export. */
+/* Deck Lab Scanner — Mobile-first iPhone Safari PWA wiring Deck Lab's proven
+ * household live camera engine (colScanLive) to the 6-model local ONNX Web Worker
+ * and lossless 15-column ManaBox CSV export. */
 
 export const MANABOX_COLUMNS = [
   "Name",
@@ -21,6 +22,7 @@ export const MANABOX_COLUMNS = [
 
 const FINISH_CYCLE = ["nonfoil", "foil", "etched"];
 const FINISH_TO_MANABOX = { nonfoil: "normal", normal: "normal", foil: "foil", etched: "etched" };
+const CONFIDENCE_RANK = { exact: 3, high: 2, low: 1 };
 const SESSION_STORAGE_KEY = "decklab-scanner-pwa-session-v1";
 const THEME_STORAGE_KEY = "decklab-scanner-pwa-theme-v1";
 const MAX_CAPTURE_SIDE = 2048;
@@ -38,9 +40,7 @@ export function manaboxFinish(value) {
 
 export function escapeCsvCell(value) {
   const text = value === null || value === undefined ? "" : String(value);
-  if (/[",\r\n]/.test(text)) {
-    return `"${text.replace(/"/g, '""')}"`;
-  }
+  if (/[",\r\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
   return text;
 }
 
@@ -70,188 +70,6 @@ export function exportManaboxCsv(items) {
   return `${lines.join("\n")}\n`;
 }
 
-export const AUTO_CAPTURE_CONFIG = {
-  MIN_DETAIL: 10,
-  MAX_GLARE: 0.30,
-  MAX_MOTION: 13.0,
-  STEADY_TICKS_NEEDED: 2,
-  UNLATCH_DIFF: 13.0,
-  MISS_COOLDOWN_MS: 900,
-};
-
-function guideRoi(width, height) {
-  const x0 = Math.max(1, Math.floor(width * 0.16));
-  const x1 = Math.min(width - 1, Math.ceil(width * 0.84));
-  const y0 = Math.max(1, Math.floor(height * 0.10));
-  const y1 = Math.min(height - 1, Math.ceil(height * 0.90));
-  return { x0, x1, y0, y1 };
-}
-
-export function computeFrameSharpness(rgba, width, height) {
-  if (!rgba || width < 8 || height < 8) return { detail: 0, glare: 0, lumaMean: 0 };
-  const gray = new Uint8Array(width * height);
-  for (let i = 0, p = 0; i < gray.length; i++, p += 4) {
-    gray[i] = (77 * rgba[p] + 150 * rgba[p + 1] + 29 * rgba[p + 2]) >> 8;
-  }
-  let energy = 0;
-  let glare = 0;
-  let lumaSum = 0;
-  let count = 0;
-  const { x0, x1, y0, y1 } = guideRoi(width, height);
-  for (let y = y0; y < y1; y++) {
-    const row = y * width;
-    for (let x = x0; x < x1; x++) {
-      const i = row + x;
-      const v = gray[i];
-      lumaSum += v;
-      if (v >= 246) glare++;
-      const lap = Math.abs(gray[i - 1] + gray[i + 1] + gray[i - width] + gray[i + width] - 4 * v);
-      const edge = lap / (1 + lap / 192);
-      energy += edge * edge;
-      count++;
-    }
-  }
-  return {
-    detail: count ? Math.sqrt(energy / count) : 0,
-    glare: count ? glare / count : 0,
-    lumaMean: count ? lumaSum / count : 0,
-  };
-}
-
-export function extractGuideThumb(rgba, width, height) {
-  const { x0, x1, y0, y1 } = guideRoi(width, height);
-  const w = Math.max(1, x1 - x0);
-  const h = Math.max(1, y1 - y0);
-  const out = new Uint8Array(w * h);
-  let k = 0;
-  for (let y = y0; y < y1; y++) {
-    const row = y * width;
-    for (let x = x0; x < x1; x++) {
-      const p = (row + x) * 4;
-      out[k++] = (77 * rgba[p] + 150 * rgba[p + 1] + 29 * rgba[p + 2]) >> 8;
-    }
-  }
-  return out;
-}
-
-export function thumbDiff(a, b) {
-  if (!a || !b || a.length !== b.length) return 255;
-  let sum = 0;
-  for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
-  return sum / a.length;
-}
-
-export function quadCenter(corners) {
-  if (!corners || corners.length !== 4) return null;
-  let sx = 0, sy = 0;
-  for (const [x, y] of corners) { sx += x; sy += y; }
-  return [sx / 4, sy / 4];
-}
-
-export function quadShift(corners, prevCenter) {
-  const c = quadCenter(corners);
-  if (!c || !prevCenter) return 0;
-  return Math.hypot(c[0] - prevCenter[0], c[1] - prevCenter[1]);
-}
-
-export function createAutoState() {
-  return {
-    latched: false,
-    capturedThumb: null,
-    lastCardName: "",
-    prevThumb: null,
-    lastQuadCenter: null,
-    steadyTicks: 0,
-    steadyDetects: 0,
-    cooldownUntil: 0,
-  };
-}
-
-export function stepDetectorAuto(state, det, roiThumb, nowMs = Date.now()) {
-  const next = { ...state };
-  if (next.latched) {
-    if (!det || !det.found) {
-      next.latched = false;
-      next.capturedThumb = null;
-      next.lastQuadCenter = null;
-      next.steadyDetects = 0;
-      return { action: "none", hint: "Auto: Show next card", state: next };
-    }
-    if (roiThumb && next.capturedThumb && thumbDiff(roiThumb, next.capturedThumb) > 11.0) {
-      next.latched = false;
-      next.capturedThumb = null;
-      next.lastQuadCenter = quadCenter(det.corners);
-      next.steadyDetects = 1;
-      return { action: "none", hint: "Auto: New card detected…", state: next };
-    }
-    const label = next.lastCardName ? `✓ ${next.lastCardName} — lift or swap card` : "✓ Scanned — lift or swap card";
-    return { action: "none", hint: label, state: next };
-  }
-
-  if (nowMs < next.cooldownUntil) {
-    next.steadyDetects = 0;
-    return { action: "none", hint: "Auto: Adjusting…", state: next };
-  }
-  if (!det || !det.found) {
-    next.steadyDetects = 0;
-    next.lastQuadCenter = null;
-    return { action: "none", hint: "Auto: Point at a Magic card", state: next };
-  }
-
-  const center = quadCenter(det.corners);
-  const shift = next.lastQuadCenter && center ? Math.hypot(center[0] - next.lastQuadCenter[0], center[1] - next.lastQuadCenter[1]) : 0;
-  next.steadyDetects = (next.lastQuadCenter && shift < 0.08) ? next.steadyDetects + 1 : 1;
-  next.lastQuadCenter = center;
-  if (next.steadyDetects >= 2) {
-    next.steadyDetects = 0;
-    return { action: "snap", hint: "Auto: Scanning…", state: next };
-  }
-  return { action: "none", hint: "Auto: Card locked — hold…", state: next };
-}
-
-export function stepAutoCapture(state, metrics, thumb, nowMs = Date.now()) {
-  const next = { ...state };
-  if (next.latched) {
-    if (thumbDiff(thumb, next.capturedThumb) > AUTO_CAPTURE_CONFIG.UNLATCH_DIFF) {
-      next.latched = false;
-      next.capturedThumb = null;
-      next.steadyTicks = 0;
-      next.prevThumb = thumb;
-      return { action: "none", hint: "Auto: Show next card", state: next };
-    }
-    next.prevThumb = thumb;
-    const label = next.lastCardName ? `✓ ${next.lastCardName} — swap card for next` : "✓ Scanned — swap card for next";
-    return { action: "none", hint: label, state: next };
-  }
-
-  const motion = thumbDiff(thumb, next.prevThumb);
-  next.prevThumb = thumb;
-
-  if (nowMs < next.cooldownUntil) {
-    next.steadyTicks = 0;
-    return { action: "none", hint: "Auto: Center full card in frame", state: next };
-  }
-  if (metrics.glare >= AUTO_CAPTURE_CONFIG.MAX_GLARE) {
-    next.steadyTicks = 0;
-    return { action: "none", hint: "Auto: Tilt slightly — glare on card", state: next };
-  }
-  if (metrics.detail < AUTO_CAPTURE_CONFIG.MIN_DETAIL) {
-    next.steadyTicks = 0;
-    return { action: "none", hint: "Auto: Hold closer / let camera focus", state: next };
-  }
-  if (motion >= AUTO_CAPTURE_CONFIG.MAX_MOTION) {
-    next.steadyTicks = 0;
-    return { action: "none", hint: "Auto: Hold steady…", state: next };
-  }
-
-  next.steadyTicks += 1;
-  if (next.steadyTicks >= AUTO_CAPTURE_CONFIG.STEADY_TICKS_NEEDED) {
-    next.steadyTicks = 0;
-    return { action: "snap", hint: "Auto: Scanning…", state: next };
-  }
-  return { action: "none", hint: "Auto: Holding steady…", state: next };
-}
-
 export function mergeScanIntoSession(session, scanItem) {
   const keyOf = (x) => `${x.set}:${x.collector_number}:${normalizeFinish(x.finish)}:${x.lang || "en"}`;
   const targetKey = keyOf(scanItem);
@@ -260,7 +78,7 @@ export function mergeScanIntoSession(session, scanItem) {
   if (existingIdx >= 0) {
     next[existingIdx].quantity = (next[existingIdx].quantity || 1) + 1;
     next[existingIdx].candidates = scanItem.candidates || next[existingIdx].candidates;
-    return { session: next, activeId: next[existingIdx].uid };
+    return { session: next, activeId: next[existingIdx].uid, quantity: next[existingIdx].quantity };
   }
   const uid = `s-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   next.unshift({
@@ -277,7 +95,24 @@ export function mergeScanIntoSession(session, scanItem) {
     quantity: 1,
     candidates: scanItem.candidates || [],
   });
-  return { session: next, activeId: uid };
+  return { session: next, activeId: uid, quantity: 1 };
+}
+
+/** Pick the stronger recognition result between a live presentation's primary and alternate stills. */
+export function pickBetterScan(primary, alternate) {
+  if (!primary) return alternate || null;
+  if (!alternate) return primary;
+  if (Boolean(primary.found) !== Boolean(alternate.found)) return primary.found ? primary : alternate;
+  if (!primary.found) return primary;
+  const pConf = CONFIDENCE_RANK[primary.confidence] || 0;
+  const aConf = CONFIDENCE_RANK[alternate.confidence] || 0;
+  if (pConf !== aConf) return aConf > pConf ? alternate : primary;
+  const pCtc = primary.evidence?.ctcAccepted ? 1 : 0;
+  const aCtc = alternate.evidence?.ctcAccepted ? 1 : 0;
+  if (pCtc !== aCtc) return aCtc > pCtc ? alternate : primary;
+  const pArt = Number(primary.evidence?.artScore || 0);
+  const aArt = Number(alternate.evidence?.artScore || 0);
+  return aArt > pArt ? alternate : primary;
 }
 
 // --- Browser UI controller (guarded for Node.js module tests) --------------
@@ -287,8 +122,32 @@ if (typeof document !== "undefined") {
   const ui = {
     enginePill: $("engine-pill"),
     themeToggle: $("theme-toggle"),
+    bootBanner: $("boot-banner"),
+    bootProgressBar: $("boot-progress-bar"),
+    bootStatusText: $("boot-status-text"),
+    liveCameraMount: $("live-camera-mount"),
+    cameraFileInput: $("camera-file-input"),
+    libraryFileInput: $("library-file-input"),
+    captureNote: $("capture-note"),
+    previewPhoto: $("preview-photo"),
+    resultConfidence: $("result-confidence"),
+    resultEmpty: $("result-empty"),
+    resultBody: $("result-body"),
+    resultName: $("result-name"),
+    resultPrinting: $("result-printing"),
+    resultFinishBtn: $("result-finish-btn"),
+    resultEvidence: $("result-evidence"),
+    resultCandidates: $("result-candidates"),
+    sessionCard: $("session-card"),
+    sessionSummary: $("session-summary"),
+    exportCsvBtn: $("export-csv-btn"),
+    copyCsvBtn: $("copy-csv-btn"),
+    clearSessionBtn: $("clear-session-btn"),
+    sessionEmpty: $("session-empty"),
+    sessionList: $("session-list"),
     cacheBadge: $("cache-badge"),
     isolationBadge: $("isolation-badge"),
+    diagSpeedBadge: $("diag-speed-badge"),
     runtimeMode: $("runtime-mode"),
     reloadBtn: $("reload-engine-btn"),
     clearCacheBtn: $("clear-cache-btn"),
@@ -303,35 +162,6 @@ if (typeof document !== "undefined") {
     tTotal: $("t-total"),
     stressBtn: $("stress-btn"),
     stressStatus: $("stress-status"),
-    focusBar: $("focus-bar"),
-    focusLabel: $("focus-label"),
-    stage: $("camera-stage"),
-    video: $("camera-video"),
-    previewPhoto: $("preview-photo"),
-    overlayCanvas: $("overlay-canvas"),
-    cardGuide: $("card-guide"),
-    guideHint: $("guide-hint"),
-    placeholder: $("camera-placeholder"),
-    cameraToggleBtn: $("camera-toggle-btn"),
-    snapBtn: $("snap-btn"),
-    autoCaptureToggle: $("auto-capture-toggle"),
-    cameraFileInput: $("camera-file-input"),
-    libraryFileInput: $("library-file-input"),
-    captureNote: $("capture-note"),
-    resultConfidence: $("result-confidence"),
-    resultEmpty: $("result-empty"),
-    resultBody: $("result-body"),
-    resultName: $("result-name"),
-    resultPrinting: $("result-printing"),
-    resultFinishBtn: $("result-finish-btn"),
-    resultEvidence: $("result-evidence"),
-    resultCandidates: $("result-candidates"),
-    sessionSummary: $("session-summary"),
-    exportCsvBtn: $("export-csv-btn"),
-    copyCsvBtn: $("copy-csv-btn"),
-    clearSessionBtn: $("clear-session-btn"),
-    sessionEmpty: $("session-empty"),
-    sessionList: $("session-list"),
     toast: $("toast"),
   };
 
@@ -342,38 +172,17 @@ if (typeof document !== "undefined") {
     engineReady: false,
     busy: false,
     stressRunning: false,
-    stream: null,
-    meterTimer: null,
-    meterCanvas: document.createElement("canvas"),
-    detectCanvas: document.createElement("canvas"),
-    captureCanvas: document.createElement("canvas"),
-    autoLoopRunning: false,
+    decodeCanvas: document.createElement("canvas"),
     lastFrame: null, // { rgba: Uint8Array, width, height, source }
     lastScan: null,
     activeSessionUid: null,
     scanTimingsHistory: [],
     session: [],
-    // Auto-capture settle/latch state
-    meterBusy: false,
-    autoState: createAutoState(),
-    flashTimer: null,
+    live: null,
+    liveFeedback: null,
+    captureHistory: new Map(), // label -> { state, uid, scan }
+    latestCaptureLabel: "",
   };
-
-  function setGuideHint(text) {
-    if (ui.guideHint) ui.guideHint.textContent = text;
-  }
-
-  function resetAutoCapture() {
-    appState.autoState = createAutoState();
-    setGuideHint(ui.autoCaptureToggle.checked ? "Auto: Show card in frame" : "Align full card inside frame");
-  }
-
-  function flashGuideGood() {
-    if (!ui.cardGuide) return;
-    ui.cardGuide.classList.add("flash-good");
-    clearTimeout(appState.flashTimer);
-    appState.flashTimer = setTimeout(() => ui.cardGuide.classList.remove("flash-good"), 480);
-  }
 
   let toastTimer = null;
   function showToast(msg) {
@@ -415,18 +224,30 @@ if (typeof document !== "undefined") {
     try { localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(appState.session)); } catch (_) { /* ignore */ }
   }
 
+  function totalSessionCopies() {
+    return appState.session.reduce((acc, r) => acc + (r.quantity || 1), 0);
+  }
+
   function setEnginePill(text, cls) {
     ui.enginePill.textContent = text;
     ui.enginePill.className = `pill ${cls}`;
   }
 
   function updateActionButtons() {
-    ui.snapBtn.disabled = !appState.engineReady || !appState.stream || appState.busy || appState.stressRunning;
     ui.stressBtn.disabled = !appState.engineReady || !appState.lastFrame || appState.busy || appState.stressRunning;
     const hasRows = appState.session.length > 0;
     ui.exportCsvBtn.disabled = !hasRows;
     ui.copyCsvBtn.disabled = !hasRows;
     ui.clearSessionBtn.disabled = !hasRows;
+    appState.live?.refresh?.();
+    updateLiveCounts();
+  }
+
+  function updateLiveCounts(lastSettled = "") {
+    const copies = totalSessionCopies();
+    const pending = appState.live ? appState.live.waiting(lastSettled) : 0;
+    appState.live?.setCount?.(copies, pending);
+    appState.liveFeedback?.updateDoneCount?.(copies, pending);
   }
 
   function workerCall(payload, transfer = []) {
@@ -446,7 +267,10 @@ if (typeof document !== "undefined") {
       if (msg.type === "progress") {
         const pct = Math.min(100, Math.round((msg.step / Math.max(1, msg.total)) * 100));
         ui.loadProgressBar.style.width = `${pct}%`;
-        ui.loadStatusText.textContent = `${msg.label} (${msg.step}/${msg.total})`;
+        ui.bootProgressBar.style.width = `${pct}%`;
+        const text = `${msg.label} (${msg.step}/${msg.total})`;
+        ui.loadStatusText.textContent = text;
+        ui.bootStatusText.textContent = text;
         return;
       }
       const waiter = appState.pending.get(msg.id);
@@ -457,7 +281,9 @@ if (typeof document !== "undefined") {
     };
     appState.worker.onerror = (err) => {
       setEnginePill("Worker error", "pill-crit");
-      ui.loadStatusText.textContent = `Worker crashed: ${err.message || "unknown error"}`;
+      const msg = `Worker crashed: ${err.message || "unknown error"}`;
+      ui.loadStatusText.textContent = msg;
+      ui.bootStatusText.textContent = msg;
       for (const { reject } of appState.pending.values()) reject(new Error(err.message || "Worker error"));
       appState.pending.clear();
     };
@@ -465,19 +291,23 @@ if (typeof document !== "undefined") {
 
   async function bootEngine() {
     appState.engineReady = false;
+    ui.bootBanner.hidden = false;
     updateActionButtons();
     const isolated = Boolean(window.crossOriginIsolated);
     ui.isolationBadge.textContent = isolated ? "COOP/COEP: OK" : "COOP/COEP: Off (1T)";
     ui.isolationBadge.className = `pill ${isolated ? "pill-good" : "pill-warn"}`;
-    setEnginePill("Loading models…", "pill-warn");
+    setEnginePill("Loading…", "pill-warn");
     ui.loadProgressBar.style.width = "4%";
+    ui.bootProgressBar.style.width = "4%";
     ui.loadStatusText.textContent = "Starting sequential model loader…";
+    ui.bootStatusText.textContent = "Loading 6 ONNX models locally…";
     ui.modelTimings.innerHTML = "";
 
     spawnWorker();
     try {
       const res = await workerCall({ type: "init", mode: ui.runtimeMode.value });
       ui.loadProgressBar.style.width = "100%";
+      ui.bootProgressBar.style.width = "100%";
       ui.cacheBadge.textContent = `Cache: ${res.cacheSummary || "cold"}`;
       ui.cacheBadge.className = `pill ${res.cacheSummary === "warm" ? "pill-good" : "pill-muted"}`;
 
@@ -493,13 +323,17 @@ if (typeof document !== "undefined") {
         appState.engineReady = true;
         setEnginePill(`Ready (${res.effectiveMode})`, "pill-good");
         ui.loadStatusText.textContent = `6 ONNX models ready in ${res.totalLoadMs} ms (${res.cacheSummary} cache, ${res.effectiveMode})`;
+        ui.bootBanner.hidden = true;
       } else {
         setEnginePill("Models skipped", "pill-warn");
-        ui.loadStatusText.textContent = res.note || "Models unavailable in this build.";
+        const note = res.note || "Models unavailable in this build.";
+        ui.loadStatusText.textContent = note;
+        ui.bootStatusText.textContent = note;
       }
     } catch (err) {
       setEnginePill("Load failed", "pill-crit");
       ui.loadStatusText.textContent = String(err.message || err);
+      ui.bootStatusText.textContent = String(err.message || err);
     }
     updateActionButtons();
   }
@@ -516,35 +350,13 @@ if (typeof document !== "undefined") {
       if (appState.scanTimingsHistory.length > 30) appState.scanTimingsHistory.shift();
       const avg = Math.round(appState.scanTimingsHistory.reduce((a, b) => a + b, 0) / appState.scanTimingsHistory.length);
       ui.tTotal.textContent = `${timings.total_ms} ms (avg ${avg})`;
+      ui.diagSpeedBadge.textContent = `${timings.total_ms} ms/card`;
     }
   }
 
-  function drawQuadOverlay(corners, srcW, srcH, found) {
-    const canvas = ui.overlayCanvas;
-    const rect = ui.overlayCanvas.getBoundingClientRect();
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.max(1, Math.round(rect.width * dpr));
-    canvas.height = Math.max(1, Math.round(rect.height * dpr));
-    const ctx = canvas.getContext("2d");
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (!corners || corners.length !== 4 || !srcW || !srcH) return;
-    // Map contained media coordinates onto canvas.
-    const scale = Math.min(canvas.width / srcW, canvas.height / srcH);
-    const ox = (canvas.width - srcW * scale) / 2;
-    const oy = (canvas.height - srcH * scale) / 2;
-    ctx.beginPath();
-    corners.forEach(([nx, ny], idx) => {
-      const px = ox + nx * srcW * scale;
-      const py = oy + ny * srcH * scale;
-      if (idx === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    });
-    ctx.closePath();
-    ctx.lineWidth = 3 * dpr;
-    ctx.strokeStyle = found ? "#22c55e" : "#f59e0b";
-    ctx.fillStyle = found ? "rgba(34, 197, 94, 0.10)" : "rgba(245, 158, 11, 0.10)";
-    ctx.fill();
-    ctx.stroke();
+  function cycleFinish(current) {
+    const idx = FINISH_CYCLE.indexOf(normalizeFinish(current));
+    return FINISH_CYCLE[(idx + 1) % FINISH_CYCLE.length];
   }
 
   function renderLatestResult(scan) {
@@ -553,7 +365,7 @@ if (typeof document !== "undefined") {
       ui.resultConfidence.textContent = scan ? "No match" : "Waiting";
       ui.resultConfidence.className = `pill ${scan ? "pill-warn" : "pill-muted"}`;
       ui.resultEmpty.hidden = false;
-      ui.resultEmpty.textContent = (scan && scan.reason) || "Snap a card or choose a photo to inspect exact printing.";
+      ui.resultEmpty.textContent = (scan && scan.reason) || "Start the live camera or choose a photo to identify a card.";
       ui.resultBody.hidden = true;
       return;
     }
@@ -563,7 +375,7 @@ if (typeof document !== "undefined") {
     ui.resultConfidence.textContent = scan.confidence;
     ui.resultConfidence.className = `pill ${confCls}`;
     ui.resultName.textContent = scan.name;
-    ui.resultPrinting.textContent = `${scan.set.toUpperCase()} #${scan.collector_number} · ${scan.set_name} · ${scan.lang.toUpperCase()}`;
+    ui.resultPrinting.textContent = `${scan.set.toUpperCase()} #${scan.collector_number} · ${scan.set_name} · ${(scan.lang || "en").toUpperCase()}`;
 
     const mbFin = manaboxFinish(scan.finish);
     ui.resultFinishBtn.textContent = mbFin;
@@ -582,10 +394,10 @@ if (typeof document !== "undefined") {
     else if (ev.foilMark === "star") chips.push([`Star ★ foil${ev.foilStar5 != null ? ` (s5=${ev.foilStar5})` : ""}`, "chip-accent"]);
     else chips.push(["Finish: inferred", ""]);
     for (const [text, cls] of chips) {
-      const el = document.createElement("span");
-      el.className = `chip ${cls}`;
-      el.textContent = text;
-      ui.resultEvidence.appendChild(el);
+      const chip = document.createElement("span");
+      chip.className = `chip ${cls}`;
+      chip.textContent = text;
+      ui.resultEvidence.appendChild(chip);
     }
 
     ui.resultCandidates.innerHTML = "";
@@ -596,48 +408,63 @@ if (typeof document !== "undefined") {
       btn.className = `cand-btn ${active ? "active" : ""}`;
       btn.textContent = `${cand.set.toUpperCase()} #${cand.collector_number}`;
       btn.title = `${cand.name} — ${cand.set_name} (${cand.reasons ? cand.reasons.join(", ") : ""})`;
-      btn.addEventListener("click", () => swapLatestCandidate(cand));
+      btn.addEventListener("click", () => swapCandidateForUid(appState.activeSessionUid, cand));
       ui.resultCandidates.appendChild(btn);
     }
   }
 
-  function swapLatestCandidate(cand) {
-    if (!appState.lastScan || !appState.lastScan.found) return;
-    const prev = appState.lastScan;
-    const updated = {
-      ...prev,
-      name: cand.name,
-      set: cand.set,
-      collector_number: cand.collector_number,
-      set_name: cand.set_name,
-      scryfall_id: cand.scryfall_id,
-      rarity: cand.rarity,
-      finishes: cand.finishes || prev.finishes,
-      lang: cand.lang || prev.lang,
-    };
-    const row = appState.session.find((r) => r.uid === appState.activeSessionUid);
+  function swapCandidateForUid(uid, cand) {
+    if (!cand) return null;
+    const row = appState.session.find((r) => r.uid === uid);
     if (row) {
-      row.name = updated.name;
-      row.set = updated.set;
-      row.set_name = updated.set_name;
-      row.collector_number = updated.collector_number;
-      row.scryfall_id = updated.scryfall_id;
-      row.rarity = updated.rarity;
-      row.finishes = updated.finishes;
+      row.name = cand.name;
+      row.set = cand.set;
+      row.set_name = cand.set_name;
+      row.collector_number = cand.collector_number;
+      row.scryfall_id = cand.scryfall_id;
+      row.rarity = cand.rarity;
+      if (cand.finishes) row.finishes = cand.finishes;
       saveSession();
       renderSession();
     }
-    renderLatestResult(updated);
-    showToast(`Swapped to ${cand.set.toUpperCase()} #${cand.collector_number}`);
+    if (appState.lastScan && appState.lastScan.found && uid === appState.activeSessionUid) {
+      const updated = {
+        ...appState.lastScan,
+        name: cand.name,
+        set: cand.set,
+        collector_number: cand.collector_number,
+        set_name: cand.set_name,
+        scryfall_id: cand.scryfall_id,
+        rarity: cand.rarity,
+        finishes: cand.finishes || appState.lastScan.finishes,
+        lang: cand.lang || appState.lastScan.lang,
+      };
+      renderLatestResult(updated);
+      showToast(`Swapped to ${cand.set.toUpperCase()} #${cand.collector_number}`);
+      return updated;
+    }
+    return row;
   }
 
-  function cycleFinish(current) {
-    const idx = FINISH_CYCLE.indexOf(normalizeFinish(current));
-    return FINISH_CYCLE[(idx + 1) % FINISH_CYCLE.length];
+  function toggleFinishForUid(uid) {
+    const row = appState.session.find((r) => r.uid === uid);
+    const currentFinish = row ? row.finish : appState.lastScan?.finish;
+    if (!currentFinish) return null;
+    const nextFin = cycleFinish(currentFinish);
+    if (row) {
+      row.finish = nextFin;
+      saveSession();
+      renderSession();
+    }
+    if (appState.lastScan && appState.lastScan.found && uid === appState.activeSessionUid) {
+      appState.lastScan.finish = nextFin;
+      renderLatestResult(appState.lastScan);
+    }
+    return nextFin;
   }
 
   function renderSession() {
-    const totalCopies = appState.session.reduce((acc, r) => acc + (r.quantity || 1), 0);
+    const totalCopies = totalSessionCopies();
     ui.sessionSummary.textContent = `${totalCopies} card${totalCopies === 1 ? "" : "s"} · ${appState.session.length} unique`;
     ui.sessionEmpty.hidden = appState.session.length > 0;
     ui.sessionList.innerHTML = "";
@@ -666,15 +493,7 @@ if (typeof document !== "undefined") {
       finBtn.dataset.finish = mbFin;
       finBtn.textContent = mbFin;
       finBtn.title = "Tap to toggle normal / foil / etched";
-      finBtn.addEventListener("click", () => {
-        row.finish = cycleFinish(row.finish);
-        saveSession();
-        renderSession();
-        if (appState.activeSessionUid === row.uid && appState.lastScan) {
-          appState.lastScan.finish = row.finish;
-          renderLatestResult(appState.lastScan);
-        }
-      });
+      finBtn.addEventListener("click", () => toggleFinishForUid(row.uid));
       sub.appendChild(finBtn);
 
       if (row.candidates && row.candidates.length > 1) {
@@ -692,20 +511,12 @@ if (typeof document !== "undefined") {
         }
         sel.addEventListener("change", () => {
           const picked = row.candidates.find((c) => `${c.set}::${c.collector_number}` === sel.value);
-          if (!picked) return;
-          row.set = picked.set;
-          row.set_name = picked.set_name;
-          row.collector_number = picked.collector_number;
-          row.scryfall_id = picked.scryfall_id;
-          row.rarity = picked.rarity;
-          saveSession();
-          renderSession();
+          if (picked) swapCandidateForUid(row.uid, picked);
         });
         sub.appendChild(sel);
       }
 
-      meta.appendChild(title);
-      meta.appendChild(sub);
+      meta.append(title, sub);
 
       const ctrl = document.createElement("div");
       ctrl.className = "session-ctrl";
@@ -744,68 +555,18 @@ if (typeof document !== "undefined") {
     updateActionButtons();
   }
 
-  async function processRgbaFrame(rgba, width, height, { addToSession = true, source = "camera" } = {}) {
-    if (!appState.engineReady) {
-      showToast("Models not ready yet.");
-      return null;
-    }
-    appState.busy = true;
-    appState.lastFrame = { rgba: new Uint8Array(rgba), width, height, source };
-    updateActionButtons();
-    try {
-      const copy = new Uint8Array(rgba);
-      const res = await workerCall(
-        { type: "scan", buffer: copy.buffer, width, height },
-        [copy.buffer],
-      );
-      const scan = res.result;
-      if (scan.webgpuFallbacks && scan.webgpuFallbacks.length) {
-        setEnginePill(`Ready (webgpu + wasm)`, "pill-good");
-        ui.enginePill.title = `WASM fallback: ${scan.webgpuFallbacks.join(", ")}`;
-      }
-      renderTimings(scan.timings);
-      drawQuadOverlay(scan.corners, width, height, scan.found);
-      if (scan.found && addToSession) {
-        const merged = mergeScanIntoSession(appState.session, scan);
-        appState.session = merged.session;
-        appState.activeSessionUid = merged.activeId;
-        saveSession();
-        renderSession();
-      }
-      renderLatestResult(scan);
-      ui.stressStatus.textContent = `Frame ready (${width}×${height}). Tap to run 10× back-to-back Jetsam stress test.`;
-      return scan;
-    } catch (err) {
-      showToast(`Scan error: ${err.message || err}`);
-      return null;
-    } finally {
-      appState.busy = false;
-      updateActionButtons();
-    }
-  }
-
-  async function snapFromCamera() {
-    if (!appState.stream || !ui.video.videoWidth) return null;
-    const vw = ui.video.videoWidth, vh = ui.video.videoHeight;
-    const scale = Math.min(1, MAX_CAPTURE_SIDE / Math.max(vw, vh));
-    const cw = Math.max(1, Math.round(vw * scale));
-    const ch = Math.max(1, Math.round(vh * scale));
-    appState.captureCanvas.width = cw;
-    appState.captureCanvas.height = ch;
-    const ctx = appState.captureCanvas.getContext("2d", { willReadFrequently: true });
-    ctx.drawImage(ui.video, 0, 0, cw, ch);
-    const imgData = ctx.getImageData(0, 0, cw, ch);
-    ui.previewPhoto.hidden = true;
-    return await processRgbaFrame(imgData.data, cw, ch, { addToSession: true, source: "camera" });
-  }
-
-  async function decodeFileToRgba(file) {
+  async function decodeBlobToRgba(blobOrFile, { preview = false } = {}) {
     let source, sw, sh;
     if (typeof createImageBitmap === "function") {
-      source = await createImageBitmap(file);
-      sw = source.width; sh = source.height;
-    } else {
-      const url = URL.createObjectURL(file);
+      try {
+        source = await createImageBitmap(blobOrFile, { imageOrientation: "from-image" });
+        sw = source.width; sh = source.height;
+      } catch (_) {
+        source = null;
+      }
+    }
+    if (!source) {
+      const url = URL.createObjectURL(blobOrFile);
       try {
         source = await new Promise((resolve, reject) => {
           const img = new Image();
@@ -818,30 +579,77 @@ if (typeof document !== "undefined") {
         URL.revokeObjectURL(url);
       }
     }
-    const scale = Math.min(1, MAX_CAPTURE_SIDE / Math.max(sw, sh));
-    const cw = Math.max(1, Math.round(sw * scale));
-    const ch = Math.max(1, Math.round(sh * scale));
-    appState.captureCanvas.width = cw;
-    appState.captureCanvas.height = ch;
-    const ctx = appState.captureCanvas.getContext("2d", { willReadFrequently: true });
-    ctx.drawImage(source, 0, 0, cw, ch);
-    if (typeof source.close === "function") source.close();
-    const imgData = ctx.getImageData(0, 0, cw, ch);
-    return { rgba: imgData.data, width: cw, height: ch, previewUrl: appState.captureCanvas.toDataURL("image/jpeg", 0.82) };
+    try {
+      const scale = Math.min(1, MAX_CAPTURE_SIDE / Math.max(sw, sh));
+      const cw = Math.max(1, Math.round(sw * scale));
+      const ch = Math.max(1, Math.round(sh * scale));
+      appState.decodeCanvas.width = cw;
+      appState.decodeCanvas.height = ch;
+      const ctx = appState.decodeCanvas.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(source, 0, 0, cw, ch);
+      const imgData = ctx.getImageData(0, 0, cw, ch);
+      const previewUrl = preview ? appState.decodeCanvas.toDataURL("image/jpeg", 0.82) : null;
+      return { rgba: new Uint8Array(imgData.data), width: cw, height: ch, previewUrl };
+    } finally {
+      if (typeof source?.close === "function") source.close();
+    }
+  }
+
+  async function runWorkerScan(rgba, width, height) {
+    const copy = new Uint8Array(rgba);
+    const res = await workerCall({ type: "scan", buffer: copy.buffer, width, height }, [copy.buffer]);
+    return res.result;
+  }
+
+  function noteWebgpuFallback(scan) {
+    if (scan?.webgpuFallbacks?.length) {
+      setEnginePill("Ready (webgpu + wasm)", "pill-good");
+      ui.enginePill.title = `WASM fallback: ${scan.webgpuFallbacks.join(", ")}`;
+    }
+  }
+
+  async function processPhotoFile(file) {
+    if (!appState.engineReady) {
+      showToast("Models not ready yet.");
+      return null;
+    }
+    appState.busy = true;
+    updateActionButtons();
+    try {
+      const decoded = await decodeBlobToRgba(file, { preview: true });
+      ui.previewPhoto.src = decoded.previewUrl;
+      ui.previewPhoto.hidden = false;
+      appState.lastFrame = { rgba: decoded.rgba, width: decoded.width, height: decoded.height, source: "photo" };
+      const scan = await runWorkerScan(decoded.rgba, decoded.width, decoded.height);
+      noteWebgpuFallback(scan);
+      renderTimings(scan.timings);
+      if (scan.found) {
+        const merged = mergeScanIntoSession(appState.session, scan);
+        appState.session = merged.session;
+        appState.activeSessionUid = merged.activeId;
+        saveSession();
+        renderSession();
+      }
+      renderLatestResult(scan);
+      ui.stressStatus.textContent = `Frame ready (${decoded.width}×${decoded.height}). Tap to run 10× back-to-back Jetsam stress test.`;
+      return scan;
+    } catch (err) {
+      showToast(`Scan error: ${err.message || err}`);
+      return null;
+    } finally {
+      appState.busy = false;
+      updateActionButtons();
+    }
   }
 
   async function handlePhotoFiles(fileList) {
     const files = Array.from(fileList || []);
     if (!files.length) return;
-    stopCamera();
+    if (appState.live?.active) appState.live.stop();
     for (let i = 0; i < files.length; i++) {
       ui.captureNote.textContent = `Scanning photo ${i + 1}/${files.length}: ${files[i].name}`;
       try {
-        const decoded = await decodeFileToRgba(files[i]);
-        ui.previewPhoto.src = decoded.previewUrl;
-        ui.previewPhoto.hidden = false;
-        ui.placeholder.hidden = true;
-        await processRgbaFrame(decoded.rgba, decoded.width, decoded.height, { addToSession: true, source: "photo" });
+        await processPhotoFile(files[i]);
       } catch (err) {
         showToast(`Failed on ${files[i].name}: ${err.message || err}`);
       }
@@ -849,126 +657,402 @@ if (typeof document !== "undefined") {
     ui.captureNote.textContent = `Processed ${files.length} photo${files.length === 1 ? "" : "s"}.`;
   }
 
-  function startFocusMeter() {
-    clearInterval(appState.meterTimer);
-    appState.meterCanvas.width = 160;
-    appState.meterCanvas.height = 224;
-    const mCtx = appState.meterCanvas.getContext("2d", { willReadFrequently: true });
-    appState.meterTimer = setInterval(() => {
-      if (!appState.stream || !ui.video.videoWidth || appState.stressRunning) return;
-      mCtx.drawImage(ui.video, 0, 0, 160, 224);
-      const data = mCtx.getImageData(0, 0, 160, 224).data;
-      const metrics = computeFrameSharpness(data, 160, 224);
-      const pct = Math.min(100, Math.round((metrics.detail / 45) * 100));
-      ui.focusBar.style.width = `${pct}%`;
-      const qualityText = metrics.glare >= AUTO_CAPTURE_CONFIG.MAX_GLARE
-        ? "Glare"
-        : (metrics.detail >= AUTO_CAPTURE_CONFIG.MIN_DETAIL ? "Sharp" : "Soft");
-      ui.focusLabel.textContent = `${Math.round(metrics.detail)} · ${qualityText}`;
-    }, 200);
-  }
+  /** Obsidian live-camera tray feedback wired to vendor/collection-scan-cues.js & collection-scan-live.js. */
+  function createPwaLiveFeedback({ onUndo, onToggleFinish, onPickPrinting, onLeaveCopy, onDone }) {
+    const el = window.el;
+    const latestState = el("small", { class: "col-scan-latest-state" });
+    const latestName = el("strong", { class: "col-scan-latest-name" });
+    const latestDetail = el("small", { class: "col-scan-latest-detail" });
+    const latestText = el("span", { class: "col-scan-latest-copy" }, latestState, latestName, latestDetail);
+    const qtyBadge = el("span", { class: "col-scan-qty-badge", hidden: true });
+    const latestToggle = el("button", {
+      type: "button",
+      class: "col-scan-latest-toggle",
+      hidden: true,
+      "aria-expanded": "false",
+      onclick: () => {
+        if (!latestToggle.hidden) disclose(latestToggle.getAttribute("aria-expanded") !== "true");
+      },
+    }, latestText, qtyBadge);
+    const latestReading = el("span", { class: "col-scan-latest-reading", hidden: true });
+    const undoBtn = el("button", {
+      type: "button",
+      class: "btn col-scan-undo",
+      hidden: true,
+      text: "Undo",
+      onclick: () => onUndo?.(),
+    });
+    const latestRow = el("div", { class: "col-scan-latest-row", hidden: true }, latestReading, latestToggle, undoBtn);
 
-  async function runAutoDetectLoop() {
-    if (appState.autoLoopRunning) return;
-    appState.autoLoopRunning = true;
-    const dCtx = appState.detectCanvas.getContext("2d", { willReadFrequently: true });
-    try {
-      while (ui.autoCaptureToggle.checked && appState.stream) {
-        if (!appState.engineReady || appState.busy || appState.stressRunning || !ui.video.videoWidth) {
-          await new Promise((r) => setTimeout(r, 80));
-          continue;
-        }
-        const vw = ui.video.videoWidth, vh = ui.video.videoHeight;
-        const sc = Math.min(1, 640 / Math.max(vw, vh));
-        const dw = Math.max(1, Math.round(vw * sc)), dh = Math.max(1, Math.round(vh * sc));
-        appState.detectCanvas.width = dw;
-        appState.detectCanvas.height = dh;
-        dCtx.drawImage(ui.video, 0, 0, dw, dh);
-        const img = dCtx.getImageData(0, 0, dw, dh);
-        const roiThumb = extractGuideThumb(img.data, dw, dh);
-        const copy = new Uint8Array(img.data);
-        let det;
-        try {
-          const res = await workerCall({ type: "detect", buffer: copy.buffer, width: dw, height: dh }, [copy.buffer]);
-          det = res.result;
-        } catch (err) {
-          showToast(`Auto-detect error: ${err.message || err}`);
-          await new Promise((r) => setTimeout(r, 400));
-          continue;
-        }
-        if (!ui.autoCaptureToggle.checked || !appState.stream) break;
-        drawQuadOverlay(det.corners, dw, dh, appState.autoState.latched);
-        const step = stepDetectorAuto(appState.autoState, det, roiThumb, Date.now());
-        appState.autoState = step.state;
-        setGuideHint(step.hint);
-        if (step.action === "snap") {
-          const scan = await snapFromCamera();
-          if (scan && scan.found) {
-            appState.autoState.latched = true;
-            appState.autoState.capturedThumb = roiThumb;
-            appState.autoState.lastCardName = scan.name || "";
-            setGuideHint(`✓ ${scan.name} — lift or swap card`);
-            flashGuideGood();
-            showToast(`Auto-scanned: ${scan.name}`);
-          } else {
-            appState.autoState.latched = false;
-            appState.autoState.steadyDetects = 0;
-            appState.autoState.cooldownUntil = Date.now() + 350;
-            setGuideHint("Auto: Center full card in frame");
-          }
-        }
-        await new Promise((r) => setTimeout(r, 40));
-      }
-    } finally {
-      appState.autoLoopRunning = false;
+    const finishBtn = el("button", {
+      type: "button",
+      class: "btn col-scan-finish",
+      hidden: true,
+      text: "Finish: normal",
+      onclick: () => onToggleFinish?.(),
+    });
+    const printingSelect = el("select", {
+      class: "pwa-tray-printing",
+      hidden: true,
+      "aria-label": "Swap printing",
+      onchange: () => onPickPrinting?.(printingSelect.value),
+    });
+    const removal = el("p", { class: "col-scan-removal", role: "status", hidden: true });
+    const indicators = el("div", { class: "col-scan-indicators" }, latestRow, finishBtn, printingSelect, removal);
+    const doneButton = el("button", {
+      type: "button",
+      class: "btn col-scan-tray-button",
+      text: "Done",
+      onclick: () => onDone?.(),
+    });
+
+    const audioOwner = {};
+    window.colScanAudioRetain?.(audioOwner);
+    const pendingReads = [];
+    let liveCues = null;
+    let waitingResult = null;
+    const fineDesktop = typeof window.matchMedia === "function"
+      && window.matchMedia("(hover: hover) and (pointer: fine)").matches
+      && !window.matchMedia("(any-pointer: coarse)").matches;
+
+    function syncLatestRow() {
+      latestRow.hidden = latestToggle.hidden && latestReading.hidden && undoBtn.hidden;
     }
+
+    function syncReading() {
+      if (!pendingReads.length) {
+        latestReading.hidden = true;
+        latestReading.textContent = "";
+      } else {
+        const active = pendingReads[pendingReads.length - 1];
+        const m = /^Live card (\d+)$/.exec(active);
+        const short = m ? `#${m[1]}` : active;
+        latestReading.textContent = pendingReads.length > 1
+          ? `Reading ${short}… (${pendingReads.length} in flight)`
+          : `Reading ${short}…`;
+        latestReading.hidden = false;
+      }
+      syncLatestRow();
+    }
+
+    function dropPending(label) {
+      const idx = pendingReads.indexOf(label);
+      if (idx >= 0) {
+        pendingReads.splice(idx, 1);
+        syncReading();
+      }
+    }
+
+    function syncUndoButton(label) {
+      if (!label) {
+        undoBtn.hidden = true;
+        syncLatestRow();
+        return;
+      }
+      const m = /^Live card (\d+)$/.exec(label);
+      undoBtn.textContent = m ? `Undo #${m[1]}` : "Undo";
+      undoBtn.hidden = false;
+      undoBtn.classList.toggle("col-scan-undo-queued", !latestToggle.hidden && label !== latestToggle.dataset.source);
+      syncLatestRow();
+    }
+
+    function syncCorrectionControls(scan) {
+      if (!scan || !scan.found) {
+        finishBtn.hidden = true;
+        printingSelect.hidden = true;
+        return;
+      }
+      const mbFin = manaboxFinish(scan.finish);
+      finishBtn.textContent = `Finish: ${mbFin} (tap to change)`;
+      finishBtn.hidden = false;
+      printingSelect.replaceChildren();
+      const cands = (scan.candidates || []).slice(0, 8);
+      if (cands.length > 1) {
+        for (const c of cands) {
+          const opt = document.createElement("option");
+          opt.value = `${c.set}::${c.collector_number}`;
+          opt.textContent = `${c.set.toUpperCase()} #${c.collector_number} — ${c.set_name}`;
+          if (c.set === scan.set && c.collector_number === scan.collector_number) opt.selected = true;
+          printingSelect.appendChild(opt);
+        }
+        printingSelect.hidden = false;
+      } else {
+        printingSelect.hidden = true;
+      }
+    }
+
+    function disclose(expanded) {
+      const wasOpen = latestToggle.getAttribute("aria-expanded") === "true";
+      indicators.classList.toggle("col-scan-show-corrections", expanded);
+      latestToggle.setAttribute("aria-expanded", String(expanded));
+      if (expanded) liveCues?.clearSnap();
+      if (wasOpen && !expanded) {
+        if (waitingResult) {
+          const next = waitingResult;
+          waitingResult = null;
+          showResult(next);
+        }
+        Promise.resolve().then(() => onLeaveCopy?.());
+      }
+    }
+
+    function showResult({ status, source, scan, quantity = 0, message = "" }) {
+      removal.hidden = true;
+      const m = /^Live card (\d+)$/.exec(source || "");
+      const numTag = m ? `#${m[1]}` : (source || "");
+      const statusLabel = status === "added"
+        ? `✓ Added ${numTag}`.trim()
+        : status === "review"
+          ? `? Check ${numTag}`.trim()
+          : `! Failed ${numTag}`.trim();
+      latestToggle.dataset.source = source || "";
+      latestToggle.hidden = false;
+      latestState.textContent = statusLabel;
+      if (scan && scan.found) {
+        latestName.textContent = scan.name;
+        latestDetail.textContent = `${scan.set.toUpperCase()} #${scan.collector_number} · ${manaboxFinish(scan.finish)}`;
+        latestDetail.hidden = false;
+      } else {
+        latestName.textContent = message || "No card identified";
+        latestDetail.textContent = "Try holding steady or adjusting light";
+        latestDetail.hidden = false;
+      }
+      window.colScanUpdateQtyBadge?.(qtyBadge, quantity, quantity >= 2);
+      const cue = status === "added" && quantity >= 2 ? "duplicate" : window.colScanNormalizeCue?.(status) || status;
+      window.colScanSetData?.(latestRow, "state", status);
+      window.colScanPulseElement?.(latestRow, cue);
+      syncCorrectionControls(scan);
+      syncUndoButton(appState.latestCaptureLabel);
+      syncLatestRow();
+    }
+
+    return {
+      indicators,
+      doneButton,
+      latestToggle,
+      attachCues(next) { liveCues = next || null; },
+      unlock() { return window.colScanAudioUnlock?.(); },
+      closeLatest() { disclose(false); },
+      detected() {
+        if (fineDesktop || document.hidden || typeof navigator.vibrate !== "function") return;
+        if (!window.colScanVibrateEnabled?.()) return;
+        try { navigator.vibrate(25); } catch (_) { /* ignore */ }
+      },
+      ready() {
+        liveCues?.clearSnap();
+        liveCues?.pulse("ready");
+        window.colScanAudioCue?.("ready");
+      },
+      capture(label) {
+        removal.hidden = true;
+        if (label && !pendingReads.includes(label)) pendingReads.push(label);
+        syncReading();
+        syncUndoButton(label);
+        liveCues?.showSnap(window.colScanSnapText?.(label) || "✓ Captured");
+        liveCues?.pulse("capture");
+        window.colScanAudioCue?.("capture");
+      },
+      result(status, source, scan, quantity = 0, message = "") {
+        if (source) dropPending(source);
+        const visualCue = status === "added" && quantity >= 2
+          ? "duplicate"
+          : (window.colScanNormalizeCue?.(status) || status);
+        if (status === "review" || status === "failed") {
+          liveCues?.clearSnap();
+          liveCues?.pulse(visualCue);
+        } else if (status === "added") {
+          liveCues?.pulse(visualCue);
+        }
+        const payload = { status, source, scan, quantity, message };
+        if (latestToggle.getAttribute("aria-expanded") === "true" && latestToggle.dataset.source !== source) {
+          waitingResult = payload;
+        } else {
+          showResult(payload);
+        }
+        window.colScanAudioCue?.(status);
+      },
+      removed(source, text) {
+        if (source) dropPending(source);
+        if (waitingResult?.source === source) waitingResult = null;
+        if (latestToggle.dataset.source === source) {
+          latestToggle.hidden = true;
+          delete latestToggle.dataset.source;
+          window.colScanUpdateQtyBadge?.(qtyBadge, 0);
+          disclose(false);
+        }
+        syncUndoButton("");
+        removal.textContent = text;
+        removal.hidden = false;
+      },
+      refreshLatestControls(scan) {
+        if (!latestToggle.hidden && scan && scan.found) {
+          latestName.textContent = scan.name;
+          latestDetail.textContent = `${scan.set.toUpperCase()} #${scan.collector_number} · ${manaboxFinish(scan.finish)}`;
+          syncCorrectionControls(scan);
+        }
+      },
+      updateDoneCount(copies, pending) {
+        const total = copies + pending;
+        doneButton.textContent = total > 0 ? `Done · ${total}` : "Done";
+      },
+      dispose() {
+        window.colScanAudioRelease?.(audioOwner);
+      },
+    };
   }
 
-  async function startCamera() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      showToast("Live camera unavailable in this browser; use photo picker.");
+  function handleLiveUndo() {
+    const label = appState.latestCaptureLabel;
+    if (!label) return;
+    const entry = appState.captureHistory.get(label);
+    if (appState.live?.withdraw?.(label)) {
+      appState.captureHistory.delete(label);
+      appState.latestCaptureLabel = "";
+      appState.liveFeedback?.removed(label, `${label} withdrawn.`);
+      updateLiveCounts();
       return;
     }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-        audio: false,
-      });
-      appState.stream = stream;
-      ui.video.srcObject = stream;
-      await ui.video.play();
-      ui.previewPhoto.hidden = true;
-      ui.placeholder.hidden = true;
-      ui.cameraToggleBtn.textContent = "Stop Camera";
-      const track = stream.getVideoTracks()[0];
-      const settings = track && track.getSettings ? track.getSettings() : {};
-      ui.captureNote.textContent = settings.width
-        ? `Camera active: ${settings.width}×${settings.height}`
-        : "Camera active";
-      const vw = ui.video.videoWidth || settings.width;
-      const vh = ui.video.videoHeight || settings.height;
-      if (ui.stage && vw && vh) ui.stage.style.aspectRatio = `${vw} / ${vh}`;
-      resetAutoCapture();
-      startFocusMeter();
-      if (ui.autoCaptureToggle.checked) runAutoDetectLoop();
-    } catch (err) {
-      showToast(`Camera permission failed: ${err.message || err}`);
+    if (entry?.uid) {
+      const row = appState.session.find((r) => r.uid === entry.uid);
+      if (row) {
+        const name = row.name;
+        if ((row.quantity || 1) > 1) row.quantity--;
+        else appState.session = appState.session.filter((r) => r.uid !== entry.uid);
+        saveSession();
+        renderSession();
+        appState.captureHistory.delete(label);
+        appState.latestCaptureLabel = "";
+        appState.liveFeedback?.removed(label, `Removed ${name}.`);
+        return;
+      }
     }
-    updateActionButtons();
+    appState.latestCaptureLabel = "";
+    appState.liveFeedback?.removed(label, "Capture cleared.");
   }
 
-  function stopCamera() {
-    clearInterval(appState.meterTimer);
-    if (appState.stream) {
-      for (const t of appState.stream.getTracks()) t.stop();
-      appState.stream = null;
-      ui.video.srcObject = null;
-    }
-    ui.cameraToggleBtn.textContent = "Start Camera";
-    if (ui.stage) ui.stage.style.aspectRatio = "";
-    resetAutoCapture();
-    if (ui.previewPhoto.hidden) ui.placeholder.hidden = false;
-    updateActionButtons();
+  function mountLiveCamera() {
+    if (typeof window.colScanLive !== "function" || !ui.liveCameraMount) return;
+    const lease = typeof window.createScannerCameraLease === "function" ? window.createScannerCameraLease() : null;
+    const feedback = createPwaLiveFeedback({
+      onUndo: handleLiveUndo,
+      onToggleFinish: () => {
+        const nextFin = toggleFinishForUid(appState.activeSessionUid);
+        if (nextFin && appState.lastScan) feedback.refreshLatestControls(appState.lastScan);
+      },
+      onPickPrinting: (val) => {
+        const row = appState.session.find((r) => r.uid === appState.activeSessionUid);
+        const picked = row?.candidates?.find((c) => `${c.set}::${c.collector_number}` === val);
+        const updated = swapCandidateForUid(appState.activeSessionUid, picked);
+        if (updated) feedback.refreshLatestControls(updated);
+      },
+      onLeaveCopy: () => appState.live?.resumeReads?.(),
+      onDone: () => {
+        appState.live?.finish?.(() => {
+          ui.sessionCard?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+          return true;
+        });
+      },
+    });
+    appState.liveFeedback = feedback;
+
+    const live = window.colScanLive({
+      isCurrent: () => true,
+      canScan: () => !appState.stressRunning,
+      canCapture: (outstanding) => appState.engineReady && !appState.stressRunning && outstanding < 25,
+      captureWaitReason: () => (!appState.engineReady
+        ? "Loading scanner models…"
+        : appState.stressRunning ? "Stress test running…" : ""),
+      acquireCamera: lease?.acquire,
+      feedback,
+      audit: false,
+      scanMode: "intake",
+      space: "pwa",
+      onStart: () => {
+        ui.previewPhoto.hidden = true;
+        updateLiveCounts();
+      },
+      onChange: () => updateLiveCounts(),
+      onCapture: (label) => {
+        appState.latestCaptureLabel = label;
+        appState.captureHistory.set(label, { state: "reading", uid: null, scan: null });
+        updateLiveCounts();
+      },
+      onSettled: (label) => updateLiveCounts(label),
+      captureError: (label, message) => {
+        appState.captureHistory.set(label, { state: "failed", uid: null, scan: null });
+        feedback.result("failed", label, null, 0, message || "Could not encode frame.");
+      },
+      interrupted: (labels) => {
+        for (const label of labels || []) {
+          appState.captureHistory.delete(label);
+          feedback.result("failed", label, null, 0, "Interrupted before reading finished.");
+        }
+      },
+      submit: async (bestBlob, ownsRead, label, alternateBlob) => {
+        if (!appState.engineReady) return "failed";
+        appState.busy = true;
+        updateActionButtons();
+        try {
+          const decodedBest = await decodeBlobToRgba(bestBlob);
+          if (!ownsRead()) return "aborted";
+          let scan = await runWorkerScan(decodedBest.rgba, decodedBest.width, decodedBest.height);
+          let winningFrame = decodedBest;
+
+          // Complementary 2-frame fallback (matches household Deck Lab's best + alternate capture)
+          if (ownsRead() && alternateBlob && (!scan.found || scan.confidence !== "exact")) {
+            try {
+              const decodedAlt = await decodeBlobToRgba(alternateBlob);
+              if (!ownsRead()) return "aborted";
+              const altScan = await runWorkerScan(decodedAlt.rgba, decodedAlt.width, decodedAlt.height);
+              const better = pickBetterScan(scan, altScan);
+              if (better === altScan) {
+                scan = altScan;
+                winningFrame = decodedAlt;
+              }
+            } catch (_) { /* Keep primary scan if alternate decode/inference fails. */ }
+          }
+          if (!ownsRead()) return "aborted";
+
+          appState.lastFrame = { rgba: winningFrame.rgba, width: winningFrame.width, height: winningFrame.height, source: label };
+          noteWebgpuFallback(scan);
+          renderTimings(scan.timings);
+          ui.stressStatus.textContent = `Frame ready (${winningFrame.width}×${winningFrame.height}). Tap to run 10× back-to-back Jetsam stress test.`;
+
+          if (scan.found) {
+            const merged = mergeScanIntoSession(appState.session, scan);
+            appState.session = merged.session;
+            appState.activeSessionUid = merged.activeId;
+            appState.captureHistory.set(label, { state: "added", uid: merged.activeId, scan });
+            saveSession();
+            renderSession();
+            renderLatestResult(scan);
+            const outcome = scan.confidence === "low" ? "review" : "added";
+            feedback.result(outcome, label, scan, merged.quantity);
+          } else {
+            appState.captureHistory.set(label, { state: "failed", uid: null, scan });
+            renderLatestResult(scan);
+            feedback.result("failed", label, scan, 0, scan.reason || "No card identified.");
+          }
+          updateLiveCounts(label);
+          return "ok";
+        } catch (err) {
+          if (ownsRead()) {
+            feedback.result("failed", label, null, 0, String(err?.message || err));
+          }
+          return "failed";
+        } finally {
+          appState.busy = false;
+          updateActionButtons();
+        }
+      },
+    });
+
+    const videoEl = live.element.querySelector("video");
+    if (videoEl) videoEl.setAttribute("webkit-playsinline", "");
+    live.tray.append(feedback.indicators, feedback.doneButton);
+    ui.liveCameraMount.replaceChildren(live.element);
+    appState.live = live;
+    updateLiveCounts();
   }
 
   async function runStressTest() {
@@ -981,11 +1065,10 @@ if (typeof document !== "undefined") {
     try {
       for (let i = 1; i <= runs; i++) {
         ui.stressStatus.textContent = `Running stress pass ${i}/${runs}…`;
-        const copy = new Uint8Array(rgba);
-        const res = await workerCall({ type: "scan", buffer: copy.buffer, width, height }, [copy.buffer]);
-        const ms = res.result.timings.total_ms;
+        const res = await runWorkerScan(rgba, width, height);
+        const ms = res.timings.total_ms;
         times.push(ms);
-        renderTimings(res.result.timings);
+        renderTimings(res.timings);
         const avg = Math.round(times.reduce((a, b) => a + b, 0) / times.length);
         ui.stressStatus.textContent = `Stress ${i}/${runs} · last ${ms} ms · avg ${avg} ms`;
       }
@@ -1046,12 +1129,6 @@ if (typeof document !== "undefined") {
         showToast(`Cache clear failed: ${err.message || err}`);
       }
     });
-    ui.cameraToggleBtn.addEventListener("click", () => (appState.stream ? stopCamera() : startCamera()));
-    ui.snapBtn.addEventListener("click", () => snapFromCamera());
-    ui.autoCaptureToggle.addEventListener("change", () => {
-      resetAutoCapture();
-      if (ui.autoCaptureToggle.checked && appState.stream) runAutoDetectLoop();
-    });
     ui.stressBtn.addEventListener("click", () => runStressTest());
     ui.cameraFileInput.addEventListener("change", (e) => {
       handlePhotoFiles(e.target.files);
@@ -1061,18 +1138,7 @@ if (typeof document !== "undefined") {
       handlePhotoFiles(e.target.files);
       e.target.value = "";
     });
-    ui.resultFinishBtn.addEventListener("click", () => {
-      if (!appState.lastScan || !appState.lastScan.found) return;
-      const nextFin = cycleFinish(appState.lastScan.finish);
-      appState.lastScan.finish = nextFin;
-      const row = appState.session.find((r) => r.uid === appState.activeSessionUid);
-      if (row) {
-        row.finish = nextFin;
-        saveSession();
-        renderSession();
-      }
-      renderLatestResult(appState.lastScan);
-    });
+    ui.resultFinishBtn.addEventListener("click", () => toggleFinishForUid(appState.activeSessionUid));
     ui.exportCsvBtn.addEventListener("click", () => exportOrShareCsv());
     ui.copyCsvBtn.addEventListener("click", async () => {
       if (!appState.session.length) return;
@@ -1086,6 +1152,8 @@ if (typeof document !== "undefined") {
     ui.clearSessionBtn.addEventListener("click", () => {
       appState.session = [];
       appState.activeSessionUid = null;
+      appState.captureHistory.clear();
+      appState.latestCaptureLabel = "";
       saveSession();
       renderSession();
       showToast("Cleared scan session");
@@ -1094,6 +1162,7 @@ if (typeof document !== "undefined") {
 
   initTheme();
   loadSession();
+  mountLiveCamera();
   wireEvents();
   renderSession();
   bootEngine();

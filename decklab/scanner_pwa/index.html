@@ -7,10 +7,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Deck Lab Scanner">
-  <title>Deck Lab Scanner — iPhone Safari Spike</title>
+  <title>Deck Lab Scanner</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%235b34d6'/%3E%3Crect x='16' y='10' width='32' height='44' rx='5' fill='none' stroke='%23fff' stroke-width='4'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./spike.css">
+  <link rel="stylesheet" href="./vendor/collection-scan-camera.css">
 </head>
 <body>
   <header class="topbar">
@@ -18,7 +19,7 @@
       <span class="brand-mark" aria-hidden="true"></span>
       <div>
         <h1>Deck Lab Scanner</h1>
-        <p class="subtitle">Zero-PC ONNX PWA Spike</p>
+        <p class="subtitle">On-device MTG printing &amp; foil scanner</p>
       </div>
     </div>
     <div class="topbar-actions">
@@ -28,89 +29,28 @@
   </header>
 
   <main class="layout">
-    <!-- Spike Benchmark & Telemetry Bar -->
-    <section class="card telemetry-card" aria-label="Spike Benchmark and Telemetry">
-      <div class="section-head">
-        <div class="head-left">
-          <h2>Spike Benchmark &amp; Telemetry</h2>
-          <span id="cache-badge" class="pill pill-muted">Cache: —</span>
-          <span id="isolation-badge" class="pill pill-muted">COOP/COEP: —</span>
-        </div>
-        <div class="runtime-controls">
-          <label class="sr-only" for="runtime-mode">Execution runtime mode</label>
-          <select id="runtime-mode" class="select-sm" title="ONNX Runtime execution mode">
-            <option value="wasm-1t" selected>iOS Safe (WASM 1T)</option>
-            <option value="wasm-mt">WASM Multi-Thread</option>
-            <option value="webgpu">WebGPU (Experimental)</option>
-          </select>
-          <button id="reload-engine-btn" class="btn btn-sm" type="button">Reload</button>
-          <button id="clear-cache-btn" class="btn btn-sm btn-ghost" type="button" title="Clear cached ONNX models and lookups">Clear Cache</button>
-        </div>
+    <!-- Slim inline boot progress bar (auto-hides once all 6 ONNX models are ready) -->
+    <section id="boot-banner" class="card boot-banner" aria-label="Model loading status">
+      <div class="progress-track" aria-hidden="true">
+        <div id="boot-progress-bar" class="progress-fill" style="width:0%"></div>
       </div>
-
-      <div class="load-progress-wrap">
-        <div class="progress-track" aria-hidden="true">
-          <div id="load-progress-bar" class="progress-fill" style="width:0%"></div>
-        </div>
-        <div id="load-status-text" class="mono-sm">Loading manifest…</div>
-      </div>
-
-      <div id="model-timings" class="chip-grid" aria-label="Per-model load times"></div>
-
-      <div class="stage-bar" aria-label="Per-stage inference timings">
-        <div class="metric"><span class="m-label">Detect</span><strong id="t-detect" class="m-val">—</strong></div>
-        <div class="metric"><span class="m-label">Embed+Search</span><strong id="t-embed-search" class="m-val">—</strong></div>
-        <div class="metric"><span class="m-label">PP-OCRv5</span><strong id="t-ppocr" class="m-val">—</strong></div>
-        <div class="metric"><span class="m-label">Set+Sym</span><strong id="t-set-sym" class="m-val">—</strong></div>
-        <div class="metric"><span class="m-label">Foil Dot</span><strong id="t-foil-dot" class="m-val">—</strong></div>
-        <div class="metric metric-accent"><span class="m-label">Total / Card</span><strong id="t-total" class="m-val">—</strong></div>
-      </div>
-
-      <div class="stress-row">
-        <button id="stress-btn" class="btn btn-sm btn-secondary" type="button" disabled>
-          Run 10× Stress Test on Current Frame
-        </button>
-        <span id="stress-status" class="mono-sm muted">Snap or pick a card photo first to unlock Jetsam stress test.</span>
-      </div>
+      <div id="boot-status-text" class="mono-sm muted">Loading scanner models…</div>
     </section>
 
     <div class="workspace-grid">
-      <!-- Camera & Photo Capture -->
-      <section class="card capture-card" aria-label="Camera and Photo Capture">
+      <!-- Proven Live Camera & Photo Capture -->
+      <section class="card capture-card" aria-label="Live Camera and Photo Capture">
         <div class="section-head">
-          <h2>Capture</h2>
-          <div class="focus-meter" aria-live="polite">
-            <span class="m-label">Focus</span>
-            <div class="focus-track"><div id="focus-bar" class="focus-fill" style="width:0%"></div></div>
-            <span id="focus-label" class="mono-sm">—</span>
-          </div>
+          <h2>Scan Cards</h2>
+          <span class="mono-sm muted">Auto-detects steady card &amp; crisp footer</span>
         </div>
 
-        <div class="stage" id="camera-stage">
-          <video id="camera-video" playsinline webkit-playsinline muted autoplay></video>
-          <img id="preview-photo" class="preview-photo" alt="Last captured card photo" hidden>
-          <canvas id="overlay-canvas" class="overlay-canvas"></canvas>
-          <div class="card-guide" id="card-guide" aria-hidden="true">
-            <div class="guide-box">
-              <span class="guide-corner tl"></span>
-              <span class="guide-corner tr"></span>
-              <span class="guide-corner br"></span>
-              <span class="guide-corner bl"></span>
-              <span id="guide-hint" class="guide-hint">Align full card inside frame</span>
+        <div class="card-scan-sheet" id="live-sheet">
+          <div class="sheet-body">
+            <div class="col-scan-workspace">
+              <div id="live-camera-mount"></div>
             </div>
           </div>
-          <div id="camera-placeholder" class="stage-placeholder">
-            <p>Start the rear camera or pick saved physical card photos.</p>
-          </div>
-        </div>
-
-        <div class="capture-controls">
-          <button id="camera-toggle-btn" class="btn" type="button">Start Camera</button>
-          <button id="snap-btn" class="btn btn-primary" type="button" disabled>Snap Card</button>
-          <label class="toggle-chip" title="Automatically snap when a sharp card settles in the guide">
-            <input id="auto-capture-toggle" type="checkbox">
-            <span>Auto-Capture (Exp.)</span>
-          </label>
         </div>
 
         <div class="photo-inputs">
@@ -122,8 +62,10 @@
             Pick Saved Photo(s)
             <input id="library-file-input" type="file" accept="image/*" multiple hidden>
           </label>
-          <span id="capture-note" class="mono-sm muted">1920×1080 rear camera preferred</span>
+          <span id="capture-note" class="mono-sm muted">All 6 models run locally on your device</span>
         </div>
+
+        <img id="preview-photo" class="preview-photo" alt="Last scanned card photo" hidden>
       </section>
 
       <!-- Latest Scan Inspector & Session -->
@@ -134,7 +76,7 @@
             <span id="result-confidence" class="pill pill-muted">Waiting</span>
           </div>
           <div id="result-empty" class="empty-copy">
-            Snap a card or choose a photo to inspect exact printing, foil star/dot analysis, and candidate rankings.
+            Start the live camera or choose a photo to identify exact printing, foil star/dot finish, and alternates.
           </div>
           <div id="result-body" hidden>
             <div class="result-top">
@@ -152,7 +94,7 @@
           </div>
         </section>
 
-        <section class="card session-card" aria-label="Scan Session and ManaBox Export">
+        <section id="session-card" class="card session-card" aria-label="Scan Session and ManaBox Export">
           <div class="section-head">
             <div>
               <h2>Scan Session</h2>
@@ -171,10 +113,66 @@
         </section>
       </div>
     </div>
+
+    <!-- Collapsible Engine & Diagnostics Drawer -->
+    <details id="diagnostics-panel" class="card diagnostics-card">
+      <summary class="diagnostics-summary">
+        <span class="head-left">
+          <span class="diag-title">Engine &amp; Diagnostics</span>
+          <span id="cache-badge" class="pill pill-muted">Cache: —</span>
+          <span id="isolation-badge" class="pill pill-muted">COOP/COEP: —</span>
+          <span id="diag-speed-badge" class="pill pill-muted">—</span>
+        </span>
+      </summary>
+
+      <div class="diagnostics-body">
+        <div class="runtime-controls">
+          <label class="sr-only" for="runtime-mode">Execution runtime mode</label>
+          <select id="runtime-mode" class="select-sm" title="ONNX Runtime execution mode">
+            <option value="wasm-1t" selected>iOS Safe (WASM 1T)</option>
+            <option value="wasm-mt">WASM Multi-Thread</option>
+            <option value="webgpu">WebGPU (Experimental)</option>
+          </select>
+          <button id="reload-engine-btn" class="btn btn-sm" type="button">Reload</button>
+          <button id="clear-cache-btn" class="btn btn-sm btn-ghost" type="button" title="Clear cached ONNX models and lookups">Clear Cache</button>
+        </div>
+
+        <div class="load-progress-wrap">
+          <div class="progress-track" aria-hidden="true">
+            <div id="load-progress-bar" class="progress-fill" style="width:0%"></div>
+          </div>
+          <div id="load-status-text" class="mono-sm">Loading manifest…</div>
+        </div>
+
+        <div id="model-timings" class="chip-grid" aria-label="Per-model load times"></div>
+
+        <div class="stage-bar" aria-label="Per-stage inference timings">
+          <div class="metric"><span class="m-label">Detect</span><strong id="t-detect" class="m-val">—</strong></div>
+          <div class="metric"><span class="m-label">Embed+Search</span><strong id="t-embed-search" class="m-val">—</strong></div>
+          <div class="metric"><span class="m-label">PP-OCRv5</span><strong id="t-ppocr" class="m-val">—</strong></div>
+          <div class="metric"><span class="m-label">Set+Sym</span><strong id="t-set-sym" class="m-val">—</strong></div>
+          <div class="metric"><span class="m-label">Foil Dot</span><strong id="t-foil-dot" class="m-val">—</strong></div>
+          <div class="metric metric-accent"><span class="m-label">Total / Card</span><strong id="t-total" class="m-val">—</strong></div>
+        </div>
+
+        <div class="stress-row">
+          <button id="stress-btn" class="btn btn-sm btn-secondary" type="button" disabled>
+            Run 10× Stress Test on Current Frame
+          </button>
+          <span id="stress-status" class="mono-sm muted">Scan or pick a card first to unlock 10× stress test.</span>
+        </div>
+      </div>
+    </details>
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
+  <script src="./live-shim.js"></script>
+  <script src="./vendor/camera-stream.js"></script>
+  <script src="./vendor/collection-scan-outline.js"></script>
+  <script src="./vendor/collection-scan-quality.js"></script>
+  <script src="./vendor/collection-scan-cues.js"></script>
+  <script src="./vendor/collection-scan-live.js"></script>
   <script type="module" src="./app.js"></script>
 </body>
 </html>
