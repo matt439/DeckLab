@@ -945,10 +945,79 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         assert.equal(containerCtaSpec({{ countedTotal: 0, expectedTotal: 81 }}).primaryLabel, "Start Audit");
         assert.equal(containerCtaSpec({{ countedTotal: 47, expectedTotal: 81 }}).primaryLabel, "Resume");
         assert.equal(containerCtaSpec({{ countedTotal: 81, expectedTotal: 81 }}).primaryLabel, "Review & Sync");
+
+        // Verify cleanShareMime strips ";charset=utf-8" for iOS Safari Web Share UTType matching.
+        const appMod = await import({json.dumps((PWA_DIR / "app.js").resolve().as_uri())});
+        assert.equal(appMod.cleanShareMime("text/csv;charset=utf-8"), "text/csv");
+        assert.equal(appMod.cleanShareMime("text/plain;charset=utf-8"), "text/plain");
+        assert.equal(appMod.cleanShareMime(""), "text/plain");
+
+        // Verify >=6-container dashboard filter keeps the same <input> DOM node mounted across keystrokes.
+        class FakeEl {{
+          constructor(tag) {{
+            this.tagName = tag.toUpperCase(); this.children = []; this.attrs = {{}}; this.listeners = {{}};
+            this.style = {{ cssText: "" }}; this.className = ""; this.value = ""; this._text = "";
+            this.classList = {{ add() {{}}, remove() {{}} }};
+          }}
+          set textContent(v) {{ this._text = String(v ?? ""); this.children = []; }}
+          get textContent() {{ return this._text + this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }}
+          setAttribute(k, v) {{ this.attrs[k] = String(v); }}
+          addEventListener(ev, fn) {{ (this.listeners[ev] ||= []).push(fn); }}
+          dispatch(ev) {{ for (const fn of this.listeners[ev] || []) fn({{ preventDefault() {{}} }}); }}
+          append(...nodes) {{ this.children.push(...nodes); }}
+          replaceChildren(...nodes) {{ this.children = [...nodes]; }}
+          querySelectorAll(cls) {{
+            const out = [];
+            const walk = (n) => {{
+              for (const c of n.children || []) {{
+                if (typeof c === "object") {{
+                  if ((c.className || "").split(/\\s+/).includes(cls)) out.push(c);
+                  walk(c);
+                }}
+              }}
+            }};
+            walk(this); return out;
+          }}
+        }}
+        const memStore = new Map();
+        globalThis.localStorage = {{
+          getItem: (k) => (memStore.has(k) ? memStore.get(k) : null),
+          setItem: (k, v) => memStore.set(k, String(v)),
+          removeItem: (k) => memStore.delete(k),
+        }};
+        globalThis.document = {{ createElement: (t) => new FakeEl(t) }};
+        globalThis.window = {{ confirm: () => true }};
+        const {{ createAuditController }} = await import({json.dumps(audit_ui_url)});
+        const root = new FakeEl("div");
+        createAuditController({{ root }});
+        const sixRows = ["Binder Name,Binder Type,Name,Set code,Collector number,Quantity"];
+        for (let i = 1; i <= 6; i++) sixRows.push(`Deck ${{i}},deck,Sol Ring,CMM,97,1`);
+        const picker = root.children[0].children[0].children[2].children[1];
+        picker.files = [{{ name: "six.csv", text: async () => sixRows.join("\\n") }}];
+        picker.dispatch("change");
+        await new Promise((r) => setTimeout(r, 15));
+        const filterInput = root.querySelectorAll("audit-filter")[0];
+        assert.ok(filterInput, "Expected search filter when >=6 containers");
+        assert.equal(root.querySelectorAll("audit-container-card").length, 6);
+        filterInput.value = "Deck 3";
+        filterInput.dispatch("input");
+        assert.equal(root.querySelectorAll("audit-filter")[0], filterInput, "Filter <input> must stay mounted");
+        assert.equal(root.querySelectorAll("audit-container-card").length, 1);
         console.log("AUDIT_UI_OK");
         """
         out = self._run_node(script)
         self.assertIn("AUDIT_UI_OK", out)
+        app_src = (PWA_DIR / "app.js").read_text(encoding="utf-8")
+        self.assertIn("typeof navigator.share === \"function\"", app_src)
+        self.assertIn("appState.live?.draining", app_src)
+        self.assertIn("appState.captureHistory.get(label)", app_src)
+        self.assertIn("feedback.latestToggle.dataset.source", app_src)
+        self.assertIn("URL.revokeObjectURL(url), 5000", app_src)
+        css_src = (PWA_DIR / "spike.css").read_text(encoding="utf-8")
+        self.assertIn(".col-scan-main-camera > .btn[hidden]", css_src)
+        self.assertIn("max-width: min(14rem, 100%)", css_src)
+        self.assertIn(".audit-filter", css_src)
+        self.assertIn("font-size: 1rem;", css_src)
 
 
 if __name__ == "__main__":

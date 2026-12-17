@@ -321,6 +321,20 @@ export function createAuditController({
       notifyAndRender();
     });
 
+    const listWrap = h("div", { class: "audit-container-list-wrap" });
+    const renderFilteredList = () => {
+      const query = filterText.trim().toLowerCase();
+      const visible = query
+        ? summary.containers.filter((c) => c.name.toLowerCase().includes(query) || c.type.includes(query))
+        : summary.containers;
+      listWrap.replaceChildren(
+        visible.length
+          ? h("div", { class: "audit-container-list" }, ...visible.map(renderContainerCard))
+          : h("section", { class: "card empty-copy", text: `No containers match "${filterText.trim()}".` }),
+      );
+    };
+    renderFilteredList();
+
     const controls = h("div", { class: "audit-controls" },
       h("label", { class: "audit-check-toggle", title: "Ignore Plains, Island, Swamp, Mountain, and Forest" },
         skipInput, h("span", { text: "Skip plain basics" }),
@@ -333,13 +347,7 @@ export function createAuditController({
       });
       search.addEventListener("input", () => {
         filterText = search.value;
-        const pos = search.selectionStart;
-        render();
-        const nextInput = root.querySelector(".audit-filter");
-        if (nextInput) {
-          nextInput.focus();
-          if (pos != null) nextInput.setSelectionRange(pos, pos);
-        }
+        renderFilteredList();
       });
       controls.append(search);
     }
@@ -361,16 +369,7 @@ export function createAuditController({
       controls,
     );
 
-    const query = filterText.trim().toLowerCase();
-    const visible = query
-      ? summary.containers.filter((c) => c.name.toLowerCase().includes(query) || c.type.includes(query))
-      : summary.containers;
-
-    const listEl = visible.length
-      ? h("div", { class: "audit-container-list" }, ...visible.map(renderContainerCard))
-      : h("section", { class: "card empty-copy", text: `No containers match "${filterText.trim()}".` });
-
-    return h("div", { class: "audit-stack" }, summaryCard, renderMovedBanner(summary.movedBetweenContainers), listEl);
+    return h("div", { class: "audit-stack" }, summaryCard, renderMovedBanner(summary.movedBetweenContainers), listWrap);
   }
 
   // --- Review & Sync View ---

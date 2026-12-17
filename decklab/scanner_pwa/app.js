@@ -72,6 +72,10 @@ export function mergeScanIntoSession(session, scanItem) {
   return { session: next, activeId: uid, quantity: 1 };
 }
 
+export function cleanShareMime(mime) {
+  return String(mime || "").split(";")[0].trim() || "text/plain";
+}
+
 /** Pick the stronger recognition result between a live presentation's primary and alternate stills. */
 export function pickBetterScan(primary, alternate) {
   if (!primary) return alternate || null;
@@ -158,7 +162,8 @@ if (typeof document !== "undefined") {
 
   function setMode(nextMode, { persist = true } = {}) {
     const mode = nextMode === "audit" ? "audit" : "scan";
-    if (appState.live?.active && appState.mode !== mode) appState.live.stop();
+    const changed = appState.mode !== mode;
+    if (appState.live?.active && changed) appState.live.stop();
     appState.mode = mode;
     if (persist) storeSet(MODE_STORAGE_KEY, mode);
     const isAudit = mode === "audit";
@@ -168,6 +173,11 @@ if (typeof document !== "undefined") {
     if (ui.auditWorkspace) ui.auditWorkspace.hidden = !isAudit;
     const host = isAudit ? ui.auditLiveHost : ui.scanLiveSlot;
     if (host && ui.liveSheet && ui.liveSheet.parentNode !== host) host.append(ui.liveSheet);
+    if (changed) {
+      appState.latestCaptureLabel = "";
+      appState.activeAuditEntryId = null;
+      appState.liveFeedback?.resetForSession?.();
+    }
     if (!isAudit) appState.live?.targetSlot?.replaceChildren?.();
     updateLiveCounts(); syncModeBadges();
   }
@@ -626,6 +636,10 @@ if (typeof document !== "undefined") {
   }
 
   function startLiveAuditForContainer(containerId) {
+    if (appState.live?.draining) {
+      showToast("Finishing remaining scanned cards…");
+      return;
+    }
     const meta = appState.audit?.getContainerMeta(containerId);
     if (!meta) return;
     if (appState.mode !== "audit") setMode("audit");
@@ -633,7 +647,8 @@ if (typeof document !== "undefined") {
     appState.liveFeedback?.resetForSession?.();
     if (appState.live?.targetSlot) {
       appState.live.targetSlot.replaceChildren(
-        window.el("span", { class: "scan-target-badge", text: `${meta.type === "deck" ? "Deck" : "Binder"} · ${meta.name}` }),
+        window.el("span", { class: "scan-target-badge" },
+          window.el("span", { class: "scan-target-badge-text", text: `${meta.type === "deck" ? "Deck" : "Binder"} · ${meta.name}` })),
       );
     }
     updateLiveCounts(); appState.live?.start?.();
@@ -680,22 +695,37 @@ if (typeof document !== "undefined") {
       feedback.refreshLatestControls({ ...updated, found: true }, appState.audit.describeEntryForTray(updated, updated.label));
       updateLiveCounts();
     };
+    const displayedCapture = () => {
+      const src = feedback.latestToggle.dataset.source;
+      return src ? appState.captureHistory.get(src) : null;
+    };
     const feedback = createPwaLiveFeedback({
       onUndo: handleLiveUndo,
       onToggleFinish: () => {
-        if (appState.mode === "audit" && appState.activeAuditContainerId && appState.activeAuditEntryId && appState.audit) {
-          applyAuditTrayEdit(appState.audit.cycleEntryFinish(appState.activeAuditContainerId, appState.activeAuditEntryId));
+        const shown = displayedCapture();
+        if (shown?.mode === "audit" || (appState.mode === "audit" && !shown)) {
+          const cid = shown?.containerId || appState.activeAuditContainerId;
+          const entryId = shown?.entryId || appState.activeAuditEntryId;
+          if (cid && entryId && appState.audit) applyAuditTrayEdit(appState.audit.cycleEntryFinish(cid, entryId));
           return;
         }
-        if (toggleFinishForUid(appState.activeSessionUid) && appState.lastScan) feedback.refreshLatestControls(appState.lastScan);
+        const uid = shown?.uid || appState.activeSessionUid;
+        if (toggleFinishForUid(uid)) {
+          const card = appState.session.find((r) => r.uid === uid) || appState.lastScan;
+          if (card) feedback.refreshLatestControls(card);
+        }
       },
       onPickPrinting: (val) => {
-        if (appState.mode === "audit" && appState.activeAuditContainerId && appState.activeAuditEntryId && appState.audit) {
-          applyAuditTrayEdit(appState.audit.swapEntryPrinting(appState.activeAuditContainerId, appState.activeAuditEntryId, val));
+        const shown = displayedCapture();
+        if (shown?.mode === "audit" || (appState.mode === "audit" && !shown)) {
+          const cid = shown?.containerId || appState.activeAuditContainerId;
+          const entryId = shown?.entryId || appState.activeAuditEntryId;
+          if (cid && entryId && appState.audit) applyAuditTrayEdit(appState.audit.swapEntryPrinting(cid, entryId, val));
           return;
         }
-        const row = appState.session.find((r) => r.uid === appState.activeSessionUid);
-        const updated = swapCandidateForUid(appState.activeSessionUid, row?.candidates?.find((c) => `${c.set}::${c.collector_number}` === val));
+        const uid = shown?.uid || appState.activeSessionUid;
+        const row = appState.session.find((r) => r.uid === uid);
+        const updated = swapCandidateForUid(uid, row?.candidates?.find((c) => `${c.set}::${c.collector_number}` === val));
         if (updated) feedback.refreshLatestControls(updated);
       },
       onLeaveCopy: () => appState.live?.resumeReads?.(),
@@ -747,7 +777,9 @@ if (typeof document !== "undefined") {
       },
       submit: async (bestBlob, ownsRead, label, alternateBlob) => {
         if (!appState.engineReady) return "failed";
-        const runMode = appState.mode, auditCid = appState.activeAuditContainerId;
+        const captured = appState.captureHistory.get(label);
+        const runMode = captured?.mode || appState.mode;
+        const auditCid = captured?.mode ? captured.containerId : appState.activeAuditContainerId;
         appState.busy = true; updateActionButtons();
         try {
           const best = await decodeBlobToRgba(bestBlob);
@@ -779,16 +811,17 @@ if (typeof document !== "undefined") {
 
   async function shareOrDownloadFile(content, filename, mime = "text/csv;charset=utf-8", title = "Deck Lab Scanner") {
     const blob = new Blob([content], { type: mime });
+    const shareMime = cleanShareMime(mime);
     try {
-      if (typeof File === "function" && navigator.canShare) {
-        const file = new File([blob], filename, { type: mime });
+      if (typeof File === "function" && typeof navigator.share === "function" && typeof navigator.canShare === "function") {
+        const file = new File([blob], filename, { type: shareMime });
         if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title }); showToast(`Shared ${filename}`); return; }
       }
     } catch (err) { if (err?.name === "AbortError") return; }
     const url = URL.createObjectURL(blob);
     const a = Object.assign(document.createElement("a"), { href: url, download: filename });
     document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
     showToast(`Downloaded ${filename}`);
   }
 

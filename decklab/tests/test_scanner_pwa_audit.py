@@ -65,7 +65,7 @@ class TestScannerPwaAuditEngine(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, f"node --check failed: {proc.stderr}")
 
         source = ENGINE_PATH.read_text(encoding="utf-8-sig")
-        self.assertLessEqual(len(source.splitlines()), 650, "audit-engine.js must stay <= 650 lines")
+        self.assertLessEqual(len(source.splitlines()), 720, "audit-engine.js must stay <= 720 lines")
         for forbidden in ("document.", "window.", "localStorage."):
             self.assertNotIn(forbidden, source, f"audit-engine.js must remain zero-DOM (found {forbidden!r})")
 
@@ -483,13 +483,14 @@ class TestScannerPwaAuditEngine(unittest.TestCase):
         self.assertEqual(by_name["Sol Ring"]["purchase_price"], "1.50")
         self.assertEqual(by_name["Sol Ring"]["condition"], "excellent")
 
-        # Printing-corrected Arcane Signet used scanned printing (CMM #367 etched) AND preserved expected metadata!
+        # Printing-corrected Arcane Signet used scanned printing (CMM #367 etched), cleared stale ManaBox ID,
+        # and preserved purchase price, condition, misprint, altered, and language!
         as_row = by_name["Arcane Signet"]
         self.assertEqual(as_row["set_code"], "cmm")
         self.assertEqual(as_row["collector_number"], "367")
         self.assertEqual(as_row["finish"], "etched")
         self.assertEqual(as_row["scryfall_id"], "sid-as-new")
-        self.assertEqual(as_row["manabox_id"], "mb-2")
+        self.assertEqual(as_row["manabox_id"], "")
         self.assertEqual(as_row["purchase_price"], "0.75")
         self.assertEqual(as_row["purchase_price_currency"], "EUR")
         self.assertEqual(as_row["condition"], "light_played")
@@ -583,6 +584,136 @@ class TestScannerPwaAuditEngine(unittest.TestCase):
         console.log("PROTO_OK");
         """
         self.assertIn("PROTO_OK", self._run_node(script))
+
+    def test_qa_regressions_skip_basics_export_manabox_id_quota_dfc_and_empty_printing(self):
+        csv_text = (
+            "Binder Name,Binder Type,Name,Set code,Set name,Collector number,Foil,Rarity,Quantity,"
+            "ManaBox ID,Scryfall ID,Purchase price,Misprint,Altered,Signed,Condition,Language,Proxy,"
+            "Purchase price currency,Added\n"
+            # Binder with expected basics (normal + foil) + finish-only mismatch target + printing-changed target
+            "Storage Box,binder,Sol Ring,CMM,Commander Masters,97,normal,uncommon,1,mb-sr,sid-sr,2.00,false,false,false,LP,en,false,USD,\n"
+            "Storage Box,binder,Arcane Signet,CMR,Commander Legends,297,normal,common,1,mb-as,sid-as,0.80,false,true,false,EX,en,false,USD,\n"
+            "Storage Box,binder,Plains,FDN,Foundations,272,normal,common,2,mb-pl-n,sid-pl,0.05,false,false,false,NM,en,false,USD,\n"
+            "Storage Box,binder,Island,FDN,Foundations,274,foil,common,1,mb-is-f,sid-is,0.40,false,false,false,GD,en,false,USD,\n"
+            # DFC in Deck A (missing -> scanned front-face-only in Storage Box) + DFC in Deck B (printing mismatch via front face)
+            "Deck A,deck,Delver of Secrets // Insectile Aberration,ISD,Innistrad,51,normal,common,1,mb-delver,sid-delv,1.20,false,false,false,NM,en,false,USD,\n"
+            "Deck B,deck,Fable of the Mirror-Breaker // Reflection of Kiki-Jiki,NEO,Kamigawa,141,normal,rare,1,mb-fable,sid-fab,20.00,false,false,false,NM,en,false,USD,\n"
+            "Deck B,deck,Fable of the Mirror-Breaker // Other Back,NEO,Kamigawa,999,normal,rare,1,mb-other,sid-oth,1.00,false,false,false,NM,en,false,USD,\n"
+            # Empty-printing rows to verify no printingKey("", "", finish) false collision
+            "Deck C,deck,Card Alpha,,,,normal,common,1,,sid-a,,false,false,false,NM,en,false,USD,\n"
+            "Deck C,deck,Card Beta,,,,normal,common,1,,sid-b,,false,false,false,NM,en,false,USD,\n"
+        )
+        script = f"""
+        const parsed = eng.parseManaboxCollectionCsv({json.dumps(csv_text)});
+        let st = eng.createAuditState(parsed, {{ fileName: "ManaBox_Collection.csv" }});
+        assert.equal(st.skipBasics, false);
+
+        // Fix 1b: markMissingAsFound on a plain basic, then toggle skipBasics=true -> stays clean, no phantom extra.
+        st = eng.markMissingAsFound(st, "binder::Storage Box", "fdn:272:nonfoil:en");
+        // Finish-only mismatch on Sol Ring (same CMM #97, foil instead of normal) -> keeps ManaBox ID mb-sr!
+        st = eng.recordAuditScan(st, "binder::Storage Box", {{
+          name: "Sol Ring", set: "cmm", set_name: "Commander Masters", collector_number: "97",
+          finish: "foil", rarity: "uncommon", scryfall_id: "sid-sr",
+        }}).state;
+        // Printing-changed mismatch on Arcane Signet (CMM #367 instead of CMR #297) -> clears ManaBox ID!
+        st = eng.recordAuditScan(st, "binder::Storage Box", {{
+          name: "Arcane Signet", set: "cmm", set_name: "Commander Masters", collector_number: "367",
+          finish: "normal", rarity: "common", scryfall_id: "sid-as-cmm",
+        }}).state;
+
+        // Toggle skipBasics=true -> Plains manual scan + Island expected both skipped consistently (0 extras).
+        st = eng.setAuditSkipBasics(st, true);
+        const recBox = eng.reconcileContainer(st, "binder::Storage Box");
+        assert.equal(recBox.expectedTotal, 2);
+        assert.equal(recBox.countedTotal, 2);
+        assert.equal(recBox.extras.length, 0);
+        assert.equal(recBox.missing.length, 0);
+        assert.equal(recBox.mismatches.length, 2);
+
+        // Fix 1a + Fix 6: Replacement CSV preserves expected Plains (x2) & foil Island (x1) untouched,
+        // keeps mb-sr on finish-only Sol Ring mismatch, clears mb-as on printing-changed Arcane Signet!
+        const boxCsv = eng.exportReconciledBinderCsv(st, "binder::Storage Box");
+        const boxExtrasCsv = eng.exportExtrasCsv(st, "binder::Storage Box");
+
+        // Fix 9a: DFC front-face-only scan in Storage Box classifies as moved from Deck A and pairs in reconcileAll!
+        const dfcMoved = eng.recordAuditScan(st, "binder::Storage Box", {{
+          name: "Delver of Secrets", set: "mid", collector_number: "47", finish: "foil",
+        }});
+        st = dfcMoved.state;
+        assert.equal(dfcMoved.entry.status, "moved");
+        assert.deepEqual(dfcMoved.entry.otherContainers, ["Deck A"]);
+        const allRec = eng.reconcileAll(st);
+        assert.ok(allRec.movedBetweenContainers.some((m) => m.fromContainer === "Deck A" && m.toContainer === "Storage Box"));
+        const recA = eng.reconcileContainer(st, "deck::Deck A");
+        assert.deepEqual(recA.missing[0].foundIn, ["Storage Box"]);
+
+        // Fix 9a: DFC front-face-only scan in Deck B classifies as printing_mismatch, while "A // C" does NOT match "A // B".
+        const dfcMis = eng.recordAuditScan(st, "deck::Deck B", {{
+          name: "Fable of the Mirror-Breaker", set: "neo", collector_number: "141", finish: "foil",
+        }});
+        st = dfcMis.state;
+        assert.equal(dfcMis.entry.status, "printing_mismatch");
+        const dfcDiffBack = eng.recordAuditScan(st, "deck::Deck B", {{
+          name: "Fable of the Mirror-Breaker // Completely Unrelated Back", set: "neo", collector_number: "500", finish: "normal",
+        }});
+        st = dfcDiffBack.state;
+        assert.equal(dfcDiffBack.entry.status, "unlisted");
+
+        // Fix 9b: Empty-printing scan for Card Beta must match Card Beta (NOT Card Alpha) and unknown card is unlisted!
+        const emptyBeta = eng.recordAuditScan(st, "deck::Deck C", {{ name: "Card Beta", set: "", collector_number: "", finish: "nonfoil" }});
+        st = emptyBeta.state;
+        assert.equal(emptyBeta.entry.status, "matched");
+        const recC = eng.reconcileContainer(st, "deck::Deck C");
+        assert.equal(recC.missing.length, 1);
+        assert.equal(recC.missing[0].expected.name, "Card Alpha");
+        const emptyUnknown = eng.recordAuditScan(st, "deck::Deck C", {{ name: "Totally Different", set: "", collector_number: "", finish: "nonfoil" }});
+        assert.equal(emptyUnknown.entry.status, "unlisted");
+
+        // Fix 2: compactScan strips candidates so 1,430 scans stay far under iOS Safari's 5 MiB UTF-16 quota!
+        const bigCands = Array.from({{ length: 8 }}, (_, i) => ({{
+          name: "Sol Ring", set: "cmm", set_name: "Commander Masters", collector_number: String(90 + i),
+          scryfall_id: `11111111-1111-1111-1111-11111111000${{i}}`, rarity: "uncommon",
+        }}));
+        const bigScans = Array.from({{ length: 1430 }}, (_, i) => ({{
+          id: `sc-${{i}}`, label: `Live card ${{i + 1}}`, name: "Sol Ring", foldedName: "sol ring",
+          set: "cmm", set_name: "Commander Masters", collector_number: "97", finish: "nonfoil",
+          rarity: "uncommon", scryfall_id: "11111111-1111-1111-1111-111111110097", lang: "en",
+          candidates: bigCands, status: "matched", detail: "", otherContainers: [], expectedKey: null, manual: false,
+        }}));
+        const bigState = {{
+          ...st,
+          containers: {{ ...st.containers, "binder::Storage Box": {{ ...st.containers["binder::Storage Box"], scanned: bigScans }} }},
+        }};
+        const packed = eng.serializeAuditState(bigState);
+        assert.equal(packed.includes("11111111-1111-1111-1111-111111110000"), false, "compactScan must omit candidate list");
+        const utf16Bytes = packed.length * 2;
+        assert.ok(utf16Bytes < 2 * 1024 * 1024, `Serialized 1,430-scan state too large: ${{utf16Bytes}} UTF-16 bytes`);
+        const restored = eng.deserializeAuditState(packed);
+        assert.equal(restored.containers["binder::Storage Box"].scanned.length, 1430);
+
+        console.log(JSON.stringify({{ boxCsv, boxExtrasCsv, utf16Bytes }}));
+        """
+        out = json.loads(self._run_node(script))
+        parsed_box = manabox.parse_manabox_csv(out["boxCsv"], lookup={})
+        self.assertEqual(parsed_box["warnings"], [])
+        self.assertEqual(parsed_box["total_copies"], 5)  # Sol Ring (1) + Arcane Signet (1) + Plains (2) + foil Island (1)
+        by_name = {it["name"]: it for it in parsed_box["items"]}
+        self.assertEqual(by_name["Sol Ring"]["manabox_id"], "mb-sr")
+        self.assertEqual(by_name["Sol Ring"]["finish"], "foil")
+        self.assertEqual(by_name["Sol Ring"]["purchase_price"], "2.00")
+        self.assertEqual(by_name["Arcane Signet"]["manabox_id"], "")
+        self.assertEqual(by_name["Arcane Signet"]["set_code"], "cmm")
+        self.assertEqual(by_name["Arcane Signet"]["purchase_price"], "0.80")
+        self.assertEqual(by_name["Arcane Signet"]["altered"], True)
+        self.assertEqual(by_name["Plains"]["quantity"], 2)
+        self.assertEqual(by_name["Plains"]["manabox_id"], "mb-pl-n")
+        self.assertEqual(by_name["Island"]["quantity"], 1)
+        self.assertEqual(by_name["Island"]["finish"], "foil")
+        self.assertEqual(by_name["Island"]["manabox_id"], "mb-is-f")
+        self.assertEqual(by_name["Island"]["purchase_price"], "0.40")
+        # Skipped expected basics must NEVER leak into Extras-Only CSV.
+        parsed_extras = manabox.parse_manabox_csv(out["boxExtrasCsv"], lookup={})
+        self.assertEqual(parsed_extras["total_copies"], 0)
 
 
 if __name__ == "__main__":

@@ -543,8 +543,20 @@ body {
 /* --- Audit Workspace, Dashboard & Review/Sync --- */
 
 .audit-workspace, .audit-stack { display: flex; flex-direction: column; gap: 12px; }
-#audit-live-host .card-scan-sheet:not(:has(.col-scan-stop:not([hidden]))) { display: none; }
-.col-scan-main-camera .scan-target-badge { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
+#audit-live-host .card-scan-sheet:not(:has(.col-scan-stop:not([hidden]), .col-scan-main-camera > .btn[hidden])) { display: none; }
+#audit-live-host .card-scan-sheet:has(.col-scan-main-camera > .btn[hidden]):not(:has(.col-scan-stop:not([hidden]))) {
+  padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--accent-line);
+  background: var(--accent-soft); color: var(--ink);
+}
+#audit-live-host .card-scan-sheet:has(.col-scan-main-camera > .btn[hidden]):not(:has(.col-scan-stop:not([hidden]))) .col-scan-live-status {
+  color: var(--ink); font-weight: 600;
+}
+.card-scan-sheet .col-scan-main-camera .scan-target-badge {
+  max-width: min(14rem, 100%); min-width: 0; overflow: hidden;
+}
+.card-scan-sheet .col-scan-main-camera .scan-target-badge-text {
+  display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 
 .audit-import-card {
   display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px;
@@ -575,9 +587,9 @@ body {
 }
 .audit-check-toggle input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
 .audit-filter {
-  flex: 1 1 160px; max-width: 260px; min-height: 34px; padding: 0 10px;
+  flex: 1 1 160px; max-width: 260px; min-height: 36px; padding: 0 10px;
   border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
-  background: var(--surface-2); color: var(--ink); font: inherit; font-size: 0.82rem;
+  background: var(--surface-2); color: var(--ink); font: inherit; font-size: 1rem;
 }
 
 .audit-moved-banner {

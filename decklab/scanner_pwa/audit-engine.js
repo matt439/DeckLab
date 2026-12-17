@@ -69,7 +69,22 @@ const escapeCsvCell = (v) => { const t = v === null || v === undefined ? "" : St
 const formatPrinting = (it) => [str(it?.set).toUpperCase(), str(it?.collector_number) ? `#${str(it.collector_number)}` : "", manaboxFinish(it?.finish)].filter(Boolean).join(" ");
 const printingKey = (set, num, fin) => `${str(set).toLowerCase()}\0${str(num).toLowerCase()}\0${normalizeFinish(fin)}`;
 const isSkippedExpected = (it, skip) => Boolean(skip) && isPlainBasic(it?.name);
-const isSkippedScan = (e, skip) => Boolean(skip) && !e?.manual && isPlainBasic(e?.name);
+const isSkippedScan = (e, skip) => Boolean(skip) && isPlainBasic(e?.name);
+const frontFace = (folded) => { const i = folded.indexOf(" // "); return i >= 0 ? folded.slice(0, i) : folded; };
+const namesMatch = (a, b) => Boolean(a && b) && (a === b || (a.includes(" // ") !== b.includes(" // ") && frontFace(a) === frontFace(b)));
+const createNameIndex = () => ({ full: new Map(), front: new Map() });
+function indexCardName(idx, folded, val) {
+  if (!folded) return;
+  pushMap(idx.full, folded, val);
+  if (folded.includes(" // ")) pushMap(idx.front, frontFace(folded), val);
+}
+function lookupCardName(idx, folded) {
+  if (!folded) return [];
+  const out = [...(idx.full.get(folded) || [])];
+  if (folded.includes(" // ")) out.push(...(idx.full.get(frontFace(folded)) || []));
+  else out.push(...(idx.front.get(folded) || []));
+  return out;
+}
 
 function cloneCandidates(cands) {
   if (!Array.isArray(cands)) return [];
@@ -196,10 +211,13 @@ export function parseManaboxCollectionCsv(csvText) {
 
 function findExactExpectedIndex(activeExpected, rem, entry) {
   const pKey = printingKey(entry.set, entry.collector_number, entry.finish);
+  const needName = !entry.set || !entry.collector_number;
   let pick = -1;
   for (let i = 0; i < activeExpected.length; i++) {
-    if (rem[i] <= 0 || printingKey(activeExpected[i].set, activeExpected[i].collector_number, activeExpected[i].finish) !== pKey) continue;
-    if (activeExpected[i].lang === entry.lang) return i;
+    const exp = activeExpected[i];
+    if (rem[i] <= 0 || printingKey(exp.set, exp.collector_number, exp.finish) !== pKey) continue;
+    if (needName && !namesMatch(exp.foldedName, entry.foldedName)) continue;
+    if (exp.lang === entry.lang) return i;
     if (pick < 0) pick = i;
   }
   return pick;
@@ -218,7 +236,8 @@ function matchScannedAgainstExpected(expectedList, scannedList, skipBasics) {
   }
   for (let i = 0; i < scannedList.length; i++) {
     if (exactPick[i] >= 0 || isSkippedScan(scannedList[i], skipBasics)) continue;
-    const pick = activeExpected.findIndex((exp, j) => rem[j] > 0 && exp.foldedName === scannedList[i].foldedName);
+    let pick = activeExpected.findIndex((exp, j) => rem[j] > 0 && exp.foldedName === scannedList[i].foldedName);
+    if (pick < 0) pick = activeExpected.findIndex((exp, j) => rem[j] > 0 && namesMatch(exp.foldedName, scannedList[i].foldedName));
     if (pick >= 0) { rem[pick]--; mismatchPick[i] = pick; }
   }
   return { activeExpected, rem, exactPick, mismatchPick };
@@ -249,21 +268,20 @@ export function getContainerExpectedTotal(auditState, containerId) {
 }
 
 function buildOtherNamesByCard(auditState, excludeId, skipBasics) {
-  const byName = new Map();
+  const idx = createNameIndex();
   for (const cid of auditState.containerOrder || []) {
     const other = cid === excludeId ? null : getContainer(auditState, cid);
     if (!other) continue;
-    for (const exp of other.expected) if (!isSkippedExpected(exp, skipBasics)) pushMap(byName, exp.foldedName, other.name);
+    for (const exp of other.expected) if (!isSkippedExpected(exp, skipBasics)) indexCardName(idx, exp.foldedName, other.name);
   }
-  for (const [k, arr] of byName.entries()) byName.set(k, Array.from(new Set(arr)).sort(cmpAlpha));
-  return byName;
+  return idx;
 }
 
 function classifyContainerEntries(auditState, containerId, scannedList, skipBasics) {
   const container = getContainer(auditState, containerId);
   if (!container) return [];
   const { activeExpected, exactPick, mismatchPick } = matchScannedAgainstExpected(container.expected, scannedList, skipBasics);
-  const expectedNames = new Set(activeExpected.map((e) => e.foldedName)), otherNames = buildOtherNamesByCard(auditState, containerId, skipBasics);
+  const otherNames = buildOtherNamesByCard(auditState, containerId, skipBasics);
   const overCounts = new Map();
   return scannedList.map((raw, i) => {
     const e = { ...raw, status: "unlisted", detail: "", otherContainers: [], expectedKey: null };
@@ -273,10 +291,11 @@ function classifyContainerEntries(auditState, containerId, scannedList, skipBasi
       const exp = activeExpected[mismatchPick[i]];
       return { ...e, status: "printing_mismatch", detail: `Expected ${formatPrinting(exp)}`, expectedKey: exp.key };
     }
-    const others = otherNames.get(e.foldedName);
-    if (others?.length) return { ...e, status: "moved", otherContainers: others.slice(), detail: `Listed in ${others.join(", ")}` };
-    if (expectedNames.has(e.foldedName)) {
-      const n = (overCounts.get(e.foldedName) || 0) + 1; overCounts.set(e.foldedName, n);
+    const others = Array.from(new Set(lookupCardName(otherNames, e.foldedName))).sort(cmpAlpha);
+    if (others.length) return { ...e, status: "moved", otherContainers: others, detail: `Listed in ${others.join(", ")}` };
+    const matchedExp = activeExpected.find((exp) => namesMatch(exp.foldedName, e.foldedName));
+    if (matchedExp) {
+      const n = (overCounts.get(matchedExp.foldedName) || 0) + 1; overCounts.set(matchedExp.foldedName, n);
       return { ...e, status: "over", detail: `Extra copy (+${n} over expected)` };
     }
     return { ...e, status: "unlisted", detail: "Not in ManaBox export" };
@@ -420,15 +439,15 @@ function reconcileLocals(auditState) {
     const c = getContainer(auditState, cid);
     if (c) locals.push(reconcileContainerLocal(c, auditState.skipBasics));
   }
-  const extraByCard = new Map(), missingByCard = new Map();
+  const extraByCard = createNameIndex(), missingByCard = createNameIndex();
   for (const loc of locals) {
-    for (const ex of loc.extras) pushMap(extraByCard, ex.scanned.foldedName, { id: loc.containerId, name: loc.name });
-    for (const ms of loc.missing) pushMap(missingByCard, ms.expected.foldedName, { id: loc.containerId, name: loc.name });
+    for (const ex of loc.extras) indexCardName(extraByCard, ex.scanned.foldedName, { id: loc.containerId, name: loc.name });
+    for (const ms of loc.missing) indexCardName(missingByCard, ms.expected.foldedName, { id: loc.containerId, name: loc.name });
   }
   const others = (list, excl) => Array.from(new Set((list || []).filter((x) => x.id !== excl).map((x) => x.name))).sort(cmpAlpha);
   for (const loc of locals) {
-    for (const ms of loc.missing) ms.foundIn = others(extraByCard.get(ms.expected.foldedName), loc.containerId);
-    for (const ex of loc.extras) ex.alsoIn = others(missingByCard.get(ex.scanned.foldedName), loc.containerId);
+    for (const ms of loc.missing) ms.foundIn = others(lookupCardName(extraByCard, ms.expected.foldedName), loc.containerId);
+    for (const ex of loc.extras) ex.alsoIn = others(lookupCardName(missingByCard, ex.scanned.foldedName), loc.containerId);
   }
   return locals;
 }
@@ -442,26 +461,22 @@ export function reconcileContainer(auditState, containerId) {
 export function reconcileAll(auditState) {
   const locals = reconcileLocals(auditState);
   let totalExpected = 0, totalCounted = 0, auditedContainers = 0, totalFixes = 0;
-  const missingPool = new Map(), extraPool = new Map(), moveMap = new Map();
+  const missingIdx = createNameIndex(), extraList = [], moveMap = new Map();
   for (const loc of locals) {
     totalExpected += loc.expectedTotal;
     totalCounted += loc.countedTotal;
     if (loc.countedTotal > 0) { auditedContainers++; totalFixes += loc.fixCount; }
-    for (const ms of loc.missing) pushMap(missingPool, ms.expected.foldedName, { cid: loc.containerId, name: loc.name, rem: ms.missingCount, exp: ms.expected });
-    for (const ex of loc.extras) pushMap(extraPool, ex.scanned.foldedName, { cid: loc.containerId, name: loc.name, rem: ex.extraCount, s: ex.scanned });
+    for (const ms of loc.missing) indexCardName(missingIdx, ms.expected.foldedName, { cid: loc.containerId, name: loc.name, rem: ms.missingCount, exp: ms.expected });
+    for (const ex of loc.extras) extraList.push({ cid: loc.containerId, name: loc.name, rem: ex.extraCount, s: ex.scanned });
   }
-  for (const [cardKey, extras] of extraPool.entries()) {
-    const missings = missingPool.get(cardKey);
-    if (!missings) continue;
-    for (const ex of extras) {
-      for (const ms of missings) {
-        if (ex.rem <= 0) break;
-        if (ms.rem <= 0 || ms.cid === ex.cid) continue;
-        const count = Math.min(ex.rem, ms.rem); ex.rem -= count; ms.rem -= count;
-        const k = `${cardKey}\0${ms.name}\0${ex.name}\0${ex.s.set}\0${ex.s.collector_number}\0${ex.s.finish}`, prev = moveMap.get(k);
-        if (prev) prev.count += count;
-        else moveMap.set(k, { name: ex.s.name || ms.exp.name, fromContainer: ms.name, toContainer: ex.name, count, set: ex.s.set, collector_number: ex.s.collector_number, finish: ex.s.finish });
-      }
+  for (const ex of extraList) {
+    for (const ms of lookupCardName(missingIdx, ex.s.foldedName)) {
+      if (ex.rem <= 0) break;
+      if (ms.rem <= 0 || ms.cid === ex.cid) continue;
+      const count = Math.min(ex.rem, ms.rem); ex.rem -= count; ms.rem -= count;
+      const k = `${ms.exp.foldedName}\0${ms.name}\0${ex.name}\0${ex.s.set}\0${ex.s.collector_number}\0${ex.s.finish}`, prev = moveMap.get(k);
+      if (prev) prev.count += count;
+      else moveMap.set(k, { name: ex.s.name || ms.exp.name, fromContainer: ms.name, toContainer: ex.name, count, set: ex.s.set, collector_number: ex.s.collector_number, finish: ex.s.finish });
     }
   }
   return { containers: locals, totalExpected, totalCounted, auditedContainers, totalContainers: locals.length, movedBetweenContainers: Array.from(moveMap.values()), totalFixes };
@@ -501,13 +516,20 @@ function verifiedRowsForContainer(auditState, containerId) {
   }
   for (const mm of rec.mismatches) {
     const e = mm.expected, s = mm.scanned;
+    const samePrinting = Boolean(e.set) && e.set === s.set && e.collector_number.toLowerCase() === s.collector_number.toLowerCase();
     rows.push({
       ...e, name: s.name || e.name, set: s.set, set_name: s.set_name || e.set_name, collector_number: s.collector_number,
-      finish: s.finish, rarity: s.rarity || e.rarity, scryfall_id: s.scryfall_id, quantity: mm.count,
+      finish: s.finish, rarity: s.rarity || e.rarity, scryfall_id: s.scryfall_id,
+      manabox_id: samePrinting ? e.manabox_id : "", quantity: mm.count,
       condition: normalizeManaboxCondition(e.condition), lang: e.lang || s.lang || "en",
     });
   }
   for (const ex of rec.extras) rows.push(extraToRow(ex));
+  if (c && auditState.skipBasics) {
+    for (const e of c.expected) {
+      if (isSkippedExpected(e, true)) rows.push({ ...e, condition: normalizeManaboxCondition(e.condition) });
+    }
+  }
   return rows;
 }
 
@@ -591,7 +613,6 @@ function compactScan(s) {
   if (s.finish !== "nonfoil") o.f = s.finish;
   if (s.lang && s.lang !== "en") o.l = s.lang;
   if (s.manual) o.m = 1;
-  if (Array.isArray(s.candidates) && s.candidates.length) o.cand = cloneCandidates(s.candidates);
   return o;
 }
 function expandScan(s) {
