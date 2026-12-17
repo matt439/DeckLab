@@ -470,13 +470,6 @@ function colScanLiveCrop(width, height, sideways = width > height) {
   return {x: Math.round((width - w) / 2), y: Math.round((height - h) / 2), width: w, height: h, sideways};
 }
 
-/** A close-up of the collector text in its reading orientation. */
-function colScanFooterCrop(width, height) {
-  const w = Math.max(1, Math.round(Math.min(width, height * 3.5) * .9));
-  const h = Math.max(1, Math.round(w / 3.5));
-  return {x: Math.round((width - w) / 2), y: Math.round((height - h) / 2), width: w, height: h, sideways: false};
-}
-
 /** A rim in the preview's wider search area can lie outside the motion guide.
  * Move this frame's still to include it, enlarging only if the card won't fit. */
 function colOutlineStillCrop(video, guide, corners) {

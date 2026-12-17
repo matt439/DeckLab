@@ -1,36 +1,23 @@
 /* Deck Lab Scanner — Offline-capable zero-PC MTG printing & foil scanner PWA,
- * wiring Deck Lab's proven household live camera engine (colScanLive) to the
+ * wiring Deck Lab's live camera engine (colScanLive) to the
  * 6-model local ONNX WASM 1T Web Worker, ManaBox CSV export, and Collection/Deck Audit. */
 
-export const MANABOX_COLUMNS = [
-  "Name", "Set code", "Set name", "Collector number", "Foil",
-  "Rarity", "Quantity", "ManaBox ID", "Scryfall ID", "Purchase price",
-  "Misprint", "Altered", "Condition", "Language", "Purchase price currency",
-];
+import {
+  MANABOX_COLUMNS,
+  escapeCsvCell,
+  manaboxFinish,
+  normalizeFinish,
+  normalizeManaboxCondition,
+} from "./audit-engine.js";
+
+export { MANABOX_COLUMNS, escapeCsvCell, manaboxFinish, normalizeFinish };
 
 const FINISH_CYCLE = ["nonfoil", "foil", "etched"];
-const FINISH_TO_MANABOX = { nonfoil: "normal", normal: "normal", foil: "foil", etched: "etched" };
-const CONFIDENCE_RANK = { exact: 3, high: 2, low: 1 };
+const CONFIDENCE_RANK = { exact: 4, high: 3, review: 2, low: 1 };
 const SESSION_STORAGE_KEY = "decklab-scanner-pwa-session-v1";
 const THEME_STORAGE_KEY = "decklab-scanner-pwa-theme-v1";
 const MODE_STORAGE_KEY = "decklab-scanner-pwa-mode-v1";
 const MAX_CAPTURE_SIDE = 2048;
-
-export function normalizeFinish(value) {
-  const key = String(value || "").trim().toLowerCase().replace(/[_-]+/g, " ");
-  if (key === "foil" || key === "true" || key === "1" || key === "yes") return "foil";
-  if (key === "etched" || key === "etched foil" || key === "foil etched") return "etched";
-  return "nonfoil";
-}
-
-export function manaboxFinish(value) {
-  return FINISH_TO_MANABOX[normalizeFinish(value)] || "normal";
-}
-
-export function escapeCsvCell(value) {
-  const text = value === null || value === undefined ? "" : String(value);
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
 
 export function exportManaboxCsv(items) {
   const lines = [MANABOX_COLUMNS.map(escapeCsvCell).join(",")];
@@ -42,7 +29,7 @@ export function exportManaboxCsv(items) {
       manaboxFinish(item.finish ?? item.foil ?? "nonfoil"), String(item.rarity || "").trim().toLowerCase(),
       String(qty), String(item.manabox_id || "").trim(), String(item.scryfall_id || item.id || "").trim(),
       String(item.purchase_price || "").trim(), item.misprint ? "true" : "false", item.altered ? "true" : "false",
-      String(item.condition || "near_mint").trim() || "near_mint",
+      normalizeManaboxCondition(item.condition),
       String(item.language || item.lang || "en").trim().toLowerCase() || "en",
       String(item.purchase_price_currency || "").trim(),
     ];
@@ -87,6 +74,38 @@ export function pickBetterScan(primary, alternate) {
   const pCtc = primary.evidence?.ctcAccepted ? 1 : 0, aCtc = alternate.evidence?.ctcAccepted ? 1 : 0;
   if (pCtc !== aCtc) return aCtc > pCtc ? alternate : primary;
   return Number(alternate.evidence?.artScore || 0) > Number(primary.evidence?.artScore || 0) ? alternate : primary;
+}
+
+export function requestShellRefresh(controller, { timeoutMs = 15000 } = {}) {
+  if (!controller || typeof controller.postMessage !== "function") {
+    return Promise.resolve({ ok: true, skipped: true });
+  }
+  if (typeof MessageChannel !== "function") {
+    controller.postMessage({ type: "REFRESH_SHELL_CACHE" });
+    return Promise.resolve({ ok: true, skipped: true });
+  }
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      channel.port1.onmessage = null;
+      channel.port1.close?.();
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish({ ok: false, timedOut: true, error: "Shell refresh timed out" }), timeoutMs);
+    channel.port1.onmessage = (event) => {
+      const data = event?.data || {};
+      finish({ ...data, ok: Boolean(data.ok) });
+    };
+    try {
+      controller.postMessage({ type: "REFRESH_SHELL_CACHE" }, [channel.port2]);
+    } catch (err) {
+      finish({ ok: false, error: String(err?.message || err) });
+    }
+  });
 }
 
 // --- Browser UI controller (guarded for Node.js module tests) --------------
@@ -741,7 +760,7 @@ if (typeof document !== "undefined") {
       isCurrent: () => true, canScan: () => true,
       canCapture: (outstanding) => appState.engineReady && outstanding < 25,
       captureWaitReason: () => (!appState.engineReady ? "Loading scanner…" : ""),
-      acquireCamera: lease?.acquire, feedback, audit: false, scanMode: "intake", space: "pwa",
+      acquireCamera: lease?.acquire, feedback,
       onStart: () => {
         ui.previewPhoto.hidden = true;
         if (appState.lastCameraMode && appState.lastCameraMode !== appState.mode) feedback.resetForSession();
@@ -847,11 +866,28 @@ if (typeof document !== "undefined") {
     ui.modeScanBtn?.addEventListener("click", () => setMode("scan"));
     ui.modeAuditBtn?.addEventListener("click", () => setMode("audit"));
     ui.refreshCacheBtn?.addEventListener("click", async () => {
+      ui.refreshCacheBtn.disabled = true;
       try {
+        if (navigator.onLine === false) {
+          showToast("Offline — kept existing cached scanner data.");
+          return;
+        }
+        showToast("Refreshing offline scanner data…");
+        const controller = navigator.serviceWorker?.controller || null;
+        if (controller) {
+          const shell = await requestShellRefresh(controller);
+          if (!shell.ok && !shell.timedOut) {
+            showToast("Offline — kept existing cached scanner data.");
+            return;
+          }
+        }
         if (appState.worker) await workerCall({ type: "clear-cache" });
-        navigator.serviceWorker?.controller?.postMessage({ type: "CLEAR_SHELL_CACHE" });
-        showToast("Refreshing offline scanner data…"); bootEngine();
-      } catch (err) { showToast(`Refresh failed: ${err.message || err}`); }
+        await bootEngine();
+      } catch (err) {
+        showToast(`Refresh failed: ${err.message || err}`);
+      } finally {
+        ui.refreshCacheBtn.disabled = false;
+      }
     });
     ui.cameraFileInput.addEventListener("change", (e) => { handlePhotoFiles(e.target.files); e.target.value = ""; });
     ui.libraryFileInput.addEventListener("change", (e) => { handlePhotoFiles(e.target.files); e.target.value = ""; });

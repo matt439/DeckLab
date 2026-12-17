@@ -1,4 +1,4 @@
-"""Build the static Cloudflare Pages bundle for Deck Lab Scanner (iPhone Safari PWA spike).
+"""Build the static Cloudflare Pages bundle for Deck Lab Scanner (offline mobile PWA).
 
 Exports compact gzipped lookups (`printings-min.json.gz`, `arts-min.json.gz`), copies
 and SHA-256-verifies the 6 ONNX models and metadata (including the exact PP-OCRv5
@@ -31,6 +31,8 @@ from decklab.lib import scan_field_reader, scan_model, set_model_bundle  # noqa:
 
 PWA_SRC_DIR = ROOT / "decklab" / "scanner_pwa"
 WEB_SRC_DIR = PWA_SRC_DIR / "vendor"
+# Shared brand PNG icons (single constant so shared asset relocation only updates one line).
+BRAND_ICONS_DIR = ROOT / "decklab" / "companion" / "web" / "shared" / "icons"
 STATIC_FILES = (
     "_headers",
     "manifest.webmanifest",
@@ -42,6 +44,11 @@ STATIC_FILES = (
     "app.js",
     "audit-engine.js",
     "audit-ui.js",
+)
+ICON_FILES = (
+    "apple-touch-icon.png",
+    "icon-192.png",
+    "icon-512.png",
 )
 VENDOR_WEB_FILES = (
     "camera-stream.js",
@@ -447,17 +454,32 @@ def copy_static_files(out_dir, src_dir=PWA_SRC_DIR):
 
 
 def copy_vendor_web_files(out_dir, web_src_dir=WEB_SRC_DIR):
-    """Copy Deck Lab's proven household live-camera modules verbatim into vendor/."""
+    """Copy Deck Lab Scanner's live-camera modules into vendor/."""
     vendor_dir = Path(out_dir) / "vendor"
     vendor_dir.mkdir(parents=True, exist_ok=True)
     copied = []
     for name in VENDOR_WEB_FILES:
         src = Path(web_src_dir) / name
         if not src.is_file():
-            raise FileNotFoundError(f"Missing household scanner source file: {src}")
+            raise FileNotFoundError(f"Missing live camera source file: {src}")
         dst = vendor_dir / name
         shutil.copyfile(src, dst)
         copied.append(f"vendor/{name}")
+    return copied
+
+
+def copy_icon_files(out_dir, icons_src_dir=BRAND_ICONS_DIR):
+    """Copy PWA Home Screen & manifest PNG icons into icons/."""
+    icons_dir = Path(out_dir) / "icons"
+    icons_dir.mkdir(parents=True, exist_ok=True)
+    copied = []
+    for name in ICON_FILES:
+        src = Path(icons_src_dir) / name
+        if not src.is_file():
+            raise FileNotFoundError(f"Missing PWA icon asset: {src}")
+        dst = icons_dir / name
+        shutil.copyfile(src, dst)
+        copied.append(f"icons/{name}")
     return copied
 
 
@@ -510,9 +532,9 @@ def bundle_ort_files(
     return bundled
 
 
-def _compute_build_id(out_dir, static_files, vendor_files, manifest):
+def _compute_build_id(out_dir, static_files, vendor_files, manifest, icon_files=()):
     h = hashlib.sha256()
-    for rel in sorted([*static_files, *vendor_files]):
+    for rel in sorted([*static_files, *vendor_files, *icon_files]):
         h.update(rel.encode("utf-8"))
         h.update(b":")
         h.update(sha256_file(Path(out_dir) / rel).encode("ascii"))
@@ -537,6 +559,7 @@ def build_bundle(
     ort_cdn_base=None,
     pwa_src_dir=PWA_SRC_DIR,
     web_src_dir=WEB_SRC_DIR,
+    icons_src_dir=BRAND_ICONS_DIR,
     log=print,
 ):
     """Build the complete static PWA bundle ready for Cloudflare Pages."""
@@ -548,7 +571,11 @@ def build_bundle(
 
     static_files = copy_static_files(out_dir, pwa_src_dir)
     vendor_files = copy_vendor_web_files(out_dir, web_src_dir)
-    log(f"Copied {len(static_files)} static PWA files and {len(vendor_files)} household scanner modules to {out_dir}")
+    icon_files = copy_icon_files(out_dir, icons_src_dir)
+    log(
+        f"Copied {len(static_files)} static PWA files, {len(vendor_files)} live camera modules, "
+        f"and {len(icon_files)} icons to {out_dir}"
+    )
 
     cdn_base = (ort_cdn_base or f"https://cdn.jsdelivr.net/npm/onnxruntime-web@{ort_version}/dist/").rstrip("/") + "/"
     manifest = {
@@ -697,7 +724,7 @@ def build_bundle(
             total_ort_bytes = sum(entry["bytes"] for entry in ort_files.values())
             log(f"Bundled self-hosted onnxruntime-web {ort_version} WASM ({total_ort_bytes / (1024 * 1024):.2f} MiB)")
 
-    manifest["build_id"] = _compute_build_id(out_dir, static_files, vendor_files, manifest)
+    manifest["build_id"] = _compute_build_id(out_dir, static_files, vendor_files, manifest, icon_files=icon_files)
     _write_json(assets_dir / "manifest.json", manifest)
     log(f"Wrote {assets_dir / 'manifest.json'} (build {manifest['build_id']})")
     return manifest

@@ -1,6 +1,6 @@
-/* Minimal browser-only shim for running Deck Lab's verbatim household live camera
- * modules (camera-stream, collection-scan-outline, collection-scan-quality,
- * collection-scan-cues, collection-scan-live) inside the zero-PC Scanner PWA. */
+/* Minimal browser-only DOM and live-camera helper layer for Deck Lab Scanner's
+ * live camera modules (camera-stream, collection-scan-outline, collection-scan-quality,
+ * collection-scan-cues, collection-scan-live). */
 "use strict";
 
 const STORE = "decklab-scanner-pwa:";
@@ -88,19 +88,8 @@ function colScanJpeg(canvas, quality = COL_SCAN_QUALITY) {
   });
 }
 
-async function colScanPhotoBase64(photo) {
-  if (!photo || typeof photo === "string") return photo || "";
-  const url = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("That photo couldn't be read. Try again."));
-    reader.readAsDataURL(photo);
-  });
-  return url.slice(url.indexOf(",") + 1);
-}
-
 /** Encode captured still canvas as a compact JPEG Blob so queued cards stay tiny in iOS RAM. */
-async function colScanEncodeCanvas(canvas, quality = COL_SCAN_QUALITY, {binary = false} = {}) {
+async function colScanEncodeCanvas(canvas, quality = COL_SCAN_QUALITY) {
   const {width, height} = canvas;
   let blob = await colScanJpeg(canvas, quality);
   if (blob.size > COL_SCAN_MAX && Math.max(width, height) > COL_SCAN_SMALL_SIDE) {
@@ -115,14 +104,8 @@ async function colScanEncodeCanvas(canvas, quality = COL_SCAN_QUALITY, {binary =
     }
   }
   if (blob.size > COL_SCAN_MAX) throw new Error("Captured photo exceeded 4 MiB.");
-  if (binary && typeof Blob === "function" && blob instanceof Blob) return blob;
-  return colScanPhotoBase64(blob);
+  return blob;
 }
-
-function colScanWarmScanner() { /* ONNX models warm up in worker.js. */ }
-function colScanDebug() { return null; }
-function colScanLuma64() { return ""; }
-function colScanInlineRetry() { return null; }
 
 const COL_SCAN_CAMERA_HINTS = {
   dark: "Light the card from the side so the name and bottom line are visible.",
@@ -172,38 +155,13 @@ function colScanObserveHint(session, words, now, textIssue) {
   if (now - hint.since >= delay) hint.shown = words;
 }
 
-function colScanObserveRetryHint(view, video, guide, outline, now, cues = null) {
-  const inGuide = outline?.guideCorners && colLiveInGuide(outline.guideCorners);
-  if (!inGuide) cues?.observePrinting(outline?.quad, null, false);
-  if (view.hintSampleAt != null && now - view.hintSampleAt < 180) return;
-  view.hintSampleAt = now;
-  let words = null, issue;
-  if (outline?.guideCorners) {
-    if (!inGuide) {
-      words = colScanFrameHint(view, "align", null, outline.guideCorners);
-    } else {
-      const crop = colOutlineStillCrop(video, guide, outline.quad);
-      view.qualityCanvas ||= document.createElement("canvas");
-      try {
-        const quality = colLiveTextQuality(view.qualityCanvas, video, crop, [], outline.quad);
-        cues?.observePrinting(outline.quad, quality, false);
-        issue = quality.issue;
-      } catch (_) {
-        cues?.clearPrinting();
-      }
-      words = COL_SCAN_CAMERA_HINTS[issue] || null;
-    }
-  } else cues?.clearPrinting();
-  colScanObserveHint(view, words, now, issue);
-}
-
-function colScanMovementPrompt(session, state, ready, retry, now, frame, corners) {
+function colScanMovementPrompt(session, state, ready, now, frame, corners) {
   const captured = Number.isFinite(session.lastCapture);
   if (state !== "align") session.alignSince = null;
   if (state === "clear") {
     session.cameraHint = null;
     session.holdUntil = 0;
-    const clearState = retry || !captured || session.rearmAfterRetry;
+    const clearState = !captured;
     if (!clearState && now - session.lastCapture >= 1800) {
       return {state: "wait-clear", words: "Clear the corners to scan next."};
     }
@@ -224,26 +182,19 @@ function colScanMovementPrompt(session, state, ready, retry, now, frame, corners
     session.alignSince ??= now;
     if (now - session.alignSince >= 200) return {state, words: "Fit all four card edges inside the corners."};
   }
-  const card = retry ? "this card" : captured ? "the next card" : "a card";
+  const card = captured ? "the next card" : "a card";
   const words = "Place " + card + " inside the corners" + (session.crop?.sideways ? ", top to the left." : ", upright.");
   return {state: ready ? "ready" : state === "align" ? "waiting" : state, words};
 }
 
-function colScanCameraChrome(retry, status, previewSlot, shutter, settings, end, hudActions = null, printingCue = null) {
+function colScanCameraChrome(status, previewSlot, shutter, settings, end, hudActions = null, printingCue = null) {
   const controls = el("div", {class: "actions col-scan-camera-controls"});
   const cameraView = el("div", {class: "col-scan-camera-view"});
-  if (retry) {
-    controls.append(shutter, settings, end);
-    if (printingCue) cameraView.append(status, previewSlot, printingCue, controls);
-    else cameraView.append(status, previewSlot, controls);
-    return {cameraView};
-  }
   for (const button of [end, settings]) {
     const label = el("span", {class: "col-scan-camera-label", text: button.textContent});
     clear(button).append(label);
   }
   end.setAttribute("aria-label", "Stop camera");
-  const modeSlot = el("div", {class: "col-scan-mode-slot"});
   const targetSlot = el("div", {class: "col-scan-target-slot"});
   const hudCount = el("span", {class: "col-scan-hud-count", hidden: true, "aria-live": "off"});
   const topCenter = el("div", {class: "col-scan-top-center"}, targetSlot, hudCount);
@@ -251,10 +202,10 @@ function colScanCameraChrome(retry, status, previewSlot, shutter, settings, end,
   const railEmpty = el("div", {class: "col-scan-rail-empty", "aria-hidden": "true"},
     el("strong", {text: "Scan session"}),
     el("p", {text: "Place a card inside the corners. Scanned cards appear here."}));
-  const tray = el("div", {class: "col-scan-camera-tray"}, railEmpty, modeSlot, shutter);
+  const tray = el("div", {class: "col-scan-camera-tray"}, railEmpty, shutter);
   const rightTools = hudActions || settings;
   controls.append(end, topCenter, rightTools);
   if (printingCue) cameraView.append(ambient, previewSlot, controls, printingCue, status, tray);
   else cameraView.append(ambient, previewSlot, controls, status, tray);
-  return {cameraView, modeSlot, targetSlot, hudCount, tray, ambient};
+  return {cameraView, targetSlot, hudCount, tray, ambient};
 }

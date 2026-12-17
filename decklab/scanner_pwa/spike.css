@@ -1,5 +1,5 @@
 /* Deck Lab Scanner — Precision Violet light & velvet-obsidian dark mobile-first stylesheet,
- * plus Design Tokens and base layout rules for Deck Lab's verbatim collection-scan-camera.css. */
+ * plus design tokens and base layout rules for collection-scan-camera.css. */
 
 :root {
   color-scheme: light dark;
@@ -34,7 +34,7 @@
   --radius-sm: 8px;
   --shadow: 0 1px 2px rgb(17 15 31 / 0.05), 0 4px 12px -2px rgb(17 15 31 / 0.06);
 
-  /* Tokens required by vendor/collection-scan-camera.css (matched to decklab/web/tokens.css) */
+  /* Tokens required by vendor/collection-scan-camera.css */
   --s-1: 4px;
   --s-2: 8px;
   --s-3: 12px;
@@ -54,13 +54,10 @@
   --fw-semibold: 600;
   --fw-bold: 700;
   --lh-tight: 1.25;
-  --scrim: rgb(0 0 0 / .55);
-  --shadow-img-sm: 0 1px 3px rgb(17 15 31 / .20);
   --icon-chevron-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.25 6.25 8 10l3.75-3.75' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --icon-chevron-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M6.25 4.25 10 8l-3.75 3.75' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --icon-more: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='3.5' cy='8' r='1.2' fill='%23000'/%3E%3Ccircle cx='8' cy='8' r='1.2' fill='%23000'/%3E%3Ccircle cx='12.5' cy='8' r='1.2' fill='%23000'/%3E%3C/svg%3E");
 
-  /* Fixed obsidian camera materials (matched verbatim to decklab/web/tokens.css) */
+  /* Fixed obsidian camera materials */
   --camera-base: #0b0c10;
   --camera-surface: #14161c;
   --camera-surface-2: #1d2028;
@@ -121,7 +118,6 @@
     --crit-soft: rgb(208 59 59 / 0.18);
     --crit-ink: #f87171;
     --shadow: 0 2px 10px rgb(0 0 0 / 0.35);
-    --shadow-img-sm: 0 0 0 1px rgb(255 255 255 / .08), 0 2px 6px rgb(0 0 0 / .5);
   }
 }
 
@@ -146,7 +142,6 @@
   --crit-soft: rgb(208 59 59 / 0.18);
   --crit-ink: #f87171;
   --shadow: 0 2px 10px rgb(0 0 0 / 0.35);
-  --shadow-img-sm: 0 0 0 1px rgb(255 255 255 / .08), 0 2px 6px rgb(0 0 0 / .5);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -313,7 +308,7 @@ body {
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
 .btn-ghost { background: transparent; border-color: var(--border); color: var(--ink-2); }
 
-/* --- Proven household live-camera base rules & fullscreen obsidian host --- */
+/* --- Live-camera base rules & fullscreen obsidian host --- */
 
 .col-scan-live-frame { position: relative; }
 .col-scan-live-frame video { display: block; width: 100%; height: auto; }
@@ -335,7 +330,6 @@ body {
   width: 1.125rem; height: 1.125rem; flex: none; margin: 0;
 }
 .col-scan-camera-preferences label.field { display: grid; gap: var(--s-1); }
-.col-scan-camera-preferences label.check:has(.col-scan-defer-review) { display: none; }
 
 /* Stopped state: prominent Start live camera primary CTA inside Capture card */
 .card-scan-sheet:not(:has(.col-scan-stop:not([hidden]))) .col-scan-main-camera {
@@ -366,7 +360,7 @@ body {
   display: none;
 }
 
-/* Active state: full-bleed obsidian live camera overlay (matches decklab/web sheet) */
+/* Active state: full-bleed obsidian live camera overlay */
 .card-scan-sheet:has(.col-scan-workspace:not([hidden]) .col-scan-main-camera .col-scan-stop:not([hidden])) {
   position: fixed;
   inset: 0;

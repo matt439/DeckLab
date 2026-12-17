@@ -10,10 +10,22 @@
   "background_color": "#0e0e13",
   "icons": [
     {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
       "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%235b34d6'/%3E%3Crect x='46' y='28' width='100' height='136' rx='12' fill='none' stroke='%23ffffff' stroke-width='10'/%3E%3Cpath d='M70 98h52M96 72v52' stroke='%23ffffff' stroke-width='10' stroke-linecap='round'/%3E%3C/svg%3E",
       "sizes": "192x192",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

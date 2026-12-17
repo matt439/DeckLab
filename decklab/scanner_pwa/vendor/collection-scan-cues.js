@@ -16,7 +16,6 @@ let colScanSharedAudioPrimed = false;
 let colScanCaptureEnd = 0;
 let colScanSoundPref = null;
 let colScanVibratePref = null;
-let colScanDeferReviewPref = null;
 const colScanAudioOwners = new Set();
 const colScanAudioListeners = new Set();
 
@@ -58,18 +57,6 @@ function colScanVibrateEnabled() {
 function colScanSetVibrateEnabled(enabled) {
   colScanVibratePref = Boolean(enabled);
   local.set("scan-vibrate", colScanVibratePref ? "1" : "0");
-}
-
-function colScanDeferReviewEnabled() {
-  const stored = local.get("scan-defer-review");
-  if (stored === "1") return true;
-  if (stored === "0") return false;
-  return colScanDeferReviewPref === true;
-}
-
-function colScanSetDeferReviewEnabled(enabled) {
-  colScanDeferReviewPref = Boolean(enabled);
-  local.set("scan-defer-review", colScanDeferReviewPref ? "1" : "0");
 }
 
 function colScanNotifyAudio() {

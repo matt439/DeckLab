@@ -1,4 +1,4 @@
-"""Unit tests for the Deck Lab Scanner iPhone Safari PWA spike and asset builder."""
+"""Unit tests for the Deck Lab Scanner offline mobile PWA and asset builder."""
 import gzip
 import hashlib
 import json
@@ -230,8 +230,8 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
         headers = (PWA_DIR / "_headers").read_text(encoding="utf-8")
         self.assertIn("Cross-Origin-Opener-Policy: same-origin", headers)
         self.assertIn("Cross-Origin-Embedder-Policy: require-corp", headers)
-        self.assertIn("/sw.js", headers)
-        self.assertIn("Cache-Control: no-cache", headers)
+        self.assertIn("/sw.js\n  Cache-Control: no-cache", headers)
+        self.assertIn("/assets/manifest.json\n  Cache-Control: no-cache", headers)
         self.assertIn("/assets/ort/*", headers)
         self.assertIn("/assets/models/*", headers)
         self.assertIn("/assets/*.gz", headers)
@@ -241,10 +241,14 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
         self.assertEqual(manifest["name"], "Deck Lab Scanner")
         self.assertEqual(manifest["display"], "standalone")
         self.assertEqual(manifest["theme_color"], "#5b34d6")
+        icon_entries = {(icon.get("src"), icon.get("sizes"), icon.get("type")) for icon in manifest.get("icons", [])}
+        self.assertIn(("./icons/icon-192.png", "192x192", "image/png"), icon_entries)
+        self.assertIn(("./icons/icon-512.png", "512x512", "image/png"), icon_entries)
 
         css = (PWA_DIR / "spike.css").read_text(encoding="utf-8")
         self.assertIn("[hidden] { display: none !important; }", css)
         html = (PWA_DIR / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">', html)
         for forbidden in ("Spike Benchmark", "runtime-mode", "stress-btn", "diagnostics-panel"):
             self.assertNotIn(forbidden, html, f"spike debug chrome '{forbidden}' should not appear in index.html")
         self.assertLess(
@@ -268,9 +272,13 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
         self.assertIn("audit-engine.js", builder.STATIC_FILES)
         self.assertIn("audit-ui.js", builder.STATIC_FILES)
         sw_src = (PWA_DIR / "sw.js").read_text(encoding="utf-8")
-        self.assertIn('SHELL_CACHE = "decklab-scanner-shell-v2"', sw_src)
+        self.assertIn('SHELL_CACHE = "decklab-scanner-shell-v3"', sw_src)
         self.assertIn('"./audit-engine.js"', sw_src)
         self.assertIn('"./audit-ui.js"', sw_src)
+        for icon_name in builder.ICON_FILES:
+            self.assertIn(f'"./icons/{icon_name}"', sw_src)
+        self.assertIn("REFRESH_SHELL_CACHE", sw_src)
+        self.assertNotIn("CLEAR_SHELL_CACHE", sw_src)
         self.assertNotIn("decklab-scanner-pwa-v1", sw_src)
 
     def test_full_build_exports_compact_lookups_models_dict_and_manifest(self):
@@ -290,6 +298,11 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
                 src = builder.WEB_SRC_DIR / vendor_name
                 self.assertTrue(dst.is_file(), f"missing vendor file {vendor_name}")
                 self.assertEqual(dst.read_bytes(), src.read_bytes(), f"vendor/{vendor_name} must match scanner_pwa/vendor verbatim")
+            for icon_name in builder.ICON_FILES:
+                dst = out_dir / "icons" / icon_name
+                src = builder.BRAND_ICONS_DIR / icon_name
+                self.assertTrue(dst.is_file(), f"missing icon {icon_name}")
+                self.assertEqual(dst.read_bytes(), src.read_bytes(), f"icons/{icon_name} must match BRAND_ICONS_DIR")
 
             manifest = json.loads((out_dir / "assets" / "manifest.json").read_text(encoding="utf-8"))
             self.assertFalse(manifest["models_skipped"])
@@ -361,6 +374,10 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
                 self.assertTrue((out_dir / static_name).is_file())
             for vendor_name in builder.VENDOR_WEB_FILES:
                 self.assertTrue((out_dir / "vendor" / vendor_name).is_file())
+            for icon_name in builder.ICON_FILES:
+                dst = out_dir / "icons" / icon_name
+                self.assertTrue(dst.is_file(), f"missing icon {icon_name} in --skip-models bundle")
+                self.assertEqual(dst.read_bytes(), (builder.BRAND_ICONS_DIR / icon_name).read_bytes())
             manifest = json.loads((out_dir / "assets" / "manifest.json").read_text(encoding="utf-8"))
             self.assertTrue(manifest["models_skipped"])
             self.assertEqual(manifest["models"], {})
@@ -450,6 +467,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
             rarity: 'common',
             quantity: 3,
             scryfall_id: '55555555-5555-5555-5555-555555550697',
+            condition: 'lightly_played',
             lang: 'de',
           }},
         ];
@@ -472,6 +490,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         self.assertEqual(parsed["items"][0]["finish"], "nonfoil")
         self.assertEqual(parsed["items"][1]["finish"], "foil")
         self.assertEqual(parsed["items"][2]["finish"], "etched")
+        self.assertEqual(parsed["items"][2]["condition"], "light_played")
         self.assertEqual(parsed["items"][2]["language"], "de")
 
     def test_worker_ctc_foil_dot_homography_and_ranker(self):
@@ -686,7 +705,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         worker_src = (PWA_DIR / "worker.js").read_text(encoding="utf-8")
         self.assertNotIn("resp.clone()", worker_src)
 
-    def test_proven_household_live_scanner_pipeline_and_pick_better(self):
+    def test_live_scanner_pipeline_and_pick_better(self):
         app_url = (PWA_DIR / "app.js").resolve().as_uri()
         scripts_to_load = [
             str((PWA_DIR / "live-shim.js").resolve()),
@@ -698,7 +717,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         import vm from "node:vm";
         import {{ pickBetterScan }} from {json.dumps(app_url)};
 
-        // 1. Load live-shim.js + all 5 verbatim household live scanner scripts in exact browser order.
+        // 1. Load live-shim.js + all 5 live scanner scripts in exact browser order.
         class MockNode {{
           constructor(tag) {{
             this.tagName = String(tag).toUpperCase();
@@ -774,7 +793,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
           vm.runInContext(fs.readFileSync(filePath, "utf8"), ctx, {{ filename: filePath }});
         }}
 
-        // 2. Verify all proven household scanner globals loaded cleanly.
+        // 2. Verify all live scanner globals loaded cleanly and pruned helpers are absent.
         const globals = vm.runInContext(`({{
           hasDetector: typeof ColScanLiveDetector === "function",
           hasOutline: typeof ColScanOutline === "function",
@@ -782,6 +801,11 @@ class TestScannerPwaJavaScript(unittest.TestCase):
           hasQuality: typeof colLiveTextQuality === "function",
           hasCues: typeof colScanCues === "function",
           hasLease: typeof createScannerCameraLease === "function",
+          hasDebug: typeof colScanDebug !== "undefined",
+          hasFooterCrop: typeof colScanFooterCrop !== "undefined",
+          hasDeferReview: typeof colScanDeferReviewEnabled !== "undefined",
+          hasRetryHint: typeof colScanObserveRetryHint !== "undefined",
+          hasPhotoBase64: typeof colScanPhotoBase64 !== "undefined",
           width: COL_LIVE_WIDTH,
           height: COL_LIVE_HEIGHT,
         }})`, ctx);
@@ -791,6 +815,11 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         assert.equal(globals.hasQuality, true);
         assert.equal(globals.hasCues, true);
         assert.equal(globals.hasLease, true);
+        assert.equal(globals.hasDebug, false);
+        assert.equal(globals.hasFooterCrop, false);
+        assert.equal(globals.hasDeferReview, false);
+        assert.equal(globals.hasRetryHint, false);
+        assert.equal(globals.hasPhotoBase64, false);
         assert.equal(globals.width, 40);
         assert.equal(globals.height, 56);
 
@@ -832,7 +861,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         assert.equal(states.cleared, "waiting");
         assert.equal(states.latchedAfterClear, false);
 
-        // 4. Verify colScanLive(...) constructs cleanly with colScanDebug() returning null.
+        // 4. Verify colScanLive(...) constructs cleanly without pruned legacy hooks.
         const liveApi = vm.runInContext(`(() => {{
           const live = colScanLive({{
             isCurrent: () => true,
@@ -842,9 +871,6 @@ class TestScannerPwaJavaScript(unittest.TestCase):
             interrupted: () => {{}},
             submit: async () => "ok",
             feedback: {{ unlock() {{}}, attachCues() {{}}, capture() {{}}, ready() {{}}, closeLatest() {{}} }},
-            audit: false,
-            scanMode: "intake",
-            space: "pwa",
           }});
           return {{
             hasElement: Boolean(live.element),
@@ -854,7 +880,9 @@ class TestScannerPwaJavaScript(unittest.TestCase):
             hasFinish: typeof live.finish === "function",
             hasWithdraw: typeof live.withdraw === "function",
             hasResumeReads: typeof live.resumeReads === "function",
-            debugIsNull: live.debug === null,
+            hasDebug: "debug" in live,
+            hasModeSlot: "modeSlot" in live,
+            hasPauseForRetry: "pauseForRetry" in live,
           }};
         }})()`, ctx);
         assert.deepEqual({{ ...liveApi }}, {{
@@ -865,24 +893,31 @@ class TestScannerPwaJavaScript(unittest.TestCase):
           hasFinish: true,
           hasWithdraw: true,
           hasResumeReads: true,
-          debugIsNull: true,
+          hasDebug: false,
+          hasModeSlot: false,
+          hasPauseForRetry: false,
         }});
 
-        // 5. Verify pickBetterScan arbitration for 2-frame best + complementary-alternate scans.
+        // 5. Verify pickBetterScan arbitration across all 4 confidence tiers (exact > high > review > low).
         const miss = {{ found: false, reason: "No card" }};
-        const low = {{ found: true, confidence: "low", evidence: {{ ctcAccepted: false, artScore: 0.72 }} }};
-        const high = {{ found: true, confidence: "high", evidence: {{ ctcAccepted: false, artScore: 0.88 }} }};
-        const exact = {{ found: true, confidence: "exact", evidence: {{ ctcAccepted: true, artScore: 0.81 }} }};
+        const low = {{ found: true, confidence: "low", evidence: {{ ctcAccepted: false, artScore: 0.99 }} }};
+        const review = {{ found: true, confidence: "review", evidence: {{ ctcAccepted: false, artScore: 0.72 }} }};
+        const high = {{ found: true, confidence: "high", evidence: {{ ctcAccepted: false, artScore: 0.65 }} }};
+        const exact = {{ found: true, confidence: "exact", evidence: {{ ctcAccepted: true, artScore: 0.60 }} }};
         const exactBetterArt = {{ found: true, confidence: "exact", evidence: {{ ctcAccepted: true, artScore: 0.94 }} }};
         assert.equal(pickBetterScan(miss, low), low);
         assert.equal(pickBetterScan(low, miss), low);
+        assert.equal(pickBetterScan(low, review), review);
+        assert.equal(pickBetterScan(review, low), review);
+        assert.equal(pickBetterScan(review, high), high);
+        assert.equal(pickBetterScan(high, review), high);
         assert.equal(pickBetterScan(low, high), high);
         assert.equal(pickBetterScan(high, exact), exact);
         assert.equal(pickBetterScan(exact, exactBetterArt), exactBetterArt);
-        console.log("PROVEN_LIVE_PIPELINE_OK");
+        console.log("LIVE_PIPELINE_OK");
         """
         out = self._run_node(script)
-        self.assertIn("PROVEN_LIVE_PIPELINE_OK", out)
+        self.assertIn("LIVE_PIPELINE_OK", out)
         worker_src = (PWA_DIR / "worker.js").read_text(encoding="utf-8")
         self.assertIn("api.env.wasm.numThreads = 1;", worker_src)
         self.assertIn('executionProviders: ["wasm"]', worker_src)
@@ -890,6 +925,117 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         sw_src = (PWA_DIR / "sw.js").read_text(encoding="utf-8")
         self.assertIn("decklab-scanner-shell-", sw_src)
         self.assertNotIn("decklab-scanner-pwa-v1", sw_src)
+
+    def test_refresh_shell_cache_atomic_and_offline_safe(self):
+        app_url = (PWA_DIR / "app.js").resolve().as_uri()
+        sw_path = str((PWA_DIR / "sw.js").resolve())
+        script = f"""
+        import assert from "node:assert/strict";
+        import fs from "node:fs";
+        import vm from "node:vm";
+        import {{ requestShellRefresh }} from {json.dumps(app_url)};
+
+        const baseHref = "https://example.com/scanner/";
+        const store = new Map();
+        const cacheMap = (name) => {{
+          if (!store.has(name)) store.set(name, new Map());
+          const entries = store.get(name);
+          return {{
+            async put(req, resp) {{ entries.set(new URL(typeof req === "string" ? req : req.url, baseHref).href, resp); }},
+            async match(req) {{ return entries.get(new URL(typeof req === "string" ? req : req.url, baseHref).href); }},
+            async keys() {{ return Array.from(entries.keys(), (url) => ({{ url }})); }},
+            async delete(req) {{ return entries.delete(typeof req === "string" ? new URL(req, baseHref).href : req.url); }},
+            async addAll(list) {{ for (const r of list) await this.put(r, {{ ok: true }}); }},
+          }};
+        }};
+        const listeners = {{}};
+        let offline = false;
+        const fetchCalls = [];
+        const makeResp = (body) => ({{
+          ok: true, status: 200, body,
+          clone() {{ return makeResp(body); }},
+          async json() {{ return JSON.parse(body); }},
+        }});
+        const sandbox = {{
+          URL, Set, Map, Promise, Error, Object, String, Boolean, Array,
+          self: {{
+            location: {{ href: baseHref, origin: "https://example.com" }},
+            addEventListener: (ev, fn) => {{ listeners[ev] = fn; }},
+            skipWaiting: async () => {{}},
+            clients: {{ claim: async () => {{}} }},
+          }},
+          caches: {{
+            open: async (name) => cacheMap(name),
+            keys: async () => Array.from(store.keys()),
+            delete: async (name) => store.delete(name),
+          }},
+          fetch: async (url, init) => {{
+            fetchCalls.push({{ url, cache: init?.cache }});
+            if (offline) throw new Error("Network offline");
+            if (url === "./assets/manifest.json") {{
+              return makeResp(JSON.stringify({{ ort: {{ files: {{ wasm: {{ path: "assets/ort/ort.wasm.min.mjs" }} }} }} }}));
+            }}
+            return makeResp(`fresh:${{url}}`);
+          }},
+        }};
+        vm.runInContext(fs.readFileSync({json.dumps(sw_path)}, "utf8"), vm.createContext(sandbox), {{ filename: "sw.js" }});
+
+        // Pre-seed shell cache with a stale file that should be pruned on online refresh.
+        const seedCache = await sandbox.caches.open("decklab-scanner-shell-v3");
+        await seedCache.put("./stale-old-asset.js", makeResp("stale"));
+        await seedCache.put("./index.html", makeResp("old-index"));
+
+        const sendRefresh = () => {{
+          const ch = new MessageChannel();
+          const waited = [];
+          const reply = new Promise((resolve) => {{ ch.port1.onmessage = (e) => {{ ch.port1.close(); resolve(e.data); }}; }});
+          listeners.message({{ data: {{ type: "REFRESH_SHELL_CACHE" }}, ports: [ch.port2], waitUntil: (p) => waited.push(p) }});
+          return Promise.all([reply, ...waited]).then(([res]) => res);
+        }};
+
+        // 1. Offline refresh fails cleanly WITHOUT wiping or mutating the working shell cache.
+        offline = true;
+        const offRes = await sendRefresh();
+        assert.equal(offRes.ok, false);
+        assert.equal((await seedCache.match("./index.html")).body, "old-index");
+        assert.ok(await seedCache.match("./stale-old-asset.js"));
+
+        // 2. Online refresh fetches all SHELL_FILES + ORT files with cache:"reload", updates cache, and prunes stale keys.
+        offline = false;
+        fetchCalls.length = 0;
+        const onRes = await sendRefresh();
+        assert.equal(onRes.ok, true);
+        assert.equal(onRes.cacheName, "decklab-scanner-shell-v3");
+        assert.ok(fetchCalls.length >= 19);
+        assert.equal(fetchCalls.every((c) => c.cache === "reload"), true);
+        assert.equal((await seedCache.match("./index.html")).body, "fresh:./index.html");
+        assert.equal((await seedCache.match("./icons/apple-touch-icon.png")).body, "fresh:./icons/apple-touch-icon.png");
+        assert.equal((await seedCache.match("./assets/ort/ort.wasm.min.mjs")).body, "fresh:./assets/ort/ort.wasm.min.mjs");
+        assert.equal(await seedCache.match("./stale-old-asset.js"), undefined);
+
+        // 3. app.js requestShellRefresh awaits MessageChannel reply and handles timeouts / null controller.
+        const mockController = {{
+          postMessage(msg, transfer) {{
+            assert.equal(msg.type, "REFRESH_SHELL_CACHE");
+            setTimeout(() => transfer[0].postMessage({{ ok: true, refreshed: 20 }}), 10);
+          }},
+        }};
+        const ack = await requestShellRefresh(mockController, {{ timeoutMs: 500 }});
+        assert.equal(ack.ok, true);
+        assert.equal(ack.refreshed, 20);
+
+        const hungController = {{ postMessage() {{}} }};
+        const timedOut = await requestShellRefresh(hungController, {{ timeoutMs: 25 }});
+        assert.equal(timedOut.ok, false);
+        assert.equal(timedOut.timedOut, true);
+        assert.equal((await requestShellRefresh(null)).skipped, true);
+        console.log("REFRESH_SHELL_OK");
+        """
+        out = self._run_node(script)
+        self.assertIn("REFRESH_SHELL_OK", out)
+        app_src = (PWA_DIR / "app.js").read_text(encoding="utf-8")
+        self.assertIn("requestShellRefresh", app_src)
+        self.assertNotIn("CLEAR_SHELL_CACHE", app_src)
 
     @unittest.skipUnless((PWA_DIR / "audit-engine.js").is_file(), "Requires audit-engine.js")
     def test_audit_ui_helpers_and_contract(self):

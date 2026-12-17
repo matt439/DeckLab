@@ -19,7 +19,7 @@ const NEG_INF = -1e18;
 
 const state = {
   ort: null, manifest: null, mode: "wasm-1t", effectiveMode: "wasm-1t",
-  sessions: {}, metas: {}, alphabet: [], catalogue: null, webgpuFallbacks: new Set(),
+  sessions: {}, metas: {}, alphabet: [], catalogue: null,
   arts: null, searchMask: null, printings: null, illusIndex: null, ready: false,
 };
 
@@ -788,7 +788,7 @@ async function fetchManifestOfflineSafe() {
 
 async function loadOrtRuntime(manifest) {
   const cfg = manifest.ort || {};
-  const rawUrl = cfg.wasm_esm_url || cfg.esm_url;
+  const rawUrl = cfg.wasm_esm_url;
   const baseHref = typeof self !== "undefined" && self.location ? self.location.href : "";
   const url = baseHref && rawUrl ? new URL(rawUrl, baseHref).href : rawUrl;
   const ort = await import(url);
