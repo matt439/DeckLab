@@ -70,26 +70,42 @@ export function exportManaboxCsv(items) {
   return `${lines.join("\n")}\n`;
 }
 
+export const AUTO_CAPTURE_CONFIG = {
+  MIN_DETAIL: 10,
+  MAX_GLARE: 0.30,
+  MAX_MOTION: 13.0,
+  STEADY_TICKS_NEEDED: 2,
+  UNLATCH_DIFF: 13.0,
+  MISS_COOLDOWN_MS: 900,
+};
+
+function guideRoi(width, height) {
+  const x0 = Math.max(1, Math.floor(width * 0.16));
+  const x1 = Math.min(width - 1, Math.ceil(width * 0.84));
+  const y0 = Math.max(1, Math.floor(height * 0.10));
+  const y1 = Math.min(height - 1, Math.ceil(height * 0.90));
+  return { x0, x1, y0, y1 };
+}
+
 export function computeFrameSharpness(rgba, width, height) {
   if (!rgba || width < 8 || height < 8) return { detail: 0, glare: 0, lumaMean: 0 };
   const gray = new Uint8Array(width * height);
-  let glare = 0;
-  let lumaSum = 0;
   for (let i = 0, p = 0; i < gray.length; i++, p += 4) {
-    const v = (77 * rgba[p] + 150 * rgba[p + 1] + 29 * rgba[p + 2]) >> 8;
-    gray[i] = v;
-    lumaSum += v;
-    if (v >= 246) glare++;
+    gray[i] = (77 * rgba[p] + 150 * rgba[p + 1] + 29 * rgba[p + 2]) >> 8;
   }
   let energy = 0;
+  let glare = 0;
+  let lumaSum = 0;
   let count = 0;
-  const x0 = Math.floor(width * 0.12), x1 = Math.ceil(width * 0.88);
-  const y0 = Math.floor(height * 0.08), y1 = Math.ceil(height * 0.94);
-  for (let y = Math.max(1, y0); y < Math.min(height - 1, y1); y++) {
+  const { x0, x1, y0, y1 } = guideRoi(width, height);
+  for (let y = y0; y < y1; y++) {
     const row = y * width;
-    for (let x = Math.max(1, x0); x < Math.min(width - 1, x1); x++) {
+    for (let x = x0; x < x1; x++) {
       const i = row + x;
-      const lap = Math.abs(gray[i - 1] + gray[i + 1] + gray[i - width] + gray[i + width] - 4 * gray[i]);
+      const v = gray[i];
+      lumaSum += v;
+      if (v >= 246) glare++;
+      const lap = Math.abs(gray[i - 1] + gray[i + 1] + gray[i - width] + gray[i + width] - 4 * v);
       const edge = lap / (1 + lap / 192);
       energy += edge * edge;
       count++;
@@ -97,9 +113,86 @@ export function computeFrameSharpness(rgba, width, height) {
   }
   return {
     detail: count ? Math.sqrt(energy / count) : 0,
-    glare: glare / gray.length,
-    lumaMean: lumaSum / gray.length,
+    glare: count ? glare / count : 0,
+    lumaMean: count ? lumaSum / count : 0,
   };
+}
+
+export function extractGuideThumb(rgba, width, height) {
+  const { x0, x1, y0, y1 } = guideRoi(width, height);
+  const w = Math.max(1, x1 - x0);
+  const h = Math.max(1, y1 - y0);
+  const out = new Uint8Array(w * h);
+  let k = 0;
+  for (let y = y0; y < y1; y++) {
+    const row = y * width;
+    for (let x = x0; x < x1; x++) {
+      const p = (row + x) * 4;
+      out[k++] = (77 * rgba[p] + 150 * rgba[p + 1] + 29 * rgba[p + 2]) >> 8;
+    }
+  }
+  return out;
+}
+
+export function thumbDiff(a, b) {
+  if (!a || !b || a.length !== b.length) return 255;
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+  return sum / a.length;
+}
+
+export function createAutoState() {
+  return {
+    latched: false,
+    capturedThumb: null,
+    lastCardName: "",
+    prevThumb: null,
+    steadyTicks: 0,
+    cooldownUntil: 0,
+  };
+}
+
+export function stepAutoCapture(state, metrics, thumb, nowMs = Date.now()) {
+  const next = { ...state };
+  if (next.latched) {
+    if (thumbDiff(thumb, next.capturedThumb) > AUTO_CAPTURE_CONFIG.UNLATCH_DIFF) {
+      next.latched = false;
+      next.capturedThumb = null;
+      next.steadyTicks = 0;
+      next.prevThumb = thumb;
+      return { action: "none", hint: "Auto: Show next card", state: next };
+    }
+    next.prevThumb = thumb;
+    const label = next.lastCardName ? `✓ ${next.lastCardName} — swap card for next` : "✓ Scanned — swap card for next";
+    return { action: "none", hint: label, state: next };
+  }
+
+  const motion = thumbDiff(thumb, next.prevThumb);
+  next.prevThumb = thumb;
+
+  if (nowMs < next.cooldownUntil) {
+    next.steadyTicks = 0;
+    return { action: "none", hint: "Auto: Center full card in frame", state: next };
+  }
+  if (metrics.glare >= AUTO_CAPTURE_CONFIG.MAX_GLARE) {
+    next.steadyTicks = 0;
+    return { action: "none", hint: "Auto: Tilt slightly — glare on card", state: next };
+  }
+  if (metrics.detail < AUTO_CAPTURE_CONFIG.MIN_DETAIL) {
+    next.steadyTicks = 0;
+    return { action: "none", hint: "Auto: Hold closer / let camera focus", state: next };
+  }
+  if (motion >= AUTO_CAPTURE_CONFIG.MAX_MOTION) {
+    next.steadyTicks = 0;
+    return { action: "none", hint: "Auto: Hold steady…", state: next };
+  }
+
+  next.steadyTicks += 1;
+  if (next.steadyTicks >= AUTO_CAPTURE_CONFIG.STEADY_TICKS_NEEDED) {
+    next.steadyTicks = 0;
+    return { action: "snap", hint: "Auto: Scanning…", state: next };
+  }
+  return { action: "none", hint: "Auto: Holding steady…", state: next };
 }
 
 export function mergeScanIntoSession(session, scanItem) {
@@ -159,6 +252,7 @@ if (typeof document !== "undefined") {
     previewPhoto: $("preview-photo"),
     overlayCanvas: $("overlay-canvas"),
     cardGuide: $("card-guide"),
+    guideHint: $("guide-hint"),
     placeholder: $("camera-placeholder"),
     cameraToggleBtn: $("camera-toggle-btn"),
     snapBtn: $("snap-btn"),
@@ -200,11 +294,26 @@ if (typeof document !== "undefined") {
     scanTimingsHistory: [],
     session: [],
     // Auto-capture settle/latch state
-    prevThumb: null,
-    capturedThumb: null,
-    steadyTicks: 0,
-    autoLatched: false,
+    meterBusy: false,
+    autoState: createAutoState(),
+    flashTimer: null,
   };
+
+  function setGuideHint(text) {
+    if (ui.guideHint) ui.guideHint.textContent = text;
+  }
+
+  function resetAutoCapture() {
+    appState.autoState = createAutoState();
+    setGuideHint(ui.autoCaptureToggle.checked ? "Auto: Show card in frame" : "Align full card inside frame");
+  }
+
+  function flashGuideGood() {
+    if (!ui.cardGuide) return;
+    ui.cardGuide.classList.add("flash-good");
+    clearTimeout(appState.flashTimer);
+    appState.flashTimer = setTimeout(() => ui.cardGuide.classList.remove("flash-good"), 480);
+  }
 
   let toastTimer = null;
   function showToast(msg) {
@@ -612,7 +721,7 @@ if (typeof document !== "undefined") {
   }
 
   async function snapFromCamera() {
-    if (!appState.stream || !ui.video.videoWidth) return;
+    if (!appState.stream || !ui.video.videoWidth) return null;
     const vw = ui.video.videoWidth, vh = ui.video.videoHeight;
     const scale = Math.min(1, MAX_CAPTURE_SIDE / Math.max(vw, vh));
     const cw = Math.max(1, Math.round(vw * scale));
@@ -623,7 +732,7 @@ if (typeof document !== "undefined") {
     ctx.drawImage(ui.video, 0, 0, cw, ch);
     const imgData = ctx.getImageData(0, 0, cw, ch);
     ui.previewPhoto.hidden = true;
-    await processRgbaFrame(imgData.data, cw, ch, { addToSession: true, source: "camera" });
+    return await processRgbaFrame(imgData.data, cw, ch, { addToSession: true, source: "camera" });
   }
 
   async function decodeFileToRgba(file) {
@@ -676,51 +785,48 @@ if (typeof document !== "undefined") {
     ui.captureNote.textContent = `Processed ${files.length} photo${files.length === 1 ? "" : "s"}.`;
   }
 
-  function thumbDiff(a, b) {
-    if (!a || !b || a.length !== b.length) return 255;
-    let sum = 0;
-    for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
-    return sum / a.length;
-  }
-
   function startFocusMeter() {
     clearInterval(appState.meterTimer);
     appState.meterCanvas.width = 160;
     appState.meterCanvas.height = 224;
     const mCtx = appState.meterCanvas.getContext("2d", { willReadFrequently: true });
     appState.meterTimer = setInterval(async () => {
-      if (!appState.stream || !ui.video.videoWidth || appState.stressRunning) return;
-      mCtx.drawImage(ui.video, 0, 0, 160, 224);
-      const data = mCtx.getImageData(0, 0, 160, 224).data;
-      const metrics = computeFrameSharpness(data, 160, 224);
-      const pct = Math.min(100, Math.round((metrics.detail / 45) * 100));
-      ui.focusBar.style.width = `${pct}%`;
-      const qualityText = metrics.glare > 0.25 ? "Glare" : (metrics.detail >= 14 ? "Sharp" : "Soft");
-      ui.focusLabel.textContent = `${Math.round(metrics.detail)} · ${qualityText}`;
+      if (appState.meterBusy || !appState.stream || !ui.video.videoWidth || appState.stressRunning) return;
+      appState.meterBusy = true;
+      try {
+        mCtx.drawImage(ui.video, 0, 0, 160, 224);
+        const data = mCtx.getImageData(0, 0, 160, 224).data;
+        const metrics = computeFrameSharpness(data, 160, 224);
+        const pct = Math.min(100, Math.round((metrics.detail / 45) * 100));
+        ui.focusBar.style.width = `${pct}%`;
+        const qualityText = metrics.glare >= AUTO_CAPTURE_CONFIG.MAX_GLARE
+          ? "Glare"
+          : (metrics.detail >= AUTO_CAPTURE_CONFIG.MIN_DETAIL ? "Sharp" : "Soft");
+        ui.focusLabel.textContent = `${Math.round(metrics.detail)} · ${qualityText}`;
 
-      if (!ui.autoCaptureToggle.checked || !appState.engineReady || appState.busy) return;
-      const thumb = new Uint8Array(160 * 224);
-      for (let i = 0, p = 0; i < thumb.length; i++, p += 4) thumb[i] = data[p + 1];
-      if (appState.autoLatched) {
-        if (thumbDiff(thumb, appState.capturedThumb) > 22) {
-          appState.autoLatched = false;
-          appState.steadyTicks = 0;
+        if (!ui.autoCaptureToggle.checked || !appState.engineReady || appState.busy) return;
+        const thumb = extractGuideThumb(data, 160, 224);
+        const step = stepAutoCapture(appState.autoState, metrics, thumb, Date.now());
+        appState.autoState = step.state;
+        setGuideHint(step.hint);
+        if (step.action === "snap") {
+          const scan = await snapFromCamera();
+          if (scan && scan.found) {
+            appState.autoState.latched = true;
+            appState.autoState.capturedThumb = thumb;
+            appState.autoState.lastCardName = scan.name || "";
+            setGuideHint(`✓ ${scan.name} — swap card for next`);
+            flashGuideGood();
+            showToast(`Auto-scanned: ${scan.name}`);
+          } else {
+            appState.autoState.latched = false;
+            appState.autoState.steadyTicks = 0;
+            appState.autoState.cooldownUntil = Date.now() + AUTO_CAPTURE_CONFIG.MISS_COOLDOWN_MS;
+            setGuideHint("Auto: Center full card in frame");
+          }
         }
-        appState.prevThumb = thumb;
-        return;
-      }
-      const motion = thumbDiff(thumb, appState.prevThumb);
-      appState.prevThumb = thumb;
-      if (metrics.detail >= 16 && metrics.glare < 0.25 && motion < 6.5) {
-        appState.steadyTicks++;
-        if (appState.steadyTicks >= 3) {
-          appState.autoLatched = true;
-          appState.capturedThumb = thumb;
-          appState.steadyTicks = 0;
-          await snapFromCamera();
-        }
-      } else {
-        appState.steadyTicks = 0;
+      } finally {
+        appState.meterBusy = false;
       }
     }, 140);
   }
@@ -746,6 +852,7 @@ if (typeof document !== "undefined") {
       ui.captureNote.textContent = settings.width
         ? `Camera active: ${settings.width}×${settings.height}`
         : "Camera active";
+      resetAutoCapture();
       startFocusMeter();
     } catch (err) {
       showToast(`Camera permission failed: ${err.message || err}`);
@@ -761,6 +868,7 @@ if (typeof document !== "undefined") {
       ui.video.srcObject = null;
     }
     ui.cameraToggleBtn.textContent = "Start Camera";
+    resetAutoCapture();
     if (ui.previewPhoto.hidden) ui.placeholder.hidden = false;
     updateActionButtons();
   }
@@ -842,6 +950,7 @@ if (typeof document !== "undefined") {
     });
     ui.cameraToggleBtn.addEventListener("click", () => (appState.stream ? stopCamera() : startCamera()));
     ui.snapBtn.addEventListener("click", () => snapFromCamera());
+    ui.autoCaptureToggle.addEventListener("change", () => resetAutoCapture());
     ui.stressBtn.addEventListener("click", () => runStressTest());
     ui.cameraFileInput.addEventListener("change", (e) => {
       handlePhotoFiles(e.target.files);

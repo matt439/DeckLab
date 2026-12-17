@@ -638,6 +638,81 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         worker_src = (PWA_DIR / "worker.js").read_text(encoding="utf-8")
         self.assertNotIn("resp.clone()", worker_src)
 
+    def test_auto_capture_state_machine_and_roi_glare(self):
+        app_url = (PWA_DIR / "app.js").as_uri()
+        script = f"""
+        import assert from "node:assert/strict";
+        import {{
+          computeFrameSharpness,
+          extractGuideThumb,
+          thumbDiff,
+          createAutoState,
+          stepAutoCapture,
+        }} from {json.dumps(app_url)};
+
+        // 1. White desk border outside the card guide ROI must NOT trigger glare.
+        const w = 100, h = 140;
+        const rgba = new Uint8Array(w * h * 4);
+        for (let y = 0; y < h; y++) {{
+          for (let x = 0; x < w; x++) {{
+            const p = (y * w + x) * 4;
+            const inCard = x >= 16 && x < 84 && y >= 14 && y < 126;
+            const val = inCard ? (((x + y) % 2) ? 40 : 120) : 255;
+            rgba[p] = val; rgba[p + 1] = val; rgba[p + 2] = val; rgba[p + 3] = 255;
+          }}
+        }}
+        const metrics = computeFrameSharpness(rgba, w, h);
+        assert.equal(metrics.glare, 0, "white outer desk must not trigger card ROI glare");
+        assert.ok(metrics.detail >= 15, `expected sharp card ROI, got ${{metrics.detail}}`);
+
+        // 2. Auto-capture fires after 2 steady sharp ticks and tolerates normal handheld jitter.
+        const thumbA = extractGuideThumb(rgba, w, h);
+        const thumbA2 = new Uint8Array(thumbA.length);
+        for (let i = 0; i < thumbA.length; i++) thumbA2[i] = Math.min(255, thumbA[i] + 4);
+        let st = createAutoState();
+        // First tick initializes prevThumb (motion=255 -> hold steady)
+        let r = stepAutoCapture(st, metrics, thumbA, 1000);
+        assert.equal(r.action, "none");
+        st = r.state;
+        // Second tick: steady #1
+        r = stepAutoCapture(st, metrics, thumbA2, 1140);
+        assert.equal(r.action, "none");
+        assert.equal(r.state.steadyTicks, 1);
+        st = r.state;
+        // Third tick: steady #2 -> snap!
+        r = stepAutoCapture(st, metrics, thumbA, 1280);
+        assert.equal(r.action, "snap");
+        st = r.state;
+
+        // 3. Miss cooldown prevents spam without permanently latching.
+        st.cooldownUntil = 2200;
+        r = stepAutoCapture(st, metrics, thumbA, 1500);
+        assert.equal(r.action, "none");
+        assert.equal(r.state.latched, false);
+        // After cooldown passes, 2 steady ticks fire again!
+        st = r.state;
+        r = stepAutoCapture(st, metrics, thumbA, 2300);
+        assert.equal(r.action, "none");
+        r = stepAutoCapture(r.state, metrics, thumbA, 2440);
+        assert.equal(r.action, "snap");
+
+        // 4. Successful scan latches on card A and unlatches when swapped to card B (>13 diff).
+        st = {{ ...r.state, latched: true, capturedThumb: thumbA, lastCardName: "Sol Ring" }};
+        r = stepAutoCapture(st, metrics, thumbA2, 2600);
+        assert.equal(r.action, "none");
+        assert.equal(r.state.latched, true);
+        assert.ok(r.hint.includes("Sol Ring"));
+
+        const thumbB = new Uint8Array(thumbA.length).fill(180);
+        assert.ok(thumbDiff(thumbB, thumbA) > 13);
+        r = stepAutoCapture(r.state, metrics, thumbB, 2740);
+        assert.equal(r.action, "none");
+        assert.equal(r.state.latched, false);
+        console.log("AUTO_CAPTURE_OK");
+        """
+        out = self._run_node(script)
+        self.assertIn("AUTO_CAPTURE_OK", out)
+
 
 if __name__ == "__main__":
     unittest.main()
