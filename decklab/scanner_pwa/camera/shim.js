@@ -1,6 +1,5 @@
 /* Minimal browser-only DOM and live-camera helper layer for Deck Lab Scanner's
- * live camera modules (camera-stream, collection-scan-outline, collection-scan-quality,
- * collection-scan-cues, collection-scan-live). */
+ * live camera modules (camera/stream.js, outline.js, quality.js, cues.js, live.js). */
 "use strict";
 
 const STORE = "decklab-scanner-pwa:";

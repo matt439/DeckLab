@@ -23,7 +23,7 @@ DOC_DIRECTORIES = ("docs/",)
 DOC_FILES = {
     "decklab/companion/README.md",
     "decklab/scanner_pwa/README.md",
-    "decklab/fonts-licences/README.md",
+    "decklab/assets/fonts-licences/README.md",
     "decklab/lib/forge/overrides/README.md",
 }
 

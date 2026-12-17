@@ -4,7 +4,7 @@
  * Model & lookup caches (decklab-scanner-pwa-*) are owned by worker.js and left intact. */
 "use strict";
 
-const SHELL_CACHE = "decklab-scanner-shell-v3";
+const SHELL_CACHE = "decklab-scanner-shell-v4";
 const SHELL_FILES = [
   "./",
   "./index.html",
@@ -12,18 +12,18 @@ const SHELL_FILES = [
   "./icons/apple-touch-icon.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
-  "./spike.css",
-  "./live-shim.js",
+  "./scanner.css",
   "./app.js",
   "./audit-engine.js",
   "./audit-ui.js",
   "./worker.js",
-  "./vendor/camera-stream.js",
-  "./vendor/collection-scan-outline.js",
-  "./vendor/collection-scan-quality.js",
-  "./vendor/collection-scan-cues.js",
-  "./vendor/collection-scan-live.js",
-  "./vendor/collection-scan-camera.css",
+  "./camera/shim.js",
+  "./camera/stream.js",
+  "./camera/outline.js",
+  "./camera/quality.js",
+  "./camera/cues.js",
+  "./camera/live.js",
+  "./camera/camera.css",
   "./assets/manifest.json",
 ];
 

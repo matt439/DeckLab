@@ -85,7 +85,7 @@ $env:DECKLAB_DATA_DIR = "D:\DeckLabData"
 
 ## Building `DeckLab.exe` Yourself
 
-The build script creates an isolated environment at `.build-venv/` (using `uv` when available, or falling back to standard `python -m venv` + `pip` when `uv` is absent — never touching `.venv/`). It installs `tzdata` plus build-only `pyinstaller` and `pillow` (used solely at build time to generate `build/decklab.ico`), optionally precompiles `decklab-sim.jar` when a local Forge install + Java JDK are present, builds the `--onedir` bundle with PyInstaller, enforces bundle hygiene (failing if any of `psycopg*`, `torch*`, `cv2*`, `onnxruntime*`, `numpy*`, `PIL*`, or `pystray*` appear inside `dist/DeckLab/`), and can run an automated HTTP smoke test and create a release ZIP:
+The build script creates an isolated environment at `.build-venv/` (using `uv` when available, or falling back to standard `python -m venv` + `pip` when `uv` is absent — never touching `.venv/`). It installs `tzdata` plus build-only `pyinstaller` and `pillow` (used solely at build time to generate `build/decklab.ico` from `decklab/assets/icons/icon-512.png`), bundles only Simulator's web UI (`decklab/companion/web/`), favicon (`decklab/assets/icons/icon-32.png`), and fonts (`figtree.woff2`, `jetbrains-mono.woff2`), optionally precompiles `decklab-sim.jar` when a local Forge install + Java JDK are present, builds the `--onedir` bundle with PyInstaller, enforces bundle hygiene (failing if any of `psycopg*`, `torch*`, `cv2*`, `onnxruntime*`, `numpy*`, `PIL*`, or `pystray*` appear inside `dist/DeckLab/`), and can run an automated HTTP smoke test and create a release ZIP:
 
 ```powershell
 # Standard build + automated smoke test

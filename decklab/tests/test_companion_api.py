@@ -157,18 +157,31 @@ class TestWin32Tray(unittest.TestCase):
     def test_find_icon_path_prefers_bundled_companion_assets_ico(self):
         with tempfile.TemporaryDirectory(prefix="dl-tray-ico-") as td:
             root = Path(td)
-            assets = root / "assets"
+            assets = root / "companion_assets"
             assets.mkdir()
+            brand_assets = root / "brand_assets"
+            (brand_assets / "icons").mkdir(parents=True)
             ico = assets / "decklab.ico"
+            brand_ico = brand_assets / "icons" / "decklab.ico"
             ico.write_bytes(b"\x00\x00\x01\x00")
+            brand_ico.write_bytes(b"\x00\x00\x01\x00")
             with (
                 mock.patch.object(tray, "companion_assets_dir", return_value=assets),
+                mock.patch.object(tray, "brand_assets_dir", return_value=brand_assets),
                 mock.patch.object(tray, "resource_root", return_value=root),
             ):
                 self.assertEqual(tray.find_icon_path(), ico)
             ico.unlink()
             with (
                 mock.patch.object(tray, "companion_assets_dir", return_value=assets),
+                mock.patch.object(tray, "brand_assets_dir", return_value=brand_assets),
+                mock.patch.object(tray, "resource_root", return_value=root),
+            ):
+                self.assertEqual(tray.find_icon_path(), brand_ico)
+            brand_ico.unlink()
+            with (
+                mock.patch.object(tray, "companion_assets_dir", return_value=assets),
+                mock.patch.object(tray, "brand_assets_dir", return_value=brand_assets),
                 mock.patch.object(tray, "resource_root", return_value=root),
             ):
                 self.assertIsNone(tray.find_icon_path())
@@ -258,38 +271,60 @@ class TestCompanionHttpApi(unittest.TestCase):
     def test_static_assets_lean_ui_and_path_traversal_guard(self):
         for route, expected_bytes in (
             ("/", b"Deck Lab Simulator"),
+            ("/base.css", b"Figtree"),
+            ("/base.css", b".btn-primary"),
             ("/companion.css", b"--accent"),
             ("/companion.js", b"window.DeckLab"),
+            ("/symbols.js", b"renderSymbols"),
             ("/decks-tab.js", b"List & Analysis"),
             ("/addons-drawer.js", b"Forge Simulation Pack"),
-            ("/shared/base.css", b"Figtree"),
-            ("/shared/components.css", b".btn-primary"),
-            ("/shared/symbols.js", b"renderSymbols"),
             ("/fonts/figtree.woff2", b"wOF2"),
-            ("/shared/icons/icon-32.png", b"\x89PNG"),
+            ("/fonts/jetbrains-mono.woff2", b"wOF2"),
+            ("/icons/icon-32.png", b"\x89PNG"),
         ):
             status, _, raw = self._req("GET", route)
             self.assertEqual(status, 200, f"Expected 200 for {route}")
             self.assertIn(expected_bytes, raw)
 
-        # Disclosure chevron uses defined --icon-chevron (never undefined --icon-chevron-right)
-        _, _, comp_css = self._req("GET", "/shared/components.css")
-        self.assertIn(b"var(--icon-chevron)", comp_css)
-        self.assertNotIn(b"--icon-chevron-right", comp_css)
+        # Merged base.css keeps defined --icon-chevron and omits unbundled italic font face
+        _, _, base_css = self._req("GET", "/base.css")
+        self.assertIn(b"var(--icon-chevron)", base_css)
+        self.assertNotIn(b"--icon-chevron-right", base_css)
+        self.assertNotIn(b"figtree-italic.woff2", base_css)
 
-        # Stripped scanner UI and retired static aliases must not exist
+        # Stripped scanner UI and retired /shared/ static aliases must not exist
         _, _, index_html = self._req("GET", "/")
-        for removed_marker in (b"Precision Scanner", b"dot-scanner", b"printing-modal", b"scanner-tab.js"):
+        for removed_marker in (b"Precision Scanner", b"dot-scanner", b"printing-modal", b"scanner-tab.js", b"/shared/"):
             self.assertNotIn(removed_marker, index_html)
         for missing_route in (
             "/scanner-tab.js",
+            "/shared/base.css",
+            "/shared/components.css",
+            "/shared/symbols.js",
             "/shared/tokens.css",
             "/shared/fonts/figtree.woff2",
-            "/icons/icon-32.png",
+            "/shared/icons/icon-32.png",
+            "/fonts/figtree-italic.woff2",
+            "/icons/icon-512.png",
+            "/icons/icon-192.png",
+            "/icons/apple-touch-icon.png",
+            "/fonts/../icons/icon-32.png",
             "/../storage.py",
         ):
             status, _, _ = self._req("GET", missing_route)
             self.assertEqual(status, 404, f"Expected 404 for {missing_route}")
+
+    def test_frozen_resource_root_resolves_web_and_brand_assets(self):
+        import decklab.companion as comp_pkg
+
+        with tempfile.TemporaryDirectory(prefix="dl-frozen-root-") as td:
+            meipass = Path(td)
+            (meipass / "decklab" / "companion" / "web").mkdir(parents=True)
+            (meipass / "decklab" / "assets" / "icons").mkdir(parents=True)
+            (meipass / "decklab" / "assets" / "fonts").mkdir(parents=True)
+            with mock.patch.object(comp_pkg, "resource_root", return_value=meipass):
+                self.assertEqual(comp_pkg.companion_web_dir(), meipass / "decklab" / "companion" / "web")
+                self.assertEqual(comp_pkg.brand_assets_dir(), meipass / "decklab" / "assets")
 
     def test_status_settings_addons_and_removed_routes_404(self):
         status, data = self._json("GET", "/api/status")
@@ -642,7 +677,7 @@ class TestCompanionFrontendJavaScript(unittest.TestCase):
             web_dir / "companion.js",
             web_dir / "decks-tab.js",
             web_dir / "addons-drawer.js",
-            web_dir / "shared" / "symbols.js",
+            web_dir / "symbols.js",
         ]
         for path in js_paths:
             with self.subTest(script=path.name):

@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from . import DEFAULT_PORT, companion_web_dir, shared_web_dir
+from . import DEFAULT_PORT, brand_assets_dir, companion_web_dir
 from .addons import AddonsManager
 from .api import CompanionApi
 from .forge_runner import ForgeRunner
@@ -144,11 +144,8 @@ _MIME_TYPES = {
     ".ico": "image/x-icon",
 }
 
-_SHARED_ALLOWED = {
-    "base.css",
-    "components.css",
-    "symbols.js",
-}
+_ALLOWED_FONTS = frozenset({"figtree.woff2", "jetbrains-mono.woff2"})
+_ALLOWED_ICONS = frozenset({"icon-32.png"})
 
 
 def _safe_child(root: Path, rel: str) -> Path | None:
@@ -220,7 +217,7 @@ class CompanionServer:
 
     def _make_handler(self):
         comp_root = companion_web_dir()
-        shared_root = shared_web_dir()
+        assets_root = brand_assets_dir()
         api = self.api
         sym_cache = _SymbolCache(self.storage.data_dir / "symbols")
 
@@ -312,14 +309,12 @@ class CompanionServer:
                         return
 
                 if route.startswith("/fonts/"):
-                    if self._serve_file(_safe_child(shared_root / "fonts", route.removeprefix("/fonts/"))):
+                    rel = route.removeprefix("/fonts/")
+                    if rel in _ALLOWED_FONTS and self._serve_file(_safe_child(assets_root / "fonts", rel)):
                         return
-                elif route.startswith("/shared/icons/"):
-                    if self._serve_file(_safe_child(shared_root / "icons", route.removeprefix("/shared/icons/"))):
-                        return
-                elif route.startswith("/shared/"):
-                    rel = route.removeprefix("/shared/")
-                    if rel in _SHARED_ALLOWED and self._serve_file(_safe_child(shared_root, rel)):
+                elif route.startswith("/icons/"):
+                    rel = route.removeprefix("/icons/")
+                    if rel in _ALLOWED_ICONS and self._serve_file(_safe_child(assets_root / "icons", rel)):
                         return
                 else:
                     if self._serve_file(_safe_child(comp_root, route)):

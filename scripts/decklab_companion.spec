@@ -25,12 +25,15 @@ REQUIRED_DATA_DIRS = (
 )
 
 REQUIRED_DATA_FILES = (
+    ("decklab/assets/icons/icon-32.png", "decklab/assets/icons"),
+    ("decklab/assets/fonts/figtree.woff2", "decklab/assets/fonts"),
+    ("decklab/assets/fonts/jetbrains-mono.woff2", "decklab/assets/fonts"),
     ("decklab/simulation.json", "decklab"),
 )
 
 OPTIONAL_DATA_DIRS = (
     ("decklab/lib/forge/prebuilt", "decklab/lib/forge/prebuilt"),
-    ("decklab/fonts-licences", "decklab/fonts-licences"),
+    ("decklab/assets/fonts-licences", "decklab/assets/fonts-licences"),
 )
 
 HIDDEN_IMPORTS = [
@@ -136,7 +139,7 @@ def _resolve_icon(root):
         candidates.append(Path(env_icon))
     candidates.extend([
         root / "build" / "decklab.ico",
-        root / "decklab" / "companion" / "web" / "shared" / "icons" / "icon-512.png",
+        root / "decklab" / "assets" / "icons" / "icon-512.png",
     ])
     for path in candidates:
         if path.is_file():

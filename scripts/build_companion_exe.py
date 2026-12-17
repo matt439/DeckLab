@@ -68,21 +68,22 @@ SHARED_REQUIRED_FILES = (
     "scripts/companion_launcher.py",
     "scripts/decklab_companion.spec",
     "decklab/companion/requirements-companion.txt",
-    "decklab/companion/web/shared/base.css",
-    "decklab/companion/web/shared/components.css",
-    "decklab/companion/web/shared/symbols.js",
+    "decklab/companion/web/base.css",
+    "decklab/companion/web/symbols.js",
+    "decklab/assets/icons/icon-32.png",
+    "decklab/assets/icons/icon-512.png",
+    "decklab/assets/fonts/figtree.woff2",
+    "decklab/assets/fonts/jetbrains-mono.woff2",
     "decklab/simulation.json",
 )
 SHARED_REQUIRED_DIRS = (
-    "decklab/companion/web/shared/fonts",
-    "decklab/companion/web/shared/icons",
     "decklab/lib/forge/ai-profiles",
     "decklab/lib/forge/overrides",
     "decklab/lib/forge/java",
 )
 COMPANION_REQUIRED_FILES = ("decklab/companion/__main__.py",)
 COMPANION_REQUIRED_DIRS = ("decklab/companion/web",)
-OPTIONAL_DIRS = ("decklab/lib/forge/prebuilt", "decklab/fonts-licences")
+OPTIONAL_DIRS = ("decklab/lib/forge/prebuilt", "decklab/assets/fonts-licences")
 
 
 class BuildError(RuntimeError):
@@ -256,12 +257,12 @@ def ensure_icon(venv_python, build_dir, *, repo=REPO):
     """Return an existing Windows .ico icon, or generate build/decklab.ico via Pillow."""
     repo = Path(repo)
     for candidate in (
-        repo / "decklab" / "companion" / "web" / "shared" / "icons" / "decklab.ico",
+        repo / "decklab" / "assets" / "icons" / "decklab.ico",
         repo / "decklab" / "companion" / "assets" / "decklab.ico",
     ):
         if candidate.is_file():
             return candidate
-    source_png = repo / "decklab" / "companion" / "web" / "shared" / "icons" / "icon-512.png"
+    source_png = repo / "decklab" / "assets" / "icons" / "icon-512.png"
     if not source_png.is_file():
         return None
     out_ico = Path(build_dir) / "decklab.ico"

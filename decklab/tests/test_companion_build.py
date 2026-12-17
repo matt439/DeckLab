@@ -54,17 +54,21 @@ def _make_stub_repo(root, *, include_companion=True, include_prebuilt=False, inc
             "tzdata==2026.5\n"
             "# build-requires: pyinstaller==6.22.3, pillow==13.0.0\n"
         ),
-        "decklab/companion/web/shared/base.css": "body {}\n",
-        "decklab/companion/web/shared/components.css": ".btn {}\n",
-        "decklab/companion/web/shared/symbols.js": "window.SYMBOLS = {};\n",
-        "decklab/companion/web/shared/fonts/figtree.woff2": "font",
-        "decklab/companion/web/shared/icons/icon-512.png": "png",
+        "decklab/companion/web/base.css": "body {}\n",
+        "decklab/companion/web/symbols.js": "window.SYMBOLS = {};\n",
+        "decklab/assets/fonts/figtree.woff2": "font",
+        "decklab/assets/fonts/figtree-italic.woff2": "italic-font",
+        "decklab/assets/fonts/jetbrains-mono.woff2": "mono-font",
+        "decklab/assets/icons/apple-touch-icon.png": "apple-png",
+        "decklab/assets/icons/icon-32.png": "png32",
+        "decklab/assets/icons/icon-192.png": "png192",
+        "decklab/assets/icons/icon-512.png": "png512",
         "decklab/simulation.json": '{"version": 1}\n',
         "decklab/lib/forge/ai-profiles/DLAggro.ai": "profile\n",
         "decklab/lib/forge/overrides/sets.json": '{"version": 1, "sets": {}}\n',
         "decklab/lib/forge/overrides/etb/sample.txt": "Name:Sample\n",
         "decklab/lib/forge/java/decklab/DeckLabSim.java": "class DeckLabSim {}\n",
-        "decklab/fonts-licences/figtree-OFL.txt": "OFL\n",
+        "decklab/assets/fonts-licences/figtree-OFL.txt": "OFL\n",
     }
     if include_companion:
         files["decklab/companion/__main__.py"] = "def main(): return 0\n"
@@ -316,9 +320,9 @@ class SpecAndLauncherTests(unittest.TestCase):
             for expected_dst in (
                 "decklab/companion/web",
                 "decklab/companion/assets",
-                "decklab/companion/web/shared/fonts",
-                "decklab/companion/web/shared/icons",
-                "decklab/companion/web/shared",
+                "decklab/assets/fonts",
+                "decklab/assets/icons",
+                "decklab/assets/fonts-licences",
                 "decklab",
                 "decklab/lib/forge/ai-profiles",
                 "decklab/lib/forge/overrides",
@@ -327,6 +331,25 @@ class SpecAndLauncherTests(unittest.TestCase):
             ):
                 self.assertIn(expected_dst, targets)
             self.assertNotIn("decklab/lib/forge/prebuilt", targets)
+            self.assertNotIn("decklab/companion/web/shared", targets)
+
+            bundled_set = set(bundled_paths)
+            for required_asset in (
+                "decklab/companion/web/base.css",
+                "decklab/companion/web/symbols.js",
+                "decklab/assets/icons/icon-32.png",
+                "decklab/assets/fonts/figtree.woff2",
+                "decklab/assets/fonts/jetbrains-mono.woff2",
+                "decklab/companion/assets/decklab.ico",
+            ):
+                self.assertIn(required_asset, bundled_set)
+            for unused_asset in (
+                "decklab/assets/icons/apple-touch-icon.png",
+                "decklab/assets/icons/icon-192.png",
+                "decklab/assets/icons/icon-512.png",
+                "decklab/assets/fonts/figtree-italic.woff2",
+            ):
+                self.assertNotIn(unused_asset, bundled_set)
 
             self.assertEqual(recorded["exe"].kwargs["name"], "DeckLab")
             self.assertIs(recorded["exe"].kwargs["console"], False)
@@ -431,10 +454,11 @@ class BuildScriptTests(unittest.TestCase):
             full = build_exe.asset_manifest(root, require_companion=True)
             self.assertTrue(full["ok"], full["missing"])
             self.assertIn("decklab/lib/forge/prebuilt", full["optional_present"])
-            (root / "decklab" / "companion" / "web" / "shared" / "symbols.js").unlink()
+            self.assertIn("decklab/assets/fonts-licences", full["optional_present"])
+            (root / "decklab" / "companion" / "web" / "symbols.js").unlink()
             broken = build_exe.asset_manifest(root, require_companion=True)
             self.assertFalse(broken["ok"])
-            self.assertIn("decklab/companion/web/shared/symbols.js", broken["missing"])
+            self.assertIn("decklab/companion/web/symbols.js", broken["missing"])
 
     def test_bundle_hygiene_rejects_db_ml_cv_pillow_and_pystray(self):
         with tempfile.TemporaryDirectory(prefix="decklab-hygiene-") as folder:

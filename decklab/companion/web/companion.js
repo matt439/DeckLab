@@ -1,7 +1,7 @@
 /* Deck Lab Simulator shell: state, API helpers, theme, mana symbols, and readiness status. */
 "use strict";
 
-// Helpers expected by /shared/symbols.js when loaded after companion.js.
+// Helpers expected by /symbols.js when loaded after companion.js.
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs || {})) {

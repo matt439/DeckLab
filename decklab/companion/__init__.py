@@ -73,6 +73,9 @@ def companion_assets_dir() -> Path:
     return Path(__file__).resolve().parent / "assets"
 
 
-def shared_web_dir() -> Path:
-    """Locate shared Deck Lab fonts, CSS, icons, and symbols.js."""
-    return companion_web_dir() / "shared"
+def brand_assets_dir() -> Path:
+    """Locate bundled shared brand assets (fonts and icons under decklab/assets/)."""
+    bundled = resource_root() / "decklab" / "assets"
+    if bundled.is_dir():
+        return bundled
+    return Path(__file__).resolve().parents[1] / "assets"

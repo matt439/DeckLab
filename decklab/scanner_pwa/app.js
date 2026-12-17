@@ -462,7 +462,7 @@ if (typeof document !== "undefined") {
     });
   }
 
-  /** Obsidian live-camera tray feedback wired to vendor/collection-scan-cues.js & collection-scan-live.js. */
+  /** Obsidian live-camera tray feedback wired to camera/cues.js & camera/live.js. */
   function createPwaLiveFeedback({ onUndo, onToggleFinish, onPickPrinting, onLeaveCopy, onDone }) {
     const el = window.el;
     const latestState = el("small", { class: "col-scan-latest-state" });

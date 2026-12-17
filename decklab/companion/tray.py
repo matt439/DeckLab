@@ -14,7 +14,7 @@ import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 
-from . import APP_NAME, companion_assets_dir, resource_root
+from . import APP_NAME, brand_assets_dir, companion_assets_dir, resource_root
 
 WM_NULL = 0x0000
 WM_DESTROY = 0x0002
@@ -53,6 +53,7 @@ def find_icon_path() -> Path | None:
     """Locate the bundled ``decklab.ico`` asset, or return ``None``."""
     candidates = (
         companion_assets_dir() / "decklab.ico",
+        brand_assets_dir() / "icons" / "decklab.ico",
         resource_root() / "build" / "decklab.ico",
     )
     for path in candidates:

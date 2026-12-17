@@ -1,21 +1,14 @@
-/* Deck Lab Simulator base stylesheet: bundled fonts, reset, typography, focus, and form fields.
-   Loaded before components.css and companion.css.
+/* Deck Lab Simulator base stylesheet: bundled fonts, reset, typography, focus, fields, buttons, and disclosures.
+   Loaded before companion.css.
 
    Field rules are wrapped in :where() so component-specific classes win without specificity fights.
-   Typefaces are served locally from /fonts/ (licences in decklab/fonts-licences/). */
+   Typefaces are served locally from /fonts/ (licences in decklab/assets/fonts-licences/). */
 
 @font-face {
   font-family: "Figtree";
   src: url("/fonts/figtree.woff2") format("woff2");
   font-weight: 300 900;
   font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Figtree";
-  src: url("/fonts/figtree-italic.woff2") format("woff2");
-  font-weight: 300 900;
-  font-style: italic;
   font-display: swap;
 }
 @font-face {
@@ -134,4 +127,136 @@ main:focus, main:focus-visible,
   flex: none;
   accent-color: var(--accent);
   cursor: pointer;
+}
+
+/* ------------------------------------------------------------------ buttons */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  min-height: var(--btn-h);
+  min-width: var(--btn-h);
+  padding: var(--s-1) var(--s-4);
+  border: 1px solid var(--btn-border);
+  border-radius: var(--r-control);
+  background: var(--btn-bg);
+  color: var(--ink);
+  box-shadow: var(--shadow-btn);
+  font: inherit;
+  font-size: var(--fs-btn);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-tight);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+.btn:active:not(:disabled, [aria-disabled="true"]) {
+  background: var(--hover);
+  transform: scale(.985);
+}
+.btn-primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+  box-shadow: var(--shadow-primary);
+  font-weight: var(--fw-semibold);
+}
+.btn-primary:active:not(:disabled, [aria-disabled="true"]) {
+  background: var(--accent-active);
+}
+.btn-accent {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-color: var(--accent-line);
+}
+.btn-accent:active:not(:disabled, [aria-disabled="true"]) {
+  background: var(--accent-track);
+}
+.btn-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-2);
+  box-shadow: none;
+}
+.btn-danger {
+  border-color: transparent;
+  background: transparent;
+  color: var(--weak-ink);
+  box-shadow: none;
+}
+.btn-danger:not(.btn-primary):active:not(:disabled, [aria-disabled="true"]) {
+  background: var(--weak-soft);
+}
+.btn-sm {
+  padding: var(--s-1) var(--s-3);
+  font-size: var(--fs-sm);
+}
+.btn:disabled,
+.btn[disabled],
+.btn:not(.btn-primary)[aria-disabled="true"] {
+  opacity: .55;
+  cursor: not-allowed;
+  filter: none;
+}
+.btn-primary:disabled,
+.btn-primary[disabled],
+.btn-primary[aria-disabled="true"] {
+  opacity: 1;
+  background: var(--track);
+  color: var(--ink-2);
+  border-color: var(--border-strong);
+  box-shadow: none;
+  filter: none;
+  cursor: not-allowed;
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover); }
+  .btn-accent:hover:not(:disabled, [aria-disabled="true"]) {
+    background: var(--accent-track);
+    border-color: var(--accent-signal);
+  }
+  .btn-primary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--accent-hover); }
+  .btn-danger:not(.btn-primary):hover:not(:disabled, [aria-disabled="true"]) { background: var(--weak-soft); }
+}
+
+/* ------------------------------------------------------------- disclosures */
+
+/* --icon-chevron points downward; rotate -90deg while closed and 0deg when open. */
+summary { cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+  width: 16px;
+  height: 16px;
+  margin: -2px var(--s-1) 0 -2px;
+  background-color: currentColor;
+  -webkit-mask: var(--icon-chevron) center / contain no-repeat;
+  mask: var(--icon-chevron) center / contain no-repeat;
+  transform: rotate(-90deg);
+  transition: transform var(--dur-fast) var(--ease);
+}
+details[open] > summary::before { transform: rotate(0deg); }
+
+/* ---------------------------------------------------- touch, high-contrast */
+
+@media (pointer: coarse) {
+  .btn { min-height: var(--tap); min-width: var(--tap); }
+}
+@media (forced-colors: active) {
+  summary::before { forced-color-adjust: none; background-color: CanvasText; }
+  .btn-primary[aria-disabled="true"] { border-color: GrayText; color: GrayText; }
+}
+@media (prefers-reduced-motion: reduce) {
+  summary::before, .btn { transition: none; }
+  .btn:active:not(:disabled, [aria-disabled="true"]) { transform: none; }
 }

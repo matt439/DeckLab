@@ -27,7 +27,7 @@ class DocumentationPathsTests(unittest.TestCase):
             "README.md", "TODO.md", "AGENTS.md", "CLAUDE.md", "SECURITY.md",
             "docs/set-model-training.md", "docs/notes.rst",
             "decklab/companion/README.md", "decklab/scanner_pwa/README.md",
-            "decklab/fonts-licences/README.md", "decklab/lib/forge/overrides/README.md",
+            "decklab/assets/fonts-licences/README.md", "decklab/lib/forge/overrides/README.md",
         ):
             with self.subTest(name=name):
                 self.assertTrue(ci_changes.is_documentation(name))
@@ -37,9 +37,9 @@ class DocumentationPathsTests(unittest.TestCase):
             "docs/fixtures/sample.md", "docs/tests/README.md", "docs/diagram.png",
             "decklab/requirements-scan.txt", "decklab/companion/requirements-companion.txt",
             "decklab/lib/forge/overrides/etb/sample.txt",
-            "decklab/fonts-licences/figtree-OFL.txt", "LICENSE",
+            "decklab/assets/fonts-licences/figtree-OFL.txt", "LICENSE",
             "decklab/companion/web/index.html", "decklab/companion/web/companion.css",
-            "decklab/companion/web/shared/icons/icon-192.png",
+            "decklab/assets/icons/icon-192.png",
             "decklab/scanner_pwa/index.html", "decklab/scanner_pwa/app.js",
             "decklab/simulation.example.json", "scripts/data/printed-promo-codes.jsonl",
             ".github/workflows/tests.yml", "scripts/ci_changes.py", "unknown/data.bin",

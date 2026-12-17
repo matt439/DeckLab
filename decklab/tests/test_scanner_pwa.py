@@ -245,24 +245,24 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
         self.assertIn(("./icons/icon-192.png", "192x192", "image/png"), icon_entries)
         self.assertIn(("./icons/icon-512.png", "512x512", "image/png"), icon_entries)
 
-        css = (PWA_DIR / "spike.css").read_text(encoding="utf-8")
+        css = (PWA_DIR / "scanner.css").read_text(encoding="utf-8")
         self.assertIn("[hidden] { display: none !important; }", css)
         html = (PWA_DIR / "index.html").read_text(encoding="utf-8")
         self.assertIn('<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">', html)
-        for forbidden in ("Spike Benchmark", "runtime-mode", "stress-btn", "diagnostics-panel"):
-            self.assertNotIn(forbidden, html, f"spike debug chrome '{forbidden}' should not appear in index.html")
+        for forbidden in ("Spike Benchmark", "runtime-mode", "stress-btn", "diagnostics-panel", "spike.css", "./vendor/"):
+            self.assertNotIn(forbidden, html, f"retired chrome/path '{forbidden}' should not appear in index.html")
         self.assertLess(
-            html.index("./spike.css"),
-            html.index("./vendor/collection-scan-camera.css"),
-            "spike.css must load before vendor/collection-scan-camera.css",
+            html.index("./scanner.css"),
+            html.index("./camera/camera.css"),
+            "scanner.css must load before camera/camera.css",
         )
         script_order = [
-            "./live-shim.js",
-            "./vendor/camera-stream.js",
-            "./vendor/collection-scan-outline.js",
-            "./vendor/collection-scan-quality.js",
-            "./vendor/collection-scan-cues.js",
-            "./vendor/collection-scan-live.js",
+            "./camera/shim.js",
+            "./camera/stream.js",
+            "./camera/outline.js",
+            "./camera/quality.js",
+            "./camera/cues.js",
+            "./camera/live.js",
             "./app.js",
         ]
         positions = [html.index(src) for src in script_order]
@@ -271,10 +271,18 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
             self.assertIn(audit_id, html, f"expected Audit UI hook '{audit_id}' in index.html")
         self.assertIn("audit-engine.js", builder.STATIC_FILES)
         self.assertIn("audit-ui.js", builder.STATIC_FILES)
+        self.assertEqual(builder.BRAND_ICONS_DIR, ROOT / "decklab" / "assets" / "icons")
+        self.assertFalse(hasattr(builder, "scan_field_reader"))
+        builder_src = (ROOT / "scripts" / "build_scanner_pwa_assets.py").read_text(encoding="utf-8")
+        self.assertNotIn("scan_field_reader.MODEL_SHA", builder_src)
+        self.assertIn("scan_model.COLLECTOR_SHA", builder_src)
         sw_src = (PWA_DIR / "sw.js").read_text(encoding="utf-8")
-        self.assertIn('SHELL_CACHE = "decklab-scanner-shell-v3"', sw_src)
+        self.assertIn('SHELL_CACHE = "decklab-scanner-shell-v4"', sw_src)
+        self.assertIn('"./scanner.css"', sw_src)
         self.assertIn('"./audit-engine.js"', sw_src)
         self.assertIn('"./audit-ui.js"', sw_src)
+        for camera_name in builder.CAMERA_FILES:
+            self.assertIn(f'"./camera/{camera_name}"', sw_src)
         for icon_name in builder.ICON_FILES:
             self.assertIn(f'"./icons/{icon_name}"', sw_src)
         self.assertIn("REFRESH_SHELL_CACHE", sw_src)
@@ -293,11 +301,12 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
 
             for static_name in builder.STATIC_FILES:
                 self.assertTrue((out_dir / static_name).is_file(), f"missing static file {static_name}")
-            for vendor_name in builder.VENDOR_WEB_FILES:
-                dst = out_dir / "vendor" / vendor_name
-                src = builder.WEB_SRC_DIR / vendor_name
-                self.assertTrue(dst.is_file(), f"missing vendor file {vendor_name}")
-                self.assertEqual(dst.read_bytes(), src.read_bytes(), f"vendor/{vendor_name} must match scanner_pwa/vendor verbatim")
+            for camera_name in builder.CAMERA_FILES:
+                dst = out_dir / "camera" / camera_name
+                src = builder.CAMERA_SRC_DIR / camera_name
+                self.assertTrue(dst.is_file(), f"missing camera file {camera_name}")
+                self.assertEqual(dst.read_bytes(), src.read_bytes(), f"camera/{camera_name} must match scanner_pwa/camera verbatim")
+            self.assertFalse((out_dir / "vendor").exists())
             for icon_name in builder.ICON_FILES:
                 dst = out_dir / "icons" / icon_name
                 src = builder.BRAND_ICONS_DIR / icon_name
@@ -372,8 +381,8 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
             self.assertEqual(rc, 0)
             for static_name in builder.STATIC_FILES:
                 self.assertTrue((out_dir / static_name).is_file())
-            for vendor_name in builder.VENDOR_WEB_FILES:
-                self.assertTrue((out_dir / "vendor" / vendor_name).is_file())
+            for camera_name in builder.CAMERA_FILES:
+                self.assertTrue((out_dir / "camera" / camera_name).is_file())
             for icon_name in builder.ICON_FILES:
                 dst = out_dir / "icons" / icon_name
                 self.assertTrue(dst.is_file(), f"missing icon {icon_name} in --skip-models bundle")
@@ -412,12 +421,11 @@ class TestScannerPwaJavaScript(unittest.TestCase):
 
     def test_node_syntax_check_app_and_worker(self):
         js_paths = [
-            PWA_DIR / "live-shim.js",
             PWA_DIR / "sw.js",
             PWA_DIR / "app.js",
             PWA_DIR / "audit-ui.js",
             PWA_DIR / "worker.js",
-            *(builder.WEB_SRC_DIR / name for name in builder.VENDOR_WEB_FILES if name.endswith(".js")),
+            *(builder.CAMERA_SRC_DIR / name for name in builder.CAMERA_FILES if name.endswith(".js")),
         ]
         if (PWA_DIR / "audit-engine.js").is_file():
             js_paths.append(PWA_DIR / "audit-engine.js")
@@ -708,8 +716,9 @@ class TestScannerPwaJavaScript(unittest.TestCase):
     def test_live_scanner_pipeline_and_pick_better(self):
         app_url = (PWA_DIR / "app.js").resolve().as_uri()
         scripts_to_load = [
-            str((PWA_DIR / "live-shim.js").resolve()),
-            *(str((builder.WEB_SRC_DIR / name).resolve()) for name in builder.VENDOR_WEB_FILES if name.endswith(".js")),
+            str((builder.CAMERA_SRC_DIR / name).resolve())
+            for name in builder.CAMERA_FILES
+            if name.endswith(".js")
         ]
         script = f"""
         import assert from "node:assert/strict";
@@ -717,7 +726,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         import vm from "node:vm";
         import {{ pickBetterScan }} from {json.dumps(app_url)};
 
-        // 1. Load live-shim.js + all 5 live scanner scripts in exact browser order.
+        // 1. Load camera/shim.js + all 5 live scanner scripts in exact browser order.
         class MockNode {{
           constructor(tag) {{
             this.tagName = String(tag).toUpperCase();
@@ -981,7 +990,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         vm.runInContext(fs.readFileSync({json.dumps(sw_path)}, "utf8"), vm.createContext(sandbox), {{ filename: "sw.js" }});
 
         // Pre-seed shell cache with a stale file that should be pruned on online refresh.
-        const seedCache = await sandbox.caches.open("decklab-scanner-shell-v3");
+        const seedCache = await sandbox.caches.open("decklab-scanner-shell-v4");
         await seedCache.put("./stale-old-asset.js", makeResp("stale"));
         await seedCache.put("./index.html", makeResp("old-index"));
 
@@ -1005,7 +1014,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         fetchCalls.length = 0;
         const onRes = await sendRefresh();
         assert.equal(onRes.ok, true);
-        assert.equal(onRes.cacheName, "decklab-scanner-shell-v3");
+        assert.equal(onRes.cacheName, "decklab-scanner-shell-v4");
         assert.ok(fetchCalls.length >= 19);
         assert.equal(fetchCalls.every((c) => c.cache === "reload"), true);
         assert.equal((await seedCache.match("./index.html")).body, "fresh:./index.html");
@@ -1159,7 +1168,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         self.assertIn("appState.captureHistory.get(label)", app_src)
         self.assertIn("feedback.latestToggle.dataset.source", app_src)
         self.assertIn("URL.revokeObjectURL(url), 5000", app_src)
-        css_src = (PWA_DIR / "spike.css").read_text(encoding="utf-8")
+        css_src = (PWA_DIR / "scanner.css").read_text(encoding="utf-8")
         self.assertIn(".col-scan-main-camera > .btn[hidden]", css_src)
         self.assertIn("max-width: min(14rem, 100%)", css_src)
         self.assertIn(".audit-filter", css_src)
