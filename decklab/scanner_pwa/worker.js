@@ -208,7 +208,7 @@ function connectedComponentsStats(mask, w, h) {
   return stats;
 }
 
-// --- Constrained CTC decoder (exact port of decklab/lib/scan_ctc.py) -------
+// --- Constrained CTC decoder ---------------------------------------------
 
 const logAdd = (a, b) => {
   const m = a > b ? a : b;

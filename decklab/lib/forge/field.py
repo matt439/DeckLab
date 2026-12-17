@@ -44,8 +44,7 @@ cheap, and a deck file edited a moment ago counts at once. decklab/simulation.js
 section ({"Constructed": {"add": [...], "remove": [...]}, "Commander": {...}}, each name
 "<deck id>[@version]") adds lists the rules leave out (a Beginner Box pairing, a product whose
 "intact" is still blank) and takes lists out (a house deck built from a precon that's also kept
-whole). HOME's saved field choices (E3-S23, field_policy_overlay.py) are laid over those
-edits for current house decks; without any (or before migration 0017) the field is as above.
+whole).
 """
 import json
 import re
@@ -214,7 +213,7 @@ def opponents(entry, opponents=None, *, space="home", public=None, visible=None,
     with entry's deck id, so entry can be any list (a field list, an owned-only list, a product
     deck). opponents, a list of "<deck id>[@version]" names, limits them to those (ValueError,
     with a sentence, for a name that isn't one of them). With fail_closed (a run about to start), a
-    ForgeError when home's saved field choices can't be read (field_policy_overlay.REFUSED)."""
+    ForgeError when field choices can't be read."""
     return _opponents(entry, opponents, _run_field_lists(lists.fmt_for(entry["kind"]), fail_closed, space=space,
                                                          public=public, visible=visible, product_notes=product_notes))
 

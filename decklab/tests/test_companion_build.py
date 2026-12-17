@@ -250,20 +250,46 @@ class SpecAndLauncherTests(unittest.TestCase):
                 "pytest",
                 "tkinter",
                 "decklab.tests",
-                "decklab.lib.goldfish",
                 "decklab.lib.scan",
+                "decklab.lib.scan_image",
                 "decklab.lib.scan_model",
                 "decklab.lib.scan_ort",
                 "decklab.lib.scan_set_model",
                 "decklab.lib.set_model_bundle",
             ):
                 self.assertIn(pkg, excludes)
-            for retired_pkg in ("decklab.db", "decklab.ui_review"):
+            for retired_pkg in (
+                "decklab.db",
+                "decklab.ui_review",
+                "decklab.lib.goldfish",
+                "decklab.lib.scan_art",
+                "decklab.lib.scan_ctc",
+                "decklab.lib.scan_focus",
+                "decklab.lib.scan_partial_title",
+                "decklab.lib.scan_scene_text",
+                "decklab.lib.scan_tesseract_card",
+                "decklab.lib.scan_trace",
+            ):
                 self.assertNotIn(retired_pkg, excludes)
+
+            actual_scan_mods = {f"decklab.lib.{p.stem}" for p in (REPO / "decklab" / "lib").glob("scan*.py")}
+            self.assertTrue(actual_scan_mods.issubset(excludes), sorted(actual_scan_mods - excludes))
+            for mod in sorted(m for m in excludes if m.startswith("decklab.")):
+                rel = REPO.joinpath(*mod.split("."))
+                self.assertTrue(
+                    rel.with_suffix(".py").is_file() or (rel / "__init__.py").is_file(),
+                    f"EXCLUDES references nonexistent internal module: {mod}",
+                )
 
             hidden = set(analysis.kwargs["hiddenimports"])
             for mod in ("tzdata", "ctypes", "decklab.companion.__main__", "decklab.companion.tray"):
                 self.assertIn(mod, hidden)
+            for mod in sorted(m for m in hidden if m.startswith("decklab.")):
+                rel = REPO.joinpath(*mod.split("."))
+                self.assertTrue(
+                    rel.with_suffix(".py").is_file() or (rel / "__init__.py").is_file(),
+                    f"HIDDEN_IMPORTS references nonexistent internal module: {mod}",
+                )
             for removed in (
                 "cv2",
                 "onnxruntime",
