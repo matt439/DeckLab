@@ -20,10 +20,10 @@ jobs:
         with:
           python-version: "3.14"
       - name: Test source-length inventory
-        run: python scripts/test_fixtures.py decklab.tests.test_source_lengths
+        run: python scripts/test_fixtures.py decklab.tests.ci.test_source_lengths
       - name: Check source lengths
         run: python scripts/audit_source_lengths.py --check
       - name: Test the public-repo audit
-        run: python scripts/test_fixtures.py decklab.tests.test_public_repo_audit
+        run: python scripts/test_fixtures.py decklab.tests.ci.test_public_repo_audit
       - name: Check for real emails, Wrangler values, and private keys
         run: python scripts/audit_public_repo.py --check

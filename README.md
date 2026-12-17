@@ -55,7 +55,7 @@ python scripts/audit_public_repo.py --check
 ```
 
 ### Retrain scanner set/symbol ONNX models
-See [docs/set-model-training.md](docs/set-model-training.md) for the end-to-end catalogue, Keyrune asset fetch, synthetic dataset generation, training, evaluation, and PWA bundling pipeline (`scripts/set_catalogue.py`, `scripts/generate_set_dataset.py`, `scripts/train_set_models.py`, `scripts/evaluate_set_models.py`, `scripts/audit_set_coverage.py`).
+See [docs/set-model-training.md](docs/set-model-training.md) for the end-to-end catalogue, Keyrune asset fetch, synthetic dataset generation, training, evaluation, and PWA bundling pipeline under `scripts/set_models/` (`set_catalogue.py`, `generate_set_dataset.py`, `train_set_models.py`, `evaluate_set_models.py`, `audit_set_coverage.py`).
 
 ---
 

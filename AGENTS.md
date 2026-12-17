@@ -23,43 +23,54 @@ The retired self-hosted household server (PostgreSQL, web app, wakegate, Cloudfl
 docs/
   set-model-training.md           # Set-code & set-symbol ONNX dataset, training, eval & bundling guide
 decklab/
+  assets/
+    fonts/                        # Subset Figtree & JetBrains Mono .woff2 webfonts
+    fonts-licences/               # SIL OFL 1.1 licences and fontTools subsetting notes
+    icons/                        # Shared brand PNG icons (favicon, PWA & iOS icons)
   companion/                      # Deck Lab Simulator desktop app (Python stdlib HTTP + SQLite + web UI)
     requirements-companion.txt    # Pinned runtime dependency (tzdata) for Simulator
-    web/shared/                   # Shared CSS, symbols.js, fonts, and icons
+    web/                          # Simulator HTML, CSS, JS, and symbols.js
   scanner_pwa/                    # Deck Lab Scanner offline mobile PWA (HTML/CSS/JS + Service Worker)
-    vendor/                       # Live camera engine modules bundled into dist/scanner-pwa/vendor/
-  fonts-licences/                 # SIL OFL 1.1 licences and fontTools subsetting notes for bundled fonts
+    camera/                       # Live camera engine modules bundled into dist/scanner-pwa/camera/
   lib/
     cards.py, card_index.py       # Scryfall card/printing index & lookup
     decks/                        # Decklist parsing helpers
     forge/                        # Forge AI simulation engine, simjar, pilots, variants, overrides
     gauntlet/                     # Sparring gauntlet catalogue, tagging, and sampling
     interop/                      # ManaBox CSV (exact 7 official Condition tokens), deck export, buy carts
+    scan/                         # Core ONNX card/set-model runtime, bundle & crop helpers
+      eval/                       # Offline scanner/printing evaluation & OCR helpers (not imported by core `scan/`)
     stats/                        # Mana curve, colour sources, Commander bracket & combo analysis
-    scan*.py                      # ONNX card/set-model runtime, eval & dataset helpers
-  tests/                          # Unittest fixture suite (run via scripts/test_fixtures.py)
+  tests/                          # Unittest fixture suite (run via scripts/test_fixtures.py or scripts/test_shard.py)
+    simulator/                    # Deck Lab Simulator API, core, Forge runner, interop, build & release tests
+    forge/                        # Forge engine, simjar, lifecycle, checkpoints, pilots & experiment tests
+    scanner_pwa/                  # Scanner PWA shell, asset-build & ManaBox Audit Mode tests
+    scan_ml/                      # ONNX scanner runtime, set-model bundle, dataset & eval tests
+    shared/                       # Shared domain library tests (cards, combos, commander, gauntlet, stats, gitops)
+    ci/                           # CI change selection, fixture runner, sharding, audit & supply-chain tests
+    fixtures/                     # Shared offline test fixtures
   simulation.json                 # Shared Forge simulation presets and pilot settings
   simulation.example.json         # Clean template for simulation.local.json overrides
   requirements-scan.txt           # Optional CPU runtime/eval & PWA asset-build deps (Pillow, NumPy, ORT, OpenCV; PyTorch separate for training)
 scripts/
-  data/printed-promo-codes.jsonl  # 190 manually transcribed promo-printing footer observations
+  set_models/                     # Set-code & set-symbol ONNX catalogue, dataset, training & offline eval pipeline
+    data/printed-promo-codes.jsonl # 190 manually transcribed promo-printing footer observations
   build_companion_exe.py          # PyInstaller Windows .exe packager + smoke test
   companion_launcher.py           # PyInstaller entrypoint for DeckLab.exe
   decklab_companion.spec          # PyInstaller spec (strictly excludes DB/ML bloat)
   release_notes_companion.py      # Generates GitHub Release notes for DeckLab.exe
   build_scanner_pwa_assets.py     # Builds static dist/scanner-pwa/ bundle (gzip lookups, ONNX, ORT WASM)
   build_simjar.py                 # Precompiles decklab-sim.jar against a Forge install
-  train_set_models.py             # Set-code and set-symbol ONNX model training pipeline
-  generate_set_dataset.py         # Synthetic dataset generator for set models
   audit_source_lengths.py         # Guard: owned source files must stay <= 1,200 lines
   audit_public_repo.py            # Guard: no personal emails/domains, Wrangler IDs, or age keys
-  test_fixtures.py                # Default safe fixture test runner
+  ci_changes.py                   # Docs-only / already-tested-PR CI change selector
+  test_fixtures.py                # Default safe fixture test runner (accepts dotted names like decklab.tests.ci.test_source_lengths)
   test_shard.py                   # Balanced CI shard runner (uses scripts/test_weights.json)
 ```
 
 ## Conventions & Guardrails
 
 - **Source length limit:** Every owned `.py`, `.js`, `.css`, `.html`, `.java`, and `.ps1` file must stay at or below **1,200 lines** (`python scripts/audit_source_lengths.py --check`).
-- **Supply-chain pins:** GitHub Actions in `.github/workflows/` must stay pinned to full 40-char commit SHAs with `# vX.Y.Z` trailing comments (`decklab/tests/test_supply_chain.py`).
+- **Supply-chain pins:** GitHub Actions in `.github/workflows/` must stay pinned to full 40-char commit SHAs with `# vX.Y.Z` trailing comments (`decklab/tests/ci/test_supply_chain.py`).
 - **ManaBox CSV Condition enum:** Always emit ONLY ManaBox's 7 exact official lowercase Condition tokens (`mint`, `near_mint`, `excellent`, `good`, `light_played`, `played`, `poor`).
-- **Tests before merge:** Run `python scripts/test_fixtures.py`, `python scripts/audit_source_lengths.py --check`, `python scripts/audit_public_repo.py --check`, and `uvx ruff==0.16.0 check --isolated --select E9,F63,F7,F82 .`.
+- **Tests before merge:** Run `python scripts/test_fixtures.py` (or targeted `python scripts/test_fixtures.py decklab.tests.<group>.<module>`), `python scripts/audit_source_lengths.py --check`, `python scripts/audit_public_repo.py --check`, and `uvx ruff==0.16.0 check --isolated --select E9,F63,F7,F82 .`.

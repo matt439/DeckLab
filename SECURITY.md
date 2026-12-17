@@ -17,7 +17,7 @@ Do not post personal data, private collection exports, local configuration files
 - **Loopback-only listener (`127.0.0.1`):** The local HTTP server binds strictly to `127.0.0.1` (default port `8644`, falling back to another free local port). It has no remote authentication layer and assumes a single-user local desktop trust boundary. Do not expose or tunnel the simulator port to untrusted networks.
 - **Local storage:** Decks, read-only ManaBox collection overlays, Forge run records, and preferences are stored locally in SQLite (`%LOCALAPPDATA%\DeckLab\companion.sqlite3` on Windows, `~/.local/share/DeckLab/companion.sqlite3` on Linux/macOS, or `DECKLAB_DATA_DIR`).
 - **External fetches:** Network requests occur only on explicit user actions (setup downloads, card-data refreshes, and URL deck imports) and are limited to Scryfall, Moxfield, Archidekt, MTGJSON, Adoptium (Eclipse Temurin Java JRE), and Forge releases/prebuilt assets.
-- **Release supply chain:** All GitHub Actions workflows pin actions to full 40-character commit SHAs (`decklab/tests/test_supply_chain.py`). Windows `DeckLab.exe` draft releases run automated bundle-hygiene and HTTP smoke tests and attach GitHub Build Provenance attestations (`.github/workflows/companion-release.yml`).
+- **Release supply chain:** All GitHub Actions workflows pin actions to full 40-character commit SHAs (`decklab/tests/ci/test_supply_chain.py`). Windows `DeckLab.exe` draft releases run automated bundle-hygiene and HTTP smoke tests and attach GitHub Build Provenance attestations (`.github/workflows/companion-release.yml`).
 
 ## Deck Lab Scanner (`decklab/scanner_pwa/`)
 
