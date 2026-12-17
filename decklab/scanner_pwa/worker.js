@@ -19,7 +19,7 @@ const NEG_INF = -1e18;
 
 const state = {
   ort: null, manifest: null, mode: "wasm-1t", effectiveMode: "wasm-1t",
-  sessions: {}, metas: {}, alphabet: [], catalogue: null,
+  sessions: {}, metas: {}, alphabet: [], catalogue: null, webgpuFallbacks: new Set(),
   arts: null, searchMask: null, printings: null, illusIndex: null, ready: false,
 };
 
@@ -793,8 +793,23 @@ async function createSessionSafe(ort, bytes, mode) {
   return await ort.InferenceSession.create(bytes, { ...opts, executionProviders: ["wasm"] });
 }
 
+async function runSessionSafe(key, feeds) {
+  const sess = state.sessions[key];
+  try {
+    return await sess.run(feeds);
+  } catch (err) {
+    if (state.mode !== "webgpu" || state.webgpuFallbacks.has(key) || !state.manifest?.models?.[key]) throw err;
+    state.webgpuFallbacks.add(key);
+    try { await sess?.release?.(); } catch (_) { /* noop */ }
+    const entry = state.manifest.models[key];
+    const { bytes } = await fetchCachedBytes(`./${entry.path}`, entry.sha256);
+    state.sessions[key] = await createSessionSafe(state.ort, bytes, "wasm-1t");
+    return await state.sessions[key].run(feeds);
+  }
+}
+
 async function initEngine(mode, post) {
-  state.ready = false; state.mode = mode || "wasm-1t";
+  state.ready = false; state.mode = mode || "wasm-1t"; state.webgpuFallbacks = new Set();
   for (const s of Object.values(state.sessions)) try { await s.release?.(); } catch (_) { /* noop */ }
   state.sessions = {};
   const tStart = performance.now();
@@ -857,9 +872,9 @@ async function initEngine(mode, post) {
 async function runDetectorPass(sceneRgba, sceneW, sceneH, cx, cy, side) {
   const win = sampleDetectorWindow(sceneRgba, sceneW, sceneH, cx, cy, side);
   const tWin = new state.ort.Tensor("uint8", win, [WINDOW_SIZE, WINDOW_SIZE, 4]);
-  const sess = state.sessions.detector, out = await sess.run({ window: tWin });
+  const out = await runSessionSafe("detector", { window: tWin });
   disposeTensor(tWin);
-  const [n0, n1, n2, n3] = sess.outputNames;
+  const [n0, n1, n2, n3] = state.sessions.detector.outputNames;
   const q = out[n0].data, up = out[n1].data, mid = out[n2].data, edge = Number(out[n3].data[0]);
   const sc = side / WINDOW_SIZE, ox = cx - side / 2, oy = cy - side / 2;
   const quad = [[q[0] * sc + ox, q[1] * sc + oy], [q[2] * sc + ox, q[3] * sc + oy], [q[4] * sc + ox, q[5] * sc + oy], [q[6] * sc + ox, q[7] * sc + oy]];
@@ -902,8 +917,8 @@ async function runPpocrLine(rgba, w, h) {
       tensor[d] = v[s] / 127.5 - 1; tensor[plane + d] = v[s + 1] / 127.5 - 1; tensor[2 * plane + d] = v[s + 2] / 127.5 - 1;
     }
     const tIn = new state.ort.Tensor("float32", tensor, [1, 3, 48, paddedW]);
-    const res = await sess.run({ x: tIn }); disposeTensor(tIn);
-    const probs = res[outName], [, steps, vocab] = probs.dims, logData = new Float64Array(steps * vocab);
+    const res = await runSessionSafe("ppocr", { x: tIn }); disposeTensor(tIn);
+    const probs = res[state.sessions.ppocr.outputNames[0]], [, steps, vocab] = probs.dims, logData = new Float64Array(steps * vocab);
     for (let i = 0; i < logData.length; i++) { const p = probs.data[i]; logData[i] = Math.log(p < 1e-12 ? 1e-12 : (p > 1 ? 1 : p)); }
     disposeTensor(probs); lps.push({ data: logData, steps, vocab });
   }
@@ -977,8 +992,8 @@ async function runSetClassifiers(rgba, srcW, srcH, corners) {
         tensor[d] = mark[p] / 255; tensor[plane + d] = mark[p + 1] / 255; tensor[2 * plane + d] = mark[p + 2] / 255;
       }
       const tIn = new state.ort.Tensor("float32", tensor, [1, 3, outH, outW]);
-      const res = await sess.run({ image: tIn }); disposeTensor(tIn);
-      const logits = res.logits || res[sess.outputNames[0]];
+      const res = await runSessionSafe(task, { image: tIn }); disposeTensor(tIn);
+      const logits = res.logits || res[state.sessions[task].outputNames[0]];
       scores[task] = softmaxTemperature(logits.data, meta.labels, meta.temperature);
       disposeTensor(logits); break;
     }
@@ -1018,6 +1033,27 @@ function parseGreedyFields(codeText, numText) {
   return { code, number: nm ? (nm[1].replace(/^0+/, "") || "0") : "" };
 }
 
+async function detectCardOnly(rgba, width, height) {
+  if (!state.ready) return { found: false, corners: null, detect_ms: 0, fallbacks: [] };
+  const t0 = performance.now();
+  const maxSide = Math.max(width, height);
+  const sc = maxSide > SCENE_SIZE ? SCENE_SIZE / maxSide : 1;
+  const sceneW = Math.max(1, Math.round(width * sc)), sceneH = Math.max(1, Math.round(height * sc));
+  const scene = sc < 1 ? resizeRgbaBilinear(rgba, width, height, sceneW, sceneH) : rgba;
+  const pass1 = await runDetectorPass(scene, sceneW, sceneH, sceneW / 2, sceneH / 2, SCENE_SIZE);
+  let det = null;
+  if (Number.isFinite(pass1.shortEdge) && pass1.shortEdge > 0 && Number.isFinite(pass1.midpoint[0])) {
+    const pass2 = await runDetectorPass(scene, sceneW, sceneH, pass1.midpoint[0], pass1.midpoint[1], Math.max(64, (pass1.shortEdge * (88 / 63)) / 0.6));
+    if (isUsableQuad(pass2.quad, pass2.orientation, sceneW, sceneH)) det = pass2;
+  }
+  return {
+    found: Boolean(det),
+    corners: det ? det.quad.map(([x, y]) => [x / sceneW, y / sceneH]) : null,
+    detect_ms: Math.round(performance.now() - t0),
+    fallbacks: Array.from(state.webgpuFallbacks),
+  };
+}
+
 async function scanFrame(rgba, width, height) {
   if (!state.ready) throw new Error("Scanner models are not loaded yet.");
   const timings = {}, tAll = performance.now();
@@ -1038,17 +1074,10 @@ async function scanFrame(rgba, width, height) {
   const t1 = performance.now();
   const tScene = new state.ort.Tensor("uint8", scene, [sceneH, sceneW, 4]);
   const tQuad = new state.ort.Tensor("float32", new Float32Array(det.quad.flat()), [4, 2]);
-  const embOut = await state.sessions.embed.run({ scene: tScene, quad: tQuad });
+  const embOut = await runSessionSafe("embed", { scene: tScene, quad: tQuad });
   disposeTensor(tScene); disposeTensor(tQuad);
   const embTensor = embOut[state.sessions.embed.outputNames[0]], tMask = new state.ort.Tensor("float32", state.searchMask, [state.searchMask.length]);
-  let searchOut;
-  try { searchOut = await state.sessions.search.run({ embeddings: embTensor, mask: tMask }); }
-  catch (err) {
-    if (state.mode !== "webgpu") { disposeTensor(embTensor); disposeTensor(tMask); throw err; }
-    const { bytes } = await fetchCachedBytes(`./${state.manifest.models.search.path}`, state.manifest.models.search.sha256);
-    state.sessions.search = await createSessionSafe(state.ort, bytes, "wasm-1t");
-    searchOut = await state.sessions.search.run({ embeddings: embTensor, mask: tMask });
-  }
+  const searchOut = await runSessionSafe("search", { embeddings: embTensor, mask: tMask });
   disposeTensor(embTensor); disposeTensor(tMask);
   const [idxKey, scKey] = state.sessions.search.outputNames;
   const topIdxs = Array.from(searchOut[idxKey].data, Number), topScores = Array.from(searchOut[scKey].data, Number);
@@ -1103,7 +1132,7 @@ async function scanFrame(rgba, width, height) {
   timings.rank_ms = Math.round(performance.now() - t5); timings.total_ms = Math.round(performance.now() - tAll);
   if (!ranked) return { found: false, corners, reason: "Card outline detected, but artwork and title matched no paper printing.", debug: { codeText, numText, titleText }, timings };
   return {
-    found: true, corners, ...ranked,
+    found: true, corners, ...ranked, webgpuFallbacks: Array.from(state.webgpuFallbacks),
     evidence: {
       artScore: artCandidates[0] ? Math.round(artCandidates[0].score * 1000) / 1000 : 0, artStrong, codeText, numText, titleText,
       ctcAccepted: Boolean(ctcResult?.accepted), ctcTop: ctcResult?.top1 || null,
@@ -1122,6 +1151,7 @@ if (IS_WORKER) {
     const msg = event.data || {}, id = msg.id;
     try {
       if (msg.type === "init") await initEngine(msg.mode || "wasm-1t", (p) => self.postMessage({ ...p, id }));
+      else if (msg.type === "detect") self.postMessage({ type: "detect-result", id, result: await detectCardOnly(new Uint8Array(msg.buffer), msg.width, msg.height) });
       else if (msg.type === "scan") self.postMessage({ type: "scan-result", id, result: await scanFrame(new Uint8Array(msg.buffer), msg.width, msg.height) });
       else if (msg.type === "clear-cache") self.postMessage({ type: "cache-cleared", id, cleared: typeof caches !== "undefined" ? await caches.delete(CACHE_NAME) : false });
     } catch (error) {

@@ -713,6 +713,49 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         out = self._run_node(script)
         self.assertIn("AUTO_CAPTURE_OK", out)
 
+    def test_detector_driven_auto_scan_and_webgpu_fallback(self):
+        app_url = (PWA_DIR / "app.js").as_uri()
+        script = f"""
+        import assert from "node:assert/strict";
+        import {{ createAutoState, stepDetectorAuto }} from {json.dumps(app_url)};
+
+        const quadA = [[0.2, 0.15], [0.8, 0.15], [0.8, 0.85], [0.2, 0.85]];
+        const quadA2 = [[0.21, 0.16], [0.81, 0.16], [0.81, 0.86], [0.21, 0.86]];
+        const thumbA = new Uint8Array(200).fill(60);
+        const thumbB = new Uint8Array(200).fill(190);
+
+        let st = createAutoState();
+        // 1. No card -> stays idle
+        let r = stepDetectorAuto(st, {{ found: false, corners: null }}, thumbA, 1000);
+        assert.equal(r.action, "none");
+        st = r.state;
+        // 2. Two consecutive detector hits with slight handheld jitter -> snaps (~200 ms)
+        r = stepDetectorAuto(st, {{ found: true, corners: quadA }}, thumbA, 1120);
+        assert.equal(r.action, "none");
+        assert.equal(r.state.steadyDetects, 1);
+        r = stepDetectorAuto(r.state, {{ found: true, corners: quadA2 }}, thumbA, 1240);
+        assert.equal(r.action, "snap");
+
+        // 3. Latch on successful scan, unlatch instantly when card lifted (!det.found)
+        st = {{ ...r.state, latched: true, capturedThumb: thumbA, lastCardName: "Sol Ring" }};
+        r = stepDetectorAuto(st, {{ found: true, corners: quadA2 }}, thumbA, 1400);
+        assert.equal(r.state.latched, true);
+        r = stepDetectorAuto(r.state, {{ found: false, corners: null }}, thumbA, 1520);
+        assert.equal(r.state.latched, false);
+
+        // 4. Also unlatches immediately when swapped directly to a different card on a stack
+        st = {{ ...createAutoState(), latched: true, capturedThumb: thumbA, lastCardName: "Sol Ring" }};
+        r = stepDetectorAuto(st, {{ found: true, corners: quadA }}, thumbB, 1700);
+        assert.equal(r.state.latched, false);
+        console.log("DETECTOR_AUTO_OK");
+        """
+        out = self._run_node(script)
+        self.assertIn("DETECTOR_AUTO_OK", out)
+        worker_src = (PWA_DIR / "worker.js").read_text(encoding="utf-8")
+        self.assertIn("async function runSessionSafe(", worker_src)
+        self.assertIn("async function detectCardOnly(", worker_src)
+        self.assertIn('msg.type === "detect"', worker_src)
+
 
 if __name__ == "__main__":
     unittest.main()

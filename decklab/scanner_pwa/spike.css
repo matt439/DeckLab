@@ -456,8 +456,10 @@ body {
 
 .guide-box {
   position: relative;
-  height: 86%;
-  max-width: 84%;
+  width: 78%;
+  height: auto;
+  max-height: 82%;
+  max-width: 82%;
   aspect-ratio: 63 / 88;
   border: 1.5px dashed rgb(255 255 255 / 0.45);
   border-radius: 10px;
