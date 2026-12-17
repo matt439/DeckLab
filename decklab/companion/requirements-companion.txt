@@ -10,7 +10,7 @@
 # Build Windows .exe (creates an isolated .build-venv):
 #   python scripts/build_companion_exe.py --smoke-test --zip
 
-tzdata==2026.5
+tzdata==2026.6
 
 # Build-only dependencies (installed into .build-venv by scripts/build_companion_exe.py;
 # Pillow is used only at build time to generate build/decklab.ico and is excluded from the bundle):
