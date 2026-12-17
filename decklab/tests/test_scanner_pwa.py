@@ -263,6 +263,15 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
         ]
         positions = [html.index(src) for src in script_order]
         self.assertEqual(positions, sorted(positions), "live camera scripts must load in exact dependency order")
+        for audit_id in ("mode-scan-btn", "mode-audit-btn", "audit-workspace", "audit-live-host", "audit-root"):
+            self.assertIn(audit_id, html, f"expected Audit UI hook '{audit_id}' in index.html")
+        self.assertIn("audit-engine.js", builder.STATIC_FILES)
+        self.assertIn("audit-ui.js", builder.STATIC_FILES)
+        sw_src = (PWA_DIR / "sw.js").read_text(encoding="utf-8")
+        self.assertIn('SHELL_CACHE = "decklab-scanner-shell-v2"', sw_src)
+        self.assertIn('"./audit-engine.js"', sw_src)
+        self.assertIn('"./audit-ui.js"', sw_src)
+        self.assertNotIn("decklab-scanner-pwa-v1", sw_src)
 
     def test_full_build_exports_compact_lookups_models_dict_and_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -389,9 +398,12 @@ class TestScannerPwaJavaScript(unittest.TestCase):
             PWA_DIR / "live-shim.js",
             PWA_DIR / "sw.js",
             PWA_DIR / "app.js",
+            PWA_DIR / "audit-ui.js",
             PWA_DIR / "worker.js",
             *(builder.WEB_SRC_DIR / name for name in builder.VENDOR_WEB_FILES if name.endswith(".js")),
         ]
+        if (PWA_DIR / "audit-engine.js").is_file():
+            js_paths.append(PWA_DIR / "audit-engine.js")
         for path in js_paths:
             proc = subprocess.run(
                 [NODE, "--check", str(path)],
@@ -878,6 +890,65 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         sw_src = (PWA_DIR / "sw.js").read_text(encoding="utf-8")
         self.assertIn("decklab-scanner-shell-", sw_src)
         self.assertNotIn("decklab-scanner-pwa-v1", sw_src)
+
+    @unittest.skipUnless((PWA_DIR / "audit-engine.js").is_file(), "Requires audit-engine.js")
+    def test_audit_ui_helpers_and_contract(self):
+        audit_ui_url = (PWA_DIR / "audit-ui.js").resolve().as_uri()
+        script = f"""
+        import assert from "node:assert/strict";
+        import {{
+          AUDIT_STORAGE_KEY,
+          displayFinish,
+          safeFileSlug,
+          formatAuditTrayOutcome,
+          containerCtaSpec,
+        }} from {json.dumps(audit_ui_url)};
+
+        assert.equal(AUDIT_STORAGE_KEY, "decklab-scanner-pwa-audit-v1");
+        assert.equal(displayFinish("nonfoil"), "normal");
+        assert.equal(displayFinish("foil"), "foil");
+        assert.equal(displayFinish("etched"), "etched");
+        assert.equal(safeFileSlug("Commander: Atraxa / Superfriends!"), "commander-atraxa-superfriends");
+
+        const matched = formatAuditTrayOutcome(
+          {{ status: "matched", set: "cmm", collector_number: "97", finish: "foil", detail: "" }},
+          "Live card 4",
+        );
+        assert.equal(matched.status, "added");
+        assert.equal(matched.stateLabel, "✓ Matched #4");
+        assert.equal(matched.detailText, "CMM #97 · foil");
+
+        const mismatch = formatAuditTrayOutcome(
+          {{ status: "printing_mismatch", set: "som", collector_number: "205", finish: "nonfoil", detail: "Expected FDN #681 normal" }},
+          "Live card 5",
+        );
+        assert.equal(mismatch.status, "review");
+        assert.equal(mismatch.stateLabel, "~ Printing differs #5");
+        assert.equal(mismatch.detailText, "Expected FDN #681 normal");
+
+        const moved = formatAuditTrayOutcome(
+          {{ status: "moved", set: "cmm", collector_number: "97", finish: "nonfoil", detail: "Listed in Trade Binder" }},
+          "Live card 6",
+        );
+        assert.equal(moved.status, "review");
+        assert.equal(moved.stateLabel, "⇄ Moved #6");
+        assert.equal(moved.detailText, "Listed in Trade Binder");
+
+        const extra = formatAuditTrayOutcome(
+          {{ status: "unlisted", set: "fdn", collector_number: "1", finish: "nonfoil", detail: "Not in ManaBox export" }},
+          "Live card 7",
+        );
+        assert.equal(extra.status, "review");
+        assert.equal(extra.stateLabel, "+ Extra #7");
+        assert.equal(extra.detailText, "Not in ManaBox export");
+
+        assert.equal(containerCtaSpec({{ countedTotal: 0, expectedTotal: 81 }}).primaryLabel, "Start Audit");
+        assert.equal(containerCtaSpec({{ countedTotal: 47, expectedTotal: 81 }}).primaryLabel, "Resume");
+        assert.equal(containerCtaSpec({{ countedTotal: 81, expectedTotal: 81 }}).primaryLabel, "Review & Sync");
+        console.log("AUDIT_UI_OK");
+        """
+        out = self._run_node(script)
+        self.assertIn("AUDIT_UI_OK", out)
 
 
 if __name__ == "__main__":

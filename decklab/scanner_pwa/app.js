@@ -1,23 +1,11 @@
 /* Deck Lab Scanner — Offline-capable zero-PC MTG printing & foil scanner PWA,
  * wiring Deck Lab's proven household live camera engine (colScanLive) to the
- * 6-model local ONNX WASM 1T Web Worker and lossless 15-column ManaBox CSV export. */
+ * 6-model local ONNX WASM 1T Web Worker, ManaBox CSV export, and Collection/Deck Audit. */
 
 export const MANABOX_COLUMNS = [
-  "Name",
-  "Set code",
-  "Set name",
-  "Collector number",
-  "Foil",
-  "Rarity",
-  "Quantity",
-  "ManaBox ID",
-  "Scryfall ID",
-  "Purchase price",
-  "Misprint",
-  "Altered",
-  "Condition",
-  "Language",
-  "Purchase price currency",
+  "Name", "Set code", "Set name", "Collector number", "Foil",
+  "Rarity", "Quantity", "ManaBox ID", "Scryfall ID", "Purchase price",
+  "Misprint", "Altered", "Condition", "Language", "Purchase price currency",
 ];
 
 const FINISH_CYCLE = ["nonfoil", "foil", "etched"];
@@ -25,6 +13,7 @@ const FINISH_TO_MANABOX = { nonfoil: "normal", normal: "normal", foil: "foil", e
 const CONFIDENCE_RANK = { exact: 3, high: 2, low: 1 };
 const SESSION_STORAGE_KEY = "decklab-scanner-pwa-session-v1";
 const THEME_STORAGE_KEY = "decklab-scanner-pwa-theme-v1";
+const MODE_STORAGE_KEY = "decklab-scanner-pwa-mode-v1";
 const MAX_CAPTURE_SIDE = 2048;
 
 export function normalizeFinish(value) {
@@ -40,8 +29,7 @@ export function manaboxFinish(value) {
 
 export function escapeCsvCell(value) {
   const text = value === null || value === undefined ? "" : String(value);
-  if (/[",\r\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
-  return text;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 export function exportManaboxCsv(items) {
@@ -49,18 +37,11 @@ export function exportManaboxCsv(items) {
   for (const item of items || []) {
     const qty = Math.max(1, parseInt(item.quantity ?? item.qty ?? 1, 10) || 1);
     const row = [
-      String(item.name || "").trim(),
-      String(item.set_code || item.set || "").trim().toUpperCase(),
-      String(item.set_name || "").trim(),
-      String(item.collector_number || item.number || "").trim(),
-      manaboxFinish(item.finish ?? item.foil ?? "nonfoil"),
-      String(item.rarity || "").trim().toLowerCase(),
-      String(qty),
-      String(item.manabox_id || "").trim(),
-      String(item.scryfall_id || item.id || "").trim(),
-      String(item.purchase_price || "").trim(),
-      item.misprint ? "true" : "false",
-      item.altered ? "true" : "false",
+      String(item.name || "").trim(), String(item.set_code || item.set || "").trim().toUpperCase(),
+      String(item.set_name || "").trim(), String(item.collector_number || item.number || "").trim(),
+      manaboxFinish(item.finish ?? item.foil ?? "nonfoil"), String(item.rarity || "").trim().toLowerCase(),
+      String(qty), String(item.manabox_id || "").trim(), String(item.scryfall_id || item.id || "").trim(),
+      String(item.purchase_price || "").trim(), item.misprint ? "true" : "false", item.altered ? "true" : "false",
       String(item.condition || "near_mint").trim() || "near_mint",
       String(item.language || item.lang || "en").trim().toLowerCase() || "en",
       String(item.purchase_price_currency || "").trim(),
@@ -82,18 +63,11 @@ export function mergeScanIntoSession(session, scanItem) {
   }
   const uid = `s-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   next.unshift({
-    uid,
-    name: scanItem.name,
-    set: scanItem.set,
-    set_name: scanItem.set_name,
-    collector_number: scanItem.collector_number,
-    finish: normalizeFinish(scanItem.finish),
-    finishes: scanItem.finishes || ["nonfoil"],
-    rarity: scanItem.rarity || "",
-    scryfall_id: scanItem.scryfall_id || "",
-    lang: scanItem.lang || "en",
-    quantity: 1,
-    candidates: scanItem.candidates || [],
+    uid, name: scanItem.name, set: scanItem.set, set_name: scanItem.set_name,
+    collector_number: scanItem.collector_number, finish: normalizeFinish(scanItem.finish),
+    finishes: scanItem.finishes || ["nonfoil"], rarity: scanItem.rarity || "",
+    scryfall_id: scanItem.scryfall_id || "", lang: scanItem.lang || "en",
+    quantity: 1, candidates: scanItem.candidates || [],
   });
   return { session: next, activeId: uid, quantity: 1 };
 }
@@ -104,15 +78,11 @@ export function pickBetterScan(primary, alternate) {
   if (!alternate) return primary;
   if (Boolean(primary.found) !== Boolean(alternate.found)) return primary.found ? primary : alternate;
   if (!primary.found) return primary;
-  const pConf = CONFIDENCE_RANK[primary.confidence] || 0;
-  const aConf = CONFIDENCE_RANK[alternate.confidence] || 0;
+  const pConf = CONFIDENCE_RANK[primary.confidence] || 0, aConf = CONFIDENCE_RANK[alternate.confidence] || 0;
   if (pConf !== aConf) return aConf > pConf ? alternate : primary;
-  const pCtc = primary.evidence?.ctcAccepted ? 1 : 0;
-  const aCtc = alternate.evidence?.ctcAccepted ? 1 : 0;
+  const pCtc = primary.evidence?.ctcAccepted ? 1 : 0, aCtc = alternate.evidence?.ctcAccepted ? 1 : 0;
   if (pCtc !== aCtc) return aCtc > pCtc ? alternate : primary;
-  const pArt = Number(primary.evidence?.artScore || 0);
-  const aArt = Number(alternate.evidence?.artScore || 0);
-  return aArt > pArt ? alternate : primary;
+  return Number(alternate.evidence?.artScore || 0) > Number(primary.evidence?.artScore || 0) ? alternate : primary;
 }
 
 // --- Browser UI controller (guarded for Node.js module tests) --------------
@@ -120,128 +90,103 @@ export function pickBetterScan(primary, alternate) {
 if (typeof document !== "undefined") {
   const $ = (id) => document.getElementById(id);
   const ui = {
-    enginePill: $("engine-pill"),
-    themeToggle: $("theme-toggle"),
-    bootBanner: $("boot-banner"),
-    bootProgressBar: $("boot-progress-bar"),
-    bootStatusText: $("boot-status-text"),
-    liveCameraMount: $("live-camera-mount"),
-    cameraFileInput: $("camera-file-input"),
-    libraryFileInput: $("library-file-input"),
-    captureNote: $("capture-note"),
-    previewPhoto: $("preview-photo"),
-    resultConfidence: $("result-confidence"),
-    resultEmpty: $("result-empty"),
-    resultBody: $("result-body"),
-    resultName: $("result-name"),
-    resultPrinting: $("result-printing"),
-    resultFinishBtn: $("result-finish-btn"),
-    candidatesWrap: $("candidates-wrap"),
-    resultCandidates: $("result-candidates"),
-    sessionCard: $("session-card"),
-    sessionSummary: $("session-summary"),
-    exportCsvBtn: $("export-csv-btn"),
-    copyCsvBtn: $("copy-csv-btn"),
-    clearSessionBtn: $("clear-session-btn"),
-    sessionEmpty: $("session-empty"),
-    sessionList: $("session-list"),
-    refreshCacheBtn: $("refresh-cache-btn"),
-    toast: $("toast"),
+    enginePill: $("engine-pill"), themeToggle: $("theme-toggle"), modeScanBtn: $("mode-scan-btn"),
+    modeAuditBtn: $("mode-audit-btn"), modeScanBadge: $("mode-scan-badge"), modeAuditBadge: $("mode-audit-badge"),
+    bootBanner: $("boot-banner"), bootProgressBar: $("boot-progress-bar"), bootStatusText: $("boot-status-text"),
+    scanWorkspace: $("scan-workspace"), scanLiveSlot: $("scan-live-slot"), liveSheet: $("live-sheet"),
+    liveCameraMount: $("live-camera-mount"), cameraFileInput: $("camera-file-input"), libraryFileInput: $("library-file-input"),
+    captureNote: $("capture-note"), previewPhoto: $("preview-photo"), resultConfidence: $("result-confidence"),
+    resultEmpty: $("result-empty"), resultBody: $("result-body"), resultName: $("result-name"),
+    resultPrinting: $("result-printing"), resultFinishBtn: $("result-finish-btn"), candidatesWrap: $("candidates-wrap"),
+    resultCandidates: $("result-candidates"), sessionCard: $("session-card"), sessionSummary: $("session-summary"),
+    exportCsvBtn: $("export-csv-btn"), copyCsvBtn: $("copy-csv-btn"), clearSessionBtn: $("clear-session-btn"),
+    sessionEmpty: $("session-empty"), sessionList: $("session-list"), auditWorkspace: $("audit-workspace"),
+    auditLiveHost: $("audit-live-host"), auditRoot: $("audit-root"), refreshCacheBtn: $("refresh-cache-btn"), toast: $("toast"),
   };
 
   const appState = {
-    worker: null,
-    reqSeq: 1,
-    pending: new Map(),
-    engineReady: false,
-    swReady: false,
-    busy: false,
-    decodeCanvas: document.createElement("canvas"),
-    lastScan: null,
-    activeSessionUid: null,
-    session: [],
-    live: null,
-    liveFeedback: null,
-    captureHistory: new Map(), // label -> { state, uid, scan }
-    latestCaptureLabel: "",
+    mode: "scan", worker: null, reqSeq: 1, pending: new Map(), engineReady: false, swReady: false, busy: false,
+    decodeCanvas: document.createElement("canvas"), lastScan: null, activeSessionUid: null, session: [],
+    live: null, liveFeedback: null, captureHistory: new Map(), latestCaptureLabel: "",
+    audit: null, activeAuditContainerId: null, activeAuditEntryId: null, lastCameraMode: "",
   };
 
   let toastTimer = null;
-  function showToast(msg) {
-    ui.toast.textContent = msg;
-    ui.toast.hidden = false;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { ui.toast.hidden = true; }, 2600);
-  }
-
-  function applyTheme(theme) {
-    if (theme === "dark" || theme === "light") {
-      document.documentElement.dataset.theme = theme;
-      try { localStorage.setItem(THEME_STORAGE_KEY, theme); } catch (_) { /* ignore */ }
-    }
-  }
+  const showToast = (msg) => {
+    ui.toast.textContent = msg; ui.toast.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { ui.toast.hidden = true; }, 2600);
+  };
+  const storeGet = (k, fallback = null) => { try { return localStorage.getItem(k); } catch (_) { return fallback; } };
+  const storeSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* ignore */ } };
+  const totalSessionCopies = () => appState.session.reduce((acc, r) => acc + (r.quantity || 1), 0);
+  const saveSession = () => storeSet(SESSION_STORAGE_KEY, JSON.stringify(appState.session));
+  const cycleFinish = (cur) => FINISH_CYCLE[(FINISH_CYCLE.indexOf(normalizeFinish(cur)) + 1) % FINISH_CYCLE.length];
+  const setEnginePill = (text, cls) => { ui.enginePill.textContent = text; ui.enginePill.className = `pill ${cls}`; };
+  const syncReadyBadge = () => { if (appState.engineReady) setEnginePill(appState.swReady ? "Offline Ready" : "Ready", "pill-good"); };
 
   function initTheme() {
-    try {
-      const saved = localStorage.getItem(THEME_STORAGE_KEY);
-      if (saved === "dark" || saved === "light") document.documentElement.dataset.theme = saved;
-    } catch (_) { /* ignore */ }
+    const saved = storeGet(THEME_STORAGE_KEY);
+    if (saved === "dark" || saved === "light") document.documentElement.dataset.theme = saved;
     ui.themeToggle.addEventListener("click", () => {
       const cur = document.documentElement.dataset.theme;
-      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-      const isDark = cur === "dark" || (!cur && prefersDark);
-      applyTheme(isDark ? "light" : "dark");
+      const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+      const next = cur === "dark" || (!cur && prefersDark) ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      storeSet(THEME_STORAGE_KEY, next);
     });
   }
 
   function loadSession() {
-    try {
-      const raw = localStorage.getItem(SESSION_STORAGE_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(parsed)) appState.session = parsed;
-    } catch (_) { appState.session = []; }
-  }
-
-  function saveSession() {
-    try { localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(appState.session)); } catch (_) { /* ignore */ }
-  }
-
-  function totalSessionCopies() {
-    return appState.session.reduce((acc, r) => acc + (r.quantity || 1), 0);
-  }
-
-  function setEnginePill(text, cls) {
-    ui.enginePill.textContent = text;
-    ui.enginePill.className = `pill ${cls}`;
-  }
-
-  function syncReadyBadge() {
-    if (!appState.engineReady) return;
-    setEnginePill(appState.swReady ? "Offline Ready" : "Ready", "pill-good");
+    try { const parsed = JSON.parse(storeGet(SESSION_STORAGE_KEY, "[]") || "[]"); if (Array.isArray(parsed)) appState.session = parsed; }
+    catch (_) { appState.session = []; }
   }
 
   function registerServiceWorker() {
     if (!("serviceWorker" in navigator)) return;
-    navigator.serviceWorker.register("./sw.js", { scope: "./" }).then(() => {
-      return navigator.serviceWorker.ready;
-    }).then(() => {
-      appState.swReady = true;
-      syncReadyBadge();
-    }).catch(() => { /* Private browsing or unsupported SW still works online. */ });
+    navigator.serviceWorker.register("./sw.js", { scope: "./" })
+      .then(() => navigator.serviceWorker.ready)
+      .then(() => { appState.swReady = true; syncReadyBadge(); })
+      .catch(() => { /* Private browsing or unsupported SW still works online. */ });
+  }
+
+  function syncModeBadges() {
+    const copies = totalSessionCopies();
+    if (ui.modeScanBadge) { ui.modeScanBadge.textContent = copies > 0 ? String(copies) : ""; ui.modeScanBadge.hidden = copies <= 0; }
+    const auditBadge = appState.audit?.getBadgeText?.() || "";
+    if (ui.modeAuditBadge) { ui.modeAuditBadge.textContent = auditBadge; ui.modeAuditBadge.hidden = !auditBadge; }
+  }
+
+  function setMode(nextMode, { persist = true } = {}) {
+    const mode = nextMode === "audit" ? "audit" : "scan";
+    if (appState.live?.active && appState.mode !== mode) appState.live.stop();
+    appState.mode = mode;
+    if (persist) storeSet(MODE_STORAGE_KEY, mode);
+    const isAudit = mode === "audit";
+    ui.modeScanBtn?.setAttribute("aria-selected", String(!isAudit));
+    ui.modeAuditBtn?.setAttribute("aria-selected", String(isAudit));
+    if (ui.scanWorkspace) ui.scanWorkspace.hidden = isAudit;
+    if (ui.auditWorkspace) ui.auditWorkspace.hidden = !isAudit;
+    const host = isAudit ? ui.auditLiveHost : ui.scanLiveSlot;
+    if (host && ui.liveSheet && ui.liveSheet.parentNode !== host) host.append(ui.liveSheet);
+    if (!isAudit) appState.live?.targetSlot?.replaceChildren?.();
+    updateLiveCounts(); syncModeBadges();
   }
 
   function updateActionButtons() {
     const hasRows = appState.session.length > 0;
-    ui.exportCsvBtn.disabled = !hasRows;
-    ui.copyCsvBtn.disabled = !hasRows;
-    ui.clearSessionBtn.disabled = !hasRows;
-    appState.live?.refresh?.();
-    updateLiveCounts();
+    ui.exportCsvBtn.disabled = ui.copyCsvBtn.disabled = ui.clearSessionBtn.disabled = !hasRows;
+    appState.live?.refresh?.(); updateLiveCounts(); syncModeBadges();
   }
 
   function updateLiveCounts(lastSettled = "") {
-    const copies = totalSessionCopies();
     const pending = appState.live ? appState.live.waiting(lastSettled) : 0;
+    if (appState.mode === "audit" && appState.activeAuditContainerId && appState.audit) {
+      const { counted, expected } = appState.audit.getActiveCounts(appState.activeAuditContainerId);
+      appState.live?.setCount?.(counted, pending, { audit: true, expected });
+      appState.liveFeedback?.updateDoneCount?.(counted, pending, { audit: true, expected });
+      return;
+    }
+    const copies = totalSessionCopies();
     appState.live?.setCount?.(copies, pending);
     appState.liveFeedback?.updateDoneCount?.(copies, pending);
   }
@@ -261,8 +206,7 @@ if (typeof document !== "undefined") {
     appState.worker.onmessage = (event) => {
       const msg = event.data || {};
       if (msg.type === "progress") {
-        const pct = Math.min(100, Math.round((msg.step / Math.max(1, msg.total)) * 100));
-        ui.bootProgressBar.style.width = `${pct}%`;
+        ui.bootProgressBar.style.width = `${Math.min(100, Math.round((msg.step / Math.max(1, msg.total)) * 100))}%`;
         ui.bootStatusText.textContent = `${msg.label} (${msg.step}/${msg.total})…`;
         return;
       }
@@ -281,35 +225,20 @@ if (typeof document !== "undefined") {
   }
 
   async function bootEngine() {
-    appState.engineReady = false;
-    ui.bootBanner.hidden = false;
-    updateActionButtons();
-    setEnginePill("Loading…", "pill-warn");
-    ui.bootProgressBar.style.width = "4%";
+    appState.engineReady = false; ui.bootBanner.hidden = false; updateActionButtons();
+    setEnginePill("Loading…", "pill-warn"); ui.bootProgressBar.style.width = "4%";
     ui.bootStatusText.textContent = "Preparing on-device scanner (caches locally for offline use)…";
-
     spawnWorker();
     try {
       const res = await workerCall({ type: "init" });
       ui.bootProgressBar.style.width = "100%";
-      if (res.ready) {
-        appState.engineReady = true;
-        syncReadyBadge();
-        ui.bootBanner.hidden = true;
-      } else {
-        setEnginePill("Unavailable", "pill-warn");
-        ui.bootStatusText.textContent = res.note || "Scanner models unavailable in this build.";
-      }
+      if (res.ready) { appState.engineReady = true; syncReadyBadge(); ui.bootBanner.hidden = true; }
+      else { setEnginePill("Unavailable", "pill-warn"); ui.bootStatusText.textContent = res.note || "Scanner models unavailable in this build."; }
     } catch (err) {
       setEnginePill("Load failed", "pill-crit");
       ui.bootStatusText.textContent = String(err.message || err);
     }
     updateActionButtons();
-  }
-
-  function cycleFinish(current) {
-    const idx = FINISH_CYCLE.indexOf(normalizeFinish(current));
-    return FINISH_CYCLE[(idx + 1) % FINISH_CYCLE.length];
   }
 
   function renderLatestResult(scan) {
@@ -322,60 +251,32 @@ if (typeof document !== "undefined") {
       ui.resultBody.hidden = true;
       return;
     }
-    ui.resultEmpty.hidden = true;
-    ui.resultBody.hidden = false;
-    const confMap = { exact: ["Exact", "pill-good"], high: ["High", "pill-accent"] };
-    const [confLabel, confCls] = confMap[scan.confidence] || ["Check", "pill-warn"];
-    ui.resultConfidence.textContent = confLabel;
-    ui.resultConfidence.className = `pill ${confCls}`;
+    ui.resultEmpty.hidden = true; ui.resultBody.hidden = false;
+    const [confLabel, confCls] = ({ exact: ["Exact", "pill-good"], high: ["High", "pill-accent"] })[scan.confidence] || ["Check", "pill-warn"];
+    ui.resultConfidence.textContent = confLabel; ui.resultConfidence.className = `pill ${confCls}`;
     ui.resultName.textContent = scan.name;
     ui.resultPrinting.textContent = `${scan.set.toUpperCase()} #${scan.collector_number} · ${scan.set_name} · ${(scan.lang || "en").toUpperCase()}`;
-
     const mbFin = manaboxFinish(scan.finish);
-    ui.resultFinishBtn.textContent = mbFin;
-    ui.resultFinishBtn.dataset.finish = mbFin;
-
+    ui.resultFinishBtn.textContent = mbFin; ui.resultFinishBtn.dataset.finish = mbFin;
     const cands = (scan.candidates || []).slice(0, 8);
     ui.candidatesWrap.hidden = cands.length <= 1;
-    ui.resultCandidates.innerHTML = "";
-    for (const cand of cands) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      const active = cand.set === scan.set && cand.collector_number === scan.collector_number;
-      btn.className = `cand-btn ${active ? "active" : ""}`;
-      btn.textContent = `${cand.set.toUpperCase()} #${cand.collector_number}`;
-      btn.title = `${cand.name} — ${cand.set_name}`;
-      btn.addEventListener("click", () => swapCandidateForUid(appState.activeSessionUid, cand));
-      ui.resultCandidates.appendChild(btn);
-    }
+    ui.resultCandidates.replaceChildren(...cands.map((cand) => window.el("button", {
+      type: "button", class: `cand-btn${cand.set === scan.set && cand.collector_number === scan.collector_number ? " active" : ""}`,
+      text: `${cand.set.toUpperCase()} #${cand.collector_number}`, title: `${cand.name} — ${cand.set_name}`,
+      onclick: () => swapCandidateForUid(appState.activeSessionUid, cand),
+    })));
   }
 
   function swapCandidateForUid(uid, cand) {
     if (!cand) return null;
+    const patch = {
+      name: cand.name, set: cand.set, set_name: cand.set_name,
+      collector_number: cand.collector_number, scryfall_id: cand.scryfall_id, rarity: cand.rarity,
+    };
     const row = appState.session.find((r) => r.uid === uid);
-    if (row) {
-      row.name = cand.name;
-      row.set = cand.set;
-      row.set_name = cand.set_name;
-      row.collector_number = cand.collector_number;
-      row.scryfall_id = cand.scryfall_id;
-      row.rarity = cand.rarity;
-      if (cand.finishes) row.finishes = cand.finishes;
-      saveSession();
-      renderSession();
-    }
-    if (appState.lastScan && appState.lastScan.found && uid === appState.activeSessionUid) {
-      const updated = {
-        ...appState.lastScan,
-        name: cand.name,
-        set: cand.set,
-        collector_number: cand.collector_number,
-        set_name: cand.set_name,
-        scryfall_id: cand.scryfall_id,
-        rarity: cand.rarity,
-        finishes: cand.finishes || appState.lastScan.finishes,
-        lang: cand.lang || appState.lastScan.lang,
-      };
+    if (row) { Object.assign(row, patch); if (cand.finishes) row.finishes = cand.finishes; saveSession(); renderSession(); }
+    if (appState.lastScan?.found && uid === appState.activeSessionUid) {
+      const updated = { ...appState.lastScan, ...patch, finishes: cand.finishes || appState.lastScan.finishes, lang: cand.lang || appState.lastScan.lang };
       renderLatestResult(updated);
       showToast(`Swapped to ${cand.set.toUpperCase()} #${cand.collector_number}`);
       return updated;
@@ -388,119 +289,58 @@ if (typeof document !== "undefined") {
     const currentFinish = row ? row.finish : appState.lastScan?.finish;
     if (!currentFinish) return null;
     const nextFin = cycleFinish(currentFinish);
-    if (row) {
-      row.finish = nextFin;
-      saveSession();
-      renderSession();
-    }
-    if (appState.lastScan && appState.lastScan.found && uid === appState.activeSessionUid) {
-      appState.lastScan.finish = nextFin;
-      renderLatestResult(appState.lastScan);
-    }
+    if (row) { row.finish = nextFin; saveSession(); renderSession(); }
+    if (appState.lastScan?.found && uid === appState.activeSessionUid) { appState.lastScan.finish = nextFin; renderLatestResult(appState.lastScan); }
     return nextFin;
   }
 
   function renderSession() {
-    const totalCopies = totalSessionCopies();
+    const el = window.el, totalCopies = totalSessionCopies();
     ui.sessionSummary.textContent = `${totalCopies} card${totalCopies === 1 ? "" : "s"} · ${appState.session.length} unique`;
     ui.sessionEmpty.hidden = appState.session.length > 0;
-    ui.sessionList.innerHTML = "";
-    for (const row of appState.session) {
-      const li = document.createElement("li");
-      li.className = "session-item";
-
-      const meta = document.createElement("div");
-      meta.className = "session-meta";
-      const title = document.createElement("div");
-      title.className = "session-title";
-      title.textContent = row.name;
-      const sub = document.createElement("div");
-      sub.className = "session-sub";
-      const setSpan = document.createElement("span");
-      setSpan.textContent = `${row.set.toUpperCase()} #${row.collector_number} · ${row.set_name}`;
-      sub.appendChild(setSpan);
-
-      const finBtn = document.createElement("button");
-      finBtn.type = "button";
+    ui.sessionList.replaceChildren(...appState.session.map((row) => {
       const mbFin = manaboxFinish(row.finish);
-      finBtn.className = "finish-pill";
-      finBtn.style.minHeight = "24px";
-      finBtn.style.padding = "2px 8px";
-      finBtn.style.fontSize = "0.68rem";
-      finBtn.dataset.finish = mbFin;
-      finBtn.textContent = mbFin;
-      finBtn.title = "Tap to toggle normal / foil / etched";
-      finBtn.addEventListener("click", () => toggleFinishForUid(row.uid));
-      sub.appendChild(finBtn);
-
-      if (row.candidates && row.candidates.length > 1) {
-        const sel = document.createElement("select");
-        sel.className = "select-sm";
-        sel.style.minHeight = "24px";
-        sel.style.fontSize = "0.68rem";
-        sel.setAttribute("aria-label", `Printing for ${row.name}`);
-        for (const c of row.candidates.slice(0, 8)) {
-          const opt = document.createElement("option");
-          opt.value = `${c.set}::${c.collector_number}`;
-          opt.textContent = `${c.set.toUpperCase()} #${c.collector_number}`;
-          if (c.set === row.set && c.collector_number === row.collector_number) opt.selected = true;
-          sel.appendChild(opt);
-        }
-        sel.addEventListener("change", () => {
-          const picked = row.candidates.find((c) => `${c.set}::${c.collector_number}` === sel.value);
-          if (picked) swapCandidateForUid(row.uid, picked);
-        });
-        sub.appendChild(sel);
+      const subParts = [
+        el("span", { text: `${row.set.toUpperCase()} #${row.collector_number} · ${row.set_name}` }),
+        el("button", {
+          type: "button", class: "finish-pill session-pill-sm", "data-finish": mbFin,
+          text: mbFin, title: "Tap to toggle normal / foil / etched", onclick: () => toggleFinishForUid(row.uid),
+        }),
+      ];
+      if (row.candidates?.length > 1) {
+        const sel = el("select", {
+          class: "select-sm session-select-sm", "aria-label": `Printing for ${row.name}`,
+          onchange: () => { const p = row.candidates.find((c) => `${c.set}::${c.collector_number}` === sel.value); if (p) swapCandidateForUid(row.uid, p); },
+        }, ...row.candidates.slice(0, 8).map((c) => el("option", {
+          value: `${c.set}::${c.collector_number}`, text: `${c.set.toUpperCase()} #${c.collector_number}`,
+          selected: c.set === row.set && c.collector_number === row.collector_number,
+        })));
+        sel.value = `${row.set}::${row.collector_number}`;
+        subParts.push(sel);
       }
-
-      meta.append(title, sub);
-
-      const ctrl = document.createElement("div");
-      ctrl.className = "session-ctrl";
-      const dec = document.createElement("button");
-      dec.type = "button"; dec.className = "qty-btn"; dec.textContent = "−";
-      dec.setAttribute("aria-label", `Decrease quantity of ${row.name}`);
-      dec.addEventListener("click", () => {
-        if ((row.quantity || 1) > 1) row.quantity--;
-        else appState.session = appState.session.filter((r) => r.uid !== row.uid);
-        saveSession();
-        renderSession();
-      });
-      const qty = document.createElement("span");
-      qty.className = "qty-num"; qty.textContent = String(row.quantity || 1);
-      const inc = document.createElement("button");
-      inc.type = "button"; inc.className = "qty-btn"; inc.textContent = "+";
-      inc.setAttribute("aria-label", `Increase quantity of ${row.name}`);
-      inc.addEventListener("click", () => {
-        row.quantity = (row.quantity || 1) + 1;
-        saveSession();
-        renderSession();
-      });
-      const del = document.createElement("button");
-      del.type = "button"; del.className = "qty-btn"; del.textContent = "×";
-      del.setAttribute("aria-label", `Remove ${row.name}`);
-      del.addEventListener("click", () => {
-        appState.session = appState.session.filter((r) => r.uid !== row.uid);
-        saveSession();
-        renderSession();
-      });
-      ctrl.append(dec, qty, inc, del);
-
-      li.append(meta, ctrl);
-      ui.sessionList.appendChild(li);
-    }
+      const changeQty = (d) => {
+        if (d === 0 || (row.quantity || 1) + d <= 0) appState.session = appState.session.filter((r) => r.uid !== row.uid);
+        else row.quantity = (row.quantity || 1) + d;
+        saveSession(); renderSession();
+      };
+      return el("li", { class: "session-item" },
+        el("div", { class: "session-meta" }, el("div", { class: "session-title", text: row.name }), el("div", { class: "session-sub" }, ...subParts)),
+        el("div", { class: "session-ctrl" },
+          el("button", { type: "button", class: "qty-btn", text: "−", "aria-label": `Decrease quantity of ${row.name}`, onclick: () => changeQty(-1) }),
+          el("span", { class: "qty-num", text: String(row.quantity || 1) }),
+          el("button", { type: "button", class: "qty-btn", text: "+", "aria-label": `Increase quantity of ${row.name}`, onclick: () => changeQty(1) }),
+          el("button", { type: "button", class: "qty-btn", text: "×", "aria-label": `Remove ${row.name}`, onclick: () => changeQty(0) }),
+        ),
+      );
+    }));
     updateActionButtons();
   }
 
   async function decodeBlobToRgba(blobOrFile, { preview = false } = {}) {
-    let source, sw, sh;
+    let source = null, sw = 0, sh = 0;
     if (typeof createImageBitmap === "function") {
-      try {
-        source = await createImageBitmap(blobOrFile, { imageOrientation: "from-image" });
-        sw = source.width; sh = source.height;
-      } catch (_) {
-        source = null;
-      }
+      try { source = await createImageBitmap(blobOrFile, { imageOrientation: "from-image" }); sw = source.width; sh = source.height; }
+      catch (_) { source = null; }
     }
     if (!source) {
       const url = URL.createObjectURL(blobOrFile);
@@ -512,24 +352,19 @@ if (typeof document !== "undefined") {
           img.src = url;
         });
         sw = source.naturalWidth; sh = source.naturalHeight;
-      } finally {
-        URL.revokeObjectURL(url);
-      }
+      } finally { URL.revokeObjectURL(url); }
     }
     try {
       const scale = Math.min(1, MAX_CAPTURE_SIDE / Math.max(sw, sh));
-      const cw = Math.max(1, Math.round(sw * scale));
-      const ch = Math.max(1, Math.round(sh * scale));
-      appState.decodeCanvas.width = cw;
-      appState.decodeCanvas.height = ch;
+      const cw = Math.max(1, Math.round(sw * scale)), ch = Math.max(1, Math.round(sh * scale));
+      appState.decodeCanvas.width = cw; appState.decodeCanvas.height = ch;
       const ctx = appState.decodeCanvas.getContext("2d", { willReadFrequently: true });
       ctx.drawImage(source, 0, 0, cw, ch);
-      const imgData = ctx.getImageData(0, 0, cw, ch);
-      const previewUrl = preview ? appState.decodeCanvas.toDataURL("image/jpeg", 0.82) : null;
-      return { rgba: new Uint8Array(imgData.data), width: cw, height: ch, previewUrl };
-    } finally {
-      if (typeof source?.close === "function") source.close();
-    }
+      return {
+        rgba: new Uint8Array(ctx.getImageData(0, 0, cw, ch).data), width: cw, height: ch,
+        previewUrl: preview ? appState.decodeCanvas.toDataURL("image/jpeg", 0.82) : null,
+      };
+    } finally { source?.close?.(); }
   }
 
   async function runWorkerScan(rgba, width, height) {
@@ -538,49 +373,64 @@ if (typeof document !== "undefined") {
     return res.result;
   }
 
-  async function processPhotoFile(file) {
-    if (!appState.engineReady) {
-      showToast("Scanner is still loading…");
-      return null;
-    }
-    appState.busy = true;
-    updateActionButtons();
-    try {
-      const decoded = await decodeBlobToRgba(file, { preview: true });
-      ui.previewPhoto.src = decoded.previewUrl;
-      ui.previewPhoto.hidden = false;
-      const scan = await runWorkerScan(decoded.rgba, decoded.width, decoded.height);
-      if (scan.found) {
-        const merged = mergeScanIntoSession(appState.session, scan);
-        appState.session = merged.session;
-        appState.activeSessionUid = merged.activeId;
-        saveSession();
-        renderSession();
-      }
-      renderLatestResult(scan);
-      return scan;
-    } catch (err) {
-      showToast(`Scan error: ${err.message || err}`);
-      return null;
-    } finally {
-      appState.busy = false;
-      updateActionButtons();
-    }
-  }
-
-  async function handlePhotoFiles(fileList) {
+  async function runPhotoBatch(fileList, { preview = false, onProgress, onScan, onDone }) {
     const files = Array.from(fileList || []);
     if (!files.length) return;
+    if (!appState.engineReady) { showToast("Scanner is still loading…"); return; }
     if (appState.live?.active) appState.live.stop();
-    for (let i = 0; i < files.length; i++) {
-      ui.captureNote.textContent = `Scanning photo ${i + 1}/${files.length}: ${files[i].name}`;
-      try {
-        await processPhotoFile(files[i]);
-      } catch (err) {
-        showToast(`Failed on ${files[i].name}: ${err.message || err}`);
+    appState.busy = true; updateActionButtons();
+    try {
+      for (let i = 0; i < files.length; i++) {
+        onProgress?.(`Scanning photo ${i + 1}/${files.length}: ${files[i].name}`);
+        try {
+          const decoded = await decodeBlobToRgba(files[i], { preview });
+          if (preview && decoded.previewUrl) { ui.previewPhoto.src = decoded.previewUrl; ui.previewPhoto.hidden = false; }
+          onScan?.(await runWorkerScan(decoded.rgba, decoded.width, decoded.height), files[i]);
+        } catch (err) {
+          onScan?.(null, files[i], err);
+          showToast(`Failed on ${files[i].name}: ${err.message || err}`);
+        }
       }
-    }
-    ui.captureNote.textContent = `Processed ${files.length} photo${files.length === 1 ? "" : "s"}.`;
+      onDone?.(files.length);
+    } finally { appState.busy = false; updateActionButtons(); }
+  }
+
+  function handlePhotoFiles(fileList) {
+    return runPhotoBatch(fileList, {
+      preview: true,
+      onProgress: (msg) => { ui.captureNote.textContent = msg; },
+      onScan: (scan) => {
+        if (!scan) return;
+        if (scan.found) {
+          const merged = mergeScanIntoSession(appState.session, scan);
+          appState.session = merged.session; appState.activeSessionUid = merged.activeId;
+          saveSession(); renderSession();
+        }
+        renderLatestResult(scan);
+      },
+      onDone: (n) => { ui.captureNote.textContent = `Processed ${n} photo${n === 1 ? "" : "s"}.`; },
+    });
+  }
+
+  function handleAuditPhotoFiles(containerId, fileList) {
+    if (!appState.audit) return;
+    let recorded = 0, skipped = 0, missed = 0;
+    return runPhotoBatch(fileList, {
+      onProgress: (msg) => appState.audit.setPhotoNote(msg),
+      onScan: (scan, file) => {
+        if (scan?.found) {
+          const res = appState.audit.recordScan(containerId, scan, { label: file.name });
+          if (res?.skippedBasic) skipped++; else if (res?.entry) recorded++;
+        } else { missed++; }
+      },
+      onDone: (n) => {
+        const bits = [`${recorded} audited`];
+        if (skipped) bits.push(`${skipped} basic${skipped === 1 ? "" : "s"} skipped`);
+        if (missed) bits.push(`${missed} unreadable`);
+        const summary = `Processed ${n} photo${n === 1 ? "" : "s"}: ${bits.join(" · ")}.`;
+        appState.audit.setPhotoNote(summary); showToast(summary);
+      },
+    });
   }
 
   /** Obsidian live-camera tray feedback wired to vendor/collection-scan-cues.js & collection-scan-live.js. */
@@ -589,122 +439,61 @@ if (typeof document !== "undefined") {
     const latestState = el("small", { class: "col-scan-latest-state" });
     const latestName = el("strong", { class: "col-scan-latest-name" });
     const latestDetail = el("small", { class: "col-scan-latest-detail" });
-    const latestText = el("span", { class: "col-scan-latest-copy" }, latestState, latestName, latestDetail);
     const qtyBadge = el("span", { class: "col-scan-qty-badge", hidden: true });
     const latestToggle = el("button", {
-      type: "button",
-      class: "col-scan-latest-toggle",
-      hidden: true,
-      "aria-expanded": "false",
-      onclick: () => {
-        if (!latestToggle.hidden) disclose(latestToggle.getAttribute("aria-expanded") !== "true");
-      },
-    }, latestText, qtyBadge);
+      type: "button", class: "col-scan-latest-toggle", hidden: true, "aria-expanded": "false",
+      onclick: () => { if (!latestToggle.hidden) disclose(latestToggle.getAttribute("aria-expanded") !== "true"); },
+    }, el("span", { class: "col-scan-latest-copy" }, latestState, latestName, latestDetail), qtyBadge);
     const latestReading = el("span", { class: "col-scan-latest-reading", hidden: true });
-    const undoBtn = el("button", {
-      type: "button",
-      class: "btn col-scan-undo",
-      hidden: true,
-      text: "Undo",
-      onclick: () => onUndo?.(),
-    });
+    const undoBtn = el("button", { type: "button", class: "btn col-scan-undo", hidden: true, text: "Undo", onclick: () => onUndo?.() });
     const latestRow = el("div", { class: "col-scan-latest-row", hidden: true }, latestReading, latestToggle, undoBtn);
-
-    const finishBtn = el("button", {
-      type: "button",
-      class: "btn col-scan-finish",
-      hidden: true,
-      text: "Finish: normal",
-      onclick: () => onToggleFinish?.(),
-    });
-    const printingSelect = el("select", {
-      class: "pwa-tray-printing",
-      hidden: true,
-      "aria-label": "Swap printing",
-      onchange: () => onPickPrinting?.(printingSelect.value),
-    });
+    const finishBtn = el("button", { type: "button", class: "btn col-scan-finish", hidden: true, text: "Finish: normal", onclick: () => onToggleFinish?.() });
+    const printingSelect = el("select", { class: "pwa-tray-printing", hidden: true, "aria-label": "Swap printing", onchange: () => onPickPrinting?.(printingSelect.value) });
     const removal = el("p", { class: "col-scan-removal", role: "status", hidden: true });
     const indicators = el("div", { class: "col-scan-indicators" }, latestRow, finishBtn, printingSelect, removal);
-    const doneButton = el("button", {
-      type: "button",
-      class: "btn col-scan-tray-button",
-      text: "Done",
-      onclick: () => onDone?.(),
-    });
+    const doneButton = el("button", { type: "button", class: "btn col-scan-tray-button", text: "Done", onclick: () => onDone?.() });
 
-    const audioOwner = {};
-    window.colScanAudioRetain?.(audioOwner);
+    const audioOwner = {}; window.colScanAudioRetain?.(audioOwner);
     const pendingReads = [];
-    let liveCues = null;
-    let waitingResult = null;
-    const fineDesktop = typeof window.matchMedia === "function"
-      && window.matchMedia("(hover: hover) and (pointer: fine)").matches
-      && !window.matchMedia("(any-pointer: coarse)").matches;
-
-    function syncLatestRow() {
-      latestRow.hidden = latestToggle.hidden && latestReading.hidden && undoBtn.hidden;
-    }
+    let liveCues = null, waitingResult = null;
+    const fineDesktop = window.matchMedia?.("(hover: hover) and (pointer: fine)").matches
+      && !window.matchMedia?.("(any-pointer: coarse)").matches;
+    const isRecognized = (card) => Boolean(card && card.found !== false && card.name);
+    const syncLatestRow = () => { latestRow.hidden = latestToggle.hidden && latestReading.hidden && undoBtn.hidden; };
+    const shortTag = (src) => { const m = /^Live card (\d+)$/.exec(src || ""); return m ? `#${m[1]}` : (src || ""); };
 
     function syncReading() {
-      if (!pendingReads.length) {
-        latestReading.hidden = true;
-        latestReading.textContent = "";
-      } else {
-        const active = pendingReads[pendingReads.length - 1];
-        const m = /^Live card (\d+)$/.exec(active);
-        const short = m ? `#${m[1]}` : active;
-        latestReading.textContent = pendingReads.length > 1
-          ? `Reading ${short}… (${pendingReads.length} in flight)`
-          : `Reading ${short}…`;
+      if (!pendingReads.length) { latestReading.hidden = true; latestReading.textContent = ""; }
+      else {
+        const short = shortTag(pendingReads[pendingReads.length - 1]);
+        latestReading.textContent = pendingReads.length > 1 ? `Reading ${short}… (${pendingReads.length} in flight)` : `Reading ${short}…`;
         latestReading.hidden = false;
       }
       syncLatestRow();
     }
 
-    function dropPending(label) {
-      const idx = pendingReads.indexOf(label);
-      if (idx >= 0) {
-        pendingReads.splice(idx, 1);
-        syncReading();
-      }
-    }
+    function dropPending(label) { const idx = pendingReads.indexOf(label); if (idx >= 0) { pendingReads.splice(idx, 1); syncReading(); } }
 
     function syncUndoButton(label) {
-      if (!label) {
-        undoBtn.hidden = true;
-        syncLatestRow();
-        return;
-      }
+      if (!label) { undoBtn.hidden = true; syncLatestRow(); return; }
       const m = /^Live card (\d+)$/.exec(label);
-      undoBtn.textContent = m ? `Undo #${m[1]}` : "Undo";
-      undoBtn.hidden = false;
+      undoBtn.textContent = m ? `Undo #${m[1]}` : "Undo"; undoBtn.hidden = false;
       undoBtn.classList.toggle("col-scan-undo-queued", !latestToggle.hidden && label !== latestToggle.dataset.source);
       syncLatestRow();
     }
 
-    function syncCorrectionControls(scan) {
-      if (!scan || !scan.found) {
-        finishBtn.hidden = true;
-        printingSelect.hidden = true;
-        return;
-      }
-      const mbFin = manaboxFinish(scan.finish);
-      finishBtn.textContent = `Finish: ${mbFin} (tap to change)`;
-      finishBtn.hidden = false;
-      printingSelect.replaceChildren();
-      const cands = (scan.candidates || []).slice(0, 8);
-      if (cands.length > 1) {
-        for (const c of cands) {
-          const opt = document.createElement("option");
-          opt.value = `${c.set}::${c.collector_number}`;
-          opt.textContent = `${c.set.toUpperCase()} #${c.collector_number} — ${c.set_name}`;
-          if (c.set === scan.set && c.collector_number === scan.collector_number) opt.selected = true;
-          printingSelect.appendChild(opt);
-        }
-        printingSelect.hidden = false;
-      } else {
-        printingSelect.hidden = true;
-      }
+    function syncCorrectionControls(card) {
+      if (!isRecognized(card)) { finishBtn.hidden = printingSelect.hidden = true; return; }
+      finishBtn.textContent = `Finish: ${manaboxFinish(card.finish)} (tap to change)`; finishBtn.hidden = false;
+      const cands = (card.candidates || []).slice(0, 8);
+      printingSelect.replaceChildren(...cands.map((c) => {
+        const opt = document.createElement("option");
+        opt.value = `${c.set}::${c.collector_number}`;
+        opt.textContent = `${c.set.toUpperCase()} #${c.collector_number} — ${c.set_name}`;
+        if (c.set === card.set && c.collector_number === card.collector_number) opt.selected = true;
+        return opt;
+      }));
+      printingSelect.hidden = cands.length <= 1;
     }
 
     function disclose(expanded) {
@@ -713,117 +502,100 @@ if (typeof document !== "undefined") {
       latestToggle.setAttribute("aria-expanded", String(expanded));
       if (expanded) liveCues?.clearSnap();
       if (wasOpen && !expanded) {
-        if (waitingResult) {
-          const next = waitingResult;
-          waitingResult = null;
-          showResult(next);
-        }
+        if (waitingResult) { const next = waitingResult; waitingResult = null; showResult(next); }
         Promise.resolve().then(() => onLeaveCopy?.());
       }
     }
 
-    function showResult({ status, source, scan, quantity = 0, message = "" }) {
+    function showResult({ status, source, scan, quantity = 0, message = "", stateLabel = "", detailText = "" }) {
       removal.hidden = true;
-      const m = /^Live card (\d+)$/.exec(source || "");
-      const numTag = m ? `#${m[1]}` : (source || "");
-      const statusLabel = status === "added"
-        ? `✓ Added ${numTag}`.trim()
-        : status === "review"
-          ? `? Check ${numTag}`.trim()
-          : `! Failed ${numTag}`.trim();
-      latestToggle.dataset.source = source || "";
-      latestToggle.hidden = false;
-      latestState.textContent = statusLabel;
-      if (scan && scan.found) {
+      const numTag = shortTag(source);
+      latestToggle.dataset.source = source || ""; latestToggle.hidden = false;
+      latestState.textContent = stateLabel || (
+        status === "added" ? `✓ Added ${numTag}`.trim() : status === "review" ? `? Check ${numTag}`.trim() : `! Failed ${numTag}`.trim()
+      );
+      if (isRecognized(scan)) {
         latestName.textContent = scan.name;
-        latestDetail.textContent = `${scan.set.toUpperCase()} #${scan.collector_number} · ${manaboxFinish(scan.finish)}`;
-        latestDetail.hidden = false;
+        latestDetail.textContent = detailText || `${scan.set.toUpperCase()} #${scan.collector_number} · ${manaboxFinish(scan.finish)}`;
       } else {
         latestName.textContent = message || "No card identified";
         latestDetail.textContent = "Try holding steady or adjusting light";
-        latestDetail.hidden = false;
       }
+      latestDetail.hidden = false;
       window.colScanUpdateQtyBadge?.(qtyBadge, quantity, quantity >= 2);
       const cue = status === "added" && quantity >= 2 ? "duplicate" : window.colScanNormalizeCue?.(status) || status;
       window.colScanSetData?.(latestRow, "state", status);
       window.colScanPulseElement?.(latestRow, cue);
-      syncCorrectionControls(scan);
-      syncUndoButton(appState.latestCaptureLabel);
-      syncLatestRow();
+      syncCorrectionControls(scan); syncUndoButton(appState.latestCaptureLabel); syncLatestRow();
     }
 
     return {
-      indicators,
-      doneButton,
-      latestToggle,
+      indicators, doneButton, latestToggle,
       attachCues(next) { liveCues = next || null; },
       unlock() { return window.colScanAudioUnlock?.(); },
       closeLatest() { disclose(false); },
+      resetForSession() {
+        pendingReads.length = 0; waitingResult = null; latestToggle.hidden = true; delete latestToggle.dataset.source;
+        removal.hidden = true; removal.textContent = ""; window.colScanUpdateQtyBadge?.(qtyBadge, 0);
+        disclose(false); syncReading(); syncUndoButton("");
+      },
       detected() {
-        if (fineDesktop || document.hidden || typeof navigator.vibrate !== "function") return;
-        if (!window.colScanVibrateEnabled?.()) return;
-        try { navigator.vibrate(25); } catch (_) { /* ignore */ }
+        if (!fineDesktop && !document.hidden && typeof navigator.vibrate === "function" && window.colScanVibrateEnabled?.()) {
+          try { navigator.vibrate(25); } catch (_) { /* ignore */ }
+        }
       },
-      ready() {
-        liveCues?.clearSnap();
-        liveCues?.pulse("ready");
-        window.colScanAudioCue?.("ready");
-      },
+      ready() { liveCues?.clearSnap(); liveCues?.pulse("ready"); window.colScanAudioCue?.("ready"); },
       capture(label) {
-        removal.hidden = true;
-        if (label && !pendingReads.includes(label)) pendingReads.push(label);
-        syncReading();
-        syncUndoButton(label);
+        removal.hidden = true; if (label && !pendingReads.includes(label)) pendingReads.push(label);
+        syncReading(); syncUndoButton(label);
         liveCues?.showSnap(window.colScanSnapText?.(label) || "✓ Captured");
-        liveCues?.pulse("capture");
-        window.colScanAudioCue?.("capture");
+        liveCues?.pulse("capture"); window.colScanAudioCue?.("capture");
       },
-      result(status, source, scan, quantity = 0, message = "") {
+      notice(source, text) {
         if (source) dropPending(source);
-        const visualCue = status === "added" && quantity >= 2
-          ? "duplicate"
-          : (window.colScanNormalizeCue?.(status) || status);
-        if (status === "review" || status === "failed") {
-          liveCues?.clearSnap();
-          liveCues?.pulse(visualCue);
-        } else if (status === "added") {
-          liveCues?.pulse(visualCue);
-        }
-        const payload = { status, source, scan, quantity, message };
-        if (latestToggle.getAttribute("aria-expanded") === "true" && latestToggle.dataset.source !== source) {
-          waitingResult = payload;
-        } else {
-          showResult(payload);
-        }
+        syncUndoButton(appState.latestCaptureLabel);
+        removal.textContent = text; removal.hidden = false; syncLatestRow();
+      },
+      result(status, source, scan, quantity = 0, message = "", meta = null) {
+        if (source) dropPending(source);
+        const visualCue = status === "added" && quantity >= 2 ? "duplicate" : (window.colScanNormalizeCue?.(status) || status);
+        if (status === "review" || status === "failed") liveCues?.clearSnap();
+        if (status === "review" || status === "failed" || status === "added") liveCues?.pulse(visualCue);
+        const payload = { status, source, scan, quantity, message, stateLabel: meta?.stateLabel || "", detailText: meta?.detailText || "" };
+        if (latestToggle.getAttribute("aria-expanded") === "true" && latestToggle.dataset.source !== source) waitingResult = payload;
+        else showResult(payload);
         window.colScanAudioCue?.(status);
       },
       removed(source, text) {
         if (source) dropPending(source);
         if (waitingResult?.source === source) waitingResult = null;
         if (latestToggle.dataset.source === source) {
-          latestToggle.hidden = true;
-          delete latestToggle.dataset.source;
-          window.colScanUpdateQtyBadge?.(qtyBadge, 0);
-          disclose(false);
+          latestToggle.hidden = true; delete latestToggle.dataset.source;
+          window.colScanUpdateQtyBadge?.(qtyBadge, 0); disclose(false);
         }
-        syncUndoButton("");
-        removal.textContent = text;
-        removal.hidden = false;
+        syncUndoButton(""); removal.textContent = text; removal.hidden = false;
       },
-      refreshLatestControls(scan) {
-        if (!latestToggle.hidden && scan && scan.found) {
-          latestName.textContent = scan.name;
-          latestDetail.textContent = `${scan.set.toUpperCase()} #${scan.collector_number} · ${manaboxFinish(scan.finish)}`;
-          syncCorrectionControls(scan);
+      refreshLatestControls(card, auditMeta = null) {
+        if (latestToggle.hidden || !isRecognized(card)) return;
+        latestName.textContent = card.name;
+        if (auditMeta) {
+          latestState.textContent = auditMeta.stateLabel; latestDetail.textContent = auditMeta.detailText;
+          window.colScanSetData?.(latestRow, "state", auditMeta.status);
+          window.colScanPulseElement?.(latestRow, auditMeta.status);
+        } else {
+          latestDetail.textContent = `${card.set.toUpperCase()} #${card.collector_number} · ${manaboxFinish(card.finish)}`;
         }
+        syncCorrectionControls(card);
       },
-      updateDoneCount(copies, pending) {
-        const total = copies + pending;
-        doneButton.textContent = total > 0 ? `Done · ${total}` : "Done";
+      updateDoneCount(copies, pending, opts = null) {
+        if (opts?.audit) {
+          doneButton.textContent = opts.expected > 0
+            ? `Done · ${copies}/${opts.expected}` : (copies + pending > 0 ? `Done · ${copies + pending}` : "Done");
+          return;
+        }
+        doneButton.textContent = copies + pending > 0 ? `Done · ${copies + pending}` : "Done";
       },
-      dispose() {
-        window.colScanAudioRelease?.(audioOwner);
-      },
+      dispose() { window.colScanAudioRelease?.(audioOwner); },
     };
   }
 
@@ -831,80 +603,141 @@ if (typeof document !== "undefined") {
     const label = appState.latestCaptureLabel;
     if (!label) return;
     const entry = appState.captureHistory.get(label);
-    if (appState.live?.withdraw?.(label)) {
-      appState.captureHistory.delete(label);
-      appState.latestCaptureLabel = "";
-      appState.liveFeedback?.removed(label, `${label} withdrawn.`);
-      updateLiveCounts();
+    const finishUndo = (msg) => {
+      appState.captureHistory.delete(label); appState.latestCaptureLabel = "";
+      appState.liveFeedback?.removed(label, msg); updateLiveCounts();
+    };
+    if (appState.live?.withdraw?.(label)) { finishUndo(`${label} withdrawn.`); return; }
+    if (entry?.mode === "audit" && entry.entryId && appState.audit) {
+      appState.audit.undoScan(entry.containerId, entry.entryId);
+      if (appState.activeAuditEntryId === entry.entryId) appState.activeAuditEntryId = null;
+      finishUndo(`Removed ${entry.name || "card"} from audit.`);
       return;
     }
-    if (entry?.uid) {
-      const row = appState.session.find((r) => r.uid === entry.uid);
-      if (row) {
-        const name = row.name;
-        if ((row.quantity || 1) > 1) row.quantity--;
-        else appState.session = appState.session.filter((r) => r.uid !== entry.uid);
-        saveSession();
-        renderSession();
-        appState.captureHistory.delete(label);
-        appState.latestCaptureLabel = "";
-        appState.liveFeedback?.removed(label, `Removed ${name}.`);
+    const row = entry?.uid ? appState.session.find((r) => r.uid === entry.uid) : null;
+    if (row) {
+      if ((row.quantity || 1) > 1) row.quantity--;
+      else appState.session = appState.session.filter((r) => r.uid !== entry.uid);
+      saveSession(); renderSession();
+      finishUndo(`Removed ${row.name}.`);
+      return;
+    }
+    finishUndo("Capture cleared.");
+  }
+
+  function startLiveAuditForContainer(containerId) {
+    const meta = appState.audit?.getContainerMeta(containerId);
+    if (!meta) return;
+    if (appState.mode !== "audit") setMode("audit");
+    appState.activeAuditContainerId = containerId; appState.activeAuditEntryId = null; appState.latestCaptureLabel = "";
+    appState.liveFeedback?.resetForSession?.();
+    if (appState.live?.targetSlot) {
+      appState.live.targetSlot.replaceChildren(
+        window.el("span", { class: "scan-target-badge", text: `${meta.type === "deck" ? "Deck" : "Binder"} · ${meta.name}` }),
+      );
+    }
+    updateLiveCounts(); appState.live?.start?.();
+  }
+
+  function handleLiveScanResult(runMode, auditCid, label, scan, feedback) {
+    if (runMode === "audit" && auditCid && appState.audit) {
+      if (!scan.found) {
+        appState.captureHistory.set(label, { mode: "audit", containerId: auditCid, state: "failed" });
+        feedback.result("failed", label, scan, 0, scan.reason || "No card identified.");
         return;
       }
+      const res = appState.audit.recordScan(auditCid, scan, { label });
+      if (res?.skippedBasic) {
+        appState.captureHistory.set(label, { mode: "audit", containerId: auditCid, state: "skipped" });
+        if (appState.latestCaptureLabel === label) appState.latestCaptureLabel = "";
+        feedback.notice(label, `Skipped plain basic (${scan.name})`);
+      } else if (res?.entry) {
+        appState.activeAuditEntryId = res.entry.id;
+        appState.captureHistory.set(label, { mode: "audit", containerId: auditCid, state: "recorded", entryId: res.entry.id, name: res.entry.name });
+        const tray = appState.audit.describeEntryForTray(res.entry, label);
+        feedback.result(tray.status, label, { ...res.entry, found: true }, 0, "", tray);
+      }
+      return;
     }
-    appState.latestCaptureLabel = "";
-    appState.liveFeedback?.removed(label, "Capture cleared.");
+    if (scan.found) {
+      const merged = mergeScanIntoSession(appState.session, scan);
+      appState.session = merged.session; appState.activeSessionUid = merged.activeId;
+      appState.captureHistory.set(label, { mode: "scan", state: "added", uid: merged.activeId });
+      saveSession(); renderSession(); renderLatestResult(scan);
+      feedback.result(scan.confidence === "low" ? "review" : "added", label, scan, merged.quantity);
+    } else {
+      appState.captureHistory.set(label, { mode: "scan", state: "failed" });
+      renderLatestResult(scan);
+      feedback.result("failed", label, scan, 0, scan.reason || "No card identified.");
+    }
   }
 
   function mountLiveCamera() {
     if (typeof window.colScanLive !== "function" || !ui.liveCameraMount) return;
     const lease = typeof window.createScannerCameraLease === "function" ? window.createScannerCameraLease() : null;
+    const applyAuditTrayEdit = (updated) => {
+      if (!updated || !appState.audit) return;
+      feedback.refreshLatestControls({ ...updated, found: true }, appState.audit.describeEntryForTray(updated, updated.label));
+      updateLiveCounts();
+    };
     const feedback = createPwaLiveFeedback({
       onUndo: handleLiveUndo,
       onToggleFinish: () => {
-        const nextFin = toggleFinishForUid(appState.activeSessionUid);
-        if (nextFin && appState.lastScan) feedback.refreshLatestControls(appState.lastScan);
+        if (appState.mode === "audit" && appState.activeAuditContainerId && appState.activeAuditEntryId && appState.audit) {
+          applyAuditTrayEdit(appState.audit.cycleEntryFinish(appState.activeAuditContainerId, appState.activeAuditEntryId));
+          return;
+        }
+        if (toggleFinishForUid(appState.activeSessionUid) && appState.lastScan) feedback.refreshLatestControls(appState.lastScan);
       },
       onPickPrinting: (val) => {
+        if (appState.mode === "audit" && appState.activeAuditContainerId && appState.activeAuditEntryId && appState.audit) {
+          applyAuditTrayEdit(appState.audit.swapEntryPrinting(appState.activeAuditContainerId, appState.activeAuditEntryId, val));
+          return;
+        }
         const row = appState.session.find((r) => r.uid === appState.activeSessionUid);
-        const picked = row?.candidates?.find((c) => `${c.set}::${c.collector_number}` === val);
-        const updated = swapCandidateForUid(appState.activeSessionUid, picked);
+        const updated = swapCandidateForUid(appState.activeSessionUid, row?.candidates?.find((c) => `${c.set}::${c.collector_number}` === val));
         if (updated) feedback.refreshLatestControls(updated);
       },
       onLeaveCopy: () => appState.live?.resumeReads?.(),
-      onDone: () => {
-        appState.live?.finish?.(() => {
-          ui.sessionCard?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-          return true;
-        });
-      },
+      onDone: () => appState.live?.finish?.(() => {
+        if (appState.mode === "audit" && appState.activeAuditContainerId && appState.audit) appState.audit.openReview(appState.activeAuditContainerId);
+        else ui.sessionCard?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+        return true;
+      }),
     });
     appState.liveFeedback = feedback;
 
     const live = window.colScanLive({
-      isCurrent: () => true,
-      canScan: () => true,
+      isCurrent: () => true, canScan: () => true,
       canCapture: (outstanding) => appState.engineReady && outstanding < 25,
       captureWaitReason: () => (!appState.engineReady ? "Loading scanner…" : ""),
-      acquireCamera: lease?.acquire,
-      feedback,
-      audit: false,
-      scanMode: "intake",
-      space: "pwa",
+      acquireCamera: lease?.acquire, feedback, audit: false, scanMode: "intake", space: "pwa",
       onStart: () => {
         ui.previewPhoto.hidden = true;
+        if (appState.lastCameraMode && appState.lastCameraMode !== appState.mode) feedback.resetForSession();
+        appState.lastCameraMode = appState.mode;
+        if (appState.mode === "scan") { live.targetSlot?.replaceChildren?.(); appState.activeAuditEntryId = null; }
         updateLiveCounts();
+      },
+      onBatchStopped: () => {
+        if (appState.mode === "audit" && appState.activeAuditContainerId && appState.audit) {
+          const { counted } = appState.audit.getActiveCounts(appState.activeAuditContainerId);
+          if (counted > 0 || appState.audit.getActiveContainerId() === appState.activeAuditContainerId) {
+            appState.audit.openReview(appState.activeAuditContainerId); return true;
+          }
+        }
+        return false;
       },
       onChange: () => updateLiveCounts(),
       onCapture: (label) => {
         appState.latestCaptureLabel = label;
-        appState.captureHistory.set(label, { state: "reading", uid: null, scan: null });
+        appState.captureHistory.set(label, { mode: appState.mode, containerId: appState.activeAuditContainerId, state: "reading" });
         updateLiveCounts();
       },
       onSettled: (label) => updateLiveCounts(label),
-      captureError: (label, message) => {
-        appState.captureHistory.set(label, { state: "failed", uid: null, scan: null });
-        feedback.result("failed", label, null, 0, message || "Could not encode frame.");
+      captureError: (label, msg) => {
+        appState.captureHistory.set(label, { mode: appState.mode, state: "failed" });
+        feedback.result("failed", label, null, 0, msg || "Could not encode frame.");
       },
       interrupted: (labels) => {
         for (const label of labels || []) {
@@ -914,136 +747,96 @@ if (typeof document !== "undefined") {
       },
       submit: async (bestBlob, ownsRead, label, alternateBlob) => {
         if (!appState.engineReady) return "failed";
-        appState.busy = true;
-        updateActionButtons();
+        const runMode = appState.mode, auditCid = appState.activeAuditContainerId;
+        appState.busy = true; updateActionButtons();
         try {
-          const decodedBest = await decodeBlobToRgba(bestBlob);
+          const best = await decodeBlobToRgba(bestBlob);
           if (!ownsRead()) return "aborted";
-          let scan = await runWorkerScan(decodedBest.rgba, decodedBest.width, decodedBest.height);
-
-          // Complementary 2-frame fallback (matches household Deck Lab's best + alternate capture)
+          let scan = await runWorkerScan(best.rgba, best.width, best.height);
           if (ownsRead() && alternateBlob && (!scan.found || scan.confidence !== "exact")) {
             try {
-              const decodedAlt = await decodeBlobToRgba(alternateBlob);
+              const alt = await decodeBlobToRgba(alternateBlob);
               if (!ownsRead()) return "aborted";
-              const altScan = await runWorkerScan(decodedAlt.rgba, decodedAlt.width, decodedAlt.height);
-              scan = pickBetterScan(scan, altScan);
+              scan = pickBetterScan(scan, await runWorkerScan(alt.rgba, alt.width, alt.height));
             } catch (_) { /* Keep primary scan if alternate decode/inference fails. */ }
           }
           if (!ownsRead()) return "aborted";
-
-          if (scan.found) {
-            const merged = mergeScanIntoSession(appState.session, scan);
-            appState.session = merged.session;
-            appState.activeSessionUid = merged.activeId;
-            appState.captureHistory.set(label, { state: "added", uid: merged.activeId, scan });
-            saveSession();
-            renderSession();
-            renderLatestResult(scan);
-            const outcome = scan.confidence === "low" ? "review" : "added";
-            feedback.result(outcome, label, scan, merged.quantity);
-          } else {
-            appState.captureHistory.set(label, { state: "failed", uid: null, scan });
-            renderLatestResult(scan);
-            feedback.result("failed", label, scan, 0, scan.reason || "No card identified.");
-          }
+          handleLiveScanResult(runMode, auditCid, label, scan, feedback);
           updateLiveCounts(label);
           return "ok";
         } catch (err) {
-          if (ownsRead()) {
-            feedback.result("failed", label, null, 0, String(err?.message || err));
-          }
+          if (ownsRead()) feedback.result("failed", label, null, 0, String(err?.message || err));
           return "failed";
-        } finally {
-          appState.busy = false;
-          updateActionButtons();
-        }
+        } finally { appState.busy = false; updateActionButtons(); }
       },
     });
 
-    const videoEl = live.element.querySelector("video");
-    if (videoEl) videoEl.setAttribute("webkit-playsinline", "");
+    live.element.querySelector("video")?.setAttribute("webkit-playsinline", "");
     live.tray.append(feedback.indicators, feedback.doneButton);
     ui.liveCameraMount.replaceChildren(live.element);
-    appState.live = live;
-    updateLiveCounts();
+    appState.live = live; updateLiveCounts();
   }
 
-  async function exportOrShareCsv() {
-    if (!appState.session.length) return;
-    const csv = exportManaboxCsv(appState.session);
-    const stamp = new Date().toISOString().slice(0, 10);
-    const filename = `decklab-scan-${stamp}.csv`;
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  async function shareOrDownloadFile(content, filename, mime = "text/csv;charset=utf-8", title = "Deck Lab Scanner") {
+    const blob = new Blob([content], { type: mime });
     try {
       if (typeof File === "function" && navigator.canShare) {
-        const file = new File([blob], filename, { type: "text/csv;charset=utf-8" });
-        if (navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], title: "Deck Lab Scanner (ManaBox CSV)" });
-          showToast("Shared ManaBox CSV");
-          return;
-        }
+        const file = new File([blob], filename, { type: mime });
+        if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title }); showToast(`Shared ${filename}`); return; }
       }
-    } catch (err) {
-      if (err && err.name === "AbortError") return;
-    }
+    } catch (err) { if (err?.name === "AbortError") return; }
     const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+    document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast(`Downloaded ${filename}`);
   }
 
+  async function copyText(text, okMsg = "Copied to clipboard") {
+    try { await navigator.clipboard.writeText(text); showToast(okMsg); }
+    catch (_) { showToast("Clipboard unavailable — use Share / Export"); }
+  }
+
+  async function initAuditModule() {
+    if (!ui.auditRoot) return;
+    try {
+      const mod = await import("./audit-ui.js");
+      appState.audit = mod.createAuditController({
+        root: ui.auditRoot, onStartLiveAudit: startLiveAuditForContainer, onScanPhotos: handleAuditPhotoFiles,
+        onStateChange: () => { syncModeBadges(); updateLiveCounts(); }, showToast, shareOrDownloadFile, copyText,
+      });
+      syncModeBadges();
+      if (storeGet(MODE_STORAGE_KEY) === "audit" && appState.audit.hasLoadedCsv()) setMode("audit", { persist: false });
+    } catch (err) { ui.auditRoot.textContent = `Audit module unavailable: ${err?.message || err}`; }
+  }
+
   function wireEvents() {
+    ui.modeScanBtn?.addEventListener("click", () => setMode("scan"));
+    ui.modeAuditBtn?.addEventListener("click", () => setMode("audit"));
     ui.refreshCacheBtn?.addEventListener("click", async () => {
       try {
         if (appState.worker) await workerCall({ type: "clear-cache" });
         navigator.serviceWorker?.controller?.postMessage({ type: "CLEAR_SHELL_CACHE" });
-        showToast("Refreshing offline scanner data…");
-        bootEngine();
-      } catch (err) {
-        showToast(`Refresh failed: ${err.message || err}`);
-      }
+        showToast("Refreshing offline scanner data…"); bootEngine();
+      } catch (err) { showToast(`Refresh failed: ${err.message || err}`); }
     });
-    ui.cameraFileInput.addEventListener("change", (e) => {
-      handlePhotoFiles(e.target.files);
-      e.target.value = "";
-    });
-    ui.libraryFileInput.addEventListener("change", (e) => {
-      handlePhotoFiles(e.target.files);
-      e.target.value = "";
-    });
+    ui.cameraFileInput.addEventListener("change", (e) => { handlePhotoFiles(e.target.files); e.target.value = ""; });
+    ui.libraryFileInput.addEventListener("change", (e) => { handlePhotoFiles(e.target.files); e.target.value = ""; });
     ui.resultFinishBtn.addEventListener("click", () => toggleFinishForUid(appState.activeSessionUid));
-    ui.exportCsvBtn.addEventListener("click", () => exportOrShareCsv());
-    ui.copyCsvBtn.addEventListener("click", async () => {
+    ui.exportCsvBtn.addEventListener("click", () => {
       if (!appState.session.length) return;
-      try {
-        await navigator.clipboard.writeText(exportManaboxCsv(appState.session));
-        showToast("Copied ManaBox CSV to clipboard");
-      } catch (_) {
-        showToast("Clipboard unavailable — use Export / Share CSV");
-      }
+      shareOrDownloadFile(exportManaboxCsv(appState.session), `decklab-scan-${new Date().toISOString().slice(0, 10)}.csv`,
+        "text/csv;charset=utf-8", "Deck Lab Scanner (ManaBox CSV)");
+    });
+    ui.copyCsvBtn.addEventListener("click", () => {
+      if (appState.session.length) copyText(exportManaboxCsv(appState.session), "Copied ManaBox CSV to clipboard");
     });
     ui.clearSessionBtn.addEventListener("click", () => {
-      appState.session = [];
-      appState.activeSessionUid = null;
-      appState.captureHistory.clear();
-      appState.latestCaptureLabel = "";
-      saveSession();
-      renderSession();
-      showToast("Cleared scan session");
+      appState.session = []; appState.activeSessionUid = null; appState.captureHistory.clear(); appState.latestCaptureLabel = "";
+      saveSession(); renderSession(); showToast("Cleared scan session");
     });
   }
 
-  initTheme();
-  loadSession();
-  mountLiveCamera();
-  wireEvents();
-  renderSession();
-  registerServiceWorker();
-  bootEngine();
+  initTheme(); loadSession(); mountLiveCamera(); wireEvents();
+  renderSession(); initAuditModule(); registerServiceWorker(); bootEngine();
 }

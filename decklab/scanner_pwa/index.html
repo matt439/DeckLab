@@ -29,6 +29,18 @@
   </header>
 
   <main class="layout">
+    <!-- Top Mode Switch: Scan (quick intake) vs Audit (ManaBox collection & decks) -->
+    <nav class="mode-bar" role="tablist" aria-label="Scanner mode">
+      <button id="mode-scan-btn" class="mode-tab" type="button" role="tab" aria-selected="true" aria-controls="scan-workspace">
+        <span>Scan</span>
+        <span id="mode-scan-badge" class="mode-badge" hidden></span>
+      </button>
+      <button id="mode-audit-btn" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="audit-workspace">
+        <span>Audit</span>
+        <span id="mode-audit-badge" class="mode-badge" hidden></span>
+      </button>
+    </nav>
+
     <!-- Slim inline boot progress bar (auto-hides once models are ready) -->
     <section id="boot-banner" class="card boot-banner" aria-label="Scanner loading status">
       <div class="progress-track" aria-hidden="true">
@@ -37,7 +49,7 @@
       <div id="boot-status-text" class="mono-sm muted">Preparing on-device scanner (caches locally for offline use)…</div>
     </section>
 
-    <div class="workspace-grid">
+    <div id="scan-workspace" class="workspace-grid" role="tabpanel" aria-labelledby="mode-scan-btn">
       <!-- Proven Live Camera & Photo Capture -->
       <section class="card capture-card" aria-label="Live Camera and Photo Capture">
         <div class="section-head">
@@ -45,10 +57,12 @@
           <span class="mono-sm muted">Auto-captures steady cards &amp; foil state</span>
         </div>
 
-        <div class="card-scan-sheet" id="live-sheet">
-          <div class="sheet-body">
-            <div class="col-scan-workspace">
-              <div id="live-camera-mount"></div>
+        <div id="scan-live-slot">
+          <div class="card-scan-sheet" id="live-sheet">
+            <div class="sheet-body">
+              <div class="col-scan-workspace">
+                <div id="live-camera-mount"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -112,6 +126,11 @@
         </section>
       </div>
     </div>
+
+    <section id="audit-workspace" class="audit-workspace" role="tabpanel" aria-labelledby="mode-audit-btn" hidden>
+      <div id="audit-live-host" class="audit-live-host"></div>
+      <div id="audit-root"></div>
+    </section>
 
     <footer class="app-footer">
       <span>Runs 100% locally on your device · Works offline after first load</span>

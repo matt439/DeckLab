@@ -40,6 +40,8 @@ STATIC_FILES = (
     "sw.js",
     "worker.js",
     "app.js",
+    "audit-engine.js",
+    "audit-ui.js",
 )
 VENDOR_WEB_FILES = (
     "camera-stream.js",
