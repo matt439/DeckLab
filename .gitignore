@@ -1,52 +1,27 @@
-# Python
+# Python & tooling
 __pycache__/
 *.pyc
 .venv/
+.companion-venv/
+.ruff_cache/
 
-# Editor / OS
+# Editor / OS / local agent state
 .vscode/
+.claude/
 .DS_Store
 Thumbs.db
 
-# Deck Lab local cache (Scryfall bulk, images, simulation results)
+# Deck Lab local cache (Scryfall bulk, images, simulation results, ML datasets/models)
 decklab/data/
-# Downloaded recordings contain private camera images and OCR text.
+# Downloaded scanner debug recordings contain private camera images and OCR text.
 decklab-scan-debug-*.json
 decklab-scan-debug-*.zip
 
-# Development-only headless UI review dependency (installed explicitly with --setup)
-decklab/ui_review/node_modules/
-
-# Deck Lab Forge trial: keep its scripts and notes; ignore its logs, results,
-# generated decks, Forge user folders and old card-log builds (java/; the card
-# log's source is decklab/lib/forge/java/ now)
-decklab/forge-trial/*/
-# ...except M7's inputs (the combined run's D4b: external decks and published win rates)
-!decklab/forge-trial/m7/
-
-# Deck Lab's off-page Worker (decklab/cloudflare/): wrangler's local state and bundles
-decklab/cloudflare/.wrangler/
-decklab/cloudflare/dist/
-decklab/cloudflare/node_modules/
-# ...and the copy of wrangler.toml with the real routes (the tracked one holds only placeholders)
-decklab/cloudflare/wrangler.local.toml
-decklab/cloudflare/wrangler.local.json
-decklab/cloudflare/wrangler.local.jsonc
-
-# Personal data stays out of this repo: the real settings (profiles and their emails, the domain,
-# Cloudflare Access) are decklab/config.json, copied from decklab/config.example.json; a household's
-# own buylists and reports (magic/, pokemon/) live in a private repo of their own.
+# Local-only overrides (kept ignored as a privacy safety net; shipped defaults remain tracked)
 decklab/config.json
-decklab/config.json.before-forge-update
-# Optional complete local simulation settings; shipped defaults remain tracked.
 decklab/simulation.local.json
-magic/
-pokemon/
 
-# The NAS wake gate's settings (decklab/wakegate/): its tunnel token stays on the NAS
-decklab/wakegate/.env
-
-# Companion Windows .exe build environment, PyInstaller outputs, and prebuilt sim JARs
+# Deck Lab Simulator Windows .exe build environment, PyInstaller outputs, and prebuilt sim JARs
 .build-venv/
 dist/
 build/

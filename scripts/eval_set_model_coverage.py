@@ -25,7 +25,7 @@ from decklab.lib.card_index import _iter_jsonl
 
 DATA = ROOT / "decklab/data"
 REVIEWED = ROOT / "decklab/tests/fixtures/set-review-originals.jsonl"
-PROMO_EVIDENCE = ROOT / "decklab/design/evidence/printed-promo-codes.jsonl"
+PROMO_EVIDENCE = ROOT / "scripts/data/printed-promo-codes.jsonl"
 OUTLINE = [(0., 0.), (1., 0.), (1., 1.), (0., 1.)]
 DEVELOPMENT_FAMILIES = {
     "5748ebf1-24e3-499d-ab7c-c2cebd462a24", "7744bae4-a8b7-44a5-9b4c-0048ad4cc448",

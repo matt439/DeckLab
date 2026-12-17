@@ -24,24 +24,24 @@ def pull_request_event(base, head, ref="main"):
 class DocumentationPathsTests(unittest.TestCase):
     def test_only_known_documentation_paths_are_allowed(self):
         for name in (
-            "README.md", "TODO.md", "AGENTS.md", "CLAUDE.md", "SELF-HOSTING.md",
-            "decklab/HISTORY.md", "decklab/design/stories.md",
-            "decklab/design/packing-chooser.svg", "decklab/forge-trial/logs.md",
-            "decklab/safari/EVIDENCE.md", "decklab/fonts-licences/README.md",
-            "decklab/lib/forge/overrides/README.md", "decklab/design/notes.rst",
+            "README.md", "TODO.md", "AGENTS.md", "CLAUDE.md", "SECURITY.md",
+            "docs/set-model-training.md", "docs/notes.rst",
+            "decklab/companion/README.md", "decklab/scanner_pwa/README.md",
+            "decklab/fonts-licences/README.md", "decklab/lib/forge/overrides/README.md",
         ):
             with self.subTest(name=name):
                 self.assertTrue(ci_changes.is_documentation(name))
         for name in (
-            "decklab/tests/fixtures/decks/casual/sample.md",
-            "decklab/tests/fixtures/hand-edited-deck.md",
-            "decklab/tests/fixtures/forge/cardlog-README.md",
-            "decklab/design/fixtures/sample.md", "decklab/design/tests/README.md",
-            "decklab/requirements.txt", "decklab/lib/forge/overrides/etb/sample.txt",
+            "decklab/tests/fixtures/sample.md",
+            "decklab/tests/fixtures/forge/cardlog-failed-cast-s5.log",
+            "docs/fixtures/sample.md", "docs/tests/README.md", "docs/diagram.png",
+            "decklab/requirements-scan.txt", "decklab/companion/requirements-companion.txt",
+            "decklab/lib/forge/overrides/etb/sample.txt",
             "decklab/fonts-licences/figtree-OFL.txt", "LICENSE",
-            "decklab/safari/card.jpg", "decklab/web/index.html",
-            "decklab/web/icons/icon-32.png", "decklab/web/base.css",
-            "decklab/web/README.md", "decklab/config.example.json",
+            "decklab/companion/web/index.html", "decklab/companion/web/companion.css",
+            "decklab/companion/web/shared/icons/icon-192.png",
+            "decklab/scanner_pwa/index.html", "decklab/scanner_pwa/app.js",
+            "decklab/simulation.example.json", "scripts/data/printed-promo-codes.jsonl",
             ".github/workflows/tests.yml", "scripts/ci_changes.py", "unknown/data.bin",
         ):
             with self.subTest(name=name):
@@ -103,7 +103,9 @@ class ChangeHistoryTests(GitHistoryCase):
         return output.endswith("run_tests=true\n")
 
     def test_documentation_only_push_skips_suite_and_appends_cli_output(self):
-        self.write("decklab/design/stories.md")
+        self.write("docs/set-model-training.md")
+        self.write("decklab/companion/README.md")
+        self.write("decklab/scanner_pwa/README.md")
         self.write("README.md", "Updated documentation\n")
         self.assertFalse(self.run_selection("push", self.push(self.first, self.commit())))
 
@@ -112,7 +114,7 @@ class ChangeHistoryTests(GitHistoryCase):
         self.write("TODO.md")
         feature = self.commit()
         self.git("checkout", "-q", "--detach", self.first)
-        self.write("decklab/server.py", "VERSION = 2\n")
+        self.write("decklab/companion/server.py", "VERSION = 2\n")
         target = self.commit()
         self.assertFalse(self.run_selection("pull_request", pull_request_event(target, feature)))
         self.assertTrue(self.run_selection("push", self.push(target, feature)))
@@ -132,7 +134,7 @@ class ChangeHistoryTests(GitHistoryCase):
                 self.assertTrue(self.run_selection("pull_request", event))
 
     def test_push_checks_all_commits_in_the_pushed_range(self):
-        self.write("decklab/server.py", "VERSION = 2\n")
+        self.write("decklab/companion/server.py", "VERSION = 2\n")
         code_commit = self.commit()
         self.write("TODO.md")
         latest = self.commit()
@@ -140,7 +142,7 @@ class ChangeHistoryTests(GitHistoryCase):
         self.assertTrue(self.run_selection("push", self.push(self.first, latest)))
 
     def test_deletions_and_rename_keep_the_original_functional_path(self):
-        fixture = "decklab/tests/fixtures/decks/casual/sample.md"
+        fixture = "decklab/tests/fixtures/sample.md"
         self.write(fixture, "A functional Markdown fixture\n")
         base = self.commit()
         (self.root / "README.md").unlink()
@@ -158,9 +160,9 @@ class ChangeHistoryTests(GitHistoryCase):
     def test_functional_text_assets_workflow_and_unknown_paths_run_suite(self):
         before = self.first
         for name in (
-            "decklab/requirements.txt", "decklab/lib/forge/overrides/etb/sample.txt",
-            "decklab/tests/fixtures/hand-edited-deck.md", "decklab/safari/card.jpg",
-            "decklab/web/base.css", ".github/workflows/tests.yml", "new-folder/unknown.md",
+            "decklab/requirements-scan.txt", "decklab/lib/forge/overrides/etb/sample.txt",
+            "decklab/tests/fixtures/sample.md", "decklab/scanner_pwa/app.js",
+            "decklab/companion/web/companion.css", ".github/workflows/tests.yml", "new-folder/unknown.md",
         ):
             with self.subTest(name=name):
                 self.write(name)
@@ -189,7 +191,7 @@ class ChangeHistoryTests(GitHistoryCase):
             self.write(f"note-{number:03}.md")
         docs = self.commit()
         self.assertFalse(self.run_selection("push", self.push(self.first, docs)))
-        self.write("decklab/server.py", "VERSION = 2\n")
+        self.write("decklab/companion/server.py", "VERSION = 2\n")
         self.assertTrue(self.run_selection("push", self.push(self.first, self.commit())))
 
     def test_schedule_manual_and_unknown_events_always_run_suite(self):
@@ -216,7 +218,7 @@ class PullRequestAlreadyTestedTests(GitHistoryCase):
 
     def merge_pull_request(self, main=None):
         self.git("checkout", "-q", "-b", "feature", self.first)
-        self.write("decklab/server.py", "VERSION = 2\n")
+        self.write("decklab/companion/server.py", "VERSION = 2\n")
         self.head = self.commit()
         before = main or self.first
         self.git("checkout", "-q", "--detach", before)
@@ -224,9 +226,10 @@ class PullRequestAlreadyTestedTests(GitHistoryCase):
         return {"before": before, "after": self.git("rev-parse", "HEAD"), "repository": REPOSITORY}
 
     SUITE_JOBS = [{"name": "changes", "conclusion": "success"},
-                  {"name": "Linux shard 1 of 4", "conclusion": "success"},
-                  {"name": "Linux database 1 of 2", "conclusion": "success"},
-                  {"name": "linux-services", "conclusion": "success"},
+                  {"name": "Windows shard 1 of 2", "conclusion": "success"},
+                  {"name": "Windows shard 2 of 2", "conclusion": "success"},
+                  {"name": "Linux shard 1 of 2", "conclusion": "success"},
+                  {"name": "Linux shard 2 of 2", "conclusion": "success"},
                   {"name": "tests", "conclusion": "success"}]
 
     def passing_run(self, **changes):
@@ -321,7 +324,7 @@ class PullRequestAlreadyTestedTests(GitHistoryCase):
 
     def test_merge_result_differing_from_the_branch_runs_suite(self):
         event = self.merge_pull_request()
-        self.write("decklab/server.py", "VERSION = 3\n")
+        self.write("decklab/companion/server.py", "VERSION = 3\n")
         self.git("commit", "-q", "--amend", "-a", "--no-edit")
         event["after"] = self.git("rev-parse", "HEAD")
         api, calls = self.fake_api(event)

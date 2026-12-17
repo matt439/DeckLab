@@ -1,12 +1,12 @@
 # Deck Lab's typefaces
 
-The page's two typefaces ([design/visual-design.md](../design/visual-design.md) 2.3) are files in `decklab/web/fonts/`, served by Deck Lab itself: nothing is loaded from the internet. Both are under the SIL Open Font License 1.1; the licence texts are here because the server serves only `.woff2` from that folder, and each file's name table keeps the licence too.
+The UI's two typefaces are bundled in `decklab/companion/web/shared/fonts/` and served locally by Deck Lab Simulator: nothing is loaded from the internet. Both are under the SIL Open Font License 1.1; the licence texts are here because the server serves only `.woff2` from that folder, and each file's name table keeps the licence too.
 
 | File | Family | Source | Version | Axis |
 |---|---|---|---|---|
-| `web/fonts/figtree.woff2` | Figtree | `google/fonts`, `ofl/figtree/Figtree[wght].ttf` | 2.002 | wght 300-900 |
-| `web/fonts/figtree-italic.woff2` | Figtree, italic | `google/fonts`, `ofl/figtree/Figtree-Italic[wght].ttf` | 2.002 | wght 300-900 |
-| `web/fonts/jetbrains-mono.woff2` | JetBrains Mono | `google/fonts`, `ofl/jetbrainsmono/JetBrainsMono[wght].ttf` | 2.211 | wght 100-800 |
+| `decklab/companion/web/shared/fonts/figtree.woff2` | Figtree | `google/fonts`, `ofl/figtree/Figtree[wght].ttf` | 2.002 | wght 300-900 |
+| `decklab/companion/web/shared/fonts/figtree-italic.woff2` | Figtree, italic | `google/fonts`, `ofl/figtree/Figtree-Italic[wght].ttf` | 2.002 | wght 300-900 |
+| `decklab/companion/web/shared/fonts/jetbrains-mono.woff2` | JetBrains Mono | `google/fonts`, `ofl/jetbrainsmono/JetBrainsMono[wght].ttf` | 2.211 | wght 100-800 |
 
 Downloaded 2026-10-24 and subset with fontTools (with the brotli module, for woff2) to Basic Latin, Latin-1 and the punctuation Deck Lab prints:
 

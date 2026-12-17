@@ -1,5 +1,5 @@
 # On every pull request and push to main: real-error Ruff checks, the source-length guard,
-# and the public-repo leak guard (no real email, Cloudflare zone or id in a tracked file).
+# and the public-repo leak guard (no real email, Wrangler host/id, or age key in a tracked file).
 name: lint
 
 on:
@@ -25,5 +25,5 @@ jobs:
         run: python scripts/audit_source_lengths.py --check
       - name: Test the public-repo audit
         run: python scripts/test_fixtures.py decklab.tests.test_public_repo_audit
-      - name: Check for real emails and Cloudflare config values
+      - name: Check for real emails, Wrangler values, and private keys
         run: python scripts/audit_public_repo.py --check

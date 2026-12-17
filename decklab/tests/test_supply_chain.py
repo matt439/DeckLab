@@ -80,14 +80,19 @@ class DependabotTests(unittest.TestCase):
             yield ecosystem, directory, block
 
     def test_it_covers_each_pinned_ecosystem_where_its_manifest_is(self):
-        manifests = {"github-actions": ".github/workflows", "pip": "requirements-companion.txt"}
+        manifests = {
+            ("github-actions", "/"): ".github/workflows",
+            ("pip", "/decklab/companion"): "requirements-companion.txt",
+            ("pip", "/decklab"): "requirements-scan.txt",
+        }
         found = set()
         for ecosystem, directory, _block in self.entries():
-            self.assertIn(ecosystem, manifests)
-            self.assertTrue((REPO / directory.strip("/") / manifests[ecosystem]).exists(),
-                            f"{ecosystem} in {directory} has no {manifests[ecosystem]}")
-            found.add((ecosystem, directory))
-        self.assertEqual({("github-actions", "/"), ("pip", "/decklab/companion")}, found)
+            key = (ecosystem, directory)
+            self.assertIn(key, manifests)
+            self.assertTrue((REPO / directory.strip("/") / manifests[key]).exists(),
+                            f"{ecosystem} in {directory} has no {manifests[key]}")
+            found.add(key)
+        self.assertEqual(set(manifests), found)
 
     def test_everything_is_one_monthly_group(self):
         self.assertEqual(1, self.text.count("interval:"))

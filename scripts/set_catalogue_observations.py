@@ -6,7 +6,7 @@ import re
 from uuid import UUID
 
 
-DEFAULT_EVIDENCE = Path(__file__).resolve().parents[1] / "decklab/design/evidence/printed-promo-codes.jsonl"
+DEFAULT_EVIDENCE = Path(__file__).resolve().parents[1] / "scripts/data/printed-promo-codes.jsonl"
 _WORD = re.compile(r"[A-Z0-9]{2,6}")
 
 

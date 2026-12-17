@@ -1,5 +1,5 @@
 """What CI's test jobs print after a run: why tests skipped (and how many), the slowest modules,
-and timings for balancing the shards. Shared by scripts/test_shard.py and scripts/test_db.py.
+and timings for balancing the shards. Used by scripts/test_shard.py.
 
 Standard library only, and it imports nothing from decklab: test_shard.py imports it before the
 fixture guards are installed.

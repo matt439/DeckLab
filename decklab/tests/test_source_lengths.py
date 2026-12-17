@@ -69,43 +69,29 @@ class SourceLengthTests(unittest.TestCase):
         self.git("add", "tracked.py")
         self.write("tracked.py", 1201)
         self.write("untracked.js", 1200)
-        owned, upstream = self.inventory()
-        self.assertEqual(owned, [(1201, "tracked.py"), (1200, "untracked.js")])
-        self.assertEqual(upstream, [])
+        self.assertEqual(self.inventory(), [(1201, "tracked.py"), (1200, "untracked.js")])
 
     def test_ignored_untracked_cache_is_skipped_but_tracked_source_is_kept(self):
         self.write("tracked.py")
         self.git("add", "tracked.py")
         (self.root / ".gitignore").write_text("cache/\ntracked.py\n", encoding="utf-8")
         self.write("cache/download.js", 3000)
-        owned, upstream = self.inventory()
-        self.assertEqual(owned, [(1201, "tracked.py")])
-        self.assertEqual(upstream, [])
+        self.assertEqual(self.inventory(), [(1201, "tracked.py")])
 
-    def test_only_pinned_upstream_directory_is_excluded_from_failure(self):
-        upstream_name = "decklab/lib/forge/java/forge/AiController.java"
-        self.write(upstream_name, 3000)
-        owned, upstream = self.inventory()
-        self.assertEqual(owned, [])
-        self.assertEqual(upstream, [(3000, upstream_name)])
-        result = self.run_audit("--check")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Excluded pinned upstream Forge copies:", result.stdout)
-        self.assertIn(upstream_name, result.stdout)
-        neighbour = "decklab/lib/forge/java/forge-extra/AiController.java"
-        self.write(neighbour)
+    def test_forge_java_sources_are_checked_like_other_owned_files(self):
+        java_name = "decklab/lib/forge/java/DeckLabSim.java"
+        self.write(java_name, 1201)
+        self.assertEqual(self.inventory(), [(1201, java_name)])
         result = self.run_audit("--check")
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("1 exceed 1,200 lines.", result.stdout)
-        self.assertIn(neighbour, result.stdout)
+        self.assertIn(java_name, result.stdout)
 
     def test_all_owned_source_types_are_included(self):
         names = ["module.py", "page.js", "style.css", "index.html", "Main.java", "helper.ps1"]
         for name in names:
             self.write(name, 1201)
-        owned, upstream = self.inventory()
-        self.assertEqual(sorted(owned), [(1201, name) for name in sorted(names)])
-        self.assertEqual(upstream, [])
+        self.assertEqual(sorted(self.inventory()), [(1201, name) for name in sorted(names)])
 
     def test_non_sources_and_deleted_tracked_files_are_skipped(self):
         removed = self.write("removed.py")
@@ -113,7 +99,7 @@ class SourceLengthTests(unittest.TestCase):
         removed.unlink()
         for name in ("notes.md", "records.csv", "config.json", "image.png"):
             self.write(name, 3000)
-        self.assertEqual(self.inventory(), ([], []))
+        self.assertEqual(self.inventory(), [])
 
 
 if __name__ == "__main__":

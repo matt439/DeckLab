@@ -1,4 +1,4 @@
-"""The public-repo leak guard (E11-S62) against disposable Git repositories, and over this repo.
+"""The public-repo leak guard against disposable Git repositories, and over this repo.
 
 No real address or domain is written here: the "real" values are made up under real-looking endings,
 and the ones a PC's own config.json holds are read only by the audit's child process.
@@ -20,7 +20,7 @@ SCRIPT = REPO / "scripts" / "audit_public_repo.py"
 # Made up for these tests, and put together here so this file passes its own check.
 REAL_HOST = "cards." + "lantern-vale" + ".net"
 REAL_EMAIL = "kim" + "@" + "lantern-vale" + ".net"
-WRANGLER = """name = "decklab-off-page"
+WRANGLER = """name = "decklab-scanner"
 main = "worker.mjs"
 routes = [
   { pattern = "HOST/*", zone_name = "ZONE" },
@@ -58,18 +58,16 @@ class RuleTests(unittest.TestCase):
         self.assertIn(REAL_EMAIL, found[0][1])
 
     def test_config_files_are_recognised(self):
-        for name in ("decklab/cloudflare/wrangler.toml", "tools/wrangler.jsonc", "decklab/wakegate/compose.yaml",
-                     "decklab/wakegate/.env.example", "decklab/cloudflare/routes.json"):
+        for name in ("wrangler.toml", "deploy/wrangler.jsonc", "tools/wrangler.local.json"):
             self.assertTrue(audit.is_config_file(name), name)
-        for name in ("decklab/cloudflare/worker.mjs", "decklab/wakegate/README.md", "decklab/config.example.json",
-                     "decklab/lib/tunnel.py"):
+        for name in ("worker.mjs", "README.md", "decklab/simulation.example.json", "decklab/companion/server.py"):
             self.assertFalse(audit.is_config_file(name), name)
 
     def test_wrangler_placeholders_pass_and_a_real_zone_fails(self):
         clean = WRANGLER.replace("HOST", "decklab.example.com").replace("ZONE", "example.com")
-        self.assertEqual(audit.config_findings("decklab/cloudflare/wrangler.toml", clean), [])
+        self.assertEqual(audit.config_findings("wrangler.toml", clean), [])
         real = WRANGLER.replace("HOST", REAL_HOST).replace("ZONE", REAL_HOST.split(".", 1)[1])
-        found = audit.config_findings("decklab/cloudflare/wrangler.toml", real)
+        found = audit.config_findings("wrangler.toml", real)
         self.assertEqual([number for number, _ in found], [4, 4])
         self.assertTrue(any(message.startswith("pattern names") for _, message in found))
         self.assertTrue(any(message.startswith("zone_name names") for _, message in found))
@@ -84,11 +82,11 @@ class RuleTests(unittest.TestCase):
     def test_yaml_json_and_env_lines(self):
         yaml = ("ingress:\n  - hostname: " + REAL_HOST + "\n    service: http://127.0.0.1:8644\n"
                 "  - hostname: decklab.example.com\n# hostname: " + REAL_HOST + "\n")
-        self.assertEqual([n for n, _ in audit.config_findings("decklab/wakegate/config.yml", yaml)], [2])
+        self.assertEqual([n for n, _ in audit.config_findings("config.yml", yaml)], [2])
         env = "CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef\nCF_ZONE_ID=\nGATE_PORT=8650\nZONE_NAME=example.com\n"
-        self.assertEqual([n for n, _ in audit.config_findings("decklab/wakegate/.env.example", env)], [1])
+        self.assertEqual([n for n, _ in audit.config_findings(".env.example", env)], [1])
         jsonc = '{\n  // routes\n  "routes": ["' + REAL_HOST + '/*"],\n  "zone_id": "abc123def456"\n}\n'
-        self.assertEqual([n for n, _ in audit.config_findings("decklab/cloudflare/wrangler.jsonc", jsonc)], [3, 4])
+        self.assertEqual([n for n, _ in audit.config_findings("wrangler.jsonc", jsonc)], [3, 4])
         plain = json.dumps({"env": {"live": {"routes": [{"pattern": REAL_HOST + "/*", "zone_name": "example.com"}]}}})
         self.assertEqual(len(audit.config_findings("wrangler.json", plain)), 1)
 
@@ -158,7 +156,7 @@ class RepositoryTests(unittest.TestCase):
         return audit.audit(self.root, config_file=self.local)[0]
 
     def test_a_clean_repo_passes(self):
-        self.write("decklab/cloudflare/wrangler.toml",
+        self.write("wrangler.toml",
                    WRANGLER.replace("HOST", "decklab.example.com").replace("ZONE", "decklab.example.com"))
         self.write("docs/a.md", "Mail user1@example.com about https://decklab.example.com\n")
         self.write("icon.png", b"\x89PNG\x00\x01 " + REAL_EMAIL.encode("ascii"))      # binary: emails not read
@@ -183,22 +181,23 @@ class RepositoryTests(unittest.TestCase):
 
     def test_a_real_route_fails_only_in_a_config_file(self):
         real = WRANGLER.replace("HOST", REAL_HOST).replace("ZONE", REAL_HOST)
-        self.write("decklab/cloudflare/wrangler.toml", real)
+        self.write("wrangler.toml", real)
+        self.write("deploy/wrangler.jsonc", '{\n  "account_id": "0123456789abcdef0123456789abcdef"\n}\n')
         self.write("decklab/tests/fixtures/sample.toml", real)
-        self.write("decklab/wakegate/.env.example", "TUNNEL_TOKEN=\nCF_ACCOUNT_ID=0123456789abcdef0123456789abcdef\n")
         self.git("add", "-A")
         self.assertEqual(sorted({name for name, _, _ in self.found()}),
-                         ["decklab/cloudflare/wrangler.toml", "decklab/wakegate/.env.example"])
+                         ["deploy/wrangler.jsonc", "wrangler.toml"])
 
     def test_configured_values_are_searched_in_every_file(self):
         self.local.write_text(json.dumps({"profiles": [{"id": "kim", "emails": ["kim@" + REAL_HOST]}],
                                           "allowed_hosts": [REAL_HOST]}), encoding="utf-8")
-        self.write("decklab/web/core.js", "// open https://" + REAL_HOST + "/#/decks\n")
+        self.write("decklab/companion/web/companion.js", "// open https://" + REAL_HOST + "/#/decks\n")
         self.write("icon.png", b"\x89PNG\x00\n\n" + REAL_HOST.upper().encode("ascii"))
         self.write("clean.py", "x = 1\n")
         self.git("add", "-A")
         found = self.found()
-        self.assertEqual([(name, number) for name, number, _ in found], [("decklab/web/core.js", 1), ("icon.png", 3)])
+        self.assertEqual([(name, number) for name, number, _ in found],
+                         [("decklab/companion/web/companion.js", 1), ("icon.png", 3)])
         self.assertTrue(all("lantern" not in message for _, _, message in found))
         self.local.unlink()
         self.assertEqual(self.found(), [])
@@ -207,11 +206,11 @@ class RepositoryTests(unittest.TestCase):
         zone = REAL_HOST.split(".", 1)[1]
         self.local.write_text(json.dumps({"profiles": [{"id": "kim", "emails": [REAL_EMAIL]}],
                                           "allowed_hosts": ["www." + REAL_HOST]}), encoding="utf-8")
-        self.write("decklab/cloudflare/wrangler.toml", WRANGLER.replace("HOST", "decklab.example.com").replace("ZONE", zone))
+        self.write("wrangler.toml", WRANGLER.replace("HOST", "decklab.example.com").replace("ZONE", zone))
         self.write("docs/a.md", "Mail " + REAL_EMAIL.upper() + "\n")
         self.git("add", "-A")
         found = self.found()
-        self.assertEqual(sorted({name for name, _, _ in found}), ["decklab/cloudflare/wrangler.toml", "docs/a.md"])
+        self.assertEqual(sorted({name for name, _, _ in found}), ["docs/a.md", "wrangler.toml"])
         self.assertTrue(any(message.startswith("zone_name names") for _, _, message in found))
         self.assertTrue(any(message.startswith("an email address") for _, _, message in found))
         self.assertTrue(all("lantern" not in message.lower() for _, _, message in found), found)
