@@ -68,14 +68,14 @@ SHARED_REQUIRED_FILES = (
     "scripts/companion_launcher.py",
     "scripts/decklab_companion.spec",
     "decklab/companion/requirements-companion.txt",
-    "decklab/web/base.css",
-    "decklab/web/components.css",
-    "decklab/web/symbols.js",
+    "decklab/companion/web/shared/base.css",
+    "decklab/companion/web/shared/components.css",
+    "decklab/companion/web/shared/symbols.js",
     "decklab/simulation.json",
 )
 SHARED_REQUIRED_DIRS = (
-    "decklab/web/fonts",
-    "decklab/web/icons",
+    "decklab/companion/web/shared/fonts",
+    "decklab/companion/web/shared/icons",
     "decklab/lib/forge/ai-profiles",
     "decklab/lib/forge/overrides",
     "decklab/lib/forge/java",
@@ -256,12 +256,12 @@ def ensure_icon(venv_python, build_dir, *, repo=REPO):
     """Return an existing Windows .ico icon, or generate build/decklab.ico via Pillow."""
     repo = Path(repo)
     for candidate in (
-        repo / "decklab" / "web" / "icons" / "decklab.ico",
+        repo / "decklab" / "companion" / "web" / "shared" / "icons" / "decklab.ico",
         repo / "decklab" / "companion" / "assets" / "decklab.ico",
     ):
         if candidate.is_file():
             return candidate
-    source_png = repo / "decklab" / "web" / "icons" / "icon-512.png"
+    source_png = repo / "decklab" / "companion" / "web" / "shared" / "icons" / "icon-512.png"
     if not source_png.is_file():
         return None
     out_ico = Path(build_dir) / "decklab.ico"

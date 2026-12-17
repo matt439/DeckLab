@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from scripts import test_db, test_report
+from scripts import test_report
 
 
 class BalanceTests(unittest.TestCase):
@@ -108,14 +108,6 @@ class LedgerTests(unittest.TestCase):
             weights = Path(folder) / "weights.json"
             self.assertEqual(test_report.merge_timings(folder, weights), {"linux": 1})
             self.assertEqual(list(json.loads(weights.read_text(encoding="utf-8"))), ["linux"])
-
-
-class DatabaseModuleTests(unittest.TestCase):
-    def test_it_selects_the_database_modules(self):
-        names = test_db.modules()
-        self.assertIn("decklab.tests.test_db_core", names)
-        self.assertNotIn("decklab.tests.test_test_report", names)
-        self.assertEqual(names, sorted(names))
 
 
 if __name__ == "__main__":

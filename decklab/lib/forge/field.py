@@ -53,12 +53,24 @@ import threading
 import time
 import traceback
 
-from decklab.lib import decks, spaces
-from decklab.lib import pool as card_pool          # products/status.csv (read_status)
+from decklab.lib import decks
 
 from . import (common, deck_identity, engine, field_exclusions, field_policy_overlay, lifecycle, lists, runner,
                saved, seqstats, views)
 from .common import ForgeError
+
+
+def _split_deck_id(deck_id):
+    parts = (deck_id or "").split("/")
+    if len(parts) >= 2 and parts[0] in ("casual", "commander", "product", "pairing"):
+        return "home", parts[0], "/".join(parts[1:])
+    if len(parts) >= 3 and parts[1] in ("casual", "commander", "product", "pairing"):
+        return parts[0], parts[1], "/".join(parts[2:])
+    return "home", "", deck_id or ""
+
+
+def _space_of(deck_id):
+    return _split_deck_id(deck_id)[0]
 
 BUDGETS = ("quick", "standard", "thorough")
 BUDGET_GAMES = {"quick": None, "standard": 400, "thorough": 800}   # APT's games per opponent (None: the floor only)
@@ -161,42 +173,26 @@ def _product_file(deck_id):
 
 def _field(fmt, *, space="home", public=None, visible=None, product_notes=True, exclusions=None,
            refused=None):
-    """([entry], [note]) of the field of fmt (section 10.1), sorted by title, from one inventory
-    snapshot (the request's or command's, else one pinned for this call: decklab/lib/inventory).
-    An optional refused list gets the sentence
-    saying why no field run may start on this pass (home's saved choices can't be read, E3-S23)."""
-    try:
-        from decklab.lib import inventory
-    except ImportError:
-        inventory = None
-    if inventory is not None and not inventory.is_pinned():
-        with inventory.pinned():
-            return _field(fmt, space=space, public=public, visible=visible, product_notes=product_notes,
-                          exclusions=exclusions, refused=refused)
+    """([entry], [note]) of the field of fmt, sorted by title."""
     field_exclusions.notify(exclusions, "begin")
     chosen, notes = [], []
-    try:
-        statuses = card_pool.read_status()
-    except (OSError, UnicodeDecodeError, ValueError) as e:
-        statuses = {}
-        field_exclusions.notify(exclusions, "unavailable")
-        if product_notes:
-            notes.append(f"The products' status list can't be read, so no product deck is in the field ({e}).")
+    statuses = {}
     summaries = decks.list_decks()
     for summary in summaries:
         deck_id = summary["id"]
-        owner = summary.get("space") or spaces.space_of(deck_id)
+        owner = summary.get("space") or _space_of(deck_id)
         if (space == "home" and owner != "home") or \
                 (space != "home" and owner != space and not (public and public(owner))) or \
                 (visible is not None and not visible(deck_id)):
             continue
-        house = spaces.split_deck_id(deck_id)[1] in decks.KINDS
+        kind = _split_deck_id(deck_id)[1]
+        house = kind in decks.KINDS
         if house and summary.get("trial"):
             continue        # a trial deck (E3-S39) is never an opponent; its own run still plays this field
         if house:
             if summary.get("error"):
-                if (spaces.split_deck_id(deck_id)[1] == "commander" and fmt == "Commander") or \
-                        (spaces.split_deck_id(deck_id)[1] == "casual" and fmt == "Constructed"):
+                if (kind == "commander" and fmt == "Commander") or \
+                        (kind == "casual" and fmt == "Constructed"):
                     notes.append(f"{summary.get('title') or deck_id} isn't in the field: its file can't be read "
                                  f"({summary['error']}).")
                     field_exclusions.notify(exclusions, "unavailable")
@@ -220,7 +216,7 @@ def _field(fmt, *, space="home", public=None, visible=None, product_notes=True, 
     add, remove = policy.directives(add, remove, exclusions)
     for name in add:
         deck_id, version = _split_name(name)
-        owner = spaces.space_of(deck_id)
+        owner = _space_of(deck_id)
         if (visible is not None and not visible(deck_id)) or \
                 (owner != space and not (space == "home" and public is None) and not (public and public(owner))):
             notes.append("A simulation.json field addition isn't visible and was skipped.")

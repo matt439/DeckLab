@@ -458,12 +458,11 @@ class TestCompanionHttpApi(unittest.TestCase):
         self.assertEqual(linked["deck"]["format"], "pioneer")
         self._json("DELETE", f"/api/decks/{linked['deck']['id']}")
 
-        # 4. ForgeRunner._deck_entry avoids inventory and _exec_pod reads summary.by_deck
+        # 4. ForgeRunner._deck_entry works standalone and _exec_pod reads summary.by_deck
         sample_res = self._json("POST", "/api/decks", {"sample": True})[1]["deck"]
         deck_rec = self.server.storage.get_deck(sample_res["id"])
         sections = self.server.forge._parse_deck(deck_rec)
-        with mock.patch("decklab.lib.inventory.current", side_effect=AssertionError("must not touch inventory")):
-            entry = self.server.forge._deck_entry(deck_rec, sections)
+        entry = self.server.forge._deck_entry(deck_rec, sections)
         self.assertEqual(entry["kind"], "commander")
         self.assertEqual(entry["card_count"], 100)
 

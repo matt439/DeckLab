@@ -1,6 +1,0 @@
-{
-  "timezone": "",
-  "profiles": [
-    {"id": "alex", "name": "Alex", "role": "admin", "space": "home", "emails": []}
-  ]
-}

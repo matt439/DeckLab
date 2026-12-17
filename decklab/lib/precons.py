@@ -364,7 +364,4 @@ def cards_of(data):
 
 if __name__ == "__main__":
     import sys
-    if sys.argv[1:2] != ["coverage"]:
-        sys.exit("Usage: python -m decklab.lib.precons coverage [--space S] [--format commander|casual] [--limit N]")
-    from decklab.lib import precon_coverage
-    sys.exit(precon_coverage.main(sys.argv[2:]))
+    sys.exit("decklab.lib.precons is used as a library by the gauntlet catalogue builder.")

@@ -62,7 +62,7 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
 from decklab.lib import config
-from decklab.lib.api.common import ApiError
+from decklab.lib.errors import ApiError
 
 USER_AGENT = config.USER_AGENT + " product image fetch"
 MAX_URL = 500                       # characters in a pasted link

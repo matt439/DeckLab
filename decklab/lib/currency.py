@@ -63,10 +63,10 @@ def code(settings=None):
     said once. settings: config.load()'s (when not given, with Settings' saved choice laid over it:
     pricing_setting.settings())."""
     if settings is None:
-        from decklab.lib import pricing_setting
+        from decklab.lib import config
         try:
-            settings = pricing_setting.settings()
-        except Exception:  # an unreadable config.json: /api/status still answers, in the default
+            settings = config.load()
+        except Exception:
             return DEFAULT
     value = settings.get(SETTING)
     if value is None or (isinstance(value, str) and not value.strip()):

@@ -160,11 +160,10 @@ def _departed(claim):
         return frozenset()
     except (OSError, ValueError):
         raise LifecycleError(UNSAFE) from None
-    from decklab.lib import profiles
     if (not isinstance(value, dict) or type(value.get("version")) is not int or
             value["version"] != VERSION or
             not isinstance(value.get("spaces"), list) or
-            any(not profiles.valid_id(space) or space in profiles.RESERVED_SPACES
+            any(not isinstance(space, str) or not space or space == "home"
                 for space in value["spaces"])):
         raise LifecycleError(UNSAFE)
     return frozenset(value["spaces"])
@@ -190,17 +189,16 @@ def references(value):
 
 def check_decks(claim, deck_ids):
     """Reject newly introduced inputs from a departed space, even queued jobs."""
-    from decklab.lib import spaces
     departed = _departed(claim)
+    if not departed:
+        return
     for deck_id in deck_ids:
         if not isinstance(deck_id, str):
             continue
         if deck_id.startswith("variant:"):
             deck_id = deck_id[len("variant:"):]
-        try:
-            owner = spaces.split_deck_id(deck_id.split("@", 1)[0])[0]
-        except ValueError:
-            continue
+        parts = deck_id.split("@", 1)[0].split("/")
+        owner = parts[0] if len(parts) >= 3 and parts[1] in ("casual", "commander", "product", "pairing") else "home"
         if owner in departed:
             raise LifecycleError(DEPARTED)
 

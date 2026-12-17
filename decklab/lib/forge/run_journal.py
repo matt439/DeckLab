@@ -13,13 +13,16 @@ from pathlib import Path
 import re
 import secrets
 import tempfile
+import re
 import threading
 import time
 
-from decklab.lib import config, profiles
+from decklab.lib import config
 from . import lifecycle
 from . import slots
 from .run_journal_lease import Lease
+
+_VALID_STARTER_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}\Z")
 
 VERSION = 1
 ROOT_ENV = "DECKLAB_RUN_JOURNAL"       # fixture/server-child isolation, like DECKLAB_SHOP_SNAPSHOT
@@ -81,7 +84,7 @@ class Journal:
             raise JournalUnavailable() from None
 
     def _folder(self, starter, *, create=False):
-        if not profiles.valid_id(starter):
+        if not isinstance(starter, str) or not _VALID_STARTER_RE.match(starter):
             raise JournalUnavailable()
         path = self.root / starter
         self._ordinary(path)

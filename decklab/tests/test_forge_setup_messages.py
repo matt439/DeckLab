@@ -50,16 +50,8 @@ class NoSaveTests(unittest.TestCase):
 
 
 class PilotsNotHereTests(unittest.TestCase):
-    def test_only_decks_this_install_has_count(self):
-        inv = types.SimpleNamespace(decks={"commander/giada": object()}, deck_aliases={"casual/old": "casual/new"})
-        with mock.patch("decklab.lib.inventory.current", return_value=inv):
-            away = pilots.lists_not_here(["commander/giada", "commander/giada@owned", "casual/old",
-                                          "casual/the-free-peoples", "pairing/a+b"])
-        self.assertEqual(away, {"casual/the-free-peoples"})
-
-    def test_an_unreadable_inventory_hides_nothing(self):
-        with mock.patch("decklab.lib.inventory.current", side_effect=RuntimeError("no database")):
-            self.assertEqual(pilots.lists_not_here(["casual/the-free-peoples"]), set())
+    def test_standalone_hides_nothing(self):
+        self.assertEqual(pilots.lists_not_here(["commander/giada", "casual/the-free-peoples"]), set())
 
 
 if __name__ == "__main__":

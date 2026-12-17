@@ -651,10 +651,7 @@ def considering_insert(text):
 
 
 def _space_of(path):
-    if not path:
-        return "home"
-    from decklab.lib import spaces
-    return spaces.space_of_path(path) or "home"
+    return "home"
 
 
 def read_deck_file(path, kind=None, space=None):

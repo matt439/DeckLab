@@ -5,7 +5,7 @@ import argparse
 import json
 import sys
 
-from decklab.lib import decks, inventory, spaces
+from decklab.lib import decks
 
 from . import runs
 from .results import headline
@@ -71,16 +71,11 @@ def _main(argv):
     if not args.all and not args.deck_id:
         parser.error("give a deck id or --all")
 
-    try:
-        return _run(args)
-    except inventory.Unavailable as e:      # the database can't be used: python -m decklab.db's exit 2
-        print(e, file=sys.stderr)
-        return 2
+    return _run(args)
 
 
-# A deck that can't be found (no such id, a pairing's or an idea's missing Play-now list) or read
-# (no decklist block, a bad product list): one sentence and exit 1, as pool.main does.
-_DECK_ERRORS = (decks.DeckNotFound, decks.DeckFileError, spaces.SpaceNotFound)
+# A deck that can't be found or read: one sentence and exit 1.
+_DECK_ERRORS = (decks.DeckNotFound, decks.DeckFileError)
 
 
 def _mulligan_figure(h, result):

@@ -30,7 +30,7 @@ from decklab.lib import scan_field_reader, scan_model, set_model_bundle  # noqa:
 
 
 PWA_SRC_DIR = ROOT / "decklab" / "scanner_pwa"
-WEB_SRC_DIR = ROOT / "decklab" / "web"
+WEB_SRC_DIR = PWA_SRC_DIR / "vendor"
 STATIC_FILES = (
     "_headers",
     "manifest.webmanifest",

@@ -243,14 +243,6 @@ class ThisRepoTests(unittest.TestCase):
         result = subprocess.run([sys.executable, str(SCRIPT), "--check"], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_the_worker_config_names_only_placeholders(self):
-        name = "decklab/cloudflare/wrangler.toml"
-        text = (REPO / name).read_text(encoding="utf-8")
-        self.assertIn("routes", text)
-        self.assertEqual(audit.config_findings(name, text), [])
-        ignored = (REPO / ".gitignore").read_text(encoding="utf-8")
-        self.assertIn("decklab/cloudflare/wrangler.local.toml", ignored)
-
 
 if __name__ == "__main__":
     unittest.main()

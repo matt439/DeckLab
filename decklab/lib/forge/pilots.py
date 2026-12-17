@@ -264,17 +264,8 @@ def problems():
 
 
 def lists_not_here(names):
-    """The list ids among names whose deck (or a former id of it) isn't in this install's
-    inventory, such as a pilot another household adopted in the shared simulation.json; an
-    empty set when the inventory can't be read, so nothing is hidden on a guess."""
-    from decklab.lib import inventory
-    try:
-        inv = inventory.current()
-        here = set(inv.decks) | set(inv.deck_aliases)
-    except Exception:                   # noqa: BLE001 - a CLI listing mustn't fail on an unreadable inventory
-        return set()
-    return {name for name in names
-            if name.partition("@")[0] not in here and not name.partition("@")[0].startswith("pairing/")}
+    """Standalone builds have no household inventory filter."""
+    return set()
 
 
 def is_default(pilot):

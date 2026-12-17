@@ -16,7 +16,7 @@ from urllib.error import HTTPError
 from urllib.parse import unquote
 
 from decklab.lib import cards, deck_link_import as links, decks
-from decklab.lib.api.common import ApiError
+from decklab.lib.errors import ApiError
 from decklab.lib.decks import DeckLine
 from decklab.lib.forge import lists as forge_lists
 from decklab.lib.interop import (

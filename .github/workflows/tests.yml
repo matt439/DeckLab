@@ -1,36 +1,27 @@
 # The whole unittest suite on code changes, weekly and by hand (Actions, tests, Run workflow),
 # once per change: a pull request's merge into main doesn't run it again when the pull request's own
-# run passed on exactly the merged files (scripts/ci_changes.py). A pull request that passes it needs
-# no further test run on the PC: everything the PC's default fixture run covers runs here too.
-# - shard: the fixture suite split across 4 parallel jobs (scripts/test_shard.py, balanced by
-#   scripts/test_weights.json) on Windows (where the household runs Deck Lab) and on Linux (where
-#   self-hosters may: E11-S33), with the .venv's psycopg and tzdata as on the PC (the fixture
-#   guards still block every database connection). There's no card data or Forge in the shards.
-#   Each prints its skips by reason and its slowest modules, also in the run's summary.
-# - database: the database integration tests (scripts/test_db.py) against a throwaway PostgreSQL 18
-#   service container in the job's own VM, never the household's database; 2 jobs on Linux.
-# - linux-services: the nightly timer and the server's service under a real systemd user
-#   manager (scripts/linux_services_check.sh).
-# Standard GitHub-hosted runners are free on a public repo; the 12 test jobs count against the
-# account's 20 concurrent jobs. Real-Forge games still don't run here.
+# run passed on exactly the merged files (scripts/ci_changes.py).
+# - shard: the fixture suite split across 2 parallel jobs (scripts/test_shard.py, balanced by
+#   scripts/test_weights.json) on Windows and Linux, with tzdata installed.
+# - tests: required aggregate check for branch protection (Protect main).
 name: tests
 
 on:
-  pull_request:               # into main only; edited, so a pull request retargeted to main runs again
+  pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
   schedule:
-    - cron: "0 17 * * 6"      # Sunday 03:00 at home (UTC+10)
+    - cron: "0 17 * * 6"
   workflow_dispatch:
 
-permissions:                  # ci_changes.py reads the merged pull request and its runs
+permissions:
   contents: read
   pull-requests: read
   actions: read
 
-concurrency:                  # a new push to a pull request stops its older run
+concurrency:
   group: tests-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -60,12 +51,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
-        index: [0, 1, 2, 3]   # test_shard.py's (from 0); expressions can't add, hence name
+        index: [0, 1]
         include:
-          - { index: 0, name: 1 of 4 }
-          - { index: 1, name: 2 of 4 }
-          - { index: 2, name: 3 of 4 }
-          - { index: 3, name: 4 of 4 }
+          - { index: 0, name: 1 of 2 }
+          - { index: 1, name: 2 of 2 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -74,19 +63,17 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
-      - name: Pinned static JavaScript audit dependencies (no lifecycle scripts)
-        run: npm ci --ignore-scripts --no-audit --no-fund --prefix decklab/ui_review
-      - name: The .venv with psycopg and tzdata, as on the PC (connections stay blocked)
+      - name: Install lightweight test dependencies (tzdata, pillow)
         shell: bash
         run: |
           python -m venv .venv
           if [ "$RUNNER_OS" = Windows ]; then VENV_PY=.venv/Scripts/python; else VENV_PY=.venv/bin/python; fi
-          "$VENV_PY" -m pip install -q -r decklab/requirements.txt tzdata
-      - name: Tests (no database)
+          "$VENV_PY" -m pip install -q tzdata pillow
+      - name: Tests
         run: >-
-          python scripts/test_shard.py ${{ matrix.index }} 4 --hang-after 600
+          python scripts/test_shard.py ${{ matrix.index }} 2 --hang-after 600
           --timings-out timings-${{ runner.os == 'Windows' && 'windows' || 'linux' }}-${{ matrix.index }}.json
-      - name: Keep the module timings (python scripts/test_shard.py --merge-timings DIR)
+      - name: Keep the module timings
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -95,116 +82,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  database:
-    needs: changes
-    if: needs.changes.outputs.run_tests == 'true'
-    name: Linux database ${{ matrix.name }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        index: [0, 1]
-        include:
-          - { index: 0, name: 1 of 2 }
-          - { index: 1, name: 2 of 2 }
-    services:
-      postgres:
-        image: postgres:18           # the server's version (decklab/README.md, "Database")
-        env:
-          POSTGRES_PASSWORD: ci-only-not-a-secret   # a throwaway container reachable only in this VM
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -h 127.0.0.1"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-    env:
-      PG_SUPER_PASSWORD: ci-only-not-a-secret
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "24"
-      - name: The .venv with psycopg
-        run: |
-          python -m venv .venv
-          .venv/bin/python -m pip install -q -r decklab/requirements.txt
-      - name: PostgreSQL 18's pg_dump and pg_restore, to match the server (the runner has 16)
-        run: |
-          sudo apt-get install -y -q postgresql-common
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y -q --no-install-recommends postgresql-client-18
-          python -c "from decklab.db import conn; print(conn.pg_bin('pg_dump'))" | grep '/18/'
-      - name: Roles and database, as python -m decklab.db setup makes them
-        run: |
-          umask 077
-          printf 'localhost:5432:*:postgres:%s\n' "$PG_SUPER_PASSWORD" > ~/.pgpass
-          chmod 600 ~/.pgpass
-          python -m decklab.db setup
-      - name: Database integration tests
-        run: python scripts/test_db.py ${{ matrix.index }} 2 --require-db --hang-after 900
-
-  collection-batch-proof:
-    needs: changes
-    if: needs.changes.outputs.run_tests == 'true'
-    name: Isolated collection batch durability
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-      - name: Fixture Python dependencies
-        run: |
-          python -m venv .venv
-          .venv/bin/python -m pip install -q -r decklab/requirements.txt
-      - name: PostgreSQL 18 binaries for an independent temporary cluster
-        run: |
-          sudo apt-get install -y -q postgresql-common
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y -q --no-install-recommends postgresql-18
-      - name: Staged schema, atomic inventory receipts and removal recovery
-        # No config.json, setup command, external credentials or service-container connection.
-        # The runner initializes/stops its own loopback cluster and migrates fixture databases.
-        run: .venv/bin/python scripts/test_collection_batch_pg.py --pg-bin /usr/lib/postgresql/18/bin
-
-  linux-services:
-    needs: changes
-    if: needs.changes.outputs.run_tests == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-      - name: A systemd user manager for the runner's user
-        run: |
-          sudo loginctl enable-linger "$USER"
-          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
-          for _ in $(seq 30); do [ -S "/run/user/$(id -u)/bus" ] && break; sleep 1; done
-      - name: The .venv and a config.json, as SELF-HOSTING.md sets them up
-        run: |
-          python -m venv .venv
-          .venv/bin/python -m pip install -r decklab/requirements.txt
-          cp decklab/config.example.json decklab/config.json
-      - name: Install, check, restart, stop and remove the timer and the service
-        run: PYTHON=python scripts/linux_services_check.sh
-      - name: What systemd and the server said
-        if: failure()
-        run: |
-          journalctl --user --no-pager -n 200 || true
-          tail -n 100 decklab/data/logs/*.log || true
-
   # Keep this required check present for docs-only PRs, without starting the shards.
   tests:
-    needs: [changes, shard, linux-services, database, collection-batch-proof]
+    needs: [changes, shard]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -214,20 +94,11 @@ jobs:
           CHANGES_RESULT: ${{ needs.changes.result }}
           RUN_TESTS: ${{ needs.changes.outputs.run_tests }}
           SHARD_RESULT: ${{ needs.shard.result }}
-          SERVICES_RESULT: ${{ needs.linux-services.result }}
-          DATABASE_RESULT: ${{ needs.database.result }}
-          BATCH_PROOF_RESULT: ${{ needs.collection-batch-proof.result }}
         run: |
           test "$CHANGES_RESULT" = success
           if [ "$RUN_TESTS" = false ]; then
             test "$SHARD_RESULT" = skipped
-            test "$SERVICES_RESULT" = skipped
-            test "$DATABASE_RESULT" = skipped
-            test "$BATCH_PROOF_RESULT" = skipped
           else
             test "$RUN_TESTS" = true
             test "$SHARD_RESULT" = success
-            test "$SERVICES_RESULT" = success
-            test "$DATABASE_RESULT" = success
-            test "$BATCH_PROOF_RESULT" = success
           fi

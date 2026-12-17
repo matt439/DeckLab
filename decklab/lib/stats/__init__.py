@@ -301,7 +301,7 @@ import argparse
 import json
 import sys
 
-from decklab.lib import decks, spaces
+from decklab.lib import decks
 
 # Every function, class and constant the module had before Milestone 7
 # split it up, except commander.TAG_FILE (tests patch it there; a copy here
@@ -526,17 +526,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not args.all and not args.deck_id:
         parser.error("give a deck id or --all")
-    from decklab.lib import inventory
-    try:
-        return _run(args)
-    except inventory.Unavailable as e:      # the database can't be used: python -m decklab.db's exit 2
-        print(e, file=sys.stderr)
-        return 2
+    return _run(args)
 
 
-# A deck that can't be found (no such id, a pairing's or an idea's missing Play-now list) or read
-# (no decklist block, a bad product list): one sentence and exit 1, as pool.main does.
-_DECK_ERRORS = (decks.DeckNotFound, decks.DeckFileError, spaces.SpaceNotFound)
+# A deck that can't be found or read: one sentence and exit 1.
+_DECK_ERRORS = (decks.DeckNotFound, decks.DeckFileError)
 
 
 def _run(args):
