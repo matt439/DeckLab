@@ -311,13 +311,13 @@ class ManaBoxCsvTests(unittest.TestCase):
         self.assertEqual(rows[1][1], "KHM")
         self.assertEqual(rows[1][4], "foil")
         self.assertEqual(rows[1][11], "true")
-        self.assertEqual(rows[1][12], "lightly_played")
+        self.assertEqual(rows[1][12], "light_played")
         self.assertEqual(rows[1][13], "en")
         self.assertEqual(rows[2][4], "normal")
         self.assertEqual(rows[2][12], "near_mint")
         self.assertEqual(rows[3][4], "etched")
         self.assertEqual(rows[3][10], "true")
-        self.assertEqual(rows[3][12], "heavily_played")
+        self.assertEqual(rows[3][12], "played")
         self.assertEqual(rows[3][13], "ja")
 
         with mock.patch.object(cards, "resolve", side_effect=FileNotFoundError("no index")):
@@ -342,7 +342,16 @@ class ManaBoxCsvTests(unittest.TestCase):
         )
         rows = list(csv.reader(io.StringIO(csv_text)))
         self.assertEqual((rows[1][0], rows[1][2], rows[1][8], rows[1][12]), ("Llanowar Elves", "Foundations", "uuid-fdn-227", "mint"))
-        self.assertEqual((rows[2][0], rows[2][2], rows[2][8], rows[2][12]), ("Sol Ring", "Commander Masters", "", "damaged"))
+        self.assertEqual((rows[2][0], rows[2][2], rows[2][8], rows[2][12]), ("Sol Ring", "Commander Masters", "", "poor"))
+        extra = export_manabox_csv(
+            [
+                {"name": "Opt", "set_code": "fdn", "collector_number": "512", "condition": "excellent"},
+                {"name": "Opt", "set_code": "fdn", "collector_number": "512", "condition": "good"},
+            ],
+            lookup={},
+        )
+        extra_rows = list(csv.reader(io.StringIO(extra)))
+        self.assertEqual((extra_rows[1][12], extra_rows[2][12]), ("excellent", "good"))
 
     def test_cp1252_bom_sep_directives_binders_and_other_vendor_csvs(self):
         # UTF-8 BOM + sep=; + ManaBox Binder columns + duplicate rows.
@@ -380,7 +389,7 @@ class ManaBoxCsvTests(unittest.TestCase):
             arc = parse_manabox_csv(archidekt_csv, lookup={})
             ds = parse_manabox_csv(dragonshield_csv, lookup={})
         self.assertEqual((mox["items"][0]["name"], mox["items"][0]["finish"], mox["total_copies"]), ("Lightning Bolt", "foil", 2))
-        self.assertEqual((arc["items"][0]["name"], arc["items"][0]["finish"], arc["items"][0]["condition"]), ("Opt", "etched", "lightly_played"))
+        self.assertEqual((arc["items"][0]["name"], arc["items"][0]["finish"], arc["items"][0]["condition"]), ("Opt", "etched", "light_played"))
         self.assertEqual((ds["items"][0]["name"], ds["items"][0]["folder_name"], ds["total_copies"]), ("Forest", "Main", 4))
 
     def test_resolution_precedence_scryfall_id_then_printing_then_name(self):
