@@ -244,15 +244,22 @@ class SpecAndLauncherTests(unittest.TestCase):
                 "pystray",
                 "psycopg",
                 "psycopg_binary",
+                "psycopg_c",
+                "psycopg_pool",
                 "torch",
                 "pytest",
                 "tkinter",
-                "decklab.db",
                 "decklab.tests",
-                "decklab.ui_review",
+                "decklab.lib.goldfish",
                 "decklab.lib.scan",
+                "decklab.lib.scan_model",
+                "decklab.lib.scan_ort",
+                "decklab.lib.scan_set_model",
+                "decklab.lib.set_model_bundle",
             ):
                 self.assertIn(pkg, excludes)
+            for retired_pkg in ("decklab.db", "decklab.ui_review"):
+                self.assertNotIn(retired_pkg, excludes)
 
             hidden = set(analysis.kwargs["hiddenimports"])
             for mod in ("tzdata", "ctypes", "decklab.companion.__main__", "decklab.companion.tray"):
@@ -265,11 +272,19 @@ class SpecAndLauncherTests(unittest.TestCase):
                 "pystray._win32",
                 "decklab.companion.tls",
                 "decklab.companion.scan_service",
+                "decklab.lib.goldfish",
             ):
                 self.assertNotIn(removed, hidden)
 
             self.assertIn("tzdata", recorded["collect_data_files"])
             self.assertEqual(analysis.binaries, [])
+
+            bundled_paths = [f"{dst}/{Path(src).name}" for src, dst in analysis.datas]
+            self.assertEqual(
+                len(bundled_paths),
+                len(set(bundled_paths)),
+                f"Duplicate datas target paths found: {bundled_paths}",
+            )
 
             targets = {dst for _, dst in analysis.datas}
             for expected_dst in (
@@ -348,7 +363,7 @@ class BuildScriptTests(unittest.TestCase):
                 with self.assertRaises(build_exe.BuildError):
                     build_exe.release_zip_name(bad)
 
-    def test_refuses_to_touch_household_dot_venv(self):
+    def test_refuses_to_touch_repo_dot_venv(self):
         with self.assertRaises(build_exe.BuildError):
             build_exe.ensure_build_venv(REPO / ".venv", REQUIREMENTS_PATH, repo=REPO)
 
@@ -564,13 +579,14 @@ class BuildScriptTests(unittest.TestCase):
 
 
 class ReadmeTests(unittest.TestCase):
-    def test_companion_readme_covers_option1_naming_usage_and_build(self):
+    def test_companion_readme_covers_simulator_naming_usage_and_build(self):
         self.assertTrue(README_PATH.is_file())
         text = README_PATH.read_text(encoding="utf-8")
         for expected in (
             "DeckLab.exe",
-            "Deck Lab Home",
+            "Deck Lab Simulator",
             "Deck Lab Scanner",
+            "full-app-final",
             "127.0.0.1",
             "ManaBox",
             "Moxfield",
@@ -580,7 +596,14 @@ class ReadmeTests(unittest.TestCase):
             "--version",
         ):
             self.assertIn(expected, text)
-        for removed in ("Scanner Model Pack", "LAN Phone QR", "LAN Phone Mode"):
+        for removed in (
+            "Deck Lab Home",
+            "Three-Product",
+            "household",
+            "Scanner Model Pack",
+            "LAN Phone QR",
+            "LAN Phone Mode",
+        ):
             self.assertNotIn(removed, text)
 
 

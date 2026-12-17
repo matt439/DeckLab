@@ -1,4 +1,4 @@
-"""PyInstaller entrypoint for the zero-DB Deck Lab Windows companion."""
+"""PyInstaller entrypoint for Deck Lab Simulator (Windows)."""
 import multiprocessing
 import os
 import sys

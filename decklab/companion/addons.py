@@ -1,4 +1,4 @@
-"""Non-blocking Setup & Add-ons manager for the Deck Lab desktop app.
+"""Non-blocking Setup & Add-ons manager for Deck Lab Simulator.
 
 Tracks readiness and runs background installers for:
 - Scryfall bulk card data + index (never blocks UI startup)
@@ -165,7 +165,7 @@ class AddonsManager:
                         pct = 65
                     elif "index:" in lower or "up to date" in lower:
                         pct = 85
-                    elif "combos" in lower or "rulings" in lower:
+                    elif "combos" in lower:
                         pct = 92
                     self._set_task("scryfall", pct=pct, message=text[:180])
 

@@ -1,14 +1,8 @@
-/* Deck Lab's base (decklab/UI-REVIEW.md 2.1 and 2.3): the reset, type, links, focus, the page's width and
-   every form field's look. Loaded after tokens.css and before components.css.
+/* Deck Lab Simulator base stylesheet: bundled fonts, reset, typography, focus, and form fields.
+   Loaded before components.css and companion.css.
 
-   Field rules are wrapped in :where(), so they weigh nothing: a page's class (a stepper's quantity box, the
-   search box with its icon) always wins without fighting them.
-
-   The two typefaces (design/visual-design.md 2.3) are files in web/fonts/, never loaded from the internet:
-   variable woff2 files subset to Latin and Deck Lab's punctuation, licences in decklab/fonts-licences/.
-   index.html preloads Figtree's upright face at this exact URL (a preload at any other URL fetches the file
-   twice); JetBrains Mono and the italic load when something first uses them. If a file fails, or a character
-   isn't in the subset, --font and --font-mono fall back to the system fonts. */
+   Field rules are wrapped in :where() so component-specific classes win without specificity fights.
+   Typefaces are served locally from /fonts/ (licences in decklab/fonts-licences/). */
 
 @font-face {
   font-family: "Figtree";
@@ -35,12 +29,9 @@
 *, *::before, *::after { box-sizing: border-box; }
 
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-/* While any dialog is open the page behind it stays still, sideways too: a swipe or wheel inside a sheet that
-   reaches its edge doesn't carry on into the page. Every Deck Lab dialog is modal (showModal). With a mouse the
-   scrollbar's gutter is kept so the page doesn't jump sideways as the bar goes. */
 :root:has(dialog[open]) { overflow: hidden; }
 dialog[open] { overscroll-behavior: contain; }
-@media (hover: hover) and (pointer: fine) { :root:has(dialog[open]:not(.viewer)) { scrollbar-gutter: stable; } }
+@media (hover: hover) and (pointer: fine) { :root:has(dialog[open]) { scrollbar-gutter: stable; } }
 
 body {
   margin: 0;
@@ -48,6 +39,8 @@ body {
   color: var(--ink);
   font: var(--fw-regular) var(--fs-body) / var(--lh-copy) var(--font);
   overflow-wrap: break-word;
+  --focus-clear-top: var(--shell-top);
+  --focus-clear-bottom: 0px;
 }
 
 h1, h2, h3, h4 { line-height: var(--lh-tight); margin: 0 0 var(--s-2); }
@@ -55,7 +48,6 @@ h1 { font-size: var(--fs-h1); font-weight: var(--fw-semibold); letter-spacing: v
 h2 { font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--ls-h2); }
 h3 { font-size: var(--fs-md); font-weight: var(--fw-semibold); }
 h4 { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
-.heading-count { font: inherit; font-variant-numeric: tabular-nums; color: var(--ink-2); }
 p { margin: 0 0 var(--s-3); }
 ul, ol { margin: 0; padding: 0; }
 a { color: var(--link); text-underline-offset: 2px; }
@@ -64,26 +56,17 @@ small { font-size: var(--fs-sm); }
 code { font-family: var(--font-mono); font-size: .9em; }
 .num { font-variant-numeric: tabular-nums; }
 
-/* The outline follows the element's own corners (a round button gets a round ring); it never changes them. */
 :focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 
-/* E11-S55: a control that takes focus stops clear of the sticky header (and the deck page's tab strip) and of the
-   phone's tab bar and a page's bottom bar, so Tab and Shift+Tab never leave it under them (WCAG 2.4.11). :where
-   keeps it at no specificity, so a part's own scroll-margin wins; inside a sheet or the viewer nothing sticks. */
-body {
-  --focus-clear-top: var(--shell-top);
-  --focus-clear-bottom: var(--shell-bottom, 0px);
-}
-body:has(#main .deck-tabs) { --focus-clear-top: calc(var(--shell-top) + var(--tap)); }
-body:is(.has-edit-bar, :has(#main .action-bar)) { --focus-clear-bottom: calc(var(--shell-bottom, 0px) + max(var(--bar-h), var(--page-bar-h, 0px))); }
+/* Keep focused controls clear of the sticky header (WCAG 2.4.11). */
 :where(a[href], button, input, select, textarea, summary, [tabindex]) {
   scroll-margin-top: calc(var(--focus-clear-top) + var(--s-2));
   scroll-margin-bottom: calc(var(--focus-clear-bottom) + var(--s-2));
 }
-:where(dialog, [role="dialog"], .menu) :where(a[href], button, input, select, textarea, summary, [tabindex]) {
+:where(dialog, [role="dialog"]) :where(a[href], button, input, select, textarea, summary, [tabindex]) {
   scroll-margin: var(--s-2);
 }
 
@@ -94,37 +77,12 @@ body:is(.has-edit-bar, :has(#main .action-bar)) { --focus-clear-bottom: calc(var
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
 }
 
-.skip {
-  position: absolute; left: var(--s-2); top: 0; z-index: 50;
-  background: var(--accent); color: var(--accent-ink);
-  padding: var(--s-3) var(--s-4); border-radius: var(--r-md);
-  /* Off the top by its own height, however large the text makes it (a fixed -60 px left it peeking out). */
-  transform: translateY(calc(-100% - var(--s-2)));
-}
-.skip:focus { transform: translateY(var(--s-2)); }
-
-.wrap {
-  width: 100%;
-  max-width: 1400px;
-  margin: 0 auto;
-  padding-left: max(var(--gutter), env(safe-area-inset-left));
-  padding-right: max(var(--gutter), env(safe-area-inset-right));
-}
-@media (min-width: 1600px) {
-  .wrap { max-width: 2560px; }
-}
-
 main { padding-bottom: var(--s-6); outline: none; }
 main:focus, main:focus-visible,
 :is(section, article, h1, h2, h3, p)[tabindex="-1"]:focus-visible { outline: none; }
 [hidden] { display: none !important; }
 
 /* ------------------------------------------------------------------- fields */
-
-/* Selects and text inputs (design/visual-design.md 4.5): --input-h tall (44 on touch, 32 in the lab), --r-field
-   corners (12 casual, 8 in the lab), a search field round, and --fs-input text, which is 16 px wherever there's
-   no fine pointer, so iOS never zooms in on the box. Focused: an accent edge and a 3 px --focus-halo (the outline
-   is transparent, so a forced-colours screen still draws it). */
 
 :where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"],
   [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"]), textarea, select) {
@@ -170,8 +128,6 @@ main:focus, main:focus-visible,
   :where(input, textarea, select) { transition: none; }
 }
 
-/* Ticks and choices: native, in the accent (a tick is "done, or now yours"), --check-size (24 px casual, 22 with a
-   mouse, 18 in the lab). Put them in a label row of at least 44 px (.choice). */
 :where(input[type="checkbox"], input[type="radio"]) {
   width: var(--check-size); height: var(--check-size);
   margin: 0;

@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller --onedir build specification for DeckLab.exe (strictly 127.0.0.1 desktop app).
+"""PyInstaller --onedir build specification for Deck Lab Simulator (DeckLab.exe, strictly 127.0.0.1).
 
 Built via:
     python scripts/build_companion_exe.py [--clean] [--console] [--smoke-test] [--zip] [--version VER]
@@ -19,17 +19,12 @@ ENTRY_SCRIPT = "scripts/companion_launcher.py"
 
 REQUIRED_DATA_DIRS = (
     ("decklab/companion/web", "decklab/companion/web"),
-    ("decklab/companion/web/shared/fonts", "decklab/companion/web/shared/fonts"),
-    ("decklab/companion/web/shared/icons", "decklab/companion/web/shared/icons"),
     ("decklab/lib/forge/ai-profiles", "decklab/lib/forge/ai-profiles"),
     ("decklab/lib/forge/overrides", "decklab/lib/forge/overrides"),
     ("decklab/lib/forge/java", "decklab/lib/forge/java"),
 )
 
 REQUIRED_DATA_FILES = (
-    ("decklab/companion/web/shared/base.css", "decklab/companion/web/shared"),
-    ("decklab/companion/web/shared/components.css", "decklab/companion/web/shared"),
-    ("decklab/companion/web/shared/symbols.js", "decklab/companion/web/shared"),
     ("decklab/simulation.json", "decklab"),
 )
 
@@ -58,7 +53,6 @@ HIDDEN_IMPORTS = [
     "decklab.lib.card_index",
     "decklab.lib.currency",
     "decklab.lib.deck_link_import",
-    "decklab.lib.goldfish",
     "decklab.lib.combos",
     "decklab.lib.stats",
     "decklab.lib.stats.formats",
@@ -95,13 +89,31 @@ EXCLUDES = [
     "PIL._tkinter_finder",
     "tkinter",
     "_tkinter",
-    "decklab.db",
     "decklab.tests",
-    "decklab.ui_review",
+    "decklab.lib.goldfish",
     "decklab.lib.scan",
+    "decklab.lib.scan_art",
+    "decklab.lib.scan_collector_line",
+    "decklab.lib.scan_collector_line_match",
+    "decklab.lib.scan_ctc",
+    "decklab.lib.scan_field_reader",
+    "decklab.lib.scan_focus",
+    "decklab.lib.scan_frame",
     "decklab.lib.scan_model",
     "decklab.lib.scan_ort",
+    "decklab.lib.scan_partial_title",
+    "decklab.lib.scan_printing_footer",
+    "decklab.lib.scan_printing_match",
+    "decklab.lib.scan_printing_review",
+    "decklab.lib.scan_scene_text",
+    "decklab.lib.scan_set_crops",
+    "decklab.lib.scan_set_footer_absence",
     "decklab.lib.scan_set_model",
+    "decklab.lib.scan_set_resolve",
+    "decklab.lib.scan_tesseract_card",
+    "decklab.lib.scan_trace",
+    "decklab.lib.scan_visual",
+    "decklab.lib.scan_windows",
     "decklab.lib.set_model_bundle",
 ]
 
@@ -131,8 +143,6 @@ def _resolve_icon(root):
         candidates.append(Path(env_icon))
     candidates.extend([
         root / "build" / "decklab.ico",
-        root / "decklab" / "companion" / "assets" / "decklab.ico",
-        root / "decklab" / "companion" / "web" / "shared" / "icons" / "decklab.ico",
         root / "decklab" / "companion" / "web" / "shared" / "icons" / "icon-512.png",
     ])
     for path in candidates:

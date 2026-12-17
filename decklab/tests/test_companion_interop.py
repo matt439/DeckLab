@@ -208,7 +208,7 @@ class BroadenedDecklistParserTests(unittest.TestCase):
         sections = decks.parse_decklist(text, include_considering=True)
         self.assertEqual(list(sections), ["Deck", "Considering"])
         self.assertEqual([l.name for l in sections["Considering"]], ["Sol Ring", "Forest"])
-        # Strict default still rejects bare Maybeboard to preserve household tests.
+        # Strict default still rejects bare Maybeboard when include_considering is False.
         with self.assertRaises(decks.DecklistError):
             decks.parse_decklist("Deck\n4 Opt\nMaybeboard\n")
 

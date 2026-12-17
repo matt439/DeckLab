@@ -1,7 +1,7 @@
-"""Zero-DB local SQLite storage for the Deck Lab companion app.
+"""Local SQLite storage for Deck Lab Simulator.
 
-Uses Python's standard-library ``sqlite3`` database at
-``<data_dir>/companion.sqlite3`` with zero PostgreSQL or ``psycopg`` coupling.
+Persists decks, read-only collection overlay, Forge run history, and
+preferences in ``<data_dir>/companion.sqlite3`` via Python's stdlib ``sqlite3``.
 """
 from __future__ import annotations
 

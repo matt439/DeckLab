@@ -1,4 +1,4 @@
-"""Local loopback-only HTTP server for the Deck Lab desktop app.
+"""Local loopback-only HTTP server for Deck Lab Simulator.
 
 Binds strictly to ``127.0.0.1`` (port 8644 or an auto-selected free port if busy).
 """
@@ -41,7 +41,7 @@ class _BodyError(Exception):
 
 
 class _SymbolCache:
-    """Thread-safe per-data-dir Scryfall SVG symbol cache (zero decklab.lib.api coupling)."""
+    """Thread-safe per-data-dir Scryfall SVG symbol cache."""
 
     def __init__(self, sym_dir: Path):
         self.sym_dir = sym_dir
@@ -145,7 +145,6 @@ _MIME_TYPES = {
 }
 
 _SHARED_ALLOWED = {
-    "tokens.css",
     "base.css",
     "components.css",
     "symbols.js",
@@ -312,17 +311,11 @@ class CompanionServer:
                     if self._serve_file(_safe_child(comp_root, "index.html")):
                         return
 
-                if route.startswith("/shared/fonts/"):
-                    if self._serve_file(_safe_child(shared_root / "fonts", route.removeprefix("/shared/fonts/"))):
-                        return
-                elif route.startswith("/fonts/"):
+                if route.startswith("/fonts/"):
                     if self._serve_file(_safe_child(shared_root / "fonts", route.removeprefix("/fonts/"))):
                         return
                 elif route.startswith("/shared/icons/"):
                     if self._serve_file(_safe_child(shared_root / "icons", route.removeprefix("/shared/icons/"))):
-                        return
-                elif route.startswith("/icons/"):
-                    if self._serve_file(_safe_child(shared_root / "icons", route.removeprefix("/icons/"))):
                         return
                 elif route.startswith("/shared/"):
                     rel = route.removeprefix("/shared/")

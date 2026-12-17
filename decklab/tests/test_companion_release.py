@@ -1,4 +1,4 @@
-"""Deck Lab (Windows) desktop release notes and GitHub Actions release workflow checks.
+"""Deck Lab Simulator (Windows) desktop release notes and GitHub Actions release workflow checks.
 
 Pure checks over scripts/release_notes_companion.py and .github/workflows/companion-release.yml.
 Nothing is built, tagged, downloaded, or published.
@@ -22,11 +22,15 @@ _spec.loader.exec_module(release_notes_companion)
 
 
 class ReleaseNotesCompanionTests(unittest.TestCase):
-    def test_renders_version_repo_verification_smartscreen_and_option1_naming(self):
+    def test_renders_version_repo_verification_smartscreen_and_simulator_naming(self):
         text = release_notes_companion.render_notes("0.1.0", repo="owner/decklab")
-        self.assertIn("# Deck Lab 0.1.0 (Windows)", text)
+        self.assertIn("# Deck Lab Simulator 0.1.0 (Windows)", text)
         self.assertIn("127.0.0.1", text)
         self.assertIn("Deck Analysis", text)
+        self.assertIn("Karsten", text)
+        self.assertIn("Commander bracket", text)
+        self.assertIn("Game Changers", text)
+        self.assertIn("complete two-card Commander combos", text)
         self.assertIn("Forge AI Gauntlet", text)
         self.assertIn("Paired A/B Swaps", text)
         self.assertIn("4-Player Pods", text)
@@ -43,9 +47,12 @@ class ReleaseNotesCompanionTests(unittest.TestCase):
         self.assertIn("Get-FileHash", text)
         self.assertIn("DeckLab-0.1.0-windows-x64.zip.sha256", text)
         self.assertIn("gh attestation verify DeckLab-0.1.0-windows-x64.zip --repo owner/decklab", text)
-        self.assertIn("**Deck Lab**", text)
-        self.assertIn("**Deck Lab Home**", text)
+        self.assertIn("**Deck Lab Simulator**", text)
+        self.assertIn("**Deck Lab Scanner**", text)
+        self.assertIn("full-app-final", text)
         self.assertIn("desktop-v0.1.0", text)
+        for retired in ("Deck Lab Home", "SELF-HOSTING.md", "goldfish", "near-miss", "role breakdown"):
+            self.assertNotIn(retired, text)
 
     def test_normalizes_prefixes_and_prerelease_versions(self):
         self.assertEqual(release_notes_companion.normalize_version("0.1.0"), "0.1.0")
@@ -77,7 +84,7 @@ class ReleaseNotesCompanionTests(unittest.TestCase):
             raw = out.read_bytes()
             self.assertNotIn(b"\r\n", raw)
             content = raw.decode("utf-8")
-            self.assertIn("# Deck Lab 0.4.0 (Windows)", content)
+            self.assertIn("# Deck Lab Simulator 0.4.0 (Windows)", content)
             self.assertIn("gh attestation verify DeckLab-0.4.0-windows-x64.zip --repo example/decklab", content)
 
         buf = io.StringIO()
@@ -147,8 +154,9 @@ class CompanionReleaseWorkflowTests(unittest.TestCase):
             'gh release create "desktop-v$VERSION" release-assets/* --draft --target "$(git rev-parse HEAD | tr -d \'\\r\')"',
             self.text,
         )
-        self.assertIn('--title "Deck Lab $VERSION (Windows)"', self.text)
+        self.assertIn('--title "Deck Lab Simulator $VERSION (Windows)"', self.text)
         self.assertIn('--notes-file "$RUNNER_TEMP/companion-release-notes.md"', self.text)
+        self.assertNotIn("E11-S67", self.text)
 
 
 if __name__ == "__main__":

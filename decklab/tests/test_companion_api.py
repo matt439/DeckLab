@@ -29,6 +29,7 @@ from decklab.companion.storage import DEFAULT_SETTINGS, CompanionStorage
 from decklab.lib import cards
 
 REPO = Path(__file__).resolve().parents[2]
+NODE = shutil.which("node")
 FIXTURES = Path(__file__).parent / "fixtures"
 CARDS_FILE = FIXTURES / "default_cards.jsonl"
 TAGS_FILE = FIXTURES / "oracle_tags.jsonl"
@@ -256,7 +257,7 @@ class TestCompanionHttpApi(unittest.TestCase):
 
     def test_static_assets_lean_ui_and_path_traversal_guard(self):
         for route, expected_bytes in (
-            ("/", b"Deck Lab"),
+            ("/", b"Deck Lab Simulator"),
             ("/companion.css", b"--accent"),
             ("/companion.js", b"window.DeckLab"),
             ("/decks-tab.js", b"List & Analysis"),
@@ -265,20 +266,30 @@ class TestCompanionHttpApi(unittest.TestCase):
             ("/shared/components.css", b".btn-primary"),
             ("/shared/symbols.js", b"renderSymbols"),
             ("/fonts/figtree.woff2", b"wOF2"),
+            ("/shared/icons/icon-32.png", b"\x89PNG"),
         ):
             status, _, raw = self._req("GET", route)
             self.assertEqual(status, 200, f"Expected 200 for {route}")
             self.assertIn(expected_bytes, raw)
 
-        # Stripped scanner UI and files must not exist
+        # Disclosure chevron uses defined --icon-chevron (never undefined --icon-chevron-right)
+        _, _, comp_css = self._req("GET", "/shared/components.css")
+        self.assertIn(b"var(--icon-chevron)", comp_css)
+        self.assertNotIn(b"--icon-chevron-right", comp_css)
+
+        # Stripped scanner UI and retired static aliases must not exist
         _, _, index_html = self._req("GET", "/")
         for removed_marker in (b"Precision Scanner", b"dot-scanner", b"printing-modal", b"scanner-tab.js"):
             self.assertNotIn(removed_marker, index_html)
-        status, _, _ = self._req("GET", "/scanner-tab.js")
-        self.assertEqual(status, 404)
-
-        status, _, _ = self._req("GET", "/../storage.py")
-        self.assertEqual(status, 404)
+        for missing_route in (
+            "/scanner-tab.js",
+            "/shared/tokens.css",
+            "/shared/fonts/figtree.woff2",
+            "/icons/icon-32.png",
+            "/../storage.py",
+        ):
+            status, _, _ = self._req("GET", missing_route)
+            self.assertEqual(status, 404, f"Expected 404 for {missing_route}")
 
     def test_status_settings_addons_and_removed_routes_404(self):
         status, data = self._json("GET", "/api/status")
@@ -309,7 +320,7 @@ class TestCompanionHttpApi(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("quick", forge_info["presets"])
 
-        # Removed LAN, TLS, scanner, and set-model endpoints return 404
+        # Removed LAN, TLS, scanner, unwired card, and set-model endpoints return 404
         for method, path in (
             ("GET", "/api/lan"),
             ("POST", "/api/tls/generate"),
@@ -317,6 +328,9 @@ class TestCompanionHttpApi(unittest.TestCase):
             ("POST", "/api/scan/batches"),
             ("POST", "/api/addons/scanner"),
             ("POST", "/api/addons/set-model"),
+            ("GET", "/api/cards/search"),
+            ("GET", "/api/cards/printings"),
+            ("GET", "/api/card-image"),
         ):
             st, err = self._json(method, path, {} if method == "POST" else None)
             self.assertEqual(st, 404, f"Expected 404 for removed route {method} {path}, got {st}")
@@ -618,6 +632,28 @@ class TestZeroBloatIsolation(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 0, f"stdout={done.stdout}\nstderr={done.stderr}")
         self.assertIn("ZERO_BLOAT_OK", done.stdout)
+
+
+@unittest.skipUnless(NODE, "Node.js is required for Simulator frontend JS checks")
+class TestCompanionFrontendJavaScript(unittest.TestCase):
+    def test_node_syntax_check_simulator_scripts(self):
+        web_dir = REPO / "decklab" / "companion" / "web"
+        js_paths = [
+            web_dir / "companion.js",
+            web_dir / "decks-tab.js",
+            web_dir / "addons-drawer.js",
+            web_dir / "shared" / "symbols.js",
+        ]
+        for path in js_paths:
+            with self.subTest(script=path.name):
+                self.assertTrue(path.is_file(), f"Missing Simulator script: {path}")
+                proc = subprocess.run(
+                    [NODE, "--check", str(path)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, f"node --check failed on {path.name}: {proc.stderr}")
 
 
 if __name__ == "__main__":

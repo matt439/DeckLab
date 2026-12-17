@@ -1,4 +1,4 @@
-"""Zero-dependency Windows system tray integration for Deck Lab.
+"""Zero-dependency Windows system tray integration for Deck Lab Simulator.
 
 Uses Python's standard-library ``ctypes`` against Win32 ``Shell_NotifyIconW``
 with zero ``Pillow`` or ``pystray`` dependencies. Cleanly returns ``False`` on
@@ -54,7 +54,6 @@ def find_icon_path() -> Path | None:
     candidates = (
         companion_assets_dir() / "decklab.ico",
         resource_root() / "build" / "decklab.ico",
-        resource_root() / "decklab" / "web" / "icons" / "decklab.ico",
     )
     for path in candidates:
         if path.is_file():

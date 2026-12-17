@@ -1,4 +1,4 @@
-"""Build and smoke-test the zero-DB Deck Lab Windows desktop app (DeckLab.exe).
+"""Build and smoke-test the Deck Lab Simulator Windows desktop app (DeckLab.exe).
 
     python scripts/build_companion_exe.py [--clean] [--console] [--skip-simjar]
                                           [--forge-dir DIR] [--java PATH]
@@ -187,7 +187,7 @@ def venv_python_path(venv_dir):
     return venv_dir / "bin" / "python"
 
 
-def _assert_not_household_venv(venv_dir, repo=REPO):
+def _assert_not_dev_venv(venv_dir, repo=REPO):
     if Path(venv_dir).resolve() == (Path(repo) / ".venv").resolve():
         raise BuildError("Refusing to use the repository's .venv; use an isolated build venv such as .build-venv.")
 
@@ -211,7 +211,7 @@ def ensure_build_venv(
 ):
     """Create/refresh an isolated build venv (uv or stdlib venv fallback) without touching .venv."""
     venv_dir = Path(venv_dir)
-    _assert_not_household_venv(venv_dir, repo=repo)
+    _assert_not_dev_venv(venv_dir, repo=repo)
     check_requirements_hygiene(requirements_path)
     if clean and venv_dir.exists():
         shutil.rmtree(venv_dir)
@@ -600,7 +600,7 @@ def create_release_zip(bundle_dir, *, out_dir=None, zip_name=ZIP_NAME):
 
 def build_parser():
     """Return the CLI argument parser."""
-    parser = argparse.ArgumentParser(description="Build and smoke-test the zero-DB Deck Lab companion (.exe).")
+    parser = argparse.ArgumentParser(description="Build and smoke-test Deck Lab Simulator (DeckLab.exe).")
     parser.add_argument("--clean", action="store_true", help="wipe .build-venv/, build/, and dist/DeckLab before building")
     parser.add_argument("--console", action="store_true", help="build with an attached console window for debugging")
     parser.add_argument("--skip-simjar", action="store_true", help="skip precompiling decklab-sim.jar")

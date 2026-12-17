@@ -1,7 +1,7 @@
-"""Deck Lab zero-DB desktop app package.
+"""Deck Lab Simulator desktop app package.
 
-Shares Deck Lab's core analysis, Forge simulation, and Moxfield/Archidekt/ManaBox
-interop engines without requiring PostgreSQL, psycopg, or household configuration.
+Provides local SQLite deck storage, analysis, Forge AI simulation, and
+Moxfield/Archidekt/ManaBox interop over strictly loopback HTTP (127.0.0.1).
 """
 from __future__ import annotations
 

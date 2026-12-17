@@ -1,4 +1,4 @@
-"""REST JSON API router for the zero-DB Deck Lab desktop app.
+"""REST JSON API router for Deck Lab Simulator.
 
 All routes operate solely against local SQLite storage and Deck Lab's shared
 ``decklab/lib/`` engines (cards, stats, decks, forge, interop).
@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
 from typing import Any
 
 from decklab.lib.interop import buy_carts as _buy_carts
@@ -147,7 +146,7 @@ def _export_buy_cart_compat(missing_items: list[dict[str, Any]], vendor: str) ->
 
 
 class CompanionApi:
-    """Routes Deck Lab desktop REST endpoints with zero PostgreSQL dependencies."""
+    """Routes Deck Lab Simulator local REST endpoints."""
 
     def __init__(
         self,
@@ -212,13 +211,6 @@ class CompanionApi:
         if method == "PATCH" and path == "/api/settings":
             updated = self.storage.update_settings(_parse_json(body))
             return _json_response({"ok": True, "settings": updated})
-
-        if method == "GET" and path == "/api/cards/search":
-            return self._cards_search(self._q(query, "q"), int(self._q(query, "limit", "20") or 20))
-        if method == "GET" and path == "/api/cards/printings":
-            return self._card_printings(self._q(query, "name"))
-        if method == "GET" and path == "/api/card-image":
-            return self._card_image(self._q(query, "set"), self._q(query, "number"), self._q(query, "size", "small"))
 
         if path.startswith("/api/decks"):
             return self._dispatch_decks(method, path, query, body)
@@ -523,52 +515,3 @@ class CompanionApi:
         overlay = self.storage.get_overlay()
         computed = _compute_missing_compat(pairs, collection_by_name=(overlay or {}).get("by_name") or {}, ignore_basics=bool(data.get("ignore_basics")))
         return _json_response({"ok": True, **_export_buy_cart_compat(computed["missing"], str(data.get("vendor") or "text"))})
-
-    def _cards_search(self, q: str, limit: int):
-        if not self.addons.ensure_cards_loaded():
-            return _json_response({"ok": True, "cards_ready": False, "results": []})
-        from decklab.lib import cards
-
-        out = []
-        for name in cards.search_names(q, limit=max(1, min(50, limit))):
-            c, ch = cards.card(name) or {}, cards.cheapest_usd(name)
-            out.append({
-                "name": name, "mana_cost": c.get("mana_cost") or "", "type_line": c.get("type_line") or "",
-                "cmc": c.get("cmc"), "usd": ch[0] if ch else None, "set": ch[1] if ch else None, "collector_number": ch[2] if ch else None,
-            })
-        return _json_response({"ok": True, "cards_ready": True, "results": out})
-
-    def _card_printings(self, name: str):
-        if not name.strip():
-            raise ApiError(400, "Provide a card name.")
-        if not self.addons.ensure_cards_loaded():
-            return _json_response({"ok": True, "cards_ready": False, "printings": []})
-        from decklab.lib import cards
-
-        exact = cards.resolve(name)
-        if not exact:
-            raise KeyError(f"Unknown card: {name}")
-        rows = [
-            {
-                "name": p.get("name") or exact, "set": p.get("set"), "set_name": p.get("set_name") or "",
-                "collector_number": p.get("collector_number"), "released_at": p.get("released_at") or "",
-                "rarity": p.get("rarity") or "", "scryfall_id": p.get("id") or "",
-                "finishes": [f for f in (p.get("finishes") or ()) if f in ("nonfoil", "foil", "etched")],
-                "usd": p.get("usd"), "usd_foil": p.get("usd_foil"), "eur": p.get("eur"), "eur_foil": p.get("eur_foil"),
-                "image_small": p.get("image_small") or "",
-            }
-            for p in cards.printings(exact) if cards.is_paper_printing(p)
-        ]
-        return _json_response({"ok": True, "cards_ready": True, "name": exact, "printings": rows})
-
-    def _card_image(self, set_code: str, number: str, size: str):
-        if not set_code or not number:
-            raise ApiError(400, "set and number are required.")
-        if not self.addons.ensure_cards_loaded():
-            raise ApiError(503, "Card index is not loaded yet.")
-        from decklab.lib import cards
-
-        path = cards.image_path(set_code, number, size="normal" if size == "normal" else "small")
-        if path is None or not Path(path).is_file():
-            raise ApiError(404, "No card image available.")
-        return 200, {"Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400"}, Path(path).read_bytes()

@@ -1,31 +1,32 @@
-# Deck Lab (`DeckLab.exe`)
+# Deck Lab Simulator (`DeckLab.exe`)
 
-A lean (~17 MiB zip), zero-database, strictly local (`127.0.0.1`) Windows desktop app for **Magic: The Gathering** players who manage their decks and binders in **Moxfield**, **Archidekt**, or **ManaBox** and want Deck Lab's local **Deck Analysis** and **Forge AI Simulation** engines without setting up PostgreSQL, Docker, or a home server.
+A lean (~17 MiB zip), strictly local (`127.0.0.1`) Windows desktop app for **Magic: The Gathering** players who manage their decks and binders in **Moxfield**, **Archidekt**, or **ManaBox** and want Deck Lab's local **Deck Analysis** and **Forge AI Simulation** engines with zero database server or cloud setup.
 
-### Three-Product Lineup
+### Deck Lab Tools
 
-| Product | What it is |
+| Tool | What it is |
 |---|---|
-| **Deck Lab** *(this app — `DeckLab.exe`)* | Lean, strictly `127.0.0.1` Windows desktop workbench for Deck Analysis, 11-format legality, Forge AI testing, and Moxfield / Archidekt / ManaBox interop. |
-| **Deck Lab Home** | The full self-hosted PostgreSQL household server (shared collection ERP, orders/deliveries, sleeves & boxes, storage map, Cloudflare Access, multi-member spaces). |
-| **Deck Lab Scanner** | Separate zero-PC phone PWA for physical card scanning (kept independent of `DeckLab.exe` so the desktop app stays small and strictly local, connected via lossless ManaBox CSV). |
+| **Deck Lab Simulator** *(this app — `DeckLab.exe`)* | Lean, strictly `127.0.0.1` Windows desktop workbench for Deck Analysis, 11-format legality, Forge AI testing, and Moxfield / Archidekt / ManaBox interop. |
+| **Deck Lab Scanner** | Separate zero-PC offline mobile PWA running ONNX models in-browser for physical card scanning and ManaBox collection/deck auditing (connected via lossless ManaBox CSV). |
+
+*(The retired self-hosted server is archived permanently at git tag `full-app-final`.)*
 
 ---
 
-## What Deck Lab Does
+## What Deck Lab Simulator Does
 
-- **Deck Analysis & 11-Format Legality:** Import any deck by text, Moxfield/Archidekt URL, or ManaBox CSV. Inspect mana curves, Frank Karsten land counts, full legality across all 11 MTG formats (`Commander`, `Standard`, `Pioneer`, `Modern`, `Pauper`, `Legacy`, `Vintage`, `Brawl`, `Limited`, `Cube`, `Casual`), Commander brackets and combos, and market value in `USD`, `EUR`, `GBP`, `AUD`, or `CAD`.
+- **Deck Analysis & 11-Format Legality:** Import any deck by text, Moxfield/Archidekt URL, or ManaBox CSV. Inspect mana curves, Frank Karsten land targets, full legality across all 11 MTG formats (`Commander`, `Standard`, `Pioneer`, `Modern`, `Pauper`, `Legacy`, `Vintage`, `Brawl`, `Limited`, `Cube`, `Casual`), Commander brackets, Game Changers, complete two-card combos, and market value in `USD`, `EUR`, `GBP`, `AUD`, or `CAD`.
 - **Local Forge AI Testing:** Run local **Forge** gauntlets (`Quick check` for laptops or `Standard gauntlet`), **paired A/B card-swap tests**, and **4-player Commander pods** on your own CPU with zero cloud caps.
 - **Moxfield / Archidekt / ManaBox Interop & Buy Lists:** Export decks back to ManaBox, Moxfield, Archidekt, MTG Arena, or Forge `.dck`. Drop in a read-only **ManaBox collection CSV** overlay to highlight owned copies and generate deduplicated multi-deck buy lists for **TCGplayer**, **Cardmarket**, and **Card Kingdom**.
 
 ---
 
-## Strictly Local, Zero-Database Setup
+## Strictly Local Storage & Runtime
 
-- **No PostgreSQL and no CV/ML bloat:** Decks, the read-only collection overlay, Forge run records, and preferences live in one local SQLite file (`companion.sqlite3`). Runtime depends only on Python's standard library + `tzdata` (zero `psycopg`, `torch`, `cv2`, `onnxruntime`, `numpy`, `Pillow`, or `pystray`).
+- **Lean local SQLite runtime:** Decks, the read-only collection overlay, Forge run records, and preferences live in one local SQLite file (`companion.sqlite3`). Runtime depends only on Python's standard library + `tzdata` (zero DB, ML, CV, or GUI tray dependencies).
 - **Loopback-only (`127.0.0.1`):** The local HTTP server binds strictly to `127.0.0.1` (default port `8644`, picking another free port if busy). No `0.0.0.0` listener, no Windows Firewall prompts, and no self-signed certificates.
 - **Data location:** `%LOCALAPPDATA%\DeckLab` on Windows (`~/.local/share/DeckLab` on Linux/macOS), or any folder you point `DECKLAB_DATA_DIR` at.
-- **Non-blocking Scryfall sync:** On first launch, Deck Lab opens immediately and streams the Scryfall bulk card index in the background with live progress in the Setup drawer.
+- **Non-blocking Scryfall sync:** On first launch, Deck Lab Simulator opens immediately and streams the Scryfall bulk card index in the background with live progress in the Setup drawer.
 
 ---
 
@@ -33,7 +34,7 @@ A lean (~17 MiB zip), zero-database, strictly local (`127.0.0.1`) Windows deskto
 
 1. Download and extract `DeckLab-windows-x64.zip` (or the versioned release zip `DeckLab-<ver>-windows-x64.zip`, verifying its `.sha256` checksum if desired).
 2. Double-click `DeckLab\DeckLab.exe`.
-   - Deck Lab starts silently in the Windows system tray (native Win32 tray icon) and opens in your default browser.
+   - Deck Lab Simulator starts silently in the Windows system tray (native Win32 tray icon) and opens in your default browser.
    - Double-click the tray icon or right-click for **Open Deck Lab** or **Quit**.
    - *(Unsigned local builds may show a Windows SmartScreen prompt on first run; choose **More info → Run anyway**.)*
 
@@ -56,7 +57,7 @@ Open **Setup** in the top bar whenever you want to download or refresh local dat
 
 ## Running from Source
 
-Runs cleanly in its own virtual environment without installing PostgreSQL or modifying the household `.venv`:
+Runs cleanly in an isolated virtual environment without touching any other repository `.venv`:
 
 ```powershell
 # Using uv (recommended)
