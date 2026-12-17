@@ -6,8 +6,8 @@ TL, TR, BR, BL order. A missing region supplies no evidence.
 """
 from io import BytesIO
 
-from . import scan_frame, scan_printing_match
-from .scan_image import MAX_IMAGE
+from . import frame
+from .image import MAX_IMAGE
 
 
 # Geometry at an upright card width of 1000 pixels, independent of camera size.
@@ -300,7 +300,7 @@ def _patch(cv, np, source, matrix, region_box, task):
     left, top, right, bottom = region_box
     window = _sample(cv, np, source, matrix, region_box, (right - left, bottom - top))
     # Relaxed symbol thresholds are used only here (printing_check ranking via
-    # scan_set_model), never for unnumbered auto-add in scan_printing_match.
+    # set_model), never for unnumbered auto-add in printing_match.
     box = (_code_box(cv, np, window) if task == "code"
            else _symbol_box(cv, np, window, min_edge=8, max_height=88))
     if box is None:
@@ -431,12 +431,12 @@ def cue_patches(photo, corners, *, consider_absence=True):
             if corners is None:
                 # A scanner guide can supply an already upright, closely cropped
                 # card even when the independent illustration model is absent.
-                left, upper, right, lower = scan_frame.card_bounds(im)
+                left, upper, right, lower = frame.card_bounds(im)
                 if abs((right-left)/(lower-upper) - .716) > .035:
                     return {}, set()
                 quad = np.float32(((left, upper), (right, upper), (right, lower), (left, lower)))
             else:
-                quad = scan_printing_match.source_quad(cv, np, corners, im.size)
+                quad = frame.source_quad(cv, np, corners, im.size)
             if quad is None:
                 return {}, set()
             w, h = CARD_SIZE
@@ -449,8 +449,8 @@ def cue_patches(photo, corners, *, consider_absence=True):
                 result, contextual = {}, set()
                 code = _patch(cv, np, source, matrix, CODE_REGION, "code")
                 if code is None and consider_absence:
-                    from . import scan_set_footer_absence
-                    code = scan_set_footer_absence.patch(cv, np, source, matrix)
+                    from . import set_footer_absence
+                    code = set_footer_absence.patch(cv, np, source, matrix)
                     if code is not None:
                         contextual.add("code")
                 if code is not None:

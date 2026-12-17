@@ -64,7 +64,7 @@ class SetSceneEvaluation(unittest.TestCase):
         sets = {k: {"name": k, "symbol": {"can_be_absent": k != "6ed", "status": "unmarked" if k != "6ed" else "own"}}
                 for k in ("lea", "leb", "2ed", "5ed", "6ed")}
         rows, entries = s.known_candidates(scene, sets, {"code": {}, "symbol": {}})
-        with patch.object(s.scan_set_model, "catalogue", return_value=sets):
+        with patch.object(s.set_model, "catalogue", return_value=sets):
             result = s.physical_candidates(rows, entries, {}, {"symbol": "absent"}, SimpleNamespace(models=None))
             covered = s.physical_candidates(rows, entries, {}, {"symbol": "unreadable"}, SimpleNamespace(models=None))
         self.assertTrue({"lea", "leb"} <= set(result["set_suggestions"]))

@@ -1,12 +1,13 @@
 """Install or check local artwork and collector-line recognition for the card scanner.
 
-    python -m decklab.lib.scan_model install
-    python -m decklab.lib.scan_model install --collector
-    python -m decklab.lib.scan_model status
+    python -m decklab.lib.scan.models install
+    python -m decklab.lib.scan.models install --collector
+    python -m decklab.lib.scan.models status
 """
 import argparse
 import hashlib
 import http.client
+import json
 import os
 import subprocess
 import sys
@@ -14,8 +15,8 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-from . import venv
-from .config import DATA, DECKLAB
+from .. import venv
+from ..config import DATA, DECKLAB
 
 VERSION = "retrain-20261202T164227090042Z"
 MODEL_DIR = DATA / "scan-model" / VERSION
@@ -120,29 +121,51 @@ def install(directory=None):
     return True
 
 
+def _runtime_ready(directory=None):
+    """Verify ONNX Runtime can load the pinned artwork graphs and catalogue."""
+    directory = directory or MODEL_DIR
+    if not verified(directory):
+        return False
+    try:
+        import onnxruntime as ort
+        from . import ort as ort_runtime
+
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = min(4, os.cpu_count() or 1)
+        options.inter_op_num_threads = 1
+        options.log_severity_level = 3
+        options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        for filename in ("detector.onnx", "embed.onnx", "search.onnx"):
+            ort_runtime.create_session(directory / filename, options, ort_module=ort)
+        with (directory / "arts.json").open(encoding="utf-8") as gallery:
+            json.load(gallery)
+    except Exception:  # noqa: BLE001 - native loaders define backend-specific exceptions
+        return False
+    return True
+
+
 def _status(*, collector=False):
     if not verified():
-        print("The visual scanner model is missing or damaged. Run python -m decklab.lib.scan_model install.")
+        print("The visual scanner model is missing or damaged. Run python -m decklab.lib.scan.models install.")
         return 1
-    from . import scan_visual
     try:
         import cv2
         import onnxruntime
     except (ImportError, OSError) as error:
-        print(f"The visual scanner packages could not load ({error}). Run python -m decklab.lib.scan_model install.")
+        print(f"The visual scanner packages could not load ({error}). Run python -m decklab.lib.scan.models install.")
         return 1
-    if not scan_visual.available():
-        print("The visual scanner could not load its CPU model. Run python -m decklab.lib.scan_model install.")
+    if not _runtime_ready():
+        print("The visual scanner could not load its CPU model. Run python -m decklab.lib.scan.models install.")
         return 1
     print(f"Visual scanner ready: {VERSION}, ONNX Runtime {onnxruntime.__version__} (CPU), "
           f"OpenCV {cv2.__version__}.")
     if COLLECTOR_MODEL.exists():
         if not _file_matches(COLLECTOR_MODEL, COLLECTOR_SIZE, COLLECTOR_SHA):
-            print("Collector-line model damaged. Run python -m decklab.lib.scan_model install --collector.")
+            print("Collector-line model damaged. Run python -m decklab.lib.scan.models install --collector.")
             return 1
         print("Collector-line model verified: English mobile PP-OCRv5.")
     else:
-        print("Optional collector-line model absent. Add it with python -m decklab.lib.scan_model install --collector.")
+        print("Optional collector-line model absent. Add it with python -m decklab.lib.scan.models install --collector.")
         if collector:
             return 1
     return 0

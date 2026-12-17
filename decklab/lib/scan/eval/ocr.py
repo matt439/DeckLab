@@ -19,10 +19,10 @@ engine_status() says why; propose() works on any text, so a phone's own text
 reading or a typed line can feed it too. The findings are in
 decklab/design/scanning-spike.md.
 
-    python -m decklab.lib.scan PHOTO [PHOTO ...] [--json] [--engine auto|windows|tesseract]
-    python -m decklab.lib.scan --text FILE      # lines already read, one per line
-    python -m decklab.lib.scan PHOTO --tokens   # a token card: propose token, emblem and reminder faces
-    python -m decklab.lib.scan --status [--json] # whether this PC has an engine (exit 1 if not)
+    python -m decklab.lib.scan.eval.ocr PHOTO [PHOTO ...] [--json] [--engine auto|windows|tesseract]
+    python -m decklab.lib.scan.eval.ocr --text FILE      # lines already read, one per line
+    python -m decklab.lib.scan.eval.ocr PHOTO --tokens   # a token card: propose token, emblem and reminder faces
+    python -m decklab.lib.scan.eval.ocr --status [--json] # whether this PC has an engine (exit 1 if not)
 """
 import argparse
 import difflib
@@ -37,7 +37,8 @@ import time
 import unicodedata
 from pathlib import Path
 
-from decklab.lib import cards, scan_windows
+from decklab.lib import cards
+from . import windows
 
 OCR_TIMEOUT = 60            # seconds; Windows' engine takes about one on a phone photo
 TESSERACT_MEMORY = 512 * 1024 * 1024  # Linux address-space cap, enforced without preexec_fn in server threads
@@ -338,8 +339,8 @@ def known_set_code(code, registry=None):
     """Protect a literal catalogue code or printed alias from OCR spelling corrections."""
     code = code.lower()
     if registry is None:
-        from . import scan_set_model
-        registry = scan_set_model.catalogue()
+        from .. import set_model
+        registry = set_model.catalogue()
     if code in registry:
         return True
     try:
@@ -356,8 +357,8 @@ def _disputed_footer(read):
     codes = [code.lower() for code in read["sets"]]
     if len(codes) < 2:
         return False
-    from . import scan_set_model
-    registry = scan_set_model.catalogue()
+    from .. import set_model
+    registry = set_model.catalogue()
     known = [code for code in codes if known_set_code(code, registry)]
     # Two readings such as FDN and FON can still identify the same printed word.
     return len(known) != 1 or any(not _single_char_ocr_noise(known[0], code) for code in codes)
@@ -476,8 +477,8 @@ def _shared_footer_choices(proposals, read, exact_title=None):
     """Retain other paper editions that can carry this exact name, footer word and printed number."""
     if len(read["sets"]) != 1 or len(read["numbers"]) != 1:
         return proposals
-    from . import scan_set_model
-    registry = scan_set_model.catalogue()
+    from .. import set_model
+    registry = set_model.catalogue()
     if not registry:
         return proposals
     literal, number = read["sets"][0].lower(), read["numbers"][0].lower()
@@ -486,8 +487,8 @@ def _shared_footer_choices(proposals, read, exact_title=None):
         # A literal catalogue ID with no evidence of that printed footer is
         # useful for manual review. It cannot by itself authenticate a printing.
         key = p["set"], p["collector_number"]
-        if scan_set_model.printed_identity(key)[0] == literal and literal in registry:
-            words, _ = scan_set_model.footer_identity(key, registry)
+        if set_model.printed_identity(key)[0] == literal and literal in registry:
+            words, _ = set_model.footer_identity(key, registry)
             if literal not in words:
                 p["how"] = "name"
     known = {p["canonical_name"]: "number" for p in proposals if p["canonical_name"] and p["how"] == "number"}
@@ -500,7 +501,7 @@ def _shared_footer_choices(proposals, read, exact_title=None):
     for name, how in known.items():
         for code, num in cards.named_printing_keys(name):
             key = code, num
-            words, printed_number = scan_set_model.footer_identity(key, registry)
+            words, printed_number = set_model.footer_identity(key, registry)
             if literal not in words or re.sub(r"^0+(?=\d)", "", printed_number.lower()) != number:
                 continue
             record = cards.printing(code, num)
@@ -523,8 +524,8 @@ def read_footer(lines, codes):
     """Read the isolated collector panel, including a single field from a known set."""
     # Windows sometimes reads C15 • EN as "c 15 • EN". Only normalize a known
     # set and language; "C 0015" by itself still means collector number 15.
-    from . import scan_collector_line_match
-    normalized = [scan_collector_line_match.normalize_footer_line(raw, codes) for raw in lines]
+    from . import collector_line_match
+    normalized = [collector_line_match.normalize_footer_line(raw, codes) for raw in lines]
     read = read_lines(normalized)
     # A close-up can show just FDN or just 0227. In a whole-card photo an isolated
     # word or number could instead come from the title, rules or power/toughness.
@@ -541,10 +542,10 @@ def read_footer(lines, codes):
 
 def propose_footer(lines, name, previous):
     """Read a close-up of the same copy. Its known name constrains the search for printings."""
-    from . import scan_set_model
+    from .. import set_model
     printings = [p for code, number in cards.named_printing_keys(name) if _paper(p := cards.printing(code, number))]
-    registry = scan_set_model.catalogue()
-    identities = {key: scan_set_model.footer_identity(key, registry)
+    registry = set_model.catalogue()
+    identities = {key: set_model.footer_identity(key, registry)
                   for key in ((p["set"], p["collector_number"]) for p in printings)}
     read = read_footer(lines, {word.upper() for words, _ in identities.values() for word in words})
     read.update(name=name, name_exact=False)  # The name came from the earlier scan.
@@ -858,8 +859,8 @@ def windows_ocr(path, *, timeout=OCR_TIMEOUT):
     if shell is None:
         raise OcrMissing("Windows' OCR engine is only on Windows.")
     try:
-        return scan_windows.worker.read(shell, path, timeout)
-    except scan_windows.WorkerError as error:
+        return windows.worker.read(shell, path, timeout)
+    except windows.WorkerError as error:
         raise OcrUnavailable(str(error)) from None
 
 
@@ -1116,7 +1117,7 @@ def engine_status(refresh=False):
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    parser = argparse.ArgumentParser(prog="python -m decklab.lib.scan",
+    parser = argparse.ArgumentParser(prog="python -m decklab.lib.scan.eval.ocr",
                                      description="Propose printings from photos of cards (a spike, E7-S32).")
     parser.add_argument("photos", nargs="*", help="photos of single cards (JPEG or PNG)")
     parser.add_argument("--text", help="a file of lines already read off one card, instead of a photo")

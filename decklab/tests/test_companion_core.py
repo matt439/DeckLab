@@ -24,10 +24,12 @@ from decklab.lib import (
     cards,
     config,
     decks,
-    scan_image,
-    scan_printing_footer,
-    scan_printing_match,
     stats,
+)
+from decklab.lib.scan import image as scan_image
+from decklab.lib.scan.eval import (
+    printing_footer as scan_printing_footer,
+    printing_match as scan_printing_match,
 )
 from decklab.lib.stats import commander as stats_commander
 
@@ -530,8 +532,8 @@ class TestZeroDbDecoupling(unittest.TestCase):
         import ast
 
         targets = (
-            "scan_printing_footer.py",
-            "scan_printing_match.py",
+            "scan/eval/printing_footer.py",
+            "scan/eval/printing_match.py",
         )
         lib_dir = config.CHECKOUT / "decklab" / "lib"
         for filename in targets:
@@ -552,6 +554,33 @@ class TestZeroDbDecoupling(unittest.TestCase):
                         f"{filename} still imports from {mod}: {names}",
                     )
 
+    def test_scan_core_never_imports_eval_and_pwa_builder_avoids_eval(self):
+        import ast
+
+        scan_dir = config.CHECKOUT / "decklab" / "lib" / "scan"
+        for path in sorted(scan_dir.glob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        self.assertNotIn(".eval", alias.name, f"{path.name} imports eval: {alias.name}")
+                elif isinstance(node, ast.ImportFrom):
+                    mod = node.module or ""
+                    names = [alias.name for alias in node.names]
+                    self.assertFalse(
+                        mod == "eval" or mod.startswith("eval.") or ".eval" in mod or "eval" in names,
+                        f"{path.name} imports eval via {mod}: {names}",
+                    )
+        code = (
+            "import sys\n"
+            "import scripts.build_scanner_pwa_assets\n"
+            "leaked = [m for m in sys.modules if m == 'decklab.lib.scan.eval' or m.startswith('decklab.lib.scan.eval.')]\n"
+            "assert not leaked, f'PWA builder imported eval modules: {leaked}'\n"
+        )
+        proc = subprocess.run([sys.executable, "-c", code], cwd=config.CHECKOUT,
+                              capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
     def test_core_and_scan_modules_import_with_psycopg_blocked(self):
         code = """
 import importlib, pathlib, sys
@@ -566,7 +595,8 @@ pure = (
     "decklab.lib.stats",
     "decklab.lib.stats.formats",
     "decklab.lib.scan",
-    "decklab.lib.scan_printing_match",
+    "decklab.lib.scan.eval.ocr",
+    "decklab.lib.scan.eval.printing_match",
 )
 for mod in pure:
     importlib.import_module(mod)
@@ -576,11 +606,12 @@ leaked = [m for m in sorted(sys.modules)
           or m.startswith("decklab.lib.inventory.") or m.startswith("decklab.db")]
 assert not leaked, f"Unexpected DB/inventory/accessory_fetch imports: {leaked}"
 
-# 2. All remaining core + scan* modules must still import cleanly with psycopg blocked.
+# 2. All remaining core + decklab.lib.scan modules must still import cleanly with psycopg blocked.
 extra = [
-    "decklab.lib.scan_printing_footer",
+    "decklab.lib.scan.eval.printing_footer",
 ]
-extra += ["decklab.lib." + p.stem for p in sorted(pathlib.Path("decklab/lib").glob("scan_*.py"))]
+extra += ["decklab.lib.scan." + p.stem for p in sorted(pathlib.Path("decklab/lib/scan").glob("*.py")) if p.stem != "__init__"]
+extra += ["decklab.lib.scan.eval." + p.stem for p in sorted(pathlib.Path("decklab/lib/scan/eval").glob("*.py")) if p.stem != "__init__"]
 for mod in dict.fromkeys(extra):
     importlib.import_module(mod)
 assert "decklab.db" not in sys.modules

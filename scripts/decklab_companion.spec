@@ -94,23 +94,6 @@ EXCLUDES = [
     "_tkinter",
     "decklab.tests",
     "decklab.lib.scan",
-    "decklab.lib.scan_collector_line",
-    "decklab.lib.scan_collector_line_match",
-    "decklab.lib.scan_field_reader",
-    "decklab.lib.scan_frame",
-    "decklab.lib.scan_image",
-    "decklab.lib.scan_model",
-    "decklab.lib.scan_ort",
-    "decklab.lib.scan_printing_footer",
-    "decklab.lib.scan_printing_match",
-    "decklab.lib.scan_printing_review",
-    "decklab.lib.scan_set_crops",
-    "decklab.lib.scan_set_footer_absence",
-    "decklab.lib.scan_set_model",
-    "decklab.lib.scan_set_resolve",
-    "decklab.lib.scan_visual",
-    "decklab.lib.scan_windows",
-    "decklab.lib.set_model_bundle",
 ]
 
 

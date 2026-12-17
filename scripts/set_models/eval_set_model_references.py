@@ -23,8 +23,9 @@ if str(REPO) not in sys.path:
 from decklab.lib import venv  # noqa: E402
 
 venv.activate()
-from decklab.lib import cards, scan, scan_printing_footer, scan_printing_match, scan_printing_review, scan_visual  # noqa: E402
+from decklab.lib import cards  # noqa: E402
 from decklab.lib.card_index import _iter_jsonl  # noqa: E402
+from decklab.lib.scan.eval import ocr, printing_footer, printing_match, printing_review, visual  # noqa: E402
 
 DEVELOPMENT_SETS = {"fdn", "fdc", "blb", "m21", "mh3", "all", "m11"}
 SET_TYPES = {"core", "expansion", "commander", "masters", "draft_innovation"}
@@ -75,7 +76,7 @@ def select_sources(cache, cohort, seed, limit, bulk_path):
     for card in _iter_jsonl(bulk_path):
         key = card["set"], card["collector_number"]
         if (key not in cache or key[0] in REPRODUCED_FOOTERS or card.get("lang") != "en"
-                or not scan._paper(card) or card.get("layout") != "normal" or card.get("set_type") not in SET_TYPES
+                or not ocr._paper(card) or card.get("layout") != "normal" or card.get("set_type") not in SET_TYPES
                 or card.get("frame") not in {"1997", "2003", "2015"}
                 or card.get("image_status") not in {"highres_scan", "lowres"}
                 or card.get("border_color") not in {"black", "white"}
@@ -122,7 +123,7 @@ def cue_result(scores, supported, expected):
 def known_candidates(card, cache):
     key = card["set"], card["collector_number"]
     by_key = {(s, n): p for s, n in cards.named_printing_keys(card["name"])
-              if scan._paper(p := cards.printing(s, n))}
+              if ocr._paper(p := cards.printing(s, n))}
     if key not in by_key:
         raise ValueError(f"Printing {key} is absent from the local card index. Rebuild the matching index.")
     illustration = card.get("illustration_id")
@@ -130,7 +131,7 @@ def known_candidates(card, cache):
     # This is explicitly a known-name printing task. For the visual baseline use
     # all cached references for the name, prioritizing the exact artwork family.
     keys = sorted((k for k in by_key if k in cache), key=lambda k: (k not in same_art, k))
-    return by_key, same_art, [(*k, cache[k]) for k in keys[:scan_printing_match.MAX_REFERENCES]]
+    return by_key, same_art, [(*k, cache[k]) for k in keys[:printing_match.MAX_REFERENCES]]
 
 
 def ranking(order, key):
@@ -150,7 +151,7 @@ def ranking_counts(scores):
 
 
 def measure(card, cache, models, meta, with_ocr=False):
-    from decklab.lib import scan_set_model
+    from decklab.lib.scan import set_model
 
     key = card["set"], card["collector_number"]
     by_key, art_keys, references = known_candidates(card, cache)
@@ -171,42 +172,42 @@ def measure(card, cache, models, meta, with_ocr=False):
               "image_sha256": digest, "identical_reference_siblings_withheld": identical,
               "paper_printings": len(by_key), "cached_references": len(references),
               "same_art_printings": len(art_keys), "same_art_sets": len(art_sets)}
-    registry = scan_set_model.catalogue(models)
-    words, _ = scan_set_model.footer_identity(key, registry)
+    registry = set_model.catalogue(models)
+    words, _ = set_model.footer_identity(key, registry)
     code_labels = {label for label in meta["code"]["labels"] if label.lower() in words}
     # Treat the conventional 2015-frame catalogue code as a target, and keep
     # old-frame photos in the ranking and out-of-scope cue counts.
     code_expected = code_labels if card["frame"] == "2015" else set()
     symbol_expected = {glyph for glyph, codes in meta["symbol"]["aliases"].items() if key[0] in codes}
     exact_corners = ((0., 0.), (1., 0.), (1., 1.), (0., 1.))
-    detection = scan_visual.identify(photo)
+    detection = visual.identify(photo)
     detected = detection.get("corners") if detection else None
-    art = scan_printing_review._face_hint(card["name"], detection)
+    art = printing_review._face_hint(card["name"], detection)
     row = {"condition": "original", "detected": bool(detected), "name_art_hint": bool(art),
            "cues": {}, "ranking": {}}
     if with_ocr:
         # The OCR vocabulary and the model must use the same bundle, even if the
         # workstation has a different bundle installed for normal scanner use.
-        fields = scan_printing_footer.evidence(photo, by_key.values(), detected, registry=registry)
-        footer = [k for k in by_key if scan_printing_review._matches_footer(k, fields, registry)] if fields else []
+        fields = printing_footer.evidence(photo, by_key.values(), detected, registry=registry)
+        footer = [k for k in by_key if printing_review._matches_footer(k, fields, registry)] if fields else []
         partial = next(iter(fields)) if len(fields) == 1 else None
         row["ocr_fields"] = fields
     for method, corners in (("known", exact_corners), ("detected", detected)):
-        predictions, heads, slots = scan_set_model._predict(photo, corners, models)
-        supported, _, observed = scan_set_model.classify_scores(predictions, heads, slots)
+        predictions, heads, slots = set_model._predict(photo, corners, models)
+        supported, _, observed = set_model.classify_scores(predictions, heads, slots)
         row["cues"][method] = {
             task: cue_result(predictions.get(task, ()), supported.get(task, ()), truth)
             for task, truth in (("code", code_expected), ("symbol", symbol_expected))}
         if method == "known":
             continue
         for gallery, refs in (("all", references), ("withheld", withheld)):
-            baseline, _ = scan_printing_match.rank(photo, refs, detected) if refs else ([], 0)
-            promoted = scan_set_model.promote(baseline, by_key, supported, art, observed=observed, registry=registry)
-            fused = scan_printing_review._candidate_order(baseline, [], None, promoted)
+            baseline, _ = printing_match.rank(photo, refs, detected) if refs else ([], 0)
+            promoted = set_model.promote(baseline, by_key, supported, art, observed=observed, registry=registry)
+            fused = printing_review._candidate_order(baseline, [], None, promoted)
             row["ranking"][gallery] = {"baseline": ranking(baseline, key), "fused": ranking(fused, key)}
             if with_ocr:
-                without = scan_printing_review._candidate_order(baseline, footer, partial, {})
-                with_models = scan_printing_review._candidate_order(baseline, footer, partial, promoted)
+                without = printing_review._candidate_order(baseline, footer, partial, {})
+                with_models = printing_review._candidate_order(baseline, footer, partial, promoted)
                 row["ranking"][gallery]["baseline_with_ocr"] = ranking(without, key)
                 row["ranking"][gallery]["fused_with_ocr"] = ranking(with_models, key)
             if len(art_sets) > 1:
@@ -267,10 +268,10 @@ def main():
     if args.list_only:
         print(" ".join(f"{c['set']}/{c['collector_number']}" for c in cohort))
         return
-    if not scan_visual.available() or not scan_printing_match.available():
+    if not visual.available() or not printing_match.available():
         parser.exit(1, "Install the optional artwork detector and printing comparison dependencies first.\n")
-    from decklab.lib import scan_set_crops, scan_set_model
-    if not scan_set_model.available(args.models):
+    from decklab.lib.scan import set_crops, set_model
+    if not set_model.available(args.models):
         parser.exit(1, "Both set classifiers and their matching metadata must load on CPU.\n")
     meta = {task: json.loads((args.models / (task + ".json")).read_text(encoding="utf-8"))
             for task in ("code", "symbol")}
@@ -285,8 +286,8 @@ def main():
             print(f"Measured {i}/{len(cohort)} printing families.", flush=True)
     report = {"cohort": args.cohort, "seed": args.seed, "models_sha256": hashes,
               "runtime_sha256": {module.__name__: hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()
-                                 for module in (scan_set_crops, scan_set_model, scan_printing_review,
-                                                scan_printing_match, scan_printing_footer, scan_visual)},
+                                 for module in (set_crops, set_model, printing_review,
+                                                printing_match, printing_footer, visual)},
               "evaluator_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
               "oracle_family_buckets": [0] if args.cohort == "holdout" else [1, 2],
               "excluded_holdout_sets": sorted(DEVELOPMENT_SETS),

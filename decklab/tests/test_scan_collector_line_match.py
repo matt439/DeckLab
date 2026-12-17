@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from decklab.lib import scan, scan_collector_line_match as collector
+from decklab.lib.scan.eval import collector_line_match as collector, ocr as scan
 
 
 PAPER = {("fdn", "227"): {"set": "fdn", "collector_number": "227"},

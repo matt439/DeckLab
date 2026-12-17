@@ -255,11 +255,6 @@ class SpecAndLauncherTests(unittest.TestCase):
                 "tkinter",
                 "decklab.tests",
                 "decklab.lib.scan",
-                "decklab.lib.scan_image",
-                "decklab.lib.scan_model",
-                "decklab.lib.scan_ort",
-                "decklab.lib.scan_set_model",
-                "decklab.lib.set_model_bundle",
             ):
                 self.assertIn(pkg, excludes)
             for retired_pkg in (
@@ -269,15 +264,23 @@ class SpecAndLauncherTests(unittest.TestCase):
                 "decklab.lib.scan_art",
                 "decklab.lib.scan_ctc",
                 "decklab.lib.scan_focus",
+                "decklab.lib.scan_image",
+                "decklab.lib.scan_model",
+                "decklab.lib.scan_ort",
                 "decklab.lib.scan_partial_title",
                 "decklab.lib.scan_scene_text",
+                "decklab.lib.scan_set_model",
                 "decklab.lib.scan_tesseract_card",
                 "decklab.lib.scan_trace",
+                "decklab.lib.set_model_bundle",
             ):
                 self.assertNotIn(retired_pkg, excludes)
 
-            actual_scan_mods = {f"decklab.lib.{p.stem}" for p in (REPO / "decklab" / "lib").glob("scan*.py")}
-            self.assertTrue(actual_scan_mods.issubset(excludes), sorted(actual_scan_mods - excludes))
+            self.assertTrue((REPO / "decklab" / "lib" / "scan" / "__init__.py").is_file())
+            stale_scan_files = list((REPO / "decklab" / "lib").glob("scan*.py"))
+            if (REPO / "decklab" / "lib" / "set_model_bundle.py").exists():
+                stale_scan_files.append(REPO / "decklab" / "lib" / "set_model_bundle.py")
+            self.assertEqual(stale_scan_files, [], f"Stale flat scan modules remain: {stale_scan_files}")
             for mod in sorted(m for m in excludes if m.startswith("decklab.")):
                 rel = REPO.joinpath(*mod.split("."))
                 self.assertTrue(

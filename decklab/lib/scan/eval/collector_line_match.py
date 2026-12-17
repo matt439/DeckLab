@@ -1,18 +1,18 @@
 """Read paired, literal printing fields from OCR of the bottom strip of one card."""
 import re
 
-from . import scan, scan_printing_footer
+from . import ocr, printing_footer
 
 
-_LANGUAGE = "|".join(scan.LANGUAGES)
+_LANGUAGE = "|".join(ocr.LANGUAGES)
 _LANGUAGE_END = re.compile(rf"(?P<language>{_LANGUAGE})(?![A-Z0-9])")
 _MARKS = " •·.★☆*+~#%°,:-"
 _CODE = re.compile(r"(?<![A-Z0-9])[A-Z0-9]{2,6}$")
 _SPLIT_CODE = re.compile(r"(?<![A-Z0-9])([A-Z0-9]{1,3})\s+([A-Z0-9]{1,3})$")
-_FRACTION = re.compile(rf"([0-9]{{1,4}}[a-z]?)\s*/\s*(?:[0-9]{{3,4}}|[0-9]{{2}}(?=\s*[{scan.RARITIES}]\b))"
-                       rf"\s*(?:[{scan.RARITIES}])?", re.I)
-_FRACTION_PREFIX = re.compile(rf"(?:{scan._FRACTION_ROW.pattern})(?=\s+[A-Z0-9])", re.I)
-_NUMBER = re.compile(rf"^(?:[{scan.RARITIES}]\s*(\d{{3,4}}[a-z]?)|(\d{{1,4}}[a-z]?)\s+[{scan.RARITIES}]|(\d{{3,4}}))$", re.I)
+_FRACTION = re.compile(rf"([0-9]{{1,4}}[a-z]?)\s*/\s*(?:[0-9]{{3,4}}|[0-9]{{2}}(?=\s*[{ocr.RARITIES}]\b))"
+                       rf"\s*(?:[{ocr.RARITIES}])?", re.I)
+_FRACTION_PREFIX = re.compile(rf"(?:{ocr._FRACTION_ROW.pattern})(?=\s+[A-Z0-9])", re.I)
+_NUMBER = re.compile(rf"^(?:[{ocr.RARITIES}]\s*(\d{{3,4}}[a-z]?)|(\d{{1,4}}[a-z]?)\s+[{ocr.RARITIES}]|(\d{{3,4}}))$", re.I)
 
 
 _SEPARATOR_GLYPHS = frozenset("AXE4*+S5")
@@ -31,25 +31,25 @@ def recover_separator_merged_code(word, codes, registry=None):
     if upper[3] not in _SEPARATOR_GLYPHS:
         return None
     code_set = {c.upper() for c in codes}
-    if upper in code_set or scan.known_set_code(upper.lower(), registry):
+    if upper in code_set or ocr.known_set_code(upper.lower(), registry):
         return None
     prefix = upper[:3]
     if prefix in code_set:
         return prefix.lower()
-    if scan.known_set_code(prefix.lower(), registry):
+    if ocr.known_set_code(prefix.lower(), registry):
         return None
-    matches = [c for c in code_set if len(c) == 3 and c.lower() in scan._set_variants(prefix)[1:]]
+    matches = [c for c in code_set if len(c) == 3 and c.lower() in ocr._set_variants(prefix)[1:]]
     return matches[0].lower() if len(matches) == 1 else None
 
 
 def normalize_footer_line(raw, codes, registry=None):
     """Normalize a known set/language line or recover a 4-char separator-merged set token."""
     code_set = {c.upper() for c in codes} if codes else set()
-    upper = next(scan._footer_lines([scan._clean(raw).upper()]), "")
-    _, tail = scan._collector_prefix(upper)
+    upper = next(ocr._footer_lines([ocr._clean(raw).upper()]), "")
+    _, tail = ocr._collector_prefix(upper)
     offset = len(upper) - len(tail)
-    match = scan._SET_LINE.match(tail)
-    if match and match[2] in scan.LANGUAGES:
+    match = ocr._SET_LINE.match(tail)
+    if match and match[2] in ocr.LANGUAGES:
         if match[1] in code_set:
             return upper
         if (not any(ch in _MARKS.strip() for ch in tail[match.end(1):match.start(2)])
@@ -79,12 +79,12 @@ def _code_at_language(line, codes, registry):
             if match:
                 code = match[0].replace(" ", "")
                 if code in code_set or code.lower() in registry:
-                    yield match.start(), code.lower(), scan.LANGUAGES[language["language"]]
+                    yield match.start(), code.lower(), ocr.LANGUAGES[language["language"]]
                 elif (_standalone_merged_prefix(line, match.start())
                         and not any(ch in _MARKS.strip() for ch in line[match.end():language.start()])
                         and not line[language.end():].strip(_MARKS)):
                     if recovered := recover_separator_merged_code(code, code_set, registry):
-                        yield match.start(), recovered, scan.LANGUAGES[language["language"]]
+                        yield match.start(), recovered, ocr.LANGUAGES[language["language"]]
 
 
 def _literal_number(token):
@@ -97,7 +97,7 @@ def _numbers(line):
     match = _NUMBER.fullmatch(line.strip(" \t.,"))
     if match:
         number = next(group for group in match.groups() if group is not None)
-        if not scan._PRINT_YEAR.fullmatch(number):
+        if not ocr._PRINT_YEAR.fullmatch(number):
             return {_literal_number(number)}
     return set()
 
@@ -107,17 +107,17 @@ def clipped_totals(lines):
     # OCR sometimes joins the fraction row and the set/language row. Keep the
     # fraction even if the numerator is damaged and only the slash survives.
     rows = []
-    for line in scan._footer_lines(lines):
-        if not scan._FRACTION_ROW.fullmatch(line) and (prefix := _FRACTION_PREFIX.match(line)):
+    for line in ocr._footer_lines(lines):
+        if not ocr._FRACTION_ROW.fullmatch(line) and (prefix := _FRACTION_PREFIX.match(line)):
             line = prefix[0]
         rows.append(line)
-    return {total for total, matching in scan.fraction_rows(rows).items()
+    return {total for total, matching in ocr.fraction_rows(rows).items()
             if not any((whole := _FRACTION.fullmatch(row.rstrip(".,"))) and _literal_number(whole[1]) == total
                        for row in matching)}
 
 
 def _observations(lines, codes, registry, *, max_gap=2):
-    rows = list(scan._footer_lines(scan._clean(line).upper() for line in lines))
+    rows = list(ocr._footer_lines(ocr._clean(line).upper() for line in lines))
     fields, numbers, marked_numbers = [], [], set()
     for index, line in enumerate(rows):
         labels = list(_code_at_language(line, codes, registry))
@@ -139,7 +139,7 @@ def _observations(lines, codes, registry, *, max_gap=2):
 
 def parse_views(views, paper, registry, *, native=None):
     """An individual strip must establish the pair. Other strips can dispute it."""
-    codes = scan_printing_footer._codes(paper.values(), registry)
+    codes = printing_footer._codes(paper.values(), registry)
     pairs, labels, numbers, totals = set(), set(), set(), set()
     for lines in views:
         observed, languages, numerals, denominators = _observations(lines, codes, registry)

@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from decklab.lib import scan_set_model
+from decklab.lib.scan import set_model as scan_set_model
 from scripts.set_models import eval_set_model_references as evaluate
 
 
@@ -66,9 +66,9 @@ class OriginalSetModelReferenceEval(unittest.TestCase):
                 return {"set": "prm"}
 
             with (patch.object(evaluate, "known_candidates", return_value=(candidates, set(candidates), gallery)),
-                  patch.object(evaluate.scan_visual, "identify", return_value=None) as art,
-                  patch.object(evaluate.scan_printing_footer, "evidence", side_effect=read_footer) as ocr,
-                  patch.object(evaluate.scan_printing_match, "rank",
+                  patch.object(evaluate.visual, "identify", return_value=None) as art,
+                  patch.object(evaluate.printing_footer, "evidence", side_effect=read_footer) as ocr,
+                  patch.object(evaluate.printing_match, "rank",
                                side_effect=lambda photo, refs, corners: ([r[:2] for r in refs], len(refs))),
                   patch.object(scan_set_model, "_predict", return_value=(
                       {"code": [("prm", 1.)]}, {"code": (None, meta["code"])}, set())) as predict):

@@ -294,3 +294,13 @@ def card_bounds(image):
         return whole
     return (round(left * image.width / w), round(top * image.height / h),
             round(right * image.width / w), round(bottom * image.height / h))
+
+
+def source_quad(cv, np, corners, image_size):
+    """Convert a convex clockwise card boundary from normalized coordinates to image pixels."""
+    quad = np.asarray(corners, dtype=np.float32)
+    if (quad.shape != (4, 2) or not np.isfinite(quad).all()
+            or (quad < -.15).any() or (quad > 1.15).any()
+            or not cv.isContourConvex(quad) or cv.contourArea(quad, oriented=True) < .01):
+        return None
+    return quad * np.float32(image_size)

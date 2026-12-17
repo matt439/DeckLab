@@ -7,7 +7,8 @@ from io import BytesIO
 from pathlib import Path
 from unittest import mock
 
-from decklab.lib import scan_model, scan_visual
+from decklab.lib.scan import models as scan_model
+from decklab.lib.scan.eval import visual as scan_visual
 
 
 class IllustrationEvidence(unittest.TestCase):

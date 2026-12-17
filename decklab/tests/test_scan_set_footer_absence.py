@@ -1,7 +1,8 @@
 """A visible old credit panel and a missing modern footer carry different information."""
 import unittest
 
-from decklab.lib import scan_printing_match, scan_set_footer_absence
+from decklab.lib.scan import set_footer_absence as scan_set_footer_absence
+from decklab.lib.scan.eval import printing_match as scan_printing_match
 
 
 @unittest.skipUnless(scan_printing_match.available(), "optional scanner image libraries")

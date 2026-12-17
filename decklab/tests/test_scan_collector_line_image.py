@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-from decklab.lib import scan, scan_collector_line as line
+from decklab.lib.scan.eval import collector_line as line, ocr as scan
 
 
 PAPER = {("tst", "42"): {"set": "tst", "collector_number": "42"}}
@@ -30,7 +30,7 @@ def _photo(sideways=False):
 
 class CollectorLineImageTests(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.object(line.scan_model, "COLLECTOR_MODEL", None))
+        self.enterContext(patch.object(line.models, "COLLECTOR_MODEL", None))
 
     def test_reads_the_same_bottom_strip_when_the_camera_turns(self):
         from PIL import Image, ImageChops, ImageStat
@@ -44,7 +44,7 @@ class CollectorLineImageTests(unittest.TestCase):
                     return ["C 0042", "TST EN"]
             return []
 
-        with patch.object(line.scan_printing_footer, "_lines", side_effect=recognize) as reader:
+        with patch.object(line.printing_footer, "_lines", side_effect=recognize) as reader:
             for sideways, corners in ((False, GUIDE), (True, GUIDE[1:] + GUIDE[:1])):
                 result = line.read(_photo(sideways), corners, PAPER, {})
                 self.assertEqual(result, {"set": "tst", "number": "42", "language": "en"})
@@ -58,26 +58,26 @@ class CollectorLineImageTests(unittest.TestCase):
         # The visible upper card and title can still form a strong art match.
         # Here the actual lower collector rows fall beyond the camera image.
         clipped = [[0, .10], [1, .10], [1, 1.1], [0, 1.1]]
-        with patch.object(line.scan_printing_footer, "_lines") as reader:
+        with patch.object(line.printing_footer, "_lines") as reader:
             for corners in (None, clipped, GUIDE[::-1], [[0, 0]]):
                 self.assertEqual(line.read(_photo(), corners, PAPER, {}), {})
             self.assertEqual(line.read(b"invalid", GUIDE, PAPER, {}), {})
             reader.assert_not_called()
 
     def test_failed_second_read_keeps_this_exposure_unresolved(self):
-        with patch.object(line.scan_printing_footer, "_lines",
+        with patch.object(line.printing_footer, "_lines",
                           side_effect=[["C 0042", "TST EN"], scan.OcrUnavailable("unavailable")]):
             self.assertEqual(line.read(_photo(), GUIDE, PAPER, {}), {})
 
     def test_readable_geometry_with_blank_crops_keeps_the_validated_native_pair(self):
         native = {"set": "tst", "number": "42", "language": "en"}
-        with patch.object(line.scan_printing_footer, "_lines", return_value=[]):
+        with patch.object(line.printing_footer, "_lines", return_value=[]):
             self.assertEqual(line.read(_photo(), GUIDE, PAPER, {}, native=native), native)
             self.assertEqual(line.read(_photo(), None, PAPER, {}, native=native), {})
 
     def test_optional_model_reads_one_exposure_and_can_dispute_a_native_pair(self):
         with patch.object(line, "_optional_lines", return_value=["C0042", "TSTEN"]) as learned, \
-                patch.object(line.scan_printing_footer, "_lines", side_effect=[[], [], [], ["C 0043"]]):
+                patch.object(line.printing_footer, "_lines", side_effect=[[], [], [], ["C 0043"]]):
             image = _photo()
             self.assertEqual(line.read(image, GUIDE, PAPER, {}),
                              {"set": "tst", "number": "42", "language": "en"})
@@ -88,11 +88,11 @@ class CollectorLineImageTests(unittest.TestCase):
         with TemporaryDirectory() as temp:
             model = Path(temp) / "collector.onnx"
             model.write_bytes(b"stub")
-            self.enterContext(patch.object(line.scan_model, "COLLECTOR_MODEL", model))
-            self.enterContext(patch.object(line.scan_model, "COLLECTOR_SIZE", 4))
-            initialize = self.enterContext(patch.object(line.scan_field_reader, "PaddleReader"))
-            decode = self.enterContext(patch.object(line.scan_field_reader, "read_fields", side_effect=RuntimeError))
-            self.enterContext(patch.object(line.scan_printing_footer, "_lines", return_value=["C 0042", "TST EN"]))
+            self.enterContext(patch.object(line.models, "COLLECTOR_MODEL", model))
+            self.enterContext(patch.object(line.models, "COLLECTOR_SIZE", 4))
+            initialize = self.enterContext(patch.object(line.field_reader, "PaddleReader"))
+            decode = self.enterContext(patch.object(line.field_reader, "read_fields", side_effect=RuntimeError))
+            self.enterContext(patch.object(line.printing_footer, "_lines", return_value=["C 0042", "TST EN"]))
             for _ in range(2):
                 self.assertEqual(line.read(_photo(), GUIDE, PAPER, {}), {"set": "tst", "number": "42", "language": "en"})
             initialize.assert_called_once_with(model)
@@ -103,7 +103,7 @@ class CollectorLineImageTests(unittest.TestCase):
 
     def test_only_unresolved_readings_reach_the_fraction_fallback(self):
         resolve = Mock(return_value={})
-        with patch.object(line.scan_printing_footer, "_lines",
+        with patch.object(line.printing_footer, "_lines",
                           side_effect=[["C 0042"], ["C 0043", "TST EN"], ["042/301 R"], []]):
             self.assertEqual(line.read(_photo(), GUIDE, PAPER, {}, on_unresolved=resolve), {"conflict": True})
             resolve.assert_not_called()

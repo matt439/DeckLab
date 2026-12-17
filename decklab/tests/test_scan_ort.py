@@ -11,12 +11,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from decklab.lib import (
-    scan_field_reader,
-    scan_model,
-    scan_ort,
-    scan_set_model,
-    scan_visual,
+from decklab.lib.scan import (
+    models as scan_model,
+    ort as scan_ort,
+    set_model as scan_set_model,
+)
+from decklab.lib.scan.eval import (
+    field_reader as scan_field_reader,
+    visual as scan_visual,
 )
 
 

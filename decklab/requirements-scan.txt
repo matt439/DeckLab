@@ -1,5 +1,5 @@
 # Optional CPU scanner and PWA asset-build dependencies.
-# Installed by: python -m decklab.lib.scan_model install
+# Installed by: python -m decklab.lib.scan.models install
 # Set-model training (scripts/train_set_models.py) additionally requires PyTorch,
 # which is intentionally omitted here to keep this CPU runtime/build environment small.
 Pillow==13.0.0

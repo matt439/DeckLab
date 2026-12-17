@@ -12,8 +12,10 @@ import threading
 import time
 from io import BytesIO
 
-from decklab.lib import cards, scan, scan_image, scan_model, scan_ort
+from decklab.lib import cards
 from decklab.lib.card_index import NON_GAME_LAYOUTS
+from .. import image, models, ort as ort_runtime
+from . import ocr
 
 # The pinned bundle takes a 256-square detector window in a 640px scene. Its
 # orientation magnitude measures agreement between four rotated detections.
@@ -39,7 +41,7 @@ def card_name(hit):
     """Resolve the pictured face to a playable paper card in this installation's catalogue."""
     printing = cards.printing(hit["set"], hit["collector_number"])
     if printing:
-        if scan._paper(printing) and cards.printing_card(hit["set"], hit["collector_number"]):
+        if ocr._paper(printing) and cards.printing_card(hit["set"], hit["collector_number"]):
             return cards.resolve(printing["name"])
         return None
     # The local catalogue can be older than the model's representative printing.
@@ -113,7 +115,7 @@ def _needs_strong_art(expected_name):
     if not expected_name:
         return True
     try:
-        printings = [p for p in cards.printings(expected_name) if scan._paper(p)]
+        printings = [p for p in cards.printings(expected_name) if ocr._paper(p)]
     except cards.INDEX_ERRORS:
         return False
     return len(printings) >= 2
@@ -158,10 +160,10 @@ def _reduce_reflection(np, scene):
 
 def _decode_scene(np, photo):
     """Decode JPEG/PNG bytes and resize to SCENE_SIZE RGBA using OpenCV when available, else Pillow."""
-    ext = scan_image.sniff(photo)
+    ext = image.sniff(photo)
     if ext not in ("jpg", "png"):
         raise ValueError("Unsupported image format")
-    dims = scan_image.dimensions(photo, ext)
+    dims = image.dimensions(photo, ext)
     if dims is not None and (min(dims) < 16 or max(dims) > 4000):
         return None
     try:
@@ -208,7 +210,7 @@ class _Runtime:
         options.log_severity_level = 3
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
         self.detector, self.embedder, self.search = (
-            scan_ort.create_session(directory / filename, options, ort_module=ort)
+            ort_runtime.create_session(directory / filename, options, ort_module=ort)
             for filename in ("detector.onnx", "embed.onnx", "search.onnx"))
         fields = ("name", "illustration_id", "set", "collector_number", "face", "layout")
         with (directory / "arts.json").open(encoding="utf-8") as gallery:
@@ -318,11 +320,11 @@ class _Runtime:
 def _runtime():
     """Load only a verified installation. An install or repair takes effect on the next scan."""
     global _loaded, _generation, _retry_at
-    directory = scan_model.MODEL_DIR
+    directory = models.MODEL_DIR
     with _load_lock:
         try:
             stamps = []
-            for name, (size, _) in scan_model.ASSETS.items():
+            for name, (size, _) in models.ASSETS.items():
                 stat = (directory / name).stat()
                 if stat.st_size != size:
                     return None
@@ -334,7 +336,7 @@ def _runtime():
             return _loaded
         _generation, _loaded = generation, None
         try:
-            if scan_model.verified(directory):
+            if models.verified(directory):
                 _loaded = _Runtime(directory)
         except Exception as error:  # noqa: BLE001 - native loaders define backend-specific exceptions
             logging.getLogger(__name__).warning("Could not load the local visual scanner (%s).", type(error).__name__)

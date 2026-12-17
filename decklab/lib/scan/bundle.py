@@ -13,7 +13,7 @@ from functools import lru_cache
 from importlib import import_module
 from pathlib import Path
 
-from .config import DATA
+from ..config import DATA
 
 ROOT = DATA / "set-model"
 MANIFEST = "bundle.json"
@@ -154,17 +154,17 @@ def _require_crop_packages():
             import_module(module)
         except (ImportError, OSError) as error:
             raise ValueError(f"Could not load {module} for card cropping. "
-                             "Run python -m decklab.lib.scan_model install.") from error
+                             "Run python -m decklab.lib.scan.models install.") from error
 
 
 def _require_cpu(directory):
-    from . import venv
+    from .. import venv
     venv.activate()
     _require_crop_packages()
-    from . import scan_set_model
-    if not scan_set_model.available(directory):
+    from . import set_model
+    if not set_model.available(directory):
         raise ValueError("The CPU runtime could not load both set models. Check the bundle and run "
-                         "python -m decklab.lib.scan_model install for the scanner packages.")
+                         "python -m decklab.lib.scan.models install for the scanner packages.")
 
 
 def install(archive_path, expected=None, root=None):

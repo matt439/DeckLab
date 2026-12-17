@@ -376,7 +376,7 @@ export function scoreLogprobs(codeLps, numLps, alphabet, paperList, registry = n
   return { top1: top.key, language: top.language, tot: top.tot, codeLp: top.codeLp, numLp: top.numLp, margin, accepted, ranked: ranked.slice(0, 8) };
 }
 
-// --- Set crop localization & calibrated classification (scan_set_crops + scan_set_model) ---
+// --- Set crop localization & calibrated classification (scan/set_crops + scan/set_model) ---
 
 function locateCodeBox(rgba, w, h) {
   const gray = rgbaToGray(rgba, w, h), sorted = Uint8Array.from(gray).sort();
@@ -534,7 +534,7 @@ export function classifySetScores(scores, metas) {
   return { votes, states, observed };
 }
 
-// --- Foil star ★ vs nonfoil dot • geometry (exact port of scan_printing_footer.py) ---
+// --- Foil star ★ vs nonfoil dot • geometry (exact port of scan/eval/printing_footer.py) ---
 
 function hullSolidity(mask, w, h) {
   const pts = [];

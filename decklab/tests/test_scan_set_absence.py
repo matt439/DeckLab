@@ -4,7 +4,8 @@ import unittest
 
 from PIL import Image, ImageDraw, ImageFont
 
-from decklab.lib import scan_printing_match, scan_set_crops
+from decklab.lib.scan import set_crops as scan_set_crops
+from decklab.lib.scan.eval import printing_match as scan_printing_match
 
 
 def front(mark=None, *, type_text=True):

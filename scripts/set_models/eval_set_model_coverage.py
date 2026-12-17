@@ -21,8 +21,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from scripts.set_models import eval_set_model_references as refs, set_eval_geometry
 from scripts.set_models.set_eval_geometry import corner_error, estimated_corners
-from decklab.lib import cards, scan, scan_printing_review as review, scan_set_crops, scan_set_model, scan_visual, set_model_bundle
+from decklab.lib import cards
 from decklab.lib.card_index import _iter_jsonl
+from decklab.lib.scan import bundle, set_crops, set_model
+from decklab.lib.scan.eval import ocr, printing_review as review, visual
 
 DATA = ROOT / "decklab/data"
 REVIEWED = ROOT / "decklab/tests/fixtures/set-review-originals.jsonl"
@@ -100,7 +102,7 @@ def sources(bulk, cache, truth, seed, limit, provenance):
         excluded.update(row["oracle_id"] for row in load_truth(REVIEWED).values())
     for row in _iter_jsonl(bulk):
         key = row["set"], row["collector_number"]
-        if key not in cache or not scan._paper(row):
+        if key not in cache or not ocr._paper(row):
             continue
         if truth:
             if key in truth and row.get("oracle_id") == truth[key]["oracle_id"]:
@@ -199,8 +201,8 @@ def printing_workflow(photo, card, available, models, detected, digest):
                 found.append((*candidate, path))
         return found, False, False
 
-    with (patch.object(set_model_bundle, "installed_directory", return_value=models),
-          patch.object(scan_visual, "identify", return_value=detected),
+    with (patch.object(bundle, "installed_directory", return_value=models),
+          patch.object(visual, "identify", return_value=detected),
           patch.object(review, "_references", side_effect=gallery)):
         answer = review.review(photo, card["name"])
     choices = answer.get("proposals", [])
@@ -225,7 +227,7 @@ def measure(card, cache, truth, models, seed, run_workflow):
         raise ValueError(f"Image differs from the visually inspected source for {key}")
     with Image.open(BytesIO(photo)) as image:
         shape = image.size
-    detection = scan_visual.identify(photo)
+    detection = visual.identify(photo)
     fingerprint = refs.stable_seed(seed, card["id"])
     trials = {}
     for trial in TRIALS:
@@ -233,8 +235,8 @@ def measure(card, cache, truth, models, seed, run_workflow):
             quad = detection.get("corners") if detection else None
         else:
             quad = estimated_corners(OUTLINE, trial, fingerprint, shape)
-        scores, heads, empty_slots = scan_set_model._predict(photo, quad, models)
-        votes, states, observed = scan_set_model.classify_scores(scores, heads, empty_slots)
+        scores, heads, empty_slots = set_model._predict(photo, quad, models)
+        votes, states, observed = set_model.classify_scores(scores, heads, empty_slots)
         labels = visible_labels(models)
         trials[trial] = {"input_corner_error": corner_error(OUTLINE, quad, shape),
                          **{cue: cue_observation(cue, truth, votes, states, scores.get(cue, ()),
@@ -328,15 +330,15 @@ def main():
         cache.update(refs.cached_fronts(args.images, bulk))
     provenance = development_sources(bulk, args.models / "paper-set-catalogue.json", PROMO_EVIDENCE)
     cohort = sources(bulk, cache, truth, args.seed, args.limit, provenance)
-    if not cohort or not scan_set_model.available(args.models) or not scan_visual.available():
+    if not cohort or not set_model.available(args.models) or not visual.available():
         parser.exit(1, "The named models, artwork detector and eligible original fronts must be available.\n")
     files = [args.models / f"{task}.{ext}" for task in ("code", "symbol") for ext in ("json", "onnx")]
     if (args.models / "paper-set-catalogue.json").is_file():
         files.append(args.models / "paper-set-catalogue.json")
-    scanner_dir = Path(scan_set_crops.__file__).parent
-    implementation = sorted({Path(m.__file__) for m in (sys.modules[__name__], set_eval_geometry, scan_set_crops,
-                                                         scan_set_model, review, scan_visual)}
-                            | set(scanner_dir.glob("scan_set_*.py")) | set(scanner_dir.glob("scan_printing_*.py")))
+    scanner_dir = Path(set_crops.__file__).parent
+    implementation = sorted({Path(m.__file__) for m in (sys.modules[__name__], set_eval_geometry, set_crops,
+                                                         set_model, review, visual)}
+                            | set(scanner_dir.glob("set_*.py")) | set((scanner_dir / "eval").glob("printing_*.py")))
     manifests = [p for p in (args.truth, PROMO_EVIDENCE) if p is not None and p.is_file()]
     paths = files + implementation + manifests
     digests = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}

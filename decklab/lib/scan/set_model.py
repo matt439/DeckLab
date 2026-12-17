@@ -7,8 +7,8 @@ from functools import lru_cache
 from collections import defaultdict
 from pathlib import Path
 
-from . import scan_ort, scan_set_crops, set_model_bundle
-from .scan_image import MAX_IMAGE
+from . import bundle, ort as ort_runtime, set_crops
+from .image import MAX_IMAGE
 
 SIZES = {"code": (128, 48), "symbol": (160, 96)}
 UNREADABLE = "_unreadable"
@@ -43,7 +43,7 @@ def _catalogue(path, stamp):
 
 def catalogue(directory=None):
     """The installed classifiers' catalogue. Standalone and legacy installations can lack it."""
-    directory = Path(directory) if directory is not None else set_model_bundle.installed_directory()
+    directory = Path(directory) if directory is not None else bundle.installed_directory()
     if directory is None:
         return {}
     path = directory / "paper-set-catalogue.json"
@@ -125,7 +125,7 @@ def _load(directory, stamps):
                 raise ValueError("Missing expansion symbol identities")
             if expanded:
                 meta = _bind_catalogue(meta, directory, task)
-            session = scan_ort.create_session(graph, options, ort_module=ort)
+            session = ort_runtime.create_session(graph, options, ort_module=ort)
             source, = session.get_inputs()
             output, = session.get_outputs()
             if (source.name != "image" or source.type != "tensor(float)" or source.shape[1:] != [3, height, width]
@@ -140,7 +140,7 @@ def _load(directory, stamps):
 
 
 def _models(directory):
-    directory = Path(directory) if directory is not None else set_model_bundle.installed_directory()
+    directory = Path(directory) if directory is not None else bundle.installed_directory()
     if directory is None:
         return {}
     try:
@@ -195,9 +195,9 @@ def _predict(photo, corners, directory):
     absence_capable = set()
     try:
         if any(ABSENT in meta.get("labels", ()) for _, meta in models.values()):
-            patches, absence_capable = scan_set_crops.cue_patches(photo, corners)
+            patches, absence_capable = set_crops.cue_patches(photo, corners)
         else:
-            patches = scan_set_crops.patches(photo, corners)
+            patches = set_crops.patches(photo, corners)
     except Exception as error:
         logging.getLogger(__name__).debug("Set regions unavailable for this scan (%s).", type(error).__name__)
         return {}, models, set()

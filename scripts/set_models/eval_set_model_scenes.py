@@ -31,8 +31,7 @@ venv.activate()
 import cv2 as cv
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
-from decklab.lib import scan_set_crops, scan_set_model
-from decklab.lib import scan_set_resolve as scan_sets
+from decklab.lib.scan import set_crops, set_model, set_resolve as scan_sets
 from scripts.set_models.set_eval_geometry import corner_error, estimated_corners
 from scripts.set_models import set_eval_geometry
 from scripts.set_models.set_symbol_icon_assets import load_icon_mask
@@ -405,11 +404,11 @@ def known_candidates(scene, registry, meta):
 
 
 def physical_candidates(candidates, entries, evidence, states, args, observed=None):
-    supported = scan_set_model.promote([], candidates, evidence, {"illustration_id": "mock-art"},
-                                       observed=observed, registry=entries)
+    supported = set_model.promote([], candidates, evidence, {"illustration_id": "mock-art"},
+                                  observed=observed, registry=entries)
     unmarked = []
     if states.get("symbol") == "absent":
-        unmarked = scan_set_model.unmarked_printings(candidates, {"illustration_id": "mock-art"}, directory=args.models)
+        unmarked = set_model.unmarked_printings(candidates, {"illustration_id": "mock-art"}, directory=args.models)
     standalone = scan_sets.result(entries, evidence, states, observed)
     return {"mark_printings": [list(k) for k in supported], "unmarked_printings": [list(k) for k in unmarked],
             "set_suggestions": [r["code"] for r in standalone["suggestions"]],
@@ -485,7 +484,7 @@ def paired_changes(clear, view, counts):
 
 
 def evaluate(args):
-    if not scan_set_model.available(args.models):
+    if not set_model.available(args.models):
         raise ValueError(f"Could not load the trained code and symbol models in {args.models}")
     meta = {task: json.loads((args.models / f"{task}.json").read_text(encoding="utf8")) for task in ("code", "symbol")}
     glyph_font = ImageFont.truetype(str(args.font), 110)
@@ -498,7 +497,7 @@ def evaluate(args):
     if catalogue.is_file():
         bundle_files.append(catalogue)
     dependencies = sorted({Path(scan_sets.__file__), Path(set_eval_geometry.__file__),
-                           *Path(scan_set_crops.__file__).parent.glob("scan_set_*.py")})
+                           *Path(set_crops.__file__).parent.glob("set_*.py")})
     paths = [*bundle_files, *dependencies, Path(__file__), args.font]
     legacy_font = classic_typeface(25)
     legacy_path = Path(legacy_font.path) if isinstance(legacy_font.path, (str, Path)) else None
@@ -527,8 +526,8 @@ def evaluate(args):
                 pixels, positions = front, boxes
             slots = cue_slots(scene, positions) if args.suite == "expanded" else positions
             photo, corners, geometry = render_camera(pixels, positions, condition, seed, slots=slots)
-            predictions, models, empty_slots = scan_set_model._predict(photo, corners, args.models)
-            evidence, states, observed = scan_set_model.classify_scores(predictions, models, empty_slots)
+            predictions, models, empty_slots = set_model._predict(photo, corners, args.models)
+            evidence, states, observed = set_model.classify_scores(predictions, models, empty_slots)
             routed = physical_candidates(candidates, entries, evidence, states, args, observed)
             row = {"set": scene.physical or None, "group": scene.group, "layout": scene.layout, "border": scene.border,
                    "condition": condition, "geometry": geometry, "candidates": routed}

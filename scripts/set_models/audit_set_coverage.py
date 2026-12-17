@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from decklab.lib import card_index, scan_set_model, set_model_bundle
+from decklab.lib import card_index
+from decklab.lib.scan import bundle, set_model
 
 DATA = ROOT / "decklab/data"
 
@@ -60,7 +61,7 @@ def route_labels(task, models, sets, runtime_result, issues):
     for label in sorted(meta["labels"]):
         if label.startswith("_"):
             continue
-        votes, states, observed = scan_set_model.classify_scores({task: [(label, 1.)]}, models, set())
+        votes, states, observed = set_model.classify_scores({task: [(label, 1.)]}, models, set())
         routed = runtime_result(sets, votes, states, observed)
         shown = routed.get("observed", {}).get(task, {}).get("labels", ())
         if label in shown:
@@ -208,11 +209,11 @@ def main(argv=None):
     parser.add_argument("--models", type=Path, help="bundle export folder (default: verified active installation)")
     parser.add_argument("--json", type=Path, help="write complete per-set evidence and gaps")
     args = parser.parse_args(argv)
-    directory = args.models or set_model_bundle.installed_directory()
+    directory = args.models or bundle.installed_directory()
     if not directory:
         parser.exit(1, "No verified expanded model bundle is installed.\n")
     try:
-        from decklab.lib.scan_set_resolve import result
+        from decklab.lib.scan.set_resolve import result
 
         path = directory / "paper-set-catalogue.json"
         registry = read_json(path)
@@ -224,7 +225,7 @@ def main(argv=None):
             parser.error("the public set listing is incomplete")
         api, counts, flows = independent_sources(public["data"], card_index._iter_jsonl(args.bulk),
                                                   None if registry.get("includes_announced") else cutoff)
-        code, symbol = (scan_set_model._bind_catalogue(read_json(directory / f"{name}.json"), directory, name)
+        code, symbol = (set_model._bind_catalogue(read_json(directory / f"{name}.json"), directory, name)
                         for name in ("code", "symbol"))
         report = coverage(registry, api, counts, flows, code, symbol, result)
         report["catalogue_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()

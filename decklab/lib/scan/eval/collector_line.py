@@ -4,8 +4,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import threading
 
-from . import scan, scan_collector_line_match, scan_field_reader, scan_frame, scan_image, scan_model, scan_printing_footer
-from .scan_image import MAX_IMAGE
+from .. import frame, image, models
+from ..image import MAX_IMAGE
+from . import collector_line_match, field_reader, ocr, printing_footer
 
 
 _model_lock = threading.Lock()
@@ -16,13 +17,13 @@ _warmed_reader = None
 def get_reader():
     """Return the cached, checksum-pinned local PP-OCRv5 reader, or None when unavailable."""
     global _loaded_key, _reader
-    path = scan_model.COLLECTOR_MODEL
+    path = models.COLLECTOR_MODEL
     if path is None:
         return None
     with _model_lock:
         try:
             stat = path.stat()
-            if stat.st_size != scan_model.COLLECTOR_SIZE:
+            if stat.st_size != models.COLLECTOR_SIZE:
                 return None
         except OSError:
             return None
@@ -30,7 +31,7 @@ def get_reader():
         if key != _loaded_key:
             _loaded_key, _reader = key, None
             try:
-                _reader = scan_field_reader.PaddleReader(path)
+                _reader = field_reader.PaddleReader(path)
             except Exception:  # optional native libraries define their own errors
                 pass
         return _reader
@@ -62,7 +63,7 @@ def optional_fields(photo, corners):
         return {}
     with _model_lock:
         try:
-            result = scan_field_reader.read_fields(photo, corners, reader, geometry="artwork")
+            result = field_reader.read_fields(photo, corners, reader, geometry="artwork")
         except Exception:  # leave the native strip OCR usable on decode/inference failure
             return {}
     fields = result.get("fields") or {}
@@ -92,10 +93,10 @@ def _visible_footer(matrix, size, frame):
 
 def _views_cv(photo, corners):
     """Fast OpenCV perspective warps for the two collector strips; returns None to fall back to Pillow."""
-    ext = scan_image.sniff(photo)
+    ext = image.sniff(photo)
     if ext not in ("jpg", "png"):
         return []
-    dims = scan_image.dimensions(photo, ext)
+    dims = image.dimensions(photo, ext)
     if dims is not None and (min(dims) < 64 or max(dims) > 4000):
         return []
     try:
@@ -116,12 +117,12 @@ def _views_cv(photo, corners):
         for height, left, top, right, bottom, normalize in (
                 (2000, 0, .84, 1, 1, False), (1900, .02, .902, .37, .997, True)):
             width = round(.716 * height)
-            card = scan_frame.panel_transform(corners, src_size, width, height, 0, 0)
+            card = frame.panel_transform(corners, src_size, width, height, 0, 0)
             if card is None or not _visible_footer(card, src_size, (width, height)):
                 return []
             x1, y1, x2, y2 = round(width*left), round(height*top), round(width*right), round(height*bottom)
-            transform = scan_frame.panel_transform(corners, src_size, width, height, x1, y1)
-            matrix = scan_printing_footer._pil_to_cv_matrix(np, transform)
+            transform = frame.panel_transform(corners, src_size, width, height, x1, y1)
+            matrix = printing_footer._pil_to_cv_matrix(np, transform)
             strip = cv.warpPerspective(
                 grey, matrix, (x2 - x1, y2 - y1),
                 flags=cv.INTER_CUBIC | cv.WARP_INVERSE_MAP,
@@ -151,11 +152,11 @@ def _views(grey, corners):
     for height, left, top, right, bottom, normalize in (
             (2000, 0, .84, 1, 1, False), (1900, .02, .902, .37, .997, True)):
         width = round(.716 * height)
-        card = scan_frame.panel_transform(corners, grey.size, width, height, 0, 0)
+        card = frame.panel_transform(corners, grey.size, width, height, 0, 0)
         if card is None or not _visible_footer(card, grey.size, (width, height)):
             return
         x1, y1, x2, y2 = round(width*left), round(height*top), round(width*right), round(height*bottom)
-        transform = scan_frame.panel_transform(corners, grey.size, width, height, x1, y1)
+        transform = frame.panel_transform(corners, grey.size, width, height, x1, y1)
         strip = grey.transform((x2 - x1, y2 - y1), Image.Transform.PERSPECTIVE, transform,
                                Image.Resampling.BICUBIC)
         if normalize:
@@ -179,7 +180,7 @@ def read(photo, corners, paper, registry, *, native=None, on_unresolved=None):
                 path = Path(tmp) / "strip.png"
                 for payload in cv_strips:
                     path.write_bytes(payload)
-                    observations.append(scan_printing_footer._lines(path))
+                    observations.append(printing_footer._lines(path))
         else:
             try:
                 from PIL import Image
@@ -193,8 +194,8 @@ def read(photo, corners, paper, registry, *, native=None, on_unresolved=None):
                     for strip in _views(grey, corners):
                         with strip:
                             strip.save(path, compress_level=1)
-                        observations.append(scan_printing_footer._lines(path))
-    except (OSError, ArithmeticError, ValueError, TypeError, SyntaxError, scan.OcrUnavailable):
+                        observations.append(printing_footer._lines(path))
+    except (OSError, ArithmeticError, ValueError, TypeError, SyntaxError, ocr.OcrUnavailable):
         return {}
     if not observations:
         return {}
@@ -204,7 +205,7 @@ def read(photo, corners, paper, registry, *, native=None, on_unresolved=None):
         observations.append(additional)
     if not any(observations) and not native:
         return {}
-    fields = scan_collector_line_match.parse_views(observations, paper, registry, native=native)
+    fields = collector_line_match.parse_views(observations, paper, registry, native=native)
     if not fields and on_unresolved is not None:
         return on_unresolved(observations, paper, registry)
     return fields

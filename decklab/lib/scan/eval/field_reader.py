@@ -11,9 +11,10 @@ from pathlib import Path
 import re
 import statistics
 
-from . import scan, scan_image, scan_ort, scan_printing_match
-from .scan_image import MAX_IMAGE
-from .scan_model import COLLECTOR_SHA
+from .. import frame, image as image_meta, ort as ort_runtime
+from ..image import MAX_IMAGE
+from ..models import COLLECTOR_SHA
+from . import ocr
 
 MODEL_SHA = COLLECTOR_SHA
 CARD_WIDTH, CARD_HEIGHT = 800, 1117
@@ -25,7 +26,7 @@ class PaddleReader:
     """Local English mobile PP-OCRv5 recognizer with a checksum-pinned model."""
 
     def __init__(self, model):
-        from .scan_model import COLLECTOR_SIZE
+        from ..models import COLLECTOR_SIZE
 
         model = Path(model)
         with model.open("rb") as source:
@@ -38,7 +39,7 @@ class PaddleReader:
         options.intra_op_num_threads = 2
         options.inter_op_num_threads = 1
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-        self.session = scan_ort.create_session(payload, options, ort_module=ort)
+        self.session = ort_runtime.create_session(payload, options, ort_module=ort)
         labels = self.session.get_modelmeta().custom_metadata_map["character"].splitlines()
         self.alphabet = ["", *labels, " "]
 
@@ -123,7 +124,7 @@ def located_lines(image, corners, *, native_detail=True):
     import numpy as np
 
     height, width = image.shape[:2]
-    quad = scan_printing_match.source_quad(cv, np, corners, (width, height))
+    quad = frame.source_quad(cv, np, corners, (width, height))
     if quad is None:
         return None, {}
     card = np.float32(_rect(0, 0, CARD_WIDTH, CARD_HEIGHT))
@@ -176,7 +177,7 @@ def literal_value(field, text):
         return word[:-2] if len(word) == 5 and word.endswith("en") else word
     # A shifted or merged crop can contain the set/language line here. In
     # particular, C19 EN is not a common card with collector number 19.
-    if (set_line := scan._SET_LINE.match(text)) and set_line[2] in scan.LANGUAGES:
+    if (set_line := ocr._SET_LINE.match(text)) and set_line[2] in ocr.LANGUAGES:
         return ""
     match = re.match(r"^(?:[CURMSL]\s*)?([0-9]{1,4})(?=[\s/.,]|[CURMSL]$|$)", text)
     return (match[1].lstrip("0") or "0") if match else ""
@@ -184,10 +185,10 @@ def literal_value(field, text):
 
 def _decode_bgr(photo, cv, np):
     """Decode JPEG/PNG bytes to BGR using OpenCV first, falling back to Pillow."""
-    ext = scan_image.sniff(photo)
+    ext = image_meta.sniff(photo)
     if ext not in ("jpg", "png"):
         return None
-    dims = scan_image.dimensions(photo, ext)
+    dims = image_meta.dimensions(photo, ext)
     if dims is not None and (min(dims) < 64 or max(dims) > 4000):
         return None
     try:

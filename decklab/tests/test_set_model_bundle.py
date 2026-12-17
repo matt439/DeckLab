@@ -10,7 +10,7 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from decklab.lib import set_model_bundle as bundle
+from decklab.lib.scan import bundle
 
 
 class SetModelTransferTests(unittest.TestCase):
@@ -21,7 +21,7 @@ class SetModelTransferTests(unittest.TestCase):
         self.root = self.temp / "server"
         self.zip = self.temp / "transfer.zip"
         self.enterContext(patch.object(bundle, "_require_crop_packages"))
-        self.cpu = self.enterContext(patch("decklab.lib.scan_set_model.available", return_value=True))
+        self.cpu = self.enterContext(patch("decklab.lib.scan.set_model.available", return_value=True))
         for task in bundle.TASKS:
             self.graph(task, f"synthetic-test-{task}".encode())
         (self.source / "training-log.txt").write_text("local training only")
@@ -151,7 +151,7 @@ class SetModelTransferTests(unittest.TestCase):
         bundle.pack(self.source, self.zip)
         active = bundle.install(self.zip, root=self.root)
         with patch.object(bundle, "ROOT", self.root), \
-                patch("decklab.lib.scan_set_model.available", side_effect=(False, True)) as available, \
+                patch("decklab.lib.scan.set_model.available", side_effect=(False, True)) as available, \
                 redirect_stderr(StringIO()) as err, redirect_stdout(StringIO()) as out:
             self.assertEqual(bundle.main(["status"]), 1)
             self.assertIn("could not load", err.getvalue())
@@ -163,7 +163,7 @@ class SetModelTransferTests(unittest.TestCase):
 class SetModelRuntimeSetupTests(unittest.TestCase):
     def test_missing_crop_library_reports_the_install_command(self):
         with patch.dict(sys.modules, {"PIL.Image": None}):
-            with self.assertRaisesRegex(ValueError, r"PIL\.Image.*python -m decklab\.lib\.scan_model install"):
+            with self.assertRaisesRegex(ValueError, r"PIL\.Image.*python -m decklab\.lib\.scan\.models install"):
                 bundle._require_cpu(Path("unused"))
 
 

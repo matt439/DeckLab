@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 from PIL import Image, ImageDraw
 
-from decklab.lib import scan_field_reader as fields, scan_printing_match
+from decklab.lib.scan.eval import field_reader as fields, printing_match as scan_printing_match
 
 
 class CollectorLiteralTests(unittest.TestCase):

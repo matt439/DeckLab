@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
-from decklab.lib import scan_printing_match as match
+from decklab.lib.scan.eval import printing_match as match
 from decklab.tests.test_scan_set_crops import card as marked_card
 
 

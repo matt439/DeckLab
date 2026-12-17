@@ -14,7 +14,7 @@
 
 ### Step 1 — Build the static Cloudflare Pages bundle
 
-**Full build (with ONNX models & lookups):** requires Deck Lab's Scryfall card index (`decklab/data/scryfall/index.json.gz`), visual scanner models (`python -m decklab.lib.scan_model install --collector`), and trained set models (`decklab/data/set-model/`):
+**Full build (with ONNX models & lookups):** requires Deck Lab's Scryfall card index (`decklab/data/scryfall/index.json.gz`), visual scanner models (`python -m decklab.lib.scan.models install --collector`), and trained set models (`decklab/data/set-model/`):
 
 ```powershell
 python scripts/build_scanner_pwa_assets.py --out dist/scanner-pwa --data-dir decklab/data

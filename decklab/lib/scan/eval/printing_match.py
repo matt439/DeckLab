@@ -5,9 +5,10 @@ from itertools import islice
 from pathlib import Path
 import struct
 
-from decklab.lib import scan_frame
+from .. import frame
+from ..frame import source_quad
 
-MAX_IMAGE = 4 * 1024 * 1024  # matches scan_image.MAX_IMAGE
+MAX_IMAGE = 4 * 1024 * 1024  # matches scan.image.MAX_IMAGE
 _SOF_MARKERS = frozenset((0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF))
 SIZE = (420, 584)
 MAX_REFERENCES = 160
@@ -81,16 +82,6 @@ def available():
     return True
 
 
-def source_quad(cv, np, corners, image_size):
-    """Convert a convex clockwise card boundary from normalized coordinates to image pixels."""
-    quad = np.asarray(corners, dtype=np.float32)
-    if (quad.shape != (4, 2) or not np.isfinite(quad).all()
-            or (quad < -.15).any() or (quad > 1.15).any()
-            or not cv.isContourConvex(quad) or cv.contourArea(quad, oriented=True) < .01):
-        return None
-    return quad * np.float32(image_size)
-
-
 def _image(source, corners=None, *, locate=False):
     cv, np, Image = _libraries()
     try:
@@ -104,7 +95,7 @@ def _image(source, corners=None, *, locate=False):
                 transform = cv.getPerspectiveTransform(source_quad_pixels, _card_corners(np))
                 with image.convert("L") as grey:
                     return cv.warpPerspective(np.asarray(grey), transform, SIZE)
-            box = scan_frame.card_bounds(image) if locate else (0, 0, *image.size)
+            box = frame.card_bounds(image) if locate else (0, 0, *image.size)
             with image.crop(box) as crop, crop.convert("L") as grey:
                 return cv.resize(np.asarray(grey), SIZE, interpolation=cv.INTER_AREA)
     except (Image.DecompressionBombError, OSError, OverflowError, SyntaxError, TypeError, ValueError, cv.error):
@@ -195,7 +186,7 @@ def _detail_score(image, matrix, patches):
 @lru_cache(maxsize=MAX_REFERENCES)
 def _printed_marks(path, mtime_ns, size):
     """Locate just the ink of the set code and symbol on a public reference."""
-    from decklab.lib import scan_set_crops as crops
+    from .. import set_crops as crops
 
     cv, np, _ = _libraries()
     image = _image(path)

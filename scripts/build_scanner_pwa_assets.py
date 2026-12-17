@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from decklab.lib import scan_model, set_model_bundle  # noqa: E402
+from decklab.lib.scan import bundle, models  # noqa: E402
 
 
 PWA_SRC_DIR = ROOT / "decklab" / "scanner_pwa"
@@ -193,7 +193,7 @@ def extract_onnx_metadata_props(model_path):
 
 
 def extract_ppocr_alphabet(model_path):
-    """Return exact PP-OCRv5 CTC alphabet matching scan_field_reader.PaddleReader: ['', *lines, ' ']."""
+    """Return exact PP-OCRv5 CTC alphabet matching decklab.lib.scan.eval.field_reader.PaddleReader: ['', *lines, ' ']."""
     props = extract_onnx_metadata_props(model_path)
     raw = props.get("character")
     if raw is None:
@@ -393,7 +393,7 @@ def export_arts_min(arts_path, out_path):
 
 def _find_scan_model_dir(data_dir):
     root = Path(data_dir) / "scan-model"
-    pinned = root / scan_model.VERSION
+    pinned = root / models.VERSION
     required = ("detector.onnx", "embed.onnx", "search.onnx", "arts.json")
     if all((pinned / name).is_file() for name in required):
         return pinned
@@ -408,13 +408,13 @@ def _find_scan_model_dir(data_dir):
 
 def _find_set_model_dir(data_dir):
     root = Path(data_dir) / "set-model"
-    active = set_model_bundle.current_directory(root)
+    active = bundle.current_directory(root)
     if active is not None and active.is_dir():
         return active
     current_file = root / "current"
     if current_file.is_file():
         rev = current_file.read_text(encoding="ascii", errors="ignore").strip()
-        if set_model_bundle.DIGEST.fullmatch(rev) and (root / rev).is_dir():
+        if bundle.DIGEST.fullmatch(rev) and (root / rev).is_dir():
             return root / rev
     if (root / "code.onnx").is_file() and (root / "symbol.onnx").is_file():
         return root
@@ -609,7 +609,7 @@ def build_bundle(
         scan_dir = _find_scan_model_dir(data_dir)
         arts_src = scan_dir / "arts.json"
         if verify_pins:
-            expected_size, expected_sha = scan_model.ASSETS["arts.json"]
+            expected_size, expected_sha = models.ASSETS["arts.json"]
             if not arts_src.is_file():
                 raise FileNotFoundError(f"Missing artwork catalogue: {arts_src}")
             if arts_src.stat().st_size != expected_size or sha256_file(arts_src) != expected_sha:
@@ -620,7 +620,7 @@ def build_bundle(
             f"({arts_info['bytes'] / (1024 * 1024):.2f} MiB gz)")
 
         for key, filename in (("detector", "detector.onnx"), ("embed", "embed.onnx"), ("search", "search.onnx")):
-            expected_size, expected_sha = scan_model.ASSETS[filename] if verify_pins else (None, None)
+            expected_size, expected_sha = models.ASSETS[filename] if verify_pins else (None, None)
             size, digest = _copy_verified(
                 scan_dir / filename,
                 models_dir / filename,
@@ -638,8 +638,8 @@ def build_bundle(
         c_size, c_sha = _copy_verified(
             collector_src,
             models_dir / "en_PP-OCRv5_rec_mobile.onnx",
-            expected_size=scan_model.COLLECTOR_SIZE if verify_pins else None,
-            expected_sha=scan_model.COLLECTOR_SHA if verify_pins else None,
+            expected_size=models.COLLECTOR_SIZE if verify_pins else None,
+            expected_sha=models.COLLECTOR_SHA if verify_pins else None,
             label="en_PP-OCRv5_rec_mobile.onnx",
         )
         manifest["models"]["ppocr"] = {

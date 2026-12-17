@@ -49,14 +49,14 @@ Train both classifiers, pack them into a verified portable ZIP bundle, install i
 
 ```console
 python -m scripts.set_models.train_set_models --data decklab/data/set-dataset --out decklab/data/set-models-expanded
-python -m decklab.lib.set_model_bundle pack decklab/data/set-models-expanded decklab/data/set-models-expanded.zip
-python -m decklab.lib.set_model_bundle install decklab/data/set-models-expanded.zip
-python -m decklab.lib.set_model_bundle status
+python -m decklab.lib.scan.bundle pack decklab/data/set-models-expanded decklab/data/set-models-expanded.zip
+python -m decklab.lib.scan.bundle install decklab/data/set-models-expanded.zip
+python -m decklab.lib.scan.bundle status
 python scripts/build_scanner_pwa_assets.py --out dist/scanner-pwa --data-dir decklab/data
 ```
 
 - `train_set_models.py` exports `code.onnx`, `symbol.onnx`, their calibrated `.json` metadata, `paper-set-catalogue.json`, and evaluation reports. Part of the synthetic validation split is used for epoch selection, probability calibration, and cutoff tuning; the remainder produces the reported validation metrics.
-- `set_model_bundle` verifies SHA-256 digests and schema compatibility before installing into `decklab/data/set-model/`.
+- `decklab.lib.scan.bundle` verifies SHA-256 digests and schema compatibility before installing into `decklab/data/set-model/`.
 - `build_scanner_pwa_assets.py` copies and SHA-256-verifies the installed `code.onnx` and `symbol.onnx` models alongside the other 4 ONNX models and compact gzipped Scryfall lookups into `dist/scanner-pwa/`. See [`decklab/scanner_pwa/README.md`](../decklab/scanner_pwa/README.md) for deployment details.
 
 ---

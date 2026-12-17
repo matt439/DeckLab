@@ -11,7 +11,7 @@ from pathlib import Path
 from threading import Barrier
 from unittest.mock import patch
 
-from decklab.lib import scan_model
+from decklab.lib.scan import models as scan_model
 
 
 class ScanModelInstallTests(unittest.TestCase):
@@ -101,12 +101,11 @@ class ScanModelInstallTests(unittest.TestCase):
 
 class ScanModelSetupTests(unittest.TestCase):
     def test_offline_status_distinguishes_an_optional_reader_from_a_required_or_damaged_one(self):
-        from decklab.lib import scan_visual
-
         path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "reader.onnx"
         packages = {name: type("Package", (), {"__version__": "test"}) for name in ("cv2", "onnxruntime")}
         with patch.dict(sys.modules, packages), patch.object(scan_model, "verified", return_value=True), \
-                patch.object(scan_model, "COLLECTOR_MODEL", path), patch.object(scan_visual, "available", return_value=True), \
+                patch.object(scan_model, "COLLECTOR_MODEL", path), \
+                patch.object(scan_model, "_runtime_ready", return_value=True), \
                 patch.object(scan_model.urllib.request, "urlopen") as fetch, redirect_stdout(StringIO()):
             self.assertEqual(scan_model._status(), 0)
             self.assertEqual(scan_model._status(collector=True), 1)
@@ -162,7 +161,7 @@ class ScanModelSetupTests(unittest.TestCase):
                 patch.dict(sys.modules, {"cv2": object(), "onnxruntime": None}), patch.object(scan_model, "install") as install, \
                 patch.object(scan_model.subprocess, "run") as run, redirect_stdout(StringIO()) as output:
             self.assertEqual(scan_model.main(["status"]), 1)
-        self.assertIn("scan_model install", output.getvalue())
+        self.assertIn("decklab.lib.scan.models install", output.getvalue())
         install.assert_not_called()
         run.assert_not_called()
 

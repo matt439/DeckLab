@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from decklab.lib import scan, scan_printing_review, scan_set_model as model
+from decklab.lib.scan import set_model as model
+from decklab.lib.scan.eval import ocr as scan, printing_review as scan_printing_review
 
 
 class TestSetModel(unittest.TestCase):
@@ -142,8 +143,8 @@ class TestSetModel(unittest.TestCase):
             p.update(set=code, collector_number=number)
         corners = ((0, 0), (1, 0), (1, 1), (0, 1))
         with patch.object(model, "_models", return_value={"code": (FixtureSession(), meta)}), \
-                patch.object(scan_printing_review.scan_visual, "identify", return_value=None), \
-                patch.object(scan_printing_review.scan_printing_footer, "evidence", return_value={}), \
+                patch.object(scan_printing_review.visual, "identify", return_value=None), \
+                patch.object(scan_printing_review.printing_footer, "evidence", return_value={}), \
                 patch.object(scan_printing_review.cards, "named_printing_keys", return_value=list(paper)), \
                 patch.object(scan_printing_review.cards, "printing", side_effect=lambda *key: paper[key]), \
                 patch.object(scan_printing_review, "_references", return_value=([], False, False)):
@@ -158,7 +159,7 @@ class TestSetModel(unittest.TestCase):
         self.assertNotIn("matched_footer", answer)
 
     def test_missing_pair_does_not_decode_or_classify_a_photo(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(model.scan_set_crops, "patches") as crops:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(model.set_crops, "patches") as crops:
             self.assertFalse(model.available(Path(tmp)))
             self.assertEqual(model.evidence(b"photo", None, directory=Path(tmp)), {})
             self.assertEqual(model.predict(b"photo", None, directory=Path(tmp)), {})
@@ -196,7 +197,7 @@ class TestSetModel(unittest.TestCase):
 
     def test_native_failure_still_returns_successful_previous_cue(self):
         with patch.object(model, "_models", return_value={"code": (None, {}), "symbol": (None, {})}), \
-                patch.object(model.scan_set_crops, "patches", return_value={"code": None, "symbol": None}), \
+                patch.object(model.set_crops, "patches", return_value={"code": None, "symbol": None}), \
                 patch.object(model, "_scores", side_effect=[[("fdn", 1.)], RuntimeError("native inference error")]):
             self.assertEqual(model.predict(b"fixture", []), {"code": [("fdn", 1.)]})
 

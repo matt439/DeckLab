@@ -10,9 +10,10 @@ from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 
-from decklab.lib import scan, scan_frame, scan_set_model
+from .. import frame, set_model
+from . import ocr
 
-MAX_IMAGE = 4 * 1024 * 1024  # matches scan_image.MAX_IMAGE
+MAX_IMAGE = 4 * 1024 * 1024  # matches scan.image.MAX_IMAGE
 _SOF_MARKERS = frozenset((0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF))
 OCR_SECONDS = 3
 CARD_WIDTH = 1700
@@ -89,7 +90,7 @@ def _write_panel_cv(photo, corners, path):
             return False
         width, height = CARD_WIDTH, 2375
         left, top = round(width * .015), round(height * .907)
-        matrix = scan_frame.panel_transform(corners, (src_w, src_h), width, height, left, top)
+        matrix = frame.panel_transform(corners, (src_w, src_h), width, height, left, top)
         if matrix is None:
             return False
         size = (round(width * .53), height - top)
@@ -129,7 +130,7 @@ def _write_panel(photo, corners, path):
             # rectangle is resampled; the input skips the recognition thumbnail.
             width, height = CARD_WIDTH, 2375
             left, top = round(width * .015), round(height * .907)
-            matrix = scan_frame.panel_transform(corners, source.size, width, height, left, top)
+            matrix = frame.panel_transform(corners, source.size, width, height, left, top)
             if matrix is None:
                 return False
             size = (round(width * .53), height - top)
@@ -147,23 +148,23 @@ def _write_panel(photo, corners, path):
 
 
 def _lines(path, *, positions=None, single_line=False):
-    if scan._powershell():
-        return scan.windows_ocr(path, timeout=OCR_SECONDS)
-    executable = scan._tesseract()
+    if ocr._powershell():
+        return ocr.windows_ocr(path, timeout=OCR_SECONDS)
+    executable = ocr._tesseract()
     if not executable:
         return []
-    mode = ("stdout", "-l", "eng", "--psm", "7", "tsv") if single_line else scan.TESSERACT_FALLBACK
-    tsv = scan._run([executable, str(path), *mode],
-                    env=scan._tesseract_env(), explain=scan._tesseract_error,
-                    memory_limit=scan.TESSERACT_MEMORY, timeout=OCR_SECONDS)
-    return scan._tsv_lines(tsv, min_conf=0, positions=positions)
+    mode = ("stdout", "-l", "eng", "--psm", "7", "tsv") if single_line else ocr.TESSERACT_FALLBACK
+    tsv = ocr._run([executable, str(path), *mode],
+                   env=ocr._tesseract_env(), explain=ocr._tesseract_error,
+                   memory_limit=ocr.TESSERACT_MEMORY, timeout=OCR_SECONDS)
+    return ocr._tsv_lines(tsv, min_conf=0, positions=positions)
 
 
 def _codes(printings, registry):
     codes = set()
     for p in printings:
         if "collector_number" in p:
-            words, _ = scan_set_model.footer_identity((p["set"], p["collector_number"]), registry)
+            words, _ = set_model.footer_identity((p["set"], p["collector_number"]), registry)
         else:
             words = (p["set"],)  # the set-only scanner supplies its verified literal vocabulary directly
         codes.update(word.upper() for word in words)
@@ -171,7 +172,7 @@ def _codes(printings, registry):
 
 
 def _fields(lines, codes, include_marks, *, locate_separator=False):
-    read = scan.read_footer([line[:200] for line in lines[:60]], codes)
+    read = ocr.read_footer([line[:200] for line in lines[:60]], codes)
     if len(read["numbers"]) > 1 or len(read["sets"]) > 1:
         return None
     fields = {}
@@ -197,7 +198,7 @@ def _language_box(positions, code, language, *, fuzzy_code=False):
     # Match both ends of the actual OCR line before inspecting any pixels.
     if not code:
         return None
-    suffixes = {word for word, tag in scan.LANGUAGES.items() if tag == language}
+    suffixes = {word for word, tag in ocr.LANGUAGES.items() if tag == language}
     if not suffixes:
         return None
 
@@ -241,7 +242,7 @@ def _fraction_above_language(positions, code, language):
         if (not fraction or abs(x - left) > .55 * height or not .65 * height <= h <= 1.5 * height
                 or not 0 <= top - (y + h) <= height):
             continue
-        if any(r.upper() in scan._RARITY_MARKS and 0 <= rx - (x + w) <= 1.5 * h
+        if any(r.upper() in ocr._RARITY_MARKS and 0 <= rx - (x + w) <= 1.5 * h
                and abs(ry - y) <= .35 * h and .65 * h <= rh <= 1.35 * h
                for r, rx, ry, _, rh in positions):
             numbers.append((fraction[1].lstrip("0") or "0") + fraction[2].lower())
@@ -472,18 +473,18 @@ def _centered_dot(path, positions, code, language, *, fuzzy_code=False, box=None
 
 
 def _optional_collector_lines(photo, corners):
-    from . import scan_collector_line
+    from . import collector_line
 
-    return scan_collector_line._optional_lines(photo, corners)
+    return collector_line._optional_lines(photo, corners)
 
 
 _DEFAULT_OPTIONAL_LINES = _optional_collector_lines
 
 
 def _optional_collector_fields(photo, corners):
-    from . import scan_collector_line
+    from . import collector_line
 
-    helper = getattr(scan_collector_line, "optional_fields", None)
+    helper = getattr(collector_line, "optional_fields", None)
     if helper is None:
         return {}
     return helper(photo, corners) or {}
@@ -505,7 +506,7 @@ def _project_quad_to_panel(photo, corners, panel_path, quad):
     except (OSError, ValueError):
         return None
     width, height = CARD_WIDTH, 2375
-    matrix = scan_frame.panel_transform(corners, src_size, width, height, round(width * .015), round(height * .907))
+    matrix = frame.panel_transform(corners, src_size, width, height, round(width * .015), round(height * .907))
     if matrix is None:
         return None
     a, b, c, d, e, f, g, h = matrix
@@ -534,8 +535,8 @@ def _paddle_language_box(photo, corners, panel_path, target_code, language, opt_
     quad = code_field.get("source_quad")
     if not quad or len(quad) != 4:
         return None
-    suffixes = {word for word, tag in scan.LANGUAGES.items() if tag == language}
-    text = "".join(ch for ch in scan._clean(code_field.get("text", "")).upper() if ch.isalnum())
+    suffixes = {word for word, tag in ocr.LANGUAGES.items() if tag == language}
+    text = "".join(ch for ch in ocr._clean(code_field.get("text", "")).upper() if ch.isalnum())
     if len(text) <= 2 or text[-2:] not in suffixes:
         return None
     prefix = text[:-2]
@@ -573,15 +574,15 @@ def _strip_marks(fields):
 def _attested_printing(fields, printings, registry):
     if not fields or "set" not in fields or "number" not in fields:
         return False
-    from . import scan_printing_review
+    from . import printing_review
 
     code = fields["set"]
     candidates = [code]
-    if not scan.known_set_code(code, registry):
-        candidates.extend(v for v in scan._set_variants(code)[1:])
+    if not ocr.known_set_code(code, registry):
+        candidates.extend(v for v in ocr._set_variants(code)[1:])
     for p in printings:
         key = p["set"], p["collector_number"]
-        if any(scan_printing_review._matches_footer(key, {"set": c, "number": fields["number"]}, registry)
+        if any(printing_review._matches_footer(key, {"set": c, "number": fields["number"]}, registry)
                for c in candidates):
             return True
     return False
@@ -596,7 +597,7 @@ def _merge_fields(first, second, codes, registry):
             if key == "set" and (first[key].upper() in codes) != (second[key].upper() in codes):
                 known, other = (first[key], second[key]) if first[key].upper() in codes else (second[key], first[key])
                 one_char = len(known) == len(other) and sum(a != b for a, b in zip(known, other)) == 1
-                if (second[key] in scan._set_variants(first[key]) or one_char) and not scan.known_set_code(other, registry):
+                if (second[key] in ocr._set_variants(first[key]) or one_char) and not ocr.known_set_code(other, registry):
                     merged = dict(first, **second)
                     merged[key] = known
                     second = merged
@@ -641,7 +642,7 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
             if not _write_panel(photo, corners, path):
                 return {}
             if registry is None:
-                registry = scan_set_model.catalogue()
+                registry = set_model.catalogue()
             codes = _codes(printings, registry)
             positions = []
             lines = _lines(path, positions=positions)
@@ -669,7 +670,7 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                 if code in ("", target) or code not in codes:
                     for lang in ((first["language"],) if first.get("language") else ("en",)):
                         dot_ok = (observed_dot and first.get("language") == lang
-                                  and (code == target or target.lower() in scan._set_variants(code.lower())))
+                                  and (code == target or target.lower() in ocr._set_variants(code.lower())))
                         if not dot_ok and positions:
                             dot_ok = _centered_dot(path, positions, target, lang, fuzzy_code=True)
                         if not dot_ok:
@@ -688,7 +689,7 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                         opt = _fields(opt_lines, codes, True) if opt_lines else {}
                         if opt is None or ("number" in opt and "number" in first and opt["number"] != first["number"]):
                             break
-                        if "set" in opt and opt["set"] != target.lower() and target.lower() not in scan._set_variants(opt["set"]):
+                        if "set" in opt and opt["set"] != target.lower() and target.lower() not in ocr._set_variants(opt["set"]):
                             break
                         if opt.get("language") and opt["language"] != lang:
                             break
@@ -760,5 +761,5 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                     first.update(nonfoil=True, pixel_dot=True, finish_mark_near_number=True)
                     observed_dot = True
             return first
-    except (scan.OcrUnavailable, OSError):
+    except (ocr.OcrUnavailable, OSError):
         return first or {}
