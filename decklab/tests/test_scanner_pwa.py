@@ -218,12 +218,21 @@ def _write_synthetic_data_dir(data_dir):
         }
         (rev_dir / f"{task}.json").write_text(json.dumps(meta), encoding="utf-8")
 
+    # 6. Cached synthetic onnxruntime-web WASM files (keeps unit tests 100% offline)
+    ort_dir = data_dir / "scanner-pwa-ort" / builder.DEFAULT_ORT_VERSION
+    ort_dir.mkdir(parents=True)
+    for fname in builder.ORT_FILES:
+        (ort_dir / fname).write_bytes(f"mock-{fname}".encode("ascii"))
+
 
 class TestScannerPwaAssetBuilder(unittest.TestCase):
     def test_static_headers_and_manifest_contract(self):
         headers = (PWA_DIR / "_headers").read_text(encoding="utf-8")
         self.assertIn("Cross-Origin-Opener-Policy: same-origin", headers)
         self.assertIn("Cross-Origin-Embedder-Policy: require-corp", headers)
+        self.assertIn("/sw.js", headers)
+        self.assertIn("Cache-Control: no-cache", headers)
+        self.assertIn("/assets/ort/*", headers)
         self.assertIn("/assets/models/*", headers)
         self.assertIn("/assets/*.gz", headers)
         self.assertIn("Cache-Control: public, max-age=31536000, immutable", headers)
@@ -236,6 +245,8 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
         css = (PWA_DIR / "spike.css").read_text(encoding="utf-8")
         self.assertIn("[hidden] { display: none !important; }", css)
         html = (PWA_DIR / "index.html").read_text(encoding="utf-8")
+        for forbidden in ("Spike Benchmark", "runtime-mode", "stress-btn", "diagnostics-panel"):
+            self.assertNotIn(forbidden, html, f"spike debug chrome '{forbidden}' should not appear in index.html")
         self.assertLess(
             html.index("./spike.css"),
             html.index("./vendor/collection-scan-camera.css"),
@@ -274,13 +285,18 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
             manifest = json.loads((out_dir / "assets" / "manifest.json").read_text(encoding="utf-8"))
             self.assertFalse(manifest["models_skipped"])
             self.assertEqual(manifest["app"], "Deck Lab Scanner")
+            self.assertRegex(manifest["build_id"], r"^[0-9a-f]{12}$")
+            self.assertTrue(manifest["ort"]["self_hosted"])
+            self.assertEqual(manifest["ort"]["wasm_esm_url"], "./assets/ort/ort.wasm.min.mjs")
+            self.assertEqual(manifest["ort"]["wasm_base"], "./assets/ort/")
+            self.assertEqual(set(manifest["ort"]["files"].keys()), set(builder.ORT_FILES.keys()))
             self.assertEqual(
                 set(manifest["models"].keys()),
                 {"detector", "embed", "search", "ppocr", "code", "symbol"},
             )
 
             # Verify every SHA-256 and byte length in manifest.json matches disk bytes.
-            for entry in (*manifest["data"].values(), *manifest["models"].values()):
+            for entry in (*manifest["data"].values(), *manifest["models"].values(), *manifest["ort"]["files"].values()):
                 target = out_dir / entry["path"]
                 self.assertTrue(target.is_file(), entry["path"])
                 self.assertEqual(target.stat().st_size, entry["bytes"])
@@ -371,6 +387,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
     def test_node_syntax_check_app_and_worker(self):
         js_paths = [
             PWA_DIR / "live-shim.js",
+            PWA_DIR / "sw.js",
             PWA_DIR / "app.js",
             PWA_DIR / "worker.js",
             *(builder.WEB_SRC_DIR / name for name in builder.VENDOR_WEB_FILES if name.endswith(".js")),
@@ -855,7 +872,12 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         out = self._run_node(script)
         self.assertIn("PROVEN_LIVE_PIPELINE_OK", out)
         worker_src = (PWA_DIR / "worker.js").read_text(encoding="utf-8")
-        self.assertIn("async function runSessionSafe(", worker_src)
+        self.assertIn("api.env.wasm.numThreads = 1;", worker_src)
+        self.assertIn('executionProviders: ["wasm"]', worker_src)
+        self.assertIn("fetchManifestOfflineSafe", worker_src)
+        sw_src = (PWA_DIR / "sw.js").read_text(encoding="utf-8")
+        self.assertIn("decklab-scanner-shell-", sw_src)
+        self.assertNotIn("decklab-scanner-pwa-v1", sw_src)
 
 
 if __name__ == "__main__":

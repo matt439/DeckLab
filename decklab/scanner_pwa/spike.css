@@ -166,15 +166,6 @@ body {
   padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
 }
 
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
 .topbar {
   position: sticky;
   top: 0;
@@ -239,6 +230,9 @@ body {
   padding: 10px 12px;
 }
 
+.progress-track { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.progress-fill { height: 100%; background: linear-gradient(90deg, #5b34d6, #8b5cf6); transition: width 160ms ease; }
+
 .workspace-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
 
 @media (min-width: 860px) {
@@ -273,9 +267,6 @@ body {
   font-weight: 700;
   letter-spacing: -0.01em;
 }
-
-.head-left { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.runtime-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 
 .pill {
   display: inline-flex;
@@ -320,7 +311,6 @@ body {
 .btn:disabled { opacity: 0.48; cursor: not-allowed; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
-.btn-secondary { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); }
 .btn-ghost { background: transparent; border-color: var(--border); color: var(--ink-2); }
 
 /* --- Proven household live-camera base rules & fullscreen obsidian host --- */
@@ -529,87 +519,31 @@ body {
 
 .qty-num { min-width: 22px; text-align: center; font-family: var(--font-mono); font-weight: 700; font-size: 0.85rem; }
 
-/* --- Collapsible Diagnostics & Telemetry --- */
+/* --- Footer & Toast --- */
 
-.diagnostics-card { padding: 0; overflow: hidden; }
-
-.diagnostics-summary {
-  list-style: none;
-  cursor: pointer;
-  padding: 11px 12px;
+.app-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  user-select: none;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 6px 4px 4px;
+  font-size: 0.74rem;
+  color: var(--ink-3);
+  text-align: center;
 }
 
-.diagnostics-summary::-webkit-details-marker { display: none; }
-
-.diagnostics-summary::after {
-  content: "";
-  width: 16px;
-  height: 16px;
-  flex: none;
-  background-color: var(--ink-3);
-  -webkit-mask: var(--icon-chevron-down) center / contain no-repeat;
-  mask: var(--icon-chevron-down) center / contain no-repeat;
-  transition: transform 140ms ease;
+.link-btn {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
-
-.diagnostics-card[open] > .diagnostics-summary::after { transform: rotate(180deg); }
-.diag-title { font-size: 0.86rem; font-weight: 700; color: var(--ink-2); }
-
-.diagnostics-body {
-  padding: 0 12px 12px;
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
-}
-
-.load-progress-wrap { display: flex; flex-direction: column; gap: 5px; margin-bottom: 8px; }
-.progress-track { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
-.progress-fill { height: 100%; background: linear-gradient(90deg, #5b34d6, #8b5cf6); transition: width 160ms ease; }
-
-.chip-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-
-.chip {
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  padding: 3px 7px;
-  border-radius: 6px;
-  background: var(--surface-chip);
-  color: var(--ink-2);
-  border: 1px solid var(--border);
-}
-
-.chip-good { background: var(--good-soft); color: var(--good-ink); border-color: transparent; }
-.chip-accent { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
-
-.stage-bar {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  margin-bottom: 10px;
-}
-
-@media (min-width: 640px) {
-  .stage-bar { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-}
-
-.metric {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 6px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.metric-accent { background: var(--accent-soft); border-color: var(--accent-line); }
-.m-label { font-size: 0.68rem; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.03em; }
-.m-val { font-family: var(--font-mono); font-size: 0.85rem; }
-.stress-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 
 .toast {
   position: fixed;

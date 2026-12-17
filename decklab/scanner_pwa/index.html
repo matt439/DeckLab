@@ -19,22 +19,22 @@
       <span class="brand-mark" aria-hidden="true"></span>
       <div>
         <h1>Deck Lab Scanner</h1>
-        <p class="subtitle">On-device MTG printing &amp; foil scanner</p>
+        <p class="subtitle">Exact printing &amp; foil MTG scanner</p>
       </div>
     </div>
     <div class="topbar-actions">
-      <span id="engine-pill" class="pill pill-warn" role="status">Booting…</span>
+      <span id="engine-pill" class="pill pill-warn" role="status">Loading…</span>
       <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle light or dark theme" title="Toggle theme">◐</button>
     </div>
   </header>
 
   <main class="layout">
-    <!-- Slim inline boot progress bar (auto-hides once all 6 ONNX models are ready) -->
-    <section id="boot-banner" class="card boot-banner" aria-label="Model loading status">
+    <!-- Slim inline boot progress bar (auto-hides once models are ready) -->
+    <section id="boot-banner" class="card boot-banner" aria-label="Scanner loading status">
       <div class="progress-track" aria-hidden="true">
         <div id="boot-progress-bar" class="progress-fill" style="width:0%"></div>
       </div>
-      <div id="boot-status-text" class="mono-sm muted">Loading scanner models…</div>
+      <div id="boot-status-text" class="mono-sm muted">Preparing on-device scanner (caches locally for offline use)…</div>
     </section>
 
     <div class="workspace-grid">
@@ -42,7 +42,7 @@
       <section class="card capture-card" aria-label="Live Camera and Photo Capture">
         <div class="section-head">
           <h2>Scan Cards</h2>
-          <span class="mono-sm muted">Auto-detects steady card &amp; crisp footer</span>
+          <span class="mono-sm muted">Auto-captures steady cards &amp; foil state</span>
         </div>
 
         <div class="card-scan-sheet" id="live-sheet">
@@ -62,7 +62,7 @@
             Pick Saved Photo(s)
             <input id="library-file-input" type="file" accept="image/*" multiple hidden>
           </label>
-          <span id="capture-note" class="mono-sm muted">All 6 models run locally on your device</span>
+          <span id="capture-note" class="mono-sm muted"></span>
         </div>
 
         <img id="preview-photo" class="preview-photo" alt="Last scanned card photo" hidden>
@@ -76,7 +76,7 @@
             <span id="result-confidence" class="pill pill-muted">Waiting</span>
           </div>
           <div id="result-empty" class="empty-copy">
-            Start the live camera or choose a photo to identify exact printing, foil star/dot finish, and alternates.
+            Start the live camera or pick a photo to identify exact printing and foil state.
           </div>
           <div id="result-body" hidden>
             <div class="result-top">
@@ -86,9 +86,8 @@
               </div>
               <button id="result-finish-btn" class="finish-pill" type="button" title="Tap to cycle normal / foil / etched">normal</button>
             </div>
-            <div id="result-evidence" class="chip-grid"></div>
-            <div class="candidates-wrap">
-              <div class="sub-label">Swap Printing Candidate</div>
+            <div id="candidates-wrap" class="candidates-wrap" hidden>
+              <div class="sub-label">Swap Printing</div>
               <div id="result-candidates" class="candidate-list"></div>
             </div>
           </div>
@@ -114,55 +113,10 @@
       </div>
     </div>
 
-    <!-- Collapsible Engine & Diagnostics Drawer -->
-    <details id="diagnostics-panel" class="card diagnostics-card">
-      <summary class="diagnostics-summary">
-        <span class="head-left">
-          <span class="diag-title">Engine &amp; Diagnostics</span>
-          <span id="cache-badge" class="pill pill-muted">Cache: —</span>
-          <span id="isolation-badge" class="pill pill-muted">COOP/COEP: —</span>
-          <span id="diag-speed-badge" class="pill pill-muted">—</span>
-        </span>
-      </summary>
-
-      <div class="diagnostics-body">
-        <div class="runtime-controls">
-          <label class="sr-only" for="runtime-mode">Execution runtime mode</label>
-          <select id="runtime-mode" class="select-sm" title="ONNX Runtime execution mode">
-            <option value="wasm-1t" selected>iOS Safe (WASM 1T)</option>
-            <option value="wasm-mt">WASM Multi-Thread</option>
-            <option value="webgpu">WebGPU (Experimental)</option>
-          </select>
-          <button id="reload-engine-btn" class="btn btn-sm" type="button">Reload</button>
-          <button id="clear-cache-btn" class="btn btn-sm btn-ghost" type="button" title="Clear cached ONNX models and lookups">Clear Cache</button>
-        </div>
-
-        <div class="load-progress-wrap">
-          <div class="progress-track" aria-hidden="true">
-            <div id="load-progress-bar" class="progress-fill" style="width:0%"></div>
-          </div>
-          <div id="load-status-text" class="mono-sm">Loading manifest…</div>
-        </div>
-
-        <div id="model-timings" class="chip-grid" aria-label="Per-model load times"></div>
-
-        <div class="stage-bar" aria-label="Per-stage inference timings">
-          <div class="metric"><span class="m-label">Detect</span><strong id="t-detect" class="m-val">—</strong></div>
-          <div class="metric"><span class="m-label">Embed+Search</span><strong id="t-embed-search" class="m-val">—</strong></div>
-          <div class="metric"><span class="m-label">PP-OCRv5</span><strong id="t-ppocr" class="m-val">—</strong></div>
-          <div class="metric"><span class="m-label">Set+Sym</span><strong id="t-set-sym" class="m-val">—</strong></div>
-          <div class="metric"><span class="m-label">Foil Dot</span><strong id="t-foil-dot" class="m-val">—</strong></div>
-          <div class="metric metric-accent"><span class="m-label">Total / Card</span><strong id="t-total" class="m-val">—</strong></div>
-        </div>
-
-        <div class="stress-row">
-          <button id="stress-btn" class="btn btn-sm btn-secondary" type="button" disabled>
-            Run 10× Stress Test on Current Frame
-          </button>
-          <span id="stress-status" class="mono-sm muted">Scan or pick a card first to unlock 10× stress test.</span>
-        </div>
-      </div>
-    </details>
+    <footer class="app-footer">
+      <span>Runs 100% locally on your device · Works offline after first load</span>
+      <button id="refresh-cache-btn" class="link-btn" type="button">Refresh offline data</button>
+    </footer>
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

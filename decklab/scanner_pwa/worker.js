@@ -764,107 +764,118 @@ async function decodeMaybeGzipJson(bytes) {
   return JSON.parse(await new Response(stream).text());
 }
 
-async function loadOrtRuntime(manifest, mode) {
+async function fetchManifestOfflineSafe() {
+  const url = "./assets/manifest.json";
+  const cache = typeof caches !== "undefined" ? await caches.open(CACHE_NAME).catch(() => null) : null;
+  try {
+    const resp = await fetch(url, { cache: "no-cache" });
+    if (resp.ok) {
+      const text = await resp.text();
+      if (cache) {
+        try {
+          await cache.put(url, new Response(text, { status: 200, headers: { "Content-Type": "application/json" } }));
+        } catch (_) { /* private mode */ }
+      }
+      return JSON.parse(text);
+    }
+  } catch (_) { /* offline: fall through to cache */ }
+  if (cache) {
+    const hit = await cache.match(url);
+    if (hit?.ok) return await hit.json();
+  }
+  throw new Error("Could not load assets/manifest.json. Connect once while online to cache the scanner.");
+}
+
+async function loadOrtRuntime(manifest) {
   const cfg = manifest.ort || {};
-  const url = mode === "webgpu" ? (cfg.esm_url || cfg.wasm_esm_url) : (cfg.wasm_esm_url || cfg.esm_url);
-  let ort;
-  try { ort = await import(url); } catch (err) {
-    if (cfg.esm_url && url !== cfg.esm_url) ort = await import(cfg.esm_url); else throw err;
-  }
+  const rawUrl = cfg.wasm_esm_url || cfg.esm_url;
+  const baseHref = typeof self !== "undefined" && self.location ? self.location.href : "";
+  const url = baseHref && rawUrl ? new URL(rawUrl, baseHref).href : rawUrl;
+  const ort = await import(url);
   const api = ort.default?.InferenceSession ? ort.default : ort;
-  if (cfg.wasm_base) api.env.wasm.wasmPaths = cfg.wasm_base;
-  api.env.wasm.simd = true; api.env.wasm.proxy = false;
-  const isolated = typeof self !== "undefined" && Boolean(self.crossOriginIsolated);
-  if (mode === "wasm-mt" && isolated) {
-    api.env.wasm.numThreads = Math.min(4, Math.max(2, navigator.hardwareConcurrency || 2));
-    state.effectiveMode = `wasm-${api.env.wasm.numThreads}t`;
-  } else {
-    api.env.wasm.numThreads = 1;
-    state.effectiveMode = mode === "webgpu" ? "webgpu" : "wasm-1t";
+  if (cfg.wasm_base) {
+    api.env.wasm.wasmPaths = baseHref ? new URL(cfg.wasm_base, baseHref).href : cfg.wasm_base;
   }
+  api.env.wasm.simd = true;
+  api.env.wasm.proxy = false;
+  api.env.wasm.numThreads = 1;
+  state.effectiveMode = "wasm-1t";
   return api;
 }
 
-async function createSessionSafe(ort, bytes, mode) {
-  const opts = { graphOptimizationLevel: "all", executionMode: "sequential", enableMemPattern: true, enableCpuMemArena: true };
-  if (mode === "webgpu") {
-    try { return await ort.InferenceSession.create(bytes, { ...opts, executionProviders: ["webgpu", "wasm"] }); } catch (_) { /* fallback */ }
-  }
-  return await ort.InferenceSession.create(bytes, { ...opts, executionProviders: ["wasm"] });
+async function createWasmSession(ort, bytes) {
+  return await ort.InferenceSession.create(bytes, {
+    graphOptimizationLevel: "all",
+    executionMode: "sequential",
+    enableMemPattern: true,
+    enableCpuMemArena: true,
+    executionProviders: ["wasm"],
+  });
 }
 
-async function runSessionSafe(key, feeds) {
-  const sess = state.sessions[key];
-  try {
-    return await sess.run(feeds);
-  } catch (err) {
-    if (state.mode !== "webgpu" || state.webgpuFallbacks.has(key) || !state.manifest?.models?.[key]) throw err;
-    state.webgpuFallbacks.add(key);
-    try { await sess?.release?.(); } catch (_) { /* noop */ }
-    const entry = state.manifest.models[key];
-    const { bytes } = await fetchCachedBytes(`./${entry.path}`, entry.sha256);
-    state.sessions[key] = await createSessionSafe(state.ort, bytes, "wasm-1t");
-    return await state.sessions[key].run(feeds);
-  }
-}
-
-async function initEngine(mode, post) {
-  state.ready = false; state.mode = mode || "wasm-1t"; state.webgpuFallbacks = new Set();
+async function initEngine(post) {
+  state.ready = false; state.mode = "wasm-1t";
   for (const s of Object.values(state.sessions)) try { await s.release?.(); } catch (_) { /* noop */ }
   state.sessions = {};
   const tStart = performance.now();
-  const manifestResp = await fetch("./assets/manifest.json", { cache: "no-cache" });
-  if (!manifestResp.ok) throw new Error(`Missing assets/manifest.json (HTTP ${manifestResp.status}). Run scripts/build_scanner_pwa_assets.py first.`);
-  const manifest = await manifestResp.json(); state.manifest = manifest;
-  const modelTimings = []; let cachedCount = 0, fetchedCount = 0, step = 0;
-  const report = (label, extra = {}) => post({ type: "progress", step: ++step, total: 10, label, ...extra });
+  const manifest = await fetchManifestOfflineSafe(); state.manifest = manifest;
+  let cachedCount = 0, fetchedCount = 0, step = 0;
+  const report = (label) => post({ type: "progress", step: ++step, total: 10, label });
   const cacheSummary = () => (cachedCount && !fetchedCount ? "warm" : (cachedCount ? "partial" : "cold"));
-  const loadAsset = async (entry, name, label, parseJson = true) => {
-    const t0 = performance.now(), { bytes, fromCache } = await fetchCachedBytes(`./${entry.path}`, entry.sha256);
+  const loadAsset = async (entry, label, parseJson = true) => {
+    const { bytes, fromCache } = await fetchCachedBytes(`./${entry.path}`, entry.sha256);
     fromCache ? cachedCount++ : fetchedCount++;
     const data = parseJson ? await decodeMaybeGzipJson(bytes) : bytes;
-    const ms = Math.round(performance.now() - t0);
-    if (name) { modelTimings.push({ name, ms, cached: fromCache, bytes: bytes.byteLength }); report(label, { name, ms, cached: fromCache }); }
+    if (label) report(label);
     return { data, fromCache, bytes };
   };
 
   if (manifest.data?.printings) {
-    state.printings = (await loadAsset(manifest.data.printings, "printings", "Loaded printings lookup")).data;
+    state.printings = (await loadAsset(manifest.data.printings, "Loading card database")).data;
     state.illusIndex = new Map(state.printings.illustrations.map((id, i) => [id, i]));
   }
   if (manifest.models_skipped || !manifest.models?.detector) {
     post({
-      type: "ready", ready: false, modelsSkipped: true, effectiveMode: state.mode,
-      totalLoadMs: Math.round(performance.now() - tStart), modelTimings, cacheSummary: cacheSummary(),
+      type: "ready", ready: false, modelsSkipped: true, effectiveMode: "wasm-1t",
+      totalLoadMs: Math.round(performance.now() - tStart), cacheSummary: cacheSummary(),
       note: "This build ran with --skip-models. Rebuild without --skip-models to bundle the 6 ONNX models.",
     });
     return;
   }
-  const tOrt = performance.now(); state.ort = await loadOrtRuntime(manifest, state.mode);
-  report(`Initialized ORT Web (${state.effectiveMode})`, { name: "ort", ms: Math.round(performance.now() - tOrt) });
+  state.ort = await loadOrtRuntime(manifest);
+  report("Initializing scanner engine");
   if (manifest.data.arts) {
-    state.arts = (await loadAsset(manifest.data.arts, "arts", "Loaded arts gallery")).data.rows;
+    state.arts = (await loadAsset(manifest.data.arts, "Loading artwork gallery")).data.rows;
     state.searchMask = new Float32Array(state.arts.length).fill(1);
   }
-  if (manifest.data.ppocr_dict) state.alphabet = (await loadAsset(manifest.data.ppocr_dict, null, "")).data.alphabet || [];
-  if (manifest.data.catalogue) state.catalogue = (await loadAsset(manifest.data.catalogue, null, "")).data;
-  report("Loaded PP-OCRv5 dict & set catalogue");
+  if (manifest.data.ppocr_dict) state.alphabet = (await loadAsset(manifest.data.ppocr_dict, "")).data.alphabet || [];
+  if (manifest.data.catalogue) state.catalogue = (await loadAsset(manifest.data.catalogue, "")).data;
+  report("Loading set & text data");
   // Strictly sequential 6-model load to minimize peak WASM RAM on iOS Safari.
+  const modelLabels = {
+    detector: "Loading card detector",
+    embed: "Loading artwork matcher",
+    search: "Loading artwork index",
+    ppocr: "Loading collector reader",
+    code: "Loading set code reader",
+    symbol: "Loading set symbol reader",
+  };
   for (const key of ["detector", "embed", "search", "ppocr", "code", "symbol"]) {
     const entry = manifest.models[key]; if (!entry) continue;
-    const t0 = performance.now(), { bytes, fromCache } = await fetchCachedBytes(`./${entry.path}`, entry.sha256);
+    const { bytes, fromCache } = await fetchCachedBytes(`./${entry.path}`, entry.sha256);
     fromCache ? cachedCount++ : fetchedCount++;
-    state.sessions[key] = await createSessionSafe(state.ort, bytes, state.mode);
+    state.sessions[key] = await createWasmSession(state.ort, bytes);
     if (entry.meta_path) {
       const mRes = await fetchCachedBytes(`./${entry.meta_path}`, entry.meta_sha256);
       state.metas[key] = bindCatalogue(await decodeMaybeGzipJson(mRes.bytes), state.catalogue, key);
     }
-    const ms = Math.round(performance.now() - t0);
-    modelTimings.push({ name: key, ms, cached: fromCache, bytes: bytes.byteLength });
-    report(`Loaded ${key}.onnx (${ms} ms)`, { name: key, ms, cached: fromCache });
+    report(modelLabels[key] || `Loading ${key}`);
   }
   state.ready = true;
-  post({ type: "ready", ready: true, modelsSkipped: false, effectiveMode: state.effectiveMode, totalLoadMs: Math.round(performance.now() - tStart), modelTimings, cacheSummary: cacheSummary() });
+  post({
+    type: "ready", ready: true, modelsSkipped: false, effectiveMode: "wasm-1t",
+    totalLoadMs: Math.round(performance.now() - tStart), cacheSummary: cacheSummary(),
+  });
 }
 
 // --- Full 6-model inference pipeline on one RGBA frame ---------------------
@@ -872,7 +883,7 @@ async function initEngine(mode, post) {
 async function runDetectorPass(sceneRgba, sceneW, sceneH, cx, cy, side) {
   const win = sampleDetectorWindow(sceneRgba, sceneW, sceneH, cx, cy, side);
   const tWin = new state.ort.Tensor("uint8", win, [WINDOW_SIZE, WINDOW_SIZE, 4]);
-  const out = await runSessionSafe("detector", { window: tWin });
+  const out = await state.sessions.detector.run({ window: tWin });
   disposeTensor(tWin);
   const [n0, n1, n2, n3] = state.sessions.detector.outputNames;
   const q = out[n0].data, up = out[n1].data, mid = out[n2].data, edge = Number(out[n3].data[0]);
@@ -917,7 +928,7 @@ async function runPpocrLine(rgba, w, h) {
       tensor[d] = v[s] / 127.5 - 1; tensor[plane + d] = v[s + 1] / 127.5 - 1; tensor[2 * plane + d] = v[s + 2] / 127.5 - 1;
     }
     const tIn = new state.ort.Tensor("float32", tensor, [1, 3, 48, paddedW]);
-    const res = await runSessionSafe("ppocr", { x: tIn }); disposeTensor(tIn);
+    const res = await state.sessions.ppocr.run({ x: tIn }); disposeTensor(tIn);
     const probs = res[state.sessions.ppocr.outputNames[0]], [, steps, vocab] = probs.dims, logData = new Float64Array(steps * vocab);
     for (let i = 0; i < logData.length; i++) { const p = probs.data[i]; logData[i] = Math.log(p < 1e-12 ? 1e-12 : (p > 1 ? 1 : p)); }
     disposeTensor(probs); lps.push({ data: logData, steps, vocab });
@@ -992,7 +1003,7 @@ async function runSetClassifiers(rgba, srcW, srcH, corners) {
         tensor[d] = mark[p] / 255; tensor[plane + d] = mark[p + 1] / 255; tensor[2 * plane + d] = mark[p + 2] / 255;
       }
       const tIn = new state.ort.Tensor("float32", tensor, [1, 3, outH, outW]);
-      const res = await runSessionSafe(task, { image: tIn }); disposeTensor(tIn);
+      const res = await state.sessions[task].run({ image: tIn }); disposeTensor(tIn);
       const logits = res.logits || res[state.sessions[task].outputNames[0]];
       scores[task] = softmaxTemperature(logits.data, meta.labels, meta.temperature);
       disposeTensor(logits); break;
@@ -1033,27 +1044,6 @@ function parseGreedyFields(codeText, numText) {
   return { code, number: nm ? (nm[1].replace(/^0+/, "") || "0") : "" };
 }
 
-async function detectCardOnly(rgba, width, height) {
-  if (!state.ready) return { found: false, corners: null, detect_ms: 0, fallbacks: [] };
-  const t0 = performance.now();
-  const maxSide = Math.max(width, height);
-  const sc = maxSide > SCENE_SIZE ? SCENE_SIZE / maxSide : 1;
-  const sceneW = Math.max(1, Math.round(width * sc)), sceneH = Math.max(1, Math.round(height * sc));
-  const scene = sc < 1 ? resizeRgbaBilinear(rgba, width, height, sceneW, sceneH) : rgba;
-  const pass1 = await runDetectorPass(scene, sceneW, sceneH, sceneW / 2, sceneH / 2, SCENE_SIZE);
-  let det = null;
-  if (Number.isFinite(pass1.shortEdge) && pass1.shortEdge > 0 && Number.isFinite(pass1.midpoint[0])) {
-    const pass2 = await runDetectorPass(scene, sceneW, sceneH, pass1.midpoint[0], pass1.midpoint[1], Math.max(64, (pass1.shortEdge * (88 / 63)) / 0.6));
-    if (isUsableQuad(pass2.quad, pass2.orientation, sceneW, sceneH)) det = pass2;
-  }
-  return {
-    found: Boolean(det),
-    corners: det ? det.quad.map(([x, y]) => [x / sceneW, y / sceneH]) : null,
-    detect_ms: Math.round(performance.now() - t0),
-    fallbacks: Array.from(state.webgpuFallbacks),
-  };
-}
-
 async function scanFrame(rgba, width, height) {
   if (!state.ready) throw new Error("Scanner models are not loaded yet.");
   const timings = {}, tAll = performance.now();
@@ -1074,10 +1064,10 @@ async function scanFrame(rgba, width, height) {
   const t1 = performance.now();
   const tScene = new state.ort.Tensor("uint8", scene, [sceneH, sceneW, 4]);
   const tQuad = new state.ort.Tensor("float32", new Float32Array(det.quad.flat()), [4, 2]);
-  const embOut = await runSessionSafe("embed", { scene: tScene, quad: tQuad });
+  const embOut = await state.sessions.embed.run({ scene: tScene, quad: tQuad });
   disposeTensor(tScene); disposeTensor(tQuad);
   const embTensor = embOut[state.sessions.embed.outputNames[0]], tMask = new state.ort.Tensor("float32", state.searchMask, [state.searchMask.length]);
-  const searchOut = await runSessionSafe("search", { embeddings: embTensor, mask: tMask });
+  const searchOut = await state.sessions.search.run({ embeddings: embTensor, mask: tMask });
   disposeTensor(embTensor); disposeTensor(tMask);
   const [idxKey, scKey] = state.sessions.search.outputNames;
   const topIdxs = Array.from(searchOut[idxKey].data, Number), topScores = Array.from(searchOut[scKey].data, Number);
@@ -1132,7 +1122,7 @@ async function scanFrame(rgba, width, height) {
   timings.rank_ms = Math.round(performance.now() - t5); timings.total_ms = Math.round(performance.now() - tAll);
   if (!ranked) return { found: false, corners, reason: "Card outline detected, but artwork and title matched no paper printing.", debug: { codeText, numText, titleText }, timings };
   return {
-    found: true, corners, ...ranked, webgpuFallbacks: Array.from(state.webgpuFallbacks),
+    found: true, corners, ...ranked,
     evidence: {
       artScore: artCandidates[0] ? Math.round(artCandidates[0].score * 1000) / 1000 : 0, artStrong, codeText, numText, titleText,
       ctcAccepted: Boolean(ctcResult?.accepted), ctcTop: ctcResult?.top1 || null,
@@ -1150,8 +1140,7 @@ if (IS_WORKER) {
   self.onmessage = async (event) => {
     const msg = event.data || {}, id = msg.id;
     try {
-      if (msg.type === "init") await initEngine(msg.mode || "wasm-1t", (p) => self.postMessage({ ...p, id }));
-      else if (msg.type === "detect") self.postMessage({ type: "detect-result", id, result: await detectCardOnly(new Uint8Array(msg.buffer), msg.width, msg.height) });
+      if (msg.type === "init") await initEngine((p) => self.postMessage({ ...p, id }));
       else if (msg.type === "scan") self.postMessage({ type: "scan-result", id, result: await scanFrame(new Uint8Array(msg.buffer), msg.width, msg.height) });
       else if (msg.type === "clear-cache") self.postMessage({ type: "cache-cleared", id, cleared: typeof caches !== "undefined" ? await caches.delete(CACHE_NAME) : false });
     } catch (error) {

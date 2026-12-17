@@ -1,6 +1,6 @@
-/* Deck Lab Scanner — Mobile-first iPhone Safari PWA wiring Deck Lab's proven
- * household live camera engine (colScanLive) to the 6-model local ONNX Web Worker
- * and lossless 15-column ManaBox CSV export. */
+/* Deck Lab Scanner — Offline-capable zero-PC MTG printing & foil scanner PWA,
+ * wiring Deck Lab's proven household live camera engine (colScanLive) to the
+ * 6-model local ONNX WASM 1T Web Worker and lossless 15-column ManaBox CSV export. */
 
 export const MANABOX_COLUMNS = [
   "Name",
@@ -136,7 +136,7 @@ if (typeof document !== "undefined") {
     resultName: $("result-name"),
     resultPrinting: $("result-printing"),
     resultFinishBtn: $("result-finish-btn"),
-    resultEvidence: $("result-evidence"),
+    candidatesWrap: $("candidates-wrap"),
     resultCandidates: $("result-candidates"),
     sessionCard: $("session-card"),
     sessionSummary: $("session-summary"),
@@ -145,23 +145,7 @@ if (typeof document !== "undefined") {
     clearSessionBtn: $("clear-session-btn"),
     sessionEmpty: $("session-empty"),
     sessionList: $("session-list"),
-    cacheBadge: $("cache-badge"),
-    isolationBadge: $("isolation-badge"),
-    diagSpeedBadge: $("diag-speed-badge"),
-    runtimeMode: $("runtime-mode"),
-    reloadBtn: $("reload-engine-btn"),
-    clearCacheBtn: $("clear-cache-btn"),
-    loadProgressBar: $("load-progress-bar"),
-    loadStatusText: $("load-status-text"),
-    modelTimings: $("model-timings"),
-    tDetect: $("t-detect"),
-    tEmbedSearch: $("t-embed-search"),
-    tPpocr: $("t-ppocr"),
-    tSetSym: $("t-set-sym"),
-    tFoilDot: $("t-foil-dot"),
-    tTotal: $("t-total"),
-    stressBtn: $("stress-btn"),
-    stressStatus: $("stress-status"),
+    refreshCacheBtn: $("refresh-cache-btn"),
     toast: $("toast"),
   };
 
@@ -170,13 +154,11 @@ if (typeof document !== "undefined") {
     reqSeq: 1,
     pending: new Map(),
     engineReady: false,
+    swReady: false,
     busy: false,
-    stressRunning: false,
     decodeCanvas: document.createElement("canvas"),
-    lastFrame: null, // { rgba: Uint8Array, width, height, source }
     lastScan: null,
     activeSessionUid: null,
-    scanTimingsHistory: [],
     session: [],
     live: null,
     liveFeedback: null,
@@ -233,8 +215,22 @@ if (typeof document !== "undefined") {
     ui.enginePill.className = `pill ${cls}`;
   }
 
+  function syncReadyBadge() {
+    if (!appState.engineReady) return;
+    setEnginePill(appState.swReady ? "Offline Ready" : "Ready", "pill-good");
+  }
+
+  function registerServiceWorker() {
+    if (!("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.register("./sw.js", { scope: "./" }).then(() => {
+      return navigator.serviceWorker.ready;
+    }).then(() => {
+      appState.swReady = true;
+      syncReadyBadge();
+    }).catch(() => { /* Private browsing or unsupported SW still works online. */ });
+  }
+
   function updateActionButtons() {
-    ui.stressBtn.disabled = !appState.engineReady || !appState.lastFrame || appState.busy || appState.stressRunning;
     const hasRows = appState.session.length > 0;
     ui.exportCsvBtn.disabled = !hasRows;
     ui.copyCsvBtn.disabled = !hasRows;
@@ -266,11 +262,8 @@ if (typeof document !== "undefined") {
       const msg = event.data || {};
       if (msg.type === "progress") {
         const pct = Math.min(100, Math.round((msg.step / Math.max(1, msg.total)) * 100));
-        ui.loadProgressBar.style.width = `${pct}%`;
         ui.bootProgressBar.style.width = `${pct}%`;
-        const text = `${msg.label} (${msg.step}/${msg.total})`;
-        ui.loadStatusText.textContent = text;
-        ui.bootStatusText.textContent = text;
+        ui.bootStatusText.textContent = `${msg.label} (${msg.step}/${msg.total})…`;
         return;
       }
       const waiter = appState.pending.get(msg.id);
@@ -280,10 +273,8 @@ if (typeof document !== "undefined") {
       else waiter.resolve(msg);
     };
     appState.worker.onerror = (err) => {
-      setEnginePill("Worker error", "pill-crit");
-      const msg = `Worker crashed: ${err.message || "unknown error"}`;
-      ui.loadStatusText.textContent = msg;
-      ui.bootStatusText.textContent = msg;
+      setEnginePill("Error", "pill-crit");
+      ui.bootStatusText.textContent = `Scanner worker failed: ${err.message || "unknown error"}`;
       for (const { reject } of appState.pending.values()) reject(new Error(err.message || "Worker error"));
       appState.pending.clear();
     };
@@ -293,65 +284,27 @@ if (typeof document !== "undefined") {
     appState.engineReady = false;
     ui.bootBanner.hidden = false;
     updateActionButtons();
-    const isolated = Boolean(window.crossOriginIsolated);
-    ui.isolationBadge.textContent = isolated ? "COOP/COEP: OK" : "COOP/COEP: Off (1T)";
-    ui.isolationBadge.className = `pill ${isolated ? "pill-good" : "pill-warn"}`;
     setEnginePill("Loading…", "pill-warn");
-    ui.loadProgressBar.style.width = "4%";
     ui.bootProgressBar.style.width = "4%";
-    ui.loadStatusText.textContent = "Starting sequential model loader…";
-    ui.bootStatusText.textContent = "Loading 6 ONNX models locally…";
-    ui.modelTimings.innerHTML = "";
+    ui.bootStatusText.textContent = "Preparing on-device scanner (caches locally for offline use)…";
 
     spawnWorker();
     try {
-      const res = await workerCall({ type: "init", mode: ui.runtimeMode.value });
-      ui.loadProgressBar.style.width = "100%";
+      const res = await workerCall({ type: "init" });
       ui.bootProgressBar.style.width = "100%";
-      ui.cacheBadge.textContent = `Cache: ${res.cacheSummary || "cold"}`;
-      ui.cacheBadge.className = `pill ${res.cacheSummary === "warm" ? "pill-good" : "pill-muted"}`;
-
-      ui.modelTimings.innerHTML = "";
-      for (const m of res.modelTimings || []) {
-        const chip = document.createElement("span");
-        chip.className = `chip ${m.cached ? "chip-good" : ""}`;
-        const mb = (m.bytes / (1024 * 1024)).toFixed(1);
-        chip.textContent = `${m.name} ${m.ms}ms · ${mb}M${m.cached ? " ✓" : ""}`;
-        ui.modelTimings.appendChild(chip);
-      }
       if (res.ready) {
         appState.engineReady = true;
-        setEnginePill(`Ready (${res.effectiveMode})`, "pill-good");
-        ui.loadStatusText.textContent = `6 ONNX models ready in ${res.totalLoadMs} ms (${res.cacheSummary} cache, ${res.effectiveMode})`;
+        syncReadyBadge();
         ui.bootBanner.hidden = true;
       } else {
-        setEnginePill("Models skipped", "pill-warn");
-        const note = res.note || "Models unavailable in this build.";
-        ui.loadStatusText.textContent = note;
-        ui.bootStatusText.textContent = note;
+        setEnginePill("Unavailable", "pill-warn");
+        ui.bootStatusText.textContent = res.note || "Scanner models unavailable in this build.";
       }
     } catch (err) {
       setEnginePill("Load failed", "pill-crit");
-      ui.loadStatusText.textContent = String(err.message || err);
       ui.bootStatusText.textContent = String(err.message || err);
     }
     updateActionButtons();
-  }
-
-  function renderTimings(timings) {
-    if (!timings) return;
-    ui.tDetect.textContent = timings.detect_ms != null ? `${timings.detect_ms} ms` : "—";
-    ui.tEmbedSearch.textContent = timings.embed_search_ms != null ? `${timings.embed_search_ms} ms` : "—";
-    ui.tPpocr.textContent = timings.ppocr_ms != null ? `${timings.ppocr_ms} ms` : "—";
-    ui.tSetSym.textContent = timings.set_sym_ms != null ? `${timings.set_sym_ms} ms` : "—";
-    ui.tFoilDot.textContent = timings.foil_dot_ms != null ? `${timings.foil_dot_ms} ms` : "—";
-    if (timings.total_ms != null) {
-      appState.scanTimingsHistory.push(timings.total_ms);
-      if (appState.scanTimingsHistory.length > 30) appState.scanTimingsHistory.shift();
-      const avg = Math.round(appState.scanTimingsHistory.reduce((a, b) => a + b, 0) / appState.scanTimingsHistory.length);
-      ui.tTotal.textContent = `${timings.total_ms} ms (avg ${avg})`;
-      ui.diagSpeedBadge.textContent = `${timings.total_ms} ms/card`;
-    }
   }
 
   function cycleFinish(current) {
@@ -365,14 +318,15 @@ if (typeof document !== "undefined") {
       ui.resultConfidence.textContent = scan ? "No match" : "Waiting";
       ui.resultConfidence.className = `pill ${scan ? "pill-warn" : "pill-muted"}`;
       ui.resultEmpty.hidden = false;
-      ui.resultEmpty.textContent = (scan && scan.reason) || "Start the live camera or choose a photo to identify a card.";
+      ui.resultEmpty.textContent = (scan && scan.reason) || "Start the live camera or pick a photo to identify a card.";
       ui.resultBody.hidden = true;
       return;
     }
     ui.resultEmpty.hidden = true;
     ui.resultBody.hidden = false;
-    const confCls = scan.confidence === "exact" ? "pill-good" : (scan.confidence === "high" ? "pill-accent" : "pill-warn");
-    ui.resultConfidence.textContent = scan.confidence;
+    const confMap = { exact: ["Exact", "pill-good"], high: ["High", "pill-accent"] };
+    const [confLabel, confCls] = confMap[scan.confidence] || ["Check", "pill-warn"];
+    ui.resultConfidence.textContent = confLabel;
     ui.resultConfidence.className = `pill ${confCls}`;
     ui.resultName.textContent = scan.name;
     ui.resultPrinting.textContent = `${scan.set.toUpperCase()} #${scan.collector_number} · ${scan.set_name} · ${(scan.lang || "en").toUpperCase()}`;
@@ -381,33 +335,16 @@ if (typeof document !== "undefined") {
     ui.resultFinishBtn.textContent = mbFin;
     ui.resultFinishBtn.dataset.finish = mbFin;
 
-    ui.resultEvidence.innerHTML = "";
-    const ev = scan.evidence || {};
-    const chips = [];
-    if (ev.artScore) chips.push([`Art ${ev.artScore.toFixed(2)}${ev.artStrong ? " ★" : ""}`, ev.artStrong ? "chip-good" : ""]);
-    if (ev.ctcTop) chips.push([`CTC ${ev.ctcTop[0].toUpperCase()} #${ev.ctcTop[1]}${ev.ctcAccepted ? " ✓" : ""}`, ev.ctcAccepted ? "chip-good" : ""]);
-    if (ev.codeText) chips.push([`OCR "${ev.codeText.trim()}"`, ""]);
-    if (ev.numText) chips.push([`Num "${ev.numText.trim()}"`, ""]);
-    if (ev.codeModel) chips.push([`Code ${ev.codeModel.label.toUpperCase()} ${Math.round(ev.codeModel.confidence * 100)}%`, "chip-accent"]);
-    if (ev.symbolModel) chips.push([`Sym ${ev.symbolModel.label} ${Math.round(ev.symbolModel.confidence * 100)}%`, "chip-accent"]);
-    if (ev.foilMark === "dot") chips.push(["Dot • nonfoil", "chip-good"]);
-    else if (ev.foilMark === "star") chips.push([`Star ★ foil${ev.foilStar5 != null ? ` (s5=${ev.foilStar5})` : ""}`, "chip-accent"]);
-    else chips.push(["Finish: inferred", ""]);
-    for (const [text, cls] of chips) {
-      const chip = document.createElement("span");
-      chip.className = `chip ${cls}`;
-      chip.textContent = text;
-      ui.resultEvidence.appendChild(chip);
-    }
-
+    const cands = (scan.candidates || []).slice(0, 8);
+    ui.candidatesWrap.hidden = cands.length <= 1;
     ui.resultCandidates.innerHTML = "";
-    for (const cand of (scan.candidates || []).slice(0, 8)) {
+    for (const cand of cands) {
       const btn = document.createElement("button");
       btn.type = "button";
       const active = cand.set === scan.set && cand.collector_number === scan.collector_number;
       btn.className = `cand-btn ${active ? "active" : ""}`;
       btn.textContent = `${cand.set.toUpperCase()} #${cand.collector_number}`;
-      btn.title = `${cand.name} — ${cand.set_name} (${cand.reasons ? cand.reasons.join(", ") : ""})`;
+      btn.title = `${cand.name} — ${cand.set_name}`;
       btn.addEventListener("click", () => swapCandidateForUid(appState.activeSessionUid, cand));
       ui.resultCandidates.appendChild(btn);
     }
@@ -601,16 +538,9 @@ if (typeof document !== "undefined") {
     return res.result;
   }
 
-  function noteWebgpuFallback(scan) {
-    if (scan?.webgpuFallbacks?.length) {
-      setEnginePill("Ready (webgpu + wasm)", "pill-good");
-      ui.enginePill.title = `WASM fallback: ${scan.webgpuFallbacks.join(", ")}`;
-    }
-  }
-
   async function processPhotoFile(file) {
     if (!appState.engineReady) {
-      showToast("Models not ready yet.");
+      showToast("Scanner is still loading…");
       return null;
     }
     appState.busy = true;
@@ -619,10 +549,7 @@ if (typeof document !== "undefined") {
       const decoded = await decodeBlobToRgba(file, { preview: true });
       ui.previewPhoto.src = decoded.previewUrl;
       ui.previewPhoto.hidden = false;
-      appState.lastFrame = { rgba: decoded.rgba, width: decoded.width, height: decoded.height, source: "photo" };
       const scan = await runWorkerScan(decoded.rgba, decoded.width, decoded.height);
-      noteWebgpuFallback(scan);
-      renderTimings(scan.timings);
       if (scan.found) {
         const merged = mergeScanIntoSession(appState.session, scan);
         appState.session = merged.session;
@@ -631,7 +558,6 @@ if (typeof document !== "undefined") {
         renderSession();
       }
       renderLatestResult(scan);
-      ui.stressStatus.textContent = `Frame ready (${decoded.width}×${decoded.height}). Tap to run 10× back-to-back Jetsam stress test.`;
       return scan;
     } catch (err) {
       showToast(`Scan error: ${err.message || err}`);
@@ -957,11 +883,9 @@ if (typeof document !== "undefined") {
 
     const live = window.colScanLive({
       isCurrent: () => true,
-      canScan: () => !appState.stressRunning,
-      canCapture: (outstanding) => appState.engineReady && !appState.stressRunning && outstanding < 25,
-      captureWaitReason: () => (!appState.engineReady
-        ? "Loading scanner models…"
-        : appState.stressRunning ? "Stress test running…" : ""),
+      canScan: () => true,
+      canCapture: (outstanding) => appState.engineReady && outstanding < 25,
+      captureWaitReason: () => (!appState.engineReady ? "Loading scanner…" : ""),
       acquireCamera: lease?.acquire,
       feedback,
       audit: false,
@@ -996,7 +920,6 @@ if (typeof document !== "undefined") {
           const decodedBest = await decodeBlobToRgba(bestBlob);
           if (!ownsRead()) return "aborted";
           let scan = await runWorkerScan(decodedBest.rgba, decodedBest.width, decodedBest.height);
-          let winningFrame = decodedBest;
 
           // Complementary 2-frame fallback (matches household Deck Lab's best + alternate capture)
           if (ownsRead() && alternateBlob && (!scan.found || scan.confidence !== "exact")) {
@@ -1004,19 +927,10 @@ if (typeof document !== "undefined") {
               const decodedAlt = await decodeBlobToRgba(alternateBlob);
               if (!ownsRead()) return "aborted";
               const altScan = await runWorkerScan(decodedAlt.rgba, decodedAlt.width, decodedAlt.height);
-              const better = pickBetterScan(scan, altScan);
-              if (better === altScan) {
-                scan = altScan;
-                winningFrame = decodedAlt;
-              }
+              scan = pickBetterScan(scan, altScan);
             } catch (_) { /* Keep primary scan if alternate decode/inference fails. */ }
           }
           if (!ownsRead()) return "aborted";
-
-          appState.lastFrame = { rgba: winningFrame.rgba, width: winningFrame.width, height: winningFrame.height, source: label };
-          noteWebgpuFallback(scan);
-          renderTimings(scan.timings);
-          ui.stressStatus.textContent = `Frame ready (${winningFrame.width}×${winningFrame.height}). Tap to run 10× back-to-back Jetsam stress test.`;
 
           if (scan.found) {
             const merged = mergeScanIntoSession(appState.session, scan);
@@ -1055,39 +969,6 @@ if (typeof document !== "undefined") {
     updateLiveCounts();
   }
 
-  async function runStressTest() {
-    if (!appState.engineReady || !appState.lastFrame || appState.stressRunning) return;
-    appState.stressRunning = true;
-    updateActionButtons();
-    const { rgba, width, height } = appState.lastFrame;
-    const runs = 10;
-    const times = [];
-    try {
-      for (let i = 1; i <= runs; i++) {
-        ui.stressStatus.textContent = `Running stress pass ${i}/${runs}…`;
-        const res = await runWorkerScan(rgba, width, height);
-        const ms = res.timings.total_ms;
-        times.push(ms);
-        renderTimings(res.timings);
-        const avg = Math.round(times.reduce((a, b) => a + b, 0) / times.length);
-        ui.stressStatus.textContent = `Stress ${i}/${runs} · last ${ms} ms · avg ${avg} ms`;
-      }
-      const avg = Math.round(times.reduce((a, b) => a + b, 0) / times.length);
-      const min = Math.min(...times), max = Math.max(...times);
-      const heap = performance.memory
-        ? ` · heap ${Math.round(performance.memory.usedJSHeapSize / (1024 * 1024))} MiB`
-        : "";
-      ui.stressStatus.textContent = `PASS 10/10 · avg ${avg} ms (min ${min}, max ${max})${heap}`;
-      showToast(`10× Stress Test passed! Avg ${avg} ms/card`);
-    } catch (err) {
-      ui.stressStatus.textContent = `Stress test failed at pass ${times.length + 1}: ${err.message || err}`;
-      showToast("Stress test interrupted");
-    } finally {
-      appState.stressRunning = false;
-      updateActionButtons();
-    }
-  }
-
   async function exportOrShareCsv() {
     if (!appState.session.length) return;
     const csv = exportManaboxCsv(appState.session);
@@ -1118,18 +999,16 @@ if (typeof document !== "undefined") {
   }
 
   function wireEvents() {
-    ui.reloadBtn.addEventListener("click", () => bootEngine());
-    ui.runtimeMode.addEventListener("change", () => bootEngine());
-    ui.clearCacheBtn.addEventListener("click", async () => {
+    ui.refreshCacheBtn?.addEventListener("click", async () => {
       try {
         if (appState.worker) await workerCall({ type: "clear-cache" });
-        showToast("Cleared model & lookup cache");
+        navigator.serviceWorker?.controller?.postMessage({ type: "CLEAR_SHELL_CACHE" });
+        showToast("Refreshing offline scanner data…");
         bootEngine();
       } catch (err) {
-        showToast(`Cache clear failed: ${err.message || err}`);
+        showToast(`Refresh failed: ${err.message || err}`);
       }
     });
-    ui.stressBtn.addEventListener("click", () => runStressTest());
     ui.cameraFileInput.addEventListener("change", (e) => {
       handlePhotoFiles(e.target.files);
       e.target.value = "";
@@ -1165,5 +1044,6 @@ if (typeof document !== "undefined") {
   mountLiveCamera();
   wireEvents();
   renderSession();
+  registerServiceWorker();
   bootEngine();
 }

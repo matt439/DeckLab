@@ -19,6 +19,7 @@ import re
 import shutil
 import sys
 import unicodedata
+import urllib.request
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +37,7 @@ STATIC_FILES = (
     "index.html",
     "spike.css",
     "live-shim.js",
+    "sw.js",
     "worker.js",
     "app.js",
 )
@@ -49,6 +51,12 @@ VENDOR_WEB_FILES = (
 )
 DEFAULT_ORT_VERSION = "1.21.0"
 DEFAULT_ORT_CDN_BASE = f"https://cdn.jsdelivr.net/npm/onnxruntime-web@{DEFAULT_ORT_VERSION}/dist/"
+# Exact pinned WASM 1T runtime assets loaded by ort.wasm.min.mjs (no JSEP/WebGPU).
+ORT_FILES = {
+    "ort.wasm.min.mjs": (46517, "5118f6b62b123b74a7af80dccd6dc96d3651a39d02b37edfc0d9831982f1f898"),
+    "ort-wasm-simd-threaded.mjs": (26583, "e9ba2350c370278fc90108f1514fb9ce6a4051341ab977b5b0dca7eca9e78dfa"),
+    "ort-wasm-simd-threaded.wasm": (12666427, "06b3f98e5aa2fffec1e3ac57a48bf1073828c6624e14d210750bc596c2e35d65"),
+}
 
 FINISH_BITS = {"nonfoil": 1, "foil": 2, "etched": 4}
 PRINTING_COLUMNS = [
@@ -451,6 +459,72 @@ def copy_vendor_web_files(out_dir, web_src_dir=WEB_SRC_DIR):
     return copied
 
 
+def _download_ort_file(url, dst):
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(dst.name + ".tmp")
+    req = urllib.request.Request(url, headers={"User-Agent": "DeckLab-Scanner-Build/1.0"})
+    with urllib.request.urlopen(req, timeout=60) as resp, tmp.open("wb") as out:
+        shutil.copyfileobj(resp, out, length=256 * 1024)
+    os.replace(tmp, dst)
+
+
+def bundle_ort_files(
+    out_dir,
+    data_dir,
+    *,
+    ort_version=DEFAULT_ORT_VERSION,
+    ort_cdn_base=None,
+    verify_pins=True,
+):
+    """Copy pinned onnxruntime-web WASM files into assets/ort/ (caching under data_dir)."""
+    cdn_base = (ort_cdn_base or f"https://cdn.jsdelivr.net/npm/onnxruntime-web@{ort_version}/dist/").rstrip("/") + "/"
+    cache_dir = Path(data_dir) / "scanner-pwa-ort" / ort_version
+    ort_out_dir = Path(out_dir) / "assets" / "ort"
+    ort_out_dir.mkdir(parents=True, exist_ok=True)
+    use_pins = verify_pins and ort_version == DEFAULT_ORT_VERSION
+    bundled = {}
+    for filename, (pin_size, pin_sha) in ORT_FILES.items():
+        cached = cache_dir / filename
+        expected_size = pin_size if use_pins else None
+        expected_sha = pin_sha if use_pins else None
+        needs_fetch = not cached.is_file()
+        if not needs_fetch and use_pins:
+            if cached.stat().st_size != pin_size or sha256_file(cached) != pin_sha:
+                needs_fetch = True
+        if needs_fetch:
+            _download_ort_file(f"{cdn_base}{filename}", cached)
+        size, digest = _copy_verified(
+            cached,
+            ort_out_dir / filename,
+            expected_size=expected_size,
+            expected_sha=expected_sha,
+            label=filename,
+        )
+        bundled[filename] = {
+            "path": f"assets/ort/{filename}",
+            "bytes": size,
+            "sha256": digest,
+        }
+    return bundled
+
+
+def _compute_build_id(out_dir, static_files, vendor_files, manifest):
+    h = hashlib.sha256()
+    for rel in sorted([*static_files, *vendor_files]):
+        h.update(rel.encode("utf-8"))
+        h.update(b":")
+        h.update(sha256_file(Path(out_dir) / rel).encode("ascii"))
+        h.update(b"\n")
+    for section in (manifest.get("data"), manifest.get("models"), manifest.get("ort", {}).get("files")):
+        if not isinstance(section, dict):
+            continue
+        for key in sorted(section):
+            entry = section[key]
+            if isinstance(entry, dict) and entry.get("sha256"):
+                h.update(f"{key}:{entry['sha256']}\n".encode("ascii"))
+    return h.hexdigest()[:12]
+
+
 def build_bundle(
     out_dir,
     data_dir,
@@ -482,9 +556,10 @@ def build_bundle(
         "models_skipped": bool(skip_models),
         "ort": {
             "version": ort_version,
-            "esm_url": f"{cdn_base}ort.all.min.mjs",
+            "self_hosted": False,
             "wasm_esm_url": f"{cdn_base}ort.wasm.min.mjs",
             "wasm_base": cdn_base,
+            "files": {},
         },
         "data": {},
         "models": {},
@@ -603,8 +678,26 @@ def build_bundle(
         total_model_bytes = sum(entry["bytes"] for entry in manifest["models"].values())
         log(f"Verified & copied 6 ONNX models ({total_model_bytes / (1024 * 1024):.2f} MiB raw)")
 
+        if ort_cdn_base is None:
+            ort_files = bundle_ort_files(
+                out_dir,
+                data_dir,
+                ort_version=ort_version,
+                verify_pins=verify_pins,
+            )
+            manifest["ort"] = {
+                "version": ort_version,
+                "self_hosted": True,
+                "wasm_esm_url": "./assets/ort/ort.wasm.min.mjs",
+                "wasm_base": "./assets/ort/",
+                "files": ort_files,
+            }
+            total_ort_bytes = sum(entry["bytes"] for entry in ort_files.values())
+            log(f"Bundled self-hosted onnxruntime-web {ort_version} WASM ({total_ort_bytes / (1024 * 1024):.2f} MiB)")
+
+    manifest["build_id"] = _compute_build_id(out_dir, static_files, vendor_files, manifest)
     _write_json(assets_dir / "manifest.json", manifest)
-    log(f"Wrote {assets_dir / 'manifest.json'}")
+    log(f"Wrote {assets_dir / 'manifest.json'} (build {manifest['build_id']})")
     return manifest
 
 
