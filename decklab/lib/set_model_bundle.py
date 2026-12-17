@@ -154,7 +154,7 @@ def _require_crop_packages():
             import_module(module)
         except (ImportError, OSError) as error:
             raise ValueError(f"Could not load {module} for card cropping. "
-                             "Run python -m decklab.lib.scan_model install on the server.") from error
+                             "Run python -m decklab.lib.scan_model install.") from error
 
 
 def _require_cpu(directory):

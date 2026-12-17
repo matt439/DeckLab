@@ -260,12 +260,9 @@ def _same_commander(args, a):
 
 
 def _house_sample(args, a):
-    """The sample args choose for the deck a, without a trial deck's own precon (E3-S39)."""
-    from decklab.lib import decks
-    from decklab.lib.gauntlet import trial_excluded, without
+    """The sample args choose for the deck a."""
     same = getattr(args, "same_commander", False) is True
-    found = without(_same_commander(args, a) if same else _draw(args, _g().format_of(a), a),
-                    trial_excluded(decks.find_summary(a["id"])))
+    found = _same_commander(args, a) if same else _draw(args, _g().format_of(a), a)
     if same and not found.get("decks"):
         raise shared._CliError("The popular decks list has no other deck with this deck's commander.")
     return found

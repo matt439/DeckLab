@@ -1,8 +1,6 @@
 """How Deck Lab reads a card: its types and subtypes, the faces you cast,
 mana costs, Karsten's cheap card draw and ramp, mana abilities, land searches
-and colour names. The goldfish package (its model.py) reads cards through
-these too (as stats.<name>), so the stats and the practice-hand simulation
-read a card the same way."""
+and colour names."""
 from collections import Counter
 from dataclasses import dataclass
 
@@ -15,8 +13,6 @@ from .constants import (
 
 
 # ================================================================ helpers
-# The helpers without a leading underscore are shared with goldfish/model.py
-# (the practice-hand simulation), so both read a card the same way.
 
 @dataclass
 class Entry:

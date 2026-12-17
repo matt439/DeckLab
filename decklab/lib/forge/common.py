@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
-from decklab.lib import config, decks, jobs
+from decklab.lib import config, decks
 
 FORGE_RUN_VERSION = 2           # raise when reading or pooling changes meaning; part of the engine id
                                 # (engine.py). 2: wave 2's engine (2026-10-03); 1: lists.V1_RUN_VERSION
@@ -33,13 +33,11 @@ class ForgeError(Exception):
 
 
 class Stopped(Exception):
-    """A stopped run, by the contract's name. forge never raises it: a stopped run
-    raises again whatever stopped it (jobs.Stopped from the page's Stop or the server
-    stopping, KeyboardInterrupt from Ctrl+C). Kept so callers can name it too."""
+    """A stopped run: raised when progress signals cancellation."""
 
 
 # What stops a run on purpose (a run record says "stopped"); anything else is an error.
-STOPS = (Stopped, jobs.Stopped, KeyboardInterrupt)
+STOPS = (Stopped, KeyboardInterrupt)
 
 
 def _settings():

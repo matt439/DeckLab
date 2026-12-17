@@ -259,3 +259,38 @@ def panel_transform(corners, image_size, width, height, left, top):
     g, h = g / width, h / height
     denom = 1 + g*left + h*top
     return tuple(v / denom for v in (a, b, x0+a*left+b*top, d, e, y0+d*left+e*top, g, h))
+
+
+def card_bounds(image):
+    """Find an upright card when a uniform table surrounds it, otherwise use the whole image."""
+    whole = (0, 0, image.width, image.height)
+    w, h = 64, 88
+    with image.resize((w, h)) as small, small.convert("RGB") as rgb:
+        pixels = rgb.tobytes()
+        corners = [rgb.getpixel((x, y)) for x in (1, w - 2) for y in (1, h - 2)]
+    if any(max(channel) - min(channel) > 24 for channel in zip(*corners)):
+        return whole
+    back = [sum(channel) // 4 for channel in zip(*corners)]
+    rows, columns = [0] * h, [0] * w
+    for y in range(h):
+        for x in range(w):
+            i = (y * w + x) * 3
+            if max(abs(pixels[i + c] - back[c]) for c in range(3)) > 25:
+                rows[y] += 1
+                columns[x] += 1
+    xs = [x for x, count in enumerate(columns) if count > h * .35]
+    ys = [y for y, count in enumerate(rows) if count > w * .35]
+    if not xs or not ys:
+        return whole
+    # Leave two sample pixels on all sides for a slight rotation or a card border
+    # close in colour to the table. Never crop a sleeve or frame filling the image.
+    left, right = xs[0] - 2, xs[-1] + 3
+    top, bottom = ys[0] - 2, ys[-1] + 3
+    if not (0 < left < right < w and 0 < top < bottom < h):
+        return whole
+    width = (right - left) * image.width / w
+    height = (bottom - top) * image.height / h
+    if (right - left) * (bottom - top) < w * h * .42 or not .62 <= width / height <= .82:
+        return whole
+    return (round(left * image.width / w), round(top * image.height / h),
+            round(right * image.width / w), round(bottom * image.height / h))

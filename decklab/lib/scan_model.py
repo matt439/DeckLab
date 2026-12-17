@@ -21,6 +21,7 @@ VERSION = "retrain-20261202T164227090042Z"
 MODEL_DIR = DATA / "scan-model" / VERSION
 COLLECTOR_MODEL = DATA / "scan-model" / "collector" / "en_PP-OCRv5_rec_mobile.onnx"
 COLLECTOR_SIZE = 7_872_351
+COLLECTOR_SHA = "c3461add59bb4323ecba96a492ab75e06dda42467c9e3d0c18db5d1d21924be8"
 COLLECTOR_URL = ("https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/"
                  "onnx/PP-OCRv5/rec/en_PP-OCRv5_rec_mobile.onnx")
 RELEASE = f"https://github.com/cfbender/manavault/releases/download/scanner-bundle-{VERSION}"
@@ -77,16 +78,14 @@ def _download(name, destination):
 
 def install_collector(path=None):
     """Install the pinned English PP-OCRv5 reader alongside the artwork bundle."""
-    from .scan_field_reader import MODEL_SHA
-
     path = path or COLLECTOR_MODEL
-    if _file_matches(path, COLLECTOR_SIZE, MODEL_SHA):
+    if _file_matches(path, COLLECTOR_SIZE, COLLECTOR_SHA):
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".collector-", dir=path.parent) as tmp:
         staged = Path(tmp) / path.name
         _fetch(COLLECTOR_URL, staged, COLLECTOR_SIZE)
-        if not _file_matches(staged, COLLECTOR_SIZE, MODEL_SHA):
+        if not _file_matches(staged, COLLECTOR_SIZE, COLLECTOR_SHA):
             raise ValueError(f"{path.name} did not match the pinned size and SHA-256")
         os.replace(staged, path)
     return True
@@ -138,9 +137,7 @@ def _status(*, collector=False):
     print(f"Visual scanner ready: {VERSION}, ONNX Runtime {onnxruntime.__version__} (CPU), "
           f"OpenCV {cv2.__version__}.")
     if COLLECTOR_MODEL.exists():
-        from .scan_field_reader import MODEL_SHA
-
-        if not _file_matches(COLLECTOR_MODEL, COLLECTOR_SIZE, MODEL_SHA):
+        if not _file_matches(COLLECTOR_MODEL, COLLECTOR_SIZE, COLLECTOR_SHA):
             print("Collector-line model damaged. Run python -m decklab.lib.scan_model install --collector.")
             return 1
         print("Collector-line model verified: English mobile PP-OCRv5.")

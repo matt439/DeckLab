@@ -37,7 +37,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from decklab.lib import cards, scan_trace, scan_windows
+from decklab.lib import cards, scan_windows
 
 OCR_TIMEOUT = 60            # seconds; Windows' engine takes about one on a phone photo
 TESSERACT_MEMORY = 512 * 1024 * 1024  # Linux address-space cap, enforced without preexec_fn in server threads
@@ -646,9 +646,7 @@ def propose(lines):
             score = max(difflib.SequenceMatcher(None, observed, face).ratio() for face in printed_names)
             if score >= .75:
                 name = possible
-                source, similarity = "similar-title", round(score, 4)
                 break
-    scan_trace.event("title-resolution", outcome=source, name=name, similarity=similarity)
     confirmed, numbered, seen = [], [], set()
     for code in read["sets"]:
         variants = _set_variants(code)
@@ -1023,15 +1021,12 @@ def ocr(path, engine="auto"):
     for name in names:
         try:
             lines = ENGINES[name](path)
-            scan_trace.event("ocr-engine", engine=name, outcome="read" if lines else "empty")
             if lines:
                 return lines
             read_empty = True
         except OcrMissing as e:
-            scan_trace.event("ocr-engine", engine=name, outcome="missing")
             problems.append(str(e))
         except OcrUnavailable as e:
-            scan_trace.event("ocr-engine", engine=name, outcome="failed")
             problems.append(str(e))
             failed = True
     if read_empty:

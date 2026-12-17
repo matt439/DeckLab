@@ -20,11 +20,11 @@ from pathlib import Path
 from unittest import mock
 
 from decklab.lib import (
-    accessory_fetch,
     card_index,
     cards,
     config,
     decks,
+    scan_image,
     scan_printing_footer,
     scan_printing_match,
     stats,
@@ -228,8 +228,9 @@ class TestConfigPaths(unittest.TestCase):
             self.assertEqual(config.resource_root(), config.REPO)
 
     def test_backwards_compatible_config_exports(self):
-        for attr in ("REPO", "CHECKOUT", "DECKLAB", "DATA", "MAGIC", "CONFIG_FILE", "USER_AGENT", "DEFAULTS", "load"):
+        for attr in ("REPO", "CHECKOUT", "DECKLAB", "DATA", "CONFIG_FILE", "USER_AGENT", "DEFAULTS", "load"):
             self.assertTrue(hasattr(config, attr), attr)
+        self.assertFalse(hasattr(config, "MAGIC"))
 
 
 class TestCardIndexV5(unittest.TestCase):
@@ -510,9 +511,9 @@ class TestFormatRules(unittest.TestCase):
 
 
 class TestZeroDbDecoupling(unittest.TestCase):
-    def test_max_image_matches_accessory_fetch_exactly(self):
-        self.assertEqual(scan_printing_footer.MAX_IMAGE, accessory_fetch.MAX_IMAGE)
-        self.assertEqual(scan_printing_match.MAX_IMAGE, accessory_fetch.MAX_IMAGE)
+    def test_max_image_matches_scan_image_exactly(self):
+        self.assertEqual(scan_printing_footer.MAX_IMAGE, scan_image.MAX_IMAGE)
+        self.assertEqual(scan_printing_match.MAX_IMAGE, scan_image.MAX_IMAGE)
 
     def test_inlined_image_sniff_and_dimensions(self):
         from PIL import Image
@@ -577,7 +578,6 @@ assert not leaked, f"Unexpected DB/inventory/accessory_fetch imports: {leaked}"
 
 # 2. All remaining core + scan* modules must still import cleanly with psycopg blocked.
 extra = [
-    "decklab.lib.goldfish",
     "decklab.lib.scan_printing_footer",
 ]
 extra += ["decklab.lib." + p.stem for p in sorted(pathlib.Path("decklab/lib").glob("scan_*.py"))]

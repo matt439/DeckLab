@@ -6,8 +6,8 @@ TL, TR, BR, BL order. A missing region supplies no evidence.
 """
 from io import BytesIO
 
-from . import scan_focus, scan_printing_match
-from .accessory_fetch import MAX_IMAGE
+from . import scan_frame, scan_printing_match
+from .scan_image import MAX_IMAGE
 
 
 # Geometry at an upright card width of 1000 pixels, independent of camera size.
@@ -431,7 +431,7 @@ def cue_patches(photo, corners, *, consider_absence=True):
             if corners is None:
                 # A scanner guide can supply an already upright, closely cropped
                 # card even when the independent illustration model is absent.
-                left, upper, right, lower = scan_focus.card_bounds(im)
+                left, upper, right, lower = scan_frame.card_bounds(im)
                 if abs((right-left)/(lower-upper) - .716) > .035:
                     return {}, set()
                 quad = np.float32(((left, upper), (right, upper), (right, lower), (left, lower)))

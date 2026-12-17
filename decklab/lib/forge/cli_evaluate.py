@@ -92,14 +92,8 @@ def _gauntlet_against(base, sample, ref):
 
 
 def _trial_ids(ref, base):
-    """The gauntlet ids a trial deck's tests leave out (its own precon); () for a .dck file."""
-    from decklab.lib.gauntlet import trial_excluded
-    if ref.lower().endswith(".dck"):
-        return ()
-    try:
-        return trial_excluded(shared.decks.find_summary(base["id"]))
-    except Exception:           # a .dck file, or a deck that can't be read: nothing to leave out
-        return ()
+    """Standalone builds have no household trial-deck exclusions."""
+    return ()
 
 
 def _cmd_variant(args):
@@ -139,7 +133,7 @@ def _cmd_variant(args):
         elif isinstance(against, dict):
             against = shared._cli_entry(against["id"], against["version"] == "owned")
         else:
-            raise shared._CliError("This household field test is historical. Start a new test with --gauntlet standard.")
+            raise shared._CliError("This field test is historical and no longer supported. Start a new test with --gauntlet standard.")
         extend, mode = args.more, summary.get("mode")
     else:
         cards_ = _variant_cards(base, args)

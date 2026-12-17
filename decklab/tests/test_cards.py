@@ -379,9 +379,8 @@ class TokenIndexTests(unittest.TestCase):
         self.assertEqual((len(index["cards"]), len(index["variants"])), (18, 2))
         self.assertFalse(any("tokens" in c or "token_names" in c for c in index["cards"].values()))
         self.assertEqual([t["name"] for t in index["tokens"].values()], ["Llanowar Elves"])
-        for name, tags, count in (("goldfish_cards.jsonl", TAGS_FILE, 81), ("stats_cards.jsonl", "stats_tags.jsonl", 62)):
-            index = cards.build_index(FIXTURES / name, FIXTURES / tags, BULK_DATES, log=lambda *a: None)
-            self.assertEqual((len(index["cards"]), index["tokens"]), (count, {}), name)
+        index = cards.build_index(FIXTURES / "stats_cards.jsonl", FIXTURES / "stats_tags.jsonl", BULK_DATES, log=lambda *a: None)
+        self.assertEqual((len(index["cards"]), index["tokens"]), (62, {}), "stats_cards.jsonl")
 
 
 class TestResolve(FixtureIndex):
@@ -798,7 +797,6 @@ class TestUpdateOffline(unittest.TestCase):
                         # The combo list is decklab.lib.combos' (test_combos); never the PC's here.
                         mock.patch.object(cards, "_update_combos"),
                         mock.patch.object(cards, "_update_official_lists"),
-                        mock.patch.object(cards, "_update_rulings"),
                         mock.patch.object(cards, "_index", None)):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -926,7 +924,6 @@ class TestUpdateNetwork(unittest.TestCase):
                         mock.patch.object(cards, "BULK_META_FILE", self.tmp / "bulk.json"),
                         mock.patch.object(cards, "_update_combos"),
                         mock.patch.object(cards, "_update_official_lists"),
-                        mock.patch.object(cards, "_update_rulings"),
                         mock.patch.object(cards, "_index", None)):
             patcher.start()
             self.addCleanup(patcher.stop)

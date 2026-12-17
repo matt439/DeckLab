@@ -68,8 +68,7 @@ def _play_args(sub):
                       help="with --until: the most games the result may reach (400 to 3,200; for ahead, rounded "
                            "down to a check: 400, 800, 1,600 or 3,200)")
     play.add_argument("--batch", type=shared._positive,
-                      help="games in each batch a worker plays (config.json's forge_batch_games by default); "
-                           "lets --games be any multiple of it")
+                      help="games in each batch a worker plays; lets --games be any multiple of it")
     play.add_argument("--workers", type=shared._positive)
     play.add_argument("--seed-base", type=int)
     play.add_argument("--a-first", action="store_true",

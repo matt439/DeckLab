@@ -11,10 +11,11 @@ from pathlib import Path
 import re
 import statistics
 
-from . import accessory_fetch, scan, scan_ort, scan_printing_match
-from .accessory_fetch import MAX_IMAGE
+from . import scan, scan_image, scan_ort, scan_printing_match
+from .scan_image import MAX_IMAGE
+from .scan_model import COLLECTOR_SHA
 
-MODEL_SHA = "c3461add59bb4323ecba96a492ab75e06dda42467c9e3d0c18db5d1d21924be8"
+MODEL_SHA = COLLECTOR_SHA
 CARD_WIDTH, CARD_HEIGHT = 800, 1117
 # Includes both baselines and their entire vertical search range in card coordinates.
 PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM = 38, 1026, 166, 1100
@@ -183,10 +184,10 @@ def literal_value(field, text):
 
 def _decode_bgr(photo, cv, np):
     """Decode JPEG/PNG bytes to BGR using OpenCV first, falling back to Pillow."""
-    ext = accessory_fetch.sniff(photo)
+    ext = scan_image.sniff(photo)
     if ext not in ("jpg", "png"):
         return None
-    dims = accessory_fetch.dimensions(photo, ext)
+    dims = scan_image.dimensions(photo, ext)
     if dims is not None and (min(dims) < 64 or max(dims) > 4000):
         return None
     try:
@@ -244,10 +245,3 @@ def read_fields(photo, corners, reader, *, geometry):
         result["fields"][field] = {"text": text, "value": literal_value(field, text),
                                    "confidence": score, "source_quad": source}
     return result
-
-
-def score_printings_ctc(photo, corners, paper, registry=None, *, reader=None, hint_language=""):
-    """Score a known card's legal paper printings using constrained BGR CTC over PP-OCRv5."""
-    from . import scan_ctc
-
-    return scan_ctc.score_printings_ctc(photo, corners, paper, registry, reader=reader, hint_language=hint_language)

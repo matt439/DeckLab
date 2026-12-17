@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 from decklab.lib import scan, scan_frame, scan_set_model
 
-MAX_IMAGE = 4 * 1024 * 1024  # matches accessory_fetch.MAX_IMAGE
+MAX_IMAGE = 4 * 1024 * 1024  # matches scan_image.MAX_IMAGE
 _SOF_MARKERS = frozenset((0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF))
 OCR_SECONDS = 3
 CARD_WIDTH = 1700

@@ -1,9 +1,9 @@
 """Gauntlet presets, local Forge/Java detection, and 1-click Forge/JRE installers.
 
-Designed for both household Deck Lab and the zero-DB companion app:
+Designed for Deck Lab Simulator:
 - GAUNTLET_PRESETS and recommended_preset() pick a fast laptop check or full benchmark.
 - detect_local_forge() discovers existing Forge and Java 21+ installs (including a local
-  managed JRE and prebuilt decklab-sim.jar) without touching PostgreSQL.
+  managed JRE and prebuilt decklab-sim.jar).
 - install_forge_release() and install_adoptium_jre() download and safely extract Forge and
   Eclipse Temurin Java 21 JRE with zip-slip protection and optional progress callbacks.
 """

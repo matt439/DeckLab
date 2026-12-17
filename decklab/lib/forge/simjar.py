@@ -91,7 +91,7 @@ CHECKED_BUILDS = {V: V}
 # cardlog-check passes with the edit and this is updated.
 CHECKED_SOURCE = {V: "a3c79d274b650c30868b98fdc78d51b15b451b5fe006792afc336fb1fda9394b"}
 # The fork build a new install downloads: its release on GitHub is tagged with the build name and
-# holds the whole install, with a checksum (SELF-HOSTING.md, "Forge simulations"; the fork's
+# holds the whole install, with a checksum; the fork's
 # decklab/RELEASE.md makes one). Move it with CHECKED when a new build is checked.
 RELEASE = V
 RELEASES = "https://github.com/matt439/forge/releases"
@@ -161,7 +161,7 @@ NO_JAVA = "Java wasn't found, so the card log can't run."
 NO_JDK = "The card log needs a full Java JDK (with javac and jar), and the Java that runs Forge doesn't have them."
 NO_FORGE = "Forge can't run, so the card log can't either."
 NOT_FORK = ("This Forge isn't Deck Lab's own build (its fork's decklab branch), so the card log can't run "
-            "(download Deck Lab's Forge: SELF-HOSTING.md, \"Forge simulations\").")
+            f"(install Deck Lab's Forge build from {RELEASES}).")
 CANT_BUILD = "The card log couldn't be built for Forge {version}."
 CANT_WRITE = "Deck Lab can't write the card log's files in its data folder."
 IN_USE = "Another run had the card log's jar open, so it couldn't be built again (the next run tries again)."
@@ -886,9 +886,8 @@ def release_check(forge_jar):
     if build == expected:
         advice = f"Forge is build {build}, the one this Deck Lab expects."
     elif forge_jar is None:
-        advice = (f"No Forge was found: download Deck Lab's Forge {expected} ({url}), check its SHA-256, "
-                  f"unzip it and set forge_dir in config.json to its folder (or rename the folder to "
-                  f"forge-decklab, the default: SELF-HOSTING.md step 8).")
+        advice = (f"No Forge was found: download Deck Lab's Forge {expected} ({url}), verify its SHA-256, "
+                  f"unzip it, and configure forge_dir (or place it in the default forge-decklab folder).")
     elif build is None:
         advice = (f"This Forge's build can't be read from its jar. This Deck Lab expects {expected}: "
                   f"download it from {url} and set forge_dir to its folder.")

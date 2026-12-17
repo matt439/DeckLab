@@ -1,4 +1,4 @@
-"""Tests for decklab.lib.config: the defaults PLAN.md promises.
+"""Tests for decklab.lib.config defaults and file overlay behavior.
 
 Run from the repo root: python scripts/test_fixtures.py
 """
@@ -16,16 +16,14 @@ from decklab.lib import config
 
 class ConfigTests(unittest.TestCase):
 
-    def test_forge_defaults_are_the_numbers_milestone_0_measured(self):
-        # PLAN.md part 6: 16 workers, fewer on a smaller PC (E11-S48). forge_batch_games no longer changes
-        # anything (forge/lists.py's _batch_count); its 200 is kept only so older config.json files still load.
+    def test_forge_defaults_fit_measured_limits(self):
         self.assertEqual(config.FORGE_WORKERS_MAX, 16)
         self.assertEqual(config.DEFAULTS["forge_workers"], config._forge_workers())
-        self.assertEqual(config.DEFAULTS["forge_batch_games"], 200)
-        self.assertEqual(config.DEFAULTS["port"], 8642)
+        for retired in ("port", "forge_batch_games", "xmage_dir", "goldfish_workers", "scan_vlm"):
+            self.assertNotIn(retired, config.DEFAULTS)
 
     def test_forge_workers_default_fits_the_pc(self):
-        # E11-S48: about one a physical core, 1.5 GB each after 6 GB for everything else, 16 at most, 1 at least
+        # About one worker per physical core, 1.5 GB each after 6 GB reserved, capped at 16, min 1.
         cases = {(32, 64): 16, (64, 256): 16, (16, 32): 8, (8, 16): 4, (12, 16): 6, (8, 8): 1, (2, 4): 1}
         for (cpus, ram), workers in cases.items():
             with self.subTest(cpus=cpus, ram=ram):
@@ -34,11 +32,6 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(config._forge_workers(32), 16)             # memory unknown: cores only
         ram = config._ram_gb()
         self.assertTrue(ram is None or ram > 0)
-
-    def test_goldfish_workers_default_is_one_per_core_up_to_16(self):
-        # The practice-hand simulation: one worker process per core, at most the 16 physical cores.
-        self.assertEqual(config.DEFAULTS["goldfish_workers"], min(16, os.cpu_count() or 1))
-        self.assertGreaterEqual(config.DEFAULTS["goldfish_workers"], 1)
 
     def test_config_json_overrides_the_defaults(self):
         tmp = Path(tempfile.mkdtemp())
@@ -50,7 +43,7 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(config.load(), {**config.DEFAULTS, "forge_workers": 12})
 
     def test_the_harness_extra_file_is_merged_over_config_json(self):
-        # DECKLAB_CONFIG_EXTRA (sim-wave3-contract.md section 17): one log line names the file.
+        # DECKLAB_CONFIG_EXTRA: one log line names the file.
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp)
         path, extra = tmp / "config.json", tmp / "extra.json"

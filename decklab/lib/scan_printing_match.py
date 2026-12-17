@@ -5,9 +5,9 @@ from itertools import islice
 from pathlib import Path
 import struct
 
-from decklab.lib import scan_focus
+from decklab.lib import scan_frame
 
-MAX_IMAGE = 4 * 1024 * 1024  # matches accessory_fetch.MAX_IMAGE
+MAX_IMAGE = 4 * 1024 * 1024  # matches scan_image.MAX_IMAGE
 _SOF_MARKERS = frozenset((0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF))
 SIZE = (420, 584)
 MAX_REFERENCES = 160
@@ -104,7 +104,7 @@ def _image(source, corners=None, *, locate=False):
                 transform = cv.getPerspectiveTransform(source_quad_pixels, _card_corners(np))
                 with image.convert("L") as grey:
                     return cv.warpPerspective(np.asarray(grey), transform, SIZE)
-            box = scan_focus.card_bounds(image) if locate else (0, 0, *image.size)
+            box = scan_frame.card_bounds(image) if locate else (0, 0, *image.size)
             with image.crop(box) as crop, crop.convert("L") as grey:
                 return cv.resize(np.asarray(grey), SIZE, interpolation=cv.INTER_AREA)
     except (Image.DecompressionBombError, OSError, OverflowError, SyntaxError, TypeError, ValueError, cv.error):

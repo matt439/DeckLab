@@ -8,7 +8,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from . import scan_ort, scan_set_crops, set_model_bundle
-from .accessory_fetch import MAX_IMAGE
+from .scan_image import MAX_IMAGE
 
 SIZES = {"code": (128, 48), "symbol": (160, 96)}
 UNREADABLE = "_unreadable"

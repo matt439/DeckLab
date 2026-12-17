@@ -17,7 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 from decklab.lib import cards, forge, gauntlet
-from decklab.lib.forge import field, field_policy_overlay, install, presets, simjar
+from decklab.lib.forge import field, install, presets, simjar
 from decklab.lib.gauntlet import catalogue, pod_lineups, sample, starter
 from decklab.tests import test_forge_simjar as simjar_fixtures
 from decklab.tests.gauntlet_sources_support import GAUNTLET, GauntletCase, fake_limits
@@ -542,7 +542,7 @@ class StarterGauntletTests(GauntletCase):
 class ZeroDbDecouplingTests(unittest.TestCase):
     """Importing and calling Forge modules cleanly with psycopg completely blocked."""
 
-    def test_import_forge_and_overlay_clean_with_psycopg_blocked(self):
+    def test_import_forge_clean_with_psycopg_blocked(self):
         code = (
             "import sys\n"
             "class BlockPsycopg:\n"
@@ -552,12 +552,14 @@ class ZeroDbDecouplingTests(unittest.TestCase):
             "        return None\n"
             "sys.meta_path.insert(0, BlockPsycopg())\n"
             "import decklab.lib.forge as forge\n"
-            "from decklab.lib.forge import field, field_policy_overlay, presets\n"
+            "from decklab.lib.forge import field, presets\n"
             "from decklab.lib.gauntlet import starter\n"
             "assert 'decklab.lib.state.field_policy' not in sys.modules\n"
             "assert 'decklab.lib.inventory.deck_epoch' not in sys.modules\n"
-            "plan = field_policy_overlay.prepare('Constructed', 'home', [], [])\n"
-            "assert plan.rules == {} and plan.refused is None\n"
+            "assert 'decklab.lib.forge.cli' not in sys.modules\n"
+            "assert 'decklab.lib.forge.experiment' not in sys.modules\n"
+            "assert 'decklab.lib.forge.servecheck' not in sys.modules\n"
+            "assert 'decklab.lib.forge.adaptive' not in sys.modules\n"
             "p = field._notes_path({'card_sha': 'a' * 64, 'kind': 'constructed'}, None, space='home')\n"
             "assert p.name.endswith('-Constructed-home.json')\n"
             "assert presets.recommended_preset(2) == 'quick'\n"
@@ -583,12 +585,6 @@ class ZeroDbDecouplingTests(unittest.TestCase):
         self.assertEqual(path.name, f"{'b' * 64}-Commander-user2.json")
         with self.assertRaises(ValueError):
             field._notes_path(entry, Path(tempfile.gettempdir()), space="../evil")
-
-    def test_field_policy_overlay_returns_legacy_when_state_module_missing(self):
-        with mock.patch.dict(sys.modules, {"decklab.lib.state": None}):
-            plan = field_policy_overlay.prepare("Constructed", "home", [], [])
-        self.assertEqual(plan.rules, {})
-        self.assertIsNone(plan.refused)
 
 
 if __name__ == "__main__":

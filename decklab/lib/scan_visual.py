@@ -12,7 +12,7 @@ import threading
 import time
 from io import BytesIO
 
-from decklab.lib import accessory_fetch, cards, scan, scan_model, scan_ort, scan_trace
+from decklab.lib import cards, scan, scan_image, scan_model, scan_ort
 from decklab.lib.card_index import NON_GAME_LAYOUTS
 
 # The pinned bundle takes a 256-square detector window in a 640px scene. Its
@@ -84,31 +84,14 @@ def _usable_quad(quad, orientation, width, height):
 def _answer(arts, indices, scores, corners, orientation=None):
     """Apply the score and separation tests *before* filtering the other suggestions."""
     if len(scores) < 2 or len(indices) != len(scores) or not all(math.isfinite(s) for s in scores):
-        scan_trace.event("artwork-search", outcome="invalid-scores")
         return None
     if any(i < 0 or i >= len(arts) for i in indices):
-        scan_trace.event("artwork-search", outcome="invalid-catalogue-indices")
         return None
     strong = scores[0] >= STRONG_SCORE and scores[0] - scores[1] >= STRONG_MARGIN
     cutoff = max(REVIEW_SCORE, scores[0] - STRONG_MARGIN)
-    if scores[0] < REVIEW_SCORE:
-        outcome = "score-below-review"
-    elif arts[indices[0]]["illustration_id"] == BLANK_ILLUSTRATION:
-        outcome = "blank-illustration"
-    else:
-        outcome = "strong" if strong else "review"
-    if scan_trace.enabled():
-        candidates = []
-        for rank, (i, score) in enumerate(zip(indices[:scan_trace.MAX_CHOICES], scores), 1):
-            art = arts[i]
-            shown = (outcome in ("strong", "review") and (rank == 1 or not strong) and score >= cutoff
-                     and art["illustration_id"] != BLANK_ILLUSTRATION)
-            candidates.append({k: art[k] for k in ("name", "set", "collector_number")}
-                              | {"score": round(float(score), 4), "eligible": bool(shown)})
-        scan_trace.event("artwork-search", outcome=outcome, candidates=candidates, corners=corners,
-                         cutoff=round(float(cutoff), 4), top_margin=round(float(scores[0] - scores[1]), 4))
-    if outcome not in ("strong", "review"):
+    if scores[0] < REVIEW_SCORE or arts[indices[0]]["illustration_id"] == BLANK_ILLUSTRATION:
         return None
+    outcome = "strong" if strong else "review"
     contenders = zip(indices[:1], scores[:1]) if strong else zip(indices, scores)
     candidates = [dict(arts[i], score=float(s)) for i, s in contenders
                   if s >= cutoff and arts[i]["illustration_id"] != BLANK_ILLUSTRATION]
@@ -175,12 +158,11 @@ def _reduce_reflection(np, scene):
 
 def _decode_scene(np, photo):
     """Decode JPEG/PNG bytes and resize to SCENE_SIZE RGBA using OpenCV when available, else Pillow."""
-    ext = accessory_fetch.sniff(photo)
+    ext = scan_image.sniff(photo)
     if ext not in ("jpg", "png"):
         raise ValueError("Unsupported image format")
-    dims = accessory_fetch.dimensions(photo, ext)
+    dims = scan_image.dimensions(photo, ext)
     if dims is not None and (min(dims) < 16 or max(dims) > 4000):
-        scan_trace.event("artwork-detect", outcome="image-size")
         return None
     try:
         import cv2
@@ -194,7 +176,6 @@ def _decode_scene(np, photo):
             if bgr is not None and bgr.ndim == 3 and bgr.shape[2] >= 3:
                 src_h, src_w = bgr.shape[:2]
                 if min(src_w, src_h) < 16 or max(src_w, src_h) > 4000:
-                    scan_trace.event("artwork-detect", outcome="image-size")
                     return None
                 scale = SCENE_SIZE / max(src_w, src_h)
                 size = (max(1, round(src_w * scale)), max(1, round(src_h * scale)))
@@ -207,7 +188,6 @@ def _decode_scene(np, photo):
 
     with Image.open(BytesIO(photo), formats=("JPEG", "PNG")) as original:
         if min(original.size) < 16 or max(original.size) > 4000:
-            scan_trace.event("artwork-detect", outcome="image-size")
             return None
         scale = SCENE_SIZE / max(original.size)
         size = tuple(max(1, round(n * scale)) for n in original.size)
@@ -247,13 +227,10 @@ class _Runtime:
         height, width = scene.shape[:2]
         _, _, center, short_edge = self._detect_window(scene, start, side)
         if not (self.np.isfinite(center).all() and math.isfinite(short_edge) and short_edge > 0):
-            scan_trace.event("artwork-detect", outcome="no-initial-outline")
             return None
         # Recenter on the detection, with a card filling ~60% of the refined window.
         quad, orientation, _, _ = self._detect_window(scene, center, max(64, short_edge * (88 / 63) / .6))
         if not _usable_quad(quad, orientation, width, height):
-            scan_trace.event("artwork-detect", outcome="unusable-outline",
-                             orientation=round(orientation, 4) if math.isfinite(orientation) else None)
             return None
         if tile:
             # A tile is looking for a smaller physical card missed by the whole
@@ -263,7 +240,6 @@ class _Runtime:
             if (max(abs(midpoint - start)) > side * .42 or
                     max(self.np.ptp(quad, axis=0)) > side * 1.1):
                 return None
-        scan_trace.event("artwork-detect", outcome="outline-found", orientation=round(orientation, 4))
         embedding, = self.embedder.run(None, {"scene": scene, "quad": quad})
         indices, scores = self.search.run(None, {"embeddings": embedding, "mask": self.mask})
         corners = tuple((float(x) / width, float(y) / height) for x, y in quad)
@@ -303,12 +279,9 @@ class _Runtime:
             lut = self.np.clip((self.np.arange(256) - low) * 235 / (high - low) + 8, 0, 255)
             adjusted = scene.copy()
             adjusted[:, :, :3] = lut.astype(self.np.uint8)[scene[:, :, :3]]
-            source = "exposure"
         else:
             adjusted = _reduce_reflection(self.np, scene)
-            source = "reflection"
         if adjusted is not None:
-            scan_trace.event("artwork-retry", source=source)
             scene = adjusted
             corrected = self._search_window(scene, center, SCENE_SIZE)
             # Enhancement can make a background texture resemble artwork.
@@ -326,7 +299,6 @@ class _Runtime:
         # A distant card in a corner occupies too little of the model's first
         # window to predict an outline. Check overlapping smaller windows.
         # Keep all locations in scene coordinates for downstream footer reads.
-        scan_trace.event("artwork-retry", source="tiles")
         match = None
         for x in (.26, .74):
             for y in (.26, .74):
@@ -337,7 +309,6 @@ class _Runtime:
                     return initial
                 if match and (hit["candidates"][0]["illustration_id"] != match["candidates"][0]["illustration_id"]
                               or not _same_card(match, hit)):
-                    scan_trace.event("artwork-retry", outcome="multiple-cards")
                     return initial
                 if not match or hit["candidates"][0]["score"] > match["candidates"][0]["score"]:
                     match = hit
@@ -399,16 +370,13 @@ def warm():
 def identify(photo, *, expected_name=None):
     """Return ranked illustration evidence, or None if unavailable or the photo cannot identify a card."""
     if not isinstance(photo, bytes) or not photo or len(photo) > 4 * 1024 * 1024:
-        scan_trace.event("artwork-detect", outcome="invalid-image")
         return None
     runtime = _runtime()
     if runtime is None:
-        scan_trace.event("artwork-detect", outcome="model-unavailable")
         return None
     with _scan_lock:
         try:
             return runtime.identify(photo, expected_name=expected_name)
         except Exception as error:  # noqa: BLE001 - a native inference or decode error leaves OCR usable
-            scan_trace.event("artwork-detect", outcome="inference-or-decode-failed")
             logging.getLogger(__name__).debug("Visual scan unavailable for this image (%s).", type(error).__name__)
             return None

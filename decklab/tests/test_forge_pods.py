@@ -11,7 +11,6 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from decklab.lib import jobs
 from decklab.lib.forge import common, pods, simjar
 from decklab.lib.gauntlet import pod_lineups
 
@@ -335,9 +334,9 @@ class PodRuntimeTests(unittest.TestCase):
         def progress(done, total, detail):
             calls.append(detail)
             if len(calls) > 1:
-                raise jobs.Stopped("stopped")
+                raise common.Stopped("stopped")
 
-        with mock.patch.object(pods.slots, "claim", return_value=[]), self.assertRaises(jobs.Stopped):
+        with mock.patch.object(pods.slots, "claim", return_value=[]), self.assertRaises(common.Stopped):
             self.run_(progress=progress)
         self.assertFalse(self.commands)
         self.assertEqual(pods.load(self.run_key, self.root)["state"], "stopped")
@@ -348,11 +347,11 @@ class PodRuntimeTests(unittest.TestCase):
 
         def progress(done, total, detail):
             if done:
-                stop = jobs.Stopped("stopped")
+                stop = common.Stopped("stopped")
                 stop.by = "Matt"
                 raise stop
 
-        with self.assertRaises(jobs.Stopped):
+        with self.assertRaises(common.Stopped):
             self.run_(progress=progress, procs=1)
         partial = pods.load(self.run_key, self.root)
         self.assertEqual((partial["completed"], partial["stopped_by"]), (1, "Matt"))

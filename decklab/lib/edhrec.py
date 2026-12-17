@@ -48,25 +48,21 @@ are left out (every deck has plenty).
 EDHREC's data is its own: the answer credits it and links to the commander's
 page (AGENTS.md: "Commander deck ideas: EDHREC").
 """
-import argparse
 import json
 import os
 import re
-import sys
 import tempfile
 import threading
 import time
 import unicodedata
 import urllib.error
 import urllib.request
-from collections import Counter
 from datetime import datetime, timedelta, timezone
 
-from decklab.lib import cards, config, source_health
+from decklab.lib import config
 
 # When the page shapes the docstring describes (the commander page's JSON, a pair's redirect) were last
-# compared with EDHREC's live answers by hand. decklab.lib.stats.reviewed says when that's due again
-# (E11-S71): after checking, set this and fix whatever changed.
+# compared with EDHREC's live answers by hand: after re-checking, update this and fix whatever changed.
 SHAPE_CHECKED = "2026-10-28"
 
 CACHE = None                        # the cache folder; None: config.DATA / "edhrec" (tests point it elsewhere)
@@ -177,21 +173,16 @@ def _request(url, what):
         e.close()
         if e.code in (403, 404):
             raise NoPage(f"EDHREC has no page for {what}") from None
-        source_health.record("edhrec", False)
         raise EdhrecError(f"EDHREC answered {e.code}") from None
     except (urllib.error.URLError, OSError) as e:
-        source_health.record("edhrec", False)
         reason = getattr(e, "reason", None) or e
         raise EdhrecError(f"EDHREC couldn't be reached ({reason})") from None
     if len(data) > MAX_BYTES:
-        source_health.record("edhrec", False)
         raise EdhrecError("EDHREC's page was too big to read")
     try:
         parsed = json.loads(data)
     except ValueError:
-        source_health.record("edhrec", False)
         raise EdhrecError("EDHREC sent a page Deck Lab can't read") from None
-    source_health.record("edhrec", True)
     return parsed
 
 

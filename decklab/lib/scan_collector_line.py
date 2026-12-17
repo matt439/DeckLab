@@ -4,9 +4,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import threading
 
-from . import scan, scan_collector_line_match, scan_field_reader, scan_frame, scan_model, scan_printing_footer
-from . import scan_trace
-from .accessory_fetch import MAX_IMAGE
+from . import scan, scan_collector_line_match, scan_field_reader, scan_frame, scan_image, scan_model, scan_printing_footer
+from .scan_image import MAX_IMAGE
 
 
 _model_lock = threading.Lock()
@@ -32,8 +31,8 @@ def get_reader():
             _loaded_key, _reader = key, None
             try:
                 _reader = scan_field_reader.PaddleReader(path)
-            except Exception as error:  # optional native libraries define their own errors
-                scan_trace.event("collector-line-model", outcome="unavailable", error=type(error).__name__)
+            except Exception:  # optional native libraries define their own errors
+                pass
         return _reader
 
 
@@ -64,8 +63,7 @@ def optional_fields(photo, corners):
     with _model_lock:
         try:
             result = scan_field_reader.read_fields(photo, corners, reader, geometry="artwork")
-        except Exception as error:  # leave the native strip OCR usable on decode/inference failure
-            scan_trace.event("collector-line-model", outcome="inference-failed", error=type(error).__name__)
+        except Exception:  # leave the native strip OCR usable on decode/inference failure
             return {}
     fields = result.get("fields") or {}
     if not fields:
@@ -94,12 +92,10 @@ def _visible_footer(matrix, size, frame):
 
 def _views_cv(photo, corners):
     """Fast OpenCV perspective warps for the two collector strips; returns None to fall back to Pillow."""
-    from . import accessory_fetch
-
-    ext = accessory_fetch.sniff(photo)
+    ext = scan_image.sniff(photo)
     if ext not in ("jpg", "png"):
         return []
-    dims = accessory_fetch.dimensions(photo, ext)
+    dims = scan_image.dimensions(photo, ext)
     if dims is not None and (min(dims) < 64 or max(dims) > 4000):
         return []
     try:

@@ -1,14 +1,16 @@
 """Read public provider decklists as text for the editor's ordinary import review."""
 import http.client
+import ipaddress
 import json
 import re
+import socket
 import threading
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 
-from decklab.lib import accessory_fetch, config, decks
+from decklab.lib import config, decks
 from decklab.lib.errors import MAX_QTY, ApiError
 
 
@@ -143,13 +145,134 @@ def _source(link):
     raise ApiError(400, _unsupported)
 
 
+def _public_address(address):
+    """True when address (a string from getaddrinfo) is a global internet address."""
+    try:
+        ip = ipaddress.ip_address(address.split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not (
+        ip.is_private or ip.is_loopback or ip.is_link_local
+        or ip.is_multicast or ip.is_reserved or ip.is_unspecified
+    )
+
+
+def _check_host(host, port):
+    """Return checked connect addresses; refuse unless every answer is on the public internet."""
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except (socket.gaierror, UnicodeError, OSError):
+        raise ApiError(502, _unavailable) from None
+    addresses = {info[4][0] for info in infos}
+    if not addresses or not all(_public_address(a) for a in addresses):
+        raise ApiError(400, "Deck Lab only fetches from the internet, not your local network.")
+    return infos
+
+
+def _shut(sock):
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    try:
+        sock.close()
+    except OSError:
+        pass
+
+
+class _Watch:
+    """Enforce a hard fetch deadline across every socket opened for a request."""
+
+    def __init__(self, deadline):
+        self.deadline = deadline
+        self.expired = False
+        self._sockets = []
+        self._lock = threading.Lock()
+        self._timer = threading.Timer(max(0.0, deadline - time.monotonic()), self.expire)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def remaining(self):
+        return self.deadline - time.monotonic()
+
+    def socket_timeout(self):
+        left = self.remaining()
+        if self.expired or left <= 0:
+            raise ApiError(502, _unavailable)
+        return min(FETCH_SECONDS, left)
+
+    def add(self, sock):
+        with self._lock:
+            self._sockets.append(sock)
+            expired = self.expired
+        if expired:
+            _shut(sock)
+        return sock
+
+    def expire(self):
+        with self._lock:
+            self.expired = True
+            sockets, self._sockets = self._sockets, []
+        for sock in sockets:
+            _shut(sock)
+
+    def stop(self):
+        self._timer.cancel()
+
+
+def _connect_checked(address, timeout, source_address=None, *, watch=None):
+    """Dial only checked public socket addresses; never re-resolve at connect time."""
+    infos = _check_host(*address)
+    last = None
+    for family, kind, protocol, _, target in infos:
+        sock = socket.socket(family, kind, protocol)
+        if watch is not None:
+            watch.add(sock)
+        try:
+            sock.settimeout(watch.socket_timeout() if watch is not None else timeout)
+            if source_address:
+                sock.bind(source_address)
+            sock.connect(target)
+            return sock
+        except (OSError, ApiError) as error:
+            _shut(sock)
+            last = error
+    raise last or OSError("No checked address was available")
+
+
+def _watched_https_connection(watch):
+    """Pin sockets to checked public addresses while keeping HTTPS SNI/certificate verification intact."""
+    class Connection(http.client.HTTPSConnection):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._create_connection = lambda *a, **k: _connect_checked(*a, **k, watch=watch)
+
+        def connect(self):
+            self.timeout = watch.socket_timeout() if watch is not None else FETCH_SECONDS
+            super().connect()
+            if watch is not None:
+                watch.add(self.sock)
+    return Connection
+
+
+class _WatchedHttps(HTTPSHandler):
+    def __init__(self, watch):
+        super().__init__()
+        self.watch = watch
+
+    def https_open(self, req):
+        return self.do_open(_watched_https_connection(self.watch), req, context=self._context)
+
+
 def _download(endpoint, provider=None):
     """Fetch only the reconstructed endpoint, using checked sockets with a total deadline."""
     if not _slots.acquire(blocking=False):
         raise ApiError(503, "Deck Lab is already reading other deck links. Try again in a moment.")
-    watch = accessory_fetch._Watch(time.monotonic() + FETCH_SECONDS)
+    watch = _Watch(time.monotonic() + FETCH_SECONDS)
     try:
-        opener = build_opener(ProxyHandler({}), _NoRedirects(), accessory_fetch._WatchedHttps(watch))
+        opener = build_opener(ProxyHandler({}), _NoRedirects(), _WatchedHttps(watch))
         request = Request(endpoint, headers={"Accept": "application/json", "User-Agent": config.USER_AGENT})
         with opener.open(request, timeout=watch.socket_timeout()) as response:
             length = response.headers.get("Content-Length", "")

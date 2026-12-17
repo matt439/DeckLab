@@ -9,11 +9,10 @@ import threading
 import time
 from pathlib import Path
 
-from decklab.lib import config, decks, gitops
+from decklab.lib import config, gitops
 
 from . import common
-from .common import AI_PROFILES, FORGE_RUN_VERSION, GAME_CHOICES, MIXED_KINDS, ForgeError, forge_name
-from .install import forge_version
+from .common import AI_PROFILES, GAME_CHOICES, MIXED_KINDS, ForgeError, forge_name
 
 SEED_BASE = 1
 SMALL_BATCH = 25                # the fewest games plan() gives a batch (of a run of 50 or more)

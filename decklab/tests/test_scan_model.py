@@ -128,11 +128,9 @@ class ScanModelSetupTests(unittest.TestCase):
             install.assert_called_once_with()
 
     def test_collector_install_verifies_before_repair_and_reuses_verified_file(self):
-        from decklab.lib import scan_field_reader
-
         path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "collector" / "reader.onnx"
         data = b"a verified reader"
-        self.enterContext(patch.object(scan_field_reader, "MODEL_SHA", hashlib.sha256(data).hexdigest()))
+        self.enterContext(patch.object(scan_model, "COLLECTOR_SHA", hashlib.sha256(data).hexdigest()))
         self.enterContext(patch.object(scan_model, "COLLECTOR_SIZE", len(data)))
         with patch.object(scan_model.urllib.request, "urlopen") as fetch:
             fetch.return_value = BytesIO(data)

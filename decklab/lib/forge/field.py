@@ -53,10 +53,7 @@ import threading
 import time
 import traceback
 
-from decklab.lib import decks
-
-from . import (common, deck_identity, engine, field_exclusions, field_policy_overlay, lifecycle, lists, runner,
-               saved, seqstats, views)
+from . import common, deck_identity, engine, lifecycle, lists, runner, saved, seqstats, views
 from .common import ForgeError
 
 
@@ -82,9 +79,21 @@ NO_GAMES_PLAYED = "No new games could be played. Every matchup that needed games
 NOTES_DIR = "field"             # <card_sha>-<format>-<space>.json; legacy files belong to home
 NOTE_WAIT = 30                  # seconds a note waits for another process writing the same file
 LOOP_S = 0.2                    # how often the coordinator looks at its pair runs (and reports)
-FIELD_STATUSES = ("owned", "preordered", "ordered")     # products/status.csv statuses whose intact decks count
 _SPACE_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 _notes_lock = threading.Lock()
+
+
+def _notify_exclusions(observer, method, *args):
+    """Best-effort notification to an optional exclusion observer."""
+    if observer is None:
+        return
+    try:
+        getattr(observer, method)(*args)
+    except Exception:
+        try:
+            observer.unavailable()
+        except Exception:
+            pass
 
 
 def _validate_space(space):
@@ -107,34 +116,34 @@ def _simulation_edits(fmt, *, exclusions=None):
             found = json.load(f)
     except (OSError, ValueError) as e:
         if isinstance(e, FileNotFoundError) and path == pilots.SIMULATION_FILE:
-            field_exclusions.notify(exclusions, "configuration", [])
+            _notify_exclusions(exclusions, "configuration", [])
             return [], []
         common._log(f"decklab/simulation.json can't be read, so the field has no edits: {e}")
-        field_exclusions.notify(exclusions, "unavailable")
+        _notify_exclusions(exclusions, "unavailable")
         return [], []
     configuration_ok = True
     if exclusions is not None and (not isinstance(found, dict) or
                                    (found.get("field") is not None and not isinstance(found["field"], dict))):
         configuration_ok = False
-        field_exclusions.notify(exclusions, "unavailable")
+        _notify_exclusions(exclusions, "unavailable")
     if exclusions is not None and isinstance(found, dict) and isinstance(found.get("field"), dict):
         raw_section = found["field"].get(fmt)
         if raw_section is not None and not isinstance(raw_section, dict):
             configuration_ok = False
-            field_exclusions.notify(exclusions, "unavailable")
+            _notify_exclusions(exclusions, "unavailable")
     section = ((found.get("field") if isinstance(found, dict) else None) or {}).get(fmt) or {}
     if not isinstance(section, dict):
-        field_exclusions.notify(exclusions, "unavailable")
+        _notify_exclusions(exclusions, "unavailable")
         return [], []
     if exclusions is not None and any(not isinstance(section.get(part, []), list) or
                                       any(not isinstance(name, str) for name in section.get(part, []))
                                       for part in ("add", "remove")):
         configuration_ok = False
-        field_exclusions.notify(exclusions, "unavailable")
+        _notify_exclusions(exclusions, "unavailable")
     names = [[name for name in (section.get(part) or []) if isinstance(name, str) and name.strip()]
              for part in ("add", "remove")]
     add, remove = [name.strip() for name in names[0]], [name.strip() for name in names[1]]
-    field_exclusions.notify(exclusions, "configuration", remove, configuration_ok)
+    _notify_exclusions(exclusions, "configuration", remove, configuration_ok)
     return add, remove
 
 
@@ -149,120 +158,23 @@ def _same_id(a, b):
     return deck_identity.same(a, b)
 
 
-def _fmt_of(summary):
-    return lists.fmt_for(decks.engine_kind(summary))
-
-
-def _house_version(summary):
-    """The list of a deck file the field plays: its Built version when the deck is built and has
-    that line, else the target list."""
-    built = summary.get("built_version")
-    if summary.get("status") == "built" and built in summary.get("versions", []):
-        return built
-    return "target"
-
-
-def _entry(summary, version):
-    sections = decks.load_deck(summary["id"], version)
-    return lists.entry(summary["id"], version, summary["title"], decks.engine_kind(summary), sections)
-
-
-def _product_file(deck_id):
-    return deck_id.split("/")[1] + ".csv"
-
-
 def _field(fmt, *, space="home", public=None, visible=None, product_notes=True, exclusions=None,
            refused=None):
-    """([entry], [note]) of the field of fmt, sorted by title."""
-    field_exclusions.notify(exclusions, "begin")
-    chosen, notes = [], []
-    statuses = {}
-    summaries = decks.list_decks()
-    for summary in summaries:
-        deck_id = summary["id"]
-        owner = summary.get("space") or _space_of(deck_id)
-        if (space == "home" and owner != "home") or \
-                (space != "home" and owner != space and not (public and public(owner))) or \
-                (visible is not None and not visible(deck_id)):
-            continue
-        kind = _split_deck_id(deck_id)[1]
-        house = kind in decks.KINDS
-        if house and summary.get("trial"):
-            continue        # a trial deck (E3-S39) is never an opponent; its own run still plays this field
-        if house:
-            if summary.get("error"):
-                if (kind == "commander" and fmt == "Commander") or \
-                        (kind == "casual" and fmt == "Constructed"):
-                    notes.append(f"{summary.get('title') or deck_id} isn't in the field: its file can't be read "
-                                 f"({summary['error']}).")
-                    field_exclusions.notify(exclusions, "unavailable")
-                continue
-            if _fmt_of(summary) == fmt:
-                chosen.append((summary, _house_version(summary)))
-            continue
-        if not deck_id.startswith("product/") or summary.get("error") or deck_id.startswith(
-                f"product/{decks.BEGINNER_BOX}/"):
-            if summary.get("error"):
-                field_exclusions.notify(exclusions, "unavailable")
-            continue
-        status = statuses.get(_product_file(deck_id))
-        if status is not None and status.status in FIELD_STATUSES and status.intact and _fmt_of(summary) == fmt:
-            chosen.append((summary, "target"))
-    add, remove = _simulation_edits(fmt, exclusions=exclusions)
-    # HOME's saved choices mask their decks' legacy directives first (E3-S23).
-    policy = field_policy_overlay.prepare(fmt, space, chosen, notes, exclusions=exclusions)
-    if policy.refused and refused is not None:
-        refused.append(policy.refused)
-    add, remove = policy.directives(add, remove, exclusions)
+    """Standalone builds have no household deck library; return ([], notes)."""
+    _notify_exclusions(exclusions, "begin")
+    add, _remove = _simulation_edits(fmt, exclusions=exclusions)
+    notes = []
     for name in add:
-        deck_id, version = _split_name(name)
+        deck_id, _version = _split_name(name)
         owner = _space_of(deck_id)
         if (visible is not None and not visible(deck_id)) or \
                 (owner != space and not (space == "home" and public is None) and not (public and public(owner))):
             notes.append("A simulation.json field addition isn't visible and was skipped.")
             continue
-        summary = decks.find_summary(deck_id) if deck_id else None
-        if summary is not None and visible is not None and not visible(summary["id"]):
-            notes.append("A simulation.json field addition isn't visible and was skipped.")
-            continue
-        if not product_notes and deck_id.startswith(("product/", "pairing/")):
-            add_note = lambda sentence: None
-        else:
-            add_note = notes.append
-        if summary is None or summary.get("error"):
-            if summary is not None:
-                field_exclusions.notify(exclusions, "unavailable")
-            add_note(f"simulation.json adds {name} to the {fmt} field, but there's no such deck that can be read.")
-            continue
-        if _fmt_of(summary) != fmt:
-            add_note(f"simulation.json adds {name} to the {fmt} field, but it isn't a {fmt} deck.")
-            continue
-        version = version or _house_version(summary)
-        if version not in summary["versions"]:
-            add_note(f"simulation.json adds {name} to the {fmt} field, but that deck has no {version} list.")
-            continue
-        chosen = [(s, v) for s, v in chosen if not _same_id(s["id"], summary["id"])] + [(summary, version)]
-    for name in remove:
-        deck_id, version = _split_name(name)
-        remaining = []
-        for summary, selected in chosen:
-            if _same_id(summary["id"], deck_id) and version in (None, selected):
-                field_exclusions.notify(exclusions, "removed", summary, selected, deck_id, visible)
-            else:
-                remaining.append((summary, selected))
-        chosen = remaining
-    chosen = policy.apply(chosen, notes, exclusions=exclusions, visible=visible)
-    entries = []
-    for summary, version in chosen:
-        try:
-            entries.append(_entry(summary, version))
-        except (decks.DeckNotFound, decks.DeckFileError, OSError, ValueError, ForgeError) as e:
-            field_exclusions.notify(exclusions, "unavailable")
-            if product_notes or not summary["id"].startswith(("product/", "pairing/")):
-                notes.append(f"{summary['title']} isn't in the field: its {version} list can't be read ({e}).")
-    entries.sort(key=lambda e: (e["title"].casefold(), e["id"], e["version"]))
-    field_exclusions.notify(exclusions, "finish")
-    return entries, notes
+        if product_notes or not deck_id.startswith(("product/", "pairing/")):
+            notes.append(f"simulation.json adds {name} to the {fmt} field, but there's no such deck that can be read.")
+    _notify_exclusions(exclusions, "finish")
+    return [], notes
 
 
 def field_lists(fmt, *, space="home", public=None, visible=None, product_notes=True):
@@ -720,7 +632,7 @@ class _FieldRun:
         """Play the floor, then APT rounds; returns when nothing is left to play or the run
         stops. A BUSY pair waits, left out of the floor queue and APT's picks, until nothing
         else plays or is left to start; then it's tried once more. Raises common.Stopped,
-        jobs.Stopped or KeyboardInterrupt (the run's own) after every pair run has saved."""
+        common.Stopped or KeyboardInterrupt (the run's own) after every pair run has saved."""
         floor = [(p, p["floor_need"]) for p in self.pairs if p["floor_need"] > 0]
         interrupt = None
         while True:
@@ -1053,14 +965,14 @@ def view(entry, results_dir=None, *, space="home", public=None, visible=None, ke
     field, opponents the rating can't reach, ...), "run_refused" (why no field run may start now,
     naming nobody, or None)}. It never plays a game."""
     fmt = lists.fmt_for(entry["kind"])
-    exclusions, refused = field_exclusions.observation(visible), []
+    refused = []
     field, notes = _field(fmt, space=space, public=public, visible=visible,
-                          product_notes=product_notes, exclusions=exclusions, refused=refused)
+                          product_notes=product_notes, refused=refused)
     rows = _rows(entry, _opponents(entry, None, field), results_dir, keep)
     average = _average(rows)
     rating, per = _rating(entry, field, rows, results_dir, notes, keep=keep) if rows else (None, {})
     if isinstance(rating, dict):
-        rating = {**rating, "manual_excluded": field_exclusions.count(exclusions)}
+        rating = {**rating, "manual_excluded": None}
     opponents_out = []
     for row in rows:
         o, numbers = row["opponent"], row["numbers"]

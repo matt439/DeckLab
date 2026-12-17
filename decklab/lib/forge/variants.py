@@ -56,8 +56,6 @@ import re
 import threading
 import time
 
-from decklab.lib import decks
-
 from . import common, deck_identity, engine, field, lifecycle, lists, runner, saved, seqstats, variant_evidence, views
 from . import pool as pools
 from . import variants_gauntlet as gauntlet_tests
@@ -1149,16 +1147,7 @@ def base_entry(deck_id, version="target"):
 
 
 def _base_entry(deck_id, version):
-    summary = decks.find_summary(deck_id)
-    if summary is None or summary.get("error"):
-        raise ForgeError(f"There's no deck called {deck_id}.")
-    if version not in summary["versions"]:
-        raise ForgeError(f"{summary['title']} has no {'owned-only' if version == 'owned' else version} list.")
-    try:
-        sections = decks.load_deck(summary["id"], version)
-    except (decks.DeckNotFound, decks.DeckFileError) as e:
-        raise ForgeError(f"{summary['title']} can't be read: {e}") from None
-    return lists.entry(summary["id"], version, summary["title"], decks.engine_kind(summary), sections)
+    raise ForgeError(f"There's no deck called {deck_id}.")
 
 
 def config_margin(field_test):
