@@ -233,6 +233,11 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
         self.assertEqual(manifest["display"], "standalone")
         self.assertEqual(manifest["theme_color"], "#5b34d6")
 
+        css = (PWA_DIR / "spike.css").read_text(encoding="utf-8")
+        self.assertIn("[hidden] { display: none !important; }", css)
+        html = (PWA_DIR / "index.html").read_text(encoding="utf-8")
+        self.assertIn("webkit-playsinline", html)
+
     def test_full_build_exports_compact_lookups_models_dict_and_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
