@@ -15,7 +15,7 @@ from decklab.lib.card_index import _iter_jsonl
 
 
 _CODE = re.compile(r"[A-Za-z0-9]{2,6}")
-_WEBFONTS = Path(__file__).resolve().parents[2] / "decklab" / "web" / "fonts"
+_WEBFONTS = Path(__file__).resolve().parents[2] / "decklab" / "assets" / "fonts"
 _DEFAULT_FONTS = {
     "train": (_WEBFONTS / "jetbrains-mono.woff2", "arialbd.ttf", "consolab.ttf",
               "Arial Bold.ttf", "LiberationSans-Bold.ttf", "DejaVuSansMono-Bold.ttf"),

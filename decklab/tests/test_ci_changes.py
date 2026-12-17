@@ -41,7 +41,7 @@ class DocumentationPathsTests(unittest.TestCase):
             "decklab/companion/web/index.html", "decklab/companion/web/companion.css",
             "decklab/assets/icons/icon-192.png",
             "decklab/scanner_pwa/index.html", "decklab/scanner_pwa/app.js",
-            "decklab/simulation.example.json", "scripts/data/printed-promo-codes.jsonl",
+            "decklab/simulation.example.json", "scripts/set_models/data/printed-promo-codes.jsonl",
             ".github/workflows/tests.yml", "scripts/ci_changes.py", "unknown/data.bin",
         ):
             with self.subTest(name=name):
