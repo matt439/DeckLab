@@ -664,7 +664,7 @@ def _forge_scripts(sets, forge_dir=None):
     files = {f: info["card"] for name in sets for f, info in known[name]["files"].items()}
     _, _, zip_path = _forge_now(forge_dir)
     if zip_path is None:
-        raise ValueError("Forge isn't installed at the folder config.json names." if forge_dir is None
+        raise ValueError("Forge isn't installed at the configured forge_dir folder." if forge_dir is None
                          else f"Forge isn't installed at {forge_dir}.")
     try:
         found = _zip_scripts(zip_path, set(files))

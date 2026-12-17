@@ -9,7 +9,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from . import common, engine, lifecycle, lists, pilots, pool as pools, runner, saved, seqstats, variants
+from . import common, engine, lifecycle, lists, logreader, pilots, pool as pools, runner, saved, seqstats, variants
 from .common import ForgeError
 
 VERSION = 1
@@ -23,17 +23,28 @@ def _folder(results_dir, kind):
     return common._results_dir(results_dir) / "experiments" / kind
 
 
+def _outcomes(output):
+    """Each game's (result, winner's seat - 1, starter's seat - 1, turns) from Forge output."""
+    outputs = [output] if isinstance(output, str) else output
+    found = []
+    for out in outputs:
+        reader = logreader.LogReader(0)
+        for line in out.splitlines():
+            reader.feed(line)
+        found += [(g["r"], g["w"], g["first"], g["turns"]) for g in reader.games]
+    return found
+
+
 def noise_receipts(folder, pairs, outputs, eng, *, same_install, seed, switches, game_patches):
     """Portable same-install repeatability receipts, without paths or list contents."""
     if not same_install or not game_patches:
         return []
-    from . import cli_checks
     result = []
     for (fmt, seated, _, _, _), (a, b) in zip(pairs, outputs):
         entries = [lists.entry_from_dck(Path(folder) / (name if name.endswith(".dck") else name + ".dck")) for name in seated]
         for entry in entries:
             entry["pilot"] = {"profile": pilots.DEFAULT_PROFILE, "switches": sorted(switches)}
-        first, second = cli_checks._outcomes(a), cli_checks._outcomes(b)
+        first, second = _outcomes(a), _outcomes(b)
         if not first or len(first) != len(second):
             continue
         result.append({"v": VERSION, "format": fmt, "engine": engine.result_fields(eng),

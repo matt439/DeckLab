@@ -19,7 +19,7 @@ const NEG_INF = -1e18;
 
 const state = {
   ort: null, manifest: null, mode: "wasm-1t", effectiveMode: "wasm-1t",
-  sessions: {}, metas: {}, alphabet: [], catalogue: null, webgpuFallbacks: new Set(),
+  sessions: {}, metas: {}, alphabet: [], catalogue: null,
   arts: null, searchMask: null, printings: null, illusIndex: null, ready: false,
 };
 
@@ -208,7 +208,7 @@ function connectedComponentsStats(mask, w, h) {
   return stats;
 }
 
-// --- Constrained CTC decoder (exact port of decklab/lib/scan_ctc.py) -------
+// --- Constrained CTC decoder ---------------------------------------------
 
 const logAdd = (a, b) => {
   const m = a > b ? a : b;
@@ -376,7 +376,7 @@ export function scoreLogprobs(codeLps, numLps, alphabet, paperList, registry = n
   return { top1: top.key, language: top.language, tot: top.tot, codeLp: top.codeLp, numLp: top.numLp, margin, accepted, ranked: ranked.slice(0, 8) };
 }
 
-// --- Set crop localization & calibrated classification (scan_set_crops + scan_set_model) ---
+// --- Set crop localization & calibrated classification (scan/set_crops + scan/set_model) ---
 
 function locateCodeBox(rgba, w, h) {
   const gray = rgbaToGray(rgba, w, h), sorted = Uint8Array.from(gray).sort();
@@ -534,7 +534,7 @@ export function classifySetScores(scores, metas) {
   return { votes, states, observed };
 }
 
-// --- Foil star ★ vs nonfoil dot • geometry (exact port of scan_printing_footer.py) ---
+// --- Foil star ★ vs nonfoil dot • geometry (exact port of scan/eval/printing_footer.py) ---
 
 function hullSolidity(mask, w, h) {
   const pts = [];
@@ -788,7 +788,7 @@ async function fetchManifestOfflineSafe() {
 
 async function loadOrtRuntime(manifest) {
   const cfg = manifest.ort || {};
-  const rawUrl = cfg.wasm_esm_url || cfg.esm_url;
+  const rawUrl = cfg.wasm_esm_url;
   const baseHref = typeof self !== "undefined" && self.location ? self.location.href : "";
   const url = baseHref && rawUrl ? new URL(rawUrl, baseHref).href : rawUrl;
   const ort = await import(url);

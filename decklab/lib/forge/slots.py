@@ -81,16 +81,8 @@ Who holds slots
     many as it gets slots for (at least 1: when none is free it waits for one, and
     progress says so: WAITING), and starts its other batches as slots come free, its own
     or other runs'. cli's cardlog-check takes one for each of its processes, waiting for
-    it. The practice-hand simulation (lib/goldfish/) takes none and never waits for a
-    Forge run, as practice hands are answered while someone waits on the page. Priority
-    sorts the two out instead: Forge's processes run below normal priority
-    (processes.start_process) and goldfish's at normal, so when they want the same cores
-    Windows runs goldfish's threads first. (Java's compiler and garbage-collector threads
-    run at its highest thread priority, which below normal comes to the same as a normal
-    thread, so in a Forge process's first seconds they share the cores evenly.) A practice
-    run lasts a second or two plus starting its workers, and a Forge process takes 10-26 s
-    just to start, so holding Forge processes back while practice workers are up would
-    cost the Forge run more than it gave practice.
+    it. Forge's processes run below normal priority (processes.start_process) so the PC's
+    other programs stay responsive when they share CPU cores.
 """
 import itertools
 import json
@@ -128,9 +120,8 @@ class Cancelled(Exception):
 
 def folder():
     """The slots' folder: DECKLAB_FORGE_SLOTS when it's set, else DeckLab\\forge-slots in
-    %LOCALAPPDATA% (elsewhere always ~/.local/share, never $XDG_DATA_HOME: the server's systemd
-    service, the nightly timer, cron and a login shell needn't share that variable, and every
-    Forge run on the PC must lock slots in the same folder). Looked up on every call."""
+    %LOCALAPPDATA% (elsewhere always ~/.local/share, never $XDG_DATA_HOME, so every local
+    Forge run locks slots in the same folder). Looked up on every call."""
     named = os.environ.get(ENV)
     if named:
         return Path(named)

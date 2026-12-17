@@ -1,5 +1,8 @@
-# Optional CPU scanner. Installed by python -m decklab.lib.scan_model install.
--r requirements.txt
+# Optional CPU scanner and PWA asset-build dependencies.
+# Installed by: python -m decklab.lib.scan.models install
+# Set-model training (scripts/set_models/train_set_models.py) additionally requires PyTorch,
+# which is intentionally omitted here to keep this CPU runtime/build environment small.
+Pillow==13.0.0
 numpy==2.5.5
 onnxruntime==1.30.0
 opencv-python-headless==5.1.0.95

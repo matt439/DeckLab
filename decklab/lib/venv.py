@@ -1,13 +1,9 @@
-"""Makes the repo's .venv packages (psycopg, for the database) importable from the base Python.
+"""Makes the repo's optional .venv packages (scanner ML/CV tools) importable from base Python.
 
-The server, its scheduled task and every script run on the base Python, never the venv's own
-python.exe: on Windows that's a launcher which starts the base interpreter as a child, so the
-pid Deck Lab records, its /F kills, the Forge slots' pid checks and the program-scoped firewall
-rule would all name the wrong process. Instead activate() puts .venv's site-packages on
-sys.path, when the venv was made from this same interpreter (pyvenv.cfg's home is this Python's
-folder and its version is this major.minor), so the pinned psycopg wins over anything else.
+Scripts and tests can run on the base Python while reusing packages installed in `.venv`.
+`activate()` puts `.venv`'s site-packages on `sys.path` when the venv was created from this
+same interpreter (pyvenv.cfg's home matches this Python and major.minor matches).
 
-It's called first thing by decklab/server.py, python -m decklab.db and the test package.
 Only the standard library is used here, and nothing is imported from the venv.
 """
 import os
@@ -111,8 +107,7 @@ def reason():
 
 
 def pip_hint(windows=None):
-    """The command that installs Deck Lab's packages into the repo's .venv, as this system
-    writes it: .venv\\Scripts\\python on Windows, .venv/bin/python elsewhere."""
+    """The command that installs optional scanner/asset-build packages into the repo's .venv."""
     windows = os.name == "nt" if windows is None else windows
     python = r".venv\Scripts\python" if windows else ".venv/bin/python"
-    return f"{python} -m pip install -r decklab/requirements.txt"
+    return f"{python} -m pip install -r decklab/requirements-scan.txt"

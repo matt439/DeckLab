@@ -1,4 +1,4 @@
-"""Build the static Cloudflare Pages bundle for Deck Lab Scanner (iPhone Safari PWA spike).
+"""Build the static Cloudflare Pages bundle for Deck Lab Scanner (offline mobile PWA).
 
 Exports compact gzipped lookups (`printings-min.json.gz`, `arts-min.json.gz`), copies
 and SHA-256-verifies the 6 ONNX models and metadata (including the exact PP-OCRv5
@@ -26,30 +26,37 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from decklab.lib import scan_field_reader, scan_model, set_model_bundle  # noqa: E402
+from decklab.lib.scan import bundle, models  # noqa: E402
 
 
 PWA_SRC_DIR = ROOT / "decklab" / "scanner_pwa"
-WEB_SRC_DIR = PWA_SRC_DIR / "vendor"
+CAMERA_SRC_DIR = PWA_SRC_DIR / "camera"
+# Shared brand PNG icons (single constant so shared asset relocation only updates one line).
+BRAND_ICONS_DIR = ROOT / "decklab" / "assets" / "icons"
 STATIC_FILES = (
     "_headers",
     "manifest.webmanifest",
     "index.html",
-    "spike.css",
-    "live-shim.js",
+    "scanner.css",
     "sw.js",
     "worker.js",
     "app.js",
     "audit-engine.js",
     "audit-ui.js",
 )
-VENDOR_WEB_FILES = (
-    "camera-stream.js",
-    "collection-scan-outline.js",
-    "collection-scan-quality.js",
-    "collection-scan-cues.js",
-    "collection-scan-live.js",
-    "collection-scan-camera.css",
+ICON_FILES = (
+    "apple-touch-icon.png",
+    "icon-192.png",
+    "icon-512.png",
+)
+CAMERA_FILES = (
+    "shim.js",
+    "stream.js",
+    "outline.js",
+    "quality.js",
+    "cues.js",
+    "live.js",
+    "camera.css",
 )
 DEFAULT_ORT_VERSION = "1.21.0"
 DEFAULT_ORT_CDN_BASE = f"https://cdn.jsdelivr.net/npm/onnxruntime-web@{DEFAULT_ORT_VERSION}/dist/"
@@ -186,7 +193,7 @@ def extract_onnx_metadata_props(model_path):
 
 
 def extract_ppocr_alphabet(model_path):
-    """Return exact PP-OCRv5 CTC alphabet matching scan_field_reader.PaddleReader: ['', *lines, ' ']."""
+    """Return exact PP-OCRv5 CTC alphabet matching decklab.lib.scan.eval.field_reader.PaddleReader: ['', *lines, ' ']."""
     props = extract_onnx_metadata_props(model_path)
     raw = props.get("character")
     if raw is None:
@@ -386,7 +393,7 @@ def export_arts_min(arts_path, out_path):
 
 def _find_scan_model_dir(data_dir):
     root = Path(data_dir) / "scan-model"
-    pinned = root / scan_model.VERSION
+    pinned = root / models.VERSION
     required = ("detector.onnx", "embed.onnx", "search.onnx", "arts.json")
     if all((pinned / name).is_file() for name in required):
         return pinned
@@ -401,13 +408,13 @@ def _find_scan_model_dir(data_dir):
 
 def _find_set_model_dir(data_dir):
     root = Path(data_dir) / "set-model"
-    active = set_model_bundle.current_directory(root)
+    active = bundle.current_directory(root)
     if active is not None and active.is_dir():
         return active
     current_file = root / "current"
     if current_file.is_file():
         rev = current_file.read_text(encoding="ascii", errors="ignore").strip()
-        if set_model_bundle.DIGEST.fullmatch(rev) and (root / rev).is_dir():
+        if bundle.DIGEST.fullmatch(rev) and (root / rev).is_dir():
             return root / rev
     if (root / "code.onnx").is_file() and (root / "symbol.onnx").is_file():
         return root
@@ -446,18 +453,33 @@ def copy_static_files(out_dir, src_dir=PWA_SRC_DIR):
     return copied
 
 
-def copy_vendor_web_files(out_dir, web_src_dir=WEB_SRC_DIR):
-    """Copy Deck Lab's proven household live-camera modules verbatim into vendor/."""
-    vendor_dir = Path(out_dir) / "vendor"
-    vendor_dir.mkdir(parents=True, exist_ok=True)
+def copy_camera_files(out_dir, camera_src_dir=CAMERA_SRC_DIR):
+    """Copy Deck Lab Scanner's live-camera modules into camera/."""
+    camera_dir = Path(out_dir) / "camera"
+    camera_dir.mkdir(parents=True, exist_ok=True)
     copied = []
-    for name in VENDOR_WEB_FILES:
-        src = Path(web_src_dir) / name
+    for name in CAMERA_FILES:
+        src = Path(camera_src_dir) / name
         if not src.is_file():
-            raise FileNotFoundError(f"Missing household scanner source file: {src}")
-        dst = vendor_dir / name
+            raise FileNotFoundError(f"Missing live camera source file: {src}")
+        dst = camera_dir / name
         shutil.copyfile(src, dst)
-        copied.append(f"vendor/{name}")
+        copied.append(f"camera/{name}")
+    return copied
+
+
+def copy_icon_files(out_dir, icons_src_dir=BRAND_ICONS_DIR):
+    """Copy PWA Home Screen & manifest PNG icons into icons/."""
+    icons_dir = Path(out_dir) / "icons"
+    icons_dir.mkdir(parents=True, exist_ok=True)
+    copied = []
+    for name in ICON_FILES:
+        src = Path(icons_src_dir) / name
+        if not src.is_file():
+            raise FileNotFoundError(f"Missing PWA icon asset: {src}")
+        dst = icons_dir / name
+        shutil.copyfile(src, dst)
+        copied.append(f"icons/{name}")
     return copied
 
 
@@ -510,9 +532,9 @@ def bundle_ort_files(
     return bundled
 
 
-def _compute_build_id(out_dir, static_files, vendor_files, manifest):
+def _compute_build_id(out_dir, static_files, camera_files, manifest, icon_files=()):
     h = hashlib.sha256()
-    for rel in sorted([*static_files, *vendor_files]):
+    for rel in sorted([*static_files, *camera_files, *icon_files]):
         h.update(rel.encode("utf-8"))
         h.update(b":")
         h.update(sha256_file(Path(out_dir) / rel).encode("ascii"))
@@ -536,7 +558,8 @@ def build_bundle(
     ort_version=DEFAULT_ORT_VERSION,
     ort_cdn_base=None,
     pwa_src_dir=PWA_SRC_DIR,
-    web_src_dir=WEB_SRC_DIR,
+    camera_src_dir=CAMERA_SRC_DIR,
+    icons_src_dir=BRAND_ICONS_DIR,
     log=print,
 ):
     """Build the complete static PWA bundle ready for Cloudflare Pages."""
@@ -547,8 +570,12 @@ def build_bundle(
     assets_dir.mkdir(parents=True, exist_ok=True)
 
     static_files = copy_static_files(out_dir, pwa_src_dir)
-    vendor_files = copy_vendor_web_files(out_dir, web_src_dir)
-    log(f"Copied {len(static_files)} static PWA files and {len(vendor_files)} household scanner modules to {out_dir}")
+    camera_files = copy_camera_files(out_dir, camera_src_dir)
+    icon_files = copy_icon_files(out_dir, icons_src_dir)
+    log(
+        f"Copied {len(static_files)} static PWA files, {len(camera_files)} live camera modules, "
+        f"and {len(icon_files)} icons to {out_dir}"
+    )
 
     cdn_base = (ort_cdn_base or f"https://cdn.jsdelivr.net/npm/onnxruntime-web@{ort_version}/dist/").rstrip("/") + "/"
     manifest = {
@@ -582,7 +609,7 @@ def build_bundle(
         scan_dir = _find_scan_model_dir(data_dir)
         arts_src = scan_dir / "arts.json"
         if verify_pins:
-            expected_size, expected_sha = scan_model.ASSETS["arts.json"]
+            expected_size, expected_sha = models.ASSETS["arts.json"]
             if not arts_src.is_file():
                 raise FileNotFoundError(f"Missing artwork catalogue: {arts_src}")
             if arts_src.stat().st_size != expected_size or sha256_file(arts_src) != expected_sha:
@@ -593,7 +620,7 @@ def build_bundle(
             f"({arts_info['bytes'] / (1024 * 1024):.2f} MiB gz)")
 
         for key, filename in (("detector", "detector.onnx"), ("embed", "embed.onnx"), ("search", "search.onnx")):
-            expected_size, expected_sha = scan_model.ASSETS[filename] if verify_pins else (None, None)
+            expected_size, expected_sha = models.ASSETS[filename] if verify_pins else (None, None)
             size, digest = _copy_verified(
                 scan_dir / filename,
                 models_dir / filename,
@@ -611,8 +638,8 @@ def build_bundle(
         c_size, c_sha = _copy_verified(
             collector_src,
             models_dir / "en_PP-OCRv5_rec_mobile.onnx",
-            expected_size=scan_model.COLLECTOR_SIZE if verify_pins else None,
-            expected_sha=scan_field_reader.MODEL_SHA if verify_pins else None,
+            expected_size=models.COLLECTOR_SIZE if verify_pins else None,
+            expected_sha=models.COLLECTOR_SHA if verify_pins else None,
             label="en_PP-OCRv5_rec_mobile.onnx",
         )
         manifest["models"]["ppocr"] = {
@@ -697,7 +724,7 @@ def build_bundle(
             total_ort_bytes = sum(entry["bytes"] for entry in ort_files.values())
             log(f"Bundled self-hosted onnxruntime-web {ort_version} WASM ({total_ort_bytes / (1024 * 1024):.2f} MiB)")
 
-    manifest["build_id"] = _compute_build_id(out_dir, static_files, vendor_files, manifest)
+    manifest["build_id"] = _compute_build_id(out_dir, static_files, camera_files, manifest, icon_files=icon_files)
     _write_json(assets_dir / "manifest.json", manifest)
     log(f"Wrote {assets_dir / 'manifest.json'} (build {manifest['build_id']})")
     return manifest

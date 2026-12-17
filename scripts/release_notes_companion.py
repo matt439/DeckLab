@@ -1,4 +1,4 @@
-"""Draft release notes for Deck Lab (Windows) desktop releases.
+"""Draft release notes for Deck Lab Simulator (Windows) desktop releases.
 
     python scripts/release_notes_companion.py VERSION [--repo OWNER/REPO] [--out PATH]
 
@@ -40,20 +40,20 @@ def validate_repo(repo):
 
 
 def render_notes(version, repo=DEFAULT_REPO):
-    """Return Markdown release notes for the Deck Lab (Windows) draft release."""
+    """Return Markdown release notes for the Deck Lab Simulator (Windows) draft release."""
     ver = normalize_version(version)
     slug = validate_repo(repo)
     zip_name = f"DeckLab-{ver}-windows-x64.zip"
     sha_name = f"{zip_name}.sha256"
 
-    return f"""# Deck Lab {ver} (Windows)
+    return f"""# Deck Lab Simulator {ver} (Windows)
 
-Portable Windows x64 build of **Deck Lab** (`DeckLab.exe`) — a strictly local (`127.0.0.1`) Magic: The Gathering deck-building, analysis, and Forge AI testing app with no PostgreSQL, no cloud account, and no telemetry.
+Portable Windows x64 build of **Deck Lab Simulator** (`DeckLab.exe`) — a strictly local (`127.0.0.1`) Magic: The Gathering deck analysis and Forge AI simulation app with local SQLite storage, no cloud account, and no telemetry.
 
 ## What's included
 
 - **Strictly local (`127.0.0.1`) desktop app:** runs entirely on your Windows PC via `DeckLab.exe` and opens in your browser with a local system tray icon.
-- **Deck Analysis:** mana curve, color balance, role breakdown, land ratios, opening-hand goldfish simulation, and near-miss two-card Commander combos.
+- **Deck Analysis & 11-Format Legality:** mana curve, Frank Karsten land targets, legality across 11 MTG formats, Commander bracket, Game Changers, complete two-card Commander combos, and multi-currency market value.
 - **Forge AI Gauntlet & Paired A/B Swaps:** benchmark decks against curated outside opponents, or run paired A/B swap tests on identical seeds to measure card swaps directly.
 - **4-Player Pods:** simulate four-player Commander pods locally with Forge AI.
 - **Moxfield, Archidekt & ManaBox interop:** import and export decklists and collection/buy-cart lists cleanly across Moxfield, Archidekt, and ManaBox.
@@ -63,7 +63,7 @@ Portable Windows x64 build of **Deck Lab** (`DeckLab.exe`) — a strictly local 
 
 1. Download `{zip_name}` from the assets below and unzip the `DeckLab` folder into a writable location (for example, `C:\\Apps\\DeckLab`).
 2. Run `DeckLab.exe`. It starts on `http://127.0.0.1:8644` and opens in your default browser.
-3. **Optional — Forge simulations:** open **Setup & Add-ons** in Deck Lab for the 1-click installer that downloads Deck Lab's Forge build and an Eclipse Temurin (Adoptium) Java 21 JRE automatically.
+3. **Optional — Forge simulations:** open **Setup & Add-ons** in Deck Lab Simulator for the 1-click installer that downloads Deck Lab's Forge build and an Eclipse Temurin (Adoptium) Java 21 JRE automatically.
 
 ## Windows SmartScreen & verifying your download
 
@@ -92,15 +92,17 @@ This cryptographically proves `{zip_name}` was built by this repository's `compa
 - `{sha_name}` — SHA-256 checksum for `{zip_name}`.
 - `decklab-sim.jar` & `decklab-sim.json` — precompiled Forge simulation bridge and manifest (already bundled inside the zip; attached separately for source installs and verification).
 
-## Deck Lab vs. Deck Lab Home
+## Deck Lab Tools
 
-- **Deck Lab** (this Windows desktop release, tagged `desktop-v{ver}`) is the standalone, zero-database desktop app for individual players on `127.0.0.1`.
-- **Deck Lab Home** (tagged `vX.Y.Z`, see `SELF-HOSTING.md`) is the self-hosted household web server backed by PostgreSQL with shared collections, orders, accessories, multi-profile spaces, and home-network / optional remote access.
+- **Deck Lab Simulator** (this Windows desktop release, tagged `desktop-v{ver}`) is the standalone, strictly local (`127.0.0.1`) desktop app for deck analysis, Forge AI simulations, and Moxfield / Archidekt / ManaBox interop.
+- **Deck Lab Scanner** is the separate zero-PC offline mobile PWA for physical card scanning and ManaBox collection/deck auditing, connected via lossless ManaBox CSV.
+
+*(The retired self-hosted server is archived permanently at git tag `full-app-final`.)*
 """
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Draft release notes for a Deck Lab (Windows) release.")
+    parser = argparse.ArgumentParser(description="Draft release notes for a Deck Lab Simulator (Windows) release.")
     parser.add_argument("version", help="release version such as 0.1.0 (desktop-v or v prefix is dropped)")
     parser.add_argument("--repo", default=DEFAULT_REPO, help="OWNER/REPO for the attestation verification command")
     parser.add_argument("--out", help="write Markdown notes to this path (default: print to stdout)")

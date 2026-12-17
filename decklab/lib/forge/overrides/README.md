@@ -12,14 +12,8 @@ Experiment sets play only in folders of their own (`decklab/data/forge/users/exp
   fails, naming the card, when an edit's old text isn't in Forge's script exactly once.
 - `python -m decklab.lib.forge overrides check` says whether every file is Forge's script with its edits.
 - A file whose `upstream_sha256` isn't the installed Forge's script isn't used (a Forge upgrade changed the
-  card, perhaps fixing what the override works around): the Forge box on the page names it.
+  card, perhaps fixing what the override works around); `overrides check` reports any stale files.
 
-Scoped experiment sets (AI round 1): `etb-tfp` and `etb-tfp-jailer` change only cards in The Free
-Peoples (Fires of Mount Doom, Éowyn, Samwise; Palace Jailer on its own). Only The Free Peoples plays
-these cards today (2026-10-13), so other decks don't change, but a TFP mirror changes both seats, and
-its Play-now list has none of them. `cmdr-hints` is for the Commander decks (Primal Might's Fight
-logic, with AILogic$ Always on its fight so the pump counts). None is adopted.
-
-Where they come from: `decklab/forge-trial/sim-investigation/r4-ai` (r4's `make_overrides.py`, notes section
-2), r6's AI hints, and the plan's R10 (`decklab/forge-trial/sim-investigation.md`); the wave 3 contract's
-section 6 has the rules.
+Adopted sets (`fiery`, `remove`) are active in Deck Lab Simulator runs. Unadopted experiment sets
+(including `cmdr-hints` and targeted card-AI override experiments in `sets.json`) remain available for
+offline Forge CLI evaluation only.

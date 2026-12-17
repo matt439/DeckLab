@@ -31,26 +31,14 @@ class _CliError(Exception):
     """A plain sentence for the command line, which then exits with 1."""
 
 
-# The kind entry() and ai_limits() take for a library summary: "commander" or
-# "constructed" (decks.engine_kind, kept here under its old name).
-engine_kind = decks.engine_kind
+def engine_kind(summary):
+    """The kind entry() and ai_limits() take for a summary: "commander" or "constructed"."""
+    return "commander" if summary["kind"] == "commander" else "constructed"
 
 
 def _cli_list(deck_id, owned):
-    """(summary, version, kind, sections) of the current list, or its archive for historical results."""
-    summary = decks.find_summary(deck_id)
-    if summary is None or summary.get("error"):
-        raise _CliError(f"No deck {deck_id!r}")
-    version = "owned" if owned else "target"
-    if owned and not summary.get("legacy_alternative"):
-        raise _CliError(f"{deck_id} has no archived Alternative list")
-    if not owned and version not in summary["versions"]:
-        raise _CliError(f"{deck_id} has no current list")
-    try:
-        sections = decks.load_deck(summary["id"], version)
-    except (decks.DeckNotFound, decks.DeckFileError) as e:
-        raise _CliError(f"{deck_id} can't be read: {e}") from None
-    return summary, version, engine_kind(summary), sections
+    """Standalone builds have no household deck library; use .dck file paths instead."""
+    raise _CliError(f"No deck {deck_id!r}")
 
 
 def _cli_entry(ref, owned):

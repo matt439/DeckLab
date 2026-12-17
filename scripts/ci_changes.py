@@ -19,11 +19,12 @@ from pathlib import Path, PurePosixPath
 
 
 TESTS_WORKFLOW = ".github/workflows/tests.yml"
-DOC_DIRECTORIES = ("decklab/design/", "decklab/forge-trial/", "decklab/safari/")
+DOC_DIRECTORIES = ("docs/",)
 DOC_FILES = {
-    "decklab/fonts-licences/README.md",
+    "decklab/companion/README.md",
+    "decklab/scanner_pwa/README.md",
+    "decklab/assets/fonts-licences/README.md",
     "decklab/lib/forge/overrides/README.md",
-    "decklab/design/packing-chooser.svg",
 }
 
 

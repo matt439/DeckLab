@@ -1,4 +1,4 @@
-"""Build and smoke-test the zero-DB Deck Lab Windows desktop app (DeckLab.exe).
+"""Build and smoke-test the Deck Lab Simulator Windows desktop app (DeckLab.exe).
 
     python scripts/build_companion_exe.py [--clean] [--console] [--skip-simjar]
                                           [--forge-dir DIR] [--java PATH]
@@ -68,21 +68,22 @@ SHARED_REQUIRED_FILES = (
     "scripts/companion_launcher.py",
     "scripts/decklab_companion.spec",
     "decklab/companion/requirements-companion.txt",
-    "decklab/companion/web/shared/base.css",
-    "decklab/companion/web/shared/components.css",
-    "decklab/companion/web/shared/symbols.js",
+    "decklab/companion/web/base.css",
+    "decklab/companion/web/symbols.js",
+    "decklab/assets/icons/icon-32.png",
+    "decklab/assets/icons/icon-512.png",
+    "decklab/assets/fonts/figtree.woff2",
+    "decklab/assets/fonts/jetbrains-mono.woff2",
     "decklab/simulation.json",
 )
 SHARED_REQUIRED_DIRS = (
-    "decklab/companion/web/shared/fonts",
-    "decklab/companion/web/shared/icons",
     "decklab/lib/forge/ai-profiles",
     "decklab/lib/forge/overrides",
     "decklab/lib/forge/java",
 )
 COMPANION_REQUIRED_FILES = ("decklab/companion/__main__.py",)
 COMPANION_REQUIRED_DIRS = ("decklab/companion/web",)
-OPTIONAL_DIRS = ("decklab/lib/forge/prebuilt", "decklab/fonts-licences")
+OPTIONAL_DIRS = ("decklab/lib/forge/prebuilt", "decklab/assets/fonts-licences")
 
 
 class BuildError(RuntimeError):
@@ -187,7 +188,7 @@ def venv_python_path(venv_dir):
     return venv_dir / "bin" / "python"
 
 
-def _assert_not_household_venv(venv_dir, repo=REPO):
+def _assert_not_dev_venv(venv_dir, repo=REPO):
     if Path(venv_dir).resolve() == (Path(repo) / ".venv").resolve():
         raise BuildError("Refusing to use the repository's .venv; use an isolated build venv such as .build-venv.")
 
@@ -211,7 +212,7 @@ def ensure_build_venv(
 ):
     """Create/refresh an isolated build venv (uv or stdlib venv fallback) without touching .venv."""
     venv_dir = Path(venv_dir)
-    _assert_not_household_venv(venv_dir, repo=repo)
+    _assert_not_dev_venv(venv_dir, repo=repo)
     check_requirements_hygiene(requirements_path)
     if clean and venv_dir.exists():
         shutil.rmtree(venv_dir)
@@ -256,12 +257,12 @@ def ensure_icon(venv_python, build_dir, *, repo=REPO):
     """Return an existing Windows .ico icon, or generate build/decklab.ico via Pillow."""
     repo = Path(repo)
     for candidate in (
-        repo / "decklab" / "companion" / "web" / "shared" / "icons" / "decklab.ico",
+        repo / "decklab" / "assets" / "icons" / "decklab.ico",
         repo / "decklab" / "companion" / "assets" / "decklab.ico",
     ):
         if candidate.is_file():
             return candidate
-    source_png = repo / "decklab" / "companion" / "web" / "shared" / "icons" / "icon-512.png"
+    source_png = repo / "decklab" / "assets" / "icons" / "icon-512.png"
     if not source_png.is_file():
         return None
     out_ico = Path(build_dir) / "decklab.ico"
@@ -600,7 +601,7 @@ def create_release_zip(bundle_dir, *, out_dir=None, zip_name=ZIP_NAME):
 
 def build_parser():
     """Return the CLI argument parser."""
-    parser = argparse.ArgumentParser(description="Build and smoke-test the zero-DB Deck Lab companion (.exe).")
+    parser = argparse.ArgumentParser(description="Build and smoke-test Deck Lab Simulator (DeckLab.exe).")
     parser.add_argument("--clean", action="store_true", help="wipe .build-venv/, build/, and dist/DeckLab before building")
     parser.add_argument("--console", action="store_true", help="build with an attached console window for debugging")
     parser.add_argument("--skip-simjar", action="store_true", help="skip precompiling decklab-sim.jar")

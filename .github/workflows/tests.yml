@@ -2,7 +2,7 @@
 # once per change: a pull request's merge into main doesn't run it again when the pull request's own
 # run passed on exactly the merged files (scripts/ci_changes.py).
 # - shard: the fixture suite split across 2 parallel jobs (scripts/test_shard.py, balanced by
-#   scripts/test_weights.json) on Windows and Linux, with tzdata installed.
+#   scripts/test_weights.json) on Windows (tzdata, pillow) and Linux (+ numpy, opencv-python-headless).
 # - tests: required aggregate check for branch protection (Protect main).
 name: tests
 
@@ -63,12 +63,15 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
-      - name: Install lightweight test dependencies (tzdata, pillow)
+      - name: Install test dependencies
         shell: bash
         run: |
           python -m venv .venv
-          if [ "$RUNNER_OS" = Windows ]; then VENV_PY=.venv/Scripts/python; else VENV_PY=.venv/bin/python; fi
-          "$VENV_PY" -m pip install -q tzdata pillow
+          if [ "$RUNNER_OS" = Windows ]; then
+            .venv/Scripts/python -m pip install -q tzdata pillow
+          else
+            .venv/bin/python -m pip install -q tzdata pillow numpy opencv-python-headless
+          fi
       - name: Tests
         run: >-
           python scripts/test_shard.py ${{ matrix.index }} 2 --hang-after 600

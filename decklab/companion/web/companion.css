@@ -1,4 +1,4 @@
-/* Deck Lab companion stylesheet — Precision Violet light & velvet-obsidian dark tokens. */
+/* Deck Lab Simulator stylesheet — Precision Violet light & velvet-obsidian dark tokens. */
 
 :root {
   color-scheme: light;
@@ -328,13 +328,6 @@
 
 .dl-panel-head h2, .dl-panel-head h3 { margin: 0; }
 .dl-muted { color: var(--ink-2); font-size: var(--fs-sm); }
-.dl-eyebrow {
-  font-size: var(--fs-xs);
-  text-transform: uppercase;
-  letter-spacing: .07em;
-  color: var(--ink-3);
-  font-weight: var(--fw-semibold);
-}
 
 /* --- Deck List Sidebar ---------------------------------------------------- */
 

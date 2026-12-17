@@ -78,8 +78,6 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import ExitStack
 from pathlib import Path
 
-from decklab.lib import decks
-
 from . import common, engine, experiment_estimate, install, lifecycle, lists, overrides, pilots, pool, runner, saved, seeds, seqstats, simjar, views
 from .common import ForgeError, forge_name, norm
 
@@ -354,18 +352,8 @@ def _entry(ref):
 
 
 def _entry_read(ref):
-    deck_id, _, version = ref.partition("@")
-    version = version or "target"
-    summary = decks.find_summary(deck_id)
-    if summary is None or summary.get("error"):
-        raise ForgeError(f"There's no deck {deck_id!r} (an experiment pair).")
-    if version not in summary["versions"]:
-        raise ForgeError(f"{deck_id} has no {version} list.")
-    try:
-        sections = decks.load_deck(summary["id"], version)
-    except (decks.DeckNotFound, decks.DeckFileError) as e:
-        raise ForgeError(f"{deck_id} can't be read: {e}") from None
-    return lists.entry(summary["id"], version, summary["title"], decks.engine_kind(summary), sections)
+    deck_id, _, _version = ref.partition("@")
+    raise ForgeError(f"There's no deck {deck_id!r} (an experiment pair).")
 
 
 def _list_cards(entry_):

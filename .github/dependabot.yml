@@ -19,3 +19,9 @@ updates:
     directory: "/decklab/companion"
     patterns: ["*"]
     multi-ecosystem-group: "upkeep"
+
+  # Optional CPU/ML requirements for scanner asset builds and eval (decklab/requirements-scan.txt).
+  - package-ecosystem: "pip"
+    directory: "/decklab"
+    patterns: ["*"]
+    multi-ecosystem-group: "upkeep"

@@ -1,13 +1,10 @@
 """Process-local accident guards for fixture tests; not a malicious-code sandbox.
 
-Install before test-package imports. Ordinary explicit integration workflows do not use
-this runner. Guards do not change the application or its configured server.
+Install before test-package imports. Ordinary explicit qualification workflows do not use
+this runner. Guards do not modify local config or opt-in Forge test environments.
 """
 import builtins
 import errno
-import importlib
-import importlib.abc
-import importlib.machinery
 import io
 import os
 from pathlib import Path
@@ -16,28 +13,7 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-DATABASE_DISABLED = "Database integration disabled by fixture runner; separate explicit qualification is required"
-CONNECT_DISABLED = "PostgreSQL connections disabled by fixture runner"
-RUNTIME_SKIPS = {
-    "decklab.tests.test_homenet_gather.RealFactsTests":
-        "Native network facts require separate qualification; the prior Windows probe was denied",
-    "decklab.tests.test_overnight.CleanupTests":
-        "Native process cleanup requires separate qualification; the prior Windows check was unavailable",
-    "decklab.tests.test_server_lifecycle.BackgroundServerTests":
-        "Native server children need separate qualification; process-local fixture guards do not cross pythonw launches",
-    "decklab.tests.test_server_lifecycle.BackgroundServerTests.test_taskkill_without_f_stops_it_like_the_stop_option":
-        "Native taskkill requires separate qualification; the prior Windows action was denied",
-    "decklab.tests.test_inv_decks.FreshInterpreterTests.test_the_write_commands_register_their_operations":
-        "Fresh command child needs separate qualification; its temporary inventory does not isolate private config",
-    "decklab.tests.test_overnight.FakeRunTests":
-        "Overnight controller children sample native processes even with --fake; the prior inventory action was denied",
-    "decklab.tests.test_scan_tesseract.TesseractEngineTests.test_tesseract_reads_a_synthetic_bottom_line":
-        "Native Tesseract OCR requires separate qualification",
-    "decklab.tests.test_keepawake.LinuxInhibitTests.test_live_inhibitor_is_listed_while_held":
-        "A real systemd-inhibit block inhibitor requires separate qualification",
-    "decklab.tests.test_overnight_report_full.ControllerEndTests":
-        "Overnight controller monitoring/cleanup needs native process inventory; the prior inventory action was denied",
-}
+RUNTIME_SKIPS = {}
 _installed = False
 _installing = False
 _root = None
@@ -75,17 +51,6 @@ def _refuse(path):
 def _file_guards(root):
     global _protected
     known = [root / "decklab" / leaf for leaf in ("config.json", "simulation.local.json")]
-    known.extend((root / "decklab/data/shops/health.json", root / "decklab/data/diagnostics/error-references.json",
-                  root / "decklab/data/sources.json"))
-    home = os.environ.get("USERPROFILE") if os.name == "nt" else os.environ.get("HOME")
-    home = home or os.path.expanduser("~")
-    known.extend([Path(home) / ".pgpass", Path(home) / ".pg_service.conf"])
-    appdata = os.environ.get("APPDATA")
-    if appdata:
-        known.extend(Path(appdata) / "postgresql" / leaf for leaf in ("pgpass.conf", ".pg_service.conf"))
-    for key in ("PGPASSFILE", "PGSERVICEFILE"):
-        if os.environ.get(key):
-            known.append(Path(os.environ[key]))
     _protected = frozenset(_lexical(path) for path in known)
 
     leaves = {Path(p).name for p in _protected}
@@ -112,10 +77,12 @@ def _file_guards(root):
     io.open = guarded_open(io.open)
     Path.open = guarded_open(Path.open)
     os.open = guarded_open(os.open)
+
     def absent(original):
         def exists(path, *args, **kwargs):
             return False if _excluded(path) else original(path, *args, **kwargs)
         return exists
+
     # pathlib may use platform-native fast paths instead of the Python os.stat binding.
     for name in ("exists", "is_file", "is_dir", "is_symlink"):
         setattr(Path, name, absent(getattr(Path, name)))
@@ -197,92 +164,6 @@ def _safe_activate():
         site.addsitedir = original
 
 
-def _block_driver():
-    try:
-        driver = importlib.import_module("psycopg")
-    except ModuleNotFoundError as error:
-        if error.name == "psycopg":
-            return
-        raise
-
-    def prohibited(*args, **kwargs):
-        raise driver.OperationalError(CONNECT_DISABLED)
-    driver.connect = prohibited
-    for name in ("Connection", "AsyncConnection"):
-        connection = getattr(driver, name, None)
-        if connection is not None:
-            connection.connect = classmethod(prohibited)
-
-
-INHIBIT_DISABLED = "real systemd-inhibit isn't started by the fixture runner"
-
-
-def _refuse_inhibitor(*args, **kwargs):
-    raise OSError(INHIBIT_DISABLED)
-
-
-def _guard_keepawake(module):
-    """keepawake's Linux primitive starts a real systemd-inhibit child (a sleep inhibitor held
-    on the PC) unless it's given a popen: under the fixture runner, one given none is refused
-    (the hold fails as a polkit refusal would). Explicit test fakes still run."""
-    inhibit = getattr(module, "_LinuxInhibit", None)
-    if inhibit is None or getattr(inhibit.__init__, "_fixture_guarded", False):
-        return
-    original = inhibit.__init__
-
-    def guarded(self, *args, popen=None, **kwargs):
-        original(self, *args, popen=popen or _refuse_inhibitor, **kwargs)
-    guarded._fixture_guarded = True
-    inhibit.__init__ = guarded
-
-
-def disabled_database():
-    return DATABASE_DISABLED
-
-
-class _SupportLoader:
-    def __init__(self, loader):
-        self.loader = loader
-
-    def create_module(self, spec):
-        create = getattr(self.loader, "create_module", None)
-        return create(spec) if create else None
-
-    def exec_module(self, module):
-        self.loader.exec_module(module)
-        module.unavailable = disabled_database
-
-
-class _KeepAwakeLoader(_SupportLoader):
-    def exec_module(self, module):
-        self.loader.exec_module(module)
-        _guard_keepawake(module)
-
-
-class _KeepAwakeFinder(importlib.abc.MetaPathFinder):
-    """Guard keepawake's Linux inhibitor as it's imported (_guard_keepawake)."""
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname != "decklab.lib.keepawake":
-            return None
-        spec = importlib.machinery.PathFinder.find_spec(fullname, path)
-        if spec is None or spec.loader is None:
-            return None
-        spec.loader = _KeepAwakeLoader(spec.loader)
-        return spec
-
-
-class _SupportFinder(importlib.abc.MetaPathFinder):
-    """Patch db_support before any importing decorator can call unavailable()."""
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname != "decklab.tests.db_support":
-            return None
-        spec = importlib.machinery.PathFinder.find_spec(fullname, path)
-        if spec is None or spec.loader is None:
-            raise RuntimeError("Fixture database support could not be guarded")
-        spec.loader = _SupportLoader(spec.loader)
-        return spec
-
-
 def install(root=ROOT):
     """Install once, before discovery, including saved-script __mp_main__ imports.
 
@@ -301,16 +182,12 @@ def install(root=ROOT):
     try:
         _file_guards(Path(root))
         _raw_open_guard()
-        for key in ("DECKLAB_CONFIG_EXTRA", "DECKLAB_DECK_EXPORT", "PGPASSWORD", "PGPASSFILE", "PGSERVICE", "PGSERVICEFILE"):
-            os.environ.pop(key, None)
         # Real Forge games remain a separate opt-in qualification; an inherited
         # request must never turn ordinary fixture discovery into real games.
         os.environ.pop("DECKLAB_FORGE_TESTS", None)
         if str(root) not in sys.path:
             sys.path.insert(0, str(root))
         _safe_activate()
-        _block_driver()
-        sys.meta_path.insert(0, _SupportFinder())
         _root, _installed = normalized, True
     finally:
         _installing = False
@@ -325,7 +202,7 @@ def cases(suite):
 
 
 def protect_suite(suite):
-    """Retain known runtime cases in discovery with explicit, honest skip results."""
+    """Retain any explicitly registered runtime skips in discovery with honest skip results."""
     install()
     for test in cases(suite):
         name = test.id()

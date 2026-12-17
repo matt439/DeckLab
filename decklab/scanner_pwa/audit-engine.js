@@ -8,7 +8,7 @@ export const VALID_MANABOX_CONDITIONS = Object.freeze([
 ]);
 export const PLAIN_BASICS = new Set(["plains", "island", "swamp", "mountain", "forest"]);
 
-const MANABOX_COLUMNS = Object.freeze([
+export const MANABOX_COLUMNS = Object.freeze([
   "Name", "Set code", "Set name", "Collector number", "Foil", "Rarity",
   "Quantity", "ManaBox ID", "Scryfall ID", "Purchase price", "Misprint",
   "Altered", "Condition", "Language", "Purchase price currency",
@@ -62,10 +62,10 @@ const normKey = (v) => str(v).toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/
 const pushMap = (map, k, v) => { const a = map.get(k); if (a) a.push(v); else map.set(k, [v]); };
 const normalizeBool = (v) => (typeof v === "boolean" ? v : ["true", "yes", "1", "y"].includes(str(v).toLowerCase()));
 const normalizeLang = (v) => { const k = str(v).toLowerCase().replace(/\s+/g, " "); return k ? (LANGUAGE_MAP.get(k) || k) : "en"; };
-const normalizeFinish = (v) => (typeof v === "boolean" ? (v ? "foil" : "nonfoil") : (FINISH_MAP.get(normKey(v)) || "nonfoil"));
-const manaboxFinish = (v) => FINISH_TO_MANABOX.get(normalizeFinish(v)) || "normal";
+export const normalizeFinish = (v) => (typeof v === "boolean" ? (v ? "foil" : "nonfoil") : (FINISH_MAP.get(normKey(v)) || "nonfoil"));
+export const manaboxFinish = (v) => FINISH_TO_MANABOX.get(normalizeFinish(v)) || "normal";
 const normalizeHeader = (h) => { const k = normKey(String(h ?? "").replace(/\ufeff/g, "")); return HEADER_ALIASES.get(k) || k; };
-const escapeCsvCell = (v) => { const t = v === null || v === undefined ? "" : String(v); return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+export const escapeCsvCell = (v) => { const t = v === null || v === undefined ? "" : String(v); return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
 const formatPrinting = (it) => [str(it?.set).toUpperCase(), str(it?.collector_number) ? `#${str(it.collector_number)}` : "", manaboxFinish(it?.finish)].filter(Boolean).join(" ");
 const printingKey = (set, num, fin) => `${str(set).toLowerCase()}\0${str(num).toLowerCase()}\0${normalizeFinish(fin)}`;
 const isSkippedExpected = (it, skip) => Boolean(skip) && isPlainBasic(it?.name);

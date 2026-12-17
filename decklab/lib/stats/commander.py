@@ -8,7 +8,6 @@ from collections import Counter
 from datetime import date, datetime, timezone
 
 from decklab.lib import cards, combos, decks, official_lists
-from decklab.lib.card_freshness import parse_date as _source_date    # an index date, or None
 
 from .constants import (
     BANNED_AS_COMPANION, BRACKETS, BRACKET_LABELS, BRACKET_NOT_AUTOMATIC, BRACKET_RULES_DATE,
@@ -20,7 +19,6 @@ from .cardtext import card_list, colour_label, colour_words, front_text, subtype
 from .companions import companion_rules
 from .rulebreaker import commander_permissions
 from .tutors import tutor_check, tutor_rules
-from .bracket_fixes import fixes as _bracket_fixes_impl
 
 # Read only by _commander_checks below. Tests patch it here, on
 # decklab.lib.stats.commander: the package doesn't re-export it, so a patch
@@ -29,6 +27,16 @@ TAG_FILE = None     # None: cards' downloaded oracle_tags file; the tests point 
 COMBO_FILE = None   # None: combos' two_card.json; the tests point it at a fixture
 THREE_COMBO_FILE = None   # override, otherwise the two-card file's separate sibling
 OFFICIAL_FILE = None    # None: official_lists' official_lists.json; the tests point it at a fixture
+
+
+def _source_date(value):
+    """Parse an ISO date or timestamp into a date, or None for missing/malformed values."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return date.fromisoformat(value) if len(value) == 10 else datetime.fromisoformat(value).date()
+    except ValueError:
+        return None
 
 
 def _official(today, cards_date, max_age):
@@ -109,11 +117,6 @@ def min_bracket(game_changers, mass_land_denial, extra_turns, two_card_combos=0,
             or mass_land_denial):
         bracket = max(bracket, 5)
     return bracket
-
-
-def bracket_fixes(bracket, target, **limits):
-    """A pure minimum-cut plan for the counted floor, never a statement of the deck's bracket."""
-    return _bracket_fixes_impl(bracket, target, **limits)
 
 
 def _copies_allowed(card):

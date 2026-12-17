@@ -1,7 +1,7 @@
-/* Deck Lab desktop shell: state, API helpers, theme, mana symbols, and readiness status. */
+/* Deck Lab Simulator shell: state, API helpers, theme, mana symbols, and readiness status. */
 "use strict";
 
-// Helpers expected by /shared/symbols.js when loaded after companion.js.
+// Helpers expected by /symbols.js when loaded after companion.js.
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs || {})) {
@@ -150,7 +150,7 @@ window.DeckLab = (() => {
       if (show) {
         if (running) {
           title.textContent = "Downloading Scryfall card data…";
-          msg.textContent = sfTask.message || "Working in the background; you can keep using Deck Lab.";
+          msg.textContent = sfTask.message || "Working in the background; you can keep using Deck Lab Simulator.";
           progWrap.hidden = false;
           progFill.style.width = `${sfTask.pct || 5}%`;
           progPct.textContent = `${sfTask.pct || 5}%`;

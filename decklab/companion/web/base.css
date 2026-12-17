@@ -1,0 +1,262 @@
+/* Deck Lab Simulator base stylesheet: bundled fonts, reset, typography, focus, fields, buttons, and disclosures.
+   Loaded before companion.css.
+
+   Field rules are wrapped in :where() so component-specific classes win without specificity fights.
+   Typefaces are served locally from /fonts/ (licences in decklab/assets/fonts-licences/). */
+
+@font-face {
+  font-family: "Figtree";
+  src: url("/fonts/figtree.woff2") format("woff2");
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+:root:has(dialog[open]) { overflow: hidden; }
+dialog[open] { overscroll-behavior: contain; }
+@media (hover: hover) and (pointer: fine) { :root:has(dialog[open]) { scrollbar-gutter: stable; } }
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-body) / var(--lh-copy) var(--font);
+  overflow-wrap: break-word;
+  --focus-clear-top: var(--shell-top);
+  --focus-clear-bottom: 0px;
+}
+
+h1, h2, h3, h4 { line-height: var(--lh-tight); margin: 0 0 var(--s-2); }
+h1 { font-size: var(--fs-h1); font-weight: var(--fw-semibold); letter-spacing: var(--ls-h1); }
+h2 { font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--ls-h2); }
+h3 { font-size: var(--fs-md); font-weight: var(--fw-semibold); }
+h4 { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+p { margin: 0 0 var(--s-3); }
+ul, ol { margin: 0; padding: 0; }
+a { color: var(--link); text-underline-offset: 2px; }
+img { max-width: 100%; }
+small { font-size: var(--fs-sm); }
+code { font-family: var(--font-mono); font-size: .9em; }
+.num { font-variant-numeric: tabular-nums; }
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Keep focused controls clear of the sticky header (WCAG 2.4.11). */
+:where(a[href], button, input, select, textarea, summary, [tabindex]) {
+  scroll-margin-top: calc(var(--focus-clear-top) + var(--s-2));
+  scroll-margin-bottom: calc(var(--focus-clear-bottom) + var(--s-2));
+}
+:where(dialog, [role="dialog"]) :where(a[href], button, input, select, textarea, summary, [tabindex]) {
+  scroll-margin: var(--s-2);
+}
+
+.sr-only {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+main { padding-bottom: var(--s-6); outline: none; }
+main:focus, main:focus-visible,
+:is(section, article, h1, h2, h3, p)[tabindex="-1"]:focus-visible { outline: none; }
+[hidden] { display: none !important; }
+
+/* ------------------------------------------------------------------- fields */
+
+:where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"],
+  [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"]), textarea, select) {
+  max-width: 100%;
+  min-height: var(--input-h);
+  padding: var(--s-1) var(--s-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-field);
+  background-color: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-input);
+  line-height: var(--lh-tight);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+:where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"],
+  [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"]), textarea, select):focus-visible {
+  outline: 2px solid transparent; outline-offset: 0;
+  border-color: var(--accent-signal);
+  box-shadow: 0 0 0 3px var(--focus-halo);
+}
+:where(input[type="search"]) { -webkit-appearance: none; appearance: none; border-radius: var(--r-control); }
+:where(textarea) { display: block; width: 100%; min-height: 90px; padding: var(--s-2) var(--s-3); line-height: var(--lh-body); resize: vertical; }
+:where(input, textarea, select)::placeholder { color: var(--ink-3); opacity: 1; }
+:where(input, textarea, select):disabled { background-color: var(--surface-2); color: var(--ink-3); cursor: not-allowed; }
+:where(input, textarea)[readonly] { background-color: var(--surface-2); color: var(--ink-2); }
+:where(input[type="date"], input[type="time"]) { min-width: 10em; }
+
+:where(select) {
+  padding-right: calc(var(--s-6) + var(--s-1));
+  text-overflow: ellipsis;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: var(--icon-chevron);
+  background-position: right var(--s-2) center;
+  background-size: 16px 16px;
+  background-repeat: no-repeat;
+}
+@media (forced-colors: active) {
+  :where(select) { appearance: auto; -webkit-appearance: auto; background-image: none; padding-right: var(--s-3); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(input, textarea, select) { transition: none; }
+}
+
+:where(input[type="checkbox"], input[type="radio"]) {
+  width: var(--check-size); height: var(--check-size);
+  margin: 0;
+  flex: none;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* ------------------------------------------------------------------ buttons */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  min-height: var(--btn-h);
+  min-width: var(--btn-h);
+  padding: var(--s-1) var(--s-4);
+  border: 1px solid var(--btn-border);
+  border-radius: var(--r-control);
+  background: var(--btn-bg);
+  color: var(--ink);
+  box-shadow: var(--shadow-btn);
+  font: inherit;
+  font-size: var(--fs-btn);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-tight);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+.btn:active:not(:disabled, [aria-disabled="true"]) {
+  background: var(--hover);
+  transform: scale(.985);
+}
+.btn-primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+  box-shadow: var(--shadow-primary);
+  font-weight: var(--fw-semibold);
+}
+.btn-primary:active:not(:disabled, [aria-disabled="true"]) {
+  background: var(--accent-active);
+}
+.btn-accent {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-color: var(--accent-line);
+}
+.btn-accent:active:not(:disabled, [aria-disabled="true"]) {
+  background: var(--accent-track);
+}
+.btn-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-2);
+  box-shadow: none;
+}
+.btn-danger {
+  border-color: transparent;
+  background: transparent;
+  color: var(--weak-ink);
+  box-shadow: none;
+}
+.btn-danger:not(.btn-primary):active:not(:disabled, [aria-disabled="true"]) {
+  background: var(--weak-soft);
+}
+.btn-sm {
+  padding: var(--s-1) var(--s-3);
+  font-size: var(--fs-sm);
+}
+.btn:disabled,
+.btn[disabled],
+.btn:not(.btn-primary)[aria-disabled="true"] {
+  opacity: .55;
+  cursor: not-allowed;
+  filter: none;
+}
+.btn-primary:disabled,
+.btn-primary[disabled],
+.btn-primary[aria-disabled="true"] {
+  opacity: 1;
+  background: var(--track);
+  color: var(--ink-2);
+  border-color: var(--border-strong);
+  box-shadow: none;
+  filter: none;
+  cursor: not-allowed;
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover); }
+  .btn-accent:hover:not(:disabled, [aria-disabled="true"]) {
+    background: var(--accent-track);
+    border-color: var(--accent-signal);
+  }
+  .btn-primary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--accent-hover); }
+  .btn-danger:not(.btn-primary):hover:not(:disabled, [aria-disabled="true"]) { background: var(--weak-soft); }
+}
+
+/* ------------------------------------------------------------- disclosures */
+
+/* --icon-chevron points downward; rotate -90deg while closed and 0deg when open. */
+summary { cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+  width: 16px;
+  height: 16px;
+  margin: -2px var(--s-1) 0 -2px;
+  background-color: currentColor;
+  -webkit-mask: var(--icon-chevron) center / contain no-repeat;
+  mask: var(--icon-chevron) center / contain no-repeat;
+  transform: rotate(-90deg);
+  transition: transform var(--dur-fast) var(--ease);
+}
+details[open] > summary::before { transform: rotate(0deg); }
+
+/* ---------------------------------------------------- touch, high-contrast */
+
+@media (pointer: coarse) {
+  .btn { min-height: var(--tap); min-width: var(--tap); }
+}
+@media (forced-colors: active) {
+  summary::before { forced-color-adjust: none; background-color: CanvasText; }
+  .btn-primary[aria-disabled="true"] { border-color: GrayText; color: GrayText; }
+}
+@media (prefers-reduced-motion: reduce) {
+  summary::before, .btn { transition: none; }
+  .btn:active:not(:disabled, [aria-disabled="true"]) { transform: none; }
+}

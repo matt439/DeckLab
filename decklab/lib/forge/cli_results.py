@@ -13,12 +13,10 @@ REPLAY_STILL_STOPPING = "Still stopping: each matchup saves its games once Forge
 
 
 class _ReplayLists:
-    """Today's lists, by the deck id and version a saved side was last played as (entry(); a
-    trial's .dck file by its "file:" id, entry_from_dck()), each read once: None when that id and
-    version is gone or can't be read."""
+    """Today's lists for saved file: sides (entry_from_dck()), each read once."""
 
     def __init__(self):
-        self._summaries, self._entries = {}, {}
+        self._entries = {}
 
     def entry(self, seen):
         found = (seen.get("id"), seen.get("version"))
@@ -26,29 +24,20 @@ class _ReplayLists:
             self._entries[found] = self._read(*found)
         return self._entries[found]
 
-    def _summary(self, deck_id):
-        if deck_id not in self._summaries:
-            self._summaries[deck_id] = shared.decks.find_summary(deck_id)
-        return self._summaries[deck_id]
-
     def _read(self, deck_id, version):
         if not isinstance(deck_id, str) or version not in ("target", "owned"):
             return None
         try:
             with shared.lists.one_snapshot():
                 return self._read_list(deck_id, version)
-        except (shared.decks.DeckNotFound, shared.decks.DeckFileError, OSError, ValueError, shared.ForgeError):
+        except (shared.decks.DeckFileError, OSError, ValueError, shared.ForgeError):
             return None
 
     def _read_list(self, deck_id, version):
         if deck_id.startswith("file:"):
             path = shared.config.REPO / deck_id[len("file:"):]
             return shared.entry_from_dck(path) if version == "target" and path.is_file() else None
-        summary = self._summary(deck_id)
-        if summary is None or summary.get("error") or version not in summary["versions"]:
-            return None
-        return shared.entry(summary["id"], version, summary["title"], shared.decks.engine_kind(summary),
-                            shared.decks.load_deck(summary["id"], version))
+        return None
 
 
 def _replay_speed(result):
@@ -375,8 +364,8 @@ def _cmd_replay(args):
 # run's runbook, forge-trial/sim-combined-run.md sections 7.1 and 9.2). The _staged_* and _soak_*
 # helpers are H's too.
 
-STAGED_SERVER_UP = ("A Deck Lab server's warm pool is running for this checkout. Stop the server first "
-                    "(python -m decklab.lib.homenet stop), then move the staged results.")
+STAGED_SERVER_UP = ("A Deck Lab warm pool is running for this checkout. Stop Deck Lab first, "
+                    "then move the staged results.")
 
 
 def _staged_move_args(sub):

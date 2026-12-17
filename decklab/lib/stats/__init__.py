@@ -1,24 +1,18 @@
-"""Deck stats worked out straight from a decklist (PLAN.md part 4): the curve,
-the land count against Frank Karsten's formula, coloured sources against his
-tables, card types and roles, tribes and keywords, and for Commander decks the
-deck rules and the minimum Commander Bracket.
-
-Usage (from the repo root):
-    python -m decklab.lib.stats casual/gruul-ramp       a summary of one deck
-        [--json]       the whole result as JSON
-    python -m decklab.lib.stats --all [--pairings]      headline numbers for every deck
-    Exit codes: 0 done; 1 a deck that can't be found or read (with --all it's skipped, with a
-    note on stderr); 2 the database can't be reached.
+"""Deck stats worked out straight from a decklist: the curve, the land count
+against Frank Karsten's formula, coloured sources against his tables, card
+types and roles, tribes and keywords, and for Commander decks the deck rules
+and the minimum Commander Bracket.
 
 From code:
 
     from decklab.lib import decks, stats
-    result = stats.deck_stats(decks.load_deck("casual/gruul-ramp"), "constructed")
-    result = stats.deck_stats(decks.load_deck("commander/giada-angels"), "commander")
-    stats.headline(result)        # the few numbers the library page shows
-    stats.deck_rules(sections, "constructed")   # only the deck-building rules it breaks (the editor)
+    sections = decks.parse_decklist(text)
+    result = stats.deck_stats(sections, "constructed")
+    result = stats.deck_stats(sections, "commander")
+    stats.headline(result)        # summary numbers
+    stats.deck_rules(sections, "constructed")   # deck-building rules it breaks
 
-sections is {section: [decks.DeckLine]}, as decks.load_deck() returns it, and
+sections is {section: [decks.DeckLine]}, as decks.parse_decklist() returns it, and
 kind is "commander" or "constructed". The result holds only dicts, lists,
 strings, numbers, booleans and None, so it goes straight to JSON. Card data
 comes from cards.py. A name that doesn't resolve still counts towards the
@@ -37,17 +31,16 @@ Wizards' latest Commander announcement, as the card data update last found it
 
 Where things are (decklab.lib.stats itself offers every name in these
 files, except commander.TAG_FILE, COMBO_FILE and OFFICIAL_FILE)
-    __init__.py     deck_stats, deck_rules, headline and the command line
+    __init__.py     deck_stats, deck_rules, and headline
     constants.py    every figure, with its source; KINDS; the card-text patterns
-    cardtext.py     how a card is read (shared with goldfish/model.py)
+    cardtext.py     how a card is read
     deckparts.py    resolving the decklist, guidance size, curve, land count,
                     types, roles, tribes and keywords
     colourcheck.py  the coloured-source check
-    role_targets.py the Command Zone template's Commander role targets (E9-S26)
-    answers.py      what a Commander deck's interaction can hit (E9-S35)
+    role_targets.py the Command Zone template's Commander role targets
+    answers.py      what a Commander deck's interaction can hit
     commander.py    the Commander checks and bracket, TAG_FILE, COMBO_FILE and
                     OFFICIAL_FILE
-    __main__.py     python -m decklab.lib.stats
 
 Every number the guidance uses is a named constant in constants.py, with its
 source and the date it was looked up (PLAN.md: never from memory). "sources"
@@ -297,10 +290,6 @@ Result (every key is always there; None where it doesn't apply)
     sources         {source id: {"title", "date", "url"}}
     card            {"name", "qty"}; lists of cards are sorted by name
 """
-import argparse
-import json
-import sys
-
 from decklab.lib import decks
 
 # Every function, class and constant the module had before Milestone 7
@@ -475,104 +464,3 @@ def headline(result):
         "min_bracket": commander["bracket"]["minimum"] if commander else None,
         "commander_ok": commander["ok"] if commander else None,
     }
-
-
-# ------------------------------------------------------------ command line
-
-def _print_summary(deck_id, result):
-    h = headline(result)
-    print(f"{deck_id}: {h['cards']} cards ({result['guidance']['size']}-card guidance)")
-    for warning in result["warnings"]:
-        print(f"  ! {warning}")
-    lands = result["lands"]
-    print(f"  Lands: {lands['effective']:g} (formula {lands['recommended']}: {lands['verdict']}); "
-          f"{lands['formula']['worked']}")
-    print(f"  Rule of thumb: {lands['rule_of_thumb']['text']}")
-    print("  Curve: " + "  ".join(f"{b['mv']}:{b['total']}" for b in result["curve"]["buckets"])
-          + f"  (average {result['curve']['average_mv']})")
-    for summary in result["colours"]["colours"]:
-        hard = summary["hardest"]
-        status = {True: "ok", False: "SHORT", None: "no table"}[summary["ok"]]
-        print(f"  {summary['colours']:<3} {status:<8} hardest {hard['cost_in_colours']} by turn "
-              f"{hard['turn']}: needs {hard['needed']}, has {hard['have']:g} "
-              f"({', '.join(c['name'] for c in hard['cards'][:4])})")
-    print("  Types: " + ", ".join(f"{t['count']} {t['type']}" for t in result["types"] if t["count"]))
-    print("  Roles: " + ", ".join(f"{r['count']} {r['role']}" for r in result["roles"] if r["count"]))
-    tribes = result["tribes"]["types"][:3]
-    if tribes:
-        print("  Tribes: " + ", ".join(f"{t['count']} {t['type']}" for t in tribes))
-    found = result.get("answers")
-    if found and found["checked"]:
-        print("  Answers: " + ", ".join(
-            f"{k['label']} {k['count']}" if k["checked"] else f"{k['label']} not checked" for k in found["kinds"])
-            + (f" (none for: {', '.join(found['gaps'])})" if found["gaps"] else ""))
-    elif found:
-        print(f"  Answers: {found['reason']}")
-    commander = result["commander"]
-    if commander:
-        print(f"  Commander: {commander['bracket']['label']}; "
-              + ("legal" if commander["ok"] else "; ".join(commander["problems"])))
-
-
-def main(argv=None):
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
-    parser = argparse.ArgumentParser(prog="python -m decklab.lib.stats",
-                                     description="Deck stats for a Deck Lab deck.")
-    parser.add_argument("deck_id", nargs="?", help='e.g. casual/gruul-ramp, "pairing/cats+elves"')
-    parser.add_argument("--json", action="store_true", help="print the whole result as JSON")
-    parser.add_argument("--all", action="store_true", help="headline numbers for every deck")
-    parser.add_argument("--pairings", action="store_true", help="with --all: the 45 Beginner Box pairings too")
-    args = parser.parse_args(argv)
-    if not args.all and not args.deck_id:
-        parser.error("give a deck id or --all")
-    return _run(args)
-
-
-# A deck that can't be found or read: one sentence and exit 1.
-_DECK_ERRORS = (decks.DeckNotFound, decks.DeckFileError)
-
-
-def _run(args):
-    if args.all:
-        summaries = []
-        for summary in decks.list_decks():
-            if summary.get("error"):
-                print(f"Skipped {summary['id']}: {summary['error']}", file=sys.stderr)
-            else:
-                summaries.append(summary)
-        if args.pairings:
-            summaries += decks.beginner_box_pairings()
-        print(f"{'deck':<48} {'ver':<6} {'cards':>5} {'lands':>6} {'rec':>6} {'verdict':<13} "
-              f"{'avg MV':>6} {'bracket':>7}  colour shortfalls")
-        for summary in summaries:
-            for version in summary["versions"]:
-                try:
-                    result = deck_stats(decks.load_deck(summary["id"], version), decks.engine_kind(summary))
-                except _DECK_ERRORS as e:
-                    print(f"Skipped {summary['id']} ({version}): {e}", file=sys.stderr)
-                    continue
-                h = headline(result)
-                print(f"{summary['id']:<48} {version:<6} {h['cards']:>5} {h['lands']:>6g} "
-                      f"{h['recommended'] or '-':>6} {h['verdict'] or '-':<13} "
-                      f"{h['average_mv'] or '-':>6} {h['min_bracket'] or '-':>7}  "
-                      + ("; ".join(h["colour_short"]) or ("-" if h["colours_ok"] is None else "none")))
-        return 0
-    try:
-        summary = decks.find_summary(args.deck_id)       # a pairing's halves in either order
-        if summary is None:
-            print(f"No deck {args.deck_id!r}", file=sys.stderr)
-            return 1
-        if summary.get("error"):
-            print(f"{args.deck_id} can't be read: {summary['error']}", file=sys.stderr)
-            return 1
-        result = deck_stats(decks.load_deck(summary["id"], "target"),
-                            decks.engine_kind(summary))
-    except _DECK_ERRORS as e:
-        print(e, file=sys.stderr)
-        return 1
-    if args.json:
-        print(json.dumps(result, indent=2, ensure_ascii=False))
-    else:
-        _print_summary(args.deck_id, result)
-    return 0

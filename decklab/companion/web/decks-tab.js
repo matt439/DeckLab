@@ -1,4 +1,4 @@
-/* Deck Lab workspace: library sidebar, import modal, List & Analysis, Forge Testing, Buy & Export. */
+/* Deck Lab Simulator workspace: library sidebar, import modal, List & Analysis, Forge Testing, Buy & Export. */
 "use strict";
 
 (() => {
@@ -815,7 +815,7 @@
     const deck = ui.analysis?.deck || ui.decks.find((d) => d.id === ui.selectedId);
     if (!deck) {
       slot.replaceChildren(el("div", { class: "dl-panel" }, [
-        el("h2", {}, "Welcome to Deck Lab"),
+        el("h2", {}, "Welcome to Deck Lab Simulator"),
         el("p", { class: "dl-muted" }, "Paste a decklist, import from Moxfield or Archidekt, or load the built-in sample Commander deck to run analysis, Forge simulations, and multi-deck buy lists."),
         el("div", { class: "dl-row" }, [
           el("button", { type: "button", class: "btn btn-primary", onclick: openImportModal }, "Import Deck"),

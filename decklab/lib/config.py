@@ -1,8 +1,8 @@
 """Paths and settings shared by the Deck Lab modules.
 
-Settings come from decklab/config.json when it exists, on top of DEFAULTS. The combined run's
-harness can merge one more JSON file over them: the file the environment variable
-DECKLAB_CONFIG_EXTRA names (forge-trial/sim-wave3-contract.md section 17; one log line names it).
+Settings come from DEFAULTS, optionally overlaid with decklab/config.json when present
+and then with the JSON file named by DECKLAB_CONFIG_EXTRA (used by Simulator and the
+Forge CLI harness).
 """
 import json
 import os
@@ -25,7 +25,6 @@ CHECKOUT = REPO                  # this checkout, even while a test points REPO 
 DECKLAB = REPO / "decklab"
 _env_data = _env_data_dir()
 DATA = _env_data if _env_data is not None else DECKLAB / "data"   # gitignored cache
-MAGIC = REPO / "magic"
 CONFIG_FILE = DECKLAB / "config.json"
 
 
@@ -44,33 +43,19 @@ def resource_root():
 # Sent with every Scryfall / Frankfurter request (Scryfall requires one).
 USER_AGENT = "DeckLab/0.1 (personal deck tool)"
 
-# The Forge numbers are the ones Milestone 0 measured (PLAN.md part 6): 16
-# workers (12 while the PC is in use for other things), each Forge process
-# capped at 1 GB of Java heap, and Forge's own 120-second clock per game.
-# forge_batch_games no longer changes anything: since 2026-10-03 forge/lists.py
-# splits a run among the workers itself (_batch_count), and the Forge set-up
-# no longer checks it. It's kept so older config.json files still load, and
-# the server still sends it to the page as "batch_games" (which the page
-# ignores), so it keeps its default here. forge_java is the JDK's java.exe; None finds the newest
-# Java 21+ in the JDK installers' Program Files folders (forge/install.py's find_java; never the
-# small launcher on the PATH, which starts the real one as a second process). Off Windows it finds
-# JAVA_HOME's, /usr/lib/jvm's and the like, or the PATH's java with its links followed.
-# The practice-hand simulation (lib/goldfish/) uses one process per core, up
-# to 16 (the PC's physical cores).
-# The warm pool (forge/pool.py, simulation wave 2): forge_pool_idle_s is how long its warm Forge
-# workers stay up with nothing to play (900: 15 minutes, the owner's choice of 2026-10-03), and
-# forge_pin pins each worker to one physical core while it plays (the V-Cache cores first);
-# false leaves Windows to place them (for comparing the two).
-# Simulation wave 3 (forge-trial/sim-wave3-contract.md section 17): forge_field_inflight is how many
-# pair runs an opponent set or a variant test plays at once; forge_variant_margin and
-# forge_variant_margin_one are a variant test's "makes little difference" margins against a sample
-# and against one deck (the owner's choice of 2026-10-03); forge_performance_mode and
-# forge_game_patches are battery knobs for the combined run (both true for every real run).
-# forge_decision_log (AI round 1) lists the card names whose AI decisions Forge prints as DLAI| lines
-# (forge/decisionlog.py); empty (the default) prints none.
-FORGE_WORKERS_MAX = 16          # the measured default (above); a smaller PC's is less (_forge_workers)
-WORKER_RAM_GB = 1.5             # one Forge worker: its 1 GB heap (forge_xmx) and the JVM's own
-RESERVED_RAM_GB = 6             # left for Windows, the server, PostgreSQL and a browser
+# Forge defaults: up to 16 workers, each capped at 1 GB of Java heap, and
+# Forge's own 120-second clock per game. forge_java is the JDK/JRE java
+# executable; None auto-discovers Java 21+ (forge/install.py's find_java).
+# The warm pool (forge/pool.py): forge_pool_idle_s is how long warm Forge
+# workers stay up while idle (900s = 15 minutes), and forge_pin pins each
+# worker to one physical core while playing.
+# forge_field_inflight limits concurrent pair runs; forge_variant_margin and
+# forge_variant_margin_one are paired-test equivalence margins;
+# forge_performance_mode and forge_game_patches enable Deck Lab's Forge loop
+# optimizations and AI patches; forge_decision_log lists card names for DLAI| logs.
+FORGE_WORKERS_MAX = 16          # default cap; a smaller PC's is less (_forge_workers)
+WORKER_RAM_GB = 1.5             # one Forge worker: its 1 GB heap (forge_xmx) and JVM overhead
+RESERVED_RAM_GB = 6             # left for the OS and desktop applications
 
 
 def _ram_gb():
@@ -107,19 +92,16 @@ def _forge_workers(cpus=None, ram_gb=None):
 
 
 def _default_forge_dir(windows=None):
-    """Where Deck Lab's Forge build is unless config.json says: C:\\Tools\\forge-decklab on Windows,
-    ~/tools/forge-decklab elsewhere (SELF-HOSTING.md's suggestion). windows: this is Windows."""
+    """Default Forge install folder: C:\\Tools\\forge-decklab on Windows, ~/tools/forge-decklab elsewhere."""
     if (os.name == "nt") if windows is None else windows:
         return r"C:\Tools\forge-decklab"
     return str(Path.home() / "tools" / "forge-decklab")
 
 
 DEFAULTS = {
-    "port": 8642,
     "forge_dir": _default_forge_dir(),          # Deck Lab's build of its fork of Forge (forge/simjar.py)
     "forge_java": None,
     "forge_workers": _forge_workers(),
-    "forge_batch_games": 200,
     "forge_clock_s": 120,
     "forge_xmx": "1024m",
     "forge_pool_idle_s": 900,
@@ -130,15 +112,11 @@ DEFAULTS = {
     "forge_performance_mode": True,
     "forge_game_patches": True,
     "forge_decision_log": [],
-    "xmage_dir": None,                       # optional local XMage release; cross-checks never download it
-    "goldfish_workers": min(16, os.cpu_count() or 1),
     "scan_gpu": "auto",
-    "scan_vlm": None,
 }
 
 
-# The environment variable naming a JSON file merged over config.json (the combined run's battery
-# knobs, harness only: forge-trial/sim-wave3-contract.md section 17).
+# Environment variable naming a JSON file merged over config defaults/overrides.
 EXTRA_ENV = "DECKLAB_CONFIG_EXTRA"
 
 _said = set()                   # the extra files already logged (each once a process)
@@ -157,47 +135,12 @@ def load():
         except UnicodeError:
             raise InvalidConfig("decklab/config.json isn't readable UTF-8; save it as UTF-8 and try again.") from None
         if not isinstance(configured, dict):
-            raise InvalidConfig("decklab/config.json must contain a JSON object; see decklab/config.example.json.")
+            raise InvalidConfig("decklab/config.json must contain a JSON object.")
         settings.update(configured)
     extra = os.environ.get(EXTRA_ENV)
     if extra:
         settings.update(_extra(extra))
     return settings
-
-
-def source_status():
-    """Only whether the local file is a readable JSON object; never its contents or an error."""
-    try:
-        value = json.loads(CONFIG_FILE.read_text(encoding="utf-8-sig"))
-        if not isinstance(value, dict):
-            raise ValueError
-    except FileNotFoundError:
-        return {"state": "missing", "message": "decklab/config.json is missing. Copy decklab/config.example.json "
-                "to decklab/config.json and follow SELF-HOSTING.md step 4."}
-    except (OSError, ValueError, RecursionError):
-        return {"state": "unreadable", "message": "decklab/config.json couldn't be read. Run python -m "
-                "decklab.doctor on the server PC and check SELF-HOSTING.md step 4."}
-    return {"state": "ready", "message": None}
-
-
-def records_dir(root=None):
-    """Where the repo-relative research files that sources name (magic/buylists/..., magic/reports/...)
-    are looked for: config.json's records_repo, the household's own private repo, when root is this
-    checkout (or None); otherwise root itself, so a test's temporary repo never reads the real one.
-    A leading ~ is expanded. Off Windows a relative or Windows-looking value can't be used
-    (lib/pathsetting.py): it's said once on stderr and kept as written, so the files it names are
-    simply not found there (the smoke test fails on it too)."""
-    from decklab.lib import pathsetting
-    root = Path(REPO if root is None else root)
-    if root.resolve() == CHECKOUT.resolve():
-        setting = load().get("records_repo")
-        if isinstance(setting, str) and setting.strip():
-            try:
-                return Path(pathsetting.normalise("records_repo", setting))
-            except pathsetting.PathSettingError as e:
-                _say_once(("records_repo", setting), str(e))
-                return Path(setting.strip())
-    return root
 
 
 def _extra(path):

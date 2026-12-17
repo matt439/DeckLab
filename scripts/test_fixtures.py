@@ -1,8 +1,8 @@
 """Run default fixture checks safely, or select ordinary unittest module/class/method names.
 
-    python scripts/test_fixtures.py [decklab.tests.test_example ...] [--hang-after SECONDS]
+    python scripts/test_fixtures.py [decklab.tests.<group>.test_example ...] [--hang-after SECONDS]
 
-Database integration and known native runtime checks require separate explicit qualification.
+Opt-in real Forge/JDK tests (DECKLAB_FORGE_TESTS=1) require separate explicit qualification.
 """
 import argparse
 import faulthandler

@@ -1,28 +1,37 @@
 /* Deck Lab Scanner — Offline Service Worker.
- * Precaches the app shell and self-hosted onnxruntime-web WASM assets in
+ * Precaches the app shell, icons, and self-hosted onnxruntime-web WASM assets in
  * SHELL_CACHE so scanning and ManaBox CSV export work 100% offline after first open.
  * Model & lookup caches (decklab-scanner-pwa-*) are owned by worker.js and left intact. */
 "use strict";
 
-const SHELL_CACHE = "decklab-scanner-shell-v2";
+const SHELL_CACHE = "decklab-scanner-shell-v4";
 const SHELL_FILES = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "./spike.css",
-  "./live-shim.js",
+  "./icons/apple-touch-icon.png",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
+  "./scanner.css",
   "./app.js",
   "./audit-engine.js",
   "./audit-ui.js",
   "./worker.js",
-  "./vendor/camera-stream.js",
-  "./vendor/collection-scan-outline.js",
-  "./vendor/collection-scan-quality.js",
-  "./vendor/collection-scan-cues.js",
-  "./vendor/collection-scan-live.js",
-  "./vendor/collection-scan-camera.css",
+  "./camera/shim.js",
+  "./camera/stream.js",
+  "./camera/outline.js",
+  "./camera/quality.js",
+  "./camera/cues.js",
+  "./camera/live.js",
+  "./camera/camera.css",
   "./assets/manifest.json",
 ];
+
+function resolveManifestOrtFiles(manifest) {
+  return Object.values(manifest?.ort?.files || {})
+    .map((entry) => (entry?.path ? `./${entry.path}` : null))
+    .filter(Boolean);
+}
 
 function isImmutableAsset(pathname) {
   return pathname.includes("/assets/ort/")
@@ -37,10 +46,7 @@ self.addEventListener("install", (event) => {
     try {
       const resp = await cache.match("./assets/manifest.json");
       if (resp && resp.ok) {
-        const manifest = await resp.json();
-        const ortFiles = Object.values(manifest?.ort?.files || {})
-          .map((entry) => (entry?.path ? `./${entry.path}` : null))
-          .filter(Boolean);
+        const ortFiles = resolveManifestOrtFiles(await resp.json());
         if (ortFiles.length) await cache.addAll(ortFiles);
       }
     } catch (_) {
@@ -104,8 +110,58 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(networkFirst(req, req.mode === "navigate"));
 });
 
-self.addEventListener("message", (event) => {
-  if (event.data?.type === "CLEAR_SHELL_CACHE") {
-    event.waitUntil(caches.delete(SHELL_CACHE));
+async function refreshShellCache() {
+  const baseHref = self.location?.href || "http://localhost/";
+  const keepUrls = new Set();
+  const entries = await Promise.all(SHELL_FILES.map(async (rel) => {
+    const resp = await fetch(rel, { cache: "reload" });
+    if (!resp || !resp.ok) throw new Error(`HTTP ${resp?.status || 0} refreshing ${rel}`);
+    keepUrls.add(new URL(rel, baseHref).href);
+    return [rel, resp];
+  }));
+  let manifest = null;
+  const manifestEntry = entries.find(([rel]) => rel === "./assets/manifest.json");
+  if (manifestEntry) {
+    try {
+      manifest = await manifestEntry[1].clone().json();
+    } catch (_) {
+      manifest = null;
+    }
   }
+  const ortEntries = [];
+  for (const rel of resolveManifestOrtFiles(manifest)) {
+    keepUrls.add(new URL(rel, baseHref).href);
+    try {
+      const resp = await fetch(rel, { cache: "reload" });
+      if (resp && resp.ok) ortEntries.push([rel, resp]);
+    } catch (_) {
+      /* Preserve any existing cached ORT file if optional runtime refresh fails. */
+    }
+  }
+  const allEntries = [...entries, ...ortEntries];
+  const cache = await caches.open(SHELL_CACHE);
+  await Promise.all(allEntries.map(([rel, resp]) => cache.put(rel, resp)));
+  if (typeof cache.keys === "function") {
+    const keys = await cache.keys();
+    await Promise.all(
+      keys
+        .filter((req) => !keepUrls.has(new URL(req.url, baseHref).href))
+        .map((req) => cache.delete(req)),
+    );
+  }
+  return { refreshed: allEntries.length, cacheName: SHELL_CACHE };
+}
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "REFRESH_SHELL_CACHE") return;
+  const port = event.ports?.[0] || null;
+  event.waitUntil(
+    refreshShellCache()
+      .then((result) => {
+        port?.postMessage({ ok: true, ...result });
+      })
+      .catch((error) => {
+        port?.postMessage({ ok: false, error: String(error?.message || error) });
+      }),
+  );
 });

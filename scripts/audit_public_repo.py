@@ -1,15 +1,16 @@
-"""Check that this public repo names no real email address, Cloudflare zone or configured domain (E11-S62).
+"""Check that this public repo names no real email address, Wrangler zone/id, age key or configured domain.
 
 Run from any directory: python scripts/audit_public_repo.py [--check] [--config FILE].
 It reads every tracked file, and every untracked one .gitignore doesn't cover, for:
 
 - an email address outside the example domains (example.com, example.org, example.net, and
   the reserved .example, .invalid and .test endings) and the small allow-list below;
-- in a Cloudflare or wake gate config file (a wrangler config anywhere, a config file under
-  decklab/cloudflare/ or decklab/wakegate/), a route, pattern, hostname or zone_name that isn't an
-  example host, and an account_id or zone_id that isn't a placeholder;
-- on a PC with a decklab/config.json (gitignored, so never in CI): its profiles' emails, its
-  allowed_hosts and its Cloudflare Access team address and AUD tag, anywhere in any file.
+- in any Wrangler config file (wrangler*.toml, wrangler*.json, wrangler*.jsonc), a route,
+  pattern, hostname or zone_name that isn't an example host, and an account_id or zone_id
+  that isn't a placeholder;
+- an age private identity key anywhere in any file;
+- on a PC with a legacy local decklab/config.json (gitignored, so never in CI): its profiles'
+  emails, its allowed_hosts and its Cloudflare Access team address and AUD tag, anywhere in any file.
 
 This file never holds a real value: the configured ones are read at run time and never printed
 (a finding names the file, the line and which kind of value it is). Standard library only.
@@ -31,22 +32,14 @@ EXAMPLE_ENDINGS = ("example", "invalid", "test", "localhost")
 ALLOWED_EMAILS = {
     "noreply@anthropic.com": "the commit trailer's co-author address, quoted in docs",
     "git@github.com": "GitHub's SSH remote, not a mailbox",
-    "a@-example.com": "a malformed address the profile validation tests refuse",
-    "m@x.com": "a made-up test address (test_profile_list.py)",
-    "c@x.com": "a made-up test address (test_profile_list.py)",
-    "c2@x.com": "a made-up test address (test_profile_list.py)",
-    "user@www.mtgmate.com.au": "a URL's made-up userinfo in the shop URL tests, not a mailbox",
-    "secret@www.mtgmate.com.au": "a URL's made-up userinfo in the shop URL tests, not a mailbox",
 }
 # The last label must be letters, so wrangler@4.151.1, icon@2x.png's "2x" host and user@192.168.0.2 aren't
 # addresses; a file-type ending is no top-level domain either.
 _EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.([A-Za-z]{2,24}))"
                     r"(?![A-Za-z0-9-])")
-_NOT_TLDS = {"png", "jpg", "jpeg", "webp", "svg", "gif", "js", "mjs", "css", "html", "py", "json", "md", "txt", "service",
-             "timer", "java", "jar", "zip"}
+_NOT_TLDS = {"png", "jpg", "jpeg", "webp", "svg", "gif", "js", "mjs", "css", "html", "py", "json", "md", "txt",
+             "java", "jar", "zip"}
 
-CONFIG_DIRS = ("decklab/cloudflare/", "decklab/wakegate/")
-CONFIG_SUFFIXES = {".toml", ".json", ".jsonc", ".yaml", ".yml", ".env", ".ini", ".conf"}
 HOST_KEYS = {"route", "routes", "pattern", "zone_name", "hostname", "custom_domain"}
 ID_KEYS = {"account_id", "zone_id"}
 # One "key = value" or "key: value" line of YAML, JSON or an env file; an env name may end with the key
@@ -122,14 +115,10 @@ def zone_names(host):
 
 
 def is_config_file(name):
-    """Whether a repo-relative name is a Cloudflare or wake gate config file."""
+    """Whether a repo-relative name is a Wrangler config file."""
     path = Path(name)
     leaf = path.name.lower()
-    if leaf.startswith("wrangler") and path.suffix.lower() in (".toml", ".json", ".jsonc"):
-        return True
-    if not name.startswith(CONFIG_DIRS):
-        return False
-    return path.suffix.lower() in CONFIG_SUFFIXES or leaf.startswith(".env")
+    return leaf.startswith("wrangler") and path.suffix.lower() in (".toml", ".json", ".jsonc")
 
 
 def email_findings(text):

@@ -30,7 +30,7 @@ def _default_forge_dir():
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Build prebuilt decklab-sim.jar and decklab-sim.json manifest.")
     parser.add_argument("--forge-dir", default=None,
-                        help="Folder holding Deck Lab's Forge jar (default: config.json's forge_dir)")
+                        help="Folder holding Deck Lab's Forge jar (default: configured or default forge_dir)")
     parser.add_argument("--out", default=str(simjar.PREBUILT_DIR),
                         help="Output directory for decklab-sim.jar and decklab-sim.json")
     parser.add_argument("--java", default=None,

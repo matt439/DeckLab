@@ -1,4 +1,4 @@
-"""Entrypoint for the Deck Lab zero-DB desktop app (strictly 127.0.0.1).
+"""Entrypoint for Deck Lab Simulator (strictly 127.0.0.1).
 
 Usage:
     python -m decklab.companion [--port 8644] [--data-dir PATH] [--no-browser] [--no-tray]

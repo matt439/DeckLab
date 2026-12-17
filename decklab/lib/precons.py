@@ -1,5 +1,4 @@
-"""Precons: the published card lists of preconstructed decks, from MTGJSON,
-for the Collection page's "Add a precon" (lib/api/precons.py).
+"""Precons: published card lists of preconstructed decks from MTGJSON.
 
 MTGJSON lists every deck it has in DeckList.json (LIST_URL) and gives each
 one's cards in decks/<fileName>.json (DECK_URL), with the set, collector
@@ -22,9 +21,6 @@ reported, never guessed (cards_of()).
     precons.search("keen")              # ([{"file", "name", "code", "set_name", "type", "released", "source"}], more)
     precons.find("KeenEngineering_FDC") # one of those, or None
     precons.cards_of(precons.deck("KeenEngineering_FDC"))
-
-`python -m decklab.lib.precons coverage` ranks the precons by how much of each
-a space's free pool covers (lib/precon_coverage.py, E1-S24).
 """
 import http.client
 import json
@@ -34,7 +30,7 @@ import time
 import urllib.error
 import urllib.request
 
-from decklab.lib import cards, config, source_health
+from decklab.lib import cards, config
 
 LIST_URL = "https://mtgjson.com/api/v5/DeckList.json"
 SETS_URL = "https://mtgjson.com/api/v5/SetList.json"
@@ -104,23 +100,12 @@ def _cache_dir():
 
 
 def _fetch(url, limit):
-    """MTGJSON's file at url, at most limit bytes; each attempt is a Data sources receipt, except a
-    4xx answer, which is about that one file, so it records neither outcome."""
+    """MTGJSON's file at url, at most limit bytes."""
     request = urllib.request.Request(url, headers={"User-Agent": config.USER_AGENT, "Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            data = response.read(limit + 1)
-        if len(data) > limit:
-            raise PreconError(f"{url} is bigger than {limit // (1024 * 1024)} MB")
-    except urllib.error.HTTPError as error:
-        if error.code < 500:        # one file MTGJSON doesn't have (precon_coverage._down): not MTGJSON down
-            raise
-        source_health.record("mtgjson", False)
-        raise
-    except Exception:
-        source_health.record("mtgjson", False)
-        raise
-    source_health.record("mtgjson", True)
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        data = response.read(limit + 1)
+    if len(data) > limit:
+        raise PreconError(f"{url} is bigger than {limit // (1024 * 1024)} MB")
     return data
 
 

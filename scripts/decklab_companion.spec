@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller --onedir build specification for DeckLab.exe (strictly 127.0.0.1 desktop app).
+"""PyInstaller --onedir build specification for Deck Lab Simulator (DeckLab.exe, strictly 127.0.0.1).
 
 Built via:
     python scripts/build_companion_exe.py [--clean] [--console] [--smoke-test] [--zip] [--version VER]
@@ -19,23 +19,21 @@ ENTRY_SCRIPT = "scripts/companion_launcher.py"
 
 REQUIRED_DATA_DIRS = (
     ("decklab/companion/web", "decklab/companion/web"),
-    ("decklab/companion/web/shared/fonts", "decklab/companion/web/shared/fonts"),
-    ("decklab/companion/web/shared/icons", "decklab/companion/web/shared/icons"),
     ("decklab/lib/forge/ai-profiles", "decklab/lib/forge/ai-profiles"),
     ("decklab/lib/forge/overrides", "decklab/lib/forge/overrides"),
     ("decklab/lib/forge/java", "decklab/lib/forge/java"),
 )
 
 REQUIRED_DATA_FILES = (
-    ("decklab/companion/web/shared/base.css", "decklab/companion/web/shared"),
-    ("decklab/companion/web/shared/components.css", "decklab/companion/web/shared"),
-    ("decklab/companion/web/shared/symbols.js", "decklab/companion/web/shared"),
+    ("decklab/assets/icons/icon-32.png", "decklab/assets/icons"),
+    ("decklab/assets/fonts/figtree.woff2", "decklab/assets/fonts"),
+    ("decklab/assets/fonts/jetbrains-mono.woff2", "decklab/assets/fonts"),
     ("decklab/simulation.json", "decklab"),
 )
 
 OPTIONAL_DATA_DIRS = (
     ("decklab/lib/forge/prebuilt", "decklab/lib/forge/prebuilt"),
-    ("decklab/fonts-licences", "decklab/fonts-licences"),
+    ("decklab/assets/fonts-licences", "decklab/assets/fonts-licences"),
 )
 
 HIDDEN_IMPORTS = [
@@ -58,7 +56,6 @@ HIDDEN_IMPORTS = [
     "decklab.lib.card_index",
     "decklab.lib.currency",
     "decklab.lib.deck_link_import",
-    "decklab.lib.goldfish",
     "decklab.lib.combos",
     "decklab.lib.stats",
     "decklab.lib.stats.formats",
@@ -95,14 +92,8 @@ EXCLUDES = [
     "PIL._tkinter_finder",
     "tkinter",
     "_tkinter",
-    "decklab.db",
     "decklab.tests",
-    "decklab.ui_review",
     "decklab.lib.scan",
-    "decklab.lib.scan_model",
-    "decklab.lib.scan_ort",
-    "decklab.lib.scan_set_model",
-    "decklab.lib.set_model_bundle",
 ]
 
 
@@ -131,9 +122,7 @@ def _resolve_icon(root):
         candidates.append(Path(env_icon))
     candidates.extend([
         root / "build" / "decklab.ico",
-        root / "decklab" / "companion" / "assets" / "decklab.ico",
-        root / "decklab" / "companion" / "web" / "shared" / "icons" / "decklab.ico",
-        root / "decklab" / "companion" / "web" / "shared" / "icons" / "icon-512.png",
+        root / "decklab" / "assets" / "icons" / "icon-512.png",
     ])
     for path in candidates:
         if path.is_file():

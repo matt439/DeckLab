@@ -160,16 +160,14 @@ def find_java(setting=None):
 
 
 def not_installed_problem(settings, windows=None):
-    """Why Forge can't run when settings' forge_dir holds no Forge jar: the folder config.json
-    names, or, when it names none, the default folder Deck Lab looked in (shown with ~, never the
-    PC's own user name, as the page shows it too)."""
+    """Why Forge can't run when settings' forge_dir holds no Forge jar: avoids leaking a
+    configured custom path, or names the default folder using ~ instead of the user name."""
     from decklab.lib import config
     if settings.get("forge_dir") != config.DEFAULTS["forge_dir"]:
-        return "Forge isn't installed at the folder config.json names."
+        return "Forge isn't installed at the configured forge_dir folder."
     windows = _windows() if windows is None else windows
     shown = r"C:\Tools\forge-decklab" if windows else "~/tools/forge-decklab"
-    return (f"Forge isn't installed in {shown}, the folder Deck Lab looks in when config.json sets no "
-            "forge_dir (SELF-HOSTING.md step 8).")
+    return f"Forge isn't installed in {shown}, the default folder Deck Lab looks in when no forge_dir is set."
 
 
 def no_java_problem(setting=None):

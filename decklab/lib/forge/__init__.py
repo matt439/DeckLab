@@ -209,8 +209,7 @@ Matchups, engines, keys and seeds (since simulation wave 2, 2026-10-03: engine.p
     and 3,200 are 16 x 200. With 8 workers, 3,200 are 8 x 400; with 12, 400 are 10 x 40.
     With 1 worker it's 2 batches, played one after the other; a run under 50 games is 2
     batches when 2 divides it, else 1. So every batch starts at once (one wave of cold
-    starts), and the number of batches is even. config.json's forge_batch_games no longer
-    changes anything (it's kept so older config.json files load). A batch given to run()
+    starts), and the number of batches is even. A batch given to run()
     or --batch is used as given. Each batch is one Forge process with its own seed. Seeds
     go on from the result's highest seed so far (a first run starts at SEED_BASE), and
     batch n (counted over the whole result) plays side 0 as Forge's deck 1 when n is even,
@@ -285,14 +284,12 @@ Running Forge (HISTORY.md "Installing and running Forge")
     that one, and a stop or the watchdog kills that whole job: a java.exe that's only a
     launcher (the one on the PATH) starts the real one as its child, which killing the
     launcher alone would leave running. Elsewhere each process gets its own session and
-    process group instead, which a stop or the watchdog kills whole (killpg); under the Linux
-    service, systemd's KillMode=mixed also kills anything left in the service's cgroup when it
-    stops. A command-line run killed with SIGKILL can leave its JVMs running there.
+    process group instead, which a stop or the watchdog kills whole (killpg).
+    A command-line run killed with SIGKILL can leave its JVMs running there.
     On Windows, java.exe also starts below normal priority (BELOW_NORMAL_PRIORITY_CLASS,
     with CREATE_NO_WINDOW and the suspended start: processes._SPAWN_FLAGS, since
-    2026-10-03, R18), and the processes it starts inherit it. So the PC's other programs,
-    and the practice-hand workers (normal priority), come first when they want the same
-    cores. Practice hands take no slots and never wait for Forge (slots.py says why).
+    2026-10-03, R18), and the processes it starts inherit it so the PC's other programs
+    stay responsive when they want the same cores.
     Elsewhere each process starts through "nice -n 10" (processes.FORGE_NICE), which every
     JVM thread inherits; without a nice program it keeps normal priority (logged once).
     Pinning to cores (cores.py) is Windows-only.
@@ -338,9 +335,8 @@ Stopping, failures and saving
     detail {"wins": [side 0, side 1], "other", "games_per_min", "eta_s",
     "failed_batches", "waiting"}. "waiting" is slots.WAITING ("Waiting for other Forge
     runs on this PC to finish.") while no process of the run is playing because every
-    slot is another run's, else None; the page's job and Running item carry it, and play
-    prints it. When progress raises (jobs.Stopped from the page's Stop button or the
-    server stopping) or Ctrl+C comes, every Forge process is killed and every game that
+    slot is another run's, else None. When progress raises (common.Stopped) or Ctrl+C comes,
+    every Forge process is killed and every game that
     finished is saved: a batch cut short keeps its finished games as a partial batch
     ("partial": true; the game each process was playing is lost, and one that had
     finished none isn't kept). The run record says "stopped": true (with "stopped_by",
@@ -602,8 +598,6 @@ Where things are (decklab/lib/forge/, each part importing only those above it)
     saved.py        the saved results: load(), and what a result's batches add up to
                     (casts, land plays, and the card log's tallies: _pooled_cards(), which
                     keeps each result's part as a stratum: _add_stratum(), _stratum_key())
-    tokenpeaks.py   a list's token peaks pooled over its saved results: list_token_peaks()
-                    (E7-S08; the deck page's Tokens part reads them as forge.tokenpeaks)
     cardstats.py    per-card stats: card_rows(), side_cards(), list_cards(), and how a
                     difference is judged (_difference(), _spread(), _shrunk(),
                     _discoveries(), _judge()); and the helpers ai and views share
@@ -647,12 +641,12 @@ Where things are (decklab/lib/forge/, each part importing only those above it)
     part, as forge.common.DATA_DIR does, and are patched and set there. Other names are
     read on their part (forge.slots.claim, forge.ai.weak_cards).
 """
+import importlib
 import sys
 import types
 
 from . import (common, seeds, cores, simjar, install, lists, overrides, pilots, engine, processes, cardlog, logreader,
-               saved, cardstats, runner, pool, servecheck, ai, views, seqstats, estimate, adaptive, field, variants,
-               experiment, cli, tokenpeaks, development)
+               saved, cardstats, runner, pool, ai, views, seqstats, field, variants)
 # Wave 3's parts (forge-trial/sim-wave3-contract.md) are reached through their modules
 # (forge.seqstats.look, forge.field.view, ...); none is re-exported here.
 # Every name the module had before Milestone 7 split it up, except those in _OWNED below.
@@ -693,9 +687,14 @@ from .ai import (
 from .views import (
     wilson, balanced, _r, _games, _perspective, _winrate, page_kind, _page_side, _not_meaningful, view,
     _items, results, results_for)
-from .cli import (
-    _CliError, engine_kind, _cli_list, _cli_entry, _positive, _games_problem, _stopped_message, _pct,
-    _print_limits, main, _main)
+
+# Dev CLI / experiment / adaptive modules loaded lazily on attribute access so
+# Deck Lab Simulator never eagerly pulls in the Forge CLI/experiment stack.
+_LAZY_MODULES = frozenset(("servecheck", "estimate", "adaptive", "experiment", "cli"))
+_LAZY_CLI = frozenset((
+    "_CliError", "engine_kind", "_cli_list", "_cli_entry", "_positive", "_games_problem",
+    "_stopped_message", "_pct", "_print_limits", "main", "_main",
+))
 
 # The names that live only in their part, not here: the tests patch or reset them, or
 # they change at run time, so a copy here would be one a patch or reset doesn't reach.
@@ -724,12 +723,18 @@ def _elsewhere(name):
 
 
 def __getattr__(name):
-    """forge.list_item, forge.side_ai and forge.list_cards, read through to their part; for
-    any other name in _OWNED, an error that says where it is now."""
+    """Read-through names, lazy CLI/experiment submodules, or a helpful error for _OWNED names."""
     if name in _READ_THROUGH:
         return getattr(_OWNED[name], name)
     if name in _OWNED:
         raise _elsewhere(name)
+    if name in _LAZY_MODULES:
+        mod = importlib.import_module(f".{name}", __name__)
+        globals()[name] = mod
+        return mod
+    if name in _LAZY_CLI:
+        cli_mod = importlib.import_module(".cli", __name__)
+        return getattr(cli_mod, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

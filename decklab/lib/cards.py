@@ -8,7 +8,7 @@ Usage (from the repo root):
 `update` downloads Scryfall's `default_cards` and `oracle_tags` bulk files into
 <data>/scryfall/ when missing or over a week old (--force downloads anyway), then
 rebuilds <data>/scryfall/index.json.gz (built by decklab.lib.card_index). It also
-refreshes Scryfall rulings, Commander Spellbook combos, and Wizards' Commander
+refreshes Commander Spellbook combos and Wizards' Commander
 announcement check (each isolated so failure never fails the update), recording
 Game Changer/ban changes (official_lists.record_changes, E9-S36). Offline runs keep
 local files; only missing local copies fail.
@@ -56,7 +56,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from decklab.lib import card_index, config, currency, source_health
+from decklab.lib import card_index, config, currency
 # Owned by card_index and re-exported (cards.fold, cards.ROLES, cards.build_index...).
 from decklab.lib.card_index import (FACE_FIELDS, INDEX_VERSION, MIN_INDEX_VERSION,
                                     ROLE_TAGS, ROLES, build_index, fold)
@@ -213,13 +213,12 @@ def download_bulk(force=False, log=print):
     try:
         listing = {entry["type"]: entry for entry in _get_json(BULK_LIST_URL)["data"]}
     except NETWORK_ERRORS + (KeyError, TypeError) as e:
-        source_health.record("scryfall", False)
         if not all(bulk_path(kind).exists() for kind in BULK_TYPES):
             raise _no_data_error(BULK_LIST_URL, e) from e
         log(f"Couldn't reach Scryfall ({e}); keeping the local bulk files.")
         return []
 
-    downloaded, good = [], True
+    downloaded = []
     for kind in wanted:
         entry = listing.get(kind) or {}
         old = meta.get(kind, {})
@@ -237,9 +236,7 @@ def download_bulk(force=False, log=print):
             started = time.monotonic()
             size = _download(uri, bulk_path(kind))
         except NETWORK_ERRORS as e:
-            good = False
             if not bulk_path(kind).exists():
-                source_health.record("scryfall", False)
                 raise _no_data_error(uri or BULK_LIST_URL, e) from e
             log(f"{kind}: download failed ({e}); keeping the local file.")
             continue
@@ -249,7 +246,6 @@ def download_bulk(force=False, log=print):
         log(f"  {size / 1e6:.1f} MB in {time.monotonic() - started:.0f} s")
         downloaded.append(kind)
     _write_json(meta_file, meta)
-    source_health.record("scryfall", good)
     return downloaded
 
 
@@ -262,16 +258,6 @@ def _update_combos(force, log):
         combos.update(force=force, log=log)
     except Exception as e:      # noqa: BLE001 (the card index matters more)
         log(f"Combo list: not updated ({type(e).__name__}: {e}); keeping what's on the PC.")
-
-
-def _update_rulings(force, log):
-    """Scryfall's rulings for the card viewer (decklab.lib.rulings), a step of its own
-    like _update_combos: nothing it raises fails the update. Tests patch this out."""
-    try:
-        from decklab.lib import rulings
-        rulings.update(force=force, log=log)
-    except Exception as e:      # noqa: BLE001 (the card index matters more)
-        log(f"Rulings: not updated ({type(e).__name__}: {e}); keeping what's on the PC.")
 
 
 def _update_official_lists(force, log):
@@ -324,14 +310,13 @@ def write_index(index, path=None):
 
 def update(force=False, log=print):
     """Download stale bulk files, then rebuild the index if it's missing or
-    older than them. Returns True when the index was rebuilt. The rulings, the
-    combo list and the official lists' check come after the index (they don't
-    need it), so their downloads never hold it up."""
+    older than them. Returns True when the index was rebuilt. The combo list
+    and the official lists' check come after the index (they don't need it),
+    so their downloads never hold it up."""
     downloaded = download_bulk(force, log)
     try:
         return _update_index(force, downloaded, log)
     finally:
-        _update_rulings(force, log)
         _update_combos(force, log)
         _update_official_lists(force, log)
 
@@ -889,9 +874,7 @@ def usd_to_aud(code=None):
                 if code != "AUD":
                     cached["to"] = code
                 _write_json(path, cached)
-                source_health.record("fx", True)
             except NETWORK_ERRORS + (KeyError, TypeError) as e:
-                source_health.record("fx", False)
                 if cached is None:
                     raise RuntimeError(f"No USD->{code} rate: {e}, and nothing cached in {path}") from e
         if cached is None:
@@ -960,7 +943,7 @@ def price_aud_printing(set_code, collector_number, finish="nonfoil", rate=None, 
 
 _WINDOWS_RESERVED = {"con", "prn", "aux", "nul"} | {f"{p}{n}" for p in ("com", "lpt") for n in range(10)}
 
-# One lock per image path. Without it, two phones asking for the same new image
+# One lock per image path. Without it, concurrent requests asking for the same new image
 # both download it, and on Windows the second os.replace() fails while the
 # first file is open to be sent (WinError 5).
 _image_locks = {}
