@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from decklab.lib import accessory_fetch, config, decks
-from decklab.lib.api.common import MAX_QTY, ApiError
+from decklab.lib.errors import MAX_QTY, ApiError
 
 
 MAX_LINK = 500

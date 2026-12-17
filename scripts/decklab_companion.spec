@@ -19,17 +19,17 @@ ENTRY_SCRIPT = "scripts/companion_launcher.py"
 
 REQUIRED_DATA_DIRS = (
     ("decklab/companion/web", "decklab/companion/web"),
-    ("decklab/web/fonts", "decklab/web/fonts"),
-    ("decklab/web/icons", "decklab/web/icons"),
+    ("decklab/companion/web/shared/fonts", "decklab/companion/web/shared/fonts"),
+    ("decklab/companion/web/shared/icons", "decklab/companion/web/shared/icons"),
     ("decklab/lib/forge/ai-profiles", "decklab/lib/forge/ai-profiles"),
     ("decklab/lib/forge/overrides", "decklab/lib/forge/overrides"),
     ("decklab/lib/forge/java", "decklab/lib/forge/java"),
 )
 
 REQUIRED_DATA_FILES = (
-    ("decklab/web/base.css", "decklab/web"),
-    ("decklab/web/components.css", "decklab/web"),
-    ("decklab/web/symbols.js", "decklab/web"),
+    ("decklab/companion/web/shared/base.css", "decklab/companion/web/shared"),
+    ("decklab/companion/web/shared/components.css", "decklab/companion/web/shared"),
+    ("decklab/companion/web/shared/symbols.js", "decklab/companion/web/shared"),
     ("decklab/simulation.json", "decklab"),
 )
 
@@ -78,9 +78,6 @@ HIDDEN_IMPORTS = [
     "decklab.lib.gauntlet.starter",
 ]
 
-# Note: decklab.lib.api, decklab.lib.inventory, and decklab.lib.state are intentionally
-# not excluded yet because decklab.lib.forge.deck_identity and decklab.lib.deck_link_import
-# import helpers from them at import time (none require psycopg or PostgreSQL).
 EXCLUDES = [
     "cv2",
     "onnxruntime",
@@ -135,8 +132,8 @@ def _resolve_icon(root):
     candidates.extend([
         root / "build" / "decklab.ico",
         root / "decklab" / "companion" / "assets" / "decklab.ico",
-        root / "decklab" / "web" / "icons" / "decklab.ico",
-        root / "decklab" / "web" / "icons" / "icon-512.png",
+        root / "decklab" / "companion" / "web" / "shared" / "icons" / "decklab.ico",
+        root / "decklab" / "companion" / "web" / "shared" / "icons" / "icon-512.png",
     ])
     for path in candidates:
         if path.is_file():

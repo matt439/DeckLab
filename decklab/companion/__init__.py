@@ -75,4 +75,4 @@ def companion_assets_dir() -> Path:
 
 def shared_web_dir() -> Path:
     """Locate shared Deck Lab fonts, CSS, icons, and symbols.js."""
-    return resource_root() / "decklab" / "web"
+    return companion_web_dir() / "shared"

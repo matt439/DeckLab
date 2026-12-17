@@ -68,12 +68,7 @@ def _main(argv):
     run = COMMANDS[args.command][1]
     if args.command in _QUICK_COMMANDS or (args.command, getattr(args, "action", None)) in _QUICK_ACTIONS:
         return run(args)
-    # A command that may play games holds the PC awake (wake-on-request) until it ends, as the
-    # server does for its runs: a power request on Windows, a systemd-inhibit block on Linux
-    # (nothing elsewhere), best effort, and harmless beside the server's hold.
-    from decklab.lib import keepawake
-    with keepawake.hold_while():
-        return run(args)
+    return run(args)
 
 
 # Commands that only read or move saved files: they don't hold the PC awake.

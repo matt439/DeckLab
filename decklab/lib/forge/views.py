@@ -269,11 +269,12 @@ def page_kind(deck_id):
     """The page's kind for a deck id: casual, commander, product or pairing (a
     person's "<space>/<kind>/<slug>" is its kind; casual for anything else,
     such as a .dck file's "file:" id)."""
-    from decklab.lib import spaces
-    try:
-        return spaces.split_deck_id(deck_id or "")[1]
-    except ValueError:
-        return "casual"
+    parts = (deck_id or "").split("/")
+    if len(parts) >= 2 and parts[0] in ("casual", "commander", "product", "pairing"):
+        return parts[0]
+    if len(parts) >= 3 and parts[1] in ("casual", "commander", "product", "pairing"):
+        return parts[1]
+    return "casual"
 
 
 def _page_side(side):

@@ -32,9 +32,9 @@ RUNTIME_SKIPS = {
     "decklab.tests.test_overnight.FakeRunTests":
         "Overnight controller children sample native processes even with --fake; the prior inventory action was denied",
     "decklab.tests.test_scan_tesseract.TesseractEngineTests.test_tesseract_reads_a_synthetic_bottom_line":
-        "Native Tesseract OCR requires separate qualification on the Linux server PC",
+        "Native Tesseract OCR requires separate qualification",
     "decklab.tests.test_keepawake.LinuxInhibitTests.test_live_inhibitor_is_listed_while_held":
-        "A real systemd-inhibit block inhibitor requires separate qualification on the Linux server PC",
+        "A real systemd-inhibit block inhibitor requires separate qualification",
     "decklab.tests.test_overnight_report_full.ControllerEndTests":
         "Overnight controller monitoring/cleanup needs native process inventory; the prior inventory action was denied",
 }
@@ -311,12 +311,6 @@ def install(root=ROOT):
         _safe_activate()
         _block_driver()
         sys.meta_path.insert(0, _SupportFinder())
-        if "decklab.lib.keepawake" in sys.modules:
-            _guard_keepawake(sys.modules["decklab.lib.keepawake"])
-        else:
-            sys.meta_path.insert(0, _KeepAwakeFinder())
-        from decklab.tests import db_support
-        db_support.unavailable = disabled_database
         _root, _installed = normalized, True
     finally:
         _installing = False

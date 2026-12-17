@@ -70,50 +70,22 @@ _sources_lock = threading.Lock()
 
 
 def _product_source(deck_id):
-    """{"product": stem, "revision": the inventory's revision} for a product deck or a Beginner
-    Box pairing (whose lists are the inventory's products: decklab/lib/inventory), or None when
-    there's no such product, or the snapshot is a preview's (never saved, so nothing may name its
-    revision)."""
-    from decklab.lib import inventory
-    stem = deck_id.split("/")[1] if deck_id.startswith("product/") else decks.BEGINNER_BOX
-    try:
-        inv = inventory.current()
-    except (inventory.StateError, OSError, ValueError, RuntimeError):
-        return None
-    if not inv.persisted or inv.product(stem) is None:
-        return None
-    return {"product": stem, "revision": inv.revision}
+    """Standalone builds have no household product inventory."""
+    return None
 
 
 def one_snapshot():
-    """A block reading one inventory snapshot: the request's or command's when one is pinned,
-    else one pinned for the block. Wrap loading a deck's list and its entry() in it, so a
-    product's list and the revision its source names come from the same snapshot (and a
-    background thread loads the inventory once, not once per call)."""
+    """No-op context manager (household DB snapshots are retired)."""
     import contextlib
-    from decklab.lib import inventory
-    return contextlib.nullcontext() if inventory.is_pinned() else inventory.pinned()
+    return contextlib.nullcontext()
 
 
-_UNSAVED = object()     # _deck_source's answer for a preview's snapshot
+_UNSAVED = object()
 
 
 def _deck_source(deck_id):
-    """{"deck": id, "revision": n} for a deck whose text in the inventory's snapshot is its
-    saved revision n (the database's Deck.revision: decklab/lib/inventory); _UNSAVED for a
-    preview's snapshot, which is never saved, so nothing may name a revision of it; else None
-    (no such deck, or the files backend, which keeps no revisions: Deck.revision 0)."""
-    from decklab.lib import inventory
-    try:
-        inv = inventory.current()
-    except (inventory.StateError, OSError, ValueError, RuntimeError):
-        return None
-    if not inv.persisted or inv.decks_revision.endswith(inventory.PREVIEW):
-        return _UNSAVED
-    deck = inv.deck(deck_id)
-    if deck is None or not deck.revision:
-        return None
-    return {"deck": deck.id, "revision": deck.revision}
+    """Standalone builds have no household deck revision store."""
+    return None
 
 
 def _source(deck_id, path=None):

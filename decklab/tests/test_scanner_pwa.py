@@ -289,7 +289,7 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
                 dst = out_dir / "vendor" / vendor_name
                 src = builder.WEB_SRC_DIR / vendor_name
                 self.assertTrue(dst.is_file(), f"missing vendor file {vendor_name}")
-                self.assertEqual(dst.read_bytes(), src.read_bytes(), f"vendor/{vendor_name} must match decklab/web verbatim")
+                self.assertEqual(dst.read_bytes(), src.read_bytes(), f"vendor/{vendor_name} must match scanner_pwa/vendor verbatim")
 
             manifest = json.loads((out_dir / "assets" / "manifest.json").read_text(encoding="utf-8"))
             self.assertFalse(manifest["models_skipped"])

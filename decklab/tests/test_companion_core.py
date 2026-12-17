@@ -25,10 +25,8 @@ from decklab.lib import (
     cards,
     config,
     decks,
-    scan_diagnostics,
     scan_printing_footer,
     scan_printing_match,
-    scan_vlm,
     stats,
 )
 from decklab.lib.stats import commander as stats_commander
@@ -515,7 +513,6 @@ class TestZeroDbDecoupling(unittest.TestCase):
     def test_max_image_matches_accessory_fetch_exactly(self):
         self.assertEqual(scan_printing_footer.MAX_IMAGE, accessory_fetch.MAX_IMAGE)
         self.assertEqual(scan_printing_match.MAX_IMAGE, accessory_fetch.MAX_IMAGE)
-        self.assertEqual(scan_vlm.MAX_IMAGE, accessory_fetch.MAX_IMAGE)
 
     def test_inlined_image_sniff_and_dimensions(self):
         from PIL import Image
@@ -528,24 +525,12 @@ class TestZeroDbDecoupling(unittest.TestCase):
             self.assertEqual(scan_printing_footer._sniff_image(raw), ext)
             self.assertEqual(scan_printing_footer._image_dimensions(raw, ext), (320, 240))
 
-    def test_scan_diagnostics_atomic_write_standalone(self):
-        tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, tmp, True)
-        target = tmp / "nested" / "recording.json"
-        scan_diagnostics.atomic_write(target, b'{"ok":true}')
-        self.assertEqual(target.read_bytes(), b'{"ok":true}')
-        scan_diagnostics.atomic_write(target, None)
-        self.assertFalse(target.exists())
-
-    def test_five_scanner_modules_have_no_inventory_or_accessory_fetch_imports(self):
+    def test_scanner_modules_have_no_inventory_or_accessory_fetch_imports(self):
         import ast
 
         targets = (
-            "scan_vlm_resolve.py",
-            "scan_diagnostics.py",
             "scan_printing_footer.py",
             "scan_printing_match.py",
-            "scan_vlm.py",
         )
         lib_dir = config.CHECKOUT / "decklab" / "lib"
         for filename in targets:
@@ -580,9 +565,7 @@ pure = (
     "decklab.lib.stats",
     "decklab.lib.stats.formats",
     "decklab.lib.scan",
-    "decklab.lib.scan_diagnostics",
     "decklab.lib.scan_printing_match",
-    "decklab.lib.scan_vlm",
 )
 for mod in pure:
     importlib.import_module(mod)
@@ -596,7 +579,6 @@ assert not leaked, f"Unexpected DB/inventory/accessory_fetch imports: {leaked}"
 extra = [
     "decklab.lib.goldfish",
     "decklab.lib.scan_printing_footer",
-    "decklab.lib.scan_vlm_resolve",
 ]
 extra += ["decklab.lib." + p.stem for p in sorted(pathlib.Path("decklab/lib").glob("scan_*.py"))]
 for mod in dict.fromkeys(extra):

@@ -31,7 +31,7 @@ import cv2 as cv
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from decklab.lib import scan_set_crops, scan_set_model
-from decklab.lib.api import scan_sets
+from decklab.lib import scan_set_resolve as scan_sets
 from scripts.set_eval_geometry import corner_error, estimated_corners
 from scripts import set_eval_geometry
 from scripts.set_symbol_icon_assets import load_icon_mask

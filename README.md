@@ -1,38 +1,59 @@
 # Deck Lab
 
-Deck Lab is a self-hosted web app for a household's Magic: The Gathering cards. It keeps the collection, decks, orders and deliveries, sleeves and deck boxes, token cards and wishlists in PostgreSQL, and it plays decks against each other thousands of times with [Forge](https://github.com/Card-Forge/forge)'s computer players to show how a deck does against the rest of its format.
+Tools for **Magic: The Gathering** players who want fast local **Forge AI deck simulations** and an **offline mobile card scanner + ManaBox collection auditor** — with no database or server required.
 
-It runs on a Windows or Linux server PC and is used from phones, tablets and browsers on the home network. Outside access is optional. Members sign in from outside through a Cloudflare Tunnel behind Cloudflare Access, and each space controls who can see its collection, decks and historical games. All three start private.
+## Two Tools
 
-## What's in it
+### 1. Deck Lab Simulator (`DeckLab.exe`)
+A lean, localhost-only Windows desktop app for testing Magic decks with Forge AI and working seamlessly with ManaBox, Moxfield, and Archidekt.
 
-- **Decks.** Open **Cards** to edit the saved list, check current availability or review its physical box. Open **Analysis** to see how the deck works, even with an empty collection. Compare a proposed edit with the saved list, keep it as a separate idea, or revisit an earlier revision.
-- **Collection and buying.** Choose one or more decks and copy the cards your collection is missing. Each physical copy counts once across the decks. Home can also queue purchases, record orders and check in the printings as they arrive.
-- **Deck tests.** Choose **Test** in a saved deck’s header to open the Forge gauntlet against standard outside opponents. In **Deck tests**, compare a proposed edit in paired games or choose a four-player Commander pod. With XMage installed, cross-check a 1v1 matchup on the same saved lists and read each engine’s result separately.
-- **Privacy and roles:** spaces, admin and member roles, and an audit trail of every change, checked on the server for every request.
+- **Import & Export:** Paste decklists, import by Moxfield/Archidekt/MTGGoldfish URL, or import/export ManaBox CSV and deck `.txt` files.
+- **Forge AI Simulations:** Run 1v1 and Commander pod simulations, compare deck changes, and test against standard gauntlet sparring decks.
+- **Zero-DB Local Storage:** Stores decks and results locally in SQLite — no PostgreSQL or server setup.
+- **Docs & Packaging:** See [decklab/companion/README.md](decklab/companion/README.md) and `.github/workflows/companion-release.yml`.
 
-## Where to read more
+### 2. Deck Lab Scanner (Offline Mobile PWA)
+A zero-PC, 100% offline-capable mobile web app for scanning physical Magic cards (including set code, set symbol, and foil-dot detection) and auditing ManaBox collections.
 
-- [SELF-HOSTING.md](SELF-HOSTING.md): setting up your own Deck Lab.
-- [decklab/README.md](decklab/README.md): how to run it, set it up and use every part.
-- [Feature inventory](decklab/design/feature-inventory.md) ranks the app’s workflows by importance and shows where to find each task.
-- [decklab/PLAN.md](decklab/PLAN.md) and [TODO.md](TODO.md): what's still to do.
-- [decklab/HISTORY.md](decklab/HISTORY.md): what was built, and why.
-- [decklab/design/](decklab/design/): personas, journeys, user stories and the gap analysis.
-- [AGENTS.md](AGENTS.md): the working rules for AI coding assistants on this repo.
+- **On-Device Inference:** Runs 6 ONNX models locally in the browser using self-hosted `onnxruntime-web` (WASM 1T) and an offline Service Worker.
+- **ManaBox Audit Mode:** Import your full `ManaBox_Collection.csv`, scan through binders and registered decks with live `found / expected` HUD feedback, auto-save multi-day progress locally, reconcile cards moved between containers, and export lossless replacement CSVs or interactive deck fix checklists.
+- **Docs & Build:** See [decklab/scanner_pwa/README.md](decklab/scanner_pwa/README.md) and `scripts/build_scanner_pwa_assets.py`.
 
-## Setup in short
+---
 
-**[SELF-HOSTING.md](SELF-HOSTING.md) sets up your own Deck Lab, step by step.** In short: Deck Lab needs Python 3.14 and PostgreSQL, and, for simulations, a JDK 21 or later and a build of its Forge fork. Make a `.venv` with psycopg, copy `decklab/config.example.json` to `decklab/config.json` and put your own profile in it (that file is gitignored, so real names and email addresses never enter the repo), run `python -m decklab.db setup`, then `python decklab/server.py`, and open http://localhost:8642. Windows and Linux both have Deck Lab background-service and nightly-task commands (Task Scheduler or systemd); only macOS needs its own foreground/service scheduling. Git is required until a release is published; outside access is optional.
+## Development
 
-A household's own buylists and reports (`magic/buylists/`, `magic/reports/`, which orders' and the watchlist's `source` fields name) can live in a private repo of its own: set `records_repo` to that checkout's folder (see `decklab/config.full.example.json`). The people and decks named in the docs and tests are made up.
+### Run tests
+```powershell
+python scripts/test_fixtures.py
+```
 
-## Licence and credits
+### Lint and repo guards
+```powershell
+uvx ruff==0.16.0 check --isolated --select E9,F63,F7,F82 .
+python scripts/audit_source_lengths.py --check
+python scripts/audit_public_repo.py --check
+```
 
-Deck Lab is licensed under the [GNU General Public License v3.0](LICENSE). Parts of it (the Java in `decklab/lib/forge/java` and the card-script overrides in `decklab/lib/forge/overrides`) are built into Forge, which is GPL-3.0 too.
+### Build Scanner PWA assets
+```powershell
+python scripts/build_scanner_pwa_assets.py --out dist/scanner-pwa --data-dir decklab/data
+```
 
-- Card data and images come from the [Scryfall API](https://scryfall.com/docs/api). Deck Lab is not produced by or endorsed by Scryfall.
-- Simulations use [Forge](https://github.com/Card-Forge/forge), a free Magic rules engine.
-- Fonts: Figtree and JetBrains Mono, under the SIL Open Font License (`decklab/fonts-licences/`).
+### Build Windows `DeckLab.exe`
+```powershell
+python scripts/build_companion_exe.py --smoke-test --zip --version 0.1.0
+```
 
-Deck Lab is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
+### Retrain scanner set/symbol ONNX models
+The set-code and set-symbol dataset generator, training pipeline, and evaluation scripts live under `scripts/` (`generate_set_dataset.py`, `train_set_models.py`, `evaluate_set_models.py`, `set_catalogue.py`, `audit_set_coverage.py`).
+
+---
+
+## Archived Self-Hosted Household App
+
+Deck Lab originally started as a self-hosted PostgreSQL + web server app for one household's collection. That full self-hosted version has been retired from `main` and preserved permanently at git tag [`full-app-final`](https://github.com/matt439/DeckLab/tree/full-app-final).
+
+## License
+
+See [LICENSE](LICENSE).
