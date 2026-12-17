@@ -1,4 +1,4 @@
-/* Tab 1 — Test & Tune Decks: library sidebar, import modal, List & Analysis, Forge Testing, Buy / Export. */
+/* Deck Lab workspace: library sidebar, import modal, List & Analysis, Forge Testing, Buy & Export. */
 "use strict";
 
 (() => {
@@ -857,7 +857,7 @@
     const subtabs = el("div", { class: "dl-subtabs" }, [
       ["analysis", "List & Analysis"],
       ["forge", "Forge Testing"],
-      ["export", "Buy / Export"],
+      ["export", "Buy & Export"],
     ].map(([id, label]) => el("button", {
       type: "button",
       class: `dl-subtab${ui.subtab === id ? " is-active" : ""}`,

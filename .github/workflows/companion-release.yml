@@ -1,0 +1,173 @@
+# A Deck Lab (Windows) desktop release: on a desktop-vX.Y.Z tag on main, or by hand with a version,
+# download Deck Lab's Forge build, precompile decklab-sim.jar, build and smoke-test DeckLab.exe,
+# package DeckLab-VERSION-windows-x64.zip with its .sha256 and prebuilt sim jar, record the zip's
+# build-provenance attestation (E11-S67), and attach them to a DRAFT GitHub release. Nothing is
+# published automatically: Matt reviews the draft and clicks Publish himself.
+name: companion-release
+
+on:
+  push:
+    tags: ["desktop-v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, such as 0.1.0 (tags main's tip as desktop-v0.1.0)"
+        required: true
+        type: string
+      forge_tag:
+        description: "Optional matt439/forge release tag (empty = latest/pinned Forge release)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write           # create the draft release (and, by hand, its tag)
+  checks: read              # the commit's tests and ruff checks must have passed
+  id-token: write           # sign the zip's build-provenance attestation (E11-S67)
+  attestations: write       # and record it against this repository
+
+concurrency:
+  group: companion-release
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Work out the version and check it's on main and passed CI
+        id: version
+        shell: bash
+        env:
+          GIVEN: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            version="${GITHUB_REF_NAME#desktop-v}"
+          else
+            version="${GIVEN#desktop-v}"
+            version="${version#v}"
+            git checkout --quiet origin/main
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]{0,30})?$'; then
+            echo "::error::$version isn't a release version like 0.1.0"; exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" != "push" ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Run the release from main, not $GITHUB_REF"; exit 1
+          fi
+          # A commit main itself was at (a pull request's merge), not one inside a merged branch.
+          if ! git rev-list --first-parent origin/main | tr -d '\r' | grep -qx "$(git rev-parse HEAD | tr -d '\r')"; then
+            echo "::error::desktop-v$version isn't a commit main was at"; exit 1
+          fi
+          # GitHub Actions' (app 15368) latest run of each required check on exactly this commit
+          sha="$(git rev-parse HEAD | tr -d '\r')"
+          for check in tests ruff; do
+            conclusion="$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?check_name=$check&per_page=100" \
+              --jq '[.check_runs[] | select(.app.id == 15368)] | sort_by(.started_at) | last | .conclusion // "none"' | tr -d '\r')"
+            if [ "$conclusion" != success ]; then
+              echo "::error::$check on $sha is '$conclusion', not success: wait for main's CI, or fix it"; exit 1
+            fi
+          done
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch Forge release and locate Temurin JDK 21
+        id: forge_jdk
+        shell: pwsh
+        env:
+          FORGE_TAG: ${{ inputs.forge_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $javaExe = $null
+          if ($env:JAVA_HOME_21_X64) {
+            $candidate = Join-Path $env:JAVA_HOME_21_X64 "bin\java.exe"
+            if (Test-Path $candidate) { $javaExe = $candidate }
+          }
+          if (-not $javaExe -and $env:JAVA_HOME) {
+            $candidate = Join-Path $env:JAVA_HOME "bin\java.exe"
+            if (Test-Path $candidate) { $javaExe = $candidate }
+          }
+          if (-not $javaExe) {
+            $cmd = Get-Command java -ErrorAction SilentlyContinue
+            if ($cmd) { $javaExe = $cmd.Source }
+          }
+          if (-not $javaExe) {
+            throw "No Java 21 JDK found (checked JAVA_HOME_21_X64, JAVA_HOME, and PATH)."
+          }
+          $javacExe = Join-Path (Split-Path $javaExe -Parent) "javac.exe"
+          if (-not (Test-Path $javacExe)) {
+            throw "Located java at $javaExe, but javac.exe is missing (full JDK required)."
+          }
+          & $javaExe -version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "java_exe=$javaExe"
+
+          python -c "from decklab.lib.forge import presets; import os; from pathlib import Path; dest = Path(os.environ['RUNNER_TEMP']) / 'forge-decklab'; tag = os.environ.get('FORGE_TAG', '').strip() or None; info = presets.install_forge_release(dest, tag=tag); print('Installed Forge', info['version'], '->', info['forge_dir'])"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build, smoke-test, and stage Windows release assets
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          JAVA_EXE: ${{ steps.forge_jdk.outputs.java_exe }}
+        run: |
+          $version = $env:VERSION
+          $javaExe = $env:JAVA_EXE
+
+          python scripts/build_companion_exe.py --clean --forge-dir "$env:RUNNER_TEMP\forge-decklab" --java "$javaExe" --smoke-test --zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $assetsDir = "release-assets"
+          if (Test-Path $assetsDir) { Remove-Item -Recurse -Force $assetsDir }
+          New-Item -ItemType Directory -Path $assetsDir | Out-Null
+
+          $builtZip = "dist/DeckLab-windows-x64.zip"
+          if (-not (Test-Path $builtZip)) {
+            throw "Expected built zip not found: $builtZip"
+          }
+          $zipName = "DeckLab-$version-windows-x64.zip"
+          $destZip = Join-Path $assetsDir $zipName
+          Copy-Item -Path $builtZip -Destination $destZip -Force
+
+          $hash = (Get-FileHash -Path $destZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $shaPath = Join-Path (Resolve-Path $assetsDir).Path "$zipName.sha256"
+          [System.IO.File]::WriteAllText($shaPath, "$hash  $zipName`n", [System.Text.UTF8Encoding]::new($false))
+
+          foreach ($simFile in @("decklab-sim.jar", "decklab-sim.json")) {
+            $src = Join-Path "decklab/lib/forge/prebuilt" $simFile
+            if (-not (Test-Path $src)) {
+              throw "Expected prebuilt Forge sim artifact not found: $src"
+            }
+            Copy-Item -Path $src -Destination (Join-Path $assetsDir $simFile) -Force
+          }
+          Get-ChildItem $assetsDir | Format-Table Name, Length -AutoSize
+
+      # Signed proof that this workflow built the zip from this commit (E11-S67); anyone can check
+      # it with: gh attestation verify DeckLab-VERSION-windows-x64.zip --repo OWNER/REPO.
+      - name: Record the zip's build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release-assets/DeckLab-${{ steps.version.outputs.version }}-windows-x64.zip
+
+      # Kept outside release-assets/, which is all attached to the draft release.
+      - name: Draft the companion release notes
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python scripts/release_notes_companion.py "$VERSION" --repo "$GITHUB_REPOSITORY" --out "$RUNNER_TEMP/companion-release-notes.md"
+
+      - name: Attach release assets to a draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "desktop-v$VERSION" release-assets/* --draft --target "$(git rev-parse HEAD | tr -d '\r')" \
+            --title "Deck Lab $VERSION (Windows)" \
+            --notes-file "$RUNNER_TEMP/companion-release-notes.md"

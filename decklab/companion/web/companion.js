@@ -1,4 +1,4 @@
-/* Deck Lab companion shell: state, API helpers, theme, mana symbols, printing picker, and routing. */
+/* Deck Lab desktop shell: state, API helpers, theme, mana symbols, and readiness status. */
 "use strict";
 
 // Helpers expected by /shared/symbols.js when loaded after companion.js.
@@ -39,7 +39,6 @@ function pip(symbol, small = false) {
 window.DeckLab = (() => {
   const CURRENCY_SYMBOLS = { USD: "$", EUR: "€", GBP: "£", AUD: "A$", CAD: "C$" };
   const state = {
-    tab: "decks",
     status: null,
     currency: "USD",
     theme: "system",
@@ -120,10 +119,8 @@ window.DeckLab = (() => {
     const addons = status.addons || {};
     const sf = addons.scryfall || {};
     const fg = addons.forge || {};
-    const sc = addons.scanner || {};
     const sfTask = sf.task || {};
     const fgTask = fg.task || {};
-    const scTask = sc.task || {};
 
     setDot("dot-scryfall", {
       ready: sf.ready,
@@ -136,12 +133,6 @@ window.DeckLab = (() => {
       busy: fgTask.state === "running",
       error: fgTask.state === "error",
       title: fg.ready ? "Forge simulation engine ready" : (fg.problem || "Forge Pack not installed"),
-    });
-    setDot("dot-scanner", {
-      ready: sc.ready,
-      busy: scTask.state === "running",
-      error: scTask.state === "error",
-      title: sc.ready ? "Precision Scanner ready" : "Scanner models / OCR not configured",
     });
 
     const banner = document.getElementById("scryfall-banner");
@@ -167,15 +158,15 @@ window.DeckLab = (() => {
         } else {
           title.textContent = sfTask.state === "error"
             ? "Scryfall card data download failed"
-            : "Scryfall card data needed for full analysis & scanning";
-          msg.textContent = sfTask.error || "Download the local card index once to unlock curves, legality, prices, and scanning.";
+            : "Scryfall card data needed for full deck analysis";
+          msg.textContent = sfTask.error || "Download the local card index once to unlock mana curves, 11-format legality, and market prices.";
           progWrap.hidden = true;
           btn.hidden = false;
         }
       }
     }
 
-    const anyBusy = [sfTask, fgTask, scTask].some((t) => t.state === "running");
+    const anyBusy = [sfTask, fgTask].some((t) => t.state === "running");
     if (anyBusy && !state.pollTimer) {
       state.pollTimer = setInterval(() => refreshStatus({ quiet: true }), 1800);
     } else if (!anyBusy && state.pollTimer) {
@@ -200,106 +191,7 @@ window.DeckLab = (() => {
     }
   }
 
-  function switchTab(tab, { pushHash = true } = {}) {
-    state.tab = tab === "scanner" ? "scanner" : "decks";
-    for (const btn of document.querySelectorAll(".dl-nav-tab")) {
-      const active = btn.dataset.tab === state.tab;
-      btn.classList.toggle("is-active", active);
-      btn.setAttribute("aria-current", active ? "page" : "false");
-    }
-    document.getElementById("view-decks").hidden = state.tab !== "decks";
-    document.getElementById("view-scanner").hidden = state.tab !== "scanner";
-    if (pushHash) {
-      const target = `#${state.tab}`;
-      if (window.location.hash !== target) history.replaceState(null, "", target);
-    }
-    window.dispatchEvent(new CustomEvent("decklab:tab", { detail: { tab: state.tab } }));
-  }
-
-  async function openPrintingPicker(cardName, onPick, { candidates = [] } = {}) {
-    const dialog = document.getElementById("printing-modal");
-    const titleEl = document.getElementById("printing-modal-title");
-    const body = document.getElementById("printing-modal-body");
-    titleEl.textContent = `Choose Printing — ${cardName}`;
-    body.replaceChildren(el("p", { class: "dl-muted" }, "Loading printings…"));
-    dialog.showModal();
-
-    let allPrintings = [];
-    try {
-      const data = await api(`/api/cards/printings?name=${encodeURIComponent(cardName)}`);
-      allPrintings = data.printings || [];
-    } catch (err) {
-      if (!candidates.length) {
-        body.replaceChildren(el("div", { class: "dl-notice dl-notice-crit" }, err.message));
-        return;
-      }
-    }
-
-    const filterInput = el("input", {
-      type: "search",
-      placeholder: "Filter by set code, set name, or collector #…",
-      style: "width:100%; margin-bottom:12px;",
-    });
-    const listWrap = el("div", { class: "dl-table-wrap" });
-
-    function renderRows(query) {
-      const q = (query || "").trim().toLowerCase();
-      const source = allPrintings.length ? allPrintings : candidates;
-      const filtered = source.filter((p) => {
-        if (!q) return true;
-        return [p.set || p.set_code, p.set_name, p.collector_number, p.released_at]
-          .some((v) => String(v || "").toLowerCase().includes(q));
-      });
-      const tbody = el("tbody", {}, filtered.slice(0, 80).map((p) => {
-        const sc = String(p.set || p.set_code || "").toUpperCase();
-        const cn = String(p.collector_number || "");
-        const price = p.usd != null ? formatMoney(p.usd, "USD") : "—";
-        return el("tr", {}, [
-          el("td", {}, el("strong", {}, `${sc} #${cn}`)),
-          el("td", {}, p.set_name || ""),
-          el("td", { class: "num" }, p.released_at || ""),
-          el("td", {}, (p.finishes || ["nonfoil"]).join(", ")),
-          el("td", { class: "dl-num-col" }, price),
-          el("td", {}, el("button", {
-            type: "button",
-            class: "btn btn-sm btn-primary",
-            onclick: () => {
-              dialog.close();
-              onPick({
-                name: p.name || cardName,
-                set_code: sc.toLowerCase(),
-                set_name: p.set_name || "",
-                collector_number: cn,
-                scryfall_id: p.scryfall_id || "",
-                finishes: p.finishes || ["nonfoil", "foil"],
-              });
-            },
-          }, "Select")),
-        ]);
-      }));
-      listWrap.replaceChildren(el("table", { class: "dl-table" }, [
-        el("thead", {}, el("tr", {}, [
-          el("th", {}, "Set & #"),
-          el("th", {}, "Edition"),
-          el("th", {}, "Released"),
-          el("th", {}, "Finishes"),
-          el("th", { class: "dl-num-col" }, "USD"),
-          el("th", {}, ""),
-        ])),
-        tbody,
-      ]));
-    }
-
-    filterInput.addEventListener("input", () => renderRows(filterInput.value));
-    renderRows("");
-    body.replaceChildren(filterInput, listWrap);
-  }
-
   function bindGlobalEvents() {
-    for (const btn of document.querySelectorAll(".dl-nav-tab")) {
-      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
-    }
-
     const curSel = document.getElementById("currency-select");
     if (curSel) {
       curSel.addEventListener("change", async () => {
@@ -346,21 +238,6 @@ window.DeckLab = (() => {
         if (d) d.close();
       });
     }
-
-    function applyHash() {
-      const h = (window.location.hash || "").toLowerCase();
-      if (h.startsWith("#scanner")) {
-        switchTab("scanner", { pushHash: false });
-        if (h === "#scanner-qr") {
-          window.dispatchEvent(new CustomEvent("decklab:open-qr"));
-        }
-      } else {
-        switchTab("decks", { pushHash: false });
-      }
-    }
-
-    window.addEventListener("hashchange", applyHash);
-    applyHash();
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
@@ -378,7 +255,5 @@ window.DeckLab = (() => {
     formatMoney,
     manaCostNode,
     refreshStatus,
-    switchTab,
-    openPrintingPicker,
   };
 })();

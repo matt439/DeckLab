@@ -219,11 +219,18 @@ def _validate_http_url(url):
     return str(url)
 
 
+def _github_auth_headers(url):
+    parsed = urllib.parse.urlparse(str(url or ""))
+    if parsed.scheme != "https" or parsed.netloc.lower() != "api.github.com":
+        return {}
+    token = (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or "").strip()
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
 def _fetch_json(url):
-    req = urllib.request.Request(
-        _validate_http_url(url),
-        headers={"User-Agent": config.USER_AGENT, "Accept": "application/vnd.github+json"},
-    )
+    headers = {"User-Agent": config.USER_AGENT, "Accept": "application/vnd.github+json"}
+    headers.update(_github_auth_headers(url))
+    req = urllib.request.Request(_validate_http_url(url), headers=headers)
     with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
@@ -356,9 +363,21 @@ def _select_forge_asset(release_data):
     return preferred["browser_download_url"], sha_url
 
 
-def _resolve_forge_release_url(release_url=None):
+def _resolve_forge_release_url(release_url=None, *, tag=None):
     if release_url is not None:
         return _validate_http_url(release_url), None
+    if tag is not None and str(tag).strip():
+        clean_tag = str(tag).strip()
+        tag_url = f"{FORGE_RELEASES_API}/tags/{urllib.parse.quote(clean_tag, '')}"
+        try:
+            data = _fetch_json(tag_url)
+        except urllib.error.HTTPError as err:
+            raise ForgeError(
+                f"GitHub Releases returned HTTP {err.code} while looking up Forge tag {clean_tag!r}."
+            ) from None
+        except (urllib.error.URLError, OSError, ValueError) as err:
+            raise ForgeError(f"Couldn't query GitHub Releases for Forge ({type(err).__name__}).") from None
+        return _select_forge_asset(data)
     tag_url = f"{FORGE_RELEASES_API}/tags/{simjar.RELEASE}"
     try:
         data = _fetch_json(tag_url)
@@ -382,20 +401,21 @@ def _verify_optional_sha(sha_url, actual_sha):
         raise ForgeError("Downloaded Forge archive failed its SHA-256 checksum check.")
 
 
-def install_forge_release(dest_dir, release_url=None, progress=None):
+def install_forge_release(dest_dir, release_url=None, progress=None, *, tag=None, sha_url=None):
     """Download Deck Lab's Forge release ZIP (from GitHub Releases for matt439/forge or release_url),
     verify archive safety, and extract cleanly into dest_dir."""
     dest_dir = Path(dest_dir)
     dest_dir.parent.mkdir(parents=True, exist_ok=True)
     _report(progress, 2, "Looking up Deck Lab's Forge release...")
-    asset_url, sha_url = _resolve_forge_release_url(release_url)
+    asset_url, resolved_sha_url = _resolve_forge_release_url(release_url, tag=tag)
+    effective_sha_url = sha_url if sha_url is not None else resolved_sha_url
     work = Path(tempfile.mkdtemp(dir=dest_dir.parent, prefix=".forge-install-"))
     try:
         archive = work / "forge.zip"
         _report(progress, 5, "Downloading Forge release...")
         actual_sha = _download_file(asset_url, archive, progress=progress, start_pct=5, end_pct=72,
                                     label="Downloading Forge")
-        _verify_optional_sha(sha_url, actual_sha)
+        _verify_optional_sha(effective_sha_url, actual_sha)
         staging = work / "extracted"
         _report(progress, 75, "Extracting Forge release...")
         _safe_extract_zip(archive, staging, max_bytes=MAX_FORGE_BYTES, strip_wrapper=True,

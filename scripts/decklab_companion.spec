@@ -1,8 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller --onedir build specification for DeckLab.exe (zero-DB desktop companion).
+"""PyInstaller --onedir build specification for DeckLab.exe (strictly 127.0.0.1 desktop app).
 
 Built via:
-    python scripts/build_companion_exe.py [--clean] [--console] [--smoke-test] [--zip]
+    python scripts/build_companion_exe.py [--clean] [--console] [--smoke-test] [--zip] [--version VER]
 
 Environment knobs read at spec evaluation time:
     DECKLAB_BUILD_CONSOLE=1   Build with an attached debug console (default: 0, windowed).
@@ -12,7 +12,7 @@ Environment knobs read at spec evaluation time:
 import os
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
+from PyInstaller.utils.hooks import collect_data_files
 
 APP_NAME = "DeckLab"
 ENTRY_SCRIPT = "scripts/companion_launcher.py"
@@ -39,31 +39,17 @@ OPTIONAL_DATA_DIRS = (
 )
 
 HIDDEN_IMPORTS = [
-    "pystray._win32",
-    "pystray._util.win32",
-    "PIL.Image",
-    "PIL.ImageDraw",
-    "PIL.ImageOps",
-    "PIL.ImageFilter",
-    "PIL.IcoImagePlugin",
-    "PIL.PngImagePlugin",
-    "PIL.JpegImagePlugin",
-    "PIL.WebPImagePlugin",
     "tzdata",
     "zoneinfo",
-    "numpy",
-    "onnxruntime",
-    "onnxruntime.capi._pybind_state",
-    "cv2",
     "sqlite3",
     "ssl",
+    "ctypes",
+    "ctypes.wintypes",
     "decklab.companion",
     "decklab.companion.__main__",
     "decklab.companion.storage",
-    "decklab.companion.tls",
     "decklab.companion.addons",
     "decklab.companion.forge_runner",
-    "decklab.companion.scan_service",
     "decklab.companion.api",
     "decklab.companion.server",
     "decklab.companion.tray",
@@ -90,14 +76,17 @@ HIDDEN_IMPORTS = [
     "decklab.lib.forge.pilots",
     "decklab.lib.gauntlet",
     "decklab.lib.gauntlet.starter",
-    "decklab.lib.scan",
-    "decklab.lib.scan_model",
-    "decklab.lib.scan_ort",
-    "decklab.lib.scan_set_model",
-    "decklab.lib.set_model_bundle",
 ]
 
+# Note: decklab.lib.api, decklab.lib.inventory, and decklab.lib.state are intentionally
+# not excluded yet because decklab.lib.forge.deck_identity and decklab.lib.deck_link_import
+# import helpers from them at import time (none require psycopg or PostgreSQL).
 EXCLUDES = [
+    "cv2",
+    "onnxruntime",
+    "numpy",
+    "PIL",
+    "pystray",
     "psycopg",
     "psycopg_binary",
     "psycopg_c",
@@ -112,6 +101,11 @@ EXCLUDES = [
     "decklab.db",
     "decklab.tests",
     "decklab.ui_review",
+    "decklab.lib.scan",
+    "decklab.lib.scan_model",
+    "decklab.lib.scan_ort",
+    "decklab.lib.scan_set_model",
+    "decklab.lib.set_model_bundle",
 ]
 
 
@@ -133,28 +127,6 @@ def _collect_tree(root, rel_dir, dest_dir, *, required):
     return entries
 
 
-def _collect_datas(root):
-    datas = []
-    for rel_dir, dest_dir in REQUIRED_DATA_DIRS:
-        datas.extend(_collect_tree(root, rel_dir, dest_dir, required=True))
-    for rel_file, dest_dir in REQUIRED_DATA_FILES:
-        path = root / rel_file
-        if not path.is_file():
-            raise FileNotFoundError(f"Required companion bundle file is missing: {path}")
-        datas.append((str(path), dest_dir))
-    for rel_dir, dest_dir in OPTIONAL_DATA_DIRS:
-        datas.extend(_collect_tree(root, rel_dir, dest_dir, required=False))
-    datas.extend(collect_data_files("tzdata"))
-    return datas
-
-
-def _collect_binaries():
-    binaries = []
-    for package in ("onnxruntime", "cv2"):
-        binaries.extend(collect_dynamic_libs(package))
-    return binaries
-
-
 def _resolve_icon(root):
     candidates = []
     env_icon = os.environ.get("DECKLAB_BUILD_ICON", "").strip()
@@ -172,6 +144,23 @@ def _resolve_icon(root):
     return None
 
 
+def _collect_datas(root, icon_path=None):
+    datas = []
+    for rel_dir, dest_dir in REQUIRED_DATA_DIRS:
+        datas.extend(_collect_tree(root, rel_dir, dest_dir, required=True))
+    for rel_file, dest_dir in REQUIRED_DATA_FILES:
+        path = root / rel_file
+        if not path.is_file():
+            raise FileNotFoundError(f"Required companion bundle file is missing: {path}")
+        datas.append((str(path), dest_dir))
+    for rel_dir, dest_dir in OPTIONAL_DATA_DIRS:
+        datas.extend(_collect_tree(root, rel_dir, dest_dir, required=False))
+    if icon_path is not None and Path(icon_path).is_file() and Path(icon_path).suffix.lower() == ".ico":
+        datas.append((str(icon_path), "decklab/companion/assets"))
+    datas.extend(collect_data_files("tzdata"))
+    return datas
+
+
 REPO = Path(os.environ.get("DECKLAB_BUILD_ROOT") or Path(SPECPATH).resolve().parent).resolve()
 CONSOLE = os.environ.get("DECKLAB_BUILD_CONSOLE", "").strip().lower() in ("1", "true", "yes")
 ICON = _resolve_icon(REPO)
@@ -179,8 +168,8 @@ ICON = _resolve_icon(REPO)
 a = Analysis(
     [str(REPO / ENTRY_SCRIPT)],
     pathex=[str(REPO)],
-    binaries=_collect_binaries(),
-    datas=_collect_datas(REPO),
+    binaries=[],
+    datas=_collect_datas(REPO, icon_path=ICON),
     hiddenimports=list(HIDDEN_IMPORTS),
     hookspath=[],
     hooksconfig={},

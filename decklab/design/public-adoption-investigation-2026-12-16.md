@@ -211,3 +211,45 @@ If Matt ever wants the full PostgreSQL household app itself to stay safely runna
 2. **Installer tiers:** Ship a **lean base `.exe` (~80 MB)** with 1-click in-app downloads for the Forge Pack (~220 MB) and Scanner Pack (~80 MB), a single **"All-in-One" installer (~350 MB)**, or both?
 3. **Read-only ManaBox collection overlay:** Include an optional **"Drop ManaBox collection CSV"** overlay in the companion so users get owned-card swap suggestions and multi-deck missing-card deduplication without turning the companion into a persistent inventory app?
 4. **Scanner release & benchmark:** Confirm comfort with publishing pre-trained `set-models-expanded.zip` (Keyrune/WotC trademark notice) in the Scanner Pack, and run the `E7-S32` known-stack trial to capture a concrete **"verified exact printing + finish copies/hour vs. ManaBox"** benchmark for the launch README.
+
+---
+
+## 2026-12-17 Update: Three-Product Split & Option 1 Naming
+
+After building the initial two-tab Windows `.exe` prototype (`dist/DeckLab/`), a follow-up investigation across binary size, real-world scanning workflows, and mobile browser feasibility reversed the decision to bundle PC-tethered scanning inside `DeckLab.exe`.
+
+### Measured Binary Size Breakdown (`dist/DeckLab/`)
+
+Inspecting the initial prototype (`800` files, **232.30 MiB unpacked / 94.55 MiB zip**) showed that **80.7% (~81%) of unpacked weight** existed solely for the scanner:
+
+| Component | Unpacked MiB | % Unpacked | ZIP MiB | % ZIP | Notes |
+|---|---:|---:|---:|---:|---|
+| `cv2` / OpenCV | 125.14 | 53.9% | 46.88 | 49.6% | `cv2.pyd` (85.86) + full FFmpeg DLL (39.27) for still photos |
+| `onnxruntime` | 35.84 | 15.4% | 13.08 | 13.8% | `onnxruntime_pybind11_state.pyd` + `onnxruntime.dll` |
+| `numpy` | 26.48 | 11.4% | 8.89 | 9.4% | `libscipy_openblas64` (19.64) + umath |
+| Python runtime + stdlib + CRT | 21.02 | 9.0% | 8.76 | 9.3% | `python314.dll`, `libssl-3`/`libcrypto-3`, `sqlite3.dll` |
+| `PIL` / Pillow | 12.87 | 5.5% | 6.56 | 6.9% | Only non-scan caller was `tray.py` (`_avif.pyd` alone = 7.53 MiB) |
+| `DeckLab.exe` (bootloader + PYZ) | 9.81 | 4.2% | 9.64 | 10.2% | Core Python bytecode + `pystray` |
+| `decklab/` assets + `tzdata` | 1.14 | 0.5% | 0.73 | 0.8% | Forge overrides/Java/`decklab-sim.jar`, web UI, fonts, zoneinfo |
+| **Prototype Total** | **232.30** | **100%** | **94.55** | **100%** | **800 files** |
+
+- Dropping `cv2`, `onnxruntime`, and `numpy` (zero Forge/stats/deck modules import them) cuts the build to **43.10 MiB unpacked (-81.4%) / ~24.0 MiB zip (-74.6%)**.
+- Replacing `Pillow` + `pystray` in `tray.py` with a stdlib Win32 `ctypes` `Shell_NotifyIconW` tray icon cuts the build further to **~29.6 MiB unpacked (-87.3%) / ~17 MiB zip (-82.2%)**.
+- Removing scanner/LAN/TLS code (`tls.py`, `scan_service.py`, `scanner-tab.js`, `scan_batches`/`scan_items`, LAN ACLs) also eliminates **2,175 LOC (31.9%)** of companion code and removes the entire `0.0.0.0` bind, Windows Firewall prompt, self-signed TLS cert warning, and QR pairing surface.
+
+### Option 1 Naming: Three Focused Products
+
+Deck Lab adopts **Option 1** naming so each workflow runs on its native device with zero cross-contamination:
+
+1. **Deck Lab Home:** Matt's self-hosted PostgreSQL household server (`decklab/server.py`, `decklab/web/`, `decklab/db/`), keeping full collection ERP, orders/deliveries, sleeves & boxes, storage maps, Cloudflare Access, and household camera audits.
+2. **Deck Lab (`DeckLab.exe`):** Lean (~17–24 MiB zip), strictly `127.0.0.1` Windows desktop app (`decklab/companion/`) focused exclusively on **Deck Analysis**, **11-format legality**, **Forge AI testing** (Gauntlet, Paired A/B Swaps, 4-Player Pods), and **Moxfield / Archidekt / ManaBox interop** (plus read-only ManaBox collection overlay & multi-deck buy lists).
+3. **Deck Lab Scanner:** Separate zero-PC phone PWA linked to ManaBox and Deck Lab via lossless ManaBox CSV—eliminating the PC-on-same-Wi-Fi dealbreaker that breaks ~85% of real-world card scanning (pack cracks, LGS trades, couch sorting, and phone-mounted bulk scanning).
+
+### Zero-PC PWA Scanner Spike Decision
+
+Rather than keeping PC-tethered scanning in `DeckLab.exe` or jumping straight into a multi-month native mobile app, public scanning is gated on a **static PWA spike (`onnxruntime-web`)**:
+
+- All 6 ONNX scanner models (`detector`, `embed`, `search`, `en_PP-OCRv5_rec_mobile`, `code`, `symbol`) total **49.04 MiB raw (43.57 MiB gzipped)**, use 100% standard opset 14–17 ops with zero custom ops, and need only ~82.7 MiB native ORT RAM.
+- Hosting as a static HTTPS PWA (e.g. Cloudflare Pages with `COOP`/`COEP` headers) gives instant `getUserMedia` camera access with zero PC, zero firewall prompts, and offline caching, reusing Deck Lab's browser viewfinder while porting constrained CTC decoding and grayscale foil dot/star geometry to a pure JS Web Worker.
+- Committing to a full public **Deck Lab Scanner** release is explicitly gated on physical iPhone Safari spike validation (confirming steady memory under iOS Jetsam limits with sequential model loading, acceptable `PP-OCRv5` title accuracy, and `<500 ms/card` throughput).
+

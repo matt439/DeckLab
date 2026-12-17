@@ -1,4 +1,4 @@
-/* Setup & Add-ons Slide-Over Drawer: Scryfall data, Forge Pack, Scanner Models, Set-Model ZIP, LAN & Local TLS. */
+/* Setup & Add-ons Slide-Over Drawer: Scryfall card data and Forge Simulation Pack. */
 "use strict";
 
 (() => {
@@ -46,9 +46,7 @@
     const addons = status.addons || {};
     const sf = addons.scryfall || {};
     const fg = addons.forge || {};
-    const sc = addons.scanner || {};
     const settings = status.settings || {};
-    const lan = status.lan || {};
 
     // 1. Scryfall Card Data
     const scryfallCard = el("div", { class: "dl-panel" }, [
@@ -58,7 +56,7 @@
       ]),
       el("p", { class: "dl-muted" }, sf.ready
         ? `${(sf.cards || 0).toLocaleString()} cards indexed • Prices dated ${sf.price_date || "recent"}`
-        : "Required for mana curves, format legality, market prices, and card scanning."),
+        : "Required for mana curves, 11-format legality, Commander brackets, and market prices."),
       el("div", { class: "dl-row" }, [
         el("button", {
           type: "button",
@@ -114,104 +112,18 @@
       taskBlock(fg.task),
     ]);
 
-    // 3. Precision Scanner Pack + Set-Models ZIP
-    const setZipFile = el("input", {
-      type: "file",
-      accept: ".zip",
-      hidden: true,
-      onchange: async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const form = new FormData();
-        form.append("file", file, file.name);
-        try {
-          await api("/api/addons/set-model", { method: "POST", body: form });
-          toast("Installed set-code & symbol model bundle.");
-          refreshStatus({ quiet: true });
-        } catch (err) { toast(err.message, { error: true }); }
-      },
-    });
-    const scannerCard = el("div", { class: "dl-panel" }, [
+    // 3. Local-only info
+    const localCard = el("div", { class: "dl-panel" }, [
       el("div", { class: "dl-panel-head" }, [
-        el("h3", {}, "Precision Scanner Models"),
-        el("span", { class: `dl-pill ${sc.ready ? "dl-pill-good" : "dl-pill-warn"}` }, sc.ready ? "Ready" : "Setup"),
+        el("h3", {}, "Local-Only Storage"),
+        el("span", { class: "dl-pill dl-pill-good" }, "127.0.0.1"),
       ]),
-      el("p", { class: "dl-muted" },
-        `OCR: ${sc.ocr?.available ? sc.ocr.engine : "unavailable"} • ` +
-        `Artwork ML: ${sc.artwork_model ? "installed" : "not installed"} • ` +
-        `Collector OCR: ${sc.collector_model ? "installed" : "not installed"} • ` +
-        `Set bundle: ${sc.set_model_installed ? "installed" : "not installed"}`),
-      el("div", { class: "dl-row" }, [
-        el("button", {
-          type: "button",
-          class: "btn btn-primary btn-sm",
-          disabled: sc.task?.state === "running",
-          onclick: async () => {
-            await api("/api/addons/scanner", { method: "POST", json: {} });
-            toast("Downloading artwork & collector models…");
-            refreshStatus({ quiet: true });
-          },
-        }, "1-Click Install Scanner Models"),
-        setZipFile,
-        el("button", {
-          type: "button",
-          class: "btn btn-sm",
-          onclick: () => setZipFile.click(),
-        }, "Install set-models ZIP…"),
-      ]),
-      taskBlock(sc.task),
-    ]);
-
-    // 4. Phone on Wi-Fi (LAN & Local HTTPS)
-    const lanChk = el("input", {
-      type: "checkbox",
-      checked: Boolean(settings.lan_enabled),
-      onchange: async () => {
-        await api("/api/settings", { method: "PATCH", json: { lan_enabled: lanChk.checked } });
-        toast(lanChk.checked ? "LAN Phone Mode enabled (binding 0.0.0.0)." : "LAN Phone Mode disabled (localhost only).");
-        setTimeout(() => refreshStatus({ quiet: true }), 400);
-      },
-    });
-    const tlsChk = el("input", {
-      type: "checkbox",
-      checked: Boolean(settings.tls_enabled),
-      disabled: !lan.tls?.ready,
-      onchange: async () => {
-        await api("/api/settings", { method: "PATCH", json: { tls_enabled: tlsChk.checked } });
-        toast(tlsChk.checked ? "Local HTTPS enabled. Open the HTTPS URL on your phone." : "Local HTTPS disabled.");
-        setTimeout(() => refreshStatus({ quiet: true }), 400);
-      },
-    });
-
-    const lanCard = el("div", { class: "dl-panel" }, [
-      el("div", { class: "dl-panel-head" }, [
-        el("h3", {}, "Phone on Wi-Fi (LAN & HTTPS)"),
-        el("span", { class: `dl-pill ${settings.lan_enabled ? "dl-pill-good" : ""}` }, settings.lan_enabled ? "LAN On" : "Localhost Only"),
-      ]),
-      el("label", { class: "dl-row", style: "cursor:pointer; margin-bottom:8px;" }, [
-        lanChk,
-        el("span", {}, `Allow phones on Wi-Fi (${lan.lan_ip || "LAN"}:${lan.port || 8644})`),
-      ]),
-      el("label", { class: "dl-row", style: "cursor:pointer; margin-bottom:10px;" }, [
-        tlsChk,
-        el("span", {}, "Use local self-signed HTTPS (enables live phone browser viewfinder)"),
-      ]),
-      el("button", {
-        type: "button",
-        class: "btn btn-sm",
-        onclick: async () => {
-          try {
-            const res = await api("/api/tls/generate", { method: "POST", json: {} });
-            toast(res.ok ? `Generated self-signed cert via ${res.tool}.` : res.error, { error: !res.ok });
-            await refreshStatus({ quiet: true });
-          } catch (err) { toast(err.message, { error: true }); }
-        },
-      }, lan.tls?.ready ? "Regenerate Self-Signed Cert" : "Generate Self-Signed Cert"),
-      el("p", { class: "dl-muted", style: "margin-top:8px; margin-bottom:0; font-size:0.78rem;" },
+      el("p", { class: "dl-muted" }, "Runs strictly on this PC with no open LAN ports, no database server, and no cloud account."),
+      el("p", { class: "dl-muted", style: "margin-bottom:0; font-size:0.78rem; word-break:break-all;" },
         `Data folder: ${status.data_dir || ""}`),
     ]);
 
-    body.replaceChildren(scryfallCard, forgeCard, scannerCard, lanCard);
+    body.replaceChildren(scryfallCard, forgeCard, localCard);
   }
 
   document.addEventListener("DOMContentLoaded", () => {
