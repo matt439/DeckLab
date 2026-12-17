@@ -63,12 +63,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
-      - name: Install lightweight runtime dependency (tzdata)
+      - name: Install lightweight test dependencies (tzdata, pillow)
         shell: bash
         run: |
           python -m venv .venv
           if [ "$RUNNER_OS" = Windows ]; then VENV_PY=.venv/Scripts/python; else VENV_PY=.venv/bin/python; fi
-          "$VENV_PY" -m pip install -q tzdata
+          "$VENV_PY" -m pip install -q tzdata pillow
       - name: Tests
         run: >-
           python scripts/test_shard.py ${{ matrix.index }} 2 --hang-after 600
