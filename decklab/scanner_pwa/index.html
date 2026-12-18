@@ -108,20 +108,28 @@
           </div>
         </section>
 
-        <section id="session-card" class="card session-card" aria-label="Scan Session and ManaBox Export">
+        <section id="session-card" class="card session-card" aria-label="Scan Session and Export">
           <div class="section-head">
             <div>
               <h2>Scan Session</h2>
               <span id="session-summary" class="mono-sm muted">0 cards · 0 unique</span>
             </div>
             <div class="session-actions">
-              <button id="export-csv-btn" class="btn btn-primary btn-sm" type="button" disabled>Export / Share ManaBox CSV</button>
+              <button id="export-batch-btn" class="btn btn-primary btn-sm" type="button" disabled>Export Batch (.zip)</button>
+              <button id="export-csv-btn" class="btn btn-sm" type="button" disabled>Export CSV</button>
               <button id="copy-csv-btn" class="btn btn-sm" type="button" disabled>Copy CSV</button>
               <button id="clear-session-btn" class="btn btn-sm btn-ghost" type="button" disabled>Clear</button>
             </div>
           </div>
+          <div class="batch-bar">
+            <label class="batch-label-wrap">
+              <span class="sub-label">Batch</span>
+              <input id="batch-label-input" class="batch-label-input" type="text" list="batch-label-presets" placeholder="Label (e.g. deck:my-deck or creatures-w)" aria-label="Batch label">
+            </label>
+            <datalist id="batch-label-presets"></datalist>
+          </div>
           <div id="session-empty" class="empty-copy">
-            Scanned cards land here and export cleanly in ManaBox's exact 15-column CSV format.
+            Scanned cards land here and export as an Audit Batch (.zip with card &amp; footer crops) or ManaBox 15-column CSV.
           </div>
           <ul id="session-list" class="session-list"></ul>
         </section>

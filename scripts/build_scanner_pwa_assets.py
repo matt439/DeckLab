@@ -41,6 +41,7 @@ STATIC_FILES = (
     "sw.js",
     "worker.js",
     "app.js",
+    "batch-export.js",
     "audit-engine.js",
     "audit-ui.js",
 )
