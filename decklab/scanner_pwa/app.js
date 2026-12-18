@@ -9,12 +9,20 @@ import {
   normalizeFinish,
   normalizeManaboxCondition,
 } from "./audit-engine.js";
+import {
+  BATCH_PRESETS,
+  buildBatchZipBundle,
+  createBatchStore,
+  cropCardAndFooterRgba,
+  encodeRgbaToJpegBytes,
+} from "./batch-export.js";
 
 export { MANABOX_COLUMNS, escapeCsvCell, manaboxFinish, normalizeFinish };
 
 const FINISH_CYCLE = ["nonfoil", "foil", "etched"];
 const CONFIDENCE_RANK = { exact: 4, high: 3, review: 2, low: 1 };
 const SESSION_STORAGE_KEY = "decklab-scanner-pwa-session-v1";
+const BATCH_LABEL_STORAGE_KEY = "decklab-scanner-pwa-batch-label-v1";
 const THEME_STORAGE_KEY = "decklab-scanner-pwa-theme-v1";
 const MODE_STORAGE_KEY = "decklab-scanner-pwa-mode-v1";
 const MAX_CAPTURE_SIDE = 2048;
@@ -122,6 +130,7 @@ if (typeof document !== "undefined") {
     resultEmpty: $("result-empty"), resultBody: $("result-body"), resultName: $("result-name"),
     resultPrinting: $("result-printing"), resultFinishBtn: $("result-finish-btn"), candidatesWrap: $("candidates-wrap"),
     resultCandidates: $("result-candidates"), sessionCard: $("session-card"), sessionSummary: $("session-summary"),
+    exportBatchBtn: $("export-batch-btn"), batchLabelInput: $("batch-label-input"), batchLabelPresets: $("batch-label-presets"),
     exportCsvBtn: $("export-csv-btn"), copyCsvBtn: $("copy-csv-btn"), clearSessionBtn: $("clear-session-btn"),
     sessionEmpty: $("session-empty"), sessionList: $("session-list"), auditWorkspace: $("audit-workspace"),
     auditLiveHost: $("audit-live-host"), auditRoot: $("audit-root"), refreshCacheBtn: $("refresh-cache-btn"), toast: $("toast"),
@@ -130,6 +139,7 @@ if (typeof document !== "undefined") {
   const appState = {
     mode: "scan", worker: null, reqSeq: 1, pending: new Map(), engineReady: false, swReady: false, busy: false,
     decodeCanvas: document.createElement("canvas"), lastScan: null, activeSessionUid: null, session: [],
+    batchStore: createBatchStore(), batchLabel: "",
     live: null, liveFeedback: null, captureHistory: new Map(), latestCaptureLabel: "",
     audit: null, activeAuditContainerId: null, activeAuditEntryId: null, lastCameraMode: "",
   };
@@ -157,6 +167,59 @@ if (typeof document !== "undefined") {
       document.documentElement.dataset.theme = next;
       storeSet(THEME_STORAGE_KEY, next);
     });
+  }
+
+  function initBatchControls() {
+    appState.batchLabel = storeGet(BATCH_LABEL_STORAGE_KEY, "") || "";
+    if (ui.batchLabelInput) {
+      ui.batchLabelInput.value = appState.batchLabel;
+      ui.batchLabelInput.addEventListener("input", () => {
+        appState.batchLabel = ui.batchLabelInput.value.trim();
+        storeSet(BATCH_LABEL_STORAGE_KEY, appState.batchLabel);
+      });
+    }
+    if (ui.batchLabelPresets) {
+      ui.batchLabelPresets.replaceChildren(...BATCH_PRESETS.map((p) => {
+        const opt = document.createElement("option");
+        opt.value = p;
+        return opt;
+      }));
+    }
+    appState.batchStore.init().then(() => renderSession());
+  }
+
+  function batchKeyOf(row) {
+    return `${String(row?.set || "").toLowerCase()}:${String(row?.collector_number || "")}:${normalizeFinish(row?.finish)}:${String(row?.lang || "en").toLowerCase()}`;
+  }
+
+  function recordBatchCapture(scan, frame, sourceLabel = "") {
+    const id = `b-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const found = Boolean(scan?.found);
+    const entry = {
+      id, capturedAt: new Date().toISOString(), source: String(sourceLabel || ""),
+      found, confidence: found ? String(scan.confidence || "low") : "failed",
+      name: found ? String(scan.name || "") : "", set: found ? String(scan.set || "").toLowerCase() : "",
+      set_name: found ? String(scan.set_name || "") : "", collector_number: found ? String(scan.collector_number || "") : "",
+      finish: found ? normalizeFinish(scan.finish) : "nonfoil", finishes: found ? (scan.finishes || ["nonfoil"]) : [],
+      rarity: found ? String(scan.rarity || "").toLowerCase() : "", scryfall_id: found ? String(scan.scryfall_id || "") : "",
+      lang: found ? String(scan.lang || "en").toLowerCase() : "en",
+      candidates: found ? (scan.candidates || []) : [], evidence: scan?.evidence || null,
+      reason: found ? "" : String(scan?.reason || "No card identified."), manual: false, userEdited: false,
+    };
+    const savePromise = (async () => {
+      let cardJpeg = null, footerJpeg = null;
+      if (frame?.rgba && frame.width && frame.height) {
+        try {
+          const crops = cropCardAndFooterRgba(frame.rgba, frame.width, frame.height, scan?.corners || null);
+          if (crops.card) cardJpeg = await encodeRgbaToJpegBytes(crops.card.rgba, crops.card.width, crops.card.height, 0.78);
+          if (crops.footer) footerJpeg = await encodeRgbaToJpegBytes(crops.footer.rgba, crops.footer.width, crops.footer.height, 0.85);
+        } catch (_) { /* Keep metadata even if canvas JPEG encode fails. */ }
+      }
+      await appState.batchStore.add({ id, entry, cardJpeg, footerJpeg });
+      renderSession();
+    })();
+    appState.batchStore.track(savePromise);
+    return id;
   }
 
   function loadSession() {
@@ -203,7 +266,10 @@ if (typeof document !== "undefined") {
 
   function updateActionButtons() {
     const hasRows = appState.session.length > 0;
-    ui.exportCsvBtn.disabled = ui.copyCsvBtn.disabled = ui.clearSessionBtn.disabled = !hasRows;
+    const hasBatch = appState.batchStore.counts().total > 0;
+    if (ui.exportBatchBtn) ui.exportBatchBtn.disabled = !(hasRows || hasBatch);
+    ui.exportCsvBtn.disabled = ui.copyCsvBtn.disabled = !hasRows;
+    ui.clearSessionBtn.disabled = !(hasRows || hasBatch);
     appState.live?.refresh?.(); updateLiveCounts(); syncModeBadges();
   }
 
@@ -303,7 +369,12 @@ if (typeof document !== "undefined") {
       collector_number: cand.collector_number, scryfall_id: cand.scryfall_id, rarity: cand.rarity,
     };
     const row = appState.session.find((r) => r.uid === uid);
-    if (row) { Object.assign(row, patch); if (cand.finishes) row.finishes = cand.finishes; saveSession(); renderSession(); }
+    if (row) {
+      const oldKey = batchKeyOf(row);
+      Object.assign(row, patch); if (cand.finishes) row.finishes = cand.finishes;
+      appState.batchStore.updateByFilter((e) => e.found && batchKeyOf(e) === oldKey, { ...patch, userEdited: true });
+      saveSession(); renderSession();
+    }
     if (appState.lastScan?.found && uid === appState.activeSessionUid) {
       const updated = { ...appState.lastScan, ...patch, finishes: cand.finishes || appState.lastScan.finishes, lang: cand.lang || appState.lastScan.lang };
       renderLatestResult(updated);
@@ -318,15 +389,24 @@ if (typeof document !== "undefined") {
     const currentFinish = row ? row.finish : appState.lastScan?.finish;
     if (!currentFinish) return null;
     const nextFin = cycleFinish(currentFinish);
-    if (row) { row.finish = nextFin; saveSession(); renderSession(); }
+    if (row) {
+      const oldKey = batchKeyOf(row);
+      row.finish = nextFin;
+      appState.batchStore.updateByFilter((e) => e.found && batchKeyOf(e) === oldKey, { finish: nextFin, userEdited: true });
+      saveSession(); renderSession();
+    }
     if (appState.lastScan?.found && uid === appState.activeSessionUid) { appState.lastScan.finish = nextFin; renderLatestResult(appState.lastScan); }
     return nextFin;
   }
 
   function renderSession() {
     const el = window.el, totalCopies = totalSessionCopies();
-    ui.sessionSummary.textContent = `${totalCopies} card${totalCopies === 1 ? "" : "s"} · ${appState.session.length} unique`;
-    ui.sessionEmpty.hidden = appState.session.length > 0;
+    const bc = appState.batchStore.counts();
+    const summaryBits = [`${totalCopies} card${totalCopies === 1 ? "" : "s"}`, `${appState.session.length} unique`];
+    if (bc.failed > 0) summaryBits.push(`${bc.failed} unread`);
+    if (bc.crops > 0) summaryBits.push(`${bc.crops} crop${bc.crops === 1 ? "" : "s"}`);
+    ui.sessionSummary.textContent = summaryBits.join(" · ");
+    ui.sessionEmpty.hidden = appState.session.length > 0 || bc.total > 0;
     ui.sessionList.replaceChildren(...appState.session.map((row) => {
       const mbFin = manaboxFinish(row.finish);
       const subParts = [
@@ -348,8 +428,27 @@ if (typeof document !== "undefined") {
         subParts.push(sel);
       }
       const changeQty = (d) => {
-        if (d === 0 || (row.quantity || 1) + d <= 0) appState.session = appState.session.filter((r) => r.uid !== row.uid);
-        else row.quantity = (row.quantity || 1) + d;
+        const key = batchKeyOf(row);
+        if (d === 0 || (row.quantity || 1) + d <= 0) {
+          appState.session = appState.session.filter((r) => r.uid !== row.uid);
+          if (d === 0) appState.batchStore.removeAllMatching((e) => e.found && batchKeyOf(e) === key);
+          else appState.batchStore.removeLastMatching((e) => e.found && batchKeyOf(e) === key);
+        } else {
+          row.quantity = (row.quantity || 1) + d;
+          if (d > 0) {
+            appState.batchStore.add({
+              entry: {
+                capturedAt: new Date().toISOString(), source: "Manual +1", found: true, confidence: "exact",
+                name: row.name, set: row.set, set_name: row.set_name, collector_number: row.collector_number,
+                finish: row.finish, finishes: row.finishes || ["nonfoil"], rarity: row.rarity || "",
+                scryfall_id: row.scryfall_id || "", lang: row.lang || "en", candidates: [], evidence: null,
+                reason: "", manual: true, userEdited: true,
+              },
+            });
+          } else {
+            appState.batchStore.removeLastMatching((e) => e.found && batchKeyOf(e) === key);
+          }
+        }
         saveSession(); renderSession();
       };
       return el("li", { class: "session-item" },
@@ -414,7 +513,7 @@ if (typeof document !== "undefined") {
         try {
           const decoded = await decodeBlobToRgba(files[i], { preview });
           if (preview && decoded.previewUrl) { ui.previewPhoto.src = decoded.previewUrl; ui.previewPhoto.hidden = false; }
-          onScan?.(await runWorkerScan(decoded.rgba, decoded.width, decoded.height), files[i]);
+          onScan?.(await runWorkerScan(decoded.rgba, decoded.width, decoded.height), files[i], null, decoded);
         } catch (err) {
           onScan?.(null, files[i], err);
           showToast(`Failed on ${files[i].name}: ${err.message || err}`);
@@ -428,8 +527,9 @@ if (typeof document !== "undefined") {
     return runPhotoBatch(fileList, {
       preview: true,
       onProgress: (msg) => { ui.captureNote.textContent = msg; },
-      onScan: (scan) => {
+      onScan: (scan, file, _err, decoded) => {
         if (!scan) return;
+        recordBatchCapture(scan, decoded, file?.name || "Photo");
         if (scan.found) {
           const merged = mergeScanIntoSession(appState.session, scan);
           appState.session = merged.session; appState.activeSessionUid = merged.activeId;
@@ -643,6 +743,9 @@ if (typeof document !== "undefined") {
       finishUndo(`Removed ${entry.name || "card"} from audit.`);
       return;
     }
+    if (entry?.batchEntryId) {
+      appState.batchStore.remove(entry.batchEntryId).then(() => renderSession());
+    }
     const row = entry?.uid ? appState.session.find((r) => r.uid === entry.uid) : null;
     if (row) {
       if ((row.quantity || 1) > 1) row.quantity--;
@@ -673,7 +776,7 @@ if (typeof document !== "undefined") {
     updateLiveCounts(); appState.live?.start?.();
   }
 
-  function handleLiveScanResult(runMode, auditCid, label, scan, feedback) {
+  function handleLiveScanResult(runMode, auditCid, label, scan, feedback, frame = null) {
     if (runMode === "audit" && auditCid && appState.audit) {
       if (!scan.found) {
         appState.captureHistory.set(label, { mode: "audit", containerId: auditCid, state: "failed" });
@@ -693,14 +796,15 @@ if (typeof document !== "undefined") {
       }
       return;
     }
+    const batchEntryId = recordBatchCapture(scan, frame, label);
     if (scan.found) {
       const merged = mergeScanIntoSession(appState.session, scan);
       appState.session = merged.session; appState.activeSessionUid = merged.activeId;
-      appState.captureHistory.set(label, { mode: "scan", state: "added", uid: merged.activeId });
+      appState.captureHistory.set(label, { mode: "scan", state: "added", uid: merged.activeId, batchEntryId });
       saveSession(); renderSession(); renderLatestResult(scan);
       feedback.result(scan.confidence === "low" ? "review" : "added", label, scan, merged.quantity);
     } else {
-      appState.captureHistory.set(label, { mode: "scan", state: "failed" });
+      appState.captureHistory.set(label, { mode: "scan", state: "failed", batchEntryId });
       renderLatestResult(scan);
       feedback.result("failed", label, scan, 0, scan.reason || "No card identified.");
     }
@@ -804,15 +908,18 @@ if (typeof document !== "undefined") {
           const best = await decodeBlobToRgba(bestBlob);
           if (!ownsRead()) return "aborted";
           let scan = await runWorkerScan(best.rgba, best.width, best.height);
+          let winningFrame = best;
           if (ownsRead() && alternateBlob && (!scan.found || scan.confidence !== "exact")) {
             try {
               const alt = await decodeBlobToRgba(alternateBlob);
               if (!ownsRead()) return "aborted";
-              scan = pickBetterScan(scan, await runWorkerScan(alt.rgba, alt.width, alt.height));
+              const altScan = await runWorkerScan(alt.rgba, alt.width, alt.height);
+              const picked = pickBetterScan(scan, altScan);
+              if (picked === altScan) { scan = altScan; winningFrame = alt; }
             } catch (_) { /* Keep primary scan if alternate decode/inference fails. */ }
           }
           if (!ownsRead()) return "aborted";
-          handleLiveScanResult(runMode, auditCid, label, scan, feedback);
+          handleLiveScanResult(runMode, auditCid, label, scan, feedback, winningFrame);
           updateLiveCounts(label);
           return "ok";
         } catch (err) {
@@ -892,6 +999,30 @@ if (typeof document !== "undefined") {
     ui.cameraFileInput.addEventListener("change", (e) => { handlePhotoFiles(e.target.files); e.target.value = ""; });
     ui.libraryFileInput.addEventListener("change", (e) => { handlePhotoFiles(e.target.files); e.target.value = ""; });
     ui.resultFinishBtn.addEventListener("click", () => toggleFinishForUid(appState.activeSessionUid));
+    ui.exportBatchBtn?.addEventListener("click", async () => {
+      ui.exportBatchBtn.disabled = true;
+      try {
+        await appState.batchStore.flush();
+        const records = appState.batchStore.list();
+        const entries = records.length
+          ? records.map((r) => r.entry)
+          : appState.session.flatMap((row) => Array.from({ length: row.quantity || 1 }, () => ({
+            found: true, confidence: "exact", name: row.name, set: row.set, set_name: row.set_name,
+            collector_number: row.collector_number, finish: row.finish, finishes: row.finishes || ["nonfoil"],
+            rarity: row.rarity || "", scryfall_id: row.scryfall_id || "", lang: row.lang || "en",
+            candidates: row.candidates || [], evidence: null, reason: "", manual: false, userEdited: false,
+          })));
+        if (!entries.length) return;
+        const cropsById = new Map(records.map((r) => [r.id, { cardJpeg: r.cardJpeg, footerJpeg: r.footerJpeg }]));
+        const label = ui.batchLabelInput ? ui.batchLabelInput.value.trim() : appState.batchLabel;
+        const { filename, bytes } = buildBatchZipBundle(entries, cropsById, { label });
+        await shareOrDownloadFile(bytes, filename, "application/zip", "Deck Lab Audit Batch");
+      } catch (err) {
+        showToast(`Batch export failed: ${err?.message || err}`);
+      } finally {
+        updateActionButtons();
+      }
+    });
     ui.exportCsvBtn.addEventListener("click", () => {
       if (!appState.session.length) return;
       shareOrDownloadFile(exportManaboxCsv(appState.session), `decklab-scan-${new Date().toISOString().slice(0, 10)}.csv`,
@@ -902,10 +1033,11 @@ if (typeof document !== "undefined") {
     });
     ui.clearSessionBtn.addEventListener("click", () => {
       appState.session = []; appState.activeSessionUid = null; appState.captureHistory.clear(); appState.latestCaptureLabel = "";
+      appState.batchStore.clear().then(() => renderSession());
       saveSession(); renderSession(); showToast("Cleared scan session");
     });
   }
 
-  initTheme(); loadSession(); mountLiveCamera(); wireEvents();
+  initTheme(); loadSession(); initBatchControls(); mountLiveCamera(); wireEvents();
   renderSession(); initAuditModule(); registerServiceWorker(); bootEngine();
 }

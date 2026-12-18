@@ -660,6 +660,36 @@ body {
 .audit-diff-compare .is-expected { color: var(--ink-3); }
 .audit-diff-compare .is-scanned { color: var(--warn-ink); font-weight: 600; }
 
+/* --- Batch Label Bar --- */
+
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.batch-label-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.batch-label-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+}
+
 /* --- Footer & Toast --- */
 
 .app-footer {

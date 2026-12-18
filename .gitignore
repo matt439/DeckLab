@@ -4,6 +4,7 @@ __pycache__/
 .venv/
 .companion-venv/
 .ruff_cache/
+.wrangler/
 
 # Editor / OS / local agent state
 .vscode/
