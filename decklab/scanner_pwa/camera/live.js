@@ -290,6 +290,13 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   const manualOption = el("label", {class: "check", hidden: true}, manual, " Show manual capture button");
   const camera = el("select", {}, el("option", {value: "", text: "Automatic camera"}));
   const picker = el("label", {class: "field", hidden: true}, el("span", {text: "Camera"}), camera);
+  const focusLock = el("input", {type: "checkbox", class: "col-scan-focus-lock"});
+  const focusLockLabel = el("label", {class: "check"}, focusLock, " Lock manual focus");
+  const focusRange = el("input", {type: "range", class: "col-scan-focus-range", "aria-label": "Focus distance"});
+  const focusValue = el("span", {class: "col-scan-focus-val"});
+  const focusSliderRow = el("div", {class: "col-scan-focus-row", hidden: true}, focusRange, focusValue);
+  const focusField = el("div", {class: "field col-scan-focus-field", hidden: true},
+    el("span", {text: "Focus"}), focusLockLabel, focusSliderRow);
   const cardPosition = el("select", {}, el("option", {value: "auto", text: "Fit camera frame"}),
     el("option", {value: "upright", text: "Upright"}), el("option", {value: "sideways", text: "Sideways"}));
   const positionField = el("label", {class: "field", hidden: true}, el("span", {text: "Card position"}), cardPosition);
@@ -311,7 +318,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     getTrack: () => run?.track, onUnlock: () => feedback.unlock?.()});
   const settingsHeading = el("h3", {text: "Camera settings", hidden: true});
   const back = el("button", {type: "button", class: "btn col-scan-settings-back", text: "Back to camera", hidden: true});
-  const settingsPanel = el("div", {class: "col-scan-camera-preferences"}, settingsHeading, back, placement, picker, positionField, manualOption);
+  const settingsPanel = el("div", {class: "col-scan-camera-preferences"}, settingsHeading, back, placement, picker, focusField, positionField, manualOption);
   const {cameraView, targetSlot, hudCount, tray, ambient} = colScanCameraChrome(
     status, previewSlot, shutter, settings, end, hud?.element, cues.printingCue);
   hud?.bindGestureUnlock(cameraView);
@@ -428,7 +435,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     hud?.setActive(false);
     cues.reset();
     feedback.attachCues?.(null);
-    end.hidden = shutter.hidden = emptyGuide.hidden = preview.hidden = picker.hidden = true;
+    end.hidden = shutter.hidden = emptyGuide.hidden = preview.hidden = picker.hidden = focusField.hidden = true;
     placement.hidden = positionField.hidden = manualOption.hidden = true;
   }
 
@@ -837,6 +844,53 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     } catch (_) { stop("The video frame couldn't be read. Restart the camera or take a photo."); }
   }
 
+  function formatFocusVal(val, step) {
+    if (!Number.isFinite(val)) return "";
+    return step >= 1 ? String(Math.round(val)) : Number(val).toFixed(step >= 0.1 ? 1 : 2);
+  }
+
+  function queueFocusApply(session, pref) {
+    if (!session?.track || typeof colLiveApplyTrackFocus !== "function") return;
+    session.pendingFocus = pref;
+    if (session.focusApplying) return;
+    session.focusApplying = true;
+    (async () => {
+      try {
+        while (session.pendingFocus && run === session && session.track) {
+          const next = session.pendingFocus;
+          session.pendingFocus = null;
+          await colLiveApplyTrackFocus(session.track, next);
+        }
+      } finally {
+        session.focusApplying = false;
+      }
+    })();
+  }
+
+  function syncFocusControls(session) {
+    const caps = typeof colLiveTrackFocusCapabilities === "function" ? colLiveTrackFocusCapabilities(session.track) : null;
+    session.focusCaps = caps;
+    if (!caps) { focusField.hidden = true; return; }
+    const key = typeof colLiveFocusKey === "function" ? colLiveFocusKey(session.track) : "default";
+    session.focusKey = key;
+    const saved = typeof colLiveLoadFocusPref === "function" ? colLiveLoadFocusPref(key) : null;
+    if (caps.hasRange) {
+      focusRange.min = String(caps.min);
+      focusRange.max = String(caps.max);
+      focusRange.step = String(caps.step);
+      const initDist = (saved && Number.isFinite(saved.distance))
+        ? Math.min(caps.max, Math.max(caps.min, saved.distance))
+        : (Number.isFinite(caps.currentDistance) ? caps.currentDistance : (caps.min + caps.max) / 2);
+      focusRange.value = String(initDist);
+      focusValue.textContent = formatFocusVal(initDist, caps.step);
+    }
+    const isManual = Boolean(saved?.manual);
+    focusLock.checked = isManual;
+    focusSliderRow.hidden = !(caps.hasRange && isManual);
+    focusField.hidden = false;
+    if (isManual) queueFocusApply(session, {manual: true, distance: caps.hasRange ? Number(focusRange.value) : null});
+  }
+
   async function showDevices(session) {
     if (!devices.enumerateDevices) return;
     try {
@@ -875,9 +929,11 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     try {
       if (!current(session)) { if (run === session) stop(); return; }
       const selection = camera.value ? {deviceId: {exact: camera.value}} : {facingMode: {ideal: "environment"}};
+      const savedPref = camera.value && typeof colLiveLoadFocusPref === "function" ? colLiveLoadFocusPref(camera.value) : null;
       // Preserve collector text on a 4K webcam or phone. The detector samples only a tiny guide.
       const constraints = {audio: false, video: {...selection,
-        width: {ideal: 3840}, height: {ideal: 2160}, frameRate: {ideal: 30, min: 15}, focusMode: {ideal: "continuous"}}};
+        width: {ideal: 3840}, height: {ideal: 2160}, frameRate: {ideal: 30, min: 15},
+        ...(savedPref?.manual ? {} : {focusMode: {ideal: "continuous"}})}};
       if (acquireCamera) session.lease = acquireCamera(devices, constraints);
       const stream = await (session.lease?.promise || devices.getUserMedia(constraints));
       if (!current(session)) {
@@ -896,6 +952,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       session.playing = true;
       feedback.unlock?.();
       hud?.setActive(true, session.track);
+      syncFocusControls(session);
       say("Opening the viewfinder…", "waiting");
       session.lastFrameAt = performance.now();
       watchFrames(session);
@@ -926,6 +983,26 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   });
   cardPosition.addEventListener("change", () => { if (run) tick(run); });
   manual.addEventListener("change", () => { if (run) tick(run); });
+  focusLock.addEventListener("change", () => {
+    if (!run?.focusCaps) return;
+    const isManual = focusLock.checked;
+    const dist = run.focusCaps.hasRange ? Number(focusRange.value) : null;
+    focusSliderRow.hidden = !(run.focusCaps.hasRange && isManual);
+    if (run.focusCaps.hasRange) focusValue.textContent = formatFocusVal(dist, run.focusCaps.step);
+    const pref = {manual: isManual, distance: dist};
+    if (typeof colLiveSaveFocusPref === "function") colLiveSaveFocusPref(run.focusKey, pref);
+    queueFocusApply(run, pref);
+  });
+  focusRange.addEventListener("input", () => {
+    if (!run?.focusCaps?.hasRange) return;
+    const dist = Number(focusRange.value);
+    focusValue.textContent = formatFocusVal(dist, run.focusCaps.step);
+    focusLock.checked = true;
+    focusSliderRow.hidden = false;
+    const pref = {manual: true, distance: dist};
+    if (typeof colLiveSaveFocusPref === "function") colLiveSaveFocusPref(run.focusKey, pref);
+    queueFocusApply(run, pref);
+  });
   function manualFrameAvailable() {
     return run && !run.draining && !shutter.hidden && back.hidden && feedback.latestToggle?.getAttribute("aria-expanded") !== "true"
       && here() && frameReady(run) && !captureWait(run)

@@ -752,6 +752,34 @@
   100% { background: transparent; }
 }
 
+/* ------------------------------------------- manual focus controls */
+
+.col-scan-focus-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.col-scan-focus-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.col-scan-focus-range {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--accent, #5b34d6);
+}
+
+.col-scan-focus-val {
+  min-width: 3.2em;
+  text-align: right;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.78rem;
+  opacity: 0.85;
+}
+
 /* ------------------------------------------- accessibility & high contrast */
 
 @media (prefers-reduced-motion: reduce) {

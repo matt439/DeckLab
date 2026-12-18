@@ -91,3 +91,95 @@ function createScannerCameraLease() {
 
   return {acquire, hold: () => active ? retain(active) : () => {}};
 }
+
+const COL_LIVE_FOCUS_STORAGE_KEY = "decklab-scanner-camera-focus-v1";
+
+function colLiveTrackFocusCapabilities(track) {
+  if (!track || track.readyState !== "live" || typeof track.applyConstraints !== "function") return null;
+  try {
+    const caps = typeof track.getCapabilities === "function" ? track.getCapabilities() : null;
+    if (!caps || typeof caps !== "object") return null;
+    const modes = Array.isArray(caps.focusMode) ? caps.focusMode : [];
+    const dist = caps.focusDistance;
+    const hasRange = Boolean(dist && Number.isFinite(dist.min) && Number.isFinite(dist.max) && dist.max > dist.min);
+    const supportsManual = modes.includes("manual") || hasRange;
+    if (!supportsManual) return null;
+    const step = hasRange
+      ? (Number.isFinite(dist.step) && dist.step > 0 ? dist.step : Math.max(0.01, (dist.max - dist.min) / 100))
+      : 0;
+    const settings = typeof track.getSettings === "function" ? (track.getSettings() || {}) : {};
+    return {
+      supportsManual: true,
+      supportsContinuous: modes.includes("continuous"),
+      hasRange,
+      min: hasRange ? dist.min : 0,
+      max: hasRange ? dist.max : 0,
+      step,
+      currentMode: typeof settings.focusMode === "string" ? settings.focusMode : "",
+      currentDistance: Number.isFinite(settings.focusDistance) ? settings.focusDistance : null,
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+async function colLiveApplyTrackFocus(track, {manual = false, distance = null} = {}) {
+  const caps = colLiveTrackFocusCapabilities(track);
+  if (!caps) return {ok: false, manual: Boolean(manual), distance: null};
+  try {
+    if (manual) {
+      const constraint = {focusMode: "manual"};
+      let appliedDist = null;
+      if (caps.hasRange && Number.isFinite(distance)) {
+        appliedDist = Math.min(caps.max, Math.max(caps.min, Number(distance)));
+        constraint.focusDistance = appliedDist;
+      }
+      await track.applyConstraints({advanced: [constraint]});
+      return {ok: true, manual: true, distance: appliedDist};
+    }
+    await track.applyConstraints({advanced: [{focusMode: "continuous"}]});
+    return {ok: true, manual: false, distance: null};
+  } catch (_) {
+    return {ok: false, manual: Boolean(manual), distance: null};
+  }
+}
+
+function colLiveFocusKey(track) {
+  try {
+    const id = typeof track?.getSettings === "function" ? track.getSettings()?.deviceId : "";
+    return String(id || track?.label || "default");
+  } catch (_) {
+    return String(track?.label || "default");
+  }
+}
+
+function colLiveLoadFocusPref(cameraKey) {
+  if (!cameraKey || typeof localStorage === "undefined") return null;
+  try {
+    const raw = JSON.parse(localStorage.getItem(COL_LIVE_FOCUS_STORAGE_KEY) || "{}");
+    const entry = raw && typeof raw === "object" && Object.hasOwn(raw, cameraKey) ? raw[cameraKey] : null;
+    if (!entry || typeof entry !== "object") return null;
+    return {
+      manual: Boolean(entry.manual),
+      distance: Number.isFinite(entry.distance) ? Number(entry.distance) : null,
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function colLiveSaveFocusPref(cameraKey, pref) {
+  if (!cameraKey || !pref || typeof localStorage === "undefined") return false;
+  try {
+    const raw = JSON.parse(localStorage.getItem(COL_LIVE_FOCUS_STORAGE_KEY) || "{}");
+    const map = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    map[cameraKey] = {
+      manual: Boolean(pref.manual),
+      distance: Number.isFinite(pref.distance) ? Number(pref.distance) : null,
+    };
+    localStorage.setItem(COL_LIVE_FOCUS_STORAGE_KEY, JSON.stringify(map));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
