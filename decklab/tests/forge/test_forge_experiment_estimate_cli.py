@@ -6,7 +6,7 @@ import json
 import unittest
 from unittest import mock
 
-from decklab.lib.forge import cli, cli_evaluate, common, engine, estimate, experiment, experiment_estimate as timing
+from decklab.lib.forge import cli, common, engine, estimate, experiment, experiment_estimate as timing
 from decklab.lib.forge import install, overrides, pool, runner
 from decklab.tests.forge.test_forge_experiment_estimate import arm, control, plan, v2
 

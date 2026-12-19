@@ -121,26 +121,14 @@ result (an experiment arm's and its control's). The pool service carries both on
 
 This part comes after runner.py (it imports it) and before servecheck.py; runner and install
 reach it with an import inside the function that needs it."""
-import gzip
 import json
-import math
-import os
-import queue
 import re
-import secrets
-import socket
-import socketserver
 import threading
-import time
-import traceback
-from collections import deque
 from contextlib import contextmanager
-from copy import deepcopy
-from pathlib import Path
 
 from decklab.lib import config
 
-from . import cardlog, common, cores, engine, install, pilots, processes, runner, seeds, simjar, slots
+from . import common, engine, runner
 from .common import ForgeError, _os_reason
 from .logreader import LogReader
 

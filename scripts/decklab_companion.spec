@@ -54,6 +54,7 @@ HIDDEN_IMPORTS = [
     "decklab.lib.config",
     "decklab.lib.cards",
     "decklab.lib.card_index",
+    "decklab.lib.card_media",
     "decklab.lib.currency",
     "decklab.lib.deck_link_import",
     "decklab.lib.combos",

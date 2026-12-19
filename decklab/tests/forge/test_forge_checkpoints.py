@@ -1,5 +1,4 @@
 """Crash and restart tests with a synthetic pool; never start Java or a live server."""
-import json
 import os
 import queue
 import subprocess

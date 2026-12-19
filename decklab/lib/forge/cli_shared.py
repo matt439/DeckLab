@@ -82,26 +82,12 @@ def _games_problem(games, batch):
 
 def _stopped_message(e):
     """What the command line says when Ctrl+C stopped it."""
-    saved = getattr(e, "saved_games", None)
-    if not saved:
+    saved_games = getattr(e, "saved_games", None)
+    if not saved_games:
         return "Stopped."
-    if saved == 1:
+    if saved_games == 1:
         return "Stopped: the game that finished was saved."
-    return f"Stopped: the {saved:,} games that finished were saved."
-
-
-def _log_options(args):
-    """runner.run's log tee keywords from _log_args' options ({} until wave 3's R adds them)."""
-    logs = getattr(args, "logs_dir", None)
-    return {"log_dir": logs, "log_every": getattr(args, "log_every", None) or 1} if logs else {}
-
-
-NOT_BUILT = "This command isn't built yet (simulation wave 2)."
-
-
-def _not_built(command, package):
-    print(f"The {command} command isn't built yet (wave 3's package {package}).", file=sys.stderr)
-    return 1
+    return f"Stopped: the {saved_games:,} games that finished were saved."
 
 
 def _log_args(parser):

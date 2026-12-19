@@ -205,7 +205,7 @@ def stress(task, args):
                     accepted_per_identity[identity] += 1
                     if absent:
                         false_absent_ids.add(identity)
-    for group, tally in results.items():
+    for _group, tally in results.items():
         tally["false_vote_rate"] = tally["false_votes"] / tally["count"]
         tally["false_absence_rate"] = tally["false_absences"] / tally["count"]
     return {"task": task, "cohort": args.cohort, "seed": args.seed, "graph_sha256": digest,

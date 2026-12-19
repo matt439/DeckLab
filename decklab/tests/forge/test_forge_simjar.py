@@ -849,7 +849,7 @@ class Wave3ListTests(unittest.TestCase):
         m = re.search(r"static final List<String> AVAILABLE = List\.of\(([^)]*)\);", java)
         self.assertIsNotNone(m)
         self.assertEqual(re.findall(r'"([^"]+)"', m[1]), sorted(simjar.PILOT_SWITCHES))
-        self.assertIn(f'PILOT_SWITCH_LIST', (simjar.JAVA.parent / "simjar.py").read_text(encoding="utf-8"))
+        self.assertIn('PILOT_SWITCH_LIST', (simjar.JAVA.parent / "simjar.py").read_text(encoding="utf-8"))
 
     def test_the_card_logs_source_covers_the_new_files(self):
         data = simjar._source_bytes()

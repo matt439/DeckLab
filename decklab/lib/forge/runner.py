@@ -15,17 +15,15 @@ the pool sends them, and _record_v2 saves them as one merged batch per run."""
 import hashlib
 import json
 import os
-import queue
 import re
 import sys
 import tempfile
 import threading
 import time
-from collections import deque
 from copy import deepcopy
 from pathlib import Path
 
-from . import cardlog, common, engine, install, lifecycle, overrides, pilots, processes, seeds, simjar, slots
+from . import common, engine, install, lifecycle, overrides, pilots, seeds, simjar
 from .common import (AI_PROFILES, FORGE_RUN_VERSION, GAME_CHOICES, MIXED_KINDS, STOPS, ForgeError, _interrupts_held,
                      _now, _os_reason, _results_dir)
 from .install import _forge_card, _log_names, _setup

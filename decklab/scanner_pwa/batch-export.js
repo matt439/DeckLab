@@ -3,6 +3,20 @@
  * crops, IEEE 802.3 CRC32 + STORE ZIP writer, IndexedDB storage with in-memory
  * fallback, and full-evidence batch.json manifest generation. */
 
+import {
+  clamp,
+  computeHomography,
+  applyHomography,
+  warpPerspectiveRgba as _warpRgba,
+  resizeRgbaBilinear,
+} from "./geometry.js";
+import { cloneCandidates } from "./audit-engine.js";
+
+export { computeHomography };
+export function warpPerspectiveRgba(rgba, srcW, srcH, h, outW, outH) {
+  return _warpRgba(rgba, srcW, srcH, h, outW, outH, true, true);
+}
+
 export const BATCH_SCHEMA_VERSION = 1;
 export const BATCH_DB_NAME = "decklab-scanner-batch-v1";
 const BATCH_STORE_NAME = "items";
@@ -22,100 +36,6 @@ const FOOTER_OUT_W = 420;
 const FOOTER_OUT_H = 126;
 const FOOTER_RECT = [0.01, 0.895, 0.52, 0.995];
 const FALLBACK_MAX_SIDE = 640;
-
-const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-
-// --- Perspective homography & RGBA warping ----------------------------------
-
-function solve8x8(A, b) {
-  const n = 8;
-  const M = A.map((row, i) => [...row, b[i]]);
-  for (let col = 0; col < n; col++) {
-    let pivot = col;
-    for (let r = col + 1; r < n; r++) {
-      if (Math.abs(M[r][col]) > Math.abs(M[pivot][col])) pivot = r;
-    }
-    if (Math.abs(M[pivot][col]) < 1e-12) return null;
-    if (pivot !== col) { const tmp = M[col]; M[col] = M[pivot]; M[pivot] = tmp; }
-    const diag = M[col][col];
-    for (let j = col; j <= n; j++) M[col][j] /= diag;
-    for (let r = 0; r < n; r++) {
-      if (r === col) continue;
-      const f = M[r][col];
-      if (!f) continue;
-      for (let j = col; j <= n; j++) M[r][j] -= f * M[col][j];
-    }
-  }
-  return M.map((row) => row[n]);
-}
-
-export function computeHomography(srcPts, dstPts) {
-  if (!Array.isArray(srcPts) || !Array.isArray(dstPts) || srcPts.length !== 4 || dstPts.length !== 4) return null;
-  const A = [];
-  const b = [];
-  for (let i = 0; i < 4; i++) {
-    const [sx, sy] = srcPts[i];
-    const [dx, dy] = dstPts[i];
-    if (!Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(dx) || !Number.isFinite(dy)) return null;
-    A.push([sx, sy, 1, 0, 0, 0, -dx * sx, -dx * sy]);
-    b.push(dx);
-    A.push([0, 0, 0, sx, sy, 1, -dy * sx, -dy * sy]);
-    b.push(dy);
-  }
-  const sol = solve8x8(A, b);
-  return sol ? [sol[0], sol[1], sol[2], sol[3], sol[4], sol[5], sol[6], sol[7], 1] : null;
-}
-
-function applyHomography(h, x, y) {
-  const w = h[6] * x + h[7] * y + h[8];
-  if (!Number.isFinite(w) || Math.abs(w) < 1e-12) return [0, 0];
-  return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w];
-}
-
-function sampleBilinearClamped(rgba, w, h, sx, sy, out, dstOff) {
-  const cx = clamp(sx, 0, w - 1);
-  const cy = clamp(sy, 0, h - 1);
-  const x0 = Math.floor(cx), y0 = Math.floor(cy);
-  const x1 = x0 + 1 < w ? x0 + 1 : x0;
-  const y1 = y0 + 1 < h ? y0 + 1 : y0;
-  const fx = cx - x0, fy = cy - y0;
-  const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
-  const p00 = (y0 * w + x0) * 4, p10 = (y0 * w + x1) * 4;
-  const p01 = (y1 * w + x0) * 4, p11 = (y1 * w + x1) * 4;
-  out[dstOff] = Math.round(rgba[p00] * w00 + rgba[p10] * w10 + rgba[p01] * w01 + rgba[p11] * w11);
-  out[dstOff + 1] = Math.round(rgba[p00 + 1] * w00 + rgba[p10 + 1] * w10 + rgba[p01 + 1] * w01 + rgba[p11 + 1] * w11);
-  out[dstOff + 2] = Math.round(rgba[p00 + 2] * w00 + rgba[p10 + 2] * w10 + rgba[p01 + 2] * w01 + rgba[p11 + 2] * w11);
-  out[dstOff + 3] = 255;
-}
-
-export function warpPerspectiveRgba(rgba, srcW, srcH, h, outW, outH) {
-  const out = new Uint8Array(outW * outH * 4);
-  for (let y = 0; y < outH; y++) {
-    const py = y + 0.5;
-    const rowOff = y * outW * 4;
-    for (let x = 0; x < outW; x++) {
-      const px = x + 0.5;
-      const denom = h[6] * px + h[7] * py + h[8];
-      const sx = denom ? (h[0] * px + h[1] * py + h[2]) / denom - 0.5 : 0;
-      const sy = denom ? (h[3] * px + h[4] * py + h[5]) / denom - 0.5 : 0;
-      sampleBilinearClamped(rgba, srcW, srcH, sx, sy, out, rowOff + x * 4);
-    }
-  }
-  return out;
-}
-
-function resizeRgbaBilinear(rgba, srcW, srcH, dstW, dstH) {
-  const out = new Uint8Array(dstW * dstH * 4);
-  const xr = srcW / dstW, yr = srcH / dstH;
-  for (let y = 0; y < dstH; y++) {
-    const sy = (y + 0.5) * yr - 0.5;
-    const rowOff = y * dstW * 4;
-    for (let x = 0; x < dstW; x++) {
-      sampleBilinearClamped(rgba, srcW, srcH, (x + 0.5) * xr - 0.5, sy, out, rowOff + x * 4);
-    }
-  }
-  return out;
-}
 
 function validCorners(corners) {
   if (!Array.isArray(corners) || corners.length !== 4) return false;
@@ -290,20 +210,6 @@ export function formatBatchFilename(label, date = new Date()) {
     .slice(0, 48) || "scan-batch";
   const stamp = (date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date()).toISOString().slice(0, 10);
   return `decklab-batch-${slug}-${stamp}.zip`;
-}
-
-function cloneCandidates(cands) {
-  if (!Array.isArray(cands)) return [];
-  return cands.slice(0, 8).map((c) => ({
-    name: String(c?.name || "").trim(),
-    set: String(c?.set || "").trim().toLowerCase(),
-    set_name: String(c?.set_name || "").trim(),
-    collector_number: String(c?.collector_number || "").trim(),
-    scryfall_id: String(c?.scryfall_id || "").trim(),
-    rarity: String(c?.rarity || "").trim().toLowerCase(),
-    ...(Array.isArray(c?.finishes) ? { finishes: c.finishes.slice(0, 4) } : {}),
-    ...(c?.lang ? { lang: String(c.lang).trim().toLowerCase() } : {}),
-  }));
 }
 
 export function buildBatchManifest(entries, { label = "", createdAt = new Date().toISOString() } = {}) {

@@ -39,7 +39,9 @@ STATIC_FILES = (
     "index.html",
     "scanner.css",
     "sw.js",
+    "geometry.js",
     "worker.js",
+    "live-feedback.js",
     "app.js",
     "batch-export.js",
     "audit-engine.js",
@@ -56,6 +58,7 @@ CAMERA_FILES = (
     "outline.js",
     "quality.js",
     "cues.js",
+    "detector.js",
     "live.js",
     "camera.css",
 )

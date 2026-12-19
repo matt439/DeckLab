@@ -1,6 +1,5 @@
-"""The currency Deck Lab's price estimates are in (E11-S53): Settings' Prices panel's choice (a home
-admin's, saved in the database: lib/pricing_setting.py), else config.json's "currency", an ISO 4217
-code. Unset means AUD, so a household that never sets it sees nothing change.
+"""The currency Deck Lab's price estimates are in: the configured ISO 4217 code from
+settings (e.g., Simulator preferences or config.json's "currency"), defaulting to AUD.
 
 Scryfall gives USD; lib/cards.usd_to_aud() converts with the ECB reference rate (Frankfurter) for
 this code, and the deck tables' header and rate statement name it (lib/decks). Only the currencies
@@ -58,12 +57,10 @@ def tag_of(answer):
 
 
 def code(settings=None):
-    """The configured currency's upper-case code: Settings' saved choice, else config.json's
+    """The configured currency's upper-case code: settings["currency"], else config.load()'s
     "currency", or DEFAULT when neither is set. A value that isn't one of ECB_CODES counts as unset,
-    said once. settings: config.load()'s (when not given, with Settings' saved choice laid over it:
-    pricing_setting.settings())."""
+    said once."""
     if settings is None:
-        from decklab.lib import config
         try:
             settings = config.load()
         except Exception:

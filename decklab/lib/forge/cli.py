@@ -65,15 +65,7 @@ def _main(argv):
     for add, _ in COMMANDS.values():
         add(sub)
     args = parser.parse_args(argv)
-    run = COMMANDS[args.command][1]
-    if args.command in _QUICK_COMMANDS or (args.command, getattr(args, "action", None)) in _QUICK_ACTIONS:
-        return run(args)
-    return run(args)
-
-
-# Commands that only read or move saved files: they don't hold the PC awake.
-_QUICK_COMMANDS = frozenset({"status", "audit", "list", "cards", "slots", "pool", "pilots", "staged-move", "decisions"})
-_QUICK_ACTIONS = frozenset({("gauntlet", "list"), ("gauntlet", "show")})
+    return COMMANDS[args.command][1](args)
 
 
 # Preserve the existing CLI names and mock.patch.object(cli, name) targets without
@@ -87,7 +79,7 @@ _OWNERS = {name: part for part, names in (
         'entry_from_dck', 'AI_TIMEOUT', 'RE_HEADER', 'SLOW_STOP', 'LogReader', '_end_process',
         '_prepare_user_dir', 'run', '_perspective', 'results', 'verdict_words', 'view', '_CliError',
         'engine_kind', '_cli_list', '_cli_entry', '_positive', '_games_problem', '_stopped_message',
-        '_log_options', 'NOT_BUILT', '_not_built', '_log_args', '_log_kwargs', '_same_folder',
+        '_log_args', '_log_kwargs', '_same_folder',
     )),
     (_output, (
         '_pct', 'WEAK_WORDS', 'PILOT_WHY', '_weak_words', '_pump_split', '_print_pilot', '_print_limits',
