@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 from urllib.parse import quote
 
-from . import engine, overrides, pilots, seeds, simjar
+from . import engine, overrides, seeds, simjar
 from .common import forge_name
 
 from . import runner as runtime

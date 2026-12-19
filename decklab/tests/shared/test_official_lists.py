@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from decklab.lib import card_index, cards, official_lists
+from decklab.lib import cards, official_lists
 from decklab.lib.stats import constants
 
 

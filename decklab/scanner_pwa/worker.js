@@ -3,6 +3,18 @@
  * with Cache API + DecompressionStream("gzip"), constrained CTC decoder, calibrated
  * set/symbol classifiers, and foil star vs nonfoil dot geometry analyzer. */
 
+import {
+  clamp,
+  computeHomography,
+  invert3x3,
+  applyHomography,
+  sampleRgbaAt,
+  warpPerspectiveRgba,
+  resizeRgbaBilinear,
+} from "./geometry.js";
+
+export { computeHomography, invert3x3, applyHomography, warpPerspectiveRgba, resizeRgbaBilinear };
+
 export const SCENE_SIZE = 640, WINDOW_SIZE = 256, MIN_ORIENTATION = 0.5, MIN_CARD_EDGE = 60;
 export const REVIEW_SCORE = 0.60, STRONG_SCORE = 0.75, STRONG_MARGIN = 0.08;
 export const BLANK_ILLUSTRATION = "8cef2ecb-4c23-4af8-940e-86a381e92330";
@@ -37,8 +49,6 @@ export function decodeFinishes(mask) {
   return out.length ? out : ["nonfoil"];
 }
 
-const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-
 function percentileSorted(sorted, pct) {
   if (!sorted.length) return 0;
   const idx = clamp((pct / 100) * (sorted.length - 1), 0, sorted.length - 1);
@@ -56,89 +66,7 @@ function disposeTensor(t) {
   try { if (t && typeof t.dispose === "function") t.dispose(); } catch (_) { /* noop */ }
 }
 
-// --- Pure TypedArray perspective geometry & resampling ---------------------
-
-export function computeHomography(srcQuad, dstQuad) {
-  const a = Array.from({ length: 8 }, () => new Float64Array(9));
-  for (let i = 0; i < 4; i++) {
-    const [x, y] = srcQuad[i], [u, v] = dstQuad[i];
-    const r0 = a[2 * i], r1 = a[2 * i + 1];
-    r0[0] = x; r0[1] = y; r0[2] = 1; r0[6] = -x * u; r0[7] = -y * u; r0[8] = u;
-    r1[3] = x; r1[4] = y; r1[5] = 1; r1[6] = -x * v; r1[7] = -y * v; r1[8] = v;
-  }
-  for (let col = 0; col < 8; col++) {
-    let pivot = col, best = Math.abs(a[col][col]);
-    for (let r = col + 1; r < 8; r++) if (Math.abs(a[r][col]) > best) { best = Math.abs(a[r][col]); pivot = r; }
-    if (best < 1e-12) return null;
-    if (pivot !== col) { const t = a[col]; a[col] = a[pivot]; a[pivot] = t; }
-    const pRow = a[col], div = pRow[col];
-    for (let j = col; j <= 8; j++) pRow[j] /= div;
-    for (let r = 0; r < 8; r++) {
-      if (r === col || !a[r][col]) continue;
-      const f = a[r][col];
-      for (let j = col; j <= 8; j++) a[r][j] -= f * pRow[j];
-    }
-  }
-  return new Float64Array([a[0][8], a[1][8], a[2][8], a[3][8], a[4][8], a[5][8], a[6][8], a[7][8], 1]);
-}
-
-export function invert3x3(m) {
-  const [a, b, c, d, e, f, g, h, i] = m;
-  const c00 = e * i - f * h, c01 = -(d * i - f * g), c02 = d * h - e * g;
-  const c10 = -(b * i - c * h), c11 = a * i - c * g, c12 = -(a * h - b * g);
-  const c20 = b * f - c * e, c21 = -(a * f - c * d), c22 = a * e - b * d;
-  const det = a * c00 + b * c01 + c * c02;
-  if (Math.abs(det) < 1e-12) return null;
-  const k = 1 / det;
-  return new Float64Array([c00 * k, c10 * k, c20 * k, c01 * k, c11 * k, c21 * k, c02 * k, c12 * k, c22 * k]);
-}
-
-export function applyHomography(h, x, y) {
-  const d = h[6] * x + h[7] * y + h[8];
-  return Math.abs(d) < 1e-12 ? [0, 0] : [(h[0] * x + h[1] * y + h[2]) / d, (h[3] * x + h[4] * y + h[5]) / d];
-}
-
-function sampleRgbaAt(rgba, srcW, srcH, sx, sy, out, o, copyAlpha = false) {
-  const maxX = srcW - 1, maxY = srcH - 1;
-  sx = clamp(sx, 0, maxX); sy = clamp(sy, 0, maxY);
-  const x0 = sx | 0, y0 = sy | 0, x1 = x0 < maxX ? x0 + 1 : maxX, y1 = y0 < maxY ? y0 + 1 : maxY;
-  const fx = sx - x0, fy = sy - y0;
-  const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
-  const i00 = (y0 * srcW + x0) * 4, i10 = (y0 * srcW + x1) * 4;
-  const i01 = (y1 * srcW + x0) * 4, i11 = (y1 * srcW + x1) * 4;
-  out[o] = (rgba[i00] * w00 + rgba[i10] * w10 + rgba[i01] * w01 + rgba[i11] * w11 + 0.5) | 0;
-  out[o + 1] = (rgba[i00 + 1] * w00 + rgba[i10 + 1] * w10 + rgba[i01 + 1] * w01 + rgba[i11 + 1] * w11 + 0.5) | 0;
-  out[o + 2] = (rgba[i00 + 2] * w00 + rgba[i10 + 2] * w10 + rgba[i01 + 2] * w01 + rgba[i11 + 2] * w11 + 0.5) | 0;
-  out[o + 3] = copyAlpha ? ((rgba[i00 + 3] * w00 + rgba[i10 + 3] * w10 + rgba[i01 + 3] * w01 + rgba[i11 + 3] * w11 + 0.5) | 0) : 255;
-}
-
-export function warpPerspectiveRgba(rgba, srcW, srcH, dstToSrcH, dstW, dstH, borderReplicate = true) {
-  const out = new Uint8Array(dstW * dstH * 4);
-  const [h0, h1, h2, h3, h4, h5, h6, h7, h8] = dstToSrcH;
-  const maxX = srcW - 1, maxY = srcH - 1;
-  for (let dy = 0; dy < dstH; dy++) {
-    const rowOff = dy * dstW * 4, ay = h1 * dy + h2, by = h4 * dy + h5, cy = h7 * dy + h8;
-    for (let dx = 0; dx < dstW; dx++) {
-      const denom = h6 * dx + cy;
-      if (Math.abs(denom) < 1e-12) continue;
-      const sx = (h0 * dx + ay) / denom, sy = (h3 * dx + by) / denom, o = rowOff + dx * 4;
-      if (!borderReplicate && (sx < 0 || sx > maxX || sy < 0 || sy > maxY)) { out[o + 3] = 255; continue; }
-      sampleRgbaAt(rgba, srcW, srcH, sx, sy, out, o, false);
-    }
-  }
-  return out;
-}
-
-export function resizeRgbaBilinear(rgba, srcW, srcH, dstW, dstH) {
-  if (srcW === dstW && srcH === dstH) return rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba);
-  const out = new Uint8Array(dstW * dstH * 4);
-  const xr = srcW / dstW, yr = srcH / dstH;
-  for (let y = 0; y < dstH; y++) {
-    const sy = (y + 0.5) * yr - 0.5, rowOff = y * dstW * 4;
-    for (let x = 0; x < dstW; x++) sampleRgbaAt(rgba, srcW, srcH, (x + 0.5) * xr - 0.5, sy, out, rowOff + x * 4, false);
-  }
-  return out;
-}
+// --- Card-frame sampling & connected components ----------------------------
 
 export function sampleDetectorWindow(sceneRgba, width, height, centerX, centerY, side) {
   const out = new Uint8Array(WINDOW_SIZE * WINDOW_SIZE * 4);

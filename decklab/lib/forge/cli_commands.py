@@ -121,7 +121,7 @@ def _cmd_play(args):
           f"B: {b['title']} ({b['version']}, {b['card_count']} cards, {b['card_sha'][:12]})", file=shared.sys.stderr)
     result = shared.run(a, b, args.games, by=args.by, progress=report, results_dir=args.results_dir,
                  workers=args.workers, batch=args.batch, seed_base=args.seed_base, a_first=args.a_first,
-                 save=not args.no_save, local=args.local, **shared._log_options(args))
+                 save=not args.no_save, local=args.local, **shared._log_kwargs(args))
     shown_view = shared.view(result, a["card_sha"])
     if args.json:
         print(shared.json.dumps({"view": shown_view, "result": result}, ensure_ascii=False))
@@ -182,7 +182,7 @@ def _cmd_play_until(args):
           f"{output._until_words(args.until, most)}", file=shared.sys.stderr)
     result = adaptive.run_adaptive(a, b, args.until, by=args.by, progress=report, results_dir=args.results_dir,
                                    local=args.local, seed_base=args.seed_base, max_games=most,
-                                   **shared._log_options(args))
+                                   **shared._log_kwargs(args))
     shown_view = shared.view(result, a["card_sha"])
     summary = shown_view.get("adaptive_last")
     looked_only = (not shown["played"] and summary is not None and not summary.get("stages")

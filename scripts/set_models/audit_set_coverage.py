@@ -213,7 +213,7 @@ def main(argv=None):
     if not directory:
         parser.exit(1, "No verified expanded model bundle is installed.\n")
     try:
-        from decklab.lib.scan.set_resolve import result
+        from decklab.lib.scan.eval.set_resolve import result
 
         path = directory / "paper-set-catalogue.json"
         registry = read_json(path)

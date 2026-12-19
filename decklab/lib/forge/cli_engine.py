@@ -219,7 +219,7 @@ def _engine_check(args):
     print(f"Played with game patches {'on' if game_patches else 'off'}"
           + (f" and the switches {', '.join(switches)} on both seats." if switches else ", no switches."))
     worst = IDENTICAL
-    for (fmt, _, n, label, _), (old_out, new_out) in zip(pairs, done):
+    for (fmt, _, _n, label, _), (old_out, new_out) in zip(pairs, done):
         found = _compare_pair(fmt, old_out, new_out)
         report["pairs"].append({"decks": label, "format": fmt, "games": found["games"], "identical": found["identical"],
                                 "lines": found["lines"], "first_difference": found["first_difference"],

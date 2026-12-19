@@ -86,7 +86,7 @@ function lookupCardName(idx, folded) {
   return out;
 }
 
-function cloneCandidates(cands) {
+export function cloneCandidates(cands) {
   if (!Array.isArray(cands)) return [];
   return cands.slice(0, 8).map((c) => ({
     name: str(c?.name), set: str(c?.set).toLowerCase(), set_name: str(c?.set_name),

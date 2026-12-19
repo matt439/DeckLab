@@ -734,7 +734,7 @@ class MonteCarloTests(unittest.TestCase):
             sims, covered = 2000, 0
             for _ in range(sims):
                 counts = []
-                for p10, p01, p11 in cells:
+                for p10, p01, _p11 in cells:
                     n = 200
                     b = rng.binomialvariate(n, p10)
                     c = rng.binomialvariate(n - b, p01 / (1 - p10))

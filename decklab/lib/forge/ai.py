@@ -82,7 +82,7 @@ def _cannot_play(rows, index, casts=None, lands=None, games=0, card_data=None):
     listed by the same rule either way."""
     cannot, unknown = [], []
     index = overrides.overlay_index(index) if index is not None else None
-    for name, dck_name, qty, section in rows if index is not None else ():
+    for name, dck_name, qty, _section in rows if index is not None else ():
         card = index["names"].get(norm(dck_name))
         if card is None:
             unknown.append({"name": name, "qty": qty})
@@ -123,7 +123,7 @@ def _limits(listed, kind, casts=None, lands=None, games=0, card_data=None, pilot
         tags = cards.tag_members(TEAM_PUMP_TAGS, TAG_FILE)
         pump_ids = frozenset().union(*tags.values())
         pump = []
-        for name, dck_name, qty, section in rows:
+        for name, _dck_name, qty, section in rows:
             if section != "Main":
                 continue
             card = _card_fields(name)

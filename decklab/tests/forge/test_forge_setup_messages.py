@@ -2,9 +2,7 @@
 --games' help and refusal, --no-save's note, and standalone pilot filtering. Nothing is played
 or installed."""
 import argparse
-import types
 import unittest
-from unittest import mock
 
 from decklab.lib import config
 from decklab.lib.forge import cli_commands, cli_output, cli_shared, install, pilots

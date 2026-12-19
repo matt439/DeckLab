@@ -58,7 +58,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import cardlog, common, cores, processes, runner, seeds, simjar, slots
+from . import cardlog, common, cores, processes, runner, seeds, slots
 from .common import ForgeError, _os_reason
 from .lists import entry_from_dck
 from .logreader import AI_TIMEOUT, ENGINE_PREFIX, RE_HEADER, SLOW_STOP, LogReader
