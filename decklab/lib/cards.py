@@ -96,275 +96,6 @@ UNPLAYABLE_PRICE_SET_TYPES = {"memorabilia"}
 PRICE_FINISHES = (("nonfoil", "usd"), ("foil", "usd_foil"), ("etched", "usd_etched"))
 
 
-# --- HTTP -----------------------------------------------------------------
-
-_request_lock = threading.Lock()
-_last_request = 0.0
-
-
-def _open_url(url, accept="application/json", timeout=60, headers=None):
-    """Open url with the Deck Lab User-Agent, spacing requests MIN_REQUEST_GAP apart.
-    headers adds more request headers (a conditional request's If-None-Match)."""
-    global _last_request
-    with _request_lock:
-        wait = _last_request + MIN_REQUEST_GAP - time.monotonic()
-        if wait > 0:
-            time.sleep(wait)
-        _last_request = time.monotonic()
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept,
-                                                   **(headers or {})})
-    return urllib.request.urlopen(request, timeout=timeout)
-
-
-def _get_json(url, timeout=60):
-    with _open_url(url, timeout=timeout) as response:
-        return json.load(response)
-
-
-class DownloadTooLarge(OSError):
-    """A bounded download exceeded the caller's byte limit."""
-
-
-def _download(url, dest, accept="*/*", timeout=60, headers=None, response_headers=None, max_bytes=None):
-    """Stream url to dest through a temp file, so a failed download never leaves
-    half a file behind. Returns the number of bytes written. headers adds request
-    headers; response_headers, a dict, gets the response's headers. A 304 (Not
-    Modified) answer to a conditional request raises urllib.error.HTTPError,
-    leaving dest as it was."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=dest.name + ".", suffix=".part")
-    try:
-        deadline = time.monotonic() + timeout if max_bytes is not None else None
-        with os.fdopen(fd, "wb") as out, _open_url(url, accept, timeout=timeout, headers=headers) as response:
-            if response_headers is not None:
-                response_headers.update(response.headers.items())
-            expected = response.headers.get("Content-Length")
-            if max_bytes is not None and expected and int(expected) > max_bytes:
-                raise DownloadTooLarge("Reference image is too large")
-            size = 0
-            read = response.read if deadline is None else getattr(response, "read1", response.read)
-            while chunk := read(1 << 20):
-                size += len(chunk)
-                if max_bytes is not None and size > max_bytes:
-                    raise DownloadTooLarge("Reference image is too large")
-                if deadline is not None and time.monotonic() >= deadline:
-                    raise TimeoutError("Reference image download timed out")
-                out.write(chunk)
-        if expected and int(expected) != size:
-            raise OSError(f"{url}: got {size} bytes, expected {expected}")
-        os.replace(tmp, dest)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
-    return size
-
-
-def _read_json(path, default):
-    try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return default
-
-
-def _write_json(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
-
-
-# --- Bulk download ----------------------------------------------------------
-
-def bulk_path(kind):
-    return _data_path(SCRYFALL_DIR, _INIT_PATHS[0], "scryfall") / f"{kind}.jsonl.gz"
-
-
-def _is_stale(kind, meta):
-    info = meta.get(kind)
-    if not info or not bulk_path(kind).exists():
-        return True
-    return card_index._now() - datetime.fromisoformat(info["downloaded_at"]) > MAX_BULK_AGE
-
-
-def _no_data_error(url, error):
-    return RuntimeError(f"Couldn't download Scryfall's card data ({url}): {error}. There's no "
-                        f"local copy yet, so connect to the internet and run: "
-                        f"python -m decklab.lib.cards update")
-
-
-def download_bulk(force=False, log=print):
-    """Download each bulk file that is missing or over a week old (all of them
-    with force). Returns the kinds that were downloaded.
-
-    When Scryfall can't be reached or a download is cut off, the local file is
-    kept (a failed download never replaces it) and the next update tries
-    again. Raises RuntimeError only when a file has no local copy to fall back on."""
-    meta_file = _data_path(BULK_META_FILE, _INIT_PATHS[2], "scryfall", "bulk.json")
-    meta = _read_json(meta_file, {})
-    wanted = [kind for kind in BULK_TYPES if force or _is_stale(kind, meta)]
-    for kind in BULK_TYPES:
-        if kind not in wanted:
-            log(f"{kind}: fresh (Scryfall {meta[kind]['updated_at'][:10]}, "
-                f"downloaded {meta[kind]['downloaded_at'][:10]})")
-    if not wanted:
-        return []
-
-    try:
-        listing = {entry["type"]: entry for entry in _get_json(BULK_LIST_URL)["data"]}
-    except NETWORK_ERRORS + (KeyError, TypeError) as e:
-        if not all(bulk_path(kind).exists() for kind in BULK_TYPES):
-            raise _no_data_error(BULK_LIST_URL, e) from e
-        log(f"Couldn't reach Scryfall ({e}); keeping the local bulk files.")
-        return []
-
-    downloaded = []
-    for kind in wanted:
-        entry = listing.get(kind) or {}
-        old = meta.get(kind, {})
-        if (not force and entry.get("updated_at") and old.get("updated_at") == entry["updated_at"]
-                and bulk_path(kind).exists()):
-            # Scryfall hasn't published anything newer; just restart the clock.
-            old["downloaded_at"] = card_index._now().isoformat(timespec="seconds")
-            log(f"{kind}: unchanged on Scryfall since {entry['updated_at'][:10]}")
-            continue
-        uri = entry.get("jsonl_download_uri")
-        try:
-            if not uri:
-                raise ValueError(f"{BULK_LIST_URL} doesn't list a {kind} file")
-            log(f"{kind}: downloading {uri}")
-            started = time.monotonic()
-            size = _download(uri, bulk_path(kind))
-        except NETWORK_ERRORS as e:
-            if not bulk_path(kind).exists():
-                raise _no_data_error(uri or BULK_LIST_URL, e) from e
-            log(f"{kind}: download failed ({e}); keeping the local file.")
-            continue
-        meta[kind] = {"updated_at": entry["updated_at"], "uri": uri,
-                      "downloaded_at": card_index._now().isoformat(timespec="seconds")}
-        _write_json(meta_file, meta)     # saved per file, in case the next one fails
-        log(f"  {size / 1e6:.1f} MB in {time.monotonic() - started:.0f} s")
-        downloaded.append(kind)
-    _write_json(meta_file, meta)
-    return downloaded
-
-
-def _update_combos(force, log):
-    """Commander Spellbook's combo list (decklab.lib.combos), a step of its own:
-    it isn't one of BULK_TYPES, and nothing it raises fails the update or keeps
-    the card index from being built. Tests patch this out."""
-    try:
-        from decklab.lib import combos
-        combos.update(force=force, log=log)
-    except Exception as e:      # noqa: BLE001 (the card index matters more)
-        log(f"Combo list: not updated ({type(e).__name__}: {e}); keeping what's on the PC.")
-
-
-def _update_official_lists(force, log):
-    """The newest Commander announcement in Wizards' sitemap
-    (decklab.lib.official_lists), a step of its own like _update_combos: nothing
-    it raises fails the update. Tests patch this out."""
-    try:
-        from decklab.lib import official_lists
-        official_lists.update(force=force, log=log)
-    except Exception as e:      # noqa: BLE001 (the card index matters more)
-        log(f"Official lists: not checked ({type(e).__name__}: {e}); keeping the last result.")
-
-
-def _official_before(log):
-    """The Game Changer flags and Commander bans of the index about to be replaced (official_lists.snapshot),
-    or None when there's none or it can't be read: then no change is claimed (E9-S36)."""
-    index_file = _data_path(INDEX_FILE, _INIT_PATHS[1], "scryfall", "index.json.gz")
-    if not index_file.exists():
-        return None
-    try:
-        from decklab.lib import official_lists
-        return official_lists.read_snapshot(index_file)
-    except Exception as e:      # noqa: BLE001 (the new index matters more)
-        log(f"Game Changers and Commander bans: the old index can't be read ({type(e).__name__}), "
-            f"so no change is claimed.")
-        return None
-
-
-def _record_official_changes(old_flags, index, log):
-    """Keep what changed in the Game Changer flags and Commander bans (official_lists.record_changes). A
-    failure is logged and never fails the update."""
-    if old_flags is None:
-        return
-    try:
-        from decklab.lib import official_lists
-        official_lists.record_changes(old_flags, index, log)
-    except Exception as e:      # noqa: BLE001 (the update itself has succeeded)
-        log(f"Game Changers and Commander bans: the change wasn't kept ({type(e).__name__}: {e}); "
-            f"the card data update still succeeded.")
-
-
-def write_index(index, path=None):
-    path = _data_path(INDEX_FILE, _INIT_PATHS[1], "scryfall", "index.json.gz") if path is None else Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=6) as f:
-        json.dump(index, f, ensure_ascii=False, separators=(",", ":"))
-    os.replace(tmp, path)
-
-
-def update(force=False, log=print):
-    """Download stale bulk files, then rebuild the index if it's missing or
-    older than them. Returns True when the index was rebuilt. The combo list
-    and the official lists' check come after the index (they don't need it),
-    so their downloads never hold it up."""
-    downloaded = download_bulk(force, log)
-    try:
-        return _update_index(force, downloaded, log)
-    finally:
-        _update_combos(force, log)
-        _update_official_lists(force, log)
-
-
-def _update_index(force, downloaded, log):
-    """update()'s index step: rebuild the index if it's missing or older than
-    the bulk files. Returns True when it was rebuilt."""
-    global _index
-    index_file = _data_path(INDEX_FILE, _INIT_PATHS[1], "scryfall", "index.json.gz")
-    meta_file = _data_path(BULK_META_FILE, _INIT_PATHS[2], "scryfall", "bulk.json")
-    meta = _read_json(meta_file, {})
-    bulk_dates = {kind: meta.get(kind, {}).get("updated_at", "unknown") for kind in BULK_TYPES}
-    # Older indexes remain readable. Refresh cached printing details once so the
-    # scanner has face illustrations, printing languages and verified promo treatments.
-    stamp = {"version": INDEX_VERSION, "illustration_ids": True, "printing_languages": True,
-             "datestamped_prereleases": True, **bulk_dates}
-    if not force and not downloaded and index_file.exists() and meta.get("index") == stamp:
-        try:
-            _get()          # an index that's damaged on disk is rebuilt, not kept
-        except INDEX_ERRORS as e:
-            log(f"The index can't be read ({e}); rebuilding it.")
-        else:
-            log(f"Index is up to date ({index_file}).")
-            return False
-
-    log("Building the index...")
-    started = time.monotonic()
-    old_flags = _official_before(log)       # read before the index is overwritten (E9-S36)
-    index = build_index(bulk_path("default_cards"), bulk_path("oracle_tags"), bulk_dates, log)
-    write_index(index, index_file)
-    meta["index"] = stamp
-    _write_json(meta_file, meta)
-    _index = None     # the next lookup loads the new index
-    _record_official_changes(old_flags, index, log)
-
-    n_printings = sum(len(numbers) for numbers in index["printings"].values())
-    log(f"Index: {len(index['cards']):,} cards, {n_printings:,} printings, "
-        f"{index_file.stat().st_size / 1e6:.1f} MB, built in {time.monotonic() - started:.0f} s")
-    for role, info in index["roles"].items():
-        in_index = sum(1 for c in index["cards"].values() if role in c["roles"])
-        log(f"  {role:<13} tag {info['tag']:<13} {info['oracle_cards']:>6,} oracle cards "
-            f"({in_index:,} names in the index)")
-    changers = sum(1 for c in index["cards"].values() if c["game_changer"])
-    log(f"  game changers: {changers}")
-    makers = sum(1 for c in index["cards"].values() if "tokens" in c or "token_names" in c)
-    log(f"  tokens, emblems and reminders: {len(index['tokens']):,} ({makers:,} cards make some)")
-    return True
-
-
 # --- Loading and lookups ----------------------------------------------------
 
 @dataclass
@@ -809,6 +540,30 @@ _fx_lock = threading.Lock()
 
 _image_bytes = {}       # IMAGES_DIR -> bytes of images in it, counted on the first download
 _image_bytes_lock = threading.Lock()
+
+# Owned HTTP rate-limit state (patched directly on cards by tests and read via runtime in cards_sync.py).
+_request_lock = threading.Lock()
+_last_request = 0.0
+
+from decklab.lib.cards_sync import (  # noqa: E402, F401
+    _open_url,
+    _get_json,
+    DownloadTooLarge,
+    _download,
+    _read_json,
+    _write_json,
+    bulk_path,
+    _is_stale,
+    _no_data_error,
+    download_bulk,
+    _update_combos,
+    _update_official_lists,
+    _official_before,
+    _record_official_changes,
+    write_index,
+    update,
+    _update_index,
+)
 
 # Prices, image cache helpers, and CLI live in card_media.py; keep them exported here.
 from decklab.lib.card_media import (  # noqa: E402, F401

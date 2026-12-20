@@ -1,0 +1,713 @@
+"""The experiment harness (simulation wave 3's R16, forge-trial/sim-wave3-contract.md section 12):
+arms (override sets, pilots, seeds or config knobs) played on a control result's game numbers
+and seeds, compared with the control per card and per pair, and a recommendation for each arm
+(the owner adopts). Arm results have kind "experiment" and keys of their own, so they never mix
+with matchups, and live only in experiment folders.
+
+    load_spec(path)         an experiment spec (section 12.1), checked
+    plan(spec, *, results_dir=None, control_dir=None, only=None, games=None)
+                            per arm and pair, the games to play (the --dry-run)
+    run(spec, *, by, progress=None, results_dir=None, logs_dir=None, control_dir=None,
+        control_logs_dir=None, only=None, games=None, local=False, log_every=None)
+                            play what's missing (section 12.2); returns the measures
+    measures(spec, *, results_dir=None, logs_dir=None, control_dir=None, control_logs_dir=None)
+                            the measures and recommendations (sections 12.3 and 12.4)
+    report(found)           report.md's text
+
+The spec (section 12.1). "pairs" are [deck a, deck b], each a deck id ("casual/gruul-ramp",
+optionally followed by "@target"). "games" is each pair's games in every arm. An arm is any
+of: "overrides" (set names, added to the adopted sets, or in their place with
+"replace_adopted": true), "pilots" ({deck: {"profile", "switches"}}, with "sides": "a" or "b"
+to change only that element of a pair: a mirror's side a), "seeds" ({"stream_from": [deck,
+deck], "seat_of": deck}: the arm plays on another pair's stream, base and game numbers) and
+"config" (knobs, {setting: value}: played in a child process, _play_knob_arm). An arm applies to the
+pairs it changes: a pilot to the pairs holding its list, override sets to the pairs whose lists
+hold a card the sets change, seeds to the pairs holding seat_of's list (not the stream_from pair
+itself); the other pairs are listed as skipped.
+
+The control of a pair is its matchup result with today's engine: the one in the control folder
+(--control-dir, or the spec's control.results_dir) when it's current and holds the games, else
+a result played into <results>/control/ (ordinary results, the log tee on every chunk). Its
+first `games` game numbers, in order, are what every arm of the pair plays (runner.run's
+numbers=), with the control's seeds: its base and stream, and a flip that keeps each list in
+the seat it has in the control's game g (section 11.3's formula; _flip). An arm's result for a
+pair is <results>/<arm>/<key>.json, key = sha256 of canonical({"experiment": name, "arm": arm,
+"control_key": the control's key}), kind "experiment", with {"experiment": {"name", "arm",
+"control_key"}} at its top level. Its logs are in <logs>/<arm>/<key>/ (the tee's layout), every
+chunk for an experiment with named cards or the own_lost measure, else every 10th. The
+control's logs are in the control logs folder (--control-logs-dir, the spec's
+control.logs_dir) or <logs>/control/.
+
+Order: one launch identity (user folder) at a time: first the controls with the arms that play
+in the real user folder (pilots, seeds), then each override arm's folder; within one, at most
+forge_field_inflight runs at once, in one pool.session. The key runner.run gives back for a pair
+must be the one the experiment planned with (ENGINE_CHANGED otherwise). Run again, it plays
+only what's missing; measures() reads what's saved, and run() writes experiment.json (the
+measures) and report.md in the results folder.
+
+Measures (section 12.3), per arm against the control, for each pair and pooled over the pairs:
+- matchup: seqstats.paired_diff (the arm as the variant) from the point of view of the pair's
+  changed list (its first element otherwise), pooled with seqstats.paired_field; a pair is
+  "clearly negative" at z < -Phi^-1(1 - 0.025/k) (k pairs);
+- per named card, from the logs of the games logged in both arms (LogReader's card log, a
+  game at a time): the cast share of drawn copies (a ratio estimator with a cluster SE over
+  games) and "cast at least once" when drawn in both arms (paired); the average turn of a
+  copy's first cast; the win rate when in hand by turn 3 and when drawn (paired over the games
+  where it holds in both arms, seqstats.paired_diff on those games); own permanents lost per
+  cast (after each "Resolve Stack:" line naming the card, the caster's own permanents moving
+  Battlefield -> Graveyard or Exile, up to the next "Resolve Stack:", "Turn:" or "Phase:" line);
+- speed: the median Forge ms per game, and games a minute over the runs;
+- AI timeouts and clock stops per 1,000 games, with COMBINED-RUN.md section 9.1 MG9's rate-ratio
+  test (arm against control, per pair at 1 - 0.05/m and pooled at 0.95: flagged when the lower
+  bound of the rate ratio is over 3, and per pair only with 3 or more arm games);
+- errors: "unsupported card" lines and unexpected exceptions in the arm's logs that the
+  control's don't have; only the unsupported cards and script errors (_blocking_error) count
+  against an override set, the other exceptions are noted with their games.
+Recommendations (section 12.4): an override arm and a pilot arm get "adopt", "don't adopt" or
+"more games", with the reasons; other arms are evidence only.
+"""
+import json
+import re
+import os
+import subprocess
+import sys
+import threading
+import traceback
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import ExitStack
+from pathlib import Path
+
+from .. import common, engine, install, lifecycle, lists, overrides, pilots, pool, runner, saved, simjar, views
+from . import estimate as experiment_estimate
+from ..common import ForgeError, norm
+
+# Keep the experiment entry points and helpers available at their original import path.
+from .logs import (
+    _Lost, _rows_copy, read_logs, _read_file, LOG_NAME,
+)
+from .analysis import (
+    NONINFERIOR, CAST_RISE, OWN_LOST_RISE, PILOT_SLOWDOWN, HYBRID,
+    HYBRID_SLOWDOWN, TIMEOUT_RATIO, TIMEOUT_MIN, SETTLE_CAP, _Z,
+    _pair_words, _ratio, _difference, _bound, _binom_sf,
+    _cp_lower, rate_ratio, _timeouts, _speed, _syn,
+    _paired, _field, SCRIPT_ERROR, _blocking_error, _strata,
+    DRAWN, COPIES, USED, ROUND_SUM, EARLY,
+    _card_measures, _arm_measures, _timeout_test, _settle, recommend,
+    _pairs_negative, _exception_notes, _common_checks, _recommend_override, _recommend_pilot,
+    _verdict, WORDS, _pct, _pts, _range,
+    report, _ms, _signed,
+)
+
+ENGINE_CHANGED = "The engine changed during this run: play it again."
+PLAN_IDENTITY_UNKNOWN = ("The experiment's current engine identity could not be confirmed read-only, so its "
+                         "remaining game count is unknown. No games were started.")
+SEATS_CHANGED = ("The arm's result for {pair} doesn't put the lists in the seats of its control's games, so it "
+                 "can't be compared: delete {path} and play it again.")
+CONTROL_CHANGED = ("The control of {pair} isn't the one the arm's result {path} was played on (other seeds): delete "
+                   "that file and play it again.")
+
+MEASURES = ("cast", "turn", "win_early", "win_drawn", "own_lost", "matchup", "speed")
+ARM_KEYS = ("overrides", "replace_adopted", "pilots", "sides", "seeds", "config")
+NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+CONTROL = "control"                 # <results>/control/ and <logs>/control/: the controls the experiment played
+EXPERIMENT_FILE = "experiment.json"
+REPORT_FILE = "report.md"
+SPEC_FILE = "spec.json"             # the spec as checked, kept with the results
+LOGS = "logs"                       # <results>/logs/: the tee's default folder (_canonical_dirs)
+RESERVED = (CONTROL, LOGS, SPEC_FILE, EXPERIMENT_FILE, REPORT_FILE)     # names an arm's folder can't take
+LOG_EVERY_CARDS = 1                 # the log tee for an experiment with named cards or own_lost
+LOG_EVERY_OTHER = 10
+
+# ============================================================ the layout: controls and items
+
+def _canonical_dirs(spec, results_dir, logs_dir, control_dir, control_logs_dir):
+    results = Path(results_dir) if results_dir else common.DATA_DIR / "experiments" / spec["name"]
+    logs = Path(logs_dir) if logs_dir else results / LOGS
+    control = control_dir or spec["control"]["results_dir"]
+    control_logs = control_logs_dir or spec["control"]["logs_dir"]
+    return results, logs, (Path(control) if control else None), (Path(control_logs) if control_logs else None)
+
+
+def _games(result):
+    return views._games(result) if result else []
+
+
+def _layout(spec, *, results_dir=None, logs_dir=None, control_dir=None, control_logs_dir=None, only=None,
+            games=None, entries=None, eng=None, read_only=False):
+    """Everything plan(), run() and measures() share: the folders, each pair's control (its key,
+    where it is, its game numbers) and each (arm, pair) item (its entries, key, override sets,
+    seed pair, point of view, or why it's skipped). eng is the engine the controls' keys are
+    worked out with: the runs' (_run_engine) or, without one, the card log's engine of today
+    (engine.today(KIND_DECKLAB): no Java, as replay's dry run plans). The plan opts into
+    read_only: no deployment or persistent identity writes, and an unconfirmed engine
+    cannot make claims about cached controls or remaining games."""
+    results, logs, control, control_logs = _canonical_dirs(spec, results_dir, logs_dir, control_dir,
+                                                           control_logs_dir)
+    target = games or spec["games"]
+    arms = spec["arms"]
+    if only:
+        unknown = [a for a in only if a not in arms]
+        if unknown:
+            raise ValueError(f"The experiment has no arm called {', '.join(unknown)}.")
+        arms = {a: arms[a] for a in arms if a in only}
+    entries = {} if entries is None else entries
+
+    def entry_of(ref):
+        if ref not in entries:
+            entries[ref] = _entry(ref)
+        return entries[ref]
+
+    if not read_only:
+        try:
+            overrides.ensure_deployed(common._user_dir())       # keys are worked out from what workers load
+        except NotImplementedError:
+            pass
+    adopted = _adopted()
+    eng = eng or (engine.today(engine.KIND_DECKLAB, read_only=True) if read_only
+                  else engine.today(engine.KIND_DECKLAB))
+    if read_only and not eng.get("complete"):
+        raise ForgeError(PLAN_IDENTITY_UNKNOWN)
+    controls = {}
+    given = _given_controls()
+
+    def control_of(pair):
+        pair = _control_key(pair)
+        if pair not in controls:
+            a, b = entry_of(pair[0]), entry_of(pair[1])
+            if a["kind"] != b["kind"]:
+                raise ForgeError(f"{pair[0]} and {pair[1]} are of different formats, so they can't be a pair.")
+            key = engine.key(a, b, eng)
+            found, source, folder, log_folder = None, CONTROL, results / CONTROL, logs / CONTROL
+            if given is not None:
+                mine = given.get("|".join(pair))
+                if mine is None:
+                    raise ForgeError(f"The experiment's parent gave no control for {_pair_words(pair)}.")
+                key, folder = mine["key"], Path(mine["dir"])
+                log_folder, source = (Path(mine["logs"]) if mine.get("logs") else None), mine["source"]
+                found = saved.load(key, folder)
+            elif control is not None:
+                stored = saved.load(key, control)
+                # A result saved under today's key of these lists is current by its key.
+                if stored is not None and len(_games(stored)) >= target:
+                    found, source, folder = stored, "control_dir", control
+                    log_folder = control_logs
+            if found is None:
+                found = saved.load(key, folder)
+            numbers = sorted(g["g"] for g in _games(found))[:target]
+            controls[pair] = {"pair": list(pair), "entries": [a, b], "key": key, "result": found, "source": source,
+                              "dir": folder, "logs": log_folder, "numbers": numbers,
+                              "missing": max(0, target - len(numbers))}
+        return controls[pair]
+
+    items = []
+    for pair in spec["pairs"]:
+        control_of(pair)
+    for arm, how in arms.items():
+        changed_cards = _changed_cards(how, adopted)
+        for pair in spec["pairs"]:
+            base = control_of(pair)
+            item = {"arm": arm, "pair": list(pair), "control": _control_key(pair), "seed_control": _control_key(pair),
+                    "sets": _arm_sets(how, adopted), "config": how["config"], "entries": [entry_of(r) for r in pair],
+                    "perspective": 0, "skipped": None, "seat_of": None,
+                    "key": engine._sha({"experiment": spec["name"], "arm": arm, "control_key": base["key"]})}
+            why = []
+            for i, ref in enumerate(pair):
+                pilot = _pilot_for(how, ref, i)
+                if pilot is not None and pilot != _pilot_of(item["entries"][i]):
+                    item["entries"][i] = dict(item["entries"][i], pilot=dict(pilot))
+                    why.append(("pilot", i))
+            if changed_cards:
+                for i in (0, 1):
+                    if changed_cards & _list_cards(item["entries"][i]):
+                        why.append(("overrides", i))
+            if how["seeds"] is not None:
+                stream_from = how["seeds"]["stream_from"]
+                if how["seeds"]["seat_of"] in pair and set(pair) != set(stream_from):
+                    item["seed_control"] = _control_key(stream_from)
+                    item["seat_of"] = how["seeds"]["seat_of"]
+                    why.append(("seeds", pair.index(item["seat_of"])))
+            if how["config"] is not None:
+                why.append(("config", 0))
+            if not why:
+                item["skipped"] = "the arm changes nothing in this pair"
+            else:
+                item["perspective"] = why[0][1]
+                item["changes"] = sorted({w for w, _ in why})
+            items.append(item)
+    for item in items:
+        if not item["skipped"]:
+            control_of(item["seed_control"])
+    return {"spec": spec, "games": target, "results": results, "logs": logs, "control_dir": control,
+            "control_logs": control_logs, "controls": controls, "items": items, "adopted": adopted, "eng": eng}
+
+
+def _control_key(pair):
+    """A pair's control in _layout's controls: either order of the two lists is the same result."""
+    return tuple(sorted(pair))
+
+
+def _item_state(item, lay):
+    """(saved result or None, the control's numbers it lacks, the games it still has to play):
+    the last counts the games its control hasn't played yet too (the dry run's)."""
+    seed = lay["controls"][item["seed_control"]]
+    found = saved.load(item["key"], lay["results"] / item["arm"])
+    have = {g["g"] for g in _games(found)}
+    todo = [g for g in seed["numbers"] if g not in have]
+    return found, todo, len(todo) + seed["missing"]
+
+
+# ============================================================ plan (the dry run)
+
+def _plan_timing_metadata():
+    """Read optional timing metadata quietly; no pool, host or readiness inspection.
+
+    Use the field estimator's class mapping and value rules. Unlike its page-facing
+    rates() reader, a damaged optional file must not log paths or raw parse errors in
+    this command. A missing file uses the same defaults; unknown workers stay unknown.
+    """
+    from .. import estimate
+    table = dict(estimate.DEFAULT_RATES)
+    try:
+        data = json.loads((common.DATA_DIR / estimate.RATES_FILE).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        data = {}
+    if not isinstance(data, dict):
+        raise ValueError("Invalid optional timing metadata")
+    table.update(estimate._workload_rates(data.get("warm_games_per_min")))
+    named = data["rates"] if isinstance(data.get("rates"), dict) else data
+    for name in table:
+        value = experiment_estimate._positive(named.get(name))
+        if value is not None:
+            table[name] = value
+    settings = common._settings()
+    workers = settings.get("forge_workers") if isinstance(settings, dict) else None
+    return table, experiment_estimate._worker_count(workers)
+
+
+def _plan_estimate(found, sample_rows, *, local=False):
+    """Best-effort timing from the very snapshots that supplied the game plan."""
+    try:
+        if found["totals"]["games"] == 0:
+            return experiment_estimate.estimate_plan(found, local=local)
+        rates, workers = _plan_timing_metadata()
+        samples, ambiguous = {}, set()
+        for key, result in sample_rows:
+            if not isinstance(result, dict) or key in ambiguous:
+                continue
+            if key in samples and samples[key] is not result and samples[key] != result:
+                # Two aliases may name one result key. Conflicting snapshots cannot
+                # establish one observed rate, so leave that key to the fallback.
+                samples.pop(key)
+                ambiguous.add(key)
+            else:
+                samples[key] = result
+        return experiment_estimate.estimate_plan(found, samples=samples, rates=rates, workers=workers, local=local)
+    except Exception:
+        return {"remaining_games": found["totals"]["games"], "minutes": None, "complete": False,
+                "basis": "unavailable", "workers": None, "assumed_workers": None,
+                "assumptions": [*experiment_estimate.BASE_ASSUMPTIONS, experiment_estimate.UNAVAILABLE],
+                "controls": [], "arms": []}
+
+
+def plan(spec, *, results_dir=None, control_dir=None, only=None, games=None, logs_dir=None, control_logs_dir=None,
+         local=False):
+    """Per arm and pair, the games to play, and the control games the control folder doesn't
+    hold (section 12.5's --dry-run; the combined run's harness counts both):
+    {"experiment", "results_dir", "games", "controls": [{"pair", "key", "source": "control_dir"
+    or "control", "have", "missing", "card_shas"}], "arms": [{"arm", "pair", "key", "sets",
+    "changes", "have", "missing", "skipped", "card_shas"}], "totals": {"control_games",
+    "arm_games", "games"}, "estimate": experiment_estimate.estimate_plan's best-effort
+    remaining-work estimate}. local is timing intent only. Nothing is played or written."""
+    spec = _spec(spec)
+    lay = _layout(spec, results_dir=results_dir, logs_dir=logs_dir, control_dir=control_dir,
+                  control_logs_dir=control_logs_dir, only=only, games=games, read_only=True)
+    controls = [{"pair": c["pair"], "key": c["key"], "source": c["source"], "have": len(c["numbers"]),
+                 "missing": c["missing"], "card_shas": [e["card_sha"] for e in c["entries"]],
+                 "kind": c["entries"][0]["kind"]}
+                for c in lay["controls"].values()]
+    arms = []
+    sample_rows = [(control["key"], control["result"]) for control in lay["controls"].values()]
+    for item in lay["items"]:
+        row = {"arm": item["arm"], "pair": item["pair"], "key": item["key"], "sets": item["sets"],
+               "changes": item.get("changes", []), "skipped": item["skipped"], "have": 0, "missing": 0,
+               "card_shas": [e["card_sha"] for e in item["entries"]], "kind": item["entries"][0]["kind"],
+               "config": item["config"]}
+        if not item["skipped"]:
+            found, _, missing = _item_state(item, lay)
+            row["have"], row["missing"] = len(_games(found)), missing
+            sample_rows.append((item["key"], found))
+        arms.append(row)
+    control_games = sum(c["missing"] for c in controls)
+    arm_games = sum(a["missing"] for a in arms)
+    found = {"experiment": spec["name"], "results_dir": str(lay["results"]), "logs_dir": str(lay["logs"]),
+             "games": lay["games"], "controls": controls, "arms": arms,
+             "totals": {"control_games": control_games, "arm_games": arm_games, "games": control_games + arm_games}}
+    found["estimate"] = _plan_estimate(found, sample_rows, local=local)
+    return found
+
+
+# ============================================================ run
+
+class _Tally:
+    """The progress of a run's many runner.run calls as one (done, total, detail)."""
+
+    def __init__(self, progress, total, stop):
+        self.progress, self.total, self.stop = progress, total, stop
+        self.done = {}
+        self.lock = threading.Lock()
+
+    def for_item(self, name):
+        def report(done, total, detail):
+            if self.stop.is_set():
+                raise common.Stopped("Stopped: another run of this experiment stopped")
+            with self.lock:
+                self.done[name] = done
+                count = sum(self.done.values())
+            if self.progress is not None:
+                self.progress(count, self.total, {"playing": name, "detail": detail})
+        return report
+
+
+def run(spec, *, by, progress=None, results_dir=None, logs_dir=None, control_dir=None, control_logs_dir=None,
+        only=None, games=None, local=False, log_every=None):
+    """Play the experiment's missing games (section 12.2): each pair's control when the control
+    folder doesn't hold it, then every arm's games on its control's numbers and seeds; then
+    work out the measures (measures()) and write experiment.json and report.md into the
+    results folder. Returns the measures, with "played" (games played now) and "failed" ([{"arm",
+    "pair", "error"}]: runs that couldn't play, the others went on). log_every: the tee's every
+    k-th seat block for the arms (None: section 12.2's rule, _log_every); the controls the
+    experiment plays tee every chunk. A stop (the page's, Ctrl+C, DECKLAB_STOP_FILE) stops every
+    run at its next game boundary, keeps the games played and is raised again."""
+    spec = _spec(spec)
+    results, _, control, _ = _canonical_dirs(spec, results_dir, logs_dir, control_dir, control_logs_dir)
+    roots = {results, results / CONTROL, *(results / arm for arm in spec["arms"])}
+    if control is not None:
+        roots.add(control)
+    roots.update(Path(c["dir"]) for c in (_given_controls() or {}).values())
+    with ExitStack() as claims:
+        for root in sorted({lifecycle.root_path(root) for root in roots}, key=str):
+            claims.enter_context(lifecycle.writer(root, deck_ids=lifecycle.references(spec["pairs"])))
+        return _run_claimed(spec, by=by, progress=progress, results_dir=results_dir, logs_dir=logs_dir,
+                            control_dir=control_dir, control_logs_dir=control_logs_dir, only=only,
+                            games=games, local=local, log_every=log_every)
+
+
+def _run_claimed(spec, *, by, progress, results_dir, logs_dir, control_dir, control_logs_dir,
+                 only, games, local, log_every):
+    entries = {}
+    eng = _run_engine()
+    lay = _layout(spec, results_dir=results_dir, logs_dir=logs_dir, control_dir=control_dir,
+                  control_logs_dir=control_logs_dir, only=only, games=games, entries=entries, eng=eng)
+    child = _given_controls() is not None
+    for item in lay["items"]:
+        if not item["skipped"]:
+            for e in item["entries"]:
+                try:
+                    pilots.check_switches(eng, _pilot_of(e))
+                except ValueError as err:
+                    raise ForgeError(f"The arm {item['arm']!r} can't play: {err}") from None
+    lay["results"].mkdir(parents=True, exist_ok=True)
+    common._write_atomic(lay["results"] / SPEC_FILE, json.dumps(spec, indent=1, ensure_ascii=False))
+    stop = threading.Event()
+    failed, played = [], [0]
+    inflight = _inflight()
+
+    # 1. The controls the control folder doesn't hold, in the real user folder.
+    total = sum(c["missing"] for c in lay["controls"].values())
+    total += sum(_item_state(i, lay)[2] for i in lay["items"] if not i["skipped"])
+    tally = _Tally(progress, total, stop)
+    jobs_ = [("control", c) for c in lay["controls"].values() if c["missing"] and not child]
+    _play_group(jobs_, lay, tally, stop, failed, played, by=by, local=local, inflight=inflight,
+                log_every=log_every)
+    # 2. The arms, one launch identity at a time: the real folder's first.
+    lay = _layout(spec, results_dir=results_dir, logs_dir=logs_dir, control_dir=control_dir,
+                  control_logs_dir=control_logs_dir, only=only, games=games, entries=entries, eng=eng)
+    groups, knobs = {}, {}
+    for item in lay["items"]:
+        if item["skipped"] or (child and item["config"] is None):
+            continue
+        seed = lay["controls"][item["seed_control"]]
+        if seed["result"] is None or seed["missing"]:
+            failed.append({"arm": item["arm"], "pair": item["pair"],
+                           "error": f"its control ({_pair_words(seed['pair'])}) wasn't played in full"})
+            continue
+        if item["config"] is not None and not child:
+            knobs.setdefault(item["arm"], []).append(item)
+            continue
+        groups.setdefault(json.dumps(item["sets"]), []).append(("arm", item))
+    for name in sorted(groups, key=lambda s: (s != "null", list(groups).index(s))):
+        _play_group(groups[name], lay, tally, stop, failed, played, by=by, local=local, inflight=inflight,
+                    log_every=log_every)
+    for arm, items in knobs.items():
+        _play_knob_arm(arm, items, lay, failed, by=by, local=local, log_every=log_every)
+    if child:
+        return {"experiment": spec["name"], "games": lay["games"], "results_dir": str(lay["results"]),
+                "measures": spec["measures"], "arms": {}, "skipped": [], "played": played[0], "failed": failed}
+    found = measures(spec, results_dir=lay["results"], logs_dir=lay["logs"], control_dir=lay["control_dir"],
+                     control_logs_dir=lay["control_logs"], only=only, games=games, entries=entries, eng=eng)
+    found["played"] = played[0]
+    found["failed"] = failed
+    common._write_atomic(lay["results"] / EXPERIMENT_FILE, json.dumps(found, indent=1, ensure_ascii=False))
+    common._write_atomic(lay["results"] / REPORT_FILE, report(found))
+    return found
+
+
+# ============================================================ config knob arms (a child process)
+
+CHILD_ENV = "DECKLAB_EXPERIMENT_CONTROLS"   # a child's controls.json: the parent's controls, by pair
+CONFIG_ENV = "DECKLAB_CONFIG_EXTRA"         # config.load's extra file (R): the knob arm's settings
+KNOB_FILE = "knobs.json"                    # in <results>/<arm>/: the arm's config, for CONFIG_ENV
+CONTROLS_FILE = "controls.json"             # in <results>/<arm>/: the controls, for CHILD_ENV
+_REPO = Path(__file__).resolve().parents[4]     # the repository: where "-m decklab.lib.forge" runs
+
+
+def _given_controls():
+    """In a knob arm's child process: {"<a>|<b>" (the pair sorted): {"key", "dir", "logs",
+    "source"}}, the parent's controls (a knob can change the engine, so the child mustn't work
+    out the controls' keys again); None in any other process."""
+    path = os.environ.get(CHILD_ENV)
+    if not path:
+        return None
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))["controls"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise ForgeError(f"The experiment's controls file {path} can't be read ({e}).") from None
+
+
+def _play_knob_arm(arm, items, lay, failed, *, by, local, log_every):
+    """A config arm (section 12.2): its runs play in a child process of this command with
+    DECKLAB_CONFIG_EXTRA naming the arm's settings (config.load merges them; install._setup
+    picks a knob user folder for PERFORMANCE_MODE), on this process's controls (CHILD_ENV). The
+    child plays only that arm's missing games; this process measures them. A child that ends
+    with an error fails the arm's runs (failed)."""
+    folder = lay["results"] / arm
+    folder.mkdir(parents=True, exist_ok=True)
+    controls = {"|".join(pair): {"key": c["key"], "dir": str(c["dir"]), "logs": str(c["logs"]) if c["logs"] else None,
+                                 "source": c["source"]}
+                for pair, c in lay["controls"].items() if c["result"] is not None}
+    common._write_atomic(folder / KNOB_FILE, json.dumps(lay["spec"]["arms"][arm]["config"], indent=1))
+    common._write_atomic(folder / CONTROLS_FILE, json.dumps({"controls": controls}, indent=1))
+    argv = [sys.executable, "-m", "decklab.lib.forge", "experiment", str(lay["results"] / SPEC_FILE), "--only", arm,
+            "--results-dir", str(lay["results"]), "--logs-dir", str(lay["logs"]), "--games", str(lay["games"]),
+            "--by", by] + (["--log-every", str(log_every)] if log_every else []) + (["--local"] if local else [])
+    env = dict(os.environ, **{CONFIG_ENV: str(folder / KNOB_FILE), CHILD_ENV: str(folder / CONTROLS_FILE)})
+    code = _child(argv, env)
+    if code:
+        for item in items:
+            failed.append({"arm": arm, "pair": item["pair"],
+                           "error": f"the config arm's process ended with exit code {code}"})
+
+
+def _child(argv, env):
+    """Run a knob arm's child process to its end (its output on this one's stderr) and give its
+    exit code. Ctrl+C reaches it too: it stops as a run stops (its games saved), and this
+    process waits for that before stopping."""
+    proc = subprocess.Popen(argv, env=env, cwd=str(_REPO), stdout=subprocess.DEVNULL)
+    try:
+        return proc.wait()
+    except KeyboardInterrupt:
+        with common._interrupts_held():
+            proc.wait()
+        raise
+
+
+NEEDS_CARD_LOG = "Experiments need Deck Lab's card log (the v2 engine), and it can't be used on this PC now."
+
+
+def _run_engine():
+    """The engine the experiment's runs play (as runner.run works it out, after the real user
+    folder's overrides are deployed): ForgeError when the card log can't be used, since arms play
+    on their control's game numbers and seeds (the v2 engine's)."""
+    try:
+        overrides.ensure_deployed(common._user_dir())
+    except NotImplementedError:
+        pass
+    setup = install._setup()
+    log = simjar.card_log(setup["java"], setup["forge_dir"], setup["jar"], setup["version"])
+    eng = engine.current(setup, log)
+    if eng["kind"] != engine.KIND_DECKLAB:
+        raise ForgeError(" ".join(filter(None, [NEEDS_CARD_LOG, (log or {}).get("problem")])))
+    return eng
+
+
+def _inflight():
+    try:
+        value = int(common._settings().get("forge_field_inflight", 4))
+    except (TypeError, ValueError):
+        value = 4
+    return max(1, value)
+
+
+def _play_group(jobs_, lay, tally, stop, failed, played, *, by, local, inflight, log_every):
+    """Play one launch identity's runs, at most inflight at once in one pool.session. A
+    ForgeError or ValueError (or a bug, logged) fails that run only (failed); a stop stops them
+    all and is raised again once every run has saved its games."""
+    if not jobs_ or stop.is_set():
+        return
+    stopped = []
+    with pool.session(local=local) as session:
+        with ThreadPoolExecutor(max_workers=min(inflight, len(jobs_)), thread_name_prefix="experiment") as ex:
+            futures = {ex.submit(_play_job, kind, what, lay, tally, session, by, local, log_every): (kind, what)
+                       for kind, what in jobs_}
+            pending = set(futures)
+            try:
+                while pending:
+                    done, pending = wait(pending, timeout=0.2, return_when=FIRST_COMPLETED)
+                    for future in done:
+                        kind, what = futures[future]
+                        try:
+                            played[0] += future.result()
+                        except common.STOPS as e:
+                            stop.set()
+                            stopped.append(e)
+                        except (ForgeError, ValueError) as e:
+                            failed.append({"arm": what["arm"] if kind == "arm" else CONTROL, "pair": what["pair"],
+                                           "error": str(e)})
+                        except Exception as e:      # a bug: logged, and the other runs go on
+                            common._log("An experiment run failed:\n" + traceback.format_exc())
+                            failed.append({"arm": what["arm"] if kind == "arm" else CONTROL, "pair": what["pair"],
+                                           "error": f"an error in Deck Lab ({type(e).__name__})"})
+            except KeyboardInterrupt as e:
+                stop.set()
+                stopped.append(e)
+                with common._interrupts_held():
+                    wait(pending)
+    if stopped:
+        raise stopped[0]
+
+
+def _play_job(kind, what, lay, tally, session, by, local, log_every):
+    """One runner.run: a control's missing games, or an arm's on its control's numbers.
+    Returns the games it played."""
+    if kind == "control":
+        a, b = what["entries"]
+        name = f"control {_pair_words(what['pair'])}"
+        result = runner.run(a, b, what["missing"], by=by, progress=tally.for_item(name), results_dir=what["dir"],
+                            pool=session, local=local, exact=True, log_dir=str(lay["logs"] / CONTROL), log_every=1)
+        if result["key"] != what["key"]:
+            raise ForgeError(ENGINE_CHANGED)
+        return result["runs"][-1]["played"]
+    item = what
+    found, todo, _ = _item_state(item, lay)
+    if not todo:
+        return 0
+    seed = lay["controls"][item["seed_control"]]
+    cseeds = seed["result"]["seeds"]
+    guess = _arm_sides(item["entries"], lay["eng"])
+    index = _seed_index(item)
+    a, b = item["entries"]
+    # The arm's key is the experiment's, so it doesn't follow the engine: the key engine.key gives
+    # its own entries (their pilots too) with the run's engine is kept in the result, and checked
+    # before games are added (section 1: one engine). An override arm's folder is checked too.
+    engine_key = engine.key(a, b, lay["eng"])
+    if found is not None:
+        if (found["seeds"]["base"], found["seeds"]["stream"]) != (cseeds["base"], cseeds["stream"]):
+            raise ForgeError(CONTROL_CHANGED.format(pair=_pair_words(item["pair"]),
+                                                    path=lay["results"] / item["arm"] / f"{item['key']}.json"))
+        stored = (found.get("experiment") or {}).get("engine_key")
+        if stored is not None and stored != engine_key:
+            raise ForgeError(ARM_ENGINE_CHANGED.format(arm=item["arm"], pair=_pair_words(item["pair"]),
+                                                       path=lay["results"] / item["arm"] / f"{item['key']}.json"))
+        _check_arm_folder(item, found, lay)
+        flip = found["seeds"]["flip"]
+    else:
+        beta = _control_side(seed["result"], item["entries"][index], _seed_position(item, index))
+        flip = _flip(cseeds["flip"], beta, guess[index])
+    result = runner.run(a, b, len(todo), by=by, progress=tally.for_item(f"{item['arm']} {_pair_words(item['pair'])}"),
+                        results_dir=lay["results"] / item["arm"], pool=session, local=local, exact=True,
+                        numbers=todo, seeds={"base": cseeds["base"], "stream": cseeds["stream"], "flip": flip},
+                        key=item["key"], kind="experiment",
+                        extra={"experiment": {"name": lay["spec"]["name"], "arm": item["arm"],
+                                              "control_key": lay["controls"][item["control"]]["key"],
+                                              "engine_key": engine_key}},
+                        override_sets=item["sets"], log_dir=str(lay["logs"] / item["arm"]),
+                        log_every=log_every or _log_every(lay["spec"], item["arm"], lay["adopted"]))
+    if result["key"] != item["key"]:
+        raise ForgeError(ENGINE_CHANGED)
+    arm_side = _stored_side(result, item["entries"][index], index, guess[index])
+    beta = _control_side(seed["result"], item["entries"][index], _seed_position(item, index))
+    if _seat_side(arm_side, result["seeds"]["flip"], cseeds["flip"]) != beta:
+        raise ForgeError(SEATS_CHANGED.format(pair=_pair_words(item["pair"]),
+                                              path=lay["results"] / item["arm"] / f"{item['key']}.json"))
+    return result["runs"][-1]["played"]
+
+
+ARM_ENGINE_CHANGED = ("The engine of the arm {arm!r} (Forge, its pilots' profiles, ...) changed since its games against "
+                      "{pair} were played, so more games wouldn't be the same engine: delete {path} to play it again.")
+ARM_FILES_CHANGED = ("The override files of the arm {arm!r} changed since its games against {pair} were played, so "
+                     "more games wouldn't be the same engine: delete {path} to play it again.")
+
+
+def _check_arm_folder(item, found, lay):
+    """An override arm's saved result keeps its key when its sets' files change (the key is the
+    experiment's, section 12.2), so before adding games check the arm's user folder holds what
+    the result was played with: the overrides hash its engine recorded (section 1: one engine)."""
+    if item["sets"] is None:
+        return
+    stored = (found.get("engine") or {}).get("overrides")
+    try:
+        mode = common._settings().get("forge_performance_mode", True) is not False
+        now = overrides.ensure_deployed(overrides.user_dir_for(item["sets"], performance_mode=mode))["hash"]
+    except NotImplementedError:
+        return
+    if stored and now and stored != now:
+        raise ForgeError(ARM_FILES_CHANGED.format(arm=item["arm"], pair=_pair_words(item["pair"]),
+                                                  path=lay["results"] / item["arm"] / f"{item['key']}.json"))
+
+
+def _log_every(spec, arm, adopted):
+    """Section 12.2's tee for an arm: every chunk (LOG_EVERY_CARDS) when it has named cards (an
+    override arm's changed cards, or the spec's) or the experiment measures own_lost, else every
+    LOG_EVERY_OTHER-th."""
+    named = _arm_cards(spec, spec["arms"][arm], adopted)[0]
+    return LOG_EVERY_CARDS if named or "own_lost" in spec["measures"] else LOG_EVERY_OTHER
+
+
+def _seed_index(item):
+    """The pair element whose seat the arm keeps: the seat_of list for a seeds arm, else the
+    point of view (any element keeps its seat when one does)."""
+    if item["seat_of"] is not None:
+        return item["pair"].index(item["seat_of"])
+    return item["perspective"]
+
+
+def _seed_position(item, index):
+    """That element's position in the seed control's pair (its side in a mirror)."""
+    if item["seat_of"] is not None:
+        return list(item["seed_control"]).index(item["seat_of"])
+    return index
+
+
+
+from .measures import (  # noqa: E402
+    measures, _logs_for, _pair_measures, _card_numbers,
+)
+
+# Spec validation, override-set helpers, and list/pilot/seat helpers live in experiment_spec.py;
+# keep them exported here so existing callers and test patches use one binding.
+from .spec import (  # noqa: E402, F401
+    _adopted,
+    _arm_cards,
+    _arm_sets,
+    _arm_sides,
+    _changed_cards,
+    _check_arm,
+    _check_pilot,
+    _control_side,
+    _entry,
+    _entry_read,
+    _flip,
+    _list_cards,
+    _number,
+    _pilot_for,
+    _pilot_of,
+    _seat_side,
+    _set_cards,
+    _set_targets,
+    _sets,
+    _side_list,
+    _spec,
+    _stored_side,
+    check_spec,
+    load_spec,
+)

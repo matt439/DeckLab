@@ -7,7 +7,7 @@ import json
 import unittest
 from unittest import mock
 
-from decklab.lib.forge import experiment_estimate as timing
+from decklab.lib.forge.experiment import estimate as timing
 from decklab.tests.forge import test_forge_experiment_estimate as fixtures
 
 

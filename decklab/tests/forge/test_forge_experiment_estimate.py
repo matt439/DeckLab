@@ -4,7 +4,8 @@ import json
 import unittest
 from unittest import mock
 
-from decklab.lib.forge import common, estimate, experiment_estimate as timing, saved
+from decklab.lib.forge import common, estimate, saved
+from decklab.lib.forge.experiment import estimate as timing
 
 
 def control(key="base", missing=900, **extra):

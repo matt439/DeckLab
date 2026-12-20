@@ -12,7 +12,8 @@ from types import SimpleNamespace
 from unittest import mock
 
 from decklab.lib.forge import lifecycle
-from decklab.lib.forge import adaptive, cli_results, experiment, field, runner, variants
+from decklab.lib.forge import adaptive, experiment, field, runner, variants
+from decklab.lib.forge.cli import results_cmd as cli_results
 from decklab.tests.forge.test_forge_runhooks import KEY, assert_lock_given_up, v2_result
 
 
