@@ -7,7 +7,7 @@ from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.set_models import set_dataset_negatives as negatives
+from scripts.set_models.lib import set_dataset_negatives as negatives
 from scripts.set_models.set_model_oov import stress_bucket
 
 

@@ -5,8 +5,8 @@ from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps, ImageFont
 
-from scripts.set_models.set_dataset_codes import _camera_font
-from scripts.set_models.set_dataset_paper import _colored, _ink
+from scripts.set_models.lib.set_dataset_codes import _camera_font
+from scripts.set_models.lib.set_dataset_paper import _colored, _ink
 
 
 # Independently sampled paper colours cover pale, dark and strongly coloured early frames.

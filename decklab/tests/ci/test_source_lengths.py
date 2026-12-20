@@ -27,7 +27,7 @@ class SourceLengthTests(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.root, stderr=subprocess.PIPE)
 
-    def write(self, name, lines=1201, *, trailing_newline=True, encoding="utf-8"):
+    def write(self, name, lines=801, *, trailing_newline=True, encoding="utf-8"):
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         text = "\n".join("// Source line" for _ in range(lines))
@@ -46,52 +46,52 @@ class SourceLengthTests(unittest.TestCase):
         return subprocess.run([sys.executable, str(script), *args], cwd=self.temp.name,
                               text=True, capture_output=True)
 
-    def test_check_accepts_1200_lines_and_rejects_1201(self):
-        self.write("boundary.js", 1200, trailing_newline=False, encoding="utf-8-sig")
+    def test_check_accepts_800_lines_and_rejects_801(self):
+        self.write("boundary.js", 800, trailing_newline=False, encoding="utf-8-sig")
         accepted = self.run_audit("--check")
         self.assertEqual(accepted.returncode, 0, accepted.stderr)
-        self.assertIn("0 exceed 1,200 lines.", accepted.stdout)
-        self.write("boundary.js", 1201, trailing_newline=False, encoding="utf-8-sig")
+        self.assertIn("0 exceed 800 lines.", accepted.stdout)
+        self.write("boundary.js", 801, trailing_newline=False, encoding="utf-8-sig")
         refused = self.run_audit("--check")
         self.assertEqual(refused.returncode, 1, refused.stderr)
-        self.assertIn("1 exceed 1,200 lines.", refused.stdout)
-        self.assertIn("1201  boundary.js", refused.stdout)
+        self.assertIn("1 exceed 800 lines.", refused.stdout)
+        self.assertIn("801  boundary.js", refused.stdout)
 
     def test_report_only_lists_excess_without_failing(self):
         self.write("long.py")
         result = self.run_audit()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("1 exceed 1,200 lines.", result.stdout)
-        self.assertIn("1201  long.py", result.stdout)
+        self.assertIn("1 exceed 800 lines.", result.stdout)
+        self.assertIn("801  long.py", result.stdout)
 
     def test_tracked_and_untracked_sources_use_current_contents_once(self):
         self.write("tracked.py", 1)
         self.git("add", "tracked.py")
-        self.write("tracked.py", 1201)
-        self.write("untracked.js", 1200)
-        self.assertEqual(self.inventory(), [(1201, "tracked.py"), (1200, "untracked.js")])
+        self.write("tracked.py", 801)
+        self.write("untracked.js", 800)
+        self.assertEqual(self.inventory(), [(801, "tracked.py"), (800, "untracked.js")])
 
     def test_ignored_untracked_cache_is_skipped_but_tracked_source_is_kept(self):
         self.write("tracked.py")
         self.git("add", "tracked.py")
         (self.root / ".gitignore").write_text("cache/\ntracked.py\n", encoding="utf-8")
         self.write("cache/download.js", 3000)
-        self.assertEqual(self.inventory(), [(1201, "tracked.py")])
+        self.assertEqual(self.inventory(), [(801, "tracked.py")])
 
     def test_forge_java_sources_are_checked_like_other_owned_files(self):
         java_name = "decklab/lib/forge/java/DeckLabSim.java"
-        self.write(java_name, 1201)
-        self.assertEqual(self.inventory(), [(1201, java_name)])
+        self.write(java_name, 801)
+        self.assertEqual(self.inventory(), [(801, java_name)])
         result = self.run_audit("--check")
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("1 exceed 1,200 lines.", result.stdout)
+        self.assertIn("1 exceed 800 lines.", result.stdout)
         self.assertIn(java_name, result.stdout)
 
     def test_all_owned_source_types_are_included(self):
         names = ["module.py", "page.js", "style.css", "index.html", "Main.java", "helper.ps1"]
         for name in names:
-            self.write(name, 1201)
-        self.assertEqual(sorted(self.inventory()), [(1201, name) for name in sorted(names)])
+            self.write(name, 801)
+        self.assertEqual(sorted(self.inventory()), [(801, name) for name in sorted(names)])
 
     def test_non_sources_and_deleted_tracked_files_are_skipped(self):
         removed = self.write("removed.py")

@@ -32,10 +32,11 @@ decklab/
     web/                          # Simulator HTML, CSS, JS, and symbols.js
   scanner_pwa/                    # Deck Lab Scanner offline mobile PWA (HTML/CSS/JS + Service Worker)
     camera/                       # Live camera engine modules bundled into dist/scanner-pwa/camera/
+    worker/                       # Pure ES modules for CTC decoding, footer geometry & candidate ranking
   lib/
     cards.py, card_index.py       # Scryfall card/printing index & lookup
     decks/                        # Decklist parsing helpers
-    forge/                        # Forge AI simulation engine, simjar, pilots, variants, overrides, gitops
+    forge/                        # Forge AI simulation engine (`cli/`, `experiment/`, `pool/`, `runner/`, `variants/` + core)
     gauntlet/                     # Sparring gauntlet catalogue, EDHREC/MTGJSON precon sources, tagging, sampling
     interop/                      # ManaBox CSV (exact 7 official Condition tokens), deck export, link imports, buy carts
     scan/                         # Core ONNX card/set-model runtime, bundle & crop helpers
@@ -53,7 +54,8 @@ decklab/
   simulation.example.json         # Clean template for simulation.local.json overrides
   requirements-scan.txt           # Optional CPU runtime/eval & PWA asset-build deps (Pillow, NumPy, ORT, OpenCV; PyTorch separate for training)
 scripts/
-  set_models/                     # Set-code & set-symbol ONNX catalogue, dataset, training & offline eval pipeline
+  set_models/                     # Set-code & set-symbol ONNX CLI pipeline (`lib/` holds non-CLI helpers)
+    lib/                          # Shared catalogue, dataset, geometry & metrics helpers
     data/printed-promo-codes.jsonl # 190 manually transcribed promo-printing footer observations
   build_companion_exe.py          # PyInstaller Windows .exe packager + smoke test
   companion_launcher.py           # PyInstaller entrypoint for DeckLab.exe
@@ -61,7 +63,7 @@ scripts/
   release_notes_companion.py      # Generates GitHub Release notes for DeckLab.exe
   build_scanner_pwa_assets.py     # Builds static dist/scanner-pwa/ bundle (gzip lookups, ONNX, ORT WASM)
   build_simjar.py                 # Precompiles decklab-sim.jar against a Forge install
-  audit_source_lengths.py         # Guard: owned source files must stay <= 1,200 lines
+  audit_source_lengths.py         # Guard: owned source files must stay <= 800 lines
   audit_public_repo.py            # Guard: no personal emails/domains, Wrangler IDs, or age keys
   ci_changes.py                   # Docs-only / already-tested-PR CI change selector
   test_fixtures.py                # Default safe fixture test runner (accepts dotted names like decklab.tests.ci.test_source_lengths)
@@ -70,7 +72,7 @@ scripts/
 
 ## Conventions & Guardrails
 
-- **Source length limit:** Every owned `.py`, `.js`, `.css`, `.html`, `.java`, and `.ps1` file must stay at or below **1,200 lines** (`python scripts/audit_source_lengths.py --check`).
+- **Source length limit:** Every owned `.py`, `.js`, `.css`, `.html`, `.java`, and `.ps1` file must stay at or below **800 lines** (`python scripts/audit_source_lengths.py --check`).
 - **Supply-chain pins:** GitHub Actions in `.github/workflows/` must stay pinned to full 40-char commit SHAs with `# vX.Y.Z` trailing comments (`decklab/tests/ci/test_supply_chain.py`).
 - **ManaBox CSV Condition enum:** Always emit ONLY ManaBox's 7 exact official lowercase Condition tokens (`mint`, `near_mint`, `excellent`, `good`, `light_played`, `played`, `poor`).
 - **Tests before merge:** Run `python scripts/test_fixtures.py` (or targeted `python scripts/test_fixtures.py decklab.tests.<group>.<module>`), `python scripts/audit_source_lengths.py --check`, `python scripts/audit_public_repo.py --check`, and `uvx ruff==0.16.0 check --isolated --select E9,F63,F7,F82 .`.

@@ -24,8 +24,8 @@ class UnsupportedIdentityTests(unittest.TestCase):
             ImageDraw.Draw(shapes[known]).ellipse((0, 0, 19, 19), fill=255)
             ImageDraw.Draw(shapes["e909"]).ellipse((0, 0, 17, 18), fill=255)
             ImageDraw.Draw(shapes["e999"]).polygon([(0, 0), (0, 19), (19, 19)], fill=255)
-            with patch("scripts.set_models.set_dataset_symbols.load_symbols", return_value={"e909": (), "e999": ()}), \
-                    patch("scripts.set_models.set_dataset_symbols.symbol_mask", side_effect=lambda label, *args: shapes[label]):
+            with patch("scripts.set_models.lib.set_dataset_symbols.load_symbols", return_value={"e909": (), "e999": ()}), \
+                    patch("scripts.set_models.lib.set_dataset_symbols.symbol_mask", side_effect=lambda label, *args: shapes[label]):
                 unused = set_model_oov.unseen_symbols(css, root / "font", {known, "_absent", "_unreadable"},
                                                       symbol_icons=root)
                 self.assertEqual(unused, ("e999",))

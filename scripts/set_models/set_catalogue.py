@@ -21,9 +21,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from decklab.lib.card_index import _iter_jsonl
-from scripts.set_models.set_catalogue_codes import footer_info
-from scripts.set_models.set_catalogue_observations import DEFAULT_EVIDENCE, add_observations, load_observations, verified_word
-from scripts.set_models.set_symbol_exceptions import footer_exception, symbol_exception
+from scripts.set_models.lib.set_catalogue_codes import footer_info
+from scripts.set_models.lib.set_catalogue_observations import DEFAULT_EVIDENCE, add_observations, load_observations, verified_word
+from scripts.set_models.lib.set_symbol_exceptions import footer_exception, symbol_exception
 
 
 DATA = ROOT / "decklab/data"
@@ -192,7 +192,7 @@ def main():
     from decklab.lib import venv
     venv.activate()
     from scripts.set_models.set_symbol_icon_assets import ICON_DIR
-    from scripts.set_models.set_dataset_symbols import attach_symbol_assets
+    from scripts.set_models.lib.set_dataset_symbols import attach_symbol_assets
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--sets", type=Path, default=ASSETS / "scryfall-sets.json")
     p.add_argument("--bulk", type=Path, default=DATA / "scryfall/default_cards.jsonl.gz")

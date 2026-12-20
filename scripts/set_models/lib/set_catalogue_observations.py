@@ -6,7 +6,7 @@ import re
 from uuid import UUID
 
 
-DEFAULT_EVIDENCE = Path(__file__).resolve().parents[2] / "scripts/set_models/data/printed-promo-codes.jsonl"
+DEFAULT_EVIDENCE = Path(__file__).resolve().parents[3] / "scripts/set_models/data/printed-promo-codes.jsonl"
 _WORD = re.compile(r"[A-Z0-9]{2,6}")
 
 

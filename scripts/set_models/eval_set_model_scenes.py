@@ -33,8 +33,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from decklab.lib.scan import set_crops, set_model
 from decklab.lib.scan.eval import set_resolve as scan_sets
-from scripts.set_models.set_eval_geometry import corner_error, estimated_corners
-from scripts.set_models import set_eval_geometry
+from scripts.set_models.lib.set_eval_geometry import corner_error, estimated_corners
+from scripts.set_models.lib import set_eval_geometry
 from scripts.set_models.set_symbol_icon_assets import load_icon_mask
 
 

@@ -5,7 +5,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from scripts.set_models.set_eval_geometry import corner_error, estimated_corners
+from scripts.set_models.lib.set_eval_geometry import corner_error, estimated_corners
 
 
 class SetCornerPerturbations(unittest.TestCase):
