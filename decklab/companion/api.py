@@ -344,7 +344,7 @@ class CompanionApi:
         source_url, notes = str(data.get("source_url") or "").strip(), []
 
         if source_url and not data.get("deck_text"):
-            from decklab.lib import deck_link_import
+            from decklab.lib.interop import deck_link_import
 
             try:
                 fetched = deck_link_import.fetch(source_url)

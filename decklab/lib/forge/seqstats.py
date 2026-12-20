@@ -48,14 +48,14 @@ come from views are, as the page shows them); callers round what they show.
 import math
 import random
 
-from decklab.lib import live_ranges
-from decklab.lib.live_ranges import AV_RHO, AV_ALPHA
 from . import views
 from .cardstats import _discoveries, wilson
 
 # ============================================================ constants (frozen names; section 7.1)
 
 Z95 = 1.959964
+AV_RHO = 50.4       # normal-mixture confidence sequence parameter, tuned for 1,600 games
+AV_ALPHA = 0.05
 HP_LOOKS = (400, 800, 1600, 3200)       # the looks of a "who's ahead" run, in games
 HP_INTERIM = 3.0                        # the Haybittle-Peto bound at an interim look (and a stopped one)
 HP_FINAL = 2.008                        # ... and at the last look the run can reach
@@ -302,9 +302,14 @@ def ahead_next(games, p, *, max_games=CAP):
 
 # ============================================================ anytime-valid range (section 7.6)
 
-def _anytime(wins, n):
+def _anytime(wins, n, *, rho=AV_RHO, alpha=AV_ALPHA):
     """(value, low, high) of section 7.6's confidence sequence for wins of n; None without games."""
-    return live_ranges.anytime_counts(wins, n, rho=AV_RHO, alpha=AV_ALPHA)
+    if not n:
+        return None
+    v = n / 4
+    half = math.sqrt((v + rho) * math.log((v + rho) / (rho * alpha ** 2))) / n
+    value = wins / n
+    return value, max(0.0, value - half), min(1.0, value + half)
 
 
 def anytime_range(games, p):
@@ -315,13 +320,13 @@ def anytime_range(games, p):
     return anytime_counts(sum(1 for g in games if g.get("w") == p), len(games))
 
 
-def anytime_counts(wins, games):
+def anytime_counts(wins, games, *, rho=AV_RHO, alpha=AV_ALPHA):
     """anytime_range from counts: non-wins stay in games, including draws and errors.
 
     Progress reports already have these counts, so no game list needs to be kept
     or reconstructed merely to show the live range. None before the first game.
     """
-    return _anytime(wins, games)
+    return _anytime(wins, games, rho=rho, alpha=alpha)
 
 
 # ============================================================ paired differences (section 7.4)

@@ -1,7 +1,7 @@
 """The gauntlet's precon source (design section 3): Wizards' Commander precons, the Bracket 2
 anchor tier.
 
-MTGJSON's lists come through lib/precons.py (its own cache and politeness): deck_list() filtered
+MTGJSON's lists come through gauntlet/precons.py (its own cache and politeness): deck_list() filtered
 to "Commander Deck", newest first, then deck() and cards_of() for each of the NEWEST newest. When
 MTGJSON can't be had at all, Forge's own res/quest/commanderprecons files stand in
 (forge_source.commander_precons), under the same ids: MTGJSON's file name is the deck's name
@@ -10,9 +10,7 @@ file names the deck and its set ("Wretched Ranks [FDC] [2024]").
 """
 import re
 
-from decklab.lib import precons
-
-from . import forge_source, slug
+from . import forge_source, precons, slug
 
 NEWEST = 60
 TYPE = "Commander Deck"

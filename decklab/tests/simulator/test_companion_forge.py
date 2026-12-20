@@ -474,7 +474,7 @@ class StarterGauntletTests(GauntletCase):
 
     def test_commander_starter_from_fixture_folder_and_pod_lineups_and_zero_edhrec(self):
         out = self.tmp / "gauntlet" / "catalogue-commander.json"
-        with mock.patch.dict(sys.modules, {"decklab.lib.edhrec": None, "decklab.lib.gauntlet.edhrec_source": None}):
+        with mock.patch.dict(sys.modules, {"decklab.lib.gauntlet.edhrec": None, "decklab.lib.gauntlet.edhrec_source": None}):
             result = starter.build_starter_gauntlet("commander", forge_dir=QUEST, out_path=out, limits=fake_limits())
         self.assertEqual(result["kind"], "commander")
         self.assertEqual(result["count"], 1)

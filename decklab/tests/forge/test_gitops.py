@@ -1,4 +1,4 @@
-"""Tests for decklab.lib.gitops: the read-only git queries a .dck file's Forge provenance uses.
+"""Tests for decklab.lib.forge.gitops: the read-only git queries a .dck file's Forge provenance uses.
 
 Every test runs git in a repository of its own, made with git init in a temp
 folder (gitops is always given that folder, so the real repo is never
@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path, PureWindowsPath
 from unittest import mock
 
-from decklab.lib import gitops
+from decklab.lib.forge import gitops
 
 
 def git(root, *args):

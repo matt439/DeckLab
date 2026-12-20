@@ -8,7 +8,8 @@ import uuid
 from pathlib import Path
 from unittest import mock
 
-from decklab.lib import cards, edhrec, precons
+from decklab.lib import cards
+from decklab.lib.gauntlet import edhrec, precons
 from decklab.lib.stats import commander
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"

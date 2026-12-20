@@ -15,10 +15,11 @@ from unittest import mock
 from urllib.error import HTTPError
 from urllib.parse import unquote
 
-from decklab.lib import cards, deck_link_import as links, decks
-from decklab.lib.errors import ApiError
+from decklab.lib import cards, decks
 from decklab.lib.decks import DeckLine
 from decklab.lib.forge import lists as forge_lists
+from decklab.lib.interop import deck_link_import as links
+from decklab.lib.interop.deck_link_import import ApiError
 from decklab.lib.interop import (
     BUY_CART_VENDORS,
     EXPORT_FORMATS,
@@ -92,7 +93,7 @@ class ZeroDbIsolationTests(unittest.TestCase):
         code = (
             "import sys; sys.modules['psycopg'] = None; sys.modules['psycopg_binary'] = None; "
             "import decklab.lib.interop, decklab.lib.interop.manabox, decklab.lib.interop.deck_export, "
-            "decklab.lib.interop.buy_carts, decklab.lib.decks.decklist, decklab.lib.deck_link_import; "
+            "decklab.lib.interop.buy_carts, decklab.lib.decks.decklist, decklab.lib.interop.deck_link_import; "
             "print('zero-db-ok')"
         )
         proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30, check=False)

@@ -468,8 +468,8 @@ class TestCompanionHttpApi(unittest.TestCase):
         self._json("DELETE", f"/api/decks/{sample_id}")
 
     def test_cross_module_seams_paste_url_and_forge_mapping(self):
-        from decklab.lib import deck_link_import
         from decklab.lib.forge import pods as forge_pods
+        from decklab.lib.interop import deck_link_import
 
         # 1. Archidekt [Commander{top}] paste preserves Commander section via interop decklist parser
         arch_text = (

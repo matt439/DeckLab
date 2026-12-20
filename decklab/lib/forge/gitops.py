@@ -1,13 +1,11 @@
 """Read-only git queries about a repo file: its path in the repo and its status.
 
-Deck Lab no longer commits anything (since phase 4 every save goes to the
-database). What's left is what decklab/lib/forge/lists.py needs for the
-provenance of a .dck file given to the Forge command line ({"file",
-"commit", "dirty"}).
+Used by decklab/lib/forge/lists.py for the provenance of a .dck file given to
+the Forge command line ({"file", "commit", "dirty"}).
 
 Usage:
 
-    from decklab.lib import gitops
+    from decklab.lib.forge import gitops
     gitops.relative(path)           # "decklab/forge-trial/m7/x.dck"
     gitops.status([path])           # {"decklab/forge-trial/m7/x.dck": " M"}, or {} when clean
     gitops.run(["log", "-1", "--format=%H", "--", rel], check=False)

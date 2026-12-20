@@ -1,7 +1,7 @@
 """EDHREC's commonly played cards for a commander (E9-S07), marked in the deck's own space.
 
 Usage (from the repo root):
-    python -m decklab.lib.edhrec <deck-id> [--page PAGE] [--refresh] [--no-prices] [--all]
+    python -m decklab.lib.gauntlet.edhrec <deck-id> [--page PAGE] [--refresh] [--no-prices] [--all]
 
 EDHREC publishes each commander's page as JSON at
 https://json.edhrec.com/pages/commanders/<slug>.json (checked on SHAPE_CHECKED; a

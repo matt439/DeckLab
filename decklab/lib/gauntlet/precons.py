@@ -17,7 +17,7 @@ the like are left out. A deck's cards are read defensively:
 anything that isn't a sensible name, set, number or count is left out and
 reported, never guessed (cards_of()).
 
-    from decklab.lib import precons
+    from decklab.lib.gauntlet import precons
     precons.search("keen")              # ([{"file", "name", "code", "set_name", "type", "released", "source"}], more)
     precons.find("KeenEngineering_FDC") # one of those, or None
     precons.cards_of(precons.deck("KeenEngineering_FDC"))
@@ -349,4 +349,4 @@ def cards_of(data):
 
 if __name__ == "__main__":
     import sys
-    sys.exit("decklab.lib.precons is used as a library by the gauntlet catalogue builder.")
+    sys.exit("decklab.lib.gauntlet.precons is used as a library by the gauntlet catalogue builder.")

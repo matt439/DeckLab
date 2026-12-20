@@ -35,9 +35,9 @@ decklab/
   lib/
     cards.py, card_index.py       # Scryfall card/printing index & lookup
     decks/                        # Decklist parsing helpers
-    forge/                        # Forge AI simulation engine, simjar, pilots, variants, overrides
-    gauntlet/                     # Sparring gauntlet catalogue, tagging, and sampling
-    interop/                      # ManaBox CSV (exact 7 official Condition tokens), deck export, buy carts
+    forge/                        # Forge AI simulation engine, simjar, pilots, variants, overrides, gitops
+    gauntlet/                     # Sparring gauntlet catalogue, EDHREC/MTGJSON precon sources, tagging, sampling
+    interop/                      # ManaBox CSV (exact 7 official Condition tokens), deck export, link imports, buy carts
     scan/                         # Core ONNX card/set-model runtime, bundle & crop helpers
       eval/                       # Offline scanner/printing evaluation & OCR helpers (not imported by core `scan/`)
     stats/                        # Mana curve, colour sources, Commander bracket & combo analysis
@@ -46,7 +46,7 @@ decklab/
     forge/                        # Forge engine, simjar, lifecycle, checkpoints, pilots & experiment tests
     scanner_pwa/                  # Scanner PWA shell, asset-build & ManaBox Audit Mode tests
     scan_ml/                      # ONNX scanner runtime, set-model bundle, dataset & eval tests
-    shared/                       # Shared domain library tests (cards, combos, commander, gauntlet, stats, gitops)
+    shared/                       # Shared domain library tests (cards, combos, commander, gauntlet, stats)
     ci/                           # CI change selection, fixture runner, sharding, audit & supply-chain tests
     fixtures/                     # Shared offline test fixtures
   simulation.json                 # Shared Forge simulation presets and pilot settings

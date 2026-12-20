@@ -11,7 +11,17 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 
 from decklab.lib import config, decks
-from decklab.lib.errors import MAX_QTY, ApiError
+
+MAX_QTY = 99
+
+
+class ApiError(Exception):
+    """HTTP-shaped error raised by fetch/import helpers."""
+
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
 
 
 MAX_LINK = 500
