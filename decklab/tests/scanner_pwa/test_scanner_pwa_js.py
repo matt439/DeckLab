@@ -594,7 +594,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         vm.runInContext(fs.readFileSync({json.dumps(sw_path)}, "utf8"), vm.createContext(sandbox), {{ filename: "sw.js" }});
 
         // Pre-seed shell cache with a stale file that should be pruned on online refresh.
-        const seedCache = await sandbox.caches.open("decklab-scanner-shell-v7");
+        const seedCache = await sandbox.caches.open("decklab-scanner-shell-v8");
         await seedCache.put("./stale-old-asset.js", makeResp("stale"));
         await seedCache.put("./index.html", makeResp("old-index"));
 
@@ -618,7 +618,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         fetchCalls.length = 0;
         const onRes = await sendRefresh();
         assert.equal(onRes.ok, true);
-        assert.equal(onRes.cacheName, "decklab-scanner-shell-v7");
+        assert.equal(onRes.cacheName, "decklab-scanner-shell-v8");
         assert.ok(fetchCalls.length >= 22);
         assert.equal(fetchCalls.every((c) => c.cache === "reload"), true);
         assert.equal((await seedCache.match("./index.html")).body, "fresh:./index.html");
@@ -772,7 +772,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         self.assertIn("appState.captureHistory.get(label)", app_src)
         self.assertIn("feedback.latestToggle.dataset.source", app_src)
         self.assertIn("URL.revokeObjectURL(url), 5000", app_src)
-        css_src = (PWA_DIR / "scanner.css").read_text(encoding="utf-8")
+        css_src = (PWA_DIR / "audit.css").read_text(encoding="utf-8")
         self.assertIn(".col-scan-main-camera > .btn[hidden]", css_src)
         self.assertIn("max-width: min(14rem, 100%)", css_src)
         self.assertIn(".audit-filter", css_src)

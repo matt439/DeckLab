@@ -31,9 +31,9 @@ Optional build flags:
 - `--ort-version <ver>` / `--ort-cdn-base <url>` — override the pinned `onnxruntime-web` WASM version or fetch base
 
 This creates `dist/scanner-pwa/` containing:
-- Static PWA files (`_headers`, `manifest.webmanifest`, `index.html`, `scanner.css`, `sw.js`, `geometry.js`, `worker.js`, `live-feedback.js`, `app.js`, `batch-export.js`, `audit-engine.js`, `audit-ui.js`)
+- Static PWA files (`_headers`, `manifest.webmanifest`, `index.html`, `scanner.css`, `audit.css`, `sw.js`, `geometry.js`, `worker.js`, `worker/ctc.js`, `worker/footer.js`, `worker/ranker.js`, `live-feedback.js`, `session-ui.js`, `app.js`, `batch-export.js`, `audit-engine.js`, `audit-ui.js`)
 - `icons/` — iOS Home Screen & web manifest PNG icons (`apple-touch-icon.png`, `icon-192.png`, `icon-512.png`)
-- `camera/` — Deck Lab Scanner's live camera modules (`shim.js`, `stream.js`, `outline.js`, `quality.js`, `cues.js`, `detector.js`, `live.js`, `camera.css`)
+- `camera/` — Deck Lab Scanner's live camera modules (`shim.js`, `stream.js`, `outline.js`, `quality.js`, `cues.js`, `detector.js`, `live.js`, `camera.css`, `cues.css`)
 - `assets/ort/` — SHA-256-verified self-hosted `onnxruntime-web@1.21.0` WASM 1T runtime (`ort.wasm.min.mjs`, `ort-wasm-simd-threaded.mjs`, `ort-wasm-simd-threaded.wasm`)
 - `assets/printings-min.json.gz` (~3.2 MiB gzipped compact paper printing lookup + MTGJSON set sizes)
 - `assets/arts-min.json.gz` (~1.9 MiB gzipped stripped `search.onnx` artwork gallery)
@@ -51,6 +51,6 @@ npx wrangler pages deploy dist/scanner-pwa --project-name decklab-scanner
 ### Offline & Runtime Architecture
 
 - **Single-threaded WASM (`WASM 1T`):** Runs `ort.wasm.min.mjs` with `numThreads = 1`, `simd = true`, `proxy = false`, loading all 6 ONNX models sequentially (~326 ms/card on iPhone Safari, lowest RAM / zero Jetsam crashes).
-- **100% Offline After First Open:** `sw.js` precaches the app shell, `icons/`, `camera/`, and self-hosted `assets/ort/` WASM files in `decklab-scanner-shell-v7`, while `worker.js` caches all 6 ONNX models, `printings-min.json.gz`, `arts-min.json.gz`, and `manifest.json` in `decklab-scanner-pwa-v1`. Once the top bar shows **Offline Ready**, the app can be opened and used in Airplane Mode or a zero-signal game store.
-- **Offline-Safe Refresh:** Clicking **Refresh offline data** awaits `REFRESH_SHELL_CACHE` over a `MessageChannel`, re-fetching `SHELL_FILES` with `{ cache: "reload" }` atomically into `decklab-scanner-shell-v7` before clearing the worker model cache and rebooting — leaving the working offline shell untouched if the device is offline.
+- **100% Offline After First Open:** `sw.js` precaches the app shell, `icons/`, `camera/`, and self-hosted `assets/ort/` WASM files in `decklab-scanner-shell-v8`, while `worker.js` caches all 6 ONNX models, `printings-min.json.gz`, `arts-min.json.gz`, and `manifest.json` in `decklab-scanner-pwa-v1`. Once the top bar shows **Offline Ready**, the app can be opened and used in Airplane Mode or a zero-signal game store.
+- **Offline-Safe Refresh:** Clicking **Refresh offline data** awaits `REFRESH_SHELL_CACHE` over a `MessageChannel`, re-fetching `SHELL_FILES` with `{ cache: "reload" }` atomically into `decklab-scanner-shell-v8` before clearing the worker model cache and rebooting — leaving the working offline shell untouched if the device is offline.
 - **Local PC preview:** `python -m http.server -d dist/scanner-pwa 8765` serves locally on `http://localhost:8765`.

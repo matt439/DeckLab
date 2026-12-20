@@ -1,0 +1,199 @@
+/* Deck Lab Simulator: Forge Testing subtab panel. */
+"use strict";
+
+(() => {
+  const { el, api, toast, state, formatMoney, manaCostNode } = window.DeckLab;
+  const panels = (window.DeckLabDecksPanels = window.DeckLabDecksPanels || {});
+
+  panels.renderForgeSubtab = function (ctx, deck) {
+    const { ui, FORMATS, loadDecks, loadAnalysis, loadForgeData, refreshBuylist, renderWorkspace } = ctx;
+    function renderForgeSubtab(deck) {
+    const wrap = el("div");
+    const info = ui.forgeInfo || {};
+    if (!info.ready) {
+      wrap.appendChild(el("div", { class: "dl-notice" }, [
+        el("strong", {}, "Forge Simulation Pack not ready. "),
+        info.problem || "Install Forge + Java 21 JRE in 1 click from Setup & Add-ons.",
+        " ",
+        el("button", {
+          type: "button",
+          class: "btn btn-sm btn-primary",
+          style: "margin-left:8px;",
+          onclick: () => window.dispatchEvent(new CustomEvent("decklab:open-addons")),
+        }, "Open Setup & Add-ons"),
+      ]));
+    }
+
+    const modeTabs = el("div", { class: "dl-row", style: "margin-bottom:14px;" }, [
+      ["gauntlet", "Gauntlet Benchmark"],
+      ["variant", "Paired A/B Swap Test"],
+      ["pod", "4-Player Commander Pod"],
+    ].map(([id, label]) => el("button", {
+      type: "button",
+      class: `btn btn-sm${ui.forgeMode === id ? " btn-primary" : ""}`,
+      onclick: () => { ui.forgeMode = id; renderWorkspace(); },
+    }, label)));
+    wrap.appendChild(modeTabs);
+
+    if (ui.forgeMode === "gauntlet") {
+      const presets = Object.values(info.presets || {
+        quick: { id: "quick", label: "Quick check", opponents: 6, games_per_opponent: 30, description: "6 opponents × 30 games" },
+        standard: { id: "standard", label: "Standard gauntlet", opponents: 20, games_per_opponent: 100, description: "20 opponents × 100 games" },
+      });
+      wrap.appendChild(el("div", { class: "dl-preset-grid" }, presets.map((p) => el("button", {
+        type: "button",
+        class: `dl-preset-card${ui.forgePreset === p.id ? " is-selected" : ""}`,
+        onclick: () => { ui.forgePreset = p.id; renderWorkspace(); },
+      }, [
+        el("div", { class: "dl-row", style: "justify-content:space-between;" }, [
+          el("strong", {}, p.label),
+          p.id === info.recommended_preset ? el("span", { class: "dl-pill dl-pill-accent" }, "Recommended") : null,
+        ]),
+        el("div", { class: "dl-muted", style: "margin-top:4px;" }, `${p.opponents} opponents × ${p.games_per_opponent} games — ${p.description}`),
+      ]))));
+      wrap.appendChild(el("button", {
+        type: "button",
+        class: "btn btn-primary",
+        disabled: !info.ready,
+        onclick: async () => {
+          try {
+            await api("/api/forge/runs", { method: "POST", json: { deck_id: deck.id, kind: "gauntlet", preset: ui.forgePreset } });
+            toast("Started Forge Gauntlet run.");
+            await loadForgeData(deck.id);
+          } catch (err) { toast(err.message, { error: true }); }
+        },
+      }, "Run Gauntlet"));
+    } else if (ui.forgeMode === "variant") {
+      const rows = el("div", { style: "display:flex; flex-direction:column; gap:8px; margin-bottom:12px;" },
+        ui.swaps.map((sw, idx) => el("div", { class: "dl-row" }, [
+          el("span", { class: "dl-pill dl-pill-crit" }, "Out"),
+          el("input", {
+            type: "text",
+            value: sw.outName,
+            placeholder: "Card to cut (exact name)",
+            style: "flex:1;",
+            oninput: (e) => { sw.outName = e.target.value; },
+          }),
+          el("span", { class: "dl-pill dl-pill-good" }, "In"),
+          el("input", {
+            type: "text",
+            value: sw.inName,
+            placeholder: "Card to add (exact name)",
+            style: "flex:1;",
+            oninput: (e) => { sw.inName = e.target.value; },
+          }),
+          ui.swaps.length > 1 ? el("button", {
+            type: "button",
+            class: "btn btn-quiet btn-sm",
+            onclick: () => { ui.swaps.splice(idx, 1); renderWorkspace(); },
+          }, "✕") : null,
+        ])));
+      wrap.appendChild(rows);
+      wrap.appendChild(el("div", { class: "dl-row" }, [
+        el("button", {
+          type: "button",
+          class: "btn btn-sm",
+          onclick: () => { ui.swaps.push({ outQty: 1, outName: "", inQty: 1, inName: "" }); renderWorkspace(); },
+        }, "+ Add Swap Row"),
+        el("button", {
+          type: "button",
+          class: "btn btn-primary",
+          disabled: !info.ready,
+          onclick: async () => {
+            const remove = ui.swaps.filter((s) => s.outName.trim()).map((s) => [s.outQty || 1, s.outName.trim()]);
+            const add = ui.swaps.filter((s) => s.inName.trim()).map((s) => [s.inQty || 1, s.inName.trim()]);
+            try {
+              await api("/api/forge/runs", {
+                method: "POST",
+                json: { deck_id: deck.id, kind: "variant", preset: ui.forgePreset, remove, add },
+              });
+              toast("Started paired A/B swap test.");
+              await loadForgeData(deck.id);
+            } catch (err) { toast(err.message, { error: true }); }
+          },
+        }, "Run Paired A/B Test"),
+      ]));
+    } else {
+      const opps = (info.pod_opponents || []).filter((o) => o.id !== deck.id);
+      const picks = [0, 1, 2].map((seat) => el("select", { style: "flex:1;" }, [
+        el("option", { value: "" }, `Auto-fill Seat ${seat + 2} from starter gauntlet`),
+        ...opps.map((o) => el("option", { value: o.id }, `${o.title} (${o.source})`)),
+      ]));
+      const gamesSel = el("select", {}, [16, 32, 64, 128].map((g) => el("option", { value: g }, `${g} pod games`)));
+      wrap.appendChild(el("div", { class: "dl-row", style: "margin-bottom:12px;" }, picks));
+      wrap.appendChild(el("div", { class: "dl-row" }, [
+        gamesSel,
+        el("button", {
+          type: "button",
+          class: "btn btn-primary",
+          disabled: !info.ready || deck.format !== "commander",
+          onclick: async () => {
+            try {
+              await api("/api/forge/runs", {
+                method: "POST",
+                json: {
+                  deck_id: deck.id,
+                  kind: "pod",
+                  games: Number(gamesSel.value),
+                  pod_opponents: picks.map((s) => s.value).filter(Boolean),
+                },
+              });
+              toast("Started 4-player Commander pod.");
+              await loadForgeData(deck.id);
+            } catch (err) { toast(err.message, { error: true }); }
+          },
+        }, "Launch 4-Player Pod"),
+      ]));
+    }
+
+    // Runs history & results table
+    wrap.appendChild(el("h3", { style: "margin:20px 0 8px;" }, "Simulation Runs"));
+    if (!ui.forgeRuns.length) {
+      wrap.appendChild(el("p", { class: "dl-muted" }, "No Forge runs recorded for this deck yet."));
+    } else {
+      wrap.appendChild(el("div", { class: "dl-table-wrap" }, el("table", { class: "dl-table" }, [
+        el("thead", {}, el("tr", {}, [
+          el("th", {}, "Mode"),
+          el("th", {}, "Status"),
+          el("th", {}, "Headline Result"),
+          el("th", {}, "Started"),
+          el("th", {}, ""),
+        ])),
+        el("tbody", {}, ui.forgeRuns.map((run) => {
+          const sum = run.summary || {};
+          let headline = sum.phase || "";
+          if (run.status === "running" && run.progress) {
+            headline = `${run.progress.phase} (${run.progress.done}/${run.progress.total})`;
+          } else if (sum.win_rate != null) {
+            headline = `${(sum.win_rate * 100).toFixed(1)}% win rate (${sum.games || 0} games)`;
+          } else if (sum.verdict_text) {
+            headline = sum.verdict_text;
+          } else if (sum.win_share != null) {
+            headline = `${(sum.win_share * 100).toFixed(1)}% 4P win share (${sum.games || 0} pods)`;
+          } else if (sum.error) {
+            headline = sum.error;
+          }
+          const pillCls = run.status === "done" ? "dl-pill-good" : run.status === "error" ? "dl-pill-crit" : "dl-pill-warn";
+          return el("tr", {}, [
+            el("td", {}, el("strong", {}, `${run.kind}${run.preset ? ` (${run.preset})` : ""}`)),
+            el("td", {}, el("span", { class: `dl-pill ${pillCls}` }, run.status)),
+            el("td", {}, headline),
+            el("td", { class: "num dl-muted" }, (run.started_at || "").replace("T", " ").slice(0, 16)),
+            el("td", {}, run.status === "running" ? el("button", {
+              type: "button",
+              class: "btn btn-sm btn-danger",
+              onclick: async () => {
+                await api(`/api/forge/runs/${encodeURIComponent(run.id)}/stop`, { method: "POST", json: {} });
+                toast("Stopping Forge run…");
+                loadForgeData(deck.id);
+              },
+            }, "Stop") : null),
+          ]);
+        })),
+      ])));
+    }
+    return wrap;
+  }
+    return renderForgeSubtab(deck);
+  };
+})();

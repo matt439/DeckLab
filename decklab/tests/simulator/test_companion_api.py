@@ -673,12 +673,8 @@ class TestZeroBloatIsolation(unittest.TestCase):
 class TestCompanionFrontendJavaScript(unittest.TestCase):
     def test_node_syntax_check_simulator_scripts(self):
         web_dir = REPO / "decklab" / "companion" / "web"
-        js_paths = [
-            web_dir / "companion.js",
-            web_dir / "decks-tab.js",
-            web_dir / "addons-drawer.js",
-            web_dir / "symbols.js",
-        ]
+        js_paths = sorted(web_dir.glob("*.js"))
+        self.assertTrue(js_paths, f"No Simulator scripts found in {web_dir}")
         for path in js_paths:
             with self.subTest(script=path.name):
                 self.assertTrue(path.is_file(), f"Missing Simulator script: {path}")
