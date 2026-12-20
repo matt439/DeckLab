@@ -23,9 +23,7 @@ import os
 import tempfile
 from datetime import datetime, timedelta, timezone
 
-from decklab.lib import edhrec
-
-from . import sources_dir
+from . import edhrec, sources_dir
 
 # When the average-deck and top-commander shapes above were last compared with EDHREC's pages by hand
 # (decklab.lib.stats.reviewed says when that's due again, E11-S71).

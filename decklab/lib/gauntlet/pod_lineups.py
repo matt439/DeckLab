@@ -3,9 +3,7 @@ from copy import deepcopy
 import re
 import threading
 
-from decklab.lib import precons
-
-from . import catalogue
+from . import catalogue, precons
 
 LINEUP = "published-precons"
 TITLE = "Bracket 2 precons"

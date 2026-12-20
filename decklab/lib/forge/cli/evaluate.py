@@ -1,0 +1,428 @@
+"""Forge CLI paired deck variants and controlled experiments."""
+import math
+
+from . import output
+from . import results_cmd as results
+from . import shared
+
+
+def _variant_args(sub):
+    variant = sub.add_parser("variant", help="test a change to a deck on its own games (wave 3)")
+    variant.add_argument("deck", help="the deck id whose list is changed")
+    variant.add_argument("--remove", action="append", default=[], metavar='"N Name"',
+                         help="copies to take out of the deck (repeat it)")
+    variant.add_argument("--add", action="append", default=[], metavar='"N Name"',
+                         help="copies to put in (repeat it)")
+    variant.add_argument("--list", dest="list_file", metavar="FILE",
+                         help="the changed list as a decklist file (instead of --remove and --add)")
+    variant.add_argument("--against", metavar="DECK", help="the deck to test against")
+    variant.add_argument("--gauntlet", metavar="SAMPLE",
+                         help="test against a saved gauntlet sample (its id, sample:<12 hex>, or standard), on the "
+                              "base list's own gauntlet games (E3-S30)")
+    variant.add_argument("--until", choices=("ahead",), help="play until the difference is clear (the default)")
+    variant.add_argument("--games", type=shared._positive, help="play this many games a deck, with one look at the end")
+    variant.add_argument("--quick", action="store_true", help="a quick look: 200 games a deck")
+    variant.add_argument("--placebo", action="store_true", help="unchanged-list paired control, saved only in experiments")
+    variant.add_argument("--noise-floor", metavar="FILE", help="a same-install engine-check JSON receipt for the placebo's exact pair and engine")
+    variant.add_argument("--size-change", action="store_true", help="allow a different Main count as an independent fixed-count comparison (not paired)")
+    variant.add_argument("--more", metavar="TEST", help="play more of this test (its id): to the next look, then on")
+    variant.add_argument("--json", action="store_true",
+                         help="print the test's view (variants.view: the summary and each opponent's paired numbers)")
+    variant.add_argument("--local", action="store_true",
+                         help="play in a pool of this command's own, not the running server's")
+    variant.add_argument("--results-dir")
+    variant.add_argument("--by", default="command line")
+    shared._log_args(variant)
+
+
+def _variant_cards(base, args):
+    """The changed list's {"Commander", "Main"} from --list, or the base's with --remove and --add."""
+    if args.list_file:
+        if args.remove or args.add:
+            raise shared._CliError("Give the change as --list or as --remove and --add, not both.")
+        try:
+            text = shared.Path(args.list_file).read_text(encoding="utf-8")
+        except OSError as e:
+            raise shared._CliError(f"The list file {args.list_file} can't be read ({shared._os_reason(e)}).") from None
+        try:
+            sections = shared.decks.parse_decklist(text)
+        except shared.decks.DeckFileError as e:
+            raise shared._CliError(f"The list file {args.list_file} can't be read: {e}") from None
+        return shared.lists._section_cards(sections)
+    if not args.remove and not args.add:
+        raise shared._CliError('Say what changes: --remove "N Name" and --add "N Name", or --list FILE.')
+    cards_ = {"Commander": [list(x) for x in base["cards"].get("Commander", [])],
+              "Main": [list(x) for x in base["cards"].get("Main", [])]}
+
+    def parsed(text):
+        m = shared.re.fullmatch(r"\s*(\d+)\s+(.+?)\s*", text)
+        if not m or int(m[1]) < 1:
+            raise shared._CliError(f'{text!r} isn\'t "N Name" (copies, then the card\'s name).')
+        return int(m[1]), m[2]
+
+    for text in args.remove:
+        qty, name = parsed(text)
+        lines_ = [line for line in cards_["Main"] if line[1].casefold() == name.casefold()]
+        have = sum(line[0] for line in lines_)
+        if have < qty:
+            raise shared._CliError(f"The deck has {have} {name}, so {qty} can't come out.")
+        for line in lines_:
+            take = min(qty, line[0])
+            line[0] -= take
+            qty -= take
+        cards_["Main"] = [line for line in cards_["Main"] if line[0] > 0]
+    for text in args.add:
+        qty, name = parsed(text)
+        cards_["Main"].append([qty, name])
+    return cards_
+
+
+def _gauntlet_against(base, sample, ref):
+    """(against "gauntlet:<sample id>", field_options) of a --gauntlet SAMPLE (an id or "standard"),
+    without a trial deck's own precon (E3-S30)."""
+    from .. import gauntlet
+    from ..variants import gauntlet as variants_gauntlet
+    fmt = gauntlet.format_of(base)
+    try:
+        chosen = gauntlet.standard(fmt, save=True) if sample == "standard" else gauntlet.sample(sample)
+    except ValueError as e:
+        raise shared._CliError(str(e)) from None
+    if chosen.get("format") != fmt:
+        raise shared._CliError(f"{chosen.get('id')} is a {chosen.get('format')} sample, not {fmt}.")
+    return variants_gauntlet.against_for(chosen["id"]), {"exclude_ids": _trial_ids(ref, base)}
+
+
+def _trial_ids(ref, base):
+    """Standalone builds have no household trial-deck exclusions."""
+    return ()
+
+
+def _cmd_variant(args):
+    from .. import deck_identity, variants
+    from ..variants import gauntlet as variants_gauntlet
+    if getattr(args, "placebo", False) or getattr(args, "size_change", False) or getattr(args, "noise_floor", None):
+        from .controls import variant_control
+        return variant_control(args)
+    sample = getattr(args, "gauntlet", None)
+    if args.against and args.against.startswith(variants_gauntlet.PREFIX) and not sample:
+        sample, args.against = args.against[len(variants_gauntlet.PREFIX):], None
+    if args.against and sample:
+        raise shared._CliError("Choose one opponent (--against) or a gauntlet sample (--gauntlet).")
+    if args.more is None and not args.against and not sample:
+        raise shared._CliError("Say what to test against: --against DECK or --gauntlet SAMPLE.")
+    if sum(bool(x) for x in (args.until, args.games, args.quick)) > 1:
+        raise shared._CliError("Choose one of --until ahead, --games N and --quick.")
+    mode = "quick" if args.quick else args.games if args.games else "ahead"
+    if args.results_dir is not None and not shared.Path(args.results_dir).is_dir():
+        raise shared._CliError(f"There's no folder called {args.results_dir}.")
+    base = shared._cli_entry(args.deck, False)
+    extend, results_dir, field_options = None, args.results_dir, None
+    if args.more:
+        summary = variants.load_summary(args.more, results_dir)
+        if summary is None and results_dir is None:       # a gauntlet sample's test (E3-S30)
+            results_dir = variants_gauntlet.results_dir()
+            summary = variants.load_summary(args.more, results_dir)
+        if summary is None:
+            raise shared._CliError(f"There's no test {args.more} in the results folder.")
+        if not deck_identity.same(summary["base"]["id"], base["id"]) or \
+                summary["base"]["version"] != base["version"]:
+            raise shared._CliError(f"Test {args.more[:12]} isn't of {args.deck}'s {base['version']} list.")
+        cards_ = summary["variant"].get("cards")
+        against = summary["against"]
+        if variants_gauntlet.is_gauntlet(against):
+            field_options = {"exclude_ids": _trial_ids(args.deck, base)}
+            results_dir = results_dir or variants_gauntlet.results_dir()
+        elif isinstance(against, dict):
+            against = shared._cli_entry(against["id"], against["version"] == "owned")
+        else:
+            raise shared._CliError("This field test is historical and no longer supported. Start a new test with --gauntlet standard.")
+        extend, mode = args.more, summary.get("mode")
+    else:
+        cards_ = _variant_cards(base, args)
+        if sample:
+            against, field_options = _gauntlet_against(base, sample, args.deck)
+            results_dir = results_dir or variants_gauntlet.results_dir()
+        else:
+            against = shared._cli_entry(args.against, False)
+    try:
+        variant = variants.variant_entry(base, cards_)
+    except ValueError as e:
+        raise shared._CliError(str(e)) from None
+    words = ", ".join([f"-{q} {n}" for q, n in variant["changes"]["remove"]]
+                      + [f"+{q} {n}" for q, n in variant["changes"]["add"]])
+    named = (f"gauntlet sample {variants_gauntlet.sample_of(against)}" if variants_gauntlet.is_gauntlet(against)
+             else against["title"])
+    print(f"Testing {words} in {base['title']} ({base['version']}) against {named}", file=shared.sys.stderr)
+    shown = [0.0, None]
+
+    def report(done, total, detail):
+        detail = detail or {}
+        if done != shown[1] and (shared.time.monotonic() - shown[0] >= 2 or done == total):
+            shown[:] = [shared.time.monotonic(), done]
+            look = f", next look at {detail['next_look']:,} games a deck" if detail.get("next_look") else ""
+            print(f"  {done:,} of up to {total:,} games{look}", file=shared.sys.stderr)
+
+    log = {}
+    if getattr(args, "logs_dir", None) is not None:
+        log = {"log_dir": args.logs_dir, "log_every": getattr(args, "log_every", None) or 1}
+    try:
+        summary = variants.run_test(base, cards_, against, mode, by=args.by, progress=report,
+                                    results_dir=results_dir, local=args.local,
+                                    extend=extend, field_options=field_options, **log)
+    except ValueError as e:
+        raise shared._CliError(str(e)) from None
+    found = variants.view(summary["test"], results_dir) or {"test": summary}
+    if args.json:
+        print(shared.json.dumps(found, ensure_ascii=False))
+        return 0
+    _print_variant(found)
+    return 0
+
+
+def _print_variant(found):
+    """variant's lines for a finished test: the verdict, each opponent's paired numbers, its looks and
+    the test's id."""
+    summary = found["test"]
+    print(found.get("words") or "No verdict yet.")
+    sources = {}
+    for row in found.get("opponents") or []:
+        paired = row.get("paired") or {}
+        name = row.get("title") or row.get("id")
+        if row.get("dropped"):
+            print(f"  {name}: {row['dropped']}")
+            continue
+        pair = (row.get("base_key"), row.get("paired_key"))
+        if row.get("shared_evidence"):
+            print(f"  {name} ({row['id']}): shares the paired games shown for {sources[pair]}.")
+            continue
+        sources[pair] = f"{name} ({row.get('id')})"
+        if paired.get("delta") is None:
+            print(f"  {name}: {row.get('games', 0):,} paired games, no difference yet")
+            continue
+        same = f", played out the same in {output._pct(paired['same'], 0)}" if paired.get("same") is not None else ""
+        rho = f", correlation {paired['rho']:.2f}" if paired.get("rho") is not None else ""
+        print(f"  {name}: {100 * paired['delta']:+.1f} points ({100 * paired['low']:+.1f} to "
+              f"{100 * paired['high']:+.1f}) over {paired.get('n', 0):,} paired games{same}{rho}")
+    for look in summary.get("looks") or []:
+        state = "stopped" if look.get("stopped") else "interim" if look.get("interim") else "look"
+        print(f"  {state} at {look['games_per_opponent']:,} games a deck: {look.get('decision')}"
+              + (f" (z {look['z']:.2f}, bound {look['bound']})" if look.get("z") is not None else ""))
+    _print_groups(found)
+    mismatch = summary.get("starter_mismatch") or {}
+    if mismatch.get("of") and mismatch.get("games", 0) > 0.01 * mismatch["of"]:
+        print("  ! The two versions didn't get the same games; the comparison is weaker than it should be "
+              f"({mismatch['games']} of {mismatch['of']} games had another starter).")
+    print(f"  test {summary['test']}")
+
+
+GROUP_TITLES = (("colour", "By colour"), ("identity_size", "By number of colours"), ("style", "By style"),
+                ("tier", "By tier"))
+
+
+def _print_groups(found):
+    """A gauntlet sample's test's difference by group (E3-S30), and its caveat."""
+    if not found.get("groups"):
+        return
+    for name, title in GROUP_TITLES:
+        rows = found["groups"].get(name) or []
+        if rows:
+            print(f"  {title}:")
+        for g in rows:
+            numbers = (f"{100 * g['delta']:+.1f} points ({100 * g['low']:+.1f} to {100 * g['high']:+.1f})"
+                       if g.get("delta") is not None else "no difference yet")
+            note = f"; {g['note']}" if g.get("note") else ""
+            print(f"    {g['label']} ({g['opponents']}): {numbers}{note}")
+    if found.get("note"):
+        print(f"  {found['note']}")
+
+
+def _experiment_args(sub):
+    exp = sub.add_parser("experiment", help="play an experiment's arms against its control (wave 3)")
+    exp.add_argument("spec", help="the experiment's spec, a JSON file (sim-wave3-contract.md section 12.1)")
+    exp.add_argument("--results-dir", help="where its results go (default <data>/forge/experiments/<name>/)")
+    exp.add_argument("--control-dir", help="a results folder whose current results are the controls")
+    exp.add_argument("--control-logs-dir", help="the tee'd logs of --control-dir's results")
+    exp.add_argument("--only", help="the arms to play, comma-separated")
+    exp.add_argument("--games", type=shared._positive, help="games a pair (default: the spec's)")
+    exp.add_argument("--dry-run", action="store_true", help="list remaining games and a rough time estimate; play nothing")
+    exp.add_argument("--json", action="store_true")
+    exp.add_argument("--local", action="store_true",
+                     help="play in pools of this command's own, not the running server's")
+    exp.add_argument("--report", help="also write report.md's text to this file")
+    exp.add_argument("--by", default="command line")
+    shared._log_args(exp)
+    # --logs-dir and --log-every are the log tee's (R's _log_args); until it adds them, here.
+    known = {option for action in exp._actions for option in action.option_strings}
+    if "--logs-dir" not in known:
+        exp.add_argument("--logs-dir", help="where the tee'd logs go (default <results-dir>/logs)")
+    if "--log-every" not in known:
+        exp.add_argument("--log-every", type=shared._positive)
+    exp.set_defaults(log_every=None)        # none given: section 12.2's rule (experiment._log_every)
+
+
+def _cmd_experiment(args):
+    """experiment (contract section 12.5): play an experiment's missing games (its controls,
+    then its arms), then print its measures and recommendations (experiment.py). --dry-run
+    lists remaining games and their rough time estimate, and plays nothing. Exit code 1 when a
+    run failed (the others went on) or the spec can't be used."""
+    from .. import experiment
+    only = [a.strip() for a in args.only.split(",") if a.strip()] if args.only else None
+    try:
+        spec = experiment.load_spec(args.spec)
+        if args.dry_run:
+            found = experiment.plan(spec, results_dir=args.results_dir, control_dir=args.control_dir, only=only,
+                                    games=args.games, logs_dir=args.logs_dir, control_logs_dir=args.control_logs_dir,
+                                    local=args.local)
+            if args.json:
+                print(shared.json.dumps(found, ensure_ascii=False))
+            else:
+                _print_experiment_plan(found)
+            return 0
+    except ValueError as e:
+        raise shared._CliError(str(e)) from None
+    shown = [0.0]
+
+    def report(done, total, detail):
+        if shared.time.monotonic() - shown[0] >= results.REPLAY_REPORT_S or done == total:
+            shown[0] = shared.time.monotonic()
+            print(f"  {done:,} of {total:,} games (playing {detail['playing']})", file=shared.sys.stderr)
+
+    try:
+        found = experiment.run(spec, by=args.by, progress=report, results_dir=args.results_dir,
+                               logs_dir=args.logs_dir, control_dir=args.control_dir,
+                               control_logs_dir=args.control_logs_dir, only=only, games=args.games, local=args.local,
+                               log_every=getattr(args, "log_every", None))
+    except ValueError as e:
+        raise shared._CliError(str(e)) from None
+    text = experiment.report(found)
+    if args.report:
+        try:
+            shared.Path(args.report).write_text(text, encoding="utf-8")
+        except OSError as e:
+            raise shared._CliError(f"The report can't be written as {args.report} ({shared._os_reason(e)}).") from None
+    if args.json:
+        print(shared.json.dumps(found, ensure_ascii=False))
+    else:
+        print(text)
+    for failure in found["failed"]:
+        print(f"Failed: {failure['arm']}, {failure['pair'][0]} v {failure['pair'][1]}: {failure['error']}",
+              file=shared.sys.stderr)
+    return 1 if found["failed"] else 0
+
+
+def _print_experiment_plan(found):
+    """The dry run's lines (experiment.plan's answer)."""
+    print(f"Experiment {found['experiment']}: {found['games']:,} games a pair, results in {found['results_dir']}")
+    for c in found["controls"]:
+        where = "the control folder holds it" if c["source"] == "control_dir" else f"{c['have']:,} played"
+        print(f"  control {c['pair'][0]} v {c['pair'][1]}: {where}, {c['missing']:,} to play")
+    for a in found["arms"]:
+        if a["skipped"]:
+            print(f"  {a['arm']}, {a['pair'][0]} v {a['pair'][1]}: skipped ({a['skipped']})")
+        else:
+            print(f"  {a['arm']}, {a['pair'][0]} v {a['pair'][1]}: {a['have']:,} played, {a['missing']:,} to play")
+    t = found["totals"]
+    print(f"In all: {t['games']:,} games ({t['control_games']:,} for controls, {t['arm_games']:,} for arms).")
+    _print_experiment_estimate(found)
+
+
+def _experiment_minutes(span, remaining):
+    """Outward-rounded guide; positive work must never be printed as zero minutes."""
+    if not isinstance(span, (list, tuple)) or len(span) != 2:
+        return None
+    try:
+        if not all(isinstance(value, (int, float)) and not isinstance(value, bool) and
+                   math.isfinite(value) and value >= 0 for value in span) or span[0] > span[1]:
+            return None
+    except OverflowError:
+        return None
+    if remaining == 0:
+        return "0 minutes; no games remain" if span == [0, 0] or span == (0, 0) else None
+    if span[0] <= 0 or span[1] <= 0:
+        return None
+    if span[1] < 1:
+        return "under 1 minute"
+    low, high = max(1, math.floor(span[0])), max(1, math.ceil(span[1]))
+    return f"about {low} minute{'s' if low != 1 else ''}" if low == high else f"about {low}-{high} minutes"
+
+
+def _experiment_config_context(found, estimate, timing):
+    """Only attach optional worker context to the matching original configuration-arm row."""
+    rows, details = found.get("arms"), estimate.get("arms")
+    if not isinstance(rows, list) or not isinstance(details, list) or len(rows) != len(details):
+        return []
+    chosen = []
+    for row, detail in zip(rows, details):
+        if not isinstance(row, dict) or not isinstance(detail, dict):
+            continue
+        config = row.get("config")
+        pair = row.get("pair")
+        workers = timing._worker_count(detail.get("requested_workers"))
+        if (detail.get("basis") == "config_fallback" and detail.get("placement") == "local_assumed" and
+                workers is not None and isinstance(config, dict) and set(config) == {"forge_workers"} and
+                timing._worker_count(config["forge_workers"]) == workers and row.get("changes") == ["config"] and
+                not row.get("skipped") and type(row.get("missing")) is int and row["missing"] > 0 and
+                type(detail.get("remaining_games")) is int and detail["remaining_games"] == row["missing"] and
+                detail.get("arm") == row.get("arm") and detail.get("key") == row.get("key") and
+                isinstance(pair, (list, tuple)) and len(pair) == 2 and all(isinstance(ref, str) for ref in pair)):
+            chosen.append((row, workers))
+    return chosen
+
+
+def _print_experiment_estimate(found):
+    """Present only the adapter's optional estimate; never read timing or runtime metadata here."""
+    from ..experiment import estimate as timing
+    labels = {"none": "no remaining games", "measured": "measured control timings",
+              "arm_proxy": "arm proxy (prior arm timing)", "control_proxy": "control proxy (control speed)",
+              "fallback": "format fallback rates", "config_fallback": "format fallback rates at requested local workers",
+              "mixed": "mixed timing sources"}
+    estimate = found.get("estimate")
+    estimate = estimate if isinstance(estimate, dict) else {}
+    remaining = estimate.get("remaining_games")
+    count = found["totals"]["games"]
+    basis = estimate.get("basis")
+    valid = (estimate.get("complete") is True and type(remaining) is int and remaining >= 0 and
+             remaining == count and isinstance(basis, str) and basis in labels and
+             (remaining == 0) == (basis == "none"))
+    words = _experiment_minutes(estimate.get("minutes"), remaining) if valid else None
+    if words is None:
+        print("Remaining game time: estimate unavailable for the complete remaining work.")
+        print("  Timing basis: unavailable.")
+    else:
+        print(f"Remaining game time: {words}.")
+        source = labels[basis]
+        if basis == "mixed":
+            kinds = set()
+            for name in ("controls", "arms"):
+                rows = estimate.get(name)
+                for row in rows if isinstance(rows, list) else []:
+                    if isinstance(row, dict) and row.get("remaining_games") and isinstance(row.get("basis"), str):
+                        kinds.add(row["basis"])
+            chosen = [labels[name] for name in ("measured", "arm_proxy", "control_proxy", "fallback", "config_fallback")
+                      if name in kinds]
+            if chosen:
+                source += ": " + "; ".join(chosen)
+        print(f"  Timing basis: {source}.")
+    workers, assumed = timing._worker_count(estimate.get("workers")), timing._worker_count(estimate.get("assumed_workers"))
+    context = _experiment_config_context(found, estimate, timing)
+    worker_label = "Baseline planning workers" if any(isinstance(row, dict) and row.get("config")
+        for row in found.get("arms", [])) else "Planning workers"
+    if workers is not None:
+        print(f"  {worker_label}: {workers}.")
+    elif assumed is not None:
+        print(f"  {worker_label}: unknown; legacy and format fallback rates assume {assumed} workers.")
+    else:
+        print(f"  {worker_label}: unknown.")
+    for row, requested in context:
+        unit = "worker" if requested == 1 else "workers"
+        print(f"  Arm {row['arm']}, {row['pair'][0]} v {row['pair'][1]}: requests {requested} local {unit} for timing only.")
+    # Optional failures must not print exception text or arbitrary messages from metadata.
+    for text in timing.BASE_ASSUMPTIONS:
+        print(f"  {text}")
+    supplied = estimate.get("assumptions")
+    supplied = supplied if isinstance(supplied, list) else []
+    for text in (timing.POOL_UNKNOWN, timing.POOL_PLANNING_UNKNOWN, timing.POOL_MISMATCH,
+                 timing.POOL_AGGREGATE, timing.ARM_PROXY, timing.CONTROL_PROXY, timing.FORMAT_FALLBACK, timing.CONFIG_LOCAL,
+                 timing.V1_RATE, timing.CONFIG_UNKNOWN, timing.UNAVAILABLE):
+        if text in supplied:
+            print(f"  {text}")

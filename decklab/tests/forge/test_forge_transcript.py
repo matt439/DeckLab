@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from decklab.lib.forge import cli, cli_shared as shared, cli_soak, cli_transcript, transcript
+from decklab.lib.forge import cli, transcript
+from decklab.lib.forge.cli import shared, soak as cli_soak, transcript as cli_transcript
 
 
 LOG = """startup path must not be displayed

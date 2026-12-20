@@ -38,10 +38,15 @@ STATIC_FILES = (
     "manifest.webmanifest",
     "index.html",
     "scanner.css",
+    "audit.css",
     "sw.js",
     "geometry.js",
     "worker.js",
+    "worker/ctc.js",
+    "worker/footer.js",
+    "worker/ranker.js",
     "live-feedback.js",
+    "session-ui.js",
     "app.js",
     "batch-export.js",
     "audit-engine.js",
@@ -61,6 +66,7 @@ CAMERA_FILES = (
     "detector.js",
     "live.js",
     "camera.css",
+    "cues.css",
 )
 DEFAULT_ORT_VERSION = "1.21.0"
 DEFAULT_ORT_CDN_BASE = f"https://cdn.jsdelivr.net/npm/onnxruntime-web@{DEFAULT_ORT_VERSION}/dist/"
@@ -452,6 +458,7 @@ def copy_static_files(out_dir, src_dir=PWA_SRC_DIR):
         if not src.is_file():
             raise FileNotFoundError(f"Missing PWA static source file: {src}")
         dst = out_dir / name
+        dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dst)
         copied.append(name)
     return copied

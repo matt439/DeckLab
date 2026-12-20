@@ -323,7 +323,7 @@ def build_starter_gauntlet(kind, forge_dir=None, out_path=None, progress=None, *
         if forge_recs:
             sources.append("forge")
         if include_mtgjson:
-            from decklab.lib import precons
+            from . import precons
             try:
                 listed = precons.deck_list()
                 mtg_recs, mtg_excl = precon_source._from_mtgjson(listed, precon_source.NEWEST, log=lambda *a: None)

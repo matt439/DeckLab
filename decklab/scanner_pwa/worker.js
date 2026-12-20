@@ -12,22 +12,65 @@ import {
   warpPerspectiveRgba,
   resizeRgbaBilinear,
 } from "./geometry.js";
+import {
+  CODE_LP_FLOOR,
+  NUM_LP_FLOOR,
+  SINGLE_TOT_FLOOR,
+  SINGLE_MARGIN,
+  LANGUAGES,
+  batchCtcLogprob,
+  greedyDecode,
+  printedIdentity,
+  footerIdentity,
+  scoreLogprobs,
+  locateCodeBox,
+  locateSymbolBox,
+  softmaxTemperature,
+  bindCatalogue,
+  classifySetScores,
+} from "./worker/ctc.js";
+import { analyzeSeparatorRow, dotMetrics, isCompactDot } from "./worker/footer.js";
+import {
+  BLANK_ILLUSTRATION,
+  foldName,
+  decodeFinishes,
+  getPrintingsForName,
+  getPrintingsForIllus,
+  rankCandidatePrintings,
+} from "./worker/ranker.js";
 
-export { computeHomography, invert3x3, applyHomography, warpPerspectiveRgba, resizeRgbaBilinear };
+export {
+  computeHomography,
+  invert3x3,
+  applyHomography,
+  warpPerspectiveRgba,
+  resizeRgbaBilinear,
+  BLANK_ILLUSTRATION,
+  CODE_LP_FLOOR,
+  NUM_LP_FLOOR,
+  SINGLE_TOT_FLOOR,
+  SINGLE_MARGIN,
+  LANGUAGES,
+  foldName,
+  decodeFinishes,
+  batchCtcLogprob,
+  greedyDecode,
+  printedIdentity,
+  footerIdentity,
+  scoreLogprobs,
+  softmaxTemperature,
+  bindCatalogue,
+  classifySetScores,
+  dotMetrics,
+  isCompactDot,
+  analyzeSeparatorRow,
+  rankCandidatePrintings,
+};
 
 export const SCENE_SIZE = 640, WINDOW_SIZE = 256, MIN_ORIENTATION = 0.5, MIN_CARD_EDGE = 60;
 export const REVIEW_SCORE = 0.60, STRONG_SCORE = 0.75, STRONG_MARGIN = 0.08;
-export const BLANK_ILLUSTRATION = "8cef2ecb-4c23-4af8-940e-86a381e92330";
-export const CODE_LP_FLOOR = -8.0, NUM_LP_FLOOR = -9.0, SINGLE_TOT_FLOOR = -18.0, SINGLE_MARGIN = 5.0;
-export const LANGUAGES = {
-  EN: "en", DE: "de", FR: "fr", IT: "it", ES: "es", SP: "es", PT: "pt",
-  JP: "ja", JA: "ja", KO: "ko", KR: "ko", RU: "ru", CS: "zhs", CT: "zht",
-};
 
-const SEPS_CODE = ["", "·", " ", "-", ".", "*", "O", "I", "A", "E"];
-const RARITY_PREFIXES = ["C", "U", "R", "M", "L", "S", "P"];
 const CACHE_NAME = "decklab-scanner-pwa-v1";
-const NEG_INF = -1e18;
 
 const state = {
   ort: null, manifest: null, mode: "wasm-1t", effectiveMode: "wasm-1t",
@@ -35,38 +78,11 @@ const state = {
   arts: null, searchMask: null, printings: null, illusIndex: null, ready: false,
 };
 
-export function foldName(text) {
-  return String(text || "").replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"')
-    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/\s*\/\/\s*/g, " // ")
-    .trim().replace(/\s+/g, " ").toLowerCase();
-}
-
-export function decodeFinishes(mask) {
-  const out = [];
-  if (mask & 1) out.push("nonfoil");
-  if (mask & 2) out.push("foil");
-  if (mask & 4) out.push("etched");
-  return out.length ? out : ["nonfoil"];
-}
-
-function percentileSorted(sorted, pct) {
-  if (!sorted.length) return 0;
-  const idx = clamp((pct / 100) * (sorted.length - 1), 0, sorted.length - 1);
-  const lo = Math.floor(idx), hi = Math.min(sorted.length - 1, lo + 1);
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
-}
-
-function medianOf(arr) {
-  if (!arr.length) return 0;
-  const c = Array.from(arr).sort((a, b) => a - b), m = c.length >> 1;
-  return c.length % 2 ? c[m] : 0.5 * (c[m - 1] + c[m]);
-}
-
 function disposeTensor(t) {
   try { if (t && typeof t.dispose === "function") t.dispose(); } catch (_) { /* noop */ }
 }
 
-// --- Card-frame sampling & connected components ----------------------------
+// --- Card-frame sampling & quad validation -----------------------------------
 
 export function sampleDetectorWindow(sceneRgba, width, height, centerX, centerY, side) {
   const out = new Uint8Array(WINDOW_SIZE * WINDOW_SIZE * 4);
@@ -90,8 +106,6 @@ function sampleCardRect(rgba, srcW, srcH, cardToSrc, [l, t, r, b], outW, outH) {
   return h ? { rgba: warpPerspectiveRgba(rgba, srcW, srcH, h, outW, outH, true), h, srcPts } : null;
 }
 
-const rgbDist = (rgba, p, bg) => Math.max(Math.abs(rgba[p] - bg[0]), Math.abs(rgba[p + 1] - bg[1]), Math.abs(rgba[p + 2] - bg[2]));
-
 export function isUsableQuad(quad, orientation, width, height) {
   if (!Number.isFinite(orientation) || orientation < MIN_ORIENTATION || !quad || quad.length !== 4) return false;
   for (const [x, y] of quad) {
@@ -101,565 +115,6 @@ export function isUsableQuad(quad, orientation, width, height) {
   for (let i = 0; i < 4; i++) if (edges[i][0] * edges[(i + 1) % 4][1] - edges[i][1] * edges[(i + 1) % 4][0] <= 0) return false;
   const lens = edges.map(([dx, dy]) => Math.hypot(dx, dy));
   return Math.min(lens[0] + lens[2], lens[1] + lens[3]) / 2 >= MIN_CARD_EDGE;
-}
-
-function rgbaToGray(rgba, w, h) {
-  const gray = new Uint8Array(w * h);
-  for (let i = 0, p = 0; i < gray.length; i++, p += 4) gray[i] = (77 * rgba[p] + 150 * rgba[p + 1] + 29 * rgba[p + 2]) >> 8;
-  return gray;
-}
-
-function floodComponent(mask, w, h, start, visited, queue) {
-  let head = 0, tail = 0, minX = start % w, maxX = minX, minY = (start / w) | 0, maxY = minY;
-  queue[tail++] = start; visited[start] = 1;
-  const cells = [];
-  while (head < tail) {
-    const idx = queue[head++], cx = idx % w, cy = (idx / w) | 0;
-    cells.push(idx);
-    if (cx < minX) minX = cx; if (cx > maxX) maxX = cx;
-    if (cy < minY) minY = cy; if (cy > maxY) maxY = cy;
-    for (let oy = -1; oy <= 1; oy++) {
-      const ny = cy + oy; if (ny < 0 || ny >= h) continue;
-      for (let ox = -1; ox <= 1; ox++) {
-        const nx = cx + ox; if (nx < 0 || nx >= w) continue;
-        const nIdx = ny * w + nx;
-        if (mask[nIdx] && !visited[nIdx]) { visited[nIdx] = 1; queue[tail++] = nIdx; }
-      }
-    }
-  }
-  return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1, maxY, area: cells.length, cells };
-}
-
-function connectedComponentsStats(mask, w, h) {
-  const visited = new Uint8Array(w * h), queue = new Int32Array(w * h), stats = [];
-  for (let i = 0; i < mask.length; i++) if (mask[i] && !visited[i]) stats.push(floodComponent(mask, w, h, i, visited, queue));
-  return stats;
-}
-
-// --- Constrained CTC decoder ---------------------------------------------
-
-const logAdd = (a, b) => {
-  const m = a > b ? a : b;
-  return m <= NEG_INF / 2 ? NEG_INF : m + Math.log1p(Math.exp(-Math.abs(a - b)));
-};
-
-export function batchCtcLogprob(logProbs, steps, vocab, targetsList) {
-  const out = new Float64Array(targetsList.length);
-  if (!targetsList.length) return out;
-  if (!steps) { out.fill(-1e9); return out; }
-  for (let k = 0; k < targetsList.length; k++) {
-    const target = targetsList[k], len = target.length;
-    if (!len || steps < len) { out[k] = -1e9; continue; }
-    const states = 2 * len + 1, ext = new Int32Array(states), skip2 = new Uint8Array(states);
-    for (let i = 0; i < len; i++) ext[2 * i + 1] = target[i];
-    for (let s = 2; s < states; s++) if (ext[s] !== 0 && ext[s] !== ext[s - 2]) skip2[s] = 1;
-    let dp = new Float64Array(states).fill(NEG_INF), next = new Float64Array(states);
-    dp[0] = logProbs[0]; dp[1] = logProbs[ext[1]];
-    for (let t = 1; t < steps; t++) {
-      const base = t * vocab;
-      next.fill(NEG_INF);
-      for (let s = 0; s < states; s++) {
-        let prev = dp[s];
-        if (s >= 1) prev = logAdd(prev, dp[s - 1]);
-        if (s >= 2 && skip2[s]) prev = logAdd(prev, dp[s - 2]);
-        if (prev > NEG_INF / 2) next[s] = prev + logProbs[base + ext[s]];
-      }
-      const tmp = dp; dp = next; next = tmp;
-    }
-    out[k] = logAdd(dp[states - 1], dp[Math.max(0, states - 2)]);
-  }
-  return out;
-}
-
-export function greedyDecode(logProbs, steps, vocab, alphabet) {
-  let text = "", last = 0;
-  for (let t = 0; t < steps; t++) {
-    const base = t * vocab;
-    let bestIdx = 0, bestVal = logProbs[base];
-    for (let c = 1; c < vocab; c++) if (logProbs[base + c] > bestVal) { bestVal = logProbs[base + c]; bestIdx = c; }
-    if (bestIdx && bestIdx !== last && bestIdx < alphabet.length) text += alphabet[bestIdx];
-    last = bestIdx;
-  }
-  return text;
-}
-
-export function printedIdentity(setCode, number) {
-  const code = String(setCode || "").toLowerCase(), num = String(number || "");
-  if (code === "plst" && num.includes("-")) {
-    const i = num.indexOf("-");
-    return [num.slice(0, i).toLowerCase(), num.slice(i + 1)];
-  }
-  return [code, num];
-}
-
-export function footerIdentity(setCode, number, registry) {
-  let [code, num] = printedIdentity(setCode, number);
-  const row = registry && Object.hasOwn(registry, code) ? registry[code] : null;
-  if (!row || !row.footer) return [[code], num];
-  const f = row.footer;
-  const fams = (f.printing_families && Object.hasOwn(f.printing_families, num) && f.printing_families[num]) || f.general_families || f.families || [code];
-  const words = fams.map((w) => String(w).toLowerCase());
-  if (row.set_type === "promo" && words.includes(row.parent) && /[ps]$/i.test(num) && /^\d+$/.test(num.slice(0, -1))) {
-    num = num.slice(0, -1);
-  }
-  return [words.length ? words : [code], num];
-}
-
-function numberStrings(codePrt, numPrt, setSizes) {
-  const digits = numPrt.replace(/\D/g, ""), suffix = numPrt.slice(digits.length).toUpperCase();
-  const cands = new Set();
-  if (!digits) return [numPrt.toUpperCase()];
-  for (const nf of new Set([digits.padStart(4, "0") + suffix, digits.padStart(3, "0") + suffix, numPrt.toUpperCase()])) {
-    cands.add(nf);
-    for (const r of RARITY_PREFIXES) { cands.add(`${r} ${nf}`); cands.add(`${r}${nf}`); cands.add(`${nf} ${r}`); }
-  }
-  if (!suffix) {
-    const numVal = parseInt(digits, 10);
-    const totals = setSizes && Object.hasOwn(setSizes, codePrt) && Array.isArray(setSizes[codePrt]) ? setSizes[codePrt] : [];
-    for (const total of totals) {
-      if (numVal > total) continue;
-      const totStr = total >= 100 ? String(total).padStart(3, "0") : String(total);
-      for (const nf of [digits.padStart(3, "0"), digits.replace(/^0+/, "") || "0"]) {
-        cands.add(`${nf}/${totStr}`);
-        for (const r of ["C", "U", "R", "M"]) cands.add(`${nf}/${totStr} ${r}`);
-      }
-    }
-  }
-  return Array.from(cands);
-}
-
-function encodeStrings(strings, charToIdx) {
-  const out = [];
-  for (const text of strings) {
-    const seq = [];
-    let ok = true;
-    for (const ch of text) { const idx = charToIdx.get(ch); if (idx === undefined) { ok = false; break; } seq.push(idx); }
-    if (ok && seq.length) out.push(seq);
-  }
-  return out;
-}
-
-export function scoreLogprobs(codeLps, numLps, alphabet, paperList, registry = null, opts = {}) {
-  if (!codeLps.length || !numLps.length || !paperList.length || !alphabet.length) return null;
-  const charToIdx = new Map(alphabet.map((ch, i) => [ch, i])), setSizes = opts.setSizes || {};
-  const allLangs = Object.keys(LANGUAGES).sort();
-  const fastLangs = ["EN", ...allLangs.filter((t) => opts.hintLanguage && LANGUAGES[t] === opts.hintLanguage && t !== "EN")];
-  const buildRows = (langTokens) => {
-    const rows = [], seen = new Set();
-    for (const p of paperList) {
-      const [words, rawNum] = footerIdentity(p.set, p.collector_number, registry);
-      const fNum = rawNum.toLowerCase().replace(/^0+(?=\d)/, "");
-      for (const pCode of new Set(words.filter(Boolean))) {
-        const keyStr = `${pCode}\0${fNum}`; if (seen.has(keyStr)) continue; seen.add(keyStr);
-        const numIdxs = encodeStrings(numberStrings(pCode, fNum, setSizes), charToIdx);
-        if (!numIdxs.length) continue;
-        const codeByLang = new Map();
-        for (const tok of langTokens) {
-          const idxs = encodeStrings(SEPS_CODE.map((sep) => `${pCode.toUpperCase()}${sep}${tok}`), charToIdx);
-          if (idxs.length) codeByLang.set(LANGUAGES[tok], [...(codeByLang.get(LANGUAGES[tok]) || []), ...idxs]);
-        }
-        if (codeByLang.size) rows.push({ key: [pCode, fNum], keyStr, numIdxs, codeByLang });
-      }
-    }
-    return rows;
-  };
-  const scorePass = (rows) => {
-    const uCodes = [], uCm = new Map(), uNums = [], uNm = new Map(), meta = [];
-    const intern = (arr, map, seq) => { const k = seq.join(","); let i = map.get(k); if (i === undefined) { i = arr.length; map.set(k, i); arr.push(seq); } return i; };
-    for (const row of rows) {
-      const ciByLang = new Map();
-      for (const [lang, seqs] of row.codeByLang) ciByLang.set(lang, seqs.map((s) => intern(uCodes, uCm, s)));
-      meta.push({ key: row.key, keyStr: row.keyStr, ciByLang, ni: row.numIdxs.map((s) => intern(uNums, uNm, s)) });
-    }
-    if (!uCodes.length || !uNums.length) return new Map();
-    const maxBatch = (lps, list) => {
-      const best = new Float64Array(list.length).fill(-1e9);
-      for (const lp of lps) { const sc = batchCtcLogprob(lp.data, lp.steps, lp.vocab, list); for (let i = 0; i < sc.length; i++) if (sc[i] > best[i]) best[i] = sc[i]; }
-      return best;
-    };
-    const cb = maxBatch(codeLps, uCodes), nb = maxBatch(numLps, uNums), byKey = new Map();
-    for (const m of meta) {
-      let bn = -1e9, bestC = -1e9, bestLang = "";
-      for (const i of m.ni) if (nb[i] > bn) bn = nb[i];
-      for (const [lang, ci] of m.ciByLang) {
-        let sc = -1e9; for (const i of ci) if (cb[i] > sc) sc = cb[i];
-        if (sc > bestC) { bestC = sc; bestLang = lang; }
-      }
-      const tot = bestC + bn, prev = byKey.get(m.keyStr);
-      if (!prev || tot > prev.tot) byKey.set(m.keyStr, { key: m.key, tot, codeLp: bestC, numLp: bn, language: bestLang });
-    }
-    return byKey;
-  };
-  const rows = buildRows(fastLangs); if (!rows.length) return null;
-  const byKey = scorePass(rows); if (!byKey.size) return null;
-  let bestCodeLp = -1e9;
-  for (const v of byKey.values()) if (v.codeLp > bestCodeLp) bestCodeLp = v.codeLp;
-  if (bestCodeLp < CODE_LP_FLOOR) {
-    const rem = allLangs.filter((t) => !fastLangs.includes(t));
-    if (rem.length) for (const [k, v] of scorePass(buildRows(rem))) if (!byKey.has(k) || v.tot > byKey.get(k).tot) byKey.set(k, v);
-  }
-  const ranked = Array.from(byKey.values()).sort((a, b) => b.tot - a.tot);
-  const top = ranked[0], margin = top.tot - (ranked.length > 1 ? ranked[1].tot : -1e9);
-  const accepted = top.codeLp >= CODE_LP_FLOOR && top.numLp >= NUM_LP_FLOOR && top.tot >= SINGLE_TOT_FLOOR && margin >= SINGLE_MARGIN;
-  return { top1: top.key, language: top.language, tot: top.tot, codeLp: top.codeLp, numLp: top.numLp, margin, accepted, ranked: ranked.slice(0, 8) };
-}
-
-// --- Set crop localization & calibrated classification (scan/set_crops + scan/set_model) ---
-
-function locateCodeBox(rgba, w, h) {
-  const gray = rgbaToGray(rgba, w, h), sorted = Uint8Array.from(gray).sort();
-  const floor = percentileSorted(sorted, 20), ceil = percentileSorted(sorted, 98.5);
-  if (floor > 125 || ceil - floor < 30) return null;
-  const thresh = floor + 0.49 * (ceil - floor), ink = new Uint8Array(w * h);
-  for (let i = 0; i < gray.length; i++) if (gray[i] > thresh) ink[i] = 1;
-  const boxes = connectedComponentsStats(ink, w, h)
-    .filter((s) => s.area >= 3 && s.w < 100 && s.h < 35).map((s) => [s.x, s.y, s.x + s.w, s.y + s.h]);
-  const letters = boxes.filter((b) => b[3] - b[1] >= 7 && b[3] - b[1] <= 25);
-  const regMed = (x0, y0, x1, y1) => {
-    const vals = [];
-    for (let y = Math.max(0, y0); y < Math.min(h, y1); y++) for (let x = Math.max(0, x0); x < Math.min(w, x1); x++) vals.push(gray[y * w + x]);
-    return medianOf(vals);
-  };
-
-  let strictBest = null;
-  for (const [x, y, , bottom] of letters) {
-    const lh = bottom - y;
-    if (x < 17 || x > 85 || y + lh / 2 <= 44 || y + lh / 2 >= 100) continue;
-    const row = boxes.filter((b) => b[0] >= x && Math.abs((b[1] + b[3] - y - bottom) / 2) <= lh * 0.32).sort((a, b) => a[0] - b[0]);
-    for (let idx = 1; idx < Math.min(7, row.length - 1); idx++) {
-      const prev = row[idx - 1], dot = row[idx], next = row[idx + 1], dotH = dot[3] - dot[1];
-      if (dotH < 0.12 * lh || dotH > 0.85 * lh || dot[2] - dot[0] > 1.02 * lh) continue;
-      if (dot[0] - prev[2] < 0.12 * lh || dot[0] - prev[2] > 1.25 * lh || next[0] - dot[2] < 0 || next[0] - dot[2] > 1.15 * lh || next[3] - next[1] < 0.65 * lh) continue;
-      const word = row.slice(0, idx);
-      if (word.some((b, i) => b[3] - b[1] < 0.62 * lh || (i > 0 && b[0] - word[i - 1][2] > 0.72 * lh)) || prev[2] - x < 1.1 * lh || prev[2] - x > 7 * lh) continue;
-      const top = Math.min(...word.map((b) => b[1])), low = Math.max(...word.map((b) => b[3]));
-      if (regMed(x - 3, top - 3, prev[2] + 3, low + 3) > 160) continue;
-      const prec = letters.some((b) => x - b[2] >= 0 && x - b[2] <= 0.7 * lh && Math.abs(b[1] - y) <= 0.3 * lh) ? 1 : 0;
-      const sc = Math.abs(x + 15 - 64) + 0.48 * Math.abs(y + lh / 2 + 1265 - 1338) + 50 * prec;
-      if (!strictBest || sc < strictBest.sc) strictBest = { sc, box: [x, top, prev[2], low] };
-    }
-  }
-  let anchorBest = null;
-  for (const [x, y, , bottom] of letters) {
-    const lh = bottom - y;
-    if (x < 18 || x > 80 || y + lh / 2 <= 24 || y + lh / 2 >= 64 || lh < 9 || lh > 23) continue;
-    const upper = letters.filter((b) => Math.abs(b[1] - y) <= 0.3 * lh && Math.abs(b[3] - bottom) <= 0.3 * lh);
-    if (Math.min(...upper.map((b) => b[0])) !== x || upper.filter((b) => b[0] > x && b[0] < x + 6 * lh).length < 2) continue;
-    const lower = letters.filter((b) => b[1] - y >= 1.12 * lh && b[1] - y <= 2.1 * lh && b[3] - b[1] >= 0.65 * lh && b[3] - b[1] <= 1.3 * lh).sort((a, b) => a[0] - b[0]);
-    for (let i = 0; i < lower.length - 1; i++) {
-      const lang = lower[i], last = lower[i + 1];
-      if (lang[0] - x < 2.8 * lh || lang[0] - x > 9 * lh || last[0] - lang[2] < 0 || last[0] - lang[2] > 0.6 * lh || Math.abs(last[1] - lang[1]) > 0.24 * lh) continue;
-      if (lower.some((b) => b[0] < lang[0] && b[3] - b[1] >= 0.85 * lh && lang[0] - b[2] >= 0 && lang[0] - b[2] < 0.7 * lh)) continue;
-      let end = Math.round(lang[0] - 1.62 * lh), top = Math.min(lang[1], last[1]), low = Math.max(lang[3], last[3]);
-      const vis = lower.filter((b) => b[0] >= x - 0.3 * lh && b[2] <= end + 0.3 * lh);
-      if (!vis.length || regMed(x, top, end, low) > 130) continue;
-      const sc = Math.abs(x + 15 - 64) + Math.abs((top + low) / 2 + 1265 - 1340);
-      top = Math.min(top, ...vis.map((b) => b[1])); end = Math.max(end, ...vis.map((b) => b[2])); low = Math.max(low, ...vis.map((b) => b[3]));
-      if (!anchorBest || sc < anchorBest.sc) anchorBest = { sc, box: [x, top, end, low] };
-    }
-  }
-  if (anchorBest && (!strictBest || strictBest.box[0] - anchorBest.box[0] > 0.5 * (strictBest.box[3] - strictBest.box[1]))) return anchorBest.box;
-  return strictBest ? strictBest.box : null;
-}
-
-function locateSymbolBox(rgba, w, h, minEdge = 8, maxHeight = 88) {
-  const leftW = Math.min(150, w), gray = new Int16Array(h * leftW);
-  for (let y = 0; y < h; y++) for (let x = 0; x < leftW; x++) {
-    const p = (y * w + x) * 4;
-    gray[y * leftW + x] = (77 * rgba[p] + 150 * rgba[p + 1] + 29 * rgba[p + 2]) >> 8;
-  }
-  const edges = new Float64Array(Math.max(0, h - 2)), diff = new Int16Array(leftW);
-  for (let y = 0; y < h - 2; y++) {
-    for (let x = 0; x < leftW; x++) diff[x] = Math.abs(gray[(y + 2) * leftW + x] - gray[y * leftW + x]);
-    diff.sort(); edges[y] = diff[leftW >> 1];
-  }
-  let top = 50, topVal = -1, bottom = 108, botVal = -1;
-  for (let y = 50; y < Math.min(106, edges.length); y++) if (edges[y] > topVal) { topVal = edges[y]; top = y; }
-  for (let y = top + 58; y < Math.min(top + 95, edges.length); y++) if (edges[y] > botVal) { botVal = edges[y]; bottom = y; }
-  if (Math.min(topVal, botVal) < minEdge) return null;
-  const cy = (top + bottom) >> 1;
-  const paper = [new Float64Array(h), new Float64Array(h), new Float64Array(h)];
-  for (let y = 0; y < h; y++) {
-    const c = [[], [], []];
-    for (let x = 60; x < Math.min(119, w); x++) { const p = (y * w + x) * 4; c[0].push(rgba[p]); c[1].push(rgba[p + 1]); c[2].push(rgba[p + 2]); }
-    for (let k = 0; k < 3; k++) paper[k][y] = medianOf(c[k]);
-  }
-  const y0 = Math.max(0, cy - 18), y1 = Math.min(h, cy + 18), spanY = Math.max(1, y1 - y0);
-  const bg = paper.map((ch) => medianOf(ch.slice(y0, y1)));
-  const cols = new Uint8Array(Math.min(250, w));
-  for (let x = 0; x < cols.length; x++) {
-    let hit = 0; for (let y = y0; y < y1; y++) if (rgbDist(rgba, (y * w + x) * 4, bg) > 42) hit++;
-    if (hit / spanY > 0.15) cols[x] = 1;
-  }
-  const dil = new Uint8Array(cols.length), closed = new Uint8Array(cols.length);
-  for (let x = 0; x < cols.length; x++) for (let k = -2; k <= 2; k++) if (cols[clamp(x + k, 0, cols.length - 1)]) { dil[x] = 1; break; }
-  for (let x = 0; x < cols.length; x++) { closed[x] = 1; for (let k = -2; k <= 2; k++) if (!dil[clamp(x + k, 0, cols.length - 1)]) { closed[x] = 0; break; } }
-  const runs = [];
-  for (let x = 0; x < closed.length; ) { if (!closed[x]) { x++; continue; } const s = x; while (x < closed.length && closed[x]) x++; runs.push([s, x]); }
-  for (let i = runs.length - 1; i >= 0; i--) {
-    const [rx, right] = runs[i];
-    if (right < 171 || right > 250 || right - rx < 15 || right - rx > 155) continue;
-    let firstY = -1, lastY = -1;
-    for (let y = top + 4; y < Math.min(h, bottom - 3); y++) {
-      if (Math.max(Math.abs(paper[0][y] - bg[0]), Math.abs(paper[1][y] - bg[1]), Math.abs(paper[2][y] - bg[2])) >= 45) continue;
-      let hit = 0; for (let x = rx; x < right; x++) if (rgbDist(rgba, (y * w + x) * 4, bg) > 42) hit++;
-      if (hit / (right - rx) > 0.075) { if (firstY < 0) firstY = y; lastY = y; }
-    }
-    if (firstY >= 0 && lastY - firstY + 1 >= 12 && lastY - firstY + 1 <= maxHeight) return [rx, firstY, right, lastY + 1];
-  }
-  return null;
-}
-
-export function softmaxTemperature(logits, labels, temperature) {
-  let maxL = -Infinity, sum = 0;
-  for (let i = 0; i < logits.length; i++) if (logits[i] > maxL) maxL = logits[i];
-  const weights = new Float64Array(logits.length);
-  for (let i = 0; i < logits.length; i++) { weights[i] = Math.exp((logits[i] - maxL) / temperature); sum += weights[i]; }
-  return labels.map((lbl, i) => [lbl, sum ? weights[i] / sum : 0]).sort((a, b) => b[1] - a[1]);
-}
-
-export function bindCatalogue(meta, registry, task) {
-  if (!registry || !registry.sets) return meta;
-  const aliases = {}, tentative = {};
-  for (const [code, rec] of Object.entries(registry.sets)) {
-    const cue = task === "symbol" ? rec.symbol : rec.footer;
-    if (!cue) continue;
-    for (const fam of cue.families || []) {
-      const label = task === "symbol" ? registry.symbol_assets?.[fam]?.label : String(fam).toLowerCase();
-      if (label) { aliases[label] = aliases[label] || []; if (!aliases[label].includes(code)) aliases[label].push(code); }
-    }
-    if (task === "code" && cue.status === "uncertain") (tentative[code] ||= new Set()).add(code);
-  }
-  if (task === "symbol" && registry.catalogue_icons) {
-    for (const icon of Object.values(registry.catalogue_icons)) {
-      if (!icon?.label) continue;
-      for (const code of icon.sets || []) if (registry.sets[code]?.symbol?.status === "uncertain") (tentative[icon.label] ||= new Set()).add(code);
-    }
-  }
-  const filteredAliases = {};
-  for (const [lbl, vals] of Object.entries(meta.aliases || {})) {
-    const allowed = new Set(aliases[lbl] || []);
-    filteredAliases[lbl] = vals.filter((c) => allowed.has(c));
-  }
-  const catalogueMatches = {};
-  for (const [lbl, setVals] of Object.entries(tentative)) catalogueMatches[lbl] = Array.from(setVals).sort();
-  return { ...meta, aliases: filteredAliases, catalogue_matches: catalogueMatches };
-}
-
-export function classifySetScores(scores, metas) {
-  const votes = {}, observed = {}, states = Object.fromEntries(Object.keys(metas).map((k) => [k, "unreadable"]));
-  for (const [task, ranked] of Object.entries(scores)) {
-    const meta = metas[task];
-    if (!ranked?.length || !meta) continue;
-    const [label, confidence] = ranked[0];
-    if (label === "_unreadable" || label === "_absent" || meta.min_confidence === 1 || confidence < meta.min_confidence) continue;
-    states[task] = "present";
-    observed[task] = { label, confidence, catalogue_matches: meta.catalogue_matches?.[label] || [] };
-    let aliases = meta.aliases?.[label] || [];
-    if (task === "code" && !meta.catalogue_sha256 && !aliases.length) aliases = [label.toLowerCase()];
-    if (aliases.length) votes[task] = aliases;
-  }
-  return { votes, states, observed };
-}
-
-// --- Foil star ★ vs nonfoil dot • geometry (exact port of scan/eval/printing_footer.py) ---
-
-function hullSolidity(mask, w, h) {
-  const pts = [];
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (mask[y * w + x]) pts.push([x, y]);
-  if (pts.length < 4) return 0;
-  pts.sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]));
-  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lower = [], upper = [];
-  for (const p of pts) { while (lower.length >= 2 && cross(lower.at(-2), lower.at(-1), p) <= 0) lower.pop(); lower.push(p); }
-  for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (upper.length >= 2 && cross(upper.at(-2), upper.at(-1), p) <= 0) upper.pop(); upper.push(p); }
-  const hull = lower.slice(0, -1).concat(upper.slice(0, -1));
-  if (hull.length < 3) return 0;
-  let hullPixels = 0;
-  for (let y = 0; y < h; y++) {
-    let minX = w, maxX = -1;
-    for (let i = 0; i < hull.length; i++) {
-      const [x1, y1] = hull[i], [x2, y2] = hull[(i + 1) % hull.length];
-      if (y1 === y2) { if (y === y1) { minX = Math.min(minX, x1, x2); maxX = Math.max(maxX, x1, x2); } }
-      else if ((y >= y1 && y <= y2) || (y >= y2 && y <= y1)) { const ix = x1 + ((y - y1) * (x2 - x1)) / (y2 - y1); minX = Math.min(minX, ix); maxX = Math.max(maxX, ix); }
-    }
-    if (maxX >= minX) { const lo = Math.max(0, Math.ceil(minX - 1e-9)), hi = Math.min(w - 1, Math.floor(maxX + 1e-9)); if (hi >= lo) hullPixels += hi - lo + 1; }
-  }
-  return hullPixels ? Math.min(1, pts.length / hullPixels) : 0;
-}
-
-export function dotMetrics(mask, w, h) {
-  if (Math.min(w, h) < 8 || w / h < 0.58 || w / h > 1.60) return null;
-  const pts = [];
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (mask[y * w + x]) pts.push([x + 0.5, y + 0.5]);
-  const n = pts.length; if (n < 45) return null;
-  let mx = 0, my = 0, cxx = 0, cyy = 0, cxy = 0;
-  for (const [x, y] of pts) { mx += x; my += y; }
-  mx /= n; my /= n;
-  for (const [x, y] of pts) { const dx = x - mx, dy = y - my; cxx += dx * dx; cyy += dy * dy; cxy += dx * dy; }
-  cxx = cxx / n + 1 / 12; cyy = cyy / n + 1 / 12; cxy /= n;
-  const tr = cxx + cyy, disc = Math.sqrt(Math.max(0, (cxx - cyy) ** 2 + 4 * cxy * cxy));
-  const a = 2 * Math.sqrt(Math.max(1e-6, (tr + disc) / 2)), b = 2 * Math.sqrt(Math.max(1e-6, (tr - disc) / 2));
-  if (a / b > 1.85) return null;
-  const theta = 0.5 * Math.atan2(2 * cxy, cxx - cyy), cosT = Math.cos(theta), sinT = Math.sin(theta);
-  let common = 0, union = 0, edges = 0, centerInked = 0;
-  const boundary = [], cx0 = Math.floor(w / 3), cy0 = Math.floor(h / 3);
-  const cx1 = Math.max(cx0 + 1, Math.floor((2 * w) / 3)), cy1 = Math.max(cy0 + 1, Math.floor((2 * h) / 3));
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const inked = mask[y * w + x] !== 0, dx = x + 0.5 - mx, dy = y + 0.5 - my;
-    const u = dx * cosT + dy * sinT, v = -dx * sinT + dy * cosT, inEll = (u / a) ** 2 + (v / b) ** 2 <= 1;
-    if (inked && inEll) common++; if (inked || inEll) union++;
-    if (!inked) continue;
-    if (x >= cx0 && x < cx1 && y >= cy0 && y < cy1) centerInked++;
-    const deg = (x + 1 >= w || !mask[y * w + x + 1] ? 1 : 0) + (x - 1 < 0 || !mask[y * w + x - 1] ? 1 : 0)
-      + (y + 1 >= h || !mask[(y + 1) * w + x] ? 1 : 0) + (y - 1 < 0 || !mask[(y - 1) * w + x] ? 1 : 0);
-    if (deg) { edges += deg; boundary.push([Math.atan2(v, u), Math.hypot(u / a, v / b)]); }
-  }
-  let star5 = 0;
-  const meanR = boundary.length ? boundary.reduce((s, [, r]) => s + r, 0) / boundary.length : 0;
-  if (meanR) {
-    let c5 = 0, s5 = 0;
-    for (const [phi, r] of boundary) { c5 += (r - meanR) * Math.cos(5 * phi); s5 += (r - meanR) * Math.sin(5 * phi); }
-    star5 = Math.hypot(c5, s5) / (boundary.length * meanR);
-  }
-  return { iou: union ? common / union : 0, solidity: hullSolidity(mask, w, h), circ: edges ? (64 * n) / (Math.PI * edges * edges) : 0, star5, center: centerInked / ((cx1 - cx0) * (cy1 - cy0)) };
-}
-
-export const isCompactDot = (m) => Boolean(m && m.iou >= 0.85 && m.solidity >= 0.88 && m.circ >= 0.72 && m.star5 <= 0.048 && m.center >= 0.70);
-const rejectDarkShape = (m) => !m || m.iou < 0.85 || m.solidity < 0.92 || m.star5 > 0.045 || m.center < 0.70;
-
-function stripTopBleed(ink, w, h, maxFrac = 0.45) {
-  if (h < 10) return ink;
-  const visited = new Uint8Array(w * h), queue = new Int32Array(w * h), out = Uint8Array.from(ink);
-  for (let sx = 0; sx < w; sx++) {
-    if (!ink[sx] || visited[sx]) continue;
-    const comp = floodComponent(ink, w, h, sx, visited, queue);
-    if (comp.maxY < maxFrac * h) for (const idx of comp.cells) out[idx] = 0;
-  }
-  return out;
-}
-
-export function analyzeSeparatorRow(gray, w, h, opts = {}) {
-  const pixels = w * h, unknown = { finish: "unknown", mark: "none", confidence: "low", metrics: null };
-  if (pixels < 100) return unknown;
-  const hist = new Int32Array(256);
-  for (let i = 0; i < pixels; i++) hist[gray[i]]++;
-  let acc = 0, dark = 0, light = 255, gotDark = false;
-  for (let v = 0; v < 256; v++) { acc += hist[v]; if (!gotDark && acc >= 0.05 * pixels) { dark = v; gotDark = true; } if (acc >= 0.80 * pixels) { light = v; break; } }
-  if (light - dark < 75) return unknown;
-
-  const passingDot = [], starHits = [];
-  let darkRejected = false, bestDot = null, bestStar = null;
-  for (const frac of [0.30, 0.35, 0.45, 0.55, 0.60]) {
-    const level = dark + frac * (light - dark), rawInk = new Uint8Array(pixels);
-    for (let i = 0; i < pixels; i++) if (gray[i] < level) rawInk[i] = 1;
-    const ink = stripTopBleed(rawInk, w, h), colOcc = new Uint8Array(w);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (ink[y * w + x]) colOcc[x] = 1;
-    const runs = [];
-    for (let x = 0; x < w; ) {
-      if (!colOcc[x]) { x++; continue; }
-      const lo = x; while (x < w && colOcc[x]) x++; const hi = x;
-      let first = h, last = -1;
-      for (let y = 0; y < h; y++) for (let cx = lo; cx < hi; cx++) if (ink[y * w + cx]) { if (y < first) first = y; if (y + 1 > last) last = y + 1; break; }
-      if (last > first) runs.push({ lo, hi, first, last, h: last - first, cx: (lo + hi) / 2, cy: (first + last) / 2 });
-    }
-    if (runs.length < 3) continue;
-    const tall = runs.filter((r) => r.h >= 0.55 * Math.max(...runs.map((x) => x.h)));
-    if (tall.length < 2) continue;
-    const letterH = medianOf(tall.map((r) => r.h));
-    const sepCands = runs.map((r, i) => (i > 0 && i < runs.length - 1 && r.h < 0.68 * letterH ? i : -1)).filter((i) => i >= 0);
-    if (sepCands.length !== 1) continue;
-    const sepIdx = sepCands[0], leftRuns = runs.slice(0, sepIdx), sep = runs[sepIdx], rightRuns = runs.slice(sepIdx + 1);
-    if (!leftRuns.length || !rightRuns.length || [...leftRuns, ...rightRuns].some((r) => r.h < 0.62 * letterH || r.h > 1.25 * letterH)) continue;
-    if (leftRuns[leftRuns.length - 1].hi - leftRuns[0].lo < 1.5 * letterH || rightRuns[rightRuns.length - 1].hi - rightRuns[0].lo < 0.8 * letterH) continue;
-    if (sep.lo - leftRuns[leftRuns.length - 1].hi < 1 || rightRuns[0].lo - sep.hi < 1 || sep.h < 0.22 * letterH || sep.h > 0.68 * letterH) continue;
-    const lr = leftRuns[leftRuns.length - 1], rr = rightRuns[0];
-    const expMid = rr.cx > lr.cx ? lr.cy + ((rr.cy - lr.cy) * (sep.cx - lr.cx)) / (rr.cx - lr.cx) : (lr.cy + rr.cy) / 2;
-    if (Math.abs(sep.cy - expMid) > 0.16 * letterH) continue;
-
-    const gw = sep.hi - sep.lo, gh = sep.last - sep.first, glyph = new Uint8Array(gw * gh);
-    for (let gy = 0; gy < gh; gy++) glyph.set(ink.subarray((sep.first + gy) * w + sep.lo, (sep.first + gy) * w + sep.hi), gy * gw);
-    const m = dotMetrics(glyph, gw, gh);
-    if (sep.h <= 0.55 * letterH && isCompactDot(m)) { passingDot.push({ frac, width: gw }); bestDot = m; }
-    else {
-      if (frac <= 0.35 && Math.min(gw, gh) >= 7 && rejectDarkShape(m)) darkRejected = true;
-      if (m && m.center >= 0.45 && (m.star5 >= 0.055 || (m.solidity < 0.84 && m.iou < 0.84) || (m.star5 >= 0.045 && m.solidity < 0.88))) {
-        starHits.push(m); if (!bestStar || m.star5 > bestStar.star5) bestStar = m;
-      }
-    }
-  }
-  const fracs = passingDot.map((p) => p.frac), widths = passingDot.map((p) => p.width);
-  if (!darkRejected && passingDot.length >= 2 && fracs.includes(0.45) && (fracs.includes(0.35) || fracs.includes(0.55))
-      && (!fracs.includes(0.60) || fracs.includes(0.55)) && Math.max(...widths) <= 1.5 * Math.min(...widths)) {
-    return { finish: "nonfoil", mark: "dot", confidence: "high", metrics: bestDot };
-  }
-  const ocrStar = typeof opts.codeText === "string" && /[A-Z0-9]{2,5}\s*[*★☆]\s*[A-Z]{2}\b/i.test(opts.codeText);
-  if (starHits.length >= 2 || (starHits.length >= 1 && (darkRejected || ocrStar)) || (ocrStar && darkRejected)) {
-    return { finish: "foil", mark: "star", confidence: starHits.length >= 2 ? "high" : "medium", metrics: bestStar };
-  }
-  return { finish: "unknown", mark: "none", confidence: "low", metrics: bestStar || bestDot };
-}
-
-// --- Candidate printing lookup & ranker ------------------------------------
-
-function unpackPrinting(db, rowIdx) {
-  const row = db.rows[rowIdx], setCode = row[1];
-  return {
-    name: db.names[row[0]], set: setCode, collector_number: row[2], finishes: decodeFinishes(row[3]),
-    finish_mask: row[3], scryfall_id: row[4], illustration_id: row[5] >= 0 ? db.illustrations[row[5]] : "",
-    set_name: row[6] || (db.sets && Object.hasOwn(db.sets, setCode) ? db.sets[setCode] : "") || setCode.toUpperCase(), rarity: row[7] || "", lang: row[8] || "en",
-  };
-}
-
-const getPrintingsForName = (db, name) => {
-  const k = foldName(name);
-  const hits = db?.by_name && Object.hasOwn(db.by_name, k) ? db.by_name[k] : null;
-  return Array.isArray(hits) ? hits.map((i) => unpackPrinting(db, i)) : [];
-};
-const getPrintingsForIllus = (db, idxMap, id) => {
-  const idx = id && idxMap ? idxMap.get(id) : undefined;
-  return idx === undefined ? [] : (db.by_illustration[idx] || []).map((i) => unpackPrinting(db, i));
-};
-
-export function rankCandidatePrintings({ artCandidates, titleMatchName, ctcResult, greedyCode, greedyNumber, setVotes, foilResult, printingsDb, illusIndex, registry }) {
-  const poolMap = new Map(), artIllus = new Map(), artName = new Map();
-  const add = (p) => { const k = `${p.set}:${p.collector_number}`; if (!poolMap.has(k)) poolMap.set(k, p); };
-  for (const c of artCandidates || []) {
-    if (c.illustration_id) { artIllus.set(c.illustration_id, Math.max(artIllus.get(c.illustration_id) || 0, c.score)); getPrintingsForIllus(printingsDb, illusIndex, c.illustration_id).forEach(add); }
-    if (c.name) { const fn = foldName(c.name); artName.set(fn, Math.max(artName.get(fn) || 0, c.score)); getPrintingsForName(printingsDb, c.name).forEach(add); }
-  }
-  if (titleMatchName) getPrintingsForName(printingsDb, titleMatchName).forEach(add);
-  if (!poolMap.size) return null;
-  const codeVotes = new Set(setVotes?.code || []), symVotes = new Set(setVotes?.symbol || []);
-  const ctcTop = ctcResult?.top1, normNum = (v) => String(v || "").toLowerCase().replace(/^0+(?=\d)/, "");
-  const scored = Array.from(poolMap.values(), (p) => {
-    let score = p.lang === "en" ? 0.5 : 0; const reasons = [];
-    const artSc = artIllus.get(p.illustration_id) || 0, nameSc = artName.get(foldName(p.name)) || 0;
-    if (artSc > 0) { score += 40 * artSc; reasons.push(`art:${artSc.toFixed(2)}`); }
-    else if (nameSc > 0) { score += 16 * nameSc; reasons.push(`name:${nameSc.toFixed(2)}`); }
-    if (titleMatchName && foldName(p.name) === foldName(titleMatchName)) { score += 12; reasons.push("title"); }
-    const [words, fNum] = footerIdentity(p.set, p.collector_number, registry), fNorm = normNum(fNum), [prtSet] = printedIdentity(p.set, p.collector_number);
-    if (ctcTop && words.includes(ctcTop[0]) && fNorm === normNum(ctcTop[1])) { score += ctcResult.accepted ? 65 : 22; reasons.push(ctcResult.accepted ? "ctc-accepted" : "ctc-top"); }
-    else {
-      if (greedyCode && words.includes(greedyCode.toLowerCase())) { score += 18; reasons.push("ocr-code"); }
-      if (greedyNumber && fNorm === normNum(greedyNumber)) { score += 18; reasons.push("ocr-num"); }
-    }
-    if (codeVotes.has(p.set) || codeVotes.has(prtSet)) { score += 24; reasons.push("code-cnn"); }
-    if (symVotes.has(p.set) || symVotes.has(prtSet)) { score += 20; reasons.push("sym-cnn"); }
-    const obsFin = foilResult?.finish || "unknown";
-    if (obsFin !== "unknown") score += p.finishes.includes(obsFin) ? 4 : -8;
-    return { printing: p, score, reasons };
-  }).sort((a, b) => b.score - a.score);
-  const top = scored[0].printing;
-  let chosenFinish = "nonfoil";
-  if (foilResult && foilResult.finish !== "unknown" && top.finishes.includes(foilResult.finish)) chosenFinish = foilResult.finish;
-  else if (top.finishes.length === 1) chosenFinish = top.finishes[0];
-  else if (foilResult?.finish === "foil") chosenFinish = top.finishes.includes("foil") ? "foil" : (top.finishes.includes("etched") ? "etched" : top.finishes[0]);
-  return {
-    ...top, finish: chosenFinish, lang: (ctcResult?.accepted && ctcResult.language) || top.lang || "en",
-    confidence: ctcResult?.accepted ? "exact" : (scored[0].score >= 55 ? "high" : (scored[0].score >= 30 ? "review" : "low")),
-    reasons: scored[0].reasons, candidates: scored.slice(0, 12).map((s) => ({ ...s.printing, score: Math.round(s.score * 10) / 10, reasons: s.reasons })),
-  };
 }
 
 // --- Caching, DecompressionStream("gzip"), and Sequential Model Loader -----

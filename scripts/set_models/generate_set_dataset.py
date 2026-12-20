@@ -20,12 +20,12 @@ from decklab.lib.card_index import _iter_jsonl
 
 venv.activate()
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
-from scripts.set_models.set_dataset_classic import classic_context_example, context_fonts
-from scripts.set_models.set_dataset_codes import code_fonts, code_vocabulary, render_camera_code
-from scripts.set_models.set_dataset_geometry import rectification
-from scripts.set_models.set_dataset_negatives import absent_example, negative_assets, negative_example
-from scripts.set_models.set_dataset_symbols import BLACK_MARKS, load_symbols, render_symbol
-from scripts.set_models.set_dataset_paper import procedural_type_line
+from scripts.set_models.lib.set_dataset_classic import classic_context_example, context_fonts
+from scripts.set_models.lib.set_dataset_codes import code_fonts, code_vocabulary, render_camera_code
+from scripts.set_models.lib.set_dataset_geometry import rectification
+from scripts.set_models.lib.set_dataset_negatives import absent_example, negative_assets, negative_example
+from scripts.set_models.lib.set_dataset_symbols import BLACK_MARKS, load_symbols, render_symbol
+from scripts.set_models.lib.set_dataset_paper import procedural_type_line
 
 DATA = ROOT / "decklab/data"
 KEYRUNE = DATA / "set-dataset-assets/keyrune-v3.19.0"
@@ -284,7 +284,7 @@ def main(argv=None):
             if registry is None:
                 assets["aliases"] = load_symbols(args.symbol_css, args.symbol_font, args.codes)
             else:
-                from scripts.set_models.set_dataset_symbols import load_registry_symbols
+                from scripts.set_models.lib.set_dataset_symbols import load_registry_symbols
                 aliases = load_registry_symbols(registry, args.symbol_css, args.symbol_font, args.symbol_icons)
                 if args.codes:
                     wanted = {code.lower() for code in args.codes}

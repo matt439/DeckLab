@@ -37,7 +37,7 @@ from pathlib import Path
 
 from . import common
 from .common import norm
-from .experiment_logs import LOG_NAME
+from .experiment.logs import LOG_NAME
 
 PREFIX = "DLAI|"                # the start of every decision-log line
 VERSION = "1"                   # the DLAI line version this reads

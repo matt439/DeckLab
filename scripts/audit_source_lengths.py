@@ -1,4 +1,4 @@
-"""List long repository source files and enforce the 1,200-line limit.
+"""List long repository source files and enforce the 800-line limit.
 
 Run from any directory: python scripts/audit_source_lengths.py [--check].
 Includes tracked and untracked files, but respects .gitignore (caches and downloads).
@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 EXTENSIONS = {".py", ".js", ".css", ".html", ".java", ".ps1"}
-LIMIT = 1200
+LIMIT = 800
 
 
 def inventory():
@@ -29,7 +29,7 @@ def inventory():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="fail if an owned source exceeds 1,200 lines")
+    parser.add_argument("--check", action="store_true", help="fail if an owned source exceeds 800 lines")
     args = parser.parse_args(argv)
     owned = inventory()
     long = [(lines, name) for lines, name in owned if lines > LIMIT]

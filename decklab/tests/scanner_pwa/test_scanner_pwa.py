@@ -3,6 +3,7 @@ import gzip
 import hashlib
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -268,19 +269,23 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
             self.assertIn(audit_id, html, f"expected Audit UI hook '{audit_id}' in index.html")
         self.assertIn("geometry.js", builder.STATIC_FILES)
         self.assertIn("live-feedback.js", builder.STATIC_FILES)
+        self.assertIn("session-ui.js", builder.STATIC_FILES)
         self.assertIn("batch-export.js", builder.STATIC_FILES)
         self.assertIn("audit-engine.js", builder.STATIC_FILES)
         self.assertIn("audit-ui.js", builder.STATIC_FILES)
+        self.assertIn("audit.css", builder.STATIC_FILES)
         self.assertEqual(builder.BRAND_ICONS_DIR, ROOT / "decklab" / "assets" / "icons")
         self.assertFalse(hasattr(builder, "field_reader"))
         builder_src = (ROOT / "scripts" / "build_scanner_pwa_assets.py").read_text(encoding="utf-8")
         self.assertNotIn("from decklab.lib.scan.eval", builder_src)
         self.assertIn("models.COLLECTOR_SHA", builder_src)
         sw_src = (PWA_DIR / "sw.js").read_text(encoding="utf-8")
-        self.assertIn('SHELL_CACHE = "decklab-scanner-shell-v7"', sw_src)
+        self.assertIn('SHELL_CACHE = "decklab-scanner-shell-v8"', sw_src)
         self.assertIn('"./scanner.css"', sw_src)
+        self.assertIn('"./audit.css"', sw_src)
         self.assertIn('"./geometry.js"', sw_src)
         self.assertIn('"./live-feedback.js"', sw_src)
+        self.assertIn('"./session-ui.js"', sw_src)
         self.assertIn('"./batch-export.js"', sw_src)
         self.assertIn('"./audit-engine.js"', sw_src)
         self.assertIn('"./audit-ui.js"', sw_src)
@@ -288,6 +293,17 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
             self.assertIn(f'"./camera/{camera_name}"', sw_src)
         for icon_name in builder.ICON_FILES:
             self.assertIn(f'"./icons/{icon_name}"', sw_src)
+        # Lockstep guard: sw.js SHELL_FILES must exactly match build_scanner_pwa_assets.py.
+        match = re.search(r"const\s+SHELL_FILES\s*=\s*\[(.*?)\];", sw_src, re.S)
+        self.assertIsNotNone(match, "SHELL_FILES array not found in sw.js")
+        sw_shell = set(re.findall(r'"([^"]+)"', match.group(1)))
+        expected_shell = (
+            {"./", "./assets/manifest.json"}
+            | {f"./{n}" for n in builder.STATIC_FILES if n not in ("_headers", "sw.js")}
+            | {f"./camera/{n}" for n in builder.CAMERA_FILES}
+            | {f"./icons/{n}" for n in builder.ICON_FILES}
+        )
+        self.assertEqual(sw_shell, expected_shell, "sw.js SHELL_FILES drifted from build_scanner_pwa_assets.py")
         self.assertIn("REFRESH_SHELL_CACHE", sw_src)
         self.assertNotIn("CLEAR_SHELL_CACHE", sw_src)
         self.assertNotIn("decklab-scanner-pwa-v1", sw_src)

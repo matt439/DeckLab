@@ -19,8 +19,9 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from scripts.set_models import eval_set_model_references as refs, set_eval_geometry
-from scripts.set_models.set_eval_geometry import corner_error, estimated_corners
+from scripts.set_models import eval_set_model_references as refs
+from scripts.set_models.lib import set_eval_geometry
+from scripts.set_models.lib.set_eval_geometry import corner_error, estimated_corners
 from decklab.lib import cards
 from decklab.lib.card_index import _iter_jsonl
 from decklab.lib.scan import bundle, set_crops, set_model

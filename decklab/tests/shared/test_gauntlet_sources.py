@@ -9,8 +9,8 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from decklab.lib import edhrec, gauntlet
-from decklab.lib.gauntlet import catalogue, edhrec_source, forge_source, precon_source
+from decklab.lib import gauntlet
+from decklab.lib.gauntlet import catalogue, edhrec, edhrec_source, forge_source, precon_source
 from decklab.tests.shared.gauntlet_sources_support import GAUNTLET, GauntletCase, fake_limits
 
 QUEST = GAUNTLET / "quest"

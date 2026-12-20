@@ -344,53 +344,9 @@ def _near_combo_check(by_section, identity, counts, minimum, tags):
     return {"checked": True, "matches": matches[:NEAR_MAX], "total": len(matches)}
 
 
-def _commander_checks(by_section, sections, unresolved, warnings):
-    commanders = by_section["Commander"]
-    companions = by_section["Companion"]
-    library = by_section["Deck"]
-    in_deck = commanders + library
-    problems, problem_cards = [], []        # each problem, and the card names it's about
-    notes, unchecked = [], []
-
-    def problem(text, names=()):
-        problems.append(text)
-        problem_cards.append(list(dict.fromkeys(names)))
-
-    unknown_commanders = sum(q for (s, _), q in unresolved.items() if s == "Commander")
-    n_commanders = sum(e.qty for e in commanders) + unknown_commanders
-    identity_checked = bool(commanders) and not unknown_commanders
-    identity = {colour for entry in commanders for colour in entry.card.get("color_identity", [])}
-    choosers = [entry.name for entry in commanders if _chooses_colour(entry.card)]
-    chosen = set()
-    choice_short = False
-    if identity_checked and choosers:
-        required = {colour for entry in library + companions for colour in _identity_required(entry.card)} - identity
-        choice_short = len(required) > len(choosers)
-        if not choice_short:
-            chosen = required
-            identity.update(chosen)
-            notes.append(f"The recognised cards require {colour_words(chosen)} when choosing colours for "
-                         f"{', '.join(choosers)}. Declare the chosen colours before play." if chosen else
-                         f"Choose a colour for each of {', '.join(choosers)} before play. The recognised cards fit any choice.")
-    unlimited, exempt, unknown_permissions = commander_permissions(
-        [e.card for e in commanders], [e.card for e in library], identity)
-    if unknown_permissions:
-        unchecked.append(("Deck Lab couldn't verify the Rulebreaker permissions of " + ", ".join(unknown_permissions) + ".",
-                          unknown_permissions))
-    size = decks.card_count(sections)
-    size_ok = size >= COMMANDER_SIZE if unlimited else size == COMMANDER_SIZE
-    if not size_ok:
-        cards_text = f"{size} card{'' if size == 1 else 's'}"
-        if unlimited:
-            problem(f"{cards_text}; this Commander deck needs at least 100 including its commanders.")
-        else:
-            problem(f"{cards_text} with the commander{'s' if n_commanders > 1 else ''}; a Commander deck "
-                    f"has exactly 100." if n_commanders else
-                    f"{cards_text}; a Commander deck has exactly 100, its commander included.")
-    if sections.get("Sideboard"):
-        notes.append("Commander games use the main deck and its commander. Saved sideboard cards remain available for reference.")
-
+def _check_commander_eligibility(commanders, unresolved, n_commanders, problem):
     eligibility, eligibility_cards = [], []
+
     def ineligible(text, names=()):
         eligibility.append(text)
         eligibility_cards.append(list(names))
@@ -417,8 +373,10 @@ def _commander_checks(by_section, sections, unresolved, warnings):
                    f"Two commanders need matching partner abilities.", [a.name, b.name])
     for text, names in zip(eligibility, eligibility_cards):
         problem(text, names)
+    return {"ok": not eligibility, "problems": eligibility, "problem_cards": eligibility_cards}
 
-    # Singleton (CR 903.5b), by resolved name; unresolved names by their text.
+
+def _check_singleton(in_deck, companions, unresolved, problem):
     copies, written = Counter(), {}         # written: unresolved names as the list has them
     for e in in_deck:
         copies[e.name] += e.qty
@@ -430,9 +388,7 @@ def _commander_checks(by_section, sections, unresolved, warnings):
     duplicates, allowed = [], []
     for name, n in sorted(copies.items()):
         card = by_name.get(name)
-        if n < 2:
-            continue
-        if card is not None and is_basic(card):
+        if n < 2 or (card is not None and is_basic(card)):
             continue
         limit = _copies_allowed(card) if card is not None else 1
         if limit is None or n <= limit:
@@ -447,8 +403,11 @@ def _commander_checks(by_section, sections, unresolved, warnings):
         if e.name in copies:
             duplicates.append({"name": e.name, "copies": copies[e.name] + e.qty, "limit": 1})
             problem(f"The companion {e.name} is also in the deck; it can only be in one place.", [e.name])
+    return {"ok": not duplicates, "duplicates": duplicates, "allowed": allowed}
 
-    # Colour identity (CR 903.4, 903.5c–e and 903.11a).
+
+def _check_colour_identity(library, companions, identity, identity_checked, exempt, unknown_permissions,
+                           choice_short, choosers, chosen, problem):
     outside = []
     if identity_checked:
         for e in library + companions:
@@ -467,8 +426,12 @@ def _commander_checks(by_section, sections, unresolved, warnings):
             else:
                 problem(f"{len(outside)} card{'s' if len(outside) != 1 else ''} outside the "
                         f"commander's colour identity ({colour_words(identity)}): " + ", ".join(names) + ".", names)
+    return {"ok": not outside, "outside": outside,
+            "checked": identity_checked and not unknown_permissions,
+            **({"chosen": colour_label(chosen)} if chosen else {})}
 
-    # Ban list and legality.
+
+def _check_legality(in_deck, companions, unresolved, problem, unchecked):
     banned = [e for e in in_deck + companions if e.card.get("commander_legality") == "banned"]
     banned_companion = [e for e in companions if e.name in BANNED_AS_COMPANION]
     not_legal = [e for e in in_deck + companions if e.card.get("commander_legality") == "not_legal"]
@@ -485,8 +448,12 @@ def _commander_checks(by_section, sections, unresolved, warnings):
     for text, names in companion_problems:
         problem(text, names)
     unchecked.extend(companion_unchecked)
+    return {"ok": not (banned or banned_companion or not_legal),
+            "banned": card_list(banned), "banned_as_companion": card_list(banned_companion),
+            "not_legal": card_list(not_legal), "source": "banned-list"}
 
-    # Brackets.
+
+def _check_bracket(by_section, commanders, in_deck, companions, identity, unresolved, warnings):
     game_changers = [e for e in in_deck if e.card.get("game_changer")]
     fast_mana_gcs = [e for e in game_changers if _is_fast_mana_gc(e.card)]
     try:
@@ -510,6 +477,45 @@ def _commander_checks(by_section, sections, unresolved, warnings):
     n_extra = len(extra_turns or [])
     cards_bracket = min_bracket(n_gc, n_mld, n_extra, 0, n_fm)
     bracket = min_bracket(n_gc, n_mld + len(land_combos), n_extra, len(two_card_combos), n_fm)
+    reasons = _bracket_reasons(game_changers, fast_mana_gcs, mld, extra_turns,
+                               two_card_combos, land_combos, two_card, tutors, warnings)
+    near = None
+    if two_card["checked"] and commanders:
+        near = _near_combo_check(by_section, identity,
+                                 ({e.name for e in game_changers}, {e.name for e in fast_mana_gcs},
+                                  n_mld + len(land_combos), n_extra, len(two_card_combos)),
+                                 bracket, tags)
+    info = {
+        "minimum": bracket, "cards_minimum": cards_bracket, "label": BRACKET_LABELS[bracket],
+        # The minimum with one more Game Changer than the deck holds (E9-S30's chip in the pickers).
+        "minimum_with_game_changer": min_bracket(n_gc + 1, n_mld + len(land_combos),
+                                                 n_extra, len(two_card_combos), n_fm),
+        "minimum_with_fast_mana_game_changer": min_bracket(n_gc + 1, n_mld + len(land_combos),
+                                                           n_extra, len(two_card_combos), n_fm + 1),
+        "reasons": reasons,
+        "data": data,
+        "unknown_cards": sorted({name for section, name in unresolved
+                                 if section in ("Commander", "Deck", "Companion")}),
+        "game_changers": card_list(game_changers),
+        "fast_mana_game_changers": card_list(fast_mana_gcs),
+        "mass_land_denial": None if mld is None else card_list(mld),
+        "extra_turns": None if extra_turns is None else card_list(extra_turns),
+        "tutors": tutors,
+        "tutor_rules": tutor_rules(data),
+        "combos": two_card,
+        "not_automatic": list(BRACKET_NOT_AUTOMATIC),
+        "brackets": [dict(b) for b in BRACKETS],
+        "sources": ["wizards-commander", "brackets-2025-02", "brackets-2025-10",
+                    "brackets-2026-02", "brackets-2026-12", "tagger", "commander-spellbook"],
+    }
+    if near is not None:        # only beside a combo list that could be read, and a commander
+        info["near_combos"] = near
+    return info
+
+
+def _bracket_reasons(game_changers, fast_mana_gcs, mld, extra_turns, two_card_combos, land_combos,
+                     two_card, tutors, warnings):
+    n_gc, n_fm, n_extra = len({e.name for e in game_changers}), len({e.name for e in fast_mana_gcs}), len(extra_turns or [])
     reasons = []
     if n_gc:
         reasons.append(f"{n_gc} Game Changer{'s' if n_gc != 1 else ''} (Brackets 1-2 allow none, "
@@ -559,15 +565,61 @@ def _commander_checks(by_section, sections, unresolved, warnings):
     if not two_card["checked"]:
         reasons.append("Two-card combos weren't checked (the combo list can't be read).")
         warnings.append(f"{two_card['reason']}, so two-card combos weren't checked for the bracket.")
+    return reasons
 
-    near = None
-    if two_card["checked"] and commanders:
-        near = _near_combo_check(by_section, identity,
-                                 ({e.name for e in game_changers}, {e.name for e in fast_mana_gcs},
-                                  n_mld + len(land_combos), n_extra, len(two_card_combos)),
-                                 bracket, tags)
 
-    answer = {
+def _commander_checks(by_section, sections, unresolved, warnings):
+    commanders = by_section["Commander"]
+    companions = by_section["Companion"]
+    library = by_section["Deck"]
+    in_deck = commanders + library
+    problems, problem_cards, notes, unchecked = [], [], [], []
+
+    def problem(text, names=()):
+        problems.append(text)
+        problem_cards.append(list(dict.fromkeys(names)))
+
+    unknown_commanders = sum(q for (s, _), q in unresolved.items() if s == "Commander")
+    n_commanders = sum(e.qty for e in commanders) + unknown_commanders
+    identity_checked = bool(commanders) and not unknown_commanders
+    identity = {colour for entry in commanders for colour in entry.card.get("color_identity", [])}
+    choosers = [entry.name for entry in commanders if _chooses_colour(entry.card)]
+    chosen, choice_short = set(), False
+    if identity_checked and choosers:
+        required = {colour for entry in library + companions for colour in _identity_required(entry.card)} - identity
+        choice_short = len(required) > len(choosers)
+        if not choice_short:
+            chosen = required
+            identity.update(chosen)
+            notes.append(f"The recognised cards require {colour_words(chosen)} when choosing colours for "
+                         f"{', '.join(choosers)}. Declare the chosen colours before play." if chosen else
+                         f"Choose a colour for each of {', '.join(choosers)} before play. The recognised cards fit any choice.")
+    unlimited, exempt, unknown_permissions = commander_permissions(
+        [e.card for e in commanders], [e.card for e in library], identity)
+    if unknown_permissions:
+        unchecked.append(("Deck Lab couldn't verify the Rulebreaker permissions of " + ", ".join(unknown_permissions) + ".",
+                          unknown_permissions))
+    size = decks.card_count(sections)
+    size_ok = size >= COMMANDER_SIZE if unlimited else size == COMMANDER_SIZE
+    if not size_ok:
+        cards_text = f"{size} card{'' if size == 1 else 's'}"
+        if unlimited:
+            problem(f"{cards_text}; this Commander deck needs at least 100 including its commanders.")
+        else:
+            problem(f"{cards_text} with the commander{'s' if n_commanders > 1 else ''}; a Commander deck "
+                    f"has exactly 100." if n_commanders else
+                    f"{cards_text}; a Commander deck has exactly 100, its commander included.")
+    if sections.get("Sideboard"):
+        notes.append("Commander games use the main deck and its commander. Saved sideboard cards remain available for reference.")
+
+    eligibility_info = _check_commander_eligibility(commanders, unresolved, n_commanders, problem)
+    singleton_info = _check_singleton(in_deck, companions, unresolved, problem)
+    identity_info = _check_colour_identity(library, companions, identity, identity_checked, exempt,
+                                           unknown_permissions, choice_short, choosers, chosen, problem)
+    legality_info = _check_legality(in_deck, companions, unresolved, problem, unchecked)
+    bracket_info = _check_bracket(by_section, commanders, in_deck, companions, identity, unresolved, warnings)
+
+    return {
         "ok": not problems,
         "checked": not unchecked and not any(section != "Sideboard" for section, _ in unresolved),
         "problems": problems,
@@ -583,39 +635,11 @@ def _commander_checks(by_section, sections, unresolved, warnings):
                  "note": "Commander + Deck. The commander allows any size from 100 up; the companion sits outside the deck."
                          if unlimited else "Commander + Deck; a companion sits outside the 100 (CR 903.5a, 903.11).",
                  **({"maximum": None} if unlimited else {})},
-        "eligibility": {"ok": not eligibility, "problems": eligibility, "problem_cards": eligibility_cards},
-        "singleton": {"ok": not duplicates, "duplicates": duplicates, "allowed": allowed},
-        "identity": {"ok": not outside, "outside": outside,
-                     "checked": identity_checked and not unknown_permissions,
-                     **({"chosen": colour_label(chosen)} if chosen else {})},
-        "legality": {"ok": not (banned or banned_companion or not_legal),
-                     "banned": card_list(banned), "banned_as_companion": card_list(banned_companion),
-                     "not_legal": card_list(not_legal), "source": "banned-list"},
-        "bracket": {
-            "minimum": bracket, "cards_minimum": cards_bracket, "label": BRACKET_LABELS[bracket],
-            # The minimum with one more Game Changer than the deck holds (E9-S30's chip in the pickers).
-            "minimum_with_game_changer": min_bracket(n_gc + 1, n_mld + len(land_combos),
-                                                     n_extra, len(two_card_combos), n_fm),
-            "minimum_with_fast_mana_game_changer": min_bracket(n_gc + 1, n_mld + len(land_combos),
-                                                               n_extra, len(two_card_combos), n_fm + 1),
-            "reasons": reasons,
-            "data": data,
-            "unknown_cards": sorted({name for section, name in unresolved
-                                     if section in ("Commander", "Deck", "Companion")}),
-            "game_changers": card_list(game_changers),
-            "fast_mana_game_changers": card_list(fast_mana_gcs),
-            "mass_land_denial": None if mld is None else card_list(mld),
-            "extra_turns": None if extra_turns is None else card_list(extra_turns),
-            "tutors": tutors,
-            "tutor_rules": tutor_rules(data),
-            "combos": two_card,
-            "not_automatic": list(BRACKET_NOT_AUTOMATIC),
-            "brackets": [dict(b) for b in BRACKETS],
-            "sources": ["wizards-commander", "brackets-2025-02", "brackets-2025-10",
-                        "brackets-2026-02", "brackets-2026-12", "tagger", "commander-spellbook"]},
+        "eligibility": eligibility_info,
+        "singleton": singleton_info,
+        "identity": identity_info,
+        "legality": legality_info,
+        "bracket": bracket_info,
+        "three_card_combos": three_card_combos(
+            by_section, unknown=any(section in ("Commander", "Deck", "Companion") for section, _ in unresolved)),
     }
-    answer["three_card_combos"] = three_card_combos(by_section,
-        unknown=any(section in ("Commander", "Deck", "Companion") for section, _ in unresolved))
-    if near is not None:        # only beside a combo list that could be read, and a commander
-        answer["bracket"]["near_combos"] = near
-    return answer

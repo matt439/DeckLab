@@ -17,7 +17,9 @@ from pathlib import Path
 from unittest import mock
 
 from decklab.lib import forge
-from decklab.lib.forge import cli_checks, decisionlog, runner_launch
+from decklab.lib.forge import decisionlog
+from decklab.lib.forge.cli import checks as cli_checks
+from decklab.lib.forge.runner import launch as runner_launch
 
 
 def run_main(*argv):

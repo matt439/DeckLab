@@ -5,7 +5,8 @@ import argparse
 import unittest
 
 from decklab.lib import config
-from decklab.lib.forge import cli_commands, cli_output, cli_shared, install, pilots
+from decklab.lib.forge import install, pilots
+from decklab.lib.forge.cli import commands as cli_commands, output as cli_output, shared as cli_shared
 
 
 class NotInstalledTests(unittest.TestCase):

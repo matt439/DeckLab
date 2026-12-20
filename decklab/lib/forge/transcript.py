@@ -28,7 +28,7 @@ def pick(result, perspective=0, number=None, choice="loss"):
 
 def replay(setup, folder, result, g):
     """The soak probe's exact one-shot replay; scratch deck files, saved seeds/lists/pilots, no result writer."""
-    from . import cli_shared as shared
+    from .cli import shared
     record = result["seeds"]
     names = []
     for side in result["sides"]:

@@ -4,10 +4,9 @@ Nothing is fetched and no Forge game is played."""
 import shutil
 import unittest
 
-from decklab.lib import edhrec
 from decklab.lib.forge import gauntlet as forge_gauntlet
 from decklab.lib.forge import lists
-from decklab.lib.gauntlet import catalogue, sample, tags
+from decklab.lib.gauntlet import catalogue, edhrec, sample, tags
 from decklab.tests.shared.gauntlet_sources_support import GAUNTLET, GauntletCase, fake_limits
 from decklab.tests.shared.test_gauntlet_sources import QUEST, FakeEdhrec, no_commander_page
 

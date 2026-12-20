@@ -5,7 +5,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from decklab.lib.forge import cli, cli_checks, cli_output, cli_shared
+from decklab.lib.forge import cli
+from decklab.lib.forge.cli import checks as cli_checks, output as cli_output, shared as cli_shared
 
 
 class CliModuleTests(unittest.TestCase):

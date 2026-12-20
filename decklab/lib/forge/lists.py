@@ -9,9 +9,9 @@ import threading
 import time
 from pathlib import Path
 
-from decklab.lib import config, gitops
+from decklab.lib import config
 
-from . import common
+from . import common, gitops
 from .common import AI_PROFILES, GAME_CHOICES, MIXED_KINDS, ForgeError, forge_name
 
 SEED_BASE = 1
