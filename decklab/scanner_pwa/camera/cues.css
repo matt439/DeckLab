@@ -2,7 +2,9 @@
 
 /* Peripheral-vision full-viewfinder flash & vignette cue overlay */
 .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-cue-flash {
-  display: block; position: absolute; inset: 0; pointer-events: none; z-index: 2; opacity: 0;
+  display: block; position: absolute; pointer-events: none; z-index: 2; opacity: 0;
+  inset-block: max(0px, calc((100% - 100cqh) / 2));
+  inset-inline: max(0px, calc((100% - 100cqw) / 2));
 }
 .col-scan-cue-flash[data-cue="capture"][data-pulse="a"] { animation: col-scan-flash-capture-a .28s ease-out; }
 .col-scan-cue-flash[data-cue="capture"][data-pulse="b"] { animation: col-scan-flash-capture-b .28s ease-out; }

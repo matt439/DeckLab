@@ -49,6 +49,7 @@ STATIC_FILES = (
     "session-ui.js",
     "app.js",
     "batch-export.js",
+    "batch-upload.js",
     "audit-engine.js",
     "audit-ui.js",
 )

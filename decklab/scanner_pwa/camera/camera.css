@@ -1,7 +1,7 @@
 /* The live feed keeps its sensor proportions. The guide, tracker and printing zone
  * remain in sensor coordinates while obsidian glass chrome frames the edges. */
 .col-scan-hud-actions, .col-scan-torch, .col-scan-sound-toggle, .col-scan-hud-count,
-.col-scan-cue-flash, .col-scan-printing-zone, .col-scan-printing-cue,
+.col-scan-zoom-control, .col-scan-cue-flash, .col-scan-printing-zone, .col-scan-printing-cue,
 .col-scan-latest-row, .col-scan-latest-toggle,
 .col-scan-target-slot:empty, .col-scan-rail-empty { display: none; }
 .col-scan-camera-tray { display: contents; }
@@ -28,6 +28,7 @@
 .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-camera-preview {
   grid-area: preview; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center; container-type: size; z-index: -1; position: relative;
+  touch-action: manipulation;
 }
 .col-scan-camera-ambient { display: none; }
 .col-scan-main-camera:has(.col-scan-live-frame:not([hidden])) .col-scan-camera-ambient {
@@ -479,6 +480,9 @@
   .col-scan-live:has(.col-scan-stop:not([hidden])) .col-scan-printing-cue:not([hidden]) {
     margin: 0; padding-block: 1px;
   }
+  .col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-zoom-control:not([hidden]) {
+    margin-bottom: var(--s-1);
+  }
 }
 @media (max-height: 40rem) {
   .card-scan-sheet:has(.col-scan-workspace:not([hidden]) .col-scan-main-camera .col-scan-stop:not([hidden])) {
@@ -632,6 +636,77 @@
   opacity: 0.85;
 }
 
+/* ------------------------------------------- digital zoom controls */
+
+.col-scan-main-camera:has(.col-scan-stop:not([hidden])) .col-scan-zoom-control:not([hidden]) {
+  grid-area: preview; align-self: end; justify-self: center; z-index: 2;
+  display: flex; flex-direction: column; align-items: center;
+  max-width: calc(100% - 2 * var(--s-3)); margin-bottom: var(--s-2);
+}
+.col-scan-zoom-toggle {
+  min-height: 36px; min-width: 56px; padding: 0 var(--s-3);
+  border: 1px solid var(--camera-border); border-radius: var(--r-pill);
+  background: var(--camera-glass); color: var(--camera-ink);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--camera-shadow-hud);
+  font-family: var(--font-mono); font-size: var(--fs-xs); font-weight: var(--fw-bold);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+  transition: background-color .14s ease, border-color .14s ease, color .14s ease;
+}
+.col-scan-zoom-toggle[data-zoomed="true"] {
+  border-color: var(--camera-accent-border); background: var(--camera-accent-soft); color: var(--camera-ink);
+}
+.col-scan-zoom-bar:not([hidden]) {
+  display: flex; flex-direction: column; gap: var(--s-2);
+  width: min(21rem, calc(100vw - 2 * var(--s-3))); padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--camera-border); border-radius: var(--r-panel);
+  background: var(--camera-glass); color: var(--camera-ink);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--camera-shadow-hud);
+}
+.col-scan-zoom-bar-head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-2);
+}
+.col-scan-zoom-presets {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1);
+}
+.col-scan-zoom-preset, .col-scan-zoom-close, .col-scan-zoom-step, .col-scan-zoom-reset {
+  min-height: 32px; padding: 0 var(--s-2);
+  border: 1px solid var(--camera-border); border-radius: var(--r-pill);
+  background: var(--camera-control); color: var(--camera-ink);
+  font-family: var(--font-mono); font-size: var(--fs-xs); font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+  transition: background-color .14s ease, border-color .14s ease, color .14s ease;
+}
+.col-scan-zoom-preset[aria-pressed="true"] {
+  border-color: var(--camera-accent-border); background: var(--camera-cta-bg); color: var(--camera-cta-ink);
+}
+.col-scan-zoom-close { font-family: var(--font); padding-inline: var(--s-2); }
+.col-scan-zoom-slider-row, .col-scan-zoom-settings-row {
+  display: flex; align-items: center; gap: var(--s-2);
+}
+.col-scan-zoom-step {
+  width: 32px; min-width: 32px; padding: 0; border-radius: 50%;
+  font-size: 1rem; line-height: 1;
+}
+.col-scan-zoom-range {
+  flex: 1 1 auto; min-width: 0; accent-color: var(--camera-lock);
+}
+.col-scan-zoom-val {
+  min-width: 3.4em; text-align: right;
+  font-family: var(--font-mono); font-size: var(--fs-xs); font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums; opacity: 0.9;
+}
+.col-scan-zoom-field {
+  display: flex; flex-direction: column; gap: 6px;
+}
+.col-scan-main-camera.col-scan-show-settings .col-scan-camera-preferences input[type="range"] {
+  background-color: transparent; border: 0; padding: 0; min-height: 32px;
+}
+.col-scan-main-camera.col-scan-show-settings .col-scan-camera-preferences .col-scan-zoom-reset {
+  min-height: 36px; padding: 0 var(--s-3);
+}
+
 /* ------------------------------------------- accessibility & high contrast */
 
 @media (prefers-reduced-motion: reduce) {
@@ -645,6 +720,11 @@
   .col-scan-live-guide::before { transition: none; transform: none; }
   .col-scan-printing-zone,
   .col-scan-printing-cue,
+  .col-scan-zoom-toggle,
+  .col-scan-zoom-preset,
+  .col-scan-zoom-close,
+  .col-scan-zoom-step,
+  .col-scan-zoom-reset,
   .col-scan-latest-toggle::after,
   .col-scan-camera-tray .btn {
     transition: none;
@@ -666,7 +746,7 @@
 @media (forced-colors: active) {
   .col-scan-main-camera .col-scan-live-frame .col-scan-live-guide { border: 2px dashed CanvasText; }
   .col-scan-main-camera .col-scan-live-frame .col-scan-live-guide::before { display: none; }
-  .col-scan-printing-cue { border: 1px solid CanvasText; }
+  .col-scan-printing-cue, .col-scan-zoom-toggle, .col-scan-zoom-bar { border: 1px solid CanvasText; }
   .col-scan-camera-settings::before,
   .col-scan-latest-toggle::after {
     forced-color-adjust: none; background-color: CanvasText;

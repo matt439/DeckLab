@@ -545,6 +545,88 @@ body {
   font-size: 1rem;
 }
 
+/* --- Direct NAS Upload Settings Panel --- */
+
+#nas-settings-btn.is-configured {
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+.nas-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.nas-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nas-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nas-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nas-field-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.nas-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.nas-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 0.82rem;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.nas-check input[type="checkbox"] {
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0;
+}
+
+.nas-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nas-status-ok { color: var(--good-ink); }
+.nas-status-err { color: var(--crit-ink); }
+
 /* --- Footer & Toast --- */
 
 .app-footer {

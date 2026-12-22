@@ -509,3 +509,190 @@ function colScanHudActions({settings, isHere, getTrack, onUnlock}) {
 
   return {element, torch, soundToggle, setActive, observeLight, resetLightStreak, syncAudio, bindGestureUnlock, dispose};
 }
+
+const COL_SCAN_ZOOM_PRESETS = [1, 1.5, 2, 2.5, 3];
+
+function colScanSetHudCount(hudCount, cards = 0, pending = 0, opts = {}) {
+  if (!hudCount) return;
+  const total = cards + pending;
+  const hasExpected = opts.audit && typeof opts.expected === "number";
+  if (!total && !hasExpected) {
+    hudCount.hidden = true;
+    hudCount.textContent = "";
+    colScanClearData(hudCount, "over");
+    return;
+  }
+  if (hasExpected) {
+    const over = cards > opts.expected;
+    if (over) colScanSetData(hudCount, "over", "true");
+    else colScanClearData(hudCount, "over");
+    hudCount.textContent = over ? `${cards} / ${opts.expected} (+${cards - opts.expected})`
+      : opts.expected > 0 ? `${cards} / ${opts.expected} expected` : "0 expected";
+    hudCount.hidden = false;
+    return;
+  }
+  colScanClearData(hudCount, "over");
+  hudCount.textContent = cards > 0 ? `${cards} ${opts.audit ? "counted" : "to add"}` : `#${total}`;
+  hudCount.hidden = false;
+}
+
+/** Floating viewfinder digital-zoom pill, expandable bar, pinch handler, and synced Settings slider. */
+function colScanZoomControls({previewSlot, isHere, onZoomChange}) {
+  const step = typeof COL_LIVE_ZOOM_STEP === "number" ? COL_LIVE_ZOOM_STEP : 0.05;
+  const fmt = z => (typeof colLiveFormatZoom === "function" ? colLiveFormatZoom(z) : `${Number(z || 1).toFixed(1)}×`);
+  const clamp = (v, hi) => (typeof colLiveClampZoom === "function"
+    ? colLiveClampZoom(v, hi)
+    : Math.min(Math.max(1, hi), Math.max(1, Number(v) || 1)));
+
+  const toggle = el("button", {type: "button", class: "btn col-scan-zoom-toggle",
+    "aria-expanded": "false", "aria-label": "Digital zoom", text: fmt(1)});
+  const presetButtons = COL_SCAN_ZOOM_PRESETS.map(value => {
+    const btn = el("button", {type: "button", class: "btn col-scan-zoom-preset",
+      "aria-pressed": "false", "data-zoom": String(value), text: `${value}×`});
+    btn.addEventListener("click", () => { if (isHere?.()) commit(value, {persist: true}); });
+    return {value, button: btn};
+  });
+  const presetsWrap = el("div", {class: "col-scan-zoom-presets", role: "group", "aria-label": "Zoom presets"},
+    ...presetButtons.map(item => item.button));
+  const closeBtn = el("button", {type: "button", class: "btn col-scan-zoom-close",
+    text: "Done", "aria-label": "Close zoom controls"});
+  const barHead = el("div", {class: "col-scan-zoom-bar-head"}, presetsWrap, closeBtn);
+  const minusBtn = el("button", {type: "button", class: "btn col-scan-zoom-step",
+    text: "−", "aria-label": "Zoom out"});
+  const range = el("input", {type: "range", class: "col-scan-zoom-range",
+    min: "1", max: "3", step: String(step), value: "1", "aria-label": "Digital zoom"});
+  const plusBtn = el("button", {type: "button", class: "btn col-scan-zoom-step",
+    text: "+", "aria-label": "Zoom in"});
+  const readout = el("span", {class: "col-scan-zoom-val", text: fmt(1)});
+  const sliderRow = el("div", {class: "col-scan-zoom-slider-row"}, minusBtn, range, plusBtn, readout);
+  const bar = el("div", {class: "col-scan-zoom-bar", hidden: true}, barHead, sliderRow);
+  const element = el("div", {class: "col-scan-zoom-control", hidden: true}, toggle, bar);
+
+  const settingsRange = el("input", {type: "range", class: "col-scan-zoom-range",
+    min: "1", max: "3", step: String(step), value: "1", "aria-label": "Digital zoom"});
+  const settingsVal = el("span", {class: "col-scan-zoom-val", text: fmt(1)});
+  const settingsReset = el("button", {type: "button", class: "btn col-scan-zoom-reset",
+    text: "1×", "aria-label": "Reset digital zoom to 1x"});
+  const settingsRow = el("div", {class: "col-scan-zoom-settings-row"}, settingsRange, settingsVal, settingsReset);
+  const settingsField = el("div", {class: "field col-scan-zoom-field", hidden: true},
+    el("span", {text: "Digital zoom"}), settingsRow);
+
+  let active = false, expanded = false, maxZoom = 1, zoom = 1, pinch = null;
+
+  function syncUi() {
+    const available = active && maxZoom > 1;
+    element.hidden = !available;
+    settingsField.hidden = !available;
+    if (!available) expanded = false;
+    const text = fmt(zoom);
+    toggle.textContent = text;
+    toggle.setAttribute("aria-label", `Digital zoom ${text}`);
+    toggle.setAttribute("aria-expanded", String(expanded));
+    if (zoom > 1) colScanSetData(toggle, "zoomed", "true");
+    else colScanClearData(toggle, "zoomed");
+    toggle.hidden = expanded;
+    bar.hidden = !expanded;
+    for (const input of [range, settingsRange]) {
+      input.min = "1";
+      input.max = String(maxZoom);
+      input.step = String(step);
+      input.value = String(zoom);
+      input.setAttribute("aria-valuetext", text);
+    }
+    readout.textContent = text;
+    settingsVal.textContent = text;
+    minusBtn.disabled = zoom <= 1 + 1e-6;
+    plusBtn.disabled = zoom >= maxZoom - 1e-6;
+    settingsReset.disabled = zoom <= 1 + 1e-6;
+    for (const item of presetButtons) {
+      item.button.hidden = item.value > maxZoom + 1e-6;
+      item.button.setAttribute("aria-pressed", String(Math.abs(zoom - item.value) < 0.026));
+    }
+  }
+
+  function commit(nextVal, {persist = true, force = false} = {}) {
+    const clamped = clamp(nextVal, maxZoom);
+    const changed = Math.abs(clamped - zoom) >= 1e-4;
+    zoom = clamped;
+    syncUi();
+    if (changed || force) onZoomChange?.(zoom, {persist});
+  }
+
+  function collapse(focusToggle = false) {
+    if (!expanded) return false;
+    expanded = false;
+    syncUi();
+    if (focusToggle && !element.hidden) toggle.focus?.({preventScroll: true});
+    return true;
+  }
+
+  toggle.addEventListener("click", () => {
+    if (!active || maxZoom <= 1 || !isHere?.()) return;
+    expanded = true;
+    syncUi();
+    range.focus?.({preventScroll: true});
+  });
+  closeBtn.addEventListener("click", () => collapse(true));
+  bar.addEventListener("keydown", event => {
+    if (event.key === "Escape" && collapse(true)) {
+      event.preventDefault?.();
+      event.stopPropagation?.();
+    }
+  });
+  minusBtn.addEventListener("click", () => { if (isHere?.()) commit(zoom - 0.1, {persist: true}); });
+  plusBtn.addEventListener("click", () => { if (isHere?.()) commit(zoom + 0.1, {persist: true}); });
+  settingsReset.addEventListener("click", () => { if (isHere?.()) commit(1, {persist: true}); });
+  for (const input of [range, settingsRange]) {
+    input.addEventListener("input", () => { if (isHere?.()) commit(Number(input.value), {persist: false}); });
+    input.addEventListener("change", () => { if (isHere?.()) commit(Number(input.value), {persist: true, force: true}); });
+  }
+
+  function touchDist(touches) {
+    const a = touches[0], b = touches[1];
+    return Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
+  }
+  if (previewSlot && typeof previewSlot.addEventListener === "function") {
+    previewSlot.addEventListener("touchstart", event => {
+      if (!active || maxZoom <= 1 || !isHere?.()) { pinch = null; return; }
+      if (event.touches?.length === 2) {
+        const dist = touchDist(event.touches);
+        if (dist >= 10) {
+          pinch = {dist, startZoom: zoom};
+          event.preventDefault?.();
+        }
+      }
+    }, {passive: false});
+    previewSlot.addEventListener("touchmove", event => {
+      if (!pinch || event.touches?.length !== 2) return;
+      if (!active || maxZoom <= 1 || !isHere?.()) { pinch = null; return; }
+      event.preventDefault?.();
+      const dist = touchDist(event.touches);
+      if (dist >= 1) commit(pinch.startZoom * (dist / pinch.dist), {persist: false});
+    }, {passive: false});
+    const endPinch = event => {
+      if (!pinch) return;
+      if ((event.touches?.length || 0) < 2) {
+        pinch = null;
+        if (active && isHere?.()) onZoomChange?.(zoom, {persist: true});
+      }
+    };
+    previewSlot.addEventListener("touchend", endPinch);
+    previewSlot.addEventListener("touchcancel", endPinch);
+  }
+
+  function configure({maxZoom: nextMax = 1, zoom: nextZoom = 1} = {}) {
+    maxZoom = Number.isFinite(nextMax) && nextMax > 1 ? nextMax : 1;
+    zoom = clamp(nextZoom, maxZoom);
+    syncUi();
+  }
+
+  function setActive(running) {
+    active = Boolean(running);
+    pinch = null;
+    if (!active) { expanded = false; maxZoom = 1; zoom = 1; }
+    syncUi();
+  }
+
+  syncUi();
+  return {element, settingsField, toggle, bar, range, settingsRange, configure, setActive, collapse};
+}

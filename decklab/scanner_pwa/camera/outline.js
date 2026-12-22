@@ -463,11 +463,12 @@ function colLiveReturnedToSurface(frame, known) {
   return false;
 }
 
-function colScanLiveCrop(width, height, sideways = width > height) {
+function colScanLiveCrop(width, height, sideways = width > height, zoom = 1) {
+  const z = Number.isFinite(zoom) && zoom > 1 ? zoom : 1;
   const ratio = sideways ? 88 / 63 : 63 / 88;
-  const h = Math.max(1, Math.round(0.88 * Math.min(height, width / ratio)));
+  const h = Math.max(1, Math.round((0.88 / z) * Math.min(height, width / ratio)));
   const w = Math.max(1, Math.round(h * ratio));
-  return {x: Math.round((width - w) / 2), y: Math.round((height - h) / 2), width: w, height: h, sideways};
+  return {x: Math.round((width - w) / 2), y: Math.round((height - h) / 2), width: w, height: h, sideways, zoom: z};
 }
 
 /** A rim in the preview's wider search area can lie outside the motion guide.

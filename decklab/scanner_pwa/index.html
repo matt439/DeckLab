@@ -117,10 +117,12 @@
               <span id="session-summary" class="mono-sm muted">0 cards · 0 unique</span>
             </div>
             <div class="session-actions">
+              <button id="upload-batch-btn" class="btn btn-sm" type="button" disabled>Send to NAS</button>
               <button id="export-batch-btn" class="btn btn-primary btn-sm" type="button" disabled>Export Batch (.zip)</button>
               <button id="export-csv-btn" class="btn btn-sm" type="button" disabled>Export CSV</button>
               <button id="copy-csv-btn" class="btn btn-sm" type="button" disabled>Copy CSV</button>
               <button id="clear-session-btn" class="btn btn-sm btn-ghost" type="button" disabled>Clear</button>
+              <button id="nas-settings-btn" class="btn btn-sm btn-ghost" type="button" aria-expanded="false" aria-controls="nas-settings-panel" title="Configure NAS batch upload">NAS ⚙</button>
             </div>
           </div>
           <div class="batch-bar">
@@ -129,6 +131,32 @@
               <input id="batch-label-input" class="batch-label-input" type="text" list="batch-label-presets" placeholder="Label (e.g. deck:my-deck or creatures-w)" aria-label="Batch label">
             </label>
             <datalist id="batch-label-presets"></datalist>
+          </div>
+          <div id="nas-settings-panel" class="nas-panel" hidden>
+            <div class="nas-panel-head">
+              <span class="sub-label" style="margin-bottom:0">NAS Batch Upload</span>
+              <span class="mono-sm muted">Stored only on this device</span>
+            </div>
+            <div class="nas-fields">
+              <label class="nas-field">
+                <span class="nas-field-label">Upload URL</span>
+                <input id="nas-url-input" class="nas-input" type="url" inputmode="url" placeholder="https://nas-upload.example.com/upload" autocomplete="off">
+              </label>
+              <label class="nas-field">
+                <span class="nas-field-label">Bearer Token (optional)</span>
+                <input id="nas-token-input" class="nas-input" type="password" placeholder="Optional Bearer token" autocomplete="off">
+              </label>
+              <label class="nas-check">
+                <input id="nas-autoclear-input" type="checkbox">
+                <span>Auto-clear session after send</span>
+              </label>
+            </div>
+            <div class="nas-actions">
+              <button id="nas-save-btn" class="btn btn-primary btn-sm" type="button">Save</button>
+              <button id="nas-test-btn" class="btn btn-sm" type="button">Test</button>
+              <button id="nas-clear-btn" class="btn btn-sm btn-ghost" type="button">Clear</button>
+            </div>
+            <div id="nas-status" class="mono-sm muted" role="status"></div>
           </div>
           <div id="session-empty" class="empty-copy">
             Scanned cards land here and export as an Audit Batch (.zip with card &amp; footer crops) or ManaBox 15-column CSV.

@@ -45,11 +45,21 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     text: "Settings", "aria-label": "Camera settings", "aria-expanded": "false"});
   const hud = colScanHudActions({settings, isHere: () => Boolean(run?.playing && here()),
     getTrack: () => run?.track, onUnlock: () => feedback.unlock?.()});
+  const zoomCtrl = typeof colScanZoomControls === "function" ? colScanZoomControls({
+    previewSlot, isHere: () => Boolean(run?.playing && here()),
+    onZoomChange: (nextZoom, {persist = true} = {}) => {
+      if (!run?.playing) return;
+      run.zoom = nextZoom;
+      if (persist && run.cameraKey && typeof colLiveSaveZoomPref === "function") colLiveSaveZoomPref(run.cameraKey, nextZoom);
+      geometry(run);
+      if (back.hidden && !run.draining) tick(run);
+    },
+  }) : null;
   const settingsHeading = el("h3", {text: "Camera settings", hidden: true});
   const back = el("button", {type: "button", class: "btn col-scan-settings-back", text: "Back to camera", hidden: true});
-  const settingsPanel = el("div", {class: "col-scan-camera-preferences"}, settingsHeading, back, placement, picker, focusField, positionField, manualOption);
+  const settingsPanel = el("div", {class: "col-scan-camera-preferences"}, settingsHeading, back, placement, picker, focusField, zoomCtrl?.settingsField, positionField, manualOption);
   const {cameraView, targetSlot, hudCount, tray, ambient} = colScanCameraChrome(
-    status, previewSlot, shutter, settings, end, hud?.element, cues.printingCue);
+    status, previewSlot, shutter, settings, end, hud?.element, cues.printingCue, zoomCtrl?.element);
   hud?.bindGestureUnlock(cameraView);
   tray.append(emptyGuide);
   const root = el("section", {class: "col-scan-live col-scan-main-camera", "aria-label": "Live camera"},
@@ -65,29 +75,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     if (action === "latch") session.detector.latch(capturedScene, capturedPatch);
     else session.detector.interrupt();
   }
-  function setCount(cards = 0, pending = 0, opts = {}) {
-    if (!hudCount) return;
-    const total = cards + pending;
-    const hasExpected = opts.audit && typeof opts.expected === "number";
-    if (!total && !hasExpected) {
-      hudCount.hidden = true;
-      hudCount.textContent = "";
-      colScanClearData(hudCount, "over");
-      return;
-    }
-    if (hasExpected) {
-      const over = cards > opts.expected;
-      if (over) colScanSetData(hudCount, "over", "true");
-      else colScanClearData(hudCount, "over");
-      hudCount.textContent = over ? `${cards} / ${opts.expected} (+${cards - opts.expected})`
-        : opts.expected > 0 ? `${cards} / ${opts.expected} expected` : "0 expected";
-      hudCount.hidden = false;
-      return;
-    }
-    colScanClearData(hudCount, "over");
-    hudCount.textContent = cards > 0 ? `${cards} ${opts.audit ? "counted" : "to add"}` : `#${total}`;
-    hudCount.hidden = false;
-  }
+  const setCount = (cards = 0, pending = 0, opts = {}) => colScanSetHudCount(hudCount, cards, pending, opts);
   let instruction = "";
   function say(words = instruction, state = (words === instruction ? status.dataset.state : "")) {
     const offerEmpty = (state === "captured" || state === "clear" || state === "wait-clear") &&
@@ -162,6 +150,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     if (session.outlineCanvas) session.outlineCanvas.width = 0;
     session.best = session.second = null;
     hud?.setActive(false);
+    zoomCtrl?.setActive(false);
     cues.reset();
     feedback.attachCues?.(null);
     end.hidden = shutter.hidden = emptyGuide.hidden = preview.hidden = picker.hidden = focusField.hidden = true;
@@ -181,6 +170,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   }
   settings.addEventListener("click", () => {
     if (!run?.playing || !here()) return;
+    zoomCtrl?.collapse?.();
     interruptDetector(run);
     run.detectionState = null; run.best = run.second = null;
     clearOutline(run);
@@ -224,11 +214,14 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     const w = video.videoWidth, h = video.videoHeight;
     if (!w || !h) return null;
     const sideways = cardPosition.value === "sideways" || (cardPosition.value !== "upright" && w > h);
-    if (session.w !== w || session.h !== h || session.crop?.sideways !== sideways) {
+    const maxZoom = typeof colLiveMaxZoom === "function" ? colLiveMaxZoom(w, h, sideways) : 1;
+    const zoom = typeof colLiveClampZoom === "function" ? colLiveClampZoom(session.zoom ?? 1, maxZoom) : 1;
+    if (session.w !== w || session.h !== h || session.crop?.sideways !== sideways || session.crop?.zoom !== zoom || session.maxZoom !== maxZoom) {
       clearOutline(session);
-      session.w = w; session.h = h;
+      session.w = w; session.h = h; session.maxZoom = maxZoom; session.zoom = zoom;
       session.cameraHint = session.textIssue = null;
-      session.crop = colScanLiveCrop(w, h, sideways);
+      session.crop = colScanLiveCrop(w, h, sideways, zoom);
+      zoomCtrl?.configure({maxZoom, zoom});
       placement.textContent = sideways ? "Fill the guide with the top of the card pointing left."
         : "Fill the guide with the card upright.";
       placement.hidden = false;
@@ -236,8 +229,8 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       preview.style.setProperty("--col-live-ratio", String(w / h));
       const c = session.crop;
       // On short phones the preview can crop empty space outside the guide.
-      preview.style.setProperty("--col-live-view-height", String(Math.min(1, c.height / h + .08)));
-      preview.style.setProperty("--col-live-view-width", String(Math.min(1, c.width / w + .05)));
+      preview.style.setProperty("--col-live-view-height", String(Math.min(1, c.height / h + .08 / zoom)));
+      preview.style.setProperty("--col-live-view-width", String(Math.min(1, c.width / w + .05 / zoom)));
       if (ambient) { ambient.width = 32; ambient.height = Math.max(1, Math.round(32 * h / w)); }
       guide.style.left = (100 * c.x / w) + "%"; guide.style.top = (100 * c.y / h) + "%";
       guide.style.width = (100 * c.width / w) + "%"; guide.style.height = (100 * c.height / h) + "%";
@@ -679,8 +672,12 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       await video.play();
       if (!current(session)) { if (run === session) stop(); return; }
       session.playing = true;
+      session.cameraKey = typeof colLiveFocusKey === "function" ? colLiveFocusKey(session.track) : "default";
+      const savedZoom = typeof colLiveLoadZoomPref === "function" ? colLiveLoadZoomPref(session.cameraKey) : null;
+      session.zoom = Number.isFinite(savedZoom) ? savedZoom : 1;
       feedback.unlock?.();
       hud?.setActive(true, session.track);
+      zoomCtrl?.setActive(true);
       syncFocusControls(session);
       say("Opening the viewfinder…", "waiting");
       session.lastFrameAt = performance.now();
@@ -712,26 +709,18 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   });
   cardPosition.addEventListener("change", () => { if (run) tick(run); });
   manual.addEventListener("change", () => { if (run) tick(run); });
-  focusLock.addEventListener("change", () => {
-    if (!run?.focusCaps) return;
-    const isManual = focusLock.checked;
+  function applyFocus(isManual) {
+    if (!run?.focusCaps || (isManual && !run.focusCaps.hasRange && !focusLock.checked)) return;
     const dist = run.focusCaps.hasRange ? Number(focusRange.value) : null;
+    focusLock.checked = isManual;
     focusSliderRow.hidden = !(run.focusCaps.hasRange && isManual);
     if (run.focusCaps.hasRange) focusValue.textContent = formatFocusVal(dist, run.focusCaps.step);
     const pref = {manual: isManual, distance: dist};
     if (typeof colLiveSaveFocusPref === "function") colLiveSaveFocusPref(run.focusKey, pref);
     queueFocusApply(run, pref);
-  });
-  focusRange.addEventListener("input", () => {
-    if (!run?.focusCaps?.hasRange) return;
-    const dist = Number(focusRange.value);
-    focusValue.textContent = formatFocusVal(dist, run.focusCaps.step);
-    focusLock.checked = true;
-    focusSliderRow.hidden = false;
-    const pref = {manual: true, distance: dist};
-    if (typeof colLiveSaveFocusPref === "function") colLiveSaveFocusPref(run.focusKey, pref);
-    queueFocusApply(run, pref);
-  });
+  }
+  focusLock.addEventListener("change", () => applyFocus(focusLock.checked));
+  focusRange.addEventListener("input", () => { if (run?.focusCaps?.hasRange) applyFocus(true); });
   function manualFrameAvailable() {
     return run && !run.draining && !shutter.hidden && back.hidden && feedback.latestToggle?.getAttribute("aria-expanded") !== "true"
       && here() && frameReady(run) && !captureWait(run)

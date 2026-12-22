@@ -183,3 +183,71 @@ function colLiveSaveFocusPref(cameraKey, pref) {
     return false;
   }
 }
+
+const COL_LIVE_ZOOM_STORAGE_KEY = "decklab-scanner-camera-zoom-v1";
+const COL_LIVE_ZOOM_MIN = 1;
+const COL_LIVE_ZOOM_MAX = 3;
+const COL_LIVE_ZOOM_STEP = 0.05;
+const COL_LIVE_ZOOM_MIN_CARD_WIDTH = 360;
+
+function colLiveZoomStorage() {
+  if (typeof localStorage !== "undefined") return localStorage;
+  if (typeof window !== "undefined" && window.localStorage) return window.localStorage;
+  return null;
+}
+
+function colLiveMaxZoom(videoWidth, videoHeight, sideways = videoWidth > videoHeight) {
+  const vw = Number(videoWidth), vh = Number(videoHeight);
+  if (!Number.isFinite(vw) || !Number.isFinite(vh) || vw <= 0 || vh <= 0) return COL_LIVE_ZOOM_MIN;
+  const ratio = sideways ? 88 / 63 : 63 / 88;
+  const h = 0.88 * Math.min(vh, vw / ratio);
+  const baseShort = sideways ? h : h * ratio;
+  const rawMax = baseShort / COL_LIVE_ZOOM_MIN_CARD_WIDTH;
+  const stepped = Math.floor(rawMax / COL_LIVE_ZOOM_STEP + 1e-9) * COL_LIVE_ZOOM_STEP;
+  return Number(Math.min(COL_LIVE_ZOOM_MAX, Math.max(COL_LIVE_ZOOM_MIN, stepped)).toFixed(2));
+}
+
+function colLiveClampZoom(value, maxZoom = COL_LIVE_ZOOM_MAX) {
+  const hi = Number.isFinite(maxZoom) && maxZoom > COL_LIVE_ZOOM_MIN
+    ? Math.min(COL_LIVE_ZOOM_MAX, maxZoom)
+    : COL_LIVE_ZOOM_MIN;
+  const num = Number(value);
+  if (!Number.isFinite(num)) return COL_LIVE_ZOOM_MIN;
+  const clamped = Math.min(hi, Math.max(COL_LIVE_ZOOM_MIN, num));
+  const snapped = Math.round(clamped / COL_LIVE_ZOOM_STEP) * COL_LIVE_ZOOM_STEP;
+  return Number(Math.min(hi, Math.max(COL_LIVE_ZOOM_MIN, snapped)).toFixed(2));
+}
+
+function colLiveFormatZoom(zoom) {
+  const val = Number.isFinite(Number(zoom)) ? Number(zoom) : COL_LIVE_ZOOM_MIN;
+  const fixed2 = val.toFixed(2);
+  return `${fixed2.endsWith("0") ? val.toFixed(1) : fixed2}×`;
+}
+
+function colLiveLoadZoomPref(cameraKey) {
+  const storage = colLiveZoomStorage();
+  if (!cameraKey || !storage) return null;
+  try {
+    const raw = JSON.parse(storage.getItem(COL_LIVE_ZOOM_STORAGE_KEY) || "{}");
+    const val = raw && typeof raw === "object" && !Array.isArray(raw) && Object.hasOwn(raw, cameraKey)
+      ? Number(raw[cameraKey])
+      : NaN;
+    return Number.isFinite(val) ? colLiveClampZoom(val, COL_LIVE_ZOOM_MAX) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function colLiveSaveZoomPref(cameraKey, zoom) {
+  const storage = colLiveZoomStorage();
+  if (!cameraKey || !storage) return false;
+  try {
+    const raw = JSON.parse(storage.getItem(COL_LIVE_ZOOM_STORAGE_KEY) || "{}");
+    const map = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    map[cameraKey] = colLiveClampZoom(zoom, COL_LIVE_ZOOM_MAX);
+    storage.setItem(COL_LIVE_ZOOM_STORAGE_KEY, JSON.stringify(map));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}

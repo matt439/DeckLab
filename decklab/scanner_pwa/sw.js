@@ -4,7 +4,7 @@
  * Model & lookup caches (decklab-scanner-pwa-*) are owned by worker.js and left intact. */
 "use strict";
 
-const SHELL_CACHE = "decklab-scanner-shell-v8";
+const SHELL_CACHE = "decklab-scanner-shell-v10";
 const SHELL_FILES = [
   "./",
   "./index.html",
@@ -19,6 +19,7 @@ const SHELL_FILES = [
   "./session-ui.js",
   "./app.js",
   "./batch-export.js",
+  "./batch-upload.js",
   "./audit-engine.js",
   "./audit-ui.js",
   "./worker.js",
