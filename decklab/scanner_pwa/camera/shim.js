@@ -120,10 +120,14 @@ function colScanFrameHint(session, state, frame, corners) {
   }
   if (state === "align" && corners?.length === 4) {
     if (corners.some(([x, y]) => x < 0 || x >= COL_LIVE_WIDTH || y < 0 || y >= COL_LIVE_HEIGHT))
-      return "Move back until all four card edges fit inside the corners.";
+      return (session.crop?.zoom || 1) > 1
+        ? "Move back or zoom out until all four card edges fit inside the corners."
+        : "Move back until all four card edges fit inside the corners.";
     const [a, b, c, d] = corners;
     if (Math.hypot(b[0] - a[0] + c[0] - d[0], b[1] - a[1] + c[1] - d[1]) < COL_LIVE_WIDTH)
-      return "Move closer so the card fills the corners.";
+      return (session.maxZoom || 1) > (session.crop?.zoom || 1)
+        ? "Move closer or zoom in so the card fills the corners."
+        : "Move closer so the card fills the corners.";
     return "Hold the phone parallel to the card so all four edges are visible.";
   }
   if (state === "waiting" && session.detector) {
@@ -186,7 +190,7 @@ function colScanMovementPrompt(session, state, ready, now, frame, corners) {
   return {state: ready ? "ready" : state === "align" ? "waiting" : state, words};
 }
 
-function colScanCameraChrome(status, previewSlot, shutter, settings, end, hudActions = null, printingCue = null) {
+function colScanCameraChrome(status, previewSlot, shutter, settings, end, hudActions = null, printingCue = null, zoomControl = null) {
   const controls = el("div", {class: "actions col-scan-camera-controls"});
   const cameraView = el("div", {class: "col-scan-camera-view"});
   for (const button of [end, settings]) {
@@ -204,7 +208,10 @@ function colScanCameraChrome(status, previewSlot, shutter, settings, end, hudAct
   const tray = el("div", {class: "col-scan-camera-tray"}, railEmpty, shutter);
   const rightTools = hudActions || settings;
   controls.append(end, topCenter, rightTools);
-  if (printingCue) cameraView.append(ambient, previewSlot, controls, printingCue, status, tray);
-  else cameraView.append(ambient, previewSlot, controls, status, tray);
+  cameraView.append(ambient, previewSlot);
+  if (zoomControl) cameraView.append(zoomControl);
+  cameraView.append(controls);
+  if (printingCue) cameraView.append(printingCue);
+  cameraView.append(status, tray);
   return {cameraView, targetSlot, hudCount, tray, ambient};
 }
