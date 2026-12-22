@@ -23,7 +23,7 @@ Do not post personal data, private collection exports, local configuration files
 
 - **100% client-side inference:** All 6 ONNX models and compact Scryfall lookups run locally in the browser via self-hosted `onnxruntime-web` (WASM 1T) and an offline Service Worker. There is no application backend server.
 - **Browser isolation headers:** `_headers` configures `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`, `Cross-Origin-Resource-Policy: same-origin`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer`.
-- **On-device privacy:** Camera frames, scanned card results, and imported/exported ManaBox CSV collection or deck files never leave the device. Multi-day ManaBox Audit Mode progress stays solely in browser-local storage.
+- **On-device privacy:** Camera frames, scanned card results, and imported/exported ManaBox CSV collection or deck files never leave the device. Multi-day ManaBox Audit Mode progress stays solely in browser-local storage. Optional direct NAS batch upload URLs and Bearer tokens are stored solely in device `localStorage`, and network uploads occur only when the user explicitly taps **Send to NAS** (or **Test**).
 
 ## Historical Server Security Docs
 

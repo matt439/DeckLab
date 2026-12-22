@@ -65,6 +65,7 @@ scripts/
   build_simjar.py                 # Precompiles decklab-sim.jar against a Forge install
   audit_source_lengths.py         # Guard: owned source files must stay <= 800 lines
   audit_public_repo.py            # Guard: no personal emails/domains, Wrangler IDs, or age keys
+  batch_receiver.py               # Optional zero-dependency HTTPS-friendly NAS receiver for Audit Batch .zip uploads
   ci_changes.py                   # Docs-only / already-tested-PR CI change selector
   test_fixtures.py                # Default safe fixture test runner (accepts dotted names like decklab.tests.ci.test_source_lengths)
   test_shard.py                   # Balanced CI shard runner (uses scripts/test_weights.json)
