@@ -16,14 +16,14 @@ const NEG_INF = -1e18;
 
 const rgbDist = (rgba, p, bg) => Math.max(Math.abs(rgba[p] - bg[0]), Math.abs(rgba[p + 1] - bg[1]), Math.abs(rgba[p + 2] - bg[2]));
 
-function percentileSorted(sorted, pct) {
+export function percentileSorted(sorted, pct) {
   if (!sorted.length) return 0;
   const idx = clamp((pct / 100) * (sorted.length - 1), 0, sorted.length - 1);
   const lo = Math.floor(idx), hi = Math.min(sorted.length - 1, lo + 1);
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
 }
 
-function rgbaToGray(rgba, w, h) {
+export function rgbaToGray(rgba, w, h) {
   const gray = new Uint8Array(w * h);
   for (let i = 0, p = 0; i < gray.length; i++, p += 4) gray[i] = (77 * rgba[p] + 150 * rgba[p + 1] + 29 * rgba[p + 2]) >> 8;
   return gray;

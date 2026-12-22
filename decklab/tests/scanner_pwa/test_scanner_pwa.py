@@ -281,7 +281,7 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
         self.assertNotIn("from decklab.lib.scan.eval", builder_src)
         self.assertIn("models.COLLECTOR_SHA", builder_src)
         sw_src = (PWA_DIR / "sw.js").read_text(encoding="utf-8")
-        self.assertIn('SHELL_CACHE = "decklab-scanner-shell-v10"', sw_src)
+        self.assertIn('SHELL_CACHE = "decklab-scanner-shell-v11"', sw_src)
         self.assertIn('"./scanner.css"', sw_src)
         self.assertIn('"./audit.css"', sw_src)
         self.assertIn('"./geometry.js"', sw_src)
