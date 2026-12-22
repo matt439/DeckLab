@@ -607,8 +607,12 @@ if (typeof document !== "undefined") {
           updateLiveCounts(label);
           return "ok";
         } catch (err) {
-          if (ownsRead()) feedback.result("failed", label, null, 0, String(err?.message || err));
-          return "failed";
+          if (ownsRead()) {
+            appState.captureHistory.set(label, { mode: runMode, containerId: auditCid, state: "failed" });
+            feedback.result("failed", label, null, 0, String(err?.message || err));
+            return "error";
+          }
+          return "aborted";
         } finally { appState.busy = false; updateActionButtons(); }
       },
     });

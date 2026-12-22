@@ -594,7 +594,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         vm.runInContext(fs.readFileSync({json.dumps(sw_path)}, "utf8"), vm.createContext(sandbox), {{ filename: "sw.js" }});
 
         // Pre-seed shell cache with a stale file that should be pruned on online refresh.
-        const seedCache = await sandbox.caches.open("decklab-scanner-shell-v10");
+        const seedCache = await sandbox.caches.open("decklab-scanner-shell-v11");
         await seedCache.put("./stale-old-asset.js", makeResp("stale"));
         await seedCache.put("./index.html", makeResp("old-index"));
 
@@ -618,7 +618,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
         fetchCalls.length = 0;
         const onRes = await sendRefresh();
         assert.equal(onRes.ok, true);
-        assert.equal(onRes.cacheName, "decklab-scanner-shell-v10");
+        assert.equal(onRes.cacheName, "decklab-scanner-shell-v11");
         assert.ok(fetchCalls.length >= 22);
         assert.equal(fetchCalls.every((c) => c.cache === "reload"), true);
         assert.equal((await seedCache.match("./index.html")).body, "fresh:./index.html");
