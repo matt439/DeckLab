@@ -157,7 +157,7 @@ def _status(*, collector=False):
     if not _runtime_ready():
         print("The visual scanner could not load its CPU model. Run python -m decklab.lib.scan.models install.")
         return 1
-    print(f"Visual scanner ready: {VERSION}, ONNX Runtime {onnxruntime.__version__} (CPU), "
+    print(f"Visual scanner ready: {VERSION}, ONNX Runtime {onnxruntime.__version__}, "
           f"OpenCV {cv2.__version__}.")
     if COLLECTOR_MODEL.exists():
         if not _file_matches(COLLECTOR_MODEL, COLLECTOR_SIZE, COLLECTOR_SHA):

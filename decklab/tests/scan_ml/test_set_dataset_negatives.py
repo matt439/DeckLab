@@ -58,7 +58,7 @@ class SetDatasetNegativeTests(unittest.TestCase):
             self.assertEqual((image.mode, image.size), ("RGB", (160, 96)))
             self.assertEqual((row, image.tobytes()), (repeated, again.tobytes()))
             self.assertIn(row["unsupported_identity"], ids)
-            self.assertEqual(row["negative_kind"], "unfamiliar-ink")
+            self.assertEqual(row["negative_kind"], "unsupported-unfamiliar-ink")
             self.assertGreater(len(image.getcolors()), 2)
 
     def test_absence_preserves_clear_slot_and_readable_physical_context(self):

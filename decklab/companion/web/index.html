@@ -14,7 +14,7 @@
 <body>
   <header class="dl-header">
     <div class="dl-header-inner">
-      <a class="dl-brand" href="#decks" aria-label="Deck Lab Simulator">
+      <a class="dl-brand" href="#app-main" aria-label="Deck Lab Simulator">
         <span class="dl-brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
             <rect x="4" y="4" width="11" height="15" rx="2" fill="currentColor" opacity=".4"/>
@@ -68,7 +68,7 @@
   </div>
 
   <main id="app-main" class="dl-main">
-    <section id="view-decks" class="dl-view" aria-label="Deck Lab Simulator Workspace"></section>
+    <section id="view-decks" aria-label="Deck Lab Simulator Workspace"></section>
   </main>
 
   <dialog id="import-modal" class="dl-dialog" aria-labelledby="import-modal-title">
@@ -80,7 +80,7 @@
   </dialog>
 
   <div id="drawer-backdrop" class="dl-drawer-backdrop" hidden></div>
-  <aside id="addons-drawer" class="dl-drawer" aria-label="Setup and Add-ons" hidden>
+  <aside id="addons-drawer" class="dl-drawer" role="dialog" aria-modal="true" aria-label="Setup and Add-ons" hidden>
     <div class="dl-drawer-head">
       <h2>Setup &amp; Add-ons</h2>
       <button type="button" id="addons-close" class="btn btn-quiet btn-sm" aria-label="Close Setup">✕</button>

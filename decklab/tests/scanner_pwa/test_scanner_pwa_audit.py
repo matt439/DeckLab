@@ -173,16 +173,20 @@ class TestScannerPwaAuditEngine(unittest.TestCase):
         );
         const trade = full.containers.find((c) => c.id === "binder::Trade Binder");
         assert.equal(trade.totalExpected, 4);
-        assert.equal(trade.expected.length, 2);
+        // Lossless binder sync preserves rows with distinct misprint/altered/price/manabox_id lots separately.
+        assert.equal(trade.expected.length, 3);
         assert.equal(trade.expected[0].name, "Teysa, Orzhov Scion");
         assert.equal(trade.expected[0].set_name, 'Guildpact, "Classic"');
         assert.equal(trade.expected[0].set, "gpt");
-        assert.equal(trade.expected[0].quantity, 3);
+        assert.equal(trade.expected[0].quantity, 1);
         assert.equal(trade.expected[0].condition, "light_played");
-        assert.equal(trade.expected[0].misprint, true);
+        assert.equal(trade.expected[0].misprint, false);
         assert.equal(trade.expected[0].key, "gpt:134:nonfoil:en");
-        assert.equal(trade.expected[1].quantity, 1);
-        assert.equal(trade.expected[1].condition, "played");
+        assert.equal(trade.expected[1].quantity, 2);
+        assert.equal(trade.expected[1].misprint, true);
+        assert.notEqual(trade.expected[1].key, trade.expected[0].key);
+        assert.equal(trade.expected[2].quantity, 1);
+        assert.equal(trade.expected[2].condition, "played");
 
         const alpha = full.containers.find((c) => c.id === "binder::Alpha Binder");
         assert.equal(alpha.expected[0].finish, "etched");

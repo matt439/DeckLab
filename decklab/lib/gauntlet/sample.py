@@ -250,15 +250,6 @@ def is_standard_sample(chosen):
             and all(tier in tiers for tier in defaults["tiers"]))
 
 
-def review_id(chosen, exclude_ids):
-    """Bind a trial's review to the opponents left after excluding its own precon."""
-    excluded = sorted(set(exclude_ids).intersection(chosen["decks"]))
-    if not excluded:
-        return chosen["id"]
-    text = json.dumps([chosen["id"], excluded], separators=(",", ":"))
-    return "sample:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
-
-
 def sample_id(catalogue_sha, filters, size, seed, every=False, commander=None, *, opponents=None):
     """Identify a draw by its options and ordered opponent IDs and card fingerprints.
 

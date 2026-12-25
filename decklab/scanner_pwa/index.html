@@ -47,7 +47,7 @@
     <!-- Slim inline boot progress bar (auto-hides once models are ready) -->
     <section id="boot-banner" class="card boot-banner" aria-label="Scanner loading status">
       <div class="progress-track" aria-hidden="true">
-        <div id="boot-progress-bar" class="progress-fill" style="width:0%"></div>
+        <div id="boot-progress-bar" class="progress-fill boot-progress-init"></div>
       </div>
       <div id="boot-status-text" class="mono-sm muted">Preparing on-device scanner (caches locally for offline use)…</div>
     </section>
@@ -134,7 +134,7 @@
           </div>
           <div id="nas-settings-panel" class="nas-panel" hidden>
             <div class="nas-panel-head">
-              <span class="sub-label" style="margin-bottom:0">NAS Batch Upload</span>
+              <span class="sub-label nas-panel-title">NAS Batch Upload</span>
               <span class="mono-sm muted">Stored only on this device</span>
             </div>
             <div class="nas-fields">

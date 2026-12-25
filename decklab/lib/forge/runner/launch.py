@@ -298,7 +298,16 @@ def _prepare_user_dir(user_dir):
     except OSError:
         have = None
     if have != preferences:
-        prefs.write_text(preferences, encoding="utf-8", newline="\n")
+        import tempfile
+        fd, tmp_name = tempfile.mkstemp(dir=prefs.parent, prefix="forge.preferences.", suffix=".tmp")
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as out:
+                out.write(preferences)
+            os.replace(tmp_path, prefs)
+        except BaseException:
+            tmp_path.unlink(missing_ok=True)
+            raise
     overrides.ensure_deployed(user_dir)
     folders = [user_dir / "Forge"]
     if not _windows():

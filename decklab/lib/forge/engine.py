@@ -603,12 +603,14 @@ def read_only_today():
     if jar is not None:
         build = simjar.forge_build(jar)
         known = _recall(version, build)
+        release = install.engine_forge(forge_dir, name) or _noted_release(known) or version
         _, ai = _read_ai(forge_dir, known)
         read_patches = _jar_patches(jar)
         patches = read_patches if read_patches is not None else _noted_patches(known)
         complete = kind != KIND_DECKLAB or patches is not None
     else:
         known = _recall(version) if version else {}
+        release = _noted_release(known) or version
         ai = known.get("ai") if isinstance(known.get("ai"), dict) else {}
         patches = _noted_patches(known)
         complete = version is not None and "ai" in known and (kind != KIND_DECKLAB or patches is not None)
@@ -624,7 +626,7 @@ def read_only_today():
     else:
         problem = overrides.read_only_deployment_problem(folder) or problem
     complete = complete and folder is not None and deployed["hash"] != UNREADABLE_OVERRIDES
-    eng = _engine(kind, version, settings["forge_clock_s"], (patches or []) if patches_on else [],
+    eng = _engine(kind, release, settings["forge_clock_s"], (patches or []) if patches_on else [],
                   deployed, ai, complete and problem is None, performance_mode)
     if problem:
         eng["identity_problem"] = problem

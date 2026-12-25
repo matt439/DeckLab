@@ -130,11 +130,26 @@ def report(title, result, counted, timed, timings_out=None):
 
 
 def merge_timings(folder, out=WEIGHTS):
-    """Merge CI's timing artifacts (timings-<windows|linux>-<n>.json under folder) into out."""
+    """Merge CI's timing artifacts (timings-<windows|linux>-<n>.json under folder) into out,
+    preserving existing OS sections when only one OS's artifacts are present."""
     merged = {"windows": {}, "linux": {}}
+    out_path = Path(out)
+    if out_path.is_file():
+        try:
+            existing = json.loads(out_path.read_text(encoding="utf-8"))
+            if isinstance(existing, dict):
+                for key in ("windows", "linux"):
+                    if isinstance(existing.get(key), dict):
+                        merged[key].update(existing[key])
+        except (OSError, ValueError):
+            pass
+    updated = set()
     for path in sorted(Path(folder).rglob("timings-*.json")):
         key = "windows" if "windows" in path.name else "linux"
+        if key not in updated:
+            merged[key] = {}
+            updated.add(key)
         merged[key].update(json.loads(path.read_text(encoding="utf-8")))
     merged = {k: dict(sorted(v.items())) for k, v in merged.items() if v}
-    Path(out).write_text(json.dumps(merged, indent=1) + "\n", encoding="utf-8")
+    out_path.write_text(json.dumps(merged, indent=1) + "\n", encoding="utf-8")
     return {k: len(v) for k, v in merged.items()}

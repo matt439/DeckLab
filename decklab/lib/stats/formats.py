@@ -185,6 +185,9 @@ def _brawl_format(sections, entries, unresolved, warnings, check_legality):
     if n_commanders > 2:
         ineligible(f"{n_commanders} commanders; a deck can have at most two.",
                    [e.name for e in commanders] + [n for (s, n) in unresolved if s == "Commander"])
+    elif len(commanders) == 1 and commanders[0].qty > 1:
+        ineligible(f"{commanders[0].qty} copies of {commanders[0].name} in Commander; a Brawl deck can have only one copy of its commander.",
+                   [commanders[0].name])
     elif len(commanders) == 2 and pairing is None and not any(_is_background(e.card) for e in commanders):
         a, b = commanders
         ineligible(f"{a.name} and {b.name} can't be commanders together: {a.name} "
@@ -240,24 +243,29 @@ def _brawl_format(sections, entries, unresolved, warnings, check_legality):
     banned, not_legal = [], []
     missing_legality = False
     if check_legality:
+        legality_key = "standardbrawl" if size == 60 else "brawl"
+        legality_label = "Standard Brawl" if size == 60 else "Brawl"
         for e in in_deck + companions:
             legalities = e.card.get("legalities")
             if not isinstance(legalities, dict) or not legalities:
                 missing_legality = True
                 continue
-            status = legalities.get("brawl", "not_legal")
+            if size == 60 and "standardbrawl" in legalities:
+                status = legalities.get("standardbrawl", "not_legal")
+            else:
+                status = legalities.get("brawl", "not_legal")
             if status == "banned":
                 banned.append(e)
             elif status != "legal":
                 not_legal.append(e)
         if banned:
             names = sorted({e.name for e in banned})
-            problem("Banned in Brawl: " + ", ".join(names) + ".", names)
+            problem(f"Banned in {legality_label}: " + ", ".join(names) + ".", names)
         if not_legal:
             names = sorted({e.name for e in not_legal})
-            problem("Not legal in Brawl: " + ", ".join(names) + ".", names)
+            problem(f"Not legal in {legality_label}: " + ", ".join(names) + ".", names)
         if missing_legality:
-            warnings.append("The loaded card index predates v5 format legalities; Brawl legality wasn't checked.")
+            warnings.append(f"The loaded card index predates v5 format legalities; {legality_label} legality wasn't checked.")
 
     if unresolved:
         warnings.append("Card-specific copy limits and legality require recognised names.")

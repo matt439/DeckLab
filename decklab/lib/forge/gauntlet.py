@@ -747,7 +747,8 @@ def older(deck_entry, chosen, keep=None, cat=None, today_keys=(), space="home", 
     groups = {}
     for found in stale:
         stored = found[0].get("engine") if isinstance(found[0].get("engine"), dict) else {}
-        groups.setdefault(engine._canonical(stored), []).append(found)
+        key_engine = {k: v for k, v in stored.items() if k != "overrides"}
+        groups.setdefault(engine._canonical(key_engine), []).append(found)
     newest = max(groups.values(), key=lambda group: max(_when(r) for r, _, _ in group))
     picked = {}
     for result, side, deck_id in newest:

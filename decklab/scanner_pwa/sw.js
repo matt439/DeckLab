@@ -4,7 +4,7 @@
  * Model & lookup caches (decklab-scanner-pwa-*) are owned by worker.js and left intact. */
 "use strict";
 
-const SHELL_CACHE = "decklab-scanner-shell-v11";
+const SHELL_CACHE = "decklab-scanner-shell-v12";
 const SHELL_FILES = [
   "./",
   "./index.html",
@@ -53,12 +53,13 @@ function isImmutableAsset(pathname) {
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL_CACHE);
-    await cache.addAll(SHELL_FILES);
+    const reqs = SHELL_FILES.map((rel) => new Request(rel, { cache: "reload" }));
+    await cache.addAll(reqs);
     try {
       const resp = await cache.match("./assets/manifest.json");
       if (resp && resp.ok) {
         const ortFiles = resolveManifestOrtFiles(await resp.json());
-        if (ortFiles.length) await cache.addAll(ortFiles);
+        if (ortFiles.length) await cache.addAll(ortFiles.map((rel) => new Request(rel, { cache: "reload" })));
       }
     } catch (_) {
       /* --skip-models builds or partial installs still succeed cleanly. */
@@ -96,6 +97,13 @@ async function networkFirst(request, isNavigate) {
     const resp = await fetch(request, { cache: "no-cache" });
     if (resp && resp.ok) {
       cache.put(request, resp.clone()).catch(() => {});
+      return resp;
+    }
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    if (isNavigate) {
+      const shell = await cache.match("./index.html");
+      if (shell) return shell;
     }
     return resp;
   } catch (_) {
@@ -139,16 +147,13 @@ async function refreshShellCache() {
       manifest = null;
     }
   }
-  const ortEntries = [];
-  for (const rel of resolveManifestOrtFiles(manifest)) {
+  const ortRels = resolveManifestOrtFiles(manifest);
+  const ortEntries = await Promise.all(ortRels.map(async (rel) => {
+    const resp = await fetch(rel, { cache: "reload" });
+    if (!resp || !resp.ok) throw new Error(`HTTP ${resp?.status || 0} refreshing ${rel}`);
     keepUrls.add(new URL(rel, baseHref).href);
-    try {
-      const resp = await fetch(rel, { cache: "reload" });
-      if (resp && resp.ok) ortEntries.push([rel, resp]);
-    } catch (_) {
-      /* Preserve any existing cached ORT file if optional runtime refresh fails. */
-    }
-  }
+    return [rel, resp];
+  }));
   const allEntries = [...entries, ...ortEntries];
   const cache = await caches.open(SHELL_CACHE);
   await Promise.all(allEntries.map(([rel, resp]) => cache.put(rel, resp)));

@@ -49,9 +49,16 @@ def replay(setup, folder, result, g):
     proc = shared.processes.start_process(argv, cwd=str(setup["forge_dir"]), env=env)
     try:
         out, _ = proc.communicate(timeout=max(600, 4*setup["clock_s"]))
-    except Exception:
+    except BaseException:
+        shared.processes.kill_process(proc)
+        try:
+            proc.wait(timeout=5)
+        except Exception:  # noqa: BLE001
+            pass
         shared._end_process(proc)
         raise
+    else:
+        shared._end_process(proc)
     return out.decode("utf-8", errors="replace") if isinstance(out, bytes) else (out or "")
 
 

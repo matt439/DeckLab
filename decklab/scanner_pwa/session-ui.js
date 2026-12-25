@@ -113,6 +113,13 @@ export function createSessionUi({
     if (row) {
       const oldKey = batchKeyOf(row);
       Object.assign(row, patch); if (cand.finishes) row.finishes = cand.finishes;
+      const newKey = batchKeyOf(row);
+      const dup = appState.session.find((r) => r.uid !== uid && batchKeyOf(r) === newKey);
+      if (dup) {
+        dup.quantity = (dup.quantity || 1) + (row.quantity || 1);
+        appState.session = appState.session.filter((r) => r.uid !== uid);
+        if (appState.activeSessionUid === uid) appState.activeSessionUid = dup.uid;
+      }
       appState.batchStore.updateByFilter((e) => e.found && batchKeyOf(e) === oldKey, { ...patch, userEdited: true });
       saveSession(); renderSession();
     }
@@ -133,6 +140,13 @@ export function createSessionUi({
     if (row) {
       const oldKey = batchKeyOf(row);
       row.finish = nextFin;
+      const newKey = batchKeyOf(row);
+      const dup = appState.session.find((r) => r.uid !== uid && batchKeyOf(r) === newKey);
+      if (dup) {
+        dup.quantity = (dup.quantity || 1) + (row.quantity || 1);
+        appState.session = appState.session.filter((r) => r.uid !== uid);
+        if (appState.activeSessionUid === uid) appState.activeSessionUid = dup.uid;
+      }
       appState.batchStore.updateByFilter((e) => e.found && batchKeyOf(e) === oldKey, { finish: nextFin, userEdited: true });
       saveSession(); renderSession();
     }

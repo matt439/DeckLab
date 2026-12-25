@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import tempfile
 import unicodedata
 import urllib.request
 
@@ -70,7 +71,6 @@ CAMERA_FILES = (
     "cues.css",
 )
 DEFAULT_ORT_VERSION = "1.21.0"
-DEFAULT_ORT_CDN_BASE = f"https://cdn.jsdelivr.net/npm/onnxruntime-web@{DEFAULT_ORT_VERSION}/dist/"
 # Exact pinned WASM 1T runtime assets loaded by ort.wasm.min.mjs (no JSEP/WebGPU).
 ORT_FILES = {
     "ort.wasm.min.mjs": (46517, "5118f6b62b123b74a7af80dccd6dc96d3651a39d02b37edfc0d9831982f1f898"),
@@ -112,20 +112,31 @@ def sha256_file(path):
 def _write_json_gz(path, payload):
     path.parent.mkdir(parents=True, exist_ok=True)
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    tmp = path.with_name(path.name + ".tmp")
-    with tmp.open("wb") as out:
-        with gzip.GzipFile(filename="", mode="wb", fileobj=out, compresslevel=9, mtime=_GZIP_MTIME) as gz:
-            gz.write(raw)
-    os.replace(tmp, path)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            with gzip.GzipFile(filename="", mode="wb", fileobj=out, compresslevel=9, mtime=_GZIP_MTIME) as gz:
+                gz.write(raw)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return len(raw), path.stat().st_size, sha256_file(path)
 
 
 def _write_json(path, payload, *, indent=2):
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(payload, ensure_ascii=False, indent=indent, sort_keys=True) + "\n"
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(tmp, path)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as out:
+            out.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return path.stat().st_size, sha256_file(path)
 
 
@@ -417,19 +428,20 @@ def _find_scan_model_dir(data_dir):
     return pinned
 
 
-def _find_set_model_dir(data_dir):
+def _find_set_model_dir(data_dir, *, verify_bundle=True):
     root = Path(data_dir) / "set-model"
-    active = bundle.current_directory(root)
-    if active is not None and active.is_dir():
-        return active
-    current_file = root / "current"
-    if current_file.is_file():
-        rev = current_file.read_text(encoding="ascii", errors="ignore").strip()
-        if bundle.DIGEST.fullmatch(rev) and (root / rev).is_dir():
-            return root / rev
+    if (root / "current").is_file():
+        if verify_bundle:
+            verified = bundle.installed_directory(root)
+            if verified is not None and verified.is_dir():
+                return verified
+            raise ValueError(f"Installed set-model bundle at {root} failed integrity verification.")
+        active = bundle.current_directory(root)
+        if active is not None and active.is_dir():
+            return active
     if (root / "code.onnx").is_file() and (root / "symbol.onnx").is_file():
         return root
-    return active or root
+    return root
 
 
 def _copy_verified(src, dst, *, expected_sha=None, expected_size=None, label=None):
@@ -517,7 +529,9 @@ def bundle_ort_files(
     cache_dir = Path(data_dir) / "scanner-pwa-ort" / ort_version
     ort_out_dir = Path(out_dir) / "assets" / "ort"
     ort_out_dir.mkdir(parents=True, exist_ok=True)
-    use_pins = verify_pins and ort_version == DEFAULT_ORT_VERSION
+    if verify_pins and ort_version != DEFAULT_ORT_VERSION:
+        raise ValueError(f"No SHA-256 pins for onnxruntime-web {ort_version}; pass --no-verify-pins to override.")
+    use_pins = verify_pins
     bundled = {}
     for filename, (pin_size, pin_sha) in ORT_FILES.items():
         cached = cache_dir / filename
@@ -556,8 +570,11 @@ def _compute_build_id(out_dir, static_files, camera_files, manifest, icon_files=
             continue
         for key in sorted(section):
             entry = section[key]
-            if isinstance(entry, dict) and entry.get("sha256"):
-                h.update(f"{key}:{entry['sha256']}\n".encode("ascii"))
+            if not isinstance(entry, dict):
+                continue
+            for field in ("sha256", "meta_sha256"):
+                if entry.get(field):
+                    h.update(f"{key}.{field}:{entry[field]}\n".encode("ascii"))
     return h.hexdigest()[:12]
 
 
@@ -678,7 +695,7 @@ def build_bundle(
         }
         log(f"Extracted PP-OCRv5 dictionary: {len(alphabet)} tokens")
 
-        set_dir = _find_set_model_dir(data_dir)
+        set_dir = _find_set_model_dir(data_dir, verify_bundle=verify_pins)
         cat_src = set_dir / "paper-set-catalogue.json"
         cat_size, cat_sha = _copy_verified(
             cat_src,
@@ -695,49 +712,41 @@ def build_bundle(
             if not meta_src.is_file():
                 raise FileNotFoundError(f"Missing set model metadata: {meta_src}")
             meta = json.loads(meta_src.read_text(encoding="utf-8"))
-            if meta.get("catalogue_sha256") and meta["catalogue_sha256"] != cat_sha:
-                raise ValueError(f"{task}.json catalogue_sha256 does not match paper-set-catalogue.json")
+            if not meta.get("catalogue_sha256") or meta["catalogue_sha256"] != cat_sha:
+                raise ValueError(f"{task}.json catalogue_sha256 missing or mismatched with paper-set-catalogue.json")
             m_size, m_sha = _copy_verified(
-                set_dir / f"{task}.onnx",
-                models_dir / f"{task}.onnx",
-                expected_sha=meta.get("sha256"),
-                label=f"{task}.onnx",
+                set_dir / f"{task}.onnx", models_dir / f"{task}.onnx",
+                expected_sha=meta.get("sha256") or None, label=f"{task}.onnx",
             )
-            meta_size, meta_sha = _copy_verified(
-                meta_src,
-                models_dir / f"{task}.json",
-                label=f"{task}.json",
-            )
+            meta_size, meta_sha = _copy_verified(meta_src, models_dir / f"{task}.json", label=f"{task}.json")
             manifest["models"][task] = {
-                "path": f"assets/models/{task}.onnx",
-                "bytes": m_size,
-                "sha256": m_sha,
-                "meta_path": f"assets/models/{task}.json",
-                "meta_bytes": meta_size,
-                "meta_sha256": meta_sha,
+                "path": f"assets/models/{task}.onnx", "bytes": m_size, "sha256": m_sha,
+                "meta_path": f"assets/models/{task}.json", "meta_bytes": meta_size, "meta_sha256": meta_sha,
             }
         total_model_bytes = sum(entry["bytes"] for entry in manifest["models"].values())
         log(f"Verified & copied 6 ONNX models ({total_model_bytes / (1024 * 1024):.2f} MiB raw)")
 
         if ort_cdn_base is None:
-            ort_files = bundle_ort_files(
-                out_dir,
-                data_dir,
-                ort_version=ort_version,
-                verify_pins=verify_pins,
-            )
+            ort_files = bundle_ort_files(out_dir, data_dir, ort_version=ort_version, verify_pins=verify_pins)
             manifest["ort"] = {
-                "version": ort_version,
-                "self_hosted": True,
-                "wasm_esm_url": "./assets/ort/ort.wasm.min.mjs",
-                "wasm_base": "./assets/ort/",
-                "files": ort_files,
+                "version": ort_version, "self_hosted": True, "files": ort_files,
+                "wasm_esm_url": "./assets/ort/ort.wasm.min.mjs", "wasm_base": "./assets/ort/",
             }
             total_ort_bytes = sum(entry["bytes"] for entry in ort_files.values())
             log(f"Bundled self-hosted onnxruntime-web {ort_version} WASM ({total_ort_bytes / (1024 * 1024):.2f} MiB)")
 
     manifest["build_id"] = _compute_build_id(out_dir, static_files, camera_files, manifest, icon_files=icon_files)
     _write_json(assets_dir / "manifest.json", manifest)
+    expected = {Path(p).as_posix() for p in (*static_files, *camera_files, *icon_files)} | {"assets/manifest.json"}
+    for section in (manifest.get("data"), manifest.get("models"), manifest.get("ort", {}).get("files")):
+        for entry in (section or {}).values():
+            if isinstance(entry, dict):
+                for k in ("path", "meta_path"):
+                    if entry.get(k):
+                        expected.add(Path(entry[k]).as_posix())
+    for item in list(out_dir.rglob("*")):
+        if item.is_file() and item.relative_to(out_dir).as_posix() not in expected:
+            item.unlink(missing_ok=True)
     log(f"Wrote {assets_dir / 'manifest.json'} (build {manifest['build_id']})")
     return manifest
 

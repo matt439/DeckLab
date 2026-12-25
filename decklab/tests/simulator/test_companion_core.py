@@ -403,7 +403,7 @@ class TestFormatRules(unittest.TestCase):
         self.assertIn("can't be a Brawl commander", joined)
         self.assertIn("2 copies of Llanowar Elves", joined)
         self.assertIn("outside the commander's colour identity", joined)
-        self.assertIn("Banned in Brawl: Oko, Thief of Crowns", joined)
+        self.assertIn("Banned in Standard Brawl: Oko, Thief of Crowns", joined)
 
         unchecked = self.check("Commander\n1 Finneas, Ace Archer\n\nDeck\n1 Black Lotus\n58 Forest\n",
                                "brawl", check_legality=False)

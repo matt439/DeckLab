@@ -11,7 +11,6 @@ from . import collector_line_match, field_reader, ocr, printing_footer
 
 _model_lock = threading.Lock()
 _loaded_key = _reader = None
-_warmed_reader = None
 
 
 def get_reader():
@@ -35,23 +34,6 @@ def get_reader():
             except Exception:  # optional native libraries define their own errors
                 pass
         return _reader
-
-
-def warm():
-    """Load the collector PP-OCRv5 runtime and run one dummy 48x320 forward pass so GPU/ORT kernels are warm."""
-    global _warmed_reader
-    reader = get_reader()
-    if reader is None:
-        return False
-    with _model_lock:
-        if _warmed_reader is reader:
-            return True
-        try:
-            reader.warm()
-        except Exception:  # noqa: BLE001 - best-effort warmup never breaks scans
-            return False
-        _warmed_reader = reader
-        return True
 
 
 def optional_fields(photo, corners):

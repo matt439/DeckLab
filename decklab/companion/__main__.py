@@ -48,10 +48,9 @@ def main(argv: list[str] | None = None) -> int:
 
     def shutdown() -> None:
         stop_event.set()
-        server.stop()
 
     def _handle_sig(_signum, _frame) -> None:
-        shutdown()
+        stop_event.set()
 
     for sig_name in ("SIGINT", "SIGTERM"):
         sig = getattr(signal, sig_name, None)

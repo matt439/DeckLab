@@ -73,6 +73,8 @@ def _webp_size(data):
         bits = struct.unpack("<I", data[21:25])[0]
         return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
     if chunk == b"VP8X":
+        if len(data) < 30:
+            return None
         width = int.from_bytes(data[24:27], "little") + 1
         height = int.from_bytes(data[27:30], "little") + 1
         return width, height

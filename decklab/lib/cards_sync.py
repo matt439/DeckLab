@@ -8,12 +8,26 @@ import json
 import os
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from decklab.lib import card_index, cards as runtime, config
 from decklab.lib.card_index import INDEX_VERSION
+
+_MAX_JSON_BYTES = 16 * 1024 * 1024
+
+
+def _validate_url(url):
+    parsed = urllib.parse.urlsplit(str(url or ""))
+    host = (parsed.hostname or "").strip().lower()
+    if parsed.scheme == "https" and parsed.netloc:
+        return str(url)
+    if parsed.scheme == "http" and host in ("127.0.0.1", "localhost", "::1"):
+        return str(url)
+    raise ValueError(f"Unsupported URL scheme (expected https): {url!r}")
+
 
 # --- HTTP -----------------------------------------------------------------
 
@@ -22,6 +36,7 @@ from decklab.lib.card_index import INDEX_VERSION
 def _open_url(url, accept="application/json", timeout=60, headers=None):
     """Open url with the Deck Lab User-Agent, spacing requests runtime.MIN_REQUEST_GAP apart.
     headers adds more request headers (a conditional request's If-None-Match)."""
+    _validate_url(url)
     with runtime._request_lock:
         wait = runtime._last_request + runtime.MIN_REQUEST_GAP - time.monotonic()
         if wait > 0:
@@ -32,9 +47,12 @@ def _open_url(url, accept="application/json", timeout=60, headers=None):
     return urllib.request.urlopen(request, timeout=timeout)
 
 
-def _get_json(url, timeout=60):
+def _get_json(url, timeout=60, max_bytes=_MAX_JSON_BYTES):
     with runtime._open_url(url, timeout=timeout) as response:
-        return json.load(response)
+        raw = response.read(max_bytes + 1)
+        if len(raw) > max_bytes:
+            raise DownloadTooLarge("JSON response is too large")
+        return json.loads(raw.decode("utf-8"))
 
 
 class DownloadTooLarge(OSError):
@@ -55,19 +73,20 @@ def _download(url, dest, accept="*/*", timeout=60, headers=None, response_header
             if response_headers is not None:
                 response_headers.update(response.headers.items())
             expected = response.headers.get("Content-Length")
-            if max_bytes is not None and expected and int(expected) > max_bytes:
-                raise DownloadTooLarge("Reference image is too large")
+            expected_int = int(expected) if expected and expected.isascii() and expected.isdecimal() else None
+            if max_bytes is not None and expected_int is not None and expected_int > max_bytes:
+                raise DownloadTooLarge("Download exceeds maximum allowed size")
             size = 0
             read = response.read if deadline is None else getattr(response, "read1", response.read)
             while chunk := read(1 << 20):
                 size += len(chunk)
                 if max_bytes is not None and size > max_bytes:
-                    raise DownloadTooLarge("Reference image is too large")
+                    raise DownloadTooLarge("Download exceeds maximum allowed size")
                 if deadline is not None and time.monotonic() >= deadline:
-                    raise TimeoutError("Reference image download timed out")
+                    raise TimeoutError("Download timed out")
                 out.write(chunk)
-        if expected and int(expected) != size:
-            raise OSError(f"{url}: got {size} bytes, expected {expected}")
+        if expected_int is not None and expected_int != size:
+            raise OSError(f"{url}: got {size} bytes, expected {expected_int}")
         os.replace(tmp, dest)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
@@ -83,10 +102,17 @@ def _read_json(path, default):
 
 
 def _write_json(path, data):
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 # --- Bulk download ----------------------------------------------------------
@@ -217,10 +243,16 @@ def _record_official_changes(old_flags, index, log):
 def write_index(index, path=None):
     path = runtime._data_path(runtime.INDEX_FILE, runtime._INIT_PATHS[1], "scryfall", "index.json.gz") if path is None else Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=6) as f:
-        json.dump(index, f, ensure_ascii=False, separators=(",", ":"))
-    os.replace(tmp, path)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as raw:
+            with gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=6) as gz:
+                gz.write(json.dumps(index, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def update(force=False, log=print):
@@ -239,15 +271,16 @@ def update(force=False, log=print):
 def _update_index(force, downloaded, log):
     """runtime.update()'s index step: rebuild the index if it's missing or older than
     the bulk files. Returns True when it was rebuilt."""
-    global _index
     index_file = runtime._data_path(runtime.INDEX_FILE, runtime._INIT_PATHS[1], "scryfall", "index.json.gz")
     meta_file = runtime._data_path(runtime.BULK_META_FILE, runtime._INIT_PATHS[2], "scryfall", "bulk.json")
     meta = _read_json(meta_file, {})
+    if not isinstance(meta, dict):
+        meta = {}
     bulk_dates = {kind: meta.get(kind, {}).get("updated_at", "unknown") for kind in runtime.BULK_TYPES}
     # Older indexes remain readable. Refresh cached printing details once so the
     # scanner has face illustrations, printing languages and verified promo treatments.
     stamp = {"version": INDEX_VERSION, "illustration_ids": True, "printing_languages": True,
-             "datestamped_prereleases": True, **bulk_dates}
+             "datestamped_prereleases": True, "rarity": True, **bulk_dates}
     if not force and not downloaded and index_file.exists() and meta.get("index") == stamp:
         try:
             runtime._get()          # an index that's damaged on disk is rebuilt, not kept
@@ -259,13 +292,12 @@ def _update_index(force, downloaded, log):
 
     log("Building the index...")
     started = time.monotonic()
-    old_flags = runtime._official_before(log)       # read before the index is overwritten (E9-S36)
     index = runtime.build_index(runtime.bulk_path("default_cards"), runtime.bulk_path("oracle_tags"), bulk_dates, log)
     write_index(index, index_file)
     meta["index"] = stamp
     _write_json(meta_file, meta)
-    _index = None     # the next lookup loads the new index
-    runtime._record_official_changes(old_flags, index, log)
+    with runtime._index_lock:
+        runtime._index = None     # the next lookup loads the new index
 
     n_printings = sum(len(numbers) for numbers in index["printings"].values())
     log(f"Index: {len(index['cards']):,} cards, {n_printings:,} printings, "

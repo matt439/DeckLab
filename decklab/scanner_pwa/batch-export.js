@@ -325,10 +325,10 @@ function idbTx(db, mode, fn) {
       const store = tx.objectStore(BATCH_STORE_NAME);
       const req = fn(store);
       tx.oncomplete = () => resolve(req?.result ?? true);
-      tx.onerror = () => resolve(null);
-      tx.onabort = () => resolve(null);
-    } catch (_) {
-      resolve(null);
+      tx.onerror = () => resolve({ _idbError: tx.error?.name || "IDBError" });
+      tx.onabort = () => resolve({ _idbError: tx.error?.name || "IDBAbort" });
+    } catch (err) {
+      resolve({ _idbError: err?.name || "IDBException" });
     }
   });
 }
@@ -337,30 +337,57 @@ export function createBatchStore() {
   let db = null;
   let initialized = false;
   let orderCounter = 0;
+  let lastError = "";
   const mem = new Map();
   const inFlight = new Set();
 
   const track = (promise) => {
-    const p = Promise.resolve(promise).finally(() => inFlight.delete(p));
+    const p = Promise.resolve(promise).then((res) => {
+      if (res && typeof res === "object" && res._idbError) lastError = res._idbError;
+      return res;
+    }).finally(() => inFlight.delete(p));
     inFlight.add(p);
     return p;
   };
+
+  async function ensureDb() {
+    if (db) return db;
+    db = await openBatchDb();
+    if (db && typeof db === "object") {
+      db.onclose = () => { db = null; };
+    }
+    return db;
+  }
+
+  async function runTx(mode, fn) {
+    let conn = await ensureDb();
+    if (!conn) return null;
+    const res = await idbTx(conn, mode, fn);
+    if (res && typeof res === "object" && res._idbError === "InvalidStateError") {
+      db = null;
+      conn = await ensureDb();
+      if (!conn) return res;
+      return idbTx(conn, mode, fn);
+    }
+    return res;
+  }
 
   function sortedRecords() {
     return Array.from(mem.values()).sort((a, b) => (a.order || 0) - (b.order || 0));
   }
 
   return {
+    getLastError: () => lastError,
     async init() {
       if (initialized) return;
       initialized = true;
-      db = await openBatchDb();
+      await ensureDb();
       if (!db) return;
-      const rows = await idbTx(db, "readonly", (s) => s.getAll());
+      const rows = await runTx("readonly", (s) => s.getAll());
       if (Array.isArray(rows)) {
         for (const row of rows) {
           if (row && row.id) {
-            mem.set(row.id, row);
+            if (!mem.has(row.id)) mem.set(row.id, row);
             if ((row.order || 0) > orderCounter) orderCounter = row.order;
           }
         }
@@ -377,7 +404,7 @@ export function createBatchStore() {
         footerJpeg: record?.footerJpeg || null,
       };
       mem.set(id, stored);
-      return track(idbTx(db, "readwrite", (s) => s.put(stored)));
+      return track(runTx("readwrite", (s) => s.put(stored)));
     },
 
     update(id, patch) {
@@ -385,7 +412,7 @@ export function createBatchStore() {
       if (!cur || !patch) return Promise.resolve(false);
       const next = { ...cur, entry: { ...cur.entry, ...patch, id } };
       mem.set(id, next);
-      return track(idbTx(db, "readwrite", (s) => s.put(next)));
+      return track(runTx("readwrite", (s) => s.put(next)));
     },
 
     updateByFilter(predicate, patch) {
@@ -398,12 +425,12 @@ export function createBatchStore() {
         }
       }
       if (!updates.length) return Promise.resolve(0);
-      return track(idbTx(db, "readwrite", (s) => { for (const u of updates) s.put(u); })).then(() => updates.length);
+      return track(runTx("readwrite", (s) => { for (const u of updates) s.put(u); })).then(() => updates.length);
     },
 
     remove(id) {
       if (!mem.delete(id)) return Promise.resolve(false);
-      return track(idbTx(db, "readwrite", (s) => s.delete(id)));
+      return track(runTx("readwrite", (s) => s.delete(id)));
     },
 
     removeLastMatching(predicate) {
@@ -412,7 +439,7 @@ export function createBatchStore() {
         if (predicate(list[i].entry)) {
           const id = list[i].id;
           mem.delete(id);
-          return track(idbTx(db, "readwrite", (s) => s.delete(id)));
+          return track(runTx("readwrite", (s) => s.delete(id)));
         }
       }
       return Promise.resolve(false);
@@ -423,7 +450,7 @@ export function createBatchStore() {
       for (const rec of mem.values()) if (predicate(rec.entry)) ids.push(rec.id);
       if (!ids.length) return Promise.resolve(0);
       for (const id of ids) mem.delete(id);
-      return track(idbTx(db, "readwrite", (s) => { for (const id of ids) s.delete(id); })).then(() => ids.length);
+      return track(runTx("readwrite", (s) => { for (const id of ids) s.delete(id); })).then(() => ids.length);
     },
 
     list() {
@@ -433,7 +460,7 @@ export function createBatchStore() {
     clear() {
       mem.clear();
       orderCounter = 0;
-      return track(idbTx(db, "readwrite", (s) => s.clear()));
+      return track(runTx("readwrite", (s) => s.clear()));
     },
 
     track,

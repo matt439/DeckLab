@@ -617,7 +617,6 @@ from .store import (  # noqa: E402, F401
     _base_key,
     opponent_work,
     _deck_order,
-    _Stop,
     _Progress,
 )
 

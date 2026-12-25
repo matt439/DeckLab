@@ -212,11 +212,14 @@ def detect_local_forge(extra_dirs=None):
     }
 
 
-def _validate_http_url(url):
+def _validate_http_url(url, *, allow_loopback_http=True):
     parsed = urllib.parse.urlparse(str(url or ""))
-    if parsed.scheme not in ("https", "http") or not parsed.netloc:
-        raise ValueError(f"Download URL must be http or https: {url!r}")
-    return str(url)
+    host = (parsed.hostname or "").strip().lower()
+    if parsed.scheme == "https" and parsed.netloc:
+        return str(url)
+    if allow_loopback_http and parsed.scheme == "http" and host in ("127.0.0.1", "localhost", "::1"):
+        return str(url)
+    raise ValueError(f"Download URL must use https (or loopback http): {url!r}")
 
 
 def _github_auth_headers(url):
@@ -235,18 +238,26 @@ def _fetch_json(url):
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _download_file(url, dest_file, progress=None, start_pct=5, end_pct=75, label="Downloading"):
+def _download_file(url, dest_file, progress=None, start_pct=5, end_pct=75, label="Downloading",
+                   *, max_bytes=MAX_FORGE_BYTES):
     req = urllib.request.Request(_validate_http_url(url), headers={"User-Agent": config.USER_AGENT})
     digest = hashlib.sha256()
     downloaded = 0
     with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+        final_url = resp.geturl() if hasattr(resp, "geturl") else url
+        if final_url:
+            _validate_http_url(final_url)
         raw_len = resp.headers.get("Content-Length") if resp.headers else None
         total = int(raw_len) if raw_len and raw_len.isdigit() else 0
+        if max_bytes and total > max_bytes:
+            raise ForgeError(f"{label} exceeds maximum allowed size ({total} > {max_bytes} bytes).")
         with open(dest_file, "wb") as out:
             while chunk := resp.read(CHUNK_SIZE):
+                downloaded += len(chunk)
+                if max_bytes and downloaded > max_bytes:
+                    raise ForgeError(f"{label} exceeded maximum allowed download size ({max_bytes} bytes).")
                 out.write(chunk)
                 digest.update(chunk)
-                downloaded += len(chunk)
                 if progress is not None and total > 0:
                     span = end_pct - start_pct
                     pct = start_pct + int(span * min(1.0, downloaded / total))
@@ -310,6 +321,7 @@ def _safe_extract_zip(zip_path, dest_dir, *, max_bytes=MAX_FORGE_BYTES, strip_wr
 
         drop_prefix = strip_wrapper and not has_root_file and len(top_dirs) == 1
         total_entries = max(1, len(parsed))
+        written_total = 0
         for idx, (info, parts, is_dir) in enumerate(parsed, 1):
             rel_parts = parts[1:] if drop_prefix else parts
             if not rel_parts:
@@ -322,7 +334,18 @@ def _safe_extract_zip(zip_path, dest_dir, *, max_bytes=MAX_FORGE_BYTES, strip_wr
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
             with zf.open(info, "r") as src, open(target, "wb") as dst:
-                shutil.copyfileobj(src, dst, CHUNK_SIZE)
+                while chunk := src.read(CHUNK_SIZE):
+                    written_total += len(chunk)
+                    if written_total > max_bytes:
+                        raise ValueError("Archive exceeds maximum safe uncompressed size.")
+                    dst.write(chunk)
+            if os.name != "nt":
+                mode = (info.external_attr >> 16) & 0o777
+                if mode & 0o111:
+                    try:
+                        os.chmod(target, mode)
+                    except OSError:
+                        pass
             if progress is not None and (idx == total_entries or idx % 50 == 0):
                 pct = start_pct + int((end_pct - start_pct) * (idx / total_entries))
                 _report(progress, pct, f"{label} ({idx}/{total_entries})...")
@@ -390,15 +413,44 @@ def _resolve_forge_release_url(release_url=None, *, tag=None):
     return _select_forge_asset(data)
 
 
+def _parse_sha256_text(text):
+    import re as _re
+    m = _re.search(r"\b([0-9a-fA-F]{64})\b", text or "")
+    return m.group(1).lower() if m else None
+
+
 def _verify_optional_sha(sha_url, actual_sha):
     if not sha_url:
         return
     req = urllib.request.Request(_validate_http_url(sha_url), headers={"User-Agent": config.USER_AGENT})
     with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
         text = resp.read(4096).decode("utf-8", errors="replace").strip()
-    token = text.split()[0].lower() if text else ""
-    if len(token) == 64 and all(ch in "0123456789abcdef" for ch in token) and token != actual_sha.lower():
-        raise ForgeError("Downloaded Forge archive failed its SHA-256 checksum check.")
+    token = _parse_sha256_text(text)
+    if not token:
+        raise ForgeError("Checksum file did not contain a valid 64-character SHA-256 digest.")
+    if token != actual_sha.lower():
+        raise ForgeError("Downloaded archive failed its SHA-256 checksum check.")
+
+
+def _adoptium_asset_info():
+    import platform
+    import sys as _sys
+    os_map = {"win32": "windows", "linux": "linux", "darwin": "mac"}
+    sys_os = os_map.get(_sys.platform)
+    machine = platform.machine().lower()
+    arch_map = {"amd64": "x64", "x86_64": "x64", "arm64": "aarch64", "aarch64": "aarch64"}
+    sys_arch = arch_map.get(machine)
+    if not sys_os or not sys_arch:
+        raise ForgeError(f"Unsupported platform for automatic Java 21 JRE install ({_sys.platform}/{machine}). Install Java 21 manually.")
+    meta_url = f"https://api.adoptium.net/v3/assets/latest/21/hotspot?os={sys_os}&architecture={sys_arch}&image_type=jre"
+    data = _fetch_json(meta_url)
+    if isinstance(data, list) and data:
+        pkg = (data[0].get("binary") or {}).get("package") or {}
+        link = pkg.get("link")
+        checksum = pkg.get("checksum")
+        if link:
+            return link, (checksum.lower() if isinstance(checksum, str) and len(checksum) == 64 else None)
+    raise ForgeError("Adoptium metadata did not return a Java 21 JRE download link.")
 
 
 def install_forge_release(dest_dir, release_url=None, progress=None, *, tag=None, sha_url=None):
@@ -435,28 +487,36 @@ def install_forge_release(dest_dir, release_url=None, progress=None, *, tag=None
         shutil.rmtree(work, ignore_errors=True)
 
 
-def install_adoptium_jre(dest_dir, progress=None, *, url=None):
-    """Download Eclipse Temurin Java 21 JRE ZIP from the official Adoptium v3 binary API,
-    safely extract into dest_dir, and return the path to bin/java.exe."""
+def install_adoptium_jre(dest_dir, progress=None, *, url=None, expected_sha256=None):
+    """Download Eclipse Temurin Java 21 JRE ZIP from the official Adoptium v3 API,
+    verify its SHA-256 checksum when fetched via Adoptium metadata, safely extract into
+    dest_dir, and return the path to bin/java(.exe)."""
     dest_dir = Path(dest_dir)
     dest_dir.parent.mkdir(parents=True, exist_ok=True)
-    download_url = _validate_http_url(url or ADOPTIUM_JRE_URL)
+    if url is not None:
+        download_url = _validate_http_url(url)
+        sha_pin = expected_sha256.lower() if isinstance(expected_sha256, str) and expected_sha256 else None
+    else:
+        download_url, sha_pin = _adoptium_asset_info()
+        download_url = _validate_http_url(download_url)
     work = Path(tempfile.mkdtemp(dir=dest_dir.parent, prefix=".jre-install-"))
     try:
         archive = work / "jre.zip"
         _report(progress, 5, "Downloading Eclipse Temurin Java 21 JRE...")
-        _download_file(download_url, archive, progress=progress, start_pct=5, end_pct=72,
-                       label="Downloading Java 21 JRE")
+        actual_sha = _download_file(download_url, archive, progress=progress, start_pct=5, end_pct=72,
+                                    label="Downloading Java 21 JRE", max_bytes=MAX_JRE_BYTES)
+        if sha_pin and actual_sha.lower() != sha_pin:
+            raise ForgeError("Downloaded Java 21 JRE failed its SHA-256 checksum check.")
         staging = work / "extracted"
         _report(progress, 75, "Extracting Java 21 JRE...")
         _safe_extract_zip(archive, staging, max_bytes=MAX_JRE_BYTES, strip_wrapper=True,
                           progress=progress, start_pct=75, end_pct=96, label="Extracting Java 21 JRE")
         if _find_jre_in(staging) is None:
-            raise ForgeError("Downloaded JRE archive does not contain bin/java.exe.")
+            raise ForgeError("Downloaded JRE archive does not contain bin/java.")
         _replace_directory(staging, dest_dir)
         java_path = _find_jre_in(dest_dir)
         if java_path is None:
-            raise ForgeError("Extracted JRE folder does not contain bin/java.exe.")
+            raise ForgeError("Extracted JRE folder does not contain bin/java.")
         _report(progress, 100, "Java 21 JRE ready.")
         return str(java_path.resolve())
     finally:

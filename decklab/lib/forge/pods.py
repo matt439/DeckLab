@@ -483,10 +483,16 @@ def _play(found, chosen, setup, env, *, progress, results_dir, procs):
     def end(batch):
         batch.thread.join(KILL_WAIT)
         if batch.thread.is_alive():
+            processes.kill_process(batch.proc)
+            batch.thread.join(KILL_WAIT)
+        try:
+            processes._end_process(batch.proc)
+        finally:
+            batch.lease.release()
+            if batch in running:
+                running.remove(batch)
+        if batch.thread.is_alive():
             raise common.ForgeError("A pod process did not stop safely.")
-        processes._end_process(batch.proc)
-        batch.lease.release()
-        running.remove(batch)
         reader = batch.reader
         bad = reader.load_errors or reader.invalid
         games = [] if bad else reader.games

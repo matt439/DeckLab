@@ -347,7 +347,9 @@ class PresetsAndInstallerTests(unittest.TestCase):
         dest = self.tmp / "managed-jre"
         events = []
         with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
-            java_path = presets.install_adoptium_jre(dest, progress=lambda p, m: events.append((p, m)))
+            java_path = presets.install_adoptium_jre(
+                dest, url=presets.ADOPTIUM_JRE_URL, progress=lambda p, m: events.append((p, m))
+            )
 
         self.assertEqual(seen_urls, [presets.ADOPTIUM_JRE_URL])
         self.assertTrue(Path(java_path).is_file())
@@ -400,11 +402,12 @@ class PresetsAndInstallerTests(unittest.TestCase):
                 mock.patch("urllib.request.urlopen", side_effect=fake_json_open):
             presets._fetch_json("https://api.github.com/repos/matt439/forge/releases/tags/v1")
             presets._fetch_json("https://example.com/not-github.json")
-            presets._fetch_json("http://api.github.com/insecure")
+            with self.assertRaises(ValueError):
+                presets._fetch_json("http://api.github.com/insecure")
 
         self.assertEqual(seen_headers[0][1].get("Authorization"), "Bearer ghs_testtoken123")
         self.assertNotIn("Authorization", seen_headers[1][1])
-        self.assertNotIn("Authorization", seen_headers[2][1])
+        self.assertEqual(len(seen_headers), 2)
 
         # Explicit tag= looks up /tags/<tag> and still enforces .zip.sha256 verification.
         jar_buf = io.BytesIO()

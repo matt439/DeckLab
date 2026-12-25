@@ -137,6 +137,9 @@ def _gradient_information(cells, idx, theta, prior_sd):
     for u in range(k):
         grad[u] -= theta[u] / prior_sd ** 2
         info[u][u] += 1 / prior_sd ** 2
+    # Finite ridge prior on starter advantage h prevents separation divergence.
+    grad[k] -= theta[k] / prior_sd ** 2
+    info[k][k] += 1 / prior_sd ** 2
     return grad, info
 
 
@@ -264,7 +267,7 @@ def bt_rating(fit, player, field_players):
     draws of β from N(β̂, φΣ), random.Random(1)), "of": the lists ranked (the field lists, and
     player when it isn't one), "h_points": 100·(σ(h) − ½)}. c = β_player − the field lists'
     mean β, R = ½[σ(c + h) + σ(c − h)]. None when player isn't in the fit or no field list is."""
-    if not fit or player not in fit["beta"]:
+    if not fit or player not in fit["beta"] or fit.get("cov") is None or not fit.get("converged", True):
         return None
     players = fit["players"]
     idx = {q: n for n, q in enumerate(players)}

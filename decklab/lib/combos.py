@@ -3,12 +3,6 @@ design in decklab/design/commander-sources.md).
 
 Usage (from the repo root):
     python -m decklab.lib.cards update [--force]    also refreshes the combo list
-    python -m decklab.lib.combos near <commander deck-id>
-        the two-card combos the deck is one card away from (E9-S25), as its
-        Stats tab's One card away panel lists them (free first): the missing
-        card's AUD estimate, what it would do to the minimum bracket, and
-        whether a copy is free, on the way, in another deck or to buy in the
-        deck's own space
 
 `cards.update()` calls update() here as a step of its own: it downloads
 Commander Spellbook's public export (variants.json.gz, about 30 MB) into
@@ -23,14 +17,13 @@ a third piece producing a new result remains a distinct recipe.
 
 No decklist is ever sent anywhere: the public list is downloaded and matched
 here, on the PC. Spellbook also offers to look up a submitted decklist; Deck
-Lab doesn't use that (decks are private to their space).
+Lab doesn't use that.
 
 From code:
 
     from decklab.lib import combos
     combos.find(commander_ids, deck_ids)   # {"timestamp", "version", "matches": [combo]}
     combos.find(commander_ids, deck_ids, near=True)  # one card away: each match + "missing" (E9-S25)
-    combos.with_card(oracle_id)            # one card's two-card combos, no deck (E9-S37): each + "piece"
     combos.bracket_floor(combo)            # 1, 4 or 5: what the combo means for the bracket
 
 A combo is {"id", "url", "cards": [{"oracle_id", "name", "must_be_commander"}],
@@ -51,6 +44,7 @@ guidelines ask for credit and a link back.
 import gzip
 import json
 import os
+import tempfile
 import threading
 import time
 import urllib.error
@@ -278,9 +272,15 @@ def reduce_export(export=None, dest=None, log=print, *, pieces=2):
             "version": version if isinstance(version, str) else None, "count": len(kept),
             "combos": kept}
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_name(dest.name + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    os.replace(tmp, dest)
+    fd, tmp_name = tempfile.mkstemp(dir=dest.parent, prefix=f"{dest.name}.", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+        os.replace(tmp, dest)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     standalone = sum(1 for c in kept if c["standalone"])
     commander = sum(1 for c in kept if any(p["must_be_commander"] for p in c["cards"]))
     log(f"Combo list: {len(kept):,} {'two' if pieces == 2 else 'three'}-card combos of {seen[0]:,} ({standalone:,} standalone, "
@@ -490,22 +490,6 @@ def find(commander_ids, deck_ids, path=None, near=False, *, pieces=2):
             if piece["must_be_commander"] or piece["oracle_id"] in present:
                 continue
             matches.append(dict(combo, missing=missing))
-    matches.sort(key=_sort_key)
-    return {"timestamp": data["timestamp"], "version": data["version"], "matches": matches}
-
-
-def with_card(oracle_id, path=None):
-    """The two-card combos one card is a piece of (E9-S37: the card viewer's part, for a commander
-    across the table), from the two-card list alone: no deck, space or network. Returns {"timestamp",
-    "version", "matches": [combo + "piece" (the index, 0 or 1, of this card in combo["cards"])]}, most
-    serious first, as find() orders them. Raises ComboListError when the list can't be read, so a
-    caller says combos weren't checked, never that there are none."""
-    data = load(path)
-    matches = []
-    for i in data["by_oracle"].get(oracle_id, ()) if isinstance(oracle_id, str) else ():
-        combo = data["combos"][i]
-        piece = next(k for k, p in enumerate(combo["cards"]) if p["oracle_id"] == oracle_id)
-        matches.append(dict(combo, piece=piece))
     matches.sort(key=_sort_key)
     return {"timestamp": data["timestamp"], "version": data["version"], "matches": matches}
 

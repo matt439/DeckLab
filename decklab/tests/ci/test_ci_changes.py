@@ -26,12 +26,13 @@ class DocumentationPathsTests(unittest.TestCase):
         for name in (
             "README.md", "TODO.md", "AGENTS.md", "CLAUDE.md", "SECURITY.md",
             "docs/set-model-training.md", "docs/notes.rst",
-            "decklab/companion/README.md", "decklab/scanner_pwa/README.md",
+            "decklab/scanner_pwa/README.md",
             "decklab/assets/fonts-licences/README.md", "decklab/lib/forge/overrides/README.md",
         ):
             with self.subTest(name=name):
                 self.assertTrue(ci_changes.is_documentation(name))
         for name in (
+            "decklab/companion/README.md",
             "decklab/tests/fixtures/sample.md",
             "decklab/tests/fixtures/forge/cardlog-failed-cast-s5.log",
             "docs/fixtures/sample.md", "docs/tests/README.md", "docs/diagram.png",
@@ -104,7 +105,6 @@ class ChangeHistoryTests(GitHistoryCase):
 
     def test_documentation_only_push_skips_suite_and_appends_cli_output(self):
         self.write("docs/set-model-training.md")
-        self.write("decklab/companion/README.md")
         self.write("decklab/scanner_pwa/README.md")
         self.write("README.md", "Updated documentation\n")
         self.assertFalse(self.run_selection("push", self.push(self.first, self.commit())))

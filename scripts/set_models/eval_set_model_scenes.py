@@ -493,7 +493,10 @@ def evaluate(args):
     if not scenes:
         raise ValueError("The two metadata files contain no visible labels")
     catalogue = args.models / "paper-set-catalogue.json"
-    registry = json.loads(catalogue.read_text(encoding="utf8"))["sets"] if catalogue.is_file() else {}
+    cat_doc = json.loads(catalogue.read_text(encoding="utf8")) if catalogue.is_file() else None
+    registry = cat_doc["sets"] if cat_doc else {}
+    if cat_doc is not None:
+        meta = {task: set_model._bind_catalogue(dict(m), cat_doc, task) for task, m in meta.items()}
     bundle_files = [args.models / f"{task}.{ext}" for task in ("code", "symbol") for ext in ("onnx", "json")]
     if catalogue.is_file():
         bundle_files.append(catalogue)

@@ -147,7 +147,10 @@ class AddonsManager:
         with self._lock:
             if self._tasks["scryfall"]["state"] == "running":
                 return dict(self._tasks["scryfall"])
-        self._set_task("scryfall", state="running", pct=5, message="Connecting to Scryfall...", error=None)
+            self._tasks["scryfall"] = {
+                "state": "running", "pct": 5, "message": "Connecting to Scryfall...",
+                "error": None, "updated_at": _utc_now(),
+            }
 
         def worker() -> None:
             try:
@@ -170,6 +173,9 @@ class AddonsManager:
                     self._set_task("scryfall", pct=pct, message=text[:180])
 
                 cards.update(force=force, log=on_log)
+                idx_path = self.find_card_index()
+                if idx_path is not None:
+                    cards.load(idx_path)
                 try:
                     cur = self.storage.get_setting("currency", "USD")
                     if cur != "USD":
@@ -195,15 +201,31 @@ class AddonsManager:
         extra_dirs = [d for d in (cfg.get("forge_dir"), str(self.data_dir / "forge" / "install")) if d]
         detected = dict(_forge_presets.detect_local_forge(extra_dirs=extra_dirs))
 
-        custom_java = cfg.get("forge_java")
-        if custom_java and Path(custom_java).is_file() and not detected.get("java"):
+        custom_java = (cfg.get("forge_java") or "").strip()
+        if custom_java:
             java_p = Path(custom_java)
-            detected["java"] = str(java_p)
-            detected["has_jdk"] = _forge_simjar._tool(java_p, "javac") is not None
-            fdir = Path(detected["forge_dir"]) if detected.get("forge_dir") else None
-            if fdir is not None and (fdir / _forge_install.SCRIPTS_ZIP).is_file():
-                detected["ready"] = True
-                detected["problem"] = None
+            if java_p.is_file():
+                rel = _forge_install.java_release(java_p)
+                if rel is not None and rel >= _forge_install.JAVA_MIN:
+                    detected["java"] = str(java_p)
+                    detected["has_jdk"] = _forge_simjar._tool(java_p, "javac") is not None
+                    fdir = Path(detected["forge_dir"]) if detected.get("forge_dir") else None
+                    if fdir is not None and (fdir / _forge_install.SCRIPTS_ZIP).is_file():
+                        jar_name, version = _forge_install._find_jar(fdir)
+                        if jar_name is not None:
+                            sr = _forge_simjar.readiness(java_p, version, fdir / jar_name)
+                            detected["has_prebuilt_simjar"] = bool(sr.get("ready") and not detected["has_jdk"])
+                            detected["ready"] = bool(sr.get("ready"))
+                            detected["problem"] = sr.get("problem")
+                        else:
+                            detected["ready"] = True
+                            detected["problem"] = None
+                else:
+                    detected["ready"] = False
+                    detected["problem"] = f"Configured Java path ({custom_java}) must be Java {_forge_install.JAVA_MIN}+."
+            else:
+                detected["ready"] = False
+                detected["problem"] = f"Configured Java path does not exist: {custom_java}"
 
         cat_cmd = (self.data_dir / "gauntlet" / "catalogue-commander.json").is_file()
         cat_con = (self.data_dir / "gauntlet" / "catalogue-constructed.json").is_file()
@@ -217,7 +239,10 @@ class AddonsManager:
         with self._lock:
             if self._tasks["forge"]["state"] == "running":
                 return dict(self._tasks["forge"])
-        self._set_task("forge", state="running", pct=5, message="Checking local Forge and Java...", error=None)
+            self._tasks["forge"] = {
+                "state": "running", "pct": 5, "message": "Checking local Forge and Java...",
+                "error": None, "updated_at": _utc_now(),
+            }
 
         def worker() -> None:
             try:

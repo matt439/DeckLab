@@ -17,16 +17,16 @@ A lean (~17 MiB zip), strictly local (`127.0.0.1`) Windows desktop app for **Mag
 
 - **Deck Analysis & 11-Format Legality:** Import any deck by text, Moxfield/Archidekt URL, or ManaBox CSV. Inspect mana curves, Frank Karsten land targets, full legality across all 11 MTG formats (`Commander`, `Standard`, `Pioneer`, `Modern`, `Pauper`, `Legacy`, `Vintage`, `Brawl`, `Limited`, `Cube`, `Casual`), Commander brackets, Game Changers, complete two-card combos, and market value in `USD`, `EUR`, `GBP`, `AUD`, or `CAD`.
 - **Local Forge AI Testing:** Run local **Forge** gauntlets (`Quick check` for laptops or `Standard gauntlet`), **paired A/B card-swap tests**, and **4-player Commander pods** on your own CPU with zero cloud caps.
-- **Moxfield / Archidekt / ManaBox Interop & Buy Lists:** Export decks back to ManaBox, Moxfield, Archidekt, MTG Arena, or Forge `.dck`. Drop in a read-only **ManaBox collection CSV** overlay to highlight owned copies and generate deduplicated multi-deck buy lists for **TCGplayer**, **Cardmarket**, and **Card Kingdom**.
+- **Moxfield / Archidekt / ManaBox Interop & Buy Lists:** Export decks back to ManaBox, Moxfield, Archidekt, MTG Arena, or Forge `.dck`. Drop in a read-only **ManaBox collection CSV** overlay to highlight owned copies and generate deduplicated multi-deck buy lists for **TCGplayer** (`USD`), **Cardmarket** (`EUR`), and **Card Kingdom** (`USD`).
 
 ---
 
 ## Strictly Local Storage & Runtime
 
 - **Lean local SQLite runtime:** Decks, the read-only collection overlay, Forge run records, and preferences live in one local SQLite file (`companion.sqlite3`). Runtime depends only on Python's standard library + `tzdata` (zero DB, ML, CV, or GUI tray dependencies).
-- **Loopback-only (`127.0.0.1`):** The local HTTP server binds strictly to `127.0.0.1` (default port `8644`, picking another free port if busy). No `0.0.0.0` listener, no Windows Firewall prompts, and no self-signed certificates.
+- **Loopback-only (`127.0.0.1`):** The local HTTP server binds strictly to `127.0.0.1` (default port `8644`, picking another free port if busy). No `0.0.0.0` listener, no Windows Firewall prompts, and no self-signed certificates. Every request enforces strict loopback `Host`, `Origin`, and `Sec-Fetch-Site` checks, mutating JSON routes reject CORS-safelisted `Content-Type` values (HTTP 415), `/api/*` sends `Cache-Control: no-store`, and responses carry `X-Frame-Options: DENY` plus a strict `Content-Security-Policy` (no inline scripts).
 - **Data location:** `%LOCALAPPDATA%\DeckLab` on Windows (`~/.local/share/DeckLab` on Linux/macOS), or any folder you point `DECKLAB_DATA_DIR` at.
-- **Non-blocking Scryfall sync:** On first launch, Deck Lab Simulator opens immediately and streams the Scryfall bulk card index in the background with live progress in the Setup drawer.
+- **Click-triggered Scryfall sync:** On first launch, Deck Lab Simulator opens immediately without downloading anything automatically. Open **Setup** and click to stream Scryfall's bulk card index in the background with live progress.
 
 ---
 
@@ -51,7 +51,7 @@ DeckLab.exe --port 8644 --data-dir "D:\DeckLabData" --no-browser --no-tray
 Open **Setup** in the top bar whenever you want to download or refresh local data:
 
 - **Scryfall Card Data:** Streams Scryfall's bulk card data once into `%LOCALAPPDATA%\DeckLab\scryfall` for offline mana curves, 11-format legality, Commander brackets, and prices.
-- **Forge Pack:** Auto-detects an existing local Forge (`C:\Tools\forge-decklab`) and Java 21+ install, or downloads Deck Lab's Forge build plus an Eclipse Temurin Java 21 JRE in one click and builds a zero-EDHREC starter gauntlet from Forge's bundled decks and MTGJSON precons. When `decklab-sim.jar` is prebuilt into the bundle, per-card Forge stats work with a **JRE alone** (no JDK required).
+- **Forge Pack:** Auto-detects an existing local Forge (`C:\Tools\forge-decklab`) and Java 21+ install, or downloads Deck Lab's Forge build plus a matching OS/architecture Eclipse Temurin Java 21 JRE (verified via SHA-256) in one click and builds a zero-EDHREC starter gauntlet from Forge's bundled decks and MTGJSON precons. When `decklab-sim.jar` is prebuilt into the bundle, per-card Forge stats work with a **JRE alone** (no JDK required).
 
 ---
 

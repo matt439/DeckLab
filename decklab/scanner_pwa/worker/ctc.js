@@ -88,19 +88,37 @@ export function footerIdentity(setCode, number, registry) {
   const row = registry && Object.hasOwn(registry, code) ? registry[code] : null;
   if (!row || !row.footer) return [[code], num];
   const f = row.footer;
-  const fams = (f.printing_families && Object.hasOwn(f.printing_families, num) && f.printing_families[num]) || f.general_families || f.families || [code];
-  const words = fams.map((w) => String(w).toLowerCase());
+  let fams;
+  if (f.printing_families && Object.hasOwn(f.printing_families, num)) {
+    fams = f.printing_families[num];
+  } else if (Object.hasOwn(f, "general_families")) {
+    fams = f.general_families;
+  } else if (Object.hasOwn(f, "families")) {
+    fams = f.families;
+  } else {
+    fams = f.status === "uncertain" ? [code] : [];
+  }
+  const words = (Array.isArray(fams) ? fams : []).map((w) => String(w).toLowerCase()).filter(Boolean);
   if (row.set_type === "promo" && words.includes(row.parent) && /[ps]$/i.test(num) && /^\d+$/.test(num.slice(0, -1))) {
     num = num.slice(0, -1);
   }
-  return [words.length ? words : [code], num];
+  if (!words.length) {
+    return f.status === "uncertain" ? [[code], num] : [[], num];
+  }
+  return [words, num];
 }
 
 function numberStrings(codePrt, numPrt, setSizes) {
-  const digits = numPrt.replace(/\D/g, ""), suffix = numPrt.slice(digits.length).toUpperCase();
+  const upper = String(numPrt || "").toUpperCase();
+  const lead = upper.match(/^(\d+)(.*)$/);
   const cands = new Set();
-  if (!digits) return [numPrt.toUpperCase()];
-  for (const nf of new Set([digits.padStart(4, "0") + suffix, digits.padStart(3, "0") + suffix, numPrt.toUpperCase()])) {
+  if (!lead) {
+    cands.add(upper);
+    for (const r of RARITY_PREFIXES) { cands.add(`${r} ${upper}`); cands.add(`${r}${upper}`); cands.add(`${upper} ${r}`); }
+    return Array.from(cands);
+  }
+  const digits = lead[1], suffix = lead[2];
+  for (const nf of new Set([digits.padStart(4, "0") + suffix, digits.padStart(3, "0") + suffix, upper])) {
     cands.add(nf);
     for (const r of RARITY_PREFIXES) { cands.add(`${r} ${nf}`); cands.add(`${r}${nf}`); cands.add(`${nf} ${r}`); }
   }

@@ -314,7 +314,9 @@ def _download(endpoint, provider=None):
                 f"Export the deck as text from {label} and paste it instead.",
             ) from None
         raise ApiError(502, _unavailable) from None
-    except (ApiError, URLError, OSError, http.client.HTTPException, ValueError, RecursionError):
+    except ApiError:
+        raise
+    except (URLError, OSError, http.client.HTTPException, ValueError, RecursionError):
         raise ApiError(502, _unavailable) from None
     finally:
         watch.stop()

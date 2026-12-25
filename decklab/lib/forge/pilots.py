@@ -41,6 +41,7 @@ import hashlib
 import json
 import re
 import shutil
+import tempfile
 import threading
 from pathlib import Path
 
@@ -343,12 +344,11 @@ def profile_folder(setup):
         sha = hashlib.sha256("".join(f"{name}\0{h}\n" for name, h in shas).encode("utf-8")).hexdigest()
         folder = common.DATA_DIR / MIRRORS / sha[:12]
         if not folder.is_dir():
-            tmp = folder.with_name(f"{folder.name}.tmp-{threading.get_ident()}")
-            shutil.rmtree(tmp, ignore_errors=True)
-            tmp.mkdir(parents=True)
-            for name, path in files:
-                shutil.copyfile(path, tmp / name)
+            folder.parent.mkdir(parents=True, exist_ok=True)
+            tmp = Path(tempfile.mkdtemp(dir=folder.parent, prefix=f"{folder.name}.tmp-"))
             try:
+                for name, path in files:
+                    shutil.copyfile(path, tmp / name)
                 tmp.rename(folder)
             except OSError:
                 shutil.rmtree(tmp, ignore_errors=True)

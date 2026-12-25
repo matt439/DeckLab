@@ -113,7 +113,7 @@ def stress(task, args):
     import numpy as np
     import onnxruntime as ort
     from scripts.set_models.generate_set_dataset import CONDITIONS, KEYRUNE, camera
-    from scripts.set_models.lib.set_dataset_codes import code_fonts, render_code
+    from scripts.set_models.lib.set_dataset_codes import code_fonts, render_camera_code
     from scripts.set_models.lib.set_dataset_geometry import rectification
     from scripts.set_models.lib.set_dataset_negatives import _stain
     from scripts.set_models.lib.set_dataset_symbols import render_symbol
@@ -176,7 +176,7 @@ def stress(task, args):
                     else:
                         image = render_symbol(identity, symbols / "keyrune.ttf", rng, "validation")
                 else:
-                    image = render_code(identity, "validation", fonts, rng)
+                    image = render_camera_code(identity, "validation", fonts, rng)
                 if "_absent" in meta["labels"]:
                     image, geometry = rectification(image, task, "validation", identity,
                                                     ordinal * len(CONDITIONS) + index, rng)

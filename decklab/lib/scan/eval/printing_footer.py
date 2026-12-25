@@ -548,23 +548,6 @@ def _paddle_language_box(photo, corners, panel_path, target_code, language, opt_
     return _project_quad_to_panel(photo, corners, panel_path, quad)
 
 
-def measure_nonfoil_dot(photo, corners, code, language, *, code_quad=None):
-    """Measure the nonfoil dot on the straightened panel using an already-located code quad."""
-    if not corners or not code or not code_quad or not isinstance(photo, bytes) or not 0 < len(photo) <= MAX_IMAGE:
-        return False
-    try:
-        with TemporaryDirectory(prefix="decklab-dot-") as folder:
-            path = Path(folder) / "panel.png"
-            if not _write_panel(photo, corners, path):
-                return False
-            box = _project_quad_to_panel(photo, corners, path, code_quad)
-            if not box:
-                return False
-            return _centered_dot(path, [], code.upper(), language or "en", fuzzy_code=True, box=box)
-    except (OSError, ValueError):
-        return False
-
-
 def _strip_marks(fields):
     for mark in ("foil", "nonfoil", "foil_conflict", "finish_mark_near_number", "finish_confirmed"):
         fields.pop(mark, None)

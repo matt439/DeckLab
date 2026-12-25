@@ -247,6 +247,7 @@ def _printing_entry(obj):
         # imports, which name the set). An index built before it was added
         # lacks it until the next weekly rebuild: readers use .get().
         "set_name": obj.get("set_name"),
+        "rarity": obj.get("rarity"),
         "oversized": obj.get("oversized", False),
     }
 

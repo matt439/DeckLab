@@ -315,7 +315,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   }
 
   function finishing(session) {
-    say(`${session.draining} Reading ${plural(session.queue.length, "remaining card")}… You can cancel the batch.`);
+    say(`${session.draining} Reading ${plural(session.queue.length, "remaining card")}…`);
   }
 
   function finishCamera(reason, finished) {
@@ -760,20 +760,14 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   });
   if (unsupported) { start.disabled = true; say(unsupported); }
 
-  return {element: root, previewSlot, targetSlot, hudCount, tray, settingsPanel, cues, clearSnap: cues.clearSnap,
-    setCount, start: begin, stop, dispose() { hud?.dispose(); }, closeSettings, withdraw,
+  return {element: root, previewSlot, targetSlot, hudCount, tray, settingsPanel, cues,
+    setCount, start: begin, stop, withdraw,
     resumeReads() { if (run?.queue.length && current(run)) readQueue(run); },
-    finish: finished => finishCamera("Camera stopped.", finished), finishQueued() {
-    if (!run?.queue.length || !here()) return false;
-    finishCamera("Camera stopped.");
-    return true;
-  }, refresh: () => { start.disabled = Boolean(unsupported) || !canScan(); },
+    finish: finished => finishCamera("Camera stopped.", finished),
+    refresh: () => { start.disabled = Boolean(unsupported) || !canScan(); },
     waiting(lastSettled) {
       const queue = run?.queue;
       return queue?.length ? queue.length - Number(queue[0].label === lastSettled) : 0;
     },
-    get queuedSources() { return run?.queue.map(item => item.label) || []; },
-    get holdingCard() { return Boolean(run?.detector?.latched); },
-    get canReview() { return Boolean(run?.playing && !run.draining); },
     get active() { return Boolean(run); }, get draining() { return Boolean(run?.draining); }};
 }

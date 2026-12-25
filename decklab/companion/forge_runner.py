@@ -56,6 +56,8 @@ class ForgeRunner:
         cfg_path.write_text(json.dumps(extra, indent=2), encoding="utf-8")
         if extra:
             os.environ["DECKLAB_CONFIG_EXTRA"] = str(cfg_path)
+        else:
+            os.environ.pop("DECKLAB_CONFIG_EXTRA", None)
         forge_common.DATA_DIR = self.storage.data_dir / "forge"
         forge_gauntlet.RESULTS_DIR = forge_common.DATA_DIR / "gauntlet" / "results"
         gauntlet_pkg.DATA = self.storage.data_dir / "gauntlet"
@@ -186,7 +188,53 @@ class ForgeRunner:
         existing = self.storage.get_forge_run(run_id)
         if existing is None:
             raise KeyError(f"Unknown Forge run: {run_id}")
+        if existing["status"] == "running":
+            self.storage.update_forge_run(
+                run_id, status="stopped",
+                summary={**(existing.get("summary") or {}), "phase": "Stopped (stale run cleared)."},
+                finished=True,
+            )
+            return {"ok": True, "run_id": run_id, "stopping": False, "status": "stopped"}
         return {"ok": True, "run_id": run_id, "stopping": False, "status": existing["status"]}
+
+    def stop_runs_for_deck(self, deck_id: str) -> None:
+        with self._lock:
+            targets = [live for live in self._active.values() if live.get("deck_id") == deck_id]
+            for live in targets:
+                live["stop"].set()
+                live["phase"] = "Stopping..."
+
+    def stop_all(self, timeout: float = 5.0) -> None:
+        with self._lock:
+            lives = list(self._active.values())
+            for live in lives:
+                live["stop"].set()
+                live["phase"] = "Stopping..."
+            threads = [live.get("thread") for live in lives if live.get("thread") is not None]
+        deadline = threading.Event()
+        import time
+        end = time.monotonic() + max(0.0, float(timeout))
+        for th in threads:
+            if th is threading.current_thread():
+                continue
+            remaining = max(0.0, end - time.monotonic())
+            if remaining <= 0:
+                break
+            th.join(timeout=remaining)
+        del deadline
+        with self._lock:
+            active_ids = list(self._active.keys())
+        for rid in active_ids:
+            try:
+                cur = self.storage.get_forge_run(rid)
+                if cur and cur["status"] == "running":
+                    self.storage.update_forge_run(
+                        rid, status="stopped",
+                        summary={**(cur.get("summary") or {}), "phase": "Stopped on shutdown."},
+                        finished=True,
+                    )
+            except Exception:  # noqa: BLE001
+                pass
 
     def _update_progress(self, run_id: str, done: int, total: int, phase: str) -> None:
         with self._lock:
@@ -217,6 +265,9 @@ class ForgeRunner:
             preset_id = "quick"
         if kind == "pod" and _engine_kind(deck.get("format", "")) != "commander":
             raise ValueError("4-Player Pods require a Commander deck.")
+        if kind == "variant":
+            base_preview = self._deck_entry(deck, sections)
+            self._apply_swaps(base_preview["cards"], payload.get("remove") or [], payload.get("add") or [])
 
         run_id = f"run_{uuid.uuid4().hex[:12]}"
         run_dir = self.runs_dir / run_id
@@ -244,7 +295,10 @@ class ForgeRunner:
         )
         stop_event = threading.Event()
         with self._lock:
-            self._active[run_id] = {"stop": stop_event, "done": 0, "total": 1, "phase": "Starting Forge..."}
+            self._active[run_id] = {
+                "stop": stop_event, "done": 0, "total": 1,
+                "phase": "Starting Forge...", "deck_id": deck_id, "thread": None,
+            }
 
         def worker() -> None:
             try:
@@ -285,7 +339,11 @@ class ForgeRunner:
                 with self._lock:
                     self._active.pop(run_id, None)
 
-        threading.Thread(target=worker, name=f"decklab-companion-{run_id}", daemon=True).start()
+        worker_thread = threading.Thread(target=worker, name=f"decklab-companion-{run_id}", daemon=True)
+        with self._lock:
+            if run_id in self._active:
+                self._active[run_id]["thread"] = worker_thread
+        worker_thread.start()
         return self.get_run(run_id) or record
 
     def _exec_gauntlet(
@@ -354,6 +412,8 @@ class ForgeRunner:
         in_total = 0
         for row in remove:
             qty, name = int(row[0]), str(row[1]).strip()
+            if qty < 1 or not name:
+                raise ValueError("Each removed card must have a positive quantity and name.")
             if counts.get(name, 0) < qty:
                 raise ValueError(f"Cannot remove {qty}x {name}: deck only has {counts.get(name, 0)} in Main.")
             counts[name] -= qty

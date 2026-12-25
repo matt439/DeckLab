@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 import re
 import socket
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -89,9 +91,15 @@ class _SymbolCache:
         ]
         self.sym_dir.mkdir(parents=True, exist_ok=True)
         path = self.sym_dir / "symbology.json"
-        tmp = path.with_suffix(".part")
-        tmp.write_text(json.dumps({"data": kept}), encoding="utf-8")
-        tmp.replace(path)
+        fd, tmp_name = tempfile.mkstemp(dir=self.sym_dir, prefix="symbology.", suffix=".part")
+        tmp = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps({"data": kept}))
+            os.replace(tmp, path)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
         return self._read_list() or {}
 
     def get(self, name: str) -> bytes | None:
@@ -99,11 +107,15 @@ class _SymbolCache:
             return None
         code = name[:-4]
         path = self.sym_dir / f"{code}.svg"
-        if path.is_file():
-            return path.read_bytes()
         with self._lock:
             if path.is_file():
-                return path.read_bytes()
+                try:
+                    data = path.read_bytes()
+                    if len(data) <= _MAX_SVG_BYTES and self._looks_like_svg(data):
+                        return data
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
             if self._failed_at is not None and time.monotonic() - self._failed_at < _SYM_NETWORK_PAUSE:
                 return None
             try:
@@ -159,25 +171,29 @@ def _safe_child(root: Path, rel: str) -> Path | None:
         return None
 
 
-def _pick_port(host: str, preferred: int, *, strict: bool = False) -> int:
-    if preferred == 0:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            s.bind((host, 0))
-            return int(s.getsockname()[1])
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        try:
-            s.bind((host, preferred))
-            return preferred
-        except OSError:
-            if strict:
-                raise
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind((host, 0))
-        return int(s.getsockname()[1])
+_SIMPLE_FORM_TYPES = ("text/plain", "application/x-www-form-urlencoded", "multipart/form-data")
+_LOCAL_CSP = (
+    "default-src 'self'; "
+    "img-src 'self' data:; "
+    "style-src 'self' 'unsafe-inline'; "
+    "script-src 'self'; "
+    "font-src 'self'; "
+    "connect-src 'self'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'"
+)
+
+
+def _allowed_hosts(port: int) -> frozenset[str]:
+    return frozenset({f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"})
+
+
+def _allowed_origins(port: int) -> frozenset[str]:
+    return frozenset({f"http://127.0.0.1:{port}", f"http://localhost:{port}", f"http://[::1]:{port}"})
 
 
 class _ReuseThreadingServer(ThreadingHTTPServer):
-    allow_reuse_address = True
+    allow_reuse_address = os.name != "nt"
     daemon_threads = True
 
 
@@ -232,19 +248,62 @@ class CompanionServer:
                 self.send_header("Content-Length", str(len(payload)))
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Referrer-Policy", "no-referrer")
-                self.send_header("X-Frame-Options", "SAMEORIGIN")
+                self.send_header("X-Frame-Options", "DENY")
                 for k, v in headers.items():
                     self.send_header(k, v)
+                if status >= 400 and self.command in ("POST", "PATCH", "PUT"):
+                    self.close_connection = True
+                    self.send_header("Connection", "close")
                 self.end_headers()
                 if self.command != "HEAD":
                     self.wfile.write(payload)
 
+            def _send_json_error(self, status: int, message: str) -> None:
+                self._send(
+                    status,
+                    {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"},
+                    json.dumps({"ok": False, "error": message}).encode("utf-8"),
+                )
+
+            def _check_local_request(self, method: str, route: str) -> bool:
+                port = int(self.server.server_port)
+                host = (self.headers.get("Host") or "").strip().lower()
+                if host not in _allowed_hosts(port):
+                    self._send_json_error(403, "Forbidden Host header.")
+                    return False
+                origin = (self.headers.get("Origin") or "").strip().lower().rstrip("/")
+                if origin and origin not in _allowed_origins(port):
+                    self._send_json_error(403, "Cross-origin requests are not allowed.")
+                    return False
+                fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+                if fetch_site and fetch_site not in ("same-origin", "none"):
+                    self._send_json_error(403, "Cross-site requests are not allowed.")
+                    return False
+                if route.startswith("/api/") and method in ("POST", "PATCH", "DELETE") and route != "/api/overlay":
+                    ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+                    raw_len = (self.headers.get("Content-Length") or "").strip()
+                    has_body = bool(raw_len and raw_len != "0")
+                    if ctype and any(ctype == bad for bad in _SIMPLE_FORM_TYPES):
+                        self._send_json_error(415, "Unsupported Content-Type; use application/json.")
+                        return False
+                    if has_body and ctype != "application/json":
+                        self._send_json_error(415, "Expected Content-Type: application/json.")
+                        return False
+                    if not has_body and ctype and ctype != "application/json" and self.headers.get("X-DeckLab-Requested") != "1":
+                        self._send_json_error(415, "Expected Content-Type: application/json.")
+                        return False
+                return True
+
             def _serve_file(self, path: Path | None) -> bool:
                 if path is None:
                     return False
-                mime = _MIME_TYPES.get(path.suffix.lower()) or mimetypes.guess_type(str(path))[0] or "application/octet-stream"
-                cache = "public, max-age=86400" if path.suffix.lower() in (".woff2", ".png", ".ico") else "no-cache"
-                self._send(200, {"Content-Type": mime, "Cache-Control": cache}, path.read_bytes())
+                suffix = path.suffix.lower()
+                mime = _MIME_TYPES.get(suffix) or mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+                cache = "public, max-age=86400" if suffix in (".woff2", ".png", ".ico") else "no-cache"
+                headers = {"Content-Type": mime, "Cache-Control": cache}
+                if suffix == ".html":
+                    headers["Content-Security-Policy"] = _LOCAL_CSP
+                self._send(200, headers, path.read_bytes())
                 return True
 
             def _serve_symbol(self, name: str) -> None:
@@ -276,15 +335,14 @@ class CompanionServer:
                 route = parsed.path or "/"
                 query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
 
+                if not self._check_local_request(method, route):
+                    return
+
                 if route.startswith("/api/"):
                     try:
-                        raw = self._read_body() if method in ("POST", "PATCH", "PUT") else b""
+                        raw = self._read_body() if method in ("POST", "PATCH") else b""
                     except _BodyError as exc:
-                        self._send(
-                            exc.status,
-                            {"Content-Type": "application/json; charset=utf-8"},
-                            json.dumps({"ok": False, "error": exc.message}).encode("utf-8"),
-                        )
+                        self._send_json_error(exc.status, exc.message)
                         return
                     status, headers, payload = api.handle(
                         method,
@@ -293,7 +351,9 @@ class CompanionServer:
                         body=raw,
                         content_type=self.headers.get("Content-Type") or "",
                     )
-                    self._send(status, headers, payload)
+                    out_headers = dict(headers)
+                    out_headers.setdefault("Cache-Control", "no-store")
+                    self._send(status, out_headers, payload)
                     return
 
                 if method not in ("GET", "HEAD"):
@@ -340,8 +400,12 @@ class CompanionServer:
         return Handler
 
     def _start_listener(self, port: int, *, strict: bool) -> None:
-        chosen_port = _pick_port(LOOPBACK_HOST, port, strict=strict)
-        httpd = _ReuseThreadingServer((LOOPBACK_HOST, chosen_port), self._make_handler())
+        try:
+            httpd = _ReuseThreadingServer((LOOPBACK_HOST, port), self._make_handler())
+        except OSError:
+            if strict or port == 0:
+                raise
+            httpd = _ReuseThreadingServer((LOOPBACK_HOST, 0), self._make_handler())
         self._httpd = httpd
         self.host = LOOPBACK_HOST
         self.port = int(httpd.server_address[1])
@@ -373,3 +437,7 @@ class CompanionServer:
                 pass
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=3.0)
+        try:
+            self.forge.stop_all(timeout=5.0)
+        except Exception:  # noqa: BLE001
+            pass

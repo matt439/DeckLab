@@ -89,7 +89,7 @@ function createScannerCameraLease() {
     return {promise: entry.promise, release: retain(entry)};
   }
 
-  return {acquire, hold: () => active ? retain(active) : () => {}};
+  return {acquire};
 }
 
 const COL_LIVE_FOCUS_STORAGE_KEY = "decklab-scanner-camera-focus-v1";

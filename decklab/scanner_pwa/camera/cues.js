@@ -15,7 +15,6 @@ let colScanSharedAudioCtor = null;
 let colScanSharedAudioPrimed = false;
 let colScanCaptureEnd = 0;
 let colScanSoundPref = null;
-let colScanVibratePref = null;
 const colScanAudioOwners = new Set();
 const colScanAudioListeners = new Set();
 
@@ -51,12 +50,7 @@ function colScanVibrateEnabled() {
   const stored = local.get("scan-vibrate");
   if (stored === "0") return false;
   if (stored === "1") return true;
-  return colScanVibratePref !== false;
-}
-
-function colScanSetVibrateEnabled(enabled) {
-  colScanVibratePref = Boolean(enabled);
-  local.set("scan-vibrate", colScanVibratePref ? "1" : "0");
+  return true;
 }
 
 function colScanNotifyAudio() {
@@ -653,17 +647,15 @@ function colScanZoomControls({previewSlot, isHere, onZoomChange}) {
   }
   if (previewSlot && typeof previewSlot.addEventListener === "function") {
     previewSlot.addEventListener("touchstart", event => {
-      if (!active || maxZoom <= 1 || !isHere?.()) { pinch = null; return; }
-      if (event.touches?.length === 2) {
-        const dist = touchDist(event.touches);
-        if (dist >= 10) {
-          pinch = {dist, startZoom: zoom};
-          event.preventDefault?.();
-        }
+      if (!active || maxZoom <= 1 || !isHere?.() || event.touches?.length !== 2) { pinch = null; return; }
+      const dist = touchDist(event.touches);
+      if (dist >= 10) {
+        pinch = {dist, startZoom: zoom};
+        event.preventDefault?.();
       }
     }, {passive: false});
     previewSlot.addEventListener("touchmove", event => {
-      if (!pinch || event.touches?.length !== 2) return;
+      if (!pinch || event.touches?.length !== 2) { pinch = null; return; }
       if (!active || maxZoom <= 1 || !isHere?.()) { pinch = null; return; }
       event.preventDefault?.();
       const dist = touchDist(event.touches);

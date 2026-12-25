@@ -121,16 +121,35 @@ export function isUsableQuad(quad, orientation, width, height) {
 
 // --- Caching, DecompressionStream("gzip"), and Sequential Model Loader -----
 
+async function sha256Hex(bytes) {
+  if (!globalThis.crypto?.subtle) return "";
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 async function fetchCachedBytes(url, sha256 = "") {
   const versioned = sha256 ? `${url}?v=${sha256.slice(0, 12)}` : url;
   const cache = typeof caches !== "undefined" ? await caches.open(CACHE_NAME).catch(() => null) : null;
   if (cache) {
     const hit = await cache.match(versioned);
-    if (hit?.ok) return { bytes: new Uint8Array(await hit.arrayBuffer()), fromCache: true };
+    if (hit?.ok) {
+      const bytes = new Uint8Array(await hit.arrayBuffer());
+      if (!sha256 || !globalThis.crypto?.subtle || (await sha256Hex(bytes)) === sha256.toLowerCase()) {
+        return { bytes, fromCache: true };
+      }
+      await cache.delete(versioned).catch(() => {});
+    }
   }
   const resp = await fetch(versioned, { cache: "no-cache" });
   if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${url}`);
   const buf = await resp.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  if (sha256 && globalThis.crypto?.subtle) {
+    const actual = await sha256Hex(bytes);
+    if (actual !== sha256.toLowerCase()) {
+      throw new Error(`Checksum mismatch loading ${url} (possible captive portal or corrupted download).`);
+    }
+  }
   if (cache) {
     try {
       await cache.put(versioned, new Response(buf, {
@@ -139,7 +158,31 @@ async function fetchCachedBytes(url, sha256 = "") {
       }));
     } catch (_) { /* private mode */ }
   }
-  return { bytes: new Uint8Array(buf), fromCache: false };
+  return { bytes, fromCache: false };
+}
+
+async function pruneStaleCacheEntries(manifest) {
+  if (typeof caches === "undefined") return;
+  const cache = await caches.open(CACHE_NAME).catch(() => null);
+  if (!cache || typeof cache.keys !== "function") return;
+  const baseHref = typeof self !== "undefined" && self.location ? self.location.href : "http://localhost/";
+  const keep = new Set([new URL("./assets/manifest.json", baseHref).href]);
+  const add = (path, sha) => {
+    if (!path) return;
+    const rel = sha ? `./${path}?v=${sha.slice(0, 12)}` : `./${path}`;
+    keep.add(new URL(rel, baseHref).href);
+  };
+  for (const entry of Object.values(manifest?.data || {})) add(entry?.path, entry?.sha256);
+  for (const entry of Object.values(manifest?.models || {})) {
+    add(entry?.path, entry?.sha256);
+    add(entry?.meta_path, entry?.meta_sha256);
+  }
+  try {
+    const keys = await cache.keys();
+    await Promise.all(
+      keys.filter((req) => !keep.has(new URL(req.url, baseHref).href)).map((req) => cache.delete(req)),
+    );
+  } catch (_) { /* noop */ }
 }
 
 async function decodeMaybeGzipJson(bytes) {
@@ -156,17 +199,22 @@ async function fetchManifestOfflineSafe() {
     const resp = await fetch(url, { cache: "no-cache" });
     if (resp.ok) {
       const text = await resp.text();
+      const parsed = JSON.parse(text);
+      if (!parsed || parsed.schema !== 1) throw new Error("Invalid manifest schema.");
       if (cache) {
         try {
           await cache.put(url, new Response(text, { status: 200, headers: { "Content-Type": "application/json" } }));
         } catch (_) { /* private mode */ }
       }
-      return JSON.parse(text);
+      return parsed;
     }
-  } catch (_) { /* offline: fall through to cache */ }
+  } catch (_) { /* offline or captive portal: fall through to valid cached manifest */ }
   if (cache) {
     const hit = await cache.match(url);
-    if (hit?.ok) return await hit.json();
+    if (hit?.ok) {
+      const parsed = await hit.json();
+      if (parsed && parsed.schema === 1) return parsed;
+    }
   }
   throw new Error("Could not load assets/manifest.json. Connect once while online to cache the scanner.");
 }
@@ -256,6 +304,7 @@ async function initEngine(post) {
     }
     report(modelLabels[key] || `Loading ${key}`);
   }
+  await pruneStaleCacheEntries(manifest);
   state.ready = true;
   post({
     type: "ready", ready: true, modelsSkipped: false, effectiveMode: "wasm-1t",
@@ -268,15 +317,18 @@ async function initEngine(post) {
 async function runDetectorPass(sceneRgba, sceneW, sceneH, cx, cy, side, deps = state) {
   const win = sampleDetectorWindow(sceneRgba, sceneW, sceneH, cx, cy, side);
   const tWin = new deps.ort.Tensor("uint8", win, [WINDOW_SIZE, WINDOW_SIZE, 4]);
-  const out = await deps.sessions.detector.run({ window: tWin });
-  disposeTensor(tWin);
-  const [n0, n1, n2, n3] = deps.sessions.detector.outputNames;
-  const q = out[n0].data, up = out[n1].data, mid = out[n2].data, edge = Number(out[n3].data[0]);
-  const sc = side / WINDOW_SIZE, ox = cx - side / 2, oy = cy - side / 2;
-  const quad = [[q[0] * sc + ox, q[1] * sc + oy], [q[2] * sc + ox, q[3] * sc + oy], [q[4] * sc + ox, q[5] * sc + oy], [q[6] * sc + ox, q[7] * sc + oy]];
-  const res = { quad, orientation: Math.hypot(up[0], up[1]) / 4, midpoint: [mid[0] * sc + ox, mid[1] * sc + oy], shortEdge: edge * sc };
-  for (const t of Object.values(out)) disposeTensor(t);
-  return res;
+  let out = null;
+  try {
+    out = await deps.sessions.detector.run({ window: tWin });
+    const [n0, n1, n2, n3] = deps.sessions.detector.outputNames;
+    const q = out[n0].data, up = out[n1].data, mid = out[n2].data, edge = Number(out[n3].data[0]);
+    const sc = side / WINDOW_SIZE, ox = cx - side / 2, oy = cy - side / 2;
+    const quad = [[q[0] * sc + ox, q[1] * sc + oy], [q[2] * sc + ox, q[3] * sc + oy], [q[4] * sc + ox, q[5] * sc + oy], [q[6] * sc + ox, q[7] * sc + oy]];
+    return { quad, orientation: Math.hypot(up[0], up[1]) / 4, midpoint: [mid[0] * sc + ox, mid[1] * sc + oy], shortEdge: edge * sc };
+  } finally {
+    disposeTensor(tWin);
+    if (out) for (const t of Object.values(out)) disposeTensor(t);
+  }
 }
 
 function runBilinearBgr(rgba, w, h) {
@@ -313,10 +365,16 @@ async function runPpocrLine(rgba, w, h, deps = state) {
       tensor[d] = v[s] / 127.5 - 1; tensor[plane + d] = v[s + 1] / 127.5 - 1; tensor[2 * plane + d] = v[s + 2] / 127.5 - 1;
     }
     const tIn = new deps.ort.Tensor("float32", tensor, [1, 3, 48, paddedW]);
-    const res = await sess.run({ x: tIn }); disposeTensor(tIn);
-    const probs = res[outName], [, steps, vocab] = probs.dims, logData = new Float64Array(steps * vocab);
-    for (let i = 0; i < logData.length; i++) { const p = probs.data[i]; logData[i] = Math.log(p < 1e-12 ? 1e-12 : (p > 1 ? 1 : p)); }
-    disposeTensor(probs); lps.push({ data: logData, steps, vocab });
+    let res = null;
+    try {
+      res = await sess.run({ x: tIn });
+      const probs = res[outName], [, steps, vocab] = probs.dims, logData = new Float64Array(steps * vocab);
+      for (let i = 0; i < logData.length; i++) { const p = probs.data[i]; logData[i] = Math.log(p < 1e-12 ? 1e-12 : (p > 1 ? 1 : p)); }
+      lps.push({ data: logData, steps, vocab });
+    } finally {
+      disposeTensor(tIn);
+      if (res) for (const t of Object.values(res)) disposeTensor(t);
+    }
   }
   return lps;
 }
@@ -353,11 +411,40 @@ function locateCollectorLines(rgba, srcW, srcH, corners) {
     return { rgba: out, w: pwPx, h: ch };
   };
   const proj = (l, t, r, b) => [[l, t], [r, t], [r, b], [l, b]].map(([x, y]) => applyHomography(cardToSrc, x, y));
+  const inBounds = (quad) => quad.every(([x, y]) => x >= 0 && x <= srcW - 1 && y >= 0 && y <= srcH - 1);
+  const numQuad = proj(PL, top - 10 + PT, PR, top + 11 + PT);
+  const codeQuad = proj(PL, top + 10 + PT, 149, top + 31 + PT);
+  if (!inBounds(numQuad) || !inBounds(codeQuad)) return null;
   return {
     cardToSrc,
-    number: { ...crop(top - 10, top + 11, PR - PL), sourceQuad: proj(PL, top - 10 + PT, PR, top + 11 + PT) },
-    code: { ...crop(top + 10, top + 31, 149 - PL), sourceQuad: proj(PL, top + 10 + PT, 149, top + 31 + PT) },
+    number: { ...crop(top - 10, top + 11, PR - PL), sourceQuad: numQuad },
+    code: { ...crop(top + 10, top + 31, 149 - PL), sourceQuad: codeQuad },
   };
+}
+
+function isWashedOut(rgba, w, h, x0, y0, x1, y1) {
+  const bw = x1 - x0, bh = y1 - y0;
+  const dy = Math.max(1, Math.floor(bh / 12)), dx = Math.max(1, Math.floor(bw / 12));
+  const iy0 = clamp(y0 + dy, 0, h), iy1 = clamp(y1 - dy, 0, h);
+  const ix0 = clamp(x0 + dx, 0, w), ix1 = clamp(x1 - dx, 0, w);
+  let total = 0, blown = 0;
+  for (let y = iy0; y < iy1; y++) {
+    for (let x = ix0; x < ix1; x++) {
+      const p = (y * w + x) * 4;
+      total++;
+      if (rgba[p] >= 245 && rgba[p + 1] >= 245 && rgba[p + 2] >= 245) blown++;
+    }
+  }
+  return total > 0 && blown / total >= 0.98;
+}
+
+function polyArea(pts) {
+  let sum = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length];
+    sum += x0 * y1 - x1 * y0;
+  }
+  return Math.abs(sum) / 2;
 }
 
 async function runSetClassifiers(rgba, srcW, srcH, corners, deps = state) {
@@ -373,6 +460,14 @@ async function runSetClassifiers(rgba, srcW, srcH, corners, deps = state) {
       const box = win && (task === "code" ? locateCodeBox(win.rgba, rw, rh) : locateSymbolBox(win.rgba, rw, rh));
       if (!box) continue;
       const [bx, by, br, bb] = box, bw = br - bx, bh = bb - by;
+      if (task === "symbol") {
+        const native = [[rl + bx, rt + by], [rl + br, rt + by], [rl + br, rt + bb], [rl + bx, rt + bb]].map(([x, y]) => applyHomography(cardToSrc, x, y));
+        if (polyArea(native) < 169 || isWashedOut(win.rgba, rw, rh, bx, by, br, bb)) continue;
+      } else {
+        const cx = rl + (bx + br) / 2;
+        const p0 = applyHomography(cardToSrc, cx, rt + by), p1 = applyHomography(cardToSrc, cx, rt + bb);
+        if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) < 6.5) continue;
+      }
       const sc = task === "code" ? Math.min(110 / bw, 30 / bh) : Math.min(88 / bw, 57 / bh);
       const sw = clamp(Math.round((bw + 2) * sc), 1, outW), sh = clamp(Math.round((bh + 2) * sc), 1, outH);
       const markSample = sampleCardRect(rgba, srcW, srcH, cardToSrc, [rl + bx - 1, rt + by - 1, rl + br + 1, rt + bb + 1], sw, sh);
@@ -388,10 +483,16 @@ async function runSetClassifiers(rgba, srcW, srcH, corners, deps = state) {
         tensor[d] = mark[p] / 255; tensor[plane + d] = mark[p + 1] / 255; tensor[2 * plane + d] = mark[p + 2] / 255;
       }
       const tIn = new deps.ort.Tensor("float32", tensor, [1, 3, outH, outW]);
-      const res = await sess.run({ image: tIn }); disposeTensor(tIn);
-      const logits = res.logits || res[sess.outputNames[0]];
-      scores[task] = softmaxTemperature(logits.data, meta.labels, meta.temperature);
-      disposeTensor(logits); break;
+      let res = null;
+      try {
+        res = await sess.run({ image: tIn });
+        const logits = res.logits || res[sess.outputNames[0]];
+        scores[task] = softmaxTemperature(logits.data, meta.labels, meta.temperature);
+      } finally {
+        disposeTensor(tIn);
+        if (res) for (const t of Object.values(res)) disposeTensor(t);
+      }
+      break;
     }
   }
   return classifySetScores(scores, deps.metas);
@@ -421,11 +522,17 @@ function measureFoilSeparator(rgba, srcW, srcH, corners, codeSourceQuad, codeTex
   return analyzeSeparatorRow(crop, rw, rh, { codeText });
 }
 
+const SET_LINE_RE = /^([A-Z0-9]{3,6}|[A-Z0-9]{2}(?=\s*[•·*★☆.,:+°»«-]))(?:\s*[•·*★☆.,:+°»«-]{1,3}\s*|\s+[eo]\s+|\s*)([A-Z]{2})\b/;
+const SET_LINE_LANGS = new Set(["EN", "DE", "FR", "IT", "ES", "SP", "PT", "JP", "JA", "KO", "KR", "RU", "CS", "CT"]);
+
 function parseGreedyFields(codeText, numText) {
   const cm = String(codeText || "").trim().toUpperCase().match(/^([A-Z0-9]{2,5})(?:[^A-Z0-9]|$)/);
   let code = cm ? cm[1].toLowerCase() : "";
   if (code.length === 5 && code.endsWith("en")) code = code.slice(0, -2);
-  const nm = String(numText || "").trim().toUpperCase().match(/^(?:[CURMSL]\s*)?([0-9]{1,4})(?=[\s/.,]|[CURMSL]$|$)/);
+  const rawNum = String(numText || "").trim().toUpperCase();
+  const sl = rawNum.match(SET_LINE_RE);
+  if (sl && SET_LINE_LANGS.has(sl[2])) return { code, number: "" };
+  const nm = rawNum.match(/^(?:[CURMSL]\s*)?([0-9]{1,4})(?=[\s/.,]|[CURMSL]$|$)/);
   return { code, number: nm ? (nm[1].replace(/^0+/, "") || "0") : "" };
 }
 
@@ -449,14 +556,20 @@ export async function scanFrame(rgba, width, height, deps = state) {
   const t1 = performance.now();
   const tScene = new deps.ort.Tensor("uint8", scene, [sceneH, sceneW, 4]);
   const tQuad = new deps.ort.Tensor("float32", new Float32Array(det.quad.flat()), [4, 2]);
-  const embOut = await deps.sessions.embed.run({ scene: tScene, quad: tQuad });
-  disposeTensor(tScene); disposeTensor(tQuad);
-  const embTensor = embOut[deps.sessions.embed.outputNames[0]], tMask = new deps.ort.Tensor("float32", deps.searchMask, [deps.searchMask.length]);
-  const searchOut = await deps.sessions.search.run({ embeddings: embTensor, mask: tMask });
-  disposeTensor(embTensor); disposeTensor(tMask);
-  const [idxKey, scKey] = deps.sessions.search.outputNames;
-  const topIdxs = Array.from(searchOut[idxKey].data, Number), topScores = Array.from(searchOut[scKey].data, Number);
-  for (const t of Object.values(searchOut)) disposeTensor(t);
+  let embOut = null, searchOut = null, tMask = null, topIdxs = [], topScores = [];
+  try {
+    embOut = await deps.sessions.embed.run({ scene: tScene, quad: tQuad });
+    const embTensor = embOut[deps.sessions.embed.outputNames[0]];
+    tMask = new deps.ort.Tensor("float32", deps.searchMask, [deps.searchMask.length]);
+    searchOut = await deps.sessions.search.run({ embeddings: embTensor, mask: tMask });
+    const [idxKey, scKey] = deps.sessions.search.outputNames;
+    topIdxs = Array.from(searchOut[idxKey].data, Number);
+    topScores = Array.from(searchOut[scKey].data, Number);
+  } finally {
+    disposeTensor(tScene); disposeTensor(tQuad); disposeTensor(tMask);
+    if (embOut) for (const t of Object.values(embOut)) disposeTensor(t);
+    if (searchOut) for (const t of Object.values(searchOut)) disposeTensor(t);
+  }
   const artStrong = topScores.length >= 2 && topScores[0] >= STRONG_SCORE && (topScores[0] - topScores[1]) >= STRONG_MARGIN;
   const cutoff = Math.max(REVIEW_SCORE, (topScores[0] || 0) - STRONG_MARGIN), artCandidates = [];
   if (topScores[0] >= REVIEW_SCORE && deps.arts[topIdxs[0]]?.[1] !== BLANK_ILLUSTRATION) {
@@ -474,22 +587,39 @@ export async function scanFrame(rgba, width, height, deps = state) {
   if (lines && deps.sessions.ppocr) {
     const codeLps = await runPpocrLine(lines.code.rgba, lines.code.w, lines.code.h, deps);
     const numLps = await runPpocrLine(lines.number.rgba, lines.number.w, lines.number.h, deps);
-    codeText = greedyDecode(codeLps[0].data, codeLps[0].steps, codeLps[0].vocab, deps.alphabet);
-    numText = greedyDecode(numLps[0].data, numLps[0].steps, numLps[0].vocab, deps.alphabet);
+    const decodeBest = (lps) => {
+      for (const lp of lps) {
+        const txt = greedyDecode(lp.data, lp.steps, lp.vocab, deps.alphabet).trim();
+        if (txt) return txt;
+      }
+      return "";
+    };
+    codeText = decodeBest(codeLps);
+    numText = decodeBest(numLps);
     if (!artStrong && lines.cardToSrc) {
       const ts = sampleCardRect(rgba, width, height, lines.cardToSrc, [40, 36, 648, 128], 320, 48);
       if (ts) {
         const tLps = await runPpocrLine(ts.rgba, 320, 48, deps);
-        titleText = greedyDecode(tLps[0].data, tLps[0].steps, tLps[0].vocab, deps.alphabet).trim();
-        const titleKey = foldName(titleText);
-        const hits = deps.printings?.by_name && Object.hasOwn(deps.printings.by_name, titleKey) ? deps.printings.by_name[titleKey] : null;
-        if (Array.isArray(hits) && hits.length) titleMatchName = deps.printings.names[deps.printings.rows[hits[0]][0]];
+        for (const lp of tLps) {
+          const cand = greedyDecode(lp.data, lp.steps, lp.vocab, deps.alphabet).trim();
+          if (!titleText) titleText = cand;
+          const titleKey = foldName(cand);
+          const hits = deps.printings?.by_name && Object.hasOwn(deps.printings.by_name, titleKey) ? deps.printings.by_name[titleKey] : null;
+          if (Array.isArray(hits) && hits.length) {
+            titleText = cand;
+            titleMatchName = deps.printings.names[deps.printings.rows[hits[0]][0]];
+            break;
+          }
+        }
       }
     }
     const candidatePaper = [], seen = new Set();
-    for (const nm of [...artCandidates.map((c) => c.name), ...(titleMatchName ? [titleMatchName] : [])]) {
-      for (const p of getPrintingsForName(deps.printings, nm)) { const k = `${p.set}:${p.collector_number}`; if (!seen.has(k)) { seen.add(k); candidatePaper.push(p); } }
+    const pushPaper = (p) => { const k = `${p.set}:${p.collector_number}`; if (!seen.has(k)) { seen.add(k); candidatePaper.push(p); } };
+    for (const c of artCandidates) {
+      if (c.illustration_id) getPrintingsForIllus(deps.printings, deps.illusIndex, c.illustration_id).forEach(pushPaper);
+      if (c.name) getPrintingsForName(deps.printings, c.name).forEach(pushPaper);
     }
+    if (titleMatchName) getPrintingsForName(deps.printings, titleMatchName).forEach(pushPaper);
     if (candidatePaper.length) ctcResult = scoreLogprobs(codeLps, numLps, deps.alphabet, candidatePaper, deps.catalogue?.sets || null, { setSizes: deps.printings.set_sizes });
   }
   timings.ppocr_ms = Math.round(performance.now() - t2);
@@ -502,7 +632,8 @@ export async function scanFrame(rgba, width, height, deps = state) {
   const t5 = performance.now(), greedy = parseGreedyFields(codeText, numText);
   const ranked = rankCandidatePrintings({
     artCandidates, titleMatchName, ctcResult, greedyCode: greedy.code, greedyNumber: greedy.number,
-    setVotes: setClass.votes, foilResult, printingsDb: deps.printings, illusIndex: deps.illusIndex, registry: deps.catalogue?.sets || null,
+    setVotes: setClass.votes, setObserved: setClass.observed, foilResult, printingsDb: deps.printings,
+    illusIndex: deps.illusIndex, registry: deps.catalogue?.sets || null,
   });
   timings.rank_ms = Math.round(performance.now() - t5); timings.total_ms = Math.round(performance.now() - tAll);
   if (!ranked) return { found: false, corners, reason: "Card outline detected, but artwork and title matched no paper printing.", debug: { codeText, numText, titleText }, timings };
@@ -522,14 +653,19 @@ export async function scanFrame(rgba, width, height, deps = state) {
 
 const IS_WORKER = typeof self !== "undefined" && typeof self.postMessage === "function" && typeof window === "undefined";
 if (IS_WORKER) {
-  self.onmessage = async (event) => {
+  let opChain = Promise.resolve();
+  const handleWorkerMessage = async (event) => {
     const msg = event.data || {}, id = msg.id;
     try {
       if (msg.type === "init") await initEngine((p) => self.postMessage({ ...p, id }));
       else if (msg.type === "scan") self.postMessage({ type: "scan-result", id, result: await scanFrame(new Uint8Array(msg.buffer), msg.width, msg.height) });
       else if (msg.type === "clear-cache") self.postMessage({ type: "cache-cleared", id, cleared: typeof caches !== "undefined" ? await caches.delete(CACHE_NAME) : false });
+      else self.postMessage({ type: "error", id, message: `Unknown worker message type: ${msg.type}` });
     } catch (error) {
       self.postMessage({ type: "error", id, message: String(error?.message || error) });
     }
+  };
+  self.onmessage = (event) => {
+    opChain = opChain.then(() => handleWorkerMessage(event), () => handleWorkerMessage(event));
   };
 }

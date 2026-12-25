@@ -10,8 +10,8 @@ from .logs import read_logs
 from .spec import (
     _arm_cards, _arm_sides, _control_side, _list_cards, _seat_side, _spec, _stored_side,
 )
-from .. import cardlog, common, overrides, saved, seqstats, views
-from ..common import _now, norm
+from .. import saved, views
+from ..common import norm
 
 # ============================================================ measures
 

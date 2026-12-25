@@ -182,10 +182,6 @@ def _deck_order(eng):
     return DECK_ORDER in (eng or {}).get("game_patches", [])
 
 
-class _Stop(Exception):
-    """Inside a test: another pair's run stopped the test."""
-
-
 class _Progress:
     """The test's progress for its job: games played across every pair run, against the plan's
     total (the worst case to the last look), with each pair's record (section 10.3's "pairs")."""

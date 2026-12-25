@@ -28,10 +28,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 SPEC_FILE = REPO / "scripts" / "decklab_companion.spec"
-LAUNCHER_FILE = REPO / "scripts" / "companion_launcher.py"
 REQUIREMENTS_FILE = REPO / "decklab" / "companion" / "requirements-companion.txt"
-BUILD_SIMJAR_SCRIPT = REPO / "scripts" / "build_simjar.py"
-PREBUILT_SIMJAR_DIR = REPO / "decklab" / "lib" / "forge" / "prebuilt"
 DEFAULT_BUILD_VENV = REPO / ".build-venv"
 DEFAULT_BUILD_DIR = REPO / "build"
 DEFAULT_DIST_DIR = REPO / "dist"
@@ -413,27 +410,26 @@ def verify_bundle_hygiene(bundle_dir):
     bundle_dir = Path(bundle_dir)
     if not bundle_dir.is_dir():
         raise BuildError(f"Built bundle folder not found: {bundle_dir}")
-    roots = [bundle_dir]
-    internal = bundle_dir / "_internal"
-    if internal.is_dir():
-        roots.append(internal)
     offending = []
-    for root in roots:
-        for entry in sorted(root.iterdir()):
-            name = entry.name.lower()
-            stem = entry.stem.lower()
-            for prefix in FORBIDDEN_PACKAGES:
-                if (
-                    name == prefix
-                    or stem == prefix
-                    or name.startswith(prefix + ".")
-                    or name.startswith(prefix + "-")
-                    or name.startswith(prefix + "_")
-                ):
-                    offending.append(str(entry.relative_to(bundle_dir)))
-                    break
+    for entry in sorted(bundle_dir.rglob("*")):
+        rel = entry.relative_to(bundle_dir)
+        # Skip Deck Lab's own namespace subtree.
+        if rel.parts and rel.parts[0].lower() in ("decklab", "tcl", "tk"):
+            continue
+        name = entry.name.lower()
+        stem = entry.stem.lower()
+        for prefix in FORBIDDEN_PACKAGES:
+            if (
+                name == prefix
+                or stem == prefix
+                or name.startswith(prefix + ".")
+                or name.startswith(prefix + "-")
+                or name.startswith(prefix + "_")
+            ):
+                offending.append(str(rel))
+                break
     if offending:
-        raise BuildError(f"Forbidden packages found inside {bundle_dir}: {', '.join(offending)}")
+        raise BuildError(f"Forbidden packages found inside {bundle_dir}: {', '.join(offending[:20])}")
 
 
 def run_pyinstaller(
@@ -556,6 +552,10 @@ def run_smoke_test(exe_path, *, timeout_s=45.0, poll_interval_s=0.25, launch_cmd
         root_code, _ = _http_get(f"{base_url}/", timeout=5.0)
         if root_code != 200:
             raise BuildError(f"GET / returned HTTP {root_code} instead of 200.")
+        for asset in ("/companion.js", "/companion.css", "/base.css", "/symbols.js", "/icons/icon-32.png"):
+            code, _ = _http_get(f"{base_url}{asset}", timeout=5.0)
+            if code != 200:
+                raise BuildError(f"GET {asset} returned HTTP {code} instead of 200.")
         elapsed = round(time.monotonic() - started, 2)
         print(f"==> Smoke test passed in {elapsed:.2f}s (app={payload['app']!r}, ok=True).", flush=True)
         return {"port": port, "status": payload, "elapsed_s": elapsed}
@@ -628,7 +628,10 @@ def main(argv=None):
         if not manifest["ok"]:
             raise BuildError("Missing required build assets: " + ", ".join(manifest["missing"]))
         if args.clean:
-            for target in (build_dir, dist_dir / APP_NAME):
+            targets = [build_dir, dist_dir / APP_NAME]
+            if not args.skip_simjar:
+                targets.append(REPO / "decklab" / "lib" / "forge" / "prebuilt")
+            for target in targets:
                 if target.exists():
                     shutil.rmtree(target)
         venv_python = ensure_build_venv(

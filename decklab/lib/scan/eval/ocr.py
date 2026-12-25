@@ -16,8 +16,7 @@ nothing is fetched. Tesseract's TSV output is regrouped into lines in reading
 order (_tsv_lines), as Windows' engine gives them. When no engine is on this
 host, OcrUnavailable says so in one fixed sentence (NOT_SET_UP) and
 engine_status() says why; propose() works on any text, so a phone's own text
-reading or a typed line can feed it too. The findings are in
-decklab/design/scanning-spike.md.
+reading or a typed line can feed it too.
 
     python -m decklab.lib.scan.eval.ocr PHOTO [PHOTO ...] [--json] [--engine auto|windows|tesseract]
     python -m decklab.lib.scan.eval.ocr --text FILE      # lines already read, one per line
@@ -97,19 +96,6 @@ class OcrMissing(OcrUnavailable):
     """The engine isn't on this host at all (rather than there and failing on the photo)."""
 
 
-def merged_finish_marks(*reads):
-    """Combine observed treatment marks from compatible views of one physical copy."""
-    foil = any(read.get("foil") for read in reads)
-    nonfoil = any(read.get("nonfoil") for read in reads)
-    conflict = (foil and nonfoil) or any(read.get("foil_conflict") for read in reads)
-    usable = (foil or nonfoil) and not conflict
-    return {"foil": foil and not conflict, "nonfoil": nonfoil and not conflict, "foil_conflict": conflict,
-            "foil_asterisk": usable and foil and all(r.get("foil_asterisk", False) for r in reads if r.get("foil")),
-            "pixel_dot": usable and nonfoil and any(r.get("pixel_dot") for r in reads),
-            **{key: usable and any(r.get(key) for r in reads)
-               for key in ("finish_mark_near_number", "finish_confirmed")}}
-
-
 def _set_variants(code):
     """The set code read, then each spelling one OCR confusion away, lowercase."""
     code = code.lower()
@@ -168,32 +154,6 @@ def _finish(printing, foil):
     if "nonfoil" in finishes:
         return "nonfoil"
     return finishes[0] if finishes else ""
-
-
-def apply_finish_marks(answer, marks):
-    """Carry physical mark evidence into both the read and its printing suggestions."""
-    read = answer["read"]
-    if all(bool(read.get(key)) == value for key, value in marks.items()):
-        return answer
-    choices = answer["proposals"]
-    if read["foil"] != marks["foil"]:
-        choices = [dict(p, finish=_finish(cards.printing(p["set"], p["collector_number"]) or {}, marks["foil"]))
-                   for p in choices]
-    return dict(answer, read=read | marks, proposals=choices)
-
-
-def merge_language(answer, *reads, compatible=True):
-    """Keep the language seen on this copy, clearing it wherever the observations disagree."""
-    languages = {r["language"] for r in reads if r.get("language")}
-    conflict = len(languages) > 1 or any(r.get("language_conflict") for r in reads)
-    read = answer["read"]
-    language = next(iter(languages), "") if compatible else read["language"]
-    if conflict:
-        language = ""
-    if language == read["language"] and conflict == bool(read.get("language_conflict")):
-        return answer
-    read = dict(read, language=language, language_conflict=conflict)
-    return dict(answer, read=read, proposals=[dict(p, language=language) for p in answer["proposals"]])
 
 
 def _proposal(printing, canonical_name, how, read):
@@ -332,58 +292,6 @@ def read_footer(lines, codes):
             if number not in read["numbers"]:
                 read["numbers"].append(number)
     return read
-
-
-def propose_footer(lines, name, previous):
-    """Read a close-up of the same copy. Its known name constrains the search for printings."""
-    from .. import set_model
-    printings = [p for code, number in cards.named_printing_keys(name) if _paper(p := cards.printing(code, number))]
-    registry = set_model.catalogue()
-    identities = {key: set_model.footer_identity(key, registry)
-                  for key in ((p["set"], p["collector_number"]) for p in printings)}
-    read = read_footer(lines, {word.upper() for words, _ in identities.values() for word in words})
-    read.update(name=name, name_exact=False)  # The name came from the earlier scan.
-    observed = bool(read["sets"] or read["numbers"])
-    for field, key in (("sets", "set"), ("numbers", "number")):
-        earlier = previous.get(key)
-        if earlier and earlier not in read[field]:
-            read[field].append(earlier)
-    read.update(merged_finish_marks(read, previous))
-    languages = {lang for lang in (read["language"], previous.get("language")) if lang}
-    if len(languages) > 1:
-        read["language_conflict"] = True
-    read["language"] = languages.pop() if len(languages) == 1 and not read.get("language_conflict") else ""
-    sets, numbers = read["sets"], read["numbers"]
-    proposals = []
-    if not observed:
-        message = "No set code or collector number was legible in the close-up."
-    else:
-        compatible = []
-        for p in printings:
-            words, number = identities[p["set"], p["collector_number"]]
-            if ((not sets or any(word.upper() in sets for word in words)) and
-                    (not numbers or (_number(number) or number.lower()) in numbers)):
-                compatible.append(p)
-        # Include The List copies carrying the original footer even when the set
-        # or number alone only narrows the choices. Ambiguity stays visible.
-        exact_pair = len(sets) == len(numbers) == 1
-        # A per-copy finish can separate these printings. Every compatible
-        # edition must participate even when the review list shows fewer rows.
-        choices = compatible if exact_pair else compatible[:MAX_NAME_ONLY]
-        proposals = _list_reprints([_proposal(p, name, "name and number", read) for p in choices], read)
-        if not exact_pair:
-            for p in proposals:
-                p["how"] = "name"
-        if len(sets) > 1 or len(numbers) > 1:
-            message = "The scans disagree on the collector details. Check the set and number on this copy."
-        elif not proposals:
-            message = f"The collector details do not match a known printing of {name}. Check the card or retry."
-        elif not (sets and numbers):
-            missing = "collector number" if sets else "set code"
-            message = f"The {missing} is still missing. Retry the close-up or choose the printing."
-        else:
-            message = _message(read, name, proposals)
-    return {"read": read, "proposals": proposals, "message": message}
 
 
 def propose(lines):

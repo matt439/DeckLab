@@ -132,7 +132,9 @@ def compute_missing(decks_sections, collection_by_name=None, *, ignore_basics=Fa
         except (TypeError, ValueError):
             continue
         if qty:
-            key = fold(str(raw_name))
+            raw_text = str(raw_name)
+            canon = _resolve_safe(raw_text) or raw_text
+            key = fold(canon)
             owned_map[key] = owned_map.get(key, 0) + qty
 
     demand = {}

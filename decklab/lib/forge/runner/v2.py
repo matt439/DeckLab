@@ -264,11 +264,15 @@ def _play_v2(setup, key, job, progress, late, pool, local, checkpoint=None):
         # Nothing interrupts this (a second Ctrl+C is only noted), so the games are saved.
         with runtime._interrupts_held(note=lambda: None):
             ticket.stop()
-            while True:             # every game the ticket was sent is in its queue by now
+            drain_end = time.monotonic() + 5.0
+            while True:             # wait briefly for final events & held tee writes
+                wait = min(0.5, max(0.0, drain_end - time.monotonic()))
                 try:
-                    event = ticket.events.get_nowait()
+                    event = ticket.events.get(timeout=wait) if wait > 0 else ticket.events.get_nowait()
                 except queue.Empty:
-                    break
+                    if getattr(ticket, "_tees", 0) <= 0 or time.monotonic() >= drain_end:
+                        break
+                    continue
                 if handle(event) == "done":
                     break
     with runtime._interrupts_held(note=lambda: late.append(True)):     # and so does run(), to the save

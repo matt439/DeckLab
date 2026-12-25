@@ -19,17 +19,24 @@
     analysis: null,
     checkLegality: true,
     editingList: false,
+    draftDeckText: null,
     search: "",
     forgeInfo: null,
     forgeMode: "gauntlet",
-    forgePreset: "quick",
+    forgePreset: null,
     forgeRuns: [],
     forgePoll: null,
+    podOpponents: ["", "", ""],
+    podGames: 16,
     swaps: [{ outQty: 1, outName: "", inQty: 1, inName: "" }],
     overlay: null,
     buyDeckIds: new Set(),
     ignoreBasics: false,
     buylist: null,
+    analysisError: null,
+    analysisSeq: 0,
+    forgeSeq: 0,
+    buylistSeq: 0,
   };
 
   function root() { return document.getElementById("view-decks"); }
@@ -39,8 +46,14 @@
       const [deckRes, ovRes] = await Promise.all([api("/api/decks"), api("/api/overlay")]);
       ui.decks = deckRes.decks || [];
       ui.overlay = ovRes.overlay || null;
-      if (selectFirst || (ui.selectedId && !ui.decks.some((d) => d.id === ui.selectedId))) {
+      const aliveIds = new Set(ui.decks.map((d) => d.id));
+      for (const id of [...ui.buyDeckIds]) {
+        if (!aliveIds.has(id)) ui.buyDeckIds.delete(id);
+      }
+      if (selectFirst || (ui.selectedId && !aliveIds.has(ui.selectedId))) {
         ui.selectedId = ui.decks[0]?.id || null;
+        ui.analysis = null;
+        ui.analysisError = null;
       }
       if (!ui.selectedId && ui.decks.length) ui.selectedId = ui.decks[0].id;
       if (ui.selectedId && ui.buyDeckIds.size === 0) ui.buyDeckIds.add(ui.selectedId);
@@ -55,38 +68,53 @@
 
   async function loadAnalysis(deckId) {
     if (!deckId) return;
+    const seq = ++ui.analysisSeq;
+    ui.analysisError = null;
     try {
       const url = `/api/decks/${encodeURIComponent(deckId)}/analysis?currency=${encodeURIComponent(state.currency)}&check_legality=${ui.checkLegality ? 1 : 0}`;
-      ui.analysis = await api(url);
-      renderWorkspace();
+      const res = await api(url);
+      if (seq !== ui.analysisSeq || deckId !== ui.selectedId) return;
+      ui.analysis = res;
+      if (!ui.editingList) renderWorkspace();
     } catch (err) {
-      toast(err.message, { error: true });
+      if (seq !== ui.analysisSeq || deckId !== ui.selectedId) return;
+      ui.analysisError = err.message || "Could not analyze deck.";
+      toast(ui.analysisError, { error: true });
+      if (!ui.editingList) renderWorkspace();
     }
   }
 
-  async function loadForgeData(deckId) {
+  async function loadForgeData(deckId, { fromPoll = false } = {}) {
+    const seq = ++ui.forgeSeq;
     try {
       const [info, runs] = await Promise.all([
         api("/api/forge/info"),
         api(deckId ? `/api/forge/runs?deck_id=${encodeURIComponent(deckId)}` : "/api/forge/runs"),
       ]);
+      if (seq !== ui.forgeSeq || deckId !== ui.selectedId) return;
       ui.forgeInfo = info;
-      if (!ui.forgePreset && info.recommended_preset) ui.forgePreset = info.recommended_preset;
+      if (!ui.forgePreset) ui.forgePreset = info.recommended_preset || "quick";
       ui.forgeRuns = runs.runs || [];
       const running = ui.forgeRuns.some((r) => r.status === "running");
       if (running && !ui.forgePoll) {
-        ui.forgePoll = setInterval(() => loadForgeData(ui.selectedId), 2000);
+        ui.forgePoll = setInterval(() => loadForgeData(ui.selectedId, { fromPoll: true }), 2000);
       } else if (!running && ui.forgePoll) {
         clearInterval(ui.forgePoll);
         ui.forgePoll = null;
       }
-      if (ui.subtab === "forge") renderWorkspace();
+      if (ui.subtab === "forge") {
+        if (fromPoll && typeof panels.updateForgeRunsTable === "function" && panels.updateForgeRunsTable(ctx)) {
+          return;
+        }
+        renderWorkspace();
+      }
     } catch {
       // ignore background poll hiccups
     }
   }
 
   async function refreshBuylist() {
+    const seq = ++ui.buylistSeq;
     const ids = [...ui.buyDeckIds].filter((id) => ui.decks.some((d) => d.id === id));
     if (!ids.length) {
       ui.buylist = null;
@@ -94,12 +122,15 @@
       return;
     }
     try {
-      ui.buylist = await api("/api/buylist", {
+      const res = await api("/api/buylist", {
         method: "POST",
-        json: { deck_ids: ids, ignore_basics: ui.ignoreBasics, currency: state.currency },
+        json: { deck_ids: ids, ignore_basics: ui.ignoreBasics },
       });
+      if (seq !== ui.buylistSeq) return;
+      ui.buylist = res;
       if (ui.subtab === "export") renderWorkspace();
     } catch (err) {
+      if (seq !== ui.buylistSeq) return;
       toast(err.message, { error: true });
     }
   }
@@ -139,19 +170,22 @@
     }
     listBox.replaceChildren(...filtered.map((d) => el("button", {
       type: "button",
-      class: `dl-deck-row${d.id === ui.selectedId ? " is-active" : ""}`,
+      class: `dl-deck-item${d.id === ui.selectedId ? " is-selected" : ""}`,
+      "aria-current": d.id === ui.selectedId ? "true" : null,
       onclick: async () => {
         ui.selectedId = d.id;
         ui.editingList = false;
+        ui.draftDeckText = null;
         ui.analysis = null;
+        ui.analysisError = null;
         renderSidebarList();
         renderWorkspace();
         await Promise.all([loadAnalysis(d.id), loadForgeData(d.id)]);
         if (ui.subtab === "export") refreshBuylist();
       },
     }, [
-      el("span", { class: "dl-deck-title" }, d.title),
-      el("span", { class: "dl-deck-meta" }, [
+      el("span", { class: "dl-deck-item-title" }, d.title),
+      el("span", { class: "dl-deck-item-meta" }, [
         el("span", { class: "dl-pill" }, d.format),
         el("span", { class: "num" }, `${d.card_count} cards`),
       ]),
@@ -161,7 +195,8 @@
   function renderWorkspace() {
     const slot = document.getElementById("dl-deck-workspace");
     if (!slot) return;
-    const deck = ui.analysis?.deck || ui.decks.find((d) => d.id === ui.selectedId);
+    const analysisForSelected = ui.analysis?.deck?.id === ui.selectedId ? ui.analysis : null;
+    const deck = analysisForSelected?.deck || ui.decks.find((d) => d.id === ui.selectedId);
     if (!deck) {
       slot.replaceChildren(el("div", { class: "dl-panel" }, [
         el("h2", {}, "Welcome to Deck Lab Simulator"),
@@ -172,11 +207,14 @@
             type: "button",
             class: "btn",
             onclick: async () => {
-              const res = await api("/api/decks", { method: "POST", json: { sample: true } });
-              ui.selectedId = res.deck.id;
-              ui.buyDeckIds = new Set([res.deck.id]);
-              toast("Loaded sample Commander deck.");
-              await loadDecks();
+              try {
+                const res = await api("/api/decks", { method: "POST", json: { sample: true } });
+                ui.selectedId = res.deck.id;
+                ui.analysis = null;
+                ui.buyDeckIds = new Set([res.deck.id]);
+                toast("Loaded sample Commander deck.");
+                await loadDecks();
+              } catch (err) { toast(err.message, { error: true }); }
             },
           }, "Load Sample Commander Deck"),
         ]),
@@ -194,11 +232,14 @@
         class: "btn btn-sm btn-danger",
         onclick: async () => {
           if (!confirm(`Delete "${deck.title}"?`)) return;
-          await api(`/api/decks/${encodeURIComponent(deck.id)}`, { method: "DELETE" });
-          ui.analysis = null;
-          ui.selectedId = null;
-          toast("Deck deleted.");
-          await loadDecks({ selectFirst: true });
+          try {
+            await api(`/api/decks/${encodeURIComponent(deck.id)}`, { method: "DELETE" });
+            ui.buyDeckIds.delete(deck.id);
+            ui.analysis = null;
+            ui.selectedId = null;
+            toast("Deck deleted.");
+            await loadDecks({ selectFirst: true });
+          } catch (err) { toast(err.message, { error: true }); }
         },
       }, "Delete Deck"),
     ]);
@@ -219,7 +260,7 @@
     }, label)));
 
     let content;
-    if (ui.subtab === "analysis") content = panels.renderAnalysisSubtab(ctx, deck, ui.analysis);
+    if (ui.subtab === "analysis") content = panels.renderAnalysisSubtab(ctx, deck, analysisForSelected);
     else if (ui.subtab === "forge") content = panels.renderForgeSubtab(ctx, deck);
     else content = panels.renderExportSubtab(ctx, deck);
 
@@ -239,7 +280,6 @@
   window.addEventListener("decklab:ready", () => loadDecks({ selectFirst: true }));
   window.addEventListener("decklab:currency", () => {
     if (ui.selectedId) loadAnalysis(ui.selectedId);
-    if (ui.subtab === "export") refreshBuylist();
   });
   window.addEventListener("decklab:cards-ready", () => {
     if (ui.selectedId) loadAnalysis(ui.selectedId);

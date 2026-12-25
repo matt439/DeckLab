@@ -366,6 +366,9 @@ def _check_commander_eligibility(commanders, unresolved, n_commanders, problem):
     if n_commanders > 2:
         ineligible(f"{n_commanders} commanders; a deck can have at most two.",
                    [e.name for e in commanders] + [n for (s, n) in unresolved if s == "Commander"])
+    elif len(commanders) == 1 and commanders[0].qty > 1:
+        ineligible(f"{commanders[0].qty} copies of {commanders[0].name} in Commander; a deck can have only one copy of its commander.",
+                   [commanders[0].name])
     elif len(commanders) == 2 and pairing is None and not any(_is_background(e.card) for e in commanders):
         a, b = commanders           # (a Background's own warning above says what it needs)
         ineligible(f"{a.name} and {b.name} can't be commanders together: {a.name} "

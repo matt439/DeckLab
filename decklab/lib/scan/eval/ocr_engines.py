@@ -22,7 +22,7 @@ from . import windows
 # fight Forge's workers for every core.
 TESSERACT_ARGS = ("stdout", "-l", "eng", "--psm", "11", "tsv")
 # The second pass when the first finds no collector number or set line: uniform blocks of text,
-# which reads a card's lines that sparse mode misses (E11-S58's WSL qualification, Tesseract 5.5).
+# which reads a card's lines that sparse mode misses (Tesseract 5.5).
 TESSERACT_FALLBACK = ("stdout", "-l", "eng", "--psm", "6", "tsv")
 MIN_CONF = 30               # Tesseract's word confidence (0-100) below which a word is art, not text
 LINE_GAP = 2                # word heights apart that two pieces of one line may be
@@ -242,7 +242,7 @@ def ocr(path, engine="auto"):
     raise runtime.OcrUnavailable(" ".join(problems) + " Type the card's name instead.")
 
 
-# --- Whether this server can scan ------------------------------------------
+# --- Host OCR availability -------------------------------------------------
 
 STATUS_TTL = 60             # seconds engine_status() is kept, so installing Tesseract shows without a restart
 LIST_TIMEOUT = 5            # seconds `tesseract --list-langs` may take
@@ -302,7 +302,7 @@ def _probe():
 def engine_status(refresh=False):
     """{engine ("windows", "tesseract" or None), available, reason ("ready", "missing",
     "no_language", "no_limiter" or "unusable"), detail (status_detail's, None when ready)}: whether "auto"
-    has an engine to read photos with on this server. Cheap checks only (the PATH, and
+    has an engine to read photos with on this host. Cheap checks only (the PATH, and
     Tesseract's language list once), kept STATUS_TTL seconds; nothing is read or written.
     Only available is ever sent to a page: the rest names the PC's software."""
     now = time.monotonic()
@@ -323,7 +323,7 @@ def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(prog="python -m decklab.lib.scan.eval.ocr",
-                                     description="Propose printings from photos of cards (a spike, E7-S32).")
+                                     description="Propose printings from photos of cards.")
     parser.add_argument("photos", nargs="*", help="photos of single cards (JPEG or PNG)")
     parser.add_argument("--text", help="a file of lines already read off one card, instead of a photo")
     parser.add_argument("--engine", choices=("auto", *ENGINES), default="auto")

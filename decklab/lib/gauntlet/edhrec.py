@@ -1,7 +1,7 @@
-"""EDHREC's commonly played cards for a commander (E9-S07), marked in the deck's own space.
+"""EDHREC's commonly played cards for a commander (E9-S07), for gauntlet & commander tooling.
 
 Usage (from the repo root):
-    python -m decklab.lib.gauntlet.edhrec <deck-id> [--page PAGE] [--refresh] [--no-prices] [--all]
+    python -m decklab.lib.gauntlet.edhrec <commander> ...
 
 EDHREC publishes each commander's page as JSON at
 https://json.edhrec.com/pages/commanders/<slug>.json (checked on SHAPE_CHECKED; a
@@ -45,8 +45,7 @@ Commander; ideas() checks both again against Scryfall's data and leaves out
 anything that isn't, so a stale or odd page never suggests one. Basic lands
 are left out (every deck has plenty).
 
-EDHREC's data is its own: the answer credits it and links to the commander's
-page (AGENTS.md: "Commander deck ideas: EDHREC").
+EDHREC's data is its own: callers credit it and link to the commander's page.
 """
 import json
 import os
@@ -86,6 +85,7 @@ FIXED_PAGES = (("budget", "Budget", "budget"), ("expensive", "Expensive", "budge
                ("cedh", "cEDH (bracket 5)", "bracket"))
 
 _lock = threading.Lock()            # one fetch at a time: a second asker waits and reads the copy it made
+_rate_lock = threading.Lock()       # serializes MIN_GAP slot reservation across concurrent get_json() calls
 _failed = {}                        # slug -> time.monotonic() of its last failed fetch
 _last_request = 0.0
 
@@ -161,10 +161,15 @@ def get_json(path):
 def _request(url, what):
     """The JSON at url (one of EDHREC's), what naming it in NoPage's words."""
     global _last_request
-    wait = _last_request + MIN_GAP - time.monotonic()
+    with _rate_lock:
+        now = time.monotonic()
+        wait = _last_request + MIN_GAP - now
+        if wait > 0:
+            _last_request = _last_request + MIN_GAP
+        else:
+            _last_request = now
     if wait > 0:
         time.sleep(wait)
-    _last_request = time.monotonic()
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
