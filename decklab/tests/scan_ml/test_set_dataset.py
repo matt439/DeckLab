@@ -67,7 +67,7 @@ class SyntheticSetDatasetTests(unittest.TestCase):
     def assert_split(self, directory, split, count, *, task="code", labels=("fdn", "m21", "_unreadable", "_absent")):
         records = [json.loads(row) for row in (directory / f"{task}-{split}.jsonl").read_text(
             encoding="utf-8").splitlines()]
-        self.assertEqual(Counter(row["label"] for row in records), {label: count for label in labels})
+        self.assertEqual(Counter(row["label"] for row in records), dict.fromkeys(labels, count))
         sources, pixels = set(), set()
         size = (128, 48) if task == "code" else (160, 96)
         with ZipFile(directory / f"{task}-{split}.zip") as archive:

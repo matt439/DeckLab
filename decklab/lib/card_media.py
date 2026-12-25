@@ -63,7 +63,7 @@ def usd_to_aud(code=None):
         if runtime._fx_code != code:            # the setting changed: start again for the new currency
             runtime._fx, runtime._fx_tried_on, runtime._fx_tried_at, runtime._fx_code = None, None, None, code
         cached = runtime._fx or runtime._read_json(path, None)
-        if cached is not None and cached.get("to", "AUD") != code:
+        if not isinstance(cached, dict) or cached.get("to", "AUD") != code:
             cached = None
         if cached is None:
             due = runtime._fx_tried_at is None or time.monotonic() - runtime._fx_tried_at >= runtime.FX_RETRY_GAP
@@ -224,6 +224,7 @@ def image_cache_path(set_code, collector_number, size):
         raise ValueError(f"size must be one of {runtime.IMAGE_SIZES}, not {size!r}")
     images_dir = runtime._data_path(runtime.IMAGES_DIR, runtime._INIT_PATHS[4], "images")
     set_code = str(set_code).lower()
+    collector_number = str(collector_number)
     return images_dir / size / _safe_part(set_code) / (_safe_part(collector_number) + ".jpg")
 
 

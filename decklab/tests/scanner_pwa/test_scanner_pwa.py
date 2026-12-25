@@ -256,10 +256,12 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
         script_order = [
             "./camera/shim.js",
             "./camera/stream.js",
+            "./camera/outline-geom.js",
             "./camera/outline.js",
             "./camera/quality.js",
             "./camera/cues.js",
             "./camera/detector.js",
+            "./camera/live-controls.js",
             "./camera/live.js",
             "./app.js",
         ]
@@ -270,6 +272,8 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
         self.assertIn("geometry.js", builder.STATIC_FILES)
         self.assertIn("live-feedback.js", builder.STATIC_FILES)
         self.assertIn("session-ui.js", builder.STATIC_FILES)
+        self.assertIn("result-ui.js", builder.STATIC_FILES)
+        self.assertIn("worker/absence.js", builder.STATIC_FILES)
         self.assertIn("batch-export.js", builder.STATIC_FILES)
         self.assertIn("batch-upload.js", builder.STATIC_FILES)
         self.assertIn("audit-engine.js", builder.STATIC_FILES)
@@ -281,12 +285,14 @@ class TestScannerPwaAssetBuilder(unittest.TestCase):
         self.assertNotIn("from decklab.lib.scan.eval", builder_src)
         self.assertIn("models.COLLECTOR_SHA", builder_src)
         sw_src = (PWA_DIR / "sw.js").read_text(encoding="utf-8")
-        self.assertIn('SHELL_CACHE = "decklab-scanner-shell-v12"', sw_src)
+        self.assertIn('SHELL_CACHE = "decklab-scanner-shell-v13"', sw_src)
         self.assertIn('"./scanner.css"', sw_src)
         self.assertIn('"./audit.css"', sw_src)
         self.assertIn('"./geometry.js"', sw_src)
         self.assertIn('"./live-feedback.js"', sw_src)
         self.assertIn('"./session-ui.js"', sw_src)
+        self.assertIn('"./result-ui.js"', sw_src)
+        self.assertIn('"./worker/absence.js"', sw_src)
         self.assertIn('"./batch-export.js"', sw_src)
         self.assertIn('"./batch-upload.js"', sw_src)
         self.assertIn('"./audit-engine.js"', sw_src)

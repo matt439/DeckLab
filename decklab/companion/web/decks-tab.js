@@ -26,6 +26,12 @@
     forgePreset: null,
     forgeRuns: [],
     forgePoll: null,
+    expandedForgeRunId: null,
+    forgeRunDetails: {},
+    forgeDetailSeq: 0,
+    cardSearch: "",
+    cardFilter: "all",
+    cardSort: "section",
     podOpponents: ["", "", ""],
     podGames: 16,
     swaps: [{ outQty: 1, outName: "", inQty: 1, inName: "" }],
@@ -54,6 +60,7 @@
         ui.selectedId = ui.decks[0]?.id || null;
         ui.analysis = null;
         ui.analysisError = null;
+        ui.expandedForgeRunId = null;
       }
       if (!ui.selectedId && ui.decks.length) ui.selectedId = ui.decks[0].id;
       if (ui.selectedId && ui.buyDeckIds.size === 0) ui.buyDeckIds.add(ui.selectedId);
@@ -178,6 +185,7 @@
         ui.draftDeckText = null;
         ui.analysis = null;
         ui.analysisError = null;
+        ui.expandedForgeRunId = null;
         renderSidebarList();
         renderWorkspace();
         await Promise.all([loadAnalysis(d.id), loadForgeData(d.id)]);

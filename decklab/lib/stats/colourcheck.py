@@ -272,7 +272,10 @@ class _Sources:
 
 
 def _colour_groups(entries, sources, table, doubt):
-    """{(label, turn, n, extra): check} for the requirements of entries."""
+    """{(label, turn, n, extra, printed): check} for the requirements of entries.
+
+    printed is the face's printed mana cost for combined gold checks (where
+    extra is truthy and len(label) > 1), else None."""
     groups = {}
     for e in entries:
         requirements = _requirements(e)

@@ -169,9 +169,19 @@
             ]))) : null,
         ]));
       }
+
+      if (typeof panels.renderAnalysisExtras === "function") {
+        const extras = panels.renderAnalysisExtras(ctx, data);
+        if (extras) wrap.appendChild(extras);
+      }
     }
 
-    // Card table
+    if (typeof panels.renderCardTable === "function") {
+      wrap.appendChild(panels.renderCardTable(ctx, deck, data));
+      return wrap;
+    }
+
+    // Fallback card table when decks-analysis-panels.js is not loaded.
     const meta = data.card_meta || {};
     const ownership = data.ownership || {};
     const sections = deck.sections || {};

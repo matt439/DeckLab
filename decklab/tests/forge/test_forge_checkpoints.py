@@ -190,7 +190,7 @@ class CheckpointTests(unittest.TestCase):
                 saved._read_cache.clear()
                 write = common._write_atomic
                 calls = 0
-                def failing(path, text):
+                def failing(path, text, fail_after=fail_after, write=write):
                     nonlocal calls
                     calls += 1
                     if calls > fail_after:

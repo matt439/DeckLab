@@ -12,8 +12,8 @@ from .constants import (
     LAND_INTERCEPT, LAND_PER_AMV, LAND_PER_CHEAP, LAND_PER_COMPANION, LAND_RULES_OF_THUMB,
     MDFC_LAND_WEIGHTS, TRIBAL_TYPES)
 from .cardtext import (
-    Entry, _cheap_kind, _has_x, _r, card_list, colour_label, is_creature, is_land, land_face,
-    mana_ability, subtypes, type_words, untapped_on_turn_one)
+    Entry, _cheap_kind, _has_x, _r, card_list, colour_label, front_text, has_all_creature_types,
+    is_creature, is_land, land_face, mana_ability, subtypes, type_words, untapped_on_turn_one)
 
 
 # ============================================================ deck parts
@@ -219,7 +219,7 @@ def _tribes(main):
         card = e.card
         if not TRIBAL_TYPES & type_words(card["type_line"].split(" // ")[0]):
             continue
-        if "Changeling" in card.get("keywords", []) or "is every creature type" in card["oracle_text"].lower():
+        if "Changeling" in card.get("keywords", []) or has_all_creature_types(card["name"], front_text(card)):
             changelings.append(e)
         for subtype in dict.fromkeys(subtypes(card["type_line"])):
             members.setdefault(subtype, []).append(e)

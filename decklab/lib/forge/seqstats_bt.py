@@ -174,7 +174,7 @@ def _newton(cells, players, prior_sd, start=None, max_iter=BT_ITERATIONS):
     theta = list(start) if start else [0.0] * (len(players) + 1)
     obj = runtime._objective(cells, idx, theta, prior_sd)
     converged, iterations = False, 0
-    for iterations in range(1, max_iter + 1):
+    for iterations in range(1, max_iter + 1):  # noqa: B007  # returned after loop
         grad, info = _gradient_information(cells, idx, theta, prior_sd)
         inv = _inverse(info)
         if inv is None:

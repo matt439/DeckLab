@@ -152,9 +152,9 @@ def _compare_pair(fmt, old, new):
             where = next((i for i, (la, lb) in enumerate(zip(ga, gb)) if la != lb), None)
             first = (f"game {n}, line {where + 1}: the old build printed {ga[where]!r}, the new {gb[where]!r}"
                      if where is not None else f"game {n}: the old build printed {len(ga)} lines, the new {len(gb)}")
-        if checks._time_limit_game(old, new, n) is not None:
-            game = UNSURE
-        elif outcomes is not None and n <= min(map(len, outcomes)) and outcomes[0][n - 1] == outcomes[1][n - 1]:
+        if (checks._time_limit_game(old, new, n) is not None
+                or (outcomes is not None and n <= min(map(len, outcomes))
+                    and outcomes[0][n - 1] == outcomes[1][n - 1])):
             game = UNSURE
         else:
             game = DIFFERENT

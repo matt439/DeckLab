@@ -140,6 +140,131 @@ class ForgePoolAndRuntimeTests(unittest.TestCase):
             meta.write_text(json.dumps({"jar_sha256": sha, "source_sha256": "abc", "main": "decklab.DeckLabSim"}), encoding="utf-8")
             self.assertFalse(simjar_prebuilt._verify_prebuilt(jar, source="abc"))
 
+    def test_pool_service_rejects_falsy_non_string_key(self):
+        with tempfile.TemporaryDirectory(prefix="decklab-pool-") as tmp:
+            decks_dir = Path(tmp)
+            base_wire = {
+                "fmt": "Constructed",
+                "dck": ["a" * 64 + ".dck", "b" * 64 + ".dck"],
+                "decks_dir": str(decks_dir),
+                "names": [{}, {}],
+                "base": 1,
+                "stream": "0123456789abcdef",
+                "flip": 0,
+                "ranges": [[1, 3]],
+                "batch": 2,
+                "workers": 1,
+            }
+            for bad_key in (False, 0, [], {}):
+                wire = dict(base_wire, key=bad_key)
+                with self.assertRaises(ValueError):
+                    pool_service._service_job(wire, {"decks_dir": decks_dir}, {"complete": True})
+            for ok_key in (None, ""):
+                job = pool_service._service_job(dict(base_wire, key=ok_key), {"decks_dir": decks_dir}, {"complete": True})
+                self.assertEqual(job["key"], "")
+
+    def test_pool_service_submit_stops_ticket_on_send_error(self):
+        ticket = mock.Mock()
+        service = SimpleNamespace(accept=lambda _ident, _job: ({"what": "accepted"}, ticket))
+        handler = pool_service._Handler.__new__(pool_service._Handler)
+        handler.wfile = io.BytesIO()
+        with mock.patch.object(pool_service.runtime, "_send_line", side_effect=BrokenPipeError("gone")):
+            handler._submit(service, {"identity": {}, "job": {}})
+        ticket.stop.assert_called_once()
+
+    def test_pool_service_status_closes_makefile_stream(self):
+        fake_stream = mock.MagicMock()
+        fake_stream.__enter__.return_value = fake_stream
+        fake_stream.readline.return_value = json.dumps({"what": "status", "status": {"ok": True}}).encode("utf-8")
+        fake_conn = mock.MagicMock()
+        fake_conn.__enter__.return_value = fake_conn
+        fake_conn.makefile.return_value = fake_stream
+        with mock.patch.object(pool_service.runtime, "_connect", return_value=fake_conn):
+            status = pool_service.service_status({"port": 1234, "token": "tok"})
+        self.assertEqual(status, {"ok": True})
+        fake_stream.__exit__.assert_called_once()
+
+    def test_pool_start_cleans_up_worker_on_post_popen_error(self):
+        from decklab.lib.forge.pool import queue as pool_queue
+
+        fake_proc = SimpleNamespace(pid=4321, stdin=mock.Mock(), stdout=mock.Mock(), stderr=mock.Mock())
+        p = pool_queue.Pool.__new__(pool_queue.Pool)
+        p._workers = []
+        p._fail = mock.Mock()
+        p._release = mock.Mock()
+        p._pin = mock.Mock()
+        p._started = mock.Mock()
+        worker = SimpleNamespace(
+            setup={"user_dir": "fake", "forge_dir": "fake"},
+            launch={"argv": ["java", "serve"]},
+            oneshot=False,
+            state="new",
+            proc=None,
+            chunk=None,
+        )
+        chunk = SimpleNamespace(ticket=SimpleNamespace(job={"fmt": "Constructed", "base": 1, "stream": "0" * 16}),
+                                first=1, games=1, started=False)
+        worker.chunk = chunk
+        with mock.patch.object(pool_queue.runner, "_prepare_user_dir", return_value={}), \
+                mock.patch.object(pool_queue.processes, "start_process", return_value=fake_proc), \
+                mock.patch.object(pool_queue.processes, "kill_process") as kill_mock, \
+                mock.patch.object(pool_queue.processes, "_end_process") as end_mock, \
+                mock.patch.object(pool_queue.threading, "Thread", side_effect=RuntimeError("no threads")):
+            p._start(worker, chunk, 10.0)
+        kill_mock.assert_called_once_with(fake_proc)
+        end_mock.assert_called_once_with(fake_proc)
+        fake_proc.stdin.close.assert_called_once()
+        fake_proc.stdout.close.assert_called_once()
+        fake_proc.stderr.close.assert_called_once()
+        self.assertEqual(worker.state, "dead")
+        self.assertNotIn(worker, p._workers)
+        self.assertIsNone(worker.chunk)
+        p._release.assert_called_once_with(worker)
+        p._fail.assert_called_once()
+
+    def test_pool_reader_retires_worker_on_done_with_missing_games(self):
+        from decklab.lib.forge.pool import reader as pool_reader
+
+        class _Pool(pool_reader._PoolReaderMixin):
+            def __init__(self):
+                self._wake = mock.Mock()
+                self._requeue_rest = mock.Mock()
+                self._release = mock.Mock()
+                self._quit = mock.Mock()
+                self._idle = mock.Mock()
+
+        p = _Pool()
+        reader_obj = SimpleNamespace(unsupported=False, load_errors=False, close=mock.Mock())
+        chunk = SimpleNamespace(
+            reported=False,
+            closed=None,
+            lock=mock.MagicMock(),
+            reader=reader_obj,
+            kept=1,
+            games=3,
+            ticket=SimpleNamespace(stopped=False, failed=False),
+        )
+        worker = SimpleNamespace(
+            games=0, heap_mb=0, chunk=chunk, state="busy", bye=None, setup={"xmx": "1g"}
+        )
+        p._end(worker, chunk, {"status": "done", "games": 1, "detail": ""})
+        p._requeue_rest.assert_called_once()
+        p._release.assert_called_once_with(worker)
+        p._quit.assert_called_once_with(worker)
+        p._idle.assert_not_called()
+
+    def test_cardlog_zone_preserves_pipe_in_name_and_not_cast_deletes_zero_key(self):
+        from decklab.lib.forge import cardlog
+
+        g = cardlog.Game()
+        g.line("DL|log|1")
+        g.line("DL|zone|1|a|b|-|Battlefield|1|99|Token | Alpha")
+        self.assertIn((1, "Token | Alpha"), g.peak)
+        g.other[42] = 1
+        g.tried[42] = "other"
+        g.not_cast(42)
+        self.assertNotIn(42, g.other)
+
 
 if __name__ == "__main__":
     unittest.main()

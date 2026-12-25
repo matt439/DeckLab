@@ -205,7 +205,7 @@ def stress(task, args):
                     accepted_per_identity[identity] += 1
                     if absent:
                         false_absent_ids.add(identity)
-    for _group, tally in results.items():
+    for tally in results.values():
         tally["false_vote_rate"] = tally["false_votes"] / tally["count"]
         tally["false_absence_rate"] = tally["false_absences"] / tally["count"]
     return {"task": task, "cohort": args.cohort, "seed": args.seed, "graph_sha256": digest,
@@ -233,14 +233,26 @@ def main():
                         help="exclude both bundles' known labels for paired comparisons")
     parser.add_argument("--seed", type=int, default=19870403)
     parser.add_argument("--per-group", type=int, default=100)
+    parser.add_argument("--out", type=Path, help="output JSON path (single task) or directory (default: <models>/evaluation)")
     args = parser.parse_args()
     if args.per_group < 1:
         parser.error("per-group must be positive")
-    for task in (("code", "symbol") if args.task == "both" else (args.task,)):
+    tasks = ("code", "symbol") if args.task == "both" else (args.task,)
+    if args.out and len(tasks) > 1 and args.out.suffix.lower() == ".json":
+        parser.error("--out must be a directory when --task is both")
+    for task in tasks:
         report = stress(task, args)
-        directory = args.models / "evaluation"
-        directory.mkdir(exist_ok=True)
-        target = directory / f"{task}-oov-{args.cohort}.json"
+        if args.out:
+            if args.out.suffix.lower() == ".json":
+                target = args.out
+                target.parent.mkdir(parents=True, exist_ok=True)
+            else:
+                args.out.mkdir(parents=True, exist_ok=True)
+                target = args.out / f"{task}-oov-{args.cohort}.json"
+        else:
+            directory = args.models / "evaluation"
+            directory.mkdir(exist_ok=True)
+            target = directory / f"{task}-oov-{args.cohort}.json"
         target.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(f"{task} {args.cohort} OOV: {report['results']['all']}", flush=True)
 

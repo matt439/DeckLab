@@ -111,8 +111,8 @@ def _start(argv, cwd, env):
     if "stdin" in inspect.signature(processes.start_process).parameters:
         # subprocess.PIPE whether the option is Popen's value or a bool (PIPE is -1: true)
         return processes.start_process(argv, cwd=cwd, env=env, stdin=subprocess.PIPE)
-    kwargs = dict(cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                  text=True, encoding="utf-8", errors="replace", bufsize=1)
+    kwargs = {"cwd": cwd, "env": env, "stdin": subprocess.PIPE, "stdout": subprocess.PIPE,
+              "stderr": subprocess.STDOUT, "text": True, "encoding": "utf-8", "errors": "replace", "bufsize": 1}
     if sys.platform != "win32":
         return subprocess.Popen(argv, start_new_session=True, **kwargs)
     import ctypes

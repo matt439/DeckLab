@@ -106,8 +106,7 @@ def _can_be_brawl_commander(card):
 
 def _is_commander_legality_problem(text):
     return (
-        text.startswith("Banned in Commander:")
-        or text.startswith("Not legal in Commander")
+        text.startswith(("Banned in Commander:", "Not legal in Commander"))
         or "is banned as a companion" in text
     )
 
@@ -243,7 +242,6 @@ def _brawl_format(sections, entries, unresolved, warnings, check_legality):
     banned, not_legal = [], []
     missing_legality = False
     if check_legality:
-        legality_key = "standardbrawl" if size == 60 else "brawl"
         legality_label = "Standard Brawl" if size == 60 else "Brawl"
         for e in in_deck + companions:
             legalities = e.card.get("legalities")

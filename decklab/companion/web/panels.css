@@ -1,0 +1,214 @@
+/* Deck Lab Simulator supplemental panel styles: analysis extras, card table toolbar,
+ * Forge run detail spacing, and swap quantity inputs. Loaded after companion.css. */
+
+/* --- Analysis Extras Layout & Guidance ------------------------------------ */
+
+.dl-analysis-extras {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  margin-bottom: var(--s-4);
+}
+
+.dl-analysis-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-4);
+  align-items: start;
+}
+
+.dl-analysis-grid > .dl-panel + .dl-panel {
+  margin-top: 0;
+}
+
+.dl-guidance-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.dl-guidance-list > .dl-notice {
+  margin-bottom: 0;
+}
+
+.dl-guidance-tip {
+  font-size: var(--fs-xs);
+  padding: var(--s-1) var(--s-2);
+  border-left: 3px solid var(--border-strong);
+  background: var(--surface-2);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+}
+
+/* --- Pills, Mana Cost Clusters & Source Tables ---------------------------- */
+
+.dl-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: var(--s-2);
+}
+
+.dl-pill-row:last-child {
+  margin-bottom: 0;
+}
+
+.dl-mana-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.dl-source-table tr.is-short td {
+  background: var(--crit-soft);
+}
+
+.dl-source-table tr.is-short:hover td {
+  background: var(--weak-soft);
+}
+
+.dl-source-table tr.is-gap td {
+  background: var(--warn-soft);
+}
+
+.dl-source-table tr.is-gap:hover td {
+  background: var(--warn-soft);
+}
+
+/* --- Role Target Progress Bars -------------------------------------------- */
+
+.dl-target-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.dl-target-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dl-target-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  font-size: var(--fs-sm);
+}
+
+.dl-target-label {
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+}
+
+.dl-target-count {
+  font-size: var(--fs-xs);
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+}
+
+.dl-target-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: var(--track);
+  overflow: hidden;
+}
+
+.dl-target-fill {
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  transition: width 180ms var(--ease);
+}
+
+.dl-target-fill.is-below {
+  background: var(--warn);
+}
+
+.dl-target-fill.is-at {
+  background: var(--good);
+}
+
+.dl-target-fill.is-above {
+  background: var(--accent-signal);
+}
+
+.dl-target-fill.is-untracked {
+  background: var(--border-strong);
+}
+
+/* --- Types, Tribes & Keywords Breakdowns ---------------------------------- */
+
+.dl-breakdown-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dl-breakdown-group + .dl-breakdown-group {
+  margin-top: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--divider);
+}
+
+/* --- Interactive Card Table Toolbar --------------------------------------- */
+
+.dl-card-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin-bottom: var(--s-3);
+}
+
+.dl-card-toolbar input[type="search"] {
+  flex: 1 1 200px;
+  min-width: 160px;
+}
+
+.dl-card-toolbar select {
+  flex: 0 0 auto;
+}
+
+.dl-card-toolbar .dl-muted {
+  margin-left: auto;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+/* --- Forge Swap Quantity Inputs & Detail Slot ----------------------------- */
+
+.dl-qty-input {
+  width: 60px;
+  min-width: 52px;
+  padding-inline: var(--s-2);
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+#dl-forge-detail-slot:empty {
+  display: none;
+}
+
+/* --- Responsive & Motion Preferences -------------------------------------- */
+
+@media (max-width: 960px) {
+  .dl-analysis-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dl-card-toolbar .dl-muted {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dl-target-fill {
+    transition: none;
+  }
+}

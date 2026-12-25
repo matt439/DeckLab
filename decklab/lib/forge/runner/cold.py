@@ -270,9 +270,8 @@ def _play(setup, fmt, key, sides, specs, procs, progress, names, late=None):
             for batch in running:
                 if batch.killed:
                     continue
-                if batch.header_at is None and now - batch.started > runtime.HEADER_TIMEOUT:
-                    batch.killed = "Forge stopped responding"
-                elif batch.header_at is not None and now - batch.last_game > setup["clock_s"] + runtime.GAME_GRACE:
+                if ((batch.header_at is None and now - batch.started > runtime.HEADER_TIMEOUT)
+                        or (batch.header_at is not None and now - batch.last_game > setup["clock_s"] + runtime.GAME_GRACE)):
                     batch.killed = "Forge stopped responding"
                 if batch.killed:
                     runtime._kill(batch)

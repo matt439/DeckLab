@@ -418,7 +418,7 @@ def _centered_dot(path, positions, code, language, *, fuzzy_code=False, box=None
             passing = []
             for fraction in (.30, .35, .45, .55, .60):
                 level = dark + fraction * (light - dark)
-                ink = _strip_top_bleed(row.point(lambda value: 255 if value < level else 0))
+                ink = _strip_top_bleed(row.point(lambda value, level=level: 255 if value < level else 0))
                 runs = []
                 for occupied, group in groupby(enumerate(ink.getprojection()[0]), key=lambda item: bool(item[1])):
                     if occupied:

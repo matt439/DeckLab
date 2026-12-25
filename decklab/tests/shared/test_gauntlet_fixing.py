@@ -176,7 +176,7 @@ class ForgeLimits(GauntletCase):
         with mock.patch.object(ai, "ai_limits", lambda sections, kind: dict(limits)),                 mock.patch.object(install, "script_index", missing):
             reason, problems = fixing.screen(Screening.LISTED, "commander")
         self.assertIn("Not screened", reason)
-        with mock.patch.object(ai, "ai_limits", lambda sections, kind: dict(limits, problem=None)),                 mock.patch.object(install, "script_index", lambda: {}):
+        with mock.patch.object(ai, "ai_limits", lambda sections, kind: dict(limits, problem=None)),                 mock.patch.object(install, "script_index", dict):
             self.assertEqual(fixing.screen(Screening.LISTED, "commander"), (None, []))
 
 

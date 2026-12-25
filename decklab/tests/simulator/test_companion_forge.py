@@ -319,7 +319,7 @@ class PresetsAndInstallerTests(unittest.TestCase):
             if "api.github.com" in url:
                 return _FakeHttpResponse(release_payload)
             if url.endswith(".sha256"):
-                return _FakeHttpResponse(f"{archive_sha}  forge-decklab.zip\n".encode("utf-8"))
+                return _FakeHttpResponse(f"{archive_sha}  forge-decklab.zip\n".encode())
             return _FakeHttpResponse(archive_bytes)
 
         events = []

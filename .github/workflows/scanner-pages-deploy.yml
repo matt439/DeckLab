@@ -1,0 +1,103 @@
+# Build and optionally deploy the static Deck Lab Scanner PWA bundle to Cloudflare Pages.
+# - By hand (workflow_dispatch): builds dist/scanner-pwa (static shell by default, skipping local
+#   ONNX models), validates the PWA shell contract, uploads the bundle artifact, and deploys only
+#   when `deploy` is true and Cloudflare repository secrets are configured.
+# - On scanner-vX.Y.Z tags: builds, validates, uploads, and deploys to Cloudflare Pages.
+name: scanner-pages-deploy
+
+on:
+  push:
+    tags: ["scanner-v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
+    inputs:
+      project_name:
+        description: "Cloudflare Pages project name"
+        required: false
+        default: "decklab-scanner"
+        type: string
+      skip_models:
+        description: "Build static shell without local ONNX models"
+        required: false
+        default: true
+        type: boolean
+      deploy:
+        description: "Deploy built bundle to Cloudflare Pages using repository secrets"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: scanner-pages-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - name: Validate inputs and build static PWA bundle
+        id: build
+        shell: bash
+        env:
+          INPUT_PROJECT_NAME: ${{ inputs.project_name }}
+          SKIP_MODELS: ${{ inputs.skip_models }}
+        run: |
+          export LC_ALL=C
+          project_name="${INPUT_PROJECT_NAME:-decklab-scanner}"
+          if [[ ! "$project_name" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+            echo "::error::Invalid Cloudflare Pages project name: must match ^[a-z0-9][a-z0-9-]*$"
+            exit 1
+          fi
+          echo "project_name=$project_name" >> "$GITHUB_OUTPUT"
+
+          build_args=(--out dist/scanner-pwa)
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$SKIP_MODELS" = "true" ]; then
+            build_args+=(--skip-models)
+          fi
+          python scripts/build_scanner_pwa_assets.py "${build_args[@]}"
+
+      - name: Validate PWA shell contract
+        run: python scripts/test_fixtures.py decklab.tests.scanner_pwa.test_scanner_pwa
+
+      - name: Upload scanner PWA bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scanner-pwa-bundle
+          path: dist/scanner-pwa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Deploy bundle to Cloudflare Pages
+        if: github.event_name == 'push' || inputs.deploy == true
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROJECT_NAME: ${{ steps.build.outputs.project_name }}
+        run: |
+          export LC_ALL=C
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN secret is not configured; cannot deploy to Cloudflare Pages"
+            exit 1
+          fi
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::CLOUDFLARE_ACCOUNT_ID secret is not configured; cannot deploy to Cloudflare Pages"
+            exit 1
+          fi
+          if [[ ! "$PROJECT_NAME" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+            echo "::error::Invalid validated PROJECT_NAME; aborting deploy"
+            exit 1
+          fi
+          npx --yes wrangler@4.15.2 pages deploy dist/scanner-pwa --project-name "$PROJECT_NAME"

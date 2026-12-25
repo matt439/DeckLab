@@ -38,7 +38,7 @@ SITEMAP = f"""<?xml version="1.0" encoding="UTF-8"?>
 <url><loc>{BASE}starter-commander-decks-available-december-2-2026-09-29</loc></url>
 <url><loc>https://magic.wizards.com/en/news/feature/commander-brackets-explained-march-1-2026</loc></url>
 </urlset>
-""".encode("utf-8")
+""".encode()
 NEWEST = {"date": "2026-02-09", "url": BASE + "commander-brackets-beta-update-february-9-2026"}
 
 

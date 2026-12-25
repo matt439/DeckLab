@@ -113,7 +113,11 @@ class ScannerPwaManualFocusTests(unittest.TestCase):
         self.assertIn("FOCUS_HELPERS_OK", out)
 
     def test_live_js_and_css_wire_manual_focus_controls(self):
-        live_src = (CAMERA_DIR / "live.js").read_text(encoding="utf-8")
+        live_src = (
+            (CAMERA_DIR / "live.js").read_text(encoding="utf-8")
+            + "\n"
+            + (CAMERA_DIR / "live-controls.js").read_text(encoding="utf-8")
+        )
         css_src = (CAMERA_DIR / "camera.css").read_text(encoding="utf-8")
         for symbol in (
             "col-scan-focus-lock",

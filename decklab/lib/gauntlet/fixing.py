@@ -183,7 +183,7 @@ def _fill(commanders, main, fixes):
         split = {"C": need}
     else:
         pips = _pips(main, identity)
-        split = _split(need, {c: pips[c] for c in identity if pips[c]} or {c: 1 for c in identity})
+        split = _split(need, {c: pips[c] for c in identity if pips[c]} or dict.fromkeys(identity, 1))
     by_name = {line[1]: line for line in main}
     for colour in sorted(split, key=lambda c: "WUBRGC".find(c)):
         n, name = split[colour], BASICS[colour]

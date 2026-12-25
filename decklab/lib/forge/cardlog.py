@@ -294,8 +294,12 @@ class Game:
             self.fail(f"unreadable card log line ({e})")
 
     def _line(self, text):
-        f = text.split("|")
-        kind = f[1]
+        if text.startswith("DL|zone|"):
+            f = text.split("|", 9)
+            kind = "zone"
+        else:
+            f = text.split("|")
+            kind = f[1]
         if kind in ("development", "development_error"):
             # Optional transport must never poison the existing card record.
             from . import development_data
@@ -408,6 +412,7 @@ class Game:
             self.over = True
         elif kind == "error":
             self.fail("the card log's end-of-game snapshot failed: " + "|".join(f[2:]))
+        return None
 
     def _token(self, card_id, frm, to, owner, name):
         """A move of an id in neither seat's lists: a token's peak (the module docstring).
@@ -472,7 +477,11 @@ class Game:
         if what == "used":
             del self.used[card_id]
         elif what == "other":
-            self.other[card_id] -= 1
+            count = self.other[card_id] - 1
+            if count > 0:
+                self.other[card_id] = count
+            else:
+                del self.other[card_id]
         elif what == "commander":
             casts = self.cmd[card_id]
             casts[0] -= 1

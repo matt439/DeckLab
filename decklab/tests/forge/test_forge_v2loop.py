@@ -336,7 +336,7 @@ class RefusalTests(unittest.TestCase):
 
         self.addCleanup(stop_worker)        # cleanups go last first: the worker, then its slot
 
-        def until(what, timeout=TIMEOUT):
+        def until(what, timeout=TIMEOUT):  # noqa: RET503  # self.fail raises AssertionError
             got, deadline = [], time.monotonic() + timeout
             while time.monotonic() < deadline:
                 try:

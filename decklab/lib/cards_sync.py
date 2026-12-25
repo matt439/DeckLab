@@ -143,6 +143,8 @@ def download_bulk(force=False, log=print):
     again. Raises RuntimeError only when a file has no local copy to fall back on."""
     meta_file = runtime._data_path(runtime.BULK_META_FILE, runtime._INIT_PATHS[2], "scryfall", "bulk.json")
     meta = _read_json(meta_file, {})
+    if not isinstance(meta, dict):
+        meta = {}
     wanted = [kind for kind in runtime.BULK_TYPES if force or _is_stale(kind, meta)]
     for kind in runtime.BULK_TYPES:
         if kind not in wanted:

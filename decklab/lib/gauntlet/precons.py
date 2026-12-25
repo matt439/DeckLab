@@ -176,7 +176,7 @@ def _load(path, url, ttl, limit, read=None):
     except OSError:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
-        pass                                # used now, fetched again next time
+        # used now, fetched again next time
     return result
 
 

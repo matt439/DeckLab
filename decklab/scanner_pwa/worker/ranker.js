@@ -1,6 +1,7 @@
 /* Candidate printing lookup and evidence ranker for Deck Lab Scanner. */
 
 import { footerIdentity, printedIdentity } from "./ctc.js";
+import { unmarkedPrintingKeys } from "./absence.js";
 
 export const BLANK_ILLUSTRATION = "8cef2ecb-4c23-4af8-940e-86a381e92330";
 
@@ -42,7 +43,7 @@ const STAMPED_REPRINTS = new Set(["plst", "mb1", "mb2", "mbc"]);
 
 export function rankCandidatePrintings({
   artCandidates, titleMatchName, ctcResult, greedyCode, greedyNumber,
-  setVotes, setObserved, foilResult, printingsDb, illusIndex, registry,
+  setVotes, setObserved, setStates, foilResult, printingsDb, illusIndex, registry,
 }) {
   const poolMap = new Map(), artIllus = new Map(), artName = new Map(), illusMatchScore = new Map();
   const add = (p, matchScore = 0) => {
@@ -64,6 +65,11 @@ export function rankCandidatePrintings({
   if (titleMatchName) getPrintingsForName(printingsDb, titleMatchName).forEach((p) => add(p, 0));
   if (!poolMap.size) return null;
   const codeVotes = new Set(setVotes?.code || []), symVotes = new Set(setVotes?.symbol || []);
+  const hasPositiveCue = Boolean(ctcResult?.accepted || codeVotes.size || symVotes.size);
+  const primaryIllus = artCandidates?.length === 1 ? (artCandidates[0].illustration_id || "") : "";
+  const unmarkedKeys = (setStates?.symbol === "absent" && !hasPositiveCue)
+    ? unmarkedPrintingKeys(Array.from(poolMap.values()), primaryIllus, registry)
+    : new Set();
   const observedCodeLabel = String(setObserved?.code?.label || "").toLowerCase();
   const ctcTop = ctcResult?.top1, normNum = (v) => String(v || "").toLowerCase().replace(/^0+(?=\d)/, "");
   const scored = Array.from(poolMap.values(), (p) => {
@@ -88,6 +94,7 @@ export function rankCandidatePrintings({
       : (codeVotes.has(p.set) || codeVotes.has(prtSet));
     if (codeVotes.size && codeMatch) { score += 24; reasons.push("code-cnn"); }
     if (symVotes.has(p.set) || symVotes.has(prtSet)) { score += 20; reasons.push("sym-cnn"); }
+    else if (unmarkedKeys.has(k)) { score += 20; reasons.push("sym-absent"); }
     const obsFin = foilResult?.finish || "unknown";
     if (obsFin !== "unknown") score += p.finishes.includes(obsFin) ? 4 : -8;
     const isStamped = STAMPED_REPRINTS.has(p.set);
@@ -106,7 +113,7 @@ export function rankCandidatePrintings({
   else if (foilResult?.finish === "foil") chosenFinish = top.finishes.includes("foil") ? "foil" : (top.finishes.includes("etched") ? "etched" : top.finishes[0]);
   else chosenFinish = top.finishes[0] || "nonfoil";
   const baseConf = ctcResult?.accepted ? "exact" : (scored[0].score >= 55 ? "high" : (scored[0].score >= 30 ? "review" : "low"));
-  const confidence = (tiedTop && baseConf === "exact") ? "review" : baseConf;
+  const confidence = (tiedTop && (baseConf === "exact" || baseConf === "high")) ? "review" : baseConf;
   return {
     ...top, finish: chosenFinish, lang: (ctcResult?.accepted && ctcResult.language) || top.lang || "en",
     confidence,

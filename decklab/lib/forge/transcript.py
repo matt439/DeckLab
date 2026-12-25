@@ -73,7 +73,7 @@ def events(text):
         line = "".join(ch for ch in raw if ord(ch) >= 32 or ch == "\t").strip()
         if not line:
             continue
-        if line.startswith("Information: DL|") or line.startswith("DL|"):
+        if line.startswith(("Information: DL|", "DL|")):
             parts = line.removeprefix("Information: ").split("|")
             if len(parts) >= 6 and parts[1] == "hand" and parts[3] in ("start", "end"):
                 try:

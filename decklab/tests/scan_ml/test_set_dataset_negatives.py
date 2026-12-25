@@ -39,7 +39,7 @@ class SetDatasetNegativeTests(unittest.TestCase):
             if "unsupported_identity" in row:
                 by_condition[i % 8] += 1
                 self.assertIn(row["unsupported_identity"].upper(), all_seen)
-        self.assertEqual(by_condition, {i: 3 for i in range(8)})
+        self.assertEqual(by_condition, dict.fromkeys(range(8), 3))
 
     def test_unknown_shapes_are_identity_stable_and_split_specific(self):
         with patch.object(negatives, "unseen_symbols", return_value=()):

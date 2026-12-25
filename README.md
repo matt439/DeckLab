@@ -49,7 +49,7 @@ python scripts/test_fixtures.py
 
 ### Lint and repo guards
 ```powershell
-uvx ruff==0.16.0 check --isolated --select E9,F63,F7,F82 .
+uvx ruff==0.16.0 check --isolated --select E9,F63,F7,F82,F841,F811,B007,B023,PIE790,PIE807,PIE810,PERF102,UP012,UP034,UP037,SIM114,SIM115,C408,C420,RET503 .
 python scripts/audit_source_lengths.py --check
 python scripts/audit_public_repo.py --check
 ```
@@ -61,9 +61,12 @@ See [docs/set-model-training.md](docs/set-model-training.md) for the end-to-end 
 
 ## Project Docs & Archived App
 
+- **Architecture overview:** [docs/architecture.md](docs/architecture.md)
+- **Forge engine & IPC protocol:** [docs/forge-engine.md](docs/forge-engine.md)
 - **Security boundaries & privacy policy:** [SECURITY.md](SECURITY.md)
 - **Active roadmap:** [TODO.md](TODO.md)
 - **Set-model training guide:** [docs/set-model-training.md](docs/set-model-training.md)
+- **Scanner ML local evaluation report:** [docs/scanner-ml-eval-report.md](docs/scanner-ml-eval-report.md)
 - **Archived self-hosted household app:** Deck Lab originally started as a self-hosted PostgreSQL + web server app for one household's collection. That full self-hosted version has been retired from `main` and preserved permanently at git tag [`full-app-final`](https://github.com/matt439/DeckLab/tree/full-app-final).
 
 ## License
