@@ -47,12 +47,11 @@ class CompanionWebUiParityTests(unittest.TestCase):
         for path in js_files:
             res = subprocess.run(
                 ["node", "--input-type=module", "--check"],
-                input=path.read_text(encoding="utf-8"),
-                text=True,
+                input=path.read_bytes(),
                 capture_output=True,
                 timeout=10,
             )
-            self.assertEqual(res.returncode, 0, f"Syntax check failed for {path.name}: {res.stderr}")
+            self.assertEqual(res.returncode, 0, f"Syntax check failed for {path.name}: {res.stderr.decode('utf-8', 'replace')}")
 
     def test_no_inline_event_handlers_in_index_html(self):
         html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
