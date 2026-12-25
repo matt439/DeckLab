@@ -1,18 +1,6 @@
 """Pure set-resolution helpers for set-model coverage audits and scene evaluation."""
 from datetime import date
 
-from decklab.lib import cards
-
-
-def _index_sets(registry):
-    """Supplement an installed registry from the public index, including newly indexed sets."""
-    try:
-        extra = cards.additional_paper_sets(registry.keys())
-    except (OSError, RuntimeError, ValueError, EOFError, KeyError):
-        return {}
-    source = {"catalogue_source": "local_index"} if registry else {}
-    return {code: {**row, **source, "footer": {"status": "uncertain"}} for code, row in extra.items()}
-
 
 def _catalogue_row(code, row, today):
     item = {
@@ -77,8 +65,3 @@ def result(entries, votes, states, observed=None, *, footer_code=None):
             for row in public if row["code"] in matches
         ],
     }
-
-
-def _visible_footer(code, entries):
-    """A printed code can designate multiple products including conventionally marked tokens."""
-    return {key for key, row in entries.items() if code in row.get("footer", {}).get("families", ())}

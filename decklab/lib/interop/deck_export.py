@@ -45,26 +45,30 @@ def _norm_finish(value):
     return "nonfoil"
 
 
+def _clean_field(value):
+    return " ".join(_CONTROL_RE.sub(" ", str(value or "")).split())
+
+
 def _norm_line(item):
     if isinstance(item, dict):
         qty = int(item.get("quantity") if item.get("quantity") is not None else item.get("qty", 1))
-        name = str(item.get("name") or "").strip()
+        name = _clean_field(item.get("name"))
         set_code = item.get("set") or item.get("set_code") or None
         number = item.get("number") or item.get("collector_number") or None
         finish = _norm_finish(item.get("finish") if item.get("finish") is not None else item.get("foil"))
         category = item.get("category") or None
     else:
         qty = int(getattr(item, "quantity", 1))
-        name = str(getattr(item, "name", "")).strip()
+        name = _clean_field(getattr(item, "name", ""))
         set_code = getattr(item, "set", None) or getattr(item, "set_code", None) or None
         number = getattr(item, "number", None) or getattr(item, "collector_number", None) or None
         finish = _norm_finish(getattr(item, "finish", "nonfoil"))
         category = getattr(item, "category", None) or None
     if qty < 1 or not name:
         return None
-    set_code = str(set_code).strip().lower() if set_code else None
-    number = str(number).strip() if number else None
-    category = str(category).strip() if category else None
+    set_code = _clean_field(set_code).lower() or None if set_code else None
+    number = _clean_field(number) or None if number else None
+    category = _clean_field(category) or None if category else None
     return decks.DeckLine(qty, name, set_code, number, finish, category)
 
 
@@ -158,7 +162,8 @@ def _export_archidekt(sections):
             if prefix:
                 cats.append(prefix)
             if line.category:
-                cleaned = line.category.replace("[", "").replace("]", "").strip()
+                cleaned = re.sub(r"[\[\]{},]+", " ", line.category).strip()
+                cleaned = " ".join(cleaned.split())
                 if cleaned and cleaned.lower() not in {"commander", "companion", "sideboard", "maybeboard"}:
                     cats.append(cleaned)
             cat_part = f" [{','.join(cats)}]" if cats else ""

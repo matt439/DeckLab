@@ -175,9 +175,15 @@ export function parseManaboxCollectionCsv(csvText) {
     const finish = normalizeFinish(cell(row, "foil") || cell(row, "finish"));
     const condition = normalizeManaboxCondition(cell(row, "condition"));
     const lang = normalizeLang(cell(row, "language")), foldedName = foldCardName(name);
-    const mergeKey = (set || collector_number)
+    const misprint = normalizeBool(cell(row, "misprint"));
+    const altered = normalizeBool(cell(row, "altered"));
+    const manabox_id = cell(row, "manabox id");
+    const purchase_price = cell(row, "purchase price");
+    const purchase_price_currency = cell(row, "purchase price currency");
+    const baseKey = (set || collector_number)
       ? `${set}\0${collector_number.toLowerCase()}\0${finish}\0${condition}\0${lang}`
       : `\0${foldedName}\0${finish}\0${condition}\0${lang}`;
+    const mergeKey = `${baseKey}\0${manabox_id}\0${purchase_price}\0${purchase_price_currency}\0${misprint ? 1 : 0}\0${altered ? 1 : 0}`;
 
     if (isPlainBasic(name)) hasPlainBasics = true;
     totalCopies += qty;
@@ -186,17 +192,17 @@ export function parseManaboxCollectionCsv(csvText) {
     const ex = bucket.mergeMap.get(mergeKey);
     if (ex) {
       ex.quantity += qty;
-      for (const [k, c] of [["set_name", "set name"], ["manabox_id", "manabox id"], ["scryfall_id", "scryfall id"],
-        ["purchase_price", "purchase price"], ["purchase_price_currency", "purchase price currency"], ["added", "added"]]) if (!ex[k]) ex[k] = cell(row, c);
+      for (const [k, c] of [["set_name", "set name"], ["scryfall_id", "scryfall id"]]) if (!ex[k]) ex[k] = cell(row, c);
       if (!ex.rarity) ex.rarity = cell(row, "rarity").toLowerCase();
-      for (const f of ["misprint", "altered", "signed", "proxy"]) ex[f] = ex[f] || normalizeBool(cell(row, f));
     } else {
+      const baseExpKey = `${set}:${collector_number}:${finish}:${lang}`;
+      const uniqSuffix = bucket.expected.some((e) => e.key === baseExpKey) ? `:${bucket.expected.length}` : "";
       const item = {
-        key: `${set}:${collector_number}:${finish}:${lang}`, name, foldedName, set, set_name: cell(row, "set name"),
+        key: `${baseExpKey}${uniqSuffix}`, name, foldedName, set, set_name: cell(row, "set name"),
         collector_number, finish, rarity: cell(row, "rarity").toLowerCase(), quantity: qty,
-        manabox_id: cell(row, "manabox id"), scryfall_id: cell(row, "scryfall id"),
-        purchase_price: cell(row, "purchase price"), purchase_price_currency: cell(row, "purchase price currency"),
-        misprint: normalizeBool(cell(row, "misprint")), altered: normalizeBool(cell(row, "altered")),
+        manabox_id, scryfall_id: cell(row, "scryfall id"),
+        purchase_price, purchase_price_currency,
+        misprint, altered,
         signed: normalizeBool(cell(row, "signed")), proxy: normalizeBool(cell(row, "proxy")), condition, lang, added: cell(row, "added"),
       };
       bucket.mergeMap.set(mergeKey, item); bucket.expected.push(item);
@@ -594,13 +600,14 @@ function compactExpected(e) {
   if (e.finish !== "nonfoil") o.f = e.finish;
   if (e.condition !== "near_mint") o.c = e.condition;
   if (e.lang && e.lang !== "en") o.l = e.lang;
+  if (e.key && e.key !== `${e.set}:${e.collector_number}:${e.finish}:${e.lang}`) o.k = e.key;
   return o;
 }
 function expandExpected(e) {
   const name = str(e.n ?? e.name), set = str(e.s ?? e.set).toLowerCase(), collector_number = str(e.cn ?? e.collector_number);
   const finish = normalizeFinish(e.f ?? e.finish), lang = normalizeLang(e.l ?? e.lang);
   return {
-    key: `${set}:${collector_number}:${finish}:${lang}`, name, foldedName: foldCardName(name), set, set_name: str(e.sn ?? e.set_name),
+    key: str(e.k) || `${set}:${collector_number}:${finish}:${lang}`, name, foldedName: foldCardName(name), set, set_name: str(e.sn ?? e.set_name),
     collector_number, finish, rarity: str(e.r ?? e.rarity).toLowerCase(), quantity: Math.max(1, parseInt(e.q ?? e.quantity ?? 1, 10) || 1),
     manabox_id: str(e.mid ?? e.manabox_id), scryfall_id: str(e.sid ?? e.scryfall_id), purchase_price: str(e.pp ?? e.purchase_price),
     purchase_price_currency: str(e.ppc ?? e.purchase_price_currency), misprint: Boolean(e.mp ?? e.misprint), altered: Boolean(e.al ?? e.altered),

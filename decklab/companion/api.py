@@ -45,7 +45,7 @@ def parse_multipart_upload(body: bytes, content_type: str) -> dict[str, bytes]:
         sep = chunk.find(b"\r\n\r\n")
         if sep < 0:
             continue
-        m = re.search(r'name="([^"]+)"', chunk[:sep].decode("latin-1", errors="replace"))
+        m = re.search(r'(?:^|[;\s])name="([^"]+)"', chunk[:sep].decode("latin-1", errors="replace"), re.IGNORECASE)
         if m:
             out[m.group(1)] = chunk[sep + 4:]
     return out
@@ -176,8 +176,6 @@ class CompanionApi:
             return _json_response({"ok": False, "error": "Requested file was not found."}, status=404)
         except ValueError as exc:
             return _json_response({"ok": False, "error": str(exc)}, status=400)
-        except BlockingIOError as exc:
-            return _json_response({"ok": False, "error": str(exc)}, status=429)
         except RuntimeError as exc:
             return _json_response({"ok": False, "error": str(exc)}, status=503)
         except OSError:
@@ -210,6 +208,8 @@ class CompanionApi:
             return _json_response({"ok": True, "settings": self.storage.get_settings()})
         if method == "PATCH" and path == "/api/settings":
             updated = self.storage.update_settings(_parse_json(body))
+            if hasattr(self.forge, "_sync_forge_config"):
+                self.forge._sync_forge_config()
             return _json_response({"ok": True, "settings": updated})
 
         if path.startswith("/api/decks"):
@@ -236,13 +236,31 @@ class CompanionApi:
                 return _json_response({"ok": True, "deck": self._deck_detail(deck)})
             if method == "PATCH":
                 data = _parse_json(body)
-                if "deck_text" in data:
-                    _parse_deck_sections(str(data["deck_text"]))
-                updated = self.storage.update_deck(did, **data)
+                allowed_fields = {}
+                for field in ("title", "format", "source_url", "deck_text"):
+                    if field in data:
+                        allowed_fields[field] = data[field]
+                if "format" in allowed_fields:
+                    fmt_val = str(allowed_fields["format"] or "").strip().lower()
+                    if fmt_val not in SUPPORTED_FORMATS:
+                        raise ApiError(400, f"Unsupported format: {fmt_val!r}")
+                    allowed_fields["format"] = fmt_val
+                if "deck_text" in allowed_fields:
+                    raw_text = str(allowed_fields["deck_text"] or "")
+                    if not raw_text.strip():
+                        raise ApiError(400, "Deck list text cannot be empty.")
+                    from decklab.lib.decks import decklist
+
+                    sections = _parse_deck_sections(raw_text)
+                    if not sections:
+                        raise ApiError(400, "Deck list contains no cards.")
+                    allowed_fields["deck_text"] = decklist.format_decklist(sections)
+                updated = self.storage.update_deck(did, **allowed_fields)
                 if updated is None:
                     raise KeyError(f"Unknown deck: {did}")
                 return _json_response({"ok": True, "deck": self._deck_detail(updated)})
             if method == "DELETE":
+                self.forge.stop_runs_for_deck(did)
                 if not self.storage.delete_deck(did):
                     raise KeyError(f"Unknown deck: {did}")
                 return _json_response({"ok": True, "deleted": did})
@@ -356,8 +374,6 @@ class CompanionApi:
                 title = title or str(fetched.get("title") or "").strip()
                 if fetched.get("format") and str(fetched["format"]).lower() in SUPPORTED_FORMATS:
                     fmt = str(fetched["format"]).lower()
-            else:
-                deck_text, notes = fetched[0], list(fetched[1])
             title = title or "Imported Deck"
         elif data.get("manabox_csv"):
             parsed = parse_manabox_csv(str(data["manabox_csv"]))
@@ -418,6 +434,18 @@ class CompanionApi:
             })
 
         from decklab.lib import cards, stats
+
+        canon_owned: dict[str, int] = {}
+        for raw_key, qty in owned_by_name.items():
+            resolved = cards.resolve(str(raw_key)) or str(raw_key)
+            fk = fold(resolved)
+            canon_owned[fk] = canon_owned.get(fk, 0) + int(qty)
+        ownership = {}
+        for lines in sections.values():
+            for line in lines:
+                fk = fold(cards.resolve(line.name) or line.name)
+                entry = ownership.setdefault(line.name, {"needed": 0, "owned": int(canon_owned.get(fk, 0))})
+                entry["needed"] += line.quantity
 
         engine_kind = "commander" if fmt in ("commander", "brawl") else "constructed"
         stats_result = stats.deck_stats(sections, engine_kind)
@@ -493,7 +521,9 @@ class CompanionApi:
             "warnings": parsed.get("warnings") or [],
         })
 
-    def _buylist_sections(self, deck_ids: list[str]) -> list[tuple[str, dict[str, Any]]]:
+    def _buylist_sections(self, deck_ids: Any) -> list[tuple[str, dict[str, Any]]]:
+        if not isinstance(deck_ids, list):
+            raise ApiError(400, "deck_ids must be a list of deck IDs.")
         pairs = []
         for did in deck_ids:
             deck = self.storage.get_deck(str(did))
@@ -505,13 +535,13 @@ class CompanionApi:
         return pairs
 
     def _buylist(self, data: dict[str, Any]):
-        pairs = self._buylist_sections(list(data.get("deck_ids") or []))
+        pairs = self._buylist_sections(data.get("deck_ids") or [])
         overlay = self.storage.get_overlay()
         res = _compute_missing_compat(pairs, collection_by_name=(overlay or {}).get("by_name") or {}, ignore_basics=bool(data.get("ignore_basics")))
         return _json_response({"ok": True, "has_overlay": overlay is not None, **res})
 
     def _buylist_export(self, data: dict[str, Any]):
-        pairs = self._buylist_sections(list(data.get("deck_ids") or []))
+        pairs = self._buylist_sections(data.get("deck_ids") or [])
         overlay = self.storage.get_overlay()
         computed = _compute_missing_compat(pairs, collection_by_name=(overlay or {}).get("by_name") or {}, ignore_basics=bool(data.get("ignore_basics")))
         return _json_response({"ok": True, **_export_buy_cart_compat(computed["missing"], str(data.get("vendor") or "text"))})

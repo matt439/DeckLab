@@ -33,7 +33,7 @@ ALLOWED_EMAILS = {
     "noreply@anthropic.com": "the commit trailer's co-author address, quoted in docs",
     "git@github.com": "GitHub's SSH remote, not a mailbox",
 }
-# The last label must be letters, so wrangler@4.151.1, icon@2x.png's "2x" host and user@192.168.0.2 aren't
+# The last label must be letters, so wrangler@4.151.1, icon@2x.png's "2x" host and user@192.0.2.2 aren't
 # addresses; a file-type ending is no top-level domain either.
 _EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.([A-Za-z]{2,24}))"
                     r"(?![A-Za-z0-9-])")
@@ -52,7 +52,11 @@ MIN_TERM = 6                 # a shorter configured value would match by chance
 # Second-level labels that are registries under a two-letter country ending (com.au, co.uk), so
 # "shop.com.au" is never searched for as somebody's zone.
 _REGISTRY_LABELS = {"com", "net", "org", "co", "edu", "gov", "id", "ac", "asn", "me", "ne", "or"}
-_AGE_IDENTITY = re.compile(rb"\bAGE-SECRET-KEY-(?:PQ-)?1[A-Z0-9]{20,4096}\b")
+_AGE_IDENTITY = re.compile(rb"\bAGE-SECRET-KEY-(?:PQ-)?1[A-Z0-9]{20,4096}\b", re.IGNORECASE)
+_BINARY_SUFFIXES = frozenset({
+    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".woff", ".woff2",
+    ".ttf", ".otf", ".onnx", ".wasm", ".jar", ".zip", ".gz", ".sqlite", ".sqlite3", ".db", ".pyc",
+})
 
 
 def tracked_files(root=None):
@@ -115,10 +119,17 @@ def zone_names(host):
 
 
 def is_config_file(name):
-    """Whether a repo-relative name is a Wrangler config file."""
+    """Whether a repo-relative name is a Wrangler, tunnel YAML, or env config file."""
     path = Path(name)
     leaf = path.name.lower()
-    return leaf.startswith("wrangler") and path.suffix.lower() in (".toml", ".json", ".jsonc")
+    suffix = path.suffix.lower()
+    if leaf.startswith("wrangler") and suffix in (".toml", ".json", ".jsonc"):
+        return True
+    if leaf == ".env" or leaf.startswith(".env."):
+        return True
+    return leaf in ("config.yml", "config.yaml") or (
+        leaf.startswith("cloudflared") and suffix in (".yml", ".yaml")
+    )
 
 
 def email_findings(text):
@@ -146,12 +157,24 @@ def _value_problem(key, value):
     return None if example_host(host) else f"{key} names {host}, not an example.com placeholder"
 
 
+def _matched_config_key(name):
+    lowered = str(name).lower()
+    if lowered in HOST_KEYS | ID_KEYS:
+        return lowered
+    for suffix in ("_account_id", "_zone_id"):
+        if lowered.endswith(suffix):
+            return suffix.lstrip("_")
+    for suffix in ("_hostname", "_zone_name"):
+        if lowered.endswith(suffix):
+            return suffix.lstrip("_")
+    return None
+
+
 def _walk(node, key=None):
     """(key, string) for every value under one of the keys, at any depth of parsed TOML or JSON."""
     if isinstance(node, dict):
         for name, value in node.items():
-            lowered = str(name).lower()
-            yield from _walk(value, lowered if lowered in HOST_KEYS | ID_KEYS else None)
+            yield from _walk(value, _matched_config_key(name))
     elif isinstance(node, list):
         for item in node:
             yield from _walk(item, key)
@@ -293,12 +316,25 @@ def audit(root=None, config_file=None, names=None):
         rows = term_findings(data, terms) if terms else []
         rows += [(data.count(b"\n", 0, match.start()) + 1, "an age private identity (never commit restore keys)")
                  for match in _AGE_IDENTITY.finditer(data)]
-        if b"\0" not in data:
-            try:
-                text = data.decode("utf-8-sig")
-            except UnicodeDecodeError:
-                text = None
+        if Path(name).suffix.lower() not in _BINARY_SUFFIXES:
+            text = None
+            if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+                try:
+                    text = data.decode("utf-16")
+                except UnicodeDecodeError:
+                    text = None
+            elif b"\0" not in data:
+                try:
+                    text = data.decode("utf-8-sig")
+                except UnicodeDecodeError:
+                    text = data.decode("latin-1")
             if text is not None:
+                if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+                    utf8_text = text.encode("utf-8", errors="ignore")
+                    rows += [
+                        (utf8_text.count(b"\n", 0, match.start()) + 1, "an age private identity (never commit restore keys)")
+                        for match in _AGE_IDENTITY.finditer(utf8_text)
+                    ]
                 rows += email_findings(text)
                 if is_config_file(name):
                     rows += config_findings(name, text)

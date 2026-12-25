@@ -485,7 +485,18 @@ def _play_knob_arm(arm, items, lay, failed, *, by, local, log_every):
     controls = {"|".join(pair): {"key": c["key"], "dir": str(c["dir"]), "logs": str(c["logs"]) if c["logs"] else None,
                                  "source": c["source"]}
                 for pair, c in lay["controls"].items() if c["result"] is not None}
-    common._write_atomic(folder / KNOB_FILE, json.dumps(lay["spec"]["arms"][arm]["config"], indent=1))
+    arm_cfg = dict(lay["spec"]["arms"][arm]["config"])
+    inherited = os.environ.get(CONFIG_ENV)
+    if inherited:
+        try:
+            base_cfg = json.loads(Path(inherited).read_text(encoding="utf-8"))
+            if isinstance(base_cfg, dict):
+                merged = dict(base_cfg)
+                merged.update(arm_cfg)
+                arm_cfg = merged
+        except (OSError, ValueError):
+            pass
+    common._write_atomic(folder / KNOB_FILE, json.dumps(arm_cfg, indent=1))
     common._write_atomic(folder / CONTROLS_FILE, json.dumps({"controls": controls}, indent=1))
     argv = [sys.executable, "-m", "decklab.lib.forge", "experiment", str(lay["results"] / SPEC_FILE), "--only", arm,
             "--results-dir", str(lay["results"]), "--logs-dir", str(lay["logs"]), "--games", str(lay["games"]),

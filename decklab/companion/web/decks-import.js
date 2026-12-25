@@ -2,12 +2,11 @@
 "use strict";
 
 (() => {
-  const { el, api, toast, state, formatMoney, manaCostNode } = window.DeckLab;
+  const { el, api, toast } = window.DeckLab;
   const panels = (window.DeckLabDecksPanels = window.DeckLabDecksPanels || {});
 
   panels.openImportModal = function (ctx) {
-    const { ui, FORMATS, loadDecks, loadAnalysis, loadForgeData, refreshBuylist, renderWorkspace } = ctx;
-    function openImportModal() {
+    const { ui, FORMATS, loadDecks } = ctx;
     const dialog = document.getElementById("import-modal");
     const body = document.getElementById("import-modal-body");
     let mode = "paste";
@@ -79,9 +78,11 @@
           const res = await api("/api/decks", { method: "POST", json: payload });
           dialog.close();
           ui.selectedId = res.deck.id;
+          ui.analysis = null;
           ui.buyDeckIds = new Set([res.deck.id]);
           ui.subtab = "analysis";
-          toast(`Imported "${res.deck.title}"`);
+          const noteSuffix = res.notes?.length ? ` (${res.notes.length} note(s))` : "";
+          toast(`Imported "${res.deck.title}"${noteSuffix}`);
           await loadDecks();
         } catch (err) {
           toast(err.message, { error: true });
@@ -99,6 +100,7 @@
           const res = await api("/api/decks", { method: "POST", json: { sample: true } });
           dialog.close();
           ui.selectedId = res.deck.id;
+          ui.analysis = null;
           ui.buyDeckIds = new Set([res.deck.id]);
           toast(`Loaded sample deck "${res.deck.title}"`);
           await loadDecks();
@@ -121,7 +123,5 @@
       ]),
     );
     dialog.showModal();
-  }
-    return openImportModal();
   };
 })();

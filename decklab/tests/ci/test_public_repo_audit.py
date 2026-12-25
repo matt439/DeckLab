@@ -107,7 +107,7 @@ class RuleTests(unittest.TestCase):
             path = Path(tmp) / "local.json"
             path.write_text(json.dumps({
                 "profiles": [{"id": "kim", "emails": [REAL_EMAIL.upper(), "kim@example.com"]}, {"id": "sam"}],
-                "allowed_hosts": ["www." + REAL_HOST, REAL_HOST, "decklab.example.com", "localhost", "192.168.0.2"],
+                "allowed_hosts": ["www." + REAL_HOST, REAL_HOST, "decklab.example.com", "localhost", "192.0.2.2"],
                 "access": {"team": "lantern", "aud": "ab12" * 16, "port": 8644},
                 "script_secret": "SyntheticLoopbackSecret0123456789abcdef",
                 "alerts": "https://monitor.example.com/operator-token",

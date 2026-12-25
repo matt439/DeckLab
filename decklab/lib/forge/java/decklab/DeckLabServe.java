@@ -79,7 +79,6 @@ final class DeckLabServe {
 
     private static final BlockingQueue<String[]> commands = new LinkedBlockingQueue<>();
     private static final Set<String> cancelled = ConcurrentHashMap.newKeySet();
-    private static volatile String current = null;     // the request playing, or null
     private static volatile boolean leaving = false;    // quit or the end of stdin came
 
     static void say(String line) {
@@ -175,7 +174,6 @@ final class DeckLabServe {
         final String id = command[1];
         String[] args = Arrays.copyOfRange(command, 2, command.length);
         long t0 = System.nanoTime();
-        current = id;
         say("begin|" + id);
         String status;
         String detail = "";
@@ -219,12 +217,11 @@ final class DeckLabServe {
             }
         } catch (Throwable t) {
             t.printStackTrace(System.out);
-            status = "error";
+            status = games > 0 ? "recycle" : "error";
             detail = t.toString();
             exit = true;            // Forge's state may be half changed: start afresh
         }
         System.out.flush();
-        current = null;
         cancelled.remove(id);
         if (detail.isEmpty()) {
             detail = "heap_mb=" + heapAfterGcMb();

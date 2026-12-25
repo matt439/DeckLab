@@ -236,8 +236,16 @@ def _cards_args(sub):
 def _cmd_cards(args):
     if args.results_dir is not None and not shared.Path(args.results_dir).is_dir():
         raise shared._CliError(f"There's no folder called {args.results_dir}.")
-    summary, version, kind, sections = shared._cli_list(args.deck_id, args.owned)
-    stats = shared.cardstats.list_cards(sections, kind, results_dir=args.results_dir)
+    if args.deck_id.lower().endswith(".dck"):
+        entry_ = shared._cli_entry(args.deck_id, args.owned)
+        sections = shared.decks.parse_decklist(entry_["dck"]) if hasattr(shared.decks, "parse_decklist") else {}
+        summary = {"id": entry_["id"]}
+        version, kind = entry_["version"], entry_["kind"]
+        pilot = entry_.get("pilot")
+    else:
+        summary, version, kind, sections = shared._cli_list(args.deck_id, args.owned)
+        pilot = None
+    stats = shared.cardstats.list_cards(sections, kind, results_dir=args.results_dir, pilot=pilot)
     if args.json:
         print(shared.json.dumps(stats, indent=1, ensure_ascii=False))
     elif stats is None:

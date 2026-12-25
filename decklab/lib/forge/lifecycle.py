@@ -34,15 +34,25 @@ class Claim:
     control_dir: Path
 
 
+_WIN_REPARSE_LINK_TAGS = frozenset({
+    0xA0000003,  # IO_REPARSE_TAG_MOUNT_POINT (junction)
+    0xA000000C,  # IO_REPARSE_TAG_SYMLINK
+})
+
+
 def _ordinary(path, *, directory=True):
-    """Check existing components before resolve can conceal a link/junction."""
+    """Check existing components before resolve can conceal a link/junction.
+    On Windows, allow benign cloud-placeholder reparse tags (e.g. OneDrive Known Folder Move)
+    while still rejecting symlinks and mount-point junctions."""
     for item in (*reversed(path.parents), path):
         try:
             info = item.lstat()
         except FileNotFoundError:
             continue
-        if (stat.S_ISLNK(info.st_mode) or
-                getattr(info, "st_file_attributes", 0) & 0x400):
+        attrs = getattr(info, "st_file_attributes", 0)
+        reparse_tag = getattr(info, "st_reparse_tag", 0)
+        is_reparse_link = bool(attrs & 0x400) and (reparse_tag in _WIN_REPARSE_LINK_TAGS or reparse_tag == 0)
+        if stat.S_ISLNK(info.st_mode) or is_reparse_link:
             raise LifecycleError(UNSAFE)
         expected_dir = directory or item != path
         if not (stat.S_ISDIR(info.st_mode) if expected_dir else stat.S_ISREG(info.st_mode)):
@@ -148,6 +158,23 @@ def _claim(results_dir, exclusive):
         finally:
             del held[key]
     finally:
+        if os.name == "nt":
+            try:
+                import ctypes
+                import msvcrt
+                from ctypes import wintypes
+
+                class _Ov(ctypes.Structure):
+                    _fields_ = [("Internal", ctypes.c_size_t), ("InternalHigh", ctypes.c_size_t),
+                                ("Offset", wintypes.DWORD), ("OffsetHigh", wintypes.DWORD),
+                                ("hEvent", wintypes.HANDLE)]
+
+                k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                k32.UnlockFileEx.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD,
+                                             wintypes.DWORD, ctypes.POINTER(_Ov)]
+                k32.UnlockFileEx(msvcrt.get_osfhandle(fd), 0, 1, 0, ctypes.byref(_Ov()))
+            except Exception:  # noqa: BLE001
+                pass
         os.close(fd)  # closing releases the OS claim, including after any exception
 
 

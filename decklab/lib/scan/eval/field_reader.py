@@ -43,13 +43,6 @@ class PaddleReader:
         labels = self.session.get_modelmeta().custom_metadata_map["character"].splitlines()
         self.alphabet = ["", *labels, " "]
 
-    def warm(self):
-        """Run one dummy 48x320 inference pass so CUDA/cuDNN and ORT kernels compile before the first scan."""
-        import numpy as np
-
-        tensor = np.zeros((1, 3, 48, 320), dtype=np.float32)
-        self.session.run(None, {"x": tensor})
-
     def _infer_probs(self, line):
         import cv2 as cv
         import numpy as np
@@ -74,22 +67,6 @@ class PaddleReader:
                 scores.append(float(step[char]))
             last = char
         return "".join(tokens), statistics.mean(scores) if scores else 0
-
-    def read_logprobs(self, line):
-        """Return 1-2 (T, C) float64 CTC log-probability matrices for original and contrast-stretched BGR."""
-        import cv2 as cv
-        import numpy as np
-
-        gray = cv.cvtColor(line, cv.COLOR_BGR2GRAY)
-        if np.median(gray) < 128:
-            line = 255 - line
-            gray = 255 - gray
-        variants = [line]
-        p2, p98 = np.percentile(gray, (2, 98))
-        if 20 <= p98 - p2 < 130:
-            stretched = np.clip((line.astype(np.float32) - p2) * (235.0 / (p98 - p2)) + 10.0, 0, 255).astype(np.uint8)
-            variants.append(stretched)
-        return [np.log(np.clip(self._infer_probs(img), 1e-12, 1.0)).astype(np.float64) for img in variants]
 
     def read(self, line):
         import cv2 as cv

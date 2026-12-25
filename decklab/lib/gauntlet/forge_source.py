@@ -133,7 +133,10 @@ def commander_precons(root=None):
     root = quest_dir(root)
     out = []
     for path in _files(root / "commanderprecons"):
-        parsed = read_dck(path)
+        try:
+            parsed = read_dck(path)
+        except (OSError, UnicodeError):
+            continue
         name = parsed["meta"].get("Name") or path.stem
         found = NAME_RE.match(name)
         title = found[1] if found else name

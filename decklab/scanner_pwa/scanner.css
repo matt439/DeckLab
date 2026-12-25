@@ -626,6 +626,8 @@ body {
 
 .nas-status-ok { color: var(--good-ink); }
 .nas-status-err { color: var(--crit-ink); }
+.boot-progress-init { width: 0%; }
+.nas-panel-title { margin-bottom: 0; }
 
 /* --- Footer & Toast --- */
 

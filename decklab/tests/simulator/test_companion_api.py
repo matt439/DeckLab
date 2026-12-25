@@ -574,15 +574,15 @@ class TestCompanionHttpApi(unittest.TestCase):
 
         # Malformed Content-Length returns 400 JSON cleanly
         code, body = raw_http(
-            b"POST /api/decks HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: nope\r\nConnection: close\r\n\r\n"
+            f"POST /api/decks HTTP/1.1\r\nHost: 127.0.0.1:{self.server.port}\r\nContent-Type: application/json\r\nContent-Length: nope\r\nConnection: close\r\n\r\n".encode()
         )
         self.assertEqual(code, 400)
         self.assertFalse(json.loads(body.decode("utf-8"))["ok"])
 
         # Oversized Content-Length (>16 MiB) returns 413 JSON before reading body
-        for route in ("/api/decks", "/api/addons/set-model"):
+        for route in ("/api/decks", "/api/buylist"):
             code, body = raw_http(
-                f"POST {route} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 20000000\r\nConnection: close\r\n\r\n".encode()
+                f"POST {route} HTTP/1.1\r\nHost: 127.0.0.1:{self.server.port}\r\nContent-Type: application/json\r\nContent-Length: 20000000\r\nConnection: close\r\n\r\n".encode()
             )
             self.assertEqual(code, 413, f"Expected 413 for oversized body on {route}")
             self.assertFalse(json.loads(body.decode("utf-8"))["ok"])

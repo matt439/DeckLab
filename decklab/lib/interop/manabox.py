@@ -249,7 +249,7 @@ def export_manabox_csv(items, lookup=None):
         rarity = str(_item_get(item, "rarity", "Rarity", default="")).strip().lower()
         raw_qty = _item_get(item, "quantity", "qty", "Quantity", default=1)
         manabox_id = str(_item_get(item, "manabox_id", "ManaBox ID", default="")).strip()
-        scryfall_id = str(_item_get(item, "scryfall_id", "Scryfall ID", "id", default="")).strip()
+        scryfall_id = str(_item_get(item, "scryfall_id", "Scryfall ID", default="")).strip()
         purchase_price = str(_item_get(item, "purchase_price", "Purchase price", default="")).strip()
         misprint = _norm_bool(_item_get(item, "misprint", "Misprint", default=False))
         altered = _norm_bool(_item_get(item, "altered", "Altered", default=False))
@@ -507,14 +507,19 @@ def parse_manabox_csv(raw, lookup=None):
 
         resolved = False
         # 1. Resolve via Scryfall ID first.
-        if parsed["scryfall_id"]:
+        if parsed["scryfall_id"] and lookup is None:
             found = _lookup_scryfall_id(parsed["scryfall_id"])
             if found is not None:
                 p_set, p_num, p_dict = found
                 parsed["set_code"] = str(p_set or parsed["set_code"]).lower()
                 parsed["collector_number"] = str(p_num or parsed["collector_number"])
                 if isinstance(p_dict, dict):
-                    parsed["name"] = str(p_dict.get("name") or parsed["name"]).strip()
+                    raw_name = str(p_dict.get("name") or parsed["name"]).strip()
+                    if " // " in raw_name:
+                        canon = _resolve_name_safe(raw_name)
+                        parsed["name"] = canon if canon else raw_name
+                    else:
+                        parsed["name"] = raw_name
                     parsed["set_name"] = parsed["set_name"] or str(p_dict.get("set_name") or "").strip()
                     parsed["rarity"] = parsed["rarity"] or str(p_dict.get("rarity") or "").strip().lower()
                 resolved = True
@@ -523,7 +528,12 @@ def parse_manabox_csv(raw, lookup=None):
         if not resolved and parsed["set_code"] and parsed["collector_number"]:
             printing = _lookup_printing(parsed["set_code"], parsed["collector_number"], lookup=lookup)
             if isinstance(printing, dict):
-                parsed["name"] = str(printing.get("name") or parsed["name"]).strip()
+                raw_name = str(printing.get("name") or parsed["name"]).strip()
+                if " // " in raw_name:
+                    canon = _resolve_name_safe(raw_name)
+                    parsed["name"] = canon if canon else raw_name
+                else:
+                    parsed["name"] = raw_name
                 parsed["set_name"] = parsed["set_name"] or str(printing.get("set_name") or "").strip()
                 parsed["scryfall_id"] = parsed["scryfall_id"] or str(printing.get("id") or "").strip()
                 parsed["rarity"] = parsed["rarity"] or str(printing.get("rarity") or "").strip().lower()

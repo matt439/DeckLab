@@ -193,7 +193,7 @@ def negative_example(task, split, index, assets, rng):
             identity = values[ordinal % len(values)]
             if identity.startswith("stain-"):
                 image = _stain(identity, font, rng, split)
-                name = "unfamiliar-ink"
+                name = "unsupported-unfamiliar-ink"
             else:
                 image = render_symbol(identity, font, rng, split)
                 name = "unsupported-glyph"

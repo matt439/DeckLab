@@ -89,7 +89,7 @@ CHECKED_BUILDS = {V: V}
 # The card log's source each of CHECKED was checked with: its source_sha256(). A test in
 # test_forge_simjar holds it to the source, so an edit to Deck Lab's Java fails the tests until
 # cardlog-check passes with the edit and this is updated.
-CHECKED_SOURCE = {V: "a3c79d274b650c30868b98fdc78d51b15b451b5fe006792afc336fb1fda9394b"}
+CHECKED_SOURCE = {V: "a3f190db7885dad577dfe7236f26bff924a1dca46f597e948b13fd9f105548c3"}
 # The fork build a new install downloads: its release on GitHub is tagged with the build name and
 # holds the whole install, with a checksum; the fork's
 # decklab/RELEASE.md makes one). Move it with CHECKED when a new build is checked.

@@ -231,12 +231,10 @@ def _file_sha256(path):
 
 def prebuilt_candidates(forge_dir=None):
     """Candidate paths for a prebuilt decklab-sim.jar, in priority order:
-    1. Beside the Forge install (<forge_dir>/decklab-sim.jar)
-    2. In Deck Lab's data folder (<DATA>/forge/prebuilt/decklab-sim.jar)
-    3. Bundled app path (lib/forge/prebuilt/ and sys._MEIPASS when frozen)."""
+    1. In Deck Lab's data folder (<DATA>/forge/prebuilt/decklab-sim.jar)
+    2. Bundled app path (lib/forge/prebuilt/ and sys._MEIPASS when frozen)
+    3. Beside the Forge install (<forge_dir>/decklab-sim.jar)."""
     candidates = []
-    if forge_dir is not None:
-        candidates.append(Path(forge_dir) / runtime.PREBUILT_JAR)
     env_data = os.environ.get("DECKLAB_DATA_DIR")
     if env_data and Path(common.DATA_DIR) == common.config.DATA / "forge":
         candidates.append(Path(env_data) / "forge" / "prebuilt" / runtime.PREBUILT_JAR)
@@ -245,6 +243,8 @@ def prebuilt_candidates(forge_dir=None):
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
         candidates.append(Path(meipass) / "decklab" / "lib" / "forge" / "prebuilt" / runtime.PREBUILT_JAR)
+    if forge_dir is not None:
+        candidates.append(Path(forge_dir) / runtime.PREBUILT_JAR)
     seen, out = set(), []
     for path in candidates:
         key = str(path)
@@ -295,10 +295,10 @@ def _verify_prebuilt(jar_path, source, version=None, forge_jar=None, patches=Non
     if not isinstance(listed_classes, list) or not set(_classes()) <= set(listed_classes):
         return False
     switches = manifest.get("pilot_switches")
-    if switches is not None and switches != pilot_switch_ids():
+    if switches != pilot_switch_ids():
         return False
     manifest_version = manifest.get("forge_version")
-    if manifest_version is not None and version is not None and manifest_version != version:
+    if manifest_version is None or (version is not None and manifest_version != version):
         return False
     manifest_patches = manifest.get("forge_patches")
     if not isinstance(manifest_patches, dict) or not manifest_patches:
@@ -307,7 +307,11 @@ def _verify_prebuilt(jar_path, source, version=None, forge_jar=None, patches=Non
         current_patches = forge_patches(forge_jar) if patches is None else patches
         if not current_patches or manifest_patches != current_patches:
             return False
-    elif manifest_version is None or version is None:
+        if manifest.get("forge_build") is not None and manifest.get("forge_build") != forge_build(forge_jar):
+            return False
+        if manifest.get("fork_switches") is not None and manifest.get("fork_switches") != fork_switches(forge_jar):
+            return False
+    elif version is None:
         return False
     info = _prebuilt_jar_info(jar_path)
     return info is not None and info[0] == expected_sha and info[1]

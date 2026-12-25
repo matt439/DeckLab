@@ -3,6 +3,7 @@
 pool.py keeps the public entry points and shared settings. Read those through
 runtime so existing callers, overrides and test patches use one binding.
 """
+import hashlib
 import json
 import os
 import queue
@@ -13,7 +14,7 @@ import socketserver
 import threading
 from pathlib import Path
 from decklab.lib import config
-from .. import common, cores, engine, install, processes, simjar, slots
+from .. import common, cores, engine, install, processes, runner, simjar, slots
 
 from .. import pool as runtime
 
@@ -103,7 +104,10 @@ def _service_job(wire, setup, eng):
                                                 and all(runtime._wire_pilot(pilot) for pilot in wire["pilots"])))
             and (wire.get("log") is None or runtime._wire_log(wire["log"]))):
         raise ValueError("not a job")
-    return {"key": (wire.get("key") or "")[:64], "setup": dict(setup, decks_dir=Path(wire["decks_dir"])),
+    key = wire.get("key") or ""
+    if key and not runner.KEY_RE.fullmatch(key):
+        raise ValueError("not a job")
+    return {"key": key, "setup": dict(setup, decks_dir=Path(wire["decks_dir"])),
             "fmt": wire["fmt"], "dck": wire["dck"], "names": wire["names"], "base": wire["base"],
             "stream": wire["stream"], "flip": wire["flip"], "ranges": wire["ranges"], "batch": wire["batch"],
             "workers": wire["workers"], "low": wire.get("low", False), "engine": eng,
@@ -131,8 +135,11 @@ class _Handler(socketserver.StreamRequestHandler):
             first = json.loads(self.rfile.readline(1 << 22).decode("utf-8"))
         except (OSError, ValueError):
             return
-        if not (isinstance(first, dict) and isinstance(first.get("token"), str)
-                and secrets.compare_digest(first["token"], service.token)):
+        tok = first.get("token") if isinstance(first, dict) else None
+        if not (isinstance(tok, str) and tok and secrets.compare_digest(
+            hashlib.sha256(tok.encode("utf-8", errors="surrogateescape")).digest(),
+            hashlib.sha256(service.token.encode("utf-8", errors="surrogateescape")).digest(),
+        )):
             return
         if first.get("op") == "status":
             runtime._send_line(self.wfile, {"what": "status", "status": service.pool.status(), "pid": os.getpid()})

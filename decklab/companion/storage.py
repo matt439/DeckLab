@@ -117,6 +117,27 @@ Deck
 """
 
 
+_ALLOWED_JAVA_NAMES = frozenset({"java", "java.exe", "javaw.exe"})
+
+
+def _validate_local_path_setting(key: str, raw: Any) -> str:
+    value = str(raw or "").strip()
+    if not value:
+        return ""
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise ValueError(f"{key} contains invalid control characters.")
+    if value.startswith(("\\\\", "//")):
+        raise ValueError(f"{key} must be a local path, not a network/UNC path.")
+    parts = [p for p in value.replace("\\", "/").split("/") if p]
+    if ".." in parts:
+        raise ValueError(f"{key} must not contain '..' path traversal segments.")
+    if key == "forge_java":
+        leaf = parts[-1].lower() if parts else ""
+        if leaf not in _ALLOWED_JAVA_NAMES:
+            raise ValueError("forge_java must point to java, java.exe, or javaw.exe.")
+    return value
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
@@ -183,7 +204,6 @@ class CompanionStorage:
             conn.row_factory = sqlite3.Row
             try:
                 conn.execute("PRAGMA foreign_keys = ON")
-                conn.execute("PRAGMA journal_mode = WAL")
                 yield conn
                 conn.commit()
             except BaseException:
@@ -195,12 +215,19 @@ class CompanionStorage:
     def _init_db(self) -> None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(_SCHEMA_SQL)
             for key, value in DEFAULT_SETTINGS.items():
                 conn.execute(
                     "INSERT OR IGNORE INTO settings (key, value_json) VALUES (?, ?)",
                     (key, json.dumps(value)),
                 )
+            # Reconcile any runs left 'running' from a previous crash or abrupt exit.
+            conn.execute(
+                "UPDATE forge_runs SET status = 'stopped', finished_at = ? "
+                "WHERE status = 'running'",
+                (_utc_now(),),
+            )
 
     # --- Settings -------------------------------------------------------------
 
@@ -237,7 +264,7 @@ class CompanionStorage:
                     raise ValueError(f"Theme must be one of {', '.join(SUPPORTED_THEMES)}")
                 cleaned[key] = theme
             elif key in ("forge_dir", "forge_java"):
-                cleaned[key] = str(value or "").strip()
+                cleaned[key] = _validate_local_path_setting(key, value)
         if cleaned:
             with self._connect() as conn:
                 for key, value in cleaned.items():
@@ -288,32 +315,42 @@ class CompanionStorage:
         return self.get_deck(did)  # type: ignore[return-value]
 
     def update_deck(self, deck_id: str, **fields: Any) -> dict[str, Any] | None:
-        existing = self.get_deck(deck_id)
-        if existing is None:
-            return None
-        title = existing["title"]
-        fmt = existing["format"]
-        source_url = existing["source_url"]
-        deck_text = existing["deck_text"]
-        if "title" in fields and fields["title"] is not None:
-            title = " ".join(str(fields["title"]).split())[:120] or existing["title"]
-        if "format" in fields and fields["format"] is not None:
-            fmt = str(fields["format"]).strip().lower()
-        if "source_url" in fields and fields["source_url"] is not None:
-            source_url = str(fields["source_url"]).strip()
-        if "deck_text" in fields and fields["deck_text"] is not None:
-            deck_text = str(fields["deck_text"])
-        now = _utc_now()
         with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, title, format, source_url, deck_text, created_at, updated_at "
+                "FROM decks WHERE id = ?",
+                (deck_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            title = row["title"]
+            fmt = row["format"]
+            source_url = row["source_url"]
+            deck_text = row["deck_text"]
+            if "title" in fields and fields["title"] is not None:
+                title = " ".join(str(fields["title"]).split())[:120] or row["title"]
+            if "format" in fields and fields["format"] is not None:
+                fmt = str(fields["format"]).strip().lower()
+            if "source_url" in fields and fields["source_url"] is not None:
+                source_url = str(fields["source_url"]).strip()
+            if "deck_text" in fields and fields["deck_text"] is not None:
+                deck_text = str(fields["deck_text"])
+            now = _utc_now()
             conn.execute(
                 "UPDATE decks SET title = ?, format = ?, source_url = ?, deck_text = ?, updated_at = ? "
                 "WHERE id = ?",
                 (title, fmt, source_url, deck_text, now, deck_id),
             )
-        return self.get_deck(deck_id)
+            updated = conn.execute(
+                "SELECT id, title, format, source_url, deck_text, created_at, updated_at "
+                "FROM decks WHERE id = ?",
+                (deck_id,),
+            ).fetchone()
+            return dict(updated) if updated else None
 
     def delete_deck(self, deck_id: str) -> bool:
         with self._connect() as conn:
+            conn.execute("DELETE FROM forge_runs WHERE deck_id = ?", (deck_id,))
             cur = conn.execute("DELETE FROM decks WHERE id = ?", (deck_id,))
         return cur.rowcount > 0
 
@@ -329,7 +366,7 @@ class CompanionStorage:
     def get_overlay(self) -> dict[str, Any] | None:
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT filename, imported_at, total_copies, unique_cards, items_json, by_name_json "
+                "SELECT filename, imported_at, total_copies, unique_cards, by_name_json "
                 "FROM collection_overlay WHERE id = 1"
             ).fetchone()
         if not row:
@@ -339,7 +376,6 @@ class CompanionStorage:
             "imported_at": row["imported_at"],
             "total_copies": row["total_copies"],
             "unique_cards": row["unique_cards"],
-            "items": json.loads(row["items_json"] or "[]"),
             "by_name": json.loads(row["by_name_json"] or "{}"),
         }
 

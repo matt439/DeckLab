@@ -87,17 +87,6 @@ def _preload_cuda_dlls(ort):
             logging.getLogger(__name__).debug("ONNX Runtime preload_dlls failed; continuing.")
 
 
-def execution_providers(ort_module=None):
-    """Return the ordered ONNX Runtime provider list for the configured scan_gpu mode."""
-    ort = _try_import_ort() if ort_module is None else ort_module
-    if ort is None:
-        return [CPU_PROVIDER]
-    mode = gpu_mode()
-    if mode in ("auto", "cuda"):
-        _preload_cuda_dlls(ort)
-    return _providers_for(mode, _available_providers(ort))
-
-
 def _warn_cuda_fallback_once():
     global _cuda_fallback_warned
     with _warn_lock:

@@ -156,7 +156,7 @@ class SetModelTransferTests(unittest.TestCase):
             self.assertEqual(bundle.main(["status"]), 1)
             self.assertIn("could not load", err.getvalue())
             self.assertEqual(bundle.main(["status"]), 0)
-            self.assertIn("Set models ready (CPU)", out.getvalue())
+            self.assertIn("Set models ready:", out.getvalue())
             available.assert_called_with(active)
 
 

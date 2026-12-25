@@ -41,7 +41,7 @@ class Pool(_PoolReaderMixin):
         self._hold_until = 0.0          # until then it takes no slot while another process wants one
         self._cap_at = 0.0              # when the live-JVM cap is next checked
         self._deaths = {}               # {launch key: workers that died before they were ready}
-        self._what = f"warm worker ({name} pool)"      # its slots' note (slots.status)
+        self._what = f"warm worker ({name} pool #{id(self) & 0xFFFF:x})"      # its slots' note (slots.status)
         self.service = None
         self._thread = threading.Thread(target=self._loop, name=f"pool-{name}", daemon=True)
         self._thread.start()
@@ -251,6 +251,7 @@ class Pool(_PoolReaderMixin):
             self._fail(chunk, f"Forge couldn't be started ({reason})")
             return
         worker.pid, worker.started_at = worker.proc.pid, now
+        worker._stdin_lock = threading.Lock()
         worker.state = "busy" if worker.oneshot else "starting"
         self._workers.append(worker)
         self._pin(worker)
@@ -280,9 +281,15 @@ class Pool(_PoolReaderMixin):
         chunk.sent_at = chunk.last_at = now
         self._started(chunk, chunk.startup_s)
         try:
-            worker.proc.stdin.write(line)
-            worker.proc.stdin.flush()
-        except (OSError, ValueError):
+            lock = getattr(worker, "_stdin_lock", None)
+            if lock is not None:
+                with lock:
+                    worker.proc.stdin.write(line)
+                    worker.proc.stdin.flush()
+            else:
+                worker.proc.stdin.write(line)
+                worker.proc.stdin.flush()
+        except (OSError, ValueError, RuntimeError):
             self._kill(worker, None)        # it's going: its end (_exit) puts the chunk back
 
     def _started(self, chunk, startup_s):
@@ -483,9 +490,15 @@ class Pool(_PoolReaderMixin):
 
     def _command(self, worker, text):
         try:
-            worker.proc.stdin.write(text)
-            worker.proc.stdin.flush()
-        except (OSError, ValueError, AttributeError):
+            lock = getattr(worker, "_stdin_lock", None)
+            if lock is not None:
+                with lock:
+                    worker.proc.stdin.write(text)
+                    worker.proc.stdin.flush()
+            else:
+                worker.proc.stdin.write(text)
+                worker.proc.stdin.flush()
+        except (OSError, ValueError, AttributeError, RuntimeError):
             self._kill(worker, None)
 
     def _quit(self, worker):

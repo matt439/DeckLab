@@ -64,7 +64,10 @@ window.DeckLab = (() => {
   }
 
   async function api(path, opts = {}) {
-    const init = { method: opts.method || "GET", headers: { ...(opts.headers || {}) } };
+    const init = {
+      method: opts.method || "GET",
+      headers: { "X-DeckLab-Requested": "1", ...(opts.headers || {}) },
+    };
     if (opts.json !== undefined) {
       init.headers["Content-Type"] = "application/json";
       init.body = JSON.stringify(opts.json);

@@ -41,18 +41,19 @@ def _cli_list(deck_id, owned):
 
 
 def _cli_entry(ref, owned):
-    """An entry from a deck id or a .dck file."""
-    if ref.lower().endswith(".dck"):
+    """An entry from a deck id or a .dck file (accepting an optional 'file:' prefix)."""
+    clean_ref = ref[len("file:"):] if isinstance(ref, str) and ref.startswith("file:") else ref
+    if clean_ref.lower().endswith(".dck"):
         try:
-            found = entry_from_dck(ref)
+            found = entry_from_dck(clean_ref)
         except FileNotFoundError:
-            raise _CliError(f"There's no deck file called {ref}.") from None
+            raise _CliError(f"There's no deck file called {clean_ref}.") from None
         except OSError as e:
-            raise _CliError(f"The deck file {ref} can't be read ({_os_reason(e)}).") from None
+            raise _CliError(f"The deck file {clean_ref} can't be read ({_os_reason(e)}).") from None
         except ValueError:          # not UTF-8
-            raise _CliError(f"The deck file {ref} can't be read (it isn't UTF-8 text).") from None
+            raise _CliError(f"The deck file {clean_ref} can't be read (it isn't UTF-8 text).") from None
         if not found["card_count"]:
-            raise _CliError(f"The deck file {ref} has no cards in [Main] or [Commander].")
+            raise _CliError(f"The deck file {clean_ref} has no cards in [Main] or [Commander].")
         return found
     summary, version, kind, sections = _cli_list(ref, owned)
     return entry(summary["id"], version, summary["title"], kind, sections)

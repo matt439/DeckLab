@@ -154,8 +154,17 @@ def find_java(setting=None):
     if found:
         return max(found)[2]
     home = os.environ.get("JAVA_HOME")
-    if home and (Path(home) / "bin" / exe).is_file():
-        return Path(home) / "bin" / exe
+    if home:
+        home_java = Path(home) / "bin" / exe
+        if home_java.is_file():
+            rel = java_release(home_java)
+            if rel is not None and rel >= JAVA_MIN:
+                return home_java
+    managed_jre = Path(common.DATA_DIR) / "jre" / "bin" / exe
+    if managed_jre.is_file():
+        rel = java_release(managed_jre)
+        if rel is not None and rel >= JAVA_MIN:
+            return managed_jre
     return None
 
 

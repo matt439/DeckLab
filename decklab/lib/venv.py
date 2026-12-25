@@ -104,10 +104,3 @@ def reason():
     """What the last activate() returned: None when the venv's packages are importable (or
     there was nothing to do), else why not."""
     return _state["result"]
-
-
-def pip_hint(windows=None):
-    """The command that installs optional scanner/asset-build packages into the repo's .venv."""
-    windows = os.name == "nt" if windows is None else windows
-    python = r".venv\Scripts\python" if windows else ".venv/bin/python"
-    return f"{python} -m pip install -r decklab/requirements-scan.txt"

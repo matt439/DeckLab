@@ -223,6 +223,7 @@ def image_cache_path(set_code, collector_number, size):
     if size not in runtime.IMAGE_SIZES:
         raise ValueError(f"size must be one of {runtime.IMAGE_SIZES}, not {size!r}")
     images_dir = runtime._data_path(runtime.IMAGES_DIR, runtime._INIT_PATHS[4], "images")
+    set_code = str(set_code).lower()
     return images_dir / size / _safe_part(set_code) / (_safe_part(collector_number) + ".jpg")
 
 

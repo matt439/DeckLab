@@ -31,11 +31,30 @@ class _PoolReaderMixin:
         except (OSError, ValueError):
             pass                # the pipe went away: the process was killed
         finally:
-            for close in (proc.wait, proc.stdout.close, getattr(proc.stdin, "close", None)):
+            stdin_lock = getattr(worker, "_stdin_lock", None)
+            if stdin_lock is not None:
+                with stdin_lock:
+                    try:
+                        if getattr(proc, "stdin", None) is not None:
+                            proc.stdin.close()
+                    except (OSError, ValueError):
+                        pass
+            elif getattr(proc, "stdin", None) is not None:
                 try:
-                    if close is not None:
-                        close()
+                    proc.stdin.close()
                 except (OSError, ValueError):
+                    pass
+            try:
+                proc.stdout.close()
+            except (OSError, ValueError):
+                pass
+            try:
+                proc.wait(timeout=5)
+            except Exception:  # noqa: BLE001
+                processes.kill_process(proc)
+                try:
+                    proc.wait(timeout=2)
+                except Exception:  # noqa: BLE001
                     pass
             with self._lock:
                 self._exit(worker, current)
@@ -167,7 +186,10 @@ class _PoolReaderMixin:
             elif status == "done" and chunk.kept >= chunk.games:
                 self._report(chunk, "done")
             elif status == "cancelled":
-                self._report(chunk, "cancelled")
+                if chunk.ticket.stopped or chunk.ticket.failed:
+                    self._report(chunk, "cancelled")
+                else:
+                    self._requeue_rest(chunk, "died", runtime.PART_WAY)
             elif status == "error":
                 common._log(f"A warm worker's request ended with an error: {event.get('detail')}")
                 sentence = reader.failure(chunk.games, None) if reader.unsupported or reader.load_errors else None

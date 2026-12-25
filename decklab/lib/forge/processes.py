@@ -118,12 +118,18 @@ def _own_job(proc, handle):
         _k32.CloseHandle(inner)
         return
     holder = [inner]
+    lock = threading.Lock()
     proc._forge_job = holder
-    weakref.finalize(proc, _close_job, holder)
+    proc._forge_job_lock = lock
+    weakref.finalize(proc, _close_job, holder, lock)
 
 
-def _close_job(holder):
-    if holder:
+def _close_job(holder, lock=None):
+    if lock is not None:
+        with lock:
+            if holder:
+                _k32.CloseHandle(holder.pop())
+    elif holder:
         _k32.CloseHandle(holder.pop())
 
 
@@ -131,10 +137,16 @@ def kill_process(proc):
     """Kill a process start_process() started, with every process it started in turn
     (on Windows its own job; elsewhere its process group)."""
     holder = getattr(proc, "_forge_job", None)
+    lock = getattr(proc, "_forge_job_lock", None)
     if holder is not None:
-        for job in list(holder):        # empty once _end_process() closed it
-            _k32.TerminateJobObject(job, 1)
-    elif sys.platform != "win32":
+        if lock is not None:
+            with lock:
+                for job in list(holder):        # empty once _end_process() closed it
+                    _k32.TerminateJobObject(job, 1)
+        else:
+            for job in list(holder):
+                _k32.TerminateJobObject(job, 1)
+    elif sys.platform != "win32" and proc.returncode is None and proc.poll() is None:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
         except OSError:
@@ -151,7 +163,7 @@ def _end_process(proc):
     it left running)."""
     holder = getattr(proc, "_forge_job", None)
     if holder:
-        _close_job(holder)
+        _close_job(holder, getattr(proc, "_forge_job_lock", None))
 
 
 def in_job(pid):

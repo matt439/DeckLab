@@ -37,8 +37,9 @@ export function validateNasUrl(rawUrl, pageProtocol = "") {
     };
   }
   parsed.hash = "";
+  parsed.search = "";
   const cleanPath = parsed.pathname.replace(/\/+$/, "");
-  const normalized = `${parsed.origin}${cleanPath}${parsed.search}`;
+  const normalized = `${parsed.origin}${cleanPath}`;
   return { ok: true, url: normalized, error: "" };
 }
 
@@ -103,12 +104,16 @@ export function loadNasSettings(storage = defaultStorage()) {
 
 export function saveNasSettings(storage = defaultStorage(), settings = {}) {
   const normalized = normalizeNasSettings(settings);
+  let saved = false;
   try {
-    storage?.setItem?.(NAS_SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
+    if (typeof storage?.setItem === "function") {
+      storage.setItem(NAS_SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
+      saved = true;
+    }
   } catch (_) {
-    /* Ignore storage quota or private browsing errors. */
+    saved = false;
   }
-  return normalized;
+  return { ...normalized, _saved: saved };
 }
 
 export function clearNasSettings(storage = defaultStorage()) {
@@ -169,7 +174,15 @@ export async function testNasConnection(settings, {
     if (!resp.ok) {
       return { ok: false, status: resp.status, data, message: data?.error || `NAS returned HTTP ${resp.status}.` };
     }
-    if (data?.auth_required && !data?.authenticated) {
+    if (!data || data.ok !== true || data.app !== "decklab-batch-receiver") {
+      return {
+        ok: false,
+        status: resp.status,
+        data,
+        message: "Unexpected response — URL did not return a Deck Lab receiver JSON health check.",
+      };
+    }
+    if (data.auth_required && !data.authenticated) {
       return { ok: false, status: resp.status, data, message: "NAS requires an upload token — enter it above." };
     }
     return { ok: true, status: resp.status, data, message: "Connected to NAS receiver ✓" };
@@ -239,8 +252,16 @@ export async function uploadBatchBundle({
     });
     const data = await parseJsonSafe(resp);
     if (resp.ok) {
-      const savedAs = String(data?.saved_as || safeName);
-      const sentBytes = Number.isFinite(data?.bytes) ? data.bytes : bytes.length;
+      if (!data || data.ok !== true || typeof data.saved_as !== "string" || !data.saved_as.trim()) {
+        return {
+          ok: false,
+          status: resp.status,
+          data,
+          message: "Unexpected HTTP 2xx response (not a confirmed receiver JSON receipt) — scans kept locally.",
+        };
+      }
+      const savedAs = data.saved_as.trim();
+      const sentBytes = Number.isFinite(data.bytes) ? data.bytes : bytes.length;
       return {
         ok: true,
         status: resp.status,
@@ -374,7 +395,7 @@ export function createNasUploadUi({
       if (res.ok) {
         setStatus(res.message, "nas-status-ok");
         showToast?.(res.message);
-        if (settings.autoClear) await onUploadedClear?.();
+        if (settings.autoClear) await onUploadedClear?.(bundle.snapshot || null);
       } else {
         setStatus(res.message, "nas-status-err");
         showToast?.(res.message);
@@ -409,8 +430,16 @@ export function createNasUploadUi({
     if (!urlCheck.ok) { setStatus(urlCheck.error, "nas-status-err"); return; }
     const tokenCheck = validateNasToken(draft.token);
     if (!tokenCheck.ok) { setStatus(tokenCheck.error, "nas-status-err"); return; }
-    settings = saveNasSettings(storage, { url: urlCheck.url, token: tokenCheck.token, autoClear: draft.autoClear });
+    const saved = saveNasSettings(storage, { url: urlCheck.url, token: tokenCheck.token, autoClear: draft.autoClear });
+    const persisted = saved._saved !== false;
+    settings = normalizeNasSettings(saved);
     populateInputs();
+    if (!persisted) {
+      setStatus("Could not save NAS settings to device storage (quota exceeded or blocked).", "nas-status-err");
+      syncButtons();
+      showToast?.("Could not save NAS settings");
+      return;
+    }
     setStatus("Saved NAS upload settings.", "nas-status-ok");
     syncButtons();
     closeSettings();

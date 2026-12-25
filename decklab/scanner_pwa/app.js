@@ -169,6 +169,7 @@ if (typeof document !== "undefined") {
       candidates: found ? (scan.candidates || []) : [], evidence: scan?.evidence || null,
       reason: found ? "" : String(scan?.reason || "No card identified."), manual: false, userEdited: false,
     };
+    const gen = appState.sessionGen || 0;
     const savePromise = (async () => {
       let cardJpeg = null, footerJpeg = null;
       if (frame?.rgba && frame.width && frame.height) {
@@ -178,6 +179,7 @@ if (typeof document !== "undefined") {
           if (crops.footer) footerJpeg = await encodeRgbaToJpegBytes(crops.footer.rgba, crops.footer.width, crops.footer.height, 0.85);
         } catch (_) { /* Keep metadata even if canvas JPEG encode fails. */ }
       }
+      if ((appState.sessionGen || 0) !== gen) return;
       await appState.batchStore.add({ id, entry, cardJpeg, footerJpeg });
       renderSession();
     })();
@@ -277,10 +279,11 @@ if (typeof document !== "undefined") {
       else waiter.resolve(msg);
     };
     appState.worker.onerror = (err) => {
+      appState.engineReady = false; ui.bootBanner.hidden = false;
       setEnginePill("Error", "pill-crit");
-      ui.bootStatusText.textContent = `Scanner worker failed: ${err.message || "unknown error"}`;
+      ui.bootStatusText.textContent = `Scanner worker failed: ${err.message || "unknown error"}. Tap Refresh offline data to retry.`;
       for (const { reject } of appState.pending.values()) reject(new Error(err.message || "Worker error"));
-      appState.pending.clear();
+      appState.pending.clear(); updateActionButtons();
     };
   }
 
@@ -351,7 +354,7 @@ if (typeof document !== "undefined") {
 
   async function runPhotoBatch(fileList, { preview = false, onProgress, onScan, onDone }) {
     const files = Array.from(fileList || []);
-    if (!files.length) return;
+    if (!files.length || appState.busy) return;
     if (!appState.engineReady) { showToast("Scanner is still loading…"); return; }
     if (appState.live?.active) appState.live.stop();
     appState.busy = true; updateActionButtons();
@@ -670,11 +673,34 @@ if (typeof document !== "undefined") {
       })));
     if (!entries.length) return null;
     const cropsById = new Map(records.map((r) => [r.id, { cardJpeg: r.cardJpeg, footerJpeg: r.footerJpeg }]));
+    const snapshot = {
+      recordIds: records.map((r) => r.id),
+      sessionCounts: new Map(appState.session.map((row) => [row.uid, row.quantity || 1])),
+    };
     const label = ui.batchLabelInput ? ui.batchLabelInput.value.trim() : appState.batchLabel;
-    return { ...buildBatchZipBundle(entries, cropsById, { label }), label };
+    return { ...buildBatchZipBundle(entries, cropsById, { label }), label, snapshot };
+  }
+
+  function clearUploadedSnapshot(snapshot) {
+    if (!snapshot || !snapshot.sessionCounts) { clearScanSession({ silent: true }); return; }
+    const ids = new Set(snapshot.recordIds || []);
+    const counts = snapshot.sessionCounts;
+    const nextSession = [];
+    for (const row of appState.session) {
+      const sent = counts.get(row.uid) || 0;
+      const remaining = (row.quantity || 1) - sent;
+      if (remaining > 0) nextSession.push({ ...row, quantity: remaining });
+    }
+    appState.session = nextSession;
+    if (!nextSession.some((r) => r.uid === appState.activeSessionUid)) appState.activeSessionUid = nextSession[0]?.uid || null;
+    if (ids.size) {
+      Promise.all([...ids].map((id) => appState.batchStore.remove(id))).then(() => renderSession());
+    }
+    saveSession(); renderSession();
   }
 
   function clearScanSession({ silent = false } = {}) {
+    appState.sessionGen = (appState.sessionGen || 0) + 1;
     appState.session = []; appState.activeSessionUid = null; appState.captureHistory.clear(); appState.latestCaptureLabel = "";
     appState.batchStore.clear().then(() => renderSession());
     saveSession(); renderSession();
@@ -685,7 +711,7 @@ if (typeof document !== "undefined") {
     appState.nasUpload = createNasUploadUi({
       ui,
       getBundle: buildCurrentBatchBundle,
-      onUploadedClear: () => clearScanSession({ silent: true }),
+      onUploadedClear: (snapshot) => clearUploadedSnapshot(snapshot),
       showToast,
       pageProtocol: window.location?.protocol || "",
     });
@@ -702,15 +728,30 @@ if (typeof document !== "undefined") {
         const controller = navigator.serviceWorker?.controller || null;
         if (controller) {
           const shell = await requestShellRefresh(controller);
-          if (!shell.ok && !shell.timedOut) {
-            showToast("Offline — kept existing cached scanner data.");
+          if (!shell.ok) {
+            showToast("Could not reach server — kept existing cached scanner data.");
+            return;
+          }
+          try {
+            const reg = await navigator.serviceWorker.getRegistration?.();
+            await reg?.update?.();
+          } catch (_) { /* ignore */ }
+        } else {
+          const probe = await fetch("./assets/manifest.json", { cache: "reload" });
+          if (!probe.ok) {
+            showToast("Could not reach server — kept existing cached scanner data.");
+            return;
+          }
+          const parsed = await probe.json().catch(() => null);
+          if (!parsed || parsed.schema !== 1) {
+            showToast("Unexpected server response — kept existing cached scanner data.");
             return;
           }
         }
         if (appState.worker) await workerCall({ type: "clear-cache" });
         await bootEngine();
       } catch (err) {
-        showToast(`Refresh failed: ${err.message || err}`);
+        showToast(`Refresh failed — kept existing cached data: ${err.message || err}`);
       } finally {
         ui.refreshCacheBtn.disabled = false;
       }

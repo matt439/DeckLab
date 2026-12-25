@@ -29,7 +29,7 @@ from decklab.lib.scan.eval import ocr, printing_footer, printing_match, printing
 
 DEVELOPMENT_SETS = {"fdn", "fdc", "blb", "m21", "mh3", "all", "m11"}
 SET_TYPES = {"core", "expansion", "commander", "masters", "draft_innovation"}
-REPRODUCED_FOOTERS = {"plst", "mb1", "mb2", "fmb1"}
+REPRODUCED_FOOTERS = {"plst", "mb1", "mb2", "fmb1", "mbc"}
 DEFAULT_MODELS = REPO / "decklab/data/set-models"
 DEFAULT_REPORTS = REPO / "decklab/data/set-model-evaluation"
 

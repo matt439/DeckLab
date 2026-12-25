@@ -141,8 +141,17 @@ def _unpack(archive_path, stage):
                 raise ValueError(f"Unexpected size for {info.filename}.")
         stage.mkdir()
         for name in limits:
+            cap = limits[name]
+            written = 0
             with archive.open(name) as src, (stage / name).open("wb") as dst:
-                shutil.copyfileobj(src, dst)
+                while True:
+                    chunk = src.read(65536)
+                    if not chunk:
+                        break
+                    written += len(chunk)
+                    if written > cap:
+                        raise ValueError(f"Unexpected decompressed size for {name}.")
+                    dst.write(chunk)
     revision = _sha(stage / MANIFEST)
     _verify(stage, revision)
     return revision
@@ -231,7 +240,7 @@ def main(argv=None):
             if directory is None:
                 raise ValueError("No verified set models installed. Use install with the trained bundle ZIP.")
             _require_cpu(directory)
-            print(f"Set models ready (CPU): {directory}")
+            print(f"Set models ready: {directory}")
             catalogue = directory / CATALOGUE
             if catalogue.is_file():
                 contents = json.loads(catalogue.read_bytes())

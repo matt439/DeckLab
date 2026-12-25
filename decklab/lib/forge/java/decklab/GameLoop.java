@@ -516,7 +516,15 @@ final class GameLoop {
         try (BufferedReader r = new BufferedReader(new InputStreamReader(list.openStream(), StandardCharsets.UTF_8))) {
             String line;
             while ((line = r.readLine()) != null) {
-                String[] parts = line.trim().split(" ");
+                int hash = line.indexOf('#');
+                if (hash >= 0) {
+                    line = line.substring(0, hash);
+                }
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                String[] parts = trimmed.split("\\s+");
                 if (parts.length != 2 || !parts[0].endsWith(".class") || parts[1].equals("-")) {
                     continue;
                 }

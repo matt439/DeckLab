@@ -392,17 +392,40 @@ export function createAuditController({
     const stamp = todayStamp();
     const extrasCopies = rec.extras.reduce((acc, x) => acc + (x.extraCount || 1), 0);
 
+    const missingCount = rec.missing.reduce((acc, m) => acc + Math.max(0, m.short || 0), 0);
+    const confirmPartialReplacement = () => {
+      if (missingCount > 0 && typeof confirm === "function") {
+        return confirm(
+          `This audit still has ${missingCount} missing/unscanned card${missingCount === 1 ? "" : "s"}. `
+          + `Replacing your binder in ManaBox with this CSV will remove them. Export ${rec.countedTotal} verified card(s) anyway?`,
+        );
+      }
+      return true;
+    };
+
     return h("section", { class: "card audit-sync-card", "aria-label": "Sync Binder to ManaBox" },
       h("div", { class: "section-head", style: "margin-bottom:0" },
         h("h2", { text: "Sync Binder to ManaBox" }),
         h("span", { class: "pill pill-muted", text: "Prices & conditions preserved" }),
       ),
+      missingCount > 0
+        ? h("p", {
+          class: "mono-sm",
+          text: `Warning: ${missingCount} card${missingCount === 1 ? "" : "s"} missing/unscanned — exporting now omits them from the replacement CSV.`,
+        })
+        : null,
       h("div", { class: "audit-actions-row" },
-        btn("Share / Export Replacement CSV", "btn btn-primary", () => shareOrDownloadFile?.(
-          exportReconciledBinderCsv(auditState, id), `${slug}-reconciled-${stamp}.csv`,
-          "text/csv;charset=utf-8", `${rec.name} (ManaBox CSV)`,
-        )),
-        btn("Copy CSV", "btn btn-sm", () => copyText?.(exportReconciledBinderCsv(auditState, id), "Copied replacement ManaBox CSV")),
+        btn("Share / Export Replacement CSV", "btn btn-primary", () => {
+          if (!confirmPartialReplacement()) return;
+          return shareOrDownloadFile?.(
+            exportReconciledBinderCsv(auditState, id), `${slug}-reconciled-${stamp}.csv`,
+            "text/csv;charset=utf-8", `${rec.name} (ManaBox CSV)`,
+          );
+        }),
+        btn("Copy CSV", "btn btn-sm", () => {
+          if (!confirmPartialReplacement()) return;
+          copyText?.(exportReconciledBinderCsv(auditState, id), "Copied replacement ManaBox CSV");
+        }),
         btn(
           extrasCopies > 0 ? `Extras-Only CSV (${extrasCopies})` : "Extras-Only CSV",
           "btn btn-sm btn-ghost",
@@ -639,9 +662,6 @@ export function createAuditController({
         counted: rec ? rec.countedTotal : 0,
         expected: auditState?.containers?.[containerId] ? getContainerExpectedTotal(auditState, containerId) : 0,
       };
-    },
-    getScanEntry(containerId, entryId) {
-      return auditState?.containers?.[containerId]?.scanned?.find((e) => e.id === entryId) || null;
     },
     recordScan(containerId, scan, opts = {}) {
       if (!auditState?.containers?.[containerId]) return null;

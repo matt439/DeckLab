@@ -6,12 +6,15 @@
   const panels = (window.DeckLabDecksPanels = window.DeckLabDecksPanels || {});
 
   panels.renderAnalysisSubtab = function (ctx, deck, data) {
-    const { ui, FORMATS, loadDecks, loadAnalysis, loadForgeData, refreshBuylist, renderWorkspace } = ctx;
-    function renderAnalysisSubtab(deck, data) {
+    const { ui, FORMATS, loadDecks, loadAnalysis, renderWorkspace } = ctx;
     const wrap = el("div");
     if (ui.editingList) {
-      const area = el("textarea", { rows: 16, style: "font-family:var(--font-mono); font-size:0.85rem;" });
-      area.value = deck.deck_text || "";
+      const area = el("textarea", {
+        rows: 16,
+        style: "font-family:var(--font-mono); font-size:0.85rem;",
+        oninput: (e) => { ui.draftDeckText = e.target.value; },
+      });
+      area.value = ui.draftDeckText != null ? ui.draftDeckText : (deck.deck_text || "");
       wrap.appendChild(el("div", { class: "dl-field" }, [
         el("label", {}, "Edit decklist text"),
         area,
@@ -27,6 +30,7 @@
                 json: { deck_text: area.value },
               });
               ui.editingList = false;
+              ui.draftDeckText = null;
               toast("Deck list saved.");
               await loadDecks();
             } catch (err) {
@@ -34,13 +38,17 @@
             }
           },
         }, "Save Changes"),
-        el("button", { type: "button", class: "btn btn-quiet", onclick: () => { ui.editingList = false; renderWorkspace(); } }, "Cancel"),
+        el("button", { type: "button", class: "btn btn-quiet", onclick: () => { ui.editingList = false; ui.draftDeckText = null; renderWorkspace(); } }, "Cancel"),
       ]));
       return wrap;
     }
 
     if (!data) {
-      wrap.appendChild(el("p", { class: "dl-muted" }, "Analyzing deck…"));
+      if (ui.analysisError) {
+        wrap.appendChild(el("div", { class: "dl-notice dl-notice-crit" }, ui.analysisError));
+      } else {
+        wrap.appendChild(el("p", { class: "dl-muted" }, "Analyzing deck…"));
+      }
       return wrap;
     }
 
@@ -79,13 +87,20 @@
       const lands = st.lands || {};
       const bracket = st.commander?.bracket;
 
-      if (rules.legal) {
+      if (rules.legal && !st.unresolved?.length) {
         wrap.appendChild(el("div", { class: "dl-notice dl-notice-good" }, `Legal in ${deck.format}.`));
       } else if (rules.problems?.length) {
         wrap.appendChild(el("div", { class: "dl-notice dl-notice-crit" }, [
           el("strong", {}, `${deck.format} legality issues (${rules.problems.length}): `),
           rules.problems.slice(0, 5).join(" • "),
         ]));
+      }
+      const warnings = [...(st.warnings || []), ...(rules.warnings || [])];
+      if (st.unresolved?.length) {
+        warnings.unshift(`Unrecognized cards (${st.unresolved.length}): ${st.unresolved.slice(0, 8).map((u) => (typeof u === "string" ? u : u.name)).join(", ")}`);
+      }
+      if (warnings.length) {
+        wrap.appendChild(el("div", { class: "dl-notice" }, warnings.join(" • ")));
       }
 
       const landVerdict = lands.verdict ? `${lands.effective} / rec ${lands.recommended} (${lands.verdict})` : `${lands.effective || 0}`;
@@ -197,7 +212,5 @@
       el("tbody", {}, rows),
     ])));
     return wrap;
-  }
-    return renderAnalysisSubtab(deck, data);
   };
 })();

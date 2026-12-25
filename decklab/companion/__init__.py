@@ -18,7 +18,7 @@ def default_data_dir() -> Path:
     """Return the writable local data directory for the companion app."""
     env = os.environ.get("DECKLAB_DATA_DIR", "").strip()
     if env:
-        return Path(env)
+        return Path(env).expanduser()
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA", "").strip()
         root = Path(base) if base else Path.home() / "AppData" / "Local"
@@ -34,7 +34,7 @@ def configure_data_dir(path: str | Path | None = None) -> Path:
     Call before importing ``decklab.lib.cards`` / ``forge`` modules so shared
     libraries resolve caches inside the user-writable Deck Lab data dir.
     """
-    target = Path(path) if path is not None else default_data_dir()
+    target = Path(path).expanduser() if path is not None else default_data_dir()
     target.mkdir(parents=True, exist_ok=True)
     if path is not None:
         os.environ["DECKLAB_DATA_DIR"] = str(target)

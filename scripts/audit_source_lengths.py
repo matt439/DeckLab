@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EXTENSIONS = {".py", ".js", ".css", ".html", ".java", ".ps1"}
+EXTENSIONS = {".py", ".js", ".css", ".html", ".java", ".ps1", ".spec"}
 LIMIT = 800
 
 
@@ -21,7 +21,7 @@ def inventory():
     owned = []
     for name in sorted(set(paths)):
         path = ROOT / name
-        if path.suffix not in EXTENSIONS or not path.is_file():
+        if path.suffix.lower() not in EXTENSIONS or not path.is_file():
             continue
         owned.append((len(path.read_text(encoding="utf-8-sig").splitlines()), name))
     return sorted(owned, reverse=True)

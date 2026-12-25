@@ -2,12 +2,11 @@
 "use strict";
 
 (() => {
-  const { el, api, toast, state, formatMoney, manaCostNode } = window.DeckLab;
+  const { el, api, toast, formatMoney } = window.DeckLab;
   const panels = (window.DeckLabDecksPanels = window.DeckLabDecksPanels || {});
 
   panels.renderExportSubtab = function (ctx, deck) {
-    const { ui, FORMATS, loadDecks, loadAnalysis, loadForgeData, refreshBuylist, renderWorkspace } = ctx;
-    function renderExportSubtab(deck) {
+    const { ui, loadAnalysis, refreshBuylist, renderWorkspace } = ctx;
     const wrap = el("div");
     const formats = [
       ["manabox", "ManaBox"],
@@ -51,10 +50,12 @@
           const text = await file.text();
           const res = await api("/api/overlay", { method: "POST", json: { filename: file.name, csv: text } });
           ui.overlay = res.overlay;
-          toast(`Loaded read-only collection (${res.overlay.total_copies.toLocaleString()} copies).`);
+          const warnNote = res.warnings?.length ? ` (${res.warnings.length} warning(s))` : "";
+          toast(`Loaded read-only collection (${res.overlay.total_copies.toLocaleString()} copies)${warnNote}.`);
           await Promise.all([loadAnalysis(deck.id), refreshBuylist()]);
           renderWorkspace();
         } catch (err) { toast(err.message, { error: true }); }
+        finally { e.target.value = ""; }
       },
     });
     const ovBox = el("div", { class: "dl-panel", style: "margin-bottom:16px;" }, [
@@ -64,11 +65,13 @@
           type: "button",
           class: "btn btn-sm btn-danger",
           onclick: async () => {
-            await api("/api/overlay", { method: "DELETE" });
-            ui.overlay = null;
-            toast("Cleared collection overlay.");
-            await Promise.all([loadAnalysis(deck.id), refreshBuylist()]);
-            renderWorkspace();
+            try {
+              await api("/api/overlay", { method: "DELETE" });
+              ui.overlay = null;
+              toast("Cleared collection overlay.");
+              await Promise.all([loadAnalysis(deck.id), refreshBuylist()]);
+              renderWorkspace();
+            } catch (err) { toast(err.message, { error: true }); }
           },
         }, "Clear Overlay") : null,
       ]),
@@ -99,6 +102,7 @@
       onchange: () => { ui.ignoreBasics = basicsCb.checked; refreshBuylist(); },
     });
 
+    const validBuyIds = [...ui.buyDeckIds].filter((id) => ui.decks.some((d) => d.id === id));
     const vendorBtns = el("div", { class: "dl-row", style: "margin:10px 0;" }, [
       ["tcgplayer", "TCGplayer Mass Entry"],
       ["cardmarket", "Cardmarket Wants"],
@@ -107,17 +111,29 @@
     ].map(([vendor, label]) => el("button", {
       type: "button",
       class: vendor === "tcgplayer" ? "btn btn-primary btn-sm" : "btn btn-sm",
+      disabled: !validBuyIds.length,
       onclick: async () => {
         try {
           const res = await api("/api/buylist/export", {
             method: "POST",
-            json: { deck_ids: [...ui.buyDeckIds], vendor, ignore_basics: ui.ignoreBasics },
+            json: { deck_ids: validBuyIds, vendor, ignore_basics: ui.ignoreBasics },
           });
           const text = res.content ?? res.text ?? "";
           const count = res.item_count ?? res.count ?? 0;
+          if (!count) {
+            toast("No missing cards to export.");
+            return;
+          }
           if (text) await navigator.clipboard.writeText(text);
-          toast(`Copied ${count} lines for ${label}.`);
-          if (res.url) window.open(res.url, "_blank", "noopener");
+          if (res.url_truncated) {
+            toast(`Copied ${count} lines for ${label} (URL was truncated — paste the full list from clipboard).`);
+          } else {
+            toast(`Copied ${count} lines for ${label}.`);
+          }
+          if (res.url) {
+            const win = window.open(res.url, "_blank", "noopener");
+            if (!win) toast(`Popup blocked — paste the copied ${label} list directly on their site.`);
+          }
         } catch (err) { toast(err.message, { error: true }); }
       },
     }, label)));
@@ -135,7 +151,8 @@
       blPanel.appendChild(el("p", { class: "dl-muted" },
         `${ui.buylist.total_missing_copies} missing copies • Est. ${formatMoney(ui.buylist.est_total_usd, "USD")}` +
         (ui.buylist.est_total_eur ? ` / ${formatMoney(ui.buylist.est_total_eur, "EUR")}` : "")));
-      const rows = (ui.buylist.missing || []).slice(0, 150).map((m) => el("tr", {}, [
+      const allMissing = ui.buylist.missing || [];
+      const rows = allMissing.slice(0, 150).map((m) => el("tr", {}, [
         el("td", { class: "dl-num-col" }, String(m.short)),
         el("td", {}, m.name),
         el("td", { class: "dl-num-col" }, `${m.owned}/${m.needed}`),
@@ -150,10 +167,11 @@
         ])),
         el("tbody", {}, rows),
       ])));
+      if (allMissing.length > 150) {
+        blPanel.appendChild(el("p", { class: "dl-muted", style: "margin-top:8px;" }, `Showing first 150 of ${allMissing.length} missing cards (vendor exports include all ${allMissing.length}).`));
+      }
     }
     wrap.appendChild(blPanel);
     return wrap;
-  }
-    return renderExportSubtab(deck);
   };
 })();

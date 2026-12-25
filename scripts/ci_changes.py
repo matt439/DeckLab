@@ -21,7 +21,6 @@ from pathlib import Path, PurePosixPath
 TESTS_WORKFLOW = ".github/workflows/tests.yml"
 DOC_DIRECTORIES = ("docs/",)
 DOC_FILES = {
-    "decklab/companion/README.md",
     "decklab/scanner_pwa/README.md",
     "decklab/assets/fonts-licences/README.md",
     "decklab/lib/forge/overrides/README.md",
@@ -104,15 +103,18 @@ def tested_pull_request(event, api):
         return None
     if git("rev-parse", f"{after}^{{tree}}") != git("rev-parse", f"{head}^{{tree}}"):
         return None
-    query = urllib.parse.urlencode({"head_sha": head, "event": "pull_request", "status": "success", "per_page": 100})
-    runs = api(f"/actions/runs?{query}").get("workflow_runs", [])
-    for run in runs:
-        if (run.get("path") == TESTS_WORKFLOW and run.get("head_sha") == head
-                and run.get("conclusion") == "success"
-                and any(pull.get("number") == number and pull.get("base", {}).get("ref") == main
-                        for pull in run.get("pull_requests") or [])
-                and suite_ran(run, api)):
-            return number
+    query = urllib.parse.urlencode({"head_sha": head, "event": "pull_request", "per_page": 100})
+    runs = [
+        run for run in api(f"/actions/runs?{query}").get("workflow_runs", [])
+        if run.get("path") == TESTS_WORKFLOW and run.get("head_sha") == head
+        and any(pull.get("number") == number and pull.get("base", {}).get("ref") == main
+                for pull in run.get("pull_requests") or [])
+    ]
+    if not runs:
+        return None
+    latest = max(runs, key=lambda r: (r.get("created_at") or "", int(r.get("id") or 0)))
+    if latest.get("conclusion") == "success" and suite_ran(latest, api):
+        return number
     return None
 
 

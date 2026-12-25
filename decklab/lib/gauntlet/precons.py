@@ -24,11 +24,14 @@ reported, never guessed (cards_of()).
 """
 import http.client
 import json
+import os
 import re
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from decklab.lib import cards, config
 
@@ -159,15 +162,20 @@ def _load(path, url, ttl, limit, read=None):
         raise PreconError(f"MTGJSON's deck lists couldn't be fetched ({e}); try again later.") from None
     _failed.pop(url, None)
     result = read(parsed) if read else parsed
+    tmp_path = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_bytes(data)
-        tmp.replace(path)                   # can fail on Windows while a virus scanner has the file open
+        fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".tmp")
+        tmp_path = Path(tmp_name)
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
+        os.replace(tmp_path, path)          # can fail on Windows while a virus scanner has the file open
         if read:
             stat = path.stat()
             _kept[path] = ((stat.st_mtime_ns, stat.st_size), result)
     except OSError:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
         pass                                # used now, fetched again next time
     return result
 

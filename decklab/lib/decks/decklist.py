@@ -354,7 +354,7 @@ def parse_decklist(text, *, include_considering=False):
             after_blank = False
             continue
         if stripped.startswith("//"):
-            if current in (None, "Commander", "Companion"):
+            if current is None or (current in ("Commander", "Companion") and after_blank):
                 current = "Deck"
             after_blank = False
             continue

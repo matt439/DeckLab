@@ -2,12 +2,67 @@
 "use strict";
 
 (() => {
-  const { el, api, toast, state, formatMoney, manaCostNode } = window.DeckLab;
+  const { el, api, toast } = window.DeckLab;
   const panels = (window.DeckLabDecksPanels = window.DeckLabDecksPanels || {});
 
+  function renderRunsTable(ctx, deckId) {
+    const { ui, loadForgeData } = ctx;
+    if (!ui.forgeRuns.length) {
+      return el("p", { class: "dl-muted" }, "No Forge runs recorded for this deck yet.");
+    }
+    return el("div", { class: "dl-table-wrap" }, el("table", { class: "dl-table" }, [
+      el("thead", {}, el("tr", {}, [
+        el("th", {}, "Mode"),
+        el("th", {}, "Status"),
+        el("th", {}, "Headline Result"),
+        el("th", {}, "Started"),
+        el("th", {}, ""),
+      ])),
+      el("tbody", {}, ui.forgeRuns.map((run) => {
+        const sum = run.summary || {};
+        let headline = sum.phase || "";
+        if (run.status === "running" && run.progress) {
+          headline = `${run.progress.phase} (${run.progress.done}/${run.progress.total})`;
+        } else if (sum.win_rate != null) {
+          headline = `${(sum.win_rate * 100).toFixed(1)}% win rate (${sum.games || 0} games)`;
+        } else if (sum.verdict_text) {
+          headline = sum.verdict_text;
+        } else if (sum.win_share != null) {
+          headline = `${(sum.win_share * 100).toFixed(1)}% 4P win share (${sum.games || 0} pods)`;
+        } else if (sum.error) {
+          headline = sum.error;
+        }
+        const pillCls = run.status === "done" ? "dl-pill-good" : run.status === "error" ? "dl-pill-crit" : "dl-pill-warn";
+        return el("tr", {}, [
+          el("td", {}, el("strong", {}, `${run.kind}${run.preset ? ` (${run.preset})` : ""}`)),
+          el("td", {}, el("span", { class: `dl-pill ${pillCls}` }, run.status)),
+          el("td", {}, headline),
+          el("td", { class: "num dl-muted" }, (run.started_at || "").replace("T", " ").slice(0, 16)),
+          el("td", {}, run.status === "running" ? el("button", {
+            type: "button",
+            class: "btn btn-sm btn-danger",
+            onclick: async () => {
+              try {
+                await api(`/api/forge/runs/${encodeURIComponent(run.id)}/stop`, { method: "POST", json: {} });
+                toast("Stopping Forge run…");
+                loadForgeData(deckId);
+              } catch (err) { toast(err.message, { error: true }); }
+            },
+          }, "Stop") : null),
+        ]);
+      })),
+    ]));
+  }
+
+  panels.updateForgeRunsTable = function (ctx) {
+    const slot = document.getElementById("dl-forge-runs-slot");
+    if (!slot) return false;
+    slot.replaceChildren(renderRunsTable(ctx, ctx.ui.selectedId));
+    return true;
+  };
+
   panels.renderForgeSubtab = function (ctx, deck) {
-    const { ui, FORMATS, loadDecks, loadAnalysis, loadForgeData, refreshBuylist, renderWorkspace } = ctx;
-    function renderForgeSubtab(deck) {
+    const { ui, loadForgeData, renderWorkspace } = ctx;
     const wrap = el("div");
     const info = ui.forgeInfo || {};
     if (!info.ready) {
@@ -115,18 +170,27 @@
       ]));
     } else {
       const opps = (info.pod_opponents || []).filter((o) => o.id !== deck.id);
-      const picks = [0, 1, 2].map((seat) => el("select", { style: "flex:1;" }, [
-        el("option", { value: "" }, `Auto-fill Seat ${seat + 2} from starter gauntlet`),
-        ...opps.map((o) => el("option", { value: o.id }, `${o.title} (${o.source})`)),
-      ]));
-      const gamesSel = el("select", {}, [16, 32, 64, 128].map((g) => el("option", { value: g }, `${g} pod games`)));
+      const picks = [0, 1, 2].map((seat) => {
+        const sel = el("select", {
+          style: "flex:1;",
+          onchange: (e) => { ui.podOpponents[seat] = e.target.value; },
+        }, [
+          el("option", { value: "" }, `Auto-fill Seat ${seat + 2} from starter gauntlet`),
+          ...opps.map((o) => el("option", { value: o.id, selected: ui.podOpponents[seat] === o.id }, `${o.title} (${o.source})`)),
+        ]);
+        return sel;
+      });
+      const gamesSel = el("select", {
+        onchange: (e) => { ui.podGames = Number(e.target.value); },
+      }, [16, 32, 64, 128].map((g) => el("option", { value: g, selected: ui.podGames === g }, `${g} pod games`)));
+      const podAllowed = deck.format === "commander" || deck.format === "brawl";
       wrap.appendChild(el("div", { class: "dl-row", style: "margin-bottom:12px;" }, picks));
       wrap.appendChild(el("div", { class: "dl-row" }, [
         gamesSel,
         el("button", {
           type: "button",
           class: "btn btn-primary",
-          disabled: !info.ready || deck.format !== "commander",
+          disabled: !info.ready || !podAllowed,
           onclick: async () => {
             try {
               await api("/api/forge/runs", {
@@ -146,54 +210,9 @@
       ]));
     }
 
-    // Runs history & results table
+    // Runs history & results table (targeted update slot so 2s polling preserves inputs above).
     wrap.appendChild(el("h3", { style: "margin:20px 0 8px;" }, "Simulation Runs"));
-    if (!ui.forgeRuns.length) {
-      wrap.appendChild(el("p", { class: "dl-muted" }, "No Forge runs recorded for this deck yet."));
-    } else {
-      wrap.appendChild(el("div", { class: "dl-table-wrap" }, el("table", { class: "dl-table" }, [
-        el("thead", {}, el("tr", {}, [
-          el("th", {}, "Mode"),
-          el("th", {}, "Status"),
-          el("th", {}, "Headline Result"),
-          el("th", {}, "Started"),
-          el("th", {}, ""),
-        ])),
-        el("tbody", {}, ui.forgeRuns.map((run) => {
-          const sum = run.summary || {};
-          let headline = sum.phase || "";
-          if (run.status === "running" && run.progress) {
-            headline = `${run.progress.phase} (${run.progress.done}/${run.progress.total})`;
-          } else if (sum.win_rate != null) {
-            headline = `${(sum.win_rate * 100).toFixed(1)}% win rate (${sum.games || 0} games)`;
-          } else if (sum.verdict_text) {
-            headline = sum.verdict_text;
-          } else if (sum.win_share != null) {
-            headline = `${(sum.win_share * 100).toFixed(1)}% 4P win share (${sum.games || 0} pods)`;
-          } else if (sum.error) {
-            headline = sum.error;
-          }
-          const pillCls = run.status === "done" ? "dl-pill-good" : run.status === "error" ? "dl-pill-crit" : "dl-pill-warn";
-          return el("tr", {}, [
-            el("td", {}, el("strong", {}, `${run.kind}${run.preset ? ` (${run.preset})` : ""}`)),
-            el("td", {}, el("span", { class: `dl-pill ${pillCls}` }, run.status)),
-            el("td", {}, headline),
-            el("td", { class: "num dl-muted" }, (run.started_at || "").replace("T", " ").slice(0, 16)),
-            el("td", {}, run.status === "running" ? el("button", {
-              type: "button",
-              class: "btn btn-sm btn-danger",
-              onclick: async () => {
-                await api(`/api/forge/runs/${encodeURIComponent(run.id)}/stop`, { method: "POST", json: {} });
-                toast("Stopping Forge run…");
-                loadForgeData(deck.id);
-              },
-            }, "Stop") : null),
-          ]);
-        })),
-      ])));
-    }
+    wrap.appendChild(el("div", { id: "dl-forge-runs-slot" }, renderRunsTable(ctx, deck.id)));
     return wrap;
-  }
-    return renderForgeSubtab(deck);
   };
 })();

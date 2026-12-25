@@ -49,6 +49,11 @@ class WorkflowPinTests(unittest.TestCase):
                 pins.setdefault(name, set()).add((ref, rest.strip()))
         self.assertEqual({}, {name: refs for name, refs in pins.items() if len(refs) > 1})
 
+    def test_every_workflow_has_explicit_permissions(self):
+        for path in sorted(WORKFLOWS.glob("*.y*ml")):
+            text = path.read_text(encoding="utf-8")
+            self.assertRegex(text, r"(?m)^permissions:", f"{path.name} must declare explicit least-privilege permissions")
+
     def test_companion_release_attests_the_zip_before_attaching_it(self):
         text = (WORKFLOWS / "companion-release.yml").read_text(encoding="utf-8")
         self.assertRegex(text, r"(?m)^  contents: write")
@@ -59,12 +64,14 @@ class WorkflowPinTests(unittest.TestCase):
         self.assertIn("--draft", text)
         self.assertNotIn("secrets.", text)
         self.assertNotIn("pull_request_target", text)
+        self.assertNotIn("git checkout --quiet origin/main", text)
         build = text.index("scripts/build_companion_exe.py")
         attest = text.index("uses: actions/attest-build-provenance@")
         create = text.index("gh release create")
         self.assertLess(build, attest)
         self.assertLess(attest, create)
-        self.assertIn("subject-path: release-assets/DeckLab-${{ steps.version.outputs.version }}-windows-x64.zip", text)
+        self.assertIn("release-assets/DeckLab-${{ steps.version.outputs.version }}-windows-x64.zip", text)
+        self.assertIn("release-assets/decklab-sim.jar", text)
 
 
 @unittest.skipUnless(GITHUB.is_dir(), "no .github here")
