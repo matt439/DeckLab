@@ -82,7 +82,7 @@ def _source_bytes():
     sources = deck_lab_sources()
     data = sources[0].read_bytes()
     for other in sources[1:]:
-        data += b"\0" + f"decklab/{other.name}\0".encode("utf-8") + other.read_bytes()
+        data += b"\0" + f"decklab/{other.name}\0".encode() + other.read_bytes()
     return data
 
 

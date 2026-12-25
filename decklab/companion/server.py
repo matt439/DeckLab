@@ -123,10 +123,9 @@ class _SymbolCache:
 
                 if self._codes is None:
                     self._codes = self._read_list()
-                if self._codes is None:
-                    self._codes = self._fetch_list()
-                elif code not in self._codes and (
-                    self._asked_at is None or time.monotonic() - self._asked_at > _SYM_RELIST_AFTER
+                if self._codes is None or (
+                    code not in self._codes
+                    and (self._asked_at is None or time.monotonic() - self._asked_at > _SYM_RELIST_AFTER)
                 ):
                     self._codes = self._fetch_list()
                 url = self._codes.get(code)
@@ -413,7 +412,7 @@ class CompanionServer:
         self._thread = threading.Thread(target=httpd.serve_forever, name="decklab-companion-http", daemon=True)
         self._thread.start()
 
-    def start(self) -> "CompanionServer":
+    def start(self) -> CompanionServer:
         with self._bind_lock:
             if self._httpd is not None:
                 return self

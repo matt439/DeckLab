@@ -422,9 +422,7 @@ def verify_bundle_hygiene(bundle_dir):
             if (
                 name == prefix
                 or stem == prefix
-                or name.startswith(prefix + ".")
-                or name.startswith(prefix + "-")
-                or name.startswith(prefix + "_")
+                or name.startswith((prefix + ".", prefix + "-", prefix + "_"))
             ):
                 offending.append(str(rel))
                 break
@@ -515,53 +513,54 @@ def run_smoke_test(exe_path, *, timeout_s=45.0, poll_interval_s=0.25, launch_cmd
     cmd.extend(["--no-browser", "--no-tray", "--port", str(port)])
     print(f"==> Smoke-testing {exe_path.name} on {base_url} (DECKLAB_DATA_DIR={temp_dir})", flush=True)
     started = time.monotonic()
-    log_handle = open(log_path, "w+", encoding="utf-8", errors="replace")
-    proc = subprocess.Popen(
-        cmd,
-        env=env,
-        stdout=log_handle,
-        stderr=subprocess.STDOUT,
-    )
     last_error = "no response yet"
     try:
-        deadline = started + timeout_s
-        payload = None
-        while time.monotonic() < deadline:
-            if proc.poll() is not None:
-                log_handle.flush()
-                log_handle.seek(0)
-                output = log_handle.read().strip()
-                raise BuildError(f"{exe_path.name} exited early (code {proc.returncode}).\noutput: {output}")
+        with open(log_path, "w+", encoding="utf-8", errors="replace") as log_handle:
+            proc = subprocess.Popen(
+                cmd,
+                env=env,
+                stdout=log_handle,
+                stderr=subprocess.STDOUT,
+            )
             try:
-                code, raw = _http_get(status_url, timeout=2.0)
-                if code == 200:
-                    payload = json.loads(raw.decode("utf-8"))
-                    break
-                last_error = f"HTTP {code}"
-            except (OSError, urllib.error.URLError, ValueError) as exc:
-                last_error = str(exc)
-            time.sleep(poll_interval_s)
-        if payload is None:
-            log_handle.flush()
-            log_handle.seek(0)
-            tail = log_handle.read().strip()[-1000:]
-            extra = f"\noutput:\n{tail}" if tail else ""
-            raise BuildError(f"Timed out waiting for {status_url} after {timeout_s:.1f}s ({last_error}).{extra}")
-        if not isinstance(payload, dict) or payload.get("ok") is not True or payload.get("app") != "Deck Lab":
-            raise BuildError(f"Unexpected /api/status response: {payload!r}")
-        root_code, _ = _http_get(f"{base_url}/", timeout=5.0)
-        if root_code != 200:
-            raise BuildError(f"GET / returned HTTP {root_code} instead of 200.")
-        for asset in ("/companion.js", "/companion.css", "/base.css", "/symbols.js", "/icons/icon-32.png"):
-            code, _ = _http_get(f"{base_url}{asset}", timeout=5.0)
-            if code != 200:
-                raise BuildError(f"GET {asset} returned HTTP {code} instead of 200.")
-        elapsed = round(time.monotonic() - started, 2)
-        print(f"==> Smoke test passed in {elapsed:.2f}s (app={payload['app']!r}, ok=True).", flush=True)
-        return {"port": port, "status": payload, "elapsed_s": elapsed}
+                deadline = started + timeout_s
+                payload = None
+                while time.monotonic() < deadline:
+                    if proc.poll() is not None:
+                        log_handle.flush()
+                        log_handle.seek(0)
+                        output = log_handle.read().strip()
+                        raise BuildError(f"{exe_path.name} exited early (code {proc.returncode}).\noutput: {output}")
+                    try:
+                        code, raw = _http_get(status_url, timeout=2.0)
+                        if code == 200:
+                            payload = json.loads(raw.decode("utf-8"))
+                            break
+                        last_error = f"HTTP {code}"
+                    except (OSError, urllib.error.URLError, ValueError) as exc:
+                        last_error = str(exc)
+                    time.sleep(poll_interval_s)
+                if payload is None:
+                    log_handle.flush()
+                    log_handle.seek(0)
+                    tail = log_handle.read().strip()[-1000:]
+                    extra = f"\noutput:\n{tail}" if tail else ""
+                    raise BuildError(f"Timed out waiting for {status_url} after {timeout_s:.1f}s ({last_error}).{extra}")
+                if not isinstance(payload, dict) or payload.get("ok") is not True or payload.get("app") != "Deck Lab":
+                    raise BuildError(f"Unexpected /api/status response: {payload!r}")
+                root_code, _ = _http_get(f"{base_url}/", timeout=5.0)
+                if root_code != 200:
+                    raise BuildError(f"GET / returned HTTP {root_code} instead of 200.")
+                for asset in ("/companion.js", "/companion.css", "/base.css", "/symbols.js", "/icons/icon-32.png"):
+                    code, _ = _http_get(f"{base_url}{asset}", timeout=5.0)
+                    if code != 200:
+                        raise BuildError(f"GET {asset} returned HTTP {code} instead of 200.")
+                elapsed = round(time.monotonic() - started, 2)
+                print(f"==> Smoke test passed in {elapsed:.2f}s (app={payload['app']!r}, ok=True).", flush=True)
+                return {"port": port, "status": payload, "elapsed_s": elapsed}
+            finally:
+                _terminate_process(proc)
     finally:
-        _terminate_process(proc)
-        log_handle.close()
         for _ in range(5):
             try:
                 shutil.rmtree(temp_dir)

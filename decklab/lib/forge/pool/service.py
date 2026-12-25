@@ -99,7 +99,8 @@ def _service_job(wire, setup, eng):
                     for r in wire["ranges"])
             and (wire.get("batch") is None or (type(wire["batch"]) is int and wire["batch"] >= 1))
             and type(wire.get("workers")) is int and wire["workers"] >= 1
-            and isinstance(wire.get("low", False), bool) and isinstance(wire.get("key") or "", str)
+            and isinstance(wire.get("low", False), bool)
+            and ("key" not in wire or wire["key"] is None or isinstance(wire["key"], str))
             and (wire.get("pilots") is None or (isinstance(wire["pilots"], list) and len(wire["pilots"]) == 2
                                                 and all(runtime._wire_pilot(pilot) for pilot in wire["pilots"])))
             and (wire.get("log") is None or runtime._wire_log(wire["log"]))):
@@ -149,7 +150,12 @@ class _Handler(socketserver.StreamRequestHandler):
 
     def _submit(self, service, first):
         answer, ticket = service.accept(first.get("identity"), first.get("job"))
-        runtime._send_line(self.wfile, answer)
+        try:
+            runtime._send_line(self.wfile, answer)
+        except (OSError, ValueError):
+            if ticket is not None:
+                ticket.stop()
+            return
         if ticket is None:
             return
         lock, gone = threading.Lock(), threading.Event()
@@ -323,8 +329,7 @@ def _connect(found):
 def service_status(found):
     """A pool service's status (pool.status() in the server), or None when it doesn't answer."""
     try:
-        with runtime._connect(found) as connection:
-            stream = connection.makefile("rwb")
+        with runtime._connect(found) as connection, connection.makefile("rwb") as stream:
             runtime._send_line(stream, {"token": found["token"], "op": "status"})
             answer = json.loads(stream.readline(1 << 22).decode("utf-8"))
     except (OSError, ValueError):
@@ -350,15 +355,25 @@ def _remote(job):
             continue
         try:
             stream = connection.makefile("rwb")
+        except OSError:
+            connection.close()
+            continue
+        try:
             runtime._send_line(stream, {"token": service["token"], "op": "submit", "identity": mine, "job": runtime._wire(job)})
             answer = json.loads(stream.readline(1 << 22).decode("utf-8") or "null")
         except (OSError, ValueError):
-            connection.close()
+            try:
+                stream.close()
+            finally:
+                connection.close()
             continue
         if isinstance(answer, dict) and answer.get("what") == "accepted":
             ticket = runtime._RemoteTicket(connection, stream)
             return runtime.Placement(ticket, "remote", answer.get("xmx") or job["setup"]["xmx"], setup=job["setup"]), None
-        connection.close()
+        try:
+            stream.close()
+        finally:
+            connection.close()
         if isinstance(answer, dict) and answer.get("what") == "refused" and differ is None:
             differ = answer.get("text") or "unknown"
     if differ is None:

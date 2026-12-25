@@ -175,6 +175,7 @@ class _PoolReaderMixin:
         heap = runner.SERVE_HEAP.search(event.get("detail") or "")
         if heap and status in ("done", "cancelled"):
             worker.heap_mb = int(heap[1])
+        incomplete_done = False
         if chunk is not None and not chunk.reported:
             with chunk.lock:
                 if not chunk.closed:
@@ -195,6 +196,7 @@ class _PoolReaderMixin:
                 sentence = reader.failure(chunk.games, None) if reader.unsupported or reader.load_errors else None
                 self._fail(chunk, sentence or runtime.FORGE_ERROR, drop=bool(sentence))
             else:       # recycle, or done with games missing
+                incomplete_done = status == "done"
                 self._requeue_rest(chunk, "recycled" if status == "recycle" else "died", runtime.PART_WAY)
         if worker.chunk is chunk:
             worker.chunk = None
@@ -209,6 +211,9 @@ class _PoolReaderMixin:
             worker.quit_at = now
             if status == "error":
                 self._command(worker, "quit\n")
+        elif incomplete_done:
+            self._release(worker)
+            self._quit(worker)
         else:
             self._idle(worker, now)
             xmx = runtime._xmx_mb(worker.setup.get("xmx"))

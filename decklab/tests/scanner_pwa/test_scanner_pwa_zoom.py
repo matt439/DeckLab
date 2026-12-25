@@ -89,6 +89,7 @@ class ScannerPwaDigitalZoomTests(unittest.TestCase):
         self.assertIn("ZOOM_MATH_OK", out)
 
     def test_zoomed_crop_outline_region_and_still_crop(self):
+        outline_geom_path = str((CAMERA_DIR / "outline-geom.js").resolve())
         outline_path = str((CAMERA_DIR / "outline.js").resolve())
         script = f"""
         import assert from "node:assert/strict";
@@ -96,11 +97,9 @@ class ScannerPwaDigitalZoomTests(unittest.TestCase):
         import vm from "node:vm";
 
         const sandbox = {{ Math, Number, Array, Uint8Array, Uint16Array, Uint32Array, Int8Array, Int16Array, Float64Array }};
-        vm.runInContext(
-          fs.readFileSync({json.dumps(outline_path)}, "utf8"),
-          vm.createContext(sandbox),
-          {{ filename: "outline.js" }},
-        );
+        const ctx = vm.createContext(sandbox);
+        vm.runInContext(fs.readFileSync({json.dumps(outline_geom_path)}, "utf8"), ctx, {{ filename: "outline-geom.js" }});
+        vm.runInContext(fs.readFileSync({json.dumps(outline_path)}, "utf8"), ctx, {{ filename: "outline.js" }});
 
         const vw = 1920, vh = 1080;
         const base = sandbox.colScanLiveCrop(vw, vh, true, 1);
@@ -292,7 +291,11 @@ class ScannerPwaDigitalZoomTests(unittest.TestCase):
         self.assertIn("ZOOM_UI_OK", out)
 
     def test_zoom_wiring_and_flash_clamping(self):
-        live_src = (CAMERA_DIR / "live.js").read_text(encoding="utf-8")
+        live_src = (
+            (CAMERA_DIR / "live.js").read_text(encoding="utf-8")
+            + "\n"
+            + (CAMERA_DIR / "live-controls.js").read_text(encoding="utf-8")
+        )
         shim_src = (CAMERA_DIR / "shim.js").read_text(encoding="utf-8")
         camera_css = (CAMERA_DIR / "camera.css").read_text(encoding="utf-8")
         cues_css = (CAMERA_DIR / "cues.css").read_text(encoding="utf-8")

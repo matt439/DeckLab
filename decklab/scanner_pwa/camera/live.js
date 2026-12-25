@@ -15,20 +15,6 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     text: captureText});
   const emptyGuide = el("button", {type: "button", class: "btn col-scan-empty-guide", hidden: true,
     text: "Guide is empty", title: "Use the empty guide as the background and resume automatic capture."});
-  const manual = el("input", {type: "checkbox", class: "col-scan-manual"});
-  const manualOption = el("label", {class: "check", hidden: true}, manual, " Show manual capture button");
-  const camera = el("select", {}, el("option", {value: "", text: "Automatic camera"}));
-  const picker = el("label", {class: "field", hidden: true}, el("span", {text: "Camera"}), camera);
-  const focusLock = el("input", {type: "checkbox", class: "col-scan-focus-lock"});
-  const focusLockLabel = el("label", {class: "check"}, focusLock, " Lock manual focus");
-  const focusRange = el("input", {type: "range", class: "col-scan-focus-range", "aria-label": "Focus distance"});
-  const focusValue = el("span", {class: "col-scan-focus-val"});
-  const focusSliderRow = el("div", {class: "col-scan-focus-row", hidden: true}, focusRange, focusValue);
-  const focusField = el("div", {class: "field col-scan-focus-field", hidden: true},
-    el("span", {text: "Focus"}), focusLockLabel, focusSliderRow);
-  const cardPosition = el("select", {}, el("option", {value: "auto", text: "Fit camera frame"}),
-    el("option", {value: "upright", text: "Upright"}), el("option", {value: "sideways", text: "Sideways"}));
-  const positionField = el("label", {class: "field", hidden: true}, el("span", {text: "Card position"}), cardPosition);
   const video = el("video", {muted: true, autoplay: true, playsinline: true, "aria-label": "Live card preview"});
   video.muted = true;
   const guide = el("span", {class: "col-scan-live-guide", "aria-hidden": "true"});
@@ -38,32 +24,25 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   const snap = el("span", {class: "col-scan-live-snap", hidden: true, "aria-hidden": "true", text: "✓ Captured"});
   const preview = el("div", {class: "col-scan-live-frame", hidden: true}, video, guide, outline, snap);
   const cues = colScanCues({frame: preview, guide, snap});
-  const placement = el("p", {class: "sub", hidden: true});
   const status = el("p", {class: "col-scan-live-status", role: "status", "aria-atomic": "true"});
   const previewSlot = el("div", {class: "col-scan-camera-preview"}, preview);
   const settings = el("button", {type: "button", class: "btn col-scan-camera-settings",
     text: "Settings", "aria-label": "Camera settings", "aria-expanded": "false"});
   const hud = colScanHudActions({settings, isHere: () => Boolean(run?.playing && here()),
     getTrack: () => run?.track, onUnlock: () => feedback.unlock?.()});
-  const zoomCtrl = typeof colScanZoomControls === "function" ? colScanZoomControls({
-    previewSlot, isHere: () => Boolean(run?.playing && here()),
-    onZoomChange: (nextZoom, {persist = true} = {}) => {
-      if (!run?.playing) return;
-      run.zoom = nextZoom;
-      if (persist && run.cameraKey && typeof colLiveSaveZoomPref === "function") colLiveSaveZoomPref(run.cameraKey, nextZoom);
-      geometry(run);
-      if (back.hidden && !run.draining) tick(run);
-    },
-  }) : null;
-  const settingsHeading = el("h3", {text: "Camera settings", hidden: true});
-  const back = el("button", {type: "button", class: "btn col-scan-settings-back", text: "Back to camera", hidden: true});
-  const settingsPanel = el("div", {class: "col-scan-camera-preferences"}, settingsHeading, back, placement, picker, focusField, zoomCtrl?.settingsField, positionField, manualOption);
+  const root = el("section", {class: "col-scan-live col-scan-main-camera", "aria-label": "Live camera"}, start);
+  const controls = colScanLiveControls({
+    previewSlot, settings, end, root,
+    getRun: () => run, here: () => here(), geometry: (s) => geometry(s), tick: (s) => tick(s),
+    onChange, onInterrupt: (s) => interruptDetector(s), onClearOutline: (s) => clearOutline(s),
+  });
+  const {manual, camera, cardPosition, placement, positionField, manualOption, back, zoomCtrl, settingsPanel} = controls;
   const {cameraView, targetSlot, hudCount, tray, ambient} = colScanCameraChrome(
     status, previewSlot, shutter, settings, end, hud?.element, cues.printingCue, zoomCtrl?.element);
+  controls.attachCameraView(cameraView);
   hud?.bindGestureUnlock(cameraView);
   tray.append(emptyGuide);
-  const root = el("section", {class: "col-scan-live col-scan-main-camera", "aria-label": "Live camera"},
-    start, cameraView, settingsPanel);
+  root.append(cameraView, settingsPanel);
   const devices = navigator.mediaDevices;
   let run = null, presentation = 0;
   const attached = () => root.isConnected && !document.hidden;
@@ -133,7 +112,7 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
 
   function releaseCamera(session) {
     feedback.closeLatest?.();
-    closeSettings(false);
+    controls.closeSettings(false);
     if (ambient) ambient.width = 0;
     session.track?.removeEventListener("ended", session.ended);
     if (session.lease) session.lease.release();
@@ -153,36 +132,9 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     zoomCtrl?.setActive(false);
     cues.reset();
     feedback.attachCues?.(null);
-    end.hidden = shutter.hidden = emptyGuide.hidden = preview.hidden = picker.hidden = focusField.hidden = true;
-    placement.hidden = positionField.hidden = manualOption.hidden = true;
+    end.hidden = shutter.hidden = emptyGuide.hidden = preview.hidden = true;
+    controls.hideAll();
   }
-
-  function closeSettings(focus = true) {
-    if (back.hidden) return false;
-    settingsHeading.hidden = back.hidden = true;
-    root.classList.remove("col-scan-show-settings");
-    cameraView.inert = false;
-    settings.setAttribute("aria-expanded", "false");
-    // Rotation can return to the wide layout, where the settings are already inline.
-    if (focus) (settings.checkVisibility?.() === false ? end : settings).focus({preventScroll: true});
-    if (focus) onChange?.();
-    return true;
-  }
-  settings.addEventListener("click", () => {
-    if (!run?.playing || !here()) return;
-    zoomCtrl?.collapse?.();
-    interruptDetector(run);
-    run.detectionState = null; run.best = run.second = null;
-    clearOutline(run);
-    cameraView.inert = true;
-    settings.setAttribute("aria-expanded", "true");
-    root.classList.add("col-scan-show-settings");
-    settingsHeading.hidden = back.hidden = false; back.focus({preventScroll: true});
-  });
-  back.addEventListener("click", () => closeSettings());
-  settingsPanel.addEventListener("keydown", event => {
-    if (event.key === "Escape" && closeSettings()) { event.preventDefault(); event.stopPropagation(); }
-  });
 
   function stop(reason = "Camera stopped.", finished) {
     const session = run;
@@ -299,24 +251,20 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   function focusStop(...controls) {
     if (controls.includes(document.activeElement)) end.focus({preventScroll: true});
   }
-
-  function captureWait(session) {
-    const count = session.queue.length;
-    const processing = "Hold the next card. Wait for the current captures to finish processing.";
-    if (count >= COL_LIVE_QUEUE) return processing;
-    // Encoding happens asynchronously. Reserve room for the largest supported JPEG
-    // from each frame until its actual size is known, including the active read.
-    const used = session.queue.reduce((total, item) => total + item.bytes, 0);
-    const next = session.detector ? 2 : 1;
-    if (used + next * COL_SCAN_IMAGE_CHARS > COL_LIVE_QUEUE_BYTES) return processing;
-    const reservedPhotoBytes = session.queue.reduce((total, item) => total + item.reviewBytes, 0);
-    if (canCapture(count, reservedPhotoBytes)) return "";
-    return captureWaitReason?.(count, reservedPhotoBytes) || (count ? processing : "Check the waiting cards to continue scanning.");
-  }
-
   function finishing(session) {
     say(`${session.draining} Reading ${plural(session.queue.length, "remaining card")}…`);
   }
+
+  const captureWait = (session) => {
+    const count = session.queue.length;
+    const processing = "Hold the next card. Wait for the current captures to finish processing.";
+    if (count >= COL_LIVE_QUEUE) return processing;
+    const used = session.queue.reduce((total, item) => total + item.bytes, 0);
+    if (used + (session.detector ? 2 : 1) * COL_SCAN_IMAGE_CHARS > COL_LIVE_QUEUE_BYTES) return processing;
+    const reserved = session.queue.reduce((total, item) => total + item.reviewBytes, 0);
+    return canCapture(count, reserved) ? ""
+      : (captureWaitReason?.(count, reserved) || (count ? processing : "Check the waiting cards to continue scanning."));
+  };
 
   function finishCamera(reason, finished) {
     if (!run || !here()) return;
@@ -359,15 +307,9 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
         if (best || alternate) {
           try {
             const result = await submit(best || alternate, ownsRead, label, best ? alternate : null);
-            if (result === "failed" && ownsRead()) {
-              interrupted([label]);
-            }
+            if (result === "failed" && ownsRead()) interrupted([label]);
           } catch (_) {
-            // A reader can fail after staging its result. The owner checks whether
-            // this presentation already settled before adding a review entry.
-            if (ownsRead()) {
-              interrupted([label]);
-            }
+            if (ownsRead()) interrupted([label]);
           }
         } else {
           captureError(label, "The camera image could not be encoded. Identify this card or scan it again.");
@@ -566,66 +508,6 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
     } catch (_) { stop("The video frame couldn't be read. Restart the camera or take a photo."); }
   }
 
-  function formatFocusVal(val, step) {
-    if (!Number.isFinite(val)) return "";
-    return step >= 1 ? String(Math.round(val)) : Number(val).toFixed(step >= 0.1 ? 1 : 2);
-  }
-
-  function queueFocusApply(session, pref) {
-    if (!session?.track || typeof colLiveApplyTrackFocus !== "function") return;
-    session.pendingFocus = pref;
-    if (session.focusApplying) return;
-    session.focusApplying = true;
-    (async () => {
-      try {
-        while (session.pendingFocus && run === session && session.track) {
-          const next = session.pendingFocus;
-          session.pendingFocus = null;
-          await colLiveApplyTrackFocus(session.track, next);
-        }
-      } finally {
-        session.focusApplying = false;
-      }
-    })();
-  }
-
-  function syncFocusControls(session) {
-    const caps = typeof colLiveTrackFocusCapabilities === "function" ? colLiveTrackFocusCapabilities(session.track) : null;
-    session.focusCaps = caps;
-    if (!caps) { focusField.hidden = true; return; }
-    const key = typeof colLiveFocusKey === "function" ? colLiveFocusKey(session.track) : "default";
-    session.focusKey = key;
-    const saved = typeof colLiveLoadFocusPref === "function" ? colLiveLoadFocusPref(key) : null;
-    if (caps.hasRange) {
-      focusRange.min = String(caps.min);
-      focusRange.max = String(caps.max);
-      focusRange.step = String(caps.step);
-      const initDist = (saved && Number.isFinite(saved.distance))
-        ? Math.min(caps.max, Math.max(caps.min, saved.distance))
-        : (Number.isFinite(caps.currentDistance) ? caps.currentDistance : (caps.min + caps.max) / 2);
-      focusRange.value = String(initDist);
-      focusValue.textContent = formatFocusVal(initDist, caps.step);
-    }
-    const isManual = Boolean(saved?.manual);
-    focusLock.checked = isManual;
-    focusSliderRow.hidden = !(caps.hasRange && isManual);
-    focusField.hidden = false;
-    if (isManual) queueFocusApply(session, {manual: true, distance: caps.hasRange ? Number(focusRange.value) : null});
-  }
-
-  async function showDevices(session) {
-    if (!devices.enumerateDevices) return;
-    try {
-      const cameras = (await devices.enumerateDevices()).filter(d => d.kind === "videoinput" && d.deviceId);
-      if (!current(session) || session.draining) return;
-      const chosen = session.track.getSettings?.().deviceId;
-      clear(camera).append(el("option", {value: "", text: "Automatic camera"}));
-      cameras.forEach((d, i) => camera.append(el("option", {value: d.deviceId, text: d.label || ("Camera " + (i + 1))})));
-      camera.value = cameras.some(d => d.deviceId === chosen) ? chosen : "";
-      picker.hidden = cameras.length < 2;
-    } catch (_) { /* Browsers can grant video while withholding device enumeration. */ }
-  }
-
   async function begin(waitForRemoval = false) {
     if (run || !here()) return;
     if (unsupported || !canScan()) return;
@@ -678,14 +560,14 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
       feedback.unlock?.();
       hud?.setActive(true, session.track);
       zoomCtrl?.setActive(true);
-      syncFocusControls(session);
+      controls.syncFocusControls(session);
       say("Opening the viewfinder…", "waiting");
       session.lastFrameAt = performance.now();
       watchFrames(session);
       shutter.hidden = !manual.checked;
       manualOption.hidden = false; shutter.disabled = true;
       tick(session);
-      onStart?.(); showDevices(session);
+      onStart?.(); controls.showDevices(session, devices, current);
       const body = root.closest(".sheet-body");
       if (body && root.getBoundingClientRect().top < body.getBoundingClientRect().top)
         root.scrollIntoView({block: "start"});
@@ -709,18 +591,6 @@ function colScanLive({isCurrent, canScan, canCapture, captureWaitReason, capture
   });
   cardPosition.addEventListener("change", () => { if (run) tick(run); });
   manual.addEventListener("change", () => { if (run) tick(run); });
-  function applyFocus(isManual) {
-    if (!run?.focusCaps || (isManual && !run.focusCaps.hasRange && !focusLock.checked)) return;
-    const dist = run.focusCaps.hasRange ? Number(focusRange.value) : null;
-    focusLock.checked = isManual;
-    focusSliderRow.hidden = !(run.focusCaps.hasRange && isManual);
-    if (run.focusCaps.hasRange) focusValue.textContent = formatFocusVal(dist, run.focusCaps.step);
-    const pref = {manual: isManual, distance: dist};
-    if (typeof colLiveSaveFocusPref === "function") colLiveSaveFocusPref(run.focusKey, pref);
-    queueFocusApply(run, pref);
-  }
-  focusLock.addEventListener("change", () => applyFocus(focusLock.checked));
-  focusRange.addEventListener("input", () => { if (run?.focusCaps?.hasRange) applyFocus(true); });
   function manualFrameAvailable() {
     return run && !run.draining && !shutter.hidden && back.hidden && feedback.latestToggle?.getAttribute("aria-expanded") !== "true"
       && here() && frameReady(run) && !captureWait(run)

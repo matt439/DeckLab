@@ -5,6 +5,11 @@
   const { el, api, toast } = window.DeckLab;
   const panels = (window.DeckLabDecksPanels = window.DeckLabDecksPanels || {});
 
+  function parseQty(val) {
+    const n = Number.parseInt(val, 10);
+    return Number.isFinite(n) && n >= 1 ? Math.min(99, n) : 1;
+  }
+
   function renderRunsTable(ctx, deckId) {
     const { ui, loadForgeData } = ctx;
     if (!ui.forgeRuns.length) {
@@ -33,12 +38,10 @@
           headline = sum.error;
         }
         const pillCls = run.status === "done" ? "dl-pill-good" : run.status === "error" ? "dl-pill-crit" : "dl-pill-warn";
-        return el("tr", {}, [
-          el("td", {}, el("strong", {}, `${run.kind}${run.preset ? ` (${run.preset})` : ""}`)),
-          el("td", {}, el("span", { class: `dl-pill ${pillCls}` }, run.status)),
-          el("td", {}, headline),
-          el("td", { class: "num dl-muted" }, (run.started_at || "").replace("T", " ").slice(0, 16)),
-          el("td", {}, run.status === "running" ? el("button", {
+        const isExpanded = ui.expandedForgeRunId === run.id;
+        let action = null;
+        if (run.status === "running") {
+          action = el("button", {
             type: "button",
             class: "btn btn-sm btn-danger",
             onclick: async () => {
@@ -48,7 +51,32 @@
                 loadForgeData(deckId);
               } catch (err) { toast(err.message, { error: true }); }
             },
-          }, "Stop") : null),
+          }, "Stop");
+        } else if (run.status === "done") {
+          action = el("button", {
+            type: "button",
+            class: `btn btn-sm${isExpanded ? " btn-primary" : ""}`,
+            "aria-expanded": isExpanded ? "true" : "false",
+            onclick: () => {
+              if (ui.expandedForgeRunId === run.id) {
+                ui.expandedForgeRunId = null;
+                const detailSlot = document.getElementById("dl-forge-detail-slot");
+                if (detailSlot) detailSlot.replaceChildren();
+                panels.updateForgeRunsTable(ctx);
+              } else if (typeof panels.loadForgeRunDetail === "function") {
+                ui.expandedForgeRunId = run.id;
+                panels.updateForgeRunsTable(ctx);
+                panels.loadForgeRunDetail(ctx, run.id);
+              }
+            },
+          }, isExpanded ? "Hide" : "Details");
+        }
+        return el("tr", {}, [
+          el("td", {}, el("strong", {}, `${run.kind}${run.preset ? ` (${run.preset})` : ""}`)),
+          el("td", {}, el("span", { class: `dl-pill ${pillCls}` }, run.status)),
+          el("td", {}, headline),
+          el("td", { class: "num dl-muted" }, (run.started_at || "").replace("T", " ").slice(0, 16)),
+          el("td", {}, action),
         ]);
       })),
     ]));
@@ -123,6 +151,17 @@
         ui.swaps.map((sw, idx) => el("div", { class: "dl-row" }, [
           el("span", { class: "dl-pill dl-pill-crit" }, "Out"),
           el("input", {
+            type: "number",
+            min: "1",
+            max: "99",
+            class: "dl-qty-input",
+            value: String(parseQty(sw.outQty)),
+            "aria-label": "Quantity to cut",
+            style: "width:60px;",
+            oninput: (e) => { sw.outQty = parseQty(e.target.value); },
+            onchange: (e) => { sw.outQty = parseQty(e.target.value); e.target.value = String(sw.outQty); },
+          }),
+          el("input", {
             type: "text",
             value: sw.outName,
             placeholder: "Card to cut (exact name)",
@@ -130,6 +169,17 @@
             oninput: (e) => { sw.outName = e.target.value; },
           }),
           el("span", { class: "dl-pill dl-pill-good" }, "In"),
+          el("input", {
+            type: "number",
+            min: "1",
+            max: "99",
+            class: "dl-qty-input",
+            value: String(parseQty(sw.inQty)),
+            "aria-label": "Quantity to add",
+            style: "width:60px;",
+            oninput: (e) => { sw.inQty = parseQty(e.target.value); },
+            onchange: (e) => { sw.inQty = parseQty(e.target.value); e.target.value = String(sw.inQty); },
+          }),
           el("input", {
             type: "text",
             value: sw.inName,
@@ -155,8 +205,8 @@
           class: "btn btn-primary",
           disabled: !info.ready,
           onclick: async () => {
-            const remove = ui.swaps.filter((s) => s.outName.trim()).map((s) => [s.outQty || 1, s.outName.trim()]);
-            const add = ui.swaps.filter((s) => s.inName.trim()).map((s) => [s.inQty || 1, s.inName.trim()]);
+            const remove = ui.swaps.filter((s) => s.outName.trim()).map((s) => [parseQty(s.outQty), s.outName.trim()]);
+            const add = ui.swaps.filter((s) => s.inName.trim()).map((s) => [parseQty(s.inQty), s.inName.trim()]);
             try {
               await api("/api/forge/runs", {
                 method: "POST",
@@ -213,6 +263,14 @@
     // Runs history & results table (targeted update slot so 2s polling preserves inputs above).
     wrap.appendChild(el("h3", { style: "margin:20px 0 8px;" }, "Simulation Runs"));
     wrap.appendChild(el("div", { id: "dl-forge-runs-slot" }, renderRunsTable(ctx, deck.id)));
+    const detailSlot = el("div", { id: "dl-forge-detail-slot" });
+    if (ui.expandedForgeRunId && ui.forgeRuns.some((r) => r.id === ui.expandedForgeRunId)) {
+      const cached = ui.forgeRunDetails && ui.forgeRunDetails[ui.expandedForgeRunId];
+      if (cached && typeof panels.renderForgeRunDetail === "function") {
+        detailSlot.appendChild(panels.renderForgeRunDetail(ctx, cached));
+      }
+    }
+    wrap.appendChild(detailSlot);
     return wrap;
   };
 })();

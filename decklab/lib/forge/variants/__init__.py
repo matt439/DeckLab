@@ -88,7 +88,7 @@ INFLIGHT_DEFAULT = 4            # config forge_field_inflight's default
 BUSY_WAITS_S = (5, 20, 60)      # a pair whose base matchup another job is playing: tried again after these
 OUTCOMES = (*seqstats.PAIRED_VERDICTS, "stopped", "error")
 
-def _new_summary(tid, base_entry, variant, against, mode, opponents, margin, by, limited, field_space=None):
+def _new_summary(tid, base_entry, variant, against, mode, opponents, margin, by, limited, field_space=None):  # noqa: F811  # shadows .dck re-export
     fmt = lists.fmt_for(base_entry["kind"])
     against_value = _against_value(against, fmt, field_space)
     if isinstance(against_value, dict):
@@ -129,7 +129,7 @@ def _play_pair(state, record, opponent, target):
     target game numbers it doesn't hold yet. Today's engine's base key is checked against the
     pair's first one every time (ENGINE_CHANGED), even when the base already holds the target,
     so a paired result never gets games of two engines."""
-    base_entry, variant, kw = state["base"], state["variant"], state["kw"]
+    base_entry, variant, kw = state["base"], state["variant"], state["kw"]  # noqa: F811  # shadows .dck re-export
     results_dir = kw["results_dir"]
     progress = state["progress"]
     base_key = _base_key(base_entry, opponent)
@@ -366,7 +366,7 @@ def _judge(summary, diffs, target, looks, *, stopped=False, interim=False):
     return found
 
 
-def _keys_today(summary, base_entry, opponents):
+def _keys_today(summary, base_entry, opponents):  # noqa: F811  # shadows .dck re-export
     """True when every opponent's base key in the summary is the one today's engine gives."""
     for o in opponents:
         record = _opponent_record(summary, o)
@@ -377,7 +377,7 @@ def _keys_today(summary, base_entry, opponents):
     return True
 
 
-def run_test(base_entry, variant_cards, against, mode="ahead", *, results_dir=None, **options):
+def run_test(base_entry, variant_cards, against, mode="ahead", *, results_dir=None, **options):  # noqa: F811  # shadows .dck re-export
     """Play a variant test (_claimed_test). A gauntlet sample's test (against "gauntlet:<sample id>",
     E3-S30) plays in the gauntlet's results folder unless results_dir is given, so its games never
     join the field or the ratings."""
@@ -386,20 +386,20 @@ def run_test(base_entry, variant_cards, against, mode="ahead", *, results_dir=No
     return _claimed_test(base_entry, variant_cards, against, mode, results_dir=results_dir, **options)
 
 
-def run_placebo(base_entry, against, mode, **options):
+def run_placebo(base_entry, against, mode, **options):  # noqa: F811  # shadows .dck re-export
     """An unchanged paired control, isolated from every ordinary result and test."""
     from .controls import run_placebo as run
     return run(base_entry, against, mode, **options)
 
 
-def run_unpaired(base_entry, variant_cards, against, games, **options):
+def run_unpaired(base_entry, variant_cards, against, games, **options):  # noqa: F811  # shadows .dck re-export
     """An explicitly independent, fixed-count size-change comparison (CLI only)."""
     from .controls import run_unpaired as run
     return run(base_entry, variant_cards, against, games, **options)
 
 
 @lifecycle.writing("base_entry", "against", "opponents")
-def _claimed_test(base_entry, variant_cards, against, mode="ahead", *, by, progress=None, results_dir=None,
+def _claimed_test(base_entry, variant_cards, against, mode="ahead", *, by, progress=None, results_dir=None,  # noqa: F811  # shadows .dck re-export
                   pool=None, local=False, log_dir=None, log_every=1, opponents=None, extend=None,
                   field_options=None, _placebo=False):
     """Play a variant test (section 11.4) and return its summary (section 14.3).
@@ -458,7 +458,7 @@ def _claimed_test(base_entry, variant_cards, against, mode="ahead", *, by, progr
         runner._release(lock, folder / f"{tid}.lock")
 
 
-def _run_test(tid, summary, base_entry, variant, against, field_test, fmt, mode, limited, extend, *, by, progress,
+def _run_test(tid, summary, base_entry, variant, against, field_test, fmt, mode, limited, extend, *, by, progress,  # noqa: F811  # shadows .dck re-export
               results_dir, pool, local, log_dir, log_every, field_options=None):
     opponent_entries = _opponent_entries(base_entry, against, limited, field_options)
     margin = _margin(field_test)
@@ -576,7 +576,7 @@ def _stopped_look(state, summary, opponents, looks):
         common._log(f"A stopped test's numbers couldn't be worked out ({type(e).__name__}: {e}).")
 
 
-def _planned(base_entry, variant, opponents, summary, last, results_dir):
+def _planned(base_entry, variant, opponents, summary, last, results_dir):  # noqa: F811  # shadows .dck re-export
     """The new games of the plan to its last look (the worst case: base top-ups included)."""
     total = 0
     active = [o for o in opponents if not _dropped(summary, o)]

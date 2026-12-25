@@ -353,18 +353,34 @@ export function bindCatalogue(meta, registry, task) {
   return { ...meta, aliases: filteredAliases, catalogue_matches: catalogueMatches };
 }
 
-export function classifySetScores(scores, metas) {
+export function classifySetScores(scores, metas, absenceCapable = new Set()) {
+  const absentSet = absenceCapable instanceof Set ? absenceCapable : new Set(absenceCapable || []);
   const votes = {}, observed = {}, states = Object.fromEntries(Object.keys(metas).map((k) => [k, "unreadable"]));
-  for (const [task, ranked] of Object.entries(scores)) {
+  for (const [task, ranked] of Object.entries(scores || {})) {
     const meta = metas[task];
     if (!ranked?.length || !meta) continue;
     const [label, confidence] = ranked[0];
+    if (absentSet.has(task)) {
+      const absenceThreshold = meta.min_absence_confidence ?? 1;
+      if (label === "_absent" && absenceThreshold < 1 && confidence >= absenceThreshold) states[task] = "absent";
+      continue;
+    }
     if (label === "_unreadable" || label === "_absent" || meta.min_confidence === 1 || confidence < meta.min_confidence) continue;
     states[task] = "present";
     observed[task] = { label, confidence, catalogue_matches: meta.catalogue_matches?.[label] || [] };
     let aliases = meta.aliases?.[label] || [];
     if (task === "code" && !meta.catalogue_sha256 && !aliases.length) aliases = [label.toLowerCase()];
     if (aliases.length) votes[task] = aliases;
+  }
+  if (states.symbol === "unreadable" && states.code === "absent"
+      && absentSet.has("symbol") && absentSet.has("code") && scores?.symbol?.length) {
+    const [label, confidence] = scores.symbol[0];
+    const symMeta = metas.symbol;
+    const isSpecial = label === "_unreadable" || label === "_absent";
+    if (symMeta && (isSpecial || confidence < symMeta.min_confidence) && (symMeta.min_absence_confidence ?? 1) < 1) {
+      states.symbol = "absent";
+      observed.symbol = { label, confidence, catalogue_matches: [], absence_basis: "clear_type_line_and_legacy_footer" };
+    }
   }
   return { votes, states, observed };
 }

@@ -174,7 +174,7 @@ class SimulatorStorageAndApiLifecycleTests(unittest.TestCase):
             "Content-Type: text/csv\r\n\r\n"
             "Quantity,Name\r\n1,Sol Ring\r\n"
             f"--{boundary}--\r\n"
-        ).encode("utf-8")
+        ).encode()
         fields = parse_multipart_upload(body, f"multipart/form-data; boundary={boundary}")
         self.assertEqual(list(fields.keys()), ["csv"])
         self.assertIn(b"Sol Ring", fields["csv"])

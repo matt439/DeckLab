@@ -153,7 +153,7 @@ class SetModelMetricsTests(unittest.TestCase):
                   [10, 0, 0, 0], [0, 0, 0, 0]]
         truth = ["a", "_absent", "b", "_unreadable", "_absent", "b"]
         geometry = ["skew", "skew", "zoom", "zoom", "skew", "zoom"]
-        rows = [dict(label=y, condition="clear", geometry=g, geometry_severity=2) for y, g in zip(truth, geometry)]
+        rows = [{"label": y, "condition": "clear", "geometry": g, "geometry_severity": 2} for y, g in zip(truth, geometry)]
         report = metrics.assess_rows(logits, truth, labels, rows, 1, .5, .9, task="code", physical_labels={"a"})
         self.assertEqual(report["by_code_length"]["1"]["known_count"], 3)
         self.assertEqual(report["by_catalogue_evidence"]["catalogue-only"]["known_count"], 2)

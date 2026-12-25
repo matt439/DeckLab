@@ -197,6 +197,87 @@ class ForgeRunner:
             return {"ok": True, "run_id": run_id, "stopping": False, "status": "stopped"}
         return {"ok": True, "run_id": run_id, "stopping": False, "status": existing["status"]}
 
+    def apply_variant_run(self, run_id: str) -> dict[str, Any]:
+        """Apply a completed paired A/B variant run's swaps to its deck."""
+        from decklab.lib.decks import decklist
+
+        run = self.storage.get_forge_run(run_id)
+        if run is None:
+            raise KeyError(f"Unknown Forge run: {run_id}")
+        if run.get("kind") != "variant" or run.get("status") != "done":
+            raise ValueError("Only completed paired A/B swap runs can be applied to a deck.")
+        deck = self.storage.get_deck(run["deck_id"])
+        if deck is None:
+            raise KeyError(f"Unknown deck: {run['deck_id']}")
+        summary = run.get("summary") or {}
+        remove = summary.get("remove") or []
+        add = summary.get("add") or []
+        if not remove or not add:
+            raise ValueError("This variant run does not contain any card swaps to apply.")
+
+        sections = self._parse_deck(deck)
+        base_cards = {
+            "Commander": [[line.quantity, line.name] for line in sections.get("Commander", [])],
+            "Main": [[line.quantity, line.name] for line in sections.get("Deck", [])],
+        }
+        self._apply_swaps(base_cards, remove, add)
+
+        new_deck_lines = [
+            decklist.DeckLine(line.quantity, line.name, line.set, line.number, line.finish, line.category)
+            for line in sections.get("Deck", [])
+        ]
+        normalized_remove: list[list[Any]] = []
+        for row in remove:
+            qty, name = int(row[0]), str(row[1]).strip()
+            remaining = qty
+            for line in new_deck_lines:
+                if remaining <= 0:
+                    break
+                if line.name == name and line.quantity > 0:
+                    take = min(line.quantity, remaining)
+                    line.quantity -= take
+                    remaining -= take
+            normalized_remove.append([qty, name])
+        new_deck_lines = [line for line in new_deck_lines if line.quantity > 0]
+
+        normalized_add: list[list[Any]] = []
+        for row in add:
+            qty, name = int(row[0]), str(row[1]).strip()
+            merged = False
+            for line in new_deck_lines:
+                if (
+                    line.name == name
+                    and line.set is None
+                    and line.number is None
+                    and line.finish == "nonfoil"
+                    and line.category is None
+                ):
+                    line.quantity += qty
+                    merged = True
+                    break
+            if not merged:
+                new_deck_lines.append(decklist.DeckLine(qty, name))
+            normalized_add.append([qty, name])
+
+        updated_sections: dict[str, list[Any]] = {}
+        for sec in decklist.SECTIONS:
+            if sec == "Deck":
+                if new_deck_lines:
+                    updated_sections[sec] = new_deck_lines
+            elif sections.get(sec):
+                updated_sections[sec] = list(sections[sec])
+
+        new_text = decklist.format_decklist(updated_sections)
+        if self.storage.update_deck(deck["id"], deck_text=new_text) is None:
+            raise KeyError(f"Unknown deck: {deck['id']}")
+        return {
+            "ok": True,
+            "deck_id": deck["id"],
+            "run_id": run_id,
+            "removed": normalized_remove,
+            "added": normalized_add,
+        }
+
     def stop_runs_for_deck(self, deck_id: str) -> None:
         with self._lock:
             targets = [live for live in self._active.values() if live.get("deck_id") == deck_id]

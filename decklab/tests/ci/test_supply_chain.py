@@ -26,7 +26,7 @@ def uses_lines(path):
 @unittest.skipUnless(WORKFLOWS.is_dir(), "no .github/workflows here")
 class WorkflowPinTests(unittest.TestCase):
     def test_all_workflows_are_checked(self):
-        self.assertEqual({"companion-release.yml", "lint.yml", "tests.yml"},
+        self.assertEqual({"companion-release.yml", "lint.yml", "scanner-pages-deploy.yml", "tests.yml"},
                          {p.name for p in WORKFLOWS.glob("*.y*ml")})
 
     def test_every_action_is_pinned_to_a_commit_with_its_version_in_a_comment(self):
@@ -72,6 +72,60 @@ class WorkflowPinTests(unittest.TestCase):
         self.assertLess(attest, create)
         self.assertIn("release-assets/DeckLab-${{ steps.version.outputs.version }}-windows-x64.zip", text)
         self.assertIn("release-assets/decklab-sim.jar", text)
+
+    def test_scanner_pages_deploy_security_contract(self):
+        path = WORKFLOWS / "scanner-pages-deploy.yml"
+        text = path.read_text(encoding="utf-8")
+        self.assertRegex(text, r"(?m)^  contents: read$")
+        self.assertRegex(text, r"(?m)^  deployments: write$")
+        self.assertNotIn("pull_request_target", text)
+        self.assertRegex(text, r"(?m)^  group: scanner-pages-deploy$")
+        self.assertRegex(text, r"(?m)^  cancel-in-progress: false$")
+
+        for action in ("actions/checkout@", "actions/setup-python@", "actions/setup-node@", "actions/upload-artifact@"):
+            self.assertIn(f"uses: {action}", text)
+
+        self.assertIn("INPUT_PROJECT_NAME: ${{ inputs.project_name }}", text)
+        self.assertIn("^[a-z0-9][a-z0-9-]*$", text)
+        self.assertIn("scripts/build_scanner_pwa_assets.py", text)
+        self.assertIn("decklab.tests.scanner_pwa.test_scanner_pwa", text)
+        self.assertIn("retention-days: 14", text)
+        self.assertIn("if: github.event_name == 'push' || inputs.deploy == true", text)
+        self.assertEqual(
+            ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"],
+            re.findall(r"secrets\.([A-Z0-9_]+)", text),
+        )
+        self.assertIn("CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}", text)
+        self.assertIn("CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}", text)
+        self.assertIn('npx --yes wrangler@4.15.2 pages deploy dist/scanner-pwa --project-name "$PROJECT_NAME"', text)
+        self.assertIsNone(re.search(r"CLOUDFLARE_ACCOUNT_ID:\s*['\"]?[0-9a-f]{32}", text, re.I))
+
+        # No raw GitHub expressions (e.g. ${{ inputs.project_name }}) interpolated inside shell run: blocks.
+        lines = text.splitlines()
+        run_indent = None
+        for number, line in enumerate(lines, 1):
+            stripped = line.lstrip()
+            indent = len(line) - len(stripped)
+            if run_indent is not None:
+                if stripped and indent <= run_indent:
+                    run_indent = None
+                else:
+                    self.assertNotIn("${{", line, f"{path.name}:{number} interpolates expression in run:")
+                    continue
+            if stripped.startswith("run:"):
+                payload = stripped.partition("run:")[2].strip()
+                if payload in ("|", "|-", ">", ">-"):
+                    run_indent = indent
+                else:
+                    self.assertNotIn("${{", payload, f"{path.name}:{number} interpolates expression in run:")
+
+        build = text.index("scripts/build_scanner_pwa_assets.py")
+        check = text.index("decklab.tests.scanner_pwa.test_scanner_pwa")
+        upload = text.index("uses: actions/upload-artifact@")
+        deploy = text.index("wrangler@4.15.2 pages deploy")
+        self.assertLess(build, check)
+        self.assertLess(check, upload)
+        self.assertLess(upload, deploy)
 
 
 @unittest.skipUnless(GITHUB.is_dir(), "no .github here")

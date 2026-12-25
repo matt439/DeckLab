@@ -315,6 +315,9 @@ class CompanionApi:
         if m := re.fullmatch(r"/api/forge/runs/([A-Za-z0-9_-]+)/stop", path):
             if method == "POST":
                 return _json_response(self.forge.stop_run(m.group(1)))
+        if m := re.fullmatch(r"/api/forge/runs/([A-Za-z0-9_-]+)/apply", path):
+            if method == "POST":
+                return _json_response(self.forge.apply_variant_run(m.group(1)))
         raise ApiError(404, f"Unknown API route: {method} {path}")
 
     def _dispatch_addons(self, method: str, path: str, body: bytes):

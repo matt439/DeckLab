@@ -69,7 +69,7 @@ class _Lost:
                     self.window = (seat, card)
                     self.tally.setdefault(self.window, [0, 0])
             return
-        if line.startswith("Turn: ") or line.startswith("Phase: "):
+        if line.startswith(("Turn: ", "Phase: ")):
             self.window = None
             return
         m = RE_CAST.match(line.rstrip())

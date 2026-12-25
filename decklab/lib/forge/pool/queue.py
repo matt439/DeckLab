@@ -250,15 +250,42 @@ class Pool(_PoolReaderMixin):
             reason = runtime._os_reason(e) if isinstance(e, OSError) else type(e).__name__
             self._fail(chunk, f"Forge couldn't be started ({reason})")
             return
-        worker.pid, worker.started_at = worker.proc.pid, now
-        worker._stdin_lock = threading.Lock()
-        worker.state = "busy" if worker.oneshot else "starting"
-        self._workers.append(worker)
-        self._pin(worker)
-        if worker.oneshot:
-            chunk.sent_at = chunk.last_at = now
-            self._started(chunk, None)
-        threading.Thread(target=self._read, args=(worker,), name=f"pool-worker-{worker.pid}", daemon=True).start()
+        try:
+            worker.pid, worker.started_at = worker.proc.pid, now
+            worker._stdin_lock = threading.Lock()
+            worker.state = "busy" if worker.oneshot else "starting"
+            self._workers.append(worker)
+            self._pin(worker)
+            if worker.oneshot:
+                chunk.sent_at = chunk.last_at = now
+                self._started(chunk, None)
+            threading.Thread(target=self._read, args=(worker,), name=f"pool-worker-{worker.pid}", daemon=True).start()
+        except Exception as e:
+            common._log(f"A Forge worker couldn't be initialized: {e}")
+            proc = worker.proc
+            if proc is not None:
+                try:
+                    processes.kill_process(proc)
+                except Exception:  # noqa: BLE001
+                    pass
+                for stream_name in ("stdin", "stdout", "stderr"):
+                    stream = getattr(proc, stream_name, None)
+                    if stream is not None:
+                        try:
+                            stream.close()
+                        except (OSError, ValueError):
+                            pass
+                try:
+                    processes._end_process(proc)
+                except Exception:  # noqa: BLE001
+                    pass
+            if worker in self._workers:
+                self._workers.remove(worker)
+            worker.state = "dead"
+            self._release(worker)
+            if worker.chunk is chunk:
+                worker.chunk = None
+            self._fail(chunk, f"Forge couldn't be started ({type(e).__name__})")
 
     def _send(self, worker, chunk, now):
         """Send chunk's request to worker (ready and idle)."""

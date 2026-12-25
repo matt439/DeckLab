@@ -84,3 +84,46 @@ class SetSceneEvaluation(unittest.TestCase):
         self.assertEqual({"e001", "e002"}, {x.glyph for x in scenes if x.glyph})
         self.assertTrue(any(x.physical == "tfdn" and x.code == "fdn" for x in scenes))
         self.assertTrue(all(not x.physical for x in scenes if x.code == "other" or x.glyph == "e002"))
+
+    def test_evaluate_passes_models_dir_path_to_bind_catalogue(self):
+        import hashlib
+        import json
+        import tempfile
+        from pathlib import Path
+        from PIL import Image
+
+        s = self.scenes
+        with tempfile.TemporaryDirectory(prefix="decklab-scenes-") as tmp:
+            models = Path(tmp)
+            cat_bytes = json.dumps({"schema": 1, "sets": {"fdn": {"name": "Foundations", "symbol": {"families": [], "status": "own"}, "footer": {"families": ["FDN"], "status": "own"}}}, "symbol_assets": {}, "catalogue_icons": {}}).encode("utf-8")
+            (models / "paper-set-catalogue.json").write_bytes(cat_bytes)
+            cat_sha = hashlib.sha256(cat_bytes).hexdigest()
+            for task in ("code", "symbol"):
+                (models / f"{task}.onnx").write_bytes(b"")
+                meta = {"labels": ["fdn", "_absent", "_unreadable"], "aliases": {"fdn": ["fdn"]},
+                        "catalogue_sha256": cat_sha, "min_confidence": 0.9, "temperature": 1.0}
+                (models / f"{task}.json").write_text(json.dumps(meta), encoding="utf-8")
+            font_path = models / "dummy.ttf"
+            font_path.write_bytes(b"")
+            args = SimpleNamespace(models=models, font=font_path, seed=1, cases=1, suite="core",
+                                   require_frozen=False, out=None)
+            seen_dirs = []
+
+            def fake_bind(meta, directory, task):
+                seen_dirs.append((directory, task))
+                return dict(meta)
+
+            fake_font = SimpleNamespace(path=None, getname=lambda: ("Dummy", "Regular"))
+            fake_photo = Image.new("RGB", (64, 64))
+            fake_scene = s.Scene("fdn", "fdn", None, "modern", "2015")
+            with patch.object(s.set_model, "available", return_value=True), \
+                    patch.object(s.set_model, "_bind_catalogue", side_effect=fake_bind), \
+                    patch.object(s.set_model, "_predict", return_value=({}, {}, set())), \
+                    patch.object(s.set_model, "classify_scores", return_value=({}, {"code": "unreadable", "symbol": "unreadable"}, {})), \
+                    patch.object(s, "classic_typeface", return_value=fake_font), \
+                    patch.object(s.ImageFont, "truetype", return_value=fake_font), \
+                    patch.object(s, "scene_list", return_value=[fake_scene]), \
+                    patch.object(s, "scene_front", return_value=(fake_photo, {})), \
+                    patch.object(s, "render_camera", return_value=(fake_photo, None, {"slots": {}, "quad": [], "error": None})):
+                s.evaluate(args)
+            self.assertEqual(seen_dirs, [(models, "code"), (models, "symbol")])

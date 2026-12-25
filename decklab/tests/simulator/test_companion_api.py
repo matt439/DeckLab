@@ -411,7 +411,7 @@ class TestCompanionHttpApi(unittest.TestCase):
             f"Content-Type: text/csv\r\n\r\n"
             f"{csv_text}\r\n"
             f"--{boundary}--\r\n"
-        ).encode("utf-8")
+        ).encode()
         mp_ct = f"multipart/form-data; boundary={boundary}"
         parsed_parts = parse_multipart_upload(mp_body, mp_ct)
         self.assertIn("file", parsed_parts)
@@ -624,6 +624,64 @@ class TestCompanionHttpApi(unittest.TestCase):
         with mock.patch.object(forge_presets, "_is_windows", return_value=False):
             cands = [str(p) for p in forge_presets._candidate_forge_dirs({})]
         self.assertFalse(any("C:\\Tools" in c for c in cands), cands)
+
+    def test_apply_variant_run_endpoint(self):
+        deck_text = (
+            "Commander\n1 Ghalta, Primal Hunger (FDN) 222\n\n"
+            "Deck\n2 Llanowar Elves (FDN) 227 *F* #Ramp\n2 Forest (FDN) 280\n"
+        )
+        status, created = self._json("POST", "/api/decks", {
+            "title": "Apply Test", "format": "commander", "deck_text": deck_text,
+        })
+        self.assertEqual(status, 201)
+        deck_id = created["deck"]["id"]
+        store = self.server.storage
+
+        # 1. Valid completed variant run applies swap and preserves Commander section
+        run = store.create_forge_run(deck_id, "variant", preset="quick")
+        store.update_forge_run(
+            run["id"], status="done", finished=True,
+            summary={"remove": [[1, "Llanowar Elves"]], "add": [[1, "Pick Your Poison"]]},
+        )
+        status, applied = self._json("POST", f"/api/forge/runs/{run['id']}/apply", {})
+        self.assertEqual(status, 200)
+        self.assertTrue(applied["ok"])
+        self.assertEqual(applied["removed"], [[1, "Llanowar Elves"]])
+        self.assertEqual(applied["added"], [[1, "Pick Your Poison"]])
+        updated_text = store.get_deck(deck_id)["deck_text"]
+        self.assertIn("Commander\n1 Ghalta, Primal Hunger (FDN) 222", updated_text)
+        self.assertIn("1 Llanowar Elves (FDN) 227 *F* #Ramp", updated_text)
+        self.assertIn("1 Pick Your Poison", updated_text)
+
+        # 2. Non-variant run (gauntlet) returns 400
+        g_run = store.create_forge_run(deck_id, "gauntlet", preset="quick")
+        store.update_forge_run(g_run["id"], status="done", finished=True, summary={"win_rate": 0.5})
+        status, err = self._json("POST", f"/api/forge/runs/{g_run['id']}/apply", {})
+        self.assertEqual(status, 400)
+        self.assertFalse(err["ok"])
+
+        # 3. Incomplete/running variant run returns 400
+        r_run = store.create_forge_run(deck_id, "variant", preset="quick")
+        status, err = self._json("POST", f"/api/forge/runs/{r_run['id']}/apply", {})
+        self.assertEqual(status, 400)
+        self.assertFalse(err["ok"])
+
+        # 4. Unknown run ID returns 404
+        status, err = self._json("POST", "/api/forge/runs/nonexistent_run/apply", {})
+        self.assertEqual(status, 404)
+        self.assertFalse(err["ok"])
+
+        # 5. Missing card in deck returns 400
+        m_run = store.create_forge_run(deck_id, "variant", preset="quick")
+        store.update_forge_run(
+            m_run["id"], status="done", finished=True,
+            summary={"remove": [[1, "Black Lotus"]], "add": [[1, "Sol Ring"]]},
+        )
+        status, err = self._json("POST", f"/api/forge/runs/{m_run['id']}/apply", {})
+        self.assertEqual(status, 400)
+        self.assertFalse(err["ok"])
+
+        self._json("DELETE", f"/api/decks/{deck_id}")
 
 
 class TestZeroBloatIsolation(unittest.TestCase):

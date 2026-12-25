@@ -304,21 +304,21 @@ def main(argv=None):
             parser.error("no eligible labels for a requested task")
         assets["negatives"] = negative_assets(tasks, classes, bulk_path=args.bulk, symbol_css=args.symbol_css,
                                               symbol_font=args.symbol_font, symbol_icons=args.symbol_icons)
-        metadata = dict(version=4, seed=args.seed, classes=classes, unknown_label=UNKNOWN,
-                        no_mark_label=ABSENT, sources=sources,
-                        counts_per_class=dict(train=args.train_per_class, validation=args.validation_per_class),
-                        unknown_counts=unknown_counts, no_mark_counts=absent_counts,
-                        recipe={"source_pixels": "fully procedural",
-                                "unsupported_identity_buckets": {"stress": 0, "train": 1, "validation": 2},
-                                "set_codes": "literal catalogue words only, font-family holdout, camera-scale rasterized glyphs",
-                                "no_mark": "intact neighboring print and frame around a clear empty mark slot",
-                                "classic_symbol_context": "procedural historic stock, illustration and rules borders, type-line fragments and occluded controls",
-                                "classic_marked_crops": "except opaque partial occlusion: one in five on shapes compatible with 1993/1997 frames, one in nineteen otherwise",
-                                "geometry": "residual rectification before camera damage; per-sample parameters in the manifest",
-                                "type_lines": "procedural paper, ink, frame edges, split-specific tints and texture",
-                                "compound_conditions": {"downsample": ["downsample", "JPEG"],
-                                                        "glare": ["glare", "downsample", "JPEG"],
-                                                        "partial": ["partial occlusion", "downsample", "JPEG"]}})
+        metadata = {"version": 4, "seed": args.seed, "classes": classes, "unknown_label": UNKNOWN,
+                    "no_mark_label": ABSENT, "sources": sources,
+                    "counts_per_class": {"train": args.train_per_class, "validation": args.validation_per_class},
+                    "unknown_counts": unknown_counts, "no_mark_counts": absent_counts,
+                    "recipe": {"source_pixels": "fully procedural",
+                               "unsupported_identity_buckets": {"stress": 0, "train": 1, "validation": 2},
+                               "set_codes": "literal catalogue words only, font-family holdout, camera-scale rasterized glyphs",
+                               "no_mark": "intact neighboring print and frame around a clear empty mark slot",
+                               "classic_symbol_context": "procedural historic stock, illustration and rules borders, type-line fragments and occluded controls",
+                               "classic_marked_crops": "except opaque partial occlusion: one in five on shapes compatible with 1993/1997 frames, one in nineteen otherwise",
+                               "geometry": "residual rectification before camera damage; per-sample parameters in the manifest",
+                               "type_lines": "procedural paper, ink, frame edges, split-specific tints and texture",
+                               "compound_conditions": {"downsample": ["downsample", "JPEG"],
+                                                       "glare": ["glare", "downsample", "JPEG"],
+                                                       "partial": ["partial occlusion", "downsample", "JPEG"]}}}
         with tempfile.TemporaryDirectory(prefix=".set-images-", dir=args.output.parent) as stage:
             output = Path(stage) / "dataset"
             output.mkdir()

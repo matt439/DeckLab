@@ -103,7 +103,7 @@ def deployed_hash(user_dir):
     engine._overrides(user_dir)."""
     folder = Path(user_dir) / CUSTOM_CARDS
     try:
-        files = sorted((p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()))
+        files = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
         if not files:
             return NO_OVERRIDES
         text = "".join(f"{name}\0{_file_sha(folder / name)}\n" for name in files)

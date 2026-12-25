@@ -46,7 +46,7 @@ def rectification(image, task, split, label, index, rng):
     """Return the warped RGB patch and the exact source-to-output corner projections."""
     width, height = image.size
     poses = _ABSENT if label == "_absent" else _UNREADABLE if label == "_unreadable" else _POSES
-    phase = zlib.crc32(f"{task}/{split}/{label}".encode("utf-8"))
+    phase = zlib.crc32(f"{task}/{split}/{label}".encode())
     block, condition = divmod(index, 8)
     family, severity = poses[(block + condition + phase) % len(poses)]
     sign = 1 if (block//len(poses) + condition + phase) % 2 else -1
@@ -82,11 +82,11 @@ def rectification(image, task, split, label, index, rng):
 
     matrix = _matrix(width, height, dx, dy, scale, roll, hx, hy, px, py)
     corners = [[0, 0], [width, 0], [width, height], [0, height]]
-    metadata = dict(geometry=family, geometry_severity=severity, geometry_params={
+    metadata = {"geometry": family, "geometry_severity": severity, "geometry_params": {
         "source_corners": corners, "projected_corners": [_project(matrix, x, y) for x, y in corners],
         "shift_px": [round(dx, 4), round(dy, 4)], "roll_deg": round(roll, 4),
         "scale": round(scale, 6), "shear": [round(hx, 6), round(hy, 6)],
-        "keystone": [round(px, 6), round(py, 6)]})
+        "keystone": [round(px, 6), round(py, 6)]}}
     rgb = image if image.mode == "RGB" else image.convert("RGB")
     if family == "centered":
         return rgb, metadata

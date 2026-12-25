@@ -223,8 +223,9 @@ def start_process(argv, cwd=None, env=None, stdin=False):
     no window, below normal priority (_SPAWN_FLAGS). Elsewhere it starts in a session (and
     process group) of its own, at nice FORGE_NICE (_niced)."""
     global _job_warned
-    kwargs = dict(cwd=cwd, env=env, stdin=subprocess.PIPE if stdin else subprocess.DEVNULL, stdout=subprocess.PIPE,
-                  stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
+    kwargs = {"cwd": cwd, "env": env, "stdin": subprocess.PIPE if stdin else subprocess.DEVNULL,
+              "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True,
+              "encoding": "utf-8", "errors": "replace", "bufsize": 1}
     if sys.platform != "win32":
         return subprocess.Popen(_niced(argv), start_new_session=True, **kwargs)
     try:

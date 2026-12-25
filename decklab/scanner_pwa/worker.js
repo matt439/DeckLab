@@ -31,6 +31,16 @@ import {
   percentileSorted,
   rgbaToGray,
 } from "./worker/ctc.js";
+import {
+  EARLY_NAMES,
+  STAMPED_REPRINTS,
+  mayReproduceFront,
+  unmarkedPrintingKeys,
+  isAbsenceFrameVisible,
+  detectLegacyFooterPatch,
+  inspectUnmarkedSymbolContext,
+  detectUnmarkedSymbolPatch,
+} from "./worker/absence.js";
 import { analyzeSeparatorRow, dotMetrics, isCompactDot, medianOf } from "./worker/footer.js";
 import {
   BLANK_ILLUSTRATION,
@@ -63,6 +73,12 @@ export {
   softmaxTemperature,
   bindCatalogue,
   classifySetScores,
+  EARLY_NAMES,
+  STAMPED_REPRINTS,
+  mayReproduceFront,
+  unmarkedPrintingKeys,
+  detectLegacyFooterPatch,
+  detectUnmarkedSymbolPatch,
   dotMetrics,
   isCompactDot,
   analyzeSeparatorRow,
@@ -447,55 +463,100 @@ function polyArea(pts) {
   return Math.abs(sum) / 2;
 }
 
+async function runSetTensor(sess, meta, rgba, outW, outH, deps) {
+  const plane = outW * outH, tensor = new Float32Array(3 * plane);
+  for (let i = 0, p = 0; i < plane; i++, p += 4) {
+    tensor[i] = rgba[p] / 255; tensor[plane + i] = rgba[p + 1] / 255; tensor[2 * plane + i] = rgba[p + 2] / 255;
+  }
+  const tIn = new deps.ort.Tensor("float32", tensor, [1, 3, outH, outW]);
+  let res = null;
+  try {
+    res = await sess.run({ image: tIn });
+    const logits = res.logits || res[sess.outputNames[0]];
+    return softmaxTemperature(logits.data, meta.labels, meta.temperature);
+  } finally {
+    disposeTensor(tIn);
+    if (res) for (const t of Object.values(res)) disposeTensor(t);
+  }
+}
+
 async function runSetClassifiers(rgba, srcW, srcH, corners, deps = state) {
   const cardToSrc = cardHomography(corners, srcW, srcH, 1000, 1395);
   if (!cardToSrc) return { votes: {}, states: {}, observed: {} };
-  const scores = {};
-  const tasks = [["code", [[15, 1265, 240, 1370]], 128, 48], ["symbol", [[680, 705, 974, 930], [680, 1100, 974, 1325]], 160, 96]];
-  for (const [task, regions, outW, outH] of tasks) {
-    const sess = deps.sessions[task], meta = deps.metas[task];
-    if (!sess || !meta) continue;
-    for (const [rl, rt, rr, rb] of regions) {
-      const rw = rr - rl, rh = rb - rt, win = sampleCardRect(rgba, srcW, srcH, cardToSrc, [rl, rt, rr, rb], rw, rh);
-      const box = win && (task === "code" ? locateCodeBox(win.rgba, rw, rh) : locateSymbolBox(win.rgba, rw, rh));
-      if (!box) continue;
-      const [bx, by, br, bb] = box, bw = br - bx, bh = bb - by;
-      if (task === "symbol") {
-        const native = [[rl + bx, rt + by], [rl + br, rt + by], [rl + br, rt + bb], [rl + bx, rt + bb]].map(([x, y]) => applyHomography(cardToSrc, x, y));
-        if (polyArea(native) < 169 || isWashedOut(win.rgba, rw, rh, bx, by, br, bb)) continue;
-      } else {
-        const cx = rl + (bx + br) / 2;
-        const p0 = applyHomography(cardToSrc, cx, rt + by), p1 = applyHomography(cardToSrc, cx, rt + bb);
-        if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) < 6.5) continue;
+  const scores = {}, absenceCapable = new Set();
+  const supportsAbsence = Object.values(deps.metas || {}).some((m) => Array.isArray(m?.labels) && m.labels.includes("_absent"));
+  const canCheckAbsence = supportsAbsence && isAbsenceFrameVisible(srcW, srcH, corners);
+
+  const codeSess = deps.sessions.code, codeMeta = deps.metas.code;
+  if (codeSess && codeMeta) {
+    const [rl, rt, rr, rb] = [15, 1265, 240, 1370], rw = rr - rl, rh = rb - rt;
+    const win = sampleCardRect(rgba, srcW, srcH, cardToSrc, [rl, rt, rr, rb], rw, rh);
+    const box = win && locateCodeBox(win.rgba, rw, rh);
+    let ran = false;
+    if (box) {
+      const [bx, by, br, bb] = box, bw = br - bx, bh = bb - by, cx = rl + (bx + br) / 2;
+      const p0 = applyHomography(cardToSrc, cx, rt + by), p1 = applyHomography(cardToSrc, cx, rt + bb);
+      if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) >= 6.5) {
+        const sc = Math.min(110 / bw, 30 / bh), sw = clamp(Math.round((bw + 2) * sc), 1, 128), sh = clamp(Math.round((bh + 2) * sc), 1, 48);
+        const markSample = sampleCardRect(rgba, srcW, srcH, cardToSrc, [rl + bx - 1, rt + by - 1, rl + br + 1, rt + bb + 1], sw, sh);
+        if (markSample) {
+          const padded = padMarkPatch(markSample.rgba, sw, sh, 128, 48);
+          scores.code = await runSetTensor(codeSess, codeMeta, padded, 128, 48, deps);
+          ran = true;
+        }
       }
-      const sc = task === "code" ? Math.min(110 / bw, 30 / bh) : Math.min(88 / bw, 57 / bh);
-      const sw = clamp(Math.round((bw + 2) * sc), 1, outW), sh = clamp(Math.round((bh + 2) * sc), 1, outH);
-      const markSample = sampleCardRect(rgba, srcW, srcH, cardToSrc, [rl + bx - 1, rt + by - 1, rl + br + 1, rt + bb + 1], sw, sh);
-      if (!markSample) continue;
-      const mark = markSample.rgba, bCh = [[], [], []];
-      const pushPx = (x, y) => { const p = (y * sw + x) * 4; bCh[0].push(mark[p]); bCh[1].push(mark[p + 1]); bCh[2].push(mark[p + 2]); };
-      for (let x = 0; x < sw; x++) { pushPx(x, 0); pushPx(x, sh - 1); }
-      for (let y = 0; y < sh; y++) { pushPx(0, y); pushPx(sw - 1, y); }
-      const plane = outW * outH, tensor = new Float32Array(3 * plane), ox = (outW - sw) >> 1, oy = (outH - sh) >> 1;
-      for (let c = 0; c < 3; c++) tensor.fill(medianOf(bCh[c]) / 255, c * plane, (c + 1) * plane);
-      for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
-        const p = (y * sw + x) * 4, d = (oy + y) * outW + (ox + x);
-        tensor[d] = mark[p] / 255; tensor[plane + d] = mark[p + 1] / 255; tensor[2 * plane + d] = mark[p + 2] / 255;
+    }
+    if (!ran && canCheckAbsence) {
+      const legacy = detectLegacyFooterPatch(rgba, srcW, srcH, cardToSrc);
+      if (legacy) {
+        scores.code = await runSetTensor(codeSess, codeMeta, legacy, 128, 48, deps);
+        absenceCapable.add("code");
       }
-      const tIn = new deps.ort.Tensor("float32", tensor, [1, 3, outH, outW]);
-      let res = null;
-      try {
-        res = await sess.run({ image: tIn });
-        const logits = res.logits || res[sess.outputNames[0]];
-        scores[task] = softmaxTemperature(logits.data, meta.labels, meta.temperature);
-      } finally {
-        disposeTensor(tIn);
-        if (res) for (const t of Object.values(res)) disposeTensor(t);
-      }
-      break;
     }
   }
-  return classifySetScores(scores, deps.metas);
+
+  const symSess = deps.sessions.symbol, symMeta = deps.metas.symbol;
+  if (symSess && symMeta) {
+    let blankPatch = null, ranSym = false;
+    for (const region of [[680, 705, 974, 930], [680, 1100, 974, 1325]]) {
+      if (canCheckAbsence) {
+        const ctx = inspectUnmarkedSymbolContext(rgba, srcW, srcH, cardToSrc, region);
+        if (ctx.patch) { blankPatch = ctx.patch; continue; }
+        if (blankPatch && !ctx.located) continue;
+      }
+      const [rl, rt, rr, rb] = region, rw = rr - rl, rh = rb - rt;
+      const win = sampleCardRect(rgba, srcW, srcH, cardToSrc, region, rw, rh);
+      const box = win && locateSymbolBox(win.rgba, rw, rh);
+      if (!box) continue;
+      const [bx, by, br, bb] = box, bw = br - bx, bh = bb - by;
+      const native = [[rl + bx, rt + by], [rl + br, rt + by], [rl + br, rt + bb], [rl + bx, rt + bb]].map(([x, y]) => applyHomography(cardToSrc, x, y));
+      if (polyArea(native) < 169 || isWashedOut(win.rgba, rw, rh, bx, by, br, bb)) continue;
+      const sc = Math.min(88 / bw, 57 / bh), sw = clamp(Math.round((bw + 2) * sc), 1, 160), sh = clamp(Math.round((bh + 2) * sc), 1, 96);
+      const markSample = sampleCardRect(rgba, srcW, srcH, cardToSrc, [rl + bx - 1, rt + by - 1, rl + br + 1, rt + bb + 1], sw, sh);
+      if (!markSample) continue;
+      const padded = padMarkPatch(markSample.rgba, sw, sh, 160, 96);
+      scores.symbol = await runSetTensor(symSess, symMeta, padded, 160, 96, deps);
+      ranSym = true;
+      break;
+    }
+    if (!ranSym && blankPatch) {
+      scores.symbol = await runSetTensor(symSess, symMeta, blankPatch, 160, 96, deps);
+      absenceCapable.add("symbol");
+    }
+  }
+  return classifySetScores(scores, deps.metas, absenceCapable);
+}
+
+function padMarkPatch(mark, sw, sh, outW, outH) {
+  const bCh = [[], [], []];
+  const pushPx = (x, y) => { const p = (y * sw + x) * 4; bCh[0].push(mark[p]); bCh[1].push(mark[p + 1]); bCh[2].push(mark[p + 2]); };
+  for (let x = 0; x < sw; x++) { pushPx(x, 0); pushPx(x, sh - 1); }
+  for (let y = 0; y < sh; y++) { pushPx(0, y); pushPx(sw - 1, y); }
+  const out = new Uint8Array(outW * outH * 4), bg = [medianOf(bCh[0]), medianOf(bCh[1]), medianOf(bCh[2])];
+  for (let p = 0; p < out.length; p += 4) { out[p] = bg[0]; out[p + 1] = bg[1]; out[p + 2] = bg[2]; out[p + 3] = 255; }
+  const ox = (outW - sw) >> 1, oy = (outH - sh) >> 1;
+  for (let y = 0; y < sh; y++) out.set(mark.subarray(y * sw * 4, (y + 1) * sw * 4), ((oy + y) * outW + ox) * 4);
+  return out;
 }
 
 function measureFoilSeparator(rgba, srcW, srcH, corners, codeSourceQuad, codeText) {
@@ -632,17 +693,18 @@ export async function scanFrame(rgba, width, height, deps = state) {
   const t5 = performance.now(), greedy = parseGreedyFields(codeText, numText);
   const ranked = rankCandidatePrintings({
     artCandidates, titleMatchName, ctcResult, greedyCode: greedy.code, greedyNumber: greedy.number,
-    setVotes: setClass.votes, setObserved: setClass.observed, foilResult, printingsDb: deps.printings,
+    setVotes: setClass.votes, setObserved: setClass.observed, setStates: setClass.states, foilResult, printingsDb: deps.printings,
     illusIndex: deps.illusIndex, registry: deps.catalogue?.sets || null,
   });
   timings.rank_ms = Math.round(performance.now() - t5); timings.total_ms = Math.round(performance.now() - tAll);
   if (!ranked) return { found: false, corners, reason: "Card outline detected, but artwork and title matched no paper printing.", debug: { codeText, numText, titleText }, timings };
   return {
-    found: true, corners, ...ranked,
+    found: true, corners, setStates: setClass.states, ...ranked,
     evidence: {
       artScore: artCandidates[0] ? Math.round(artCandidates[0].score * 1000) / 1000 : 0, artStrong, codeText, numText, titleText,
       ctcAccepted: Boolean(ctcResult?.accepted), ctcTop: ctcResult?.top1 || null,
       codeModel: setClass.observed.code || null, symbolModel: setClass.observed.symbol || null,
+      codeState: setClass.states.code || "unreadable", symbolState: setClass.states.symbol || "unreadable",
       foilMark: foilResult.mark, foilFinish: foilResult.finish, foilStar5: foilResult.metrics ? Math.round(foilResult.metrics.star5 * 1000) / 1000 : null,
     },
     timings,

@@ -69,8 +69,8 @@ def _code_box(cv, np, region):
         h = bottom - y
         if not 17 <= x <= 85 or not 44 < y + h / 2 < 100:
             continue
-        row = sorted((b for b in boxes if b[0] >= x and
-                      abs((b[1] + b[3] - y - bottom) / 2) <= h * .32))
+        row = sorted(b for b in boxes if b[0] >= x and
+                     abs((b[1] + b[3] - y - bottom) / 2) <= h * .32)
         for index in range(1, min(7, len(row) - 1)):
             previous, dot, following = row[index-1:index+2]
             dot_h = dot[3] - dot[1]

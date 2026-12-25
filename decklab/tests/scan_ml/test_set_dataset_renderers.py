@@ -3,15 +3,25 @@
 Merged from test_set_camera_codes, test_set_dataset_classic, test_set_dataset_codes,
 test_set_dataset_geometry, test_set_dataset_paper, and test_set_dataset_symbols.
 """
-import unittest
-
-
-# --- test_set_camera_codes.py ---
+import gzip
+import json
 import random
+import tempfile
 import unittest
 from itertools import groupby
+from pathlib import Path
+from unittest.mock import patch
 
-from scripts.set_models.lib.set_dataset_codes import render_camera_code, render_code
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+from scripts.set_models.lib import set_dataset_symbols as symbols
+from scripts.set_models.lib.set_dataset_classic import classic_context_example
+from scripts.set_models.lib.set_dataset_codes import code_vocabulary, render_camera_code, render_code
+from scripts.set_models.lib.set_dataset_geometry import rectification
+from scripts.set_models.lib.set_dataset_negatives import negative_example
+from scripts.set_models.lib.set_dataset_paper import procedural_type_line
+
+# --- test_set_camera_codes.py ---
 
 
 class TestSetCameraCodes(unittest.TestCase):
@@ -39,7 +49,7 @@ class TestSetCameraCodes(unittest.TestCase):
             self.assertEqual(image.getpixel((127, 47)), paper)
             grey = image.convert("L")
             threshold = (grey.getpixel((0, 0)) + grey.getextrema()[1]) / 2
-            left, top, right, bottom = grey.point(lambda value: 255 if value > threshold else 0).getbbox()
+            left, top, right, bottom = grey.point(lambda value, threshold=threshold: 255 if value > threshold else 0).getbbox()
             self.assertTrue(19 <= bottom-top <= 38)
             self.assertTrue(42 <= right-left <= 117)
             self.assertAlmostEqual((left+right)/2, 64, delta=6)
@@ -63,14 +73,6 @@ class TestSetCameraCodes(unittest.TestCase):
                     self.assertEqual(sum(present for present, _ in groupby(ink)), len(word))
 
 # --- test_set_dataset_classic.py ---
-import random
-import unittest
-
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
-
-from scripts.set_models.lib.set_dataset_classic import classic_context_example
-from scripts.set_models.lib.set_dataset_geometry import rectification
-from scripts.set_models.lib.set_dataset_negatives import negative_example
 
 
 class ClassicTypeContexts(unittest.TestCase):
@@ -122,12 +124,6 @@ class ClassicTypeContexts(unittest.TestCase):
         self.assertNotEqual(scene("validation"), scene("train"))
 
 # --- test_set_dataset_codes.py ---
-import json
-import tempfile
-import unittest
-from pathlib import Path
-
-from scripts.set_models.lib.set_dataset_codes import code_vocabulary
 
 
 class TestSetCodeVocabulary(unittest.TestCase):
@@ -151,12 +147,6 @@ class TestSetCodeVocabulary(unittest.TestCase):
                              {"LEA", "CON", "PMPS06", "PLST", "TAFR", "TUST", "AB", "PABC1"})
 
 # --- test_set_dataset_geometry.py ---
-import random
-import unittest
-
-from PIL import Image, ImageDraw
-
-from scripts.set_models.lib.set_dataset_geometry import rectification
 
 
 class SetDatasetGeometryTests(unittest.TestCase):
@@ -236,12 +226,6 @@ class SetDatasetGeometryTests(unittest.TestCase):
         self.assertEqual(missed, {"missed", "wrong-corner"})
 
 # --- test_set_dataset_paper.py ---
-import random
-import unittest
-
-from PIL import Image, ImageChops, ImageDraw
-
-from scripts.set_models.lib.set_dataset_paper import procedural_type_line
 
 
 class ProceduralTypeLineTests(unittest.TestCase):
@@ -288,17 +272,6 @@ class ProceduralTypeLineTests(unittest.TestCase):
             self.assertEqual(obscured.tobytes(), glare.tobytes())
 
 # --- test_set_dataset_symbols.py ---
-import gzip
-import json
-import random
-import tempfile
-import unittest
-from pathlib import Path
-from unittest.mock import patch
-
-from PIL import Image, ImageChops
-
-from scripts.set_models.lib import set_dataset_symbols as symbols
 
 
 class SetDatasetSymbolsTests(unittest.TestCase):
