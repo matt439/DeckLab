@@ -53,13 +53,14 @@ class TestWave4ScannerMlRegressions(unittest.TestCase):
             "fon": {"footer": {"families": ["fon"]}},
         }
         paper = [{"set": "fdn", "collector_number": "227"}]
-        # f0n -> fdn uniquely matches paper
-        self.assertEqual(printing_footer._attested_printing({"set": "f0n", "number": "227"}, paper, registry), "fdn")
-        # Ambiguous when both fdn and fon are in candidate printings
-        both = [{"set": "fdn", "collector_number": "227"}, {"set": "fon", "collector_number": "227"}]
-        self.assertIsNone(printing_footer._attested_printing({"set": "f0n", "number": "227"}, both, registry))
-        # Unknown set with no match
-        self.assertIsNone(printing_footer._attested_printing({"set": "zzz", "number": "999"}, paper, registry))
+        with mock.patch.object(ocr.cards, "has_set", return_value=False):
+            # f0n -> fdn uniquely matches paper
+            self.assertEqual(printing_footer._attested_printing({"set": "f0n", "number": "227"}, paper, registry), "fdn")
+            # Ambiguous when both fdn and fon are in candidate printings
+            both = [{"set": "fdn", "collector_number": "227"}, {"set": "fon", "collector_number": "227"}]
+            self.assertIsNone(printing_footer._attested_printing({"set": "f0n", "number": "227"}, both, registry))
+            # Unknown set with no match
+            self.assertIsNone(printing_footer._attested_printing({"set": "zzz", "number": "999"}, paper, registry))
 
     def test_ocr_lines_print_year_and_trailing_suffixes(self):
         read = ocr_lines.read_lines(["2025", "FDN • EN"])
@@ -87,10 +88,11 @@ class TestWave4ScannerMlRegressions(unittest.TestCase):
         self.assertEqual(collector_line_match._numbers("2025"), set())
 
         # Rarity-prefixed split code normalization runs before _collector_prefix
-        self.assertEqual(
-            collector_line_match.normalize_footer_line("C 15A EN", {"c15"}, registry),
-            "C15 EN",
-        )
+        with mock.patch.object(ocr.cards, "has_set", return_value=False):
+            self.assertEqual(
+                collector_line_match.normalize_footer_line("C 15A EN", {"c15"}, registry),
+                "C15 EN",
+            )
 
     def test_field_reader_and_pwa_parse_greedy_fields_parity(self):
         cases = (
