@@ -135,6 +135,25 @@ def _index_of(result, card_sha):
     return shas.index(card_sha)
 
 
+def _pilot_key(pilot):
+    found = pilot or {}
+    return (found.get("profile") or "Default", tuple(sorted(found.get("switches") or [])))
+
+
+def _side_index_of(result, entry_, opponent=None):
+    """The side index of entry_ in result, aware of AI pilots on same-card_sha mirrors."""
+    sides = result["sides"]
+    if sides[0]["card_sha"] != sides[1]["card_sha"]:
+        return _index_of(result, entry_["card_sha"])
+    target = _pilot_key(entry_.get("pilot"))
+    matches = [i for i, side in enumerate(sides) if _pilot_key(side.get("pilot")) == target]
+    if len(matches) == 1:
+        return matches[0]
+    if opponent is not None:
+        return _variant_index(entry_, opponent)
+    return 0
+
+
 def _variant_index(variant, opponent):
     """ν: the variant's side index in its paired result, as runner.run orders the sides (by card_sha
     for two different lists; runner._ordered's side-list sort, wave 3's R, when they're the same

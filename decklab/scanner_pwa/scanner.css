@@ -182,6 +182,7 @@ body {
 .brand { display: flex; align-items: center; gap: 10px; }
 
 .brand-mark {
+  flex: none;
   width: 28px;
   height: 28px;
   border-radius: 8px;
@@ -237,7 +238,7 @@ body {
   }
 }
 
-.side-stack { display: flex; flex-direction: column; gap: 12px; }
+.side-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
 .card {
   background: var(--surface);
@@ -384,6 +385,10 @@ body {
   max-width: 100%;
   padding: 0 var(--s-2);
   margin-block-end: var(--s-2);
+  font-size: 1rem;
+}
+.col-scan-camera-tray select.pwa-tray-printing {
+  font-size: 1rem;
 }
 .col-scan-camera-tray .col-scan-indicators:not(.col-scan-show-corrections) .pwa-tray-printing {
   display: none;
@@ -422,7 +427,7 @@ body {
   margin-bottom: 8px;
 }
 
-.result-name { font-size: 1.05rem; font-weight: 700; letter-spacing: -0.015em; }
+.result-name { font-size: 1.05rem; font-weight: 700; letter-spacing: -0.015em; overflow-wrap: anywhere; }
 
 .finish-pill {
   border-radius: 999px;
@@ -668,6 +673,7 @@ body {
   font-weight: 600;
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
   z-index: 60;
+  width: max-content;
   max-width: 92vw;
   text-align: center;
 }

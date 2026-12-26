@@ -181,9 +181,9 @@ def _records(fmt, sources, top, refresh, offline, log):
         else:
             try:
                 found = forge_source.constructed_decks(FORGE_ROOT, log)
-            except (OSError, KeyError) as e:
+            except (OSError, KeyError, TypeError) as e:
                 found = [], [("gauntlet:forge", f"Forge's decks couldn't be read ({e})")]
-        if not found[0] and found[1]:
+        if not found[0]:
             failed.append(source)
         records += found[0]
         excluded += found[1]

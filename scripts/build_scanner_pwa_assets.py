@@ -87,6 +87,7 @@ CAMERA_FILES = (
     "live-controls.js",
     "live.js",
     "camera.css",
+    "controls.css",
     "cues.css",
 )
 DEFAULT_ORT_VERSION = "1.21.0"

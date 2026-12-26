@@ -20,16 +20,22 @@ def _clean(line):
 
 def _number(token):
     """A collector number as Scryfall writes it: confusions fixed, leading zeros dropped."""
-    fixed = token.translate(_DIGIT_FOR).lower()
-    digits = fixed.rstrip("abcdefghijklmnopqrstuvwxyz")
-    if not digits.isdigit():
+    raw = str(token)
+    stripped = raw.rstrip("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    suffix = raw[len(stripped):].lower()
+    if stripped:
+        fixed = stripped.translate(_DIGIT_FOR).lower()
+    else:
+        translated = raw.translate(_DIGIT_FOR).lower()
+        fixed = translated.rstrip("abcdefghijklmnopqrstuvwxyz")
+        suffix = translated[len(fixed):]
+    if not fixed.isdigit():
         return None
-    suffix = fixed[len(digits):]
     # A split OCR word such as "OF" in "R OF 23" would otherwise invent 0f
     # and dispute the collector number read from the original exposure.
-    if suffix and len(digits) == 1 and not token[0].isdigit():
+    if suffix and len(fixed) == 1 and not token[0].isdigit():
         return None
-    return (digits.lstrip("0") or "0") + suffix
+    return (fixed.lstrip("0") or "0") + suffix
 
 
 def _footer_lines(lines):
@@ -139,7 +145,7 @@ def read_lines(lines):
         # year in a copyright line or number in rules text isn't a collector number.
         if not number:
             first, _, after = line.partition(" ")
-            if _BARE_NUMBER.fullmatch(first):
+            if _BARE_NUMBER.fullmatch(first) and not _PRINT_YEAR.fullmatch(first):
                 neighbours = [after] if after else lines[max(0, i - 1):i] + lines[i + 1:i + 2]
                 if any(m[2] in LANGUAGES for n in neighbours if (m := _SET_LINE.match(n))):
                     number, tail = _number(first), after

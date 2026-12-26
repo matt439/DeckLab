@@ -29,7 +29,10 @@ def quest_dir(root=None):
     if root is not None:
         return Path(root)
     from decklab.lib.forge import common      # lazily: lib/forge reads config.json
-    return Path(common._settings()["forge_dir"]) / "res" / "quest"
+    forge_dir = common._settings().get("forge_dir")
+    if not isinstance(forge_dir, (str, Path)) or not str(forge_dir).strip():
+        raise FileNotFoundError("Forge's folder (forge_dir) isn't configured")
+    return Path(forge_dir) / "res" / "quest"
 
 
 def parse_dck(text):
@@ -98,6 +101,8 @@ def constructed_decks(root=None, log=print):
     """(records, excluded): Forge's duels, every difficulty version (each record's duel_title
     names its Title: a sample takes one version of a Title, sample.choose), and its quest precons."""
     root = quest_dir(root)
+    if not root.is_dir() or not ((root / "duels").is_dir() or (root / "precons").is_dir()):
+        raise FileNotFoundError(f"Forge's quest decks folder wasn't found under {root}")
     records, excluded = [], []
     for path in _files(root / "duels"):
         deck_id = f"gauntlet:forge/duels/{slug(path.stem)}"

@@ -198,12 +198,15 @@ window.DeckLab = (() => {
     const curSel = document.getElementById("currency-select");
     if (curSel) {
       curSel.addEventListener("change", async () => {
+        const nextCur = curSel.value;
+        const prevCur = state.currency;
         try {
-          await api("/api/settings", { method: "PATCH", json: { currency: curSel.value } });
-          state.currency = curSel.value;
+          await api("/api/settings", { method: "PATCH", json: { currency: nextCur } });
+          state.currency = nextCur;
           window.dispatchEvent(new CustomEvent("decklab:currency", { detail: { currency: state.currency } }));
           toast(`Currency set to ${state.currency}`);
         } catch (err) {
+          curSel.value = prevCur;
           toast(err.message, { error: true });
         }
       });

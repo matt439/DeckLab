@@ -93,9 +93,9 @@ class SimulatorHttpSecurityTests(unittest.TestCase):
 
     def test_stop_cancels_active_forge_runs(self):
         called = []
-        with mock.patch.object(self.server.forge, "stop_all", side_effect=lambda timeout=5.0: called.append(timeout)):
+        with mock.patch.object(self.server.forge, "stop_all", side_effect=lambda timeout=18.0: called.append(timeout)):
             self.server.stop()
-        self.assertEqual(called, [5.0])
+        self.assertEqual(called, [18.0])
 
 
 class SimulatorStorageAndApiLifecycleTests(unittest.TestCase):

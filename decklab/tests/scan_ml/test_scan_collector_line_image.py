@@ -31,6 +31,13 @@ def _photo(sideways=False):
 class CollectorLineImageTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(line.models, "COLLECTOR_MODEL", None))
+        old_key, old_reader = getattr(line, "_loaded_key", None), getattr(line, "_reader", None)
+
+        def _restore():
+            line._loaded_key = old_key
+            line._reader = old_reader
+
+        self.addCleanup(_restore)
 
     def test_reads_the_same_bottom_strip_when_the_camera_turns(self):
         from PIL import Image, ImageChops, ImageStat

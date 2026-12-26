@@ -22,8 +22,8 @@
 *, *::before, *::after { box-sizing: border-box; }
 
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-:root:has(dialog[open]) { overflow: hidden; }
-dialog[open] { overscroll-behavior: contain; }
+:root:has(dialog[open]), :root.dl-drawer-open { overflow: hidden; }
+dialog[open], .dl-drawer:not([hidden]) { overscroll-behavior: contain; }
 @media (hover: hover) and (pointer: fine) { :root:has(dialog[open]) { scrollbar-gutter: stable; } }
 
 body {

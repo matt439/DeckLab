@@ -415,6 +415,14 @@ export function createBatchStore() {
       return track(runTx("readwrite", (s) => s.put(next)));
     },
 
+    setCrops(id, cardJpeg, footerJpeg) {
+      const cur = mem.get(id);
+      if (!cur) return Promise.resolve(false);
+      const next = { ...cur, cardJpeg: cardJpeg || null, footerJpeg: footerJpeg || null };
+      mem.set(id, next);
+      return track(runTx("readwrite", (s) => s.put(next)));
+    },
+
     updateByFilter(predicate, patch) {
       const updates = [];
       for (const rec of mem.values()) {

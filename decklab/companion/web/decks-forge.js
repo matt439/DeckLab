@@ -12,7 +12,8 @@
 
   function renderRunsTable(ctx, deckId) {
     const { ui, loadForgeData } = ctx;
-    if (!ui.forgeRuns.length) {
+    const runs = (ui.forgeRuns || []).filter((r) => !deckId || r.deck_id === deckId);
+    if (!runs.length) {
       return el("p", { class: "dl-muted" }, "No Forge runs recorded for this deck yet.");
     }
     return el("div", { class: "dl-table-wrap" }, el("table", { class: "dl-table" }, [
@@ -23,7 +24,7 @@
         el("th", {}, "Started"),
         el("th", {}, ""),
       ])),
-      el("tbody", {}, ui.forgeRuns.map((run) => {
+      el("tbody", {}, runs.map((run) => {
         const sum = run.summary || {};
         let headline = sum.phase || "";
         if (run.status === "running" && run.progress) {
@@ -41,17 +42,26 @@
         const isExpanded = ui.expandedForgeRunId === run.id;
         let action = null;
         if (run.status === "running") {
-          action = el("button", {
+          const isStopping = run.progress?.phase === "Stopping...";
+          const stopBtn = el("button", {
             type: "button",
             class: "btn btn-sm btn-danger",
+            disabled: isStopping,
             onclick: async () => {
+              stopBtn.disabled = true;
+              stopBtn.textContent = "Stopping…";
               try {
                 await api(`/api/forge/runs/${encodeURIComponent(run.id)}/stop`, { method: "POST", json: {} });
                 toast("Stopping Forge run…");
-                loadForgeData(deckId);
-              } catch (err) { toast(err.message, { error: true }); }
+                loadForgeData(deckId, { fromPoll: true });
+              } catch (err) {
+                toast(err.message, { error: true });
+                stopBtn.disabled = false;
+                stopBtn.textContent = "Stop";
+              }
             },
-          }, "Stop");
+          }, isStopping ? "Stopping…" : "Stop");
+          action = stopBtn;
         } else if (run.status === "done") {
           action = el("button", {
             type: "button",
@@ -134,18 +144,23 @@
         ]),
         el("div", { class: "dl-muted", style: "margin-top:4px;" }, `${p.opponents} opponents × ${p.games_per_opponent} games — ${p.description}`),
       ]))));
-      wrap.appendChild(el("button", {
+      const runGauntletBtn = el("button", {
         type: "button",
         class: "btn btn-primary",
         disabled: !info.ready,
         onclick: async () => {
+          runGauntletBtn.disabled = true;
           try {
             await api("/api/forge/runs", { method: "POST", json: { deck_id: deck.id, kind: "gauntlet", preset: ui.forgePreset } });
             toast("Started Forge Gauntlet run.");
             await loadForgeData(deck.id);
-          } catch (err) { toast(err.message, { error: true }); }
+          } catch (err) {
+            toast(err.message, { error: true });
+            runGauntletBtn.disabled = !info.ready;
+          }
         },
-      }, "Run Gauntlet"));
+      }, "Run Gauntlet");
+      wrap.appendChild(runGauntletBtn);
     } else if (ui.forgeMode === "variant") {
       const rows = el("div", { style: "display:flex; flex-direction:column; gap:8px; margin-bottom:12px;" },
         ui.swaps.map((sw, idx) => el("div", { class: "dl-row" }, [
@@ -194,29 +209,34 @@
           }, "✕") : null,
         ])));
       wrap.appendChild(rows);
+      const runVariantBtn = el("button", {
+        type: "button",
+        class: "btn btn-primary",
+        disabled: !info.ready,
+        onclick: async () => {
+          const remove = ui.swaps.filter((s) => s.outName.trim()).map((s) => [parseQty(s.outQty), s.outName.trim()]);
+          const add = ui.swaps.filter((s) => s.inName.trim()).map((s) => [parseQty(s.inQty), s.inName.trim()]);
+          runVariantBtn.disabled = true;
+          try {
+            await api("/api/forge/runs", {
+              method: "POST",
+              json: { deck_id: deck.id, kind: "variant", preset: ui.forgePreset, remove, add },
+            });
+            toast("Started paired A/B swap test.");
+            await loadForgeData(deck.id);
+          } catch (err) {
+            toast(err.message, { error: true });
+            runVariantBtn.disabled = !info.ready;
+          }
+        },
+      }, "Run Paired A/B Test");
       wrap.appendChild(el("div", { class: "dl-row" }, [
         el("button", {
           type: "button",
           class: "btn btn-sm",
           onclick: () => { ui.swaps.push({ outQty: 1, outName: "", inQty: 1, inName: "" }); renderWorkspace(); },
         }, "+ Add Swap Row"),
-        el("button", {
-          type: "button",
-          class: "btn btn-primary",
-          disabled: !info.ready,
-          onclick: async () => {
-            const remove = ui.swaps.filter((s) => s.outName.trim()).map((s) => [parseQty(s.outQty), s.outName.trim()]);
-            const add = ui.swaps.filter((s) => s.inName.trim()).map((s) => [parseQty(s.inQty), s.inName.trim()]);
-            try {
-              await api("/api/forge/runs", {
-                method: "POST",
-                json: { deck_id: deck.id, kind: "variant", preset: ui.forgePreset, remove, add },
-              });
-              toast("Started paired A/B swap test.");
-              await loadForgeData(deck.id);
-            } catch (err) { toast(err.message, { error: true }); }
-          },
-        }, "Run Paired A/B Test"),
+        runVariantBtn,
       ]));
     } else {
       const opps = (info.pod_opponents || []).filter((o) => o.id !== deck.id);
@@ -235,28 +255,33 @@
       }, [16, 32, 64, 128].map((g) => el("option", { value: g, selected: ui.podGames === g }, `${g} pod games`)));
       const podAllowed = deck.format === "commander" || deck.format === "brawl";
       wrap.appendChild(el("div", { class: "dl-row", style: "margin-bottom:12px;" }, picks));
+      const runPodBtn = el("button", {
+        type: "button",
+        class: "btn btn-primary",
+        disabled: !info.ready || !podAllowed,
+        onclick: async () => {
+          runPodBtn.disabled = true;
+          try {
+            await api("/api/forge/runs", {
+              method: "POST",
+              json: {
+                deck_id: deck.id,
+                kind: "pod",
+                games: Number(gamesSel.value),
+                pod_opponents: picks.map((s) => s.value).filter(Boolean),
+              },
+            });
+            toast("Started 4-player Commander pod.");
+            await loadForgeData(deck.id);
+          } catch (err) {
+            toast(err.message, { error: true });
+            runPodBtn.disabled = !info.ready || !podAllowed;
+          }
+        },
+      }, "Launch 4-Player Pod");
       wrap.appendChild(el("div", { class: "dl-row" }, [
         gamesSel,
-        el("button", {
-          type: "button",
-          class: "btn btn-primary",
-          disabled: !info.ready || !podAllowed,
-          onclick: async () => {
-            try {
-              await api("/api/forge/runs", {
-                method: "POST",
-                json: {
-                  deck_id: deck.id,
-                  kind: "pod",
-                  games: Number(gamesSel.value),
-                  pod_opponents: picks.map((s) => s.value).filter(Boolean),
-                },
-              });
-              toast("Started 4-player Commander pod.");
-              await loadForgeData(deck.id);
-            } catch (err) { toast(err.message, { error: true }); }
-          },
-        }, "Launch 4-Player Pod"),
+        runPodBtn,
       ]));
     }
 

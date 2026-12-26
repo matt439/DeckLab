@@ -91,17 +91,30 @@ function colScanLiveControls({
     if (event.key === "Escape" && closeSettings()) { event.preventDefault(); event.stopPropagation(); }
   });
 
-  function queueFocusApply(session, pref) {
+  function queueFocusApply(session, pref, prevPref = null) {
     if (!session?.track || typeof colLiveApplyTrackFocus !== "function") return;
-    session.pendingFocus = pref;
+    session.pendingFocus = { pref, prevPref };
     if (session.focusApplying) return;
     session.focusApplying = true;
     (async () => {
       try {
         while (session.pendingFocus && getRun() === session && session.track) {
-          const next = session.pendingFocus;
+          const { pref: next, prevPref: fallback } = session.pendingFocus;
           session.pendingFocus = null;
-          await colLiveApplyTrackFocus(session.track, next);
+          const res = await colLiveApplyTrackFocus(session.track, next);
+          if (res && res.ok === false && getRun() === session) {
+            const revert = fallback || { manual: false, distance: null };
+            const isManual = Boolean(revert.manual);
+            focusLock.checked = isManual;
+            focusSliderRow.hidden = Boolean(!session.focusCaps?.hasRange || !isManual);
+            if (session.focusCaps?.hasRange && Number.isFinite(revert.distance)) {
+              focusRange.value = String(revert.distance);
+              focusValue.textContent = colLiveFormatFocusVal(revert.distance, session.focusCaps.step);
+            }
+            if (typeof colLiveSaveFocusPref === "function") colLiveSaveFocusPref(session.focusKey, revert);
+          } else if (typeof colLiveSaveFocusPref === "function") {
+            colLiveSaveFocusPref(session.focusKey, next);
+          }
         }
       } finally {
         session.focusApplying = false;
@@ -136,13 +149,14 @@ function colScanLiveControls({
   function applyFocus(isManual) {
     const session = getRun();
     if (!session?.focusCaps || (isManual && !session.focusCaps.hasRange && !focusLock.checked)) return;
+    const prevPref = (typeof colLiveLoadFocusPref === "function" ? colLiveLoadFocusPref(session.focusKey) : null)
+      || { manual: false, distance: null };
     const dist = session.focusCaps.hasRange ? Number(focusRange.value) : null;
     focusLock.checked = isManual;
     focusSliderRow.hidden = !(session.focusCaps.hasRange && isManual);
     if (session.focusCaps.hasRange) focusValue.textContent = colLiveFormatFocusVal(dist, session.focusCaps.step);
     const pref = {manual: isManual, distance: dist};
-    if (typeof colLiveSaveFocusPref === "function") colLiveSaveFocusPref(session.focusKey, pref);
-    queueFocusApply(session, pref);
+    queueFocusApply(session, pref, prevPref);
   }
   focusLock.addEventListener("change", () => applyFocus(focusLock.checked));
   focusRange.addEventListener("input", () => { if (getRun()?.focusCaps?.hasRange) applyFocus(true); });

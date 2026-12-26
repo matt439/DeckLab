@@ -19,6 +19,7 @@ from . import APP_NAME, brand_assets_dir, companion_assets_dir, resource_root
 WM_NULL = 0x0000
 WM_DESTROY = 0x0002
 WM_CLOSE = 0x0010
+WM_ENDSESSION = 0x0016
 WM_COMMAND = 0x0111
 WM_TIMER = 0x0113
 WM_CONTEXTMENU = 0x007B
@@ -301,6 +302,11 @@ def _run_win32_tray(controller: _TrayController, stop_event: threading.Event | N
             return 0
         if wm_taskbar and msg == wm_taskbar and icon_added:
             shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid))
+            return 0
+        if msg == WM_ENDSESSION and wparam:
+            controller.quit_app()
+            if user32.IsWindow(win):
+                user32.DestroyWindow(win)
             return 0
         if msg == WM_CLOSE:
             user32.DestroyWindow(win)

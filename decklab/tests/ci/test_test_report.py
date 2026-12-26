@@ -108,6 +108,13 @@ class LedgerTests(unittest.TestCase):
             weights = Path(folder) / "weights.json"
             self.assertEqual(test_report.merge_timings(folder, weights), {"linux": 1})
             self.assertEqual(list(json.loads(weights.read_text(encoding="utf-8"))), ["linux"])
+            # Merging a partial Windows shard preserves existing Linux entries and skips unknown filenames.
+            (Path(folder) / "timings-windows-0.json").write_text(json.dumps({"win_mod": 1.5}), encoding="utf-8")
+            (Path(folder) / "timings-weird.json").write_text(json.dumps({"bad": 9.9}), encoding="utf-8")
+            self.assertEqual(test_report.merge_timings(folder, weights), {"windows": 1, "linux": 1})
+            merged = json.loads(weights.read_text(encoding="utf-8"))
+            self.assertEqual(merged["linux"], {"skips": merged["linux"]["skips"]})
+            self.assertEqual(merged["windows"], {"win_mod": 1.5})
 
 
 if __name__ == "__main__":

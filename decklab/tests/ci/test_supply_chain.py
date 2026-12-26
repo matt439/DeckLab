@@ -88,7 +88,10 @@ class WorkflowPinTests(unittest.TestCase):
         self.assertIn("INPUT_PROJECT_NAME: ${{ inputs.project_name }}", text)
         self.assertIn("^[a-z0-9][a-z0-9-]*$", text)
         self.assertIn("scripts/build_scanner_pwa_assets.py", text)
-        self.assertIn("decklab.tests.scanner_pwa.test_scanner_pwa", text)
+        self.assertIn("decklab.tests.scanner_pwa", text)
+        self.assertIn("audit_public_repo.py --check", text)
+        self.assertIn("persist-credentials: false", text)
+        self.assertIn("Refusing to deploy with skip_models=true", text)
         self.assertIn("retention-days: 14", text)
         self.assertIn("if: github.event_name == 'push' || inputs.deploy == true", text)
         self.assertEqual(
@@ -97,35 +100,50 @@ class WorkflowPinTests(unittest.TestCase):
         )
         self.assertIn("CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}", text)
         self.assertIn("CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}", text)
-        self.assertIn('npx --yes wrangler@4.15.2 pages deploy dist/scanner-pwa --project-name "$PROJECT_NAME"', text)
+        self.assertIn('npx --yes wrangler@4.15.2 pages deploy dist/scanner-pwa --project-name "$PROJECT_NAME" --branch main', text)
         self.assertIsNone(re.search(r"CLOUDFLARE_ACCOUNT_ID:\s*['\"]?[0-9a-f]{32}", text, re.I))
 
-        # No raw GitHub expressions (e.g. ${{ inputs.project_name }}) interpolated inside shell run: blocks.
-        lines = text.splitlines()
-        run_indent = None
-        for number, line in enumerate(lines, 1):
-            stripped = line.lstrip()
-            indent = len(line) - len(stripped)
-            if run_indent is not None:
-                if stripped and indent <= run_indent:
-                    run_indent = None
-                else:
-                    self.assertNotIn("${{", line, f"{path.name}:{number} interpolates expression in run:")
-                    continue
-            if stripped.startswith("run:"):
-                payload = stripped.partition("run:")[2].strip()
-                if payload in ("|", "|-", ">", ">-"):
-                    run_indent = indent
-                else:
-                    self.assertNotIn("${{", payload, f"{path.name}:{number} interpolates expression in run:")
-
         build = text.index("scripts/build_scanner_pwa_assets.py")
-        check = text.index("decklab.tests.scanner_pwa.test_scanner_pwa")
+        check = text.index("decklab.tests.scanner_pwa")
         upload = text.index("uses: actions/upload-artifact@")
         deploy = text.index("wrangler@4.15.2 pages deploy")
         self.assertLess(build, check)
         self.assertLess(check, upload)
         self.assertLess(upload, deploy)
+
+    def test_no_workflow_interpolates_expressions_inside_run_blocks(self):
+        scalar_re = re.compile(r"^[|>][+-]?[1-9]?[+-]?$")
+        for path in sorted(WORKFLOWS.glob("*.y*ml")):
+            lines = path.read_text(encoding="utf-8").splitlines()
+            run_indent = None
+            for number, line in enumerate(lines, 1):
+                stripped = line.lstrip()
+                indent = len(line) - len(stripped)
+                if run_indent is not None:
+                    if stripped and indent <= run_indent:
+                        run_indent = None
+                    else:
+                        self.assertNotIn("${{", line, f"{path.name}:{number} interpolates expression in run:")
+                        continue
+                match = re.match(r"^(?:-\s+)?run:\s*(.*)$", stripped)
+                if match:
+                    payload = match.group(1).strip()
+                    if scalar_re.fullmatch(payload):
+                        run_indent = indent
+                    else:
+                        self.assertNotIn("${{", payload, f"{path.name}:{number} interpolates expression in run:")
+
+    def test_tests_workflow_uses_constrained_installs_and_scoped_permissions(self):
+        text = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
+        self.assertIn("-c decklab/companion/requirements-companion.txt -c decklab/requirements-scan.txt", text)
+        self.assertIn("persist-credentials: false", text)
+        top_perms = re.search(r"(?m)^permissions:\n((?:  [^\n]+\n)+)", text)
+        self.assertIsNotNone(top_perms)
+        self.assertNotIn("pull-requests:", top_perms.group(1))
+        self.assertNotIn("actions:", top_perms.group(1))
+        changes_job = text.split("  changes:\n", 1)[1].split("  shard:\n", 1)[0]
+        self.assertIn("pull-requests: read", changes_job)
+        self.assertIn("actions: read", changes_job)
 
 
 @unittest.skipUnless(GITHUB.is_dir(), "no .github here")

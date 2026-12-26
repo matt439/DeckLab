@@ -67,12 +67,20 @@ def java_release(home):
 
 
 def _posix_candidates():
-    """Off Windows: [(java, its major version or None)] from JAVA_HOME, the usual JDK folders
-    (_posix_java_roots) and the java on the PATH with its links followed, each once. A JDK folder
-    that is a link (a distribution's alias) is given as the folder it links to."""
+    """Off Windows: [(java, its major version or None)] from JAVA_HOME, the managed JRE under
+    DATA_DIR, the usual JDK folders (_posix_java_roots) and the java on the PATH with its links
+    followed, each once. A JDK folder that is a link (a distribution's alias) is given as the
+    folder it links to."""
     homes = []
     if os.environ.get("JAVA_HOME"):
         homes.append(Path(os.environ["JAVA_HOME"]))
+    managed_root = Path(common.DATA_DIR) / "jre"
+    if managed_root.is_dir():
+        homes.append(managed_root)
+        try:
+            homes.extend(sorted(p for p in managed_root.iterdir() if p.is_dir()))
+        except OSError:
+            pass
     for root, pattern in _posix_java_roots():
         try:
             homes.extend(sorted(root.glob(pattern)))
@@ -155,16 +163,25 @@ def find_java(setting=None):
         return max(found)[2]
     home = os.environ.get("JAVA_HOME")
     if home:
-        home_java = Path(home) / "bin" / exe
+        home_path = Path(home)
+        home_java = home_path / "bin" / exe
         if home_java.is_file():
-            rel = java_release(home_java)
+            rel = java_release(home_path)
             if rel is not None and rel >= JAVA_MIN:
                 return home_java
-    managed_jre = Path(common.DATA_DIR) / "jre" / "bin" / exe
-    if managed_jre.is_file():
-        rel = java_release(managed_jre)
-        if rel is not None and rel >= JAVA_MIN:
-            return managed_jre
+    managed_root = Path(common.DATA_DIR) / "jre"
+    managed_homes = [managed_root]
+    try:
+        if managed_root.is_dir():
+            managed_homes.extend(sorted(p for p in managed_root.iterdir() if p.is_dir()))
+    except OSError:
+        pass
+    for managed_home in managed_homes:
+        managed_jre = managed_home / "bin" / exe
+        if managed_jre.is_file():
+            rel = java_release(managed_home)
+            if rel is not None and rel >= JAVA_MIN:
+                return managed_jre
     return None
 
 

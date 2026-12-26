@@ -255,7 +255,78 @@ function sampleCardRect(rgba, srcW, srcH, cardToSrc, [l, t, r, b], outW, outH) {
 
 // --- Frame visibility guard (set_crops._absence_frame_visible) ---
 
-export function isAbsenceFrameVisible(srcW, srcH, corners) {
+function railWidth(band, rows, cols) {
+  const first = new Float32Array(rows);
+  for (let r = 0; r < rows; r++) {
+    let found = 18;
+    const base = r * cols;
+    for (let c = 0; c < cols - 1; c++) {
+      if (band[base + c] > 26 && band[base + c + 1] > 26) { found = c; break; }
+    }
+    first[r] = found;
+  }
+  const p10 = percentileFloat(first, 10);
+  const p50 = percentileFloat(first, 50);
+  const p90 = percentileFloat(first, 90);
+  return (p90 - p10) <= 2 ? p50 : 0;
+}
+
+export function hasEvenCardBorder(rgba, srcW, srcH, corners) {
+  if (!rgba || srcW <= 0 || srcH <= 0 || !Array.isArray(corners) || corners.length !== 4) return false;
+  const tw = 200, th = 280;
+  const h = computeHomography([[0, 0], [tw, 0], [tw, th], [0, th]], corners.map(([x, y]) => [x * srcW, y * srcH]));
+  if (!h) return false;
+  const thumb = warpPerspectiveRgba(rgba, srcW, srcH, h, tw, th, true);
+  const ch = [[], [], []];
+  const collect = (x0, y0, x1, y1) => {
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const p = (y * tw + x) * 4;
+        ch[0].push(thumb[p]); ch[1].push(thumb[p + 1]); ch[2].push(thumb[p + 2]);
+      }
+    }
+  };
+  collect(0, 28, 2, th - 28);
+  collect(tw - 2, 28, tw, th - 28);
+  collect(20, 0, tw - 20, 2);
+  collect(20, th - 2, tw - 20, th);
+  const border = [medianFloat(ch[0]), medianFloat(ch[1]), medianFloat(ch[2])];
+  const bMax = Math.max(...border), bMin = Math.min(...border), bMean = (border[0] + border[1] + border[2]) / 3;
+  if (bMax - bMin > 24 || (bMean > 70 && bMean < 190)) return false;
+  const edgeDev = new Float32Array(ch[0].length);
+  for (let i = 0; i < edgeDev.length; i++) {
+    edgeDev[i] = Math.max(Math.abs(ch[0][i] - border[0]), Math.abs(ch[1][i] - border[1]), Math.abs(ch[2][i] - border[2]));
+  }
+  if (percentileFloat(edgeDev, 95) > 18) return false;
+  const dist = (x, y) => {
+    const p = (y * tw + x) * 4;
+    return Math.max(Math.abs(thumb[p] - border[0]), Math.abs(thumb[p + 1] - border[1]), Math.abs(thumb[p + 2] - border[2]));
+  };
+  const leftBand = new Float32Array(169 * 18), rightBand = new Float32Array(169 * 18);
+  for (let y = 50; y < 219; y++) {
+    const r = y - 50;
+    for (let x = 0; x < 18; x++) {
+      leftBand[r * 18 + x] = dist(x, y);
+      rightBand[r * 18 + x] = dist(tw - 1 - x, y);
+    }
+  }
+  const topBand = new Float32Array(120 * 18), botBand = new Float32Array(120 * 18);
+  for (let x = 40; x < 160; x++) {
+    const r = x - 40;
+    for (let y = 0; y < 18; y++) {
+      topBand[r * 18 + y] = dist(x, y);
+      botBand[r * 18 + y] = dist(x, th - 1 - y);
+    }
+  }
+  const widths = [railWidth(leftBand, 169, 18), railWidth(rightBand, 169, 18), railWidth(topBand, 120, 18)];
+  const wMin = Math.min(...widths), wMax = Math.max(...widths);
+  if (wMin >= 5.5 && wMax <= 10 && (wMax - wMin) <= 2) return true;
+  const bottom = railWidth(botBand, 120, 18);
+  const wMed = medianFloat(widths);
+  return wMin >= 8.5 && wMax <= 13.5 && (wMax - wMin) <= 3 && bottom >= 8.5 && bottom <= 15 && Math.abs(bottom - wMed) <= 3.5;
+}
+
+export function isAbsenceFrameVisible(srcW, srcH, corners, rgba = null) {
   if (!Array.isArray(corners) || corners.length !== 4 || srcW <= 0 || srcH <= 0) return false;
   const pts = corners.map(([x, y]) => [x * srcW, y * srcH]);
   if (pts.every(([x, y]) => x >= 2 && y >= 2 && x <= srcW - 2 && y <= srcH - 2)) return true;
@@ -273,7 +344,9 @@ export function isAbsenceFrameVisible(srcW, srcH, corners) {
   if (minMaxOff > 0.015) return false;
   const nw = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
   const nh = Math.hypot(pts[3][0] - pts[0][0], pts[3][1] - pts[0][1]);
-  return nh > 0 && Math.abs(nw / nh - 0.716) <= 0.025;
+  if (!(nh > 0 && Math.abs(nw / nh - 0.716) <= 0.025)) return false;
+  if (rgba) return hasEvenCardBorder(rgba, srcW, srcH, corners);
+  return true;
 }
 
 // --- Legacy footer absence patch (set_footer_absence.patch) ---

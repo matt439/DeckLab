@@ -72,10 +72,14 @@ def in_cohort(task, label, cohort):
     return is_stress_identity(task, label) and digest[0] % 2 == (cohort == "holdout")
 
 
+_CONFUSABLES = str.maketrans({"0": "O", "1": "I", "L": "I"})
+
+
 def code_identities(known, cohort, count, rng):
     alphabet = string.ascii_uppercase + string.digits
     originals = sorted(k.upper() for k in known if not k.startswith("_"))
     used = set(originals)
+    blocked_shapes = {x.translate(_CONFUSABLES) for x in originals}
     for family in ("one-character-neighbour", "unrelated-code"):
         selected = []
         for _ in range(100000):
@@ -88,7 +92,7 @@ def code_identities(known, cohort, count, rng):
                 if any(len(x) == len(letters) and sum(a != b for a, b in zip(x, letters)) <= 1
                        for x in originals):
                     continue
-            if letters not in used and in_cohort("code", letters, cohort):
+            if letters not in used and letters.translate(_CONFUSABLES) not in blocked_shapes and in_cohort("code", letters, cohort):
                 used.add(letters)
                 selected.append(letters)
                 if len(selected) == count:
@@ -116,6 +120,7 @@ def stress(task, args):
     from scripts.set_models.lib.set_dataset_codes import code_fonts, render_camera_code
     from scripts.set_models.lib.set_dataset_geometry import rectification
     from scripts.set_models.lib.set_dataset_negatives import _stain
+    from scripts.set_models.lib.set_dataset_paper import procedural_type_line
     from scripts.set_models.lib.set_dataset_symbols import render_symbol
 
     meta = json.loads((args.models / f"{task}.json").read_text(encoding="utf8"))
@@ -175,6 +180,8 @@ def stress(task, args):
                         image = _stain(identity, symbols / "keyrune.ttf", rng, "validation")
                     else:
                         image = render_symbol(identity, symbols / "keyrune.ttf", rng, "validation")
+                    if "_absent" in meta["labels"]:
+                        image = procedural_type_line(image, rng, "validation", unknown=True)
                 else:
                     image = render_camera_code(identity, "validation", fonts, rng)
                 if "_absent" in meta["labels"]:
@@ -202,9 +209,10 @@ def stress(task, args):
                                           false_votes=int(vote and not absent), false_absences=int(absent))
                 if vote:
                     wrong[winner] += 1
-                    accepted_per_identity[identity] += 1
                     if absent:
                         false_absent_ids.add(identity)
+                    else:
+                        accepted_per_identity[identity] += 1
     for tally in results.values():
         tally["false_vote_rate"] = tally["false_votes"] / tally["count"]
         tally["false_absence_rate"] = tally["false_absences"] / tally["count"]

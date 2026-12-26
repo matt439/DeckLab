@@ -38,6 +38,8 @@ class FixtureRunnerTests(unittest.TestCase):
             assert not config.CONFIG_FILE.exists(), 'private config was visible before test package import'
             assert not config.CONFIG_FILE.with_name('simulation.local.json').exists(), 'local simulation settings were visible'
             assert 'DECKLAB_FORGE_TESTS' not in os.environ, 'real Forge opt-in survived'
+            assert 'DECKLAB_CONFIG_EXTRA' not in os.environ, 'external config override survived'
+            assert 'DECKLAB_DATA_DIR' not in os.environ, 'external data dir survived'
             venv.activate()
             Path(os.environ['IMPORT_MARKER']).write_text('protected package imported')
         """)
@@ -223,6 +225,8 @@ class FixtureRunnerTests(unittest.TestCase):
         env.pop("GITHUB_STEP_SUMMARY", None)        # the fake shard's report stays out of CI's summary
         env.update({"FAKE_PACKAGES": str(self.root / "packages"),
                     "DECKLAB_FORGE_TESTS": "1",
+                    "DECKLAB_CONFIG_EXTRA": str(self.root / "leak.json"),
+                    "DECKLAB_DATA_DIR": str(self.root / "leak-data"),
                     "PTH_MARKER": str(self.root / "pth-executed"),
                     "IMPORT_MARKER": str(self.root / "package-imported"),
                     "WORKER_RESULT": str(self.root / "worker-result")})

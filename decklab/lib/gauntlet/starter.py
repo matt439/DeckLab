@@ -280,6 +280,8 @@ def _fallback_entry(record, limits):
     else:
         listed = {"Commander": [], "Main": [list(x) for x in record["cards"]]}
     problems = list(record.get("problems") or [])
+    if kind == "commander" and not record.get("commanders"):
+        problems.append("A Commander deck must name at least one commander.")
     total = sum(qty for part in listed.values() for qty, _ in part)
     if kind == "commander" and total != 100:
         problems.append(f"Its list has {total} cards; a Commander deck needs 100.")

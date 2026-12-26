@@ -19,6 +19,7 @@ The retired self-hosted household server (PostgreSQL, web app, wakegate, Cloudfl
 .github/workflows/
   tests.yml                       # Fixture suite in 2 shards each on Windows & Linux (required check: `tests`)
   lint.yml                        # Ruff, source-length guard, public-repo audit (required check: `ruff`)
+  scanner-pages-deploy.yml        # Scanner PWA Cloudflare Pages build & deploy workflow
   companion-release.yml           # Draft Windows GitHub Release for DeckLab.exe with provenance attestation
 docs/
   set-model-training.md           # Set-code & set-symbol ONNX dataset, training, eval & bundling guide
@@ -73,7 +74,7 @@ scripts/
 
 ## Conventions & Guardrails
 
-- **Source length limit:** Every owned `.py`, `.js`, `.css`, `.html`, `.java`, and `.ps1` file must stay at or below **800 lines** (`python scripts/audit_source_lengths.py --check`).
+- **Source length limit:** Every owned `.py`, `.js`, `.css`, `.html`, `.java`, `.ps1`, and `.spec` file must stay at or below **800 lines** (`python scripts/audit_source_lengths.py --check`).
 - **Supply-chain pins:** GitHub Actions in `.github/workflows/` must stay pinned to full 40-char commit SHAs with `# vX.Y.Z` trailing comments (`decklab/tests/ci/test_supply_chain.py`).
 - **ManaBox CSV Condition enum:** Always emit ONLY ManaBox's 7 exact official lowercase Condition tokens (`mint`, `near_mint`, `excellent`, `good`, `light_played`, `played`, `poor`).
 - **Tests before merge:** Run `python scripts/test_fixtures.py` (or targeted `python scripts/test_fixtures.py decklab.tests.<group>.<module>`), `python scripts/audit_source_lengths.py --check`, `python scripts/audit_public_repo.py --check`, and `uvx ruff==0.16.0 check --isolated --select E9,F63,F7,F82,F841,F811,B007,B023,PIE790,PIE807,PIE810,PERF102,UP012,UP034,UP037,SIM114,SIM115,C408,C420,RET503 .`.

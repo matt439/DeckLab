@@ -77,7 +77,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import ExitStack
 from pathlib import Path
 
-from .. import common, engine, install, lifecycle, lists, overrides, pilots, pool, runner, saved, simjar, views
+from .. import common, engine, engine_ids, install, lifecycle, lists, overrides, pilots, pool, runner, saved, simjar, views
 from . import estimate as experiment_estimate
 from ..common import ForgeError, norm
 
@@ -181,7 +181,10 @@ def _layout(spec, *, results_dir=None, logs_dir=None, control_dir=None, control_
             if given is not None:
                 mine = given.get("|".join(pair))
                 if mine is None:
-                    raise ForgeError(f"The experiment's parent gave no control for {_pair_words(pair)}.")
+                    controls[pair] = {"pair": list(pair), "entries": [a, b], "key": key, "result": None,
+                                      "source": CONTROL, "dir": folder, "logs": None, "numbers": [],
+                                      "missing": target}
+                    return controls[pair]
                 key, folder = mine["key"], Path(mine["dir"])
                 log_folder, source = (Path(mine["logs"]) if mine.get("logs") else None), mine["source"]
                 found = saved.load(key, folder)
@@ -658,7 +661,8 @@ def _check_arm_folder(item, found, lay):
     stored = (found.get("engine") or {}).get("overrides")
     try:
         mode = common._settings().get("forge_performance_mode", True) is not False
-        now = overrides.ensure_deployed(overrides.user_dir_for(item["sets"], performance_mode=mode))["hash"]
+        deployed = overrides.ensure_deployed(overrides.user_dir_for(item["sets"], performance_mode=mode))
+        now = engine_ids._matchup_overrides({"deployed": deployed, "overrides": deployed["hash"]}, item["entries"])
     except NotImplementedError:
         return
     if stored and now and stored != now:

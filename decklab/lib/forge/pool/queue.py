@@ -117,8 +117,8 @@ class Pool(_PoolReaderMixin):
                 now = time.monotonic()
                 try:
                     self._watchdog(now)
-                    self._retire(now)
                     self._dispatch(now)
+                    self._retire(now)
                     self._report_waiting()
                 except Exception as e:      # a bug here mustn't stop every run's games for good
                     runtime._say_once(("loop", type(e).__name__), f"The warm pool met an error: {e!r}")
@@ -453,6 +453,8 @@ class Pool(_PoolReaderMixin):
         (all of them, with drop) are a failed range, and the run's other chunks stop (its
         queued ones dropped, its playing ones cancelled, their games kept)."""
         ticket = chunk.ticket
+        if chunk.reported or ticket.stopped:
+            return
         first = chunk.first if drop else chunk.first + chunk.kept
         failed = {"first": first, "games": chunk.first + chunk.games - first, "error": sentence}
         if failed["games"] <= 0:

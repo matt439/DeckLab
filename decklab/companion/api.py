@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import re
+import sys
+import traceback
 from typing import Any
 
 from decklab.lib.interop import buy_carts as _buy_carts
@@ -98,7 +100,10 @@ def _normalize_deck_text(raw: str) -> str:
             continue
         if skip or s.startswith("//"):
             continue
-        target = "Sideboard" if s.upper().startswith("SB:") else current
+        if re.search(r"\[(?:maybeboard|considering)\]", s, re.IGNORECASE):
+            continue
+        is_commander_tag = bool(re.search(r"\[commander(?:\{[^}]*\})?\]", s, re.IGNORECASE))
+        target = "Commander" if is_commander_tag else ("Sideboard" if s.upper().startswith("SB:") else current)
         if target == "Sideboard" and s.upper().startswith("SB:"):
             s = s[3:].strip()
         s = re.sub(r"\s+\[[^\]]+\](?:\{[^}]*\})?", "", s)
@@ -179,8 +184,12 @@ class CompanionApi:
         except RuntimeError as exc:
             return _json_response({"ok": False, "error": str(exc)}, status=503)
         except OSError:
+            if sys.stderr is not None:
+                sys.stderr.write(traceback.format_exc())
             return _json_response({"ok": False, "error": "Local file I/O error while handling request."}, status=500)
         except Exception:  # noqa: BLE001 - never drop HTTP connections on unexpected errors
+            if sys.stderr is not None:
+                sys.stderr.write(traceback.format_exc())
             return _json_response({"ok": False, "error": "Internal server error."}, status=500)
 
     @staticmethod
@@ -334,28 +343,36 @@ class CompanionApi:
 
     def _deck_summary(self, deck: dict[str, Any]) -> dict[str, Any]:
         count, commanders = 0, []
+        parse_error = None
         try:
             sections = _parse_deck_sections(deck["deck_text"])
             count = sum(l.quantity for sec in ("Commander", "Deck") for l in sections.get(sec, []))
             commanders = [l.name for l in sections.get("Commander", [])]
-        except Exception:  # noqa: BLE001
-            pass
-        return {
+        except Exception as exc:  # noqa: BLE001
+            parse_error = str(exc) or type(exc).__name__
+        out = {
             "id": deck["id"], "title": deck["title"], "format": deck["format"], "source_url": deck["source_url"],
             "card_count": count, "commanders": commanders, "created_at": deck["created_at"], "updated_at": deck["updated_at"],
         }
+        if parse_error:
+            out["parse_error"] = parse_error
+        return out
 
     def _deck_detail(self, deck: dict[str, Any]) -> dict[str, Any]:
         sections_json: dict[str, list[dict[str, Any]]] = {}
+        parse_error = None
         try:
             for sec, lines in _parse_deck_sections(deck["deck_text"]).items():
                 sections_json[sec] = [
                     {"quantity": l.quantity, "name": l.name, "set": l.set, "number": l.number, "finish": l.finish, "category": l.category}
                     for l in lines
                 ]
-        except Exception:  # noqa: BLE001
-            pass
-        return {**self._deck_summary(deck), "deck_text": deck["deck_text"], "sections": sections_json}
+        except Exception as exc:  # noqa: BLE001
+            parse_error = str(exc) or type(exc).__name__
+        out = {**self._deck_summary(deck), "deck_text": deck["deck_text"], "sections": sections_json}
+        if parse_error:
+            out["parse_error"] = parse_error
+        return out
 
     def _create_deck(self, data: dict[str, Any]):
         if data.get("sample"):
@@ -454,11 +471,16 @@ class CompanionApi:
         stats_result = stats.deck_stats(sections, engine_kind)
         rules_result = _format_rules_compat(sections, fmt, check_legality=check_legality)
 
+        requested_cur = cur
         rate, rate_date = 1.0, None
+        fx_fallback = False
+        currency_warning = None
         if cur != "USD":
             try:
                 rate, rate_date = cards.usd_to_aud(cur)
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                fx_fallback = True
+                currency_warning = f"Live FX rate for {cur} unavailable ({type(exc).__name__}); showing USD fallback."
                 cur, rate = "USD", 1.0
 
         card_meta: dict[str, dict[str, Any]] = {}
@@ -474,7 +496,7 @@ class CompanionApi:
                     unit = None
                     if line.set and line.number:
                         p = cards.printing(line.set, line.number)
-                        if p and cur == "EUR" and p.get("eur") is not None:
+                        if p and requested_cur == "EUR" and not fx_fallback and p.get("eur") is not None:
                             unit = float(p["eur"])
                         elif p:
                             u = cards.printing_usd(line.set, line.number, line.finish)
@@ -493,15 +515,20 @@ class CompanionApi:
                 else:
                     unpriced += line.quantity
 
+        market_value: dict[str, Any] = {
+            "currency": cur, "symbol": CURRENCY_SYMBOLS.get(cur, f"{cur} "), "total": round(total_value, 2),
+            "priced_cards": priced, "unpriced_cards": unpriced, "rate": rate, "rate_date": rate_date,
+            "price_date": cards.price_date(),
+        }
+        if fx_fallback:
+            market_value["fx_fallback"] = True
+            market_value["requested_currency"] = requested_cur
+            market_value["warning"] = currency_warning
         return _json_response({
             "ok": True, "cards_ready": True, "deck": self._deck_detail(deck), "format": fmt,
             "stats": stats_result, "rules": rules_result, "ownership": ownership, "has_overlay": overlay is not None,
             "card_meta": card_meta,
-            "market_value": {
-                "currency": cur, "symbol": CURRENCY_SYMBOLS.get(cur, f"{cur} "), "total": round(total_value, 2),
-                "priced_cards": priced, "unpriced_cards": unpriced, "rate": rate, "rate_date": rate_date,
-                "price_date": cards.price_date(),
-            },
+            "market_value": market_value,
         })
 
     def _upload_overlay(self, body: bytes, content_type: str):
@@ -528,10 +555,15 @@ class CompanionApi:
         if not isinstance(deck_ids, list):
             raise ApiError(400, "deck_ids must be a list of deck IDs.")
         pairs = []
+        seen: set[str] = set()
         for did in deck_ids:
-            deck = self.storage.get_deck(str(did))
+            clean_id = str(did)
+            if clean_id in seen:
+                continue
+            seen.add(clean_id)
+            deck = self.storage.get_deck(clean_id)
             if deck is None:
-                raise KeyError(f"Unknown deck: {did}")
+                raise KeyError(f"Unknown deck: {clean_id}")
             pairs.append((deck["id"], _parse_deck_sections(deck["deck_text"])))
         if not pairs:
             raise ApiError(400, "Select at least one deck.")

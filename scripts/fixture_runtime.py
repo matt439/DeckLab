@@ -183,8 +183,9 @@ def install(root=ROOT):
         _file_guards(Path(root))
         _raw_open_guard()
         # Real Forge games remain a separate opt-in qualification; an inherited
-        # request must never turn ordinary fixture discovery into real games.
-        os.environ.pop("DECKLAB_FORGE_TESTS", None)
+        # request or external override/data path must never leak into fixture runs.
+        for key in ("DECKLAB_FORGE_TESTS", "DECKLAB_CONFIG_EXTRA", "DECKLAB_DATA_DIR"):
+            os.environ.pop(key, None)
         if str(root) not in sys.path:
             sys.path.insert(0, str(root))
         _safe_activate()

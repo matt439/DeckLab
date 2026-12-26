@@ -203,6 +203,12 @@ def fix_commander(commanders, main):
     "Main": [[qty, name]]}, "fixes": [str], "problems": [str], "playable": bool}."""
     fixes, problems = [], []
     commanders = list(dict.fromkeys(commanders))
+    if not commanders:
+        return {"cards": {"Commander": [], "Main": [list(line) for line in _merge(main)]},
+                "fixes": fixes, "problems": ["A Commander deck must name at least one commander."],
+                "playable": False}
+    if len(commanders) > 2:
+        problems.append(f"A Commander deck can have at most 2 commanders, not {len(commanders)}.")
     for name in commanders:
         legality = _card(name).get("commander_legality", "not_legal")
         if legality != "legal":

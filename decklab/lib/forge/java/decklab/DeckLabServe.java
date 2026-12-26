@@ -78,6 +78,7 @@ final class DeckLabServe {
     static final Pattern ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
 
     private static final BlockingQueue<String[]> commands = new LinkedBlockingQueue<>();
+    private static final Set<String> queuedOrActive = ConcurrentHashMap.newKeySet();
     private static final Set<String> cancelled = ConcurrentHashMap.newKeySet();
     private static volatile boolean leaving = false;    // quit or the end of stdin came
 
@@ -147,13 +148,21 @@ final class DeckLabServe {
                 switch (fields[0]) {
                     case "cancel" -> {
                         if (fields.length == 2 && ID.matcher(fields[1]).matches()) {
-                            cancelled.add(fields[1]);
+                            if (queuedOrActive.contains(fields[1])) {
+                                cancelled.add(fields[1]);
+                            }
                         } else {
                             say("bad|" + clean(line));
                         }
                     }
                     case "quit" -> {
                         leaving = true;
+                        commands.add(fields);
+                    }
+                    case "play" -> {
+                        if (fields.length >= 4 && ID.matcher(fields[1]).matches() && "sim".equals(fields[2])) {
+                            queuedOrActive.add(fields[1]);
+                        }
                         commands.add(fields);
                     }
                     default -> commands.add(fields);
@@ -202,8 +211,9 @@ final class DeckLabServe {
                     games = played.games;
                     String why = played.last == null ? null : recycleReason(played.last);
                     if (played.problem != null) {
-                        status = "error";
+                        status = games > 0 ? "recycle" : "error";
                         detail = played.problem;
+                        exit = true;
                     } else if (why != null) {
                         status = "recycle";
                         detail = why;
@@ -222,6 +232,7 @@ final class DeckLabServe {
             exit = true;            // Forge's state may be half changed: start afresh
         }
         System.out.flush();
+        queuedOrActive.remove(id);
         cancelled.remove(id);
         if (detail.isEmpty()) {
             detail = "heap_mb=" + heapAfterGcMb();

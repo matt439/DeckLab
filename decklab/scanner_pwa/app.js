@@ -126,12 +126,25 @@ if (typeof document !== "undefined") {
   }
 
   function loadSession() {
-    try { const parsed = JSON.parse(storeGet(SESSION_STORAGE_KEY, "[]") || "[]"); if (Array.isArray(parsed)) appState.session = parsed; }
-    catch (_) { appState.session = []; }
+    try {
+      const raw = storeGet(SESSION_STORAGE_KEY, "[]");
+      const parsed = JSON.parse(raw || "[]");
+      if (Array.isArray(parsed)) appState.session = parsed;
+      else if (raw) showToast("Saved scan session was unreadable; started a fresh list.");
+    } catch (_) {
+      appState.session = [];
+      showToast("Saved scan session was unreadable; started a fresh list.");
+    }
   }
 
   function registerServiceWorker() {
     if (!("serviceWorker" in navigator)) return;
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener?.("controllerchange", () => {
+      if (refreshing) return;
+      refreshing = true;
+      showToast("App updated — reload when ready for the latest scanner.");
+    });
     navigator.serviceWorker.register("./sw.js", { scope: "./" })
       .then(() => navigator.serviceWorker.ready)
       .then(() => { appState.swReady = true; syncReadyBadge(); })
@@ -191,19 +204,42 @@ if (typeof document !== "undefined") {
     appState.liveFeedback?.updateDoneCount?.(copies, pending);
   }
 
-  function workerCall(payload, transfer = []) {
+  function rejectPending(err) {
+    for (const waiter of appState.pending.values()) {
+      clearTimeout(waiter.timer);
+      waiter.reject(err);
+    }
+    appState.pending.clear();
+  }
+
+  function workerCall(payload, transfer = [], { timeoutMs = 120000 } = {}) {
+    if (!appState.worker) return Promise.reject(new Error("Scanner worker is not running."));
     const id = appState.reqSeq++;
     return new Promise((resolve, reject) => {
-      appState.pending.set(id, { resolve, reject });
-      appState.worker.postMessage({ ...payload, id }, transfer);
+      const timer = timeoutMs > 0 ? setTimeout(() => {
+        if (!appState.pending.delete(id)) return;
+        reject(new Error(`Scanner worker timed out (${payload?.type || "request"}).`));
+      }, timeoutMs) : null;
+      appState.pending.set(id, { resolve, reject, timer });
+      try {
+        appState.worker.postMessage({ ...payload, id }, transfer);
+      } catch (err) {
+        clearTimeout(timer);
+        appState.pending.delete(id);
+        reject(err);
+      }
     });
   }
 
   function spawnWorker() {
-    if (appState.worker) appState.worker.terminate();
-    appState.pending.clear();
-    appState.worker = new Worker("./worker.js", { type: "module" });
-    appState.worker.onmessage = (event) => {
+    rejectPending(new Error("Scanner worker restarted."));
+    if (appState.worker) {
+      appState.worker.terminate();
+      appState.worker = null;
+    }
+    const w = new Worker("./worker.js", { type: "module" });
+    appState.worker = w;
+    w.onmessage = (event) => {
       const msg = event.data || {};
       if (msg.type === "progress") {
         ui.bootProgressBar.style.width = `${Math.min(100, Math.round((msg.step / Math.max(1, msg.total)) * 100))}%`;
@@ -213,19 +249,27 @@ if (typeof document !== "undefined") {
       const waiter = appState.pending.get(msg.id);
       if (!waiter) return;
       appState.pending.delete(msg.id);
+      clearTimeout(waiter.timer);
       if (msg.type === "error") waiter.reject(new Error(msg.message));
       else waiter.resolve(msg);
     };
-    appState.worker.onerror = (err) => {
+    const failWorker = (message) => {
       appState.engineReady = false; ui.bootBanner.hidden = false;
       setEnginePill("Error", "pill-crit");
-      ui.bootStatusText.textContent = `Scanner worker failed: ${err.message || "unknown error"}. Tap Refresh offline data to retry.`;
-      for (const { reject } of appState.pending.values()) reject(new Error(err.message || "Worker error"));
-      appState.pending.clear(); updateActionButtons();
+      ui.bootStatusText.textContent = `Scanner worker failed: ${message}. Tap Refresh offline data to retry.`;
+      if (appState.worker === w) {
+        try { w.terminate(); } catch (_) { /* ignore */ }
+        appState.worker = null;
+      }
+      rejectPending(new Error(message));
+      updateActionButtons();
     };
+    w.onerror = (err) => failWorker(err?.message || "unknown error");
+    w.onmessageerror = () => failWorker("message deserialization error");
   }
 
   async function bootEngine() {
+    if (appState.live?.active) appState.live.stop();
     appState.engineReady = false; ui.bootBanner.hidden = false; updateActionButtons();
     setEnginePill("Loading…", "pill-warn"); ui.bootProgressBar.style.width = "4%";
     ui.bootStatusText.textContent = "Preparing on-device scanner (caches locally for offline use)…";
@@ -471,8 +515,8 @@ if (typeof document !== "undefined") {
     return { ...buildBatchZipBundle(entries, cropsById, { label }), label, snapshot };
   }
 
-  function clearUploadedSnapshot(snapshot) {
-    if (!snapshot || !snapshot.sessionCounts) { clearScanSession({ silent: true }); return; }
+  async function clearUploadedSnapshot(snapshot) {
+    if (!snapshot || !snapshot.sessionCounts) { await clearScanSession({ silent: true }); return; }
     const ids = new Set(snapshot.recordIds || []);
     const counts = snapshot.sessionCounts;
     const nextSession = [];
@@ -483,17 +527,21 @@ if (typeof document !== "undefined") {
     }
     appState.session = nextSession;
     if (!nextSession.some((r) => r.uid === appState.activeSessionUid)) appState.activeSessionUid = nextSession[0]?.uid || null;
-    if (ids.size) {
-      Promise.all([...ids].map((id) => appState.batchStore.remove(id))).then(() => renderSession());
-    }
     saveSession(); renderSession();
+    if (ids.size) {
+      await Promise.all([...ids].map((id) => appState.batchStore.remove(id)))
+        .catch((err) => showToast(`Could not clear uploaded batch items: ${err?.message || err}`));
+      renderSession();
+    }
   }
 
-  function clearScanSession({ silent = false } = {}) {
+  async function clearScanSession({ silent = false } = {}) {
     appState.sessionGen = (appState.sessionGen || 0) + 1;
     appState.session = []; appState.activeSessionUid = null; appState.captureHistory.clear(); appState.latestCaptureLabel = "";
-    appState.batchStore.clear().then(() => renderSession());
     saveSession(); renderSession();
+    await appState.batchStore.clear()
+      .catch((err) => showToast(`Could not clear local batch cache: ${err?.message || err}`));
+    renderSession();
     if (!silent) showToast("Cleared scan session");
   }
 
@@ -538,7 +586,12 @@ if (typeof document !== "undefined") {
             return;
           }
         }
-        if (appState.worker) await workerCall({ type: "clear-cache" });
+        if (appState.live?.active) appState.live.stop();
+        if (typeof caches !== "undefined") {
+          await caches.delete("decklab-scanner-pwa-v1").catch(() => {});
+        } else if (appState.worker) {
+          await workerCall({ type: "clear-cache" }, [], { timeoutMs: 3000 }).catch(() => {});
+        }
         await bootEngine();
       } catch (err) {
         showToast(`Refresh failed — kept existing cached data: ${err.message || err}`);

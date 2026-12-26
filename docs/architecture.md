@@ -83,7 +83,7 @@ flowchart LR
 ## Security & Privacy Boundaries
 
 - **Simulator HTTP hardening:** Strict loopback `Host`, `Origin`, and `Sec-Fetch-Site` validation; mutating JSON routes reject CORS-safelisted `Content-Type` values (HTTP `415`); `/api/*` sends `Cache-Control: no-store`; responses set `X-Frame-Options: DENY` and a strict `Content-Security-Policy` with no inline `<script>` or inline event handlers (`onclick=`).
-- **Scanner PWA headers (`_headers`):** Enforces HTTPS (`getUserMedia` requirement), `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`, `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: DENY`, and a strict `Content-Security-Policy` (`wasm-unsafe-eval` only for ORT WASM, zero inline scripts, zero external CDN runtime requests).
+- **Scanner PWA headers (`_headers`):** Applied by Cloudflare Pages (which serves the app over HTTPS, as `getUserMedia` requires): `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`, `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: DENY`, and a strict `Content-Security-Policy` (`wasm-unsafe-eval` only for ORT WASM, zero inline scripts, zero external CDN runtime requests).
 - **Receiver hardening (`scripts/batch_receiver.py`):** Bearer token authentication, optional origin allowlist, streamed temp-file writes, ZIP entry/size limits and CRC verification before saving, and non-overwriting filename deduplication (`-2.zip`, `-3.zip`, ...).
 - **ManaBox CSV contract:** Only the 7 official lowercase Condition tokens are emitted: `mint`, `near_mint`, `excellent`, `good`, `light_played`, `played`, `poor`.
 - **Public-repo privacy:** No real personal emails, domains, LAN IPs, MAC addresses, Cloudflare account/zone IDs, age keys, or personal collection exports. Test hosts/emails use `example.com`.
@@ -95,7 +95,7 @@ flowchart LR
 | `.github/workflows/tests.yml` | Runs `scripts/test_shard.py` in 2 balanced shards on both Windows and Linux (`scripts/test_weights.json`) |
 | `.github/workflows/lint.yml` | Ruff lint checks, source-length guard, and public-repo privacy audit |
 | `.github/workflows/companion-release.yml` | Draft Windows GitHub Release for `DeckLab.exe` with provenance attestation |
-| `scripts/audit_source_lengths.py --check` | Every owned `.py`, `.js`, `.css`, `.html`, `.java`, and `.ps1` file stays `<= 800` lines |
+| `scripts/audit_source_lengths.py --check` | Every owned `.py`, `.js`, `.css`, `.html`, `.java`, `.ps1`, and `.spec` file stays `<= 800` lines |
 | `scripts/audit_public_repo.py --check` | Blocks non-`example.com` emails, non-placeholder Wrangler hosts/IDs, age keys, and configured personal values |
 | `decklab/tests/ci/test_supply_chain.py` | GitHub Actions pinned to full 40-char commit SHAs with `# vX.Y.Z` trailing comments |
 

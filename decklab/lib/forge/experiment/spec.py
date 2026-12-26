@@ -244,6 +244,17 @@ def _entry(ref):
 
 
 def _entry_read(ref):
+    clean = ref[len("file:"):] if isinstance(ref, str) and ref.startswith("file:") else ref
+    if isinstance(clean, str) and clean.lower().endswith(".dck"):
+        try:
+            found = runtime.lists.entry_from_dck(clean)
+        except FileNotFoundError:
+            raise ForgeError(f"There's no deck file called {clean}.") from None
+        except (OSError, ValueError) as e:
+            raise ForgeError(f"The deck file {clean} can't be read ({e}).") from None
+        if not found["card_count"]:
+            raise ForgeError(f"The deck file {clean} has no cards in [Main] or [Commander].")
+        return found
     deck_id, _, _version = ref.partition("@")
     raise ForgeError(f"There's no deck {deck_id!r} (an experiment pair).")
 

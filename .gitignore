@@ -14,10 +14,16 @@ Thumbs.db
 
 # Deck Lab local cache (Scryfall bulk, images, simulation results, ML datasets/models)
 decklab/data/
-# Downloaded scanner debug recordings contain private camera images and OCR text.
+# Downloaded scanner debug recordings and uploads contain private camera images and OCR text.
 decklab-scan-debug-*.json
 decklab-scan-debug-*.zip
 decklab-batch-*.zip
+audit-batches/
+*.csv
+.env
+.env.*
+.dev.vars
+.dev.vars.*
 
 # Local-only overrides (kept ignored as a privacy safety net; shipped defaults remain tracked)
 decklab/config.json

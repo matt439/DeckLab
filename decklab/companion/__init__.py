@@ -36,10 +36,8 @@ def configure_data_dir(path: str | Path | None = None) -> Path:
     """
     target = Path(path).expanduser() if path is not None else default_data_dir()
     target.mkdir(parents=True, exist_ok=True)
-    if path is not None:
+    if path is not None or not os.environ.get("DECKLAB_DATA_DIR", "").strip():
         os.environ["DECKLAB_DATA_DIR"] = str(target)
-    else:
-        os.environ.setdefault("DECKLAB_DATA_DIR", str(target))
     return target
 
 

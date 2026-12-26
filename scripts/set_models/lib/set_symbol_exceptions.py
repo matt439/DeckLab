@@ -139,7 +139,7 @@ def footer_exception(code):
     if code in PUBLISHER_MARKS:
         guide, example = PUBLISHER_MARKS[code]
         return _rule("conditional", (code,), "The primary collector panel prints the published set code.",
-                     guide, CARD + example, absent=True)
+                     guide, CARD + example)
     if code in {"sld", "f03", "f04"}:
         _, first, *_ = PROMO_FRONTS[code]
         return _rule("conditional", (code,), "The collector panel on the published example includes the code.",
@@ -170,5 +170,5 @@ def footer_exception(code):
     if code in PARENT_FRONT:
         parent, example = PARENT_FRONT[code]
         return _rule("inherited", (parent,), "The example prints the parent set's code. "
-                     "Its token or promo catalogue prefix is absent.", CARD + example, absent=True)
+                     "Its token or promo catalogue prefix is absent.", CARD + example)
     return None

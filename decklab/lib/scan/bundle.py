@@ -86,21 +86,30 @@ def current_directory(root=None):
 def _checked(directory, stamps):
     try:
         _verify(directory, directory.name)
-        return directory
-    except (OSError, ValueError):
-        return None
+        return directory, None
+    except (OSError, ValueError) as error:
+        return None, error
+
+
+def bundle_status(root=None):
+    """Return (verified_directory_or_None, error_message_or_None) distinguishing missing from corrupt."""
+    directory = current_directory(root)
+    if directory is None:
+        return None, None
+    try:
+        stats = [(directory / name).stat() for name in (*_limits(directory), MANIFEST)]
+    except OSError as error:
+        return None, f"Active set-model bundle {directory} is incomplete: {error}"
+    verified, error = _checked(directory, tuple((s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_ino) for s in stats))
+    if verified is None:
+        return None, f"Active set-model bundle {directory} failed verification: {error}"
+    return verified, None
 
 
 def installed_directory(root=None):
     """Return the checksum-verified active pair. Recheck when installed files change."""
-    directory = current_directory(root)
-    if directory is None:
-        return None
-    try:
-        stats = [(directory / name).stat() for name in (*_limits(directory), MANIFEST)]
-    except OSError:
-        return None
-    return _checked(directory, tuple((s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_ino) for s in stats))
+    directory, _ = bundle_status(root)
+    return directory
 
 
 def pack(source, destination):
@@ -236,16 +245,16 @@ def main(argv=None):
         elif args.command == "install":
             print(f"Installed the set models in {install(args.zip, args.sha256)}")
         else:
-            directory = installed_directory()
+            directory, error = bundle_status()
             if directory is None:
-                raise ValueError("No verified set models installed. Use install with the trained bundle ZIP.")
+                raise ValueError(error or "No verified set models installed. Use install with the trained bundle ZIP.")
             _require_cpu(directory)
             print(f"Set models ready: {directory}")
             catalogue = directory / CATALOGUE
             if catalogue.is_file():
                 contents = json.loads(catalogue.read_bytes())
                 print(f"Paper-set catalogue contains {len(contents['sets']):,} entries (SHA-256 {_sha(catalogue)}).")
-    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, zlib.error) as error:
+    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError) as error:
         print(f"Set model {args.command} failed: {error}", file=sys.stderr)
         return 1
     return 0

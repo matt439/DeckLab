@@ -240,8 +240,6 @@ def _sample(args):
 # ------------------------------------------------------------ plan, play, view
 
 def _deck(args):
-    if args.deck.lower().endswith(".dck"):
-        raise shared._CliError("The gauntlet plays a deck of the library: give its deck id.")
     return shared._cli_entry(args.deck, getattr(args, "owned", False))
 
 

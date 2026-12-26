@@ -214,8 +214,27 @@ class CompanionStorage:
 
     def _init_db(self) -> None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self._init_db_once()
+        except sqlite3.DatabaseError:
+            with self._lock:
+                stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+                for suffix in ("", "-wal", "-shm"):
+                    candidate = Path(f"{self.db_path}{suffix}")
+                    if candidate.exists():
+                        backup = Path(f"{self.db_path}.corrupt-{stamp}{suffix}")
+                        try:
+                            candidate.replace(backup)
+                        except OSError:
+                            candidate.unlink(missing_ok=True)
+            self._init_db_once()
+
+    def _init_db_once(self) -> None:
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode = WAL")
+            check = conn.execute("PRAGMA quick_check").fetchone()
+            if check is None or str(check[0]).lower() != "ok":
+                raise sqlite3.DatabaseError(f"SQLite quick_check failed: {check!r}")
             conn.executescript(_SCHEMA_SQL)
             for key, value in DEFAULT_SETTINGS.items():
                 conn.execute(
@@ -371,12 +390,18 @@ class CompanionStorage:
             ).fetchone()
         if not row:
             return None
+        try:
+            by_name = json.loads(row["by_name_json"] or "{}")
+            if not isinstance(by_name, dict):
+                by_name = {}
+        except ValueError:
+            by_name = {}
         return {
             "filename": row["filename"],
             "imported_at": row["imported_at"],
             "total_copies": row["total_copies"],
             "unique_cards": row["unique_cards"],
-            "by_name": json.loads(row["by_name_json"] or "{}"),
+            "by_name": by_name,
         }
 
     def set_overlay(
@@ -387,26 +412,36 @@ class CompanionStorage:
         total_copies: int,
         unique_cards: int,
     ) -> dict[str, Any]:
+        del items  # items_json is write-only legacy schema column; avoid serializing 50k items.
         now = _utc_now()
+        clean_filename = str(filename or "collection.csv")
+        clean_total = int(total_copies)
+        clean_unique = int(unique_cards)
+        clean_by_name = dict(by_name) if isinstance(by_name, dict) else {}
         with self._connect() as conn:
             conn.execute(
                 "INSERT INTO collection_overlay "
                 "(id, filename, imported_at, total_copies, unique_cards, items_json, by_name_json) "
-                "VALUES (1, ?, ?, ?, ?, ?, ?) "
+                "VALUES (1, ?, ?, ?, ?, '[]', ?) "
                 "ON CONFLICT(id) DO UPDATE SET "
                 "filename = excluded.filename, imported_at = excluded.imported_at, "
                 "total_copies = excluded.total_copies, unique_cards = excluded.unique_cards, "
                 "items_json = excluded.items_json, by_name_json = excluded.by_name_json",
                 (
-                    str(filename or "collection.csv"),
+                    clean_filename,
                     now,
-                    int(total_copies),
-                    int(unique_cards),
-                    json.dumps(items, ensure_ascii=False),
-                    json.dumps(by_name, ensure_ascii=False),
+                    clean_total,
+                    clean_unique,
+                    json.dumps(clean_by_name, ensure_ascii=False),
                 ),
             )
-        return self.get_overlay()  # type: ignore[return-value]
+        return {
+            "filename": clean_filename,
+            "imported_at": now,
+            "total_copies": clean_total,
+            "unique_cards": clean_unique,
+            "by_name": clean_by_name,
+        }
 
     def clear_overlay(self) -> bool:
         with self._connect() as conn:
@@ -445,8 +480,10 @@ class CompanionStorage:
 
     def _inflate_run(self, row: sqlite3.Row) -> dict[str, Any]:
         d = dict(row)
+        raw_summary = d.pop("summary_json", "{}") or "{}"
         try:
-            d["summary"] = json.loads(d.pop("summary_json", "{}") or "{}")
+            parsed = json.loads(raw_summary)
+            d["summary"] = parsed if isinstance(parsed, dict) else {}
         except ValueError:
             d["summary"] = {}
         return d
@@ -478,21 +515,43 @@ class CompanionStorage:
         summary: dict[str, Any] | None = None,
         result_path: str | None = None,
         finished: bool = False,
+        expected_status: str | None = None,
     ) -> dict[str, Any] | None:
-        current = self.get_forge_run(run_id)
-        if current is None:
-            return None
-        new_status = status if status is not None else current["status"]
-        new_summary = summary if summary is not None else current["summary"]
-        new_path = result_path if result_path is not None else current["result_path"]
-        finished_at = _utc_now() if finished else current["finished_at"]
         with self._connect() as conn:
-            conn.execute(
-                "UPDATE forge_runs SET status = ?, summary_json = ?, result_path = ?, finished_at = ? "
-                "WHERE id = ?",
-                (new_status, json.dumps(new_summary, ensure_ascii=False), new_path, finished_at, run_id),
-            )
-        return self.get_forge_run(run_id)
+            row = conn.execute("SELECT * FROM forge_runs WHERE id = ?", (run_id,)).fetchone()
+            if row is None:
+                return None
+            current = self._inflate_run(row)
+            if expected_status is not None and current["status"] != expected_status:
+                return current
+            new_status = status if status is not None else current["status"]
+            new_summary = summary if summary is not None else current["summary"]
+            new_path = result_path if result_path is not None else current["result_path"]
+            finished_at = _utc_now() if finished else current["finished_at"]
+            if expected_status is not None:
+                cur = conn.execute(
+                    "UPDATE forge_runs SET status = ?, summary_json = ?, result_path = ?, finished_at = ? "
+                    "WHERE id = ? AND status = ?",
+                    (
+                        new_status,
+                        json.dumps(new_summary, ensure_ascii=False),
+                        new_path,
+                        finished_at,
+                        run_id,
+                        expected_status,
+                    ),
+                )
+                if cur.rowcount == 0:
+                    fresh = conn.execute("SELECT * FROM forge_runs WHERE id = ?", (run_id,)).fetchone()
+                    return self._inflate_run(fresh) if fresh else None
+            else:
+                conn.execute(
+                    "UPDATE forge_runs SET status = ?, summary_json = ?, result_path = ?, finished_at = ? "
+                    "WHERE id = ?",
+                    (new_status, json.dumps(new_summary, ensure_ascii=False), new_path, finished_at, run_id),
+                )
+            updated = conn.execute("SELECT * FROM forge_runs WHERE id = ?", (run_id,)).fetchone()
+            return self._inflate_run(updated) if updated else None
 
     def counts(self) -> dict[str, int]:
         with self._connect() as conn:

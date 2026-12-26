@@ -443,9 +443,10 @@ class _RemoteTicket:
         self._close()
 
     def _close(self):
-        if self._closed.is_set():
-            return
-        self._closed.set()
+        with self._lock:
+            if self._closed.is_set():
+                return
+            self._closed.set()
         for close in (lambda: self._connection.shutdown(socket.SHUT_RDWR), self._stream.close,
                       self._connection.close):
             try:

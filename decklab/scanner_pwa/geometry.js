@@ -1,7 +1,12 @@
 /* Deck Lab Scanner — Pure TypedArray perspective geometry & RGBA resampling.
  * Shared by worker.js (ONNX inference preprocessing) and batch-export.js (Audit Batch crops). */
 
-export const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+export const clamp = (v, lo, hi) => (!Number.isFinite(v) ? lo : v < lo ? lo : v > hi ? hi : v);
+
+function det3x3(m) {
+  const [a, b, c, d, e, f, g, h, i] = m;
+  return a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+}
 
 export function computeHomography(srcQuad, dstQuad) {
   if (!Array.isArray(srcQuad) || !Array.isArray(dstQuad) || srcQuad.length !== 4 || dstQuad.length !== 4) return null;
@@ -16,7 +21,7 @@ export function computeHomography(srcQuad, dstQuad) {
   for (let col = 0; col < 8; col++) {
     let pivot = col, best = Math.abs(a[col][col]);
     for (let r = col + 1; r < 8; r++) if (Math.abs(a[r][col]) > best) { best = Math.abs(a[r][col]); pivot = r; }
-    if (best < 1e-12) return null;
+    if (!Number.isFinite(best) || best < 1e-12) return null;
     if (pivot !== col) { const t = a[col]; a[col] = a[pivot]; a[pivot] = t; }
     const pRow = a[col], div = pRow[col];
     for (let j = col; j <= 8; j++) pRow[j] /= div;
@@ -26,25 +31,35 @@ export function computeHomography(srcQuad, dstQuad) {
       for (let j = col; j <= 8; j++) a[r][j] -= f * pRow[j];
     }
   }
-  return new Float64Array([a[0][8], a[1][8], a[2][8], a[3][8], a[4][8], a[5][8], a[6][8], a[7][8], 1]);
+  const h = new Float64Array([a[0][8], a[1][8], a[2][8], a[3][8], a[4][8], a[5][8], a[6][8], a[7][8], 1]);
+  for (let i = 0; i < 9; i++) if (!Number.isFinite(h[i])) return null;
+  const det = det3x3(h);
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return null;
+  return h;
 }
 
 export function invert3x3(m) {
+  if (!m || m.length !== 9) return null;
+  for (let idx = 0; idx < 9; idx++) if (!Number.isFinite(m[idx])) return null;
   const [a, b, c, d, e, f, g, h, i] = m;
   const c00 = e * i - f * h, c01 = -(d * i - f * g), c02 = d * h - e * g;
   const c10 = -(b * i - c * h), c11 = a * i - c * g, c12 = -(a * h - b * g);
   const c20 = b * f - c * e, c21 = -(a * f - c * d), c22 = a * e - b * d;
   const det = a * c00 + b * c01 + c * c02;
-  if (Math.abs(det) < 1e-12) return null;
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return null;
   const k = 1 / det;
-  return new Float64Array([c00 * k, c10 * k, c20 * k, c01 * k, c11 * k, c21 * k, c02 * k, c12 * k, c22 * k]);
+  const inv = new Float64Array([c00 * k, c10 * k, c20 * k, c01 * k, c11 * k, c21 * k, c02 * k, c12 * k, c22 * k]);
+  for (let idx = 0; idx < 9; idx++) if (!Number.isFinite(inv[idx])) return null;
+  return inv;
 }
 
 export function applyHomography(h, x, y) {
+  if (!h || !Number.isFinite(x) || !Number.isFinite(y)) return [0, 0];
   const d = h[6] * x + h[7] * y + h[8];
-  return (!Number.isFinite(d) || Math.abs(d) < 1e-12)
-    ? [0, 0]
-    : [(h[0] * x + h[1] * y + h[2]) / d, (h[3] * x + h[4] * y + h[5]) / d];
+  if (!Number.isFinite(d) || Math.abs(d) < 1e-12) return [0, 0];
+  const u = (h[0] * x + h[1] * y + h[2]) / d;
+  const v = (h[3] * x + h[4] * y + h[5]) / d;
+  return (Number.isFinite(u) && Number.isFinite(v)) ? [u, v] : [0, 0];
 }
 
 export function sampleRgbaAt(rgba, srcW, srcH, sx, sy, out, o, copyAlpha = false) {
@@ -72,8 +87,9 @@ export function warpPerspectiveRgba(rgba, srcW, srcH, dstToSrcH, dstW, dstH, bor
     for (let dx = 0; dx < dstW; dx++) {
       const px = dx + off;
       const denom = h6 * px + cy;
-      if (Math.abs(denom) < 1e-12) continue;
+      if (!Number.isFinite(denom) || Math.abs(denom) < 1e-12) continue;
       const sx = (h0 * px + ay) / denom - off, sy = (h3 * px + by) / denom - off, o = rowOff + dx * 4;
+      if (!Number.isFinite(sx) || !Number.isFinite(sy)) continue;
       if (!borderReplicate && (sx < 0 || sx > maxX || sy < 0 || sy > maxY)) { out[o + 3] = 255; continue; }
       sampleRgbaAt(rgba, srcW, srcH, sx, sy, out, o, false);
     }

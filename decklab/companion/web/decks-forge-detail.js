@@ -215,9 +215,12 @@
     ];
 
     if (run.status === "done" && remove.length && add.length) {
+      if (!ctx.ui.appliedForgeRunIds) ctx.ui.appliedForgeRunIds = new Set();
+      const alreadyApplied = ctx.ui.appliedForgeRunIds.has(run.id);
       const applyBtn = el("button", {
         type: "button",
         class: "btn btn-primary btn-sm",
+        disabled: alreadyApplied,
         onclick: async () => {
           const outList = remove.map(([q, n]) => `−${q} ${n}`).join(", ");
           const inList = add.map(([q, n]) => `+${q} ${n}`).join(", ");
@@ -225,6 +228,8 @@
           applyBtn.disabled = true;
           try {
             await api(`/api/forge/runs/${encodeURIComponent(run.id)}/apply`, { method: "POST", json: {} });
+            ctx.ui.appliedForgeRunIds.add(run.id);
+            applyBtn.textContent = "Swap Applied";
             toast("Applied swap to deck.");
             await ctx.loadDecks();
           } catch (err) {
@@ -232,7 +237,7 @@
             applyBtn.disabled = false;
           }
         },
-      }, "Apply Swap to Deck");
+      }, alreadyApplied ? "Swap Applied" : "Apply Swap to Deck");
       children.push(el("div", { class: "dl-row", style: "margin-bottom:14px;" }, [applyBtn]));
     }
 

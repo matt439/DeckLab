@@ -202,7 +202,7 @@ def _overrides(user_dir):
     in it."""
     folder = Path(user_dir) / OVERRIDES
     try:
-        files = sorted((p for p in folder.rglob("*") if p.is_file()), key=lambda p: p.relative_to(folder).as_posix())
+        files = sorted(overrides._walk_files(folder), key=lambda p: p.relative_to(folder).as_posix())
         stamp = tuple((p.relative_to(folder).as_posix(), p.stat().st_mtime_ns, p.stat().st_size) for p in files)
     except OSError:
         return UNREADABLE_OVERRIDES

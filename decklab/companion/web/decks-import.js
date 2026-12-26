@@ -6,10 +6,15 @@
   const panels = (window.DeckLabDecksPanels = window.DeckLabDecksPanels || {});
 
   panels.openImportModal = function (ctx) {
-    const { ui, FORMATS, loadDecks } = ctx;
+    const { ui, FORMATS, loadDecks, selectDeck } = ctx;
     const dialog = document.getElementById("import-modal");
     const body = document.getElementById("import-modal-body");
     let mode = "paste";
+    const errBox = el("div", { class: "dl-notice dl-notice-crit", role: "alert", hidden: true });
+    function showErr(msg) {
+      errBox.textContent = msg || "";
+      errBox.hidden = !msg;
+    }
 
     const titleIn = el("input", { type: "text", placeholder: "Optional deck title (auto-detected if blank)" });
     const fmtSel = el("select", {}, FORMATS.map(([val, label]) => el("option", { value: val }, label)));
@@ -69,25 +74,45 @@
       type: "button",
       class: "btn btn-primary",
       onclick: async () => {
+        showErr("");
+        const payload = { title: titleIn.value.trim(), format: fmtSel.value };
+        if (mode === "paste") {
+          if (!pasteArea.value.trim()) { showErr("Paste a decklist before importing."); return; }
+          payload.deck_text = pasteArea.value;
+        } else if (mode === "url") {
+          if (!urlIn.value.trim()) { showErr("Enter a Moxfield or Archidekt deck URL."); return; }
+          payload.source_url = urlIn.value.trim();
+        } else {
+          if (!csvArea.value.trim()) { showErr("Choose a ManaBox CSV file or paste CSV text."); return; }
+          payload.manabox_csv = csvArea.value;
+        }
         submitBtn.disabled = true;
+        sampleBtn.disabled = true;
         try {
-          const payload = { title: titleIn.value.trim(), format: fmtSel.value };
-          if (mode === "paste") payload.deck_text = pasteArea.value;
-          else if (mode === "url") payload.source_url = urlIn.value.trim();
-          else payload.manabox_csv = csvArea.value;
           const res = await api("/api/decks", { method: "POST", json: payload });
           dialog.close();
-          ui.selectedId = res.deck.id;
-          ui.analysis = null;
-          ui.buyDeckIds = new Set([res.deck.id]);
-          ui.subtab = "analysis";
+          if (typeof selectDeck === "function") {
+            selectDeck(res.deck.id, { subtab: "analysis", resetBuy: true });
+          } else {
+            ui.selectedId = res.deck.id;
+            ui.editingList = false;
+            ui.draftDeckText = null;
+            ui.analysis = null;
+            ui.analysisError = null;
+            ui.forgeRuns = [];
+            ui.expandedForgeRunId = null;
+            ui.buyDeckIds = new Set([res.deck.id]);
+            ui.subtab = "analysis";
+          }
           const noteSuffix = res.notes?.length ? ` (${res.notes.length} note(s))` : "";
           toast(`Imported "${res.deck.title}"${noteSuffix}`);
           await loadDecks();
         } catch (err) {
+          showErr(err.message);
           toast(err.message, { error: true });
         } finally {
           submitBtn.disabled = false;
+          sampleBtn.disabled = false;
         }
       },
     }, "Import Deck");
@@ -96,21 +121,39 @@
       type: "button",
       class: "btn",
       onclick: async () => {
+        showErr("");
+        submitBtn.disabled = true;
+        sampleBtn.disabled = true;
         try {
           const res = await api("/api/decks", { method: "POST", json: { sample: true } });
           dialog.close();
-          ui.selectedId = res.deck.id;
-          ui.analysis = null;
-          ui.buyDeckIds = new Set([res.deck.id]);
+          if (typeof selectDeck === "function") {
+            selectDeck(res.deck.id, { subtab: "analysis", resetBuy: true });
+          } else {
+            ui.selectedId = res.deck.id;
+            ui.editingList = false;
+            ui.draftDeckText = null;
+            ui.analysis = null;
+            ui.analysisError = null;
+            ui.forgeRuns = [];
+            ui.expandedForgeRunId = null;
+            ui.buyDeckIds = new Set([res.deck.id]);
+            ui.subtab = "analysis";
+          }
           toast(`Loaded sample deck "${res.deck.title}"`);
           await loadDecks();
         } catch (err) {
+          showErr(err.message);
           toast(err.message, { error: true });
+        } finally {
+          submitBtn.disabled = false;
+          sampleBtn.disabled = false;
         }
       },
     }, "Load Sample Commander Deck");
 
     body.replaceChildren(
+      errBox,
       tabs,
       el("div", { class: "dl-row", style: "margin-bottom:12px;" }, [
         el("div", { class: "dl-field", style: "flex:2; margin:0;" }, [el("label", {}, "Deck Title"), titleIn]),

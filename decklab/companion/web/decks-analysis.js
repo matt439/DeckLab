@@ -54,10 +54,13 @@
 
     const fmtSel = el("select", {
       onchange: async (e) => {
+        const nextFmt = e.target.value;
+        const prevFmt = deck.format;
         try {
-          await api(`/api/decks/${encodeURIComponent(deck.id)}`, { method: "PATCH", json: { format: e.target.value } });
+          await api(`/api/decks/${encodeURIComponent(deck.id)}`, { method: "PATCH", json: { format: nextFmt } });
           await loadDecks();
         } catch (err) {
+          e.target.value = prevFmt;
           toast(err.message, { error: true });
         }
       },
@@ -78,6 +81,10 @@
       el("button", { type: "button", class: "btn btn-sm", onclick: () => { ui.editingList = true; renderWorkspace(); } }, "Edit List"),
     ]));
 
+    if (ui.analysisError) {
+      wrap.appendChild(el("div", { class: "dl-notice dl-notice-crit" }, ui.analysisError));
+    }
+
     if (!data.cards_ready) {
       wrap.appendChild(el("div", { class: "dl-notice" }, data.message || "Download Scryfall card data to unlock full analysis."));
     } else {
@@ -87,8 +94,14 @@
       const lands = st.lands || {};
       const bracket = st.commander?.bracket;
 
+      if (mv.warning) {
+        wrap.appendChild(el("div", { class: "dl-notice" }, mv.warning));
+      }
       if (rules.legal && !st.unresolved?.length) {
-        wrap.appendChild(el("div", { class: "dl-notice dl-notice-good" }, `Legal in ${deck.format}.`));
+        wrap.appendChild(el("div", { class: "dl-notice dl-notice-good" },
+          ui.checkLegality
+            ? `Legal in ${deck.format}.`
+            : `Deck construction rules passed (format legality check disabled).`));
       } else if (rules.problems?.length) {
         wrap.appendChild(el("div", { class: "dl-notice dl-notice-crit" }, [
           el("strong", {}, `${deck.format} legality issues (${rules.problems.length}): `),

@@ -245,7 +245,7 @@ def is_standard_sample(chosen):
     tiers = filters.get("tiers")
     return (chosen.get("size") == defaults["size"] and chosen.get("seed") == ""
             and not chosen.get("all") and not chosen.get("commander")
-            and not filters.get("colours") and not filters.get("styles")
+            and filters.get("colours") is None and filters.get("styles") is None
             and isinstance(tiers, list) and len(tiers) == len(defaults["tiers"])
             and all(tier in tiers for tier in defaults["tiers"]))
 

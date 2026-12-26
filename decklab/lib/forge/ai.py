@@ -185,24 +185,27 @@ def list_ai(sections, kind, results_dir=None, pilot=None, *, keep=None):
     default one), whose side ids count (engine.side_ids). keep(result), when supplied, excludes
     private evidence before both current-engine and earlier-engine totals are counted."""
     from . import engine        # engine.py comes before this part; only this function uses it
-    sha = _list_text(_section_cards(sections), kind)[1]
+    listed = _section_cards(sections)
+    sha = _list_text(listed, kind)[1]
     with engine.held():
-        # The list's names come from its .dck in the decks folder, as cardstats.list_cards' do, so the deck
-        # page's two consumers always agree (engine.side_ids).
-        ids = engine.side_ids(sha, kind, pilot)
+        ids = engine.side_ids(sha, kind, pilot, cards=listed)
         wanted = {ids[engine.KIND_DECKLAB], ids[engine.today()["kind"]]}
-    results, other, other_commander = [], 0, False
+    casts, lands, games, card_data = {}, {}, 0, None
+    other, other_commander = 0, False
     for r in _stored(results_dir):
         if keep is not None and not keep(r):
             continue
-        mine = [s for s in r["sides"] if s["card_sha"] == sha]
-        if any(s.get("engine_id") in wanted for s in mine):
-            results.append(r)
-        else:
-            other += _counted(r) * len(mine)
-            other_commander = other_commander or any(
-                _commander_unplayable(r, i) for i, s in enumerate(r["sides"]) if s["card_sha"] == sha)
-    limits = ai_limits(sections, kind, results, pilot)
+        for i, s in enumerate(r["sides"]):
+            if s["card_sha"] != sha:
+                continue
+            if s.get("engine_id") in wanted:
+                _pooled(r, i, casts, lands)
+                card_data = _pooled_cards(r, i, card_data)
+                games += _counted(r)
+            else:
+                other += _counted(r)
+                other_commander = other_commander or _commander_unplayable(r, i)
+    limits = _limits(listed, kind, casts, lands, games, card_data, pilot)
     limits["other_engine_games"] = other
     limits["other_engine_commander_unplayable"] = other_commander
     return limits

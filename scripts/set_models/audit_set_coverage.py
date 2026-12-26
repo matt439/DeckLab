@@ -34,12 +34,15 @@ def released(row, cutoff):
 def independent_sources(public_sets, printings, cutoff):
     """Independently enumerate released paper IDs; preserve each app index's scope."""
     api = {row["code"] for row in public_sets if not row.get("digital") and released(row, cutoff)}
+    set_rows = {row["code"]: row for row in public_sets}
     counts = Counter()
     flows = defaultdict(set)
     for row in printings:
-        if row.get("digital") or "paper" not in row.get("games", ()) or not released(row, cutoff):
-            continue
         code = row["set"]
+        parent = set_rows.get(code)
+        parent_ok = released(parent, cutoff) if parent and parent.get("released_at") else released(row, cutoff)
+        if row.get("digital") or "paper" not in row.get("games", ()) or not parent_ok:
+            continue
         counts[code] += 1
         if card_index._is_game_card(row):
             flows[code].add("card")

@@ -604,15 +604,20 @@ def _run(setup, key, eng, fmt, entry_a, entry_b, ordered, games, by, progress, r
     if exact and batch is None and games not in GAME_CHOICES:
         batch = games           # any number of games: one batch
     specs = plan(games, existing, workers, batch=batch, seed_base=seed_base)
-    if a_first and ordered[0]["card_sha"] != entry_a["card_sha"]:
+    if a_first and not (ordered[0]["card_sha"] == entry_a["card_sha"]
+                        and (engine.played_pilot(ordered[0], eng) == engine.played_pilot(entry_a, eng)
+                             if "ai_sha" in eng else ordered[0].get("pilot") == entry_a.get("pilot"))):
         for spec in specs:
             spec["deck1"] = 1 - spec["deck1"]
     sides = existing["sides"] if existing else [_side(e) for e in ordered]
+    side_pilots = [engine.played_pilot(side if isinstance(side.get("pilot"), dict) else e, eng)
+                   for side, e in zip(sides, ordered)]
     names = [_log_names([n for _, n in _list_lines(e)], index) for e in ordered]
     procs = min(workers, len(specs))
     when = _now()
     late = []           # a Ctrl+C once the games are over: raised after the save
-    records, fails, stopped, stats = _play(setup, fmt, key, ordered, specs, procs, progress, names, late)
+    records, fails, stopped, stats = _play(setup, fmt, key, ordered, specs, procs, progress, names, late,
+                                           pilots=side_pilots)
     saved = None        # this run's games, once they're saved
     with _interrupts_held(note=lambda: late.append(True)):
         result = _record(setup, key, eng, fmt, entry_a, entry_b, ordered, existing, sides, specs, procs, when, by,
@@ -655,7 +660,10 @@ def _record(setup, key, eng, fmt, entry_a, entry_b, ordered, existing, sides, sp
     stats["echo"])."""
     result = existing or {
         "key": key, "format": fmt, "forge_version": setup["version"], "run_version": FORGE_RUN_VERSION,
-        "settings": {"clock_s": setup["clock_s"], "ai": list(AI_PROFILES), "xmx": setup["xmx"]},
+        "settings": {"clock_s": setup["clock_s"],
+                     "ai": [engine.played_pilot(side if isinstance(side.get("pilot"), dict) else e, eng)["profile"]
+                            for side, e in zip(sides, ordered)],
+                     "xmx": setup["xmx"]},
         "sides": sides, "runs": [], "batches": [], "failed": [], "created": when,
         **engine.result_fields(eng, ordered),
     }

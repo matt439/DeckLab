@@ -376,7 +376,7 @@ class PodReader:
             turn, seat = int(match[1]), int(match[2])
             if 1 <= seat <= SEATS:
                 g["turns"] = max(g["turns"] or 0, turn)
-                if turn == 1:
+                if turn == 1 and g["first"] is None:
                     g["first"] = seat
         match = RE_OUTCOME.match(line)
         if match and match[2] == "won":

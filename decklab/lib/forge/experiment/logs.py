@@ -1,6 +1,7 @@
 """Read experiment game logs and attribute losses after named spells resolve."""
 import gzip
 import re
+import zlib
 from pathlib import Path
 
 from .. import common, seeds
@@ -112,7 +113,7 @@ def read_logs(folder, flip, names=(), games=None):
         try:
             with gzip.open(path, "rt", encoding="utf-8", errors="replace") as f:
                 lines = f.read().splitlines()
-        except (OSError, EOFError) as e:
+        except (OSError, EOFError, zlib.error) as e:
             common._log(f"The experiment log {path} can't be read: {e}")
             continue
         mine = _read_file(lines, first, flip, names)

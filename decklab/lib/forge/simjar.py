@@ -77,6 +77,7 @@ import tempfile
 import threading
 import time
 import zipfile
+import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -89,7 +90,7 @@ CHECKED_BUILDS = {V: V}
 # The card log's source each of CHECKED was checked with: its source_sha256(). A test in
 # test_forge_simjar holds it to the source, so an edit to Deck Lab's Java fails the tests until
 # cardlog-check passes with the edit and this is updated.
-CHECKED_SOURCE = {V: "a3f190db7885dad577dfe7236f26bff924a1dca46f597e948b13fd9f105548c3"}
+CHECKED_SOURCE = {V: "a3484f0db6b3275ed882776ada4ceafdde69b61997f02a0bf200ebfbdb2de82d"}
 # The fork build a new install downloads: its release on GitHub is tagged with the build name and
 # holds the whole install, with a checksum; the fork's
 # decklab/RELEASE.md makes one). Move it with CHECKED when a new build is checked.
@@ -317,7 +318,7 @@ def card_log(java, forge_dir, jar_name, version, *, checking=False):
         if prebuilt is not None:
             try:
                 add_opens = _add_opens(forge_jar)
-            except (OSError, zipfile.BadZipFile, KeyError, UnicodeDecodeError) as e:
+            except (OSError, EOFError, zlib.error, zipfile.BadZipFile, KeyError, UnicodeDecodeError) as e:
                 common._log(f"Forge's jar manifest can't be read ({forge_jar}): {e!r}")
                 return {"ready": False, "problem": NO_MANIFEST}
             return {"ready": True, "jar": str(prebuilt.resolve()), "main": MAIN, "add_opens": list(add_opens),
@@ -369,7 +370,7 @@ def _built_or_build(folder, jar, stamp, javac, jar_tool, forge_jar, version):
                 common._log(f"Built the card log for Forge {version}: {jar}")
             try:
                 add_opens = _add_opens(forge_jar)
-            except (OSError, zipfile.BadZipFile, KeyError, UnicodeDecodeError) as e:
+            except (OSError, EOFError, zlib.error, zipfile.BadZipFile, KeyError, UnicodeDecodeError) as e:
                 common._log(f"Forge's jar manifest can't be read ({forge_jar}): {e!r}")
                 return {"problem": NO_MANIFEST}
             _remove_old_jars(folder, jar, version)
@@ -431,7 +432,7 @@ def _build(folder, jar, javac, jar_tool, forge_jar, version):
         made = tmp / jar.name
         sources = [str(path) for path in deck_lab_sources()]
         steps = (
-            ("javac", [str(javac), "-encoding", "UTF-8", "-cp", str(forge_jar), "-d", str(classes), *sources]),
+            ("javac", [str(javac), "--release", "21", "-encoding", "UTF-8", "-cp", str(forge_jar), "-d", str(classes), *sources]),
             ("jar", [str(jar_tool), "--create", "--file", str(made), "-C", str(classes), "."]),
         )
         for what, argv in steps:

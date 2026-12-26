@@ -147,16 +147,24 @@ def literal_value(field, text):
     """A literal set token or leading collector numerator. Keep raw OCR alongside it."""
     text = text.strip().upper()
     if field == "code":
-        match = re.match(r"^([A-Z0-9]{2,5})(?:[^A-Z0-9]|$)", text)
+        split = re.match(
+            r"^([A-Z0-9])\s+([A-Z0-9]{2})(?=\s*(?:[•·*★☆.,:+°»«-]|$|\b(?:" + "|".join(ocr.LANGUAGES) + r")\b))",
+            text,
+        )
+        if split:
+            return (split[1] + split[2]).lower()
+        match = re.match(r"^([A-Z0-9]{2,6})(?:[^A-Z0-9]|$)", text)
         if not match:
             return ""
         word = match[1].lower()
-        return word[:-2] if len(word) == 5 and word.endswith("en") else word
+        if len(word) >= 5 and word[-2:].upper() in ocr.LANGUAGES:
+            word = word[:-2]
+        return word[:5]
     # A shifted or merged crop can contain the set/language line here. In
     # particular, C19 EN is not a common card with collector number 19.
     if (set_line := ocr._SET_LINE.match(text)) and set_line[2] in ocr.LANGUAGES:
         return ""
-    match = re.match(r"^(?:[CURMSL]\s*)?([0-9]{1,4})(?=[\s/.,]|[CURMSL]$|$)", text)
+    match = re.match(rf"^(?:[{ocr.RARITIES}]\s*)?([0-9]{{1,4}})(?=[\s/.,]|[{ocr.RARITIES}]$|$)", text)
     return (match[1].lstrip("0") or "0") if match else ""
 
 

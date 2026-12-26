@@ -41,9 +41,6 @@ def main(argv: list[str] | None = None) -> int:
         data_dir=data_dir,
         port=args.port,
     )
-    server.start()
-    _log(f"{APP_NAME} running at {server.local_url} (data: {data_dir})")
-
     stop_event = threading.Event()
 
     def shutdown() -> None:
@@ -60,13 +57,14 @@ def main(argv: list[str] | None = None) -> int:
             except (OSError, ValueError):
                 pass
 
-    if not args.no_browser:
-        try:
-            webbrowser.open(server.local_url)
-        except Exception:  # noqa: BLE001
-            pass
-
     try:
+        server.start()
+        _log(f"{APP_NAME} running at {server.local_url} (data: {data_dir})")
+        if not args.no_browser:
+            try:
+                webbrowser.open(server.local_url)
+            except Exception:  # noqa: BLE001
+                pass
         ran_tray = False
         if not args.no_tray:
             ran_tray = run_tray(lambda: server.local_url, shutdown, stop_event=stop_event)

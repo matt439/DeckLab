@@ -142,7 +142,8 @@ def render(task, split, label, index, assets, rng):
         if (index + phase) % period == 0 and CONDITIONS[index % len(CONDITIONS)] != "partial":
             image = classic_context_example(split, index, rng, assets.get("fonts"), mark_image=image)
             extra.update(contextual_crop=True, material="classic-marked-context")
-    if task == "symbol" and not extra.get("contextual_crop") and extra.get("negative_kind") != "fully-obscured":
+    if (task == "symbol" and not extra.get("contextual_crop")
+            and extra.get("negative_kind") not in ("fully-obscured", "frame-fragment")):
         image = procedural_type_line(image, rng, split, unknown=label == UNKNOWN)
     return image, extra
 

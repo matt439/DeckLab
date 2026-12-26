@@ -33,6 +33,7 @@ game (rare; counted as it is).
 
 This part comes after experiment_logs.py, whose LOG_NAME names a tee folder's files."""
 import gzip
+import zlib
 from pathlib import Path
 
 from . import common
@@ -134,7 +135,7 @@ def read_folder(folder, names=None, games=None):
         try:
             with gzip.open(path, "rt", encoding="utf-8", errors="replace") as f:
                 lines = f.read().splitlines()
-        except (OSError, EOFError) as e:
+        except (OSError, EOFError, zlib.error) as e:
             common._log(f"The decision log in {path} can't be read: {e}")
             continue
         found = read(lines, names)

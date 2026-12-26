@@ -149,29 +149,37 @@ def _tsv_lines(text, *, min_conf=MIN_CONF, positions=None):
         if positions is not None:
             positions.append((word, left, top, width, height))
         line = groups.setdefault(key, {"page": key[0], "left": left, "top": top, "right": left + width, "bottom": top + height,
-                                       "words": [], "faint": []})
+                                       "conf_box": None, "words": [], "faint": []})
         line.update(left=min(line["left"], left), top=min(line["top"], top),
                     right=max(line["right"], left + width), bottom=max(line["bottom"], top + height))
         line["faint"].append((left, word))
         if conf >= min_conf:
             line["words"].append((left, word))
-    pieces = []
-    for piece in groups.values():
-        # Tesseract 5 may give a card's printed set line ("FDN-EN") confidence 0: a line of words
-        # under MIN_CONF is kept whole when it reads as a set line or collector number, never as a name.
-        if _printing_text(piece["faint"]) and not _printing_text(piece["words"]):
-            piece["words"] = piece["faint"]
-        if piece["words"]:
-            pieces.append(piece)
-    lines = []
-    for piece in sorted(pieces, key=lambda g: (g["left"], g["top"])):
-        line = next((line for line in lines if line["page"] == piece["page"] and _same_line(line, piece)), None)
+            box = line["conf_box"]
+            line["conf_box"] = (left, top, left + width, top + height) if box is None else (
+                min(box[0], left), min(box[1], top), max(box[2], left + width), max(box[3], top + height)
+            )
+    merged_groups = []
+    for piece in sorted(groups.values(), key=lambda g: (g["left"], g["top"])):
+        if piece["conf_box"] is not None:
+            l, t, r, b = piece["conf_box"]
+            piece = {**piece, "left": l, "top": t, "right": r, "bottom": b}
+        line = next((line for line in merged_groups if line["page"] == piece["page"] and _same_line(line, piece)), None)
         if line is None:
-            lines.append({**piece, "words": list(piece["words"])})
+            merged_groups.append({**piece, "words": list(piece["words"]), "faint": list(piece["faint"])})
             continue
         line.update(left=min(line["left"], piece["left"]), top=min(line["top"], piece["top"]),
                     right=max(line["right"], piece["right"]), bottom=max(line["bottom"], piece["bottom"]))
         line["words"] += piece["words"]
+        line["faint"] += piece["faint"]
+    lines = []
+    for line in merged_groups:
+        # Tesseract 5 may give a card's printed set line ("FDN-EN") confidence 0: a line of words
+        # under MIN_CONF is kept whole when it reads as a set line or collector number, never as a name.
+        if _printing_text(line["faint"]) and not _printing_text(line["words"]):
+            line["words"] = line["faint"]
+        if line["words"]:
+            lines.append(line)
     lines.sort(key=lambda line: (line["page"], line["top"], line["left"]))
     return [" ".join(word for _, word in sorted(line["words"], key=lambda w: w[0])) for line in lines]
 

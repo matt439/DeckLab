@@ -149,7 +149,7 @@ def _norm_header(header):
 def _norm_finish(value):
     if isinstance(value, bool):
         return "foil" if value else "nonfoil"
-    key = " ".join(str(value or "").strip().lower().replace("_", " ").split())
+    key = " ".join(str(value or "").strip().lower().replace("_", " ").replace("-", " ").split())
     return _FINISH_TO_INTERNAL.get(key, "nonfoil")
 
 
@@ -339,7 +339,9 @@ def _open_csv(text):
     lines = text.splitlines(keepends=True)
     if not lines:
         return None, None, 0
-    first = lines[0].rstrip("\r\n").strip()
+    first = lines[0].rstrip("\r\n").lstrip(" \ufeff")
+    if first.endswith(" ") and not first.startswith("sep="):
+        first = first.strip()
     m = _DELIM_RE.fullmatch(first)
     offset = 1 if m else 0
     csv_text = "".join(lines[offset:])

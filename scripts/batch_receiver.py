@@ -7,7 +7,8 @@ and never overwrites an existing archive.
 
 Usage:
     python scripts/batch_receiver.py --generate-token
-    python scripts/batch_receiver.py --out-dir ./audit-batches --host 127.0.0.1 --port 8787
+    python scripts/batch_receiver.py --out-dir ./audit-batches --host 127.0.0.1 --port 8787 \
+        --token-file ./upload-token.txt --allow-origin https://scanner.example.com
 """
 import argparse
 from datetime import datetime, timezone
@@ -36,7 +37,9 @@ DEFAULT_PORT = 8787
 DEFAULT_MAX_BYTES = 104_857_600  # 100 MiB
 READ_CHUNK_BYTES = 65_536
 REQUEST_TIMEOUT_SECONDS = 60
+HEADER_TIMEOUT_SECONDS = 15
 UPLOAD_TOTAL_DEADLINE_SECONDS = 180
+MAX_ACTIVE_CONNECTIONS = 32
 MAX_CONCURRENT_UPLOADS = 4
 MAX_ZIP_ENTRIES = 10_000
 MAX_BATCH_JSON_BYTES = 16 * 1024 * 1024
@@ -44,6 +47,18 @@ ALLOWED_METHODS = "GET, POST, PUT, OPTIONS"
 ALLOWED_HEADERS = "Authorization, Content-Type, X-DeckLab-Filename, X-DeckLab-Label"
 _MAX_STEM_LEN = 96
 _MAX_COLLISION_INDEX = 9999
+_DEFAULT_SAVE_LOCK = threading.Lock()
+_WIN_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)}
+)
+_SAFELISTED_UPLOAD_TYPES = frozenset({
+    "text/plain",
+    "application/x-www-form-urlencoded",
+    "multipart/form-data",
+})
+_WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:")
 
 
 def _token_matches(presented, expected):
@@ -75,11 +90,23 @@ def sanitize_zip_filename(raw, now=None):
     if not cleaned:
         dt = now if isinstance(now, datetime) else datetime.now(timezone.utc)
         cleaned = f"decklab-batch-{dt.strftime('%Y-%m-%d-%H%M%S')}"
+    if cleaned.split(".", 1)[0].upper() in _WIN_RESERVED_NAMES:
+        cleaned = f"batch-{cleaned}"[:_MAX_STEM_LEN].rstrip(".-")
     return f"{cleaned}.zip"
 
 
+def _is_unsafe_zip_member(info):
+    """Return True if a ZIP entry uses traversal, absolute/backslash paths, drive letters, or symlinks."""
+    name = info.filename or ""
+    if not name or name.startswith(("/", "\\")) or "\\" in name or _WIN_DRIVE_RE.match(name):
+        return True
+    if ".." in name.split("/"):
+        return True
+    return ((info.external_attr >> 16) & 0o170000) == 0o120000
+
+
 def _validate_zip_stream(zf, *, max_uncompressed_bytes):
-    """Verify ZIP member count, decompressed byte caps, CRCs, and optional batch.json metadata."""
+    """Verify ZIP member count, path safety, decompressed byte caps, CRCs, and optional batch.json metadata."""
     infos = zf.infolist()
     if len(infos) > MAX_ZIP_ENTRIES:
         raise ValueError(f"ZIP archive has too many entries (limit {MAX_ZIP_ENTRIES}).")
@@ -88,6 +115,8 @@ def _validate_zip_stream(zf, *, max_uncompressed_bytes):
     label = ""
     batch_info = None
     for info in infos:
+        if _is_unsafe_zip_member(info):
+            raise ValueError(f"ZIP archive contains unsafe member path: {info.filename!r}.")
         entry_bytes = 0
         with zf.open(info, "r") as member:
             while True:
@@ -134,7 +163,7 @@ def validate_zip_file(path, *, max_uncompressed_bytes=None):
     try:
         with zipfile.ZipFile(target, "r") as zf:
             return _validate_zip_stream(zf, max_uncompressed_bytes=cap)
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, OSError, RuntimeError) as exc:
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, EOFError, OSError, RuntimeError) as exc:
         raise ValueError(f"Invalid ZIP archive: {exc}") from exc
 
 
@@ -150,8 +179,33 @@ def validate_zip_bytes(data, *, max_uncompressed_bytes=None):
     try:
         with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
             return _validate_zip_stream(zf, max_uncompressed_bytes=cap)
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, OSError, RuntimeError) as exc:
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, EOFError, OSError, RuntimeError) as exc:
         raise ValueError(f"Invalid ZIP archive: {exc}") from exc
+
+
+def _unlink_quietly(path):
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _copy_exclusive(tmp_path, candidate):
+    """Atomically create candidate with O_EXCL and copy tmp_path into it (for mounts without hard links)."""
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+    if hasattr(os, "O_BINARY"):
+        flags |= os.O_BINARY
+    fd = os.open(candidate, flags, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as dst, Path(tmp_path).open("rb") as src:
+            while chunk := src.read(READ_CHUNK_BYTES):
+                dst.write(chunk)
+            dst.flush()
+            os.fsync(dst.fileno())
+    except BaseException:
+        _unlink_quietly(candidate)
+        raise
+    _unlink_quietly(tmp_path)
 
 
 def _place_temp_zip_unique(out_dir, filename, tmp_path, lock=None):
@@ -160,7 +214,7 @@ def _place_temp_zip_unique(out_dir, filename, tmp_path, lock=None):
     target_dir.mkdir(parents=True, exist_ok=True)
     safe_name = sanitize_zip_filename(filename)
     stem = safe_name[:-4]
-    guard = lock if lock is not None else threading.Lock()
+    guard = lock if lock is not None else _DEFAULT_SAVE_LOCK
     with guard:
         for index in range(1, _MAX_COLLISION_INDEX + 1):
             candidate_name = f"{stem}.zip" if index == 1 else f"{stem}-{index}.zip"
@@ -171,17 +225,22 @@ def _place_temp_zip_unique(out_dir, filename, tmp_path, lock=None):
                 continue
             except OSError:
                 # Some NAS mounts (e.g. SMB/FUSE) do not support hard links.
-                if candidate.exists():
+                try:
+                    _copy_exclusive(tmp_path, candidate)
+                except FileExistsError:
                     continue
-                os.replace(tmp_path, candidate)
                 return candidate_name, candidate
-            Path(tmp_path).unlink(missing_ok=True)
+            _unlink_quietly(tmp_path)
             return candidate_name, candidate
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
-        fallback_name = f"{stem}-{stamp}-{secrets.token_hex(3)}.zip"
-        fallback_path = target_dir / fallback_name
-        os.replace(tmp_path, fallback_path)
-        return fallback_name, fallback_path
+        while True:
+            fallback_name = f"{stem}-{stamp}-{secrets.token_hex(4)}.zip"
+            fallback_path = target_dir / fallback_name
+            try:
+                _copy_exclusive(tmp_path, fallback_path)
+                return fallback_name, fallback_path
+            except FileExistsError:
+                continue
 
 
 def save_zip_unique(out_dir, filename, data, lock=None):
@@ -218,7 +277,7 @@ def parse_allow_origins(values):
                 cleaned = cleaned.rstrip("/")
             if cleaned not in origins:
                 origins.append(cleaned)
-    return tuple(origins) if origins else ("*",)
+    return tuple(origins)
 
 
 def resolve_cors_origin(request_origin, allow_origins):
@@ -260,7 +319,34 @@ class BatchReceiverServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self.log_fn = log
         self.write_lock = threading.Lock()
         self.upload_slots = threading.BoundedSemaphore(MAX_CONCURRENT_UPLOADS)
+        self.conn_slots = threading.BoundedSemaphore(MAX_ACTIVE_CONNECTIONS)
         super().__init__(server_address, handler_class)
+
+    def process_request(self, request, client_address):
+        if not self.conn_slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.conn_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.conn_slots.release()
+
+
+def _host_header_hostname(raw_host):
+    text = str(raw_host or "").strip()
+    if not text:
+        return ""
+    if text.startswith("["):
+        end = text.find("]")
+        return text[1:end] if end != -1 else text
+    return text.split(":", 1)[0]
 
 
 class _BatchRequestHandler(http.server.BaseHTTPRequestHandler):
@@ -269,6 +355,16 @@ class _BatchRequestHandler(http.server.BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
         self.connection.settimeout(REQUEST_TIMEOUT_SECONDS)
+
+    def parse_request(self):
+        self.connection.settimeout(HEADER_TIMEOUT_SECONDS)
+        try:
+            return super().parse_request()
+        finally:
+            try:
+                self.connection.settimeout(REQUEST_TIMEOUT_SECONDS)
+            except OSError:
+                pass
 
     def log_message(self, format, *args):  # noqa: A002 - BaseHTTPRequestHandler signature
         # Suppress default stderr access logs; upload summaries are logged explicitly.
@@ -307,7 +403,8 @@ class _BatchRequestHandler(http.server.BaseHTTPRequestHandler):
 
     def _send_empty(self, status, *, cors_origin=None, vary_origin=False, preflight=False):
         self.send_response(status)
-        self.send_header("Content-Length", "0")
+        if status != 204:
+            self.send_header("Content-Length", "0")
         self._apply_common_headers(cors_origin=cors_origin, vary_origin=vary_origin)
         if preflight:
             self.send_header("Access-Control-Allow-Methods", ALLOWED_METHODS)
@@ -361,11 +458,34 @@ class _BatchRequestHandler(http.server.BaseHTTPRequestHandler):
             vary_origin=vary_origin,
         )
 
+    def _check_unauthenticated_guard(self, *, is_upload=False, cors_origin=None, vary_origin=False):
+        if self.server.token:
+            return True
+        if is_loopback_host(self.server.server_address[0]):
+            raw_host = self.headers.get("Host")
+            if raw_host and not is_loopback_host(_host_header_hostname(raw_host)):
+                self._send_json(403, {"ok": False, "error": "Forbidden Host header."},
+                                cors_origin=cors_origin, vary_origin=vary_origin)
+                return False
+        if is_upload:
+            fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+            if fetch_site and fetch_site not in ("same-origin", "none"):
+                if "*" not in self.server.allow_origins or fetch_site == "cross-site":
+                    req_origin = str(self.headers.get("Origin") or "").strip().rstrip("/")
+                    explicit_ok = bool(req_origin) and req_origin in self.server.allow_origins and "*" not in self.server.allow_origins
+                    if not explicit_ok:
+                        self._send_json(403, {"ok": False, "error": "Cross-site upload rejected without authentication."},
+                                        cors_origin=cors_origin, vary_origin=vary_origin)
+                        return False
+        return True
+
     def _handle_upload(self, *, allow_path_name=False, path_name=""):
         cors_origin, vary_origin, allowed = self._cors_context()
         if not allowed:
             self._send_json(403, {"ok": False, "error": "Origin not allowed."},
                             cors_origin=cors_origin, vary_origin=vary_origin)
+            return
+        if not self._check_unauthenticated_guard(is_upload=True, cors_origin=cors_origin, vary_origin=vary_origin):
             return
         expected_token = self.server.token
         if expected_token:
@@ -374,9 +494,18 @@ class _BatchRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json(401, {"ok": False, "error": "Invalid or missing upload token."},
                                 cors_origin=cors_origin, vary_origin=vary_origin)
                 return
+        ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if ctype in _SAFELISTED_UPLOAD_TYPES:
+            self._send_json(415, {"ok": False, "error": "Unsupported Content-Type; use application/zip."},
+                            cors_origin=cors_origin, vary_origin=vary_origin)
+            return
         raw_length = self.headers.get("Content-Length")
         if raw_length is None:
             self._send_json(411, {"ok": False, "error": "Content-Length header is required."},
+                            cors_origin=cors_origin, vary_origin=vary_origin)
+            return
+        if (self.headers.get("Transfer-Encoding") or "").strip():
+            self._send_json(400, {"ok": False, "error": "Transfer-Encoding cannot be combined with Content-Length."},
                             cors_origin=cors_origin, vary_origin=vary_origin)
             return
         try:
@@ -414,8 +543,8 @@ class _BatchRequestHandler(http.server.BaseHTTPRequestHandler):
                             self._send_json(408, {"ok": False, "error": "Upload exceeded time limit."},
                                             cors_origin=cors_origin, vary_origin=vary_origin)
                             return
-                        self.connection.settimeout(min(REQUEST_TIMEOUT_SECONDS, max(1.0, left)))
-                        chunk = self.rfile.read(min(READ_CHUNK_BYTES, remaining))
+                        self.connection.settimeout(min(REQUEST_TIMEOUT_SECONDS, max(0.1, left)))
+                        chunk = self.rfile.read1(min(READ_CHUNK_BYTES, remaining))
                         if not chunk:
                             break
                         stream.write(chunk)
@@ -424,6 +553,10 @@ class _BatchRequestHandler(http.server.BaseHTTPRequestHandler):
                         remaining -= len(chunk)
                     stream.flush()
                     os.fsync(stream.fileno())
+            except TimeoutError:
+                self._send_json(408, {"ok": False, "error": "Upload exceeded time limit."},
+                                cors_origin=cors_origin, vary_origin=vary_origin)
+                return
             except OSError:
                 self._send_json(400, {"ok": False, "error": "Connection interrupted while reading upload."},
                                 cors_origin=cors_origin, vary_origin=vary_origin)
@@ -468,11 +601,12 @@ class _BatchRequestHandler(http.server.BaseHTTPRequestHandler):
                 vary_origin=vary_origin,
             )
         finally:
+            try:
+                self.connection.settimeout(REQUEST_TIMEOUT_SECONDS)
+            except OSError:
+                pass
             if tmp_path is not None and tmp_path.exists():
-                try:
-                    tmp_path.unlink()
-                except OSError:
-                    pass
+                _unlink_quietly(tmp_path)
             self.server.upload_slots.release()
 
     def do_POST(self):  # noqa: N802
@@ -584,6 +718,9 @@ def main(argv=None):
         except OSError as exc:
             print(f"Could not read --token-file: {exc}", file=sys.stderr)
             return 2
+        if not token:
+            print("--token-file is empty or whitespace; provide a non-empty upload token.", file=sys.stderr)
+            return 2
     if not is_loopback_host(args.host) and not token and not args.allow_unauthenticated:
         print(
             "Refusing to bind non-loopback host without an upload token. "
@@ -592,7 +729,12 @@ def main(argv=None):
             file=sys.stderr,
         )
         return 2
-    allow_raw = args.allow_origin if args.allow_origin is not None else os.environ.get("DECKLAB_ALLOW_ORIGIN", "*")
+    if args.allow_origin is not None:
+        allow_raw = args.allow_origin
+    elif "DECKLAB_ALLOW_ORIGIN" in os.environ:
+        allow_raw = os.environ["DECKLAB_ALLOW_ORIGIN"]
+    else:
+        allow_raw = None
     allow_origins = parse_allow_origins(allow_raw)
     server = create_server(
         args.out_dir,

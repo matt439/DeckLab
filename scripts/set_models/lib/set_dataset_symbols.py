@@ -209,8 +209,10 @@ def render_symbol(glyph_id, font_path, rng, split, *, codes=(), icon_dir=None):
     patch = Image.new("RGB", (160, 96), background)
     draw = ImageDraw.Draw(patch)
     rim = tuple(max(0, channel - rng.randint(20, 45)) for channel in background)
-    for y in (rng.randint(-3, 4), rng.randint(91, 99)):
-        draw.line((0, y, 159, y + rng.randint(-3, 3)), fill=rim, width=rng.randint(1, 3))
+    # Keep rim lines strictly outside _ink()'s (0, 8, 160, 88) interior crop.
+    for base_y, y_lo, y_hi in ((rng.randint(0, 3), 0, 5), (rng.randint(92, 95), 90, 95)):
+        end_y = max(y_lo, min(y_hi, base_y + rng.randint(-2, 2)))
+        draw.line((0, base_y, 159, end_y), fill=rim, width=rng.randint(1, 2))
     if glyph_id is None:
         return patch
 

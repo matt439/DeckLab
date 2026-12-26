@@ -256,6 +256,12 @@ def land_search(text):
     end = text.find(".", m.end())
     sentence = text[m.start(): end if end >= 0 else len(text)]
     target = m.group(1)
+    # Include subsequent "and a <land> card" clauses (e.g. Krosan Verge).
+    rest_clause = sentence[m.end() - m.start():]
+    comma = rest_clause.find(",")
+    clause_tail = rest_clause[:comma] if comma >= 0 else rest_clause
+    if "card" in clause_tail:
+        target = f"{target}card{clause_tail}"
     if "land" not in target and not any(t in target for t in LAND_TYPES):
         return None
     return target, "onto the battlefield" in sentence, "onto the battlefield tapped" in sentence
@@ -284,12 +290,7 @@ def _searchable_colours(target, lands):
     for e in lands:
         words = type_words(e.card["type_line"])
         found_types = {s.lower() for s in subtypes(e.card["type_line"])}
-        if "basic" in target:
-            found = "Basic" in words
-        elif types:
-            found = bool(found_types & set(types))
-        else:
-            found = True        # "a land card"
+        found = ("basic" not in target or "Basic" in words) and (not types or bool(found_types & set(types)))
         if found:
             colours.update(e.card.get("produced_mana", []))
     return colours

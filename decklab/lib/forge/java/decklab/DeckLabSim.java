@@ -66,6 +66,7 @@ package decklab;
  */
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -136,8 +137,8 @@ public final class DeckLabSim {
         private static final Pattern SEAT = Pattern.compile("^Ai\\((\\d+)\\)-");
         private final Game game;
         private final GameLog log;
-        private final Map<Integer, String> deckNames = new HashMap<>();
-        private boolean decksDumped = false;
+        private final Map<Integer, String> deckNames = new ConcurrentHashMap<>();
+        private volatile boolean decksDumped = false;
         private final Map<String, Integer> developmentDrawn = new HashMap<>();
         private int developmentTurn = 0;
         private boolean developmentInvalid = false;

@@ -44,8 +44,19 @@ def _now():
     return datetime.now(timezone.utc)
 
 
+def _valid_path(path):
+    return (isinstance(path, str) and len(path) <= 300 and bool(edhrec._JSON_PATH.fullmatch(path))
+            and "\\" not in path and ".." not in path)
+
+
 def _cache_path(path):
-    return sources_dir("edhrec") / path.replace("/", "--")
+    if not _valid_path(path):
+        raise edhrec.EdhrecError(f"{path!r} isn't an EDHREC page Deck Lab would ask for")
+    root = sources_dir("edhrec").resolve()
+    target = (root / path.replace("/", "--")).resolve()
+    if not target.is_relative_to(root):
+        raise edhrec.EdhrecError(f"{path!r} isn't an EDHREC page Deck Lab would ask for")
+    return target
 
 
 def _read_cache(path):
@@ -121,7 +132,8 @@ def parse_top(page):
             continue
         out.append({"name": name.strip()[:200], "slug": slug, "rank": _number(view.get("rank")),
                     "decks": _number(view.get("num_decks"))})
-    more = group.get("more") if isinstance(group.get("more"), str) else None
+    raw_more = group.get("more")
+    more = raw_more if _valid_path(raw_more) else None
     return out, more
 
 
@@ -163,7 +175,10 @@ def parse_average(page):
     deck = page.get("deck") if isinstance(page, dict) else None
     if not isinstance(deck, dict) or not isinstance(deck.get("cards"), dict):
         raise edhrec.EdhrecError("EDHREC's average deck has no card list Deck Lab can read")
-    commanders = [n.strip() for n in deck.get("commander") or [] if isinstance(n, str) and n.strip()]
+    raw_commanders = deck.get("commander")
+    if not isinstance(raw_commanders, list):
+        raise edhrec.EdhrecError("EDHREC's average deck doesn't name its commander")
+    commanders = [n.strip() for n in raw_commanders if isinstance(n, str) and n.strip()]
     if not 1 <= len(commanders) <= 2:
         raise edhrec.EdhrecError("EDHREC's average deck doesn't name its commander")
     lines, bad = [], 0

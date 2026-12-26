@@ -28,6 +28,7 @@ import os
 import re
 import tempfile
 import threading
+import urllib.parse
 import time
 import urllib.error
 import urllib.request
@@ -130,15 +131,20 @@ def _copy(path, read):
     return result
 
 
+def _host_key(url):
+    return urllib.parse.urlsplit(url).netloc.lower() or url
+
+
 def _load(path, url, ttl, limit, read=None):
     """read(the JSON at url) (see _copy): from path while it's younger than
     ttl seconds, else fetched and saved there; from an older copy when the
     fetch fails, or failed less than RETRY_AFTER ago. Callers hold _lock."""
+    host = _host_key(url)
     try:
         age = time.time() - path.stat().st_mtime
     except OSError:
         age = None                          # no copy
-    failed = _failed.get(url)
+    failed = _failed.get(host)
     resting = failed is not None and time.monotonic() - failed < RETRY_AFTER
     if age is not None and (age < ttl or resting):
         try:
@@ -152,16 +158,16 @@ def _load(path, url, ttl, limit, read=None):
         parsed = json.loads(data)
         if not isinstance(parsed, dict) or not isinstance(parsed.get("data"), (dict, list)):
             raise ValueError("no data")
+        result = read(parsed) if read else parsed
     except (OSError, ValueError, urllib.error.URLError, http.client.HTTPException, PreconError) as e:
-        _failed[url] = time.monotonic()
+        _failed[host] = time.monotonic()
         if age is not None:
             try:
                 return _copy(path, read)
             except (OSError, ValueError):
                 pass
         raise PreconError(f"MTGJSON's deck lists couldn't be fetched ({e}); try again later.") from None
-    _failed.pop(url, None)
-    result = read(parsed) if read else parsed
+    _failed.pop(host, None)
     tmp_path = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -204,8 +210,11 @@ def _set_names():
 
 def _read_deck_list(raw):
     """deck_list() from DeckList.json's JSON, without the set names."""
+    rows = raw.get("data")
+    if not isinstance(rows, list):
+        raise ValueError("DeckList.json data is not a list")
     decks = []
-    for item in raw.get("data") if isinstance(raw.get("data"), list) else []:
+    for item in rows:
         if not isinstance(item, dict) or item.get("type") not in TYPES | PRODUCT_TYPES:
             continue
         file, name, code = _text(item.get("fileName")), _text(item.get("name")), _text(item.get("code"), 8)
@@ -217,6 +226,8 @@ def _read_deck_list(raw):
             and re.fullmatch(r"https?://[^\s\"<>]{1,500}", item["source"]) else ""
         decks.append({"file": file, "name": name, "code": code.lower(), "type": item["type"],
                       "released": released, "source": source})
+    if rows and not decks:
+        raise ValueError("DeckList.json contained no readable deck entries")
     decks.sort(key=lambda d: (d["released"], d["code"], d["name"]), reverse=True)
     meta = raw.get("meta") if isinstance(raw.get("meta"), dict) else {}
     return {"date": meta.get("date") if isinstance(meta.get("date"), str) else "", "decks": decks}

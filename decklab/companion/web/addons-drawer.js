@@ -6,11 +6,17 @@
 
   let drawerDirty = false;
   let detailsOpen = false;
+  let lastFocus = null;
 
   function openDrawer() {
+    lastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     document.getElementById("drawer-backdrop").hidden = false;
-    document.getElementById("addons-drawer").hidden = false;
+    const drawer = document.getElementById("addons-drawer");
+    drawer.hidden = false;
+    document.documentElement.classList.add("dl-drawer-open");
     renderDrawer({ force: true });
+    const closeBtn = document.getElementById("addons-close");
+    if (closeBtn) closeBtn.focus();
     refreshStatus({ quiet: true });
   }
 
@@ -18,6 +24,29 @@
     drawerDirty = false;
     document.getElementById("drawer-backdrop").hidden = true;
     document.getElementById("addons-drawer").hidden = true;
+    document.documentElement.classList.remove("dl-drawer-open");
+    if (lastFocus && lastFocus.isConnected) {
+      try { lastFocus.focus(); } catch { /* ignore */ }
+    }
+    lastFocus = null;
+  }
+
+  function trapDrawerFocus(e) {
+    if (e.key !== "Tab") return;
+    const drawer = document.getElementById("addons-drawer");
+    if (!drawer || drawer.hidden) return;
+    const focusables = [...drawer.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])')]
+      .filter((node) => node.offsetParent !== null);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !drawer.contains(document.activeElement))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (document.activeElement === last || !drawer.contains(document.activeElement))) {
+      e.preventDefault();
+      first.focus();
+    }
   }
 
   function taskBlock(task) {
@@ -38,15 +67,53 @@
     return el("div", { class: "dl-muted", style: "margin-top:6px;" }, task.message);
   }
 
+  function updateDrawerInPlace() {
+    const st = state.status?.addons || {};
+    const sf = st.scryfall || {};
+    const fg = st.forge || {};
+    const sfSlot = document.getElementById("dl-sf-task-slot");
+    const fgSlot = document.getElementById("dl-fg-task-slot");
+    if (sfSlot) sfSlot.replaceChildren(...[taskBlock(sf.task)].filter(Boolean));
+    if (fgSlot) fgSlot.replaceChildren(...[taskBlock(fg.task)].filter(Boolean));
+    const sfPill = document.getElementById("dl-sf-pill");
+    if (sfPill) {
+      sfPill.className = `dl-pill ${sf.ready ? "dl-pill-good" : "dl-pill-warn"}`;
+      sfPill.textContent = sf.ready ? "Ready" : "Not downloaded";
+    }
+    const fgPill = document.getElementById("dl-fg-pill");
+    if (fgPill) {
+      fgPill.className = `dl-pill ${fg.ready ? "dl-pill-good" : "dl-pill-warn"}`;
+      fgPill.textContent = fg.ready ? "Ready" : "Optional";
+    }
+    const sfSummary = document.getElementById("dl-sf-summary");
+    if (sfSummary) {
+      sfSummary.textContent = sf.ready
+        ? `${(sf.cards || 0).toLocaleString()} cards indexed • Prices dated ${sf.price_date || "recent"}`
+        : "Required for mana curves, 11-format legality, Commander brackets, and market prices.";
+    }
+    const fgSummary = document.getElementById("dl-fg-summary");
+    if (fgSummary) {
+      fgSummary.textContent = fg.ready
+        ? `Forge detected (${fg.workers || 2} workers • ${fg.has_prebuilt_simjar ? "prebuilt simjar ready" : fg.has_jdk ? "JDK available" : "JRE mode"})`
+        : (fg.problem || "Install Deck Lab Forge, Java 21 JRE, and starter gauntlet decks in one click.");
+    }
+    const sfBtn = document.getElementById("dl-sf-action-btn");
+    if (sfBtn) {
+      sfBtn.disabled = sf.task?.state === "running";
+      sfBtn.textContent = sf.ready ? "Refresh Card Data" : "Download Card Data";
+    }
+    const fgBtn = document.getElementById("dl-fg-action-btn");
+    if (fgBtn) {
+      fgBtn.disabled = fg.task?.state === "running";
+      fgBtn.textContent = fg.ready ? "Re-check / Build Starter Gauntlet" : "1-Click Install Forge Pack";
+    }
+  }
+
   function renderDrawer({ force = false } = {}) {
     const body = document.getElementById("addons-drawer-body");
     if (!body) return;
-    if (!force && drawerDirty) {
-      const sfSlot = document.getElementById("dl-sf-task-slot");
-      const fgSlot = document.getElementById("dl-fg-task-slot");
-      const st = state.status?.addons || {};
-      if (sfSlot) sfSlot.replaceChildren(...[taskBlock(st.scryfall?.task)].filter(Boolean));
-      if (fgSlot) fgSlot.replaceChildren(...[taskBlock(st.forge?.task)].filter(Boolean));
+    if (!force && document.getElementById("dl-sf-task-slot")) {
+      updateDrawerInPlace();
       return;
     }
     const status = state.status;
@@ -64,13 +131,14 @@
     const scryfallCard = el("div", { class: "dl-panel" }, [
       el("div", { class: "dl-panel-head" }, [
         el("h3", {}, "Scryfall Card Data"),
-        el("span", { class: `dl-pill ${sf.ready ? "dl-pill-good" : "dl-pill-warn"}` }, sf.ready ? "Ready" : "Not downloaded"),
+        el("span", { id: "dl-sf-pill", class: `dl-pill ${sf.ready ? "dl-pill-good" : "dl-pill-warn"}` }, sf.ready ? "Ready" : "Not downloaded"),
       ]),
-      el("p", { class: "dl-muted" }, sf.ready
+      el("p", { id: "dl-sf-summary", class: "dl-muted" }, sf.ready
         ? `${(sf.cards || 0).toLocaleString()} cards indexed • Prices dated ${sf.price_date || "recent"}`
         : "Required for mana curves, 11-format legality, Commander brackets, and market prices."),
       el("div", { class: "dl-row" }, [
         el("button", {
+          id: "dl-sf-action-btn",
           type: "button",
           class: "btn btn-primary btn-sm",
           disabled: sf.task?.state === "running",
@@ -122,13 +190,14 @@
     const forgeCard = el("div", { class: "dl-panel" }, [
       el("div", { class: "dl-panel-head" }, [
         el("h3", {}, "Forge Simulation Pack"),
-        el("span", { class: `dl-pill ${fg.ready ? "dl-pill-good" : "dl-pill-warn"}` }, fg.ready ? "Ready" : "Optional"),
+        el("span", { id: "dl-fg-pill", class: `dl-pill ${fg.ready ? "dl-pill-good" : "dl-pill-warn"}` }, fg.ready ? "Ready" : "Optional"),
       ]),
-      el("p", { class: "dl-muted" }, fg.ready
+      el("p", { id: "dl-fg-summary", class: "dl-muted" }, fg.ready
         ? `Forge detected (${fg.workers || 2} workers • ${fg.has_prebuilt_simjar ? "prebuilt simjar ready" : fg.has_jdk ? "JDK available" : "JRE mode"})`
         : (fg.problem || "Install Deck Lab Forge, Java 21 JRE, and starter gauntlet decks in one click.")),
       el("div", { class: "dl-row", style: "margin-bottom:10px;" }, [
         el("button", {
+          id: "dl-fg-action-btn",
           type: "button",
           class: "btn btn-primary btn-sm",
           disabled: fg.task?.state === "running",
@@ -165,6 +234,7 @@
     document.getElementById("drawer-backdrop")?.addEventListener("click", closeDrawer);
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && !document.getElementById("addons-drawer")?.hidden) closeDrawer();
+      else trapDrawerFocus(e);
     });
   });
   window.addEventListener("decklab:open-addons", openDrawer);

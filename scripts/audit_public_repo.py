@@ -118,17 +118,38 @@ def zone_names(host):
     return names
 
 
+def _strip_inline_comment(text):
+    """Strip an unquoted '#' comment preceded by start-of-string or whitespace."""
+    quote = None
+    escaped = False
+    for idx, ch in enumerate(text):
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\" and quote == '"':
+            escaped = True
+            continue
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in ('"', "'"):
+            quote = ch
+        elif ch == "#" and (idx == 0 or text[idx - 1].isspace()):
+            return text[:idx].rstrip()
+    return text.rstrip()
+
+
 def is_config_file(name):
-    """Whether a repo-relative name is a Wrangler, tunnel YAML, or env config file."""
+    """Whether a repo-relative name is a Wrangler, tunnel YAML/JSON, or env config file."""
     path = Path(name)
     leaf = path.name.lower()
     suffix = path.suffix.lower()
     if leaf.startswith("wrangler") and suffix in (".toml", ".json", ".jsonc"):
         return True
-    if leaf == ".env" or leaf.startswith(".env."):
+    if leaf in (".env", ".dev.vars") or leaf.startswith((".env.", ".dev.vars.")):
         return True
     return leaf in ("config.yml", "config.yaml") or (
-        leaf.startswith("cloudflared") and suffix in (".yml", ".yaml")
+        leaf.startswith("cloudflared") and suffix in (".yml", ".yaml", ".json")
     )
 
 
@@ -218,8 +239,8 @@ def config_findings(name, text):
         match = _LINE.match(line)
         if not match:
             continue
-        key, rest = match.group(1).lower(), match.group(2).strip()
-        values = _QUOTED.findall(rest) or [re.split(r"\s+#", rest, maxsplit=1)[0].strip(" ,[]{}")]
+        key, rest = match.group(1).lower(), _strip_inline_comment(match.group(2).strip())
+        values = _QUOTED.findall(rest) or [rest.strip(" ,[]{}")]
         for value in values:
             problem = _value_problem(key, value)
             if problem:
@@ -244,16 +265,19 @@ def config_terms(config_file=None):
         if len(value) >= MIN_TERM:
             terms.setdefault(kind, set()).add(value)
 
-    for profile in config.get("profiles") or []:
+    profiles = config.get("profiles")
+    for profile in profiles if isinstance(profiles, list) else []:
         emails = profile.get("emails") if isinstance(profile, dict) else None
-        for email in emails or []:
+        for email in emails if isinstance(emails, list) else []:
             if isinstance(email, str) and "@" in email and not example_host(email.rsplit("@", 1)[-1]):
                 add("a configured profile's email", email)
-    for host in config.get("allowed_hosts") or []:
+    allowed_hosts = config.get("allowed_hosts")
+    for host in allowed_hosts if isinstance(allowed_hosts, list) else []:
         if not isinstance(host, str):
             continue
-        if "." in host and not example_host(host) and not re.fullmatch(r"[0-9.:\[\]]+", host.strip()):
-            for zone in zone_names(host):
+        clean = route_host(host)
+        if "." in clean and not example_host(clean) and not re.fullmatch(r"[0-9.:\[\]]+", clean.strip()):
+            for zone in zone_names(clean):
                 add("the configured domain", zone)
     access = config.get("access")
     if isinstance(access, dict):
@@ -331,6 +355,8 @@ def audit(root=None, config_file=None, names=None):
             if text is not None:
                 if data.startswith((b"\xff\xfe", b"\xfe\xff")):
                     utf8_text = text.encode("utf-8", errors="ignore")
+                    if terms:
+                        rows += term_findings(utf8_text, terms)
                     rows += [
                         (utf8_text.count(b"\n", 0, match.start()) + 1, "an age private identity (never commit restore keys)")
                         for match in _AGE_IDENTITY.finditer(utf8_text)
