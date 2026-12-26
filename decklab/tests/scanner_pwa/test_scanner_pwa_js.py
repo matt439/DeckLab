@@ -586,7 +586,7 @@ class TestScannerPwaJavaScript(unittest.TestCase):
             fetchCalls.push({{ url, cache: init?.cache }});
             if (offline) throw new Error("Network offline");
             if (url === "./assets/manifest.json") {{
-              return makeResp(JSON.stringify({{ ort: {{ files: {{ wasm: {{ path: "assets/ort/ort.wasm.min.mjs" }} }} }} }}));
+              return makeResp(JSON.stringify({{ schema: 1, ort: {{ files: {{ wasm: {{ path: "assets/ort/ort.wasm.min.mjs" }} }} }} }}));
             }}
             return makeResp(`fresh:${{url}}`);
           }},

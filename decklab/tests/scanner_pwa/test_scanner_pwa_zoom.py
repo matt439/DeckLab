@@ -297,7 +297,11 @@ class ScannerPwaDigitalZoomTests(unittest.TestCase):
             + (CAMERA_DIR / "live-controls.js").read_text(encoding="utf-8")
         )
         shim_src = (CAMERA_DIR / "shim.js").read_text(encoding="utf-8")
-        camera_css = (CAMERA_DIR / "camera.css").read_text(encoding="utf-8")
+        camera_css = (
+            (CAMERA_DIR / "camera.css").read_text(encoding="utf-8")
+            + "\n"
+            + (CAMERA_DIR / "controls.css").read_text(encoding="utf-8")
+        )
         cues_css = (CAMERA_DIR / "cues.css").read_text(encoding="utf-8")
 
         for symbol in (

@@ -12,7 +12,7 @@ _SPLIT_CODE = re.compile(r"(?<![A-Z0-9])([A-Z0-9]{1,3})\s+([A-Z0-9]{1,3})$")
 _FRACTION = re.compile(rf"([0-9]{{1,4}}[a-z]?)\s*/\s*(?:[0-9]{{3,4}}|[0-9]{{2}}(?=\s*[{ocr.RARITIES}]\b))"
                        rf"\s*(?:[{ocr.RARITIES}])?", re.I)
 _FRACTION_PREFIX = re.compile(rf"(?:{ocr._FRACTION_ROW.pattern})(?=\s+[A-Z0-9])", re.I)
-_NUMBER = re.compile(rf"^(?:[{ocr.RARITIES}]\s*(\d{{3,4}}[a-z]?)|(\d{{1,4}}[a-z]?)\s+[{ocr.RARITIES}]|(\d{{3,4}}))$", re.I)
+_NUMBER = re.compile(rf"^(?:[{ocr.RARITIES}]\s*(\d{{3,4}}[a-z]?)|(\d{{1,4}}[a-z]?)\s+[{ocr.RARITIES}]|(\d{{3,4}}[a-z]?))$", re.I)
 
 
 _SEPARATOR_GLYPHS = frozenset("AXE4*+S5")
@@ -46,6 +46,15 @@ def normalize_footer_line(raw, codes, registry=None):
     """Normalize a known set/language line or recover a 4-char separator-merged set token."""
     code_set = {c.upper() for c in codes} if codes else set()
     upper = next(ocr._footer_lines([ocr._clean(raw).upper()]), "")
+    if code_set:
+        for language in _LANGUAGE_END.finditer(upper):
+            before = upper[:language.start()].rstrip(_MARKS)
+            if split := _SPLIT_CODE.search(before):
+                if (_standalone_merged_prefix(upper, split.start())
+                        and not any(ch in _MARKS.strip() for ch in upper[split.end():language.start()])
+                        and not upper[language.end():].strip(_MARKS)):
+                    if recovered := recover_separator_merged_code(split[0].replace(" ", ""), code_set, registry):
+                        return upper[:split.start()] + recovered.upper() + " " + upper[language.start():]
     _, tail = ocr._collector_prefix(upper)
     offset = len(upper) - len(tail)
     match = ocr._SET_LINE.match(tail)
@@ -57,16 +66,14 @@ def normalize_footer_line(raw, codes, registry=None):
             if recovered := recover_separator_merged_code(match[1], code_set, registry):
                 return upper[:offset + match.start(1)] + recovered.upper() + " " + upper[offset + match.start(2):]
         return raw
-    if code_set:
-        for language in _LANGUAGE_END.finditer(tail):
-            before = tail[:language.start()].rstrip(_MARKS)
-            if split := _SPLIT_CODE.search(before):
-                if (_standalone_merged_prefix(tail, split.start())
-                        and not any(ch in _MARKS.strip() for ch in tail[split.end():language.start()])
-                        and not tail[language.end():].strip(_MARKS)):
-                    if recovered := recover_separator_merged_code(split[0].replace(" ", ""), code_set, registry):
-                        return upper[:offset + split.start()] + recovered.upper() + " " + upper[offset + language.start():]
     return raw
+
+
+def _has_footer_sep_or_standalone(line, start, end, lang_start, lang_end, code):
+    sep = line[end:lang_start]
+    has_glyph_sep = any(ch in _MARKS and ch not in " ." for ch in sep)
+    standalone = _standalone_merged_prefix(line, start) and not line[lang_end:].strip(_MARKS)
+    return has_glyph_sep or (standalone and (bool(sep) or len(code) >= 4 or any(ch.isdigit() for ch in code)))
 
 
 def _code_at_language(line, codes, registry):
@@ -78,7 +85,11 @@ def _code_at_language(line, codes, registry):
             match = pattern.search(before)
             if match:
                 code = match[0].replace(" ", "")
-                if code in code_set or code.lower() in registry:
+                in_candidates = code in code_set
+                sep_or_standalone = _has_footer_sep_or_standalone(
+                    line, match.start(), match.end(), language.start(), language.end(), code,
+                )
+                if in_candidates or (code.lower() in registry and sep_or_standalone):
                     yield match.start(), code.lower(), ocr.LANGUAGES[language["language"]]
                 elif (_standalone_merged_prefix(line, match.start())
                         and not any(ch in _MARKS.strip() for ch in line[match.end():language.start()])
@@ -92,13 +103,16 @@ def _literal_number(token):
 
 
 def _numbers(line):
-    if fraction := _FRACTION.fullmatch(line.strip()):
+    if fraction := _FRACTION.fullmatch(line.strip(" \t.,")):
         return {_literal_number(fraction[1])}
     match = _NUMBER.fullmatch(line.strip(" \t.,"))
     if match:
-        number = next(group for group in match.groups() if group is not None)
-        if not ocr._PRINT_YEAR.fullmatch(number):
-            return {_literal_number(number)}
+        rarity_num = match[1] or match[2]
+        if rarity_num is not None:
+            return {_literal_number(rarity_num)}
+        bare = match[3]
+        if bare is not None and not ocr._PRINT_YEAR.fullmatch(bare):
+            return {_literal_number(bare)}
     return set()
 
 

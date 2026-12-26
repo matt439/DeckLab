@@ -44,8 +44,25 @@ def _audit_args(sub):
     audit.add_argument("--json", action="store_true")
 
 
+def _is_dck_ref(ref):
+    clean = ref[len("file:"):] if isinstance(ref, str) and ref.startswith("file:") else ref
+    return isinstance(clean, str) and clean.lower().endswith(".dck")
+
+
+def _entry_sections(entry_):
+    cards = entry_.get("cards") or {}
+    return {
+        "Commander": [shared.decks.DeckLine(q, name) for q, name in cards.get("Commander", [])],
+        "Deck": [shared.decks.DeckLine(q, name) for q, name in cards.get("Main", [])],
+    }
+
+
 def _cmd_audit(args):
-    summary, version, kind, sections = shared._cli_list(args.deck_id, False)
+    if _is_dck_ref(args.deck_id):
+        entry_ = shared._cli_entry(args.deck_id, False)
+        summary, version, kind, sections = {"id": entry_["id"]}, entry_["version"], entry_["kind"], _entry_sections(entry_)
+    else:
+        summary, version, kind, sections = shared._cli_list(args.deck_id, False)
     limits = shared.ai_limits(sections, kind)
     if args.json:
         print(shared.json.dumps(limits, indent=1, ensure_ascii=False))
@@ -236,16 +253,18 @@ def _cards_args(sub):
 def _cmd_cards(args):
     if args.results_dir is not None and not shared.Path(args.results_dir).is_dir():
         raise shared._CliError(f"There's no folder called {args.results_dir}.")
-    if args.deck_id.lower().endswith(".dck"):
+    if _is_dck_ref(args.deck_id):
         entry_ = shared._cli_entry(args.deck_id, args.owned)
-        sections = shared.decks.parse_decklist(entry_["dck"]) if hasattr(shared.decks, "parse_decklist") else {}
+        sections = _entry_sections(entry_)
         summary = {"id": entry_["id"]}
         version, kind = entry_["version"], entry_["kind"]
         pilot = entry_.get("pilot")
+        card_sha = entry_["card_sha"]
     else:
         summary, version, kind, sections = shared._cli_list(args.deck_id, args.owned)
         pilot = None
-    stats = shared.cardstats.list_cards(sections, kind, results_dir=args.results_dir, pilot=pilot)
+        card_sha = None
+    stats = shared.cardstats.list_cards(sections, kind, results_dir=args.results_dir, pilot=pilot, card_sha=card_sha)
     if args.json:
         print(shared.json.dumps(stats, indent=1, ensure_ascii=False))
     elif stats is None:

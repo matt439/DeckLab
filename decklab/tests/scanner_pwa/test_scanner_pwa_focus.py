@@ -118,7 +118,11 @@ class ScannerPwaManualFocusTests(unittest.TestCase):
             + "\n"
             + (CAMERA_DIR / "live-controls.js").read_text(encoding="utf-8")
         )
-        css_src = (CAMERA_DIR / "camera.css").read_text(encoding="utf-8")
+        css_src = (
+            (CAMERA_DIR / "camera.css").read_text(encoding="utf-8")
+            + "\n"
+            + (CAMERA_DIR / "controls.css").read_text(encoding="utf-8")
+        )
         for symbol in (
             "col-scan-focus-lock",
             "col-scan-focus-range",

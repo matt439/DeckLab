@@ -11,11 +11,11 @@ FIRST_MODERN = "2014-07-18"
 # One example establishes a possible printed word, including treatments with
 # unusual frames. It does not establish that all editions share that footer.
 VISIBLE_EXAMPLES = {
-    "bot": "26", "clu": "57", "ddn": "13", "eos": "2", "hoc": "13", "j22": "673",
-    "j25": "57", "jmp": "8", "mar": "80", "mul": "5", "otp": "77", "sld": "2120",
+    "bot": "26", "clu": "57", "ddn": "13", "hoc": "13", "j22": "673",
+    "j25": "57", "jmp": "8", "mar": "80", "mul": "5", "otp": "77",
     "spg": "60", "tle": "157", "wot": "39", "cc2": "3", "exp": "29", "fca": "50",
     "gk1": "50", "gk2": "106", "gn2": "11", "gn3": "95", "gnt": "61", "med": "WS2",
-    "mps": "42", "pca": "11", "pza": "14", "sds": "7", "ss2": "3", "ss3": "7",
+    "mps": "42", "pca": "11", "pza": "14", "ss2": "3", "ss3": "7",
     "und": "33", "unf": "219c", "ust": "162", "v15": "9", "v16": "14", "v17": "5",
     "zne": "18",
 }
@@ -69,9 +69,17 @@ def footer_info(record, observations, parent):
                         TOKEN_CODES, M15_FRAME, example)
 
     frames = set(observations.get("frames", {}))
-    if (paper and kind in ORDINARY | {"token"} and release and release < FIRST_MODERN and frames
-            and frames <= EARLY_FRAMES):
-        return _cue("unmarked", (), True, "The historical card frames predate the printed set-code panel.",
-                    M15_FRAME, example)
+    if paper and kind in ORDINARY | {"token"} and release and release < FIRST_MODERN and frames:
+        if frames <= EARLY_FRAMES:
+            return _cue("unmarked", (), True, "The historical card frames predate the printed set-code panel.",
+                        M15_FRAME, example)
+        if frames & EARLY_FRAMES:
+            if modern:
+                return _cue("conditional", (code,), True,
+                            "Historical printings predate the set-code panel, while a later modern printing carries it.",
+                            M15_FRAME, example)
+            return _cue("unmarked", (), True,
+                        "Historical printings predate the set-code panel with no conventional modern printing.",
+                        M15_FRAME, example)
     return _cue("uncertain", (), False, "The available records do not establish a literal code for this footer.",
                 example or record.get("scryfall_uri") or f"https://scryfall.com/sets/{code}")

@@ -169,18 +169,22 @@ export function parseManaboxCollectionCsv(csvText) {
     const cName = isFull ? (cell(row, "binder name") || "Main Binder") : "Main Binder";
     const cid = `${type}::${cName}`;
     let bucket = containerMap.get(cid);
-    if (!bucket) { bucket = { id: cid, name: cName, type, expected: [], mergeMap: new Map(), totalExpected: 0 }; containerMap.set(cid, bucket); }
+    if (!bucket) { bucket = { id: cid, name: cName, type, expected: [], mergeMap: new Map(), expectedKeys: new Set(), totalExpected: 0 }; containerMap.set(cid, bucket); }
 
     const set = cell(row, "set code").toLowerCase(), collector_number = cell(row, "collector number");
-    const finish = normalizeFinish(cell(row, "foil") || cell(row, "finish"));
-    const condition = normalizeManaboxCondition(cell(row, "condition"));
+    const rawFin = cell(row, "foil") || cell(row, "finish");
+    const rawCond = cell(row, "condition");
+    if (rawFin && !FINISH_MAP.has(normKey(rawFin))) warnings.push(`Row ${rowNum}: unrecognized finish "${rawFin}" for "${name}"; treated as nonfoil.`);
+    if (rawCond && !CONDITION_MAP.has(normKey(rawCond))) warnings.push(`Row ${rowNum}: unrecognized condition "${rawCond}" for "${name}"; treated as near_mint.`);
+    const finish = normalizeFinish(rawFin);
+    const condition = normalizeManaboxCondition(rawCond);
     const lang = normalizeLang(cell(row, "language")), foldedName = foldCardName(name);
     const misprint = normalizeBool(cell(row, "misprint"));
     const altered = normalizeBool(cell(row, "altered"));
     const manabox_id = cell(row, "manabox id");
     const purchase_price = cell(row, "purchase price");
     const purchase_price_currency = cell(row, "purchase price currency");
-    const baseKey = (set || collector_number)
+    const baseKey = (set && collector_number)
       ? `${set}\0${collector_number.toLowerCase()}\0${finish}\0${condition}\0${lang}`
       : `\0${foldedName}\0${finish}\0${condition}\0${lang}`;
     const mergeKey = `${baseKey}\0${manabox_id}\0${purchase_price}\0${purchase_price_currency}\0${misprint ? 1 : 0}\0${altered ? 1 : 0}`;
@@ -196,9 +200,10 @@ export function parseManaboxCollectionCsv(csvText) {
       if (!ex.rarity) ex.rarity = cell(row, "rarity").toLowerCase();
     } else {
       const baseExpKey = `${set}:${collector_number}:${finish}:${lang}`;
-      const uniqSuffix = bucket.expected.some((e) => e.key === baseExpKey) ? `:${bucket.expected.length}` : "";
+      const fullKey = bucket.expectedKeys.has(baseExpKey) ? `${baseExpKey}:${bucket.expected.length}` : baseExpKey;
+      bucket.expectedKeys.add(fullKey);
       const item = {
-        key: `${baseExpKey}${uniqSuffix}`, name, foldedName, set, set_name: cell(row, "set name"),
+        key: fullKey, name, foldedName, set, set_name: cell(row, "set name"),
         collector_number, finish, rarity: cell(row, "rarity").toLowerCase(), quantity: qty,
         manabox_id, scryfall_id: cell(row, "scryfall id"),
         purchase_price, purchase_price_currency,
@@ -215,35 +220,45 @@ export function parseManaboxCollectionCsv(csvText) {
 
 // --- Core 2-pass matching (shared by live classification & reconciliation) --
 
-function findExactExpectedIndex(activeExpected, rem, entry) {
-  const pKey = printingKey(entry.set, entry.collector_number, entry.finish);
-  const needName = !entry.set || !entry.collector_number;
-  let pick = -1;
-  for (let i = 0; i < activeExpected.length; i++) {
-    const exp = activeExpected[i];
-    if (rem[i] <= 0 || printingKey(exp.set, exp.collector_number, exp.finish) !== pKey) continue;
-    if (needName && !namesMatch(exp.foldedName, entry.foldedName)) continue;
-    if (exp.lang === entry.lang) return i;
-    if (pick < 0) pick = i;
-  }
-  return pick;
-}
-
 function matchScannedAgainstExpected(expectedList, scannedList, skipBasics) {
   const activeExpected = expectedList.filter((e) => !isSkippedExpected(e, skipBasics));
   const rem = activeExpected.map((e) => e.quantity || 0);
+  const byPrint = new Map();
+  const byName = createNameIndex();
+  for (let i = 0; i < activeExpected.length; i++) {
+    const exp = activeExpected[i];
+    pushMap(byPrint, printingKey(exp.set, exp.collector_number, exp.finish), i);
+    indexCardName(byName, exp.foldedName, i);
+  }
   const exactPick = new Int32Array(scannedList.length).fill(-1);
   const mismatchPick = new Int32Array(scannedList.length).fill(-1);
 
   for (let i = 0; i < scannedList.length; i++) {
-    if (isSkippedScan(scannedList[i], skipBasics)) continue;
-    const pick = findExactExpectedIndex(activeExpected, rem, scannedList[i]);
+    const entry = scannedList[i];
+    if (isSkippedScan(entry, skipBasics)) continue;
+    const hits = byPrint.get(printingKey(entry.set, entry.collector_number, entry.finish));
+    if (!hits) continue;
+    const needName = !entry.set || !entry.collector_number;
+    let pick = -1;
+    for (const j of hits) {
+      const exp = activeExpected[j];
+      if (rem[j] <= 0 || (needName && !namesMatch(exp.foldedName, entry.foldedName))) continue;
+      if (exp.lang === entry.lang) { pick = j; break; }
+      if (pick < 0) pick = j;
+    }
     if (pick >= 0) { rem[pick]--; exactPick[i] = pick; }
   }
   for (let i = 0; i < scannedList.length; i++) {
     if (exactPick[i] >= 0 || isSkippedScan(scannedList[i], skipBasics)) continue;
-    let pick = activeExpected.findIndex((exp, j) => rem[j] > 0 && exp.foldedName === scannedList[i].foldedName);
-    if (pick < 0) pick = activeExpected.findIndex((exp, j) => rem[j] > 0 && namesMatch(exp.foldedName, scannedList[i].foldedName));
+    const entry = scannedList[i];
+    const exactHits = byName.full.get(entry.foldedName) || [];
+    let pick = -1;
+    for (const j of exactHits) if (rem[j] > 0) { pick = j; break; }
+    if (pick < 0) {
+      for (const j of lookupCardName(byName, entry.foldedName)) {
+        if (rem[j] > 0 && namesMatch(activeExpected[j].foldedName, entry.foldedName)) { pick = j; break; }
+      }
+    }
     if (pick >= 0) { rem[pick]--; mismatchPick[i] = pick; }
   }
   return { activeExpected, rem, exactPick, mismatchPick };
@@ -524,8 +539,11 @@ function verifiedRowsForContainer(auditState, containerId) {
     const e = mm.expected, s = mm.scanned;
     const samePrinting = Boolean(e.set) && e.set === s.set && e.collector_number.toLowerCase() === s.collector_number.toLowerCase();
     rows.push({
-      ...e, name: s.name || e.name, set: s.set, set_name: s.set_name || e.set_name, collector_number: s.collector_number,
-      finish: s.finish, rarity: s.rarity || e.rarity, scryfall_id: s.scryfall_id,
+      ...e, name: s.name || e.name, set: s.set,
+      set_name: samePrinting ? (s.set_name || e.set_name) : (s.set_name || str(s.set).toUpperCase()),
+      collector_number: s.collector_number,
+      finish: s.finish, rarity: s.rarity || e.rarity,
+      scryfall_id: samePrinting ? (s.scryfall_id || e.scryfall_id) : s.scryfall_id,
       manabox_id: samePrinting ? e.manabox_id : "", quantity: mm.count,
       condition: normalizeManaboxCondition(e.condition), lang: e.lang || s.lang || "en",
     });

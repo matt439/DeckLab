@@ -126,7 +126,7 @@ public class TeamPumpAi extends PumpAllAi {
             int now = 0;
             int extra = 0;
             for (Card a : combat.getAttackers()) {
-                if (!a.getController().equals(ai)) {
+                if (!a.getController().equals(ai) || !opp.equals(combat.getDefenderByAttacker(a))) {
                     continue;
                 }
                 int base = combatDamage(a, combat, opp);
@@ -150,10 +150,30 @@ public class TeamPumpAi extends PumpAllAi {
                     continue;
                 }
                 int incoming = 0;
+                boolean lethalDeathtouch = false;
+                boolean blockerIndestructible = b.hasKeyword(Keyword.INDESTRUCTIBLE)
+                        || keywords.contains("Indestructible");
                 for (Card a : combat.getAttackersBlockedBy(b)) {
-                    incoming += a.getNetCombatDamage();
+                    int dmg = a.getNetCombatDamage();
+                    if (dmg <= 0) {
+                        continue;
+                    }
+                    boolean hasDouble = a.hasKeyword(Keyword.DOUBLE_STRIKE);
+                    boolean hasFirst = hasDouble || a.hasKeyword(Keyword.FIRST_STRIKE);
+                    boolean blockerHasFirst = b.hasKeyword(Keyword.FIRST_STRIKE) || b.hasKeyword(Keyword.DOUBLE_STRIKE);
+                    boolean attackerDiesFirst = !hasFirst && blockerHasFirst
+                            && (b.getNetCombatDamage() >= a.getNetToughness()
+                                || (b.hasKeyword(Keyword.DEATHTOUCH) && b.getNetCombatDamage() > 0))
+                            && !a.hasKeyword(Keyword.INDESTRUCTIBLE);
+                    if (attackerDiesFirst) {
+                        continue;
+                    }
+                    incoming += hasDouble ? dmg * 2 : dmg;
+                    if (a.hasKeyword(Keyword.DEATHTOUCH) && !blockerIndestructible) {
+                        lethalDeathtouch = true;
+                    }
                 }
-                if (b.getNetToughness() + defense - b.getDamage() > incoming) {
+                if (!lethalDeathtouch && b.getNetToughness() + defense - b.getDamage() > incoming) {
                     saved++;
                 }
             }

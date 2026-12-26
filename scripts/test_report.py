@@ -143,13 +143,19 @@ def merge_timings(folder, out=WEIGHTS):
                         merged[key].update(existing[key])
         except (OSError, ValueError):
             pass
-    updated = set()
     for path in sorted(Path(folder).rglob("timings-*.json")):
-        key = "windows" if "windows" in path.name else "linux"
-        if key not in updated:
-            merged[key] = {}
-            updated.add(key)
-        merged[key].update(json.loads(path.read_text(encoding="utf-8")))
+        if path.name.startswith("timings-windows-"):
+            key = "windows"
+        elif path.name.startswith("timings-linux-"):
+            key = "linux"
+        else:
+            continue
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(loaded, dict):
+            merged[key].update(loaded)
     merged = {k: dict(sorted(v.items())) for k, v in merged.items() if v}
     out_path.write_text(json.dumps(merged, indent=1) + "\n", encoding="utf-8")
     return {k: len(v) for k, v in merged.items()}

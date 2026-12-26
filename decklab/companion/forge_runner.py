@@ -8,24 +8,24 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any
 
 from .addons import AddonsManager, FALLBACK_PRESETS
+from .forge_runner_helpers import (
+    engine_kind as _engine_kind,
+    parse_pos_int as _parse_pos_int,
+    parse_swap_rows as _parse_swap_rows,
+    try_import as _try_import,
+    write_text_atomic as _write_text_atomic,
+)
 from .storage import CompanionStorage
 
-
-def _try_import(name: str):
-    try:
-        return __import__(name, fromlist=["*"])
-    except Exception:  # noqa: BLE001
-        return None
-
-
-def _engine_kind(fmt: str) -> str:
-    return "commander" if str(fmt or "").strip().lower() in ("commander", "brawl") else "constructed"
+_SHUTDOWN_JOIN_TIMEOUT = 18.0
 
 
 class ForgeRunner:
@@ -36,32 +36,34 @@ class ForgeRunner:
         self.addons = addons
         self.runs_dir = storage.data_dir / "forge" / "runs"
         self._lock = threading.Lock()
+        self._config_lock = threading.Lock()
+        self._stopping = False
         self._active: dict[str, dict[str, Any]] = {}
 
     def _sync_forge_config(self) -> Path:
-        """Write companion forge_dir / forge_java overrides and isolate Forge data paths."""
+        """Atomically write companion forge_dir / forge_java overrides and isolate Forge data paths."""
         from decklab.lib import gauntlet as gauntlet_pkg
         from decklab.lib.forge import common as forge_common
         from decklab.lib.forge import gauntlet as forge_gauntlet
 
-        settings = self.storage.get_settings()
-        status = self.addons.forge_status(settings)
-        extra: dict[str, Any] = {}
-        if status.get("forge_dir"):
-            extra["forge_dir"] = status["forge_dir"]
-        if status.get("java"):
-            extra["forge_java"] = status["java"]
-        cfg_path = self.storage.data_dir / "forge" / "companion-config.json"
-        cfg_path.parent.mkdir(parents=True, exist_ok=True)
-        cfg_path.write_text(json.dumps(extra, indent=2), encoding="utf-8")
-        if extra:
-            os.environ["DECKLAB_CONFIG_EXTRA"] = str(cfg_path)
-        else:
-            os.environ.pop("DECKLAB_CONFIG_EXTRA", None)
-        forge_common.DATA_DIR = self.storage.data_dir / "forge"
-        forge_gauntlet.RESULTS_DIR = forge_common.DATA_DIR / "gauntlet" / "results"
-        gauntlet_pkg.DATA = self.storage.data_dir / "gauntlet"
-        return cfg_path
+        with self._config_lock:
+            settings = self.storage.get_settings()
+            status = self.addons.forge_status(settings)
+            extra: dict[str, Any] = {}
+            if status.get("forge_dir"):
+                extra["forge_dir"] = status["forge_dir"]
+            if status.get("java"):
+                extra["forge_java"] = status["java"]
+            cfg_path = self.storage.data_dir / "forge" / "companion-config.json"
+            _write_text_atomic(cfg_path, json.dumps(extra, indent=2))
+            if extra:
+                os.environ["DECKLAB_CONFIG_EXTRA"] = str(cfg_path)
+            else:
+                os.environ.pop("DECKLAB_CONFIG_EXTRA", None)
+            forge_common.DATA_DIR = self.storage.data_dir / "forge"
+            forge_gauntlet.RESULTS_DIR = forge_common.DATA_DIR / "gauntlet" / "results"
+            gauntlet_pkg.DATA = self.storage.data_dir / "gauntlet"
+            return cfg_path
 
     def _parse_deck(self, deck: dict[str, Any]):
         from decklab.lib.decks import decklist
@@ -96,16 +98,25 @@ class ForgeRunner:
         from decklab.lib.gauntlet import starter as gauntlet_starter
 
         gauntlet_pkg.DATA = self.storage.data_dir / "gauntlet"
+        out_path = self.storage.data_dir / "gauntlet" / f"catalogue-{kind}.json"
         try:
             return forge_gauntlet.catalogue(kind)
-        except Exception:
-            out_path = self.storage.data_dir / "gauntlet" / f"catalogue-{kind}.json"
+        except FileNotFoundError:
             gauntlet_starter.build_starter_gauntlet(
                 kind,
                 forge_dir=Path(forge_dir) if forge_dir else None,
                 out_path=out_path,
             )
             return forge_gauntlet.catalogue(kind)
+        except Exception as exc:  # noqa: BLE001
+            if not out_path.is_file():
+                gauntlet_starter.build_starter_gauntlet(
+                    kind,
+                    forge_dir=Path(forge_dir) if forge_dir else None,
+                    out_path=out_path,
+                )
+                return forge_gauntlet.catalogue(kind)
+            raise RuntimeError(f"Saved {kind} gauntlet catalogue could not be read: {exc}") from None
 
     def info(self) -> dict[str, Any]:
         status = self.addons.forge_status()
@@ -174,8 +185,8 @@ class ForgeRunner:
         if row.get("result_path") and Path(row["result_path"]).is_file():
             try:
                 row["detail"] = json.loads(Path(row["result_path"]).read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                pass
+            except (OSError, ValueError) as exc:
+                row["detail_error"] = f"Result file could not be read: {exc}"
         return row
 
     def stop_run(self, run_id: str) -> dict[str, Any]:
@@ -193,6 +204,7 @@ class ForgeRunner:
                 run_id, status="stopped",
                 summary={**(existing.get("summary") or {}), "phase": "Stopped (stale run cleared)."},
                 finished=True,
+                expected_status="running",
             )
             return {"ok": True, "run_id": run_id, "stopping": False, "status": "stopped"}
         return {"ok": True, "run_id": run_id, "stopping": False, "status": existing["status"]}
@@ -284,25 +296,47 @@ class ForgeRunner:
             for live in targets:
                 live["stop"].set()
                 live["phase"] = "Stopping..."
+        try:
+            for row in self.storage.list_forge_runs(deck_id=deck_id, limit=200):
+                rpath = row.get("result_path")
+                if rpath:
+                    run_dir = Path(rpath).parent
+                    try:
+                        if run_dir.resolve().is_relative_to(self.runs_dir.resolve()) and run_dir.is_dir():
+                            shutil.rmtree(run_dir, ignore_errors=True)
+                    except OSError:
+                        pass
+        except Exception:  # noqa: BLE001
+            pass
 
-    def stop_all(self, timeout: float = 5.0) -> None:
+    def stop_all(self, timeout: float = _SHUTDOWN_JOIN_TIMEOUT) -> None:
         with self._lock:
+            self._stopping = True
             lives = list(self._active.values())
             for live in lives:
                 live["stop"].set()
                 live["phase"] = "Stopping..."
-            threads = [live.get("thread") for live in lives if live.get("thread") is not None]
-        deadline = threading.Event()
-        import time
         end = time.monotonic() + max(0.0, float(timeout))
-        for th in threads:
-            if th is threading.current_thread():
-                continue
+        joined: set[int] = set()
+        while True:
+            with self._lock:
+                threads = [
+                    th for live in self._active.values()
+                    if (th := live.get("thread")) is not None
+                    and id(th) not in joined
+                    and th is not threading.current_thread()
+                ]
+            if not threads:
+                break
             remaining = max(0.0, end - time.monotonic())
             if remaining <= 0:
                 break
-            th.join(timeout=remaining)
-        del deadline
+            for th in threads:
+                rem = max(0.0, end - time.monotonic())
+                if rem <= 0:
+                    break
+                th.join(timeout=rem)
+                joined.add(id(th))
         with self._lock:
             active_ids = list(self._active.keys())
         for rid in active_ids:
@@ -313,6 +347,7 @@ class ForgeRunner:
                         rid, status="stopped",
                         summary={**(cur.get("summary") or {}), "phase": "Stopped on shutdown."},
                         finished=True,
+                        expected_status="running",
                     )
             except Exception:  # noqa: BLE001
                 pass
@@ -326,6 +361,9 @@ class ForgeRunner:
                 live["phase"] = str(phase)
 
     def start_run(self, payload: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            if self._stopping:
+                raise RuntimeError("Deck Lab is shutting down; cannot start a new Forge run.")
         deck_id = str(payload.get("deck_id") or "").strip()
         kind = str(payload.get("kind") or "gauntlet").strip().lower()
         if kind not in ("gauntlet", "variant", "pod"):
@@ -333,6 +371,12 @@ class ForgeRunner:
         deck = self.storage.get_deck(deck_id)
         if deck is None:
             raise KeyError(f"Unknown deck: {deck_id}")
+
+        with self._lock:
+            if self._stopping:
+                raise RuntimeError("Deck Lab is shutting down; cannot start a new Forge run.")
+            if any(live.get("deck_id") == deck_id for live in self._active.values()):
+                raise ValueError("A Forge run is already active for this deck. Wait for it to finish or stop it first.")
 
         sections = self._parse_deck(deck)
         forge_state = self.addons.forge_status()
@@ -346,9 +390,31 @@ class ForgeRunner:
             preset_id = "quick"
         if kind == "pod" and _engine_kind(deck.get("format", "")) != "commander":
             raise ValueError("4-Player Pods require a Commander deck.")
+        norm_payload = dict(payload)
         if kind == "variant":
+            norm_remove = _parse_swap_rows(payload.get("remove"), "remove")
+            norm_add = _parse_swap_rows(payload.get("add"), "add")
+            norm_payload["remove"] = norm_remove
+            norm_payload["add"] = norm_add
             base_preview = self._deck_entry(deck, sections)
-            self._apply_swaps(base_preview["cards"], payload.get("remove") or [], payload.get("add") or [])
+            self._apply_swaps(base_preview["cards"], norm_remove, norm_add)
+            if payload.get("games") is not None and payload.get("games") != "":
+                norm_payload["games"] = _parse_pos_int(payload.get("games"), 30, "games")
+        elif kind == "gauntlet":
+            if payload.get("opponents") is not None and payload.get("opponents") != "":
+                norm_payload["opponents"] = _parse_pos_int(payload.get("opponents"), 6, "opponents")
+            if payload.get("games") is not None and payload.get("games") != "":
+                norm_payload["games"] = _parse_pos_int(payload.get("games"), 30, "games")
+        elif kind == "pod":
+            from decklab.lib.forge import pods
+
+            games = _parse_pos_int(payload.get("games"), pods.DEFAULT_GAMES, "games")
+            if games not in pods.GAMES:
+                games = pods.DEFAULT_GAMES
+            norm_payload["games"] = games
+            raw_opps = payload.get("pod_opponents")
+            if raw_opps is not None and not isinstance(raw_opps, list):
+                raise ValueError("pod_opponents must be a list of deck IDs.")
 
         run_id = f"run_{uuid.uuid4().hex[:12]}"
         run_dir = self.runs_dir / run_id
@@ -361,46 +427,45 @@ class ForgeRunner:
             "phase": "Starting Forge...",
         }
         if kind == "variant":
-            initial_summary["remove"] = payload.get("remove") or []
-            initial_summary["add"] = payload.get("add") or []
+            initial_summary["remove"] = norm_payload["remove"]
+            initial_summary["add"] = norm_payload["add"]
         elif kind == "pod":
-            initial_summary["games"] = int(payload.get("games") or 16)
+            initial_summary["games"] = norm_payload["games"]
 
+        stop_event = threading.Event()
         record = self.storage.create_forge_run(
             deck_id=deck_id,
             kind=kind,
-            preset=preset_id if kind == "gauntlet" else str(payload.get("games") or ""),
+            preset=preset_id if kind == "gauntlet" else str(norm_payload.get("games") or ""),
             summary=initial_summary,
             result_path=str(result_path),
             run_id=run_id,
         )
-        stop_event = threading.Event()
-        with self._lock:
-            self._active[run_id] = {
-                "stop": stop_event, "done": 0, "total": 1,
-                "phase": "Starting Forge...", "deck_id": deck_id, "thread": None,
-            }
 
         def worker() -> None:
             try:
+                if stop_event.is_set():
+                    raise RuntimeError("Stopped before start.")
                 if kind == "gauntlet":
                     summary, detail = self._exec_gauntlet(
-                        run_id, deck, sections, presets[preset_id], payload, forge_state, stop_event
+                        run_id, deck, sections, presets[preset_id], norm_payload, forge_state, stop_event
                     )
                 elif kind == "variant":
                     summary, detail = self._exec_variant(
-                        run_id, deck, sections, payload, presets, forge_state, stop_event
+                        run_id, deck, sections, norm_payload, presets, forge_state, stop_event
                     )
                 else:
-                    summary, detail = self._exec_pod(run_id, deck, sections, payload, forge_state, stop_event)
+                    summary, detail = self._exec_pod(run_id, deck, sections, norm_payload, forge_state, stop_event)
 
-                result_path.write_text(json.dumps(detail, indent=2, ensure_ascii=False), encoding="utf-8")
+                if self.storage.get_deck(deck_id) is not None and self.storage.get_forge_run(run_id) is not None:
+                    _write_text_atomic(result_path, json.dumps(detail, indent=2, ensure_ascii=False))
                 self.storage.update_forge_run(
                     run_id,
                     status="done",
                     summary=summary,
                     result_path=str(result_path),
                     finished=True,
+                    expected_status="running",
                 )
             except Exception as exc:  # noqa: BLE001
                 common_mod = _try_import("decklab.lib.forge.common")
@@ -415,6 +480,7 @@ class ForgeRunner:
                         "error": None if is_stopped else str(exc),
                     },
                     finished=True,
+                    expected_status="running",
                 )
             finally:
                 with self._lock:
@@ -422,9 +488,41 @@ class ForgeRunner:
 
         worker_thread = threading.Thread(target=worker, name=f"decklab-companion-{run_id}", daemon=True)
         with self._lock:
-            if run_id in self._active:
-                self._active[run_id]["thread"] = worker_thread
-        worker_thread.start()
+            if self._stopping:
+                self.storage.update_forge_run(
+                    run_id,
+                    status="stopped",
+                    summary={**initial_summary, "phase": "Stopped on shutdown."},
+                    finished=True,
+                    expected_status="running",
+                )
+                raise RuntimeError("Deck Lab is shutting down; cannot start a new Forge run.")
+            if any(live.get("deck_id") == deck_id for live in self._active.values()):
+                self.storage.update_forge_run(
+                    run_id,
+                    status="stopped",
+                    summary={**initial_summary, "phase": "Duplicate run rejected."},
+                    finished=True,
+                    expected_status="running",
+                )
+                raise ValueError("A Forge run is already active for this deck. Wait for it to finish or stop it first.")
+            self._active[run_id] = {
+                "stop": stop_event, "done": 0, "total": 1,
+                "phase": "Starting Forge...", "deck_id": deck_id, "thread": worker_thread,
+            }
+        try:
+            worker_thread.start()
+        except Exception as exc:  # noqa: BLE001
+            with self._lock:
+                self._active.pop(run_id, None)
+            self.storage.update_forge_run(
+                run_id,
+                status="error",
+                summary={**initial_summary, "phase": "Run failed to start.", "error": str(exc)},
+                finished=True,
+                expected_status="running",
+            )
+            raise RuntimeError(f"Could not start Forge worker thread: {exc}") from None
         return self.get_run(run_id) or record
 
     def _exec_gauntlet(
@@ -491,20 +589,16 @@ class ForgeRunner:
             counts[name] = counts.get(name, 0) + int(qty)
         out_total = 0
         in_total = 0
-        for row in remove:
-            qty, name = int(row[0]), str(row[1]).strip()
-            if qty < 1 or not name:
-                raise ValueError("Each removed card must have a positive quantity and name.")
+        for row in _parse_swap_rows(remove, "remove"):
+            qty, name = row[0], row[1]
             if counts.get(name, 0) < qty:
                 raise ValueError(f"Cannot remove {qty}x {name}: deck only has {counts.get(name, 0)} in Main.")
             counts[name] -= qty
             if counts[name] == 0:
                 del counts[name]
             out_total += qty
-        for row in add:
-            qty, name = int(row[0]), str(row[1]).strip()
-            if qty < 1 or not name:
-                raise ValueError("Each added card must have a quantity and name.")
+        for row in _parse_swap_rows(add, "add"):
+            qty, name = row[0], row[1]
             counts[name] = counts.get(name, 0) + qty
             in_total += qty
         if out_total == 0 or out_total != in_total:
@@ -545,7 +639,8 @@ class ForgeRunner:
         else:
             fmt = forge_gauntlet.format_of(base_entry)
             cat = self._ensure_catalogue(fmt, forge_state.get("forge_dir"))
-            preset = presets.get(str(payload.get("preset") or "quick"), presets["quick"])
+            preset_key = str(payload.get("preset") or "quick").strip().lower()
+            preset = presets.get(preset_key, presets["quick"])
             tiers = sorted({d.get("tier") for d in (cat.get("decks") or []) if d.get("playable") and d.get("tier")})
             chosen = forge_gauntlet.draw(
                 fmt,

@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import zipfile
+import zlib
 from pathlib import Path
 
 from . import common, simjar as runtime
@@ -121,7 +122,7 @@ def forge_patches(forge_jar):
                 text = z.read(runtime.FORGE_PATCH_LIST).decode("utf-8")
             except KeyError:
                 text = ""
-    except (OSError, zipfile.BadZipFile, UnicodeDecodeError) as e:
+    except (OSError, EOFError, zlib.error, zipfile.BadZipFile, UnicodeDecodeError) as e:
         common._log(f"Deck Lab's changes can't be read from Forge's jar ({forge_jar}): {e!r}")
         return {}
     found = _parse_patch_list(text)
@@ -159,7 +160,7 @@ def fork_switches(forge_jar):
                 text = z.read(runtime.FORK_SWITCH_LIST).decode("utf-8")
             except KeyError:
                 text = ""
-    except (OSError, EOFError, zipfile.BadZipFile, UnicodeDecodeError) as e:
+    except (OSError, EOFError, zlib.error, zipfile.BadZipFile, UnicodeDecodeError) as e:
         common._log(f"The AI switches can't be read from Forge's jar ({forge_jar}): {e!r}")
         return []
     found = _parse_switch_list(text)
@@ -292,7 +293,9 @@ def _verify_prebuilt(jar_path, source, version=None, forge_jar=None, patches=Non
     if not isinstance(expected_sha, str) or not runtime.SHA_RE.fullmatch(expected_sha):
         return False
     listed_classes = manifest.get("classes")
-    if not isinstance(listed_classes, list) or not set(_classes()) <= set(listed_classes):
+    if (not isinstance(listed_classes, list)
+            or not all(isinstance(name, str) for name in listed_classes)
+            or not set(_classes()) <= set(listed_classes)):
         return False
     switches = manifest.get("pilot_switches")
     if switches != pilot_switch_ids():
@@ -409,7 +412,7 @@ def forge_build(forge_jar):
         return known[2]
     try:
         build = _manifest_main(runtime._manifest(forge_jar)).get("implementation-version")
-    except (OSError, zipfile.BadZipFile, KeyError, UnicodeDecodeError) as e:
+    except (OSError, EOFError, zlib.error, zipfile.BadZipFile, KeyError, UnicodeDecodeError) as e:
         common._log(f"Forge's build can't be read from its jar's manifest ({forge_jar}): {e!r}")
         build = None
     if build is not None and not runtime.VERSION_RE.fullmatch(build):
@@ -453,22 +456,23 @@ def build_prebuilt(forge_dir, out_dir, java=None):
     out_dir.mkdir(parents=True, exist_ok=True)
     jar_path = out_dir / runtime.PREBUILT_JAR
     manifest_path = out_dir / runtime.PREBUILT_MANIFEST
-    problem = runtime._build(out_dir, jar_path, javac, jar_tool, forge_jar, version)
-    if problem:
-        raise common.ForgeError(problem)
-    jar_sha = _file_sha256(jar_path)
-    manifest = {
-        "format": 1,
-        "source_sha256": source,
-        "jar_sha256": jar_sha,
-        "forge_version": version,
-        "forge_build": forge_build(forge_jar),
-        "forge_patches": patches,
-        "game_patches": game_patch_ids(patches),
-        "pilot_switches": pilot_switch_ids(),
-        "fork_switches": fork_switches(forge_jar),
-        "classes": list(_classes()),
-    }
-    common._write_atomic(manifest_path, json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    with runtime._build_lock(out_dir):
+        problem = runtime._build(out_dir, jar_path, javac, jar_tool, forge_jar, version)
+        if problem:
+            raise common.ForgeError(problem)
+        jar_sha = _file_sha256(jar_path)
+        manifest = {
+            "format": 1,
+            "source_sha256": source,
+            "jar_sha256": jar_sha,
+            "forge_version": version,
+            "forge_build": forge_build(forge_jar),
+            "forge_patches": patches,
+            "game_patches": game_patch_ids(patches),
+            "pilot_switches": pilot_switch_ids(),
+            "fork_switches": fork_switches(forge_jar),
+            "classes": list(_classes()),
+        }
+        common._write_atomic(manifest_path, json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     runtime._prebuilt.pop(str(jar_path), None)
     return {**manifest, "jar": str(jar_path.resolve()), "manifest": str(manifest_path.resolve())}

@@ -2,10 +2,18 @@
 import unittest
 
 from decklab.lib.scan import set_footer_absence as scan_set_footer_absence
-from decklab.lib.scan.eval import printing_match as scan_printing_match
 
 
-@unittest.skipUnless(scan_printing_match.available(), "optional scanner image libraries")
+def _has_cv_numpy():
+    try:
+        import cv2  # noqa: F401
+        import numpy  # noqa: F401
+        return True
+    except (ImportError, OSError):
+        return False
+
+
+@unittest.skipUnless(_has_cv_numpy(), "optional scanner image libraries")
 class TestLegacyCredit(unittest.TestCase):
     def test_credit_requires_surrounding_paper_print_ink_and_correct_geometry(self):
         import cv2 as cv

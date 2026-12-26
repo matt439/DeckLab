@@ -251,6 +251,16 @@ def _run_counts(entry, result):
     return played, sum(1 for g in games if g["w"] == p), sum(1 for g in games if g["w"] is None)
 
 
+def _dedup_pairs(entry, opps, results_dir, *, keep=None, extra=None):
+    pairs, seen = [], set()
+    for o in opps:
+        ps = _pair_state(entry, o, results_dir, keep=keep)
+        if ps["key"] not in seen:
+            seen.add(ps["key"])
+            pairs.append({**ps, "opponent": o, **(extra or {})})
+    return pairs
+
+
 def _pair_state(entry, opponent, results_dir, *, keep=None):
     """What's saved of entry against opponent with today's engine: {"key", "n", "pi",
     "meaningful", "result"}."""
@@ -319,7 +329,7 @@ def plan(entry, budget, results_dir=None, opponents=None, *, space="home", publi
     floor, target, fixed = _budget(budget)
     opps = _opponents(entry, opponents, list(opponent_entries) if opponent_entries is not None else field_lists(
         lists.fmt_for(entry["kind"]), space=space, public=public, visible=visible, product_notes=product_notes))
-    pairs = [dict(_pair_state(entry, o, results_dir, keep=keep), opponent=o) for o in opps]
+    pairs = _dedup_pairs(entry, opps, results_dir, keep=keep)
     for p in pairs:
         p["floor_games"] = max(0, floor - p["n"])
     allocate = _alloc_left(pairs, floor, None if fixed else target)
@@ -430,12 +440,12 @@ class _FieldRun:
         self.wake = threading.Event()
         self.stopping = threading.Event()
         self.threads = []
-        self.pairs = []
-        for o in opps:
-            pair = dict(_pair_state(entry, o, results_dir, keep=keep), opponent=o, fixed_key=None, dropped=None,
-                        busy=0, waiting=False, playing=False, done=0, total=0, wins=0, other=0, run_games=0,
-                        run_done=0, run_wins=0, run_other=0)
-            self.pairs.append(pair)
+        self.pairs = _dedup_pairs(
+            entry, opps, results_dir, keep=keep,
+            extra={"fixed_key": None, "dropped": None, "busy": 0, "waiting": False, "playing": False,
+                   "done": 0, "total": 0, "wins": 0, "other": 0, "run_games": 0,
+                   "run_done": 0, "run_wins": 0, "run_other": 0},
+        )
         for p in self.pairs:
             p["floor_need"] = max(0, self.floor - p["n"])
             p["total"] = p["floor_need"]

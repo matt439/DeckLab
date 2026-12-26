@@ -5,7 +5,7 @@ Split out of decklab.lib.scan.eval.ocr (which re-exports every symbol here).
 import difflib
 
 from decklab.lib import cards
-from .ocr import NAME_LINES, TOKEN_CUTOFF, _paper, _proposal, _set_variants, title_with_mark
+from .ocr import NAME_LINES, TOKEN_CUTOFF, _paper, _proposal, _set_variants, known_set_code, title_with_mark
 from .ocr_lines import _clean, read_lines
 
 def _token_name(read, title):
@@ -63,7 +63,10 @@ def propose_tokens(lines):
     folded_name = cards.fold(name) if name else None
     confirmed, numbered, seen = [], [], set()
     for code in read["sets"]:
+        literal_known = known_set_code(code)
         for variant in _set_variants(code):
+            if variant != code.lower() and literal_known:
+                break
             matched_variant = False
             for number in read["numbers"]:
                 printing, faces = _token_printing(variant, number)

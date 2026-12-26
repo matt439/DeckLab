@@ -5,7 +5,15 @@ from io import BytesIO
 from PIL import Image, ImageDraw
 
 from decklab.lib.scan import set_crops as scan_set_crops
-from decklab.lib.scan.eval import printing_match as scan_printing_match
+
+
+def _has_cv_numpy():
+    try:
+        import cv2  # noqa: F401
+        import numpy  # noqa: F401
+        return True
+    except (ImportError, OSError):
+        return False
 
 
 def encode(image):
@@ -40,7 +48,7 @@ def card(*, missing=(), delimiter=True, lower_symbol=False, printed_border=False
     return image
 
 
-@unittest.skipUnless(scan_printing_match.available(), "optional OpenCV set crop extraction")
+@unittest.skipUnless(_has_cv_numpy(), "optional OpenCV set crop extraction")
 class SetCropTests(unittest.TestCase):
     def test_entire_six_letter_code_survives_the_crop(self):
         import numpy as np

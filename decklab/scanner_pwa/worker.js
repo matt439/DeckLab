@@ -217,22 +217,27 @@ async function fetchManifestOfflineSafe() {
       const text = await resp.text();
       const parsed = JSON.parse(text);
       if (!parsed || parsed.schema !== 1) throw new Error("Invalid manifest schema.");
-      if (cache) {
-        try {
-          await cache.put(url, new Response(text, { status: 200, headers: { "Content-Type": "application/json" } }));
-        } catch (_) { /* private mode */ }
-      }
-      return parsed;
+      return { manifest: parsed, rawText: text, fromNetwork: true };
     }
   } catch (_) { /* offline or captive portal: fall through to valid cached manifest */ }
   if (cache) {
     const hit = await cache.match(url);
     if (hit?.ok) {
-      const parsed = await hit.json();
-      if (parsed && parsed.schema === 1) return parsed;
+      const text = await hit.text();
+      const parsed = JSON.parse(text);
+      if (parsed && parsed.schema === 1) return { manifest: parsed, rawText: text, fromNetwork: false };
     }
   }
   throw new Error("Could not load assets/manifest.json. Connect once while online to cache the scanner.");
+}
+
+async function commitManifestCache(rawText) {
+  if (!rawText || typeof caches === "undefined") return;
+  const cache = await caches.open(CACHE_NAME).catch(() => null);
+  if (!cache) return;
+  try {
+    await cache.put("./assets/manifest.json", new Response(rawText, { status: 200, headers: { "Content-Type": "application/json" } }));
+  } catch (_) { /* private mode */ }
 }
 
 async function loadOrtRuntime(manifest) {
@@ -267,7 +272,8 @@ async function initEngine(post) {
   for (const s of Object.values(state.sessions)) try { await s.release?.(); } catch (_) { /* noop */ }
   state.sessions = {};
   const tStart = performance.now();
-  const manifest = await fetchManifestOfflineSafe(); state.manifest = manifest;
+  const manifestRes = await fetchManifestOfflineSafe();
+  const manifest = manifestRes.manifest; state.manifest = manifest;
   let cachedCount = 0, fetchedCount = 0, step = 0;
   const report = (label) => post({ type: "progress", step: ++step, total: 10, label });
   const cacheSummary = () => (cachedCount && !fetchedCount ? "warm" : (cachedCount ? "partial" : "cold"));
@@ -284,6 +290,7 @@ async function initEngine(post) {
     state.illusIndex = new Map(state.printings.illustrations.map((id, i) => [id, i]));
   }
   if (manifest.models_skipped || !manifest.models?.detector) {
+    if (manifestRes.fromNetwork) await commitManifestCache(manifestRes.rawText);
     post({
       type: "ready", ready: false, modelsSkipped: true, effectiveMode: "wasm-1t",
       totalLoadMs: Math.round(performance.now() - tStart), cacheSummary: cacheSummary(),
@@ -320,6 +327,7 @@ async function initEngine(post) {
     }
     report(modelLabels[key] || `Loading ${key}`);
   }
+  if (manifestRes.fromNetwork) await commitManifestCache(manifestRes.rawText);
   await pruneStaleCacheEntries(manifest);
   state.ready = true;
   post({
@@ -485,7 +493,7 @@ async function runSetClassifiers(rgba, srcW, srcH, corners, deps = state) {
   if (!cardToSrc) return { votes: {}, states: {}, observed: {} };
   const scores = {}, absenceCapable = new Set();
   const supportsAbsence = Object.values(deps.metas || {}).some((m) => Array.isArray(m?.labels) && m.labels.includes("_absent"));
-  const canCheckAbsence = supportsAbsence && isAbsenceFrameVisible(srcW, srcH, corners);
+  const canCheckAbsence = supportsAbsence && isAbsenceFrameVisible(srcW, srcH, corners, rgba);
 
   const codeSess = deps.sessions.code, codeMeta = deps.metas.code;
   if (codeSess && codeMeta) {
@@ -586,14 +594,22 @@ function measureFoilSeparator(rgba, srcW, srcH, corners, codeSourceQuad, codeTex
 const SET_LINE_RE = /^([A-Z0-9]{3,6}|[A-Z0-9]{2}(?=\s*[•·*★☆.,:+°»«-]))(?:\s*[•·*★☆.,:+°»«-]{1,3}\s*|\s+[eo]\s+|\s*)([A-Z]{2})\b/;
 const SET_LINE_LANGS = new Set(["EN", "DE", "FR", "IT", "ES", "SP", "PT", "JP", "JA", "KO", "KR", "RU", "CS", "CT"]);
 
-function parseGreedyFields(codeText, numText) {
-  const cm = String(codeText || "").trim().toUpperCase().match(/^([A-Z0-9]{2,5})(?:[^A-Z0-9]|$)/);
-  let code = cm ? cm[1].toLowerCase() : "";
-  if (code.length === 5 && code.endsWith("en")) code = code.slice(0, -2);
+export function parseGreedyFields(codeText, numText) {
+  const rawCode = String(codeText || "").trim().toUpperCase();
+  const splitCode = rawCode.match(/^([A-Z0-9])\s+([A-Z0-9]{2})(?=\s*(?:[•·*★☆.,:+°»«-]|$|\b(?:EN|DE|FR|IT|ES|SP|PT|JP|JA|KO|KR|RU|CS|CT)\b))/);
+  let code = "";
+  if (splitCode) {
+    code = (splitCode[1] + splitCode[2]).toLowerCase();
+  } else {
+    const cm = rawCode.match(/^([A-Z0-9]{2,6})(?:[^A-Z0-9]|$)/);
+    code = cm ? cm[1].toLowerCase() : "";
+    if (code.length >= 5 && SET_LINE_LANGS.has(code.slice(-2).toUpperCase())) code = code.slice(0, -2);
+    if (code.length > 5) code = code.slice(0, 5);
+  }
   const rawNum = String(numText || "").trim().toUpperCase();
   const sl = rawNum.match(SET_LINE_RE);
   if (sl && SET_LINE_LANGS.has(sl[2])) return { code, number: "" };
-  const nm = rawNum.match(/^(?:[CURMSL]\s*)?([0-9]{1,4})(?=[\s/.,]|[CURMSL]$|$)/);
+  const nm = rawNum.match(/^(?:[CURMSLTP]\s*)?([0-9]{1,4})(?=[\s/.,]|[CURMSLTP]$|$)/);
   return { code, number: nm ? (nm[1].replace(/^0+/, "") || "0") : "" };
 }
 

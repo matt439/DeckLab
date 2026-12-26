@@ -14,7 +14,7 @@ The retired self-hosted household app is archived at git tag `full-app-final`. O
   - Real-world iPhone Safari verification of ManaBox Audit Mode across binders and registered decks.
   - Harden `code.onnx` against horizontal clipping and glare on 1-character neighbours; review `symbol.onnx` confidence calibration on real Scryfall fronts; investigate corner-perturbation resilience and missed footer crops (see [docs/scanner-ml-eval-report.md](docs/scanner-ml-eval-report.md)).
   - Expand offline cached fronts to cover `decklab/tests/fixtures/set-review-originals.jsonl` for `--truth` coverage regression testing.
-  - Optional custom domain and automated Cloudflare Pages deployment workflow.
+  - Production asset staging and iPhone verification for `.github/workflows/scanner-pages-deploy.yml` (optional custom domain).
   - Periodic Scryfall lookup rebuilds and `code.onnx` / `symbol.onnx` retrains as new Magic sets release.
 - **Deck Lab Simulator (`DeckLab.exe`)**
   - Publish first public Windows draft release via `.github/workflows/companion-release.yml`.

@@ -17,7 +17,9 @@ def variant_control(args):
         raise shared._CliError("A placebo plays the unchanged list; leave out --remove, --add and --list.")
     sample = args.gauntlet
     if args.against and args.against.startswith(variants_gauntlet.PREFIX) and not sample:
-        sample, args.against = args.against[len(variants_gauntlet.PREFIX):], None
+        sample = args.against[len(variants_gauntlet.PREFIX):]
+        args.against = None
+        args.gauntlet = sample
     if bool(args.against) == bool(sample):
         raise shared._CliError("Choose one opponent (--against) or a gauntlet sample (--gauntlet).")
     if args.results_dir is not None and not shared.Path(args.results_dir).is_dir():

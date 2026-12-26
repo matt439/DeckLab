@@ -203,6 +203,7 @@ def _cmd_soak_probe(args):
         raise shared._CliError(log["problem"])
     setup = dict(setup, card_log=log)
     games, todo, lock = [], list(picked), shared.threading.Lock()
+    stopping = shared.threading.Event()
     folder = shared.Path(shared.tempfile.mkdtemp(prefix="decklab-soak-"))
 
     def probe(item, g):
@@ -232,22 +233,32 @@ def _cmd_soak_probe(args):
         return row
 
     def worker():
-        while True:
+        while not stopping.is_set():
             with lock:
-                if not todo:
+                if stopping.is_set() or not todo:
                     return
                 item, g = todo.pop(0)
             row = probe(item, g)
             with lock:
                 games.append(row)
 
+    threads = [shared.threading.Thread(target=worker, daemon=False) for _ in range(min(SOAK_AT_ONCE, len(todo)))]
+    started = []
     try:
-        threads = [shared.threading.Thread(target=worker, daemon=True) for _ in range(min(SOAK_AT_ONCE, len(todo)))]
         for thread in threads:
             thread.start()
-        for thread in threads:
-            thread.join()
+            started.append(thread)
+        while any(thread.is_alive() for thread in started):
+            for thread in started:
+                thread.join(timeout=0.2)
+    except KeyboardInterrupt:
+        stopping.set()
+        raise
     finally:
+        stopping.set()
+        with shared.common._interrupts_held():
+            for thread in started:
+                thread.join()
         shared.shutil.rmtree(folder, ignore_errors=True)
         shared.runner._tidy_user_dir(setup["user_dir"])
     counts = {}

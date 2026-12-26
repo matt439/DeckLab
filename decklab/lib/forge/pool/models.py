@@ -212,6 +212,10 @@ class Ticket:
                     return
         self.events.put(event)
 
+    def has_active_tees(self):
+        with self._tee_lock:
+            return self._tee_writing > 0
+
     def _tee_started(self):
         with self._tee_lock:
             self._tee_writing += 1

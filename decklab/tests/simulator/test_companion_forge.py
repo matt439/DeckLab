@@ -324,7 +324,7 @@ class PresetsAndInstallerTests(unittest.TestCase):
 
         events = []
         dest = self.tmp / "installed-forge"
-        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        with mock.patch.object(presets, "_urlopen_validated", side_effect=fake_urlopen):
             res = presets.install_forge_release(dest, progress=lambda p, m: events.append((p, m)))
 
         self.assertEqual(res["version"], simjar.RELEASE)
@@ -346,7 +346,7 @@ class PresetsAndInstallerTests(unittest.TestCase):
 
         dest = self.tmp / "managed-jre"
         events = []
-        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        with mock.patch.object(presets, "_urlopen_validated", side_effect=fake_urlopen):
             java_path = presets.install_adoptium_jre(
                 dest, url=presets.ADOPTIUM_JRE_URL, progress=lambda p, m: events.append((p, m))
             )
@@ -380,14 +380,14 @@ class PresetsAndInstallerTests(unittest.TestCase):
         dest = self.tmp / "existing-forge"
         dest.mkdir()
         (dest / "stale.txt").write_text("old", encoding="utf-8")
-        with mock.patch("urllib.request.urlopen", return_value=_FakeHttpResponse(archive_bytes)):
+        with mock.patch.object(presets, "_urlopen_validated", return_value=_FakeHttpResponse(archive_bytes)):
             res = presets.install_forge_release(dest, release_url="https://example.com/direct.zip")
         self.assertEqual(res["version"], simjar.RELEASE)
         self.assertFalse((dest / "stale.txt").exists())
         self.assertTrue((dest / "forge-gui-desktop-2.0.16-jar-with-dependencies.jar").is_file())
 
         # Bad SHA-256 checksum fails cleanly without clobbering destination.
-        with mock.patch("urllib.request.urlopen", return_value=_FakeHttpResponse(b"0" * 64 + b"  forge.zip\n")):
+        with mock.patch.object(presets, "_urlopen_validated", return_value=_FakeHttpResponse(b"0" * 64 + b"  forge.zip\n")):
             with self.assertRaises(forge.ForgeError):
                 presets._verify_optional_sha("https://example.com/forge.zip.sha256", "1" * 64)
 
@@ -399,7 +399,7 @@ class PresetsAndInstallerTests(unittest.TestCase):
             return _FakeHttpResponse(b'{"ok": true}')
 
         with mock.patch.dict(os.environ, {"GH_TOKEN": "ghs_testtoken123", "GITHUB_TOKEN": ""}, clear=False), \
-                mock.patch("urllib.request.urlopen", side_effect=fake_json_open):
+                mock.patch.object(presets, "_urlopen_validated", side_effect=fake_json_open):
             presets._fetch_json("https://api.github.com/repos/matt439/forge/releases/tags/v1")
             presets._fetch_json("https://example.com/not-github.json")
             with self.assertRaises(ValueError):
@@ -436,7 +436,7 @@ class PresetsAndInstallerTests(unittest.TestCase):
                 return _FakeHttpResponse(b"f" * 64 + b"  forge-custom.zip\n")
             return _FakeHttpResponse(archive_bytes)
 
-        with mock.patch("urllib.request.urlopen", side_effect=fake_tag_open):
+        with mock.patch.object(presets, "_urlopen_validated", side_effect=fake_tag_open):
             with self.assertRaises(forge.ForgeError):
                 presets.install_forge_release(self.tmp / "tag-bad-sha", tag="custom-tag")
         self.assertTrue(any(u.endswith("/tags/custom-tag") for u in queried))

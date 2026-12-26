@@ -33,14 +33,20 @@ def _run_v2(setup, key, eng, fmt, entry_a, entry_b, ordered, games, by, progress
             env_base = runtime._env_seed_base() if seed_base is None else None
             base = int(seed_base) if seed_base is not None else env_base if env_base is not None else seeds.SEED_BASE
             stream = seeds.stream_hex(seeds.stream_of(ordered[0]["card_sha"], ordered[1]["card_sha"]))
-            flip = int(bool(a_first) and ordered[0]["card_sha"] != entry_a["card_sha"])
+            a_is_first = (ordered[0]["card_sha"] == entry_a["card_sha"]
+                          and (engine.played_pilot(ordered[0], eng) == engine.played_pilot(entry_a, eng)
+                               if "ai_sha" in eng else ordered[0].get("pilot") == entry_a.get("pilot")))
+            flip = int(bool(a_first) and not a_is_first)
     else:
         record = existing["seeds"]
         base, stream, flip = record["base"], record["stream"], record["flip"]
         if hooks["seeds"] is not None and hooks["seeds"] != {"base": base, "stream": stream, "flip": flip}:
             raise ValueError(f"The result's seeds are base {base}, stream {stream} and flip {flip}: a run of it "
                              f"can't ask for others.")
-        if a_first and int(ordered[0]["card_sha"] != entry_a["card_sha"]) != flip:
+        a_is_first = (ordered[0]["card_sha"] == entry_a["card_sha"]
+                      and (engine.played_pilot(ordered[0], eng) == engine.played_pilot(entry_a, eng)
+                           if "ai_sha" in eng else ordered[0].get("pilot") == entry_a.get("pilot")))
+        if a_first and int(not a_is_first) != flip:
             common._log(runtime.A_FIRST_IGNORED)
     sides = existing["sides"] if existing else [runtime._side(e) for e in ordered]
     names = [runtime._log_names([n for _, n in runtime._list_lines(e)], index) for e in ordered]
@@ -270,7 +276,9 @@ def _play_v2(setup, key, job, progress, late, pool, local, checkpoint=None):
                 try:
                     event = ticket.events.get(timeout=wait) if wait > 0 else ticket.events.get_nowait()
                 except queue.Empty:
-                    if getattr(ticket, "_tees", 0) <= 0 or time.monotonic() >= drain_end:
+                    has_tees = getattr(ticket, "has_active_tees", None)
+                    tees_busy = has_tees() if callable(has_tees) else False
+                    if not tees_busy or time.monotonic() >= drain_end:
                         break
                     continue
                 if handle(event) == "done":

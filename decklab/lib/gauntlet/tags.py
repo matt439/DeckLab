@@ -23,6 +23,7 @@ import re
 from collections import Counter
 
 from decklab.lib import cards, combos
+from decklab.lib.stats import cardtext
 from decklab.lib.stats import commander as stats_commander
 
 STYLES = ("aggro", "midrange", "control", "combo", "ramp")
@@ -111,9 +112,11 @@ def _is_creature(card):
 
 
 def _subtypes(card):
-    """The creature types of a creature's front face."""
-    head, _, tail = _front_type(card).partition("—")
-    return tail.split() if "Creature" in head.split() else []
+    """The creature types of a creature's front face, preserving multi-word subtypes."""
+    head, sep, tail = _front_type(card).partition("—")
+    if not sep or "Creature" not in head.split():
+        return []
+    return cardtext.subtypes(f"{head.strip()} — {tail.strip()}")
 
 
 def _cost_colours(card):

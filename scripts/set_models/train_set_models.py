@@ -247,9 +247,12 @@ def export_verified(model, path, examples):
                      float(np.max(np.abs(observed - expected))), "onnxruntime": ort.__version__}
 
 
-def validation_policy(task, args, labels, rows, logits, *, aliases, bound_registry):
-    """Select vote gates on the original tuning rows and report the disjoint remainder."""
-    tune, held = partition_validation(rows, args.seed)
+def validation_policy(task, args, labels, rows, logits, *, aliases, bound_registry, tune_indices=None, held_indices=None):
+    """Select vote gates on the calibration rows and report the disjoint held-out remainder."""
+    if tune_indices is None or held_indices is None:
+        tune, held = partition_validation(rows, args.seed)
+    else:
+        tune, held = tune_indices, held_indices
     lookup = {label: i for i, label in enumerate(labels)}
     truth = np.array([lookup[row["label"]] for row in rows])
     groups = np.array([negative_group(row) for row in rows])
@@ -279,14 +282,16 @@ def validation_policy(task, args, labels, rows, logits, *, aliases, bound_regist
     return settings, report
 
 
-def exported_policy(task, args, labels, aliases, bound_registry, session, validation_digests):
+def exported_policy(task, args, labels, aliases, bound_registry, session, validation_digests, *,
+                    tune_indices=None, held_indices=None):
     from scripts.set_models.evaluate_set_models import Split as Archive, predict as cpu_predict
 
     validation = Archive(args.data, task, "validation")
     if validation.digests != validation_digests:
         raise ValueError("Calibration requires the model's original validation ZIP and manifest")
     logits, _ = cpu_predict(session, validation, SIZES[task], labels, 64)
-    return validation_policy(task, args, labels, validation.rows, logits, aliases=aliases, bound_registry=bound_registry)
+    return validation_policy(task, args, labels, validation.rows, logits, aliases=aliases,
+                             bound_registry=bound_registry, tune_indices=tune_indices, held_indices=held_indices)
 
 
 def recalibrate(task, args):
@@ -346,8 +351,9 @@ def run(task, args):
         candidates = defaultdict(set)
         for code, record in json.loads(catalogue_bytes)["sets"].items():
             for literal in record["footer"]["families"]:
-                if literal in visible:
-                    candidates[literal].add(code)
+                norm = literal.lower()
+                if norm in visible:
+                    candidates[norm].add(code)
         aliases = {literal: sorted(codes) for literal, codes in candidates.items()}
     if set(generation["classes"][task]) != visible:
         raise ValueError(f"{task} class manifest differs from image labels")
@@ -355,16 +361,18 @@ def run(task, args):
     if has_absence != (generation.get("no_mark_label") == ABSENT):
         raise ValueError("Dataset must explicitly declare and label contextual absence")
     tune, held = partition_validation(val.rows, args.seed)
+    # Keep checkpoint selection (select) disjoint from post-hoc temperature/cutoff calibration (calibrate).
+    rng_split = np.random.default_rng(args.seed + 1)
+    perm = rng_split.permutation(tune)
+    mid = max(1, len(perm) // 2)
+    select_idx = np.sort(perm[:mid]) if len(perm) > 1 else tune
+    calib_idx = np.sort(perm[mid:]) if len(perm) > 1 else tune
     train.cache(device)
     val.cache(device)
     model = Classifier(task, len(train.labels), contextual=has_absence).to(device=device, memory_format=torch.channels_last)
-    print(f"{len(train.labels)} classes, {len(train.rows)} train, {len(tune)} tuning, "
-          f"{len(held)} held-out validation", flush=True)
-    history, best_epoch = fit(model, train, val, tune, args, device)
-    if not has_absence:
-        logits = predict(model, val, np.arange(len(val.rows)), device, args.batch_size)
-        settings, report = validation_policy(task, args, train.labels, val.rows, logits,
-                                             aliases=aliases, bound_registry=bool(catalogue_digest))
+    print(f"{len(train.labels)} classes, {len(train.rows)} train, {len(select_idx)} select, "
+          f"{len(calib_idx)} calibrate, {len(held)} held-out validation", flush=True)
+    history, best_epoch = fit(model, train, val, select_idx, args, device)
     # Verify a mixture of classes with CPU ORT; the source manifests are often in label order.
     example_indices = held[np.linspace(0, len(held) - 1, min(32, len(held)), dtype=int)]
     examples, _ = val.batch(torch.as_tensor(example_indices), device)
@@ -377,7 +385,15 @@ def run(task, args):
         session, parity = export_verified(model, graph, examples)
         if has_absence:
             settings, report = exported_policy(task, args, train.labels, aliases, bool(catalogue_digest),
-                                               session, val.digests)
+                                               session, val.digests, tune_indices=calib_idx, held_indices=held)
+        else:
+            logits = np.concatenate([
+                session.run(None, {"image": np.stack([val.images[i].numpy() for i in range(start, min(start + args.batch_size, len(val.rows)))])})[0]
+                for start in range(0, len(val.rows), args.batch_size)
+            ])
+            settings, report = validation_policy(task, args, train.labels, val.rows, logits,
+                                                 aliases=aliases, bound_registry=bool(catalogue_digest),
+                                                 tune_indices=calib_idx, held_indices=held)
         meta = {"version": 1, "task": task, "labels": train.labels, "size": list(SIZES[task]),
                 "temperature": settings["temperature"], "min_confidence": settings["min_confidence"],
                 "aliases": aliases, "sha256": file_sha(graph)}

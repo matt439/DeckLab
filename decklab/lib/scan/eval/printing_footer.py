@@ -1,7 +1,6 @@
 """Read collector text on a straightened card for on-demand printing suggestions."""
 import math
 import re
-import struct
 from bisect import bisect_left
 from collections import deque
 from io import BytesIO
@@ -10,52 +9,20 @@ from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 
-from .. import frame, set_model
+from .. import frame, image as image_meta, set_model
 from . import ocr
 
 MAX_IMAGE = 4 * 1024 * 1024  # matches scan.image.MAX_IMAGE
-_SOF_MARKERS = frozenset((0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF))
 OCR_SECONDS = 3
 CARD_WIDTH = 1700
 
 
 def _sniff_image(data):
-    if data[:3] == b"\xff\xd8\xff":
-        return "jpg"
-    if data[:8] == b"\x89PNG\r\n\x1a\n":
-        return "png"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "webp"
-    return None
+    return image_meta.sniff(data)
 
 
 def _image_dimensions(data, ext):
-    try:
-        if ext == "png":
-            return struct.unpack(">II", data[16:24]) if data[12:16] == b"IHDR" else None
-        if ext == "jpg":
-            i = 2
-            while i < len(data):
-                if data[i] != 0xFF:
-                    return None
-                while i < len(data) and data[i] == 0xFF:
-                    i += 1
-                marker = data[i]
-                i += 1
-                if marker == 0x01 or 0xD0 <= marker <= 0xD8:
-                    continue
-                if marker in (0xD9, 0xDA):
-                    return None
-                length = struct.unpack(">H", data[i:i + 2])[0]
-                if marker in _SOF_MARKERS:
-                    height, width = struct.unpack(">HH", data[i + 3:i + 7])
-                    return width, height
-                if length < 2:
-                    return None
-                i += length
-    except (struct.error, IndexError):
-        return None
-    return None
+    return image_meta.dimensions(data, ext)
 
 
 def _pil_to_cv_matrix(np, matrix):
@@ -555,20 +522,22 @@ def _strip_marks(fields):
 
 
 def _attested_printing(fields, printings, registry):
+    """Return the uniquely matched normalized printed set code, or None when zero or ambiguous."""
     if not fields or "set" not in fields or "number" not in fields:
-        return False
+        return None
     from . import printing_review
 
     code = fields["set"]
     candidates = [code]
     if not ocr.known_set_code(code, registry):
         candidates.extend(v for v in ocr._set_variants(code)[1:])
+    matched = set()
     for p in printings:
         key = p["set"], p["collector_number"]
-        if any(printing_review._matches_footer(key, {"set": c, "number": fields["number"]}, registry)
-               for c in candidates):
-            return True
-    return False
+        for c in candidates:
+            if printing_review._matches_footer(key, {"set": c, "number": fields["number"]}, registry):
+                matched.add(c)
+    return next(iter(matched)) if len(matched) == 1 else None
 
 
 def _merge_fields(first, second, codes, registry):
@@ -636,7 +605,8 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                         opt = _fields(opt_lines, codes, include_marks)
                         if opt:
                             _strip_marks(opt)
-                            if _attested_printing(opt, printings, registry):
+                            if attested := _attested_printing(opt, printings, registry):
+                                opt["set"] = attested
                                 return opt
                 return disputed
             code = first.get("set", "").upper()
@@ -708,8 +678,15 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                         adjacent = True
                     if adjacent:
                         first["finish_mark_near_number"] = True
+            attested_first = (
+                _attested_printing(first, printings, registry)
+                if not first_pass_only and full_printings and "set" in first and "number" in first
+                else None
+            )
+            if attested_first:
+                first["set"] = attested_first
             unattested = (not first_pass_only and full_printings and "set" in first and "number" in first
-                          and not _attested_printing(first, printings, registry))
+                          and attested_first is None)
             was_partial = code not in codes or "number" not in first or (include_marks and not first.get("language"))
             if not first_pass_only and (was_partial or unattested or (full_printings and include_marks)):
                 if opt_lines := get_opt_lines():
@@ -717,7 +694,8 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                     if opt is None:
                         return disputed
                     _strip_marks(opt)
-                    if unattested and _attested_printing(opt, printings, registry):
+                    if unattested and (attested_opt := _attested_printing(opt, printings, registry)):
+                        opt["set"] = attested_opt
                         return opt
                     if opt:
                         merged = _merge_fields(first, opt, codes, registry)
@@ -725,8 +703,6 @@ def evidence(photo, printings, corners, *, registry=None, include_marks=False, f
                             return disputed
                         first = merged
                         code = first.get("set", "").upper()
-                        unattested = (full_printings and "set" in first and "number" in first
-                                      and not _attested_printing(first, printings, registry))
             if conflicting_star and observed_dot and code in codes:
                 first["foil_conflict"] = True
             if (not first_pass_only and was_partial and include_marks

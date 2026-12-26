@@ -68,20 +68,21 @@ export function createResultInspector({
       reason: found ? "" : String(scan?.reason || "No card identified."), manual: false, userEdited: false,
     };
     const gen = appState.sessionGen || 0;
-    const savePromise = (async () => {
-      let cardJpeg = null, footerJpeg = null;
-      if (frame?.rgba && frame.width && frame.height) {
+    appState.batchStore.add({ id, entry, cardJpeg: null, footerJpeg: null });
+    if (frame?.rgba && frame.width && frame.height) {
+      const savePromise = (async () => {
+        let cardJpeg = null, footerJpeg = null;
         try {
           const crops = cropCardAndFooterRgba(frame.rgba, frame.width, frame.height, scan?.corners || null);
           if (crops.card) cardJpeg = await encodeRgbaToJpegBytes(crops.card.rgba, crops.card.width, crops.card.height, 0.78);
           if (crops.footer) footerJpeg = await encodeRgbaToJpegBytes(crops.footer.rgba, crops.footer.width, crops.footer.height, 0.85);
         } catch (_) { /* Keep metadata even if canvas JPEG encode fails. */ }
-      }
-      if ((appState.sessionGen || 0) !== gen) return;
-      await appState.batchStore.add({ id, entry, cardJpeg, footerJpeg });
-      renderSession();
-    })();
-    appState.batchStore.track(savePromise);
+        if ((appState.sessionGen || 0) !== gen) return;
+        await appState.batchStore.setCrops?.(id, cardJpeg, footerJpeg);
+        renderSession();
+      })();
+      appState.batchStore.track(savePromise);
+    }
     return id;
   }
 

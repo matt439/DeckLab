@@ -47,6 +47,7 @@ are left out (every deck has plenty).
 
 EDHREC's data is its own: callers credit it and link to the commander's page.
 """
+import http.client
 import json
 import os
 import re
@@ -179,7 +180,7 @@ def _request(url, what):
         if e.code in (403, 404):
             raise NoPage(f"EDHREC has no page for {what}") from None
         raise EdhrecError(f"EDHREC answered {e.code}") from None
-    except (urllib.error.URLError, OSError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
         reason = getattr(e, "reason", None) or e
         raise EdhrecError(f"EDHREC couldn't be reached ({reason})") from None
     if len(data) > MAX_BYTES:

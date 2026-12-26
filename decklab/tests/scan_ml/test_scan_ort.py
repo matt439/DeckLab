@@ -372,9 +372,11 @@ class ScanOrtTests(unittest.TestCase):
                 self.assertEqual(session.options.inter_op_num_threads, 1)
                 self.assertEqual(session.options.log_severity_level, 3)
 
+            self.assertEqual(len(calls), 6)  # 3 models (Paddle + code + symbol) * (CUDA fail + CPU retry)
+
             # 3. scan_visual._Runtime (3 models + allow_spinning=0 + thread options)
             if numpy is None:
-                self.skipTest("numpy unavailable")
+                return
             (directory / "arts.json").write_text("[]", encoding="utf-8")
             runtime = scan_visual._Runtime(directory)
             for session in (runtime.detector, runtime.embedder, runtime.search):

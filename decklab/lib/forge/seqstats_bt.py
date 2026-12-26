@@ -106,13 +106,13 @@ def _log1pexp(x):
 
 
 def _objective(cells, idx, theta, prior_sd):
-    """The penalised log-likelihood LL(β, h) − Σ β²/(2·prior_sd²)."""
+    """The penalised log-likelihood LL(β, h) − (Σ β² + h²)/(2·prior_sd²)."""
     k = len(idx)
     total = 0.0
     for i, j, st, w, n in cells:
         eta = theta[idx[i]] - theta[idx[j]] + (theta[k] if st else -theta[k])
         total += w * eta - n * _log1pexp(eta)
-    return total - sum(b * b for b in theta[:k]) / (2 * prior_sd ** 2)
+    return total - sum(b * b for b in theta) / (2 * prior_sd ** 2)
 
 
 def _gradient_information(cells, idx, theta, prior_sd):
@@ -203,9 +203,9 @@ def _newton(cells, players, prior_sd, start=None, max_iter=BT_ITERATIONS):
 def bt_fit(data, *, prior_sd=BT_PRIOR_SD):
     """The Bradley-Terry fit with a starter term (section 7.5) of data: {(i, j, i_started):
     [i's wins, decided games]} over one connected component. logit P(i beats j | i starts) =
-    β_i − β_j + h, fitted by penalised Newton-Raphson (prior N(0, prior_sd²) on each β, h
-    unpenalised, no β fixed, so Σβ = 0 at the maximum in each component, whatever the players'
-    order). {"players": [ids, sorted], "beta": {id: β}, "h", "cov": the inverse penalised
+    β_i − β_j + h, fitted by penalised Newton-Raphson (prior N(0, prior_sd²) on each β and on
+    h to prevent separation divergence; no β fixed, so Σβ = 0 at the maximum in each component,
+    whatever the players' order). {"players": [ids, sorted], "beta": {id: β}, "h", "cov": the inverse penalised
     information as a list of rows in "players" order then h, "phi": max(1, X²/df), "x2":
     Pearson's X² over the cells with decided games, "df": cells − (players − 1) − 1 (at least 1),
     "iterations", "converged", "prior_sd"}; None when no cell has a decided game."""
@@ -317,6 +317,10 @@ def residual_flags(data, fit, player, observed):
     splits player's component)."""
     if not fit or player not in fit["beta"]:
         return []
+    if not fit.get("converged", True):
+        return []
+    if not fit.get("converged", True):
+        return []
     cells = _cells(data)
     players = fit["players"]
     idx = {q: n for n, q in enumerate(players)}
@@ -334,7 +338,11 @@ def residual_flags(data, fit, player, observed):
         rest = [c for c in cells if {c[0], c[1]} != {player, j}]
         if _component(rest, player) != whole:
             continue
-        theta, info, _, _ = _newton(rest, players, prior_sd, start=start)
+        theta, info, _, converged = _newton(rest, players, prior_sd, start=start)
+        if not converged:
+            theta, info, _, converged = _newton(rest, players, prior_sd)
+        if not converged:
+            continue
         cov = _inverse(info)
         if cov is None:
             continue

@@ -32,7 +32,13 @@ def _read(batch, events):
     """A reader thread: feed every line of one process to its LogReader, and tell the
     main loop about each header line, each game and the end."""
     try:
-        for line in batch.proc.stdout:
+        while True:
+            try:
+                line = batch.proc.stdout.readline()
+            except (OSError, ValueError):
+                break                # the pipe went away: the process was killed
+            if not line:
+                break
             if not line.startswith(cardlog.PREFIX):
                 batch.tail.append(line)
             what = batch.reader.feed(line)
@@ -40,8 +46,6 @@ def _read(batch, events):
                 events.put(("game", batch, batch.reader.games[-1]))
             elif what == "header":
                 events.put(("header", batch, None))
-    except (OSError, ValueError):
-        pass                # the pipe went away: the process was killed
     finally:
         try:
             batch.proc.wait()
@@ -94,7 +98,7 @@ def _slot(budget, key, unguarded):
     return lease if lease else None
 
 
-def _play(setup, fmt, key, sides, specs, procs, progress, names, late=None):
+def _play(setup, fmt, key, sides, specs, procs, progress, names, late=None, pilots=None):
     """Run the batches, at most procs at once, and each only once it has a slot of the
     PC's budget of Forge processes (setup["workers"] slots shared by every run on the PC:
     slots.py): a batch starts when a slot is free and gives it up when its process ends.
@@ -143,7 +147,11 @@ def _play(setup, fmt, key, sides, specs, procs, progress, names, late=None):
         nonlocal next_try, first_start, t0
         spec = batch.spec
         d1, d2 = (dck[0], dck[1]) if spec["deck1"] == 0 else (dck[1], dck[0])
-        argv = runtime.build_command(setup, fmt, d1, d2, spec["games"], spec["seed"])
+        seat_pilots = None
+        if pilots is not None:
+            p_pair = (pilots[0], pilots[1]) if spec["deck1"] == 0 else (pilots[1], pilots[0])
+            seat_pilots = [{"profile": p["profile"], "switches": []} for p in p_pair]
+        argv = runtime.build_command(setup, fmt, d1, d2, spec["games"], spec["seed"], pilots=seat_pilots)
         batch.reader = runtime.LogReader(spec["deck1"], names, card_log=card_log)
         with runtime._interrupts_held():        # a started process is always in running, a slot with its batch
             batch.slot = runtime._slot(budget, key, unguarded)

@@ -13,6 +13,7 @@ import os
 import posixpath
 import shutil
 import stat
+import tarfile
 import tempfile
 import urllib.error
 import urllib.parse
@@ -49,6 +50,7 @@ CHUNK_SIZE = 65536
 MAX_ZIP_ENTRIES = 60_000
 MAX_FORGE_BYTES = 2 * 1024 * 1024 * 1024    # 2 GiB safety cap
 MAX_JRE_BYTES = 1024 * 1024 * 1024          # 1 GiB safety cap
+MAX_JSON_BYTES = 4 * 1024 * 1024            # 4 MiB metadata cap
 
 
 def _report(progress, pct, msg):
@@ -230,12 +232,29 @@ def _github_auth_headers(url):
     return {"Authorization": f"Bearer {token}"} if token else {}
 
 
+class _ValidatingRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Validate every HTTP redirect target before opening the next connection."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        _validate_http_url(resolved)
+        return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+
+def _urlopen_validated(req, *, timeout=HTTP_TIMEOUT):
+    opener = urllib.request.build_opener(_ValidatingRedirectHandler())
+    return opener.open(req, timeout=timeout)
+
+
 def _fetch_json(url):
     headers = {"User-Agent": config.USER_AGENT, "Accept": "application/vnd.github+json"}
     headers.update(_github_auth_headers(url))
     req = urllib.request.Request(_validate_http_url(url), headers=headers)
-    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    with _urlopen_validated(req, timeout=HTTP_TIMEOUT) as resp:
+        raw = resp.read(MAX_JSON_BYTES + 1)
+        if len(raw) > MAX_JSON_BYTES:
+            raise ForgeError("Remote JSON metadata exceeds maximum allowed size.")
+        return json.loads(raw.decode("utf-8"))
 
 
 def _download_file(url, dest_file, progress=None, start_pct=5, end_pct=75, label="Downloading",
@@ -243,7 +262,7 @@ def _download_file(url, dest_file, progress=None, start_pct=5, end_pct=75, label
     req = urllib.request.Request(_validate_http_url(url), headers={"User-Agent": config.USER_AGENT})
     digest = hashlib.sha256()
     downloaded = 0
-    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+    with _urlopen_validated(req, timeout=HTTP_TIMEOUT) as resp:
         final_url = resp.geturl() if hasattr(resp, "geturl") else url
         if final_url:
             _validate_http_url(final_url)
@@ -419,11 +438,71 @@ def _parse_sha256_text(text):
     return m.group(1).lower() if m else None
 
 
+def _safe_extract_tar(tar_path, dest_dir, *, max_bytes=MAX_JRE_BYTES, strip_wrapper=True,
+                      progress=None, start_pct=75, end_pct=96, label="Extracting"):
+    """Validate every tar entry (no traversal, no symlinks/devices, bounded size) and extract."""
+    dest_root = Path(dest_dir).resolve()
+    dest_root.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(tar_path, "r:*") as tf:
+        members = tf.getmembers()
+        if len(members) > MAX_ZIP_ENTRIES:
+            raise ValueError(f"Archive has too many entries ({len(members)}).")
+        total_uncompressed = 0
+        parsed = []
+        top_dirs = set()
+        has_root_file = False
+        for m in members:
+            if m.issym() or m.islnk() or not (m.isfile() or m.isdir()):
+                raise ValueError(f"Unsafe archive entry (link/special): {m.name!r}")
+            parts = _safe_rel_parts(m.name)
+            if not parts:
+                continue
+            total_uncompressed += max(0, m.size)
+            if total_uncompressed > max_bytes:
+                raise ValueError("Archive exceeds maximum safe uncompressed size.")
+            if len(parts) == 1 and m.isfile():
+                has_root_file = True
+            else:
+                top_dirs.add(parts[0])
+            parsed.append((m, parts))
+        drop_prefix = strip_wrapper and not has_root_file and len(top_dirs) == 1
+        total_entries = max(1, len(parsed))
+        written_total = 0
+        for idx, (m, parts) in enumerate(parsed, 1):
+            rel_parts = parts[1:] if drop_prefix else parts
+            if not rel_parts:
+                continue
+            target = (dest_root / Path(*rel_parts)).resolve()
+            if not target.is_relative_to(dest_root):
+                raise ValueError(f"Unsafe archive entry escapes destination: {m.name!r}")
+            if m.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            src = tf.extractfile(m)
+            if src is None:
+                continue
+            with src, open(target, "wb") as dst:
+                while chunk := src.read(CHUNK_SIZE):
+                    written_total += len(chunk)
+                    if written_total > max_bytes:
+                        raise ValueError("Archive exceeds maximum safe uncompressed size.")
+                    dst.write(chunk)
+            if os.name != "nt" and (m.mode & 0o111):
+                try:
+                    os.chmod(target, m.mode & 0o777)
+                except OSError:
+                    pass
+            if progress is not None and (idx == total_entries or idx % 50 == 0):
+                pct = start_pct + int((end_pct - start_pct) * (idx / total_entries))
+                _report(progress, pct, f"{label} ({idx}/{total_entries})...")
+
+
 def _verify_optional_sha(sha_url, actual_sha):
     if not sha_url:
         return
     req = urllib.request.Request(_validate_http_url(sha_url), headers={"User-Agent": config.USER_AGENT})
-    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+    with _urlopen_validated(req, timeout=HTTP_TIMEOUT) as resp:
         text = resp.read(4096).decode("utf-8", errors="replace").strip()
     token = _parse_sha256_text(text)
     if not token:
@@ -501,7 +580,9 @@ def install_adoptium_jre(dest_dir, progress=None, *, url=None, expected_sha256=N
         download_url = _validate_http_url(download_url)
     work = Path(tempfile.mkdtemp(dir=dest_dir.parent, prefix=".jre-install-"))
     try:
-        archive = work / "jre.zip"
+        url_path = urllib.parse.urlparse(download_url).path.lower()
+        is_tar = url_path.endswith((".tar.gz", ".tgz"))
+        archive = work / ("jre.tar.gz" if is_tar else "jre.zip")
         _report(progress, 5, "Downloading Eclipse Temurin Java 21 JRE...")
         actual_sha = _download_file(download_url, archive, progress=progress, start_pct=5, end_pct=72,
                                     label="Downloading Java 21 JRE", max_bytes=MAX_JRE_BYTES)
@@ -509,8 +590,12 @@ def install_adoptium_jre(dest_dir, progress=None, *, url=None, expected_sha256=N
             raise ForgeError("Downloaded Java 21 JRE failed its SHA-256 checksum check.")
         staging = work / "extracted"
         _report(progress, 75, "Extracting Java 21 JRE...")
-        _safe_extract_zip(archive, staging, max_bytes=MAX_JRE_BYTES, strip_wrapper=True,
-                          progress=progress, start_pct=75, end_pct=96, label="Extracting Java 21 JRE")
+        if is_tar:
+            _safe_extract_tar(archive, staging, max_bytes=MAX_JRE_BYTES, strip_wrapper=True,
+                              progress=progress, start_pct=75, end_pct=96, label="Extracting Java 21 JRE")
+        else:
+            _safe_extract_zip(archive, staging, max_bytes=MAX_JRE_BYTES, strip_wrapper=True,
+                              progress=progress, start_pct=75, end_pct=96, label="Extracting Java 21 JRE")
         if _find_jre_in(staging) is None:
             raise ForgeError("Downloaded JRE archive does not contain bin/java.")
         _replace_directory(staging, dest_dir)

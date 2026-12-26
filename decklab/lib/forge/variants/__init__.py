@@ -136,7 +136,7 @@ def _play_pair(state, record, opponent, target):
     _check_key(record, "base_key", base_key)
     base = saved.load(base_key, results_dir)
     have = len(_games(base))
-    base_side_order = 0 if base_entry["card_sha"] <= opponent["card_sha"] else 1
+    base_side_order = _variant_index(base_entry, opponent)
     if have < target:
         games = _games(base)
         progress.pair(base_key, opponent, target, have,
@@ -151,33 +151,41 @@ def _play_pair(state, record, opponent, target):
         return
     if not _deck_order(base.get("engine")):
         raise ForgeError(NO_DECK_ORDER)
-    mirror = base["sides"][0]["card_sha"] == base["sides"][1]["card_sha"]
-    beta = 0 if mirror else _index_of(base, base_entry["card_sha"])
+    beta = _side_index_of(base, base_entry, opponent)
     nu = _variant_index(variant, opponent)
     vkey = paired_key(record["base_key"], beta, variant["card_sha"], variant["dck_sha"])
     _check_key(record, "paired_key", vkey)
     _check_key(record, "base_side", beta)
     _check_key(record, "variant_side", nu)
     flip = paired_flip(base["seeds"]["flip"], beta, nu)
-    paired = load_paired(vkey, results_dir)
-    held = {g["g"] for g in _games(paired)}
     wanted = _first_numbers(base, target)
-    numbers = [g for g in wanted if g not in held]
     wanted_set = set(wanted)
-    held_games = [g for g in _games(paired) if g["g"] in wanted_set]
-    wins, other = sum(g["w"] == nu for g in held_games), sum(g["w"] is None for g in held_games)
-    if not numbers:
-        progress.pair(vkey, opponent, len(wanted), len(wanted), wins, other)
-        return
-    progress.pair(vkey, opponent, len(wanted), len(wanted) - len(numbers), wins, other)
     extra = {"paired": {"base_key": record["base_key"], "base_side": beta, "variant_side": nu,
                         "variant": {"card_sha": variant["card_sha"], "dck_sha": variant["dck_sha"],
                                     "aligned_to": variant["aligned_to"], "changes": variant["changes"]}}}
-    result = runner.run(variant, opponent, len(numbers), by=kw["by"],
-                        progress=progress.runner_progress(vkey, nu), exact=True, numbers=numbers,
-                        seeds={"base": base["seeds"]["base"], "stream": base["seeds"]["stream"], "flip": flip},
-                        key=vkey, kind="paired", extra=extra, **_run_kw(kw))
+    result = None
+    for attempt in range(3):
+        paired = load_paired(vkey, results_dir)
+        held = {g["g"] for g in _games(paired)}
+        numbers = [g for g in wanted if g not in held]
+        held_games = [g for g in _games(paired) if g["g"] in wanted_set]
+        wins, other = sum(g["w"] == nu for g in held_games), sum(g["w"] is None for g in held_games)
+        if not numbers:
+            progress.pair(vkey, opponent, len(wanted), len(wanted), wins, other)
+            return
+        progress.pair(vkey, opponent, len(wanted), len(wanted) - len(numbers), wins, other)
+        try:
+            result = runner.run(variant, opponent, len(numbers), by=kw["by"],
+                                progress=progress.runner_progress(vkey, nu), exact=True, numbers=numbers,
+                                seeds={"base": base["seeds"]["base"], "stream": base["seeds"]["stream"], "flip": flip},
+                                key=vkey, kind="paired", extra=extra, **_run_kw(kw))
+            break
+        except ValueError as err:
+            if "The result already holds game" not in str(err) or attempt == 2:
+                raise
     progress.pairs[vkey]["playing"] = False
+    if result is None:
+        return
     if result.get("key") not in (None, vkey):
         raise ForgeError(ENGINE_CHANGED)
     if not _deck_order(result.get("engine")):
@@ -588,7 +596,7 @@ def _planned(base_entry, variant, opponents, summary, last, results_dir):  # noq
         paired = None
         if base:
             try:
-                side = _index_of(base, base_entry["card_sha"])
+                side = _side_index_of(base, base_entry, entries[0])
             except ForgeError:
                 pass    # the pair's own run handles an incompatible saved base
             else:
@@ -613,6 +621,7 @@ from .store import (  # noqa: E402, F401
     _ahead_looks,
     _opponent_entries,
     _index_of,
+    _side_index_of,
     _variant_index,
     _base_key,
     opponent_work,

@@ -180,13 +180,18 @@ def _engine_check(args):
     game_patches = args.game_patches == "on"
     report = {"old": None, "new": None, "same_key": None, "pairs": [], "verdict": "couldn't run"}
     try:
+        if args.seed < 0:
+            raise _Refused(f"--seed must be 0 or more, not {args.seed}.")
         if switches and not game_patches:
             raise _Refused("The AI switches are always off with game patches off, so --switch can't be used with "
                            "--game-patches off.")
         unknown = [s for s in switches if not shared.runner.PILOT_SWITCH.fullmatch(s)]
         if unknown:
             raise _Refused(f"{', '.join(unknown)} isn't a switch's id.")
-        new_dir = Path(args.new) if args.new else Path(shared.common._settings()["forge_dir"])
+        try:
+            new_dir = Path(args.new) if args.new else Path(shared.common._settings()["forge_dir"])
+        except (shared.config.InvalidConfig, ValueError, KeyError) as e:
+            raise _Refused(str(e)) from None
         same_install = Path(args.old).resolve() == new_dir.resolve()
         old = _install(Path(args.old), game_patches, switches)
         new = old if same_install else _install(new_dir, game_patches, switches)

@@ -44,13 +44,23 @@ import json
 import re
 import urllib.error
 import xml.etree.ElementTree as ET
+import zlib
 from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 
-from decklab.lib import card_index, cards
+from decklab.lib import card_index, cards, config
 from decklab.lib.config import DATA
 
-STATE_FILE = DATA / "scryfall" / "official_lists.json"
+_INIT_STATE_FILE = DATA / "scryfall" / "official_lists.json"
+STATE_FILE = _INIT_STATE_FILE
+
+
+def _state_file(path=None):
+    if path is not None:
+        return path
+    if STATE_FILE != _INIT_STATE_FILE:
+        return STATE_FILE
+    return config.data_dir() / "scryfall" / "official_lists.json"
 SITEMAP_URL = "https://magic.wizards.com/en/sitemap.xml"
 FORMAT = 1                      # the state file's layout
 CHECK_EVERY = timedelta(days=1)
@@ -142,7 +152,7 @@ def _unpack(body, encoding):
         try:
             with gzip.GzipFile(fileobj=io.BytesIO(body)) as unpacked:
                 body = unpacked.read(MAX_SITEMAP + 1)
-        except (OSError, EOFError) as e:
+        except (OSError, EOFError, zlib.error) as e:
             raise SitemapError(f"the sitemap's gzip is damaged ({e})") from None
     if len(body) > MAX_SITEMAP:
         raise SitemapError("the sitemap is far bigger than expected")
@@ -190,7 +200,7 @@ def read(path=None):
     """What the checks found, read-only: {"announcement": {"date", "url"} or
     None, "checked_at" and "last_success_at" (ISO times or None), "error" (the
     last check's, or None)}. A missing or damaged file reads as never checked."""
-    data = cards._read_json(path or STATE_FILE, {})
+    data = cards._read_json(_state_file(path), {})
     if not isinstance(data, dict) or data.get("format") != FORMAT:
         data = {}
     announcement = _valid_announcement(data.get("announcement"))
@@ -207,7 +217,7 @@ def update(force=False, log=print, path=None):
     """Check the sitemap unless it was checked in the last CHECK_EVERY (always
     with force). Returns True when a check was made and it worked. A failure
     keeps the last good result and records the error."""
-    path = path or STATE_FILE
+    path = _state_file(path)
     stored = cards._read_json(path, {})
     if not isinstance(stored, dict) or stored.get("format") != FORMAT:
         stored = {}
@@ -269,7 +279,10 @@ MAX_CHANGES = 200
 
 
 def changes_path():
-    return CHANGES_FILE or cards.INDEX_FILE.with_name(CHANGES_NAME)
+    if CHANGES_FILE is not None:
+        return CHANGES_FILE
+    index_file = cards._data_path(cards.INDEX_FILE, cards._INIT_PATHS[1], "scryfall", "index.json.gz")
+    return index_file.with_name(CHANGES_NAME)
 
 
 def _data_date(index):

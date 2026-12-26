@@ -8,7 +8,16 @@ from unittest.mock import Mock
 
 from PIL import Image, ImageDraw
 
-from decklab.lib.scan.eval import field_reader as fields, printing_match as scan_printing_match
+from decklab.lib.scan.eval import field_reader as fields
+
+
+def _has_cv_numpy():
+    try:
+        import cv2  # noqa: F401
+        import numpy  # noqa: F401
+        return True
+    except (ImportError, OSError):
+        return False
 
 
 class CollectorLiteralTests(unittest.TestCase):
@@ -29,7 +38,7 @@ class CollectorLiteralTests(unittest.TestCase):
                 fields.PaddleReader(path)
 
 
-@unittest.skipUnless(scan_printing_match.available(), "optional OpenCV collector-line geometry")
+@unittest.skipUnless(_has_cv_numpy(), "optional OpenCV collector-line geometry")
 class FieldGeometryTests(unittest.TestCase):
     @staticmethod
     def photo(size=(800, 1117)):

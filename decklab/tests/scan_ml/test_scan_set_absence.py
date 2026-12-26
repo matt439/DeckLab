@@ -5,7 +5,15 @@ import unittest
 from PIL import Image, ImageDraw, ImageFont
 
 from decklab.lib.scan import set_crops as scan_set_crops
-from decklab.lib.scan.eval import printing_match as scan_printing_match
+
+
+def _has_cv_numpy():
+    try:
+        import cv2  # noqa: F401
+        import numpy  # noqa: F401
+        return True
+    except (ImportError, OSError):
+        return False
 
 
 def front(mark=None, *, type_text=True):
@@ -33,7 +41,7 @@ def png(im):
     return buf.getvalue()
 
 
-@unittest.skipUnless(scan_printing_match.available(), "optional OpenCV contextual set cues")
+@unittest.skipUnless(_has_cv_numpy(), "optional OpenCV contextual set cues")
 class SetAbsenceTests(unittest.TestCase):
     corners = ((0., 0.), (1., 0.), (1., 1.), (0., 1.))
 

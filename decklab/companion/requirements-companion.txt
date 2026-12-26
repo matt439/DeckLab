@@ -11,6 +11,6 @@
 
 tzdata==2026.5
 
-# Build-only dependencies (installed into .build-venv by scripts/build_companion_exe.py;
-# Pillow is used only at build time to generate build/decklab.ico and is excluded from the bundle):
-# build-requires: pyinstaller==6.22.3, pillow==13.0.0
+# Build-only dependencies live in requirements-build.txt (installed into .build-venv by
+# scripts/build_companion_exe.py; Pillow is used only at build time to generate build/decklab.ico
+# and is excluded from the bundle).

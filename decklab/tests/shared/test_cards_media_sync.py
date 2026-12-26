@@ -17,7 +17,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
-from decklab.lib import card_index, cards
+from decklab.lib import card_index, cards, cards_sync
 from decklab.lib.config import USER_AGENT
 from decklab.tests.shared.test_cards import (
     BULK_DATES, CARDS_FILE, FIXTURES, LLANOWAR, TAGS_FILE, TOKENS_FILE, FixtureIndex,
@@ -564,12 +564,15 @@ class TestDownload(unittest.TestCase):
 
     def test_requests_are_spaced_out_and_identify_themselves(self):
         # Scryfall asks for a User-Agent and at most about 10 requests a second.
+        opener = mock.Mock()
         with mock.patch.object(cards, "_last_request", time.monotonic()), \
-                mock.patch("urllib.request.urlopen") as urlopen, mock.patch("time.sleep") as sleep:
+                mock.patch("urllib.request.build_opener", return_value=opener) as build_opener, \
+                mock.patch("time.sleep") as sleep:
             cards._open_url("https://example.invalid/x")
         sleep.assert_called_once()
         self.assertTrue(0 < sleep.call_args[0][0] <= cards.MIN_REQUEST_GAP)
-        request = urlopen.call_args[0][0]
+        self.assertIsInstance(build_opener.call_args.args[0], cards_sync._ValidatingRedirectHandler)
+        request = opener.open.call_args[0][0]
         self.assertEqual(request.get_header("User-agent"), USER_AGENT)
 
 

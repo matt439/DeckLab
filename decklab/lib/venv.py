@@ -34,16 +34,17 @@ def _config(path):
 
 
 def _base_folder():
-    return os.path.normcase(os.path.dirname(getattr(sys, "_base_executable", None) or sys.executable))
+    exe = getattr(sys, "_base_executable", None) or sys.executable
+    return os.path.normcase(os.path.realpath(os.path.dirname(exe)))
 
 
 def _insert_at(path=None):
-    """Where the venv's entries go: just before the first base site-packages folder on sys.path
-    (or path; the user's or the installation's), so '' and the standard library still come
-    first."""
+    """Where the venv's entries go: just before the first base site-packages/dist-packages
+    folder on sys.path (or path; the user's or the installation's), so '' and the standard
+    library still come first."""
     path = sys.path if path is None else path
     for i, entry in enumerate(path):
-        if entry and os.path.basename(os.path.normpath(entry)).lower() == "site-packages":
+        if entry and os.path.basename(os.path.normpath(entry)).lower() in ("site-packages", "dist-packages"):
             return i
     return len(path)
 
@@ -60,7 +61,7 @@ def _activate():
         return "there's no .venv in the repo"
     values = _config(cfg)
     home = values.get("home")
-    if not home or os.path.normcase(os.path.normpath(home)) != os.path.normcase(os.path.normpath(_base_folder())):
+    if not home or os.path.normcase(os.path.realpath(home)) != _base_folder():
         return f".venv was made from another Python ({home or 'unknown'}), not this one ({sys.executable})"
     version = values.get("version") or values.get("version_info") or ""
     if version.split(".")[:2] != [str(sys.version_info[0]), str(sys.version_info[1])]:

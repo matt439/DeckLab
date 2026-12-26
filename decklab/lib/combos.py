@@ -51,13 +51,33 @@ import urllib.error
 from datetime import datetime
 from pathlib import Path
 
-from decklab.lib import card_index, cards
+from decklab.lib import card_index, cards, config
 from decklab.lib.config import DATA
 
-COMBOS_DIR = DATA / "combos"
-EXPORT_FILE = COMBOS_DIR / "variants.json.gz"   # Spellbook's export, as downloaded
-META_FILE = COMBOS_DIR / "meta.json"            # when it was downloaded, its ETag and Last-Modified
-TWO_CARD_FILE = COMBOS_DIR / "two_card.json"    # what the checks read
+_INIT_COMBOS_DIR = DATA / "combos"
+COMBOS_DIR = _INIT_COMBOS_DIR
+_INIT_EXPORT_FILE = COMBOS_DIR / "variants.json.gz"
+EXPORT_FILE = _INIT_EXPORT_FILE               # Spellbook's export, as downloaded
+_INIT_META_FILE = COMBOS_DIR / "meta.json"
+META_FILE = _INIT_META_FILE                   # when it was downloaded, its ETag and Last-Modified
+_INIT_TWO_CARD_FILE = COMBOS_DIR / "two_card.json"
+TWO_CARD_FILE = _INIT_TWO_CARD_FILE           # what the checks read
+
+
+def _path(current, initial, name):
+    return current if current != initial else config.data_dir() / "combos" / name
+
+
+def _export_file():
+    return _path(EXPORT_FILE, _INIT_EXPORT_FILE, "variants.json.gz")
+
+
+def _meta_file():
+    return _path(META_FILE, _INIT_META_FILE, "meta.json")
+
+
+def _two_card_file():
+    return _path(TWO_CARD_FILE, _INIT_TWO_CARD_FILE, "two_card.json")
 EXPORT_URL = "https://json.commanderspellbook.com/variants.json.gz"
 COMBO_URL = "https://commanderspellbook.com/combo/{id}/"
 FORMAT = 2                  # two_card.json's layout; a file of another one is reduced again
@@ -79,7 +99,7 @@ class ComboListError(ValueError):
 
 def three_path(two_card=None):
     """Separate lazily read sibling, including when a fixture overrides the two-card path."""
-    return Path(two_card or TWO_CARD_FILE).with_name("three_card.json")
+    return Path(two_card or _two_card_file()).with_name("three_card.json")
 
 
 # --- Reducing the export -----------------------------------------------------
@@ -239,35 +259,7 @@ def _stream_export(path, each):
     return top
 
 
-def reduce_export(export=None, dest=None, log=print, *, pieces=2):
-    """Reduce the public export to one requested piece count, leaving dest intact on damage.
-    A validated empty triple list is meaningful; the longstanding pair list must be nonempty."""
-    if pieces not in (2, 3):
-        raise ValueError("Reduce two or three named pieces")
-    export, dest = Path(export or EXPORT_FILE), Path(dest or (TWO_CARD_FILE if pieces == 2 else three_path()))
-    kept, seen = [], [0, 0]       # combos; [entries, unreadable entries]
-
-    def each(variant):
-        seen[0] += 1
-        try:
-            if not isinstance(variant, dict):
-                raise TypeError("an entry that isn't an object")
-            combo = _reduce_variant(variant, pieces)
-        except (KeyError, TypeError, ValueError, AttributeError):
-            seen[1] += 1
-            return
-        if combo is not None:
-            kept.append(combo)
-
-    started = time.monotonic()
-    top = _stream_export(export, each)
-    timestamp, version = top.get("timestamp"), top.get("version")
-    if not isinstance(timestamp, str) or not timestamp:
-        raise ValueError("the combo export has no timestamp, so its date is unknown")
-    if seen[1] > MAX_MALFORMED * max(seen[0], 1):
-        raise ValueError(f"{seen[1]:,} of the combo export's {seen[0]:,} entries can't be read")
-    if not kept and pieces == 2:
-        raise ValueError(f"the combo export's {seen[0]:,} entries hold no two-card combos")
+def _write_reduced(dest, kept, seen, timestamp, version, started, pieces, log):
     data = {"format": FORMAT, "source": EXPORT_URL, "timestamp": timestamp,
             "version": version if isinstance(version, str) else None, "count": len(kept),
             "combos": kept}
@@ -291,6 +283,74 @@ def reduce_export(export=None, dest=None, log=print, *, pieces=2):
     return len(kept)
 
 
+def _reduce_export_both(export, dest2, dest3, log=print):
+    """Stream the public export once to write both two_card.json and three_card.json."""
+    kept2, kept3, seen = [], [], [0, 0]
+
+    def each(variant):
+        seen[0] += 1
+        try:
+            if not isinstance(variant, dict):
+                raise TypeError("an entry that isn't an object")
+            uses = variant.get("uses")
+            if isinstance(uses, list) and len(uses) == 2:
+                combo = _reduce_variant(variant, 2)
+                if combo is not None:
+                    kept2.append(combo)
+            elif isinstance(uses, list) and len(uses) == 3:
+                combo = _reduce_variant(variant, 3)
+                if combo is not None:
+                    kept3.append(combo)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            seen[1] += 1
+
+    started = time.monotonic()
+    top = _stream_export(Path(export), each)
+    timestamp, version = top.get("timestamp"), top.get("version")
+    if not isinstance(timestamp, str) or not timestamp:
+        raise ValueError("the combo export has no timestamp, so its date is unknown")
+    if seen[1] > MAX_MALFORMED * max(seen[0], 1):
+        raise ValueError(f"{seen[1]:,} of the combo export's {seen[0]:,} entries can't be read")
+    if not kept2:
+        raise ValueError(f"the combo export's {seen[0]:,} entries hold no two-card combos")
+    _write_reduced(Path(dest2), kept2, seen, timestamp, version, started, 2, log)
+    _write_reduced(Path(dest3), kept3, seen, timestamp, version, started, 3, log)
+    return len(kept2), len(kept3)
+
+
+def reduce_export(export=None, dest=None, log=print, *, pieces=2):
+    """Reduce the public export to one requested piece count, leaving dest intact on damage.
+    A validated empty triple list is meaningful; the longstanding pair list must be nonempty."""
+    if pieces not in (2, 3):
+        raise ValueError("Reduce two or three named pieces")
+    export = Path(export or _export_file())
+    dest = Path(dest or (_two_card_file() if pieces == 2 else three_path()))
+    kept, seen = [], [0, 0]       # combos; [entries, unreadable entries]
+
+    def each(variant):
+        seen[0] += 1
+        try:
+            if not isinstance(variant, dict):
+                raise TypeError("an entry that isn't an object")
+            combo = _reduce_variant(variant, pieces)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            seen[1] += 1
+            return
+        if combo is not None:
+            kept.append(combo)
+
+    started = time.monotonic()
+    top = _stream_export(export, each)
+    timestamp, version = top.get("timestamp"), top.get("version")
+    if not isinstance(timestamp, str) or not timestamp:
+        raise ValueError("the combo export has no timestamp, so its date is unknown")
+    if seen[1] > MAX_MALFORMED * max(seen[0], 1):
+        raise ValueError(f"{seen[1]:,} of the combo export's {seen[0]:,} entries can't be read")
+    if not kept and pieces == 2:
+        raise ValueError(f"the combo export's {seen[0]:,} entries hold no two-card combos")
+    return _write_reduced(dest, kept, seen, timestamp, version, started, pieces, log)
+
+
 # --- Downloading -------------------------------------------------------------
 
 def _now():
@@ -302,31 +362,33 @@ def _fresh(meta):
         downloaded = datetime.fromisoformat(meta["downloaded_at"])
     except (KeyError, TypeError, ValueError):
         return False
-    return EXPORT_FILE.exists() and _now() - downloaded <= cards.MAX_BULK_AGE
+    return _export_file().exists() and _now() - downloaded <= cards.MAX_BULK_AGE
 
 
 def _needs_reducing(meta):
-    if not EXPORT_FILE.exists():
+    export_file, two_file = _export_file(), _two_card_file()
+    if not export_file.exists():
         return False
-    if not TWO_CARD_FILE.exists() or TWO_CARD_FILE.stat().st_mtime < EXPORT_FILE.stat().st_mtime:
+    if not two_file.exists() or two_file.stat().st_mtime < export_file.stat().st_mtime:
         return True
     extra = three_path()
     return (meta.get("format") != FORMAT or meta.get("three_format") != FORMAT
-            or not extra.exists() or extra.stat().st_mtime < EXPORT_FILE.stat().st_mtime)
+            or not extra.exists() or extra.stat().st_mtime < export_file.stat().st_mtime)
 
 
 def update(force=False, log=print):
     """Download the export when it's missing or over MAX_BULK_AGE old (always
     with force), then reduce it when it changed. A failed download keeps the
     local files. Returns True when two_card.json was rewritten."""
-    meta = cards._read_json(META_FILE, {})
+    export_file, meta_file, two_file = _export_file(), _meta_file(), _two_card_file()
+    meta = cards._read_json(meta_file, {})
     if not isinstance(meta, dict):
         meta = {}
     if not force and _fresh(meta):
         log(f"combos: fresh (downloaded {meta['downloaded_at'][:10]})")
     else:
         headers = {"Accept-Encoding": "gzip"}
-        if not force and EXPORT_FILE.exists():
+        if not force and export_file.exists():
             if meta.get("etag"):
                 headers["If-None-Match"] = meta["etag"]
             if meta.get("last_modified"):
@@ -335,7 +397,7 @@ def update(force=False, log=print):
         try:
             log(f"combos: downloading {EXPORT_URL}")
             started = time.monotonic()
-            size = cards._download(EXPORT_URL, EXPORT_FILE, accept="application/json",
+            size = cards._download(EXPORT_URL, export_file, accept="application/json",
                                    timeout=DOWNLOAD_TIMEOUT, headers=headers, response_headers=got)
         except urllib.error.HTTPError as e:
             e.close()
@@ -343,33 +405,32 @@ def update(force=False, log=print):
                 log(f"combos: download failed ({e}); keeping the local file.")
             else:
                 meta["downloaded_at"] = _now().isoformat(timespec="seconds")   # restart the clock
-                cards._write_json(META_FILE, meta)
+                cards._write_json(meta_file, meta)
                 log("combos: unchanged on Commander Spellbook")
         except cards.NETWORK_ERRORS as e:
-            log(f"combos: download failed ({e}); keeping the local file." if EXPORT_FILE.exists()
+            log(f"combos: download failed ({e}); keeping the local file." if export_file.exists()
                 else f"combos: download failed ({e}); combos can't be checked until it works.")
         else:
             got = {k.lower(): v for k, v in got.items()}
             meta = {"uri": EXPORT_URL, "downloaded_at": _now().isoformat(timespec="seconds"),
                     "etag": got.get("etag"), "last_modified": got.get("last-modified"), "size": size}
-            cards._write_json(META_FILE, meta)
+            cards._write_json(meta_file, meta)
             log(f"  {size / 1e6:.1f} MB in {time.monotonic() - started:.0f} s")
     if not _needs_reducing(meta):
-        if TWO_CARD_FILE.exists():
-            log(f"Combo list is up to date ({TWO_CARD_FILE}).")
+        if two_file.exists():
+            log(f"Combo list is up to date ({two_file}).")
         return False
     try:
-        reduce_export(EXPORT_FILE, TWO_CARD_FILE, log)
-        reduce_export(EXPORT_FILE, three_path(), log, pieces=3)
+        _reduce_export_both(export_file, two_file, three_path(), log)
     except (OSError, EOFError, ValueError, gzip.BadGzipFile) as e:
         log(f"Combo list: the export can't be reduced ({type(e).__name__}: {e}); "
-            f"keeping the old list." if TWO_CARD_FILE.exists() else
+            f"keeping the old list." if two_file.exists() else
             f"Combo list: the export can't be reduced ({type(e).__name__}: {e}).")
         return False
     try:
         data = load()
         meta.update(format=FORMAT, three_format=FORMAT, timestamp=data["timestamp"], version=data["version"])
-        cards._write_json(META_FILE, meta)
+        cards._write_json(meta_file, meta)
     except ComboListError as e:
         log(f"Combo list: {e}")
     return True
@@ -411,7 +472,7 @@ def _check(data, pieces_count=2):
 def load(path=None, *, pieces=2):
     """One reduced piece count (separate lazy caches, refreshed when its file changes).
     Raises ComboListError when it's missing or can't be read."""
-    path = Path(path or (TWO_CARD_FILE if pieces == 2 else three_path()))
+    path = Path(path or (_two_card_file() if pieces == 2 else three_path()))
     cache = _cache if pieces == 2 else _three_cache
     try:
         stat = path.stat()
@@ -419,7 +480,8 @@ def load(path=None, *, pieces=2):
         with _cache_lock:
             if cache["key"] == key:
                 return cache["data"]
-        data = _check(json.loads(path.read_text(encoding="utf-8")), pieces)
+        with open(path, encoding="utf-8") as fh:
+            data = _check(json.load(fh), pieces)
     except FileNotFoundError:
         raise ComboListError("Commander Spellbook's combo list isn't on the PC yet "
                              "(python -m decklab.lib.cards update downloads it)") from None
@@ -505,13 +567,16 @@ def find_three(commander_ids, deck_ids, path=None, *, two_card=None):
     found = find(commander_ids, deck_ids, path or three_path(two_card), pieces=3)
     if not found["matches"]:
         return found
-    pairs = find(commander_ids, deck_ids, two_card)["matches"]
+    pairs = [
+        ({piece["oracle_id"] for piece in pair["cards"]}, set(pair["results"]), pair["standalone"])
+        for pair in find(commander_ids, deck_ids, two_card)["matches"]
+    ]
     kept = []
     for combo in found["matches"]:
         ids = {piece["oracle_id"] for piece in combo["cards"]}
-        spare = any({piece["oracle_id"] for piece in pair["cards"]} < ids
-                    and set(combo["results"]) <= set(pair["results"])
-                    and (pair["standalone"] or not combo["standalone"]) for pair in pairs)
+        results = set(combo["results"])
+        spare = any(p_ids < ids and results <= p_results and (p_standalone or not combo["standalone"])
+                    for p_ids, p_results, p_standalone in pairs)
         if not spare:
             kept.append(combo)
     return {**found, "matches": kept}

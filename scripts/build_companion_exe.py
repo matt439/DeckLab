@@ -29,6 +29,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 SPEC_FILE = REPO / "scripts" / "decklab_companion.spec"
 REQUIREMENTS_FILE = REPO / "decklab" / "companion" / "requirements-companion.txt"
+BUILD_REQUIREMENTS_FILE = REPO / "decklab" / "companion" / "requirements-build.txt"
 DEFAULT_BUILD_VENV = REPO / ".build-venv"
 DEFAULT_BUILD_DIR = REPO / "build"
 DEFAULT_DIST_DIR = REPO / "dist"
@@ -102,7 +103,12 @@ def parse_requirements(path=REQUIREMENTS_FILE):
 
 
 def build_requirements(path=REQUIREMENTS_FILE):
-    """Read pinned '# build-requires: ...' entries (comma-separated), or return defaults."""
+    """Read pinned build-only requirements from sibling requirements-build.txt, '# build-requires:', or defaults."""
+    sibling = Path(path).with_name("requirements-build.txt")
+    if sibling.is_file():
+        reqs = [raw_line for _name, raw_line in parse_requirements(sibling)]
+        if reqs:
+            return reqs
     reqs = []
     for raw in Path(path).read_text(encoding="utf-8-sig").splitlines():
         match = _BUILD_REQ.match(raw.strip())
@@ -405,6 +411,29 @@ def precompile_simjar(
     return {"status": "built", "jar": str(jar_path), "forge_dir": str(found_forge)}
 
 
+def _check_pyz_hygiene(exe_path):
+    """Best-effort inspection of PyInstaller PYZ TOC for forbidden pure-Python packages."""
+    try:
+        from PyInstaller.archive.readers import CArchiveReader
+    except Exception:
+        return []
+    offending = []
+    try:
+        archive = CArchiveReader(str(exe_path))
+        pyz_name = next((name for name in archive.toc if name.lower().endswith(".pyz")), None)
+        if pyz_name is None:
+            return []
+        pyz = archive.open_embedded_archive(pyz_name)
+        for mod_name in pyz.toc:
+            low = mod_name.lower()
+            top = low.split(".", 1)[0]
+            if top in FORBIDDEN_PACKAGES or low.startswith(("decklab.lib.scan", "decklab.tests")):
+                offending.append(f"PYZ:{mod_name}")
+    except Exception:
+        return []
+    return offending
+
+
 def verify_bundle_hygiene(bundle_dir):
     """Ensure DB, ML/CV, Pillow, and pystray packages did not enter the built bundle."""
     bundle_dir = Path(bundle_dir)
@@ -413,11 +442,23 @@ def verify_bundle_hygiene(bundle_dir):
     offending = []
     for entry in sorted(bundle_dir.rglob("*")):
         rel = entry.relative_to(bundle_dir)
-        # Skip Deck Lab's own namespace subtree.
-        if rel.parts and rel.parts[0].lower() in ("decklab", "tcl", "tk"):
+        parts_low = [part.lower() for part in rel.parts]
+        # Skip Tcl/Tk runtime trees and Deck Lab's own top-level (or _internal/decklab) assets.
+        if parts_low and parts_low[0] in ("tcl", "tk"):
+            continue
+        if parts_low and parts_low[0] == "decklab":
+            continue
+        if len(parts_low) >= 2 and parts_low[0] == "_internal" and parts_low[1] in ("tcl", "tk"):
             continue
         name = entry.name.lower()
         stem = entry.stem.lower()
+        # Allow Deck Lab's own namespace under _internal/decklab unless a forbidden subpackage sneaks in.
+        if len(parts_low) >= 2 and parts_low[0] == "_internal" and parts_low[1] == "decklab":
+            if (len(parts_low) >= 4 and parts_low[2] == "lib" and parts_low[3] == "scan") or (
+                len(parts_low) >= 3 and parts_low[2] == "tests"
+            ):
+                offending.append(str(rel))
+            continue
         for prefix in FORBIDDEN_PACKAGES:
             if (
                 name == prefix
@@ -426,6 +467,10 @@ def verify_bundle_hygiene(bundle_dir):
             ):
                 offending.append(str(rel))
                 break
+    exe_name = f"{APP_NAME}.exe" if os.name == "nt" else APP_NAME
+    exe_path = bundle_dir / exe_name
+    if exe_path.is_file():
+        offending.extend(_check_pyz_hygiene(exe_path))
     if offending:
         raise BuildError(f"Forbidden packages found inside {bundle_dir}: {', '.join(offending[:20])}")
 
@@ -548,13 +593,30 @@ def run_smoke_test(exe_path, *, timeout_s=45.0, poll_interval_s=0.25, launch_cmd
                     raise BuildError(f"Timed out waiting for {status_url} after {timeout_s:.1f}s ({last_error}).{extra}")
                 if not isinstance(payload, dict) or payload.get("ok") is not True or payload.get("app") != "Deck Lab":
                     raise BuildError(f"Unexpected /api/status response: {payload!r}")
-                root_code, _ = _http_get(f"{base_url}/", timeout=5.0)
-                if root_code != 200:
-                    raise BuildError(f"GET / returned HTTP {root_code} instead of 200.")
-                for asset in ("/companion.js", "/companion.css", "/base.css", "/symbols.js", "/icons/icon-32.png"):
-                    code, _ = _http_get(f"{base_url}{asset}", timeout=5.0)
+                def _check_get(path, label):
+                    try:
+                        code, body = _http_get(f"{base_url}{path}", timeout=5.0)
+                    except (OSError, urllib.error.URLError, ValueError) as exc:
+                        log_handle.flush()
+                        log_handle.seek(0)
+                        tail = log_handle.read().strip()[-1000:]
+                        extra = f"\noutput:\n{tail}" if tail else ""
+                        raise BuildError(f"{label} failed ({exc}).{extra}") from None
                     if code != 200:
-                        raise BuildError(f"GET {asset} returned HTTP {code} instead of 200.")
+                        raise BuildError(f"{label} returned HTTP {code} instead of 200.")
+                    return body
+
+                _check_get("/", "GET /")
+                smoke_assets = (
+                    "/companion.js", "/companion.css", "/base.css", "/panels.css", "/symbols.js",
+                    "/addons-drawer.js", "/decks-tab.js", "/decks-import.js", "/decks-export.js",
+                    "/decks-analysis.js", "/decks-analysis-panels.js", "/decks-forge.js",
+                    "/decks-forge-detail.js", "/icons/icon-32.png",
+                    "/fonts/figtree.woff2", "/fonts/jetbrains-mono.woff2",
+                    "/api/forge/info",
+                )
+                for asset in smoke_assets:
+                    _check_get(asset, f"GET {asset}")
                 elapsed = round(time.monotonic() - started, 2)
                 print(f"==> Smoke test passed in {elapsed:.2f}s (app={payload['app']!r}, ok=True).", flush=True)
                 return {"port": port, "status": payload, "elapsed_s": elapsed}

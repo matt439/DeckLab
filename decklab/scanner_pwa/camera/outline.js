@@ -459,13 +459,18 @@ class ColScanOutline {
   }
   update(corners, now, detected) {
     if (!corners) {
-      this.last = null;
       this.missingSince ??= now;
-      if (now - this.missingSince >= 160) this.visible = null;
+      if (now - this.missingSince >= 160) {
+        this.last = null;
+        this.visible = null;
+      }
       if (now - this.missingSince >= 400) this.announced = false;
     } else {
       this.missingSince = null;
-      const agrees = this.last?.every(([x, y], i) => Math.hypot(x - corners[i][0], y - corners[i][1]) < .12);
+      const xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1]);
+      const quadSpan = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+      const tol = Math.max(0.04, Math.min(0.12, 0.25 * quadSpan));
+      const agrees = this.last?.every(([x, y], i) => Math.hypot(x - corners[i][0], y - corners[i][1]) < tol);
       this.last = corners;
       if (agrees) {
         this.visible = corners;

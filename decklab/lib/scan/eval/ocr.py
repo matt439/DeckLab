@@ -243,7 +243,7 @@ def _shared_footer_choices(proposals, read, exact_title=None):
         key = p["set"], p["collector_number"]
         if set_model.printed_identity(key)[0] == literal and literal in registry:
             words, _ = set_model.footer_identity(key, registry)
-            if literal not in words:
+            if literal not in words and p.get("how") == "name and number" and p.get("canonical_name"):
                 p["how"] = "name"
     known = {p["canonical_name"]: "number" for p in proposals if p["canonical_name"] and p["how"] == "number"}
     known.update({p["canonical_name"]: "name and number" for p in proposals

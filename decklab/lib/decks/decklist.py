@@ -270,6 +270,12 @@ def _decklist_section_name(text, *, include_considering=False):
     return None
 
 
+def _is_considering_header(text):
+    stripped = _COMMENT_PREFIX_RE.sub("", text.strip())
+    word = _HEADER_COUNT_RE.sub("", stripped.rstrip(":")).strip().lower()
+    return " ".join(word.split()) in _CONSIDERING_ALIASES
+
+
 def section_header(text, *, include_considering=False):
     """The canonical section name if a decklist line is a section header
     ("Sideboard", "sideboard:", "Mainboard", "// COMMANDER"), else None."""
@@ -306,11 +312,15 @@ def _try_trailing_sideboard(raw_lines, start_idx, sections, current, explicit_si
             return None
         if _decklist_section_name(stripped, include_considering=include_considering) is not None:
             return None
+        if not include_considering and _is_considering_header(stripped):
+            return None
         if stripped.startswith("//") or _SB_PREFIX_RE.match(stripped):
             return None
         try:
             line, arch_tags, _ = _parse_line_parts(raw.replace("\t", " "))
         except DecklistError:
+            return None
+        if not include_considering and any(t.lower() in _CONSIDERING_TAGS for t in arch_tags):
             return None
         zone = _archidekt_zone(arch_tags, include_considering)
         if zone is not None and zone != "Sideboard":
@@ -354,6 +364,8 @@ def parse_decklist(text, *, include_considering=False):
             after_blank = False
             continue
         if stripped.startswith("//"):
+            if not include_considering and _is_considering_header(stripped):
+                raise DecklistError(f"line {number}: considering/maybeboard section not allowed: {stripped!r}")
             if current is None or (current in ("Commander", "Companion") and after_blank):
                 current = "Deck"
             after_blank = False
@@ -386,6 +398,8 @@ def parse_decklist(text, *, include_considering=False):
         except DecklistError as e:
             raise DecklistError(f"line {number}: {e}") from None
         zone = _archidekt_zone(arch_tags, include_considering)
+        if not include_considering and any(t.lower() in _CONSIDERING_TAGS for t in arch_tags):
+            raise DecklistError(f"line {number}: considering/maybeboard card not allowed: {stripped!r}")
         if zone:
             if not had_hash:
                 line.category = _first_valid_category(arch_tags, skip=(*_ZONE_TAGS, *_CONSIDERING_TAGS))

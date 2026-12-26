@@ -1,16 +1,17 @@
-"""Tests for Deck Lab's lean zero-DB desktop app (storage, Win32 tray, loopback API, and zero-bloat isolation).
+"""Tests for Deck Lab's lean zero-DB loopback HTTP API, zero-bloat isolation, and JS syntax.
+
+Storage, Win32 tray, CLI args, and Wave 1 backend regression tests live in
+``decklab.tests.simulator.test_companion_storage_and_tray``.
 
 Run with:
     python scripts/test_fixtures.py decklab.tests.simulator.test_companion_api
 """
 from __future__ import annotations
 
-import ast
 import json
 import os
 import shutil
 import socket
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -21,11 +22,10 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from decklab.companion import APP_NAME, __main__ as companion_main, tray
+from decklab.companion import APP_NAME
 from decklab.companion.addons import AddonsManager
 from decklab.companion.api import parse_multipart_upload
 from decklab.companion.server import LOOPBACK_HOST, CompanionServer
-from decklab.companion.storage import DEFAULT_SETTINGS, CompanionStorage
 from decklab.lib import cards
 
 REPO = Path(__file__).resolve().parents[3]
@@ -37,182 +37,6 @@ BULK_DATES = {
     "default_cards": "2026-09-28T21:05:39.249+00:00",
     "oracle_tags": "2026-09-28T21:00:42.364+00:00",
 }
-
-
-class TestCompanionStorage(unittest.TestCase):
-    def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="dl-comp-store-"))
-        self.old_env = os.environ.get("DECKLAB_DATA_DIR")
-        self.store = CompanionStorage(self.tmp)
-
-    def tearDown(self):
-        if self.old_env is None:
-            os.environ.pop("DECKLAB_DATA_DIR", None)
-        else:
-            os.environ["DECKLAB_DATA_DIR"] = self.old_env
-        shutil.rmtree(self.tmp, ignore_errors=True)
-
-    def test_defaults_settings_validation_and_lean_schema(self):
-        self.assertTrue((self.tmp / "companion.sqlite3").is_file())
-        self.assertEqual(os.environ.get("DECKLAB_DATA_DIR"), str(self.tmp))
-        settings = self.store.get_settings()
-        self.assertEqual(settings, DEFAULT_SETTINGS)
-        self.assertEqual(set(settings.keys()), {"currency", "forge_dir", "forge_java", "theme"})
-        self.assertEqual(settings["currency"], "USD")
-
-        # Verify scan tables were stripped from schema
-        with sqlite3.connect(str(self.store.db_path)) as conn:
-            tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        self.assertEqual(tables, {"decks", "collection_overlay", "forge_runs", "settings"})
-
-        # Legacy LAN/TLS keys in DB are ignored on read and rejected on write
-        with sqlite3.connect(str(self.store.db_path)) as conn:
-            conn.execute("INSERT OR REPLACE INTO settings (key, value_json) VALUES ('lan_enabled', 'true')")
-            conn.commit()
-        self.assertNotIn("lan_enabled", self.store.get_settings())
-
-        updated = self.store.update_settings({"currency": "EUR", "theme": "dark"})
-        self.assertEqual(updated["currency"], "EUR")
-        self.assertEqual(updated["theme"], "dark")
-
-        for bad in ({"currency": "XYZ"}, {"lan_enabled": True}, {"tls_enabled": True}, {"unknown_key": 1}):
-            with self.assertRaises(ValueError):
-                self.store.update_settings(bad)
-
-    def test_decks_overlay_and_runs_crud(self):
-        sample = self.store.create_sample_deck()
-        self.assertEqual(sample["format"], "commander")
-        self.assertIn("Ghalta, Primal Hunger", sample["deck_text"])
-        self.assertEqual(len(self.store.list_decks()), 1)
-
-        updated = self.store.update_deck(sample["id"], title="Ghalta Tuned", format="casual")
-        self.assertEqual(updated["title"], "Ghalta Tuned")
-        self.assertEqual(updated["format"], "casual")
-
-        ov = self.store.set_overlay("manabox.csv", [{"name": "Sol Ring", "quantity": 2}], {"sol ring": 2}, 2, 1)
-        self.assertEqual(ov["total_copies"], 2)
-        self.assertEqual(self.store.get_overlay()["by_name"]["sol ring"], 2)
-
-        run = self.store.create_forge_run(sample["id"], "gauntlet", preset="quick")
-        self.assertEqual(run["status"], "running")
-        done = self.store.update_forge_run(run["id"], status="done", summary={"win_rate": 0.55}, finished=True)
-        self.assertEqual(done["status"], "done")
-        self.assertEqual(done["summary"]["win_rate"], 0.55)
-        self.assertTrue(done["finished_at"])
-
-        self.assertEqual(self.store.counts(), {"decks": 1, "forge_runs": 1, "overlay_copies": 2})
-
-        self.assertTrue(self.store.clear_overlay())
-        self.assertIsNone(self.store.get_overlay())
-        self.assertTrue(self.store.delete_deck(sample["id"]))
-        self.assertEqual(self.store.list_decks(), [])
-
-
-class TestWin32Tray(unittest.TestCase):
-    def test_tray_imports_zero_third_party_packages(self):
-        tray_path = REPO / "decklab" / "companion" / "tray.py"
-        tree = ast.parse(tray_path.read_text(encoding="utf-8"), filename=str(tray_path))
-        allowed = set(sys.stdlib_module_names) | {"__future__"}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    top = alias.name.split(".")[0]
-                    self.assertIn(top, allowed, f"Non-stdlib import in tray.py: {alias.name}")
-            elif isinstance(node, ast.ImportFrom):
-                if node.level > 0:
-                    continue
-                top = (node.module or "").split(".")[0]
-                self.assertIn(top, allowed, f"Non-stdlib from-import in tray.py: {node.module}")
-
-    def test_run_tray_returns_false_on_non_windows(self):
-        with mock.patch.object(tray.sys, "platform", "linux"):
-            self.assertFalse(tray.run_tray(lambda: "http://127.0.0.1:8644", lambda: None))
-
-    def test_controller_handles_double_click_open_and_quit(self):
-        opened: list[str] = []
-        quits: list[int] = []
-        ctrl = tray._TrayController(lambda: "http://127.0.0.1:8644", lambda: quits.append(1))
-
-        with mock.patch.object(tray.webbrowser, "open", side_effect=opened.append):
-            # Double-click opens browser
-            self.assertFalse(ctrl.handle_tray_callback(tray.WM_LBUTTONDBLCLK, lambda: 0))
-            self.assertEqual(opened, ["http://127.0.0.1:8644"])
-
-            # Right-click menu -> Open Deck Lab
-            self.assertFalse(ctrl.handle_tray_callback(tray.WM_RBUTTONUP, lambda: tray.ID_OPEN))
-            self.assertEqual(opened, ["http://127.0.0.1:8644", "http://127.0.0.1:8644"])
-
-            # Right-click menu -> Cancel (0) does nothing
-            self.assertFalse(ctrl.handle_tray_callback(tray.WM_CONTEXTMENU, lambda: 0))
-            self.assertEqual(quits, [])
-
-            # Right-click menu -> Quit invokes on_quit once and requests exit
-            self.assertTrue(ctrl.handle_tray_callback(tray.WM_RBUTTONUP, lambda: tray.ID_QUIT))
-            self.assertEqual(quits, [1])
-
-            # Repeated quit is idempotent
-            ctrl.quit_app()
-            self.assertEqual(quits, [1])
-
-    def test_find_icon_path_prefers_bundled_companion_assets_ico(self):
-        with tempfile.TemporaryDirectory(prefix="dl-tray-ico-") as td:
-            root = Path(td)
-            assets = root / "companion_assets"
-            assets.mkdir()
-            brand_assets = root / "brand_assets"
-            (brand_assets / "icons").mkdir(parents=True)
-            ico = assets / "decklab.ico"
-            brand_ico = brand_assets / "icons" / "decklab.ico"
-            ico.write_bytes(b"\x00\x00\x01\x00")
-            brand_ico.write_bytes(b"\x00\x00\x01\x00")
-            with (
-                mock.patch.object(tray, "companion_assets_dir", return_value=assets),
-                mock.patch.object(tray, "brand_assets_dir", return_value=brand_assets),
-                mock.patch.object(tray, "resource_root", return_value=root),
-            ):
-                self.assertEqual(tray.find_icon_path(), ico)
-            ico.unlink()
-            with (
-                mock.patch.object(tray, "companion_assets_dir", return_value=assets),
-                mock.patch.object(tray, "brand_assets_dir", return_value=brand_assets),
-                mock.patch.object(tray, "resource_root", return_value=root),
-            ):
-                self.assertEqual(tray.find_icon_path(), brand_ico)
-            brand_ico.unlink()
-            with (
-                mock.patch.object(tray, "companion_assets_dir", return_value=assets),
-                mock.patch.object(tray, "brand_assets_dir", return_value=brand_assets),
-                mock.patch.object(tray, "resource_root", return_value=root),
-            ):
-                self.assertIsNone(tray.find_icon_path())
-
-    def test_run_tray_win32_dispatches_and_degrades_cleanly_on_error(self):
-        with (
-            mock.patch.object(tray.sys, "platform", "win32"),
-            mock.patch.object(tray, "_run_win32_tray", return_value=True) as mock_run,
-        ):
-            self.assertTrue(tray.run_tray(lambda: "http://127.0.0.1:8644", lambda: None))
-            mock_run.assert_called_once()
-        with (
-            mock.patch.object(tray.sys, "platform", "win32"),
-            mock.patch.object(tray, "_run_win32_tray", side_effect=OSError("headless")),
-        ):
-            self.assertFalse(tray.run_tray(lambda: "http://127.0.0.1:8644", lambda: None))
-
-
-class TestCompanionCliArgs(unittest.TestCase):
-    def test_parse_args_keeps_local_flags_and_rejects_removed_lan_tls_flags(self):
-        parsed = companion_main.parse_args(["--port", "9001", "--data-dir", "/tmp/dl", "--no-browser", "--no-tray"])
-        self.assertEqual(parsed.port, 9001)
-        self.assertEqual(parsed.data_dir, "/tmp/dl")
-        self.assertTrue(parsed.no_browser)
-        self.assertTrue(parsed.no_tray)
-
-        for removed in (["--lan"], ["--host", "0.0.0.0"], ["--tls-cert", "a.pem"], ["--tls-key", "a.key"]):
-            with self.subTest(removed=removed):
-                with mock.patch("sys.stderr"):
-                    with self.assertRaises(SystemExit):
-                        companion_main.parse_args(removed)
 
 
 class TestCompanionHttpApi(unittest.TestCase):
@@ -558,9 +382,11 @@ class TestCompanionHttpApi(unittest.TestCase):
             self._json("DELETE", f"/api/decks/{did}")
 
     def test_content_length_bounds_and_isolated_symbol_cache(self):
-        def raw_http(req_bytes: bytes) -> tuple[int, bytes]:
+        def raw_http(req_bytes: bytes, *, shutdown_write: bool = False) -> tuple[int, bytes]:
             with socket.create_connection(("127.0.0.1", self.server.port), timeout=5) as sock:
                 sock.sendall(req_bytes)
+                if shutdown_write:
+                    sock.shutdown(socket.SHUT_WR)
                 chunks = []
                 while True:
                     part = sock.recv(4096)
@@ -587,14 +413,40 @@ class TestCompanionHttpApi(unittest.TestCase):
             self.assertEqual(code, 413, f"Expected 413 for oversized body on {route}")
             self.assertFalse(json.loads(body.decode("utf-8"))["ok"])
 
-        # /sym/ serves cached SVGs from companion data_dir and stays offline-safe
+        # /sym/ serves cached SVGs from companion data_dir with SVG sandbox CSP
         sym_dir = self.tmp / "symbols"
         sym_dir.mkdir(parents=True, exist_ok=True)
         (sym_dir / "W.svg").write_bytes(b'<svg xmlns="http://www.w3.org/2000/svg"></svg>')
         status, hdrs, raw = self._req("GET", "/sym/W.svg")
         self.assertEqual(status, 200)
         self.assertIn("image/svg+xml", hdrs.get("Content-Type", ""))
+        self.assertIn("sandbox", hdrs.get("Content-Security-Policy", ""))
         self.assertIn(b"<svg", raw)
+
+        # Transfer-Encoding: chunked is rejected cleanly (HTTP 411)
+        code, body = raw_http(
+            f"POST /api/decks HTTP/1.1\r\nHost: 127.0.0.1:{self.server.port}\r\n"
+            f"Content-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0\r\n\r\n".encode()
+        )
+        self.assertEqual(code, 411)
+        self.assertFalse(json.loads(body.decode("utf-8"))["ok"])
+
+        # Form-encoded POST /api/overlay is rejected with 415
+        code, body = raw_http(
+            f"POST /api/overlay HTTP/1.1\r\nHost: 127.0.0.1:{self.server.port}\r\n"
+            f"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 3\r\nConnection: close\r\n\r\na=b".encode()
+        )
+        self.assertEqual(code, 415)
+        self.assertFalse(json.loads(body.decode("utf-8"))["ok"])
+
+        # Truncated body returns 400
+        code, body = raw_http(
+            f"POST /api/decks HTTP/1.1\r\nHost: 127.0.0.1:{self.server.port}\r\n"
+            f"Content-Type: application/json\r\nContent-Length: 20\r\nConnection: close\r\n\r\n{{}}".encode(),
+            shutdown_write=True,
+        )
+        self.assertEqual(code, 400)
+        self.assertFalse(json.loads(body.decode("utf-8"))["ok"])
 
     def test_forge_info_data_dir_isolation_and_posix_candidates(self):
         from decklab.lib import gauntlet as gauntlet_pkg

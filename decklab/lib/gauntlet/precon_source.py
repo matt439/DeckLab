@@ -43,6 +43,8 @@ def _from_mtgjson(listed, newest, log):
         main = [[line["count"], line["name"]] for line in read["lines"] if line["section"] == "Deck"]
         records.append(_record(d["file"], d["name"], d["released"], precons.DECK_URL.format(d["file"]),
                                listed["date"] or None, rank, commanders, main, list(read["problems"])))
+    if not records and not excluded:
+        excluded.append(("gauntlet:precon", "MTGJSON returned 0 Commander precons"))
     log(f"MTGJSON: {len(records)} Commander precons")
     return records, excluded
 
@@ -71,7 +73,17 @@ def decks(newest=NEWEST, offline=False, root=None, log=print):
         except precons.PreconError as e:
             log(f"MTGJSON's deck list couldn't be had ({e}); Forge's commander precons stand in.")
     if listed is not None:
-        return _from_mtgjson(listed, newest, log)
+        records, excluded = _from_mtgjson(listed, newest, log)
+        if records:
+            return records, excluded
+        log("MTGJSON returned 0 Commander precons; Forge's commander precons stand in.")
+        try:
+            forge_records = _from_forge(root, newest, log)
+        except OSError as e:
+            return [], excluded + [("gauntlet:precon", f"Forge's commander precons couldn't be read ({e})")]
+        if forge_records:
+            return forge_records, []
+        return [], excluded + [("gauntlet:precon", "Forge's commander precons folder has no decks")]
     try:
         return _from_forge(root, newest, log), []
     except OSError as e:

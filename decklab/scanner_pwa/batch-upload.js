@@ -395,7 +395,15 @@ export function createNasUploadUi({
       if (res.ok) {
         setStatus(res.message, "nas-status-ok");
         showToast?.(res.message);
-        if (settings.autoClear) await onUploadedClear?.(bundle.snapshot || null);
+        if (settings.autoClear) {
+          try {
+            await onUploadedClear?.(bundle.snapshot || null);
+          } catch (clearErr) {
+            const warnMsg = `Uploaded to NAS, but failed to clear local session: ${clearErr?.message || clearErr}`;
+            setStatus(warnMsg, "nas-status-err");
+            showToast?.(warnMsg);
+          }
+        }
       } else {
         setStatus(res.message, "nas-status-err");
         showToast?.(res.message);

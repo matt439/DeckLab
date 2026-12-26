@@ -580,7 +580,6 @@ final class GameLoop {
         try {
             TimeLimitedCodeBlock.runWithTimeout(() -> {
                 mc.startGame(g1);
-                sw.stop();
             }, mc.getRules().getSimTimeout(), TimeUnit.SECONDS);
         } catch (TimeoutException e) {
             clockStop = true;
@@ -594,11 +593,15 @@ final class GameLoop {
             }
             g1.setGameOver(GameEndReason.Draw);
         }
-        if (log != null) {
+        if (log != null && !clockStop) {
             try {
                 log.endOfGame();
             } catch (RuntimeException e) {
-                g1.getGameLog().add(GameLogEntryType.INFORMATION, "DL|error|end-of-game snapshot failed: " + e);
+                try {
+                    g1.getGameLog().add(GameLogEntryType.INFORMATION, "DL|error|end-of-game snapshot failed: " + e);
+                } catch (RuntimeException ignored) {
+                    // An abandoned timed-out game thread may still be touching GameLog.
+                }
             }
         }
 

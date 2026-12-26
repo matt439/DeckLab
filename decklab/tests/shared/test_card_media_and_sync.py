@@ -442,20 +442,23 @@ class TestValidateAndOpenUrl(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cards_sync._validate_url(bad)
 
-        with mock.patch("urllib.request.urlopen") as urlopen, mock.patch("time.sleep") as sleep:
+        with mock.patch("urllib.request.build_opener") as build_opener, mock.patch("time.sleep") as sleep:
             with self.assertRaises(ValueError):
                 cards_sync._open_url("http://example.com/nope")
-        urlopen.assert_not_called()
+        build_opener.assert_not_called()
         sleep.assert_not_called()
 
+        opener = mock.Mock()
         with mock.patch.object(cards, "_last_request", time.monotonic() - 10.0), \
-                mock.patch("urllib.request.urlopen") as urlopen, mock.patch("time.sleep") as sleep:
+                mock.patch("urllib.request.build_opener", return_value=opener) as build_opener, \
+                mock.patch("time.sleep") as sleep:
             cards_sync._open_url("https://example.com/data.json", accept="text/plain", timeout=12,
                                  headers={"If-None-Match": '"abc"'})
         sleep.assert_not_called()
-        req = urlopen.call_args.args[0]
+        self.assertIsInstance(build_opener.call_args.args[0], cards_sync._ValidatingRedirectHandler)
+        req = opener.open.call_args.args[0]
         self.assertEqual((req.get_header("Accept"), req.get_header("If-none-match")), ("text/plain", '"abc"'))
-        self.assertEqual(urlopen.call_args.kwargs["timeout"], 12)
+        self.assertEqual(opener.open.call_args.kwargs["timeout"], 12)
 
 
 class TestGetJsonAndDownload(unittest.TestCase):

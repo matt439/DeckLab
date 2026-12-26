@@ -29,23 +29,31 @@ export function exportManaboxCsv(items) {
   return `${lines.join("\n")}\n`;
 }
 
+function trimCandidates(list) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 8).map((c) => ({
+    name: c.name, set: c.set, set_name: c.set_name, collector_number: c.collector_number,
+    finishes: c.finishes, scryfall_id: c.scryfall_id, rarity: c.rarity, lang: c.lang || "en",
+  }));
+}
+
 export function mergeScanIntoSession(session, scanItem) {
-  const keyOf = (x) => `${x.set}:${x.collector_number}:${normalizeFinish(x.finish)}:${x.lang || "en"}`;
+  const keyOf = (x) => `${String(x?.set || "").toLowerCase()}:${String(x?.collector_number || "")}:${normalizeFinish(x?.finish)}:${String(x?.lang || "en").toLowerCase()}`;
   const targetKey = keyOf(scanItem);
   const next = session.map((row) => ({ ...row }));
   const existingIdx = next.findIndex((row) => keyOf(row) === targetKey);
   if (existingIdx >= 0) {
     next[existingIdx].quantity = (next[existingIdx].quantity || 1) + 1;
-    next[existingIdx].candidates = scanItem.candidates || next[existingIdx].candidates;
+    next[existingIdx].candidates = scanItem.candidates ? trimCandidates(scanItem.candidates) : next[existingIdx].candidates;
     return { session: next, activeId: next[existingIdx].uid, quantity: next[existingIdx].quantity };
   }
   const uid = `s-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   next.unshift({
-    uid, name: scanItem.name, set: scanItem.set, set_name: scanItem.set_name,
+    uid, name: scanItem.name, set: String(scanItem.set || "").toLowerCase(), set_name: scanItem.set_name,
     collector_number: scanItem.collector_number, finish: normalizeFinish(scanItem.finish),
     finishes: scanItem.finishes || ["nonfoil"], rarity: scanItem.rarity || "",
-    scryfall_id: scanItem.scryfall_id || "", lang: scanItem.lang || "en",
-    quantity: 1, candidates: scanItem.candidates || [],
+    scryfall_id: scanItem.scryfall_id || "", lang: String(scanItem.lang || "en").toLowerCase(),
+    quantity: 1, candidates: trimCandidates(scanItem.candidates),
   });
   return { session: next, activeId: uid, quantity: 1 };
 }
@@ -103,36 +111,47 @@ export function createSessionUi({
     })));
   }
 
+  function remapCaptureHistoryUid(oldUid, newUid) {
+    if (!appState.captureHistory || !oldUid || oldUid === newUid) return;
+    for (const hist of appState.captureHistory.values()) {
+      if (hist?.uid === oldUid) hist.uid = newUid;
+    }
+  }
+
   function swapCandidateForUid(uid, cand) {
     if (!cand) return null;
+    const wasActive = uid === appState.activeSessionUid;
     const patch = {
       name: cand.name, set: cand.set, set_name: cand.set_name,
       collector_number: cand.collector_number, scryfall_id: cand.scryfall_id, rarity: cand.rarity,
     };
-    const row = appState.session.find((r) => r.uid === uid);
-    if (row) {
-      const oldKey = batchKeyOf(row);
-      Object.assign(row, patch); if (cand.finishes) row.finishes = cand.finishes;
-      const newKey = batchKeyOf(row);
+    let targetRow = appState.session.find((r) => r.uid === uid) || null;
+    if (targetRow) {
+      const oldKey = batchKeyOf(targetRow);
+      Object.assign(targetRow, patch); if (cand.finishes) targetRow.finishes = cand.finishes;
+      const newKey = batchKeyOf(targetRow);
       const dup = appState.session.find((r) => r.uid !== uid && batchKeyOf(r) === newKey);
       if (dup) {
-        dup.quantity = (dup.quantity || 1) + (row.quantity || 1);
+        dup.quantity = (dup.quantity || 1) + (targetRow.quantity || 1);
         appState.session = appState.session.filter((r) => r.uid !== uid);
-        if (appState.activeSessionUid === uid) appState.activeSessionUid = dup.uid;
+        if (wasActive) appState.activeSessionUid = dup.uid;
+        remapCaptureHistoryUid(uid, dup.uid);
+        targetRow = dup;
       }
       appState.batchStore.updateByFilter((e) => e.found && batchKeyOf(e) === oldKey, { ...patch, userEdited: true });
       saveSession(); renderSession();
     }
-    if (appState.lastScan?.found && uid === appState.activeSessionUid) {
+    if (appState.lastScan?.found && wasActive) {
       const updated = { ...appState.lastScan, ...patch, finishes: cand.finishes || appState.lastScan.finishes, lang: cand.lang || appState.lastScan.lang };
       renderLatestResult(updated);
       showToast(`Swapped to ${cand.set.toUpperCase()} #${cand.collector_number}`);
       return updated;
     }
-    return row;
+    return targetRow;
   }
 
   function toggleFinishForUid(uid) {
+    const wasActive = uid === appState.activeSessionUid;
     const row = appState.session.find((r) => r.uid === uid);
     const currentFinish = row ? row.finish : appState.lastScan?.finish;
     if (!currentFinish) return null;
@@ -145,12 +164,13 @@ export function createSessionUi({
       if (dup) {
         dup.quantity = (dup.quantity || 1) + (row.quantity || 1);
         appState.session = appState.session.filter((r) => r.uid !== uid);
-        if (appState.activeSessionUid === uid) appState.activeSessionUid = dup.uid;
+        if (wasActive) appState.activeSessionUid = dup.uid;
+        remapCaptureHistoryUid(uid, dup.uid);
       }
       appState.batchStore.updateByFilter((e) => e.found && batchKeyOf(e) === oldKey, { finish: nextFin, userEdited: true });
       saveSession(); renderSession();
     }
-    if (appState.lastScan?.found && uid === appState.activeSessionUid) { appState.lastScan.finish = nextFin; renderLatestResult(appState.lastScan); }
+    if (appState.lastScan?.found && wasActive) { appState.lastScan.finish = nextFin; renderLatestResult(appState.lastScan); }
     return nextFin;
   }
 
@@ -186,6 +206,11 @@ export function createSessionUi({
         const key = batchKeyOf(row);
         if (d === 0 || (row.quantity || 1) + d <= 0) {
           appState.session = appState.session.filter((r) => r.uid !== row.uid);
+          if (appState.activeSessionUid === row.uid) {
+            appState.activeSessionUid = null;
+            appState.lastScan = null;
+            renderLatestResult(null);
+          }
           if (d === 0) appState.batchStore.removeAllMatching((e) => e.found && batchKeyOf(e) === key);
           else appState.batchStore.removeLastMatching((e) => e.found && batchKeyOf(e) === key);
         } else {

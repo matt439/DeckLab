@@ -95,6 +95,22 @@ def _script_name(text):
 
 # ============================================================ what a folder holds
 
+def _walk_files(folder):
+    """All regular files under folder, propagating directory OSError (unlike rglob)."""
+    if not folder.exists():
+        return []
+    def _raise(err):
+        raise err
+    out = []
+    for root, _dirs, names in os.walk(folder, onerror=_raise):
+        root_p = Path(root)
+        for name in names:
+            p = root_p / name
+            if p.is_file():
+                out.append(p)
+    return out
+
+
 def deployed_hash(user_dir):
     """The canonical hash of the folder's custom/cards (section 6.4, wave 2's form): every
     regular file at any depth, by its path from custom/cards written with "/", sorted; the
@@ -103,7 +119,7 @@ def deployed_hash(user_dir):
     engine._overrides(user_dir)."""
     folder = Path(user_dir) / CUSTOM_CARDS
     try:
-        files = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
+        files = sorted(p.relative_to(folder).as_posix() for p in _walk_files(folder))
         if not files:
             return NO_OVERRIDES
         text = "".join(f"{name}\0{_file_sha(folder / name)}\n" for name in files)
@@ -308,12 +324,11 @@ def _upstream(wanted, *, remember=True):
     and nothing was read for that version before). remember=False does not update caches."""
     version, build, zip_path = _forge_now()
     data = _upstream_data()
-    entry = data["versions"].get(version) if version else None
-    builds = entry.get("builds") if isinstance(entry, dict) and isinstance(entry.get("builds"), dict) else {}
-    known = builds.get(build) if build else None
-    known = known if isinstance(known, dict) else {}
-    if not remember:
-        known = dict(known)
+    with _upstream_lock:
+        entry = data["versions"].get(version) if version else None
+        builds = entry.get("builds") if isinstance(entry, dict) and isinstance(entry.get("builds"), dict) else {}
+        stored_known = builds.get(build) if build else None
+        known = dict(stored_known) if isinstance(stored_known, dict) else {}
     missing = {card: f for card, f in wanted.items() if card not in known}
     if missing and build and zip_path is not None:
         try:
@@ -321,15 +336,20 @@ def _upstream(wanted, *, remember=True):
         except (OSError, zipfile.BadZipFile, zlib.error):
             found = None
         if found is not None:
+            discovered = {}
             for card, file_name in missing.items():
                 name, raw = found.get(file_name, (None, None))
-                known[card] = hashlib.sha256(raw).hexdigest() if raw is not None and name == card else None
+                discovered[card] = hashlib.sha256(raw).hexdigest() if raw is not None and name == card else None
+            known.update(discovered)
             if remember:
-                _note_upstream(version, build, known)
+                _note_upstream(version, build, discovered)
             missing = {}
     if missing:                 # Forge's scripts can't be read now: what was read for this version
-        last = builds.get(entry.get("last")) if isinstance(entry, dict) else None
-        last = last if isinstance(last, dict) else {}
+        with _upstream_lock:
+            entry = data["versions"].get(version) if version else None
+            builds = entry.get("builds") if isinstance(entry, dict) and isinstance(entry.get("builds"), dict) else {}
+            last = builds.get(entry.get("last")) if isinstance(entry, dict) else None
+            last = dict(last) if isinstance(last, dict) else {}
         known = {**{card: last[card] for card in missing if card in last}, **known}
     out = {card: known[card] for card in wanted if card in known}
     return out, sorted(card for card in wanted if card not in known)
@@ -342,7 +362,10 @@ def _note_upstream(version, build, known):
         if not isinstance(entry.get("builds"), dict):
             entry["builds"] = {}
         entry["last"] = build
-        entry["builds"][build] = dict(known)
+        existing = entry["builds"].get(build)
+        merged = dict(existing) if isinstance(existing, dict) else {}
+        merged.update(known)
+        entry["builds"][build] = merged
         text = json.dumps(data, indent=1, sort_keys=True, ensure_ascii=False) + "\n"
     try:
         common._write_atomic(common.DATA_DIR / UPSTREAM_FILE, text)
@@ -508,20 +531,23 @@ def deploy(user_dir, sets=None):
 def _deploy(user_dir, sets):
     files, stale, unknown = _intended(sets)
     folder = user_dir / CUSTOM_CARDS
+    ok = True
     if unknown:
+        ok = False
         _log_once(f"Forge's card scripts can't be read, so Deck Lab's overrides in {folder} were left as they "
                   f"are (not known: {', '.join(unknown)}).")
     else:
         try:
             _write(folder, files)
         except OSError as e:
+            ok = False
             common._log(f"Deck Lab's card-script overrides couldn't be put in {folder}: {e}")
     for card in stale:
         _log_once(f"Deck Lab's override for {card} doesn't fit this Forge's script, so it isn't used.")
     chosen = {card: (name, f) for card, (name, f, _) in _chosen(sets).items()}
-    return {"deployed": sorted(card for _, card in files.values()),
-            "files": {card: f"{chosen[card][0]}/{f}" for f, (_, card) in sorted(files.items())},
-            "stale": stale, "unknown": unknown, "hash": deployed_hash(user_dir)}
+    return {"deployed": sorted(card for _, card in files.values()) if ok else [],
+            "files": {card: f"{chosen[card][0]}/{f}" for f, (_, card) in sorted(files.items())} if ok else {},
+            "stale": stale, "unknown": unknown, "hash": deployed_hash(user_dir), "ok": ok}
 
 
 _ensured = {}                   # {str(user_dir): (the stamp ensure_deployed last left it at, answer)}
@@ -558,9 +584,9 @@ def ensure_deployed(user_dir):
         if stamp is not None and known and known[0] == stamp:
             return dict(known[1])
         with _FileLock():
-            _deploy(user_dir, sets)
+            res = _deploy(user_dir, sets)
             answer = {"index": deployed_index(user_dir), "hash": deployed_hash(user_dir)}
-            stamp = _stamp(user_dir, sets)
+            stamp = _stamp(user_dir, sets) if res.get("ok", True) else None
         if stamp is not None:
             _ensured[str(user_dir)] = (stamp, answer)
         return dict(answer)

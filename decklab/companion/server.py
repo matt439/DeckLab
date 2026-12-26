@@ -43,11 +43,12 @@ class _BodyError(Exception):
 
 
 class _SymbolCache:
-    """Thread-safe per-data-dir Scryfall SVG symbol cache."""
+    """Thread-safe per-data-dir Scryfall SVG symbol cache (never holds lock over network I/O)."""
 
     def __init__(self, sym_dir: Path):
         self.sym_dir = sym_dir
         self._lock = threading.Lock()
+        self._inflight: dict[str, threading.Event] = {}
         self._codes: dict[str, str] | None = None
         self._asked_at: float | None = None
         self._failed_at: float | None = None
@@ -102,45 +103,76 @@ class _SymbolCache:
             raise
         return self._read_list() or {}
 
+    def _read_cached_svg(self, path: Path) -> bytes | None:
+        if not path.is_file():
+            return None
+        try:
+            data = path.read_bytes()
+            if len(data) <= _MAX_SVG_BYTES and self._looks_like_svg(data):
+                return data
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return None
+
     def get(self, name: str) -> bytes | None:
         if not name.endswith(".svg") or not _SYM_CODE_RE.fullmatch(name[:-4]):
             return None
         code = name[:-4]
         path = self.sym_dir / f"{code}.svg"
+        cached = self._read_cached_svg(path)
+        if cached is not None:
+            return cached
+
         with self._lock:
-            if path.is_file():
-                try:
-                    data = path.read_bytes()
-                    if len(data) <= _MAX_SVG_BYTES and self._looks_like_svg(data):
-                        return data
-                    path.unlink(missing_ok=True)
-                except OSError:
-                    pass
             if self._failed_at is not None and time.monotonic() - self._failed_at < _SYM_NETWORK_PAUSE:
                 return None
-            try:
-                from decklab.lib import cards
+            waiter = self._inflight.get(code)
+            if waiter is None:
+                event = threading.Event()
+                self._inflight[code] = event
+                owner = True
+                cached_codes = self._codes
+                asked_at = self._asked_at
+            else:
+                event = waiter
+                owner = False
 
-                if self._codes is None:
-                    self._codes = self._read_list()
-                if self._codes is None or (
-                    code not in self._codes
-                    and (self._asked_at is None or time.monotonic() - self._asked_at > _SYM_RELIST_AFTER)
-                ):
-                    self._codes = self._fetch_list()
-                url = self._codes.get(code)
-                if not url:
-                    return None
-                self.sym_dir.mkdir(parents=True, exist_ok=True)
-                cards._download(url, path, accept="image/svg+xml", timeout=_SYM_FETCH_TIMEOUT, max_bytes=_MAX_SVG_BYTES)
-                data = path.read_bytes()
-                if len(data) > _MAX_SVG_BYTES or not self._looks_like_svg(data):
-                    path.unlink(missing_ok=True)
-                    return None
-                return data
-            except Exception:  # noqa: BLE001 - UI falls back to CSS mana pips offline
-                self._failed_at = time.monotonic()
+        if not owner:
+            event.wait(timeout=_SYM_FETCH_TIMEOUT * 2 + 2)
+            return self._read_cached_svg(path)
+
+        try:
+            from decklab.lib import cards
+
+            codes = cached_codes
+            if codes is None:
+                codes = self._read_list()
+            if codes is None or (
+                code not in codes
+                and (asked_at is None or time.monotonic() - asked_at > _SYM_RELIST_AFTER)
+            ):
+                codes = self._fetch_list()
+                with self._lock:
+                    self._codes = codes
+            else:
+                with self._lock:
+                    if self._codes is None:
+                        self._codes = codes
+            url = codes.get(code)
+            if not url:
                 return None
+            self.sym_dir.mkdir(parents=True, exist_ok=True)
+            cards._download(url, path, accept="image/svg+xml", timeout=_SYM_FETCH_TIMEOUT, max_bytes=_MAX_SVG_BYTES)
+            return self._read_cached_svg(path)
+        except Exception:  # noqa: BLE001 - UI falls back to CSS mana pips offline
+            with self._lock:
+                self._failed_at = time.monotonic()
+            return None
+        finally:
+            with self._lock:
+                self._inflight.pop(code, None)
+                event.set()
 
 _MIME_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -278,10 +310,19 @@ class CompanionServer:
                 if fetch_site and fetch_site not in ("same-origin", "none"):
                     self._send_json_error(403, "Cross-site requests are not allowed.")
                     return False
-                if route.startswith("/api/") and method in ("POST", "PATCH", "DELETE") and route != "/api/overlay":
+                if route.startswith("/api/") and method in ("POST", "PATCH", "DELETE"):
+                    if (self.headers.get("Transfer-Encoding") or "").strip():
+                        self.close_connection = True
+                        self._send_json_error(411, "Transfer-Encoding is not supported; send Content-Length.")
+                        return False
                     ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
                     raw_len = (self.headers.get("Content-Length") or "").strip()
                     has_body = bool(raw_len and raw_len != "0")
+                    if route == "/api/overlay":
+                        if method == "POST" and ctype == "application/x-www-form-urlencoded":
+                            self._send_json_error(415, "Unsupported Content-Type; upload CSV, multipart, or JSON.")
+                            return False
+                        return True
                     if ctype and any(ctype == bad for bad in _SIMPLE_FORM_TYPES):
                         self._send_json_error(415, "Unsupported Content-Type; use application/json.")
                         return False
@@ -308,26 +349,43 @@ class CompanionServer:
             def _serve_symbol(self, name: str) -> None:
                 data = sym_cache.get(name)
                 if data is not None:
-                    self._send(200, {"Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=604800"}, data)
+                    self._send(
+                        200,
+                        {
+                            "Content-Type": "image/svg+xml",
+                            "Cache-Control": "public, max-age=604800",
+                            "Content-Security-Policy": "default-src 'none'; sandbox",
+                        },
+                        data,
+                    )
                 else:
                     self._send(404, {"Content-Type": "text/plain; charset=utf-8"}, b"Symbol unavailable offline")
 
             def _read_body(self) -> bytes:
+                if (self.headers.get("Transfer-Encoding") or "").strip():
+                    self.close_connection = True
+                    raise _BodyError(411, "Transfer-Encoding is not supported; send Content-Length.")
                 raw_len = self.headers.get("Content-Length")
                 if raw_len is None or not raw_len.strip():
                     return b""
                 try:
                     length = int(raw_len.strip())
                 except ValueError:
+                    self.close_connection = True
                     raise _BodyError(400, "Invalid Content-Length header.") from None
                 if length < 0:
+                    self.close_connection = True
                     raise _BodyError(400, "Invalid Content-Length header.")
                 if length > _DEFAULT_MAX_BODY:
                     self.close_connection = True
                     raise _BodyError(413, "Request payload exceeds the maximum allowed size.")
                 if length == 0:
                     return b""
-                return self.rfile.read(length)
+                data = self.rfile.read(length)
+                if len(data) != length:
+                    self.close_connection = True
+                    raise _BodyError(400, "Incomplete request body.")
+                return data
 
             def _handle_all(self, method: str) -> None:
                 parsed = urllib.parse.urlsplit(self.path)
@@ -437,6 +495,10 @@ class CompanionServer:
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=3.0)
         try:
-            self.forge.stop_all(timeout=5.0)
+            self.addons.stop_all(timeout=3.0)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            self.forge.stop_all(timeout=18.0)
         except Exception:  # noqa: BLE001
             pass

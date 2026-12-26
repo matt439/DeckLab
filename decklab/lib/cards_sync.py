@@ -17,6 +17,7 @@ from decklab.lib import card_index, cards as runtime, config
 from decklab.lib.card_index import INDEX_VERSION
 
 _MAX_JSON_BYTES = 16 * 1024 * 1024
+_DEFAULT_BULK_MAX_BYTES = 512 * 1024 * 1024
 
 
 def _validate_url(url):
@@ -27,6 +28,15 @@ def _validate_url(url):
     if parsed.scheme == "http" and host in ("127.0.0.1", "localhost", "::1"):
         return str(url)
     raise ValueError(f"Unsupported URL scheme (expected https): {url!r}")
+
+
+class _ValidatingRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Re-validate every HTTP redirect target before connecting."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        _validate_url(resolved)
+        return super().redirect_request(req, fp, code, msg, headers, resolved)
 
 
 # --- HTTP -----------------------------------------------------------------
@@ -44,7 +54,8 @@ def _open_url(url, accept="application/json", timeout=60, headers=None):
         runtime._last_request = time.monotonic()
     request = urllib.request.Request(url, headers={"User-Agent": runtime.USER_AGENT, "Accept": accept,
                                                    **(headers or {})})
-    return urllib.request.urlopen(request, timeout=timeout)
+    opener = urllib.request.build_opener(_ValidatingRedirectHandler())
+    return opener.open(request, timeout=timeout)
 
 
 def _get_json(url, timeout=60, max_bytes=_MAX_JSON_BYTES):
@@ -65,26 +76,28 @@ def _download(url, dest, accept="*/*", timeout=60, headers=None, response_header
     headers; response_headers, a dict, gets the response's headers. A 304 (Not
     Modified) answer to a conditional request raises urllib.error.HTTPError,
     leaving dest as it was."""
+    effective_max = _DEFAULT_BULK_MAX_BYTES if max_bytes is None else max_bytes
     dest.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=dest.name + ".", suffix=".part")
     try:
-        deadline = time.monotonic() + timeout if max_bytes is not None else None
-        with os.fdopen(fd, "wb") as out, runtime._open_url(url, accept, timeout=timeout, headers=headers) as response:
-            if response_headers is not None:
-                response_headers.update(response.headers.items())
-            expected = response.headers.get("Content-Length")
-            expected_int = int(expected) if expected and expected.isascii() and expected.isdecimal() else None
-            if max_bytes is not None and expected_int is not None and expected_int > max_bytes:
-                raise DownloadTooLarge("Download exceeds maximum allowed size")
-            size = 0
-            read = response.read if deadline is None else getattr(response, "read1", response.read)
-            while chunk := read(1 << 20):
-                size += len(chunk)
-                if max_bytes is not None and size > max_bytes:
+        with os.fdopen(fd, "wb") as out:
+            deadline = time.monotonic() + timeout if timeout is not None else None
+            with runtime._open_url(url, accept, timeout=timeout, headers=headers) as response:
+                if response_headers is not None:
+                    response_headers.update(response.headers.items())
+                expected = response.headers.get("Content-Length")
+                expected_int = int(expected) if expected and expected.isascii() and expected.isdecimal() else None
+                if expected_int is not None and expected_int > effective_max:
                     raise DownloadTooLarge("Download exceeds maximum allowed size")
-                if deadline is not None and time.monotonic() >= deadline:
-                    raise TimeoutError("Download timed out")
-                out.write(chunk)
+                size = 0
+                read = response.read if deadline is None else getattr(response, "read1", response.read)
+                while chunk := read(1 << 20):
+                    size += len(chunk)
+                    if size > effective_max:
+                        raise DownloadTooLarge("Download exceeds maximum allowed size")
+                    if deadline is not None and time.monotonic() >= deadline:
+                        raise TimeoutError("Download timed out")
+                    out.write(chunk)
         if expected_int is not None and expected_int != size:
             raise OSError(f"{url}: got {size} bytes, expected {expected_int}")
         os.replace(tmp, dest)
@@ -294,12 +307,14 @@ def _update_index(force, downloaded, log):
 
     log("Building the index...")
     started = time.monotonic()
+    old_flags = runtime._official_before(log)
     index = runtime.build_index(runtime.bulk_path("default_cards"), runtime.bulk_path("oracle_tags"), bulk_dates, log)
     write_index(index, index_file)
     meta["index"] = stamp
     _write_json(meta_file, meta)
     with runtime._index_lock:
         runtime._index = None     # the next lookup loads the new index
+    runtime._record_official_changes(old_flags, index, log)
 
     n_printings = sum(len(numbers) for numbers in index["printings"].values())
     log(f"Index: {len(index['cards']):,} cards, {n_printings:,} printings, "

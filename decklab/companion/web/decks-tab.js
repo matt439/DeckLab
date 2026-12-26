@@ -28,6 +28,7 @@
     forgePoll: null,
     expandedForgeRunId: null,
     forgeRunDetails: {},
+    appliedForgeRunIds: new Set(),
     forgeDetailSeq: 0,
     cardSearch: "",
     cardFilter: "all",
@@ -47,6 +48,19 @@
 
   function root() { return document.getElementById("view-decks"); }
 
+  function selectDeck(deckId, { subtab, resetBuy = false } = {}) {
+    ui.selectedId = deckId || null;
+    ui.editingList = false;
+    ui.draftDeckText = null;
+    ui.analysis = null;
+    ui.analysisError = null;
+    ui.forgeRuns = [];
+    ui.expandedForgeRunId = null;
+    ui.forgeRunDetails = {};
+    if (subtab) ui.subtab = subtab;
+    if (resetBuy && ui.selectedId) ui.buyDeckIds = new Set([ui.selectedId]);
+  }
+
   async function loadDecks({ selectFirst = false } = {}) {
     try {
       const [deckRes, ovRes] = await Promise.all([api("/api/decks"), api("/api/overlay")]);
@@ -57,16 +71,20 @@
         if (!aliveIds.has(id)) ui.buyDeckIds.delete(id);
       }
       if (selectFirst || (ui.selectedId && !aliveIds.has(ui.selectedId))) {
-        ui.selectedId = ui.decks[0]?.id || null;
-        ui.analysis = null;
-        ui.analysisError = null;
-        ui.expandedForgeRunId = null;
+        selectDeck(ui.decks[0]?.id || null);
       }
-      if (!ui.selectedId && ui.decks.length) ui.selectedId = ui.decks[0].id;
+      if (!ui.selectedId && ui.decks.length) selectDeck(ui.decks[0].id);
       if (ui.selectedId && ui.buyDeckIds.size === 0) ui.buyDeckIds.add(ui.selectedId);
+      if (!ui.selectedId && ui.forgePoll) {
+        clearInterval(ui.forgePoll);
+        ui.forgePoll = null;
+      }
       render();
       if (ui.selectedId) {
         await Promise.all([loadAnalysis(ui.selectedId), loadForgeData(ui.selectedId)]);
+        if (ui.subtab === "export") refreshBuylist();
+      } else {
+        ui.buylist = null;
       }
     } catch (err) {
       toast(err.message, { error: true });
@@ -115,8 +133,10 @@
         }
         renderWorkspace();
       }
-    } catch {
-      // ignore background poll hiccups
+    } catch (err) {
+      if (!fromPoll && seq === ui.forgeSeq && deckId === ui.selectedId) {
+        toast(err.message || "Could not load Forge runs.", { error: true });
+      }
     }
   }
 
@@ -142,7 +162,7 @@
     }
   }
 
-  const ctx = { ui, FORMATS, loadDecks, loadAnalysis, loadForgeData, refreshBuylist, renderWorkspace };
+  const ctx = { ui, FORMATS, selectDeck, loadDecks, loadAnalysis, loadForgeData, refreshBuylist, renderWorkspace };
   const openImportModal = () => panels.openImportModal(ctx);
 
   function renderSidebar() {
@@ -180,12 +200,7 @@
       class: `dl-deck-item${d.id === ui.selectedId ? " is-selected" : ""}`,
       "aria-current": d.id === ui.selectedId ? "true" : null,
       onclick: async () => {
-        ui.selectedId = d.id;
-        ui.editingList = false;
-        ui.draftDeckText = null;
-        ui.analysis = null;
-        ui.analysisError = null;
-        ui.expandedForgeRunId = null;
+        selectDeck(d.id);
         renderSidebarList();
         renderWorkspace();
         await Promise.all([loadAnalysis(d.id), loadForgeData(d.id)]);
@@ -206,50 +221,58 @@
     const analysisForSelected = ui.analysis?.deck?.id === ui.selectedId ? ui.analysis : null;
     const deck = analysisForSelected?.deck || ui.decks.find((d) => d.id === ui.selectedId);
     if (!deck) {
+      const sampleBtn = el("button", {
+        type: "button",
+        class: "btn",
+        onclick: async () => {
+          sampleBtn.disabled = true;
+          try {
+            const res = await api("/api/decks", { method: "POST", json: { sample: true } });
+            selectDeck(res.deck.id, { subtab: "analysis", resetBuy: true });
+            toast("Loaded sample Commander deck.");
+            await loadDecks();
+          } catch (err) {
+            toast(err.message, { error: true });
+            sampleBtn.disabled = false;
+          }
+        },
+      }, "Load Sample Commander Deck");
       slot.replaceChildren(el("div", { class: "dl-panel" }, [
         el("h2", {}, "Welcome to Deck Lab Simulator"),
         el("p", { class: "dl-muted" }, "Paste a decklist, import from Moxfield or Archidekt, or load the built-in sample Commander deck to run analysis, Forge simulations, and multi-deck buy lists."),
         el("div", { class: "dl-row" }, [
           el("button", { type: "button", class: "btn btn-primary", onclick: openImportModal }, "Import Deck"),
-          el("button", {
-            type: "button",
-            class: "btn",
-            onclick: async () => {
-              try {
-                const res = await api("/api/decks", { method: "POST", json: { sample: true } });
-                ui.selectedId = res.deck.id;
-                ui.analysis = null;
-                ui.buyDeckIds = new Set([res.deck.id]);
-                toast("Loaded sample Commander deck.");
-                await loadDecks();
-              } catch (err) { toast(err.message, { error: true }); }
-            },
-          }, "Load Sample Commander Deck"),
+          sampleBtn,
         ]),
       ]));
       return;
     }
 
+    const deleteBtn = el("button", {
+      type: "button",
+      class: "btn btn-sm btn-danger",
+      onclick: async () => {
+        if (!confirm(`Delete "${deck.title}"?`)) return;
+        deleteBtn.disabled = true;
+        try {
+          await api(`/api/decks/${encodeURIComponent(deck.id)}`, { method: "DELETE" });
+          ui.buyDeckIds.delete(deck.id);
+          selectDeck(null);
+          ui.buylist = null;
+          toast("Deck deleted.");
+          await loadDecks({ selectFirst: true });
+        } catch (err) {
+          toast(err.message, { error: true });
+          deleteBtn.disabled = false;
+        }
+      },
+    }, "Delete Deck");
     const head = el("div", { class: "dl-panel-head" }, [
       el("div", {}, [
         el("h1", { style: "margin:0;" }, deck.title),
         el("div", { class: "dl-muted" }, `${deck.format.toUpperCase()} • ${deck.card_count} cards`),
       ]),
-      el("button", {
-        type: "button",
-        class: "btn btn-sm btn-danger",
-        onclick: async () => {
-          if (!confirm(`Delete "${deck.title}"?`)) return;
-          try {
-            await api(`/api/decks/${encodeURIComponent(deck.id)}`, { method: "DELETE" });
-            ui.buyDeckIds.delete(deck.id);
-            ui.analysis = null;
-            ui.selectedId = null;
-            toast("Deck deleted.");
-            await loadDecks({ selectFirst: true });
-          } catch (err) { toast(err.message, { error: true }); }
-        },
-      }, "Delete Deck"),
+      deleteBtn,
     ]);
 
     const subtabs = el("div", { class: "dl-subtabs" }, [

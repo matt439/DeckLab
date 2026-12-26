@@ -169,7 +169,7 @@ function colLiveConsiderFrame(session, video, guide, motion, outline, maxSide = 
     }
     colLiveKeepStill(session.still, video, crop, maxSide);
     session.best = quality;
-  } else if (quality.issue !== "blur" && (!session.second || complement(session.best, quality) > complement(session.best, session.second))) {
+  } else if (quality.issue !== "blur" && (!session.second || ((!quality.issue || Boolean(session.second.issue)) && complement(session.best, quality) > complement(session.best, session.second)))) {
     session.alternateStill ||= document.createElement("canvas");
     colLiveKeepStill(session.alternateStill, video, crop, maxSide);
     session.second = quality;

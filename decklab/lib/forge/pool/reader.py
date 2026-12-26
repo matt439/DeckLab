@@ -16,7 +16,13 @@ class _PoolReaderMixin:
         proc = worker.proc
         current = worker.chunk if worker.oneshot else None
         try:
-            for line in proc.stdout:
+            while True:
+                try:
+                    line = proc.stdout.readline()
+                except (OSError, ValueError):
+                    break            # the pipe went away: the process was killed
+                if not line:
+                    break
                 if not worker.oneshot and line.startswith(runner.SERVE_PREFIX):
                     try:
                         event = runner.serve_event(line)
@@ -28,8 +34,8 @@ class _PoolReaderMixin:
                     continue
                 if current is not None:
                     self._line(worker, current, line)
-        except (OSError, ValueError):
-            pass                # the pipe went away: the process was killed
+        except Exception as exc:  # noqa: BLE001
+            common._log(f"A warm worker reader encountered an unexpected error: {exc!r}")
         finally:
             stdin_lock = getattr(worker, "_stdin_lock", None)
             if stdin_lock is not None:

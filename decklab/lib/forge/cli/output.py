@@ -1,10 +1,16 @@
 """Human-readable Forge CLI output: card statistics, caveats and matchup summaries."""
+import math
+
 from . import shared
+
+
+def _finite(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
 def _pct(x, digits=1):
     """A share as a percentage, "52.5%" (digits: decimals), or "-"."""
-    return "-" if x is None else f"{100 * x:.{digits}f}%"
+    return "-" if not _finite(x) else f"{100 * x:.{digits}f}%"
 
 
 # Why Forge's AI misplays a card (ai.WEAK_KINDS), for the audit's list; as on the page (matchups.js).
@@ -111,7 +117,7 @@ def _starter_words(starter):
 
 def _noise_words(points, games):
     """How far apart two results of this many games can come out by chance (views._noise_points)."""
-    if points is None:
+    if not _finite(points):
         return None
     if points < 1:
         size = "under 1 point"
@@ -164,7 +170,7 @@ def _trust_lines(result, v, titles, sha):
 
 def _range(wr):
     """A win rate and its range, "52% (47-57)", or "-"."""
-    if wr is None:
+    if not isinstance(wr, dict) or not all(_finite(wr.get(k)) for k in ("value", "low", "high")):
         return "-"
     return f"{100 * wr['value']:.0f}% ({100 * wr['low']:.0f}-{100 * wr['high']:.0f})"
 
@@ -184,7 +190,7 @@ def _diff(row, what="drawn", compared=0):
     cardstats that also counts EARLY (basis "drawn": its games were kept before that was
     counted) says its "won more" or "won less" leans with game length (LEANS)."""
     d = row.get("diff")
-    if d is None:
+    if not isinstance(d, dict) or not all(_finite(d.get(k)) for k in ("value", "low", "high")):
         return "-"
     if row.get("land") is True:
         verdict = "no verdict for a land"
@@ -195,7 +201,8 @@ def _diff(row, what="drawn", compared=0):
         if row.get("discovery") is False and compared > 1 and (d["low"] > 0 or d["high"] < 0):
             verdict += f" (range clear of 0, but within chance among {compared} cards)"
     value, low, high = (round(100 * d[k]) for k in ("value", "low", "high"))     # whole points (never "-0")
-    best = "" if row.get("shrunk") is None else f", best {round(100 * row['shrunk']):+d}"
+    shrunk = row.get("shrunk")
+    best = "" if not _finite(shrunk) else f", best {round(100 * shrunk):+d}"
     return f"{value:+d} ({low:+d} to {high:+d}){best}, {verdict}"
 
 
@@ -410,8 +417,9 @@ def _nothing_played_words(mode, most, v, looked_only):
 
 def not_saved_line(result):
     """play --no-save's last line: what the numbers above count, and that nothing was saved."""
-    played = result["runs"][-1]["played"]
-    earlier = sum(run_.get("played") or 0 for run_ in result["runs"][:-1])
+    runs = result.get("runs") or []
+    played = (runs[-1].get("played") or 0) if runs else 0
+    earlier = sum(run_.get("played") or 0 for run_ in runs[:-1])
     counted = (f"this run's {played} game{'s' if played != 1 else ''} with the {earlier} saved before"
                if earlier else f"only this run's {played} game{'s' if played != 1 else ''}")
     return (f"  ! not saved (--no-save): the numbers above count {counted}; the saved result is unchanged, "
@@ -431,20 +439,22 @@ def _print_play(a, b, result, v):
     print(f"  {_starter_words(v['starter'])}")
     if not v["not_meaningful"]:
         print(f"  lead: {_lead_words(v['lead'], (a['title'], b['title']))}")
-    run_ = result["runs"][-1]
-    rate = f"{run_['played'] / run_['wall_s'] * 60:.0f}" if run_["wall_s"] else "-"
-    if run_["startup_s"] is not None:
-        start = f"slowest start-up {run_['startup_s']} s"
-    else:           # (one-shot processes, none of which got as far as its header line)
-        start = "cold processes" if run_.get("fallback") else "warm workers"
-    where = {"server": ", in the server's pool", "remote": ", in the server's pool",
-             "local": ", in a pool of its own"}.get(run_.get("pool"), "")
-    failed = f"{run_['failed']} failed {'chunks' if run_.get('pool') else 'batches'}"
-    print(f"  this run: {run_['played']} of {run_['asked']} games in {run_['wall_s']} s "
-          f"({rate} a minute), {run_['workers']} workers{where}, "
-          f"{start}, {failed}; AI timeouts {v['ai_timeouts']}")
-    if run_.get("fallback"):
-        print(f"  ! {run_['fallback']}")
+    runs = result.get("runs") or []
+    if runs:
+        run_ = runs[-1]
+        rate = f"{run_['played'] / run_['wall_s'] * 60:.0f}" if run_["wall_s"] else "-"
+        if run_["startup_s"] is not None:
+            start = f"slowest start-up {run_['startup_s']} s"
+        else:           # (one-shot processes, none of which got as far as its header line)
+            start = "cold processes" if run_.get("fallback") else "warm workers"
+        where = {"server": ", in the server's pool", "remote": ", in the server's pool",
+                 "local": ", in a pool of its own"}.get(run_.get("pool"), "")
+        failed = f"{run_['failed']} failed {'chunks' if run_.get('pool') else 'batches'}"
+        print(f"  this run: {run_['played']} of {run_['asked']} games in {run_['wall_s']} s "
+              f"({rate} a minute), {run_['workers']} workers{where}, "
+              f"{start}, {failed}; AI timeouts {v['ai_timeouts']}")
+        if run_.get("fallback"):
+            print(f"  ! {run_['fallback']}")
     if v["not_meaningful"]:
         print("  ! not meaningful: the AI never casts a commander")
     summary = v.get("adaptive_last")

@@ -438,7 +438,7 @@ def side_cards(result, side):
     return card_rows(_side_cards(s), s["kind"], pooled, _counted(result), matchups=int(pooled["batches"] > 0))
 
 
-def list_cards(sections, kind, results=None, results_dir=None, *, keep=None, pilot=None):
+def list_cards(sections, kind, results=None, results_dir=None, *, keep=None, pilot=None, card_sha=None):
     """CardStats for a list (sections as decks.load_deck gives them) pooled over every
     saved result that played it with today's engine of the card log's kind: each side with
     its card_sha and today's decklab-kind side id (engine.side_ids, whatever the card log's
@@ -459,7 +459,7 @@ def list_cards(sections, kind, results=None, results_dir=None, *, keep=None, pil
     private evidence before any tallies, games or earlier-engine totals are counted."""
     from . import engine        # engine.py comes before this part; only this function uses it
     listed = _section_cards(sections)
-    sha = _list_text(listed, kind)[1]
+    sha = card_sha or _list_text(listed, kind)[1]
     wanted = engine.side_ids(sha, kind, pilot=pilot, cards=listed)[engine.KIND_DECKLAB] if results is None else None
     pooled, of, matchups, other = None, 0, 0, 0
     for result in _stored(results_dir) if results is None else results:

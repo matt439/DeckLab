@@ -103,13 +103,13 @@ def sources(bulk, cache, truth, seed, limit, provenance):
         excluded.update(row["oracle_id"] for row in load_truth(REVIEWED).values())
     for row in _iter_jsonl(bulk):
         key = row["set"], row["collector_number"]
+        if not truth and key[0] in refs.DEVELOPMENT_SETS and row.get("oracle_id"):
+            excluded.add(row.get("oracle_id"))
         if key not in cache or not ocr._paper(row):
             continue
         if truth:
             if key in truth and row.get("oracle_id") == truth[key]["oracle_id"]:
                 eligible.append(row)
-        elif key[0] in refs.DEVELOPMENT_SETS:
-            excluded.add(row.get("oracle_id"))
         elif (row.get("oracle_id") and refs.reference_bucket(row["oracle_id"]) in (1, 2)
               and row.get("image_status") not in ("placeholder", "missing")):
             eligible.append(row)
@@ -177,7 +177,7 @@ def cue_observation(cue, truth, votes, states, ranked=(), visible=(), observed=N
             "contains_physical_set": source_set in attested, "tentatively_contains_physical_set": source_set in tentative,
             "false_absence": state == "absent" and wanted == "present",
             "correct_identity": bool(accepted_label and accepted_label in visible),
-            "wrong_identity": bool(accepted_label and (wanted == "absent" or (visible and accepted_label not in visible)))}
+            "wrong_identity": bool(accepted_label and (wanted == "absent" or accepted_label not in visible))}
 
 
 def printing_workflow(photo, card, available, models, detected, digest):

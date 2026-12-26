@@ -58,7 +58,7 @@ class RuleTests(unittest.TestCase):
         self.assertIn(REAL_EMAIL, found[0][1])
 
     def test_config_files_are_recognised(self):
-        for name in ("wrangler.toml", "deploy/wrangler.jsonc", "tools/wrangler.local.json"):
+        for name in ("wrangler.toml", "deploy/wrangler.jsonc", "tools/wrangler.local.json", ".dev.vars", ".dev.vars.prod", "cloudflared.json"):
             self.assertTrue(audit.is_config_file(name), name)
         for name in ("worker.mjs", "README.md", "decklab/simulation.example.json", "decklab/companion/server.py"):
             self.assertFalse(audit.is_config_file(name), name)
@@ -178,6 +178,24 @@ class RepositoryTests(unittest.TestCase):
         self.write("ignored/private.txt", REAL_EMAIL + "\n")
         self.git("add", "docs", ".gitignore")
         self.assertEqual([(name, number) for name, number, _ in self.found()], [("docs/a.md", 2), ("untracked.txt", 1)])
+
+    def test_inline_comment_quotes_and_utf16_configured_terms_and_ports(self):
+        env_text = "CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef # \"placeholder\"\n"
+        self.assertEqual([n for n, _ in audit.config_findings(".dev.vars", env_text)], [1])
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "cfg.json"
+            cfg.write_text(json.dumps({
+                "profiles": "not-a-list",
+                "allowed_hosts": [REAL_HOST + ":8443"],
+            }), encoding="utf-8")
+            terms = audit.config_terms(cfg)
+            self.assertIn(REAL_HOST, terms["the configured domain"])
+        self.local.write_text(json.dumps({"allowed_hosts": [REAL_HOST + ":8443"]}), encoding="utf-8")
+        self.write("note.txt", ("open https://" + REAL_HOST + "/\n").encode("utf-16"))
+        self.git("add", "note.txt")
+        found = self.found()
+        self.assertEqual([(name, line) for name, line, _ in found], [("note.txt", 1)])
+        self.assertTrue(all("lantern" not in msg.lower() for _, _, msg in found))
 
     def test_a_real_route_fails_only_in_a_config_file(self):
         real = WRANGLER.replace("HOST", REAL_HOST).replace("ZONE", REAL_HOST)

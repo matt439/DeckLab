@@ -88,6 +88,7 @@ import itertools
 import json
 import os
 import sys
+import tempfile
 import threading
 import time
 import weakref
@@ -165,9 +166,22 @@ def set_limit(n):
     if type(n) is not int or n < 1:
         raise ValueError(f"the limit must be a whole number of 1 or more, not {n!r}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(f"{LIMIT_FILE}.{os.getpid()}.tmp")
-    temp.write_text(json.dumps({"workers": n}), encoding="utf-8")
-    os.replace(temp, path)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f"{LIMIT_FILE}.", suffix=".tmp")
+    temp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"workers": n}))
+        for wait in (0.05, 0.1, 0.25, None):
+            try:
+                os.replace(temp, path)
+                break
+            except PermissionError:
+                if wait is None:
+                    raise
+                time.sleep(wait)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
 
 
 def _limited(budget):
@@ -355,12 +369,14 @@ class Want:
     def release(self):
         """It waits no more: its file is unlocked and deleted (once is enough)."""
         self._finalizer()
-        if self.path is not None:
+        with self._lock:
+            path = self.path
+            self.path = None
+        if path is not None:
             try:
-                self.path.unlink()
+                path.unlink()
             except OSError:
                 pass            # another process looking at it now: the next waiting() deletes it
-            self.path = None
 
     def __repr__(self):
         return f"<slots.Want {self.path}>"

@@ -39,7 +39,7 @@ export const getPrintingsForIllus = (db, idxMap, id) => {
   return idx === undefined ? [] : (db.by_illustration[idx] || []).map((i) => unpackPrinting(db, i));
 };
 
-const STAMPED_REPRINTS = new Set(["plst", "mb1", "mb2", "mbc"]);
+const STAMPED_REPRINTS = new Set(["plst", "mb1", "fmb1", "mb2", "mbc"]);
 
 export function rankCandidatePrintings({
   artCandidates, titleMatchName, ctcResult, greedyCode, greedyNumber,
@@ -52,13 +52,14 @@ export function rankCandidatePrintings({
     if (matchScore > 0) illusMatchScore.set(k, Math.max(illusMatchScore.get(k) || 0, matchScore));
   };
   for (const c of artCandidates || []) {
-    if (c.illustration_id) {
-      artIllus.set(c.illustration_id, Math.max(artIllus.get(c.illustration_id) || 0, c.score));
-      getPrintingsForIllus(printingsDb, illusIndex, c.illustration_id).forEach((p) => add(p, c.score));
+    const safeScore = Number.isFinite(c?.score) ? c.score : 0;
+    if (c?.illustration_id) {
+      artIllus.set(c.illustration_id, Math.max(artIllus.get(c.illustration_id) || 0, safeScore));
+      getPrintingsForIllus(printingsDb, illusIndex, c.illustration_id).forEach((p) => add(p, safeScore));
     }
-    if (c.name) {
+    if (c?.name) {
       const fn = foldName(c.name);
-      artName.set(fn, Math.max(artName.get(fn) || 0, c.score));
+      artName.set(fn, Math.max(artName.get(fn) || 0, safeScore));
       getPrintingsForName(printingsDb, c.name).forEach((p) => add(p, 0));
     }
   }
@@ -89,9 +90,8 @@ export function rankCandidatePrintings({
       if (greedyCode && words.includes(greedyCode.toLowerCase())) { score += 18; reasons.push("ocr-code"); }
       if (greedyNumber && fNorm === normNum(greedyNumber)) { score += 18; reasons.push("ocr-num"); }
     }
-    const codeMatch = registry && observedCodeLabel
-      ? words.includes(observedCodeLabel)
-      : (codeVotes.has(p.set) || codeVotes.has(prtSet));
+    const codeMatch = (codeVotes.has(p.set) || codeVotes.has(prtSet))
+      && (!registry || !observedCodeLabel || words.includes(observedCodeLabel));
     if (codeVotes.size && codeMatch) { score += 24; reasons.push("code-cnn"); }
     if (symVotes.has(p.set) || symVotes.has(prtSet)) { score += 20; reasons.push("sym-cnn"); }
     else if (unmarkedKeys.has(k)) { score += 20; reasons.push("sym-absent"); }
@@ -100,7 +100,7 @@ export function rankCandidatePrintings({
     const isStamped = STAMPED_REPRINTS.has(p.set);
     const isExactSet = p.set === prtSet;
     const isExactNum = normNum(p.collector_number) === normNum(fNum) && String(p.collector_number).toLowerCase() === String(prtNum).toLowerCase();
-    const isPromoSet = registry?.[p.set]?.set_type === "promo";
+    const isPromoSet = Boolean(registry && Object.hasOwn(registry, p.set) && registry[p.set]?.set_type === "promo");
     // Deterministic tie-breaker: prefer original canonical printings over The List / stamped / suffix-stripped promo twins.
     const tieRank = (isStamped ? 1 : 0) * 100 + (isExactSet ? 0 : 20) + (isPromoSet ? 10 : 0) + (isExactNum ? 0 : 5);
     return { printing: p, score, tieRank, reasons };

@@ -146,14 +146,28 @@ export function createAuditController({
   let auditState = null;
   let activeContainerId = null;
   let activeTab = "mismatches";
+  let diffLimit = 100;
   let filterText = "";
   let importError = "";
   let photoNote = "";
+  let storageWarned = false;
+  let stateRev = 0;
+  let cachedSummaryRev = -1;
+  let cachedSummary = null;
+
+  function getAllReconciled() {
+    if (cachedSummaryRev !== stateRev || !cachedSummary) {
+      cachedSummary = auditState ? reconcileAll(auditState) : null;
+      cachedSummaryRev = stateRev;
+    }
+    return cachedSummary;
+  }
 
   function loadPersisted() {
     try {
       const raw = localStorage.getItem(AUDIT_STORAGE_KEY);
       auditState = raw ? deserializeAuditState(raw) : null;
+      if (raw && !auditState) showToast?.("Saved audit data was unreadable and has been reset.");
     } catch (_) { auditState = null; }
     try {
       const savedView = localStorage.getItem(AUDIT_VIEW_KEY);
@@ -164,11 +178,20 @@ export function createAuditController({
     } catch (_) { activeContainerId = null; }
   }
 
-  function persistState() {
+  function persistState({ replacingCollection = false } = {}) {
     try {
       if (auditState) localStorage.setItem(AUDIT_STORAGE_KEY, serializeAuditState(auditState));
       else localStorage.removeItem(AUDIT_STORAGE_KEY);
-    } catch (_) { showToast?.("Could not save audit progress to browser storage."); }
+      storageWarned = false;
+    } catch (_) {
+      if (replacingCollection) {
+        try { localStorage.removeItem(AUDIT_STORAGE_KEY); } catch (_2) { /* ignore */ }
+      }
+      if (!storageWarned) {
+        storageWarned = true;
+        showToast?.("Could not save audit progress to browser storage (quota exceeded).");
+      }
+    }
   }
 
   function persistView() {
@@ -179,6 +202,7 @@ export function createAuditController({
   }
 
   function notifyAndRender() {
+    stateRev++;
     render();
     onStateChange?.();
   }
@@ -214,7 +238,9 @@ export function createAuditController({
       photoNote = "";
       auditState = createAuditState(parsed, { fileName: file.name || "ManaBox_Collection.csv" });
       activeContainerId = null;
-      persistState();
+      diffLimit = 100;
+      stateRev++;
+      persistState({ replacingCollection: true });
       persistView();
       const warnCount = parsed.warnings?.length || 0;
       const warnSuffix = warnCount ? ` (${warnCount} skipped row${warnCount === 1 ? "" : "s"})` : "";
@@ -232,7 +258,10 @@ export function createAuditController({
     if (!auditState?.containers?.[containerId]) return;
     const switched = activeContainerId !== containerId;
     activeContainerId = containerId;
-    if (switched) activeTab = defaultDiffTab(reconcileContainer(auditState, containerId));
+    if (switched) {
+      diffLimit = 100;
+      activeTab = defaultDiffTab(reconcileContainer(auditState, containerId));
+    }
     photoNote = "";
     persistView();
     notifyAndRender();
@@ -313,7 +342,7 @@ export function createAuditController({
   }
 
   function renderDashboardView() {
-    const summary = reconcileAll(auditState);
+    const summary = getAllReconciled();
     const skipInput = h("input", { type: "checkbox", checked: Boolean(auditState.skipBasics) });
     skipInput.addEventListener("change", () => {
       auditState = setAuditSkipBasics(auditState, skipInput.checked);
@@ -392,10 +421,10 @@ export function createAuditController({
     const stamp = todayStamp();
     const extrasCopies = rec.extras.reduce((acc, x) => acc + (x.extraCount || 1), 0);
 
-    const missingCount = rec.missing.reduce((acc, m) => acc + Math.max(0, m.short || 0), 0);
+    const missingCount = rec.missing.reduce((acc, m) => acc + Math.max(0, m.missingCount || 0), 0);
     const confirmPartialReplacement = () => {
-      if (missingCount > 0 && typeof confirm === "function") {
-        return confirm(
+      if (missingCount > 0 && typeof window.confirm === "function") {
+        return window.confirm(
           `This audit still has ${missingCount} missing/unscanned card${missingCount === 1 ? "" : "s"}. `
           + `Replacing your binder in ManaBox with this CSV will remove them. Export ${rec.countedTotal} verified card(s) anyway?`,
         );
@@ -503,15 +532,20 @@ export function createAuditController({
       ["matched", `Matched (${rec.matched.length})`],
     ];
     const tabBar = h("div", { class: "audit-tabs", role: "tablist", "aria-label": "Audit diff sections" },
-      ...tabs.map(([key, label]) => btn(label, "audit-tab", () => { activeTab = key; render(); },
+      ...tabs.map(([key, label]) => btn(label, "audit-tab", () => { activeTab = key; diffLimit = 100; render(); },
         { role: "tab", "aria-selected": String(activeTab === key) })),
     );
 
+    const activeItems = activeTab === "mismatches" ? rec.mismatches
+      : activeTab === "missing" ? rec.missing
+        : activeTab === "extras" ? rec.extras : rec.matched;
+    const shownItems = activeItems.slice(0, diffLimit);
+    const remaining = activeItems.length - shownItems.length;
     let rows = [];
     let emptyText = "Nothing here.";
     if (activeTab === "mismatches") {
       emptyText = "No printing or finish mismatches.";
-      rows = rec.mismatches.map((item) => h("li", { class: "audit-diff-row" },
+      rows = shownItems.map((item) => h("li", { class: "audit-diff-row" },
         h("div", { class: "audit-diff-info" },
           h("div", { class: "audit-diff-name" },
             h("span", { text: item.expected?.name || item.scanned?.name || "Card" }),
@@ -525,7 +559,7 @@ export function createAuditController({
       ));
     } else if (activeTab === "missing") {
       emptyText = "No missing cards.";
-      rows = rec.missing.map((item) => {
+      rows = shownItems.map((item) => {
         const exp = item.expected;
         const foundBadge = item.foundIn?.length ? h("span", { class: "pill pill-warn", text: `Found in ${item.foundIn.join(", ")}` }) : null;
         return h("li", { class: "audit-diff-row" },
@@ -547,7 +581,7 @@ export function createAuditController({
       });
     } else if (activeTab === "extras") {
       emptyText = "No extra or unlisted cards.";
-      rows = rec.extras.map((item) => {
+      rows = shownItems.map((item) => {
         const sc = item.scanned;
         const alsoBadge = item.alsoIn?.length
           ? h("span", { class: "pill pill-warn", text: `Listed in ${item.alsoIn.join(", ")}` })
@@ -565,7 +599,7 @@ export function createAuditController({
       });
     } else {
       emptyText = "No matched cards verified yet.";
-      rows = rec.matched.map((item) => h("li", { class: "audit-diff-row" },
+      rows = shownItems.map((item) => h("li", { class: "audit-diff-row" },
         h("div", { class: "audit-diff-info" },
           h("div", { class: "audit-diff-name" },
             h("span", { text: item.expected.name }),
@@ -579,6 +613,7 @@ export function createAuditController({
     return h("section", { class: "card audit-diff-card", "aria-label": "Audit Diff Inspector" },
       tabBar,
       rows.length ? h("ul", { class: "audit-diff-list" }, ...rows) : h("div", { class: "empty-copy", text: emptyText }),
+      remaining > 0 ? btn(`Show more (${remaining} remaining)`, "btn btn-sm btn-ghost", () => { diffLimit += 100; render(); }) : null,
     );
   }
 
@@ -649,7 +684,7 @@ export function createAuditController({
     getActiveContainerId: () => activeContainerId,
     getBadgeText() {
       if (!auditState) return "";
-      const summary = reconcileAll(auditState);
+      const summary = getAllReconciled();
       return `${summary.auditedContainers}/${summary.totalContainers}`;
     },
     getContainerMeta(containerId) {
@@ -657,7 +692,8 @@ export function createAuditController({
       return c ? { id: c.id, name: c.name, type: c.type } : null;
     },
     getActiveCounts(containerId) {
-      const rec = auditState?.containers?.[containerId] ? reconcileContainer(auditState, containerId) : null;
+      const summary = getAllReconciled();
+      const rec = summary?.containers?.find((c) => c.containerId === containerId) || null;
       return {
         counted: rec ? rec.countedTotal : 0,
         expected: auditState?.containers?.[containerId] ? getContainerExpectedTotal(auditState, containerId) : 0,

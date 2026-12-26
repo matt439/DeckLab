@@ -15,14 +15,21 @@ from ..common import ForgeError, forge_name
 
 # ============================================================ the aligned .dck (section 11.2)
 
-def _canonical_sections(cards, kind):
-    """{"Commander": [(qty, forge name)], "Main": [...]}, merged and sorted by name as lists._list_text
-    writes them (a Constructed list plays its Commander section in Main)."""
+def _ordered_sections(cards, kind, *, keep_order=False):
+    """{"Commander": [(qty, forge name)], "Main": [...]}, merged in canonical or file order
+    (a Constructed list plays its Commander section in Main)."""
     commander = [(int(q), forge_name(n)) for q, n in (cards or {}).get("Commander", [])]
     main = [(int(q), forge_name(n)) for q, n in (cards or {}).get("Main", [])]
     if kind != "commander":
         main, commander = commander + main, []
-    return {"Commander": lists._merge_lines(commander, False), "Main": lists._merge_lines(main, False)}
+    return {"Commander": lists._merge_lines(commander, keep_order),
+            "Main": lists._merge_lines(main, keep_order)}
+
+
+def _canonical_sections(cards, kind):
+    """{"Commander": [(qty, forge name)], "Main": [...]}, merged and sorted by name as lists._list_text
+    writes them (a Constructed list plays its Commander section in Main)."""
+    return _ordered_sections(cards, kind, keep_order=False)
 
 
 def _counts(lines):
@@ -42,13 +49,18 @@ def aligned_dck(base_entry, variant_cards, *, placebo=False):
     name]]} in Forge's names. ValueError (a plain sentence) when the change doesn't keep the size
     of the deck or of its Commander section (SIZE_CHANGED), or changes nothing (NO_CHANGE)."""
     kind = base_entry["kind"]
-    base = _canonical_sections(base_entry["cards"], kind)
-    variant = _canonical_sections(variant_cards, kind)
+    base_canon = _canonical_sections(base_entry["cards"], kind)
+    variant_canon = _canonical_sections(variant_cards, kind)
     _, card_sha, _ = lists._list_text(variant_cards, kind)
-    if placebo and card_sha != base_entry["card_sha"]:
+    same_cards = base_canon == variant_canon
+    if placebo and not same_cards:
         raise ValueError("A placebo must play the unchanged list")
-    if card_sha == base_entry["card_sha"] and not placebo:
+    if same_cards and not placebo:
         raise ValueError(runtime.NO_CHANGE)
+    _, sorted_sha, _ = lists._list_text(base_entry["cards"], kind, keep_order=False)
+    preserve_order = base_entry.get("card_sha") != sorted_sha
+    base = _ordered_sections(base_entry["cards"], kind, keep_order=preserve_order)
+    variant = variant_canon
     total_out = total_in = 0
     sections, removed, added = {}, {}, {}
     for section in ("Commander", "Main"):
@@ -106,11 +118,12 @@ def variant_entry(base_entry, variant_cards, *, placebo=False):
     never overwrites the list's sorted .dck), the base's pilot, and "aligned_to" (the base's
     card_sha). Also "changes" (aligned_dck's). ValueError as aligned_dck."""
     text, changes = aligned_dck(base_entry, variant_cards, placebo=placebo)
-    if placebo:
-        text = base_entry["dck"]     # preserve even a file's deliberate line order
     cards = {"Commander": [[int(q), n] for q, n in (variant_cards or {}).get("Commander", [])],
              "Main": [[int(q), n] for q, n in (variant_cards or {}).get("Main", [])]}
     _, card_sha, count = lists._list_text(cards, base_entry["kind"])
+    if placebo:
+        text = base_entry["dck"]     # preserve even a file's deliberate line order
+        card_sha = base_entry["card_sha"]
     dck_sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
     return {"id": "variant:" + str(base_entry["id"]), "version": base_entry["version"],
             "title": f"{base_entry['title']} (your change)", "kind": base_entry["kind"], "card_sha": card_sha,
